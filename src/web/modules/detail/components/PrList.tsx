@@ -79,7 +79,7 @@ export function PrList({ card }: { card: Card }) {
 
   let diagnosticText: string | null = null;
   if (unknown != null) {
-    const { detail } = unknownProbeCopy("pr", unknown.category, prs.length > 0);
+    const { detail } = unknownProbeCopy(unknown.category, prs.length > 0);
     const age =
       unknown.checkedAt != null ? formatAge(unknown.checkedAt, nowMs()) : "";
     diagnosticText = age !== "" ? `${detail}, Last checked ${age}` : detail;

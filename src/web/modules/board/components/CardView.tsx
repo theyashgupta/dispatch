@@ -25,10 +25,8 @@ import {
   PrOverflowChip,
   PR_CHIP_CAP,
 } from "@/components/badges/PrOverflowChip";
-import { PreviewBadge } from "@/components/badges/PreviewBadge";
 import { SourceBadge } from "@/components/badges/SourceBadge";
 import { TeamCycleText } from "@/components/badges/TeamCycleText";
-import { UnknownProbeBadge } from "@/components/badges/UnknownProbeBadge";
 import { PRIORITY_DOT } from "@/components/badges/priority-dot";
 import { MemberRow } from "@/components/MemberRow";
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -248,16 +246,6 @@ export function CardView({
           {!isGroup && prs.length > PR_CHIP_CAP && (
             <PrOverflowChip hidden={prs.length - PR_CHIP_CAP} />
           )}
-          {card.previews?.map((preview) => (
-            <PreviewBadge key={preview.port} preview={preview} />
-          ))}
-          {card.previewsUnknown != null && (
-            <UnknownProbeBadge
-              signal="preview"
-              category={card.previewsUnknown.category}
-              partial={(card.previews?.length ?? 0) > 0}
-            />
-          )}
           {isGroup && (
             <Badge tone="neutral">
               {memberCount === 1 ? "1 ticket" : `${memberCount} tickets`}
@@ -459,13 +447,7 @@ export function CardView({
       {isGroup && expanded && (
         <div className="mt-(--space-xs) border-t border-border pt-(--space-xs)">
           {(members ?? []).map((member) => (
-            <MemberRow
-              key={member.id}
-              member={member}
-              actionable={true}
-              groupPreviews={card.previews}
-              groupPreviewsUnknown={card.previewsUnknown}
-            />
+            <MemberRow key={member.id} member={member} actionable={true} />
           ))}
         </div>
       )}

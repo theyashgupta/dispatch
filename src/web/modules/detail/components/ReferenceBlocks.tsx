@@ -33,8 +33,6 @@ export function ReferenceBlocks({
               member={member}
               dense={false}
               actionable={membersActionable}
-              groupPreviews={c.previews}
-              groupPreviewsUnknown={c.previewsUnknown}
             />
           ))}
         </div>

@@ -398,12 +398,11 @@ export async function listSessions(): Promise<Set<string>> {
 /**
  * Every live pane's PID, grouped by owning session (`list-panes -a -F "#{session_name}
  * #{pane_pid}"`, one call for every session, live-verified: a session can hold more than one
- * pane so each session name maps to an array). Returns `null` — NOT an empty Map — on any
+ * pane so each session name maps to an array). Returns `null`, NOT an empty Map, on any
  * throw, deliberately diverging from listSessions' empty-Set-on-error tolerance: here `null`
  * means "unknown this tick, leave every card's derived state untouched", whereas an empty Map
- * would mean "no session owns any pane", which would incorrectly clear every live card's preview
- * state on a transient tmux hiccup.
- * @see docs/ARCHITECTURE.md#dev-server-preview-detection
+ * would mean "no session owns any pane", which would incorrectly pause every live card on a
+ * transient tmux hiccup.
  */
 export async function panePidsBySession(): Promise<Map<
   string,

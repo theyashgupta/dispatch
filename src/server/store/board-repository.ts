@@ -26,7 +26,6 @@ import type {
   LoopProgress,
   ShipFlow,
   OrchestrationEvent,
-  PreviewInfo,
   PrInfo,
   ProbeUnknown,
   Session,
@@ -244,17 +243,7 @@ export interface BoardRepository {
     sessionId: string,
     transcriptPath: string,
   ): Promise<void>;
-  setPreviewsIfSession(
-    id: string,
-    session: string,
-    previews: PreviewInfo[],
-  ): Promise<void>;
   setPrsUnknownIfSession(
-    id: string,
-    session: string,
-    unknown: ProbeUnknown | null,
-  ): Promise<void>;
-  setPreviewsUnknownIfSession(
     id: string,
     session: string,
     unknown: ProbeUnknown | null,

@@ -59,7 +59,6 @@ import {
   PanelEmptyState,
   PanelLoadError,
   PanelLoading,
-  PanelPreviews,
   PanelReference,
   PanelRow,
 } from "@/modules/detail/components/PanelFrame";
@@ -80,14 +79,12 @@ import {
 import { liveResumeFailure } from "@/modules/detail/domain/live-resume-failure";
 import { PanelHeader } from "@/modules/detail/components/PanelHeader";
 import { RunClaudeButton } from "@/modules/detail/components/RunClaudeButton";
-import { PreviewRow } from "@/modules/detail/components/PreviewRow";
 import { ReferenceBlocks } from "@/modules/detail/components/ReferenceBlocks";
 import { SessionFlowRow } from "@/modules/detail/components/SessionFlowRow";
 import { SessionLostSection } from "@/modules/detail/components/SessionLostSection";
 import { SessionSwitcher } from "@/modules/detail/components/SessionSwitcher";
 import { StartAnotherSessionButton } from "@/modules/detail/components/StartAnotherSessionButton";
 import { TerminalRegion } from "@/modules/detail/components/TerminalRegion";
-import { UnknownProbeRow } from "@/modules/detail/components/UnknownProbeRow";
 import { reviewHeader as buildReviewHeader } from "@/modules/detail/domain/review-header";
 import { heldPrItems } from "../../../../shared/pr-rows.js";
 import { groupCostLine } from "@/modules/detail/domain/group-cost-line";
@@ -560,22 +557,6 @@ export function DetailPanelContainer() {
                         {referenceColumn}
                       </PanelReference>
                     )}
-
-                    {c != null &&
-                      (c.previewsUnknown != null ||
-                        (c.previews != null && c.previews.length > 0)) && (
-                        <PanelPreviews>
-                          {c.previews?.map((preview) => (
-                            <PreviewRow key={preview.port} preview={preview} />
-                          ))}
-                          {c.previewsUnknown != null && (
-                            <UnknownProbeRow
-                              category={c.previewsUnknown.category}
-                              partial={(c.previews?.length ?? 0) > 0}
-                            />
-                          )}
-                        </PanelPreviews>
-                      )}
 
                     {note !== null && (
                       <div
