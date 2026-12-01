@@ -10,6 +10,8 @@ Dispatch is a local kanban board for Claude Code. Each ticket gets its own git w
 
 [Watch the demo as an MP4 video](docs/media/dispatch-demo.mp4).
 
+Visit the [Dispatch website](https://dispatch.theyashgupta.me) for an overview, the docs and the changelog.
+
 <a id="getting-started"></a>
 
 ## Install and first run
@@ -48,6 +50,8 @@ These commands are also available:
 - `dispatch -h` shows all commands and options, for example the port option.
 
 Dispatch keeps its data in `~/.dispatch`. Set `DISPATCH_DIR` to use a different folder.
+
+The release notes of each version are on the [changelog page](https://dispatch.theyashgupta.me/changelog/) and on [GitHub Releases](https://github.com/theyashgupta/dispatch/releases).
 
 ## Boards and the orchestrator
 
@@ -199,3 +203,10 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before you start. The [good first issues
 The architecture is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The engineering standards are in [docs/standards/](docs/standards/).
 
 Dispatch is released under the [MIT License](LICENSE). Copyright Yash Gupta.
+
+## Links
+
+- **Website**: [dispatch.theyashgupta.me](https://dispatch.theyashgupta.me)
+- **Docs**: the [user guide](docs/user-guide.md) and the [architecture](docs/ARCHITECTURE.md)
+- **Changelog**: [dispatch.theyashgupta.me/changelog](https://dispatch.theyashgupta.me/changelog/)
+- **npm**: [@theyashgupta/dispatch](https://www.npmjs.com/package/@theyashgupta/dispatch)
