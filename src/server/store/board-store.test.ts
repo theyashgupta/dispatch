@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { EventEmitter } from "node:events";
 import { isolateEnv } from "../test-support/fixtures.js";
-import type { Card, Session } from "../../shared/types.js";
+import type { Card } from "../../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
 import { startedGroup } from "../test-support/group-fixtures.js";
 
@@ -349,13 +349,13 @@ void test("a persisted board with retired preview fields loads and drops them", 
         createdAt: "2026-08-01T00:00:00.000Z",
         updatedAt: "2026-08-02T00:00:00.000Z",
         ...retired,
-      } as unknown as Session,
+      },
     ]),
     id: "retired-1",
     issueId: "retired-1",
     identifier: "LOCAL-79",
     ...retired,
-  } as unknown as Card;
+  };
   await seedPersistedCard(old, 1);
 
   await store.load();
