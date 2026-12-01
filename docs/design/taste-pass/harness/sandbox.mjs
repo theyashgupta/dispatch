@@ -5,7 +5,7 @@
  * Usage: node docs/design/taste-pass/harness/sandbox.mjs <port> <data-dir>
  * The data dir must not exist yet. SIGTERM stops the server and the private tmux server.
  */
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync, existsSync, chmodSync } from "node:fs";
 import { createServer } from "node:net";
@@ -17,7 +17,10 @@ const dir = resolve(process.argv[3]);
 if (!(port > 48900)) throw new Error("port must be above 48900");
 if (existsSync(dir)) throw new Error(`${dir} exists, pick a fresh folder`);
 const now = Date.parse("2026-12-01T15:00:00.000Z");
-const ENTRY = resolve(import.meta.dirname, "../../../../dist/server/bootstrap/index.js");
+const ENTRY = resolve(
+  import.meta.dirname,
+  "../../../../dist/server/bootstrap/index.js",
+);
 const STRIPPED_PREFIXES = ["DISPATCH_", "CLAUDE_", "ANTHROPIC_"];
 const STRIPPED_NAMES = new Set(["TMUX", "TMUX_PANE", "NODE_ENV"]);
 const TMUX_SOCKET = `dsp-${createHash("sha256").update(dir).digest("hex").slice(0, 12)}`;
@@ -35,7 +38,11 @@ function assertPortFree() {
 function boot(stdio) {
   const env = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (STRIPPED_NAMES.has(key) || STRIPPED_PREFIXES.some((p) => key.startsWith(p))) continue;
+    if (
+      STRIPPED_NAMES.has(key) ||
+      STRIPPED_PREFIXES.some((p) => key.startsWith(p))
+    )
+      continue;
     env[key] = value;
   }
   return spawn(process.execPath, [ENTRY], {
@@ -56,7 +63,9 @@ function boot(stdio) {
 async function waitReady() {
   const end = Date.now() + 30_000;
   while (Date.now() < end) {
-    const res = await fetch(`http://127.0.0.1:${port}/api/board`).catch(() => null);
+    const res = await fetch(`http://127.0.0.1:${port}/api/board`).catch(
+      () => null,
+    );
     await res?.body?.cancel();
     if (res?.ok) return;
     await new Promise((r) => setTimeout(r, 200));
@@ -472,13 +481,27 @@ function writeMeta(db, extra) {
   ).run(JSON.stringify({ ...meta, syncedAt: iso(1), ...extra }));
 }
 
-
 const TEAM = { id: "team-app", key: "APP", name: "App" };
 const STATES = {
-  backlog: { id: "st-backlog", name: "Backlog", type: "backlog", color: "#bec2c8" },
+  backlog: {
+    id: "st-backlog",
+    name: "Backlog",
+    type: "backlog",
+    color: "#bec2c8",
+  },
   todo: { id: "st-todo", name: "Todo", type: "unstarted", color: "#e2e2e2" },
-  progress: { id: "st-progress", name: "In Progress", type: "started", color: "#f2c94c" },
-  review: { id: "st-review", name: "In Review", type: "started", color: "#0f783c" },
+  progress: {
+    id: "st-progress",
+    name: "In Progress",
+    type: "started",
+    color: "#f2c94c",
+  },
+  review: {
+    id: "st-review",
+    name: "In Review",
+    type: "started",
+    color: "#0f783c",
+  },
   done: { id: "st-done", name: "Done", type: "completed", color: "#5e6ad2" },
 };
 
@@ -515,7 +538,10 @@ function session(cardIdent, n, minutesAgo, extra = {}) {
     updatedAt: iso(minutesAgo),
     hookToken: String(n).repeat(64),
     workspacePath,
-    workspace: { folder: join(dir, "repos"), repos: [{ path: join(dir, "repos", "app"), base: "main" }] },
+    workspace: {
+      folder: join(dir, "repos"),
+      repos: [{ path: join(dir, "repos", "app"), base: "main" }],
+    },
     branch: `${cardIdent}`,
     claudeAccountId: "default",
     model: "opus",
@@ -543,119 +569,417 @@ function withSessions(c, sessions, extra = {}) {
   };
 }
 
-const comment = (id, author, minutesAgo, body) => ({ id, author, createdAt: iso(minutesAgo), body });
+const comment = (id, author, minutesAgo, body) => ({
+  id,
+  author,
+  createdAt: iso(minutesAgo),
+  body,
+});
 
 /** Write the LOCAL board rows: every column, a group, PRs, needs input, a lost session, Linear and local cards. */
 function seedLocalRows() {
   const db = new DatabaseSync(join(dir, "board.db"));
   const pr = (number, title, state, ci, isDraft = false) => ({
-    number, url: `https://github.com/acme/app/pull/${number}`, title, state, isDraft, ci, repo: "acme/app",
+    number,
+    url: `https://github.com/acme/app/pull/${number}`,
+    title,
+    state,
+    isDraft,
+    ci,
+    repo: "acme/app",
   });
   const members = ["APP-121", "APP-122", "APP-123"];
   const cards = [
-    linear("APP-140", "APP-140", "Rate limit the public search endpoint", "inbox", 25, "backlog", { priority: 3 }),
+    linear(
+      "APP-140",
+      "APP-140",
+      "Rate limit the public search endpoint",
+      "inbox",
+      25,
+      "backlog",
+      { priority: 3 },
+    ),
     {
-      id: "LOCAL-7", issueId: "LOCAL-7", identifier: "LOCAL-7", title: "Write the migration note for the v2 tokens",
-      description: "Short note for the changelog. Link the token rename PR.", priority: 0, column: "inbox",
-      source: "local", updatedAt: iso(50),
+      id: "LOCAL-7",
+      issueId: "LOCAL-7",
+      identifier: "LOCAL-7",
+      title: "Write the migration note for the v2 tokens",
+      description: "Short note for the changelog. Link the token rename PR.",
+      priority: 0,
+      column: "inbox",
+      source: "local",
+      updatedAt: iso(50),
     },
-    linear("APP-131", "APP-131", "Show the failing check name on the PR chip", "todo", 40, "todo", {
-      comments: [
-        comment("c1", "Ana Lima", 300, "The chip only says failing. Can we name the check, like lint or e2e?"),
-        comment("c2", "Marco Rossi", 240, "Yes. Take the first failing check from the GitHub checks API, no extra call."),
-      ],
-      commentCount: 2,
-    }),
-    linear("APP-132", "APP-132", "Retry a flaky check once before marking the PR red", "todo", 45, "todo", {
-      priority: 3, blockedBy: ["APP-131"],
-    }),
-    linear("APP-133", "APP-133", "Move webhook secrets to the vault", "todo", 15, "todo", {
-      priority: 1,
-      startError: { step: "worktree", stderr: "fatal: 'APP-133' is already checked out at '/Users/ana/work/app-APP-133'", variant: "branch-conflict" },
-    }),
+    linear(
+      "APP-131",
+      "APP-131",
+      "Show the failing check name on the PR chip",
+      "todo",
+      40,
+      "todo",
+      {
+        comments: [
+          comment(
+            "c1",
+            "Ana Lima",
+            300,
+            "The chip only says failing. Can we name the check, like lint or e2e?",
+          ),
+          comment(
+            "c2",
+            "Marco Rossi",
+            240,
+            "Yes. Take the first failing check from the GitHub checks API, no extra call.",
+          ),
+        ],
+        commentCount: 2,
+      },
+    ),
+    linear(
+      "APP-132",
+      "APP-132",
+      "Retry a flaky check once before marking the PR red",
+      "todo",
+      45,
+      "todo",
+      {
+        priority: 3,
+        blockedBy: ["APP-131"],
+      },
+    ),
+    linear(
+      "APP-133",
+      "APP-133",
+      "Move webhook secrets to the vault",
+      "todo",
+      15,
+      "todo",
+      {
+        priority: 1,
+        startError: {
+          step: "worktree",
+          stderr:
+            "fatal: 'APP-133' is already checked out at '/Users/ana/work/app-APP-133'",
+          variant: "branch-conflict",
+        },
+      },
+    ),
     {
-      id: "GROUP-1", issueId: "GROUP-1", identifier: "GROUP-1", title: "Webhook delivery rework",
-      description: null, priority: 0, column: "todo", updatedAt: iso(60), source: "group", memberIds: members,
+      id: "GROUP-1",
+      issueId: "GROUP-1",
+      identifier: "GROUP-1",
+      title: "Webhook delivery rework",
+      description: null,
+      priority: 0,
+      column: "todo",
+      updatedAt: iso(60),
+      source: "group",
+      memberIds: members,
     },
     ...members.map((id, i) =>
-      linear(id, id, ["Queue deliveries in a table", "Back off on 429 and 503", "Show the last delivery on the endpoint page"][i], "todo", 60, "todo", { groupId: "GROUP-1" }),
+      linear(
+        id,
+        id,
+        [
+          "Queue deliveries in a table",
+          "Back off on 429 and 503",
+          "Show the last delivery on the endpoint page",
+        ][i],
+        "todo",
+        60,
+        "todo",
+        { groupId: "GROUP-1" },
+      ),
     ),
     withSessions(
-      linear("APP-118", "APP-118", "Add signed retries to webhook delivery", "in_progress", 3, "progress", {
-        state: "working", stateSince: iso(3), contextPercent: 42, cost: 3.18,
-      }),
+      linear(
+        "APP-118",
+        "APP-118",
+        "Add signed retries to webhook delivery",
+        "in_progress",
+        3,
+        "progress",
+        {
+          state: "working",
+          stateSince: iso(3),
+          contextPercent: 42,
+          cost: 3.18,
+        },
+      ),
       [
         session("APP-118", 1, 200, { builtFrom: undefined }),
         session("APP-118", 2, 3, {
-          tmuxSession: "dsp-APP-118", state: "working", stateSince: iso(3), contextPercent: 42, cost: 3.18,
-          prs: [pr(412, "Add signed retries to webhook delivery", "open", "pending", true)],
+          tmuxSession: "dsp-APP-118",
+          state: "working",
+          stateSince: iso(3),
+          contextPercent: 42,
+          cost: 3.18,
+          prs: [
+            pr(
+              412,
+              "Add signed retries to webhook delivery",
+              "open",
+              "pending",
+              true,
+            ),
+          ],
           builtFrom: "APP-118-s1",
         }),
       ],
     ),
     withSessions(
-      linear("APP-119", "APP-119", "Cap retries per endpoint", "needs_input", 8, "progress", {
-        statusReason: "Should the cap be 3 or 5 retries per hour? The ticket says both.",
-        state: "needs_input", stateSince: iso(8), contextPercent: 61, cost: 2.4,
-      }),
-      [session("APP-119", 1, 8, { tmuxSession: "dsp-APP-119", state: "needs_input", stateSince: iso(8), contextPercent: 61, cost: 2.4 })],
+      linear(
+        "APP-119",
+        "APP-119",
+        "Cap retries per endpoint",
+        "needs_input",
+        8,
+        "progress",
+        {
+          statusReason:
+            "Should the cap be 3 or 5 retries per hour? The ticket says both.",
+          state: "needs_input",
+          stateSince: iso(8),
+          contextPercent: 61,
+          cost: 2.4,
+        },
+      ),
+      [
+        session("APP-119", 1, 8, {
+          tmuxSession: "dsp-APP-119",
+          state: "needs_input",
+          stateSince: iso(8),
+          contextPercent: 61,
+          cost: 2.4,
+        }),
+      ],
     ),
     withSessions(
-      linear("APP-115", "APP-115", "Log the delivery attempt id in every retry", "agent_done", 20, "progress", {
-        statusReason: "Finished. PR 409 is open and the checks pass.",
-      }),
-      [session("APP-115", 1, 20, { prs: [pr(409, "Log the delivery attempt id in every retry", "open", "pass")] })],
+      linear(
+        "APP-115",
+        "APP-115",
+        "Log the delivery attempt id in every retry",
+        "agent_done",
+        20,
+        "progress",
+        {
+          statusReason: "Finished. PR 409 is open and the checks pass.",
+        },
+      ),
+      [
+        session("APP-115", 1, 20, {
+          prs: [
+            pr(
+              409,
+              "Log the delivery attempt id in every retry",
+              "open",
+              "pass",
+            ),
+          ],
+        }),
+      ],
       { sessionLost: true },
     ),
     withSessions(
-      linear("APP-116", "APP-116", "Drop the legacy webhook signer", "in_progress", 95, "progress", {}),
+      linear(
+        "APP-116",
+        "APP-116",
+        "Drop the legacy webhook signer",
+        "in_progress",
+        95,
+        "progress",
+        {},
+      ),
       [session("APP-116", 1, 95, {})],
       { sessionLost: true },
     ),
     withSessions(
-      linear("APP-110", "APP-110", "Return 410 for deleted endpoints", "in_review", 120, "review", {}),
-      [session("APP-110", 1, 120, { prs: [pr(401, "Return 410 for deleted endpoints", "open", "fail")] })],
+      linear(
+        "APP-110",
+        "APP-110",
+        "Return 410 for deleted endpoints",
+        "in_review",
+        120,
+        "review",
+        {},
+      ),
+      [
+        session("APP-110", 1, 120, {
+          prs: [pr(401, "Return 410 for deleted endpoints", "open", "fail")],
+        }),
+      ],
       { sessionLost: true },
     ),
     {
-      id: "REVIEW-77", issueId: "REVIEW-77", identifier: "REVIEW-77", title: "Review acme/app#405: batch the delivery log writes",
-      description: "Review request from Marco Rossi.", priority: 0, column: "in_review", source: "review", updatedAt: iso(70),
-      reviewPr: { repo: "acme/app", number: 405, url: "https://github.com/acme/app/pull/405", head: "batch-log-writes", base: "main" },
-      statusReason: "Review verdict: request changes, the batch size is not bounded",
+      id: "REVIEW-77",
+      issueId: "REVIEW-77",
+      identifier: "REVIEW-77",
+      title: "Review acme/app#405: batch the delivery log writes",
+      description: "Review request from Marco Rossi.",
+      priority: 0,
+      column: "in_review",
+      source: "review",
+      updatedAt: iso(70),
+      reviewPr: {
+        repo: "acme/app",
+        number: 405,
+        url: "https://github.com/acme/app/pull/405",
+        head: "batch-log-writes",
+        base: "main",
+      },
+      statusReason:
+        "Review verdict: request changes, the batch size is not bounded",
     },
-    linear("APP-101", "APP-101", "Per-tenant webhook dashboards", "parked", 2000, "backlog", { priority: 4 }),
-    linear("APP-099", "APP-099", "Sign webhook payloads with HMAC SHA-256", "done", 3000, "done", {}),
+    linear(
+      "APP-101",
+      "APP-101",
+      "Per-tenant webhook dashboards",
+      "parked",
+      2000,
+      "backlog",
+      { priority: 4 },
+    ),
+    linear(
+      "APP-099",
+      "APP-099",
+      "Sign webhook payloads with HMAC SHA-256",
+      "done",
+      3000,
+      "done",
+      {},
+    ),
     withSessions(
-      linear("APP-104", "APP-104", "Rotate the signing key without downtime", "done", 400, "done", {}),
-      [session("APP-104", 1, 400, { prs: [pr(398, "Rotate the signing key without downtime", "merged", "pass")] })],
+      linear(
+        "APP-104",
+        "APP-104",
+        "Rotate the signing key without downtime",
+        "done",
+        400,
+        "done",
+        {},
+      ),
+      [
+        session("APP-104", 1, 400, {
+          prs: [
+            pr(
+              398,
+              "Rotate the signing key without downtime",
+              "merged",
+              "pass",
+            ),
+          ],
+        }),
+      ],
       { sessionLost: true },
     ),
   ];
-  const insertCard = db.prepare("INSERT OR REPLACE INTO cards (id, data) VALUES (?, ?)");
+  const insertCard = db.prepare(
+    "INSERT OR REPLACE INTO cards (id, data) VALUES (?, ?)",
+  );
   for (const c of cards) insertCard.run(c.id, JSON.stringify(c));
-  const item = (id, source, type, title, minutesAgo, meta, state = "unread") => ({
-    id, source, type, title, snippet: `${title}.`, url: `https://example.com/${encodeURIComponent(id)}`,
-    createdAt: iso(minutesAgo), priority: 50, state, meta,
+  const item = (
+    id,
+    source,
+    type,
+    title,
+    minutesAgo,
+    meta,
+    state = "unread",
+  ) => ({
+    id,
+    source,
+    type,
+    title,
+    snippet: `${title}.`,
+    url: `https://example.com/${encodeURIComponent(id)}`,
+    createdAt: iso(minutesAgo),
+    priority: 50,
+    state,
+    meta,
   });
   const items = [
-    item("github:acme/app#405", "github", "pr_review", "Batch the delivery log writes", 70, {
-      repo: "acme/app", number: "405", author: "marco-rossi", draft: "false", category: "review",
-    }),
-    item("github:acme/app#412", "github", "pr_authored", "Add signed retries to webhook delivery", 3, {
-      repo: "acme/app", number: "412", author: "ana-lima", draft: "true", category: "authored",
-    }),
-    item("sentry:1", "sentry", "error", "TypeError: Cannot read properties of undefined (reading 'secret')", 25, {
-      org: "acme", project: "api", level: "error", count: "38", userCount: "6", culprit: "webhooks/sign.ts in signPayload", shortId: "API-3F", category: "unresolved",
-    }),
-    item("slack:C1:1", "slack", "mention", "Marco in #webhooks: is the retry cap 3 or 5?", 9, {
-      channel: "C1", channelName: "webhooks", author: "Marco Rossi", authorId: "U1", ts: "1", conversation: "channel",
-    }),
-    item("slack:D1:2", "slack", "dm", "Priya: can you look at the 503 spike after lunch", 140, {
-      channel: "D1", channelName: "Priya Shah", author: "Priya Shah", authorId: "U2", ts: "2", conversation: "dm",
-    }, "read"),
+    item(
+      "github:acme/app#405",
+      "github",
+      "pr_review",
+      "Batch the delivery log writes",
+      70,
+      {
+        repo: "acme/app",
+        number: "405",
+        author: "marco-rossi",
+        draft: "false",
+        category: "review",
+      },
+    ),
+    item(
+      "github:acme/app#412",
+      "github",
+      "pr_authored",
+      "Add signed retries to webhook delivery",
+      3,
+      {
+        repo: "acme/app",
+        number: "412",
+        author: "ana-lima",
+        draft: "true",
+        category: "authored",
+      },
+    ),
+    item(
+      "sentry:1",
+      "sentry",
+      "error",
+      "TypeError: Cannot read properties of undefined (reading 'secret')",
+      25,
+      {
+        org: "acme",
+        project: "api",
+        level: "error",
+        count: "38",
+        userCount: "6",
+        culprit: "webhooks/sign.ts in signPayload",
+        shortId: "API-3F",
+        category: "unresolved",
+      },
+    ),
+    item(
+      "slack:C1:1",
+      "slack",
+      "mention",
+      "Marco in #webhooks: is the retry cap 3 or 5?",
+      9,
+      {
+        channel: "C1",
+        channelName: "webhooks",
+        author: "Marco Rossi",
+        authorId: "U1",
+        ts: "1",
+        conversation: "channel",
+      },
+    ),
+    item(
+      "slack:D1:2",
+      "slack",
+      "dm",
+      "Priya: can you look at the 503 spike after lunch",
+      140,
+      {
+        channel: "D1",
+        channelName: "Priya Shah",
+        author: "Priya Shah",
+        authorId: "U2",
+        ts: "2",
+        conversation: "dm",
+      },
+      "read",
+    ),
   ];
-  const insertItem = db.prepare("INSERT OR REPLACE INTO items (id, source, state, data) VALUES (?, ?, ?, ?)");
-  for (const i of items) insertItem.run(i.id, i.source, i.state, JSON.stringify(i));
+  const insertItem = db.prepare(
+    "INSERT OR REPLACE INTO items (id, source, state, data) VALUES (?, ?, ?, ?)",
+  );
+  for (const i of items)
+    insertItem.run(i.id, i.source, i.state, JSON.stringify(i));
   writeMeta(db, { groupTicketCounter: 1 });
   seedOrchestrated(db);
   db.close();
@@ -664,21 +988,47 @@ function seedLocalRows() {
 /** Start one detached tmux session on the sandbox's private tmux server. */
 function tmuxSession(name, lines) {
   const script = join(dir, "bin", `${name}.sh`);
-  writeFileSync(script, `#!/bin/sh\nprintf '%s\\n' ${lines.map((l) => `'${l.replace(/'/g, "")}'`).join(" ")}\nexec sleep 86400\n`);
+  writeFileSync(
+    script,
+    `#!/bin/sh\nprintf '%s\\n' ${lines.map((l) => `'${l.replace(/'/g, "")}'`).join(" ")}\nexec sleep 86400\n`,
+  );
   chmodSync(script, 0o755);
-  execFileSync("tmux", ["-L", TMUX_SOCKET, "new-session", "-d", "-s", name, "-x", "160", "-y", "48", script]);
+  execFileSync("tmux", [
+    "-L",
+    TMUX_SOCKET,
+    "new-session",
+    "-d",
+    "-s",
+    name,
+    "-x",
+    "160",
+    "-y",
+    "48",
+    script,
+  ]);
 }
 
 await assertPortFree();
-for (const sub of ["home", "bin", "workspaces", "repos/app"]) mkdirSync(join(dir, sub), { recursive: true });
-writeFileSync(join(dir, "bin", "claude"), '#!/bin/sh\nDASH=-\nif [ "${1:-}" = "-${DASH}version" ]; then echo "1.0.0 (stub)"; exit 0; fi\necho "stub claude"; exec sleep 86400\n');
+for (const sub of ["home", "bin", "workspaces", "repos/app"])
+  mkdirSync(join(dir, sub), { recursive: true });
+writeFileSync(
+  join(dir, "bin", "claude"),
+  '#!/bin/sh\nDASH=-\nif [ "${1:-}" = "-${DASH}version" ]; then echo "1.0.0 (stub)"; exit 0; fi\necho "stub claude"; exec sleep 86400\n',
+);
 chmodSync(join(dir, "bin", "claude"), 0o755);
 writeFileSync(
   join(dir, "config.json"),
-  JSON.stringify({
-    port, workspaceRoot: join(dir, "workspaces"), updateCheck: false, onboardingDone: true,
-    sources: { slack: { enabled: true, mode: "token", channels: [] } },
-  }, null, 2) + "\n",
+  JSON.stringify(
+    {
+      port,
+      workspaceRoot: join(dir, "workspaces"),
+      updateCheck: false,
+      onboardingDone: true,
+      sources: { slack: { enabled: true, mode: "token", channels: [] } },
+    },
+    null,
+    2,
+  ) + "\n",
   { mode: 0o600 },
 );
 const warm = boot("ignore");
@@ -700,7 +1050,8 @@ const server = boot("inherit");
 writeFileSync(join(dir, "sandbox.pid"), String(process.pid));
 const stop = (signal) => {
   server.kill(signal);
-  try { execFileSync("tmux", ["-L", TMUX_SOCKET, "kill-server"]); } catch {}
+  spawnSync("tmux", ["-L", TMUX_SOCKET, "kill-server"]);
 };
-for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => stop(signal));
+for (const signal of ["SIGTERM", "SIGINT"])
+  process.on(signal, () => stop(signal));
 server.once("exit", (code) => process.exit(code ?? 0));

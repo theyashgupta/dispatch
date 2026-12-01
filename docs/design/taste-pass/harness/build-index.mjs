@@ -10,7 +10,8 @@ const root = join(import.meta.dirname, "..");
 const proposals = readFileSync(join(root, "proposals.md"), "utf8");
 const direction = readFileSync(join(root, "direction.md"), "utf8");
 
-const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const esc = (s) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 /** Turn the inline markdown of one line into HTML: code, bold, links. */
 const inline = (s) =>
   esc(s)
@@ -18,36 +19,81 @@ const inline = (s) =>
     .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
 
-const lines = direction.split("\n").filter((l) => /^- \*\*(Product|Character|World|Moments|Signature)\.\*\*/.test(l));
-const directionHtml = lines.map((l) => `<li>${inline(l.slice(2))}</li>`).join("\n");
+const lines = direction
+  .split("\n")
+  .filter((l) =>
+    /^- \*\*(Product|Character|World|Moments|Signature)\.\*\*/.test(l),
+  );
+const directionHtml = lines
+  .map((l) => `<li>${inline(l.slice(2))}</li>`)
+  .join("\n");
 
 const sections = [];
 let current = null;
 for (const line of proposals.split("\n")) {
   const head = line.match(/^## (.+)$/);
   if (head) {
-    const pages = [...head[1].matchAll(/`mockups\/([a-z-]+)\.html`/g)].map((m) => m[1]);
-    current = { title: head[1].replace(/\s*\(mockups?:.*\)$/, ""), pages, items: [] };
+    const pages = [...head[1].matchAll(/`mockups\/([a-z-]+)\.html`/g)].map(
+      (m) => m[1],
+    );
+    current = {
+      title: head[1].replace(/\s*\(mockups?:.*\)$/, ""),
+      pages,
+      items: [],
+    };
     sections.push(current);
     continue;
   }
   const item = line.match(/^- \*\*(P-\d+) ([^*]+)\*\*\s?(.*)$/);
   if (item && current) {
-    current.items.push({ id: item[1], title: item[2].replace(/\.$/, ""), text: item[3], options: [] });
+    current.items.push({
+      id: item[1],
+      title: item[2].replace(/\.$/, ""),
+      text: item[3],
+      options: [],
+    });
     continue;
   }
-  const opt = line.match(/^  - ([A-C]): (.*)$/);
-  if (opt && current?.items.length) current.items.at(-1).options.push({ key: opt[1], text: opt[2] });
+  const opt = line.match(/^ {2}- ([A-C]): (.*)$/);
+  if (opt && current?.items.length)
+    current.items.at(-1).options.push({ key: opt[1], text: opt[2] });
 }
 
 const pageNames = {
-  panel: "Ticket panel", card: "Board card and member row", board: "Board", sidebar: "Sidebar and shell",
-  inbox: "Inbox", today: "Today", tickets: "Tickets", accounts: "Accounts and usage",
-  settings: "Settings and board settings", "command-centre": "Orchestrator command centre",
-  dashboard: "Dashboard", buttons: "Every button, before and after", small: "Slack, empty sources, workspaces",
+  panel: "Ticket panel",
+  card: "Board card and member row",
+  board: "Board",
+  sidebar: "Sidebar and shell",
+  inbox: "Inbox",
+  today: "Today",
+  tickets: "Tickets",
+  accounts: "Accounts and usage",
+  settings: "Settings and board settings",
+  "command-centre": "Orchestrator command centre",
+  dashboard: "Dashboard",
+  buttons: "Every button, before and after",
+  small: "Slack, empty sources, workspaces",
 };
-const existing = new Set(readdirSync(join(root, "mockups")).filter((f) => f.endsWith(".html")).map((f) => f.slice(0, -5)));
-const order = ["panel", "card", "board", "buttons", "sidebar", "inbox", "today", "tickets", "accounts", "settings", "command-centre", "dashboard", "small"];
+const existing = new Set(
+  readdirSync(join(root, "mockups"))
+    .filter((f) => f.endsWith(".html"))
+    .map((f) => f.slice(0, -5)),
+);
+const order = [
+  "panel",
+  "card",
+  "board",
+  "buttons",
+  "sidebar",
+  "inbox",
+  "today",
+  "tickets",
+  "accounts",
+  "settings",
+  "command-centre",
+  "dashboard",
+  "small",
+];
 const mockupList = order
   .filter((p) => existing.has(p))
   .map((p) => `<li><a href="mockups/${p}.html">${pageNames[p]}</a></li>`)
@@ -57,7 +103,10 @@ const count = sections.reduce((n, s) => n + s.items.length, 0);
 const sectionHtml = sections
   .filter((s) => s.items.length)
   .map((s) => {
-    const links = s.pages.filter((p) => existing.has(p)).map((p) => `<a href="mockups/${p}.html">${pageNames[p]}</a>`).join(", ");
+    const links = s.pages
+      .filter((p) => existing.has(p))
+      .map((p) => `<a href="mockups/${p}.html">${pageNames[p]}</a>`)
+      .join(", ");
     const items = s.items
       .map((it) => {
         const opts = it.options.length

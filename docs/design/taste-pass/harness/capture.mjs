@@ -13,9 +13,25 @@ const base = `http://127.0.0.1:${port}`;
 mkdirSync(out, { recursive: true });
 
 const PAGES = [
-  "today", "inbox", "ask", "board", "dashboard", "tickets", "pull-requests", "errors",
-  "meetings", "calendar", "slack", "accounts", "playbooks", "vault", "archive",
-  "workspaces", "flow", "settings", "orchestrator",
+  "today",
+  "inbox",
+  "ask",
+  "board",
+  "dashboard",
+  "tickets",
+  "pull-requests",
+  "errors",
+  "meetings",
+  "calendar",
+  "slack",
+  "accounts",
+  "playbooks",
+  "vault",
+  "archive",
+  "workspaces",
+  "flow",
+  "settings",
+  "orchestrator",
 ];
 const shots = [
   ...PAGES.map((p) => ({ name: `route-${p}`, hash: `/${p}` })),
@@ -46,7 +62,12 @@ const shots = [
     ["APP-104", "done, awaiting cleanup"],
     ["APP-099", "done"],
   ].map(([id]) => ({ name: `panel-${id}`, hash: "/boards/LOCAL", card: id })),
-  { name: "panel-APP-118-details", hash: "/boards/LOCAL", card: "APP-118", click: "Details" },
+  {
+    name: "panel-APP-118-details",
+    hash: "/boards/LOCAL",
+    card: "APP-118",
+    click: "Details",
+  },
   { name: "panel-GROUP-21-orc", hash: "/boards/ORC", card: "GROUP-21" },
   { name: "panel-GROUP-22-orc", hash: "/boards/ORC", card: "GROUP-22" },
 ].filter((s) => !filter || s.name.includes(filter));
@@ -62,19 +83,33 @@ for (const theme of ["dark", "light"]) {
       timezoneId: "UTC",
       locale: "en-US",
     });
-    await context.addInitScript((value) => localStorage.setItem("dsp.theme", value), theme);
+    await context.addInitScript(
+      (value) => localStorage.setItem("dsp.theme", value),
+      theme,
+    );
     const page = await context.newPage();
     for (const s of shots) {
       const query = s.card ? `?card=${s.card}` : "";
       try {
-        await page.goto(`${base}/${query}#${s.hash}`, { waitUntil: "domcontentloaded" });
+        await page.goto(`${base}/${query}#${s.hash}`, {
+          waitUntil: "domcontentloaded",
+        });
         await page.waitForTimeout(1800);
-        if (s.hover) await page.getByText(s.hover, { exact: true }).first().hover();
-        if (s.click) await page.getByRole("button", { name: s.click, exact: true }).last().click({ force: true });
+        if (s.hover)
+          await page.getByText(s.hover, { exact: true }).first().hover();
+        if (s.click)
+          await page
+            .getByRole("button", { name: s.click, exact: true })
+            .last()
+            .click({ force: true });
         if (s.hover || s.click) await page.waitForTimeout(600);
-        await page.screenshot({ path: join(out, `${s.name}.${theme}-${width}.png`) });
+        await page.screenshot({
+          path: join(out, `${s.name}.${theme}-${width}.png`),
+        });
       } catch (err) {
-        console.error(`FAIL ${s.name} ${theme} ${width}: ${err.message.split("\n")[0]}`);
+        console.error(
+          `FAIL ${s.name} ${theme} ${width}: ${err.message.split("\n")[0]}`,
+        );
       }
     }
     await context.close();
