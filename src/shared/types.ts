@@ -110,10 +110,10 @@ export type ProbeFailureCategory =
 
 /**
  * A probe's "could not check" state for one signal. NON-SECRET: rides `snapshot()` UNREDACTED
- * exactly like `prs`/`hookRoutedAt` — the only thing that ever crosses the wire is
+ * exactly like `prs`/`hookRoutedAt`; the only thing that ever crosses the wire is
  * `category`, itself a closed `ProbeFailureCategory` enum, never the raw `gh` stderr
  * the log-once latch in `adapters/gh.ts` already keeps content-free (T-04-04). Absence of this
- * field means the corresponding signal (`prs`) is trustworthy as-is — either it has
+ * field means the corresponding signal (`prs`) is trustworthy as-is: either it has
  * data or the last check confirmed it genuinely empty.
  * @remarks T-76-01 (Information Disclosure): `category` is typed as the fixed
  * `ProbeFailureCategory` union so no free-form failure text can ever be assigned to it.
@@ -347,7 +347,7 @@ export interface Card {
    * How many session records this card owns. NON-SECRET: rides `snapshot()`/`redactCard`
    * UNREDACTED, same policy class as `hookRoutedAt`/`claudeSessionId`/`prs` (an integer count
    * carries no credential and no pane content). ABSENT (never `1`) when the card owns zero or one
-   * session record — the existing "absent means nothing to report" idiom `prs?` already
+   * session record, the existing "absent means nothing to report" idiom `prs?` already
    * use, so a single-session card's rendered chip stays byte-identical to v2.9. An integer of 2 or
    * more otherwise. Counts every session record the card owns INCLUDING one whose session has been
    * marked lost — `markSessionLost` clears a record's fields in place and never deletes it (cleanup

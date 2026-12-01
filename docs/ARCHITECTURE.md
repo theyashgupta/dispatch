@@ -1323,7 +1323,7 @@ child's branch being cut from the parent's branch rather than from the repo's co
 - NOT INHERITED — **uncommitted work in the parent's worktree.** This is the honest boundary of
   "starting with the context that makes it useful," and it is stated plainly here rather than left
   to be discovered.
-- NOT INHERITED — `prs` and `prsUnknown`. The child probes its own
+- NOT INHERITED: `prs` and `prsUnknown`. The child probes its own
   branch and discovers fresh; copying them would assert a PR the child's branch does not have,
   exactly the failure `ARTIFACT-01` exists to kill.
 - NOT INHERITED — `hookToken` and `claudeSessionId`. Fresh per session, non-negotiable: they are the
@@ -1871,7 +1871,7 @@ orchestrator (`resume_session`, which also runs the `resume_loop` cap check) res
 
 **Bounded consecutive probe-failure ceiling — 3 consecutive detection-tool failures (`RESIL-02`).**
 The same shape as `RESIL-01`, applied to the artifact-detection probes (`adapters/artifact-detect.ts`):
-a per-session counter increments ONLY on a genuine detection-tool failure — an `{ ok: false }` result
+a per-session counter increments ONLY on a genuine detection-tool failure, an `{ ok: false }` result
 from `listPrsForBranch` for the PR probe. The unknown status (`prsUnknown`) is set on the FIRST
 failure so a silent tooling failure is visible immediately; the underlying data (`prs`)
 is left alone below the ceiling — the existing `null`-vs-`[]` staleness contract stays intact for a
@@ -4807,7 +4807,7 @@ land on the `Session` record itself: `prs`/`prsUnknown` are unfenced
 Chokepoint](#session-projection-chokepoint)), gated-mirrored onto the identically-named `Card` field
 ONLY when the resolved session is the card's currently ACTIVE one, following the same
 resolve-inside-the-queue, mirror-on-match shape `Card.branch` now uses.
-**Why this matters, stated explicitly:** the alternative — an
+**Why this matters, stated explicitly:** the alternative, an
 active-session-only probe, which is what the pre-Phase-94 `probedCards()` effectively was — makes
 "no PRs" for a card's non-active sibling mean "never probed," not "confirmed none." That is the
 `could not check reads as a confirmed negative` defect class v2.8 existed to kill, reopened here for

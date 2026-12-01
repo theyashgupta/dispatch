@@ -447,11 +447,7 @@ export function CardView({
       {isGroup && expanded && (
         <div className="mt-(--space-xs) border-t border-border pt-(--space-xs)">
           {(members ?? []).map((member) => (
-            <MemberRow
-              key={member.id}
-              member={member}
-              actionable={true}
-            />
+            <MemberRow key={member.id} member={member} actionable={true} />
           ))}
         </div>
       )}
