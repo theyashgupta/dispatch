@@ -26,7 +26,7 @@ export function PanelEmptyState() {
 
 export function PanelRow({ children }: { children: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-(--space-sm) border-b border-border py-(--space-sm) pr-(--space-lg) pl-(--space-xl)">
+    <div className="flex items-center justify-between gap-(--space-sm) border-b border-border px-(--space-lg) py-(--space-sm)">
       {children}
     </div>
   );
@@ -70,6 +70,7 @@ export function PanelAccountRow({
           <SessionRestartButton
             pending={pending === "restart"}
             disabled={busy}
+            size="sm"
             onRestart={onRestart}
           />
         </>
@@ -79,6 +80,7 @@ export function PanelAccountRow({
           action={continueAction}
           pending={pending === "continue"}
           disabled={busy}
+          size="sm"
           onContinue={onContinue}
         />
       )}
@@ -101,7 +103,7 @@ export function PanelBody({ children }: { children: ReactNode }) {
 
 export function PanelLoading() {
   return (
-    <div className="p-(--space-xl) text-base text-muted-foreground">
+    <div className="px-(--space-lg) py-(--space-xl) text-base text-muted-foreground">
       Loading ticket…
     </div>
   );

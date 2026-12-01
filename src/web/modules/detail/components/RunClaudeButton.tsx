@@ -14,8 +14,7 @@ export function RunClaudeButton({ card, onRunClaude }: RunClaudeButtonProps) {
     <span title={blocked ?? undefined} className="flex">
       <Button
         variant="secondary"
-        size="md"
-        className="h-auto min-h-8 shrink whitespace-normal"
+        size="sm"
         disabled={blocked !== null}
         aria-label={blocked ? `Run Claude. ${blocked}` : undefined}
         onClick={() => onRunClaude(card.id)}

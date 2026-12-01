@@ -5,6 +5,7 @@ interface SessionContinueButtonProps {
   action: ContinueAction;
   pending: boolean;
   disabled?: boolean;
+  size?: "sm" | "md";
   onContinue: () => void;
 }
 
@@ -12,12 +13,14 @@ export function SessionContinueButton({
   action,
   pending,
   disabled,
+  size,
   onContinue,
 }: SessionContinueButtonProps) {
   return (
     <span className="flex flex-wrap items-center gap-2">
       <LoadingButton
         variant="secondary"
+        size={size}
         loading={pending}
         disabled={disabled}
         onClick={onContinue}

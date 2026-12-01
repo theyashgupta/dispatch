@@ -10,12 +10,14 @@ interface MemberRowProps {
   member: Card;
   dense?: boolean;
   actionable: boolean;
+  showSource?: boolean;
 }
 
 export function MemberRow({
   member,
   dense = true,
   actionable,
+  showSource = true,
 }: MemberRowProps) {
   return (
     <Item size="sm" className="gap-1 rounded-none border-0 px-0 py-1">
@@ -30,7 +32,7 @@ export function MemberRow({
       >
         {member.title}
       </span>
-      <SourceBadge source={member.source ?? "linear"} />
+      {showSource && <SourceBadge source={member.source ?? "linear"} />}
       {actionable && member.source === "linear" && isWebUrl(member.url) && (
         <Button
           variant="ghost"

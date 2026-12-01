@@ -28,7 +28,7 @@ export function StartAnotherSessionButton({
     <span title={blocked ?? undefined} className="flex">
       <Button
         variant="secondary"
-        size="md"
+        size={narrowPanel ? "icon-sm" : "sm"}
         disabled={inFlight || blocked !== null}
         onClick={() => onStartRequest?.({ cardId: card.id, newSession: true })}
         aria-label={blocked ? `Start another session. ${blocked}` : reason}

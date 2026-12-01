@@ -1,13 +1,11 @@
 import { useState } from "react";
-import { ExternalLink, Send, UserPlus } from "lucide-react";
+import { Send, UserPlus } from "lucide-react";
 import type {
   Card as CardModel,
   LinearComment,
   LinearWorkflow,
 } from "../../../../shared/types.js";
-import { isWebUrl } from "../../../../shared/web-url.js";
 import { formatAge, nowMs } from "../../../../shared/format-age.js";
-import { GroupCollapsible } from "@/components/GroupCollapsible";
 import { Markdown } from "@/components/markdown/Markdown";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,6 +18,8 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { moveErrorCopy } from "@/modules/detail/domain/move-error-copy";
 import { PanelAlert } from "./PanelNotice";
+import { PanelDisclosure } from "./PanelDisclosure";
+import { PanelSectionHeading } from "./PanelSectionHeading";
 
 type LinearResult =
   | { ok: true }
@@ -97,10 +97,35 @@ export function LinearSection({
 
   return (
     <div className="flex min-w-0 flex-col gap-(--space-sm)">
+      <PanelSectionHeading>Linear</PanelSectionHeading>
       {card.linearError != null && (
         <PanelAlert icon>{card.linearError}</PanelAlert>
       )}
-      <div className="flex min-w-0 flex-col gap-(--space-sm) rounded-md border border-border bg-(--surface-column) p-(--space-sm)">
+      {count > 0 && (
+        <PanelDisclosure
+          label="Comments"
+          count={count}
+          defaultOpen={count <= 2}
+        >
+          {comments.map((comment) => (
+            <div
+              key={comment.id}
+              className="flex min-w-0 flex-col gap-(--space-xs) py-(--space-xs) wrap-anywhere"
+            >
+              <div className="flex items-baseline gap-(--space-xs) text-sm">
+                <span className="font-semibold text-foreground">
+                  {comment.author}
+                </span>
+                <span className="text-muted-foreground">
+                  {formatAge(comment.createdAt, nowMs())}
+                </span>
+              </div>
+              <Markdown source={comment.body} />
+            </div>
+          ))}
+        </PanelDisclosure>
+      )}
+      <div className="flex min-w-0 flex-col gap-(--space-sm)">
         <div className="flex min-w-0 flex-wrap gap-(--space-xs)">
           {teamStates.length > 0 && (
             <Select
@@ -141,14 +166,6 @@ export function LinearSection({
               Assign to me
             </Button>
           )}
-          {isWebUrl(card.url) && (
-            <Button asChild variant="secondary" size="md">
-              <a href={card.url} target="_blank" rel="noopener noreferrer">
-                <ExternalLink aria-hidden="true" />
-                Open in Linear
-              </a>
-            </Button>
-          )}
         </div>
         {assignError != null && <PanelAlert icon>{assignError}</PanelAlert>}
         {moveError != null && <PanelAlert icon>{moveError}</PanelAlert>}
@@ -175,30 +192,6 @@ export function LinearSection({
         </div>
         {postError != null && <PanelAlert icon>{postError}</PanelAlert>}
       </div>
-      {count > 0 && (
-        <GroupCollapsible
-          label="Comments"
-          count={count}
-          defaultOpen={count <= 2}
-        >
-          {comments.map((comment) => (
-            <div
-              key={comment.id}
-              className="flex min-w-0 flex-col gap-(--space-xs) py-(--space-xs) wrap-anywhere"
-            >
-              <div className="flex items-baseline gap-(--space-xs) text-sm">
-                <span className="font-semibold text-foreground">
-                  {comment.author}
-                </span>
-                <span className="text-muted-foreground">
-                  {formatAge(comment.createdAt, nowMs())}
-                </span>
-              </div>
-              <Markdown source={comment.body} />
-            </div>
-          ))}
-        </GroupCollapsible>
-      )}
     </div>
   );
 }

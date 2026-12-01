@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, Circle, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PanelSectionHeading } from "./PanelSectionHeading";
 import {
   Command,
   CommandEmpty,
@@ -39,12 +40,50 @@ export function BlockedByField({
   const [picking, setPicking] = useState(false);
   return (
     <div className="flex flex-col gap-(--space-xs)">
-      <span className="text-sm leading-(--line-label) font-medium text-muted-foreground">
-        Blocked by
-      </span>
-      {blockers.length === 0 && (
-        <span className="text-sm text-muted-foreground">No blockers</span>
-      )}
+      <div className="flex min-h-7 items-center justify-between gap-(--space-sm)">
+        <PanelSectionHeading>Blocked by</PanelSectionHeading>
+        <Popover open={picking} onOpenChange={setPicking}>
+          <PopoverTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={pending}
+              aria-label="Add blocker"
+            >
+              <Plus aria-hidden="true" />
+              Add
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-72 p-0">
+            <Command>
+              <CommandInput
+                aria-label="Search cards"
+                placeholder="Search by identifier or title"
+              />
+              <CommandList>
+                <CommandEmpty>No cards found</CommandEmpty>
+                <CommandGroup>
+                  {options.map((option) => (
+                    <CommandItem
+                      key={option.id}
+                      value={`${option.identifier} ${option.title}`}
+                      onSelect={() => {
+                        setPicking(false);
+                        onAdd(option.id);
+                      }}
+                    >
+                      <span className="font-mono text-xs font-semibold whitespace-nowrap text-muted-foreground">
+                        {option.identifier}
+                      </span>
+                      <span className="min-w-0 truncate">{option.title}</span>
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              </CommandList>
+            </Command>
+          </PopoverContent>
+        </Popover>
+      </div>
       {blockers.map((blocker) => (
         <div
           key={blocker.id}
@@ -70,6 +109,7 @@ export function BlockedByField({
           <Button
             variant="ghost"
             size="icon-sm"
+            className="text-muted-foreground"
             disabled={pending}
             aria-label={`Remove blocker ${blocker.identifier}`}
             onClick={() => onRemove(blocker.id)}
@@ -78,47 +118,6 @@ export function BlockedByField({
           </Button>
         </div>
       ))}
-      <Popover open={picking} onOpenChange={setPicking}>
-        <PopoverTrigger asChild>
-          <Button
-            variant="secondary"
-            size="md"
-            className="self-start"
-            disabled={pending}
-          >
-            <Plus aria-hidden="true" />
-            Add blocker
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-72 p-0">
-          <Command>
-            <CommandInput
-              aria-label="Search cards"
-              placeholder="Search by identifier or title"
-            />
-            <CommandList>
-              <CommandEmpty>No cards found</CommandEmpty>
-              <CommandGroup>
-                {options.map((option) => (
-                  <CommandItem
-                    key={option.id}
-                    value={`${option.identifier} ${option.title}`}
-                    onSelect={() => {
-                      setPicking(false);
-                      onAdd(option.id);
-                    }}
-                  >
-                    <span className="font-mono text-xs font-semibold whitespace-nowrap text-muted-foreground">
-                      {option.identifier}
-                    </span>
-                    <span className="min-w-0 truncate">{option.title}</span>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            </CommandList>
-          </Command>
-        </PopoverContent>
-      </Popover>
       {error != null && (
         <div role="alert" className="text-sm text-destructive-text">
           {error}

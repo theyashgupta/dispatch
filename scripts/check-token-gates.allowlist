@@ -171,7 +171,6 @@ src/web/modules/dashboard/views/DashboardView.tsx	grid-rows-[repeat(7,auto)_1fr]
 src/web/modules/detail/components/LinearSection.tsx	[field-sizing:fixed]	CSS property with no Tailwind utility
 src/web/modules/detail/components/PanelFrame.tsx	flex-[0_1_auto]	flex shorthand
 src/web/modules/detail/components/PanelFrame.tsx	max-h-[40%]	viewport or container relative size
-src/web/modules/detail/components/PanelHeader.tsx	flex-[0_1_auto]	flex shorthand
 src/web/modules/detail/components/PanelNotice.tsx	[word-break:break-word]	CSS property with no Tailwind utility
 src/web/modules/detail/components/PanelNotice.tsx	grid-cols-[--spacing(3)_1fr]	grid track template
 src/web/modules/detail/components/PrList.tsx	size-[5px]	one-off pixel geometry without a token step

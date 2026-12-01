@@ -12,7 +12,7 @@ interface TerminalRegionProps {
 export function TerminalRegion({ card, onReconnect }: TerminalRegionProps) {
   const c = card;
   return (
-    <div className="mx-(--space-xl) my-(--space-sm) flex min-h-60 flex-auto flex-col">
+    <div className="mx-(--space-lg) my-(--space-sm) flex min-h-60 flex-auto flex-col">
       <div className="flex min-h-0 flex-auto flex-col overflow-hidden rounded-md border border-border bg-background">
         {c.terminalError != null ? (
           <div className="scroll-stable-y flex min-h-0 flex-auto flex-col gap-(--space-lg) overflow-y-auto p-(--space-xl)">
