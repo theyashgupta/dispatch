@@ -1,13 +1,11 @@
 import { isInboxDismissed } from "../../../../shared/inbox-count.js";
 import { COLUMNS } from "../../../../shared/types.js";
 import type { Card, Column as ColumnId } from "../../../../shared/types.js";
-import {
-  COLUMN_ACCENT,
-  COLUMN_LABELS,
-} from "@/components/badges/column-accent";
+import { COLUMN_ACCENT } from "@/components/badges/column-accent";
 import { Badge } from "@/components/ui/badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
+import { columnLabelSentence } from "@/modules/board/domain/card-marks";
 
 interface StatusPillSwitcherProps {
   cards: Card[];
@@ -45,7 +43,7 @@ export function StatusPillSwitcher({
               role={undefined}
               aria-checked={undefined}
               aria-current={isActive ? "true" : undefined}
-              aria-label={`${COLUMN_LABELS[column]}, ${count} card${
+              aria-label={`${columnLabelSentence(column)}, ${count} card${
                 count === 1 ? "" : "s"
               }`}
               onClick={() => onSelect(column)}
@@ -53,13 +51,13 @@ export function StatusPillSwitcher({
             >
               <span
                 className={cn(
-                  "inline-flex h-8 items-center gap-(--space-xs) rounded-md border bg-(--surface-column) px-(--space-sm) text-sm font-semibold tracking-(--tracking-label) whitespace-nowrap",
+                  "inline-flex h-8 items-center gap-(--space-xs) rounded-md border bg-(--surface-column) px-(--space-sm) text-sm font-medium whitespace-nowrap",
                   isActive
                     ? "border-(--accent) text-(--accent-text)"
                     : "border-border text-muted-foreground",
                 )}
               >
-                {COLUMN_LABELS[column]}
+                {columnLabelSentence(column)}
                 <Badge
                   stateColor={COLUMN_ACCENT[column]}
                   className="h-auto rounded-sm border-0 bg-[color-mix(in_srgb,var(--badge-state)_16%,var(--surface-column))] px-(--space-xs) text-sm text-[color-mix(in_srgb,var(--badge-state)_35%,var(--text))]"

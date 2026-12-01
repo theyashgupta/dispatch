@@ -1,8 +1,8 @@
 import {
-  Activity,
   Check,
   ChevronDown,
   ChevronRight,
+  Layers,
   Play,
   RotateCw,
   TriangleAlert,
@@ -26,7 +26,7 @@ import {
   PR_CHIP_CAP,
 } from "@/components/badges/PrOverflowChip";
 import { SourceBadge } from "@/components/badges/SourceBadge";
-import { TeamCycleText } from "@/components/badges/TeamCycleText";
+import { SessionLamp } from "@/components/badges/SessionLamp";
 import { PRIORITY_DOT } from "@/components/badges/priority-dot";
 import { MemberRow } from "@/components/MemberRow";
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -34,6 +34,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, cardVariants } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { linearStateMatchesColumn } from "@/modules/board/domain/card-marks";
 import { isMultiSelectable } from "@/modules/board/domain/drag-selection";
 import { showsSessionRecovery } from "@/modules/board/domain/session-recovery";
 import { BlockedByChip } from "./BlockedByChip";
@@ -61,7 +62,7 @@ interface CardViewProps {
   watchdogFired?: boolean;
   resumeFailureCopy?: string;
   blocker?: { label: string; title: string } | null;
-  onSelect?: (id: string) => void;
+  hiddenSource?: string | null;
   onMoveTo?: (cardId: string, column: ColumnId) => void;
   onRetryStart?: (card: CardModel) => void;
   onRestart?: (card: CardModel) => void;
@@ -74,6 +75,8 @@ const NOTICE_TITLE_CLASS =
   "line-clamp-none leading-(--line-label) font-semibold tracking-normal";
 const MUTED_LINE_CLASS =
   "mt-(--space-xs) truncate text-sm font-normal text-muted-foreground";
+const QUESTION_LINE_CLASS =
+  "mt-(--space-xs) line-clamp-3 text-sm font-normal wrap-break-word text-muted-foreground";
 
 interface CardNoticeProps {
   variant?: "destructive" | "muted";
@@ -115,7 +118,7 @@ export function CardView({
   watchdogFired = false,
   resumeFailureCopy,
   blocker,
-  onSelect,
+  hiddenSource = null,
   onMoveTo,
   onRetryStart,
   onRestart,
@@ -135,28 +138,21 @@ export function CardView({
     startError != null ? errorCopy(startError, card.identifier) : null;
   const sessionCountSuffix =
     card.sessionCount != null ? ` · ${card.sessionCount}` : "";
-  const sessionChipTitle = (label: string): string | undefined =>
-    card.sessionCount != null
-      ? `${label} · ${card.sessionCount} sessions`
-      : undefined;
   const sessionChip =
     card.provisioningStep != null ? (
-      <Badge tone="neutral" title={sessionChipTitle("Provisioning")}>
+      <Badge
+        tone="neutral"
+        title={
+          card.sessionCount != null
+            ? `Provisioning · ${card.sessionCount} sessions`
+            : undefined
+        }
+      >
         <RotateCw aria-hidden="true" />
         {`Provisioning${sessionCountSuffix}`}
       </Badge>
-    ) : card.sessionLost === true ? (
-      showRecovery ? (
-        <Badge tone="danger" title={sessionChipTitle("Lost")}>
-          <TriangleAlert aria-hidden="true" />
-          {`Lost${sessionCountSuffix}`}
-        </Badge>
-      ) : null
-    ) : card.tmuxSession != null ? (
-      <Badge tone="success" title={sessionChipTitle("Live")}>
-        <Activity aria-hidden="true" />
-        {`Live${sessionCountSuffix}`}
-      </Badge>
+    ) : card.sessionLost === true ? null : card.tmuxSession != null ? (
+      <SessionLamp state={card.state ?? "working"} count={card.sessionCount} />
     ) : null;
 
   const hoverOrSelected = hover || selected;
@@ -218,8 +214,8 @@ export function CardView({
         />
       )}
 
-      <div className="flex items-center justify-between gap-(--space-xs)">
-        <div className="flex min-w-0 items-center gap-(--space-xs)">
+      <div className="flex items-start justify-between gap-(--space-xs)">
+        <div className="flex shrink-0 items-center gap-(--space-xs) leading-(--line-label)">
           {priorityDot && (
             <Badge
               title={priorityDot.label}
@@ -232,8 +228,10 @@ export function CardView({
           </span>
         </div>
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-(--space-xs)">
-          <SourceBadge source={card.source ?? "linear"} />
-          <LinearStateChip card={card} />
+          {!isGroup && (card.source ?? "linear") !== hiddenSource && (
+            <SourceBadge source={card.source ?? "linear"} />
+          )}
+          {!linearStateMatchesColumn(card) && <LinearStateChip card={card} />}
           {blocker != null && (
             <BlockedByChip label={blocker.label} title={blocker.title} />
           )}
@@ -247,12 +245,20 @@ export function CardView({
             <PrOverflowChip hidden={prs.length - PR_CHIP_CAP} />
           )}
           {isGroup && (
-            <Badge tone="neutral">
-              {memberCount === 1 ? "1 ticket" : `${memberCount} tickets`}
+            <Badge
+              tone="neutral"
+              role="img"
+              aria-label={
+                memberCount === 1 ? "1 ticket" : `${memberCount} tickets`
+              }
+              title={memberCount === 1 ? "1 ticket" : `${memberCount} tickets`}
+            >
+              <Layers aria-hidden="true" />
+              {memberCount}
             </Badge>
           )}
           {showGone && <GoneBadge />}
-          {isGroup && (
+          {isGroup && memberCount > 0 && (
             <Button
               variant="ghost"
               size="icon-sm"
@@ -288,12 +294,11 @@ export function CardView({
       <div className="flex flex-nowrap items-center gap-(--space-xs)">
         {sessionChip}
         {sessionChip != null && (
-          <span className="text-sm text-muted-foreground">·</span>
+          <span className="text-xs text-muted-foreground">·</span>
         )}
-        <span className="min-w-0 truncate text-xs text-muted-foreground">
+        <span className="shrink-0 text-xs text-muted-foreground">
           {formatAge(card.updatedAt, nowMs())}
         </span>
-        <TeamCycleText card={card} />
         {isCarousel && onMoveTo && (
           <MoveToPicker
             card={card}
@@ -309,46 +314,19 @@ export function CardView({
       ) : startError != null && startErrorCopy != null ? (
         <div className="mt-(--space-xs) flex flex-col gap-(--space-xs)">
           <CardNotice icon>{startErrorCopy.heading}</CardNotice>
-          {startErrorCopy.detail != null && (
-            <div className="text-sm font-normal text-muted-foreground">
-              {startErrorCopy.detail}
-            </div>
-          )}
-
-          {startError.stderr.trim() !== "" && (
-            <div className="line-clamp-3 font-mono text-xs leading-(--line-label) font-normal wrap-break-word whitespace-pre-wrap text-muted-foreground">
-              {startError.stderr}
-            </div>
-          )}
-
-          <div className="flex items-center gap-(--space-sm)">
-            <Button
-              variant="secondary"
-              size="md"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                onRetryStart?.(card);
-              }}
-            >
-              <RotateCw aria-hidden="true" />
-              Retry
-            </Button>
-            <Button
-              variant="link"
-              className={cn(
-                "text-sm font-normal text-muted-foreground",
-                hover ? "underline" : "hover:no-underline",
-              )}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelect?.(card.id);
-              }}
-            >
-              Details
-            </Button>
-          </div>
+          <Button
+            variant="secondary"
+            size="md"
+            className="self-start"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onRetryStart?.(card);
+            }}
+          >
+            <RotateCw aria-hidden="true" />
+            Retry
+          </Button>
         </div>
       ) : card.provisioningStep != null ? (
         <div className="mt-(--space-xs) text-sm font-semibold text-muted-foreground">
@@ -369,7 +347,7 @@ export function CardView({
               )}
               {resumeFailed && <CardNotice>{resumeFailureCopy}</CardNotice>}
               <Button
-                variant="primary"
+                variant="secondary"
                 size="md"
                 disabled={resuming}
                 className="self-start"
@@ -404,7 +382,7 @@ export function CardView({
           <CardNotice icon>{card.syncError}</CardNotice>
         </div>
       ) : card.statusReason != null ? (
-        <div className={MUTED_LINE_CLASS}>{card.statusReason}</div>
+        <div className={QUESTION_LINE_CLASS}>{card.statusReason}</div>
       ) : card.startWarning != null && card.startWarning.trim() !== "" ? (
         <div className={MUTED_LINE_CLASS}>{card.startWarning}</div>
       ) : null}

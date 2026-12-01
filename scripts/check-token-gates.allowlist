@@ -121,8 +121,6 @@ src/web/modules/ask/views/AskView.tsx	[word-break:break-word]	CSS property with 
 src/web/modules/board/components/CardView.tsx	grid-cols-[--spacing(3)_1fr]	grid track template
 src/web/modules/board/components/CardView.tsx	transition-[background-color,border-color,color,box-shadow]	transition property list, no value
 src/web/modules/board/components/ColumnHeader.tsx	animate-[count-pulse_var(--motion-count-change)_var(--easing-enter)]	keyframe shorthand built from motion tokens
-src/web/modules/board/components/ColumnHeader.tsx	bg-[color-mix(in_srgb,var(--badge-state)_16%,var(--surface-column))]	tint of a signal token, pending a Badge tone or tint token
-src/web/modules/board/components/ColumnHeader.tsx	text-[color-mix(in_srgb,var(--badge-state)_35%,var(--text))]	tint of a signal token, pending a Badge tone or tint token
 src/web/modules/board/components/ColumnResizeHandle.tsx	[transition:var(--resize-handle-transition)]	CSS property with no Tailwind utility
 src/web/modules/board/components/MoveToPicker.tsx	w-[clamp(200px,60vw,260px)]	viewport or container relative size
 src/web/modules/board/components/SearchField.tsx	bg-[color-mix(in_srgb,var(--badge-state)_16%,var(--surface-column))]	tint of a signal token, pending a Badge tone or tint token

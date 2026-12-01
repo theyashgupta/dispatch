@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { Lock } from "lucide-react";
 import type { Column as ColumnId } from "../../../../shared/types.js";
-import {
-  COLUMN_ACCENT,
-  COLUMN_LABELS,
-} from "@/components/badges/column-accent";
-import { Badge } from "@/components/ui/badge";
+import { COLUMN_ACCENT } from "@/components/badges/column-accent";
 import { useCssVars } from "@/components/ui/hooks/use-css-vars";
 import { cn } from "@/lib/utils";
+import { columnLabelSentence } from "@/modules/board/domain/card-marks";
+
+const AUTOMATIC_ONLY_COPY =
+  "Agent Done is set automatically by a real agent completion signal. It is never a manual drop target";
 
 interface ColumnHeaderProps {
   column: ColumnId;
@@ -30,30 +31,31 @@ export function ColumnHeader({
   }, [count]);
 
   return (
-    <div className="sticky top-0 z-1 flex h-(--column-header-height) shrink-0 items-center gap-(--space-xs) bg-(--surface-column) text-sm font-medium tracking-(--tracking-label) text-muted-foreground select-none">
+    <div className="sticky top-0 z-1 flex h-(--column-header-height) shrink-0 items-center gap-(--space-xs) bg-(--surface-column) text-sm font-medium text-muted-foreground select-none">
       <span
         ref={accentVars}
         className="shrink-0 border-b-2 border-(--column-accent) pb-0.5 whitespace-nowrap"
       >
-        {COLUMN_LABELS[column]}
+        {columnLabelSentence(column)}
       </span>
-      <Badge
+      <span
         key={countPulse}
-        stateColor={COLUMN_ACCENT[column]}
         className={cn(
-          "h-auto rounded-sm border-0 bg-[color-mix(in_srgb,var(--badge-state)_16%,var(--surface-column))] px-(--space-xs) text-xs font-medium text-[color-mix(in_srgb,var(--badge-state)_35%,var(--text))]",
+          "font-mono text-mono font-normal",
           countPulse > 0 &&
             "animate-[count-pulse_var(--motion-count-change)_var(--easing-enter)]",
         )}
       >
         {count}
-      </Badge>
+      </span>
       {manualEntryBlocked && (
         <span
-          title="Agent Done is set automatically by a real agent completion signal. It is never a manual drop target"
-          className="min-w-0 truncate text-sm font-normal whitespace-nowrap text-muted-foreground"
+          role="img"
+          aria-label={AUTOMATIC_ONLY_COPY}
+          title={AUTOMATIC_ONLY_COPY}
+          className="inline-flex shrink-0"
         >
-          Automatic only
+          <Lock className="size-3.5" aria-hidden="true" />
         </span>
       )}
     </div>
