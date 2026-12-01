@@ -26,7 +26,7 @@ export function ManagedDefaultOffer({
           Default account. Running sessions keep running.
         </AlertDescription>
       </div>
-      <Button size="sm" onClick={onLogin} disabled={disabled}>
+      <Button variant="primary" size="md" onClick={onLogin} disabled={disabled}>
         Log in
       </Button>
     </Alert>

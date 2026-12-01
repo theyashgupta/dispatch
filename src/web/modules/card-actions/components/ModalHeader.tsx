@@ -13,9 +13,9 @@ export function ModalHeader({ onClose, children }: ModalHeaderProps) {
       {children}
       <Button
         variant="ghost"
-        size="icon-md"
+        size="icon-sm"
         aria-label="Close"
-        className="flex shrink-0 text-muted-foreground hover:text-muted-foreground"
+        className="flex shrink-0 text-muted-foreground"
         onClick={onClose}
       >
         <X aria-hidden="true" />

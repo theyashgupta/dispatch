@@ -98,8 +98,13 @@ export function CrossSessionInboundSection({
         </CardContent>
       </Card>
       <div>
-        <LoadingButton disabled={!loaded} loading={saving} onClick={onSave}>
-          {saving ? "Saving…" : "Save"}
+        <LoadingButton
+          variant="primary"
+          disabled={!loaded}
+          loading={saving}
+          onClick={onSave}
+        >
+          Save
         </LoadingButton>
       </div>
     </section>

@@ -89,11 +89,11 @@ export function TicketRow({
             <Button
               type="button"
               variant="secondary"
-              size="sm"
+              size="md"
               aria-label={iconOnly ? "Start" : undefined}
               onClick={withoutBubbling(onStart)}
             >
-              <Play aria-hidden="true" className="size-3" strokeWidth={2} />
+              <Play aria-hidden="true" strokeWidth={2} />
               {!iconOnly && "Start"}
             </Button>
           ) : null}
@@ -101,11 +101,11 @@ export function TicketRow({
             <Button
               type="button"
               variant="secondary"
-              size="sm"
+              size="md"
               aria-label={iconOnly ? "Done" : undefined}
               onClick={withoutBubbling(onDone)}
             >
-              <Check aria-hidden="true" className="size-3" strokeWidth={2} />
+              <Check aria-hidden="true" strokeWidth={2} />
               {!iconOnly && "Done"}
             </Button>
           ) : null}
@@ -113,7 +113,7 @@ export function TicketRow({
             <Button
               asChild
               variant="secondary"
-              size="sm"
+              size="md"
               aria-label={iconOnly ? "Open in Linear" : undefined}
             >
               <a
@@ -122,11 +122,7 @@ export function TicketRow({
                 rel="noopener noreferrer"
                 onClick={(event) => event.stopPropagation()}
               >
-                <ExternalLink
-                  aria-hidden="true"
-                  className="size-3"
-                  strokeWidth={2}
-                />
+                <ExternalLink aria-hidden="true" strokeWidth={2} />
                 {!iconOnly && "Open in Linear"}
               </a>
             </Button>

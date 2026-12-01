@@ -106,7 +106,7 @@ export function UpdateBanner({
               </span>
               <Button
                 variant="ghost"
-                size="icon-md"
+                size="icon-sm"
                 className="text-muted-foreground"
                 aria-label={copied ? "Copied" : "Copy update command"}
                 onClick={() => handleCopy(NPX_COMMAND)}
@@ -119,8 +119,9 @@ export function UpdateBanner({
         <div className="flex items-center gap-2">
           {status.installMode === "global" && (
             <Button
+              variant="primary"
               ref={runButtonRef}
-              size="sm"
+              size="md"
               className="font-semibold"
               disabled={pending}
               aria-busy={pending}
@@ -132,7 +133,7 @@ export function UpdateBanner({
           {!pending && (
             <Button
               variant="ghost"
-              size="icon-md"
+              size="icon-sm"
               className="text-muted-foreground"
               aria-label="Dismiss update notice"
               onClick={() => {

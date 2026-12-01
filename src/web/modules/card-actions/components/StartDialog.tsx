@@ -93,14 +93,15 @@ export function StartDialog({
       </ModalBody>
       <ModalActions>
         <Button
-          size="sm"
+          variant="primary"
+          size="md"
           className="px-4"
           disabled={!canStart}
           aria-busy={pending ? true : undefined}
           onClick={onStart}
         >
           {pending && <Spinner aria-hidden="true" />}
-          {pending ? "Starting…" : "Start"}
+          Start
         </Button>
       </ModalActions>
     </CardActionDialog>

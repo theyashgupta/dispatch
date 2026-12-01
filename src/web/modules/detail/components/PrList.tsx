@@ -41,8 +41,8 @@ function PrListRow({ pr }: { pr: PrInfo }) {
       )}
       <Button
         variant="ghost"
-        size="icon-md"
-        className="text-muted-foreground hover:text-muted-foreground"
+        size="icon-sm"
+        className="text-muted-foreground"
         aria-label={`Open PR #${pr.number} in GitHub`}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => {
@@ -51,7 +51,7 @@ function PrListRow({ pr }: { pr: PrInfo }) {
             window.open(pr.url, "_blank", "noopener,noreferrer");
         }}
       >
-        <ExternalLink className="size-3" aria-hidden="true" />
+        <ExternalLink aria-hidden="true" />
       </Button>
     </Item>
   );

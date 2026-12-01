@@ -33,13 +33,13 @@ export function SetupFooter({
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
       {step !== "finish" && (
-        <Button type="button" variant="outline" size="sm" onClick={onClose}>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>
           Skip for now
         </Button>
       )}
       <div className="ml-auto flex flex-wrap items-center gap-2">
         {step !== "welcome" && (
-          <Button type="button" variant="outline" size="sm" onClick={onBack}>
+          <Button type="button" variant="secondary" size="md" onClick={onBack}>
             Back
           </Button>
         )}
@@ -47,17 +47,18 @@ export function SetupFooter({
           <Button
             ref={skipConnectionRef}
             type="button"
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             onClick={onSkipConnection}
           >
             Skip this connection
           </Button>
         )}
         <Button
+          variant="primary"
           ref={primaryRef}
           type="button"
-          size="sm"
+          size="md"
           disabled={!canGoNext(step, linearConnected)}
           onClick={onNext}
         >

@@ -109,13 +109,12 @@ export function LinearSection({
               onValueChange={(stateId) => void handleMove(stateId)}
             >
               <SelectTrigger
-                size="sm"
                 variant="surface"
                 aria-label="Move to a Linear state"
                 className="min-w-0 px-(--space-sm) data-[placeholder]:text-foreground"
               >
                 <SelectValue
-                  placeholder={`Move to... (now: ${card.linearState?.name ?? "unknown"})`}
+                  placeholder={`Move to (now: ${card.linearState?.name ?? "unknown"})`}
                 />
               </SelectTrigger>
               <SelectContent position="popper">
@@ -133,19 +132,19 @@ export function LinearSection({
           )}
           {!assignedToMe && (
             <Button
-              variant="outline"
-              size="sm"
+              variant="secondary"
+              size="md"
               disabled={assigning}
               onClick={() => void handleAssign()}
             >
-              <UserPlus className="size-3" aria-hidden="true" />
+              <UserPlus aria-hidden="true" />
               Assign to me
             </Button>
           )}
           {isWebUrl(card.url) && (
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="secondary" size="md">
               <a href={card.url} target="_blank" rel="noopener noreferrer">
-                <ExternalLink className="size-3" aria-hidden="true" />
+                <ExternalLink aria-hidden="true" />
                 Open in Linear
               </a>
             </Button>
@@ -160,18 +159,18 @@ export function LinearSection({
             rows={rows}
             onChange={(e) => setDraft(e.target.value)}
             aria-label="Add a comment"
-            placeholder="Add a comment (markdown)..."
+            placeholder="Comment"
             className="[field-sizing:fixed] min-h-0 min-w-0 flex-auto resize-none p-(--space-sm) font-sans text-base leading-(--line-body) text-foreground shadow-none md:text-base"
           />
           <Button
             variant="ghost"
-            size="icon-md"
-            className="text-muted-foreground hover:text-muted-foreground"
+            size="icon-sm"
+            className="text-muted-foreground"
             aria-label="Send comment"
             disabled={posting || draft.trim() === ""}
             onClick={() => void handleSend()}
           >
-            <Send className="size-3.5" aria-hidden="true" />
+            <Send aria-hidden="true" />
           </Button>
         </div>
         {postError != null && <PanelAlert icon>{postError}</PanelAlert>}

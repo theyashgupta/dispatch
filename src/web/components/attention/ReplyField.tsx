@@ -48,8 +48,8 @@ export function ReplyField({
       <div className="flex flex-wrap items-center gap-(--space-sm)">
         <Button
           type="button"
-          variant="outline"
-          size="sm"
+          variant="secondary"
+          size="md"
           disabled={disabled || sending || value.trim() === ""}
           aria-describedby={describedBy ?? undefined}
           onClick={onSend}

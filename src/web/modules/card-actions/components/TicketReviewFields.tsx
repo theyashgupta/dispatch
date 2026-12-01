@@ -45,7 +45,7 @@ export function TicketReviewFields({
           onChange={(e) => onTitleChange(e.target.value)}
           aria-label="Title"
           variant="surface"
-          className="h-8 px-2 py-0 text-base md:text-base"
+          className="px-2 py-0"
         />
       </Field>
       <Field className="gap-1">

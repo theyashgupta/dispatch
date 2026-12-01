@@ -78,18 +78,18 @@ export function AccountPopover({
               {isActive && <Badge tone="accent">Active</Badge>}
               <Button
                 variant="ghost"
-                size="icon-md"
+                size="icon-sm"
                 aria-label={`Refresh usage for ${account.email}`}
                 title="Refresh usage"
                 disabled={refreshingId === account.id}
                 onClick={() => onRefresh(account.id)}
               >
-                <RefreshCw className="size-3.5" aria-hidden="true" />
+                <RefreshCw aria-hidden="true" />
               </Button>
               {!isActive && (
                 <Button
                   variant="secondary"
-                  size="sm"
+                  size="md"
                   aria-label={`Switch to ${account.email}`}
                   onClick={() => onSwitch(account)}
                 >
@@ -120,7 +120,7 @@ export function AccountPopover({
       <div className="border-t border-border pt-2">
         <Button
           variant="link"
-          size="sm"
+          size="md"
           className="h-auto justify-start px-0"
           onClick={onOpenAccounts}
         >

@@ -248,15 +248,15 @@ export function SidePanelExpandToggle({
   return (
     <Button
       variant="ghost"
-      size="icon-md"
+      size="icon-sm"
       className={className}
       onClick={onToggleExpand}
       aria-label={expanded ? collapseLabel : expandLabel}
     >
       {expanded ? (
-        <Minimize2 className="size-4" aria-hidden="true" />
+        <Minimize2 aria-hidden="true" />
       ) : (
-        <Maximize2 className="size-4" aria-hidden="true" />
+        <Maximize2 aria-hidden="true" />
       )}
     </Button>
   );

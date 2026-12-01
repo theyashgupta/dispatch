@@ -255,7 +255,7 @@ export function CardView({
           {isGroup && (
             <Button
               variant="ghost"
-              size="icon-md"
+              size="icon-sm"
               aria-expanded={expanded ?? false}
               aria-label={expanded ? "Hide members" : "Show members"}
               onPointerDown={(e) => e.stopPropagation()}
@@ -265,9 +265,9 @@ export function CardView({
               }}
             >
               {expanded ? (
-                <ChevronDown className="size-3.5" aria-hidden="true" />
+                <ChevronDown aria-hidden="true" />
               ) : (
-                <ChevronRight className="size-3.5" aria-hidden="true" />
+                <ChevronRight aria-hidden="true" />
               )}
             </Button>
           )}
@@ -323,21 +323,21 @@ export function CardView({
 
           <div className="flex items-center gap-(--space-sm)">
             <Button
-              variant="outline"
-              size="sm"
+              variant="secondary"
+              size="md"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
                 onRetryStart?.(card);
               }}
             >
-              <RotateCw className="size-3" aria-hidden="true" />
+              <RotateCw aria-hidden="true" />
               Retry
             </Button>
             <Button
               variant="link"
               className={cn(
-                "h-auto p-0 text-sm font-normal text-muted-foreground",
+                "text-sm font-normal text-muted-foreground",
                 hover ? "underline" : "hover:no-underline",
               )}
               onPointerDown={(e) => e.stopPropagation()}
@@ -369,7 +369,8 @@ export function CardView({
               )}
               {resumeFailed && <CardNotice>{resumeFailureCopy}</CardNotice>}
               <Button
-                size="sm"
+                variant="primary"
+                size="md"
                 disabled={resuming}
                 className="self-start"
                 onPointerDown={(e) => e.stopPropagation()}
@@ -378,14 +379,14 @@ export function CardView({
                   onResume?.();
                 }}
               >
-                <Play className="size-3" aria-hidden="true" />
+                <Play aria-hidden="true" />
                 {resuming ? "Resuming…" : "Resume"}
               </Button>
             </div>
           ) : (
             <Button
-              variant="outline"
-              size="sm"
+              variant="secondary"
+              size="md"
               className="self-start"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
@@ -393,7 +394,7 @@ export function CardView({
                 onRestart?.(card);
               }}
             >
-              <RotateCw className="size-3" aria-hidden="true" />
+              <RotateCw aria-hidden="true" />
               Restart
             </Button>
           )}

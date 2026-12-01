@@ -167,8 +167,8 @@ export function BranchTile({ branch, tile }: BranchTileProps) {
                 <Button
                   key={kind}
                   type="button"
-                  variant="outline"
-                  size="sm"
+                  variant="secondary"
+                  size="md"
                   disabled={tile.disabled}
                   aria-describedby={tile.reasonId ?? undefined}
                   onClick={() => tile.onAction(branch, kind)}
@@ -180,8 +180,8 @@ export function BranchTile({ branch, tile }: BranchTileProps) {
                 <Button
                   type="button"
                   variant="link"
-                  size="sm"
-                  className="h-auto p-0"
+                  size="md"
+
                   onClick={tile.onOpenTerminal}
                 >
                   {OPEN_TERMINAL_LABEL}

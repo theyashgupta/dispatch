@@ -50,7 +50,7 @@ export function PrRow({
           <Button
             type="button"
             variant="secondary"
-            size="icon-xs"
+            size="icon-sm"
             disabled={reviewingKey !== null}
             aria-label={`Review #${row.number} with Claude`}
             onClick={withoutBubbling(onReview)}

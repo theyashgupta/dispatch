@@ -119,7 +119,7 @@ export function SlackCard({
             disabled={modeDisabled}
             onValueChange={(next) => onModeChange(next as SlackMode)}
           >
-            <SelectTrigger size="sm" aria-label="Read Slack through">
+            <SelectTrigger aria-label="Read Slack through">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

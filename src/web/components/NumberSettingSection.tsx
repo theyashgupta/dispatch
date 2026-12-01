@@ -54,17 +54,17 @@ export function NumberSettingSection({
       value={value}
       onChange={(e) => onChange(e.target.value)}
       aria-label={ariaLabel}
-      className="h-8 w-24 text-base md:text-base"
+      className="w-24"
     />
   );
   const saveButton = (
     <LoadingButton
-      variant={buttonVariant}
+      variant={buttonVariant ?? "primary"}
       disabled={invalid}
       loading={saving}
       onClick={onSave}
     >
-      {saving ? "Saving…" : saveLabel}
+      {saveLabel}
     </LoadingButton>
   );
   const savedStatus = savedText && (

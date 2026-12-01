@@ -73,8 +73,7 @@ export function CentreToolbar({
         {view !== null && (
           <ToggleGroup
             type="single"
-            variant="outline"
-            size="sm"
+            variant="segmented"
             aria-label="Centre view"
             value={view.value}
             onValueChange={(next) => {
@@ -91,7 +90,7 @@ export function CentreToolbar({
               Orchestrator
             </Label>
             <Select value={switcher.value} onValueChange={switcher.onChange}>
-              <SelectTrigger id="centre-switcher" size="sm">
+              <SelectTrigger id="centre-switcher">
                 <SelectValue placeholder="Orchestrator" />
               </SelectTrigger>
               <SelectContent>
@@ -109,8 +108,8 @@ export function CentreToolbar({
           <Button
             id={CENTRE_TERMINAL_BUTTON_ID}
             type="button"
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             onClick={onTerminal}
           >
             Terminal
@@ -119,8 +118,8 @@ export function CentreToolbar({
         <Button
           id={CENTRE_SETTINGS_BUTTON_ID}
           type="button"
-          variant="outline"
-          size="sm"
+          variant="secondary"
+          size="md"
           onClick={onSettings}
         >
           Settings

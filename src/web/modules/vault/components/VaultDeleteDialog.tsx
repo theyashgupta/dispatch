@@ -24,8 +24,7 @@ export function VaultDeleteDialog({
       error={failed ? "Couldn't delete key, try again." : null}
       cancelLabel="Keep key"
       confirmLabel="Delete key"
-      pendingLabel="Deleting key..."
-      confirmVariant="destructive"
+      confirmVariant="danger"
       pending={pending}
       onClose={onClose}
       onConfirm={onDelete}

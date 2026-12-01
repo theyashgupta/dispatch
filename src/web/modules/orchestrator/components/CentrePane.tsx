@@ -38,12 +38,12 @@ export function CentrePane({
           )}
           <Button
             variant="ghost"
-            size="icon-md"
+            size="icon-sm"
             id={CENTRE_TERMINAL_CLOSE_ID}
             onClick={onClose}
             aria-label="Close terminal"
           >
-            <X className="size-4" aria-hidden="true" />
+            <X aria-hidden="true" />
           </Button>
         </div>
       </div>

@@ -52,7 +52,12 @@ export function NoOrchestrator({
         <EmptyTitle>{NO_ORCHESTRATOR_TEXT}</EmptyTitle>
         {reason !== null && <EmptyDescription>{reason}</EmptyDescription>}
       </EmptyHeader>
-      <Button type="button" disabled={startDisabled} onClick={onStart}>
+      <Button
+        variant="primary"
+        type="button"
+        disabled={startDisabled}
+        onClick={onStart}
+      >
         Start
       </Button>
       {alert !== null && (

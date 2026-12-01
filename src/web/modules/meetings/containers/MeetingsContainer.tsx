@@ -72,7 +72,8 @@ export function MeetingsHeaderContainer() {
   return (
     <PageHeaderActions>
       <Button
-        size="sm"
+        variant="primary"
+        size="md"
         onClick={() => openOverlay(appStore, appStore.openMeetingNotes)}
       >
         From meeting notes

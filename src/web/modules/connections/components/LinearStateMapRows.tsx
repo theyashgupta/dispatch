@@ -90,7 +90,6 @@ export function LinearStateMapRows({
                     }
                   >
                     <SelectTrigger
-                      size="sm"
                       className="w-full min-w-0"
                       aria-label={`${team.name} ${COLUMN_LABELS[column]}`}
                     >
@@ -113,7 +112,7 @@ export function LinearStateMapRows({
       {teams && draft && (
         <div>
           <LoadingButton variant="secondary" onClick={onSave} loading={saving}>
-            {saving ? "Saving…" : "Save state map"}
+            Save state map
           </LoadingButton>
         </div>
       )}

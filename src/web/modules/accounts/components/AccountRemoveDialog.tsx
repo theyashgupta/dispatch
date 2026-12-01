@@ -24,8 +24,7 @@ export function AccountRemoveDialog({
       error={error}
       cancelLabel="Keep account"
       confirmLabel="Remove account"
-      pendingLabel="Removing…"
-      confirmVariant="destructive"
+      confirmVariant="danger"
       pending={pending}
       onClose={onClose}
       onConfirm={onRemove}

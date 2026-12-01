@@ -129,16 +129,16 @@ export function PanelHeader({
         {resumeLine && <ResumeTargetLine {...resumeLine} />}
         {hasLiveSession && (
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             aria-expanded={detailsExpanded}
             onClick={onToggleDetails}
             {...narrowName("Details")}
           >
             {detailsExpanded ? (
-              <ChevronDown className="size-3.5" aria-hidden="true" />
+              <ChevronDown aria-hidden="true" />
             ) : (
-              <ChevronRight className="size-3.5" aria-hidden="true" />
+              <ChevronRight aria-hidden="true" />
             )}
             {!narrowPanel && "Details"}
           </Button>
@@ -147,7 +147,7 @@ export function PanelHeader({
         {editors?.code && c?.workspacePath && (
           <Button
             variant="ghost"
-            size="icon-md"
+            size="icon-sm"
             className={ICON_BUTTON_CLASS}
             aria-label="Open in VS Code"
             title="Open in VS Code"
@@ -159,7 +159,7 @@ export function PanelHeader({
         {editors?.cursor && c?.workspacePath && (
           <Button
             variant="ghost"
-            size="icon-md"
+            size="icon-sm"
             className={ICON_BUTTON_CLASS}
             aria-label="Open in Cursor"
             title="Open in Cursor"
@@ -171,13 +171,13 @@ export function PanelHeader({
         {c && onAskRequest && (
           <Button
             variant="ghost"
-            size="icon-md"
+            size="icon-sm"
             className={ICON_BUTTON_CLASS}
             aria-label="Ask about this"
             title="Ask about this"
             onClick={() => onAskRequest(c)}
           >
-            <MessageCircleQuestion className="size-4" aria-hidden="true" />
+            <MessageCircleQuestion aria-hidden="true" />
           </Button>
         )}
 
@@ -193,34 +193,35 @@ export function PanelHeader({
 
         {c?.column === "inbox" && (
           <Button
-            size="sm"
+            variant="primary"
+            size="md"
             onClick={() => onMove(c.id, "todo")}
             {...narrowName("Promote to To Do")}
           >
-            <ArrowUp className="size-3" aria-hidden="true" />
+            <ArrowUp aria-hidden="true" />
             {!narrowPanel && "Promote to To Do"}
           </Button>
         )}
         {c?.column === "todo" && isDemoteEligible(c) && (
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             onClick={() => onMove(c.id, "inbox")}
             {...narrowName("Move to Inbox")}
           >
-            <ArrowDown className="size-3" aria-hidden="true" />
+            <ArrowDown aria-hidden="true" />
             {!narrowPanel && "Move to Inbox"}
           </Button>
         )}
         {c?.source === "local" && (
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             disabled={c.syncing === true}
             onClick={() => onSyncRequest?.(c.id)}
             {...narrowName(syncLabel)}
           >
-            <Upload className="size-3" aria-hidden="true" />
+            <Upload aria-hidden="true" />
             {!narrowPanel && syncLabel}
           </Button>
         )}
@@ -245,46 +246,46 @@ export function PanelHeader({
         )}
         {c && isResetEligible(c) && onResetRequest && (
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             disabled={c.cleaningUp === true}
             onClick={() => onResetRequest(c.id)}
             aria-label={narrowPanel ? "Reset" : undefined}
             title="Undo the start: delete the session, workspace and branch, then return to Inbox"
           >
-            <RotateCcw className="size-3" aria-hidden="true" />
+            <RotateCcw aria-hidden="true" />
             {!narrowPanel && "Reset"}
           </Button>
         )}
         {c && pauseKind === "pause" && (
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             disabled={pausePending}
             onClick={() => onPauseRequest?.(c.id)}
             aria-label={narrowPanel ? "Pause" : undefined}
             title="Stop Claude and its commands until you resume the loop"
           >
-            <Pause className="size-3" aria-hidden="true" />
+            <Pause aria-hidden="true" />
             {!narrowPanel && "Pause"}
           </Button>
         )}
         {c && pauseKind === "resume" && (
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             disabled={pausePending}
             onClick={() => onResumePausedRequest?.(c.id)}
             aria-label={narrowPanel ? "Resume" : undefined}
             title="Continue the paused loop"
           >
-            <Play className="size-3" aria-hidden="true" />
+            <Play aria-hidden="true" />
             {!narrowPanel && "Resume"}
           </Button>
         )}
         {awaitingCleanup && c?.cleaningUp && (
           <LoadingButton
-            variant="outline"
+            variant="secondary"
             loading
             {...narrowName("Cleaning up")}
           >
@@ -293,22 +294,23 @@ export function PanelHeader({
         )}
         {awaitingCleanup && !c?.cleaningUp && (
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             onClick={() => c && onCleanupRequest?.(c.id)}
             {...narrowName("Clean up now")}
           >
-            <Trash2 className="size-3" aria-hidden="true" />
+            <Trash2 aria-hidden="true" />
             {!narrowPanel && "Clean up now"}
           </Button>
         )}
         {docked && c?.column === "todo" && onStartRequest && (
           <Button
-            size="sm"
+            variant="primary"
+            size="md"
             onClick={() => onStartRequest(c.id)}
             {...narrowName("Start")}
           >
-            <Play className="size-3" aria-hidden="true" />
+            <Play aria-hidden="true" />
             {!narrowPanel && "Start"}
           </Button>
         )}
@@ -316,7 +318,7 @@ export function PanelHeader({
         {!docked && (
           <Button
             variant="ghost"
-            size="icon-md"
+            size="icon-sm"
             className={cn(ICON_BUTTON_CLASS, takeover && "size-11")}
             onClick={(event) => {
               event.currentTarget.blur();
@@ -325,9 +327,9 @@ export function PanelHeader({
             aria-label={takeover ? "Back to board" : "Close panel"}
           >
             {takeover ? (
-              <ArrowLeft className="size-4" aria-hidden="true" />
+              <ArrowLeft aria-hidden="true" />
             ) : (
-              <X className="size-4" aria-hidden="true" />
+              <X aria-hidden="true" />
             )}
           </Button>
         )}

@@ -48,7 +48,7 @@ export function SplitPaneHeader({
               if (option !== undefined) secondary.onValueChange(option.key);
             }}
           >
-            <SelectTrigger size="sm" aria-label="Board" className="min-w-0">
+            <SelectTrigger aria-label="Board" className="min-w-0">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -61,8 +61,7 @@ export function SplitPaneHeader({
           </Select>
           <ToggleGroup
             type="single"
-            variant="outline"
-            size="sm"
+            variant="segmented"
             value={secondary.dir}
             onValueChange={(next) => {
               if (next === "row" || next === "column")
@@ -82,7 +81,7 @@ export function SplitPaneHeader({
       )}
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon-md"
         aria-label={`Close ${boardName} pane`}
         onClick={onClose}
       >

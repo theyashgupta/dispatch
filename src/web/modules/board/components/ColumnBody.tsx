@@ -58,8 +58,8 @@ export function ColumnBody({
       {cleaned.map(renderCard)}
       {doneRemaining > 0 && (
         <Button
-          variant="outline"
-          size="sm"
+          variant="secondary"
+          size="md"
           className="mt-(--space-sm) w-full justify-center"
           disabled={doneLoadInFlight}
           onClick={onLoadMoreDone}

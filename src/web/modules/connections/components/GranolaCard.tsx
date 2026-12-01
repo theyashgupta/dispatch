@@ -71,7 +71,7 @@ export function GranolaCard({
             value={windowKey}
             onValueChange={(key) => onWindowChange(key as GranolaWindowKey)}
           >
-            <SelectTrigger size="sm" aria-label="Review window">
+            <SelectTrigger aria-label="Review window">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

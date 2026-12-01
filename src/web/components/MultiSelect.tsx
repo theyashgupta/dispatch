@@ -60,8 +60,8 @@ export function MultiSelect({
       <PopoverTrigger asChild>
         <Button
           type="button"
-          variant="outline"
-          size="sm"
+          variant="secondary"
+          size="md"
           aria-label={label}
           aria-haspopup="listbox"
           aria-expanded={open}
@@ -77,7 +77,7 @@ export function MultiSelect({
           </span>
           <ChevronDownIcon
             aria-hidden="true"
-            className="size-3 text-muted-foreground"
+            className="text-muted-foreground"
           />
         </Button>
       </PopoverTrigger>
@@ -94,7 +94,7 @@ export function MultiSelect({
           <CommandInput
             value={search}
             onValueChange={setSearch}
-            placeholder="Search…"
+            placeholder="Search"
             aria-label="Search options"
           />
           <CommandList aria-multiselectable="true">

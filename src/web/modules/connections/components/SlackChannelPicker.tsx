@@ -110,15 +110,15 @@ export function SlackChannelPicker({
         <PopoverTrigger asChild>
           <Button
             type="button"
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             aria-label="Channels to watch"
             className="w-full justify-between"
           >
             <span className="min-w-0 truncate">
               {selectionLabel(picked.length, "Channels to watch")}
             </span>
-            <ChevronDown aria-hidden="true" className="size-3" />
+            <ChevronDown aria-hidden="true" />
           </Button>
         </PopoverTrigger>
         <PopoverContent
@@ -180,7 +180,7 @@ export function SlackChannelPicker({
               void handleAdd();
             }
           }}
-          className="h-8 w-auto min-w-0 flex-[1_1_200px] text-base md:text-base"
+          className="w-auto min-w-0 flex-[1_1_200px]"
         />
         <LoadingButton
           variant="secondary"
@@ -204,6 +204,7 @@ export function SlackChannelPicker({
       )}
       <div>
         <LoadingButton
+          variant="primary"
           loading={busy}
           disabled={
             busy ||

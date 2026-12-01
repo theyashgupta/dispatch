@@ -178,8 +178,6 @@ src/web/modules/detail/components/PanelNotice.tsx	[word-break:break-word]	CSS pr
 src/web/modules/detail/components/PanelNotice.tsx	grid-cols-[--spacing(3)_1fr]	grid track template
 src/web/modules/detail/components/PrList.tsx	size-[5px]	one-off pixel geometry without a token step
 src/web/modules/detail/components/ReferenceBlocks.tsx	[word-break:break-word]	CSS property with no Tailwind utility
-src/web/modules/detail/components/SessionSwitcher.tsx	bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface-column))]	tint of a signal token, pending a Badge tone or tint token
-src/web/modules/detail/components/SessionSwitcher.tsx	bg-[color-mix(in_srgb,var(--accent)_22%,var(--surface-column))]	tint of a signal token, pending a Badge tone or tint token
 src/web/modules/flow/components/FlowDiagram.tsx	animate-[flow-pulse_var(--motion-flow-pulse)_var(--easing-enter)_infinite]	keyframe shorthand built from motion tokens
 src/web/modules/flow/components/FlowWideFrame.tsx	max-w-[calc(var(--flow-stage-w)+2*var(--space-lg))]	viewport or container relative size
 src/web/modules/meetings/components/DraftReviewRow.tsx	grid-cols-[1.25rem_minmax(0,1fr)]	grid track template

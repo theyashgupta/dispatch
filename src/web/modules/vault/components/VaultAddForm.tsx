@@ -56,9 +56,9 @@ export function VaultAddForm({
           </FieldError>
         )}
         <div className="flex justify-end">
-          <LoadingButton loading={pending} onClick={onAdd}>
+          <LoadingButton variant="primary" loading={pending} onClick={onAdd}>
             <Plus aria-hidden="true" />
-            {pending ? "Adding..." : "Add key"}
+            Add key
           </LoadingButton>
         </div>
       </CardContent>

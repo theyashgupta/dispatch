@@ -42,7 +42,7 @@ export function SlackList({
               Slack is off. Turn it on in Settings.
             </EmptyTitle>
           </EmptyHeader>
-          <Button type="button" onClick={onOpenSettings}>
+          <Button variant="primary" type="button" onClick={onOpenSettings}>
             Open Settings
           </Button>
         </Empty>

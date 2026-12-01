@@ -68,12 +68,12 @@ export function ReferenceBlocks({
           label="Cleanup"
           action={
             <Button
-              variant="outline"
-              size="sm"
+              variant="secondary"
+              size="md"
               className="self-start"
               onClick={() => onRetryCleanup(c.id)}
             >
-              <RotateCw className="size-3" aria-hidden="true" />
+              <RotateCw aria-hidden="true" />
               Retry cleanup
             </Button>
           }

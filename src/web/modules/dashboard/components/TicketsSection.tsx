@@ -71,7 +71,7 @@ export function TicketsSection({
       state={state}
       onRetry={onRetry}
       action={
-        <Button asChild variant="link" size="sm" className="h-auto p-0">
+        <Button asChild variant="link" size="md">
           <a href={openBoardHref}>Open board</a>
         </Button>
       }
@@ -118,7 +118,7 @@ export function TicketsSection({
           <Button
             type="button"
             variant="ghost"
-            size="sm"
+            size="md"
             className="group/trigger self-start"
           >
             <ChevronRight

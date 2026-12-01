@@ -42,8 +42,8 @@ export function UsageChip({
           <Button
             ref={triggerRef}
             id="usage-chip"
-            variant="outline"
-            size={compact ? "icon" : "sm"}
+            variant="secondary"
+            size={compact ? "icon-md" : "md"}
             aria-label={`Claude account ${email}, ${summary}`}
             title={`${email}: ${summary}`}
             className={cn(

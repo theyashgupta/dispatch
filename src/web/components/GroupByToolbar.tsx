@@ -20,7 +20,7 @@ export function GroupByToolbar<T extends string>({
   return (
     <div className="flex flex-none flex-wrap items-center gap-2 border-b border-border bg-sidebar px-4 py-2">
       <Select value={value} onValueChange={(next) => onChange(next as T)}>
-        <SelectTrigger size="sm" aria-label="Group by" className="flex-none">
+        <SelectTrigger aria-label="Group by" className="flex-none">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

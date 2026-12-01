@@ -7,6 +7,7 @@ import "./styles/globals.css";
 import "./styles/gallery.css";
 import type { Card as BoardCard } from "../shared/types.js";
 import type { CardSearchResult } from "../shared/search.js";
+import { SessionLamp } from "@/components/badges/SessionLamp";
 import { SessionStateBadge } from "@/components/badges/SessionStateBadge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -167,27 +168,14 @@ import { StatusPillSwitcher } from "@/modules/board/components/StatusPillSwitche
 type Theme = "dark" | "light";
 
 const BUTTON_VARIANTS = [
-  "default",
-  "destructive",
-  "outline",
+  "primary",
   "secondary",
-  "secondary-bordered",
-  "surface",
   "ghost",
+  "danger",
   "link",
 ] as const;
 
-const BUTTON_SIZES = [
-  "xs",
-  "sm",
-  "default",
-  "lg",
-  "icon-xs",
-  "icon-sm",
-  "icon",
-  "icon-lg",
-  "icon-compact",
-] as const;
+const BUTTON_SIZES = ["sm", "md", "icon-sm", "icon-md", "wrap"] as const;
 
 const BADGE_TONES = [
   "neutral",
@@ -358,7 +346,7 @@ function Gallery() {
           <Demo title="Button sizes" wide>
             <div className="flex flex-wrap items-center gap-2">
               {BUTTON_SIZES.map((size) => (
-                <Button key={size} size={size} variant="outline">
+                <Button key={size} size={size} variant="secondary">
                   {size.startsWith("icon") ? "+" : size}
                 </Button>
               ))}
@@ -367,13 +355,13 @@ function Gallery() {
           <Demo title="Toggle">
             <div className="flex gap-2">
               <Toggle aria-label="Bold">Bold</Toggle>
-              <Toggle aria-label="Italic" variant="outline">
+              <Toggle aria-label="Italic" variant="segmented">
                 Italic
               </Toggle>
             </div>
           </Demo>
           <Demo title="ToggleGroup">
-            <ToggleGroup type="single" variant="outline" defaultValue="left">
+            <ToggleGroup type="single" variant="segmented" defaultValue="left">
               <ToggleGroupItem value="left">Left</ToggleGroupItem>
               <ToggleGroupItem value="center">Center</ToggleGroupItem>
               <ToggleGroupItem value="right">Right</ToggleGroupItem>
@@ -503,6 +491,14 @@ function Gallery() {
               <SessionStateBadge state="api_error" />
             </div>
           </Demo>
+          <Demo title="Session lamp">
+            <div className="flex flex-wrap gap-4">
+              <SessionLamp state="working" count={2} />
+              <SessionLamp state="needs_input" />
+              <SessionLamp state="roadmap_complete" />
+              <SessionLamp state="api_error" />
+            </div>
+          </Demo>
           <Demo title="Progress">
             <Progress value={60} aria-label="Progress" />
           </Demo>
@@ -522,13 +518,15 @@ function Gallery() {
                 <EmptyDescription>Try a different search.</EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
-                <Button size="sm">Reset</Button>
+                <Button variant="primary" size="md">
+                  Reset
+                </Button>
               </EmptyContent>
             </Empty>
           </Demo>
           <Demo title="Sonner">
             <Button
-              variant="outline"
+              variant="secondary"
               onClick={() =>
                 toast("Saved", { action: { label: "Undo", onClick: () => {} } })
               }
@@ -543,7 +541,7 @@ function Gallery() {
           <Demo title="Dialog">
             <Dialog>
               <DialogTrigger asChild>
-                <Button variant="outline">Open dialog</Button>
+                <Button variant="secondary">Open dialog</Button>
               </DialogTrigger>
               <DialogContent>
                 <DialogHeader>
@@ -552,7 +550,7 @@ function Gallery() {
                 </DialogHeader>
                 <DialogFooter>
                   <DialogClose asChild>
-                    <Button>Close</Button>
+                    <Button variant="primary">Close</Button>
                   </DialogClose>
                 </DialogFooter>
               </DialogContent>
@@ -561,7 +559,7 @@ function Gallery() {
           <Demo title="AlertDialog">
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button variant="destructive">Delete</Button>
+                <Button variant="danger">Delete</Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
@@ -572,9 +570,7 @@ function Gallery() {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction variant="destructive">
-                    Delete
-                  </AlertDialogAction>
+                  <AlertDialogAction variant="danger">Delete</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
@@ -582,7 +578,7 @@ function Gallery() {
           <Demo title="Sheet">
             <Sheet>
               <SheetTrigger asChild>
-                <Button variant="outline">Open sheet</Button>
+                <Button variant="secondary">Open sheet</Button>
               </SheetTrigger>
               <SheetContent>
                 <SheetHeader>
@@ -595,7 +591,7 @@ function Gallery() {
           <Demo title="Popover">
             <Popover>
               <PopoverTrigger asChild>
-                <Button variant="outline">Open popover</Button>
+                <Button variant="secondary">Open popover</Button>
               </PopoverTrigger>
               <PopoverContent>
                 <PopoverHeader>
@@ -608,7 +604,7 @@ function Gallery() {
           <Demo title="Tooltip">
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="outline">Hover me</Button>
+                <Button variant="secondary">Hover me</Button>
               </TooltipTrigger>
               <TooltipContent>Tooltip text</TooltipContent>
             </Tooltip>
@@ -616,7 +612,7 @@ function Gallery() {
           <Demo title="DropdownMenu">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline">Open menu</Button>
+                <Button variant="secondary">Open menu</Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent>
                 <DropdownMenuLabel>Account</DropdownMenuLabel>
@@ -651,7 +647,9 @@ function Gallery() {
               </CardHeader>
               <CardContent>Card content.</CardContent>
               <CardFooter>
-                <Button size="sm">Action</Button>
+                <Button variant="primary" size="md">
+                  Action
+                </Button>
               </CardFooter>
             </Card>
           </Demo>
@@ -699,7 +697,7 @@ function Gallery() {
           <Demo title="Collapsible">
             <Collapsible>
               <CollapsibleTrigger asChild>
-                <Button variant="outline" size="sm">
+                <Button variant="secondary" size="md">
                   Toggle
                 </Button>
               </CollapsibleTrigger>

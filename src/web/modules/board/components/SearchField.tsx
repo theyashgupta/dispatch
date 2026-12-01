@@ -37,7 +37,7 @@ const COMMAND_CLASS = "h-auto overflow-visible rounded-none bg-transparent";
 const INPUT_BOX_CLASS =
   "flex h-8 items-center gap-2 rounded-md border border-border bg-card px-(--space-sm) has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-ring";
 const INPUT_CLASS =
-  "h-full rounded-md border-0 bg-transparent px-0 py-0 text-sm shadow-none md:text-sm dark:bg-transparent focus-visible:outline-none";
+  "h-full rounded-md border-0 bg-transparent px-0 py-0 text-base dark:bg-transparent focus-visible:outline-none";
 const PANEL_CLASS =
   "w-[clamp(280px,60vw,360px)] rounded-(--radius-lg) p-0 shadow-(--shadow-float)";
 const STATE_ROW_CLASS =
@@ -94,7 +94,7 @@ function SearchInput({
       autoComplete="off"
       autoCorrect="off"
       spellCheck={false}
-      placeholder="Search tickets…"
+      placeholder="Search tickets"
       maxLength={SEARCH_QUERY_MAX}
       value={value}
       onChange={(event) => onValueChange(event.target.value)}
@@ -163,7 +163,7 @@ export function SearchField({
   const input = (
     <div className={INPUT_BOX_CLASS}>
       <Search
-        className="size-4 shrink-0 text-muted-foreground"
+        className="size-3.5 shrink-0 text-muted-foreground"
         aria-hidden="true"
       />
       <SearchInput
@@ -241,11 +241,11 @@ export function SearchField({
           <Button
             ref={overlayTriggerRef}
             variant="ghost"
-            size="icon-md"
+            size="icon-sm"
             aria-label="Search tickets"
             title="Search tickets"
           >
-            <Search className="size-4" aria-hidden="true" />
+            <Search aria-hidden="true" />
           </Button>
         </PopoverTrigger>
         <PopoverContent

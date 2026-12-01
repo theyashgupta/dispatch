@@ -80,11 +80,11 @@ export function VaultValueEditor({
           </FieldError>
         )}
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" size="sm" onClick={onCancel}>
+          <Button variant="secondary" size="md" onClick={onCancel}>
             Cancel edit
           </Button>
-          <LoadingButton loading={pending} onClick={onSave}>
-            {pending ? "Saving value..." : "Save value"}
+          <LoadingButton variant="primary" loading={pending} onClick={onSave}>
+            Save value
           </LoadingButton>
         </div>
       </CardContent>

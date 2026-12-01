@@ -32,12 +32,12 @@ export function SessionLostSection({
 
   const restartButton = (
     <Button
-      variant="outline"
-      size="sm"
+      variant="secondary"
+      size="md"
       className="self-start"
       onClick={() => onRestart(card)}
     >
-      <RotateCw className="size-3" aria-hidden="true" />
+      <RotateCw aria-hidden="true" />
       Restart
     </Button>
   );
@@ -61,12 +61,13 @@ export function SessionLostSection({
       {canResume ? (
         <div className="flex gap-(--space-sm)">
           <Button
-            size="sm"
+            variant="primary"
+            size="md"
             className="self-start"
             disabled={resuming}
             onClick={onResume}
           >
-            <Play className="size-3" aria-hidden="true" />
+            <Play aria-hidden="true" />
             {resuming ? "Resuming…" : "Resume"}
           </Button>
           {resumeFailed && restartButton}

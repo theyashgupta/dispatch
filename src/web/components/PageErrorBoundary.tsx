@@ -22,7 +22,7 @@ export class PageErrorBoundary extends Component<
         <span>This page failed to load.</span>
         <Button
           variant="secondary"
-          size="sm"
+          size="md"
           onClick={() => window.location.reload()}
         >
           Reload

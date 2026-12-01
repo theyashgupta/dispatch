@@ -34,8 +34,8 @@ export function MemberRow({
       {actionable && member.source === "linear" && isWebUrl(member.url) && (
         <Button
           variant="ghost"
-          size="icon-md"
-          className="text-muted-foreground hover:text-muted-foreground"
+          size="icon-sm"
+          className="text-muted-foreground"
           aria-label={`Open ${member.identifier} in Linear`}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
@@ -43,7 +43,7 @@ export function MemberRow({
             window.open(member.url, "_blank", "noopener,noreferrer");
           }}
         >
-          <ExternalLink className="size-3" aria-hidden="true" />
+          <ExternalLink aria-hidden="true" />
         </Button>
       )}
     </Item>

@@ -72,11 +72,12 @@ export function AppearanceContainer({
     <SettingsPanelLayout
       footer={
         <LoadingButton
+          variant="primary"
           onClick={handleSave}
           disabled={!loaded || validationError !== null}
           loading={save.isPending}
         >
-          {save.isPending ? "Saving…" : "Save terminal appearance"}
+          Save terminal appearance
         </LoadingButton>
       }
     >

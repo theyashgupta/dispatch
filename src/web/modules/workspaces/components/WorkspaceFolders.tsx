@@ -51,7 +51,7 @@ export function WorkspaceFolders({
             <Button
               type="button"
               variant="ghost"
-              size="icon-xs"
+              size="icon-sm"
               aria-label={`Remove ${folder.path}`}
               title="Remove folder"
               onClick={() => onRemove(folder.path)}

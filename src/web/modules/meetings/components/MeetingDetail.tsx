@@ -90,7 +90,7 @@ export function MeetingDetail({
       </div>
       {transcript}
       <DetailActions>
-        <LoadingButton disabled={busy} onClick={onPromote}>
+        <LoadingButton variant="primary" disabled={busy} onClick={onPromote}>
           Promote to ticket
         </LoadingButton>
         <LoadingButton variant="secondary" disabled={busy} onClick={onRunAgent}>
@@ -104,7 +104,7 @@ export function MeetingDetail({
           disabled={busy}
           onValueChange={(preset) => onSnooze(preset as SnoozePreset)}
         >
-          <SelectTrigger size="sm" aria-label="Snooze" className="flex-none">
+          <SelectTrigger aria-label="Snooze" className="flex-none">
             <SelectValue placeholder="Snooze" />
           </SelectTrigger>
           <SelectContent>

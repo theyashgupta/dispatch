@@ -39,7 +39,7 @@ export function DraftReviewRow({
         maxLength={TITLE_MAX}
         disabled={disabled}
         aria-label="Title"
-        className="h-8 md:text-base"
+
         onChange={(event) => onChange({ ...row, title: event.target.value })}
       />
       <div className="col-start-2 min-w-0">

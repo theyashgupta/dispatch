@@ -84,9 +84,9 @@ export function InboxToolbar({
         type="text"
         value={search}
         onChange={(event) => onSearchChange(event.target.value)}
-        placeholder="Search inbox…"
+        placeholder="Search inbox"
         aria-label="Search inbox"
-        className="h-8 w-55 max-w-full flex-none text-base md:text-base"
+        className="w-55 max-w-full flex-none"
       />
       <div className="w-40 shrink-0">
         <MultiSelect
@@ -104,7 +104,7 @@ export function InboxToolbar({
           if (isInboxRange(value)) onRangeChange(value);
         }}
       >
-        <SelectTrigger size="sm" aria-label="Time range">
+        <SelectTrigger aria-label="Time range">
           <SelectValue />
         </SelectTrigger>
         <SelectContent position="popper">
@@ -116,18 +116,16 @@ export function InboxToolbar({
         </SelectContent>
       </Select>
       <Toggle
-        variant="outline"
-        size="sm"
-        className="px-3"
+        variant="segmented"
+
         pressed={unreadOnly}
         onPressedChange={onUnreadOnlyChange}
       >
         Unread only
       </Toggle>
       <Toggle
-        variant="outline"
-        size="sm"
-        className="px-3"
+        variant="segmented"
+
         pressed={showDismissed}
         onPressedChange={onShowDismissedChange}
       >
@@ -137,7 +135,7 @@ export function InboxToolbar({
         value={groupBy}
         onValueChange={(value) => onGroupByChange(value as InboxGroupBy)}
       >
-        <SelectTrigger size="sm" aria-label="Group by">
+        <SelectTrigger aria-label="Group by">
           <SelectValue />
         </SelectTrigger>
         <SelectContent position="popper">
@@ -150,7 +148,7 @@ export function InboxToolbar({
       </Select>
       <Button
         variant="secondary"
-        size="sm"
+        size="md"
         disabled={unreadCount === 0}
         onClick={onMarkAllRead}
       >

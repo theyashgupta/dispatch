@@ -19,16 +19,16 @@ export function SelectionBar({
       <span className="text-sm font-semibold text-muted-foreground">
         {count} selected
       </span>
-      <Button size="sm" onClick={onStartGroup}>
+      <Button variant="primary" size="md" onClick={onStartGroup}>
         {`Start ${count} as group`}
       </Button>
       <Button
         variant="ghost"
-        size="icon-md"
+        size="icon-sm"
         aria-label="Clear selection"
         onClick={onClear}
       >
-        <X className="size-4" aria-hidden="true" />
+        <X aria-hidden="true" />
       </Button>
     </Card>
   );

@@ -25,8 +25,6 @@ interface P0CardProps {
   now: number;
 }
 
-const WINDOW_ITEM = "border-border px-2 font-semibold";
-
 export function P0Card({
   entries,
   poolSize,
@@ -51,8 +49,7 @@ export function P0Card({
             type="multiple"
             role="group"
             rovingFocus={false}
-            variant="outline"
-            size="sm"
+            variant="segmented"
             spacing={1}
             aria-label="Window"
             value={[range]}
@@ -61,18 +58,14 @@ export function P0Card({
               if (next === "today" || next === "week") onRangeChange(next);
             }}
           >
-            <ToggleGroupItem value="today" className={WINDOW_ITEM}>
-              Today
-            </ToggleGroupItem>
-            <ToggleGroupItem value="week" className={WINDOW_ITEM}>
-              This week
-            </ToggleGroupItem>
+            <ToggleGroupItem value="today">Today</ToggleGroupItem>
+            <ToggleGroupItem value="week">This week</ToggleGroupItem>
           </ToggleGroup>
           <Select
             value={String(count)}
             onValueChange={(value) => onCountChange(Number(value))}
           >
-            <SelectTrigger size="sm" aria-label="Show" className="gap-1 px-2">
+            <SelectTrigger aria-label="Show" className="gap-1 px-2">
               <SelectValue />
             </SelectTrigger>
             <SelectContent position="popper">

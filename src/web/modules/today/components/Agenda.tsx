@@ -47,8 +47,8 @@ export function Agenda({ events }: AgendaProps) {
               {link ? (
                 <ItemActions>
                   <Button
-                    variant="secondary-bordered"
-                    size="sm"
+                    variant="secondary"
+                    size="md"
                     onClick={() =>
                       window.open(link, "_blank", "noopener,noreferrer")
                     }

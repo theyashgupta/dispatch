@@ -63,7 +63,7 @@ export function SidebarBoards({
                 <p className="m-0 text-xs text-muted-foreground">
                   Boards did not load.
                 </p>
-                <Button variant="outline" size="xs" onClick={onRetry}>
+                <Button variant="secondary" size="sm" onClick={onRetry}>
                   Try again
                 </Button>
               </div>

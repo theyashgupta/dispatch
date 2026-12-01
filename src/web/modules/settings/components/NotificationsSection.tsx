@@ -69,7 +69,7 @@ export function NotificationsSection({
               <Button
                 type="button"
                 variant="secondary"
-                size="sm"
+                size="md"
                 onClick={onRequestDesktop}
               >
                 Enable notifications
@@ -92,7 +92,7 @@ export function NotificationsSection({
           <Button
             type="button"
             variant="secondary"
-            size="sm"
+            size="md"
             onClick={onPlayChime}
           >
             Test sound
@@ -129,7 +129,7 @@ export function NotificationsSection({
               <Button
                 type="button"
                 variant="secondary"
-                size="sm"
+                size="md"
                 onClick={onEnablePush}
               >
                 Enable push notifications
@@ -151,7 +151,7 @@ export function NotificationsSection({
               <Button
                 type="button"
                 variant="secondary"
-                size="sm"
+                size="md"
                 onClick={onDisablePush}
               >
                 Disable push notifications

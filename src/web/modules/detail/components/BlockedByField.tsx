@@ -69,24 +69,24 @@ export function BlockedByField({
           </span>
           <Button
             variant="ghost"
-            size="icon-md"
+            size="icon-sm"
             disabled={pending}
             aria-label={`Remove blocker ${blocker.identifier}`}
             onClick={() => onRemove(blocker.id)}
           >
-            <X className="size-3.5" aria-hidden="true" />
+            <X aria-hidden="true" />
           </Button>
         </div>
       ))}
       <Popover open={picking} onOpenChange={setPicking}>
         <PopoverTrigger asChild>
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             className="self-start"
             disabled={pending}
           >
-            <Plus className="size-3" aria-hidden="true" />
+            <Plus aria-hidden="true" />
             Add blocker
           </Button>
         </PopoverTrigger>

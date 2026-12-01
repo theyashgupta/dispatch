@@ -38,11 +38,11 @@ export function SidebarFooterActions({
       <SyncStatus sync={sync} collapsed={collapsed} />
       {accountSlot}
       <Button
-        variant="outline"
+        variant="secondary"
         size="sm"
         aria-label="New ticket"
         title="New ticket"
-        className="h-7 w-full gap-1 bg-(--surface-card) text-sm font-semibold text-foreground shadow-none hover:bg-(--surface-card-hover) dark:border-border dark:bg-(--surface-card) dark:hover:bg-(--surface-card-hover)"
+        className="w-full font-semibold hover:bg-(--surface-card-hover)"
         onClick={onOpenCreateTicket}
       >
         <Plus size={16} strokeWidth={2} aria-hidden="true" />
@@ -52,7 +52,7 @@ export function SidebarFooterActions({
         <div className="flex min-w-0 items-center justify-end gap-1">
           <Button
             variant="ghost"
-            size="icon-md"
+            size="icon-sm"
             aria-label="Collapse sidebar"
             title="Collapse sidebar"
             className={FOOTER_BUTTON_CLASS}
@@ -75,7 +75,7 @@ export function SidebarFooterActions({
         <div className="flex min-w-0 items-center justify-center gap-1">
           <Button
             variant="ghost"
-            size="icon-md"
+            size="icon-sm"
             aria-label="Expand sidebar"
             title="Expand sidebar"
             className={FOOTER_BUTTON_CLASS}

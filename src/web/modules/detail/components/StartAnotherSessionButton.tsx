@@ -27,14 +27,14 @@ export function StartAnotherSessionButton({
   return (
     <span title={blocked ?? undefined} className="flex">
       <Button
-        variant="outline"
-        size="sm"
+        variant="secondary"
+        size="md"
         disabled={inFlight || blocked !== null}
         onClick={() => onStartRequest?.({ cardId: card.id, newSession: true })}
         aria-label={blocked ? `Start another session. ${blocked}` : reason}
         title={blocked ?? reason}
       >
-        <Plus className="size-3" aria-hidden="true" />
+        <Plus aria-hidden="true" />
         {!narrowPanel && label}
       </Button>
     </span>

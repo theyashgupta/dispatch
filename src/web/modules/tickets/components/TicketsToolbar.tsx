@@ -43,15 +43,15 @@ export function TicketsToolbar({
         type="text"
         value={search}
         onChange={(e) => onSearchChange(e.target.value)}
-        placeholder="Search tickets…"
+        placeholder="Search tickets"
         aria-label="Search tickets"
-        className="h-8 w-55 max-w-full flex-none"
+        className="w-55 max-w-full flex-none"
       />
       <Select
         value={groupBy}
         onValueChange={(value) => onGroupByChange(value as TicketsGroupBy)}
       >
-        <SelectTrigger size="sm" aria-label="Group by" className="flex-none">
+        <SelectTrigger aria-label="Group by" className="flex-none">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

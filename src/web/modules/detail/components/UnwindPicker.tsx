@@ -53,12 +53,12 @@ export function UnwindPicker({
     >
       <DropdownMenuTrigger asChild>
         <Button
-          variant="outline"
-          size="sm"
+          variant="secondary"
+          size="md"
           aria-label={ariaLabel}
           title={title}
         >
-          <Undo2 className="size-3" aria-hidden="true" />
+          <Undo2 aria-hidden="true" />
           {label}
         </Button>
       </DropdownMenuTrigger>

@@ -24,8 +24,8 @@ export function CentreControls({
   const reasonId = `orchestrator-${control.kind}-reason`;
   const button = (
     <Button
-      size="sm"
-      variant={control.kind === "start" ? "default" : "outline"}
+      size="md"
+      variant={control.kind === "start" ? "primary" : "secondary"}
       disabled={control.disabled}
       aria-describedby={control.reason === null ? undefined : reasonId}
       onClick={() => onRun(control.kind)}

@@ -28,7 +28,7 @@ export function ThemeSection({
         {THEME_PREFERENCES.map((value) => (
           <Toggle
             key={value}
-            variant="outline"
+            variant="segmented"
             pressed={preference === value}
             onPressedChange={() => onPreferenceChange(value)}
           >

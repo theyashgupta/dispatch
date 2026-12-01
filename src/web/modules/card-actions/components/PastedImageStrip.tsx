@@ -21,8 +21,8 @@ export function PastedImageStrip({
             className="block size-16 rounded-md border border-border object-cover"
           />
           <Button
-            variant="outline"
-            size="icon-xs"
+            variant="secondary"
+            size="icon-sm"
             aria-label={`Remove pasted image ${i + 1}`}
             disabled={disabled}
             onClick={() => onRemove(img.id)}

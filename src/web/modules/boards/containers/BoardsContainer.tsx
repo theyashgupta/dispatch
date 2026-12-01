@@ -40,7 +40,7 @@ export function BoardsContainer() {
     setArchiveTarget(null);
     if (!result.ok) {
       toast.error(failureText("Archive board failed", result.error), {
-        action: { label: "Try again", onClick: () => void runArchive(board) },
+        action: { label: "Retry", onClick: () => void runArchive(board) },
       });
       return;
     }
@@ -58,7 +58,7 @@ export function BoardsContainer() {
     });
     if (!result.ok) {
       toast.error(failureText("Restore failed", result.error), {
-        action: { label: "Try again", onClick: () => void runRestore(board) },
+        action: { label: "Retry", onClick: () => void runRestore(board) },
       });
       return;
     }

@@ -48,8 +48,8 @@ export function CardTimeline({
         </span>
         <Button
           variant="ghost"
-          size="icon-md"
-          className="text-muted-foreground hover:text-muted-foreground"
+          size="icon-sm"
+          className="text-muted-foreground"
           aria-label="Toggle activity"
           aria-expanded={expanded}
           aria-controls="card-timeline-region"

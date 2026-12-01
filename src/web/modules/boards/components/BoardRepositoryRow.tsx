@@ -42,7 +42,7 @@ export function BoardRepositoryRow({
         <Button
           type="button"
           variant="secondary"
-          size="sm"
+          size="md"
           aria-label={`Browse for repository ${index + 1}`}
           onClick={onBrowse}
         >
@@ -77,8 +77,8 @@ export function BoardRepositoryRow({
         )}
         <Button
           type="button"
-          variant="outline"
-          size="sm"
+          variant="secondary"
+          size="md"
           aria-label={`Remove repository ${index + 1}`}
           onClick={onRemove}
         >

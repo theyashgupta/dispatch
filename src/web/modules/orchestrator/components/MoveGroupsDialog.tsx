@@ -108,10 +108,11 @@ export function MoveGroupsDialog({
             />
           )}
           <DialogFooter>
-            <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+            <Button type="button" variant="ghost" size="md" onClick={onClose}>
               Cancel
             </Button>
             <LoadingButton
+              variant="primary"
               type="submit"
               loading={pending}
               disabled={!canSubmit}

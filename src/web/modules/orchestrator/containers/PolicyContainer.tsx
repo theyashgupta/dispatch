@@ -51,7 +51,7 @@ export function PolicyContainer({ board }: { board: BoardKey }) {
       setServerErrors(fieldErrors);
     } else {
       toast.error(actionErrorCopy("Save policy", result.reason), {
-        action: { label: "Try again", onClick: () => void submit() },
+        action: { label: "Retry", onClick: () => void submit() },
       });
     }
   }

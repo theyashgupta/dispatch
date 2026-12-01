@@ -7,12 +7,7 @@ interface AskClearButtonProps {
 
 export function AskClearButton({ disabled, onClear }: AskClearButtonProps) {
   return (
-    <Button
-      variant="secondary-bordered"
-      size="sm"
-      disabled={disabled}
-      onClick={onClear}
-    >
+    <Button variant="secondary" size="md" disabled={disabled} onClick={onClear}>
       Clear
     </Button>
   );

@@ -32,12 +32,12 @@ export function TerminalRegion({ card, onReconnect }: TerminalRegionProps) {
               )}
 
             <Button
-              variant="outline"
-              size="sm"
+              variant="secondary"
+              size="md"
               className="self-start"
               onClick={() => onReconnect(c.id)}
             >
-              <RotateCw className="size-3" aria-hidden="true" />
+              <RotateCw aria-hidden="true" />
               Reconnect
             </Button>
           </div>

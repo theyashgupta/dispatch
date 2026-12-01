@@ -37,8 +37,7 @@ export function FlowToolbar({
           type="multiple"
           role="group"
           rovingFocus={false}
-          variant="outline"
-          size="sm"
+          variant="segmented"
           spacing={1}
           aria-label="Animation speed"
           value={[String(speed)]}
@@ -59,8 +58,8 @@ export function FlowToolbar({
           ))}
         </ToggleGroup>
         <Button
-          variant="outline"
-          size="sm"
+          variant="secondary"
+          size="md"
           className={ACTION_CLASS}
           disabled={!canReplay}
           onClick={onReplay}
@@ -68,8 +67,8 @@ export function FlowToolbar({
           Replay latest
         </Button>
         <Button
-          variant="outline"
-          size="sm"
+          variant="secondary"
+          size="md"
           className={ACTION_CLASS}
           disabled={syncing}
           onClick={onSync}

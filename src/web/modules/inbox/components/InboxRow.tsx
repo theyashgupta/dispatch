@@ -84,7 +84,7 @@ export function InboxRow({
   const rowButton = (id: InboxActionId, label: string, Icon: LucideIcon) => (
     <Button
       variant="secondary"
-      size={iconOnly ? "icon-compact" : "sm"}
+      size={iconOnly ? "icon-md" : "md"}
       aria-label={label}
       onClick={(event) => {
         event.stopPropagation();
@@ -208,15 +208,11 @@ export function InboxRow({
           <DropdownMenuTrigger asChild>
             <Button
               variant="secondary"
-              size="icon-compact"
+              size="icon-md"
               aria-label="Row actions"
               onClick={(event) => event.stopPropagation()}
             >
-              <MoreHorizontal
-                className="size-3"
-                strokeWidth={2}
-                aria-hidden="true"
-              />
+              <MoreHorizontal strokeWidth={2} aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
         </ItemActions>
@@ -257,7 +253,7 @@ export function InboxRow({
               <Button
                 key={action.id}
                 variant="secondary"
-                size="sm"
+                size="md"
                 onClick={() => onAction(row, action.id)}
               >
                 {action.label}

@@ -22,8 +22,7 @@ interface ConfirmDialogProps {
   error?: string | null;
   cancelLabel: string;
   confirmLabel: string;
-  pendingLabel: string;
-  confirmVariant?: "default" | "destructive";
+  confirmVariant?: "primary" | "danger";
   pending: boolean;
   onClose: () => void;
   onConfirm: () => void;
@@ -38,8 +37,7 @@ export function ConfirmDialog({
   error,
   cancelLabel,
   confirmLabel,
-  pendingLabel,
-  confirmVariant = "default",
+  confirmVariant = "primary",
   pending,
   onClose,
   onConfirm,
@@ -80,7 +78,7 @@ export function ConfirmDialog({
         </AlertDialogHeader>
         {error && <ErrorAlert>{error}</ErrorAlert>}
         <AlertDialogFooter>
-          <AlertDialogCancel ref={cancelRef} variant="secondary" size="sm">
+          <AlertDialogCancel ref={cancelRef} variant="secondary" size="md">
             {cancelLabel}
           </AlertDialogCancel>
           <LoadingButton
@@ -91,7 +89,7 @@ export function ConfirmDialog({
               onConfirm();
             }}
           >
-            {pending ? pendingLabel : confirmLabel}
+            {confirmLabel}
           </LoadingButton>
         </AlertDialogFooter>
       </AlertDialogContent>

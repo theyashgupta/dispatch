@@ -122,18 +122,22 @@ export function AccountSwitchDialog({
             <>
               <Button
                 variant="secondary"
-                size="sm"
+                size="md"
                 disabled={pending}
                 onClick={onClose}
               >
                 Cancel
               </Button>
-              <LoadingButton loading={pending} onClick={onConfirm}>
-                {pending ? "Switching…" : "Switch account"}
+              <LoadingButton
+                variant="primary"
+                loading={pending}
+                onClick={onConfirm}
+              >
+                Switch account
               </LoadingButton>
             </>
           ) : (
-            <Button size="sm" onClick={onClose}>
+            <Button variant="primary" size="md" onClick={onClose}>
               Done
             </Button>
           )}

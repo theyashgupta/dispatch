@@ -18,7 +18,8 @@ export function BoardsHeaderContainer() {
       {staleLabel !== null && <Badge tone="neutral">{staleLabel}</Badge>}
       <PageHeaderActions>
         <Button
-          size="sm"
+          variant="primary"
+          size="md"
           disabled={list.data === undefined}
           onClick={nav.openCreateDialog}
         >

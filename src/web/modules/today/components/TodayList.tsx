@@ -42,8 +42,8 @@ export function TodayList({ list, onPageChange, onOpen, now }: TodayListProps) {
           <PaginationContent className="gap-2">
             <PaginationItem>
               <Button
-                variant="secondary-bordered"
-                size="sm"
+                variant="secondary"
+                size="md"
                 disabled={previousDisabled}
                 onClick={() => onPageChange(current - 1)}
               >
@@ -57,8 +57,8 @@ export function TodayList({ list, onPageChange, onOpen, now }: TodayListProps) {
             </PaginationItem>
             <PaginationItem>
               <Button
-                variant="secondary-bordered"
-                size="sm"
+                variant="secondary"
+                size="md"
                 disabled={nextDisabled}
                 onClick={() => onPageChange(current + 1)}
               >

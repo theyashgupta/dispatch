@@ -53,7 +53,8 @@ export function AccountsList({
           config directory.
         </span>
         <Button
-          size="sm"
+          variant="primary"
+          size="md"
           className="px-4"
           onClick={onAdd}
           disabled={addDisabled}

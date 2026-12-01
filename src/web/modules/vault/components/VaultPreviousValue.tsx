@@ -42,7 +42,7 @@ export function VaultPreviousValue({
       </span>
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon-md"
         aria-label={
           revealed !== null
             ? `Hide previous value for ${name}`

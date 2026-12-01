@@ -56,12 +56,12 @@ export function FolderPicker({
             <Button
               id="start-workspace"
               type="button"
-              variant="surface"
-              size="sm"
+              variant="secondary"
+              size="md"
               className="w-full justify-between font-mono text-sm font-normal has-[>svg]:px-2"
             >
               <span className="min-w-0 truncate">{selected}</span>
-              <ChevronDown className="size-3 text-muted-foreground" />
+              <ChevronDown className="text-muted-foreground" />
             </Button>
           </PopoverTrigger>
           <PopoverContent
@@ -77,7 +77,7 @@ export function FolderPicker({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
+                    size="md"
                     className="min-w-0 flex-1 justify-start px-2 font-mono text-sm font-normal hover:bg-transparent"
                     onClick={() => {
                       onSelect(folder);
@@ -89,19 +89,19 @@ export function FolderPicker({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon-md"
+                    size="icon-sm"
                     aria-label={`Remove folder ${folder}`}
-                    className="text-muted-foreground hover:text-muted-foreground"
+                    className="text-muted-foreground"
                     onClick={() => onRemove(folder)}
                   >
-                    <X className="size-3" aria-hidden="true" />
+                    <X aria-hidden="true" />
                   </Button>
                 </div>
               ))}
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
+                size="md"
                 className="justify-start rounded-md border-t border-border px-2 font-semibold text-muted-foreground"
                 onClick={() => {
                   setAdding(true);

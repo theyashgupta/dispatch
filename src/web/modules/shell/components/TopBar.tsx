@@ -19,8 +19,8 @@ export function TopBar({ title }: TopBarProps) {
       <Button
         id={SHELL_IDS.navMenu}
         variant="ghost"
-        size="icon-md"
-        className="text-muted-foreground hover:text-muted-foreground"
+        size="icon-sm"
+        className="text-muted-foreground"
         aria-label="Open navigation"
         aria-expanded={openMobile}
         onClick={() => setOpenMobile(true)}

@@ -24,17 +24,13 @@ export function PrDetailLoadError({
         <>
           <LoadingButton
             variant="secondary"
-            size="default"
+            size="md"
             loading={retrying}
             onClick={onRetry}
           >
             Try again
           </LoadingButton>
-          <LoadingButton
-            variant="secondary"
-            size="default"
-            onClick={onOpenOnGithub}
-          >
+          <LoadingButton variant="secondary" size="md" onClick={onOpenOnGithub}>
             Open on GitHub
           </LoadingButton>
         </>

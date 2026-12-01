@@ -13,13 +13,13 @@ export function LoadingButton({
 }: LoadingButtonProps) {
   return (
     <Button
-      size="sm"
+      size="md"
       type="button"
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       {...props}
     >
-      {loading && <Spinner aria-hidden="true" className="size-3.5" />}
+      {loading && <Spinner aria-hidden="true" />}
       {children}
     </Button>
   );

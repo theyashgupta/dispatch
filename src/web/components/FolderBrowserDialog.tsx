@@ -180,7 +180,7 @@ function FolderBrowserBody({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="xs"
+                    size="sm"
                     className="font-semibold text-muted-foreground"
                     onClick={() => navigate(item.path)}
                   >
@@ -283,7 +283,11 @@ function FolderBrowserBody({
         </Command>
       </div>
       <DialogFooter>
-        <Button disabled={listing === undefined} onClick={confirmCurrent}>
+        <Button
+          variant="primary"
+          disabled={listing === undefined}
+          onClick={confirmCurrent}
+        >
           Select this folder
         </Button>
       </DialogFooter>

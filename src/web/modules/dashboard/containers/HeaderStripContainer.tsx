@@ -69,7 +69,7 @@ export function HeaderStripContainer() {
           : null
       }
       action={
-        <Button asChild variant="outline" size="sm">
+        <Button asChild variant="secondary" size="md">
           <Link
             to="/boards/$key/orchestrator/{-$id}"
             params={{ key: boardKey }}

@@ -54,7 +54,7 @@ export function ChainRow({
       <div className="flex items-center gap-1">
         <Button
           variant="ghost"
-          size="icon-xs"
+          size="icon-sm"
           aria-label={`Move ${name} up`}
           disabled={!canMoveUp}
           onClick={onMoveUp}
@@ -64,7 +64,7 @@ export function ChainRow({
         </Button>
         <Button
           variant="ghost"
-          size="icon-xs"
+          size="icon-sm"
           aria-label={`Move ${name} down`}
           disabled={!canMoveDown}
           onClick={onMoveDown}

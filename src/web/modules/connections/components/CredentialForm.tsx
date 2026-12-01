@@ -92,9 +92,10 @@ export function CredentialForm({
           onKeyDown={(event) => {
             if (event.key === "Enter") void handleSubmit();
           }}
-          className="h-8 w-auto min-w-0 flex-[1_1_220px] text-base md:text-base"
+          className="w-auto min-w-0 flex-[1_1_220px]"
         />
         <LoadingButton
+          variant="primary"
           disabled={!canSubmit}
           loading={busy === "connect"}
           onClick={() => void handleSubmit()}
@@ -122,7 +123,7 @@ export function CredentialForm({
             Test
           </LoadingButton>
           <LoadingButton
-            variant={confirming ? "destructive" : "secondary"}
+            variant={confirming ? "danger" : "secondary"}
             disabled={!idle}
             loading={busy === "disconnect"}
             onClick={handleDisconnect}

@@ -86,7 +86,7 @@ export function CalendarCard({
             disabled={busy}
             onValueChange={(next) => onModeChange(next as CalendarMode)}
           >
-            <SelectTrigger size="sm" aria-label="Read from">
+            <SelectTrigger aria-label="Read from">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -206,7 +206,7 @@ export function CalendarCard({
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {enabled ? (
             <>
-              <LoadingButton onClick={onSave} loading={busy}>
+              <LoadingButton variant="primary" onClick={onSave} loading={busy}>
                 Save
               </LoadingButton>
               <LoadingButton
@@ -219,6 +219,7 @@ export function CalendarCard({
             </>
           ) : (
             <LoadingButton
+              variant="primary"
               onClick={onConnect}
               loading={busy}
               disabled={busy || !statusKnown}

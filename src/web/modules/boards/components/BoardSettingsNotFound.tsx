@@ -21,7 +21,7 @@ export function BoardSettingsNotFound({ href }: BoardSettingsNotFoundProps) {
         <EmptyDescription>No board has this key.</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button asChild variant="link" size="sm">
+        <Button asChild variant="link" size="md">
           <a href={href}>Back to boards</a>
         </Button>
       </EmptyContent>

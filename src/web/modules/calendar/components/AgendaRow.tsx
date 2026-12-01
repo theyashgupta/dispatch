@@ -51,7 +51,7 @@ export function AgendaRow({
             <Button
               type="button"
               variant="secondary"
-              size="sm"
+              size="md"
               onClick={() => onJoin(joinUrl)}
             >
               Join

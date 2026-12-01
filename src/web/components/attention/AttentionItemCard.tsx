@@ -48,8 +48,8 @@ export function AttentionItemCard({
           {action !== null && (
             <Button
               type="button"
-              variant="outline"
-              size="sm"
+              variant="secondary"
+              size="md"
               disabled={disabled}
               onClick={action.onClick}
             >
@@ -57,7 +57,7 @@ export function AttentionItemCard({
             </Button>
           )}
           {changeBudgetHref !== null && (
-            <Button asChild variant="link" size="sm" className="h-auto p-0">
+            <Button asChild variant="link" size="md">
               <a href={changeBudgetHref}>Change budget</a>
             </Button>
           )}
@@ -65,8 +65,8 @@ export function AttentionItemCard({
             <Button
               type="button"
               variant="link"
-              size="sm"
-              className="h-auto p-0"
+              size="md"
+
               onClick={onOpenTerminal}
             >
               Open terminal

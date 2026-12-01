@@ -23,8 +23,7 @@ export function PlaybookDeleteDialog({
       error={failed ? "Couldn't delete playbook. Try again." : null}
       cancelLabel="Keep playbook"
       confirmLabel="Delete playbook"
-      pendingLabel="Deleting playbook…"
-      confirmVariant="destructive"
+      confirmVariant="danger"
       pending={pending}
       onClose={onClose}
       onConfirm={onDelete}

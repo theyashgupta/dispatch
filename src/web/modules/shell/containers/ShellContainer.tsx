@@ -332,7 +332,7 @@ export function ShellContainer({
     if (neverLoaded && boardKey !== DEFAULT_BOARD_KEY) {
       const failed = boardKey;
       toast(`Board ${failed} could not be loaded.`, {
-        action: { label: "Try again", onClick: () => switchBoard(failed) },
+        action: { label: "Retry", onClick: () => switchBoard(failed) },
       });
       void router.navigate({
         ...boardSwitchTarget(routePage, DEFAULT_BOARD_KEY),
@@ -341,7 +341,7 @@ export function ShellContainer({
       return;
     }
     toast(`Board ${boardKey} could not be loaded.`, {
-      action: { label: "Try again", onClick: () => void refetchBoard() },
+      action: { label: "Retry", onClick: () => void refetchBoard() },
     });
   }, [
     boardLoadError,

@@ -30,7 +30,7 @@ export function ArchivedBoards({
                     <Button
                       type="button"
                       variant="secondary"
-                      size="sm"
+                      size="md"
                       disabled={restoringKeys.has(board.key)}
                       onClick={() => onRestore(board)}
                     >

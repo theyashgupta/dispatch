@@ -94,7 +94,7 @@ export function UsageThresholdsSection({
                   disabled={!loaded}
                   aria-invalid={invalidText !== null || undefined}
                   onChange={(e) => onFieldChange(field, e.target.value)}
-                  className="h-8 w-24 text-base md:text-base"
+                  className="w-24"
                 />
               </div>
               <FieldDescription>{hint}</FieldDescription>
@@ -114,16 +114,17 @@ export function UsageThresholdsSection({
       </Card>
       <div className="flex items-center gap-2">
         <LoadingButton
+          variant="primary"
           disabled={!loaded || invalidText !== null}
           loading={saving}
           onClick={onSave}
         >
-          {saving ? "Saving…" : "Save thresholds"}
+          Save thresholds
         </LoadingButton>
         <Button
           type="button"
-          size="sm"
-          variant="outline"
+          size="md"
+          variant="secondary"
           disabled={!loaded || saving}
           onClick={onReset}
         >

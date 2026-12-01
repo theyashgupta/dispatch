@@ -133,7 +133,6 @@ export function PrDetailContainer({
           description={`${row.title} will be squashed into one commit on ${detail.base}. This cannot be undone from Dispatch.`}
           cancelLabel="Cancel"
           confirmLabel="Squash and merge"
-          pendingLabel="Squash and merge"
           pending={merge.isPending}
           onClose={() => {
             if (!merge.isPending) setConfirmMerge(false);

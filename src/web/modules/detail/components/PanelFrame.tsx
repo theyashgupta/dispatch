@@ -127,12 +127,12 @@ export function PanelLoadError({ kind, onRetry }: PanelLoadErrorProps) {
       </div>
       {kind === "network" && (
         <Button
-          variant="outline"
-          size="sm"
+          variant="secondary"
+          size="md"
           className="self-start"
           onClick={onRetry}
         >
-          <RotateCw className="size-3" aria-hidden="true" />
+          <RotateCw aria-hidden="true" />
           Retry
         </Button>
       )}

@@ -63,8 +63,8 @@ export function FilterMultiSelect({
       <PopoverTrigger asChild>
         <Button
           type="button"
-          variant="outline"
-          size="sm"
+          variant="secondary"
+          size="md"
           aria-label={label}
           className="w-full justify-between"
         >
@@ -77,7 +77,7 @@ export function FilterMultiSelect({
           >
             {selectionLabel(selected.length, placeholder)}
           </span>
-          <ChevronDown aria-hidden="true" className="size-3" />
+          <ChevronDown aria-hidden="true" />
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -87,7 +87,7 @@ export function FilterMultiSelect({
         <Command shouldFilter={false}>
           <CommandInput
             aria-label="Search options"
-            placeholder="Search…"
+            placeholder="Search"
             value={search}
             onValueChange={setSearch}
           />

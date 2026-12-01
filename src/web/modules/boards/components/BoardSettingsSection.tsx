@@ -50,6 +50,7 @@ export function BoardSettingsSection({
           {content}
           <CardFooter>
             <LoadingButton
+              variant="primary"
               type="submit"
               loading={saving}
               disabled={!canSave}

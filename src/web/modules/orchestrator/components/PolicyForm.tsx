@@ -157,7 +157,7 @@ export function PolicyForm({
         <Label id="policy-usage-limit-label">At a usage limit</Label>
         <ToggleGroup
           type="single"
-          variant="outline"
+          variant="segmented"
           aria-labelledby="policy-usage-limit-label"
           value={values.usageLimit}
           onValueChange={(value) => {
@@ -218,7 +218,12 @@ export function PolicyForm({
         </FieldDescription>
       </Field>
       <div>
-        <Button type="submit" size="sm" disabled={!dirty || pending}>
+        <Button
+          variant="primary"
+          type="submit"
+          size="md"
+          disabled={!dirty || pending}
+        >
           Save policy
         </Button>
       </div>

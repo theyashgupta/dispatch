@@ -86,7 +86,7 @@ export function PrerequisiteChecklist({
               <Button
                 type="button"
                 variant="secondary"
-                size="sm"
+                size="md"
                 ref={(el) => {
                   buttonRefs.current[p.name] = el;
                 }}

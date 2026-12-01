@@ -21,8 +21,8 @@ export function CentreAlertBar({
       <AlertDescription className="text-destructive-text">
         <span>{message}</span>
         <Button
-          size="xs"
-          variant="outline"
+          size="sm"
+          variant="secondary"
           disabled={retryDisabled}
           onClick={onRetry}
         >

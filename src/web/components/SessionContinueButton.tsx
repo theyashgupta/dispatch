@@ -23,7 +23,7 @@ export function SessionContinueButton({
         onClick={onContinue}
         data-testid="session-continue"
       >
-        Continue on the active account
+        Use active account
       </LoadingButton>
       {action === "usage-unknown" && (
         <span className="text-xs text-muted-foreground">Usage unknown</span>

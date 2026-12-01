@@ -79,7 +79,7 @@ export function SlackDetail({
         {slackActions(row).map((action) => (
           <LoadingButton
             key={action.id}
-            variant={action.id === "draftReply" ? "default" : "secondary"}
+            variant={action.id === "draftReply" ? "primary" : "secondary"}
             disabled={busy}
             aria-expanded={action.id === "snooze" ? snoozeOpen : undefined}
             aria-controls={action.id === "snooze" ? snoozeGroupId : undefined}

@@ -30,7 +30,7 @@ export function HeaderStrip({
       <Button
         type="button"
         variant="link"
-        size="sm"
+        size="md"
         className="h-auto gap-1.5 p-0 text-sm"
         onClick={onNeedsClick}
       >

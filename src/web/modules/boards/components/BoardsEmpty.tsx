@@ -21,7 +21,7 @@ export function BoardsEmpty({ onNewBoard }: BoardsEmptyProps) {
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button type="button" size="sm" onClick={onNewBoard}>
+        <Button variant="primary" type="button" size="md" onClick={onNewBoard}>
           New board
         </Button>
       </EmptyContent>

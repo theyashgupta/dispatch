@@ -52,7 +52,7 @@ export function WorkspaceAdd({
         <Button
           type="button"
           variant="secondary"
-          size="sm"
+          size="md"
           onClick={() => browser.onOpenChange(true)}
         >
           Browse…
@@ -73,7 +73,7 @@ export function WorkspaceAdd({
               setValidationError(null);
             }
           }}
-          className="h-8 min-w-0 flex-1 font-mono text-sm md:text-sm"
+          className="min-w-0 flex-1 font-mono text-sm"
         />
       </div>
 
@@ -86,6 +86,7 @@ export function WorkspaceAdd({
 
       <div className={cn("flex", !fullWidthSubmit && "justify-end")}>
         <Button
+          variant="primary"
           type="button"
           className={cn(fullWidthSubmit && "w-full")}
           disabled={!canSubmit}

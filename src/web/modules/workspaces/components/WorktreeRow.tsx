@@ -112,7 +112,7 @@ export function WorktreeRow({
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon-sm"
             aria-label={EDITOR_LABEL[actions.editor]}
             title={EDITOR_LABEL[actions.editor]}
             onClick={withoutBubbling(onOpenEditor)}
@@ -124,7 +124,7 @@ export function WorktreeRow({
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon-sm"
             aria-label="Clean up now"
             title="Clean up now"
             onClick={withoutBubbling(onCleanup)}
