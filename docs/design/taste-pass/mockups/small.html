@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-w="1440">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Small pairs: before and after, LOCAL-243</title>
+<link rel="stylesheet" href="../../../../src/web/styles/tokens.css">
+<link rel="stylesheet" href="shared.css">
+<link rel="stylesheet" href="small.css">
+<script src="shared.js"></script>
+</head>
+<body>
+<header class="review-bar">
+  <a class="home" href="../index.html">Taste pass</a>
+  <h1>Slack, empty sources, Workspaces</h1>
+  <div class="ids"><span class="pid">P-36</span><span class="pid">P-37</span><span class="pid">P-45</span></div>
+  <span class="spacer"></span>
+  <div class="switch" role="group" aria-label="Theme"><button data-set="theme=dark">Dark</button><button data-set="theme=light">Light</button></div>
+  <div class="switch" role="group" aria-label="Width"><button data-set="w=1440">1440</button><button data-set="w=390">390</button></div>
+</header>
+<main class="page">
+
+<section>
+  <div class="pair-head"><h2>Slack rows</h2><div class="ids"><span class="pid">P-36</span></div><p>P-36: the "From author" chip (it repeats the title), the "Not classified" line (shown when no relevance reason is stored) and the source glyph on every row go. The Mention and DM chips stay, because removing them is a contract option, not part of P-36.</p><p>Note on the before: the audit brief expected an empty Slack in the sandbox, but the capture holds two seeded items, so the before is the real capture. Rows are built from SlackList.tsx and slack-rows.ts with the seeded item "Marco in #webhooks: is the retry cap 3 or 5?" and the Priya Shah DM. The after is the same at 390, except the glyph is gone there too (the narrow list already drops the From chip).</p></div>
+  <div class="pair">
+    <div class="side"><span class="side-label"><b>Before</b>, real capture (list pane)</span><div class="crop slack"><img data-shot="route-slack" data-width="1440" alt=""></div></div>
+    <div class="side"><span class="side-label"><b>After</b>, P-36</span><div class="frame pane w480">
+<div class="group-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span>#webhooks</span><span class="spacer"></span><span class="badge count">1</span></div>
+<div class="row"><div class="body"><span class="title unread">Marco Rossi</span><span class="snip">Marco in #webhooks: is the retry cap 3 or 5?</span></div><span class="dot"></span><div class="meta"><span class="badge accent">Mention</span><span>1h ago</span></div></div>
+<div class="group-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span>Direct messages</span><span class="spacer"></span><span class="badge count">1</span></div>
+<div class="row"><div class="body"><span class="title">Priya Shah</span><span class="snip">Priya: can you look at the 503 spike after lunch.</span></div><div class="meta"><span class="badge accent">DM</span><span>3h ago</span></div></div>
+</div></div>
+  </div>
+</section>
+
+<section>
+  <div class="pair-head"><h2>Empty sources stay quiet</h2><div class="ids"><span class="pid">P-37</span></div><p>Pull Requests hides its filter bar and the "Select a pull request" hint while GitHub is disconnected, so the empty state has one action. The filters return once a source is connected. Meetings shows one connect button: the header button is hidden while the empty state shows its own, and returns when meetings exist. P-02 applies, so the one that stays is the primary at md 32 (Open Settings was 36 and primary; the header button was sm).</p></div>
+  <div class="w1440">
+    <div class="pair stack">
+      <div class="side"><span class="side-label"><b>Before</b>, Pull Requests, real capture (content area)</span><div class="crop prmain"><img data-shot="route-pull-requests" data-width="1440" alt=""></div></div>
+      <div class="side"><span class="side-label"><b>After</b>, P-37</span><div class="frame pane w1200"><div class="scrollx"><div class="frame-hdr"><h4>Pull Requests</h4><span class="count">0</span><span class="spacer"></span></div><div class="split"><div><div class="empty"><span class="t">Connect a source</span><p>GitHub is not connected. Connect it in Settings and the pull requests that wait on you land here.</p><span class="btn primary">Open Settings</span></div></div><div></div></div></div></div></div>
+    </div>
+    <div class="pair stack">
+      <div class="side"><span class="side-label"><b>Before</b>, Meetings, real capture (content area)</span><div class="crop meetmain"><img data-shot="route-meetings" data-width="1440" alt=""></div></div>
+      <div class="side"><span class="side-label"><b>After</b>, P-37</span><div class="frame pane w1200"><div class="scrollx"><div class="frame-hdr"><h4>Meetings</h4><span class="count">0</span><span class="spacer"></span></div><div class="empty mid"><p>No meeting action items yet. Paste meeting notes, or turn on Granola in Settings.</p><span class="btn primary">From meeting notes</span></div></div></div></div>
+    </div>
+  </div>
+  <div class="w390">
+    <div class="pair">
+      <div class="side"><span class="side-label"><b>Before</b>, Pull Requests, real capture</span><img class="shot" data-shot="route-pull-requests" alt=""></div>
+      <div class="side"><span class="side-label"><b>After</b>, P-37</span><div class="phone-frame"><div class="frame-hdr"><h4>Pull Requests</h4><span class="count">0</span><span class="spacer"></span></div><div class="empty"><span class="t">Connect a source</span><p>GitHub is not connected. Connect it in Settings and the pull requests that wait on you land here.</p><span class="btn primary">Open Settings</span></div></div></div>
+    </div>
+    <div class="pair">
+      <div class="side"><span class="side-label"><b>Before</b>, Meetings, real capture</span><img class="shot" data-shot="route-meetings" alt=""></div>
+      <div class="side"><span class="side-label"><b>After</b>, P-37</span><div class="phone-frame"><div class="frame-hdr"><h4>Meetings</h4><span class="count">0</span><span class="spacer"></span></div><div class="empty mid"><p>No meeting action items yet. Paste meeting notes, or turn on Granola in Settings.</p><span class="btn primary">From meeting notes</span></div></div></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="pair-head"><h2>Workspaces rows</h2><div class="ids"><span class="pid">P-45</span></div><p>P-45: "0 KB", "no commits read" and "when Done" are the same on every row, so they go; the branch goes from the sub line when it equals the identifier (the sub line keeps the repo); the column badge moves from the left, where its width broke the title column, to the right meta group. "not scheduled" stays on APP-104 because it is the one row where the cleanup fact differs. The Lost badge, the row action and the section count are untouched (other ids).</p></div>
+  <div class="w1440">
+    <div class="pair">
+      <div class="side"><span class="side-label"><b>Before</b>, real capture (worktrees)</span><div class="crop work"><img data-shot="route-workspaces" data-width="1440" alt=""></div></div>
+      <div class="side"><span class="side-label"><b>After</b>, P-45</span><div class="scrollx"><div class="frame wk-pane w692"><div class="wk-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span>Worktrees</span><span class="spacer"></span><span class="badge count">7</span></div><div class="wrow"><div class="body"><span class="title"><span class="id">APP-104</span>Rotate the signing key without downtime</span><span class="sub">app</span></div><div class="meta"><span class="badge danger">Lost</span><span>not scheduled</span><span class="badge">Done</span><span aria-label="Clean up now"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span></div></div><div class="wrow"><div class="body"><span class="title"><span class="id">APP-110</span>Return 410 for deleted endpoints</span><span class="sub">app</span></div><div class="meta"><span class="badge danger">Lost</span><span class="badge">In Review</span></div></div><div class="wrow"><div class="body"><span class="title"><span class="id">APP-115</span>Log the delivery attempt id in every retry</span><span class="sub">app</span></div><div class="meta"><span class="badge danger">Lost</span><span class="badge">Agent Done</span></div></div><div class="wrow"><div class="body"><span class="title"><span class="id">APP-116</span>Drop the legacy webhook signer</span><span class="sub">app</span></div><div class="meta"><span class="badge danger">Lost</span><span class="badge">In Progress</span></div></div><div class="wrow"><div class="body"><span class="title"><span class="id">APP-118</span>Add signed retries to webhook delivery</span><span class="sub">app</span></div><div class="meta"><span class="badge danger">Lost</span><span class="badge">In Progress</span></div></div><div class="wrow"><div class="body"><span class="title"><span class="id">APP-118</span>Add signed retries to webhook delivery</span><span class="sub">app</span></div><div class="meta"><span class="badge">In Progress</span></div></div><div class="wrow"><div class="body"><span class="title"><span class="id">APP-119</span>Cap retries per endpoint</span><span class="sub">app</span></div><div class="meta"><span class="badge">Needs Input</span></div></div></div></div></div>
+    </div>
+  </div>
+  <div class="w390">
+    <div class="pair">
+      <div class="side"><span class="side-label"><b>Before</b>, real capture</span><img class="shot" data-shot="route-workspaces" alt=""></div>
+      <div class="side"><span class="side-label"><b>After</b>, P-45 (three of the seven rows)</span><div class="phone-frame wk-pane"><div class="wk-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span>Worktrees</span><span class="spacer"></span><span class="badge count">7</span></div><div class="wrow narrow"><div class="body"><span class="title"><span class="id">APP-104</span>Rotate the signing key without downtime</span><span class="sub">app</span></div><div class="meta"><span class="badge danger">Lost</span><span>not scheduled</span><span class="badge">Done</span><span aria-label="Clean up now"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span></div></div><div class="wrow narrow"><div class="body"><span class="title"><span class="id">APP-115</span>Log the delivery attempt id in every retry</span><span class="sub">app</span></div><div class="meta"><span class="badge danger">Lost</span><span class="badge">Agent Done</span></div></div><div class="wrow narrow"><div class="body"><span class="title"><span class="id">APP-119</span>Cap retries per endpoint</span><span class="sub">app</span></div><div class="meta"><span class="badge">Needs Input</span></div></div></div><p class="cap-note">At 390 the sub line no longer wraps to three lines; it keeps the repo, and the meta group sits under the title.</p></div>
+    </div>
+  </div>
+</section>
+
+</main>
+</body>
+</html>

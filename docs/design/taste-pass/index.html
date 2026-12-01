@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-w="1440">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dispatch taste pass, LOCAL-243</title>
+<link rel="stylesheet" href="../../../src/web/styles/tokens.css">
+<link rel="stylesheet" href="mockups/shared.css">
+<link rel="stylesheet" href="index.css">
+<script src="mockups/shared.js"></script>
+</head>
+<body>
+<header class="review-bar">
+  <h1>Dispatch taste pass</h1>
+  <span class="note">LOCAL-243, phase 2 review</span>
+  <span class="spacer"></span>
+  <div class="switch" role="group" aria-label="Theme"><button data-set="theme=dark">Dark</button><button data-set="theme=light">Light</button></div>
+</header>
+<main class="index">
+<section class="lead">
+  <p>Every "before" is a real capture of this branch in a seeded sandbox. Every "after" is static HTML on the real tokens. Each mockup page has a Dark and Light switch and a 1440 and 390 switch. Answer by id: accept, reject, or change, and name the option where there is one (option A is the recommended one). No app code changes before your answer.</p>
+  <p><a href="audit.md">Audit</a> (verdicts for 56 surfaces, signs with locations, button census) · <a href="direction.md">Direction</a> · <a href="proposals.md">Proposals as text</a> (45 ids)</p>
+</section>
+<section>
+  <h2>Direction</h2>
+  <ul class="direction">
+<li><b>Product.</b> Dispatch is a local control room where one developer starts, watches and finishes many Claude Code sessions, each tied to a ticket, a branch and a pull request.</li>
+<li><b>Character.</b> Exact, unhurried, on watch.</li>
+<li><b>World.</b> A dispatcher's console on a night shift: a graphite panel of labelled switches, one terminal lit inside its frame, and lamps that light only when a session needs a person.</li>
+<li><b>Moments.</b> The live terminal in the ticket panel, with the panel chrome quiet around it. The one card or tile that needs an answer, which is the only warm thing on its screen.</li>
+<li><b>Signature.</b> The session lamp: a 6 px dot in the session status colour followed by the state word in mono (<code>working</code>, <code>needs input</code>, <code>lost</code>). It is the one way a session state is shown, on the card, the panel session row, the sidebar board row and the command centre tile.</li>
+  </ul>
+</section>
+<section>
+  <h2>Mockups</h2>
+  <ul class="mockups">
+<li><a href="mockups/panel.html">Ticket panel</a></li>
+<li><a href="mockups/card.html">Board card and member row</a></li>
+<li><a href="mockups/board.html">Board</a></li>
+<li><a href="mockups/buttons.html">Every button, before and after</a></li>
+<li><a href="mockups/sidebar.html">Sidebar and shell</a></li>
+<li><a href="mockups/inbox.html">Inbox</a></li>
+<li><a href="mockups/today.html">Today</a></li>
+<li><a href="mockups/tickets.html">Tickets</a></li>
+<li><a href="mockups/accounts.html">Accounts and usage</a></li>
+<li><a href="mockups/settings.html">Settings and board settings</a></li>
+<li><a href="mockups/command-centre.html">Orchestrator command centre</a></li>
+<li><a href="mockups/dashboard.html">Dashboard</a></li>
+<li><a href="mockups/small.html">Slack, empty sources, workspaces</a></li>
+  </ul>
+</section>
+<section><h2>Buttons and controls, app-wide</h2><p class="note">Mockups: <a href="mockups/buttons.html">Every button, before and after</a></p><ol class="plist">
+<li id="P-01"><span class="pid">P-01</span><div><b>Button vocabulary.</b> Five variants (primary, secondary, ghost, danger, link) and four sizes (sm 28, md 32, icon-sm 28, icon-md 32) replace 8 variants and 11 sizes, each size fixes its own icon size, because four secondary looks and per call site icon sizes make peers look unequal. [C1, C2]<ul class="opts"><li><b>P-01 A</b> secondary is the card surface with a hairline (raised).</li><li><b>P-01 B</b> secondary is the current inset fill with a hairline.</li></ul></div></li>
+<li id="P-02"><span class="pid">P-02</span><div><b>One primary per view.</b> The default variant stops being the accent fill, so a call site must ask for primary; the extra primaries become secondary (Accounts Save buttons, one Save per Board settings card, the Meetings second button, Restore on every archive row), because the accent should mark the one next step. [C2, E3, E10, D8]</div></li>
+<li id="P-03"><span class="pid">P-03</span><div><b>Quiet icon buttons with names.</b> Ghost icon buttons rest in the muted text role and turn to the text colour on hover (13 call sites cancel their hover today), and every icon only button shows a tooltip with its aria label (36 of 47 show nothing on hover). [C2, A cross-cutting]</div></li>
+<li id="P-04"><span class="pid">P-04</span><div><b>Working state.</b> A working button shows the spinner in its icon slot and keeps its label, instead of a spinner plus a "Saving…" label swap, because the label then says the same thing twice and the button changes width. [C2]</div></li>
+<li id="P-05"><span class="pid">P-05</span><div><b>One verb per action.</b> "Retry" everywhere for a retry (not "Try again"), "Unwind" for groups and members, the paused loop button becomes "Resume loop" so it no longer shares a name with the lost session Resume, "Continue on the active account" becomes "Use active account", the panel "Sync Linear" takes the label of the dialog it opens, "Sync to Linear". [C2, A1, A2]</div></li>
+<li id="P-06"><span class="pid">P-06</span><div><b>Reset reads as destructive.</b> Reset (it deletes the session, workspace and branch) gets the Eraser glyph instead of RotateCcw, which mirrors the Retry and Restart glyph. [A1, A15]<ul class="opts"><li><b>P-06 A</b> ghost with danger text, in the overflow menu of P-15.</li><li><b>P-06 B</b> outline danger button, visible in the action row.</li></ul></div></li>
+<li id="P-07"><span class="pid">P-07</span><div><b>Controls at one height.</b> Inputs, selects, search fields and segmented toggles are 32 px with one text size and one search field pattern (leading 14 px icon); placeholders lose their ellipsis ("Search tickets"). [C3, C4, C5]</div></li>
+<li id="P-08"><span class="pid">P-08</span><div><b>One segmented control.</b> The seven segmented controls (session switcher, view switch, Today range, filters, theme, PR filters, settings tabs) share one look: joined outline, accent tint on the selected segment. [C5]</div></li>
+</ol></section>
+<section><h2>Shell and sidebar</h2><p class="note">Mockups: <a href="mockups/sidebar.html">Sidebar and shell</a></p><ol class="plist">
+<li id="P-09"><span class="pid">P-09</span><div><b>Sentence case labels (contract).</b> Sidebar sections, board column headers, command centre bands and dashboard section labels drop uppercase and wide tracking.<ul class="opts"><li><b>P-09 A</b> sentence case, medium weight, muted ("Sources", "To do").</li><li><b>P-09 B</b> keep uppercase, drop the wide tracking to zero.</li><li><b>P-09 C</b> keep as today.</li></ul></div></li>
+<li id="P-10"><span class="pid">P-10</span><div><b>Wordmark (contract).</b> <ul class="opts"><li><b>P-10 A</b> keep the tracked "DISPATCH" wordmark as the brand.</li><li><b>P-10 B</b> "Dispatch" in sentence case at the display size, no tracking.</li></ul></div></li>
+<li id="P-11"><span class="pid">P-11</span><div><b>Muted source icons.</b> The six source icons in the sidebar take the muted text role instead of their brand colours, because the label already names the source and colour in navigation decides nothing. [E1]<ul class="opts"><li><b>P-11 A</b> muted in navigation, brand colour kept inside content (PR rows, inbox rows).</li><li><b>P-11 B</b> keep brand colours.</li></ul></div></li>
+<li id="P-12"><span class="pid">P-12</span><div><b>One active row.</b> Only the current page row carries the accent tint; the board row shows the accent tint only on board routes and a plain text weight otherwise, because two active rows make the reader ask where they are. [E1]</div></li>
+<li id="P-13"><span class="pid">P-13</span><div><b>Compact sidebar footer.</b> The Linear sync line and the usage chip merge into one status block with one look, and the collapse control moves into the sidebar header, so the board rows stay above the fold at 1440 by 900. [E1]</div></li>
+<li id="P-14"><span class="pid">P-14</span><div><b>One title at 390 px.</b> The page title shows once (in the top bar), and header counts of 0 and the "N rows" text without an active filter go away. [D1, E2]</div></li>
+</ol></section>
+<section><h2>Ticket detail panel</h2><p class="note">Mockups: <a href="mockups/panel.html">Ticket panel</a></p><ol class="plist">
+<li id="P-15"><span class="pid">P-15</span><div><b>Panel header in two rows.</b> Row 1: identifier as the Linear link (it replaces the Open in Linear button of the comment box), state chip, team and cycle, cost, then the icon group (Ask, editors, fullscreen) and close pinned top right. Row 2: the title, up to two lines. Actions follow on their own row, primary last. The title stops truncating to two or three words and close stops moving between rows. [A1]<ul class="opts"><li><b>P-15 A</b> labelled actions row, rare actions (Unwind, Reset, Move to Inbox, Sync Linear) in one "More" menu.</li><li><b>P-15 B</b> every action visible as a labelled button on the actions row (wraps when it must).</li></ul></div></li>
+<li id="P-16"><span class="pid">P-16</span><div><b>Account and resume line leave the header.</b> The account shows in the session row and only when more than one account exists or the login is stale; the resume target shows once, beside Resume. They are status, not actions, and today they push close to a second or third row. [A1, A2, A13]</div></li>
+<li id="P-17"><span class="pid">P-17</span><div><b>Session row.</b> The flow row and the session controls become one row: session lamp (the signature), session switcher, then Start another session and Run Claude. [A3]<ul class="opts"><li><b>P-17 A</b> replace the four box diagram with the lamp and the stage word ("terminal · working").</li><li><b>P-17 B</b> keep the four stages as a one row segmented strip, 24 px tall.</li><li><b>P-17 C</b> keep the four box diagram, only fix its borders and padding.</li></ul></div></li>
+<li id="P-18"><span class="pid">P-18</span><div><b>Lost session: Resume where the eye is.</b> Resume moves to the session row as the primary, the helper becomes one sentence ("Resume reopens the same conversation in the same worktree"), and "(likely after a reboot)" goes, because the main action of a lost card sits 680 px below its context today. [A13]</div></li>
+<li id="P-19"><span class="pid">P-19</span><div><b>One panel inset.</b> Header, rows, reference column, notes, lost section and terminal frame start 16 px in, because two insets (24 and 16) show as an 8 px step on every panel. [A5, A4]</div></li>
+<li id="P-20"><span class="pid">P-20</span><div><b>One section style in the reference column.</b> One heading style (sentence case, medium, muted), gap only between sections (no rules, no boxed section), upright empty states without a period, counts only from 2 ("Pull requests" with one PR). [A5, A6, A7, A11, A12]</div></li>
+<li id="P-21"><span class="pid">P-21</span><div><b>Empty sections take one line.</b> No "No description." line; an empty Blocked by is one row ("Blocked by" and "+ Add"); an empty Activity is one collapsed row ("Activity, none"); "Members (0)" is hidden. A sparse ticket stops filling half the panel with scaffolding. [A5, A9, A12, A6]</div></li>
+<li id="P-22"><span class="pid">P-22</span><div><b>Linear section as one group.</b> The section gets a "Linear" heading, the comments sit above the composer in the same group, Comments and Activity share one disclosure pattern (chevron left, right when closed, down when open). [A11, A12]</div></li>
+<li id="P-23"><span class="pid">P-23</span><div><b>Review verdict once.</b> On a review card the verdict shows in the header block only, not again as the Status notice. [A8]</div></li>
+<li id="P-24"><span class="pid">P-24</span><div><b>Member rows without the repeated source tile.</b> The source tile shows on a member row only when the group mixes sources. [A6]</div></li>
+<li id="P-25"><span class="pid">P-25</span><div><b>Panel on a phone.</b> Back is fixed top left, the title wraps to two lines, the actions row keeps short labels and the rest goes into "More" with labels, so Reset and Clean up are never unlabelled squares. [A15]</div></li>
+</ol></section>
+<section><h2>Board card and member row</h2><p class="note">Mockups: <a href="mockups/card.html">Board card and member row</a>, <a href="mockups/board.html">Board</a></p><ol class="plist">
+<li id="P-26"><span class="pid">P-26</span><div><b>Card header without repeats.</b> The Linear state chip shows only when it disagrees with the column, team and cycle leave the card (they stay in the panel), and the age and the needs input question get the room. [B1, B11]<ul class="opts"><li><b>P-26 A</b> also hide the Linear source tile when every card on the board comes from Linear.</li><li><b>P-26 B</b> keep the source tile on every card.</li></ul></div></li>
+<li id="P-27"><span class="pid">P-27</span><div><b>Start error card in two lines.</b> The card shows the failure heading and Retry; the detail line and the stderr move to the panel, and the Details link goes (a click on the card opens the panel). [B2]</div></li>
+<li id="P-28"><span class="pid">P-28</span><div><b>Lost card says lost once.</b> The "Lost" chip goes when the "Session lost" notice shows. [B3]<ul class="opts"><li><b>P-28 A</b> Resume on the card is a secondary button (one primary per view, the board can hold many lost cards).</li><li><b>P-28 B</b> Resume stays the accent primary.</li></ul></div></li>
+<li id="P-29"><span class="pid">P-29</span><div><b>Group card chip.</b> The Layers tile and the "3 tickets" chip merge into one chip (Layers icon and count). [B5]</div></li>
+<li id="P-30"><span class="pid">P-30</span><div><b>Column header.</b> The count becomes plain muted text and the colour lives in the underline only; "Automatic only" on Agent done becomes a lock glyph with the existing text as its tooltip. [B7]</div></li>
+<li id="P-31"><span class="pid">P-31</span><div><b>Board on a phone.</b> "Move to…" on each card becomes an icon button with its label as tooltip and aria label, and the column header under the active pill goes. [B10]</div></li>
+</ol></section>
+<section><h2>Work screens</h2><p class="note">Mockups: <a href="mockups/inbox.html">Inbox</a>, <a href="mockups/today.html">Today</a>, <a href="mockups/tickets.html">Tickets</a></p><ol class="plist">
+<li id="P-32"><span class="pid">P-32</span><div><b>Today in one list.</b> No greeting (the header says Today, the date moves under it), "P0" and "Top of your list" merge into one ranked list with the first rows marked P0, the single chip source row and the one page pager go. [D2]</div></li>
+<li id="P-33"><span class="pid">P-33</span><div><b>Inbox rows with one visible action.</b> Allow stays visible; Dismiss and Promote show on hover at 1440 and sit in the row menu at 390; unread is the accent dot only, not also a bold title; "Dismissed (0)" becomes "Dismissed". [D3]<ul class="opts"><li><b>P-33 A</b> Dismiss and Promote on hover.</li><li><b>P-33 B</b> Dismiss and Promote always visible as ghost buttons, Allow secondary.</li></ul></div></li>
+<li id="P-34"><span class="pid">P-34</span><div><b>Inbox filters on a phone.</b> Range, grouping and the Dismissed toggle move into one "Filters" popover at 390, so the first item is not four toolbar rows down. [D3]</div></li>
+<li id="P-35"><span class="pid">P-35</span><div><b>Tickets rows by one rule.</b> A chip shows only when it can differ between visible rows and does not repeat the group header: identifier, priority dot, Linear state (hidden when grouped by status), the Dispatch column only when it says something Linear does not; Start stays visible, Done and Open in Linear go to hover and the row menu. [D5]</div></li>
+<li id="P-36"><span class="pid">P-36</span><div><b>Slack rows.</b> The "From author" chip (repeats the title), the "Not classified" line without a reason and the source glyph on every row go. [D10]</div></li>
+<li id="P-37"><span class="pid">P-37</span><div><b>Empty sources stay quiet.</b> Pull Requests hides its filter bar and the "Select a pull request" hint while GitHub is disconnected; Meetings shows one connect button, not two. [D6, D8]</div></li>
+</ol></section>
+<section><h2>System screens</h2><p class="note">Mockups: <a href="mockups/accounts.html">Accounts and usage</a>, <a href="mockups/settings.html">Settings and board settings</a>, <a href="mockups/command-centre.html">Orchestrator command centre</a>, <a href="mockups/dashboard.html">Dashboard</a></p><ol class="plist">
+<li id="P-38"><span class="pid">P-38</span><div><b>Accounts and usage with one primary.</b> Add account is the one primary; threshold and hysteresis share one secondary Save; one of "Active" and "In use" goes (In use stays, it is the chain fact); the empty registry sentence that repeats the intro goes; the two hints become one line each under their field. [E3]</div></li>
+<li id="P-39"><span class="pid">P-39</span><div><b>Board settings as one form.</b> Name, Repositories and Linear team keys sit in one form with one Save at the end, card descriptions that restate the field label go, the bordered empty block becomes one muted line. [E10]</div></li>
+<li id="P-40"><span class="pid">P-40</span><div><b>Settings without the second nav.</b> The PAGES group in the settings rail (a copy of the sidebar System group) goes, the second h1 inside the panel becomes the section heading, connection setup guides start closed once a source is connected. [E9]</div></li>
+<li id="P-41"><span class="pid">P-41</span><div><b>Command centre header and tiles.</b> Start and Settings sit on the header line with the supervisor reason as one muted line under the header (not inside it), each Needs you tile shows a Reply button that opens the reply field in place, the per tile character count goes, the duplicate empty state in the pane goes. [E13]</div></li>
+<li id="P-42"><span class="pid">P-42</span><div><b>Command centre band tint (contract).</b> <ul class="opts"><li><b>P-42 A</b> no tint on the Needs you and Done bands, the band heading and the tile lamp carry the state.</li><li><b>P-42 B</b> keep the tints.</li></ul></div></li>
+<li id="P-43"><span class="pid">P-43</span><div><b>Dashboard without repeats.</b> The board name eyebrow, the "Left on this board" pills (they repeat the tiles), the "0 of 3 loops running" badge, the zero count chips and the "You are here" pill go. [E12]</div></li>
+<li id="P-44"><span class="pid">P-44</span><div><b>Dashboard fills (contract).</b> <ul class="opts"><li><b>P-44 A</b> the red hatch, amber tint and red wash become a glyph and a pill only, so the one item that needs you stands out.</li><li><b>P-44 B</b> keep the fills.</li></ul></div></li>
+<li id="P-45"><span class="pid">P-45</span><div><b>Workspaces rows.</b> Default facts that are the same on every row ("0 KB", "no commits read", "when Done") and the branch when it equals the identifier go; the column badge moves to the right meta group. [E7]</div></li>
+</ol></section>
+<p class="note">Method: unslop by Damir Sokolovsky (<a href="https://x.com/heydamir">@heydamir</a>), CC BY 4.0, with the LOCAL-243 density rules on top.</p>
+</main>
+</body>
+</html>
