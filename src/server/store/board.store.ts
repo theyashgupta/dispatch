@@ -39,7 +39,6 @@ import type {
   Column,
   ColumnChange,
   EventType,
-  PreviewInfo,
   PrInfo,
   ProbeUnknown,
   Session,
@@ -205,8 +204,8 @@ export function redactArchivedGroup(row: ArchivedGroup): ArchivedGroupSummary {
  * every card with at least one session, FIELD-PICK the `SessionSummary` keys per session onto
  * `wireCard.sessionSummaries`, sorted by `createdAt` ascending, never spreading the session
  * object — this is the only place a non-active session's own
- * `prs`/`previews`/`prsUnknown`/`previewsUnknown` become observable on the wire (`ARTIFACT-01`),
- * since `Card`'s own four fields stay a mirror of the active session only. Also resolves each
+ * `prs`/`prsUnknown` become observable on the wire (`ARTIFACT-01`),
+ * since `Card`'s own two fields stay a mirror of the active session only. Also resolves each
  * summary's `parentOrdinal` from `s.builtFrom` against the SAME sorted-by-`createdAt` array that
  * produces `ordinal`, so both sides of the relationship are positional and renumber together; an
  * unresolvable parent (never inherited, or the parent record has since been cleaned) yields
@@ -276,8 +275,6 @@ export function redactCard(card: Card): Card {
       cleanupBlocked: s.cleanupBlocked,
       prs: s.prs,
       prsUnknown: s.prsUnknown,
-      previews: s.previews,
-      previewsUnknown: s.previewsUnknown,
       contextPercent: s.contextPercent,
       model: s.model,
       cost: s.cost,
@@ -1176,7 +1173,8 @@ class BoardStore extends EventEmitter {
    * the very next line of boot code, same as any other dead-session card), a card with none
    * resolves to the "To Do" column. The persisted string is read via an untyped cast because
    * `"in_planning"` is no longer a member of `Column` — no live write path can ever produce it
-   * again, so this check needs no re-migration guard. The legacy `mode`/`planReady` fields and
+   * again, so this check needs no re-migration guard. The legacy `mode`/`planReady` fields, the
+   * retired `previews`/`previewsUnknown` fields (card and sessions) and
    * `startIntent.targetColumn` are stripped from the loaded object in the same pass (one-way, no
    * back-compat shim) so they never round-trip back into a future persist.
    */
@@ -1192,6 +1190,13 @@ class BoardStore extends EventEmitter {
         }
         delete legacy.mode;
         delete legacy.planReady;
+        delete legacy.previews;
+        delete legacy.previewsUnknown;
+        for (const session of card.sessions ?? []) {
+          const legacySession = session as unknown as Record<string, unknown>;
+          delete legacySession.previews;
+          delete legacySession.previewsUnknown;
+        }
         if (
           card.startIntent &&
           typeof card.startIntent === "object" &&
@@ -2447,36 +2452,6 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Record the dev-server preview(s) detected for a session's process tree this tick — byte-for-byte
-   * the `setPrsIfSession` shape, including the resolved-record-always / active-only-mirror split
-   * (`ARTIFACT-01`). The session guard runs INSIDE the mutation queue (setPrsIfSession/
-   * setTtydPortIfSession precedent): a Done-drag teardown enqueued during the detection window must
-   * win, or this write would resurrect a badge on an already-torn-down session. Collapses an empty
-   * result to `undefined` rather than `[]` so a died listener clears the field in the same write a
-   * fresh detection would use. No-op if the id is unknown or no session resolves.
-   * @see docs/ARCHITECTURE.md#dev-server-preview-detection
-   */
-  setPreviewsIfSession(
-    id: string,
-    session: string,
-    previews: PreviewInfo[],
-  ): Promise<void> {
-    return this.enqueue(() => {
-      const card = this.cards.get(id);
-      if (!card) return [];
-      const value = previews.length > 0 ? previews : undefined;
-      const target = card.sessions?.find((s) => s.tmuxSession === session);
-      if (target) {
-        target.previews = value;
-        if (target.id === card.activeSessionId) card.previews = value;
-      } else if (card.tmuxSession === session) {
-        card.previews = value;
-      }
-      return [];
-    });
-  }
-
-  /**
    * Record (or clear, passing `null`) this tick's PR-probe failure category for a session — the
    * `setPrsIfSession` precedent, including the resolved-record-always / active-only-mirror split
    * (`ARTIFACT-01`). The session guard runs INSIDE the mutation queue for the same reason: a
@@ -2498,31 +2473,6 @@ class BoardStore extends EventEmitter {
         if (target.id === card.activeSessionId) card.prsUnknown = value;
       } else if (card.tmuxSession === session) {
         card.prsUnknown = value;
-      }
-      return [];
-    });
-  }
-
-  /**
-   * Record (or clear, passing `null`) this tick's preview-probe failure category for a session —
-   * byte-for-byte the `setPrsUnknownIfSession` shape, including the resolved-record-always /
-   * active-only-mirror split (`ARTIFACT-01`). No-op if the id is unknown or no session resolves.
-   */
-  setPreviewsUnknownIfSession(
-    id: string,
-    session: string,
-    unknown: ProbeUnknown | null,
-  ): Promise<void> {
-    return this.enqueue(() => {
-      const card = this.cards.get(id);
-      if (!card) return [];
-      const value = unknown ?? undefined;
-      const target = card.sessions?.find((s) => s.tmuxSession === session);
-      if (target) {
-        target.previewsUnknown = value;
-        if (target.id === card.activeSessionId) card.previewsUnknown = value;
-      } else if (card.tmuxSession === session) {
-        card.previewsUnknown = value;
       }
       return [];
     });
@@ -2770,7 +2720,7 @@ class BoardStore extends EventEmitter {
    * `finishCleanup` deliberately keeps the key. Leaving it set would strand a needs-input dedup key
    * on a record that can no longer answer, which `flipBack`'s cross-session gate would then read as
    * "a sibling is still waiting on the user" forever.
-   * @remarks Artifact fields (`terminalError`, `prs`, `prsUnknown`, `previews`, `previewsUnknown`)
+   * @remarks Artifact fields (`terminalError`, `prs`, `prsUnknown`)
    * clear ONLY on the derived full-card loss, never on a partial one — per-session artifact
    * attribution is a later phase's concern (ARTIFACT-01), not this one's; on a partial loss they
    * are left exactly as they were.
@@ -2842,8 +2792,6 @@ class BoardStore extends EventEmitter {
       card.terminalError = null;
       card.prs = undefined;
       card.prsUnknown = undefined;
-      card.previews = undefined;
-      card.previewsUnknown = undefined;
     }
     return derivedLost && !wasAlreadyLost;
   }
@@ -3499,9 +3447,8 @@ class BoardStore extends EventEmitter {
    * `markSessionLost` cannot resolve it either, so it degrades to its documented undefined-target
    * default and derives the card-level loss flag — the pre-Phase-91 behaviour — rather than
    * clearing some unrelated sibling's fields.
-   * @remarks The synthetic record also carries the four ARTIFACT fields (`prs`, `prsUnknown`,
-   * `previews`, `previewsUnknown`) off the same flat mirror. `artifact-detect.ts` reads them off
-   * this record to decide whether a tick actually CHANGED anything, so omitting them made every
+   * @remarks The synthetic record also carries the ARTIFACT fields (`prs`, `prsUnknown`) off the
+   * same flat mirror. `artifact-detect.ts` reads them off this record to decide whether a tick actually CHANGED anything, so omitting them made every
    * diff miss: `prsUnknown` read as undefined and `prs` as `[]` on every tick, so a standing
    * failure re-broadcast a full SSE board snapshot every 10s for this card class, the exact cost
    * those write-skip diffs exist to avoid.
@@ -3549,8 +3496,6 @@ class BoardStore extends EventEmitter {
           hookRoutedAt: card.hookRoutedAt,
           prs: card.prs,
           prsUnknown: card.prsUnknown,
-          previews: card.previews,
-          previewsUnknown: card.previewsUnknown,
         },
       });
     }
@@ -3913,8 +3858,6 @@ class BoardStore extends EventEmitter {
         card.terminalError = null;
         card.prs = undefined;
         card.prsUnknown = undefined;
-        card.previews = undefined;
-        card.previewsUnknown = undefined;
       }
       card.resumeError = reason
         ? `Resume failed: ${reason}`
@@ -3933,7 +3876,7 @@ class BoardStore extends EventEmitter {
    * cleanup should surface only this muted warning. `terminalError` is nulled for the same reason;
    * only the worktree/folder outcome is uncertain on this path, so `workspacePath` is left as-is.
    * `hookToken` is cleared AND unregistered with the session fields (clearHookToken). `prs` and
-   * `previews`, plus their `prsUnknown`/`previewsUnknown` companions, are cleared alongside the
+   * its `prsUnknown` companion are cleared alongside the
    * other session fields. Column untouched. No-op if the id is
    * unknown. Bumps `cleanupAttempt` — this is one of the four terminal cleanup branches. Clears
    * `cleanupDueAt` (`LIFE-02`): the teardown already ran on this branch, so the schedule is spent.
@@ -3943,7 +3886,7 @@ class BoardStore extends EventEmitter {
    * act on, and its warning needs a per-session home to live in. Removal is the SUCCESS path's
    * outcome only (`finishCleanup`) — this method leaves the target's record present in the
    * lost-but-present shape `markSessionLost` already established. The card-level mirrors
-   * (`cleanupWarning`, `terminalError`, `prs`/`previews`, `cleanupDueAt`) are written only when the
+   * (`cleanupWarning`, `terminalError`, `prs`, `cleanupDueAt`) are written only when the
    * resolved session is the card's active one; `cleanupAttempt` is bumped on both the resolved
    * session and, ungated, on the card.
    */
@@ -3985,8 +3928,6 @@ class BoardStore extends EventEmitter {
         card.terminalError = null;
         card.prs = undefined;
         card.prsUnknown = undefined;
-        card.previews = undefined;
-        card.previewsUnknown = undefined;
         card.cleanupDueAt = undefined;
       }
       return [
@@ -4005,7 +3946,7 @@ class BoardStore extends EventEmitter {
    * completeStart precedent — a split write would broadcast a torn frame). Clears the session
    * fields the teardown removed AND neutralizes any lingering/racing error chrome so the cleaned
    * Done card reads quietly: `tmuxSession`/`ttydPort`/`workspacePath`/`cleanupWarning`/`hookToken`/
-   * `prs`/`prsUnknown`/`previews`/`previewsUnknown` undefined (the token also unregistered via
+   * `prs`/`prsUnknown` undefined (the token also unregistered via
    * clearHookToken),
    * `sessionLost` false, `terminalError` null. KEEPS `branch` (branches always survive per lock),
    * `outputChangedAt`, and `lastMarker`. Bumps `cleanupAttempt` (deliberately NOT one of the fields
@@ -4063,8 +4004,6 @@ class BoardStore extends EventEmitter {
         c.cleanupDueAt = undefined;
         c.prs = undefined;
         c.prsUnknown = undefined;
-        c.previews = undefined;
-        c.previewsUnknown = undefined;
       }
       this.removeSessionRecord(c, resolvedId);
       return [
@@ -4132,8 +4071,6 @@ class BoardStore extends EventEmitter {
       card.cleanupAttempt = undefined;
       card.prs = undefined;
       card.prsUnknown = undefined;
-      card.previews = undefined;
-      card.previewsUnknown = undefined;
       card.loopProgress = undefined;
       card.column = "inbox";
       card.updatedAt = new Date().toISOString();
@@ -4325,8 +4262,6 @@ class BoardStore extends EventEmitter {
           card.terminalError = null;
           card.prs = undefined;
           card.prsUnknown = undefined;
-          card.previews = undefined;
-          card.previewsUnknown = undefined;
         }
         this.removeSessionRecord(card, sessionId);
         const promoted = card.sessions?.find(

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { EventEmitter } from "node:events";
 import { isolateEnv } from "../test-support/fixtures.js";
-import type { Card } from "../../shared/types.js";
+import type { Card, Session } from "../../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
 import { startedGroup } from "../test-support/group-fixtures.js";
 
@@ -336,6 +336,37 @@ void test("boot migration to schema version 2 gives each recorded conversation i
   );
 });
 
+void test("a persisted board with retired preview fields loads and drops them", async () => {
+  const { store } = await import("./board.store.js");
+  const retired = {
+    previews: [{ port: 5173, url: "http://localhost:5173" }],
+    previewsUnknown: { category: "detection unavailable" },
+  };
+  const old: Card = {
+    ...card([
+      {
+        id: "s-old",
+        createdAt: "2026-08-01T00:00:00.000Z",
+        updatedAt: "2026-08-02T00:00:00.000Z",
+        ...retired,
+      } as unknown as Session,
+    ]),
+    id: "retired-1",
+    issueId: "retired-1",
+    identifier: "LOCAL-79",
+    ...retired,
+  } as unknown as Card;
+  await seedPersistedCard(old, 1);
+
+  await store.load();
+  const loaded = store.getCard("retired-1");
+  assert.ok(loaded);
+  for (const obj of [loaded, loaded.sessions![0]]) {
+    assert.equal(Object.hasOwn(obj, "previews"), false);
+    assert.equal(Object.hasOwn(obj, "previewsUnknown"), false);
+  }
+});
+
 void test("a boot that converts a pre-session card saves the converted card", async () => {
   const { store } = await import("./board.store.js");
   const flat: Card = {
@@ -609,8 +640,6 @@ void test("redactCard emits one widened summary for a single-session card, activ
       cleanupBlocked: undefined,
       prs: undefined,
       prsUnknown: undefined,
-      previews: undefined,
-      previewsUnknown: undefined,
       contextPercent: undefined,
       model: undefined,
       cost: undefined,

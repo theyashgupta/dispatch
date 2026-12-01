@@ -96,41 +96,7 @@ export interface PrInfo {
 }
 
 /**
- * Why a detected dev-server port was attributed to this card's workspace. `matchedCwd` is a
- * BASENAME produced by `repoDisplayNames`, the same de-collision helper `PrInfo.repo` already
- * uses, never an absolute path and never `session.workspace.folder` itself (T-99-01). `pid` and
- * `bindAddress` are non-secret, a process id and a loopback bind token, and ride the
- * wire like the rest of `PreviewInfo`. Carries no timestamp deliberately: the preview write path
- * is fenced by a `JSON.stringify` write-skip diff, and a per-tick value would rebroadcast the
- * whole board on a tick where nothing about this preview changed.
- * @see docs/ARCHITECTURE.md#security-threat-model
- */
-export interface PreviewEvidence {
-  pid: number;
-  source: "cwd" | "pane ancestry";
-  matchedCwd?: string;
-  bindAddress: string;
-  cwdMismatch?: boolean;
-}
-
-/**
- * A dev-server port detected inside a card's session process tree. `url` is always
- * `http://localhost:${port}`, computed once server-side so no render site duplicates URL
- * construction.
- */
-export interface PreviewInfo {
-  port: number;
-  url: string;
-  /**
-   * Attribution evidence for this port, optional only defensively, matching the `prs?`/
-   * `previews?` absent-means-nothing idiom used elsewhere on the wire, never because a live tick
-   * withholds it once a `PreviewInfo` is produced.
-   */
-  evidence?: PreviewEvidence;
-}
-
-/**
- * The fixed set of reasons a probe (PR lookup or preview scan) could not complete this tick.
+ * The fixed set of reasons a probe (PR lookup) could not complete this tick.
  * Closed union only — never a free-form string — so a category can never carry raw tool stderr,
  * a repo path, or a branch name across the wire (T-76-01).
  */
@@ -140,15 +106,14 @@ export type ProbeFailureCategory =
   | "gh not authenticated"
   | "gh repo not accessible"
   | "gh rate limited"
-  | "gh pr list failed"
-  | "detection unavailable";
+  | "gh pr list failed";
 
 /**
  * A probe's "could not check" state for one signal. NON-SECRET: rides `snapshot()` UNREDACTED
- * exactly like `prs`/`previews`/`hookRoutedAt` — the only thing that ever crosses the wire is
- * `category`, itself a closed `ProbeFailureCategory` enum, never the raw `gh`/`lsof`/pane stderr
+ * exactly like `prs`/`hookRoutedAt` — the only thing that ever crosses the wire is
+ * `category`, itself a closed `ProbeFailureCategory` enum, never the raw `gh` stderr
  * the log-once latch in `adapters/gh.ts` already keeps content-free (T-04-04). Absence of this
- * field means the corresponding signal (`prs`/`previews`) is trustworthy as-is — either it has
+ * field means the corresponding signal (`prs`) is trustworthy as-is — either it has
  * data or the last check confirmed it genuinely empty.
  * @remarks T-76-01 (Information Disclosure): `category` is typed as the fixed
  * `ProbeFailureCategory` union so no free-form failure text can ever be assigned to it.
@@ -157,8 +122,8 @@ export type ProbeFailureCategory =
 export interface ProbeUnknown {
   category: ProbeFailureCategory;
   /**
-   * ISO timestamp of the most recent probe attempt for this signal, OPTIONAL. Both the PR and
-   * preview write paths stamp a minute-truncated time when a probe genuinely ran; a skip carries
+   * ISO timestamp of the most recent probe attempt for this signal, OPTIONAL. The PR write
+   * path stamps a minute-truncated time when a probe genuinely ran; a skip carries
    * the prior value forward or omits it, so absence never means "just checked", only that no
    * fresh probe wrote this record (a negative-cache skip, or a record predating this field).
    * Required would force a call site to invent a timestamp for a signal it did not stamp, so
@@ -293,31 +258,12 @@ export interface Card {
    * Set when the most recent PR-probe tick for this card's branch FAILED for at least one repo in
    * `card.workspace.repos`, so `prs` could not be fully trusted this tick. MIRROR of the ACTIVE
    * session's own {@link Session.prsUnknown} only, same active-session gate as `prs` (`ARTIFACT-01`).
-   * NON-SECRET: rides `snapshot()` UNREDACTED like `prs`/`previews`/`hookRoutedAt`. Absent means the
+   * NON-SECRET: rides `snapshot()` UNREDACTED like `prs`/`hookRoutedAt`. Absent means the
    * last check either succeeded with data or was confirmed genuinely empty — never overloads
    * `undefined` to mean both "never checked" and "confirmed none". Set on the first failed check,
    * cleared on the next success, and cleared by every session-teardown path that also clears `prs`.
    */
   prsUnknown?: ProbeUnknown;
-  /**
-   * Dev-server port(s) detected inside this card's session process tree, excluding the card's own
-   * `ttydPort`. MIRROR of the ACTIVE session's own {@link Session.previews} only, same active-session
-   * gate as `prs` (`ARTIFACT-01`). Group-card-only by construction, same rationale as `prs`.
-   * NON-SECRET: rides `snapshot()` UNREDACTED. Absent (not `[]`) when nothing is listening, cleared
-   * with the other session fields at Done cleanup and whenever a detection pass finds no listener.
-   * @see docs/ARCHITECTURE.md#dev-server-preview-detection
-   */
-  previews?: PreviewInfo[];
-  /**
-   * Set when the most recent preview-probe tick for this card's session FAILED, so `previews`
-   * could not be fully trusted this tick. MIRROR of the ACTIVE session's own
-   * {@link Session.previewsUnknown} only, same active-session gate as `prs` (`ARTIFACT-01`).
-   * NON-SECRET: rides `snapshot()` UNREDACTED, same rationale as `prsUnknown`. Absent means the last
-   * check either succeeded with data or was confirmed genuinely empty. Set on the first failed
-   * check, cleared on the next success, and cleared by every session-teardown path that also
-   * clears `previews`.
-   */
-  previewsUnknown?: ProbeUnknown;
   /** tmux session name hosting the claude REPL. */
   tmuxSession?: string;
   /**
@@ -401,7 +347,7 @@ export interface Card {
    * How many session records this card owns. NON-SECRET: rides `snapshot()`/`redactCard`
    * UNREDACTED, same policy class as `hookRoutedAt`/`claudeSessionId`/`prs` (an integer count
    * carries no credential and no pane content). ABSENT (never `1`) when the card owns zero or one
-   * session record — the existing "absent means nothing to report" idiom `prs?`/`previews?` already
+   * session record — the existing "absent means nothing to report" idiom `prs?` already
    * use, so a single-session card's rendered chip stays byte-identical to v2.9. An integer of 2 or
    * more otherwise. Counts every session record the card owns INCLUDING one whose session has been
    * marked lost — `markSessionLost` clears a record's fields in place and never deletes it (cleanup
@@ -694,18 +640,6 @@ export interface Session {
    */
   prsUnknown?: ProbeUnknown;
   /**
-   * Dev-server preview(s) detected for THIS session's own process tree, the per-session home of
-   * {@link Card.previews}. Deliberately NOT one of the six flat fields `setActiveSession` projects
-   * onto `Card`, same reasoning as {@link Session.hookRoutedAt} (`ARTIFACT-01`).
-   */
-  previews?: PreviewInfo[];
-  /**
-   * THIS session's own preview-probe failure category, the per-session home of
-   * {@link Card.previewsUnknown}. Deliberately NOT one of the six flat fields `setActiveSession`
-   * projects onto `Card`, same reasoning as {@link Session.hookRoutedAt} (`ARTIFACT-01`).
-   */
-  previewsUnknown?: ProbeUnknown;
-  /**
    * Id of the session THIS one was built on top of. Absent on a session that was not inherited.
    * Always names the DIRECT parent and is NEVER traversed transitively (decision `D-C`, depth 1).
    * Deliberately NOT one of the six flat fields `setActiveSession` projects onto `Card`, same
@@ -793,12 +727,6 @@ export interface SessionSummary {
   prs?: PrInfo[];
   /** Mirrors {@link Session.prsUnknown} for THIS session (`ARTIFACT-01`), same idiom as `prs`. */
   prsUnknown?: ProbeUnknown;
-  /** Mirrors {@link Session.previews} for THIS session (`ARTIFACT-01`), same idiom as `prs`. */
-  previews?: PreviewInfo[];
-  /**
-   * Mirrors {@link Session.previewsUnknown} for THIS session (`ARTIFACT-01`), same idiom as `prs`.
-   */
-  previewsUnknown?: ProbeUnknown;
   /**
    * The DISPLAY ordinal of this entry's own parent — the same positional `ordinal` field on this
    * same type, NOT the monotonic `Card.nextSessionOrdinal` that produces the `-2`/`-3` branch

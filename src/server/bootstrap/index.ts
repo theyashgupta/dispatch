@@ -525,7 +525,7 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
       console.warn(`[wake] queue failed: ${(err as Error).message}`);
     }
   });
-  startArtifactDetectionLoop(port);
+  startArtifactDetectionLoop();
   if (config.updateCheck !== false) startUpdateCheckLoop(config);
   onDefaultUsageRefreshed(() => void checkDefaultIdentity());
   startDefaultIdentityWatch();

@@ -22,7 +22,7 @@ const MAX_PAUSE_MS = 60 * 60_000;
  * same way until something outside this process changes (an auth grant, a repo re-permission, a
  * reinstalled `gh`, a restored folder). Listed as literals rather than derived from the
  * `ProbeFailureCategory` union so widening that union can never silently enrol a new category:
- * `gh pr list failed` and `detection unavailable` stay off this list because they are transient
+ * `gh pr list failed` stays off this list because it is transient
  * and must retry every tick under the existing ceiling, and `gh rate limited` is governed by the
  * breaker below, not this cache.
  */

@@ -1,9 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import { isWebUrl } from "../../shared/web-url.js";
-import type { Card, PreviewInfo, ProbeUnknown } from "../../shared/types.js";
-import { PreviewBadge } from "@/components/badges/PreviewBadge";
+import type { Card } from "../../shared/types.js";
 import { SourceBadge } from "@/components/badges/SourceBadge";
-import { UnknownProbeBadge } from "@/components/badges/UnknownProbeBadge";
 import { Button } from "@/components/ui/button";
 import { Item } from "@/components/ui/item";
 import { cn } from "@/lib/utils";
@@ -12,16 +10,12 @@ interface MemberRowProps {
   member: Card;
   dense?: boolean;
   actionable: boolean;
-  groupPreviews?: PreviewInfo[];
-  groupPreviewsUnknown?: ProbeUnknown;
 }
 
 export function MemberRow({
   member,
   dense = true,
   actionable,
-  groupPreviews,
-  groupPreviewsUnknown,
 }: MemberRowProps) {
   return (
     <Item size="sm" className="gap-1 rounded-none border-0 px-0 py-1">
@@ -36,16 +30,6 @@ export function MemberRow({
       >
         {member.title}
       </span>
-      {groupPreviews?.map((preview) => (
-        <PreviewBadge key={preview.port} preview={preview} />
-      ))}
-      {groupPreviewsUnknown != null && (
-        <UnknownProbeBadge
-          signal="preview"
-          category={groupPreviewsUnknown.category}
-          partial={(groupPreviews?.length ?? 0) > 0}
-        />
-      )}
       <SourceBadge source={member.source ?? "linear"} />
       {actionable && member.source === "linear" && isWebUrl(member.url) && (
         <Button

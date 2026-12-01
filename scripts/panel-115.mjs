@@ -739,8 +739,7 @@ export function exampleFix(input: string): string {
 /**
  * Builds the primary fixture card: three sessions (active, sibling, lost), two of those sessions
  * carrying PRs (one a CI-fail row), a multi-paragraph markdown description, all three muted
- * notices (`statusReason`/`startWarning`/`cleanupWarning`), a provisioning `startError`, and one
- * `previews` entry, so every panel region `DetailPanel.tsx` renders at once. Seeded on `column:
+ * notices (`statusReason`/`startWarning`/`cleanupWarning`), a provisioning `startError`, so every panel region `DetailPanel.tsx` renders at once. Seeded on `column:
  * "done"` (the panel-92.mjs precedent): `reconcileSessions()` and the watcher's 3-strike detector
  * never touch a todo/done card whose claimed tmux session isn't live, so nothing mutates these
  * fields mid-measurement even though no real tmux server is running at all.
@@ -785,18 +784,6 @@ function buildPrimaryCard(home) {
         "hint: remove the stale worktree directory or run `git worktree prune` first.",
       variant: "generic",
     },
-    previews: [
-      {
-        port: 5173,
-        url: "http://localhost:5173",
-        evidence: {
-          pid: 51234,
-          source: "cwd",
-          matchedCwd: "web",
-          bindAddress: "127.0.0.1:5173",
-        },
-      },
-    ],
   };
 }
 
@@ -1647,11 +1634,6 @@ async function measurePanel(cdp, sessionId) {
     sessionId,
     `window.panel115FindByText('aside[aria-label="Ticket detail"] span', "Provisioning error") != null`,
   );
-  const previewRowCount = await evalValue(
-    cdp,
-    sessionId,
-    `document.querySelectorAll('aside[aria-label="Ticket detail"] button[aria-label^="Open localhost"]').length`,
-  );
   const activityLabelPresent = await evalValue(
     cdp,
     sessionId,
@@ -1702,7 +1684,6 @@ async function measurePanel(cdp, sessionId) {
       prListRowCount,
       mutedNoticeLabelCount,
       provisioningErrorPresent,
-      previewRowCount,
       activityLabelPresent,
       timelineRowCount,
     },
@@ -1951,8 +1932,8 @@ function isTakeoverBp(bp) {
 }
 
 /**
- * Every detail-panel surface descriptor's reading for one breakpoint, covering all 11
- * `src/web/modules/detail/components/*.tsx` files. Three of the eleven are structurally NOT-MOUNTED by this
+ * Every detail-panel surface descriptor's reading for one breakpoint, covering the
+ * `src/web/modules/detail/components/*.tsx` files. Two are structurally NOT-MOUNTED by this
  * fixture at EVERY breakpoint, each confirmed by reading the component's own source gate rather
  * than assumed:
  *   - `SessionLostSection.tsx` renders only when `activeSessionLost`
@@ -1960,9 +1941,7 @@ function isTakeoverBp(bp) {
  *     session carries a live `tmuxSession`, so it is never true.
  *   - `StartAnotherSessionButton.tsx` returns `null` outright when `card.column === "done"`
  *     (its own line 24); this fixture's primary card sits in `column: "done"`.
- *   - `UnknownProbeRow.tsx` renders only when `previewsUnknown`/`prsUnknown` is set; this
- *     fixture's card sets `previews`/`prs` directly and never either `Unknown` field.
- * None of the three is forced by editing the fixture: `rhythm`/`elevation`/`states` assert
+ * Neither is forced by editing the fixture: `rhythm`/`elevation`/`states` assert
  * against that exact fixture (116-03-PLAN.md's own instruction).
  */
 async function measureSurfaces(cdp, sessionId, bp) {
@@ -2089,18 +2068,6 @@ async function measureSurfaces(cdp, sessionId, bp) {
     ),
   );
 
-  push(
-    await readSurface(
-      cdp,
-      sessionId,
-      "DetailPanel.tsx",
-      "previews-wrapper",
-      `document.querySelector('aside[aria-label="Ticket detail"] button[aria-label^="Open localhost"]').parentElement.parentElement`,
-      `document.querySelectorAll('aside[aria-label="Ticket detail"] button[aria-label^="Open localhost"]').length === 1`,
-      `$EL.className.indexOf('reading-surface') !== -1`,
-    ),
-  );
-
   // --- SURF-14 PanelHeader.tsx ------------------------------------------------
   push(
     await readSurface(
@@ -2217,30 +2184,6 @@ async function measureSurfaces(cdp, sessionId, bp) {
       "PanelHeader.tsx renders this IconButton only when board.editors.cursor is true (server-side resolveEditors host detection) AND the card carries a workspacePath; this sandbox's boot-time editor detection reported cursor:false (no `cursor` binary resolved on PATH), a host-environment fact, not a fixture gap",
     );
   }
-
-  // --- SURF-15 PreviewRow.tsx -------------------------------------------------
-  push(
-    await readSurface(
-      cdp,
-      sessionId,
-      "PreviewRow.tsx",
-      "preview-row",
-      `document.querySelector('aside[aria-label="Ticket detail"] button[aria-label^="Open localhost"]').parentElement`,
-      `document.querySelectorAll('aside[aria-label="Ticket detail"] button[aria-label^="Open localhost"]').length === 1`,
-      `$EL.querySelector('button[aria-label^="Open localhost"]') != null`,
-    ),
-  );
-  push(
-    await readSurface(
-      cdp,
-      sessionId,
-      "PreviewRow.tsx",
-      "open-button",
-      `document.querySelector('aside[aria-label="Ticket detail"] button[aria-label^="Open localhost"]')`,
-      `document.querySelectorAll('aside[aria-label="Ticket detail"] button[aria-label^="Open localhost"]').length === 1`,
-      `$EL.getAttribute('aria-label').indexOf('Open localhost') === 0`,
-    ),
-  );
 
   // --- SURF-16 PrList.tsx -----------------------------------------------------
   push(
@@ -2374,13 +2317,6 @@ async function measureSurfaces(cdp, sessionId, bp) {
       `document.querySelectorAll('aside[aria-label="Ticket detail"] iframe[title^="Live terminal for"]').length === 1`,
       `$EL.tagName === "IFRAME"`,
     ),
-  );
-
-  // --- SURF-22 UnknownProbeRow.tsx: structurally NOT-MOUNTED, see JSDoc above. ---
-  notMounted(
-    "UnknownProbeRow.tsx",
-    "unknown-probe-row",
-    "renders only when previewsUnknown/prsUnknown is set on the card; this fixture's card sets previews/prs directly and never either Unknown field",
   );
 
   return records;
@@ -3428,15 +3364,6 @@ const PR_LIST_PATH = join(
   "components",
   "PrList.tsx",
 );
-const PREVIEW_ROW_PATH = join(
-  REPO_ROOT,
-  "src",
-  "web",
-  "modules",
-  "detail",
-  "components",
-  "PreviewRow.tsx",
-);
 const SESSION_SWITCHER_PATH = join(
   REPO_ROOT,
   "src",
@@ -3470,7 +3397,6 @@ const STATES_RAW_BUTTON_SWEEP = [
   },
   { path: CARD_TIMELINE_PATH, label: "CardTimeline.tsx" },
   { path: PR_LIST_PATH, label: "PrList.tsx" },
-  { path: PREVIEW_ROW_PATH, label: "PreviewRow.tsx" },
   { path: SESSION_SWITCHER_PATH, label: "SessionSwitcher.tsx" },
 ];
 
@@ -3743,7 +3669,6 @@ async function checkStatesOnce(violations) {
     const detailsToggleExpr = `Array.prototype.find.call(document.querySelectorAll('aside[aria-label="Ticket detail"] button[aria-expanded]'), function (b) { return b.getAttribute("aria-controls") !== "card-timeline-region"; })`;
     const cardTimelineToggleExpr = `document.querySelector('aside[aria-label="Ticket detail"] button[aria-controls="card-timeline-region"]')`;
     const prOpenExpr = `document.querySelector('aside[aria-label="Ticket detail"] button[aria-label^="Open PR"]')`;
-    const previewOpenExpr = `document.querySelector('aside[aria-label="Ticket detail"] button[aria-label^="Open localhost"]')`;
     const resizeHandleExpr = `document.querySelector('aside[aria-label="Ticket detail"] [role="separator"][aria-label="Resize panel"]')`;
 
     // Same open-once-per-run discipline as checkRhythm/checkElevation/probeBaseline:
@@ -3819,16 +3744,6 @@ async function checkStatesOnce(violations) {
       await measureAndAssertControl(cdp, sessionId, violations, bp, real, {
         label: "CardTimeline activity toggle",
         expr: cardTimelineToggleExpr,
-        expectedResting: transparentBg,
-        expectedHover: hoverIconBg,
-        expectedPressed: pressedIconBg,
-      });
-
-      // --- PreviewRow's preview-open IconButton (its own, separate `.reading-surface` scroll
-      // container, so no ordering constraint with the block above). ---
-      await measureAndAssertControl(cdp, sessionId, violations, bp, real, {
-        label: "PreviewRow preview-open IconButton",
-        expr: previewOpenExpr,
         expectedResting: transparentBg,
         expectedHover: hoverIconBg,
         expectedPressed: pressedIconBg,

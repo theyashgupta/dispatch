@@ -75,8 +75,10 @@ const ID_RE =
  * @remarks Moved from 149 to 145 on 2026-10-07 when `NEW-15`, `NEW-16`, `NEW-17` and `NEW-19`
  * retired for lint rules in eslint.config.ts: `retiredLiteralBan`, `designLiteralBan` and
  * `boardZoneBan`, see docs/ARCHITECTURE.md#design-system-invariants.
+ * @remarks Moved from 145 to 142 on 2026-12-01 when `T-99-01`, `T-99-02` and `T-99-12` retired with the
+ * dev-server port previews (LOCAL-238).
  */
-const FROZEN_COUNT = 145;
+const FROZEN_COUNT = 142;
 
 const SRC_DIR = "src";
 const SKIP_DIR = join("src", "web", "dist");
