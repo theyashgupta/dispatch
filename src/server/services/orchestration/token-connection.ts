@@ -222,7 +222,7 @@ export async function saveTokenSourceKey(
   } catch {
     return { ok: false, failure: { error: "failed" } };
   }
-  let stored = false;
+  let stored: boolean;
   try {
     const exists = (await listKeys()).some((k) => k.name === vaultKey);
     if (!stillCurrent()) return { ok: false, failure: { error: "superseded" } };

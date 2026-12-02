@@ -122,7 +122,7 @@ export async function fetchUsage(
   });
   const retryAfter = res.headers.get("retry-after");
   const seconds = retryAfter ? Number(retryAfter) : NaN;
-  let body: unknown = null;
+  let body: unknown;
   try {
     body = await res.json();
   } catch {

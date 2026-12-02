@@ -156,7 +156,7 @@ export async function checkForUpdate(opts: {
   const current = readCurrentVersion();
   const installMode = detectInstallMode();
 
-  let latest: string | null = null;
+  let latest: string | null;
   try {
     const cache = readCache();
     if (!opts.liveCheck && cache && isCacheFresh(cache)) {

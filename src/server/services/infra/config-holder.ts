@@ -93,6 +93,7 @@ function writeLinearField<K extends keyof SourceConfig>(
     const pos = /position (\d+)/.exec((err as Error).message)?.[1];
     throw new Error(
       `config at ${CONFIG_PATH} is not valid JSON${pos ? ` (near position ${pos})` : ""}`,
+      { cause: err },
     );
   }
 

@@ -417,7 +417,9 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   );
   await ensureHyperlinksTerminalFeature();
   await ensureNoAltScreenOverride();
-  store.on("activity", onPausedPidsReleased);
+  store.on("activity", (event: ActivityEvent) => {
+    void onPausedPidsReleased(event);
+  });
   await reconcileSessions();
   await settleTransientRecords();
   if (isPackagedInstall()) {
