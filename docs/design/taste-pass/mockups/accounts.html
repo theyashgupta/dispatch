@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-w="1440">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Accounts and usage: before and after, LOCAL-243</title>
+    <link rel="stylesheet" href="../../../../src/web/styles/tokens.css" />
+    <link rel="stylesheet" href="shared.css" />
+    <link rel="stylesheet" href="accounts.css" />
+    <script src="shared.js"></script>
+  </head>
+  <body>
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="grip" viewBox="0 0 24 24">
+        <circle cx="9" cy="12" r="1" />
+        <circle cx="9" cy="5" r="1" />
+        <circle cx="9" cy="19" r="1" />
+        <circle cx="15" cy="12" r="1" />
+        <circle cx="15" cy="5" r="1" />
+        <circle cx="15" cy="19" r="1" />
+      </symbol>
+      <symbol id="up" viewBox="0 0 24 24">
+        <path d="m5 12 7-7 7 7" />
+        <path d="M12 19V5" />
+      </symbol>
+      <symbol id="down" viewBox="0 0 24 24">
+        <path d="M12 5v14" />
+        <path d="m19 12-7 7-7-7" />
+      </symbol>
+    </svg>
+    <header class="review-bar">
+      <a class="home" href="../index.html">Taste pass</a>
+      <h1>Accounts and usage</h1>
+      <div class="ids">
+        <span class="pid">P-38</span><span class="pid">P-02</span>
+      </div>
+      <span class="spacer"></span>
+      <div class="switch" role="group" aria-label="Theme">
+        <button data-set="theme=dark">Dark</button
+        ><button data-set="theme=light">Light</button>
+      </div>
+      <div class="switch" role="group" aria-label="Width">
+        <button data-set="w=1440">1440</button
+        ><button data-set="w=390">390</button>
+      </div>
+    </header>
+    <main class="page">
+      <section class="w1440">
+        <div class="pair-head">
+          <h2>Accounts page, first screen at 1440</h2>
+          <div class="ids">
+            <span class="pid">P-38</span><span class="pid">P-02</span>
+          </div>
+          <p>
+            P-38: Add account is the only accent fill. The two Saves become one
+            outline Save under both number fields. The Active badge goes (In use
+            on the chain row stays). The empty registry sentence goes (the intro
+            says it). Each hint stays as one line under its field.
+          </p>
+          <p>
+            P-02 in context: the Save button stops being accent, so the page has
+            one primary. Content area only, right of the sidebar, both sides at
+            the same scale. The after also shows the Running sessions heading,
+            which the capture cuts off.
+          </p>
+        </div>
+        <div class="pair stack">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, real capture</span>
+            <div class="zoom-67">
+              <div class="crop c1440">
+                <img class="shot" data-shot="route-accounts" alt="" />
+              </div>
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, P-38 and P-02</span>
+            <div class="zoom-67">
+              <div class="screen s1440">
+                <div class="ph">
+                  <h1>Accounts and Usage</h1>
+                  <span class="count">1</span>
+                </div>
+                <div class="col wide">
+                  <div class="intro row">
+                    <p class="grow">
+                      Claude logins Dispatch can launch sessions on. The Default
+                      account is your own login on this Mac; added accounts keep
+                      their own Claude config directory.
+                    </p>
+                    <span class="btn primary">Add account</span>
+                  </div>
+                  <div class="card acct">
+                    <span class="strong">Not signed in</span>
+                    <span class="muted micro">Default (your home login)</span>
+                    <span class="muted micro dotline"
+                      >Usage unavailable, sign in to see it</span
+                    >
+                  </div>
+                  <div class="block">
+                    <h2 class="h">Account chain</h2>
+                    <p class="muted label">
+                      When the account in use reaches its limit, sessions move
+                      to the next available account in this order. Drag a row or
+                      use the arrows.
+                    </p>
+                    <div class="card chain">
+                      <svg
+                        class="i muted"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <use href="#grip" />
+                      </svg>
+                      <div class="col-stack gap4 grow">
+                        <span class="strong">Default</span
+                        ><span class="row gap4"
+                          ><span class="badge b-bad">Login expired</span
+                          ><span class="badge b-accent">In use</span></span
+                        >
+                      </div>
+                      <svg
+                        class="i12 muted"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <use href="#up" />
+                      </svg>
+                      <svg
+                        class="i12 muted"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <use href="#down" />
+                      </svg>
+                    </div>
+                  </div>
+                  <div class="tight block">
+                    <div class="row">
+                      <span class="sw"></span
+                      ><span class="strong">Automatic moves</span>
+                    </div>
+                    <p class="muted label">
+                      Anthropic's terms do not address automatic moves between
+                      your own accounts. Automatic moves are off by default.
+                    </p>
+                    <div class="col-stack gap4">
+                      <span class="label strong muted"
+                        >Move threshold (percent)</span
+                      >
+                      <div class="inp num">100</div>
+                      <span class="muted label"
+                        >An account counts as limited once any usage window
+                        reaches this percent. 50 to 100.</span
+                      >
+                    </div>
+                    <div class="col-stack gap4">
+                      <span class="label strong muted"
+                        >Hysteresis (points)</span
+                      >
+                      <div class="inp num">10</div>
+                      <span class="muted label"
+                        >A usage move and a return pick only an account this
+                        many points below the threshold. 0 to 50.</span
+                      >
+                    </div>
+                    <div class="row">
+                      <span class="btn outline">Save</span
+                      ><span class="btn secondary">Switch now</span>
+                    </div>
+                  </div>
+                  <div class="block">
+                    <h2 class="h">Recent moves</h2>
+                    <p class="muted label">No account moves yet.</p>
+                  </div>
+                  <div class="block">
+                    <h2 class="h">Running sessions</h2>
+                    <div class="card sess">
+                      <div class="col-stack gap4 grow">
+                        <span class="strong"
+                          ><span class="mono muted">APP-118</span> Add signed
+                          retries to webhook delivery</span
+                        ><span class="row gap8 muted label"
+                          ><span class="badge">Default</span
+                          ><span>Idle</span></span
+                        >
+                      </div>
+                      <div class="row">
+                        <span class="sw"></span
+                        ><span class="muted label">Pin to account</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="w390">
+        <div class="pair-head">
+          <h2>Accounts page, first screen at 390</h2>
+          <div class="ids">
+            <span class="pid">P-38</span><span class="pid">P-02</span>
+          </div>
+          <p>
+            Same changes as 1440: one primary, one Save, no Active badge, no
+            empty registry sentence. The page header onward is shown on both
+            sides; the app bar and tab bar are cropped from the before.
+          </p>
+        </div>
+        <div class="pair phones">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, real capture</span>
+            <div class="crop c390">
+              <img class="shot" data-shot="route-accounts" alt="" />
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, P-38 and P-02</span>
+            <div class="screen s390">
+              <div class="ph">
+                <h1>Accounts and Usage</h1>
+                <span class="count">1</span>
+              </div>
+              <div class="col">
+                <div class="intro row">
+                  <p class="grow">
+                    Claude logins Dispatch can launch sessions on. The Default
+                    account is your own login on this Mac; added accounts keep
+                    their own Claude config directory.
+                  </p>
+                  <span class="btn primary">Add account</span>
+                </div>
+                <div class="card acct">
+                  <span class="strong">Not signed in</span>
+                  <span class="muted micro">Default (your home login)</span>
+                  <span class="muted micro dotline"
+                    >Usage unavailable, sign in to see it</span
+                  >
+                </div>
+                <div class="block">
+                  <h2 class="h">Account chain</h2>
+                  <p class="muted label">
+                    When the account in use reaches its limit, sessions move to
+                    the next available account in this order. Drag a row or use
+                    the arrows.
+                  </p>
+                  <div class="card chain">
+                    <svg
+                      class="i muted"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <use href="#grip" />
+                    </svg>
+                    <div class="col-stack gap4 grow">
+                      <span class="strong">Default</span
+                      ><span class="row gap4"
+                        ><span class="badge b-bad">Login expired</span
+                        ><span class="badge b-accent">In use</span></span
+                      >
+                    </div>
+                    <svg
+                      class="i12 muted"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <use href="#up" />
+                    </svg>
+                    <svg
+                      class="i12 muted"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <use href="#down" />
+                    </svg>
+                  </div>
+                </div>
+                <div class="tight block">
+                  <div class="row">
+                    <span class="sw"></span
+                    ><span class="strong">Automatic moves</span>
+                  </div>
+                  <p class="muted label">
+                    Anthropic's terms do not address automatic moves between
+                    your own accounts. Automatic moves are off by default.
+                  </p>
+                  <div class="col-stack gap4">
+                    <span class="label strong muted"
+                      >Move threshold (percent)</span
+                    >
+                    <div class="inp num">100</div>
+                    <span class="muted label"
+                      >An account counts as limited once any usage window
+                      reaches this percent. 50 to 100.</span
+                    >
+                  </div>
+                  <div class="col-stack gap4">
+                    <span class="label strong muted">Hysteresis (points)</span>
+                    <div class="inp num">10</div>
+                    <span class="muted label"
+                      >A usage move and a return pick only an account this many
+                      points below the threshold. 0 to 50.</span
+                    >
+                  </div>
+                  <div class="row">
+                    <span class="btn outline">Save</span
+                    ><span class="btn secondary">Switch now</span>
+                  </div>
+                </div>
+                <div class="block">
+                  <h2 class="h">Recent moves</h2>
+                  <p class="muted label">No account moves yet.</p>
+                </div>
+                <div class="block"><h2 class="h">Running sessions</h2></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

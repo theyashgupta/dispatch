@@ -12,6 +12,7 @@ import {
   type PrRow,
 } from "../../../../shared/pr-rows.js";
 import { pageLocation } from "../../../../shared/route.js";
+import { DetailScroll } from "@/components/DetailPaneBody";
 import { SplitPane } from "@/components/SplitPane";
 import { CAROUSEL_QUERY } from "../../../../shared/media-queries.js";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
@@ -175,7 +176,13 @@ function PullRequestsPage({
   const sheetRow = selectedRow ?? lastSelectedRow;
 
   function renderDetail(row: PrRow | null) {
-    if (row === null) return <PrNoSelection />;
+    if (row === null) {
+      return connected ? (
+        <PrNoSelection />
+      ) : (
+        <DetailScroll>{null}</DetailScroll>
+      );
+    }
     return (
       <PrDetailContainer
         key={row.key}

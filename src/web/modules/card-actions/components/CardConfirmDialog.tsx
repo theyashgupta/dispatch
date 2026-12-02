@@ -62,12 +62,12 @@ export function CardConfirmDialog({
           </AlertDialogDescription>
         </ModalBody>
         <ModalActions>
-          <AlertDialogCancel variant="secondary" size="sm" className="px-4">
+          <AlertDialogCancel variant="secondary" size="md" className="px-4">
             {keepLabel}
           </AlertDialogCancel>
           <AlertDialogAction
-            variant={destructive ? "destructive" : "default"}
-            size="sm"
+            variant={destructive ? "danger" : "primary"}
+            size="md"
             className="px-4"
             onClick={onConfirm}
           >

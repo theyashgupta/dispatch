@@ -79,7 +79,7 @@ export function AttentionQueueContainer() {
         ),
         {
           action: {
-            label: "Try again",
+            label: "Retry",
             onClick: () => void onAnswer(id, optionId, note),
           },
         },
@@ -100,7 +100,7 @@ export function AttentionQueueContainer() {
         ),
         {
           action: {
-            label: "Try again",
+            label: "Retry",
             onClick: () => void onAction(kind, cardId),
           },
         },

@@ -13,6 +13,7 @@ interface BoardDragOverlayProps {
   selected: boolean;
   ids: string[] | null;
   blocker?: { label: string; title: string } | null;
+  hiddenSource?: string | null;
 }
 
 export function BoardDragOverlay({
@@ -21,6 +22,7 @@ export function BoardDragOverlay({
   selected,
   ids,
   blocker,
+  hiddenSource,
 }: BoardDragOverlayProps) {
   const lastOpenedMap = useLastOpened();
   const view =
@@ -34,6 +36,7 @@ export function BoardDragOverlay({
         hover={false}
         elevated
         blocker={blocker}
+        hiddenSource={hiddenSource}
         domProps={{ "aria-hidden": true, inert: true }}
       />
     ) : null;

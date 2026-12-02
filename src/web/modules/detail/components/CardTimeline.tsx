@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
-import { ChevronDown } from "lucide-react";
 import type { ActivityEvent } from "../../../../shared/types.js";
 import { describeEvent } from "../../../../shared/event-copy.js";
 import { formatAge } from "../../../../shared/format-age.js";
 import { ActivityRow } from "@/components/ActivityRow";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { PanelDisclosure } from "./PanelDisclosure";
 
 interface CardTimelineProps {
   cardId: string;
@@ -27,7 +26,6 @@ export function CardTimeline({
   backfill,
   identifiers,
 }: CardTimelineProps) {
-  const [expanded, setExpanded] = useState(true);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -40,62 +38,40 @@ export function CardTimeline({
     backfill,
   );
 
-  return (
-    <div className="flex flex-col gap-(--space-sm) border-t border-border pt-(--space-lg)">
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-medium text-muted-foreground">
-          Activity
-        </span>
-        <Button
-          variant="ghost"
-          size="icon-md"
-          className="text-muted-foreground hover:text-muted-foreground"
-          aria-label="Toggle activity"
-          aria-expanded={expanded}
-          aria-controls="card-timeline-region"
-          onClick={() => setExpanded((v) => !v)}
-        >
-          <ChevronDown
-            aria-hidden
-            className={cn(
-              "size-3 transition-transform duration-(--motion-panel-close)",
-              expanded
-                ? "ease-(--easing-enter)"
-                : "rotate-180 ease-(--easing-exit)",
-            )}
-          />
-        </Button>
+  if (rows.length === 0) {
+    return (
+      <div className="flex h-7 items-center gap-1 text-sm text-muted-foreground">
+        <span className="font-medium">Activity</span>
+        <span>none</span>
       </div>
+    );
+  }
 
-      {expanded &&
-        (rows.length === 0 ? (
+  return (
+    <PanelDisclosure
+      label="Activity"
+      count={rows.length}
+      toggleLabel="Toggle activity"
+    >
+      <div className="flex flex-col">
+        {rows.map((event, index) => (
           <div
-            id="card-timeline-region"
-            className="text-base text-muted-foreground italic"
+            key={event.id}
+            className={cn(
+              "py-(--space-sm)",
+              index < rows.length - 1 && "border-b border-border",
+            )}
           >
-            No activity for this card yet.
-          </div>
-        ) : (
-          <div id="card-timeline-region" className="flex flex-col">
-            {rows.map((event, index) => (
-              <div
-                key={event.id}
-                className={cn(
-                  "py-(--space-sm)",
-                  index < rows.length - 1 && "border-b border-border",
-                )}
-              >
-                <ActivityRow
-                  type={event.type}
-                  cardId={event.cardId ?? undefined}
-                  description={describeEvent(event)}
-                  age={formatAge(event.ts, now)}
-                  identifiers={identifiers}
-                />
-              </div>
-            ))}
+            <ActivityRow
+              type={event.type}
+              cardId={event.cardId ?? undefined}
+              description={describeEvent(event)}
+              age={formatAge(event.ts, now)}
+              identifiers={identifiers}
+            />
           </div>
         ))}
-    </div>
+      </div>
+    </PanelDisclosure>
   );
 }

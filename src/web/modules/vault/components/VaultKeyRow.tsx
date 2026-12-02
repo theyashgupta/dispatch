@@ -44,7 +44,7 @@ export function VaultKeyRow({
         </Badge>
         <Button
           variant="secondary"
-          size="xs"
+          size="sm"
           aria-label={
             keySummary.filled
               ? `Rotate value for ${keySummary.name}`
@@ -56,7 +56,7 @@ export function VaultKeyRow({
         </Button>
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon-md"
           aria-label={`Edit purpose for ${keySummary.name}`}
           onClick={onOpenPurposeEditor}
         >
@@ -64,7 +64,7 @@ export function VaultKeyRow({
         </Button>
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon-md"
           aria-label={`Delete ${keySummary.name}`}
           onClick={onDelete}
         >

@@ -15,7 +15,7 @@ export function SplitButton({ available, onSplit }: SplitButtonProps) {
   const reasonId = useId();
   if (available) {
     return (
-      <Button variant="outline" size="sm" onClick={onSplit}>
+      <Button variant="secondary" size="md" onClick={onSplit}>
         Split
       </Button>
     );
@@ -25,8 +25,8 @@ export function SplitButton({ available, onSplit }: SplitButtonProps) {
       <TooltipTrigger asChild>
         <span tabIndex={0} className="inline-flex">
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             disabled
             aria-describedby={reasonId}
           >

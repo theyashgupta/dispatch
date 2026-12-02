@@ -236,6 +236,7 @@ interface SidePanelExpandToggleProps {
   expandLabel: string;
   collapseLabel: string;
   className?: string;
+  size?: "icon-sm" | "icon-md";
 }
 
 export function SidePanelExpandToggle({
@@ -244,19 +245,20 @@ export function SidePanelExpandToggle({
   expandLabel,
   collapseLabel,
   className,
+  size = "icon-sm",
 }: SidePanelExpandToggleProps) {
   return (
     <Button
       variant="ghost"
-      size="icon-md"
+      size={size}
       className={className}
       onClick={onToggleExpand}
       aria-label={expanded ? collapseLabel : expandLabel}
     >
       {expanded ? (
-        <Minimize2 className="size-4" aria-hidden="true" />
+        <Minimize2 aria-hidden="true" />
       ) : (
-        <Maximize2 className="size-4" aria-hidden="true" />
+        <Maximize2 aria-hidden="true" />
       )}
     </Button>
   );

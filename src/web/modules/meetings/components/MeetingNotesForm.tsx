@@ -45,7 +45,7 @@ export function MeetingNotesForm({
           value={meeting}
           maxLength={MEETING_MAX}
           disabled={generating}
-          className="h-8 md:text-base"
+
           onChange={(event) => onMeetingChange(event.target.value)}
         />
       </div>
@@ -56,7 +56,7 @@ export function MeetingNotesForm({
           value={me}
           maxLength={ME_MAX}
           disabled={generating}
-          className="h-8 md:text-base"
+
           onChange={(event) => onMeChange(event.target.value)}
         />
       </div>

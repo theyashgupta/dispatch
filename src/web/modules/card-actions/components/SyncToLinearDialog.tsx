@@ -84,7 +84,6 @@ export function SyncToLinearDialog({
                   <SelectTrigger
                     id="sync-linear-team"
                     aria-label="Team"
-                    size="sm"
                     className="w-full"
                   >
                     <SelectValue />
@@ -106,7 +105,6 @@ export function SyncToLinearDialog({
                   <SelectTrigger
                     id="sync-linear-state"
                     aria-label="State"
-                    size="sm"
                     className="w-full"
                   >
                     <SelectValue />
@@ -138,7 +136,7 @@ export function SyncToLinearDialog({
       <ModalActions>
         <Button
           variant="secondary"
-          size="sm"
+          size="md"
           className="px-2"
           disabled={pending}
           onClick={onCancel}
@@ -146,12 +144,15 @@ export function SyncToLinearDialog({
           Cancel
         </Button>
         <Button
-          size="sm"
+          variant="primary"
+          size="md"
           className="px-4"
           disabled={!ready || !teamId || pending}
+          aria-busy={pending || undefined}
           onClick={onSync}
         >
-          {pending ? "Syncing…" : "Sync to Linear"}
+          {pending && <Spinner aria-hidden="true" />}
+          Sync to Linear
         </Button>
       </ModalActions>
     </CardActionDialog>

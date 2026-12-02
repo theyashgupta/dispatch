@@ -54,7 +54,7 @@ export function ChainDragRow({
       <Button
         ref={setActivatorNodeRef}
         variant="ghost"
-        size="icon-xs"
+        size="icon-sm"
         className="cursor-grab touch-none"
         aria-label={`Drag ${name} to reorder`}
         data-testid="chain-drag-handle"

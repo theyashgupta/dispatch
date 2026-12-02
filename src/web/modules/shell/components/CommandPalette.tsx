@@ -147,7 +147,7 @@ export function CommandPalette({
             ref={inputRef}
             className="px-2"
             aria-label={prompt?.placeholder ?? "Search commands and tickets"}
-            placeholder={prompt?.placeholder ?? "Type a command or a ticket…"}
+            placeholder={prompt?.placeholder ?? "Type a command or a ticket"}
             maxLength={SEARCH_QUERY_MAX}
             value={state.query}
             disabled={submitting}

@@ -58,6 +58,7 @@ import { BoardLayout } from "@/modules/board/components/BoardLayout";
 import { ColumnBody } from "@/modules/board/components/ColumnBody";
 import { FailedMoveAlert } from "@/modules/board/components/FailedMoveAlert";
 import { SelectionBar } from "@/modules/board/components/SelectionBar";
+import { commonSource } from "@/modules/board/domain/card-marks";
 import { StatusPillSwitcher } from "@/modules/board/components/StatusPillSwitcher";
 import { BoardDragOverlay } from "@/modules/board/components/dnd/BoardDragOverlay";
 import { DraggableCard } from "@/modules/board/components/dnd/DraggableCard";
@@ -505,6 +506,8 @@ export function BoardContainer({
     },
   };
 
+  const hiddenSource = commonSource(cards);
+
   const renderCard = (card: Card) => (
     <DraggableCard
       key={card.id}
@@ -521,6 +524,7 @@ export function BoardContainer({
       onRestart={restart}
       resume={resume}
       blocker={blockerChip(card, cardsById)}
+      hiddenSource={hiddenSource}
     />
   );
 
@@ -605,6 +609,7 @@ export function BoardContainer({
           blocker={
             activeCard != null ? blockerChip(activeCard, cardsById) : null
           }
+          hiddenSource={hiddenSource}
           ids={
             activeCardId != null
               ? dragSelectionIds(activeCardId, selectedIds)

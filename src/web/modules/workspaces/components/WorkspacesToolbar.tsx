@@ -30,7 +30,7 @@ export function WorkspacesToolbar({
         value={sortKey}
         onValueChange={(value) => onSortChange(value as WorktreeSortKey)}
       >
-        <SelectTrigger size="sm" aria-label="Sort by">
+        <SelectTrigger aria-label="Sort by">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

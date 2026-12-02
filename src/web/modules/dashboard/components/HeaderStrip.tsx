@@ -3,7 +3,6 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 interface HeaderStripProps {
-  boardName: string | null;
   staleText: string | null;
   facts: string[];
   needsCount: number;
@@ -13,7 +12,6 @@ interface HeaderStripProps {
 }
 
 export function HeaderStrip({
-  boardName,
   staleText,
   facts,
   needsCount,
@@ -30,7 +28,7 @@ export function HeaderStrip({
       <Button
         type="button"
         variant="link"
-        size="sm"
+        size="md"
         className="h-auto gap-1.5 p-0 text-sm"
         onClick={onNeedsClick}
       >
@@ -47,11 +45,6 @@ export function HeaderStrip({
   }
   return (
     <header className="flex flex-col gap-1">
-      {boardName !== null && (
-        <p className="m-0 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-          {boardName}
-        </p>
-      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="m-0 text-(length:--font-page-title) leading-(--line-display) font-semibold text-foreground">
           Project map

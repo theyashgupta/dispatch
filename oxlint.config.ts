@@ -407,6 +407,10 @@ export default {
       env: { node: true },
     },
     {
+      files: ["docs/**/*.{js,mjs}"],
+      env: { node: true, browser: true },
+    },
+    {
       files: ["scripts/**/*.{js,mjs,cjs,ts,tsx}"],
       env: { node: true },
       rules: {

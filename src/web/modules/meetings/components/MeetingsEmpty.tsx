@@ -11,7 +11,9 @@ export function MeetingsEmpty({ onOpenMeetingNotes }: MeetingsEmptyProps) {
         No meeting action items yet. Paste meeting notes, or turn on Granola in
         Settings.
       </span>
-      <Button onClick={onOpenMeetingNotes}>From meeting notes</Button>
+      <Button variant="primary" onClick={onOpenMeetingNotes}>
+        From meeting notes
+      </Button>
     </div>
   );
 }

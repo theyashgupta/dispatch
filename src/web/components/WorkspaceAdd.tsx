@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { Field, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { FolderBrowserDialog } from "@/components/FolderBrowserDialog";
@@ -52,7 +53,7 @@ export function WorkspaceAdd({
         <Button
           type="button"
           variant="secondary"
-          size="sm"
+          size="md"
           onClick={() => browser.onOpenChange(true)}
         >
           Browse…
@@ -73,7 +74,7 @@ export function WorkspaceAdd({
               setValidationError(null);
             }
           }}
-          className="h-8 min-w-0 flex-1 font-mono text-sm md:text-sm"
+          className="min-w-0 flex-1 font-mono text-sm"
         />
       </div>
 
@@ -86,13 +87,15 @@ export function WorkspaceAdd({
 
       <div className={cn("flex", !fullWidthSubmit && "justify-end")}>
         <Button
+          variant="primary"
           type="button"
           className={cn(fullWidthSubmit && "w-full")}
           disabled={!canSubmit}
           aria-busy={submitting}
           onClick={() => void submitAdd()}
         >
-          {submitting ? "Adding…" : "Add workspace"}
+          {submitting && <Spinner aria-hidden="true" />}
+          Add workspace
         </Button>
       </div>
 

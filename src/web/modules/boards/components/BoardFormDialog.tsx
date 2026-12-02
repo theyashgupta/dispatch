@@ -136,7 +136,7 @@ export function BoardFormDialog({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
+                  size="md"
                   className="self-start [&[data-state=open]>svg]:rotate-90"
                 >
                   <ChevronRight aria-hidden="true" />
@@ -169,7 +169,7 @@ export function BoardFormDialog({
                         <Button
                           type="button"
                           variant="secondary"
-                          size="xs"
+                          size="sm"
                           onClick={() => onUseKey(errors.keySuggestion ?? "")}
                         >
                           {`Use ${errors.keySuggestion}`}
@@ -224,19 +224,19 @@ export function BoardFormDialog({
               <Button
                 type="button"
                 variant="secondary"
-                size="sm"
+                size="md"
                 disabled={pending}
                 onClick={onSubmit}
               >
-                Try again
+                Retry
               </Button>
             </ErrorAlert>
           )}
           <DialogFooter>
-            <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+            <Button type="button" variant="ghost" size="md" onClick={onClose}>
               Cancel
             </Button>
-            <LoadingButton type="submit" loading={pending}>
+            <LoadingButton variant="primary" type="submit" loading={pending}>
               Create
             </LoadingButton>
           </DialogFooter>

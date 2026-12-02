@@ -83,11 +83,15 @@ export function DroppableColumn({
           onReset={onReset}
         />
       )}
-      <ColumnHeader
-        column={column}
-        count={count}
-        manualEntryBlocked={manualEntryBlocked}
-      />
+      {!isCarousel ? (
+        <ColumnHeader
+          column={column}
+          count={count}
+          manualEntryBlocked={manualEntryBlocked}
+        />
+      ) : (
+        <div className="h-(--space-sm) shrink-0" />
+      )}
       {refusing && (
         <div
           role="status"

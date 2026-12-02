@@ -41,9 +41,10 @@ export function MoveToPicker({ card, onSelect }: MoveToPickerProps) {
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="outline"
-          size="sm"
-          className="ml-auto h-11 flex-none"
+          variant="secondary"
+          size="icon-md"
+          aria-label="Move to…"
+          className="ml-auto size-11 flex-none"
           onPointerDown={(e) => {
             e.stopPropagation();
             e.preventDefault();
@@ -65,8 +66,7 @@ export function MoveToPicker({ card, onSelect }: MoveToPickerProps) {
             );
           }}
         >
-          <ArrowRightLeft className="size-3" aria-hidden="true" />
-          Move to…
+          <ArrowRightLeft aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

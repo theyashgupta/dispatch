@@ -1,0 +1,352 @@
+.sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+.i {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.i12 {
+  width: 12px;
+  height: 12px;
+}
+.i16 {
+  width: 16px;
+  height: 16px;
+}
+.pair.phones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+}
+.pair.phones .side {
+  width: 390px;
+}
+.crop.c1440 {
+  width: 1200px;
+  height: 900px;
+}
+.crop.c1440 img {
+  margin-left: -240px;
+  max-width: none;
+}
+.crop.c390 {
+  width: 390px;
+  height: 736px;
+}
+.crop.c390 img {
+  margin-top: -44px;
+  max-width: none;
+}
+.crop {
+  border-radius: var(--radius);
+}
+
+.screen {
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--font-body);
+  line-height: var(--line-body);
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.screen.s1440 {
+  width: 1200px;
+  height: 900px;
+}
+.screen.s390 {
+  width: 390px;
+  height: 736px;
+}
+.ph {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  border-bottom: 1px solid var(--border);
+  padding: 0 var(--space-lg);
+  flex: none;
+}
+.s1440 .ph {
+  height: 52px;
+}
+.s390 .ph {
+  height: 44px;
+}
+.ph h1 {
+  margin: 0;
+  font-size: var(--font-heading);
+  font-weight: var(--weight-semibold);
+  line-height: var(--line-heading);
+}
+.ph .spacer {
+  flex: 1;
+}
+.count {
+  font-size: var(--font-label);
+  color: var(--text-muted);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 var(--space-md);
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: var(--font-body);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  color: var(--text);
+  background: transparent;
+}
+.btn.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.btn.outline {
+  background: var(--surface-card);
+  border-color: var(--border-strong);
+}
+.btn.secondary {
+  background: var(--surface-card-hover);
+}
+.btn.sm {
+  height: 28px;
+  padding: 0 10px;
+}
+.btn.off {
+  opacity: 0.5;
+}
+.btn.link {
+  background: none;
+  color: var(--accent-text);
+  padding: 0;
+  height: auto;
+}
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+.label {
+  font-size: var(--font-label);
+}
+.micro {
+  font-size: var(--font-micro);
+}
+.strong {
+  font-weight: var(--weight-semibold);
+}
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--font-micro);
+}
+p {
+  margin: 0;
+}
+.card {
+  background: var(--surface-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.inp {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-md);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-inset);
+  color: var(--text);
+}
+.inp.ph-text {
+  color: var(--text-muted);
+}
+.ta {
+  min-height: 64px;
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-inset);
+  color: var(--text-muted);
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--font-micro);
+  line-height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-card-hover);
+  color: var(--text);
+}
+.b-accent {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.b-bad {
+  background: var(--danger-soft);
+  color: var(--destructive-text);
+}
+.b-warn {
+  background: var(--warn-soft);
+  color: var(--status-waiting);
+}
+.b-ok {
+  background: var(--ok-soft);
+  color: var(--status-ok);
+}
+.sw {
+  width: 32px;
+  height: 18px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-card-hover);
+  border: 1px solid var(--border-strong);
+  position: relative;
+  flex: none;
+}
+.sw::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text);
+}
+.lamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: var(--font-micro);
+  color: var(--text);
+  white-space: nowrap;
+}
+.lamp::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lamp, var(--status-idle));
+  flex: none;
+}
+.lamp.waiting {
+  --lamp: var(--status-waiting);
+}
+.lamp.stale {
+  --lamp: var(--status-stale);
+}
+.lamp.running {
+  --lamp: var(--status-running);
+}
+.lamp.down {
+  --lamp: var(--status-down);
+}
+.lamp.idle {
+  --lamp: var(--status-idle);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.col-stack {
+  display: flex;
+  flex-direction: column;
+}
+.wrap {
+  flex-wrap: wrap;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.opt-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.col {
+  padding: var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xl);
+}
+.col.wide {
+  width: 688px;
+  margin-left: 256px;
+}
+.intro {
+  align-items: flex-start;
+  gap: var(--space-lg);
+}
+.acct {
+  padding: var(--space-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dotline::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--status-idle);
+  margin-right: 6px;
+}
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+.block.tight {
+  gap: var(--space-md);
+}
+.h {
+  margin: 0;
+  font-size: var(--font-body);
+  font-weight: var(--weight-semibold);
+}
+.chain {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+}
+.gap4 {
+  gap: 4px;
+}
+.gap8 {
+  gap: 8px;
+}
+.num {
+  width: 96px;
+}
+.sess {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+}
+.s390 .sess {
+  flex-wrap: wrap;
+}

@@ -6,7 +6,6 @@ import { ProgressRowView } from "./ProgressRowView";
 interface ProgressSectionProps {
   state: SectionState;
   rows: ProgressRow[];
-  countText: string | null;
   memory: string | null;
   onRetry: () => void;
 }
@@ -14,14 +13,13 @@ interface ProgressSectionProps {
 export function ProgressSection({
   state,
   rows,
-  countText,
   memory,
   onRetry,
 }: ProgressSectionProps) {
   return (
     <DashboardSection
       title="Progress per group"
-      count={countText ?? rows.length}
+      count={null}
       state={state}
       onRetry={onRetry}
     >

@@ -1,79 +1,89 @@
 import { Play, RotateCw } from "lucide-react";
 import type { Card as CardModel } from "../../../../shared/types.js";
-import { Button } from "@/components/ui/button";
 import {
   useResumeFeedback,
   type ResumeOutcome,
 } from "@/components/ui/hooks/use-resume-feedback";
+import { LoadingButton } from "@/components/LoadingButton";
+import { Button } from "@/components/ui/button";
 import { PanelAlert } from "./PanelNotice";
 import { ResumeTargetLine } from "./ResumeTargetLine";
 import type { ResumeLine } from "../domain/resume-target";
 
-interface SessionLostSectionProps {
+interface SessionResumeControlsProps {
   card: CardModel;
   resume: (id: string) => Promise<ResumeOutcome>;
   onRestart: (card: CardModel) => void;
-  resumeLine?: ResumeLine;
 }
 
-export function SessionLostSection({
+export function SessionResumeControls({
   card,
   resume,
   onRestart,
-  resumeLine,
-}: SessionLostSectionProps) {
+}: SessionResumeControlsProps) {
   const { resuming, resumeFailed, watchdogFired, failureCopy, onResume } =
     useResumeFeedback(card, resume);
   const canResume = Boolean(card.workspacePath);
 
-  const helper = canResume
-    ? "The tmux session ended (likely after a reboot). Resume continues the same Claude conversation in the same worktree. No kickoff prompt is re-sent."
-    : "The workspace is no longer available. Restart begins a fresh session in the same branch.";
-
   const restartButton = (
-    <Button
-      variant="outline"
-      size="sm"
-      className="self-start"
-      onClick={() => onRestart(card)}
-    >
-      <RotateCw className="size-3" aria-hidden="true" />
+    <Button variant="secondary" size="sm" onClick={() => onRestart(card)}>
+      <RotateCw aria-hidden="true" />
       Restart
     </Button>
   );
 
   return (
-    <div className="mx-(--space-lg) mt-0 mb-(--space-xl) flex flex-col gap-(--space-lg) border-t border-border pt-(--space-xl)">
-      <PanelAlert icon>Session lost</PanelAlert>
-
-      <div className="text-sm font-normal text-muted-foreground">{helper}</div>
-
-      {watchdogFired && (
-        <PanelAlert>
-          Still resuming… the board may be catching up. Try Resume again.
-        </PanelAlert>
-      )}
-
-      {resumeFailed && <PanelAlert>{failureCopy}</PanelAlert>}
-
-      {canResume && resumeLine && <ResumeTargetLine {...resumeLine} />}
-
-      {canResume ? (
-        <div className="flex gap-(--space-sm)">
-          <Button
-            size="sm"
-            className="self-start"
-            disabled={resuming}
-            onClick={onResume}
-          >
-            <Play className="size-3" aria-hidden="true" />
-            {resuming ? "Resuming…" : "Resume"}
-          </Button>
-          {resumeFailed && restartButton}
+    <>
+      <div className="ml-auto flex items-center gap-(--space-sm)">
+        {canResume ? (
+          <>
+            {resumeFailed && restartButton}
+            <LoadingButton
+              variant="primary"
+              size="sm"
+              loading={resuming}
+              onClick={onResume}
+            >
+              {!resuming && <Play aria-hidden="true" />}
+              Resume
+            </LoadingButton>
+          </>
+        ) : (
+          restartButton
+        )}
+      </div>
+      {(watchdogFired || resumeFailed) && (
+        <div className="flex basis-full flex-col gap-(--space-sm)">
+          {watchdogFired && (
+            <PanelAlert>
+              Still resuming… the board may be catching up. Try Resume again.
+            </PanelAlert>
+          )}
+          {resumeFailed && <PanelAlert>{failureCopy}</PanelAlert>}
         </div>
-      ) : (
-        restartButton
       )}
+    </>
+  );
+}
+
+interface SessionLostSectionProps {
+  canResume: boolean;
+  resumeLine?: ResumeLine;
+}
+
+export function SessionLostSection({
+  canResume,
+  resumeLine,
+}: SessionLostSectionProps) {
+  return (
+    <div className="flex flex-col gap-(--space-xs) border-b border-border px-(--space-lg) py-(--space-md)">
+      <PanelAlert icon>Session lost</PanelAlert>
+      <div className="text-sm font-normal text-muted-foreground">
+        {canResume
+          ? "Resume reopens the same conversation in the same worktree"
+          : "The workspace is no longer available. Restart begins a fresh session in the same branch."}
+      </div>
+      {canResume && resumeLine && <ResumeTargetLine {...resumeLine} />}
     </div>
   );
 }

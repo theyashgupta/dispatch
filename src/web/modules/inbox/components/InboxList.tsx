@@ -126,7 +126,8 @@ export function InboxList({
               Settings and new work lands here.
             </AlertDescription>
             <Button
-              size="sm"
+              variant="primary"
+              size="md"
               className="col-start-2 justify-self-center"
               onClick={onOpenSettings}
             >
@@ -159,7 +160,7 @@ export function InboxList({
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button variant="secondary" size="sm" onClick={onClearFilters}>
+            <Button variant="secondary" size="md" onClick={onClearFilters}>
               Clear filters
             </Button>
           </EmptyContent>

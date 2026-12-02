@@ -190,6 +190,7 @@ async function postGraphQL(
   } catch (err) {
     throw new Error(
       `Linear response was not JSON (HTTP ${res.status}): ${(err as Error).message}`,
+      { cause: err },
     );
   }
 

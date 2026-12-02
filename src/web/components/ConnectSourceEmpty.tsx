@@ -27,7 +27,7 @@ export function ConnectSourceEmpty({
           {description}
         </EmptyDescription>
       </EmptyHeader>
-      <Button type="button" onClick={onOpenSettings}>
+      <Button variant="primary" type="button" onClick={onOpenSettings}>
         Open Settings
       </Button>
     </Empty>

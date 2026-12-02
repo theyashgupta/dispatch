@@ -1,4 +1,4 @@
-import type { Card } from "../../../../shared/types.js";
+import type { Card, Column } from "../../../../shared/types.js";
 import {
   isTicketCard,
   stateTypeRank,
@@ -145,4 +145,35 @@ export function groupTicketRows(
  */
 export function parseTicketsGroupBy(value: string | null): TicketsGroupBy {
   return TICKETS_GROUP_BY.find((by) => by === value) ?? "status";
+}
+
+const DISPATCH_ONLY_LABEL: Partial<Record<Column, string>> = {
+  needs_input: "Needs input",
+  agent_done: "Agent done",
+  inbox: "Inbox",
+  parked: "Parked",
+};
+
+/**
+ * Return the Dispatch column chip text for a row, or null when Linear's own state already says it.
+ *
+ * @remarks Only the columns Linear has no word for (needs input, agent done, inbox, parked) get a chip.
+ */
+export function dispatchChipLabel(card: Pick<Card, "column">): string | null {
+  return DISPATCH_ONLY_LABEL[card.column] ?? null;
+}
+
+export interface TicketChipScope {
+  team: boolean;
+  cycle: boolean;
+}
+
+/** Report whether the visible rows differ in team or cycle, the only cases where those chips tell rows apart. */
+export function ticketChipScope(
+  rows: readonly Pick<Card, "team" | "cycle">[],
+): TicketChipScope {
+  return {
+    team: new Set(rows.map((row) => row.team?.key ?? null)).size > 1,
+    cycle: new Set(rows.map((row) => row.cycle ?? null)).size > 1,
+  };
 }

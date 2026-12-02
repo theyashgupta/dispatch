@@ -145,14 +145,15 @@ export function CreateTicketDialog({
           <>
             <Button
               variant="secondary"
-              size="sm"
+              size="md"
               className="mr-auto px-2"
               onClick={onFromMeetingNotes}
             >
               From meeting notes
             </Button>
             <Button
-              size="sm"
+              variant="primary"
+              size="md"
               className="px-4"
               disabled={!canGenerate}
               onClick={onGenerate}
@@ -165,13 +166,19 @@ export function CreateTicketDialog({
           <>
             <Button
               variant="secondary"
-              size="sm"
+              size="md"
               className="px-2"
               onClick={onCancelGenerate}
             >
               Cancel
             </Button>
-            <Button size="sm" className="px-4" disabled aria-busy="true">
+            <Button
+              variant="primary"
+              size="md"
+              className="px-4"
+              disabled
+              aria-busy="true"
+            >
               Generating…
             </Button>
           </>
@@ -180,7 +187,7 @@ export function CreateTicketDialog({
           <>
             <Button
               variant="secondary"
-              size="sm"
+              size="md"
               className="px-2"
               disabled={accepting}
               onClick={onCancel}
@@ -189,7 +196,7 @@ export function CreateTicketDialog({
             </Button>
             <Button
               variant="secondary"
-              size="sm"
+              size="md"
               className="px-2"
               disabled={accepting}
               onClick={onRegenerate}
@@ -197,14 +204,15 @@ export function CreateTicketDialog({
               Regenerate
             </Button>
             <Button
-              size="sm"
+              variant="primary"
+              size="md"
               className="px-4"
               disabled={!canAccept}
               aria-busy={accepting ? true : undefined}
               onClick={onAccept}
             >
               {accepting && <Spinner aria-hidden="true" />}
-              {accepting ? "Creating ticket…" : "Accept ticket"}
+              Accept ticket
             </Button>
           </>
         )}

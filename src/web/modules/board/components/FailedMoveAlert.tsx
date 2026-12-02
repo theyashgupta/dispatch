@@ -17,11 +17,11 @@ export function FailedMoveAlert({ count, onDismiss }: FailedMoveAlertProps) {
       </span>
       <Button
         variant="ghost"
-        size="icon-md"
+        size="icon-sm"
         aria-label="Dismiss the failed move notice"
         onClick={onDismiss}
       >
-        <X className="size-3.5" aria-hidden="true" />
+        <X aria-hidden="true" />
       </Button>
     </Alert>
   );

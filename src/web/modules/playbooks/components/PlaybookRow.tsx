@@ -32,7 +32,7 @@ export function PlaybookRow({
         <Button
           type="button"
           variant="ghost"
-          size="icon-xs"
+          size="icon-sm"
           aria-label={`Duplicate ${playbook.name}`}
           onClick={withoutBubbling(onDuplicate)}
         >
@@ -41,7 +41,7 @@ export function PlaybookRow({
         <Button
           type="button"
           variant="ghost"
-          size="icon-xs"
+          size="icon-sm"
           aria-label={`Edit ${playbook.name}`}
           onClick={withoutBubbling(onEdit)}
         >
@@ -50,7 +50,7 @@ export function PlaybookRow({
         <Button
           type="button"
           variant="ghost"
-          size="icon-xs"
+          size="icon-sm"
           aria-label={`Delete ${playbook.name}`}
           onClick={withoutBubbling(onDelete)}
         >

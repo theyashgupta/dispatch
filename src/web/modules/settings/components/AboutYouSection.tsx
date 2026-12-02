@@ -66,7 +66,6 @@ export function AboutYouSection({
             onChange={(e) => onFieldChange(key, e.target.value)}
             maxLength={key === "handles" ? undefined : PROFILE_TEXT_MAX}
             disabled={disabled}
-            className="h-8 text-base md:text-base"
           />
         </Field>
       ))}
@@ -88,8 +87,13 @@ export function AboutYouSection({
       </Field>
       {saveError && <ErrorAlert>{saveError}</ErrorAlert>}
       <div>
-        <LoadingButton disabled={disabled} loading={saving} onClick={onSave}>
-          {saving ? "Saving…" : "Save profile"}
+        <LoadingButton
+          variant="primary"
+          disabled={disabled}
+          loading={saving}
+          onClick={onSave}
+        >
+          Save profile
         </LoadingButton>
       </div>
     </>

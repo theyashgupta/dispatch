@@ -49,7 +49,7 @@ export function CrossSessionInboundSection({
       )}
       <Card className="gap-4 py-4">
         <CardHeader className="px-4">
-          <CardTitle className="flex items-center gap-2 text-lg">
+          <CardTitle className="flex items-center gap-2 text-base font-medium">
             <MessagesSquare aria-hidden="true" className="size-4" />
             Messages
           </CardTitle>
@@ -98,8 +98,13 @@ export function CrossSessionInboundSection({
         </CardContent>
       </Card>
       <div>
-        <LoadingButton disabled={!loaded} loading={saving} onClick={onSave}>
-          {saving ? "Saving…" : "Save"}
+        <LoadingButton
+          variant="primary"
+          disabled={!loaded}
+          loading={saving}
+          onClick={onSave}
+        >
+          Save
         </LoadingButton>
       </div>
     </section>

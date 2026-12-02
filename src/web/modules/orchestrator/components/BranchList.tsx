@@ -18,12 +18,11 @@ export function BranchList({ bands, tile }: BranchListProps) {
     );
   }
   return (
-    <div className="flex min-w-0 flex-col gap-(--space-lg)">
+    <div className="flex max-w-2xl min-w-0 flex-col gap-(--space-lg)">
       {bands.map((band) => (
         <BranchBand
           key={band.key}
           id={`band-${band.key}`}
-          bandKey={band.key}
           label={band.label}
           count={band.count}
         >

@@ -158,7 +158,7 @@ const screens: {
       ),
     ready: async (page) => {
       await expect(
-        page.getByRole("heading", { name: "Accounts and usage", level: 1 }),
+        page.getByRole("heading", { name: "Accounts and usage", level: 2 }),
       ).toBeVisible();
       await expect(page.getByLabel("Weekly limit (%)")).toHaveValue("95");
     },

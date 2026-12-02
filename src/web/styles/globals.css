@@ -137,12 +137,8 @@
 }
 
 @layer components {
-  .segment-hatch-danger {
-    background-image: repeating-linear-gradient(
-      135deg,
-      var(--danger-soft) 0 6px,
-      transparent 6px 12px
-    );
+  .page-header-bare:not(:has(> :not(h1))) {
+    display: none;
   }
   .canvas-dots {
     background-image: radial-gradient(

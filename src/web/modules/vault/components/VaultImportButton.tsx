@@ -7,7 +7,7 @@ interface VaultImportButtonProps {
 export function VaultImportButton({ onClick }: VaultImportButtonProps) {
   return (
     <div className="flex justify-end">
-      <Button variant="secondary" size="sm" onClick={onClick}>
+      <Button variant="secondary" size="md" onClick={onClick}>
         Import from env-vault
       </Button>
     </div>

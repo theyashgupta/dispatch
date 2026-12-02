@@ -11,14 +11,8 @@ import { TILE_PILLS } from "./tile-pills";
 const SURFACES: Record<TileState, string> = {
   done: cardVariants({ identity: "rest", surface: "rest" }),
   current: cardVariants({ identity: "attention", surface: "rest" }),
-  needs_input: cn(
-    cardVariants({ identity: "warn", surface: "rest" }),
-    "bg-[linear-gradient(var(--warn-soft),var(--warn-soft))]",
-  ),
-  stuck: cn(
-    cardVariants({ identity: "danger", surface: "rest" }),
-    "segment-hatch-danger",
-  ),
+  needs_input: cardVariants({ identity: "rest", surface: "rest" }),
+  stuck: cardVariants({ identity: "rest", surface: "rest" }),
   not_started: cardVariants({ identity: "pending", surface: "rest" }),
 };
 
@@ -28,8 +22,7 @@ interface TicketTileViewProps {
 
 export function TicketTileView({ tile }: TicketTileViewProps) {
   const { tone, Glyph, label } = TILE_PILLS[tile.state];
-  const tinted = tile.state === "needs_input" || tile.state === "stuck";
-  const secondary = tinted ? "text-foreground" : "text-muted-foreground";
+  const secondary = "text-muted-foreground";
   return (
     <li
       className={cn(

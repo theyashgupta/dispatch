@@ -47,7 +47,7 @@ function CopyRow({ value, copyLabel, href }: CopyRowProps) {
       <Button
         type="button"
         variant="ghost"
-        size="icon-xs"
+        size="icon-sm"
         aria-label={copied ? "Copied" : copyLabel}
         onClick={() => copy(value)}
       >
@@ -71,8 +71,8 @@ export function RemoteSection({
           temporary public link, guarded by an access code.
         </div>
         <div>
-          <LoadingButton loading={pending} onClick={onEnable}>
-            {pending ? "Starting…" : "Enable remote access"}
+          <LoadingButton variant="primary" loading={pending} onClick={onEnable}>
+            Enable remote access
           </LoadingButton>
         </div>
         <span className="text-sm text-muted-foreground">
@@ -87,7 +87,9 @@ export function RemoteSection({
       <>
         <StatusRow tone="stale" text="Starting tunnel…" />
         <div>
-          <LoadingButton loading>Enable remote access</LoadingButton>
+          <LoadingButton variant="primary" loading>
+            Enable remote access
+          </LoadingButton>
         </div>
       </>
     );
@@ -129,7 +131,7 @@ export function RemoteSection({
             loading={pending}
             onClick={onDisable}
           >
-            {pending ? "Disabling…" : "Disable remote access"}
+            Disable remote access
           </LoadingButton>
         </div>
       </>
@@ -141,8 +143,8 @@ export function RemoteSection({
       <>
         <StatusRow tone="down" text={tunnelState.message} />
         <div>
-          <LoadingButton loading={pending} onClick={onEnable}>
-            {pending ? "Starting…" : "Enable remote access"}
+          <LoadingButton variant="primary" loading={pending} onClick={onEnable}>
+            Enable remote access
           </LoadingButton>
         </div>
       </>

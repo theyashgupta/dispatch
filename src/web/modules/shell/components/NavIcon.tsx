@@ -16,8 +16,7 @@ import {
 } from "lucide-react";
 import type { ComponentType } from "react";
 import type { Page } from "../../../../shared/route.js";
-import { sourceAccent, sourceMark } from "@/components/badges";
-import { Badge } from "@/components/ui/badge";
+import { sourceMark } from "@/components/badges";
 
 export const NAV_ICON: Record<Page, ComponentType<{ size?: number }>> = {
   today: Sun,
@@ -45,18 +44,9 @@ export const NAV_ICON: Record<Page, ComponentType<{ size?: number }>> = {
 
 interface NavIconProps {
   page: Page;
-  brand?: string;
 }
 
-export function NavIcon({ page, brand }: NavIconProps) {
+export function NavIcon({ page }: NavIconProps) {
   const Icon = NAV_ICON[page];
-  if (brand === undefined) return <Icon size={16} />;
-  return (
-    <Badge
-      stateColor={sourceAccent(brand)}
-      className="h-auto border-0 bg-transparent p-0 text-(--badge-state) [&>svg]:size-4"
-    >
-      <Icon size={16} />
-    </Badge>
-  );
+  return <Icon size={16} />;
 }

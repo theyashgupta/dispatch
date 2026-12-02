@@ -25,7 +25,7 @@ export function BoardRowMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-xs" aria-label="Board actions">
+        <Button variant="ghost" size="icon-sm" aria-label="Board actions">
           <Ellipsis aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>

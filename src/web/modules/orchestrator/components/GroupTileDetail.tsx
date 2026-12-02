@@ -69,11 +69,11 @@ export function GroupTileDetail({
       <CollapsibleTrigger asChild>
         <Button
           variant="ghost"
-          size="sm"
+          size="md"
           className="w-full justify-start gap-1 rounded-none text-sm font-semibold text-foreground hover:bg-transparent [&[data-state=open]>svg:first-child]:rotate-90"
         >
           <ChevronRight
-            className="size-3.5 transition-transform duration-(--motion-panel-open) ease-(--easing-enter)"
+            className="transition-transform duration-(--motion-panel-open) ease-(--easing-enter)"
             strokeWidth={2}
             aria-hidden="true"
           />

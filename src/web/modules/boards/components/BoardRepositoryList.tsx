@@ -40,7 +40,7 @@ export function BoardRepositoryList({
       ))}
       <FieldError>{error}</FieldError>
       <div>
-        <Button type="button" variant="outline" size="sm" onClick={onAdd}>
+        <Button type="button" variant="secondary" size="md" onClick={onAdd}>
           Add repository
         </Button>
       </div>

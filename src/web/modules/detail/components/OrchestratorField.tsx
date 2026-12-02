@@ -29,7 +29,6 @@ export function OrchestratorField({
       </span>
       <Select value={value ?? ""} disabled={pending} onValueChange={onChange}>
         <SelectTrigger
-          size="sm"
           variant="surface"
           aria-label="Assign to orchestrator"
           className="max-w-full min-w-0 self-start px-(--space-sm)"

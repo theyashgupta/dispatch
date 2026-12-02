@@ -18,11 +18,11 @@ export function DialogFailure({
       <Button
         type="button"
         variant="secondary"
-        size="sm"
+        size="md"
         disabled={pending}
         onClick={onRetry}
       >
-        Try again
+        Retry
       </Button>
     </ErrorAlert>
   );

@@ -82,7 +82,7 @@ export function GroupStartDialog({
             onChange={(e) => onTitleChange(e.target.value)}
             aria-label="Title"
             variant="surface"
-            className="h-8 px-2 py-0 text-base md:text-base"
+            className="px-2 py-0"
           />
         </Field>
         <WorkspacePickerSection workspace={workspace} />
@@ -107,14 +107,15 @@ export function GroupStartDialog({
       </ModalBody>
       <ModalActions>
         <Button
-          size="sm"
+          variant="primary"
+          size="md"
           className="px-4"
           disabled={!canStart}
           aria-busy={pending ? true : undefined}
           onClick={onStart}
         >
           {pending && <Spinner aria-hidden="true" />}
-          {pending ? "Starting group…" : "Start group"}
+          Start group
         </Button>
       </ModalActions>
     </CardActionDialog>

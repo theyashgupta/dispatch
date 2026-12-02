@@ -85,7 +85,7 @@ export function AppearanceSection({
               value={draft[key]}
               onChange={(e) => onColorChange(key, e.target.value)}
               aria-label={`Terminal ${key} color`}
-              className="h-8 w-16 p-0.5"
+              className="w-16 p-0.5"
             />
           </div>
         </Field>
@@ -101,7 +101,6 @@ export function AppearanceSection({
           <Select value={draft.fontFamily} onValueChange={onFontFamilyChange}>
             <SelectTrigger
               id="terminal-font-family"
-              size="sm"
               aria-label="Terminal font family"
               className="w-full max-w-70"
             >
@@ -138,7 +137,7 @@ export function AppearanceSection({
             value={draftFontSize}
             onChange={(e) => onFontSizeChange(e.target.value)}
             aria-label="Terminal font size in pixels"
-            className="h-8 w-24 max-w-full text-base md:text-base"
+            className="w-24 max-w-full"
           />
         </div>
       </Field>

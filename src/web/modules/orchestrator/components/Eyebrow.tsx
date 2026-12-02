@@ -6,10 +6,7 @@ interface EyebrowProps {
 
 export function Eyebrow({ as: Tag = "span", id, children }: EyebrowProps) {
   return (
-    <Tag
-      id={id}
-      className="m-0 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
-    >
+    <Tag id={id} className="m-0 text-xs font-medium text-muted-foreground">
       {children}
     </Tag>
   );

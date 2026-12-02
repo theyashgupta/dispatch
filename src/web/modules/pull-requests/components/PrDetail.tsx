@@ -110,6 +110,7 @@ export function PrDetail({
       )}
       <DetailActions>
         <LoadingButton
+          variant="primary"
           loading={reviewStep !== null}
           disabled={reviewBusy}
           onClick={onReviewWithAgent}

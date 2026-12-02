@@ -1,16 +1,13 @@
-import type { ReactNode } from "react";
 import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowUp,
   ChevronDown,
   ChevronRight,
+  ExternalLink,
   MessageCircleQuestion,
+  ArrowLeft,
+  ArrowUp,
   Pause,
   Play,
-  RotateCcw,
   Trash2,
-  Upload,
   X,
 } from "lucide-react";
 import type {
@@ -18,22 +15,21 @@ import type {
   Column,
   UnwindDestination,
 } from "../../../../shared/types.js";
-import { isDemoteEligible } from "../../../../shared/demote-eligibility.js";
-import { isResetEligible } from "../../../../shared/reset-eligibility.js";
+import { isWebUrl } from "../../../../shared/web-url.js";
 import { LinearStateChip } from "@/components/badges/LinearStateChip";
 import { TeamCycleText } from "@/components/badges/TeamCycleText";
 import { CursorMark } from "@/components/icons/brands/CursorMark";
 import { VsCodeMark } from "@/components/icons/brands/VsCodeMark";
+import { ExternalTextLink } from "@/components/ExternalTextLink";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Button } from "@/components/ui/button";
 import { SidePanelExpandToggle } from "@/components/ui/side-panel";
 import { cn } from "@/lib/utils";
 import { pauseAction } from "@/modules/detail/domain/pause-copy";
-import { ResumeTargetLine } from "./ResumeTargetLine";
-import type { ResumeLine } from "../domain/resume-target";
 import type { ReviewHeader } from "../domain/review-header";
+import { showStartButton } from "../domain/panel-actions";
+import { PanelMoreMenu } from "./PanelMoreMenu";
 import { ReviewPrBlock } from "./ReviewPrBlock";
-import { UnwindPicker } from "./UnwindPicker";
 
 interface PanelHeaderProps {
   card: CardModel | null;
@@ -58,13 +54,9 @@ interface PanelHeaderProps {
   onResumePausedRequest?: (id: string) => void;
   pausePending?: boolean;
   onAskRequest?: (card: CardModel) => void;
-  account?: ReactNode;
-  resumeLine?: ResumeLine;
   reviewHeader?: ReviewHeader | null;
   costLine?: string | null;
 }
-
-const ICON_BUTTON_CLASS = "text-muted-foreground hover:text-muted-foreground";
 
 export function PanelHeader({
   card,
@@ -89,246 +81,199 @@ export function PanelHeader({
   onResumePausedRequest,
   pausePending = false,
   onAskRequest,
-  account,
-  resumeLine,
   reviewHeader,
   costLine,
 }: PanelHeaderProps) {
   const c = card;
-  const unwindIdentifier = c?.source === "group" ? c.identifier : c?.groupId;
-  const unwindable = unwindIdentifier != null;
-  const narrowName = (label: string) =>
-    narrowPanel ? { "aria-label": label, title: label } : {};
   const awaitingCleanup =
     c?.column === "done" && (c.tmuxSession != null || c.workspacePath != null);
   const pauseKind = c ? pauseAction(c) : null;
-  const syncLabel = c?.syncing === true ? "Syncing…" : "Sync Linear";
+  const linearUrl =
+    c != null && (c.source ?? "linear") === "linear" && isWebUrl(c.url)
+      ? c.url
+      : null;
+  const closeButton = !docked && (
+    <Button
+      variant="ghost"
+      size="icon-md"
+      className={cn(takeover && "size-11")}
+      onClick={(event) => {
+        event.currentTarget.blur();
+        onClose();
+      }}
+      aria-label={takeover ? "Back to board" : "Close panel"}
+    >
+      {takeover ? <ArrowLeft aria-hidden="true" /> : <X aria-hidden="true" />}
+    </Button>
+  );
   return (
-    <div className="flex flex-wrap items-center justify-between gap-(--space-lg) border-b border-border py-(--space-sm) pr-(--space-lg) pl-(--space-xl)">
-      <div className="flex min-w-0 flex-1 basis-48 items-baseline gap-(--space-sm)">
-        <span className="flex-none font-mono text-xs leading-(--line-label) font-semibold text-muted-foreground">
-          {c?.identifier}
-        </span>
-        {c && <TeamCycleText card={c} />}
-        {c && <LinearStateChip card={c} />}
-        {costLine && (
-          <span className="flex-none text-xs text-muted-foreground">
-            {costLine}
-          </span>
-        )}
-        <h1
-          title={c?.title}
-          className="m-0 min-w-0 truncate text-lg font-semibold text-foreground"
-        >
-          {c?.title}
-        </h1>
+    <div className="flex flex-col gap-(--space-sm) border-b border-border px-(--space-lg) py-(--space-md)">
+      <div className="flex min-h-8 items-start gap-(--space-sm)">
+        {takeover && closeButton}
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-(--space-sm) gap-y-(--space-xs) self-center">
+          {c != null &&
+            (linearUrl != null ? (
+              <ExternalTextLink
+                href={linearUrl}
+                className="inline-flex shrink-0 items-center gap-(--space-xs) font-mono text-xs font-semibold text-(--accent-text) no-underline hover:underline"
+              >
+                {c.identifier}
+                <ExternalLink className="size-3" aria-hidden="true" />
+              </ExternalTextLink>
+            ) : (
+              <span className="shrink-0 font-mono text-xs font-semibold text-muted-foreground">
+                {c.identifier}
+              </span>
+            ))}
+          {c && (
+            <span className="flex shrink-0">
+              <LinearStateChip card={c} />
+            </span>
+          )}
+          {c && <TeamCycleText card={c} />}
+          {costLine && (
+            <span className="flex-none text-xs text-muted-foreground">
+              {costLine}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center">
+          {c && onAskRequest && (
+            <Button
+              variant="ghost"
+              size="icon-md"
+              aria-label="Ask about this"
+              onClick={() => onAskRequest(c)}
+            >
+              <MessageCircleQuestion aria-hidden="true" />
+            </Button>
+          )}
+          {editors?.code && c?.workspacePath && (
+            <Button
+              variant="ghost"
+              size="icon-md"
+              aria-label="Open in VS Code"
+              onClick={() => onOpenEditor(c.id, "code")}
+            >
+              <VsCodeMark />
+            </Button>
+          )}
+          {editors?.cursor && c?.workspacePath && (
+            <Button
+              variant="ghost"
+              size="icon-md"
+              aria-label="Open in Cursor"
+              onClick={() => onOpenEditor(c.id, "cursor")}
+            >
+              <CursorMark />
+            </Button>
+          )}
+          {hasLiveSession && !docked && !takeover && (
+            <SidePanelExpandToggle
+              size="icon-md"
+              expanded={fullscreen}
+              onToggleExpand={onToggleFullscreen}
+              expandLabel="Enter fullscreen"
+              collapseLabel="Exit fullscreen"
+            />
+          )}
+          {!takeover && closeButton}
+        </div>
       </div>
 
-      <div className="flex flex-[0_1_auto] flex-wrap items-center justify-end gap-(--space-sm)">
-        {account}
-        {resumeLine && <ResumeTargetLine {...resumeLine} />}
+      <h1
+        title={c?.title}
+        className="m-0 line-clamp-2 text-lg font-semibold break-words text-foreground"
+      >
+        {c?.title}
+      </h1>
+
+      <div className="flex flex-wrap items-center gap-(--space-sm)">
         {hasLiveSession && (
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             aria-expanded={detailsExpanded}
             onClick={onToggleDetails}
-            {...narrowName("Details")}
           >
             {detailsExpanded ? (
-              <ChevronDown className="size-3.5" aria-hidden="true" />
+              <ChevronDown aria-hidden="true" />
             ) : (
-              <ChevronRight className="size-3.5" aria-hidden="true" />
+              <ChevronRight aria-hidden="true" />
             )}
-            {!narrowPanel && "Details"}
+            Details
           </Button>
         )}
-
-        {editors?.code && c?.workspacePath && (
-          <Button
-            variant="ghost"
-            size="icon-md"
-            className={ICON_BUTTON_CLASS}
-            aria-label="Open in VS Code"
-            title="Open in VS Code"
-            onClick={() => onOpenEditor(c.id, "code")}
-          >
-            <VsCodeMark />
-          </Button>
-        )}
-        {editors?.cursor && c?.workspacePath && (
-          <Button
-            variant="ghost"
-            size="icon-md"
-            className={ICON_BUTTON_CLASS}
-            aria-label="Open in Cursor"
-            title="Open in Cursor"
-            onClick={() => onOpenEditor(c.id, "cursor")}
-          >
-            <CursorMark />
-          </Button>
-        )}
-        {c && onAskRequest && (
-          <Button
-            variant="ghost"
-            size="icon-md"
-            className={ICON_BUTTON_CLASS}
-            aria-label="Ask about this"
-            title="Ask about this"
-            onClick={() => onAskRequest(c)}
-          >
-            <MessageCircleQuestion className="size-4" aria-hidden="true" />
-          </Button>
-        )}
-
-        {hasLiveSession && !docked && !takeover && (
-          <SidePanelExpandToggle
-            expanded={fullscreen}
-            onToggleExpand={onToggleFullscreen}
-            expandLabel="Enter fullscreen"
-            collapseLabel="Exit fullscreen"
-            className={ICON_BUTTON_CLASS}
+        {c && (
+          <PanelMoreMenu
+            card={c}
+            onMove={onMove}
+            onUnwindRequest={onUnwindRequest}
+            onResetRequest={onResetRequest}
+            onSyncRequest={onSyncRequest}
           />
-        )}
-
-        {c?.column === "inbox" && (
-          <Button
-            size="sm"
-            onClick={() => onMove(c.id, "todo")}
-            {...narrowName("Promote to To Do")}
-          >
-            <ArrowUp className="size-3" aria-hidden="true" />
-            {!narrowPanel && "Promote to To Do"}
-          </Button>
-        )}
-        {c?.column === "todo" && isDemoteEligible(c) && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onMove(c.id, "inbox")}
-            {...narrowName("Move to Inbox")}
-          >
-            <ArrowDown className="size-3" aria-hidden="true" />
-            {!narrowPanel && "Move to Inbox"}
-          </Button>
-        )}
-        {c?.source === "local" && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={c.syncing === true}
-            onClick={() => onSyncRequest?.(c.id)}
-            {...narrowName(syncLabel)}
-          >
-            <Upload className="size-3" aria-hidden="true" />
-            {!narrowPanel && syncLabel}
-          </Button>
-        )}
-        {unwindable && c && onUnwindRequest && (
-          <UnwindPicker
-            identifier={unwindIdentifier}
-            label={
-              narrowPanel
-                ? null
-                : c.source === "group"
-                  ? "Unwind"
-                  : "Unwind group"
-            }
-            ariaLabel={narrowPanel ? "Unwind" : undefined}
-            title={
-              c.source === "group"
-                ? "Take this group apart; members return to the board"
-                : "Take this ticket's group apart"
-            }
-            onSelect={(to) => onUnwindRequest(c.id, to)}
-          />
-        )}
-        {c && isResetEligible(c) && onResetRequest && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={c.cleaningUp === true}
-            onClick={() => onResetRequest(c.id)}
-            aria-label={narrowPanel ? "Reset" : undefined}
-            title="Undo the start: delete the session, workspace and branch, then return to Inbox"
-          >
-            <RotateCcw className="size-3" aria-hidden="true" />
-            {!narrowPanel && "Reset"}
-          </Button>
         )}
         {c && pauseKind === "pause" && (
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             disabled={pausePending}
             onClick={() => onPauseRequest?.(c.id)}
-            aria-label={narrowPanel ? "Pause" : undefined}
             title="Stop Claude and its commands until you resume the loop"
           >
-            <Pause className="size-3" aria-hidden="true" />
-            {!narrowPanel && "Pause"}
+            <Pause aria-hidden="true" />
+            Pause
+          </Button>
+        )}
+        {c?.column === "inbox" && (
+          <Button
+            variant="primary"
+            size="md"
+            onClick={() => onMove(c.id, "todo")}
+            aria-label="Promote to To Do"
+            title="Promote to To Do"
+          >
+            <ArrowUp aria-hidden="true" />
+            {narrowPanel ? "Promote" : "Promote to To Do"}
           </Button>
         )}
         {c && pauseKind === "resume" && (
           <Button
-            variant="outline"
-            size="sm"
+            variant="primary"
+            size="md"
             disabled={pausePending}
             onClick={() => onResumePausedRequest?.(c.id)}
-            aria-label={narrowPanel ? "Resume" : undefined}
             title="Continue the paused loop"
           >
-            <Play className="size-3" aria-hidden="true" />
-            {!narrowPanel && "Resume"}
+            <Play aria-hidden="true" />
+            Resume loop
           </Button>
         )}
         {awaitingCleanup && c?.cleaningUp && (
-          <LoadingButton
-            variant="outline"
-            loading
-            {...narrowName("Cleaning up")}
-          >
-            {!narrowPanel && "Cleaning up…"}
+          <LoadingButton variant="secondary" loading title="Cleaning up…">
+            {narrowPanel ? "Clean up" : "Clean up now"}
           </LoadingButton>
         )}
         {awaitingCleanup && !c?.cleaningUp && (
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             onClick={() => c && onCleanupRequest?.(c.id)}
-            {...narrowName("Clean up now")}
+            aria-label="Clean up now"
           >
-            <Trash2 className="size-3" aria-hidden="true" />
-            {!narrowPanel && "Clean up now"}
+            <Trash2 aria-hidden="true" />
+            {narrowPanel ? "Clean up" : "Clean up now"}
           </Button>
         )}
-        {docked && c?.column === "todo" && onStartRequest && (
+        {c && onStartRequest && showStartButton(c, true) && (
           <Button
-            size="sm"
+            variant="primary"
+            size="md"
+            disabled={c.provisioningStep != null}
             onClick={() => onStartRequest(c.id)}
-            {...narrowName("Start")}
           >
-            <Play className="size-3" aria-hidden="true" />
-            {!narrowPanel && "Start"}
-          </Button>
-        )}
-
-        {!docked && (
-          <Button
-            variant="ghost"
-            size="icon-md"
-            className={cn(ICON_BUTTON_CLASS, takeover && "size-11")}
-            onClick={(event) => {
-              event.currentTarget.blur();
-              onClose();
-            }}
-            aria-label={takeover ? "Back to board" : "Close panel"}
-          >
-            {takeover ? (
-              <ArrowLeft className="size-4" aria-hidden="true" />
-            ) : (
-              <X className="size-4" aria-hidden="true" />
-            )}
+            <Play aria-hidden="true" />
+            Start
           </Button>
         )}
       </div>

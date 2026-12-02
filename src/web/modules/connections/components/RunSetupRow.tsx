@@ -22,7 +22,7 @@ export function RunSetupRow({ onRunSetup }: RunSetupRowProps) {
         <Button
           type="button"
           variant="secondary"
-          size="sm"
+          size="md"
           disabled={runSetup === "opening"}
           aria-busy={runSetup === "opening"}
           onClick={() => void handleRunSetup(onRunSetup)}

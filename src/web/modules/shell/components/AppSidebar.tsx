@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import type { Page } from "../../../../shared/route.js";
+import { PanelLeftClose } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Glyph } from "@/components/icons/Glyph";
 import {
   Sidebar,
@@ -62,7 +64,7 @@ export function AppSidebar({
   onNavigate,
   onOpenCreateTicket,
 }: AppSidebarProps) {
-  const { state, isMobile } = useSidebar();
+  const { state, isMobile, toggleSidebar } = useSidebar();
   const collapsed = state === "collapsed" && !isMobile;
   const canToggle = !isMobile && !carousel;
   const selectedItem = boards.items?.find((i) => i.selected);
@@ -90,6 +92,18 @@ export function AppSidebar({
           )}
         >
           {brand}
+          {collapsed || !canToggle ? null : (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar"
+              className="ml-auto"
+              onClick={toggleSidebar}
+            >
+              <PanelLeftClose size={16} />
+            </Button>
+          )}
         </SidebarHeader>
 
         <SidebarContent className="gap-0 overflow-x-hidden p-2 group-data-[collapsible=icon]:overflow-y-auto">
@@ -100,7 +114,7 @@ export function AppSidebar({
                   <SidebarSeparator className="mx-1 my-2 bg-border data-[orientation=horizontal]:w-auto" />
                 ) : null
               ) : (
-                <SidebarGroupLabel className="h-auto rounded-none pt-2 pb-1 font-semibold tracking-(--tracking-label) text-muted-foreground uppercase">
+                <SidebarGroupLabel className="h-auto rounded-none pt-2 pb-1 font-medium text-muted-foreground">
                   {entry.group}
                 </SidebarGroupLabel>
               )}
@@ -110,7 +124,6 @@ export function AppSidebar({
                     key={item.page}
                     page={item.page}
                     label={item.label}
-                    brand={item.brand}
                     active={current === item.page}
                     collapsed={collapsed}
                     count={counts[item.page]}
@@ -163,8 +176,11 @@ export function AppSidebar({
             </>
           ) : (
             <>
-              <SidebarBoards {...boards} />
-              <SidebarDashboards {...dashboards} />
+              <SidebarBoards {...boards} tinted={current === "board"} />
+              <SidebarDashboards
+                {...dashboards}
+                tinted={current === "dashboard"}
+              />
             </>
           )}
         </SidebarContent>

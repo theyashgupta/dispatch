@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
+import { PanelLeftOpen, Plus } from "lucide-react";
 import type { Page } from "../../../../shared/route.js";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,33 +35,21 @@ export function SidebarFooterActions({
   const { toggleSidebar } = useSidebar();
   return (
     <SidebarFooter className="gap-1 border-t border-border p-2">
-      <SyncStatus sync={sync} collapsed={collapsed} />
-      {accountSlot}
+      <div className="flex flex-col">
+        <SyncStatus sync={sync} collapsed={collapsed} />
+        {accountSlot}
+      </div>
       <Button
-        variant="outline"
+        variant="secondary"
         size="sm"
         aria-label="New ticket"
         title="New ticket"
-        className="h-7 w-full gap-1 bg-(--surface-card) text-sm font-semibold text-foreground shadow-none hover:bg-(--surface-card-hover) dark:border-border dark:bg-(--surface-card) dark:hover:bg-(--surface-card-hover)"
+        className="w-full font-semibold hover:bg-(--surface-card-hover)"
         onClick={onOpenCreateTicket}
       >
         <Plus size={16} strokeWidth={2} aria-hidden="true" />
         {collapsed ? null : <span>New ticket</span>}
       </Button>
-      {collapsed || !canToggle ? null : (
-        <div className="flex min-w-0 items-center justify-end gap-1">
-          <Button
-            variant="ghost"
-            size="icon-md"
-            aria-label="Collapse sidebar"
-            title="Collapse sidebar"
-            className={FOOTER_BUTTON_CLASS}
-            onClick={toggleSidebar}
-          >
-            <PanelLeftClose size={16} />
-          </Button>
-        </div>
-      )}
       <SidebarMenu className="gap-0">
         <NavRow
           page="settings"
@@ -75,7 +63,7 @@ export function SidebarFooterActions({
         <div className="flex min-w-0 items-center justify-center gap-1">
           <Button
             variant="ghost"
-            size="icon-md"
+            size="icon-sm"
             aria-label="Expand sidebar"
             title="Expand sidebar"
             className={FOOTER_BUTTON_CLASS}

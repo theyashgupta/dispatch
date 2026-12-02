@@ -84,7 +84,6 @@ export function AccountRow({
           </span>
         )}
       </ItemContent>
-      {active && <Badge tone="accent">Active</Badge>}
       {(shadowed || account.state === "needs-login") && (
         <Badge tone={chainStateBadge(account.state).tone}>
           {chainStateBadge(account.state).label}
@@ -93,7 +92,7 @@ export function AccountRow({
       {!active && !shadowed && (
         <Button
           variant="secondary"
-          size="sm"
+          size="md"
           aria-label={`Switch to ${account.email}`}
           onClick={onSwitch}
         >
@@ -103,7 +102,7 @@ export function AccountRow({
       {shadowed && (
         <Button
           variant="secondary"
-          size="sm"
+          size="md"
           aria-label={`Remove duplicate ${account.email}`}
           onClick={onRemoveDuplicate}
         >
@@ -114,13 +113,13 @@ export function AccountRow({
         <>
           <Button
             variant="secondary"
-            size="sm"
+            size="md"
             disabled={reloginDisabled}
             onClick={onRelogin}
           >
             Re-login
           </Button>
-          <Button variant="secondary" size="sm" onClick={onRemove}>
+          <Button variant="secondary" size="md" onClick={onRemove}>
             Remove
           </Button>
         </>

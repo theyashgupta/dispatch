@@ -6,6 +6,7 @@ import type {
 } from "../../../../shared/types.js";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 
 const MANUAL_COMMAND = "npm i -g @theyashgupta/dispatch@latest";
 const NPX_COMMAND = "npx @theyashgupta/dispatch@latest";
@@ -106,7 +107,7 @@ export function UpdateBanner({
               </span>
               <Button
                 variant="ghost"
-                size="icon-md"
+                size="icon-sm"
                 className="text-muted-foreground"
                 aria-label={copied ? "Copied" : "Copy update command"}
                 onClick={() => handleCopy(NPX_COMMAND)}
@@ -119,20 +120,22 @@ export function UpdateBanner({
         <div className="flex items-center gap-2">
           {status.installMode === "global" && (
             <Button
+              variant="primary"
               ref={runButtonRef}
-              size="sm"
+              size="md"
               className="font-semibold"
               disabled={pending}
               aria-busy={pending}
               onClick={onRunUpdate}
             >
-              {pending ? "Updating…" : "Run update"}
+              {pending && <Spinner aria-hidden="true" />}
+              Run update
             </Button>
           )}
           {!pending && (
             <Button
               variant="ghost"
-              size="icon-md"
+              size="icon-sm"
               className="text-muted-foreground"
               aria-label="Dismiss update notice"
               onClick={() => {

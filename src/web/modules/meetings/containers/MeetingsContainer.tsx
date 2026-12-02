@@ -69,10 +69,17 @@ export function MeetingsContainer({
 
 export function MeetingsHeaderContainer() {
   const { appStore } = useRouteContext({ from: "__root__" });
+  const board = useBoardSnapshot(
+    useAppStore(appStore, (s) => s.board),
+    useAppStore(appStore, (s) => s.doneLimit),
+  );
+  const items = useItems(board);
+  if (!items.some((item) => item.source === "meeting")) return null;
   return (
     <PageHeaderActions>
       <Button
-        size="sm"
+        variant="primary"
+        size="md"
         onClick={() => openOverlay(appStore, appStore.openMeetingNotes)}
       >
         From meeting notes

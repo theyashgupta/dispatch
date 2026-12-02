@@ -48,7 +48,7 @@ export function PlaybookGenerateSection({
         <Button
           type="button"
           variant="secondary"
-          size="sm"
+          size="md"
           className="self-start"
         >
           <Sparkles aria-hidden="true" />
@@ -85,7 +85,7 @@ export function PlaybookGenerateSection({
                       <Button
                         type="button"
                         variant="ghost"
-                        size="icon-xs"
+                        size="icon-sm"
                         aria-label={`Remove ${p}`}
                         disabled={generating}
                         onClick={() => onRemoveSource(p)}
@@ -102,7 +102,7 @@ export function PlaybookGenerateSection({
               <Button
                 type="button"
                 variant="secondary"
-                size="sm"
+                size="md"
                 disabled={generating}
                 onClick={onAddSource}
               >
@@ -118,11 +118,12 @@ export function PlaybookGenerateSection({
 
             <div>
               <LoadingButton
+                variant="primary"
                 loading={generating}
                 disabled={direction.trim() === ""}
                 onClick={onGenerate}
               >
-                {generating ? "Generating…" : "Generate draft"}
+                Generate draft
               </LoadingButton>
             </div>
 

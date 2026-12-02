@@ -6,6 +6,7 @@ import type {
 import { ChainPanel } from "@/modules/accounts/components/ChainPanel";
 import { moveChainOrder } from "@/modules/accounts/domain/chain-order";
 import {
+  draftNumber,
   parseHysteresis,
   parseThreshold,
 } from "@/modules/accounts/domain/chain-settings";
@@ -41,20 +42,38 @@ export function ChainContainer({ accounts, chain }: ChainContainerProps) {
     text: string;
   } | null>(null);
 
-  const threshold = useChainNumberSetting({
-    field: "thresholdPercent",
-    saved: chain.settings.thresholdPercent,
-    parse: (draft) => parseThreshold(draft, chain.settings.hysteresisPercent),
-    settingsOnce,
-    saving: settings.isPending,
-  });
-  const hysteresis = useChainNumberSetting({
-    field: "hysteresisPercent",
-    saved: chain.settings.hysteresisPercent,
-    parse: (draft) => parseHysteresis(draft, chain.settings.thresholdPercent),
-    settingsOnce,
-    saving: settings.isPending,
-  });
+  const threshold = useChainNumberSetting(chain.settings.thresholdPercent);
+  const hysteresis = useChainNumberSetting(chain.settings.hysteresisPercent);
+  const thresholdValue = parseThreshold(
+    threshold.draft,
+    draftNumber(hysteresis.draft, chain.settings.hysteresisPercent),
+  );
+  const hysteresisValue = parseHysteresis(
+    hysteresis.draft,
+    draftNumber(threshold.draft, chain.settings.thresholdPercent),
+  );
+
+  const saveNumbers = () => {
+    if (thresholdValue === null || hysteresisValue === null) return;
+    threshold.onSaveStart();
+    hysteresis.onSaveStart();
+    settingsOnce(
+      {
+        thresholdPercent: thresholdValue,
+        hysteresisPercent: hysteresisValue,
+      },
+      {
+        onSuccess: (result) => {
+          threshold.onSaveResult(result);
+          hysteresis.onSaveResult(result);
+        },
+        onError: () => {
+          threshold.onSaveResult(null);
+          hysteresis.onSaveResult(null);
+        },
+      },
+    );
+  };
 
   const changeOrder = (from: number, to: number) => {
     const ids = accounts.map((account) => account.id);
@@ -104,8 +123,15 @@ export function ChainContainer({ accounts, chain }: ChainContainerProps) {
       orderErrorText={orderError}
       autoMovePending={settings.isPending}
       autoMoveErrorText={autoMoveError}
-      threshold={threshold}
-      hysteresis={hysteresis}
+      numbersSaving={settings.isPending}
+      onSaveNumbers={saveNumbers}
+      threshold={{
+        ...threshold,
+        invalid: thresholdValue === null,
+        saveErrorText: null,
+        savedText: undefined,
+      }}
+      hysteresis={{ ...hysteresis, invalid: hysteresisValue === null }}
       switchNow={{
         pending: switchNow.isPending,
         note: switchNote,

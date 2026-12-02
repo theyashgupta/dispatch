@@ -11,11 +11,9 @@ const TERMS_TEXT =
 export interface ChainNumberControl {
   draft: string;
   invalid: boolean;
-  saving: boolean;
   saveErrorText: string | null;
   savedText?: string;
   onChange: (value: string) => void;
-  onSave: () => void;
 }
 
 export interface ChainSwitchNowControl {
@@ -31,6 +29,8 @@ interface ChainSettingsProps {
   threshold: ChainNumberControl;
   hysteresis: ChainNumberControl;
   switchNow: ChainSwitchNowControl;
+  saving: boolean;
+  onSave: () => void;
   onAutoMoveChange: (value: boolean) => void;
 }
 
@@ -41,6 +41,8 @@ export function ChainSettings({
   threshold,
   hysteresis,
   switchNow,
+  saving,
+  onSave,
   onAutoMoveChange,
 }: ChainSettingsProps) {
   return (
@@ -77,12 +79,8 @@ export function ChainSettings({
         invalid={threshold.invalid}
         invalidText={`Enter a whole number from ${CLAUDE_ACCOUNTS_BOUNDS.thresholdPercent.min} to ${CLAUDE_ACCOUNTS_BOUNDS.thresholdPercent.max}, above the hysteresis.`}
         saveErrorText={threshold.saveErrorText}
-        saveLabel="Save threshold"
-        saving={threshold.saving}
         savedText={threshold.savedText}
-        inlineAction
         onChange={threshold.onChange}
-        onSave={threshold.onSave}
       />
 
       <NumberSettingSection
@@ -95,15 +93,20 @@ export function ChainSettings({
         invalid={hysteresis.invalid}
         invalidText={`Enter a whole number from ${CLAUDE_ACCOUNTS_BOUNDS.hysteresisPercent.min} to ${CLAUDE_ACCOUNTS_BOUNDS.hysteresisPercent.max}, below the threshold.`}
         saveErrorText={hysteresis.saveErrorText}
-        saveLabel="Save hysteresis"
-        saving={hysteresis.saving}
         savedText={hysteresis.savedText}
-        inlineAction
         onChange={hysteresis.onChange}
-        onSave={hysteresis.onSave}
       />
 
       <div className="flex flex-wrap items-center gap-2">
+        <LoadingButton
+          variant="secondary"
+          disabled={threshold.invalid || hysteresis.invalid}
+          loading={saving}
+          onClick={onSave}
+          data-testid="chain-save"
+        >
+          Save
+        </LoadingButton>
         <LoadingButton
           variant="secondary"
           loading={switchNow.pending}

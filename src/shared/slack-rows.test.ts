@@ -56,14 +56,12 @@ test("slackRows keeps only Slack items that are not done, newest first", () => {
   assert.equal(rows[0].item.id, "slack:new");
 });
 
-test("slackPills: a mention with replies shows From, Mention and Thread; a DM shows From and DM", () => {
+test("slackPills: a mention with replies shows Mention and Thread; a DM shows DM", () => {
   assert.deepEqual(slackPills(slack("t", {}, { replyCount: "3" })), [
-    { label: "From ben", tone: "neutral" },
     { label: "Mention", tone: "accent" },
     { label: "Thread", tone: "neutral" },
   ]);
   assert.deepEqual(slackPills(dm("1", "2026-09-28T09:00:00.000Z")), [
-    { label: "From ana", tone: "neutral" },
     { label: "DM", tone: "accent" },
   ]);
 });
@@ -71,7 +69,7 @@ test("slackPills: a mention with replies shows From, Mention and Thread; a DM sh
 test("slackPills ignores an inherited key as the item type", () => {
   for (const type of ["constructor", "toString", "__proto__"]) {
     const labels = slackPills(slack("p", { type })).map((p) => p.label);
-    assert.deepEqual(labels, ["From ben"]);
+    assert.deepEqual(labels, []);
   }
 });
 
@@ -116,10 +114,6 @@ test("slackAuthor shows unknown for a missing author and flattens a newline auth
   assert.equal(
     slackAuthor(slack("e", {}, { author: "\u202Eeve\u200B\u2066x\u2069" })),
     "evex",
-  );
-  assert.equal(
-    slackPills(slack("c", {}, { author: "eve\nx" }))[0].label,
-    "From eve x",
   );
 });
 
@@ -180,14 +174,11 @@ test("slackRows lists noise and unclassified items but not done or dismissed one
   ]);
 });
 
-test("slackReason returns the stored reason, else Not classified", () => {
+test("slackReason returns the stored reason, else null", () => {
   assert.equal(
     slackReason(slack("a", {}, { relevanceReason: "Asks you to review" })),
     "Asks you to review",
   );
-  assert.equal(slackReason(slack("b")), "Not classified");
-  assert.equal(
-    slackReason(slack("c", {}, { relevanceReason: "" })),
-    "Not classified",
-  );
+  assert.equal(slackReason(slack("b")), null);
+  assert.equal(slackReason(slack("c", {}, { relevanceReason: "" })), null);
 });

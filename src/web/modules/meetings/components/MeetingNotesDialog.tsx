@@ -71,7 +71,11 @@ export function MeetingNotesDialog({
         </div>
         <DialogFooter>
           {phase === "paste" && (
-            <LoadingButton disabled={!canDraft} onClick={onDraft}>
+            <LoadingButton
+              variant="primary"
+              disabled={!canDraft}
+              onClick={onDraft}
+            >
               Draft action items
             </LoadingButton>
           )}
@@ -91,6 +95,7 @@ export function MeetingNotesDialog({
               </LoadingButton>
               {hasRows && (
                 <LoadingButton
+                  variant="primary"
                   disabled={!canCreate}
                   loading={creating}
                   onClick={onCreate}

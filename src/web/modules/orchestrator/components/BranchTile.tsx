@@ -9,8 +9,13 @@ import {
 } from "lucide-react";
 import { ACTION_LABELS } from "../../../../shared/decision-view.js";
 import { ReplyField } from "@/components/attention/ReplyField";
-import { ToneBadge } from "@/components/badges/ToneBadge";
+import { SessionLamp } from "@/components/badges/SessionLamp";
 import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import { CentreAlertBar } from "@/modules/orchestrator/components/CentreAlertBar";
 import { GroupTileDetail } from "@/modules/orchestrator/components/GroupTileDetail";
@@ -69,6 +74,7 @@ export const BODY_CLASS =
 export function BranchTile({ branch, tile }: BranchTileProps) {
   const [sending, setSending] = useState(false);
   const draft = tile.draftOf(branch);
+  const [replyOpen, setReplyOpen] = useState(() => draft.trim() !== "");
   const feedback = tile.feedback(branch);
   const label = branch.identifier ?? branch.cardId;
   const meters = tileMeters(branch);
@@ -94,11 +100,7 @@ export function BranchTile({ branch, tile }: BranchTileProps) {
             {label}
           </span>
         )}
-        <ToneBadge
-          label={branch.label}
-          tone={branch.tone}
-          glyph={BRANCH_GLYPHS[branch.state]}
-        />
+        <SessionLamp label={branch.label} tone={branch.tone} />
       </span>
       <span className="text-sm font-semibold wrap-anywhere">
         {branch.title}
@@ -149,25 +151,24 @@ export function BranchTile({ branch, tile }: BranchTileProps) {
           </div>
         )}
         {inline && (
-          <div className="flex flex-col gap-(--space-sm) border-t border-border p-(--space-md)">
-            {has("reply") && (
-              <ReplyField
-                id={replyId}
-                label={`Reply to ${label ?? branch.title}`}
-                value={draft}
-                onChange={(text) => tile.setDraft(branch, text)}
-                onSend={() => void send()}
-                disabled={tile.disabled}
-                sending={sending}
-                describedBy={tile.reasonId}
-              />
-            )}
+          <Collapsible
+            open={replyOpen}
+            onOpenChange={setReplyOpen}
+            className="flex flex-col gap-(--space-sm) border-t border-border p-(--space-md)"
+          >
             <div className="flex flex-wrap items-center gap-(--space-sm)">
+              {has("reply") && (
+                <CollapsibleTrigger asChild>
+                  <Button type="button" variant="secondary" size="sm">
+                    Reply
+                  </Button>
+                </CollapsibleTrigger>
+              )}
               {RESUME_ACTIONS.filter(has).map((kind) => (
                 <Button
                   key={kind}
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   disabled={tile.disabled}
                   aria-describedby={tile.reasonId ?? undefined}
@@ -181,7 +182,6 @@ export function BranchTile({ branch, tile }: BranchTileProps) {
                   type="button"
                   variant="link"
                   size="sm"
-                  className="h-auto p-0"
                   onClick={tile.onOpenTerminal}
                 >
                   {OPEN_TERMINAL_LABEL}
@@ -193,6 +193,20 @@ export function BranchTile({ branch, tile }: BranchTileProps) {
                 </span>
               )}
             </div>
+            {has("reply") && (
+              <CollapsibleContent className="flex flex-col gap-(--space-sm)">
+                <ReplyField
+                  id={replyId}
+                  label={`Reply to ${label ?? branch.title}`}
+                  value={draft}
+                  onChange={(text) => tile.setDraft(branch, text)}
+                  onSend={() => void send()}
+                  disabled={tile.disabled}
+                  sending={sending}
+                  describedBy={tile.reasonId}
+                />
+              </CollapsibleContent>
+            )}
             {feedback.failure !== null && (
               <CentreAlertBar
                 message={feedback.failure}
@@ -200,7 +214,7 @@ export function BranchTile({ branch, tile }: BranchTileProps) {
                 onRetry={() => tile.onRetry(branch)}
               />
             )}
-          </div>
+          </Collapsible>
         )}
         {branch.group !== undefined && (
           <GroupTileDetail

@@ -1,0 +1,350 @@
+/* Slack rows, empty sources, workspaces rows: three small pairs. */
+
+.pane {
+  background: var(--bg);
+  color: var(--text);
+}
+.crop.slack {
+  width: 480px;
+  height: 236px;
+  max-width: 100%;
+}
+.crop.slack img {
+  margin-left: -240px;
+  margin-top: -52px;
+  max-width: none;
+}
+.crop.work {
+  width: 692px;
+  height: 428px;
+  max-width: 100%;
+}
+.crop.work img {
+  margin-left: -494px;
+  margin-top: -112px;
+  max-width: none;
+}
+.crop.prmain {
+  width: 1200px;
+  height: 332px;
+}
+.crop.prmain img {
+  margin-left: -240px;
+  max-width: none;
+}
+.crop.meetmain {
+  width: 1200px;
+  height: 560px;
+}
+.crop.meetmain img {
+  margin-left: -240px;
+  max-width: none;
+}
+.scrollx {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  font-size: var(--font-micro);
+  font-weight: var(--weight-medium);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.badge.accent {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-text);
+}
+.badge.danger {
+  background: var(--danger-soft);
+  border-color: transparent;
+  color: var(--destructive-text);
+}
+.badge.count {
+  height: 16px;
+  padding: 0 4px;
+}
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--font-micro);
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 16px;
+  font-size: var(--font-label);
+  font-weight: var(--weight-semibold);
+  border-bottom: 1px solid var(--border);
+}
+.group-head svg {
+  width: 12px;
+  height: 12px;
+  color: var(--text-muted);
+}
+.group-head .spacer {
+  flex: 1;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.row .lead {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--src-slack);
+}
+.row .lead svg {
+  width: 16px;
+  height: 16px;
+}
+.row .body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.row .title {
+  font-size: var(--font-body);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.row .title.unread {
+  font-weight: var(--weight-semibold);
+}
+.row .snip {
+  font-size: var(--font-label);
+  color: var(--text-muted);
+}
+.row .detail {
+  font-size: var(--font-micro);
+  color: var(--text-muted);
+}
+.row .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  flex-shrink: 0;
+}
+.row .meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  font-size: var(--font-label);
+  color: var(--text-muted);
+}
+
+.frame-hdr {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 52px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-column);
+}
+.frame-hdr h4 {
+  margin: 0;
+  font-size: var(--font-heading);
+  font-weight: var(--weight-semibold);
+}
+.frame-hdr .count {
+  font-size: var(--font-label);
+  color: var(--text-muted);
+}
+.frame-hdr .spacer {
+  flex: 1;
+}
+.split {
+  display: grid;
+  grid-template-columns: 480px 1fr;
+  min-height: 280px;
+}
+.split > :first-child {
+  border-right: 1px solid var(--border);
+}
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 48px 16px 0;
+  text-align: center;
+  font-size: var(--font-body);
+}
+.empty .t {
+  font-size: var(--font-label);
+  color: var(--text-muted);
+}
+.empty.mid {
+  padding-top: 200px;
+}
+.empty.mid p {
+  color: var(--text-muted);
+}
+.empty p {
+  margin: 0;
+  max-width: 360px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 16px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: var(--font-label);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+.btn.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.btn.sm {
+  height: 28px;
+  padding: 0 12px;
+}
+
+.wk-toolbar {
+  display: flex;
+  gap: 8px;
+  padding-bottom: 12px;
+}
+.wk-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  font-size: var(--font-label);
+  font-weight: var(--weight-medium);
+}
+.wk-head svg {
+  width: 12px;
+  height: 12px;
+}
+.wk-head .spacer {
+  flex: 1;
+}
+.wrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.wrow .body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wrow .title {
+  font-size: var(--font-body);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wrow .title .id {
+  margin-right: 4px;
+  font-family: var(--font-mono);
+  font-size: var(--font-label);
+  font-weight: var(--weight-semibold);
+  color: var(--text-muted);
+}
+.wrow .sub {
+  font-size: var(--font-label);
+  color: var(--text-muted);
+}
+.wrow .meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  font-size: var(--font-label);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.wrow .meta svg {
+  width: 14px;
+  height: 14px;
+}
+.wrow.narrow {
+  flex-wrap: wrap;
+}
+.wrow.narrow .meta {
+  width: 100%;
+}
+.wk-pane {
+  padding: 12px;
+  background: var(--bg);
+}
+.phone-frame {
+  width: 390px;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  overflow: hidden;
+}
+.phone-frame .frame-hdr {
+  height: 48px;
+}
+.phone-frame .empty {
+  padding-top: 24px;
+}
+.phone-frame .empty.mid {
+  padding-top: 120px;
+}
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.fake-filter {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  font-size: var(--font-label);
+}
+.cap-note {
+  font-size: var(--font-label);
+  color: var(--text-muted);
+  margin: 0;
+}
+.w480 {
+  max-width: 480px;
+}
+.w1200 {
+  max-width: 1200px;
+}
+.w692 {
+  max-width: 692px;
+}

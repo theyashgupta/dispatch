@@ -35,7 +35,7 @@ export function ClaudeArgsSection({
       )}
       <Card className="gap-4 py-4">
         <CardHeader className="px-4">
-          <CardTitle className="flex items-center gap-2 text-lg">
+          <CardTitle className="flex items-center gap-2 text-base font-medium">
             <Bot aria-hidden="true" className="size-4" />
             Claude
           </CardTitle>
@@ -53,7 +53,7 @@ export function ClaudeArgsSection({
               <Button
                 type="button"
                 variant="link"
-                size="xs"
+                size="sm"
                 className="w-auto text-muted-foreground"
                 onClick={() => onDraftChange(DEFAULT_CLAUDE_ARGS)}
               >
@@ -68,7 +68,7 @@ export function ClaudeArgsSection({
               spellCheck={false}
               aria-label="Claude launch arguments"
               placeholder={DEFAULT_CLAUDE_ARGS}
-              className="h-8 font-mono text-base md:text-base"
+              className="font-mono"
             />
             <FieldDescription>
               Passed to <code>claude</code> every time a session starts,
@@ -84,8 +84,13 @@ export function ClaudeArgsSection({
         </CardContent>
       </Card>
       <div>
-        <LoadingButton disabled={!loaded} loading={saving} onClick={onSave}>
-          {saving ? "Saving…" : "Save"}
+        <LoadingButton
+          variant="primary"
+          disabled={!loaded}
+          loading={saving}
+          onClick={onSave}
+        >
+          Save
         </LoadingButton>
       </div>
     </section>

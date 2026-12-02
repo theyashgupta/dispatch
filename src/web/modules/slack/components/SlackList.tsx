@@ -1,5 +1,4 @@
 import { formatAge, nowMs } from "../../../../shared/format-age.js";
-import { SourceBadge } from "@/components/badges";
 import { DetailPlaceholder } from "@/components/DetailPaneBody";
 import { ListGroup, RowTime } from "@/components/ListGroup";
 import { ListItemRow } from "@/components/ListItemRow";
@@ -42,7 +41,7 @@ export function SlackList({
               Slack is off. Turn it on in Settings.
             </EmptyTitle>
           </EmptyHeader>
-          <Button type="button" onClick={onOpenSettings}>
+          <Button variant="primary" type="button" onClick={onOpenSettings}>
             Open Settings
           </Button>
         </Empty>
@@ -63,10 +62,9 @@ export function SlackList({
                 selected={row.id === selectedId}
                 unread={row.unread}
                 onSelect={() => onSelect(row)}
-                leading={<SourceBadge source="slack" />}
                 title={slackAuthor(row.item)}
                 snippet={row.snippet}
-                detail={slackReason(row.item)}
+                detail={slackReason(row.item) ?? undefined}
                 meta={
                   <>
                     {slackPills(row.item)

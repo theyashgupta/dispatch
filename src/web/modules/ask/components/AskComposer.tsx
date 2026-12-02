@@ -38,12 +38,13 @@ export function AskComposer({
         className="field-sizing-fixed max-h-50 min-h-16 min-w-0 flex-auto resize-y p-2 text-base md:text-base"
       />
       <Button
-        size="sm"
+        variant="primary"
+        size="md"
         className="gap-(--space-xs) px-4 font-semibold has-[>svg]:px-4"
         disabled={!canSend}
         onClick={onSend}
       >
-        <Send className="size-3.5" aria-hidden={true} />
+        <Send aria-hidden={true} />
         Send
       </Button>
     </div>

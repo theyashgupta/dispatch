@@ -96,11 +96,12 @@ export function LinearFiltersContainer({
       footer={
         configured && (
           <LoadingButton
+            variant="primary"
             onClick={handleSave}
             disabled={!draft}
             loading={save.isPending}
           >
-            {save.isPending ? "Saving filters…" : "Save Filters"}
+            Save Filters
           </LoadingButton>
         )
       }

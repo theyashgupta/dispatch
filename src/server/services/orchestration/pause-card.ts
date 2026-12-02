@@ -161,12 +161,9 @@ export function continueOrphans(pids: number[]): void {
  * Continue the pids a store write released from a paused mark, then hang up the ones that outlived it.
  *
  * @remarks A continued orphan exits only if a hangup was pending, so a pid that started before the
- * pause gets SIGHUP. A younger pid is a reused pid and is left alone. Never throws: it runs as a
- * store listener.
+ * pause gets SIGHUP. A younger pid is a reused pid and is left alone. Never throws.
  */
-export async function onPausedPidsReleased(
-  event: ActivityEvent,
-): Promise<void> {
+export async function releasePausedPids(event: ActivityEvent): Promise<void> {
   const { pausedPids, pausedAt } = event;
   if (!pausedPids) return;
   try {
@@ -188,6 +185,15 @@ export async function onPausedPidsReleased(
   } catch {
     return;
   }
+}
+
+/**
+ * Store listener for the activity event: start `releasePausedPids` and return at once.
+ *
+ * @remarks The store calls listeners synchronously and ignores their result, so the listener returns void and the promise, which never rejects, is dropped on purpose.
+ */
+export function onPausedPidsReleased(event: ActivityEvent): void {
+  void releasePausedPids(event);
 }
 
 /** Read the holder pid of each `check-slot-N` file in the lock folder. */

@@ -28,7 +28,6 @@ export function HeaderStripContainer() {
     snapshot,
     summary,
     decisions,
-    boardName,
     connection,
     now,
     orchestrators,
@@ -44,7 +43,7 @@ export function HeaderStripContainer() {
         : `Synced ${clock(new Date(updatedAt).toISOString(), undefined, false)}`;
     return [
       synced,
-      summary.data === undefined
+      summary.data === undefined || summary.data.runningLoops === 0
         ? null
         : loopsRunningText(
             summary.data.runningLoops,
@@ -59,7 +58,6 @@ export function HeaderStripContainer() {
   }, [staleText, updatedAt, summary.data, cards, now, orchestrators]);
   return (
     <HeaderStrip
-      boardName={boardName}
       staleText={staleText}
       facts={facts}
       needsCount={needsCount}
@@ -69,7 +67,7 @@ export function HeaderStripContainer() {
           : null
       }
       action={
-        <Button asChild variant="outline" size="sm">
+        <Button asChild variant="secondary" size="md">
           <Link
             to="/boards/$key/orchestrator/{-$id}"
             params={{ key: boardKey }}

@@ -5,7 +5,7 @@ import { NavIcon } from "@/modules/shell/components/NavIcon";
 import { navRailDot, navRailLabel } from "@/modules/shell/domain/rail-label";
 
 const ROW_CLASS =
-  "font-medium text-base text-muted-foreground hover:text-muted-foreground group-data-[collapsible=icon]:w-full! group-data-[collapsible=icon]:justify-center data-[active=true]:bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface-column))] data-[active=true]:hover:text-(--accent-text) data-[active=true]:hover:bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface-column))]";
+  "font-medium text-base text-muted-foreground hover:text-muted-foreground group-data-[collapsible=icon]:w-full! group-data-[collapsible=icon]:justify-center data-[active=true]:hover:text-(--accent-text)";
 
 const DOT_TONE = {
   accent: "bg-(--accent)",
@@ -16,7 +16,6 @@ const DOT_TONE = {
 interface NavRowProps {
   page: Page;
   label: string;
-  brand?: string;
   active: boolean;
   collapsed: boolean;
   count?: number;
@@ -29,7 +28,6 @@ interface NavRowProps {
 export function NavRow({
   page,
   label,
-  brand,
   active,
   collapsed,
   count = 0,
@@ -39,7 +37,7 @@ export function NavRow({
   onNavigate,
 }: NavRowProps) {
   const tone = dot === undefined ? navRailDot(count, neutral) : dot;
-  const icon = <NavIcon page={page} brand={brand} />;
+  const icon = <NavIcon page={page} />;
   return (
     <SidebarMenuItem>
       <SidebarMenuButton

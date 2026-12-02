@@ -1,12 +1,18 @@
-import { Check, ExternalLink, Play } from "lucide-react";
+import { Check, ExternalLink, MoreHorizontal, Play } from "lucide-react";
 import type { Card } from "../../../../shared/types.js";
-import { COLUMN_LABELS } from "../../../../shared/column-labels.js";
 import { LinearStateChip } from "@/components/badges";
 import { ListItemRow } from "@/components/ListItemRow";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { withoutBubbling } from "@/components/without-bubbling";
 import { ticketActionsFor } from "@/modules/tickets/domain/ticket-actions";
+import { dispatchChipLabel } from "@/modules/tickets/domain/ticket-rows";
 
 interface TicketRowProps {
   card: Card;
@@ -15,7 +21,9 @@ interface TicketRowProps {
   onStart: () => void;
   onDone: () => void;
   iconOnly: boolean;
-  narrow: boolean;
+  showState: boolean;
+  showTeam: boolean;
+  showCycle: boolean;
 }
 
 const PRIORITY_DOT: Record<number, { dot: string; label: string }> = {
@@ -32,10 +40,15 @@ export function TicketRow({
   onStart,
   onDone,
   iconOnly,
-  narrow,
+  showState,
+  showTeam,
+  showCycle,
 }: TicketRowProps) {
   const actions = ticketActionsFor(card);
   const priorityDot = PRIORITY_DOT[card.priority];
+  const dispatchLabel = dispatchChipLabel(card);
+  const canDone = actions.includes("done");
+  const canOpen = actions.includes("open");
 
   return (
     <ListItemRow
@@ -45,8 +58,7 @@ export function TicketRow({
       onSelect={onSelect}
       leading={
         <>
-          <LinearStateChip card={card} />
-          {narrow && priorityDot ? (
+          {priorityDot ? (
             <span
               role="img"
               aria-label={priorityDot.label}
@@ -54,6 +66,7 @@ export function TicketRow({
               className={`size-1.5 shrink-0 rounded-full ${priorityDot.dot}`}
             />
           ) : null}
+          {showState ? <LinearStateChip card={card} /> : null}
         </>
       }
       title={
@@ -67,69 +80,92 @@ export function TicketRow({
       metaClassName="flex-wrap gap-1"
       meta={
         <>
-          {!narrow && priorityDot ? (
-            <Badge tone="neutral">
-              <span
-                aria-hidden="true"
-                className={`size-1.5 shrink-0 rounded-full ${priorityDot.dot}`}
-              />
-              {priorityDot.label}
-            </Badge>
-          ) : null}
-          {!narrow && card.cycle != null ? (
+          {showCycle && card.cycle != null ? (
             <Badge tone="neutral">{`Cycle ${card.cycle}`}</Badge>
           ) : null}
-          {!narrow && card.team ? (
+          {showTeam && card.team ? (
             <Badge tone="neutral">{card.team.key}</Badge>
           ) : null}
-          <Badge tone="neutral">
-            {COLUMN_LABELS[card.column].toUpperCase()}
-          </Badge>
+          {dispatchLabel !== null ? (
+            <Badge tone="neutral">{dispatchLabel}</Badge>
+          ) : null}
+          {iconOnly ? null : (
+            <div className="pointer-events-none flex items-center gap-1 opacity-0 group-focus-within/item:pointer-events-auto group-focus-within/item:opacity-100 group-hover/item:pointer-events-auto group-hover/item:opacity-100">
+              {canDone ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  onClick={withoutBubbling(onDone)}
+                >
+                  <Check aria-hidden="true" strokeWidth={2} />
+                  Done
+                </Button>
+              ) : null}
+              {canOpen ? (
+                <Button asChild variant="secondary" size="md">
+                  <a
+                    href={card.url ?? ""}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <ExternalLink aria-hidden="true" strokeWidth={2} />
+                    Open in Linear
+                  </a>
+                </Button>
+              ) : null}
+            </div>
+          )}
           {actions.includes("start") ? (
             <Button
               type="button"
               variant="secondary"
-              size="sm"
+              size="md"
               aria-label={iconOnly ? "Start" : undefined}
               onClick={withoutBubbling(onStart)}
             >
-              <Play aria-hidden="true" className="size-3" strokeWidth={2} />
+              <Play aria-hidden="true" strokeWidth={2} />
               {!iconOnly && "Start"}
             </Button>
           ) : null}
-          {actions.includes("done") ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              aria-label={iconOnly ? "Done" : undefined}
-              onClick={withoutBubbling(onDone)}
-            >
-              <Check aria-hidden="true" className="size-3" strokeWidth={2} />
-              {!iconOnly && "Done"}
-            </Button>
-          ) : null}
-          {actions.includes("open") ? (
-            <Button
-              asChild
-              variant="secondary"
-              size="sm"
-              aria-label={iconOnly ? "Open in Linear" : undefined}
-            >
-              <a
-                href={card.url ?? ""}
-                target="_blank"
-                rel="noopener noreferrer"
+          {iconOnly && (canDone || canOpen) ? (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="icon-md"
+                  aria-label="Row actions"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <MoreHorizontal aria-hidden="true" strokeWidth={2} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
                 onClick={(event) => event.stopPropagation()}
               >
-                <ExternalLink
-                  aria-hidden="true"
-                  className="size-3"
-                  strokeWidth={2}
-                />
-                {!iconOnly && "Open in Linear"}
-              </a>
-            </Button>
+                {canDone ? (
+                  <DropdownMenuItem onSelect={onDone}>
+                    <Check aria-hidden="true" />
+                    Done
+                  </DropdownMenuItem>
+                ) : null}
+                {canOpen ? (
+                  <DropdownMenuItem asChild>
+                    <a
+                      href={card.url ?? ""}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <ExternalLink aria-hidden="true" />
+                      Open in Linear
+                    </a>
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : null}
         </>
       }

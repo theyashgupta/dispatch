@@ -97,13 +97,18 @@ export function PlaybookEditorDialog({
             ref={discardRef}
             type="button"
             variant="secondary"
-            size="sm"
+            size="md"
             onClick={onClose}
           >
             Discard changes
           </Button>
-          <LoadingButton disabled={!canSave} loading={saving} onClick={onSave}>
-            {saving ? "Saving playbook…" : "Save playbook"}
+          <LoadingButton
+            variant="primary"
+            disabled={!canSave}
+            loading={saving}
+            onClick={onSave}
+          >
+            Save playbook
           </LoadingButton>
         </DialogFooter>
         <FolderBrowserDialog

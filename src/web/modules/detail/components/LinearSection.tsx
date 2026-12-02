@@ -1,13 +1,11 @@
 import { useState } from "react";
-import { ExternalLink, Send, UserPlus } from "lucide-react";
+import { Send, UserPlus } from "lucide-react";
 import type {
   Card as CardModel,
   LinearComment,
   LinearWorkflow,
 } from "../../../../shared/types.js";
-import { isWebUrl } from "../../../../shared/web-url.js";
 import { formatAge, nowMs } from "../../../../shared/format-age.js";
-import { GroupCollapsible } from "@/components/GroupCollapsible";
 import { Markdown } from "@/components/markdown/Markdown";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,6 +18,8 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { moveErrorCopy } from "@/modules/detail/domain/move-error-copy";
 import { PanelAlert } from "./PanelNotice";
+import { PanelDisclosure } from "./PanelDisclosure";
+import { PanelSectionHeading } from "./PanelSectionHeading";
 
 type LinearResult =
   | { ok: true }
@@ -97,87 +97,12 @@ export function LinearSection({
 
   return (
     <div className="flex min-w-0 flex-col gap-(--space-sm)">
+      <PanelSectionHeading>Linear</PanelSectionHeading>
       {card.linearError != null && (
         <PanelAlert icon>{card.linearError}</PanelAlert>
       )}
-      <div className="flex min-w-0 flex-col gap-(--space-sm) rounded-md border border-border bg-(--surface-column) p-(--space-sm)">
-        <div className="flex min-w-0 flex-wrap gap-(--space-xs)">
-          {teamStates.length > 0 && (
-            <Select
-              value=""
-              disabled={moving}
-              onValueChange={(stateId) => void handleMove(stateId)}
-            >
-              <SelectTrigger
-                size="sm"
-                variant="surface"
-                aria-label="Move to a Linear state"
-                className="min-w-0 px-(--space-sm) data-[placeholder]:text-foreground"
-              >
-                <SelectValue
-                  placeholder={`Move to... (now: ${card.linearState?.name ?? "unknown"})`}
-                />
-              </SelectTrigger>
-              <SelectContent position="popper">
-                {teamStates.map((state) => (
-                  <SelectItem
-                    key={state.id}
-                    value={state.id}
-                    disabled={state.id === card.linearState?.id}
-                  >
-                    {state.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-          {!assignedToMe && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={assigning}
-              onClick={() => void handleAssign()}
-            >
-              <UserPlus className="size-3" aria-hidden="true" />
-              Assign to me
-            </Button>
-          )}
-          {isWebUrl(card.url) && (
-            <Button asChild variant="outline" size="sm">
-              <a href={card.url} target="_blank" rel="noopener noreferrer">
-                <ExternalLink className="size-3" aria-hidden="true" />
-                Open in Linear
-              </a>
-            </Button>
-          )}
-        </div>
-        {assignError != null && <PanelAlert icon>{assignError}</PanelAlert>}
-        {moveError != null && <PanelAlert icon>{moveError}</PanelAlert>}
-        <div className="flex min-w-0 items-end gap-(--space-xs)">
-          <Textarea
-            variant="surface"
-            value={draft}
-            rows={rows}
-            onChange={(e) => setDraft(e.target.value)}
-            aria-label="Add a comment"
-            placeholder="Add a comment (markdown)..."
-            className="[field-sizing:fixed] min-h-0 min-w-0 flex-auto resize-none p-(--space-sm) font-sans text-base leading-(--line-body) text-foreground shadow-none md:text-base"
-          />
-          <Button
-            variant="ghost"
-            size="icon-md"
-            className="text-muted-foreground hover:text-muted-foreground"
-            aria-label="Send comment"
-            disabled={posting || draft.trim() === ""}
-            onClick={() => void handleSend()}
-          >
-            <Send className="size-3.5" aria-hidden="true" />
-          </Button>
-        </div>
-        {postError != null && <PanelAlert icon>{postError}</PanelAlert>}
-      </div>
       {count > 0 && (
-        <GroupCollapsible
+        <PanelDisclosure
           label="Comments"
           count={count}
           defaultOpen={count <= 2}
@@ -198,8 +123,75 @@ export function LinearSection({
               <Markdown source={comment.body} />
             </div>
           ))}
-        </GroupCollapsible>
+        </PanelDisclosure>
       )}
+      <div className="flex min-w-0 flex-col gap-(--space-sm)">
+        <div className="flex min-w-0 flex-wrap gap-(--space-xs)">
+          {teamStates.length > 0 && (
+            <Select
+              value=""
+              disabled={moving}
+              onValueChange={(stateId) => void handleMove(stateId)}
+            >
+              <SelectTrigger
+                variant="surface"
+                aria-label="Move to a Linear state"
+                className="min-w-0 px-(--space-sm) data-[placeholder]:text-foreground"
+              >
+                <SelectValue
+                  placeholder={`Move to (now: ${card.linearState?.name ?? "unknown"})`}
+                />
+              </SelectTrigger>
+              <SelectContent position="popper">
+                {teamStates.map((state) => (
+                  <SelectItem
+                    key={state.id}
+                    value={state.id}
+                    disabled={state.id === card.linearState?.id}
+                  >
+                    {state.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          {!assignedToMe && (
+            <Button
+              variant="secondary"
+              size="md"
+              disabled={assigning}
+              onClick={() => void handleAssign()}
+            >
+              <UserPlus aria-hidden="true" />
+              Assign to me
+            </Button>
+          )}
+        </div>
+        {assignError != null && <PanelAlert icon>{assignError}</PanelAlert>}
+        {moveError != null && <PanelAlert icon>{moveError}</PanelAlert>}
+        <div className="flex min-w-0 items-end gap-(--space-xs)">
+          <Textarea
+            variant="surface"
+            value={draft}
+            rows={rows}
+            onChange={(e) => setDraft(e.target.value)}
+            aria-label="Add a comment"
+            placeholder="Comment"
+            className="[field-sizing:fixed] min-h-0 min-w-0 flex-auto resize-none p-(--space-sm) font-sans text-base leading-(--line-body) text-foreground shadow-none md:text-base"
+          />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground"
+            aria-label="Send comment"
+            disabled={posting || draft.trim() === ""}
+            onClick={() => void handleSend()}
+          >
+            <Send aria-hidden="true" />
+          </Button>
+        </div>
+        {postError != null && <PanelAlert icon>{postError}</PanelAlert>}
+      </div>
     </div>
   );
 }

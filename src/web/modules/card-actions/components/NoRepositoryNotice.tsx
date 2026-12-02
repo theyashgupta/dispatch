@@ -41,7 +41,7 @@ export function NoRepositoryNotice({
         <Button
           type="button"
           variant="secondary"
-          size="sm"
+          size="md"
           disabled={model.startDisabled}
           onClick={model.onStartWithout}
         >
@@ -58,7 +58,7 @@ export function NoRepositoryNotice({
         <Button
           type="button"
           variant="secondary"
-          size="sm"
+          size="md"
           aria-expanded={adding}
           onClick={() => setAdding(true)}
         >

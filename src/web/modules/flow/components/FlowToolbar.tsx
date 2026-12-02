@@ -17,8 +17,6 @@ interface FlowToolbarProps {
 const BASE_CLASS =
   "h-8 rounded-md border-border px-(--space-sm) text-sm font-semibold text-foreground shadow-none";
 
-const SPEED_ITEM_CLASS = `${BASE_CLASS} active:bg-(--pressed-card-hover) data-[state=on]:border-(color:--text-muted) data-[state=on]:bg-(--pressed-card) data-[state=on]:text-(--accent-text) data-[state=on]:hover:bg-(--pressed-card) data-[state=on]:active:bg-(--pressed-card)`;
-
 const ACTION_CLASS = `${BASE_CLASS} bg-transparent has-[>svg]:px-(--space-sm) dark:border-border dark:bg-transparent dark:hover:bg-accent`;
 
 export function FlowToolbar({
@@ -37,9 +35,7 @@ export function FlowToolbar({
           type="multiple"
           role="group"
           rovingFocus={false}
-          variant="outline"
-          size="sm"
-          spacing={1}
+          variant="segmented"
           aria-label="Animation speed"
           value={[String(speed)]}
           onValueChange={(values) => {
@@ -49,18 +45,14 @@ export function FlowToolbar({
           }}
         >
           {SPEEDS.map((value) => (
-            <ToggleGroupItem
-              key={value}
-              value={String(value)}
-              className={SPEED_ITEM_CLASS}
-            >
+            <ToggleGroupItem key={value} value={String(value)}>
               {`${value}x`}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
         <Button
-          variant="outline"
-          size="sm"
+          variant="secondary"
+          size="md"
           className={ACTION_CLASS}
           disabled={!canReplay}
           onClick={onReplay}
@@ -68,8 +60,8 @@ export function FlowToolbar({
           Replay latest
         </Button>
         <Button
-          variant="outline"
-          size="sm"
+          variant="secondary"
+          size="md"
           className={ACTION_CLASS}
           disabled={syncing}
           onClick={onSync}

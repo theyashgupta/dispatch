@@ -3,6 +3,8 @@ import { toast } from "sonner";
 import { DEFAULT_BOARD_KEY } from "../../../../shared/board-key.js";
 import type { Board } from "../../../../shared/types.js";
 import { FolderBrowserDialog } from "@/components/FolderBrowserDialog";
+import { LoadingButton } from "@/components/LoadingButton";
+import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { FieldSet } from "@/components/ui/field";
 import { BoardCreateRepositorySection } from "@/modules/boards/components/BoardCreateRepositorySection";
 import { BoardFolderSection } from "@/modules/boards/components/BoardFolderSection";
@@ -47,7 +49,7 @@ export function BoardSettingsFormContainer({
     settingsValuesFromBoard(board),
   );
   const [errors, setErrors] = useState<BoardSettingsErrors>({});
-  const [saving, setSaving] = useState<SettingsSection | null>(null);
+  const [saving, setSaving] = useState(false);
   const isDefault = board.key === DEFAULT_BOARD_KEY;
   const createError = initRepositoryErrorText(init.data, init.error);
 
@@ -58,32 +60,48 @@ export function BoardSettingsFormContainer({
   const repositoryBrowser = useRepositoryBrowser((index, path) =>
     edit((prev) => changeRepository(prev, index, { path })),
   );
-  const canSave = (section: SettingsSection) =>
-    !update.isPending && !init.isPending && isDirty(values, board, section);
+  const sections: SettingsSection[] = isDefault
+    ? ["name", "repositories"]
+    : ["name", "repositories", "linearTeamKeys"];
+  const dirtySections = sections.filter((section) =>
+    isDirty(values, board, section),
+  );
+  const canSave =
+    !board.archived &&
+    !update.isPending &&
+    !init.isPending &&
+    dirtySections.length > 0;
 
-  const save = async (section: SettingsSection) => {
+  const saveSection = async (section: SettingsSection) => {
     if (section === "name") {
       const found = checkBoardSettings(values);
       if (found.name !== undefined) {
         setErrors(found);
-        return;
+        return false;
       }
     }
     setErrors({});
-    setSaving(section);
+    const result = await update.mutateAsync({
+      key: board.key,
+      input: toPatch(values, board, section),
+    });
+    if (!result.ok) {
+      setErrors(placeRefusal(result, values, section));
+      return false;
+    }
+    setValues((prev) => applySaved(prev, result.board, section));
+    return true;
+  };
+
+  const save = async () => {
+    setSaving(true);
     try {
-      const result = await update.mutateAsync({
-        key: board.key,
-        input: toPatch(values, board, section),
-      });
-      if (!result.ok) {
-        setErrors(placeRefusal(result, values, section));
-        return;
+      for (const section of dirtySections) {
+        if (!(await saveSection(section))) return;
       }
-      setValues((prev) => applySaved(prev, result.board, section));
       toast.success("Board settings saved.");
     } finally {
-      setSaving(null);
+      setSaving(false);
     }
   };
 
@@ -102,28 +120,58 @@ export function BoardSettingsFormContainer({
         archived={board.archived}
       />
       <FieldSet disabled={board.archived} className="min-w-0 gap-4">
-        <BoardNameSection
-          name={values.name}
-          error={errors.name}
-          canSave={canSave("name")}
-          saving={saving === "name"}
-          onChange={(name) => edit((prev) => ({ ...prev, name }))}
-          onSave={board.archived ? undefined : () => void save("name")}
-        />
-        <BoardRepositoriesSection
-          repositories={values.repositories}
-          pathOnly={isDefault}
-          errors={errors}
-          canSave={canSave("repositories")}
-          saving={saving === "repositories"}
-          onChange={(index, patch) =>
-            edit((prev) => changeRepository(prev, index, patch))
-          }
-          onAdd={() => edit(addRepository)}
-          onRemove={(index) => edit((prev) => removeRepository(prev, index))}
-          onBrowse={repositoryBrowser.open}
-          onSave={board.archived ? undefined : () => void save("repositories")}
-        />
+        <Card>
+          <form
+            noValidate
+            className="contents"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (canSave && !saving) void save();
+            }}
+          >
+            <CardContent className="flex flex-col gap-4">
+              <BoardNameSection
+                name={values.name}
+                error={errors.name}
+                onChange={(name) => edit((prev) => ({ ...prev, name }))}
+              />
+              <BoardRepositoriesSection
+                repositories={values.repositories}
+                pathOnly={isDefault}
+                errors={errors}
+                onChange={(index, patch) =>
+                  edit((prev) => changeRepository(prev, index, patch))
+                }
+                onAdd={() => edit(addRepository)}
+                onRemove={(index) =>
+                  edit((prev) => removeRepository(prev, index))
+                }
+                onBrowse={repositoryBrowser.open}
+              />
+              {!isDefault && (
+                <BoardTeamKeysSection
+                  value={values.linearTeamKeys}
+                  error={errors.linearTeamKeys}
+                  onChange={(linearTeamKeys) =>
+                    edit((prev) => ({ ...prev, linearTeamKeys }))
+                  }
+                />
+              )}
+            </CardContent>
+            {!board.archived && (
+              <CardFooter>
+                <LoadingButton
+                  variant="secondary"
+                  type="submit"
+                  loading={saving}
+                  disabled={!canSave}
+                >
+                  Save
+                </LoadingButton>
+              </CardFooter>
+            )}
+          </form>
+        </Card>
         {!board.archived && (
           <BoardCreateRepositorySection
             running={init.isPending}
@@ -133,20 +181,6 @@ export function BoardSettingsFormContainer({
           />
         )}
         <BoardFolderSection folder={board.workspaceRoot} />
-        {!isDefault && (
-          <BoardTeamKeysSection
-            value={values.linearTeamKeys}
-            error={errors.linearTeamKeys}
-            canSave={canSave("linearTeamKeys")}
-            saving={saving === "linearTeamKeys"}
-            onChange={(linearTeamKeys) =>
-              edit((prev) => ({ ...prev, linearTeamKeys }))
-            }
-            onSave={
-              board.archived ? undefined : () => void save("linearTeamKeys")
-            }
-          />
-        )}
       </FieldSet>
       <FolderBrowserDialog
         {...repositoryBrowser.browser}

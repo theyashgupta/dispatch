@@ -37,7 +37,7 @@ void test("the responsive track switches to a row at lg and the vertical track n
   );
   assert.match(responsive, /lg:bg-linear-to-r/);
   assert.doesNotMatch(vertical, /lg:/);
-  assert.equal(vertical.match(/You are here/g)?.length, 1);
+  assert.doesNotMatch(vertical, /You are here/);
   assert.match(vertical, /Done 14:10/);
   assert.match(vertical, /Phase 4 of 9/);
 });

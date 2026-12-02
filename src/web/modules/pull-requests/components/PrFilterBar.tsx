@@ -33,20 +33,18 @@ export function PrFilterBar({
   onGroupByChange,
 }: PrFilterBarProps) {
   return (
-    <div className="flex flex-none flex-wrap items-center gap-2 border-b border-border bg-sidebar px-4 py-2">
+    <div className="flex flex-none flex-wrap items-center gap-2 border-b border-border bg-(--surface-column) px-4 py-2">
       <Toggle
-        variant="outline"
-        size="sm"
-        className="px-3"
+        variant="segmented"
+
         pressed={filters.mine}
         onPressedChange={(mine) => onChange({ ...filters, mine })}
       >
         Mine
       </Toggle>
       <Toggle
-        variant="outline"
-        size="sm"
-        className="px-3"
+        variant="segmented"
+
         pressed={filters.reviewRequested}
         onPressedChange={(reviewRequested) =>
           onChange({ ...filters, reviewRequested })
@@ -60,11 +58,7 @@ export function PrFilterBar({
           onChange({ ...filters, author: value === ALL ? "" : value })
         }
       >
-        <SelectTrigger
-          size="sm"
-          aria-label="Author"
-          className="max-w-full flex-none"
-        >
+        <SelectTrigger aria-label="Author" className="max-w-full flex-none">
           <SelectValue />
         </SelectTrigger>
         <SelectContent
@@ -85,11 +79,7 @@ export function PrFilterBar({
           onChange({ ...filters, repo: value === ALL ? "" : value })
         }
       >
-        <SelectTrigger
-          size="sm"
-          aria-label="Repository"
-          className="max-w-full flex-none"
-        >
+        <SelectTrigger aria-label="Repository" className="max-w-full flex-none">
           <SelectValue />
         </SelectTrigger>
         <SelectContent
@@ -108,7 +98,7 @@ export function PrFilterBar({
         value={groupBy}
         onValueChange={(value) => onGroupByChange(parsePrGroupBy(value))}
       >
-        <SelectTrigger size="sm" aria-label="Group by" className="flex-none">
+        <SelectTrigger aria-label="Group by" className="flex-none">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

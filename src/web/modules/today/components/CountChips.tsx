@@ -10,28 +10,27 @@ interface CountChipsProps {
 }
 
 export function CountChips({ chips, filter, onFilterChange }: CountChipsProps) {
-  if (chips.length === 0) return null;
+  if (chips.length < 2) return null;
   return (
     <ToggleGroup
       type="multiple"
       role="group"
       rovingFocus={false}
-      variant="outline"
-      size="sm"
+      variant="segmented"
       spacing={2}
       aria-label="Filter by source"
       value={filter === null ? [] : [filter]}
       onValueChange={(values) =>
         onFilterChange(values.find((value) => value !== filter) ?? null)
       }
-      className="w-full flex-wrap"
+      className="w-full flex-wrap px-(--space-lg) pb-2"
     >
       {chips.map(({ source, count }) => (
         <ToggleGroupItem
           key={source}
           id={`today-chip-${source}`}
           value={source}
-          className="gap-1 border-border px-2 [&_svg:not([class*='size-'])]:size-3"
+          className="gap-1 px-2 [&_svg:not([class*='size-'])]:size-3"
         >
           <SourceBadge source={source} label />
           <Badge

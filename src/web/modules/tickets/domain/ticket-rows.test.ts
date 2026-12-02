@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Card } from "../../../../shared/types.js";
 import {
+  dispatchChipLabel,
   filterTicketRows,
   groupTicketRows,
   parseTicketsGroupBy,
   TICKETS_GROUP_BY,
   TICKETS_GROUP_BY_KEY,
+  ticketChipScope,
   ticketRows,
 } from "./ticket-rows.js";
 
@@ -201,4 +203,32 @@ test("parseTicketsGroupBy returns each valid value unchanged", () => {
   for (const by of TICKETS_GROUP_BY) {
     assert.equal(parseTicketsGroupBy(by), by);
   }
+});
+
+test("only the columns Linear has no word for get a Dispatch chip", () => {
+  assert.equal(dispatchChipLabel(card("a", { column: "todo" })), null);
+  assert.equal(dispatchChipLabel(card("b", { column: "in_review" })), null);
+  assert.equal(
+    dispatchChipLabel(card("c", { column: "needs_input" })),
+    "Needs input",
+  );
+  assert.equal(
+    dispatchChipLabel(card("d", { column: "agent_done" })),
+    "Agent done",
+  );
+  assert.equal(dispatchChipLabel(card("e", { column: "inbox" })), "Inbox");
+  assert.equal(dispatchChipLabel(card("f", { column: "parked" })), "Parked");
+});
+
+test("team and cycle chips show only when the visible rows differ", () => {
+  const same = [
+    card("a", { team: ENG, cycle: 14 }),
+    card("b", { team: ENG, cycle: 14 }),
+  ];
+  assert.deepEqual(ticketChipScope(same), { team: false, cycle: false });
+  const mixed = [
+    card("a", { team: ENG, cycle: 14 }),
+    card("b", { team: OPS, cycle: 15 }),
+  ];
+  assert.deepEqual(ticketChipScope(mixed), { team: true, cycle: true });
 });

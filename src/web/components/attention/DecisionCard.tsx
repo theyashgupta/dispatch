@@ -87,7 +87,7 @@ export function DecisionCard({
           <Button
             key={option.id}
             type="button"
-            variant="outline"
+            variant="secondary"
             size="wrap"
             disabled={disabled}
             className="w-full justify-between"
@@ -118,8 +118,8 @@ export function DecisionCard({
             <div>
               <Button
                 type="button"
-                variant="outline"
-                size="sm"
+                variant="secondary"
+                size="md"
                 disabled={!canSend}
                 onClick={() => void sendAnswer()}
               >

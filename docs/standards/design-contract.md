@@ -51,6 +51,8 @@ values: `--tracking-label` is 0.04em, for uppercase and small labels, and `--tra
 0.18em, for the wordmark. A component consumes them as `tracking-(--tracking-label)`. No raw
 tracking bracket remains.
 
+**Record, 2026-12-02 (LOCAL-243).** Labels are sentence case. The sidebar section labels, the board column headers and their 390 px pills, the command centre band headings and the dashboard section labels render in sentence case at `weight-medium` in `text-muted`, with no uppercase and no letter spacing. This supersedes the "upper case with wide tracking" sentence of the LOCAL-106 record above for the dashboard section labels. No consumer of `tracking-label` remains; the token stays defined. The wordmark keeps `tracking-display` (Yash kept the tracked DISPATCH wordmark).
+
 ## Weight
 
 | Token or rule                                                                                    | Value | Checked at                                | Note                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -257,6 +259,8 @@ The session badge and the centre tiles read these five tokens, each state keeps 
 
 `--status-stopped` marks a session that finished its work (`roadmap_complete`, centre Agent done); a stopped or stopping orchestrator keeps the idle group, because every state keeps the tone group it had before this change.
 
+**Record, 2026-12-02 (LOCAL-243).** One component shows a session state in a scan row: `SessionLamp` (`src/web/components/badges/SessionLamp.tsx`), a 6px dot in the session status token of the state's tone followed by the lower case state label in `font-mono`. The board card, the ticket panel session row (where the label is the stage and the flow state, for example "terminal · working"), the command centre tiles and the orchestrator node use it. The dot pulses only for a working session in the panel, under `motion-safe`. The tokens of the table above are unchanged.
+
 ## Source colors
 
 One color per source, ratified 2026-09-23 for the multi-source dispatcher (`docs/research/dispatch-platform-plan.md` section 7.2). Each token is consumed only through the `SOURCE_ACCENT` map in `src/web/components/badges/source-accent.ts`; `scripts/check-invariants.mjs` (`NEW-24`) denies the hex values anywhere else under `src/web`. `SourceBadge.tsx` renders the token as the badge text over a 16 percent tint of the token on `--surface-card` (the first contrast column; LOCAL-41, Unit 3 of the v3.7 roadmap); the second column records the same text on plain `--surface-card`. Both ratios are WCAG contrast computed with the relative luminance formula; every value clears the 4.5:1 floor. The tint is fixed over `--surface-card`, so a hovered card (`--surface-card-hover`) does not change the badge background. `local` and `group` cards carry no source meaning and render the neutral entry (`--text-muted`) as an outlined badge (1px `--border`, no tint): the neutral tint measured 4.2:1 in the browser on 2026-09-24, below the floor, so the neutral entry stays on the row surface. The measured column records the LOCAL-41 browser reading of each rendered badge (relative luminance over the computed `color-mix` background), taken with `scripts/contrast-113.mjs` as the independent check.
@@ -377,6 +381,8 @@ Only `--text` and the state text role of the tint (`--accent-text`, `--status-ok
 `--status-stale`, `--destructive-text`) go on a soft tint. Muted text does not go on a soft tint:
 in dark, `--text-muted` measures 4.06:1 to 4.47:1 on these tints, which is below the floor. The
 `segment-hatch-danger` utility draws 6px bands of `--danger-soft` at 135 degrees for a stuck tile.
+
+**Record, 2026-12-02 (LOCAL-243).** The dashboard tiles have no fill per state: a stuck tile and a needs input tile are plain cards with the state glyph and the state pill, and the Needs your call card has no red tint. The `segment-hatch-danger` utility is removed. The three soft tints stay defined for the chips and the pills that use them.
 
 ## Elevation
 
@@ -572,6 +578,8 @@ that exact rendering is a Phase 85 product-visual-prototype question, not a valu
 fixes. Resolved in Phase 85: see `## Deferred decisions` row 2 for the chosen rendering and its
 rendered-evidence reason. Retuned later in Phase 85 (same row) from an opaque fill to an accent
 tint after a UI review found the opaque fill outweighed New Ticket's own hierarchy.
+
+**Record, 2026-12-02 (LOCAL-243).** Controls have two heights. The Button primitive has five variants, `primary` (the accent fill), `secondary` (the card surface with a `border-strong` hairline, the default), `ghost` (muted text, the text colour on hover), `danger` (`destructive-button-fill`) and `link`, and four sizes, `sm` 28px, `md` 32px (the default), `icon-sm` 28px and `icon-md` 32px, plus `wrap` for one call site with long option labels. Each size fixes its icon size: 12px in `sm`, 14px in `md` and `icon-sm`, 16px in `icon-md`. An icon only button takes its `aria-label` as its `title` when it has none. A working button keeps its label and shows the spinner in its icon slot. Inputs, selects and text areas are 32px with 13px text. Segmented controls share the `segmented` toggle variant: a joined `border-strong` outline with the accent tint and the accent text on the selected segment. One view carries one `primary` button. The ticket panel header, rows, notes and terminal frame start 16px from the panel edge, the horizontal half of `reading-surface-padding`. The settings rail lists only the settings sections; the copy of the sidebar System links is removed, which changes the content of the Settings section nav row above, not its geometry.
 
 ## Card identity
 

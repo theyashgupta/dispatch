@@ -47,7 +47,12 @@ export function EmptyState({
         Or click + above to draft one yourself.
       </div>
       {waiting > 0 && (
-        <Button size="sm" className="self-center" onClick={onOpenInbox}>
+        <Button
+          variant="primary"
+          size="md"
+          className="self-center"
+          onClick={onOpenInbox}
+        >
           Open Inbox: {waiting} waiting
         </Button>
       )}

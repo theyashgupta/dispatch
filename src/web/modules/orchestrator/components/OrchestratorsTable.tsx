@@ -72,7 +72,7 @@ export function OrchestratorsTable({
                       <DropdownMenuTrigger asChild>
                         <Button
                           variant="ghost"
-                          size="icon-xs"
+                          size="icon-sm"
                           aria-label={`Actions for ${row.name}`}
                         >
                           <Ellipsis aria-hidden="true" />
@@ -115,8 +115,8 @@ export function OrchestratorsTable({
       <div className="flex flex-col items-start gap-(--space-xs)">
         <Button
           type="button"
-          variant="outline"
-          size="sm"
+          variant="secondary"
+          size="md"
           disabled={!canAdd}
           aria-describedby={canAdd ? undefined : "add-extra-reason"}
           onClick={onAdd}

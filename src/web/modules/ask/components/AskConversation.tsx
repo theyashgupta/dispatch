@@ -39,7 +39,7 @@ export function AskConversation({
         <div className={STATUS_ROW}>
           <Spinner aria-hidden={true} className="size-3.5 flex-none" />
           <span>Claude is answering</span>
-          <Button variant="secondary-bordered" size="sm" onClick={onCancel}>
+          <Button variant="secondary" size="md" onClick={onCancel}>
             Cancel
           </Button>
         </div>
@@ -52,7 +52,7 @@ export function AskConversation({
             </AlertTitle>
           </Alert>
           {error !== "invalid" ? (
-            <Button variant="secondary-bordered" size="sm" onClick={onRetry}>
+            <Button variant="secondary" size="md" onClick={onRetry}>
               Retry
             </Button>
           ) : null}

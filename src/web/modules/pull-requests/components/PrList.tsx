@@ -54,14 +54,16 @@ export function PrList({
 }: PrListProps) {
   return (
     <div id={id} className="flex min-h-0 flex-1 flex-col">
-      <PrFilterBar
-        filters={filters}
-        authors={authors}
-        repos={repos}
-        groupBy={groupBy}
-        onChange={onFiltersChange}
-        onGroupByChange={onGroupByChange}
-      />
+      {connected ? (
+        <PrFilterBar
+          filters={filters}
+          authors={authors}
+          repos={repos}
+          groupBy={groupBy}
+          onChange={onFiltersChange}
+          onGroupByChange={onGroupByChange}
+        />
+      ) : null}
       {partial && (
         <Alert variant="muted" role="status" className="px-4 py-2">
           <AlertDescription className="font-semibold">

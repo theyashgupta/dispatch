@@ -166,7 +166,6 @@ function InboxPage({
     () => board.cards.filter(isInboxDismissed),
     [board.cards],
   );
-  const dismissedCount = dismissedItems.length + dismissedCards.length;
   const rows = useMemo(
     () =>
       showDismissed
@@ -332,7 +331,6 @@ function InboxPage({
         onUnreadOnlyChange={setUnreadOnly}
         showDismissed={showDismissed}
         onShowDismissedChange={setShowDismissed}
-        dismissedCount={dismissedCount}
         groupBy={groupBy}
         onGroupByChange={setGroupBy}
         unreadCount={unreadIds.length}

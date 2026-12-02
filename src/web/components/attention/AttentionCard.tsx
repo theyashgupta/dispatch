@@ -70,8 +70,8 @@ export function AttentionCard({
               <Button
                 type="button"
                 variant="link"
-                size="sm"
-                className="h-auto p-0"
+                size="md"
+
                 onClick={onOpenTerminal}
               >
                 Open terminal
@@ -102,8 +102,8 @@ export function AttentionCard({
               <Button
                 type="button"
                 variant="link"
-                size="sm"
-                className="h-auto p-0"
+                size="md"
+
                 onClick={onOpenTerminal}
               >
                 Open terminal

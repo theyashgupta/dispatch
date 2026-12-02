@@ -30,7 +30,7 @@ export function GroupCollapsible({
           className="h-auto w-full justify-start gap-1 rounded-none px-0 py-1 text-sm font-semibold text-foreground hover:bg-transparent has-[>svg]:px-0 [&[data-state=open]>svg:first-child]:rotate-90"
         >
           <ChevronRight
-            className="size-3.5 transition-transform duration-(--motion-panel-open) ease-(--easing-enter)"
+            className="transition-transform duration-(--motion-panel-open) ease-(--easing-enter)"
             strokeWidth={2}
             aria-hidden="true"
           />

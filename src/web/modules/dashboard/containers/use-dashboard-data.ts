@@ -43,14 +43,13 @@ export function useDashboardData() {
     decisions,
     accounts,
     orchestrators,
-    boardName: board?.name ?? null,
     budgetWarnPercent: board?.policy.budgetWarnPercent,
     now,
     connection,
   };
 }
 
-/** Refetch the queries that failed, for the "Try again" button of a section. */
+/** Refetch the queries that failed, for the "Retry" button of a section. */
 export function retryFailed(
   queries: readonly { isError: boolean; refetch: () => unknown }[],
 ): void {

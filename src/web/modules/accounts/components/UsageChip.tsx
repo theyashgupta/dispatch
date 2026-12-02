@@ -42,15 +42,15 @@ export function UsageChip({
           <Button
             ref={triggerRef}
             id="usage-chip"
-            variant="outline"
-            size={compact ? "icon" : "sm"}
+            variant={compact ? "secondary" : "ghost"}
+            size={compact ? "icon-md" : "sm"}
             aria-label={`Claude account ${email}, ${summary}`}
             title={`${email}: ${summary}`}
             className={cn(
-              "bg-(--surface-card) font-medium text-foreground shadow-none hover:bg-(--surface-card-hover) dark:border-border dark:bg-(--surface-card) dark:hover:bg-(--surface-card-hover)",
+              "font-medium",
               compact
-                ? "gap-0.5 px-0 text-xs tabular-nums"
-                : "h-7 min-w-0 gap-1 overflow-hidden px-2 text-sm",
+                ? "gap-0.5 bg-(--surface-card) px-0 text-xs text-foreground tabular-nums shadow-none hover:bg-(--surface-card-hover)"
+                : "h-5 w-full min-w-0 justify-start gap-1 overflow-hidden px-2 text-xs",
             )}
           >
             <UsageDot tone={tone} />

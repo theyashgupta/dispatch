@@ -1,6 +1,14 @@
+import { CAROUSEL_QUERY } from "../../../../shared/media-queries.js";
 import type { FilterOption } from "../../../../shared/types.js";
 import { MultiSelect } from "@/components/MultiSelect";
+import { SlidersHorizontal, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -29,7 +37,6 @@ interface InboxToolbarProps {
   onUnreadOnlyChange: (value: boolean) => void;
   showDismissed: boolean;
   onShowDismissedChange: (value: boolean) => void;
-  dismissedCount: number;
   groupBy: InboxGroupBy;
   onGroupByChange: (value: InboxGroupBy) => void;
   unreadCount: number;
@@ -64,7 +71,6 @@ export function InboxToolbar({
   onUnreadOnlyChange,
   showDismissed,
   onShowDismissedChange,
-  dismissedCount,
   groupBy,
   onGroupByChange,
   unreadCount,
@@ -72,96 +78,161 @@ export function InboxToolbar({
   visibleCount,
   totalCount,
 }: InboxToolbarProps) {
+  const narrow = useMediaQuery(CAROUSEL_QUERY);
   const filtersActive =
     search.trim() !== "" ||
     selectedSourceIds.length > 0 ||
     range !== "all" ||
-    unreadOnly;
+    unreadOnly ||
+    showDismissed;
+  const hiddenFilterCount =
+    (range !== "all" ? 1 : 0) +
+    (groupBy !== "none" ? 1 : 0) +
+    (showDismissed ? 1 : 0);
+  const rowsText = filtersActive ? (
+    <span className="text-sm leading-(--line-body) whitespace-nowrap text-muted-foreground">
+      {`${visibleCount} of ${totalCount} rows`}
+    </span>
+  ) : null;
 
-  return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-(--surface-column) px-4 py-2">
+  const rangeSelect = (
+    <Select
+      value={range}
+      onValueChange={(value) => {
+        if (isInboxRange(value)) onRangeChange(value);
+      }}
+    >
+      <SelectTrigger aria-label="Time range">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent position="popper">
+        {INBOX_RANGES.map((key) => (
+          <SelectItem key={key} value={key}>
+            {RANGE_LABEL[key]}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+  const dismissedToggle = (
+    <Toggle
+      variant="segmented"
+      pressed={showDismissed}
+      onPressedChange={onShowDismissedChange}
+    >
+      Dismissed
+    </Toggle>
+  );
+  const groupSelect = (
+    <Select
+      value={groupBy}
+      onValueChange={(value) => onGroupByChange(value as InboxGroupBy)}
+    >
+      <SelectTrigger aria-label="Group by">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent position="popper">
+        {(Object.keys(GROUP_LABEL) as InboxGroupBy[]).map((key) => (
+          <SelectItem key={key} value={key}>
+            {GROUP_LABEL[key]}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+  const searchInput = (
+    <div className="relative w-55 max-w-full flex-none">
+      <Search
+        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+        aria-hidden="true"
+      />
       <Input
         type="text"
         value={search}
         onChange={(event) => onSearchChange(event.target.value)}
-        placeholder="Search inbox…"
+        placeholder="Search inbox"
         aria-label="Search inbox"
-        className="h-8 w-55 max-w-full flex-none text-base md:text-base"
+        className="w-full pl-8"
       />
-      <div className="w-40 shrink-0">
-        <MultiSelect
-          label="Source filter"
-          placeholder="All sources"
-          options={sourceOptions}
-          selected={selectedSourceIds}
-          emptyText="No sources"
-          onChange={onSourcesChange}
-        />
+    </div>
+  );
+  const sources = (
+    <div className="w-40 shrink-0">
+      <MultiSelect
+        label="Source filter"
+        placeholder="All sources"
+        options={sourceOptions}
+        selected={selectedSourceIds}
+        emptyText="No sources"
+        onChange={onSourcesChange}
+      />
+    </div>
+  );
+  const unreadToggle = (
+    <Toggle
+      variant="segmented"
+      pressed={unreadOnly}
+      onPressedChange={onUnreadOnlyChange}
+    >
+      Unread only
+    </Toggle>
+  );
+  const markAllRead = (
+    <Button
+      variant="secondary"
+      size="md"
+      disabled={unreadCount === 0}
+      onClick={onMarkAllRead}
+    >
+      Mark all read
+    </Button>
+  );
+
+  if (narrow) {
+    return (
+      <div className="flex shrink-0 flex-col gap-2 border-b border-border bg-(--surface-column) px-4 py-2">
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">{searchInput}</div>
+          {markAllRead}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {sources}
+          {unreadToggle}
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="secondary" size="md">
+                <SlidersHorizontal aria-hidden="true" />
+                {hiddenFilterCount > 0
+                  ? `Filters ${hiddenFilterCount}`
+                  : "Filters"}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent
+              align="end"
+              className="flex w-64 flex-col items-stretch gap-2"
+            >
+              {rangeSelect}
+              {groupSelect}
+              {dismissedToggle}
+            </PopoverContent>
+          </Popover>
+          {rowsText}
+        </div>
       </div>
-      <Select
-        value={range}
-        onValueChange={(value) => {
-          if (isInboxRange(value)) onRangeChange(value);
-        }}
-      >
-        <SelectTrigger size="sm" aria-label="Time range">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent position="popper">
-          {INBOX_RANGES.map((key) => (
-            <SelectItem key={key} value={key}>
-              {RANGE_LABEL[key]}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <Toggle
-        variant="outline"
-        size="sm"
-        className="px-3"
-        pressed={unreadOnly}
-        onPressedChange={onUnreadOnlyChange}
-      >
-        Unread only
-      </Toggle>
-      <Toggle
-        variant="outline"
-        size="sm"
-        className="px-3"
-        pressed={showDismissed}
-        onPressedChange={onShowDismissedChange}
-      >
-        {`Dismissed (${dismissedCount})`}
-      </Toggle>
-      <Select
-        value={groupBy}
-        onValueChange={(value) => onGroupByChange(value as InboxGroupBy)}
-      >
-        <SelectTrigger size="sm" aria-label="Group by">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent position="popper">
-          {(Object.keys(GROUP_LABEL) as InboxGroupBy[]).map((key) => (
-            <SelectItem key={key} value={key}>
-              {GROUP_LABEL[key]}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <Button
-        variant="secondary"
-        size="sm"
-        disabled={unreadCount === 0}
-        onClick={onMarkAllRead}
-      >
-        Mark all read
-      </Button>
+    );
+  }
+
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-(--surface-column) px-4 py-2">
+      {searchInput}
+      {sources}
+      {rangeSelect}
+      {unreadToggle}
+      {dismissedToggle}
+      {groupSelect}
+      {markAllRead}
       <div className="flex-auto" />
-      <span className="text-sm leading-(--line-body) whitespace-nowrap text-muted-foreground">
-        {filtersActive
-          ? `${visibleCount} of ${totalCount} rows`
-          : `${totalCount} rows`}
-      </span>
+      {rowsText}
     </div>
   );
 }

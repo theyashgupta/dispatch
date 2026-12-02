@@ -215,7 +215,7 @@ The hidden card and the MCP configuration file do not show in the UI. To confirm
 1. The badge reads **Working** and the **Stop** button shows.
 2. The terminal pane shows the live terminal.
 
-The start can fail. The controls of the command centre then show the line "The orchestrator did not start: <reason>." The reason names the step and the last text of the Claude pane. Dispatch waits about 30 seconds for Claude to be ready, so the badge can read **Starting** for some time before the line shows. Choose **Try again** beside the line to start again. The board now has a main orchestrator, so the sidebar row of the board reads **Orchestrator**.
+The start can fail. The controls of the command centre then show the line "The orchestrator did not start: <reason>." The reason names the step and the last text of the Claude pane. Dispatch waits about 30 seconds for Claude to be ready, so the badge can read **Starting** for some time before the line shows. Choose **Retry** beside the line to start again. The board now has a main orchestrator, so the sidebar row of the board reads **Orchestrator**.
 
 The terminal pane shows the live terminal. The buttons of the command centre depend on the state:
 
@@ -297,12 +297,12 @@ The loop also reports each phase gate and unit gate to Dispatch. The report uses
 
 Open the dashboard from the row of the board in the **Dashboards** section of the sidebar, or from the palette command **Go to Dashboard**. The **Dashboards** section lists only boards that have a main orchestrator. In the collapsed sidebar, the **Dashboards** icon opens the dashboard of the current board. The icon and the palette command show only when the current board has a main orchestrator. The dashboard shows the board that is selected in the **Boards** section.
 
-The page has the title "Project map" on a dot-grid background. Each section shows its own loading state and its own error. A section error has the button **Try again**. The other sections stay.
+The page has the title "Project map" on a dot-grid background. Each section shows its own loading state and its own error. A section error has the button **Retry**. The other sections stay.
 
 Under the title, one status line shows these items:
 
 - "Synced HH:MM". When the stream is down, it reads "Data from <time>".
-- "<n> of <cap> loops running".
+- "<n> of <cap> loops running", only while at least one loop runs.
 - "<n> gates passed today". The count is the number of loop phases whose gate passed on the local calendar day.
 - "$<amount> spent". This is a running total of the group costs. It is not a daily figure.
 - The link "<n> need a call". With zero rows it reads "nothing needs you" and its dot is muted. The link moves focus to the **Needs your call** card.
@@ -419,7 +419,7 @@ How the actions work:
 
 - A reply shows the count "<n> of 500 characters. A longer reply goes as a file." The result shows next to the buttons: "Delivered" or "Not confirmed. Check the terminal."
 - When the session changed state, a reply shows "Not sent. <card id> is now at <state label>. Open the terminal."
-- A failed action shows an alert, for example "Reply failed: <message>." The alert has the button **Try again**.
+- A failed action shows an alert, for example "Reply failed: <message>." The alert has the button **Retry**.
 - A result and an alert hide when the branch changes state. A reply draft stays when you change a tab.
 - **Open terminal** goes to the board page.
 
@@ -438,7 +438,7 @@ The rules of the buttons depend on the state of the session:
 - **Stop** shows for a running orchestrator. It interrupts the current turn. The session stays open. It is off at a permission prompt, at a usage limit and at a shell prompt.
 - **Resume** shows when the session is lost or Claude exited.
 - No button shows while the orchestrator starts or stops.
-- A failed button shows an alert with the reason and the button **Try again**.
+- A failed button shows an alert with the reason and the button **Retry**.
 
 ### The settings sheet
 
@@ -461,7 +461,7 @@ To close the sheet, choose the X button or press Escape. Back also closes it. A 
 
 An old board link that has `panel=orchestrator` opens the command centre of the main orchestrator. With `tab=policy` or `tab=orchestrators`, the sheet opens at that tab. With `tab=terminal`, `tab=decisions` or no tab, the sheet stays closed.
 
-While the board stream is down, the sheet header shows the badge "Data from <time>". When the list of orchestrators does not load, the **Orchestrators** tab shows the line "Orchestrators did not load: <error message>." with the button **Try again**.
+While the board stream is down, the sheet header shows the badge "Data from <time>". When the list of orchestrators does not load, the **Orchestrators** tab shows the line "Orchestrators did not load: <error message>." with the button **Retry**.
 
 From 768 px wide, the sheet has the width of the detail panel. Below 768 px, the sheet fills the full width of the screen.
 
@@ -491,7 +491,7 @@ Enter on the node has no action. When you leave the page and come back, the term
 | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Empty   | "This board has no orchestrator." and **Start**. A board with no branch shows "No tickets or groups yet. Ask the orchestrator in the terminal."           |
 | Loading | Three grey blocks. The hidden text reads "Loading command centre".                                                                                        |
-| Error   | An alert in the region that did not load, for example "Canvas did not load: <message>." The other region stays. The alert has the button **Try again**.   |
+| Error   | An alert in the region that did not load, for example "Canvas did not load: <message>." The other region stays. The alert has the button **Retry**.       |
 | Stale   | The last data stays. The badge "Data from <time>" shows. The line "Reconnecting. Actions are off until the board stream is back." shows above the canvas. |
 
 - A path with an unknown orchestrator id shows "Canvas did not load: no orchestrator <id> on this board."

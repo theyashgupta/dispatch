@@ -57,7 +57,6 @@ export function PlaybookEditorFields({
           onBlur={onNameBlur}
           aria-label="Playbook name"
           placeholder="Playbook name"
-          className="h-8 text-base md:text-base"
         />
         {nameError !== null && (
           <FieldError className="text-sm font-semibold">{nameError}</FieldError>

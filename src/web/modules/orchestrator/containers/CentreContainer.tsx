@@ -28,7 +28,10 @@ import {
   regionState,
   shownView,
 } from "@/modules/orchestrator/domain/centre-page-state";
-import { STALE_REASON } from "@/modules/orchestrator/domain/centre-model";
+import {
+  centreReasonId,
+  STALE_REASON,
+} from "@/modules/orchestrator/domain/centre-model";
 import { withGroupCosts } from "@/modules/orchestrator/domain/group-costs";
 import { useCentrePane } from "@/modules/orchestrator/hooks/use-centre-pane";
 import { useEdgePaths } from "@/modules/orchestrator/hooks/use-edge-paths";
@@ -64,6 +67,7 @@ export function CentreContainer() {
   const cards = snapshot.data?.cards ?? NO_CARDS;
   const actions = useBranchActions(boardKey, cards);
   const start = useCentreControl(boardKey, null, stale);
+  const current = useCentreControl(boardKey, record, stale).control;
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -148,6 +152,19 @@ export function CentreContainer() {
 
   const startReason = start.control?.reason ?? null;
   const ready = state === "ready";
+  const currentReason = current?.reason ?? null;
+  const reasonLine =
+    ready &&
+    current !== null &&
+    currentReason !== null &&
+    currentReason !== STALE_REASON ? (
+      <p
+        id={centreReasonId(current.kind)}
+        className="m-0 text-sm text-muted-foreground"
+      >
+        {currentReason}
+      </p>
+    ) : null;
   const notReady = (
     <CentreNotReady
       state={state}
@@ -184,6 +201,9 @@ export function CentreContainer() {
   if (wide) {
     return ready ? (
       <>
+        {reasonLine && (
+          <div className="px-(--space-lg) pt-(--space-sm)">{reasonLine}</div>
+        )}
         {stale && <StaleReason id={REASON_ID} padded />}
         {view === "tree" ? (
           <CentreTree
@@ -225,7 +245,12 @@ export function CentreContainer() {
       centre={ready ? graph.centre : null}
       nodeRef={register(CENTRE_FOCUS_ID)}
       onNodeKeyDown={nodeKeyDown}
-      reason={stale ? <StaleReason id={REASON_ID} padded={false} /> : null}
+      reason={
+        <>
+          {reasonLine}
+          {stale && <StaleReason id={REASON_ID} padded={false} />}
+        </>
+      }
       branches={
         ready ? <BranchList bands={graph.bands} tile={tile} /> : notReady
       }

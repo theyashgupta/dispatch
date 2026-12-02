@@ -9,15 +9,13 @@ import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { useItems } from "@/components/ui/hooks/use-items";
 import { Agenda } from "@/modules/today/components/Agenda";
 import { CountChips } from "@/modules/today/components/CountChips";
-import { Greeting } from "@/modules/today/components/Greeting";
+import { TodayDate } from "@/modules/today/components/TodayDate";
 import { useP0Preferences } from "@/modules/today/hooks/use-p0-preferences";
-import { P0Card } from "@/modules/today/components/P0Card";
 import { TodayList } from "@/modules/today/components/TodayList";
 import { rankToday, type TodayEntry } from "@/modules/today/domain/p0";
 import {
   buildTodayModel,
   entryTarget,
-  greeting,
   longDate,
   visibleAgenda,
 } from "@/modules/today/domain/today-view";
@@ -86,9 +84,11 @@ function TodayPage({
 
   return (
     <>
-      <Greeting greeting={greeting(now)} date={longDate(now)} />
-      <P0Card
-        entries={view.picks}
+      <TodayDate date={longDate(now)} />
+      <Agenda events={events} />
+      <TodayList
+        list={view.list}
+        p0Keys={new Set(view.picks.map((entry) => entry.key))}
         poolSize={pool.length}
         range={range}
         onRangeChange={(next) => {
@@ -99,20 +99,16 @@ function TodayPage({
         }}
         count={count}
         onCountChange={setCount}
-        onOpen={handleOpen}
-        now={nowTs}
-      />
-      <CountChips
-        chips={view.chips}
-        filter={view.filter}
-        onFilterChange={(next) => {
-          setFilter(next);
-          setPage(1);
-        }}
-      />
-      <Agenda events={events} />
-      <TodayList
-        list={view.list}
+        chips={
+          <CountChips
+            chips={view.chips}
+            filter={view.filter}
+            onFilterChange={(next) => {
+              setFilter(next);
+              setPage(1);
+            }}
+          />
+        }
         onPageChange={setPage}
         onOpen={handleOpen}
         now={nowTs}

@@ -35,6 +35,7 @@ interface DraggableCardProps {
   onRestart: (card: CardModel) => void;
   resume: (id: string) => Promise<ResumeOutcome>;
   blocker?: { label: string; title: string } | null;
+  hiddenSource?: string | null;
 }
 
 export function DraggableCard({
@@ -51,6 +52,7 @@ export function DraggableCard({
   onRestart,
   resume,
   blocker,
+  hiddenSource,
 }: DraggableCardProps) {
   const [hover, setHover] = useState(false);
   const [pressed, setPressed] = useState(false);
@@ -94,7 +96,7 @@ export function DraggableCard({
       pressed={pressed}
       dimmed={isDragging || forceDimmed}
       rootRef={setRootRef}
-      onSelect={onSelect}
+      hiddenSource={hiddenSource}
       expanded={expanded}
       onToggleExpand={() => setExpanded((v) => !v)}
       members={members}

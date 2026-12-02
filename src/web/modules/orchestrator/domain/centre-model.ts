@@ -90,6 +90,11 @@ export function controlFor(
   };
 }
 
+/** The element id of the reason line that explains why a control is off. */
+export function centreReasonId(kind: ControlKind): string {
+  return `orchestrator-${kind}-reason`;
+}
+
 /** Pick the terminal mode of the main orchestrator record. */
 export function terminalFor(main: OrchestratorView | null): TerminalMode {
   if (main === null) return "empty";

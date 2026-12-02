@@ -13,14 +13,13 @@ export function RunClaudeButton({ card, onRunClaude }: RunClaudeButtonProps) {
   return (
     <span title={blocked ?? undefined} className="flex">
       <Button
-        variant="outline"
+        variant="secondary"
         size="sm"
-        className="h-auto min-h-8 shrink whitespace-normal"
         disabled={blocked !== null}
         aria-label={blocked ? `Run Claude. ${blocked}` : undefined}
         onClick={() => onRunClaude(card.id)}
       >
-        <Play className="size-3" aria-hidden="true" />
+        <Play aria-hidden="true" />
         Run Claude
       </Button>
     </span>

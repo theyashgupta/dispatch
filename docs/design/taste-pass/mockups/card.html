@@ -1,0 +1,1227 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-w="1440">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Board card, before and after, LOCAL-243</title>
+    <link rel="stylesheet" href="../../../../src/web/styles/tokens.css" />
+    <link rel="stylesheet" href="shared.css" />
+    <link rel="stylesheet" href="card.css" />
+    <script src="shared.js"></script>
+  </head>
+  <body>
+    <header class="review-bar">
+      <a class="home" href="../index.html">Taste pass</a>
+      <h1>Board card</h1>
+      <div class="ids">
+        <span class="pid">P-26</span><span class="pid">P-27</span
+        ><span class="pid">P-28</span><span class="pid">P-29</span>
+      </div>
+      <span class="spacer"></span>
+      <div class="switch" role="group" aria-label="Theme">
+        <button data-set="theme=dark">Dark</button
+        ><button data-set="theme=light">Light</button>
+      </div>
+      <div class="switch" role="group" aria-label="Width">
+        <button data-set="w=1440">1440</button
+        ><button data-set="w=390">390</button>
+      </div>
+    </header>
+    <main class="page">
+      <section>
+        <div class="pair-head">
+          <h2>Ticket card, To do (APP-131)</h2>
+          <div class="ids"><span class="pid">P-26</span></div>
+          <p>
+            P-26: the Linear state chip (Todo, same as the column) and the team
+            and cycle text leave the card; the age is no longer cut.
+          </p>
+          <p>
+            Option A also hides the Linear source tile; option B keeps it. Team
+            and cycle stay in the panel header (see the APP-119 section).
+          </p>
+        </div>
+        <div class="row">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, real capture</span>
+            <div class="crop k131">
+              <img data-shot="route-board-local" data-width="1440" alt="" />
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, P-26 option A</span>
+            <div class="well">
+              <article class="mc" aria-label="APP-131">
+                <div class="mc-head">
+                  <span class="mc-id"><i class="pd p-2"></i>APP-131</span>
+                  <div class="mc-right"></div>
+                </div>
+                <div class="mc-title">
+                  Show the failing check name on the PR chip
+                </div>
+                <div class="mc-meta"><span class="age">2h ago</span></div>
+              </article>
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, P-26 option B</span>
+            <div class="well">
+              <article class="mc" aria-label="APP-131">
+                <div class="mc-head">
+                  <span class="mc-id"><i class="pd p-2"></i>APP-131</span>
+                  <div class="mc-right">
+                    <span
+                      class="tile lin"
+                      role="img"
+                      aria-label="Linear"
+                      title="Linear"
+                      ><svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="currentColor"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"
+                        /></svg
+                    ></span>
+                  </div>
+                </div>
+                <div class="mc-title">
+                  Show the failing check name on the PR chip
+                </div>
+                <div class="mc-meta"><span class="age">2h ago</span></div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section>
+        <div class="pair-head">
+          <h2>Ticket card, in progress with a draft PR (APP-118)</h2>
+          <div class="ids">
+            <span class="pid">P-26</span><span class="pid">P-09</span>
+          </div>
+          <p>
+            P-26: Linear chip (In Progress, same as the column) and team and
+            cycle go; the age shows in full and the PR chip stays on the header
+            row, so the header does not wrap.
+          </p>
+          <p>
+            Direction: the session count "Live 2" becomes the session lamp, a 6
+            px dot in the working colour and the mono word, with the count after
+            it. The PR chip is unchanged (draft).
+          </p>
+        </div>
+        <div class="row">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, real capture</span>
+            <div class="crop k118">
+              <img data-shot="route-board-local" data-width="1440" alt="" />
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, P-26 option A</span>
+            <div class="well">
+              <article class="mc" aria-label="APP-118">
+                <div class="mc-head">
+                  <span class="mc-id"><i class="pd p-2"></i>APP-118</span>
+                  <div class="mc-right">
+                    <span class="chip pr draft"
+                      ><svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <circle cx="18" cy="18" r="3" />
+                        <circle cx="6" cy="6" r="3" />
+                        <path d="M18 6V5" />
+                        <path d="M18 11v-1" />
+                        <line x1="6" x2="6" y1="9" y2="21" /></svg
+                      >#412</span
+                    >
+                  </div>
+                </div>
+                <div class="mc-title">
+                  Add signed retries to webhook delivery
+                </div>
+                <div class="mc-meta">
+                  <span class="lamp"
+                    ><i class="ld run"></i><span class="lw">working</span
+                    ><span class="lc" title="2 sessions">2</span></span
+                  ><span class="sp">·</span><span class="age">1h ago</span>
+                </div>
+              </article>
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, P-26 option B</span>
+            <div class="well">
+              <article class="mc" aria-label="APP-118">
+                <div class="mc-head">
+                  <span class="mc-id"><i class="pd p-2"></i>APP-118</span>
+                  <div class="mc-right">
+                    <span
+                      class="tile lin"
+                      role="img"
+                      aria-label="Linear"
+                      title="Linear"
+                      ><svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="currentColor"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"
+                        /></svg></span
+                    ><span class="chip pr draft"
+                      ><svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <circle cx="18" cy="18" r="3" />
+                        <circle cx="6" cy="6" r="3" />
+                        <path d="M18 6V5" />
+                        <path d="M18 11v-1" />
+                        <line x1="6" x2="6" y1="9" y2="21" /></svg
+                      >#412</span
+                    >
+                  </div>
+                </div>
+                <div class="mc-title">
+                  Add signed retries to webhook delivery
+                </div>
+                <div class="mc-meta">
+                  <span class="lamp"
+                    ><i class="ld run"></i><span class="lw">working</span
+                    ><span class="lc" title="2 sessions">2</span></span
+                  ><span class="sp">·</span><span class="age">1h ago</span>
+                </div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section>
+        <div class="pair-head">
+          <h2>Ticket card, needs input (APP-119)</h2>
+          <div class="ids"><span class="pid">P-26</span></div>
+          <p>
+            P-26: the Linear chip stays here because Linear says In Progress
+            while the card sits in Needs input, which is the one case it carries
+            information. Team and cycle go, so the age is whole, and the
+            question shows in full over three lines (the real text of the seeded
+            card).
+          </p>
+          <p>
+            The lamp reads needs input in the waiting colour; the before card
+            says Live because the session is alive.
+          </p>
+        </div>
+        <div class="row">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, real capture</span>
+            <div class="crop k119">
+              <img data-shot="route-board-local" data-width="1440" alt="" />
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, P-26 option A</span>
+            <div class="well">
+              <article class="mc" aria-label="APP-119">
+                <div class="mc-head">
+                  <span class="mc-id"><i class="pd p-2"></i>APP-119</span>
+                  <div class="mc-right">
+                    <span class="chip st"><i class="sd"></i>In Progress</span>
+                  </div>
+                </div>
+                <div class="mc-title">Cap retries per endpoint</div>
+                <div class="mc-meta">
+                  <span class="lamp"
+                    ><i class="ld wait"></i
+                    ><span class="lw">needs input</span></span
+                  ><span class="sp">·</span><span class="age">1h ago</span>
+                </div>
+                <div class="mc-q">
+                  Should the cap be 3 or 5 retries per hour? The ticket says
+                  both.
+                </div>
+              </article>
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, P-26 option B</span>
+            <div class="well">
+              <article class="mc" aria-label="APP-119">
+                <div class="mc-head">
+                  <span class="mc-id"><i class="pd p-2"></i>APP-119</span>
+                  <div class="mc-right">
+                    <span
+                      class="tile lin"
+                      role="img"
+                      aria-label="Linear"
+                      title="Linear"
+                      ><svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="currentColor"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"
+                        /></svg></span
+                    ><span class="chip st"><i class="sd"></i>In Progress</span>
+                  </div>
+                </div>
+                <div class="mc-title">Cap retries per endpoint</div>
+                <div class="mc-meta">
+                  <span class="lamp"
+                    ><i class="ld wait"></i
+                    ><span class="lw">needs input</span></span
+                  ><span class="sp">·</span><span class="age">1h ago</span>
+                </div>
+                <div class="mc-q">
+                  Should the cap be 3 or 5 retries per hour? The ticket says
+                  both.
+                </div>
+              </article>
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"
+              >Where team and cycle stay: the panel header, real capture</span
+            >
+            <div class="crop pk119">
+              <img data-shot="panel-APP-119" data-width="1440" alt="" />
+            </div>
+          </div>
+        </div>
+      </section>
+      <section>
+        <div class="pair-head">
+          <h2>Ticket card, blocked (APP-132)</h2>
+          <div class="ids"><span class="pid">P-26</span></div>
+          <p>
+            P-26 option A shown. The Todo chip goes, so the Blocked by chip has
+            the room it needs; the identifier no longer sits under it (the
+            before card draws the chip over the end of APP-132).
+          </p>
+        </div>
+        <div class="row">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, real capture</span>
+            <div class="crop k132">
+              <img data-shot="route-board-local" data-width="1440" alt="" />
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, P-26 option A</span>
+            <div class="well">
+              <article class="mc" aria-label="APP-132">
+                <div class="mc-head">
+                  <span class="mc-id"><i class="pd p-3"></i>APP-132</span>
+                  <div class="mc-right">
+                    <span class="chip blk">Blocked by APP-131</span>
+                  </div>
+                </div>
+                <div class="mc-title">
+                  Retry a flaky check once before marking the PR red
+                </div>
+                <div class="mc-meta"><span class="age">2h ago</span></div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section>
+        <div class="pair-head">
+          <h2>Card with start error (APP-133)</h2>
+          <div class="ids"><span class="pid">P-27</span></div>
+          <p>
+            P-27: the card keeps the failure heading and Retry. The detail line,
+            the raw stderr and the Details link leave the card; a click on the
+            card opens the panel.
+          </p>
+          <p>
+            Nothing is lost: the second frame is the panel of the same ticket,
+            where the stderr already shows in the Provisioning error block (real
+            capture). The detail line "Branch APP-133 is attached to another
+            worktree" is not in the panel today, so it would move there.
+          </p>
+        </div>
+        <div class="row">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, real capture</span>
+            <div class="crop k133">
+              <img data-shot="route-board-local" data-width="1440" alt="" />
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, P-27</span>
+            <div class="well">
+              <article class="mc attn" aria-label="APP-133">
+                <div class="mc-head">
+                  <span class="mc-id"><i class="pd p-1"></i>APP-133</span>
+                  <div class="mc-right"></div>
+                </div>
+                <div class="mc-title">Move webhook secrets to the vault</div>
+                <div class="mc-meta"><span class="age">1h ago</span></div>
+                <div class="mc-act">
+                  <div class="mc-notice">
+                    <svg
+                      class="i"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"
+                      />
+                      <path d="M12 9v4" />
+                      <path d="M12 17h.01" /></svg
+                    ><span>Start failed: branch checked out elsewhere</span>
+                  </div>
+                  <button type="button" class="btn">
+                    <svg
+                      class="i"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"
+                      />
+                      <path d="M21 3v5h-5" /></svg
+                    >Retry
+                  </button>
+                </div>
+              </article>
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"
+              >Where the stderr lives: the panel, real capture</span
+            >
+            <div class="crop pk133">
+              <img data-shot="panel-APP-133" data-width="1440" alt="" />
+            </div>
+          </div>
+        </div>
+      </section>
+      <section>
+        <div class="pair-head">
+          <h2>Lost session cards (APP-116, APP-115)</h2>
+          <div class="ids">
+            <span class="pid">P-28</span><span class="pid">P-26</span>
+          </div>
+          <p>
+            P-28: the Lost chip goes because the Session lost notice shows right
+            below it; the card says lost once. APP-115 keeps its In Progress
+            chip and its PR chip with a passing CI dot (Linear disagrees with
+            the column there).
+          </p>
+          <p>
+            Option A: Resume is a secondary outline button, so the accent stays
+            on the card border. Option B: Resume stays the accent fill.
+          </p>
+        </div>
+        <div class="row">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, real capture</span>
+            <div class="pairc">
+              <div class="crop k116">
+                <img data-shot="route-board-local" data-width="1440" alt="" />
+              </div>
+              <div class="crop k115">
+                <img data-shot="route-board-local" data-width="1440" alt="" />
+              </div>
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, P-28 option A</span>
+            <div class="pairc">
+              <div class="well">
+                <article class="mc attn" aria-label="APP-116">
+                  <div class="mc-head">
+                    <span class="mc-id"><i class="pd p-2"></i>APP-116</span>
+                    <div class="mc-right">
+                      <span class="chip st"><i class="sd"></i>In Progress</span>
+                    </div>
+                  </div>
+                  <div class="mc-title">Drop the legacy webhook signer</div>
+                  <div class="mc-meta"><span class="age">2h ago</span></div>
+                  <div class="mc-act">
+                    <div class="mc-notice">
+                      <svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"
+                        />
+                        <path d="M12 9v4" />
+                        <path d="M12 17h.01" /></svg
+                      ><span>Session lost</span>
+                    </div>
+                    <button type="button" class="btn">
+                      <svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"
+                        /></svg
+                      >Resume
+                    </button>
+                  </div>
+                </article>
+              </div>
+              <div class="well">
+                <article class="mc attn" aria-label="APP-115">
+                  <div class="mc-head">
+                    <span class="mc-id"><i class="pd p-2"></i>APP-115</span>
+                    <div class="mc-right">
+                      <span class="chip st"><i class="sd"></i>In Progress</span
+                      ><span class="chip pr"
+                        ><svg
+                          class="i"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <circle cx="18" cy="18" r="3" />
+                          <circle cx="6" cy="6" r="3" />
+                          <path d="M13 6h3a2 2 0 0 1 2 2v7" />
+                          <line x1="6" x2="6" y1="9" y2="21" /></svg
+                        >#409<i class="ci ok"></i
+                      ></span>
+                    </div>
+                  </div>
+                  <div class="mc-title">
+                    Log the delivery attempt id in every retry
+                  </div>
+                  <div class="mc-meta"><span class="age">1h ago</span></div>
+                  <div class="mc-act">
+                    <div class="mc-notice">
+                      <svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"
+                        />
+                        <path d="M12 9v4" />
+                        <path d="M12 17h.01" /></svg
+                      ><span>Session lost</span>
+                    </div>
+                    <button type="button" class="btn">
+                      <svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"
+                        /></svg
+                      >Resume
+                    </button>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, P-28 option B</span>
+            <div class="pairc">
+              <div class="well">
+                <article class="mc attn" aria-label="APP-116">
+                  <div class="mc-head">
+                    <span class="mc-id"><i class="pd p-2"></i>APP-116</span>
+                    <div class="mc-right">
+                      <span class="chip st"><i class="sd"></i>In Progress</span>
+                    </div>
+                  </div>
+                  <div class="mc-title">Drop the legacy webhook signer</div>
+                  <div class="mc-meta"><span class="age">2h ago</span></div>
+                  <div class="mc-act">
+                    <div class="mc-notice">
+                      <svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"
+                        />
+                        <path d="M12 9v4" />
+                        <path d="M12 17h.01" /></svg
+                      ><span>Session lost</span>
+                    </div>
+                    <button type="button" class="btn primary">
+                      <svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"
+                        /></svg
+                      >Resume
+                    </button>
+                  </div>
+                </article>
+              </div>
+              <div class="well">
+                <article class="mc attn" aria-label="APP-115">
+                  <div class="mc-head">
+                    <span class="mc-id"><i class="pd p-2"></i>APP-115</span>
+                    <div class="mc-right">
+                      <span class="chip st"><i class="sd"></i>In Progress</span
+                      ><span class="chip pr"
+                        ><svg
+                          class="i"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <circle cx="18" cy="18" r="3" />
+                          <circle cx="6" cy="6" r="3" />
+                          <path d="M13 6h3a2 2 0 0 1 2 2v7" />
+                          <line x1="6" x2="6" y1="9" y2="21" /></svg
+                        >#409<i class="ci ok"></i
+                      ></span>
+                    </div>
+                  </div>
+                  <div class="mc-title">
+                    Log the delivery attempt id in every retry
+                  </div>
+                  <div class="mc-meta"><span class="age">1h ago</span></div>
+                  <div class="mc-act">
+                    <div class="mc-notice">
+                      <svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"
+                        />
+                        <path d="M12 9v4" />
+                        <path d="M12 17h.01" /></svg
+                      ><span>Session lost</span>
+                    </div>
+                    <button type="button" class="btn primary">
+                      <svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"
+                        /></svg
+                      >Resume
+                    </button>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section>
+        <div class="pair-head">
+          <h2>Group card (GROUP-1)</h2>
+          <div class="ids"><span class="pid">P-29</span></div>
+          <p>
+            P-29: the Layers tile and the "3 tickets" chip merge into one chip,
+            the Layers icon and the count. The chip keeps the name "3 tickets"
+            as its tooltip and aria label. The expand chevron is unchanged.
+          </p>
+          <p>
+            Second frame: the group expanded, to show the members are still one
+            click away (the member row is in the next section).
+          </p>
+        </div>
+        <div class="row">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, real capture</span>
+            <div class="crop kg1">
+              <img data-shot="route-board-local" data-width="1440" alt="" />
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, P-29, closed</span>
+            <div class="well">
+              <article class="mc grp" aria-label="GROUP-1">
+                <div class="mc-head">
+                  <span class="mc-id">GROUP-1</span>
+                  <div class="mc-right">
+                    <span
+                      class="chip cnt"
+                      title="3 tickets"
+                      aria-label="3 tickets"
+                      ><svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"
+                        />
+                        <path
+                          d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"
+                        />
+                        <path
+                          d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"
+                        /></svg
+                      >3</span
+                    ><button
+                      type="button"
+                      class="chev"
+                      aria-label="Show members"
+                    >
+                      <svg
+                        class="i i14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="m9 18 6-6-6-6" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="mc-title">Webhook delivery rework</div>
+                <div class="mc-meta"><span class="age">2h ago</span></div>
+              </article>
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, P-29, expanded</span>
+            <div class="well">
+              <article class="mc grp" aria-label="GROUP-1 expanded">
+                <div class="mc-head">
+                  <span class="mc-id">GROUP-1</span>
+                  <div class="mc-right">
+                    <span
+                      class="chip cnt"
+                      title="3 tickets"
+                      aria-label="3 tickets"
+                      ><svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"
+                        />
+                        <path
+                          d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"
+                        />
+                        <path
+                          d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"
+                        /></svg
+                      >3</span
+                    ><button
+                      type="button"
+                      class="chev"
+                      aria-label="Hide members"
+                    >
+                      <svg
+                        class="i i14 down"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="m9 18 6-6-6-6" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="mc-title">Webhook delivery rework</div>
+                <div class="mc-meta"><span class="age">2h ago</span></div>
+                <div class="mems">
+                  <div class="mr">
+                    <span class="mr-id">APP-121</span
+                    ><span class="mr-t">Queue deliveries in a table</span
+                    ><button
+                      type="button"
+                      class="ghost"
+                      aria-label="Open APP-121 in Linear"
+                    >
+                      <svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M15 3h6v6" />
+                        <path d="M10 14 21 3" />
+                        <path
+                          d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                        />
+                      </svg>
+                    </button>
+                  </div>
+                  <div class="mr">
+                    <span class="mr-id">APP-122</span
+                    ><span class="mr-t">Back off on 429 and 503</span
+                    ><button
+                      type="button"
+                      class="ghost"
+                      aria-label="Open APP-122 in Linear"
+                    >
+                      <svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M15 3h6v6" />
+                        <path d="M10 14 21 3" />
+                        <path
+                          d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                        />
+                      </svg>
+                    </button>
+                  </div>
+                  <div class="mr">
+                    <span class="mr-id">APP-123</span
+                    ><span class="mr-t"
+                      >Show the last delivery on the endpoint page</span
+                    ><button
+                      type="button"
+                      class="ghost"
+                      aria-label="Open APP-123 in Linear"
+                    >
+                      <svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M15 3h6v6" />
+                        <path d="M10 14 21 3" />
+                        <path
+                          d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                        />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section>
+        <div class="pair-head">
+          <h2>Review card (REVIEW-77)</h2>
+          <div class="ids"><span class="pid">P-26</span></div>
+          <p>
+            Unchanged. The card is already short and quiet, and its source is
+            not Linear, so its tile stays under both options of P-26 (the tile
+            only hides when it is the same on every card).
+          </p>
+          <p>
+            The verdict clamp and the missing priority dot are audit signs that
+            no proposal covers, so they are not touched here.
+          </p>
+        </div>
+        <div class="row">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, real capture</span>
+            <div class="crop k77">
+              <img data-shot="route-board-local" data-width="1440" alt="" />
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, unchanged</span>
+            <div class="well">
+              <article class="mc rv" aria-label="REVIEW-77">
+                <div class="mc-head">
+                  <span class="mc-id">REVIEW-77</span>
+                  <div class="mc-right">
+                    <span
+                      class="tile neutral"
+                      role="img"
+                      aria-label="Review"
+                      title="Review"
+                      ><svg
+                        class="i"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"
+                        />
+                        <circle
+                          cx="7.5"
+                          cy="7.5"
+                          r=".5"
+                          fill="currentColor"
+                        /></svg
+                    ></span>
+                  </div>
+                </div>
+                <div class="mc-title">
+                  Review acme/app#405: batch the delivery log writes
+                </div>
+                <div class="mc-meta"><span class="age">2h ago</span></div>
+                <div class="mc-q one">
+                  Review verdict: request changes, the batch size is not bounded
+                </div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section>
+        <div class="pair-head">
+          <h2>Group member row</h2>
+          <div class="ids"><span class="pid">P-26</span></div>
+          <p>
+            The member row is the row inside the group, on the card and in the
+            panel. Option A of P-26 drops the Linear tile from a row when every
+            member shares it; option B keeps it. The open-in-Linear link stays
+            in both.
+          </p>
+          <p>
+            No proposal changes the row height; the rows here are drawn at the
+            real 28 px link height.
+          </p>
+        </div>
+        <div class="row">
+          <div class="side">
+            <span class="side-label"
+              ><b>Before</b>, real capture (panel of GROUP-1)</span
+            >
+            <div class="crop mrow">
+              <img data-shot="panel-GROUP-1" data-width="1440" alt="" />
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, P-26 option A</span>
+            <div class="panelrows">
+              <div class="mr">
+                <span class="mr-id">APP-121</span
+                ><span class="mr-t">Queue deliveries in a table</span
+                ><button
+                  type="button"
+                  class="ghost"
+                  aria-label="Open APP-121 in Linear"
+                >
+                  <svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M15 3h6v6" />
+                    <path d="M10 14 21 3" />
+                    <path
+                      d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                    />
+                  </svg>
+                </button>
+              </div>
+              <div class="mr">
+                <span class="mr-id">APP-122</span
+                ><span class="mr-t">Back off on 429 and 503</span
+                ><button
+                  type="button"
+                  class="ghost"
+                  aria-label="Open APP-122 in Linear"
+                >
+                  <svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M15 3h6v6" />
+                    <path d="M10 14 21 3" />
+                    <path
+                      d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                    />
+                  </svg>
+                </button>
+              </div>
+              <div class="mr">
+                <span class="mr-id">APP-123</span
+                ><span class="mr-t"
+                  >Show the last delivery on the endpoint page</span
+                ><button
+                  type="button"
+                  class="ghost"
+                  aria-label="Open APP-123 in Linear"
+                >
+                  <svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M15 3h6v6" />
+                    <path d="M10 14 21 3" />
+                    <path
+                      d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                    />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, P-26 option B</span>
+            <div class="panelrows">
+              <div class="mr">
+                <span class="mr-id">APP-121</span
+                ><span class="mr-t">Queue deliveries in a table</span
+                ><span
+                  class="tile lin"
+                  role="img"
+                  aria-label="Linear"
+                  title="Linear"
+                  ><svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"
+                    /></svg></span
+                ><button
+                  type="button"
+                  class="ghost"
+                  aria-label="Open APP-121 in Linear"
+                >
+                  <svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M15 3h6v6" />
+                    <path d="M10 14 21 3" />
+                    <path
+                      d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                    />
+                  </svg>
+                </button>
+              </div>
+              <div class="mr">
+                <span class="mr-id">APP-122</span
+                ><span class="mr-t">Back off on 429 and 503</span
+                ><span
+                  class="tile lin"
+                  role="img"
+                  aria-label="Linear"
+                  title="Linear"
+                  ><svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"
+                    /></svg></span
+                ><button
+                  type="button"
+                  class="ghost"
+                  aria-label="Open APP-122 in Linear"
+                >
+                  <svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M15 3h6v6" />
+                    <path d="M10 14 21 3" />
+                    <path
+                      d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                    />
+                  </svg>
+                </button>
+              </div>
+              <div class="mr">
+                <span class="mr-id">APP-123</span
+                ><span class="mr-t"
+                  >Show the last delivery on the endpoint page</span
+                ><span
+                  class="tile lin"
+                  role="img"
+                  aria-label="Linear"
+                  title="Linear"
+                  ><svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"
+                    /></svg></span
+                ><button
+                  type="button"
+                  class="ghost"
+                  aria-label="Open APP-123 in Linear"
+                >
+                  <svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M15 3h6v6" />
+                    <path d="M10 14 21 3" />
+                    <path
+                      d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                    />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <p class="note">
+        All card states are the same at 390. The 390 board, with the Move to
+        icon button, is on the board page.
+      </p>
+    </main>
+  </body>
+</html>

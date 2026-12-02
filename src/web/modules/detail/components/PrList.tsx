@@ -12,6 +12,7 @@ import { unknownProbeCopy } from "@/components/badges/unknown-probe-copy";
 import { Button } from "@/components/ui/button";
 import { useCssVars } from "@/components/ui/hooks/use-css-vars";
 import { Item } from "@/components/ui/item";
+import { PanelSectionHeading } from "./PanelSectionHeading";
 
 function PrListRow({ pr }: { pr: PrInfo }) {
   const { icon: Icon, color } = prStyleFor(pr);
@@ -41,8 +42,8 @@ function PrListRow({ pr }: { pr: PrInfo }) {
       )}
       <Button
         variant="ghost"
-        size="icon-md"
-        className="text-muted-foreground hover:text-muted-foreground"
+        size="icon-sm"
+        className="text-muted-foreground"
         aria-label={`Open PR #${pr.number} in GitHub`}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => {
@@ -51,7 +52,7 @@ function PrListRow({ pr }: { pr: PrInfo }) {
             window.open(pr.url, "_blank", "noopener,noreferrer");
         }}
       >
-        <ExternalLink className="size-3" aria-hidden="true" />
+        <ExternalLink aria-hidden="true" />
       </Button>
     </Item>
   );
@@ -87,9 +88,12 @@ export function PrList({ card }: { card: Card }) {
 
   return (
     <div className="flex flex-col gap-(--space-xs)">
-      <span className="text-sm leading-(--line-label) font-medium text-muted-foreground">
-        {`Pull Requests (${prs.length})`}
-      </span>
+      <PanelSectionHeading>
+        Pull requests
+        {prs.length >= 2 && (
+          <span className="ml-(--space-xs) font-normal">{prs.length}</span>
+        )}
+      </PanelSectionHeading>
       {grouped
         ? repoOrder.map((repo) => (
             <div key={repo}>

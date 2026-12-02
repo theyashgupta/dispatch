@@ -8,6 +8,7 @@ import {
   pauseFailureCopy,
   pausedNote,
   runClaudeBlockedTitle,
+  startAnotherBlockedTitle,
 } from "./pause-copy.js";
 
 function card(extra: Partial<Card>): Card {
@@ -130,4 +131,24 @@ test("Run Claude is blocked with its title only on a paused card", () => {
     "Resume the loop first",
   );
   assert.equal(runClaudeBlockedTitle(card({})), null);
+});
+
+test("Run Claude is blocked while the session works, paused wins", () => {
+  assert.equal(
+    runClaudeBlockedTitle(card({ state: "working" })),
+    "Claude is working in this session",
+  );
+  assert.equal(
+    runClaudeBlockedTitle(card({ state: "working", paused: mark("user") })),
+    "Resume the loop first",
+  );
+  assert.equal(runClaudeBlockedTitle(card({ state: "idle" })), null);
+});
+
+test("Start another session stays allowed while the session works", () => {
+  assert.equal(startAnotherBlockedTitle(card({ state: "working" })), null);
+  assert.equal(
+    startAnotherBlockedTitle(card({ paused: mark("user") })),
+    "Resume the loop first",
+  );
 });

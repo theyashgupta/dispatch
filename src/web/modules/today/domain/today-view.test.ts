@@ -8,7 +8,6 @@ import {
   agendaTime,
   buildTodayModel,
   entryTarget,
-  greeting,
   joinLink,
   longDate,
   paginate,
@@ -17,13 +16,6 @@ import {
 } from "./today-view.js";
 
 const at = (h: number, m: number) => new Date(2026, 8, 25, h, m, 0);
-
-test("the greeting switches at 12:00 and 18:00 local", () => {
-  assert.equal(greeting(at(11, 59)), "Good morning");
-  assert.equal(greeting(at(12, 0)), "Good afternoon");
-  assert.equal(greeting(at(17, 59)), "Good afternoon");
-  assert.equal(greeting(at(18, 0)), "Good evening");
-});
 
 test("the long date reads weekday, day and month", () => {
   assert.equal(longDate(at(10, 0)), "Friday 25 September");

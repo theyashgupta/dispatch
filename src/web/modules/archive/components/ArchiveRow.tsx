@@ -49,12 +49,17 @@ export function ArchiveRow({
         {reason && <ErrorAlert>{reason}</ErrorAlert>}
       </ItemContent>
       <ItemFooter className="flex-wrap justify-start">
-        <Button size="sm" disabled={state.busy} onClick={onRestore}>
+        <Button
+          variant="secondary"
+          size="md"
+          disabled={state.busy}
+          onClick={onRestore}
+        >
           Restore
         </Button>
         <Button
-          size="sm"
-          variant="destructive"
+          size="md"
+          variant="danger"
           disabled={state.busy}
           onClick={() => onDelete(false)}
         >
@@ -62,8 +67,8 @@ export function ArchiveRow({
         </Button>
         {blocked && (
           <Button
-            size="sm"
-            variant="destructive"
+            size="md"
+            variant="danger"
             disabled={state.busy}
             onClick={() => onDelete(true)}
           >

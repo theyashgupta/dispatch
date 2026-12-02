@@ -23,6 +23,8 @@ interface ChainPanelProps {
   orderErrorText: string | null;
   autoMovePending: boolean;
   autoMoveErrorText: string | null;
+  numbersSaving: boolean;
+  onSaveNumbers: () => void;
   threshold: ChainNumberControl;
   hysteresis: ChainNumberControl;
   switchNow: ChainSwitchNowControl;
@@ -50,6 +52,8 @@ export function ChainPanel({
   orderErrorText,
   autoMovePending,
   autoMoveErrorText,
+  numbersSaving,
+  onSaveNumbers,
   threshold,
   hysteresis,
   switchNow,
@@ -97,6 +101,8 @@ export function ChainPanel({
         threshold={threshold}
         hysteresis={hysteresis}
         switchNow={switchNow}
+        saving={numbersSaving}
+        onSave={onSaveNumbers}
         onAutoMoveChange={onAutoMoveChange}
       />
       <ChainHistory moves={history} accounts={accounts} />

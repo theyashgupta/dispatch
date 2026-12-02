@@ -81,7 +81,10 @@ import { PanelHeader } from "@/modules/detail/components/PanelHeader";
 import { RunClaudeButton } from "@/modules/detail/components/RunClaudeButton";
 import { ReferenceBlocks } from "@/modules/detail/components/ReferenceBlocks";
 import { SessionFlowRow } from "@/modules/detail/components/SessionFlowRow";
-import { SessionLostSection } from "@/modules/detail/components/SessionLostSection";
+import {
+  SessionLostSection,
+  SessionResumeControls,
+} from "@/modules/detail/components/SessionLostSection";
 import { SessionSwitcher } from "@/modules/detail/components/SessionSwitcher";
 import { StartAnotherSessionButton } from "@/modules/detail/components/StartAnotherSessionButton";
 import { TerminalRegion } from "@/modules/detail/components/TerminalRegion";
@@ -90,6 +93,7 @@ import { heldPrItems } from "../../../../shared/pr-rows.js";
 import { groupCostLine } from "@/modules/detail/domain/group-cost-line";
 import {
   hasSessionFlow,
+  isActiveSessionLost,
   terminalReady,
 } from "@/modules/detail/domain/session-flow";
 import { useFocusReturn } from "@/modules/detail/hooks/use-focus-return";
@@ -354,7 +358,7 @@ export function DetailPanelContainer() {
   const note = c != null ? pausedNote(c) : null;
   const frozen = c != null ? frozenNote(c) : null;
   const liveFailure = c != null ? liveResumeFailure(c) : null;
-  const activeSessionLost = c?.activeSessionId != null && !c.tmuxSession;
+  const activeSessionLost = c != null && isActiveSessionLost(c);
   const resumeTarget = useResumeTargetQuery(c?.id ?? "", activeSessionLost);
   const resumeLine =
     !activeSessionLost || !c?.workspacePath
@@ -374,8 +378,15 @@ export function DetailPanelContainer() {
     setFullscreen(false);
   }
 
+  const accountActionable =
+    sessionAccount != null &&
+    (sessionAccount.stale ||
+      sessionAccount.continueAction !== undefined ||
+      sessionAccount.pendingNote !== undefined ||
+      (accountKey != null && accountMove.notes[accountKey] !== undefined) ||
+      (accounts?.length ?? 0) > 1);
   const accountGroup =
-    sessionAccount != null ? (
+    sessionAccount != null && accountActionable ? (
       <PanelAccountRow
         name={sessionAccount.name}
         stale={sessionAccount.stale}
@@ -408,22 +419,22 @@ export function DetailPanelContainer() {
     pinFetchError == null &&
     c != null &&
     terminalReady(c);
+  const switcher = hasSwitcher ? (
+    <SessionSwitcher
+      card={c}
+      onSwitch={(cardId, sessionId) => {
+        switchSession({ cardId, sessionId }).catch(console.error);
+      }}
+    />
+  ) : null;
   const sessionControls =
-    hasSwitcher || showStartAnother || showRunClaude ? (
+    showStartAnother || showRunClaude ? (
       <>
-        {hasSwitcher && (
-          <SessionSwitcher
-            card={c}
-            onSwitch={(cardId, sessionId) => {
-              switchSession({ cardId, sessionId }).catch(console.error);
-            }}
-          />
-        )}
         {showStartAnother && (
           <StartAnotherSessionButton
             card={c}
             onStartRequest={onStartRequest}
-            narrowPanel={narrowPanel}
+            narrowPanel
           />
         )}
         {showRunClaude && (
@@ -436,6 +447,27 @@ export function DetailPanelContainer() {
         )}
       </>
     ) : null;
+  const lostControls =
+    activeSessionLost && c != null ? (
+      <SessionResumeControls
+        card={c}
+        resume={(id) => resumeCard({ id })}
+        onRestart={(lost) => {
+          if (lost.workspace) {
+            startCard({
+              id: lost.id,
+              extraDirection: lost.extraDirection ?? "",
+            })
+              .then((result) => {
+                if (!result.ok) toast.error(startRefusalText(result));
+              })
+              .catch(console.error);
+          } else {
+            onStartRequest?.(lost.id);
+          }
+        }}
+      />
+    ) : null;
 
   const referenceColumn = (
     <>
@@ -443,8 +475,20 @@ export function DetailPanelContainer() {
         card={c}
         members={members}
         membersActionable={membersActionable}
+        reviewVerdict={reviewHeader?.verdict}
         onRetryCleanup={(id) => {
           cleanupCard(id).catch(console.error);
+        }}
+        onRetryStart={(card) => {
+          startCard({
+            id: card.id,
+            extraDirection: card.extraDirection ?? "",
+            newSession: card.startError?.newSession === true,
+          })
+            .then((result) => {
+              if (!result.ok) toast.error(startRefusalText(result));
+            })
+            .catch(console.error);
         }}
       />
       {c != null && canBeBlocked(c) && (
@@ -522,17 +566,28 @@ export function DetailPanelContainer() {
                     (unpause.isPending && unpause.variables?.id === c.id))
                 }
                 onAskRequest={onAskRequest}
-                account={accountGroup}
-                resumeLine={resumeLine}
                 reviewHeader={reviewHeader}
                 costLine={groupCostLine(c, summary.data?.groups ?? [])}
               />
 
               {c != null && hasSessionFlow(c) ? (
-                <SessionFlowRow card={c}>{sessionControls}</SessionFlowRow>
+                <SessionFlowRow
+                  card={c}
+                  switcher={switcher}
+                  account={accountGroup}
+                  trailing={lostControls}
+                >
+                  {sessionControls}
+                </SessionFlowRow>
               ) : (
-                sessionControls != null && (
-                  <PanelRow>{sessionControls}</PanelRow>
+                (switcher != null ||
+                  sessionControls != null ||
+                  accountGroup != null) && (
+                  <PanelRow>
+                    {switcher}
+                    {accountGroup}
+                    {sessionControls}
+                  </PanelRow>
                 )
               )}
 
@@ -546,6 +601,13 @@ export function DetailPanelContainer() {
                   />
                 ) : (
                   <>
+                    {activeSessionLost && c != null && (
+                      <SessionLostSection
+                        canResume={Boolean(c.workspacePath)}
+                        resumeLine={resumeLine}
+                      />
+                    )}
+
                     {hasLiveSession ? (
                       detailsExpanded && (
                         <PanelReference capped grow={false}>
@@ -561,9 +623,9 @@ export function DetailPanelContainer() {
                     {note !== null && (
                       <div
                         data-testid="paused-note"
-                        className="mx-(--space-xl) mb-(--space-lg)"
+                        className="mx-(--space-lg) mb-(--space-lg)"
                       >
-                        <PanelMutedNotice label="Status">
+                        <PanelMutedNotice label="Paused">
                           {note}
                         </PanelMutedNotice>
                       </div>
@@ -572,9 +634,9 @@ export function DetailPanelContainer() {
                     {frozen !== null && (
                       <div
                         data-testid="frozen-note"
-                        className="mx-(--space-xl) mb-(--space-lg)"
+                        className="mx-(--space-lg) mb-(--space-lg)"
                       >
-                        <PanelMutedNotice label="Status">
+                        <PanelMutedNotice label="Frozen">
                           {frozen}
                         </PanelMutedNotice>
                       </div>
@@ -583,7 +645,7 @@ export function DetailPanelContainer() {
                     {liveFailure !== null && (
                       <div
                         data-testid="live-resume-failure"
-                        className="mx-(--space-xl) mb-(--space-lg)"
+                        className="mx-(--space-lg) mb-(--space-lg)"
                       >
                         <PanelAlert>{liveFailure}</PanelAlert>
                       </div>
@@ -594,29 +656,6 @@ export function DetailPanelContainer() {
                         card={c}
                         onReconnect={(id) => {
                           ensureTerminal(id).catch(console.error);
-                        }}
-                      />
-                    )}
-
-                    {activeSessionLost && (
-                      <SessionLostSection
-                        card={c}
-                        resume={(id) => resumeCard({ id })}
-                        resumeLine={resumeLine}
-                        onRestart={(lost) => {
-                          if (lost.workspace) {
-                            startCard({
-                              id: lost.id,
-                              extraDirection: lost.extraDirection ?? "",
-                            })
-                              .then((result) => {
-                                if (!result.ok)
-                                  toast.error(startRefusalText(result));
-                              })
-                              .catch(console.error);
-                          } else {
-                            onStartRequest?.(lost.id);
-                          }
                         }}
                       />
                     )}

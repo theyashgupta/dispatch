@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  flowStageLayout,
   hasSessionFlow,
+  isActiveSessionLost,
   sessionFlowStage,
   terminalReady,
 } from "./session-flow.js";
@@ -43,9 +43,7 @@ void test("a provisioning step reads agent working", () => {
 void test("a lost session never reads as working or waiting", () => {
   for (const column of ["in_progress", "needs_input"] as const) {
     assert.deepEqual(
-      sessionFlowStage(
-        card({ column, tmuxSession: "dsp-LOCAL-1", sessionLost: true }),
-      ),
+      sessionFlowStage(card({ column, activeSessionId: "s-1" })),
       { stage: "terminal", state: "lost" },
     );
   }
@@ -116,7 +114,7 @@ void test("a start error wins over provisioning, which wins over a lost session"
         column: "in_progress",
         startError,
         provisioningStep: "worktree",
-        sessionLost: true,
+        activeSessionId: "s-1",
       }),
     ),
     { stage: "agent", state: "failed" },
@@ -126,26 +124,24 @@ void test("a start error wins over provisioning, which wins over a lost session"
       card({
         column: "needs_input",
         provisioningStep: "worktree",
-        sessionLost: true,
+        activeSessionId: "s-1",
       }),
     ),
     { stage: "agent", state: "working" },
   );
 });
 
-void test("the flow layout widens only the active box and keeps a fixed total", () => {
-  for (const active of [0, 1, 2, 3]) {
-    const { rects, width, height } = flowStageLayout(active);
-    assert.equal(rects.length, 4);
-    assert.equal(width, 400);
-    assert.equal(height, 32);
-    rects.forEach((rect, i) => {
-      assert.equal(rect.w, i === active ? 136 : 72);
-      assert.equal(rect.y, 2);
-      assert.equal(rect.h, 28);
-      if (i > 0) assert.equal(rect.x - (rects[i - 1].x + rects[i - 1].w), 16);
-    });
-    const last = rects[3];
-    assert.equal(last.x + last.w, width);
+void test("an active session with no tmux session reads terminal lost though sessionLost is unset", () => {
+  for (const column of ["in_progress", "needs_input", "done"] as const) {
+    assert.deepEqual(
+      sessionFlowStage(card({ column, activeSessionId: "s-1" })),
+      { stage: "terminal", state: "lost" },
+    );
   }
+  assert.equal(isActiveSessionLost({ activeSessionId: "s-1" }), true);
+  assert.equal(
+    isActiveSessionLost({ activeSessionId: "s-1", tmuxSession: "dsp-1" }),
+    false,
+  );
+  assert.equal(isActiveSessionLost({}), false);
 });

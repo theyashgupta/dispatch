@@ -86,6 +86,7 @@ export function ErrorDetail({
       {loadError && <ErrorAlert>{loadError}</ErrorAlert>}
       <DetailActions>
         <LoadingButton
+          variant="primary"
           disabled={busy !== null || !detail}
           onClick={onFixWithAgent}
         >

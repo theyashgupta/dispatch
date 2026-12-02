@@ -106,7 +106,11 @@ export function PlaybooksHeaderContainer() {
     <>
       {count != null && <PageHeaderCount count={count} />}
       <PageHeaderActions>
-        <Button size="sm" onClick={() => setCreateRequest(createRequest + 1)}>
+        <Button
+          variant="primary"
+          size="md"
+          onClick={() => setCreateRequest(createRequest + 1)}
+        >
           New playbook
         </Button>
       </PageHeaderActions>

@@ -74,9 +74,8 @@ export function PlaybookPickerSection({
       <Select value={selected ?? ""} onValueChange={playbook.onSelect}>
         <SelectTrigger
           id="start-playbook"
-          size="sm"
           variant="surface"
-          className="w-full cursor-pointer text-base"
+          className="w-full cursor-pointer"
         >
           <SelectValue placeholder="None selected">{selected}</SelectValue>
         </SelectTrigger>

@@ -74,12 +74,12 @@ export function RepoRow({
             }}
             onBlur={commit}
             variant="surface"
-            className="h-6 w-auto px-2 py-0 font-mono text-sm md:text-sm"
+            className="h-6 w-auto px-2 py-0 font-mono text-sm"
           />
         ) : (
           <Button
-            variant="surface"
-            size="xs"
+            variant="secondary"
+            size="sm"
             aria-label={`Edit base branch for ${repo.name}`}
             className="font-mono text-sm font-normal text-muted-foreground"
             onClick={startEdit}

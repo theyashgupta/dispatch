@@ -45,11 +45,12 @@ export function UpdatesSection({
       {canUpdate ? (
         <div>
           <LoadingButton
+            variant="primary"
             disabled={pending || phase.kind === "success"}
             loading={pending}
             onClick={onRunUpdate}
           >
-            {pending ? "Updating…" : "Run update"}
+            Run update
           </LoadingButton>
         </div>
       ) : (

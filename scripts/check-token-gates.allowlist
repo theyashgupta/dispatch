@@ -121,8 +121,6 @@ src/web/modules/ask/views/AskView.tsx	[word-break:break-word]	CSS property with 
 src/web/modules/board/components/CardView.tsx	grid-cols-[--spacing(3)_1fr]	grid track template
 src/web/modules/board/components/CardView.tsx	transition-[background-color,border-color,color,box-shadow]	transition property list, no value
 src/web/modules/board/components/ColumnHeader.tsx	animate-[count-pulse_var(--motion-count-change)_var(--easing-enter)]	keyframe shorthand built from motion tokens
-src/web/modules/board/components/ColumnHeader.tsx	bg-[color-mix(in_srgb,var(--badge-state)_16%,var(--surface-column))]	tint of a signal token, pending a Badge tone or tint token
-src/web/modules/board/components/ColumnHeader.tsx	text-[color-mix(in_srgb,var(--badge-state)_35%,var(--text))]	tint of a signal token, pending a Badge tone or tint token
 src/web/modules/board/components/ColumnResizeHandle.tsx	[transition:var(--resize-handle-transition)]	CSS property with no Tailwind utility
 src/web/modules/board/components/MoveToPicker.tsx	w-[clamp(200px,60vw,260px)]	viewport or container relative size
 src/web/modules/board/components/SearchField.tsx	bg-[color-mix(in_srgb,var(--badge-state)_16%,var(--surface-column))]	tint of a signal token, pending a Badge tone or tint token
@@ -131,8 +129,6 @@ src/web/modules/board/components/SearchField.tsx	text-[color-mix(in_srgb,var(--b
 src/web/modules/board/components/SearchField.tsx	w-[clamp(280px,60vw,360px)]	viewport or container relative size
 src/web/modules/board/components/SelectionBar.tsx	bottom-[calc(var(--space-xl)+var(--bottom-bar-height,0px))]	viewport or container relative size
 src/web/modules/board/components/SelectionBar.tsx	max-w-[calc(100vw_-_2*var(--space-lg))]	viewport or container relative size
-src/web/modules/board/components/StatusPillSwitcher.tsx	bg-[color-mix(in_srgb,var(--badge-state)_16%,var(--surface-column))]	tint of a signal token, pending a Badge tone or tint token
-src/web/modules/board/components/StatusPillSwitcher.tsx	text-[color-mix(in_srgb,var(--badge-state)_35%,var(--text))]	tint of a signal token, pending a Badge tone or tint token
 src/web/modules/board/components/dnd/BoardDragOverlay.tsx	h-[20px]	one-off pixel geometry without a token step
 src/web/modules/board/components/dnd/BoardDragOverlay.tsx	min-w-[20px]	one-off pixel geometry without a token step
 src/web/modules/board/components/dnd/BoardDragOverlay.tsx	translate-[4px]	one-off pixel geometry without a token step
@@ -164,22 +160,17 @@ src/web/modules/connections/components/SlackCard.tsx	grid-cols-[repeat(auto-fit,
 src/web/modules/connections/components/SlackChannelPicker.tsx	[overflow-wrap:anywhere]	CSS property with no Tailwind utility
 src/web/modules/connections/components/SlackChannelPicker.tsx	flex-[1_1_200px]	flex shorthand
 src/web/modules/connections/components/StatusBadge.tsx	[overflow-wrap:anywhere]	CSS property with no Tailwind utility
-src/web/modules/dashboard/components/DashboardSection.tsx	bg-[linear-gradient(var(--danger-soft),var(--danger-soft))]	tint of a signal token, pending a Badge tone or tint token
 src/web/components/GroupProgressBar.tsx	animate-[node-breathe_var(--motion-node-breathe)_ease-in-out_infinite]	keyframe shorthand built from motion tokens
-src/web/modules/dashboard/components/TicketTileView.tsx	bg-[linear-gradient(var(--warn-soft),var(--warn-soft))]	tint of a signal token, pending a Badge tone or tint token
 src/web/modules/dashboard/views/DashboardView.tsx	grid-cols-[minmax(0,1fr)_20rem]	grid track template
 src/web/modules/dashboard/views/DashboardView.tsx	grid-cols-[minmax(0,1fr)_24rem]	grid track template
 src/web/modules/dashboard/views/DashboardView.tsx	grid-rows-[repeat(7,auto)_1fr]	grid track template
 src/web/modules/detail/components/LinearSection.tsx	[field-sizing:fixed]	CSS property with no Tailwind utility
 src/web/modules/detail/components/PanelFrame.tsx	flex-[0_1_auto]	flex shorthand
 src/web/modules/detail/components/PanelFrame.tsx	max-h-[40%]	viewport or container relative size
-src/web/modules/detail/components/PanelHeader.tsx	flex-[0_1_auto]	flex shorthand
 src/web/modules/detail/components/PanelNotice.tsx	[word-break:break-word]	CSS property with no Tailwind utility
 src/web/modules/detail/components/PanelNotice.tsx	grid-cols-[--spacing(3)_1fr]	grid track template
 src/web/modules/detail/components/PrList.tsx	size-[5px]	one-off pixel geometry without a token step
 src/web/modules/detail/components/ReferenceBlocks.tsx	[word-break:break-word]	CSS property with no Tailwind utility
-src/web/modules/detail/components/SessionSwitcher.tsx	bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface-column))]	tint of a signal token, pending a Badge tone or tint token
-src/web/modules/detail/components/SessionSwitcher.tsx	bg-[color-mix(in_srgb,var(--accent)_22%,var(--surface-column))]	tint of a signal token, pending a Badge tone or tint token
 src/web/modules/flow/components/FlowDiagram.tsx	animate-[flow-pulse_var(--motion-flow-pulse)_var(--easing-enter)_infinite]	keyframe shorthand built from motion tokens
 src/web/modules/flow/components/FlowWideFrame.tsx	max-w-[calc(var(--flow-stage-w)+2*var(--space-lg))]	viewport or container relative size
 src/web/modules/meetings/components/DraftReviewRow.tsx	grid-cols-[1.25rem_minmax(0,1fr)]	grid track template
@@ -201,7 +192,6 @@ src/web/modules/shell/components/CheatSheet.tsx	max-w-[760px]	one-off pixel geom
 src/web/modules/shell/components/CommandPalette.tsx	max-h-[50vh]	viewport or container relative size
 src/web/modules/shell/components/CommandPalette.tsx	max-w-[560px]	one-off pixel geometry without a token step
 src/web/modules/shell/components/CommandPalette.tsx	top-[15vh]	viewport or container relative size
-src/web/modules/shell/components/NavRow.tsx	bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface-column))]	tint of a signal token, pending a Badge tone or tint token
 src/web/modules/shell/components/ShellFrame.tsx	[--nav-current:0px]	scoped custom property set from tokens
 src/web/modules/shell/components/ShellFrame.tsx	[--nav-current:var(--nav-width)]	scoped custom property set from tokens
 src/web/modules/shell/components/ShellFrame.tsx	[--nav-current:var(--nav-width-collapsed)]	scoped custom property set from tokens

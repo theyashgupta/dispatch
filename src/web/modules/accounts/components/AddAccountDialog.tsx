@@ -110,7 +110,7 @@ export function AddAccountDialog({
                 onKeyDown={(event) => {
                   if (event.key === "Enter") onSubmit();
                 }}
-                className="h-8 font-mono text-sm md:text-sm"
+                className="font-mono text-sm"
               />
             </>
           )}
@@ -129,12 +129,13 @@ export function AddAccountDialog({
         </div>
         <DialogFooter>
           {view.state === "error" && (
-            <Button variant="secondary" size="sm" onClick={onRetry}>
-              Try again
+            <Button variant="secondary" size="md" onClick={onRetry}>
+              Retry
             </Button>
           )}
           {awaitingCode && (
             <LoadingButton
+              variant="primary"
               disabled={!canSubmit}
               loading={submitting}
               onClick={onSubmit}
@@ -142,7 +143,7 @@ export function AddAccountDialog({
               Submit code
             </LoadingButton>
           )}
-          <Button variant="secondary" size="sm" onClick={onClose}>
+          <Button variant="secondary" size="md" onClick={onClose}>
             {view.state === "done" ? "Close" : "Cancel"}
           </Button>
         </DialogFooter>

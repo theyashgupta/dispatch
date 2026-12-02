@@ -54,6 +54,15 @@ export function pauseAction(card: Card): "pause" | "resume" | null {
   return isLoopCard(card) && hasLiveSession(card) ? "pause" : null;
 }
 
-export function runClaudeBlockedTitle(card: Card): string | null {
+/** Why Start another session is blocked: only a paused loop blocks it, a working session does not. */
+export function startAnotherBlockedTitle(card: Card): string | null {
   return card.paused ? "Resume the loop first" : null;
+}
+
+/** Why Run Claude is blocked: a paused loop first, else a session that is working. */
+export function runClaudeBlockedTitle(card: Card): string | null {
+  return (
+    startAnotherBlockedTitle(card) ??
+    (card.state === "working" ? "Claude is working in this session" : null)
+  );
 }

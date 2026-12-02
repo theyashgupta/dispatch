@@ -15,8 +15,8 @@ export function AskSuggestions({ onPick }: AskSuggestionsProps) {
       {SUGGESTIONS.map((question) => (
         <Button
           key={question}
-          variant="secondary-bordered"
-          size="sm"
+          variant="secondary"
+          size="md"
           onClick={() => onPick(question)}
         >
           {question}

@@ -29,7 +29,7 @@ export function VaultPurposeEditor({
       />
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon-md"
         aria-label={`Save purpose for ${name}`}
         disabled={pending}
         onClick={onSave}
@@ -38,7 +38,7 @@ export function VaultPurposeEditor({
       </Button>
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon-md"
         aria-label={`Cancel purpose edit for ${name}`}
         onClick={onCancel}
       >

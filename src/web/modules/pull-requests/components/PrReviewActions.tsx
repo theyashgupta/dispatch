@@ -86,6 +86,7 @@ export function PrReviewActions({
           />
           <DetailActions>
             <LoadingButton
+              variant="primary"
               disabled={draft.trim() === "" || busy !== null}
               loading={busy === composer}
               onClick={() => onSend(composer)}
