@@ -360,8 +360,8 @@ for (const rail of RAIL_STATES) {
     const chip = page.locator("#usage-chip");
     const chipBox = await box(page, "#usage-chip");
     const railBox = await box(page, "[data-slot=sidebar-container]");
-    expect(chipBox.width).toBe(36);
-    expect(chipBox.height).toBe(36);
+    expect(chipBox.width).toBe(32);
+    expect(chipBox.height).toBe(32);
     expect(chipBox.x).toBeGreaterThanOrEqual(railBox.x);
     expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(
       railBox.x + railBox.width - 1,
@@ -389,7 +389,7 @@ test("the expanded sidebar keeps the full counter pill", async ({ page }) => {
   await boot(page);
   const chip = page.locator("#usage-chip");
   await expect(chip).toHaveText("48%");
-  expect((await box(page, "#usage-chip")).height).toBe(28);
+  expect((await box(page, "#usage-chip")).height).toBe(20);
 });
 
 test("Escape in the collapsed rail returns focus to the counter with the focus outline", async ({
