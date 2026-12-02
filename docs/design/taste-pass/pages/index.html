@@ -1,0 +1,1257 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-w="1440">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Before and after, every route and panel state, LOCAL-243</title>
+    <link rel="stylesheet" href="../../../../src/web/styles/tokens.css" />
+    <link rel="stylesheet" href="../mockups/shared.css" />
+    <script src="pages.js"></script>
+  </head>
+  <body>
+    <header class="review-bar">
+      <a class="home" href="../index.html">Taste pass</a>
+      <h1>Before and after, 47 shots</h1>
+      <span class="spacer"></span>
+      <div class="switch" role="group" aria-label="Theme">
+        <button data-set="theme=dark">Dark</button
+        ><button data-set="theme=light">Light</button>
+      </div>
+      <div class="switch" role="group" aria-label="Width">
+        <button data-set="w=1440">1440</button
+        ><button data-set="w=390">390</button>
+      </div>
+    </header>
+    <main class="page">
+      <p class="note">
+        Both sides are real screenshots of the same seeded sandbox: before from
+        origin/main, after from this branch. The after sandbox ran a day later
+        (2 December against 1 December), so ages read hours older and the Today
+        window, which starts at local midnight, leaves out the To Do card
+        APP-133; needs input and agent done cards ignore that window.
+        <a href="#panel-APP-099">panel-APP-099</a> ·
+        <a href="#panel-APP-104">panel-APP-104</a> ·
+        <a href="#panel-APP-110">panel-APP-110</a> ·
+        <a href="#panel-APP-115">panel-APP-115</a> ·
+        <a href="#panel-APP-116">panel-APP-116</a> ·
+        <a href="#panel-APP-118">panel-APP-118</a> ·
+        <a href="#panel-APP-118-details">panel-APP-118-details</a> ·
+        <a href="#panel-APP-119">panel-APP-119</a> ·
+        <a href="#panel-APP-121">panel-APP-121</a> ·
+        <a href="#panel-APP-131">panel-APP-131</a> ·
+        <a href="#panel-APP-132">panel-APP-132</a> ·
+        <a href="#panel-APP-133">panel-APP-133</a> ·
+        <a href="#panel-APP-140">panel-APP-140</a> ·
+        <a href="#panel-GROUP-1">panel-GROUP-1</a> ·
+        <a href="#panel-GROUP-21-orc">panel-GROUP-21-orc</a> ·
+        <a href="#panel-GROUP-22-orc">panel-GROUP-22-orc</a> ·
+        <a href="#panel-LOCAL-7">panel-LOCAL-7</a> ·
+        <a href="#panel-REVIEW-77">panel-REVIEW-77</a> ·
+        <a href="#route-accounts">route-accounts</a> ·
+        <a href="#route-archive">route-archive</a> ·
+        <a href="#route-ask">route-ask</a> ·
+        <a href="#route-board">route-board</a> ·
+        <a href="#route-board-local">route-board-local</a> ·
+        <a href="#route-board-local-dashboard">route-board-local-dashboard</a> ·
+        <a href="#route-board-local-inbox">route-board-local-inbox</a> ·
+        <a href="#route-board-local-settings">route-board-local-settings</a> ·
+        <a href="#route-board-orc">route-board-orc</a> ·
+        <a href="#route-board-orc-dashboard">route-board-orc-dashboard</a> ·
+        <a href="#route-board-orc-orchestrator">route-board-orc-orchestrator</a>
+        · <a href="#route-boards">route-boards</a> ·
+        <a href="#route-calendar">route-calendar</a> ·
+        <a href="#route-dashboard">route-dashboard</a> ·
+        <a href="#route-errors">route-errors</a> ·
+        <a href="#route-flow">route-flow</a> ·
+        <a href="#route-inbox">route-inbox</a> ·
+        <a href="#route-meetings">route-meetings</a> ·
+        <a href="#route-orchestrator">route-orchestrator</a> ·
+        <a href="#route-playbooks">route-playbooks</a> ·
+        <a href="#route-pull-requests">route-pull-requests</a> ·
+        <a href="#route-settings">route-settings</a> ·
+        <a href="#route-settings-accounts">route-settings-accounts</a> ·
+        <a href="#route-slack">route-slack</a> ·
+        <a href="#route-tickets">route-tickets</a> ·
+        <a href="#route-today">route-today</a> ·
+        <a href="#route-vault">route-vault</a> ·
+        <a href="#route-workspaces">route-workspaces</a> ·
+        <a href="#state-card-hover">state-card-hover</a>
+      </p>
+      <section id="panel-APP-099">
+        <div class="pair-head"><h2>panel-APP-099</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-099"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-099"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="panel-APP-104">
+        <div class="pair-head"><h2>panel-APP-104</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-104"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-104"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="panel-APP-110">
+        <div class="pair-head"><h2>panel-APP-110</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-110"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-110"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="panel-APP-115">
+        <div class="pair-head"><h2>panel-APP-115</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-115"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-115"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="panel-APP-116">
+        <div class="pair-head"><h2>panel-APP-116</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-116"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-116"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="panel-APP-118">
+        <div class="pair-head"><h2>panel-APP-118</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-118"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-118"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="panel-APP-118-details">
+        <div class="pair-head"><h2>panel-APP-118-details</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-118-details"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-118-details"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="panel-APP-119">
+        <div class="pair-head"><h2>panel-APP-119</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-119"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-119"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="panel-APP-121">
+        <div class="pair-head"><h2>panel-APP-121</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-121"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-121"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="panel-APP-131">
+        <div class="pair-head"><h2>panel-APP-131</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-131"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-131"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="panel-APP-132">
+        <div class="pair-head"><h2>panel-APP-132</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-132"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-132"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="panel-APP-133">
+        <div class="pair-head"><h2>panel-APP-133</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-133"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-133"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="panel-APP-140">
+        <div class="pair-head"><h2>panel-APP-140</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-140"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-APP-140"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="panel-GROUP-1">
+        <div class="pair-head"><h2>panel-GROUP-1</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-GROUP-1"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-GROUP-1"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="panel-GROUP-21-orc">
+        <div class="pair-head"><h2>panel-GROUP-21-orc</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-GROUP-21-orc"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-GROUP-21-orc"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="panel-GROUP-22-orc">
+        <div class="pair-head"><h2>panel-GROUP-22-orc</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-GROUP-22-orc"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-GROUP-22-orc"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="panel-LOCAL-7">
+        <div class="pair-head"><h2>panel-LOCAL-7</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-LOCAL-7"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-LOCAL-7"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="panel-REVIEW-77">
+        <div class="pair-head"><h2>panel-REVIEW-77</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-REVIEW-77"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="panel-REVIEW-77"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-accounts">
+        <div class="pair-head"><h2>route-accounts</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-accounts"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-accounts"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-archive">
+        <div class="pair-head"><h2>route-archive</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-archive"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-archive"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-ask">
+        <div class="pair-head"><h2>route-ask</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-ask"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-ask"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-board">
+        <div class="pair-head"><h2>route-board</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-board"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-board"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-board-local">
+        <div class="pair-head"><h2>route-board-local</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-board-local"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-board-local"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-board-local-dashboard">
+        <div class="pair-head"><h2>route-board-local-dashboard</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-board-local-dashboard"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-board-local-dashboard"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-board-local-inbox">
+        <div class="pair-head"><h2>route-board-local-inbox</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-board-local-inbox"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-board-local-inbox"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-board-local-settings">
+        <div class="pair-head"><h2>route-board-local-settings</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-board-local-settings"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-board-local-settings"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-board-orc">
+        <div class="pair-head"><h2>route-board-orc</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-board-orc"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-board-orc"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-board-orc-dashboard">
+        <div class="pair-head"><h2>route-board-orc-dashboard</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-board-orc-dashboard"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-board-orc-dashboard"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-board-orc-orchestrator">
+        <div class="pair-head"><h2>route-board-orc-orchestrator</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-board-orc-orchestrator"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-board-orc-orchestrator"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-boards">
+        <div class="pair-head"><h2>route-boards</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-boards"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-boards"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-calendar">
+        <div class="pair-head"><h2>route-calendar</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-calendar"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-calendar"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-dashboard">
+        <div class="pair-head"><h2>route-dashboard</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-dashboard"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-dashboard"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-errors">
+        <div class="pair-head"><h2>route-errors</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-errors"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-errors"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-flow">
+        <div class="pair-head"><h2>route-flow</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-flow"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-flow"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-inbox">
+        <div class="pair-head"><h2>route-inbox</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-inbox"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-inbox"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-meetings">
+        <div class="pair-head"><h2>route-meetings</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-meetings"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-meetings"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-orchestrator">
+        <div class="pair-head"><h2>route-orchestrator</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-orchestrator"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-orchestrator"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-playbooks">
+        <div class="pair-head"><h2>route-playbooks</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-playbooks"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-playbooks"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-pull-requests">
+        <div class="pair-head"><h2>route-pull-requests</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-pull-requests"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-pull-requests"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-settings">
+        <div class="pair-head"><h2>route-settings</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-settings"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-settings"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-settings-accounts">
+        <div class="pair-head"><h2>route-settings-accounts</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-settings-accounts"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-settings-accounts"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-slack">
+        <div class="pair-head"><h2>route-slack</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-slack"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-slack"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-tickets">
+        <div class="pair-head"><h2>route-tickets</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-tickets"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-tickets"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-today">
+        <div class="pair-head"><h2>route-today</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-today"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-today"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-vault">
+        <div class="pair-head"><h2>route-vault</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-vault"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-vault"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="route-workspaces">
+        <div class="pair-head"><h2>route-workspaces</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-workspaces"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="route-workspaces"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+      <section id="state-card-hover">
+        <div class="pair-head"><h2>state-card-hover</h2></div>
+        <div class="pair">
+          <div class="side">
+            <span class="side-label"><b>Before</b>, origin/main</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="state-card-hover"
+              data-dir="../captures/before"
+              alt=""
+            />
+          </div>
+          <div class="side">
+            <span class="side-label"><b>After</b>, this branch</span
+            ><img
+              class="shot"
+              loading="lazy"
+              data-shot="state-card-hover"
+              data-dir="after"
+              alt=""
+            />
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

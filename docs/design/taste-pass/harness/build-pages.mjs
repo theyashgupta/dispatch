@@ -48,7 +48,7 @@ const html = `<!doctype html>
   <div class="switch" role="group" aria-label="Width"><button data-set="w=1440">1440</button><button data-set="w=390">390</button></div>
 </header>
 <main class="page">
-<p class="note">Both sides are real screenshots of the same seeded sandbox: before from origin/main, after from this branch. ${shots.map((s) => `<a href="#${s}">${s}</a>`).join(" · ")}</p>
+<p class="note">Both sides are real screenshots of the same seeded sandbox: before from origin/main, after from this branch. The after sandbox ran a day later (2 December against 1 December), so ages read hours older and the Today window, which starts at local midnight, leaves out the To Do card APP-133; needs input and agent done cards ignore that window. ${shots.map((s) => `<a href="#${s}">${s}</a>`).join(" · ")}</p>
 ${shots.map(pair).join("\n")}
 </main>
 </body>
