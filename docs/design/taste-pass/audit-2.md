@@ -298,3 +298,18 @@ No overflow, no title truncation and no layout break was found at 390 or 1440 on
   - Two Skip buttons (`SetupFooter.tsx:37,54`).
   - "Setup, step n of m" next to the progress segments (`StepProgressBar.tsx:12`).
   - A checkbox and a dot mixed as status marks (`PrerequisiteChecklist.tsx:81`).
+
+## Fixed after this audit (commit 0442ea66)
+
+- Regression 1: on a done card the lost session Resume is secondary, so Clean up now is the one primary.
+- Regression 2: the 390 page header bar hides when it holds only the hidden title (`page-header-bare` in globals.css).
+- Regression 3: the panel start error block shows the plain heading and cause from `errorCopy` (the copy the card used to show), then the stderr.
+- Regression 4: hover revealed row actions on Inbox and Tickets take no pointer events until the row is hovered or focused, so a tap on a wide touch screen does nothing.
+- P-05: the last six "Try again" buttons read "Retry". P-02: the per card Connect buttons in Settings, Connections are secondary.
+- The empty Activity row has no chevron. The card lamp count names itself in its title ("working, 2 sessions").
+
+## Residuals kept
+
+- P-08: the Flow speed control stays a set of separate toggles.
+- The Details reference column keeps its 40 percent cap over a live terminal, so a long column scrolls (unchanged behaviour).
+- The out of scope defects of audit.md stay for their own tickets.
