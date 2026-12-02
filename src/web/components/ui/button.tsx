@@ -28,6 +28,7 @@ const buttonVariants = cva(
         wrap: "h-auto min-h-8 flex-wrap gap-2 px-3 py-1.5 whitespace-normal [&_svg:not([class*='size-'])]:size-3.5 [&_svg[role=status]]:size-3.5",
       },
     },
+    compoundVariants: [{ variant: "link", className: "h-auto p-0" }],
     defaultVariants: {
       variant: "secondary",
       size: "md",

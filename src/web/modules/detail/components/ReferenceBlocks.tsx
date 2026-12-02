@@ -28,7 +28,8 @@ export function ReferenceBlocks({
     1;
   const statusShownInHeader =
     reviewVerdict != null &&
-    c?.statusReason?.replace(/\s+/g, " ").includes(reviewVerdict) === true;
+    c?.statusReason?.replace(/\s+/g, " ").trim() ===
+      `Review verdict: ${reviewVerdict}`;
   return (
     <>
       {c != null &&

@@ -177,7 +177,7 @@ export function AppSidebar({
           ) : (
             <>
               <SidebarBoards {...boards} tinted={current === "board"} />
-              <SidebarDashboards {...dashboards} tinted={current === "board"} />
+              <SidebarDashboards {...dashboards} tinted={current === "dashboard"} />
             </>
           )}
         </SidebarContent>

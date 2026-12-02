@@ -83,7 +83,17 @@ export function InboxToolbar({
     search.trim() !== "" ||
     selectedSourceIds.length > 0 ||
     range !== "all" ||
-    unreadOnly;
+    unreadOnly ||
+    showDismissed;
+  const hiddenFilterCount =
+    (range !== "all" ? 1 : 0) +
+    (groupBy !== "none" ? 1 : 0) +
+    (showDismissed ? 1 : 0);
+  const rowsText = filtersActive ? (
+    <span className="text-sm leading-(--line-body) whitespace-nowrap text-muted-foreground">
+      {`${visibleCount} of ${totalCount} rows`}
+    </span>
+  ) : null;
 
   const rangeSelect = (
     <Select
@@ -186,7 +196,9 @@ export function InboxToolbar({
             <PopoverTrigger asChild>
               <Button variant="secondary" size="md">
                 <SlidersHorizontal aria-hidden="true" />
-                Filters
+                {hiddenFilterCount > 0
+                  ? `Filters ${hiddenFilterCount}`
+                  : "Filters"}
               </Button>
             </PopoverTrigger>
             <PopoverContent
@@ -198,6 +210,7 @@ export function InboxToolbar({
               {dismissedToggle}
             </PopoverContent>
           </Popover>
+          {rowsText}
         </div>
       </div>
     );
@@ -213,11 +226,7 @@ export function InboxToolbar({
       {groupSelect}
       {markAllRead}
       <div className="flex-auto" />
-      {filtersActive ? (
-        <span className="text-sm leading-(--line-body) whitespace-nowrap text-muted-foreground">
-          {`${visibleCount} of ${totalCount} rows`}
-        </span>
-      ) : null}
+      {rowsText}
     </div>
   );
 }

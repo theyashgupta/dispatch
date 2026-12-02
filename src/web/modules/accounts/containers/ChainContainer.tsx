@@ -6,6 +6,7 @@ import type {
 import { ChainPanel } from "@/modules/accounts/components/ChainPanel";
 import { moveChainOrder } from "@/modules/accounts/domain/chain-order";
 import {
+  draftNumber,
   parseHysteresis,
   parseThreshold,
 } from "@/modules/accounts/domain/chain-settings";
@@ -41,23 +42,25 @@ export function ChainContainer({ accounts, chain }: ChainContainerProps) {
     text: string;
   } | null>(null);
 
-  const threshold = useChainNumberSetting({
-    saved: chain.settings.thresholdPercent,
-    parse: (draft) => parseThreshold(draft, chain.settings.hysteresisPercent),
-  });
-  const hysteresis = useChainNumberSetting({
-    saved: chain.settings.hysteresisPercent,
-    parse: (draft) => parseHysteresis(draft, chain.settings.thresholdPercent),
-  });
+  const threshold = useChainNumberSetting(chain.settings.thresholdPercent);
+  const hysteresis = useChainNumberSetting(chain.settings.hysteresisPercent);
+  const thresholdValue = parseThreshold(
+    threshold.draft,
+    draftNumber(hysteresis.draft, chain.settings.hysteresisPercent),
+  );
+  const hysteresisValue = parseHysteresis(
+    hysteresis.draft,
+    draftNumber(threshold.draft, chain.settings.thresholdPercent),
+  );
 
   const saveNumbers = () => {
-    if (threshold.value === null || hysteresis.value === null) return;
+    if (thresholdValue === null || hysteresisValue === null) return;
     threshold.onSaveStart();
     hysteresis.onSaveStart();
     settingsOnce(
       {
-        thresholdPercent: threshold.value,
-        hysteresisPercent: hysteresis.value,
+        thresholdPercent: thresholdValue,
+        hysteresisPercent: hysteresisValue,
       },
       {
         onSuccess: (result) => {
@@ -122,8 +125,13 @@ export function ChainContainer({ accounts, chain }: ChainContainerProps) {
       autoMoveErrorText={autoMoveError}
       numbersSaving={settings.isPending}
       onSaveNumbers={saveNumbers}
-      threshold={threshold}
-      hysteresis={hysteresis}
+      threshold={{
+        ...threshold,
+        invalid: thresholdValue === null,
+        saveErrorText: null,
+        savedText: undefined,
+      }}
+      hysteresis={{ ...hysteresis, invalid: hysteresisValue === null }}
       switchNow={{
         pending: switchNow.isPending,
         note: switchNote,

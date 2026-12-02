@@ -43,7 +43,6 @@ export function useDashboardData() {
     decisions,
     accounts,
     orchestrators,
-    boardName: board?.name ?? null,
     budgetWarnPercent: board?.policy.budgetWarnPercent,
     now,
     connection,
