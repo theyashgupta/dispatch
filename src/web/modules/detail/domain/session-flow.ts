@@ -11,8 +11,19 @@ export type SessionFlowState =
 
 type SessionFlowCard = Pick<
   Card,
-  "column" | "tmuxSession" | "sessionLost" | "provisioningStep" | "startError"
+  | "column"
+  | "tmuxSession"
+  | "activeSessionId"
+  | "provisioningStep"
+  | "startError"
 >;
+
+/** Whether the card's active session has no tmux session left, the one lost test for the panel and the flow row. */
+export function isActiveSessionLost(
+  card: Pick<Card, "activeSessionId" | "tmuxSession">,
+): boolean {
+  return card.activeSessionId != null && !card.tmuxSession;
+}
 
 /**
  * Where a card's session sits on the item, agent, terminal, result row, and in what state.
@@ -26,7 +37,7 @@ export function sessionFlowStage(card: SessionFlowCard): {
 } {
   if (card.startError) return { stage: "agent", state: "failed" };
   if (card.provisioningStep) return { stage: "agent", state: "working" };
-  if (card.sessionLost) return { stage: "terminal", state: "lost" };
+  if (isActiveSessionLost(card)) return { stage: "terminal", state: "lost" };
   switch (card.column) {
     case "in_progress":
       return card.tmuxSession

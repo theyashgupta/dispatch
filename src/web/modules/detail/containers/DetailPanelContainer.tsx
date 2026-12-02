@@ -93,6 +93,7 @@ import { heldPrItems } from "../../../../shared/pr-rows.js";
 import { groupCostLine } from "@/modules/detail/domain/group-cost-line";
 import {
   hasSessionFlow,
+  isActiveSessionLost,
   terminalReady,
 } from "@/modules/detail/domain/session-flow";
 import { useFocusReturn } from "@/modules/detail/hooks/use-focus-return";
@@ -357,7 +358,7 @@ export function DetailPanelContainer() {
   const note = c != null ? pausedNote(c) : null;
   const frozen = c != null ? frozenNote(c) : null;
   const liveFailure = c != null ? liveResumeFailure(c) : null;
-  const activeSessionLost = c?.activeSessionId != null && !c.tmuxSession;
+  const activeSessionLost = c != null && isActiveSessionLost(c);
   const resumeTarget = useResumeTargetQuery(c?.id ?? "", activeSessionLost);
   const resumeLine =
     !activeSessionLost || !c?.workspacePath
@@ -477,6 +478,17 @@ export function DetailPanelContainer() {
         reviewVerdict={reviewHeader?.verdict}
         onRetryCleanup={(id) => {
           cleanupCard(id).catch(console.error);
+        }}
+        onRetryStart={(card) => {
+          startCard({
+            id: card.id,
+            extraDirection: card.extraDirection ?? "",
+            newSession: card.startError?.newSession === true,
+          })
+            .then((result) => {
+              if (!result.ok) toast.error(startRefusalText(result));
+            })
+            .catch(console.error);
         }}
       />
       {c != null && canBeBlocked(c) && (

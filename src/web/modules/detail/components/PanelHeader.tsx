@@ -27,6 +27,7 @@ import { SidePanelExpandToggle } from "@/components/ui/side-panel";
 import { cn } from "@/lib/utils";
 import { pauseAction } from "@/modules/detail/domain/pause-copy";
 import type { ReviewHeader } from "../domain/review-header";
+import { showStartButton } from "../domain/panel-actions";
 import { PanelMoreMenu } from "./PanelMoreMenu";
 import { ReviewPrBlock } from "./ReviewPrBlock";
 
@@ -249,13 +250,13 @@ export function PanelHeader({
           </Button>
         )}
         {awaitingCleanup && c?.cleaningUp && (
-          <LoadingButton variant="primary" loading title="Cleaning up…">
+          <LoadingButton variant="secondary" loading title="Cleaning up…">
             {narrowPanel ? "Clean up" : "Clean up now"}
           </LoadingButton>
         )}
         {awaitingCleanup && !c?.cleaningUp && (
           <Button
-            variant="primary"
+            variant="secondary"
             size="md"
             onClick={() => c && onCleanupRequest?.(c.id)}
             aria-label="Clean up now"
@@ -264,10 +265,11 @@ export function PanelHeader({
             {narrowPanel ? "Clean up" : "Clean up now"}
           </Button>
         )}
-        {docked && c?.column === "todo" && onStartRequest && (
+        {c && onStartRequest && showStartButton(c, true) && (
           <Button
             variant="primary"
             size="md"
+            disabled={c.provisioningStep != null}
             onClick={() => onStartRequest(c.id)}
           >
             <Play aria-hidden="true" />

@@ -5,8 +5,6 @@ import type {
   Column,
   UnwindDestination,
 } from "../../../../shared/types.js";
-import { isDemoteEligible } from "../../../../shared/demote-eligibility.js";
-import { isResetEligible } from "../../../../shared/reset-eligibility.js";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -15,7 +13,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { moreMenuItems } from "../domain/panel-actions";
 import { UnwindMenuItem } from "./UnwindMenuItem";
+
+const RESET_TITLE =
+  "Undo the start: delete the session, workspace and branch, then return to Inbox";
 
 interface PanelMoreMenuProps {
   card: CardModel;
@@ -46,11 +48,59 @@ export function PanelMoreMenu({
   }, [open]);
 
   const unwindIdentifier = c.source === "group" ? c.identifier : c.groupId;
-  const canMoveToInbox = c.column === "todo" && isDemoteEligible(c);
-  const canSync = c.source === "local";
+  const items = moreMenuItems(c, {
+    unwind: onUnwindRequest != null,
+    reset: onResetRequest != null,
+  });
+  const canMoveToInbox = items.includes("inbox");
+  const canSync = items.includes("sync");
   const canUnwind = unwindIdentifier != null && onUnwindRequest != null;
-  const canReset = isResetEligible(c) && onResetRequest != null;
-  if (!canMoveToInbox && !canSync && !canUnwind && !canReset) return null;
+  const canReset = items.includes("reset") && onResetRequest != null;
+  if (items.length === 0) return null;
+
+  if (items.length === 1) {
+    const only = items[0];
+    if (only === "inbox") {
+      return (
+        <Button
+          variant="secondary"
+          size="md"
+          onClick={() => onMove(c.id, "inbox")}
+        >
+          <ArrowDown aria-hidden="true" />
+          Move to Inbox
+        </Button>
+      );
+    }
+    if (only === "sync") {
+      return (
+        <Button
+          variant="secondary"
+          size="md"
+          disabled={c.syncing === true}
+          onClick={() => onSyncRequest?.(c.id)}
+        >
+          <Upload aria-hidden="true" />
+          {c.syncing === true ? "Syncing…" : "Sync to Linear"}
+        </Button>
+      );
+    }
+    if (only === "reset" && canReset) {
+      return (
+        <Button
+          variant="ghost"
+          size="md"
+          className="text-destructive-text"
+          disabled={c.cleaningUp === true}
+          title={RESET_TITLE}
+          onClick={() => onResetRequest(c.id)}
+        >
+          <Eraser aria-hidden="true" />
+          Reset
+        </Button>
+      );
+    }
+  }
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -96,7 +146,7 @@ export function PanelMoreMenu({
             <DropdownMenuItem
               variant="destructive"
               disabled={c.cleaningUp === true}
-              title="Undo the start: delete the session, workspace and branch, then return to Inbox"
+              title={RESET_TITLE}
               onSelect={() => onResetRequest(c.id)}
             >
               <Eraser aria-hidden="true" />

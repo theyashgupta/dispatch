@@ -1,8 +1,9 @@
 import { Plus } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import type { Card as CardModel } from "../../../../shared/types.js";
 import type { StartRequest } from "../../../../shared/start-request.js";
 import { Button } from "@/components/ui/button";
-import { runClaudeBlockedTitle } from "@/modules/detail/domain/pause-copy";
+import { startAnotherBlockedTitle } from "@/modules/detail/domain/pause-copy";
 
 interface StartAnotherSessionButtonProps {
   card: CardModel;
@@ -16,13 +17,8 @@ export function StartAnotherSessionButton({
   narrowPanel,
 }: StartAnotherSessionButtonProps) {
   const inFlight = card.provisioningStep != null;
-  const blocked = runClaudeBlockedTitle(card);
-  const label = inFlight ? "Starting…" : "Start another session";
-  const reason = inFlight
-    ? "Starting another session…"
-    : narrowPanel
-      ? "Start another session"
-      : undefined;
+  const blocked = startAnotherBlockedTitle(card);
+  const reason = narrowPanel ? "Start another session" : undefined;
 
   return (
     <span title={blocked ?? undefined} className="flex">
@@ -34,8 +30,12 @@ export function StartAnotherSessionButton({
         aria-label={blocked ? `Start another session. ${blocked}` : reason}
         title={blocked ?? reason}
       >
-        <Plus aria-hidden="true" />
-        {!narrowPanel && label}
+        {inFlight ? (
+          <Spinner aria-hidden="true" />
+        ) : (
+          <Plus aria-hidden="true" />
+        )}
+        {!narrowPanel && "Start another session"}
       </Button>
     </span>
   );

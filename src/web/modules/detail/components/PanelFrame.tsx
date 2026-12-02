@@ -157,7 +157,8 @@ export function PanelReference({
     <div
       className={cn(
         "scroll-stable-y reading-surface flex flex-col gap-(--panel-section-gap) overflow-y-auto",
-        capped && "max-h-[40%]",
+        capped &&
+          "max-h-[40%] snap-y snap-proximity border-b border-border *:snap-start",
         grow ? "flex-auto" : "flex-[0_1_auto]",
       )}
     >

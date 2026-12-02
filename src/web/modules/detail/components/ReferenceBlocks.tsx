@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { PanelAlert, PanelMonoNotice, PanelMutedNotice } from "./PanelNotice";
 import { PanelSectionHeading } from "./PanelSectionHeading";
 import { PrList } from "./PrList";
+import { showStartRetry } from "../domain/panel-actions";
 
 interface ReferenceBlocksProps {
   card: CardModel | null;
@@ -14,6 +15,7 @@ interface ReferenceBlocksProps {
   membersActionable: boolean;
   reviewVerdict?: string | null;
   onRetryCleanup: (id: string) => void;
+  onRetryStart: (card: CardModel) => void;
 }
 
 export function ReferenceBlocks({
@@ -22,6 +24,7 @@ export function ReferenceBlocks({
   membersActionable,
   reviewVerdict,
   onRetryCleanup,
+  onRetryStart,
 }: ReferenceBlocksProps) {
   const c = card;
   const startCopy =
@@ -111,6 +114,17 @@ export function ReferenceBlocks({
             </p>
           )}
           <PanelMonoNotice>{c.startError.stderr}</PanelMonoNotice>
+          {showStartRetry(c) && (
+            <Button
+              variant="secondary"
+              size="md"
+              className="self-start"
+              onClick={() => onRetryStart(c)}
+            >
+              <RotateCw aria-hidden="true" />
+              Retry
+            </Button>
+          )}
         </div>
       )}
     </>

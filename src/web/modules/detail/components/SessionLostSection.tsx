@@ -34,12 +34,12 @@ export function SessionResumeControls({
 
   return (
     <>
-      <div className="flex items-center gap-(--space-sm)">
+      <div className="ml-auto flex items-center gap-(--space-sm)">
         {canResume ? (
           <>
             {resumeFailed && restartButton}
             <LoadingButton
-              variant={card.column === "done" ? "secondary" : "primary"}
+              variant="primary"
               size="sm"
               loading={resuming}
               onClick={onResume}
