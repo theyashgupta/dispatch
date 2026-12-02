@@ -48,6 +48,13 @@ test("a missing handler drops Reset and Unwind", () => {
 
 test("Start shows for a To Do card with a handler only", () => {
   assert.equal(showStartButton({ column: "todo" }, true), true);
+  assert.equal(
+    showStartButton(
+      { column: "todo", startError: { step: "worktree", stderr: "" } },
+      true,
+    ),
+    false,
+  );
   assert.equal(showStartButton({ column: "todo" }, false), false);
   assert.equal(showStartButton({ column: "inbox" }, true), false);
   assert.equal(showStartButton({ column: "in_progress" }, true), false);

@@ -19,12 +19,16 @@ export function moreMenuItems(
   return items;
 }
 
-/** Whether the header shows Start: a To Do card with a start handler. */
+/**
+ * Whether the header shows Start: a To Do card with a start handler and no start error.
+ *
+ * @remarks A card with a start error offers Retry in its error block, so the view keeps one start action.
+ */
 export function showStartButton(
-  card: Pick<Card, "column">,
+  card: Pick<Card, "column" | "startError">,
   hasHandler: boolean,
 ): boolean {
-  return card.column === "todo" && hasHandler;
+  return card.column === "todo" && card.startError == null && hasHandler;
 }
 
 /** Whether the start error block offers Retry: an error and no start in flight. */

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Card } from "../../../../shared/types.js";
 import type { SessionTone } from "../../../../shared/session-states.js";
+import { cn } from "@/lib/utils";
 import { SessionLamp } from "@/components/badges/SessionLamp";
 import {
   sessionFlowStage,
@@ -46,7 +47,12 @@ export function SessionFlowRow({
         {account}
       </div>
       {children != null && (
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-(--space-sm)">
+        <div
+          className={cn(
+            "flex flex-wrap items-center justify-end gap-(--space-sm)",
+            trailing == null && "ml-auto",
+          )}
+        >
           {children}
         </div>
       )}
