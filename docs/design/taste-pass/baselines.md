@@ -1,5 +1,7 @@
 # LOCAL-243 taste pass: changed visual baselines
 
+Both platform folders must be updated: `tests/visual/__screenshots__/darwin` (local runs) and `tests/visual/__screenshots__/linux` (CI runs the Playwright container `mcr.microsoft.com/playwright:v1.63.0-noble` and compares with linux). The 99 linux images here are the actual renders of CI run 46882732589 on commit c40d4688, the same 99 names as the darwin set.
+
 `npm run test:visual:update` on the final build (run three times as fixes landed, the last after the QA fixes): 125 tests passed, 99 baseline images changed in `tests/visual/__screenshots__/darwin/`. Every change is a look change from an accepted proposal; no baseline changed for a behaviour reason. The suffixes are the theme and width (`dark-1440`, `dark-390`, `light-1440`, `light-390`, `dark-768`, `light-768`).
 
 ## Changed baselines and why
