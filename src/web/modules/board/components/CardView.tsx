@@ -32,6 +32,7 @@ import { MemberRow } from "@/components/MemberRow";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { Card, cardVariants } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { linearStateMatchesColumn } from "@/modules/board/domain/card-marks";
@@ -352,6 +353,7 @@ export function CardView({
                 variant="secondary"
                 size="md"
                 disabled={resuming}
+                aria-busy={resuming || undefined}
                 className="self-start"
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
@@ -359,8 +361,12 @@ export function CardView({
                   onResume?.();
                 }}
               >
-                <Play aria-hidden="true" />
-                {resuming ? "Resuming…" : "Resume"}
+                {resuming ? (
+                  <Spinner aria-hidden="true" />
+                ) : (
+                  <Play aria-hidden="true" />
+                )}
+                Resume
               </Button>
             </div>
           ) : (

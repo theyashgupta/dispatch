@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { SetupChecks } from "../../../../shared/types.js";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import {
@@ -95,7 +96,8 @@ export function PrerequisiteChecklist({
                 aria-label={`Run install for ${p.name}`}
                 onClick={() => void handleInstall(p.name, commandText ?? "")}
               >
-                {installing ? "Installing…" : "Run install"}
+                {installing && <Spinner aria-hidden="true" />}
+                Run install
               </Button>
             )}
             {!p.present && st?.phase === "failed" && (

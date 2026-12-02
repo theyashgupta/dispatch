@@ -94,8 +94,7 @@ void test("a dev checkout says to pull and has no Run update", () => {
 void test("a running update shows the progress copy, a busy disabled button and no dismiss", () => {
   const html = render({ pending: true });
   assert.match(textOf(html), /Running update…/);
-  assert.match(textOf(html), /Updating…/);
-  assert.doesNotMatch(textOf(html), /Run update/);
+  assert.match(textOf(html), /Run update/);
   assert.match(html, /aria-busy="true"/);
   assert.match(html, /disabled=""/);
   assert.doesNotMatch(html, /Dismiss update notice/);

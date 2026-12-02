@@ -6,6 +6,7 @@ import type {
 } from "../../../../shared/types.js";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 
 const MANUAL_COMMAND = "npm i -g @theyashgupta/dispatch@latest";
 const NPX_COMMAND = "npx @theyashgupta/dispatch@latest";
@@ -127,7 +128,8 @@ export function UpdateBanner({
               aria-busy={pending}
               onClick={onRunUpdate}
             >
-              {pending ? "Updating…" : "Run update"}
+              {pending && <Spinner aria-hidden="true" />}
+              Run update
             </Button>
           )}
           {!pending && (

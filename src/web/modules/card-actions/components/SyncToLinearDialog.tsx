@@ -148,9 +148,11 @@ export function SyncToLinearDialog({
           size="md"
           className="px-4"
           disabled={!ready || !teamId || pending}
+          aria-busy={pending || undefined}
           onClick={onSync}
         >
-          {pending ? "Syncing…" : "Sync to Linear"}
+          {pending && <Spinner aria-hidden="true" />}
+          Sync to Linear
         </Button>
       </ModalActions>
     </CardActionDialog>

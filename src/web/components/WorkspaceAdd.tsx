@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { Field, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { FolderBrowserDialog } from "@/components/FolderBrowserDialog";
@@ -93,7 +94,8 @@ export function WorkspaceAdd({
           aria-busy={submitting}
           onClick={() => void submitAdd()}
         >
-          {submitting ? "Adding…" : "Add workspace"}
+          {submitting && <Spinner aria-hidden="true" />}
+          Add workspace
         </Button>
       </div>
 
