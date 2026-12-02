@@ -141,6 +141,7 @@ const html = `<!doctype html>
 <section class="lead">
   <p>Every "before" is a real capture of this branch in a seeded sandbox. Every "after" is static HTML on the real tokens. Each mockup page has a Dark and Light switch and a 1440 and 390 switch. Answer by id: accept, reject, or change, and name the option where there is one (option A is the recommended one). No app code changes before your answer.</p>
   <p><a href="audit.md">Audit</a> (verdicts for 56 surfaces, signs with locations, button census) · <a href="direction.md">Direction</a> · <a href="proposals.md">Proposals as text</a> (${count} ids)</p>
+  <p><b>Built:</b> <a href="pages/index.html">Before and after, every route and panel state</a> (real captures, both themes, both widths) · <a href="audit-2.md">Second audit</a> (no surface too dense) · <a href="baselines.md">Changed visual baselines</a></p>
 </section>
 <section>
   <h2>Direction</h2>
