@@ -25,3 +25,14 @@
 
 - `tests/visual/account-popover.spec.ts`: the collapsed usage counter is 32px square (the `icon-md` size of P-01, was 36px), and the expanded counter is 20px tall (the quiet status row of P-13, was 28px).
 - `tests/visual/visual.spec.ts`: the "Accounts and usage" heading inside Settings is level 2 (P-40 turns the second h1 into the section heading).
+
+## Fix round refresh (after Yash's review)
+
+The update after commits b31ff645 and be121da7 passed 125 of 125 and rewrote 42 of the 99 images above. The total against origin/main stays 99. Reasons:
+
+- `board-*`, `board-keyed-*`, `sidebar-boards-*`, `start-no-repository-*`, `account-popover-*`: group card headers at the ticket card height, the every-card source tile rule, "Session lost, 2 sessions" on lost cards (the board shows behind the dialog and popover shots).
+- `card-panel-*`: Resume back as the one primary, Clean up now secondary, one More item as a button, Start in a todo panel, Run Claude disabled while Claude works, the lamp showing a lost session, the section snap and hairline.
+- `dashboard-*`: the status line without "0 of n loops running".
+- `settings-accounts-*`: card titles below the section h2.
+- `command-centre-light-1440`, `centre-group-*-light-1440`, `centre-start-failed-light-1440`: the band column capped at 672px.
+- `gallery-*`, `setup-wizard-*-390`: components the gallery and the wizard render (card and panel parts, the pill count).
