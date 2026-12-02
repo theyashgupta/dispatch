@@ -1,47 +1,1480 @@
 <!doctype html>
 <html lang="en" data-theme="dark" data-w="1440">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Inbox: before and after, LOCAL-243</title>
-<link rel="stylesheet" href="../../../../src/web/styles/tokens.css">
-<link rel="stylesheet" href="shared.css">
-<link rel="stylesheet" href="inbox.css">
-<script src="shared.js"></script>
-</head>
-<body>
-<header class="review-bar">
-  <a class="home" href="../index.html">Taste pass</a>
-  <h1>Inbox</h1>
-  <div class="ids"><span class="pid">P-33</span><span class="pid">P-34</span><span class="pid">P-07</span></div>
-  <span class="spacer"></span>
-  <div class="switch" role="group" aria-label="Theme"><button data-set="theme=dark">Dark</button><button data-set="theme=light">Light</button></div>
-  <div class="switch" role="group" aria-label="Width"><button data-set="w=1440">1440</button><button data-set="w=390">390</button></div>
-</header>
-<main class="page">
-  <section class="w1440 scroll">
-    <div class="pair-head"><h2>Inbox toolbar and rows at 1440</h2><div class="ids"><span class="pid">P-33</span><span class="pid">P-07</span></div><p>P-07: every toolbar control is 32 px with one 13 px text size and one search pattern (leading 14 px icon, placeholder Search inbox without an ellipsis). P-33: Allow stays visible, Dismiss and Promote show on hover (frames below), the unread title is regular weight and the accent dot alone marks unread, and Dismissed (0) reads Dismissed. The 2 rows text and the selected first row are kept as before; P-14 covers the rows text. Content area only, right of the sidebar.</p></div>
-    <div class="pair stack">
-      <div class="side"><span class="side-label"><b>Before</b>, real capture, route-inbox, content area</span><div class="crop c1200 h260"><img data-shot="route-inbox" data-width="1440" alt=""></div></div>
-      <div class="side"><span class="side-label"><b>After</b>, P-33 option A at rest, P-07 toolbar</span><div class="frame f1200"><div class="pagehdr"><h3>Inbox · Local</h3><span class="n">2</span></div><div class="toolbar"><span class="ctl search"><svg class="i14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><input placeholder="Search inbox" aria-label="Search inbox"></span><span class="ctl sel w160"><span class="muted">All sources</span><svg class="i14 chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="ctl sel ">All time<svg class="i14 chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="ctl">Unread only</span><span class="ctl">Dismissed</span><span class="ctl sel ">No grouping<svg class="i14 chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="ctl fill">Mark all read</span><span class="grow"></span></div><div class="irow sel"><span class="media"><svg class="i src src-linear" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"/></svg><span class="dot p-medium" title="Medium priority"></span></span><div class="icontent"><div class="ititle"><span class="id">APP-140</span>Rate limit the public search endpoint</div><div class="idesc">Rate limit the public search endpoint. Acceptance: the change ships behind no flag and the existing tests stay green. Notes from the triage call are in the thread below.</div></div><span class="dot accent" title="Unread"></span><span class="proj">Delivery reliability</span><span class="age">1h ago</span><div class="acts"><span class="btn hov"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>Dismiss</span><span class="btn hov"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>Promote</span><span class="btn"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Allow</span><span class="btn icon" title="Row actions"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></span></div></div><div class="irow"><span class="media"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg></span><div class="icontent"><div class="ititle"><span class="id">LOCAL-7</span>Write the migration note for the v2 tokens</div><div class="idesc">Short note for the changelog. Link the token rename PR.</div></div><span class="dot accent" title="Unread"></span><span class="age">2h ago</span><div class="acts"><span class="btn hov"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>Dismiss</span><span class="btn hov"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>Promote</span><span class="btn"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Allow</span><span class="btn icon" title="Row actions"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></span></div></div></div></div>
-    </div>
-  </section>
-  <section class="w1440 scroll">
-    <div class="pair-head"><h2>Row actions, options A and B</h2><div class="ids"><span class="pid">P-33</span></div><p>P-33 A: Dismiss and Promote appear on hover (row 2 hovered in the first frame), so nothing is lost; the row menu keeps every action. P-33 B: Dismiss and Promote always visible as ghost buttons, Allow secondary. At 390 both options use the row menu (next section).</p></div>
-    <div class="options stack1">
-<div class="side"><span class="opt-label">P-33 A: hover state open on row 2 (Dismiss and Promote visible)</span><div class="frame f1200"><div class="irow sel"><span class="media"><svg class="i src src-linear" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"/></svg><span class="dot p-medium" title="Medium priority"></span></span><div class="icontent"><div class="ititle"><span class="id">APP-140</span>Rate limit the public search endpoint</div><div class="idesc">Rate limit the public search endpoint. Acceptance: the change ships behind no flag and the existing tests stay green. Notes from the triage call are in the thread below.</div></div><span class="dot accent" title="Unread"></span><span class="proj">Delivery reliability</span><span class="age">1h ago</span><div class="acts"><span class="btn hov"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>Dismiss</span><span class="btn hov"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>Promote</span><span class="btn"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Allow</span><span class="btn icon" title="Row actions"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></span></div></div><div class="irow hover"><span class="media"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg></span><div class="icontent"><div class="ititle"><span class="id">LOCAL-7</span>Write the migration note for the v2 tokens</div><div class="idesc">Short note for the changelog. Link the token rename PR.</div></div><span class="dot accent" title="Unread"></span><span class="age">2h ago</span><div class="acts"><span class="btn hov"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>Dismiss</span><span class="btn hov"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>Promote</span><span class="btn"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Allow</span><span class="btn icon" title="Row actions"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></span></div></div></div></div>
-<div class="side"><span class="opt-label">P-33 B: ghost Dismiss and Promote always visible, Allow secondary</span><div class="frame f1200"><div class="irow sel"><span class="media"><svg class="i src src-linear" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"/></svg><span class="dot p-medium" title="Medium priority"></span></span><div class="icontent"><div class="ititle"><span class="id">APP-140</span>Rate limit the public search endpoint</div><div class="idesc">Rate limit the public search endpoint. Acceptance: the change ships behind no flag and the existing tests stay green. Notes from the triage call are in the thread below.</div></div><span class="dot accent" title="Unread"></span><span class="proj">Delivery reliability</span><span class="age">1h ago</span><div class="acts"><span class="btn ghost"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>Dismiss</span><span class="btn ghost"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>Promote</span><span class="btn"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Allow</span><span class="btn icon" title="Row actions"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></span></div></div><div class="irow"><span class="media"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg></span><div class="icontent"><div class="ititle"><span class="id">LOCAL-7</span>Write the migration note for the v2 tokens</div><div class="idesc">Short note for the changelog. Link the token rename PR.</div></div><span class="dot accent" title="Unread"></span><span class="age">2h ago</span><div class="acts"><span class="btn ghost"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>Dismiss</span><span class="btn ghost"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>Promote</span><span class="btn"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Allow</span><span class="btn icon" title="Row actions"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></span></div></div></div></div>
-    </div>
-  </section>
-  <section class="w390">
-    <div class="pair-head"><h2>Inbox at 390</h2><div class="ids"><span class="pid">P-33</span><span class="pid">P-34</span></div><p>P-34: range, grouping and the Dismissed toggle move into one Filters popover, so the toolbar is two rows (search with Mark all read, then sources, Unread only and Filters) and the first item starts about 90 px higher; the second frame has the popover open. P-33: Allow stays as an icon button, Dismiss and Promote sit in the row menu (third frame, open on row 1); the title gets two lines instead of three. Header and top bar are as before; P-14 covers them. The Filters button text is a plain label with no count.</p></div>
-    <div class="options wide">
-<div class="side"><span class="opt-label">Before, real capture, route-inbox at 390</span><div class="crop c390 h480"><img data-shot="route-inbox" data-width="390" alt=""></div></div>
-<div class="side"><span class="opt-label">After, closed</span><div class="frame rel phone tall"><div class="topbar"><svg class="glyph" viewBox="0 0 120 86" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18 H40 C52 18 44 43 56 43"/><path d="M12 68 H40 C52 68 44 43 56 43"/><path d="M12 43 H96"/><path d="M82 30 L104 43 L82 56"/></svg><span class="t">Inbox · Local</span><span class="btn ghost icon"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg></span></div><div class="pagehdr"><h3>Inbox · Local</h3><span class="n">2</span></div><div class="toolbar tb2"><div class="tbr"><span class="ctl search"><svg class="i14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><input placeholder="Search inbox" aria-label="Search inbox"></span><span class="ctl fill">Mark all read</span></div><div class="tbr"><span class="ctl sel "><span class="muted">All sources</span><svg class="i14 chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="ctl">Unread only</span><span class="ctl"><svg class="i14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></svg>Filters</span></div></div><div class="irow"><span class="media"><svg class="i src src-linear" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"/></svg><span class="dot p-medium" title="Medium priority"></span></span><div class="icontent"><div class="ititle"><span class="id">APP-140</span>Rate limit the public search endpoint</div><div class="idesc">Rate limit the public search endpoint. Acceptance: the change ships behind no flag and the existing tests stay green. Notes from the triage call are in the thread below.</div></div><div class="tail"><span class="dot accent" title="Unread"></span><span class="age">1h ago</span><span class="btn icon" title="Allow"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span><span class="btn icon" title="Row actions"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></span></div></div><div class="irow"><span class="media"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg></span><div class="icontent"><div class="ititle"><span class="id">LOCAL-7</span>Write the migration note for the v2 tokens</div><div class="idesc">Short note for the changelog. Link the token rename PR.</div></div><div class="tail"><span class="dot accent" title="Unread"></span><span class="age">2h ago</span><span class="btn icon" title="Allow"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span><span class="btn icon" title="Row actions"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></span></div></div></div></div>
-<div class="side"><span class="opt-label">After, Filters popover open</span><div class="frame rel phone tall"><div class="topbar"><svg class="glyph" viewBox="0 0 120 86" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18 H40 C52 18 44 43 56 43"/><path d="M12 68 H40 C52 68 44 43 56 43"/><path d="M12 43 H96"/><path d="M82 30 L104 43 L82 56"/></svg><span class="t">Inbox · Local</span><span class="btn ghost icon"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg></span></div><div class="pagehdr"><h3>Inbox · Local</h3><span class="n">2</span></div><div class="toolbar tb2"><div class="tbr"><span class="ctl search"><svg class="i14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><input placeholder="Search inbox" aria-label="Search inbox"></span><span class="ctl fill">Mark all read</span></div><div class="tbr"><span class="ctl sel "><span class="muted">All sources</span><svg class="i14 chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="ctl">Unread only</span><span class="ctl"><svg class="i14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></svg>Filters</span></div></div><div class="irow"><span class="media"><svg class="i src src-linear" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"/></svg><span class="dot p-medium" title="Medium priority"></span></span><div class="icontent"><div class="ititle"><span class="id">APP-140</span>Rate limit the public search endpoint</div><div class="idesc">Rate limit the public search endpoint. Acceptance: the change ships behind no flag and the existing tests stay green. Notes from the triage call are in the thread below.</div></div><div class="tail"><span class="dot accent" title="Unread"></span><span class="age">1h ago</span><span class="btn icon" title="Allow"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span><span class="btn icon" title="Row actions"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></span></div></div><div class="irow"><span class="media"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg></span><div class="icontent"><div class="ititle"><span class="id">LOCAL-7</span>Write the migration note for the v2 tokens</div><div class="idesc">Short note for the changelog. Link the token rename PR.</div></div><div class="tail"><span class="dot accent" title="Unread"></span><span class="age">2h ago</span><span class="btn icon" title="Allow"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span><span class="btn icon" title="Row actions"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></span></div></div><div class="popover"><div class="fld">Time range<span class="ctl sel ">All time<svg class="i14 chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></div><div class="fld">Group by<span class="ctl sel ">No grouping<svg class="i14 chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></div><span class="ctl">Dismissed</span></div></div></div>
-<div class="side"><span class="opt-label">After, row menu open on row 1</span><div class="frame rel phone tall"><div class="topbar"><svg class="glyph" viewBox="0 0 120 86" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18 H40 C52 18 44 43 56 43"/><path d="M12 68 H40 C52 68 44 43 56 43"/><path d="M12 43 H96"/><path d="M82 30 L104 43 L82 56"/></svg><span class="t">Inbox · Local</span><span class="btn ghost icon"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg></span></div><div class="pagehdr"><h3>Inbox · Local</h3><span class="n">2</span></div><div class="toolbar tb2"><div class="tbr"><span class="ctl search"><svg class="i14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><input placeholder="Search inbox" aria-label="Search inbox"></span><span class="ctl fill">Mark all read</span></div><div class="tbr"><span class="ctl sel "><span class="muted">All sources</span><svg class="i14 chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="ctl">Unread only</span><span class="ctl"><svg class="i14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></svg>Filters</span></div></div><div class="irow"><span class="media"><svg class="i src src-linear" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"/></svg><span class="dot p-medium" title="Medium priority"></span></span><div class="icontent"><div class="ititle"><span class="id">APP-140</span>Rate limit the public search endpoint</div><div class="idesc">Rate limit the public search endpoint. Acceptance: the change ships behind no flag and the existing tests stay green. Notes from the triage call are in the thread below.</div></div><div class="tail"><span class="dot accent" title="Unread"></span><span class="age">1h ago</span><span class="btn icon" title="Allow"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span><span class="btn icon" title="Row actions"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></span></div></div><div class="irow"><span class="media"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg></span><div class="icontent"><div class="ititle"><span class="id">LOCAL-7</span>Write the migration note for the v2 tokens</div><div class="idesc">Short note for the changelog. Link the token rename PR.</div></div><div class="tail"><span class="dot accent" title="Unread"></span><span class="age">2h ago</span><span class="btn icon" title="Allow"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span><span class="btn icon" title="Row actions"><svg class="i12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></span></div></div><div class="menu m390" role="menu"><span class="mi hot"><svg class="i14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>Dismiss</span><span class="mi"><svg class="i14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>Promote</span><span class="mi"><svg class="i14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>Snooze</span><span class="mi"><svg class="i14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>Toggle read</span><span class="mi"><svg class="i14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>Copy link</span></div></div></div>
-    </div>
-  </section>
-</main>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Inbox: before and after, LOCAL-243</title>
+    <link rel="stylesheet" href="../../../../src/web/styles/tokens.css" />
+    <link rel="stylesheet" href="shared.css" />
+    <link rel="stylesheet" href="inbox.css" />
+    <script src="shared.js"></script>
+  </head>
+  <body>
+    <header class="review-bar">
+      <a class="home" href="../index.html">Taste pass</a>
+      <h1>Inbox</h1>
+      <div class="ids">
+        <span class="pid">P-33</span><span class="pid">P-34</span
+        ><span class="pid">P-07</span>
+      </div>
+      <span class="spacer"></span>
+      <div class="switch" role="group" aria-label="Theme">
+        <button data-set="theme=dark">Dark</button
+        ><button data-set="theme=light">Light</button>
+      </div>
+      <div class="switch" role="group" aria-label="Width">
+        <button data-set="w=1440">1440</button
+        ><button data-set="w=390">390</button>
+      </div>
+    </header>
+    <main class="page">
+      <section class="w1440 scroll">
+        <div class="pair-head">
+          <h2>Inbox toolbar and rows at 1440</h2>
+          <div class="ids">
+            <span class="pid">P-33</span><span class="pid">P-07</span>
+          </div>
+          <p>
+            P-07: every toolbar control is 32 px with one 13 px text size and
+            one search pattern (leading 14 px icon, placeholder Search inbox
+            without an ellipsis). P-33: Allow stays visible, Dismiss and Promote
+            show on hover (frames below), the unread title is regular weight and
+            the accent dot alone marks unread, and Dismissed (0) reads
+            Dismissed. The 2 rows text and the selected first row are kept as
+            before; P-14 covers the rows text. Content area only, right of the
+            sidebar.
+          </p>
+        </div>
+        <div class="pair stack">
+          <div class="side">
+            <span class="side-label"
+              ><b>Before</b>, real capture, route-inbox, content area</span
+            >
+            <div class="crop c1200 h260">
+              <img data-shot="route-inbox" data-width="1440" alt="" />
+            </div>
+          </div>
+          <div class="side">
+            <span class="side-label"
+              ><b>After</b>, P-33 option A at rest, P-07 toolbar</span
+            >
+            <div class="frame f1200">
+              <div class="pagehdr">
+                <h3>Inbox · Local</h3>
+                <span class="n">2</span>
+              </div>
+              <div class="toolbar">
+                <span class="ctl search"
+                  ><svg
+                    class="i14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m21 21-4.34-4.34" />
+                    <circle cx="11" cy="11" r="8" /></svg
+                  ><input
+                    placeholder="Search inbox"
+                    aria-label="Search inbox" /></span
+                ><span class="ctl sel w160"
+                  ><span class="muted">All sources</span
+                  ><svg
+                    class="i14 chev"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m6 9 6 6 6-6" /></svg></span
+                ><span class="ctl sel"
+                  >All time<svg
+                    class="i14 chev"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m6 9 6 6 6-6" /></svg></span
+                ><span class="ctl">Unread only</span
+                ><span class="ctl">Dismissed</span
+                ><span class="ctl sel"
+                  >No grouping<svg
+                    class="i14 chev"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m6 9 6 6 6-6" /></svg></span
+                ><span class="ctl fill">Mark all read</span
+                ><span class="grow"></span>
+              </div>
+              <div class="irow sel">
+                <span class="media"
+                  ><svg
+                    class="i src src-linear"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"
+                    /></svg
+                  ><span class="dot p-medium" title="Medium priority"></span
+                ></span>
+                <div class="icontent">
+                  <div class="ititle">
+                    <span class="id">APP-140</span>Rate limit the public search
+                    endpoint
+                  </div>
+                  <div class="idesc">
+                    Rate limit the public search endpoint. Acceptance: the
+                    change ships behind no flag and the existing tests stay
+                    green. Notes from the triage call are in the thread below.
+                  </div>
+                </div>
+                <span class="dot accent" title="Unread"></span
+                ><span class="proj">Delivery reliability</span
+                ><span class="age">1h ago</span>
+                <div class="acts">
+                  <span class="btn hov"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M18 6 6 18" />
+                      <path d="m6 6 12 12" /></svg
+                    >Dismiss</span
+                  ><span class="btn hov"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m5 12 7-7 7 7" />
+                      <path d="M12 19V5" /></svg
+                    >Promote</span
+                  ><span class="btn"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 6 9 17l-5-5" /></svg
+                    >Allow</span
+                  ><span class="btn icon" title="Row actions"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="1" />
+                      <circle cx="19" cy="12" r="1" />
+                      <circle cx="5" cy="12" r="1" /></svg
+                  ></span>
+                </div>
+              </div>
+              <div class="irow">
+                <span class="media"
+                  ><svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"
+                    />
+                    <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+                    <path d="M10 9H8" />
+                    <path d="M16 13H8" />
+                    <path d="M16 17H8" /></svg
+                ></span>
+                <div class="icontent">
+                  <div class="ititle">
+                    <span class="id">LOCAL-7</span>Write the migration note for
+                    the v2 tokens
+                  </div>
+                  <div class="idesc">
+                    Short note for the changelog. Link the token rename PR.
+                  </div>
+                </div>
+                <span class="dot accent" title="Unread"></span
+                ><span class="age">2h ago</span>
+                <div class="acts">
+                  <span class="btn hov"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M18 6 6 18" />
+                      <path d="m6 6 12 12" /></svg
+                    >Dismiss</span
+                  ><span class="btn hov"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m5 12 7-7 7 7" />
+                      <path d="M12 19V5" /></svg
+                    >Promote</span
+                  ><span class="btn"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 6 9 17l-5-5" /></svg
+                    >Allow</span
+                  ><span class="btn icon" title="Row actions"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="1" />
+                      <circle cx="19" cy="12" r="1" />
+                      <circle cx="5" cy="12" r="1" /></svg
+                  ></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="w1440 scroll">
+        <div class="pair-head">
+          <h2>Row actions, options A and B</h2>
+          <div class="ids"><span class="pid">P-33</span></div>
+          <p>
+            P-33 A: Dismiss and Promote appear on hover (row 2 hovered in the
+            first frame), so nothing is lost; the row menu keeps every action.
+            P-33 B: Dismiss and Promote always visible as ghost buttons, Allow
+            secondary. At 390 both options use the row menu (next section).
+          </p>
+        </div>
+        <div class="options stack1">
+          <div class="side">
+            <span class="opt-label"
+              >P-33 A: hover state open on row 2 (Dismiss and Promote
+              visible)</span
+            >
+            <div class="frame f1200">
+              <div class="irow sel">
+                <span class="media"
+                  ><svg
+                    class="i src src-linear"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"
+                    /></svg
+                  ><span class="dot p-medium" title="Medium priority"></span
+                ></span>
+                <div class="icontent">
+                  <div class="ititle">
+                    <span class="id">APP-140</span>Rate limit the public search
+                    endpoint
+                  </div>
+                  <div class="idesc">
+                    Rate limit the public search endpoint. Acceptance: the
+                    change ships behind no flag and the existing tests stay
+                    green. Notes from the triage call are in the thread below.
+                  </div>
+                </div>
+                <span class="dot accent" title="Unread"></span
+                ><span class="proj">Delivery reliability</span
+                ><span class="age">1h ago</span>
+                <div class="acts">
+                  <span class="btn hov"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M18 6 6 18" />
+                      <path d="m6 6 12 12" /></svg
+                    >Dismiss</span
+                  ><span class="btn hov"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m5 12 7-7 7 7" />
+                      <path d="M12 19V5" /></svg
+                    >Promote</span
+                  ><span class="btn"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 6 9 17l-5-5" /></svg
+                    >Allow</span
+                  ><span class="btn icon" title="Row actions"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="1" />
+                      <circle cx="19" cy="12" r="1" />
+                      <circle cx="5" cy="12" r="1" /></svg
+                  ></span>
+                </div>
+              </div>
+              <div class="irow hover">
+                <span class="media"
+                  ><svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"
+                    />
+                    <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+                    <path d="M10 9H8" />
+                    <path d="M16 13H8" />
+                    <path d="M16 17H8" /></svg
+                ></span>
+                <div class="icontent">
+                  <div class="ititle">
+                    <span class="id">LOCAL-7</span>Write the migration note for
+                    the v2 tokens
+                  </div>
+                  <div class="idesc">
+                    Short note for the changelog. Link the token rename PR.
+                  </div>
+                </div>
+                <span class="dot accent" title="Unread"></span
+                ><span class="age">2h ago</span>
+                <div class="acts">
+                  <span class="btn hov"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M18 6 6 18" />
+                      <path d="m6 6 12 12" /></svg
+                    >Dismiss</span
+                  ><span class="btn hov"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m5 12 7-7 7 7" />
+                      <path d="M12 19V5" /></svg
+                    >Promote</span
+                  ><span class="btn"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 6 9 17l-5-5" /></svg
+                    >Allow</span
+                  ><span class="btn icon" title="Row actions"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="1" />
+                      <circle cx="19" cy="12" r="1" />
+                      <circle cx="5" cy="12" r="1" /></svg
+                  ></span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="side">
+            <span class="opt-label"
+              >P-33 B: ghost Dismiss and Promote always visible, Allow
+              secondary</span
+            >
+            <div class="frame f1200">
+              <div class="irow sel">
+                <span class="media"
+                  ><svg
+                    class="i src src-linear"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"
+                    /></svg
+                  ><span class="dot p-medium" title="Medium priority"></span
+                ></span>
+                <div class="icontent">
+                  <div class="ititle">
+                    <span class="id">APP-140</span>Rate limit the public search
+                    endpoint
+                  </div>
+                  <div class="idesc">
+                    Rate limit the public search endpoint. Acceptance: the
+                    change ships behind no flag and the existing tests stay
+                    green. Notes from the triage call are in the thread below.
+                  </div>
+                </div>
+                <span class="dot accent" title="Unread"></span
+                ><span class="proj">Delivery reliability</span
+                ><span class="age">1h ago</span>
+                <div class="acts">
+                  <span class="btn ghost"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M18 6 6 18" />
+                      <path d="m6 6 12 12" /></svg
+                    >Dismiss</span
+                  ><span class="btn ghost"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m5 12 7-7 7 7" />
+                      <path d="M12 19V5" /></svg
+                    >Promote</span
+                  ><span class="btn"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 6 9 17l-5-5" /></svg
+                    >Allow</span
+                  ><span class="btn icon" title="Row actions"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="1" />
+                      <circle cx="19" cy="12" r="1" />
+                      <circle cx="5" cy="12" r="1" /></svg
+                  ></span>
+                </div>
+              </div>
+              <div class="irow">
+                <span class="media"
+                  ><svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"
+                    />
+                    <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+                    <path d="M10 9H8" />
+                    <path d="M16 13H8" />
+                    <path d="M16 17H8" /></svg
+                ></span>
+                <div class="icontent">
+                  <div class="ititle">
+                    <span class="id">LOCAL-7</span>Write the migration note for
+                    the v2 tokens
+                  </div>
+                  <div class="idesc">
+                    Short note for the changelog. Link the token rename PR.
+                  </div>
+                </div>
+                <span class="dot accent" title="Unread"></span
+                ><span class="age">2h ago</span>
+                <div class="acts">
+                  <span class="btn ghost"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M18 6 6 18" />
+                      <path d="m6 6 12 12" /></svg
+                    >Dismiss</span
+                  ><span class="btn ghost"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m5 12 7-7 7 7" />
+                      <path d="M12 19V5" /></svg
+                    >Promote</span
+                  ><span class="btn"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 6 9 17l-5-5" /></svg
+                    >Allow</span
+                  ><span class="btn icon" title="Row actions"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="1" />
+                      <circle cx="19" cy="12" r="1" />
+                      <circle cx="5" cy="12" r="1" /></svg
+                  ></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="w390">
+        <div class="pair-head">
+          <h2>Inbox at 390</h2>
+          <div class="ids">
+            <span class="pid">P-33</span><span class="pid">P-34</span>
+          </div>
+          <p>
+            P-34: range, grouping and the Dismissed toggle move into one Filters
+            popover, so the toolbar is two rows (search with Mark all read, then
+            sources, Unread only and Filters) and the first item starts about 90
+            px higher; the second frame has the popover open. P-33: Allow stays
+            as an icon button, Dismiss and Promote sit in the row menu (third
+            frame, open on row 1); the title gets two lines instead of three.
+            Header and top bar are as before; P-14 covers them. The Filters
+            button text is a plain label with no count.
+          </p>
+        </div>
+        <div class="options wide">
+          <div class="side">
+            <span class="opt-label"
+              >Before, real capture, route-inbox at 390</span
+            >
+            <div class="crop c390 h480">
+              <img data-shot="route-inbox" data-width="390" alt="" />
+            </div>
+          </div>
+          <div class="side">
+            <span class="opt-label">After, closed</span>
+            <div class="frame rel phone tall">
+              <div class="topbar">
+                <svg
+                  class="glyph"
+                  viewBox="0 0 120 86"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 18 H40 C52 18 44 43 56 43" />
+                  <path d="M12 68 H40 C52 68 44 43 56 43" />
+                  <path d="M12 43 H96" />
+                  <path d="M82 30 L104 43 L82 56" /></svg
+                ><span class="t">Inbox · Local</span
+                ><span class="btn ghost icon"
+                  ><svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 5h16" />
+                    <path d="M4 12h16" />
+                    <path d="M4 19h16" /></svg
+                ></span>
+              </div>
+              <div class="pagehdr">
+                <h3>Inbox · Local</h3>
+                <span class="n">2</span>
+              </div>
+              <div class="toolbar tb2">
+                <div class="tbr">
+                  <span class="ctl search"
+                    ><svg
+                      class="i14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m21 21-4.34-4.34" />
+                      <circle cx="11" cy="11" r="8" /></svg
+                    ><input
+                      placeholder="Search inbox"
+                      aria-label="Search inbox" /></span
+                  ><span class="ctl fill">Mark all read</span>
+                </div>
+                <div class="tbr">
+                  <span class="ctl sel"
+                    ><span class="muted">All sources</span
+                    ><svg
+                      class="i14 chev"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" /></svg></span
+                  ><span class="ctl">Unread only</span
+                  ><span class="ctl"
+                    ><svg
+                      class="i14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M10 5H3" />
+                      <path d="M12 19H3" />
+                      <path d="M14 3v4" />
+                      <path d="M16 17v4" />
+                      <path d="M21 12h-9" />
+                      <path d="M21 19h-5" />
+                      <path d="M21 5h-7" />
+                      <path d="M8 10v4" />
+                      <path d="M8 12H3" /></svg
+                    >Filters</span
+                  >
+                </div>
+              </div>
+              <div class="irow">
+                <span class="media"
+                  ><svg
+                    class="i src src-linear"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"
+                    /></svg
+                  ><span class="dot p-medium" title="Medium priority"></span
+                ></span>
+                <div class="icontent">
+                  <div class="ititle">
+                    <span class="id">APP-140</span>Rate limit the public search
+                    endpoint
+                  </div>
+                  <div class="idesc">
+                    Rate limit the public search endpoint. Acceptance: the
+                    change ships behind no flag and the existing tests stay
+                    green. Notes from the triage call are in the thread below.
+                  </div>
+                </div>
+                <div class="tail">
+                  <span class="dot accent" title="Unread"></span
+                  ><span class="age">1h ago</span
+                  ><span class="btn icon" title="Allow"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 6 9 17l-5-5" /></svg></span
+                  ><span class="btn icon" title="Row actions"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="1" />
+                      <circle cx="19" cy="12" r="1" />
+                      <circle cx="5" cy="12" r="1" /></svg
+                  ></span>
+                </div>
+              </div>
+              <div class="irow">
+                <span class="media"
+                  ><svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"
+                    />
+                    <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+                    <path d="M10 9H8" />
+                    <path d="M16 13H8" />
+                    <path d="M16 17H8" /></svg
+                ></span>
+                <div class="icontent">
+                  <div class="ititle">
+                    <span class="id">LOCAL-7</span>Write the migration note for
+                    the v2 tokens
+                  </div>
+                  <div class="idesc">
+                    Short note for the changelog. Link the token rename PR.
+                  </div>
+                </div>
+                <div class="tail">
+                  <span class="dot accent" title="Unread"></span
+                  ><span class="age">2h ago</span
+                  ><span class="btn icon" title="Allow"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 6 9 17l-5-5" /></svg></span
+                  ><span class="btn icon" title="Row actions"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="1" />
+                      <circle cx="19" cy="12" r="1" />
+                      <circle cx="5" cy="12" r="1" /></svg
+                  ></span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="side">
+            <span class="opt-label">After, Filters popover open</span>
+            <div class="frame rel phone tall">
+              <div class="topbar">
+                <svg
+                  class="glyph"
+                  viewBox="0 0 120 86"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 18 H40 C52 18 44 43 56 43" />
+                  <path d="M12 68 H40 C52 68 44 43 56 43" />
+                  <path d="M12 43 H96" />
+                  <path d="M82 30 L104 43 L82 56" /></svg
+                ><span class="t">Inbox · Local</span
+                ><span class="btn ghost icon"
+                  ><svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 5h16" />
+                    <path d="M4 12h16" />
+                    <path d="M4 19h16" /></svg
+                ></span>
+              </div>
+              <div class="pagehdr">
+                <h3>Inbox · Local</h3>
+                <span class="n">2</span>
+              </div>
+              <div class="toolbar tb2">
+                <div class="tbr">
+                  <span class="ctl search"
+                    ><svg
+                      class="i14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m21 21-4.34-4.34" />
+                      <circle cx="11" cy="11" r="8" /></svg
+                    ><input
+                      placeholder="Search inbox"
+                      aria-label="Search inbox" /></span
+                  ><span class="ctl fill">Mark all read</span>
+                </div>
+                <div class="tbr">
+                  <span class="ctl sel"
+                    ><span class="muted">All sources</span
+                    ><svg
+                      class="i14 chev"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" /></svg></span
+                  ><span class="ctl">Unread only</span
+                  ><span class="ctl"
+                    ><svg
+                      class="i14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M10 5H3" />
+                      <path d="M12 19H3" />
+                      <path d="M14 3v4" />
+                      <path d="M16 17v4" />
+                      <path d="M21 12h-9" />
+                      <path d="M21 19h-5" />
+                      <path d="M21 5h-7" />
+                      <path d="M8 10v4" />
+                      <path d="M8 12H3" /></svg
+                    >Filters</span
+                  >
+                </div>
+              </div>
+              <div class="irow">
+                <span class="media"
+                  ><svg
+                    class="i src src-linear"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"
+                    /></svg
+                  ><span class="dot p-medium" title="Medium priority"></span
+                ></span>
+                <div class="icontent">
+                  <div class="ititle">
+                    <span class="id">APP-140</span>Rate limit the public search
+                    endpoint
+                  </div>
+                  <div class="idesc">
+                    Rate limit the public search endpoint. Acceptance: the
+                    change ships behind no flag and the existing tests stay
+                    green. Notes from the triage call are in the thread below.
+                  </div>
+                </div>
+                <div class="tail">
+                  <span class="dot accent" title="Unread"></span
+                  ><span class="age">1h ago</span
+                  ><span class="btn icon" title="Allow"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 6 9 17l-5-5" /></svg></span
+                  ><span class="btn icon" title="Row actions"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="1" />
+                      <circle cx="19" cy="12" r="1" />
+                      <circle cx="5" cy="12" r="1" /></svg
+                  ></span>
+                </div>
+              </div>
+              <div class="irow">
+                <span class="media"
+                  ><svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"
+                    />
+                    <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+                    <path d="M10 9H8" />
+                    <path d="M16 13H8" />
+                    <path d="M16 17H8" /></svg
+                ></span>
+                <div class="icontent">
+                  <div class="ititle">
+                    <span class="id">LOCAL-7</span>Write the migration note for
+                    the v2 tokens
+                  </div>
+                  <div class="idesc">
+                    Short note for the changelog. Link the token rename PR.
+                  </div>
+                </div>
+                <div class="tail">
+                  <span class="dot accent" title="Unread"></span
+                  ><span class="age">2h ago</span
+                  ><span class="btn icon" title="Allow"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 6 9 17l-5-5" /></svg></span
+                  ><span class="btn icon" title="Row actions"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="1" />
+                      <circle cx="19" cy="12" r="1" />
+                      <circle cx="5" cy="12" r="1" /></svg
+                  ></span>
+                </div>
+              </div>
+              <div class="popover">
+                <div class="fld">
+                  Time range<span class="ctl sel"
+                    >All time<svg
+                      class="i14 chev"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" /></svg
+                  ></span>
+                </div>
+                <div class="fld">
+                  Group by<span class="ctl sel"
+                    >No grouping<svg
+                      class="i14 chev"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" /></svg
+                  ></span>
+                </div>
+                <span class="ctl">Dismissed</span>
+              </div>
+            </div>
+          </div>
+          <div class="side">
+            <span class="opt-label">After, row menu open on row 1</span>
+            <div class="frame rel phone tall">
+              <div class="topbar">
+                <svg
+                  class="glyph"
+                  viewBox="0 0 120 86"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 18 H40 C52 18 44 43 56 43" />
+                  <path d="M12 68 H40 C52 68 44 43 56 43" />
+                  <path d="M12 43 H96" />
+                  <path d="M82 30 L104 43 L82 56" /></svg
+                ><span class="t">Inbox · Local</span
+                ><span class="btn ghost icon"
+                  ><svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 5h16" />
+                    <path d="M4 12h16" />
+                    <path d="M4 19h16" /></svg
+                ></span>
+              </div>
+              <div class="pagehdr">
+                <h3>Inbox · Local</h3>
+                <span class="n">2</span>
+              </div>
+              <div class="toolbar tb2">
+                <div class="tbr">
+                  <span class="ctl search"
+                    ><svg
+                      class="i14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m21 21-4.34-4.34" />
+                      <circle cx="11" cy="11" r="8" /></svg
+                    ><input
+                      placeholder="Search inbox"
+                      aria-label="Search inbox" /></span
+                  ><span class="ctl fill">Mark all read</span>
+                </div>
+                <div class="tbr">
+                  <span class="ctl sel"
+                    ><span class="muted">All sources</span
+                    ><svg
+                      class="i14 chev"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" /></svg></span
+                  ><span class="ctl">Unread only</span
+                  ><span class="ctl"
+                    ><svg
+                      class="i14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M10 5H3" />
+                      <path d="M12 19H3" />
+                      <path d="M14 3v4" />
+                      <path d="M16 17v4" />
+                      <path d="M21 12h-9" />
+                      <path d="M21 19h-5" />
+                      <path d="M21 5h-7" />
+                      <path d="M8 10v4" />
+                      <path d="M8 12H3" /></svg
+                    >Filters</span
+                  >
+                </div>
+              </div>
+              <div class="irow">
+                <span class="media"
+                  ><svg
+                    class="i src src-linear"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"
+                    /></svg
+                  ><span class="dot p-medium" title="Medium priority"></span
+                ></span>
+                <div class="icontent">
+                  <div class="ititle">
+                    <span class="id">APP-140</span>Rate limit the public search
+                    endpoint
+                  </div>
+                  <div class="idesc">
+                    Rate limit the public search endpoint. Acceptance: the
+                    change ships behind no flag and the existing tests stay
+                    green. Notes from the triage call are in the thread below.
+                  </div>
+                </div>
+                <div class="tail">
+                  <span class="dot accent" title="Unread"></span
+                  ><span class="age">1h ago</span
+                  ><span class="btn icon" title="Allow"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 6 9 17l-5-5" /></svg></span
+                  ><span class="btn icon" title="Row actions"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="1" />
+                      <circle cx="19" cy="12" r="1" />
+                      <circle cx="5" cy="12" r="1" /></svg
+                  ></span>
+                </div>
+              </div>
+              <div class="irow">
+                <span class="media"
+                  ><svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"
+                    />
+                    <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+                    <path d="M10 9H8" />
+                    <path d="M16 13H8" />
+                    <path d="M16 17H8" /></svg
+                ></span>
+                <div class="icontent">
+                  <div class="ititle">
+                    <span class="id">LOCAL-7</span>Write the migration note for
+                    the v2 tokens
+                  </div>
+                  <div class="idesc">
+                    Short note for the changelog. Link the token rename PR.
+                  </div>
+                </div>
+                <div class="tail">
+                  <span class="dot accent" title="Unread"></span
+                  ><span class="age">2h ago</span
+                  ><span class="btn icon" title="Allow"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 6 9 17l-5-5" /></svg></span
+                  ><span class="btn icon" title="Row actions"
+                    ><svg
+                      class="i12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="1" />
+                      <circle cx="19" cy="12" r="1" />
+                      <circle cx="5" cy="12" r="1" /></svg
+                  ></span>
+                </div>
+              </div>
+              <div class="menu m390" role="menu">
+                <span class="mi hot"
+                  ><svg
+                    class="i14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" /></svg
+                  >Dismiss</span
+                ><span class="mi"
+                  ><svg
+                    class="i14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m5 12 7-7 7 7" />
+                    <path d="M12 19V5" /></svg
+                  >Promote</span
+                ><span class="mi"
+                  ><svg
+                    class="i14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M12 6v6l4 2" /></svg
+                  >Snooze</span
+                ><span class="mi"
+                  ><svg
+                    class="i14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"
+                    />
+                    <circle cx="12" cy="12" r="3" /></svg
+                  >Toggle read</span
+                ><span class="mi"
+                  ><svg
+                    class="i14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"
+                    />
+                    <path
+                      d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"
+                    /></svg
+                  >Copy link</span
+                >
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
 </html>

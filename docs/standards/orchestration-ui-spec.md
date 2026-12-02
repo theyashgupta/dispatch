@@ -647,3 +647,17 @@ This entry changes the entry point of Screen 6. It replaces the "Entry point" li
 - **Sidebar row.** In the expanded sidebar, one row shows directly under the selected board on every page. When the board has an orchestrator, the row reads "Orchestrator" with a state glyph and the needs-you count. The glyph shows "Running", "Starting", "Stopping" or "Stopped" to a screen reader. With no orchestrator, the row reads "Add orchestrator" in the muted tone. Both rows open Screen 6 of the selected board.
 - **Collapsed sidebar.** An Orchestrator icon follows the Boards icon. Its label is "Orchestrator" or "Add orchestrator". It opens Screen 6.
 - **Command palette.** "Open orchestrator" opens Screen 6 of the selected board. "Start orchestrator" shows only when the main orchestrator has no record or is stopped, and the board supervisor is on. It adds the main orchestrator when the board has none, starts it, shows "Orchestrator started." and opens Screen 6. A refusal shows its reason and keeps the page.
+
+### 2026-12-02 (LOCAL-243)
+
+This entry changes the look of Screen 4 and Screen 6. It changes no data, action, state or route.
+
+- **Labels.** The band headings of Screen 6 and the section labels of Screen 4 are sentence case at the medium weight in the muted text colour. They replace the "uppercase eyebrow heading" of Screen 6 and the upper case labels of the LOCAL-106 entry.
+- **Screen 6, header.** Start and Settings sit on the header line. The supervisor reason ("Turn on the supervisor in Policy to start an orchestrator.") is one muted line under the header, still named by the Start button's `aria-describedby`.
+- **Screen 6, bands.** The Needs you and Done bands have no tint. The band heading and the session lamp on each tile carry the state.
+- **Screen 6, inline reply.** Each Needs you tile shows a "Reply" button that opens the inline reply in place. It starts open when a draft exists. The character count shows only above the limit, with the over-limit message.
+- **Screen 6, terminal pane.** The pane starts closed whenever the orchestrator terminal is not ready, at every width, so the canvas empty state is the one empty state.
+- **Screen 4, status.** The board name eyebrow, the "<n> of <cap> loops running" badge on Progress per group and the count chips that read 0 are removed.
+- **Screen 4, milestone track.** The current node keeps the accent ring and "Phase n of m"; the "You are here" pill is removed.
+- **Screen 4, Left on this board.** The section shows the count of open cards as text ("13 open", or "Nothing open."). The pills are removed; the tiles of Section 3 list the same cards.
+- **Screen 4, tiles.** The Stuck, Needs input and Needs your call fills (red hatch, amber tint, red tint) are removed. A tile shows its state with the glyph and the state pill only, so the colour-free reading rule holds unchanged.
