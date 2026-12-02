@@ -313,3 +313,31 @@ No overflow, no title truncation and no layout break was found at 390 or 1440 on
 - P-08: the Flow speed control stays a set of separate toggles.
 - The Details reference column keeps its 40 percent cap over a live terminal, so a long column scrolls (unchanged behaviour).
 - The out of scope defects of audit.md stay for their own tickets.
+
+## Fix round after Yash's review (commits b31ff645, be121da7)
+
+Delegate findings:
+- A1: on a done card with a lost session, Resume is the one primary in the session row and Clean up now is secondary (it deletes the workspace, so it carries no accent).
+- A2: a More menu with one item shows that action as a labelled button in the actions row (`moreMenuItems` in `modules/detail/domain/panel-actions.ts`, tested). Reset alone reads as danger text with the Eraser glyph. Unwind alone stays a menu, because it asks for a destination (To Do or Inbox) in a submenu.
+
+Regressions 5 to 13:
+- 5: the capped reference column snaps to section starts (`snap-y snap-proximity`, `snap-start` on each section) and ends on a hairline with the scrollbar shown. Proximity snapping can still stop with a control cut at the bottom edge while the user scrolls; at rest the column opens on a section start.
+- 6: the empty Activity row has no chevron (fixed in 0442ea66, verified in the code).
+- 7: Resume and Restart sit at the right edge of the session row (`ml-auto`).
+- 8: a lost card with two or more sessions reads "Session lost, 2 sessions".
+- 9: the source tile hides only when every card on the board shares the source (`commonSource`, tested with a mixed board).
+- 10: the 390 column pills show the plain count of the column header.
+- 11: the group card header row is the height of a ticket card header row (18px chevron button).
+- 12: the card titles in Settings, Accounts and usage (and the two sibling sections with the same inversion) sit below the section h2.
+- 13: the command centre band column is capped at 672px.
+
+Proposals not fully applied before:
+- P-04: Start another session keeps its label and shows the spinner while a start runs.
+- P-43: the dashboard status line shows "n of m loops running" only while a loop runs.
+- P-08: the Flow speed control uses the joined segmented look.
+
+Behaviour defects, fixed in this card at Yash's request, each with a node:test:
+- The session lamp and the lost block read one predicate (`isActiveSessionLost`), so a lost session shows "lost" in the lamp.
+- A todo panel shows Start (`showStartButton`), disabled while a start is in flight.
+- The start error block in the panel has Retry, the same call as the board card (`showStartRetry`).
+- Run Claude is disabled with "Claude is working in this session" while the session works (`runClaudeBlockedTitle`); Start another session keeps its own check (`startAnotherBlockedTitle`).
