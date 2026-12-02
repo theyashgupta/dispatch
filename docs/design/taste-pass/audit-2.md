@@ -341,3 +341,92 @@ Behaviour defects, fixed in this card at Yash's request, each with a node:test:
 - A todo panel shows Start (`showStartButton`), disabled while a start is in flight.
 - The start error block in the panel has Retry, the same call as the board card (`showStartRetry`).
 - Run Claude is disabled with "Claude is working in this session" while the session works (`runClaudeBlockedTitle`); Start another session keeps its own check (`startAnotherBlockedTitle`).
+
+## Re-audit after the fix round
+
+Evidence: the after shots recaptured from HEAD 7be1e794, dark 1440 and light 390 first. Code was read for the states with no capture: the More menu with one item, Start in a todo panel, Retry in the start error panel, Run Claude while Claude works, and Start another session while a start runs.
+
+### Fix round checks
+
+| Claim | Result | Evidence |
+|-|-|-|
+| A1: done and lost panel, Resume is the one primary, Clean up now is secondary | PASS | `panel-APP-104.dark-1440`, `panel-APP-104.light-390` |
+| A2: a More menu with one item shows a labelled button | PASS | "Reset" alone as danger text on `panel-APP-104`, `panel-APP-116`, `panel-APP-118`. "Move to Inbox" alone on `panel-APP-131`, `panel-APP-132`. Code: `PanelMoreMenu.tsx`, `moreMenuItems` in `panel-actions.ts` |
+| 5: the capped reference column snaps to section starts and ends on a hairline | PASS, with new regression N3 | `panel-APP-118-details.dark-1440`: the cut falls between "Assign to me" and the composer, on a hairline. No control is cut in half. The scrollbar does not show in the captures |
+| 6: the empty Activity row has no chevron | PASS | "Activity none" on `panel-APP-131.dark-1440` |
+| 7: Resume and Restart sit at the right edge of the session row | PASS, with new regression N2 | `panel-APP-104.dark-1440`, `panel-GROUP-22-orc.dark-1440`, `panel-GROUP-21-orc.dark-1440` |
+| Run Claude is disabled while Claude works | PASS | `panel-APP-118.dark-1440` shows the muted Run Claude. Code: `RunClaudeButton.tsx:12-19`, `runClaudeBlockedTitle` in `pause-copy.ts:63` |
+| P-04: Start another session keeps its label and shows a spinner while a start runs | PASS (code only) | `StartAnotherSessionButton.tsx:33-38` |
+| Todo panel shows Start as the one primary | PASS | `panel-APP-131.dark-1440`, `panel-APP-131.light-390`, `panel-APP-132.dark-1440`. Start is disabled while a start runs (`PanelHeader.tsx:272`) |
+| Start error panel has Retry | PASS, with new regression N1 | `panel-APP-133.dark-1440`, `panel-APP-133.light-390`. The plain cause line also shows (regression 3 stays fixed) |
+| The lamp says lost above the Session lost block | PASS | "terminal · lost" on `panel-GROUP-22-orc.dark-1440` and `panel-GROUP-21-orc.dark-1440` |
+| 9: source tiles hide only when every card shares one source | PASS | `route-board-local.dark-1440`: the board mixes Linear, review and group cards, and every Linear card keeps its tile. Code: `card-marks.ts:36-44` |
+| 8: a lost card with two or more sessions reads "Session lost, 2 sessions" | PASS (code only) | Every lost card in the seed has one session, so `route-board-local.dark-1440` shows "Session lost" on APP-115 and APP-116, which is correct. Code: `CardView.tsx:139-142` |
+| 11: the group card header is the height of a ticket card header | PASS | `route-board-local.dark-1440`: GROUP-1 and APP-131 have the same identifier to title offset. Same on the Orchestrated board (`panel-GROUP-22-orc.dark-1440`) |
+| 10: the 390 column pills show plain counts | PASS | `route-board-local.light-390` |
+| 12: card titles sit below the section h2 | PASS | `route-settings-accounts.dark-1440`: "Usage thresholds" is smaller than the "Accounts and usage" h2. `route-accounts.dark-1440`: the section headings sit below the page title |
+| P-43: no "0 of n loops running" when no loop runs | PASS | `route-board-orc-dashboard.dark-1440`: the meta line has no loop count |
+| 13: the command centre band column is capped and the tiles do not stretch | PASS | `route-board-orc-orchestrator.dark-1440`: the column is about 672 px wide |
+| P-08: the Flow speed control is joined | PASS | `route-flow.dark-1440` |
+
+All 18 claims pass. Three of them bring a new regression.
+
+### New regressions
+
+1. **N1. Two start actions on the start error panel.** The header shows the primary Start, and the error block shows Retry. Both start the card. `showStartButton` checks only the column, so it does not see the start error. The fix is to hide Start when `startError` is set, because Retry already covers it.
+   - Shots: `panel-APP-133.dark-1440`, `panel-APP-133.light-390`.
+   - Code: `src/web/modules/detail/domain/panel-actions.ts:23`, `src/web/modules/detail/components/PanelHeader.tsx:268`.
+2. **N2. The "+" button floats in the middle of the session row.** The children slot and the resume controls each have `ml-auto`, so the free space splits between them. "+" sits halfway between the lamp and Resume. The fix is to remove `ml-auto` from one of the two, so "+" sits next to Resume.
+   - Shots: `panel-APP-116.dark-1440`, `panel-APP-115.light-390`.
+   - Code: `src/web/modules/detail/components/SessionFlowRow.tsx:49`, `src/web/modules/detail/components/SessionLostSection.tsx:37`.
+3. **N3. The snap removes the top inset of the capped reference column.** `snap-start` on the first section scrolls the column past its 24 px top padding, because the column has no scroll padding. "Pull requests" then sits about 6 px below the session row hairline. At 390, the column also ends on the "Linear" heading with no content under it. The fix is a top scroll padding equal to the space-xl inset.
+   - Shots: `panel-APP-118-details.dark-1440`, `panel-APP-118-details.light-390`.
+   - Code: `src/web/modules/detail/components/PanelFrame.tsx:161`, `src/web/styles/tokens.css:323`.
+
+Signs that are not regressions:
+- On a started card where Reset is the only More item, Reset is now a visible red text button in the actions row (`panel-APP-116`, `panel-APP-118`). This follows the A2 decision. It is ghost, not filled, so it does not compete with the primary.
+- On APP-132, Start is the primary although APP-131 blocks the card. The server accepts a manual start of a blocked card, so this is not a defect.
+- The board cards GROUP-21 and GROUP-22 show no lost mark, but their panels say lost. The card reads `sessionLost`, and the panel reads `isActiveSessionLost`. The disagreement is older than this pass, but the panel lamp now makes it more visible.
+
+### Updated verdicts
+
+| # | Surface | After audit 2 | After the fix round | Note |
+|-|-|-|-|-|
+| A1 | Panel header and actions | good | good | One primary on done panels. Sign: N1 |
+| A2 | Account row | good (code only) | good (code only) | No change |
+| A3 | Session flow row and switcher | good | good | Resume and Restart right aligned, lamp agrees with the lost block. Sign: N2 |
+| A4 | Terminal region frame | good | good | No change |
+| A5 | Reference column overall | good | good | No control is cut at rest. Sign: N3 |
+| A6 | ReferenceBlocks | good | good | Retry and the plain cause are in the start error block |
+| A7 | PrList | good | good | No change |
+| A8 | ReviewPrBlock | good | good | No change |
+| A9 | BlockedByField | good | good | No change |
+| A10 | OrchestratorField | good (code only) | good (code only) | No change |
+| A11 | LinearSection | good | good | No change |
+| A12 | CardTimeline | good | good | The dead chevron is gone |
+| A13 | SessionLostSection and ResumeTargetLine | good | good | Resume is the one primary |
+| A14 | PanelNotice and notes | good (code only) | good (code only) | No change |
+| A15 | Panel at 390 px | good | good | `panel-APP-104.light-390`, `panel-APP-131.light-390` |
+| B1 | Ticket card | dense | dense | The session count names itself. Signs left: the APP-115 header wrap, three dots on APP-119, the green PR chip with failing checks |
+| B2 | Card with start error | good | good | No change |
+| B3 | Lost session card | good | good | The session count shows from two sessions |
+| B4 | Review card | good | good | The review tile now shows on the mixed board, as it should |
+| B5 | Group card | good | good | The header height matches a ticket card |
+| B6 | Group member row | good | good | No change |
+| B7 | Column header | good | good | No change |
+| B8 | Column body and empty column | good | good | No change |
+| B9 | Card on hover | good | good | No change |
+| B10 | Board at 390 px (carousel) | good | good | Plain pill counts |
+| B11 | Badge family | dense | dense | The primitive signs stay: the triple encoded Linear chip, Badge lookalikes |
+| E3 | Accounts and usage | dense | dense | The heading rank is fixed. Signs left: a two-line hint under every field, a "Pin to account" switch on every session row, the chain row repeats the account card |
+| E8 | Flow | good | good | The speed control is joined. Signs left: stripes on sources that are off, zero counts in red and amber |
+| E12 | Dashboard | dense | dense | The zero loop line is gone. Signs left: bordered figure badges, a dot and an icon on state chips, the phase shown twice |
+| E13 | Orchestrator command centre | dense | dense | The tiles no longer stretch. Signs left: "needs input" next to "Needs your answer", three ruled bands per tile, the disabled Start as a pale accent block |
+
+No surface is too dense. No verdict changed, so the totals stay at 46 good, 10 dense, 0 too dense. N1 to N3 should be fixed before ship.
+
+## Fixed after the re-audit (commit a5903575)
+
+- N1: a To Do card with a start error shows no header Start; Retry in the error block is the one start action (`showStartButton`, tested).
+- N2: the session row keeps Start another session beside the switcher and only the trailing Resume and Restart group pushes to the right edge.
+- N3: the capped reference column no longer snaps, so its top inset stays; it ends on the hairline and scrolls. A scroll edge can still cross content mid scroll, which no CSS can prevent for content taller than the cap.

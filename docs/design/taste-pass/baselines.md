@@ -36,3 +36,4 @@ The update after commits b31ff645 and be121da7 passed 125 of 125 and rewrote 42 
 - `settings-accounts-*`: card titles below the section h2.
 - `command-centre-light-1440`, `centre-group-*-light-1440`, `centre-start-failed-light-1440`: the band column capped at 672px.
 - `gallery-*`, `setup-wizard-*-390`: components the gallery and the wizard render (card and panel parts, the pill count).
+- `card-panel-*` again after commit a5903575: one start action on a start error, grouped session row buttons, no snap in the capped reference column (125 of 125 passed).
