@@ -1,3 +1,4 @@
+import { errorCopy } from "../../../../shared/card-attention.js";
 import { RotateCw } from "lucide-react";
 import type { Card as CardModel } from "../../../../shared/types.js";
 import { MemberRow } from "@/components/MemberRow";
@@ -23,6 +24,8 @@ export function ReferenceBlocks({
   onRetryCleanup,
 }: ReferenceBlocksProps) {
   const c = card;
+  const startCopy =
+    c?.startError != null ? errorCopy(c.startError, c.identifier) : null;
   const mixedSources =
     new Set((members ?? []).map((member) => member.source ?? "linear")).size >
     1;
@@ -99,11 +102,14 @@ export function ReferenceBlocks({
         </PanelMutedNotice>
       )}
 
-      {c?.startError != null && (
-        <div className="flex flex-col gap-(--space-lg)">
-          <PanelAlert icon>
-            {`Provisioning error: ${c.startError.step}`}
-          </PanelAlert>
+      {startCopy != null && c?.startError != null && (
+        <div className="flex flex-col gap-(--space-sm)">
+          <PanelAlert icon>{startCopy.heading}</PanelAlert>
+          {startCopy.detail != null && (
+            <p className="m-0 text-sm text-muted-foreground">
+              {startCopy.detail}
+            </p>
+          )}
           <PanelMonoNotice>{c.startError.stderr}</PanelMonoNotice>
         </div>
       )}

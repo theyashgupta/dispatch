@@ -39,7 +39,7 @@ export function SessionResumeControls({
           <>
             {resumeFailed && restartButton}
             <LoadingButton
-              variant="primary"
+              variant={card.column === "done" ? "secondary" : "primary"}
               size="sm"
               loading={resuming}
               onClick={onResume}

@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { ChevronRight } from "lucide-react";
 import type { ActivityEvent } from "../../../../shared/types.js";
 import { describeEvent } from "../../../../shared/event-copy.js";
 import { formatAge } from "../../../../shared/format-age.js";
@@ -42,7 +41,6 @@ export function CardTimeline({
   if (rows.length === 0) {
     return (
       <div className="flex h-7 items-center gap-1 text-sm text-muted-foreground">
-        <ChevronRight className="size-4" aria-hidden="true" />
         <span className="font-medium">Activity</span>
         <span>none</span>
       </div>

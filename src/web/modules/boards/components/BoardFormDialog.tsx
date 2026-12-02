@@ -228,7 +228,7 @@ export function BoardFormDialog({
                 disabled={pending}
                 onClick={onSubmit}
               >
-                Try again
+                Retry
               </Button>
             </ErrorAlert>
           )}

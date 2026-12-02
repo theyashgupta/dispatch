@@ -130,7 +130,7 @@ export function AddAccountDialog({
         <DialogFooter>
           {view.state === "error" && (
             <Button variant="secondary" size="md" onClick={onRetry}>
-              Try again
+              Retry
             </Button>
           )}
           {awaitingCode && (

@@ -28,7 +28,7 @@ export function PrDetailLoadError({
             loading={retrying}
             onClick={onRetry}
           >
-            Try again
+            Retry
           </LoadingButton>
           <LoadingButton variant="secondary" size="md" onClick={onOpenOnGithub}>
             Open on GitHub

@@ -30,7 +30,10 @@ export function SessionLamp(props: SessionLampProps) {
   return (
     <span
       data-testid="session-lamp"
-      title={props.title ?? label}
+      title={
+        props.title ??
+        (count === undefined ? label : `${label}, ${count} sessions`)
+      }
       className="inline-flex items-center gap-1.5 font-mono text-mono whitespace-nowrap"
     >
       <span

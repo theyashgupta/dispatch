@@ -137,6 +137,9 @@
 }
 
 @layer components {
+  .page-header-bare:not(:has(> :not(h1))) {
+    display: none;
+  }
   .canvas-dots {
     background-image: radial-gradient(
       circle,

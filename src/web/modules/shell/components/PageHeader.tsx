@@ -29,7 +29,12 @@ export function PageHeader({
   );
   if (titleHidden && children == null) return heading;
   return (
-    <header className="flex h-(--page-header-height) min-w-0 shrink-0 items-center gap-2 border-b border-border bg-(--surface-column) px-4 select-none">
+    <header
+      className={cn(
+        "flex h-(--page-header-height) min-w-0 shrink-0 items-center gap-2 border-b border-border bg-(--surface-column) px-4 select-none",
+        titleHidden && "page-header-bare",
+      )}
+    >
       {heading}
       {count != null && !titleHidden && <PageHeaderCount count={count} />}
       {children}

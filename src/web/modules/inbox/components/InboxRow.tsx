@@ -93,7 +93,7 @@ export function InboxRow({
       aria-label={label}
       className={cn(
         hoverOnly &&
-          "opacity-0 group-focus-within/item:opacity-100 group-hover/item:opacity-100",
+          "pointer-events-none opacity-0 group-focus-within/item:pointer-events-auto group-focus-within/item:opacity-100 group-hover/item:pointer-events-auto group-hover/item:opacity-100",
       )}
       onClick={(event) => {
         event.stopPropagation();

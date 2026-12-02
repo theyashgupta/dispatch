@@ -90,7 +90,7 @@ export function TicketRow({
             <Badge tone="neutral">{dispatchLabel}</Badge>
           ) : null}
           {iconOnly ? null : (
-            <div className="flex items-center gap-1 opacity-0 group-focus-within/item:opacity-100 group-hover/item:opacity-100">
+            <div className="pointer-events-none flex items-center gap-1 opacity-0 group-focus-within/item:pointer-events-auto group-focus-within/item:opacity-100 group-hover/item:pointer-events-auto group-hover/item:opacity-100">
               {canDone ? (
                 <Button
                   type="button"

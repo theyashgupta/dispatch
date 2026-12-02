@@ -219,7 +219,7 @@ export function CalendarCard({
             </>
           ) : (
             <LoadingButton
-              variant="primary"
+              variant="secondary"
               onClick={onConnect}
               loading={busy}
               disabled={busy || !statusKnown}

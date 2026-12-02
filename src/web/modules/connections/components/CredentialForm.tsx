@@ -95,7 +95,7 @@ export function CredentialForm({
           className="w-auto min-w-0 flex-[1_1_220px]"
         />
         <LoadingButton
-          variant="primary"
+          variant="secondary"
           disabled={!canSubmit}
           loading={busy === "connect"}
           onClick={() => void handleSubmit()}

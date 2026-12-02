@@ -69,7 +69,7 @@ export function SidebarBoards({
                   Boards did not load.
                 </p>
                 <Button variant="secondary" size="sm" onClick={onRetry}>
-                  Try again
+                  Retry
                 </Button>
               </div>
             ) : (

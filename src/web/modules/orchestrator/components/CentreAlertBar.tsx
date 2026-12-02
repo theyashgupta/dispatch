@@ -26,7 +26,7 @@ export function CentreAlertBar({
           disabled={retryDisabled}
           onClick={onRetry}
         >
-          Try again
+          Retry
         </Button>
       </AlertDescription>
     </Alert>

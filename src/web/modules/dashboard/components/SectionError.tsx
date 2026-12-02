@@ -12,7 +12,7 @@ export function SectionError({ title, message, onRetry }: SectionErrorProps) {
     <ErrorAlert>
       {title} did not load: {message}.
       <Button type="button" variant="secondary" size="md" onClick={onRetry}>
-        Try again
+        Retry
       </Button>
     </ErrorAlert>
   );

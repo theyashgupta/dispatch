@@ -22,7 +22,7 @@ export function DialogFailure({
         disabled={pending}
         onClick={onRetry}
       >
-        Try again
+        Retry
       </Button>
     </ErrorAlert>
   );

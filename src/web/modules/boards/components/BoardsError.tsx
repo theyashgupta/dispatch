@@ -13,7 +13,7 @@ export function BoardsError({ title, message, onRetry }: BoardsErrorProps) {
     <ErrorAlert>
       {failureText(title, message)}
       <Button type="button" variant="secondary" size="md" onClick={onRetry}>
-        Try again
+        Retry
       </Button>
     </ErrorAlert>
   );
