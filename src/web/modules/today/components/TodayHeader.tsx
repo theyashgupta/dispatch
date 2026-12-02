@@ -39,7 +39,6 @@ export function TodayHeader({
           role="group"
           rovingFocus={false}
           variant="segmented"
-          spacing={1}
           aria-label="Window"
           value={[range]}
           onValueChange={(values) => {

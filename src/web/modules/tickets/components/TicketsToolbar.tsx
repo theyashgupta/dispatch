@@ -1,3 +1,4 @@
+import { Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -39,14 +40,20 @@ export function TicketsToolbar({
 }: TicketsToolbarProps) {
   return (
     <div className="flex flex-none flex-wrap items-center gap-2 border-b border-border bg-(--surface-column) px-4 py-2">
-      <Input
-        type="text"
-        value={search}
-        onChange={(e) => onSearchChange(e.target.value)}
-        placeholder="Search tickets"
-        aria-label="Search tickets"
-        className="w-55 max-w-full flex-none"
-      />
+      <div className="relative w-55 max-w-full flex-none">
+        <Search
+          className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <Input
+          type="text"
+          value={search}
+          onChange={(e) => onSearchChange(e.target.value)}
+          placeholder="Search tickets"
+          aria-label="Search tickets"
+          className="w-full pl-8"
+        />
+      </div>
       <Select
         value={groupBy}
         onValueChange={(value) => onGroupByChange(value as TicketsGroupBy)}

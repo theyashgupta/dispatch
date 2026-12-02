@@ -1,7 +1,7 @@
 import { CAROUSEL_QUERY } from "../../../../shared/media-queries.js";
 import type { FilterOption } from "../../../../shared/types.js";
 import { MultiSelect } from "@/components/MultiSelect";
-import { SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import {
@@ -141,14 +141,20 @@ export function InboxToolbar({
     </Select>
   );
   const searchInput = (
-    <Input
-      type="text"
-      value={search}
-      onChange={(event) => onSearchChange(event.target.value)}
-      placeholder="Search inbox"
-      aria-label="Search inbox"
-      className="w-55 max-w-full flex-none"
-    />
+    <div className="relative w-55 max-w-full flex-none">
+      <Search
+        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+        aria-hidden="true"
+      />
+      <Input
+        type="text"
+        value={search}
+        onChange={(event) => onSearchChange(event.target.value)}
+        placeholder="Search inbox"
+        aria-label="Search inbox"
+        className="w-full pl-8"
+      />
+    </div>
   );
   const sources = (
     <div className="w-40 shrink-0">

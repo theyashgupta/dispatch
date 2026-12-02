@@ -660,4 +660,5 @@ This entry changes the look of Screen 4 and Screen 6. It changes no data, action
 - **Screen 4, status.** The board name eyebrow, the "<n> of <cap> loops running" badge on Progress per group and the count chips that read 0 are removed.
 - **Screen 4, milestone track.** The current node keeps the accent ring and "Phase n of m"; the "You are here" pill is removed.
 - **Screen 4, Left on this board.** The section shows the count of open cards as text ("13 open", or "Nothing open."). The pills are removed; the tiles of Section 3 list the same cards.
+- **Retry buttons.** Every button that retries a failed load or action reads "Retry". It replaces the button text "Try again" in the screens and entries above. "Try resume again" keeps its text.
 - **Screen 4, tiles.** The Stuck, Needs input and Needs your call fills (red hatch, amber tint, red tint) are removed. A tile shows its state with the glyph and the state pill only, so the colour-free reading rule holds unchanged.
