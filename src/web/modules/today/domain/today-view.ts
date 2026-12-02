@@ -39,15 +39,7 @@ const TIME_FORMAT = new Intl.DateTimeFormat("en-GB", {
   hourCycle: "h23",
 });
 
-/** Return the greeting for the local hour: morning before 12:00, afternoon before 18:00, evening after. */
-export function greeting(now: Date): string {
-  const hour = now.getHours();
-  if (hour < 12) return "Good morning";
-  if (hour < 18) return "Good afternoon";
-  return "Good evening";
-}
-
-/** Format the long local date under the greeting, for example "Friday 25 September". */
+/** Format the long local date at the top of the list, for example "Friday 25 September". */
 export function longDate(now: Date): string {
   return DATE_FORMAT.format(now);
 }

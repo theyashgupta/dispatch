@@ -196,7 +196,6 @@ src/web/modules/shell/components/CheatSheet.tsx	max-w-[760px]	one-off pixel geom
 src/web/modules/shell/components/CommandPalette.tsx	max-h-[50vh]	viewport or container relative size
 src/web/modules/shell/components/CommandPalette.tsx	max-w-[560px]	one-off pixel geometry without a token step
 src/web/modules/shell/components/CommandPalette.tsx	top-[15vh]	viewport or container relative size
-src/web/modules/shell/components/NavRow.tsx	bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface-column))]	tint of a signal token, pending a Badge tone or tint token
 src/web/modules/shell/components/ShellFrame.tsx	[--nav-current:0px]	scoped custom property set from tokens
 src/web/modules/shell/components/ShellFrame.tsx	[--nav-current:var(--nav-width)]	scoped custom property set from tokens
 src/web/modules/shell/components/ShellFrame.tsx	[--nav-current:var(--nav-width-collapsed)]	scoped custom property set from tokens

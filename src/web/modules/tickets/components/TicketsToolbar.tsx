@@ -38,7 +38,7 @@ export function TicketsToolbar({
   totalCount,
 }: TicketsToolbarProps) {
   return (
-    <div className="flex flex-none flex-wrap items-center gap-2 border-b border-border bg-sidebar px-4 py-2">
+    <div className="flex flex-none flex-wrap items-center gap-2 border-b border-border bg-(--surface-column) px-4 py-2">
       <Input
         type="text"
         value={search}
@@ -63,11 +63,11 @@ export function TicketsToolbar({
         </SelectContent>
       </Select>
       <div className="flex-1" />
-      <span className="text-sm whitespace-nowrap text-muted-foreground">
-        {search.trim() !== ""
-          ? `${visibleCount} of ${totalCount} rows`
-          : `${totalCount} rows`}
-      </span>
+      {search.trim() !== "" ? (
+        <span className="text-sm whitespace-nowrap text-muted-foreground">
+          {`${visibleCount} of ${totalCount} rows`}
+        </span>
+      ) : null}
     </div>
   );
 }

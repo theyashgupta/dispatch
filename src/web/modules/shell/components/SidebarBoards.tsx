@@ -31,6 +31,10 @@ export interface SidebarBoardsData {
   onOpenOrchestrator: () => void;
 }
 
+interface SidebarBoardsProps extends SidebarBoardsData {
+  tinted: boolean;
+}
+
 export function SidebarBoards({
   items,
   failed,
@@ -41,7 +45,8 @@ export function SidebarBoards({
   orchestrator,
   orchestratorActive,
   onOpenOrchestrator,
-}: SidebarBoardsData) {
+  tinted,
+}: SidebarBoardsProps) {
   return (
     <Collapsible defaultOpen asChild>
       <SidebarGroup className="p-0">
@@ -49,7 +54,7 @@ export function SidebarBoards({
           <SidebarGroupLabel asChild>
             <button
               type="button"
-              className="h-auto w-full justify-between rounded-none pt-2 pb-1 font-semibold tracking-(--tracking-label) text-muted-foreground uppercase [&[data-state=closed]>svg]:-rotate-90"
+              className="h-auto w-full justify-between rounded-none pt-2 pb-1 font-medium text-muted-foreground [&[data-state=closed]>svg]:-rotate-90"
             >
               Boards
               <ChevronDownIcon aria-hidden="true" />
@@ -80,6 +85,7 @@ export function SidebarBoards({
                   key={item.key}
                   item={item}
                   showLoops
+                  tinted={tinted}
                   onOpen={onOpenBoard}
                 >
                   {item.selected && orchestrator !== null ? (

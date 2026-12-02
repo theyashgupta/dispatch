@@ -133,9 +133,13 @@ export function ShellFrame({
         inert={phoneSheetOpen}
       >
         <div ref={setChrome} className="shrink-0">
-          {isMobile ? <TopBar title={pageTitle} /> : null}
+          {isMobile ? <TopBar title={pageTitle} count={pageCount} /> : null}
           {banner}
-          <PageHeader title={pageTitle} count={pageCount}>
+          <PageHeader
+            title={pageTitle}
+            count={pageCount}
+            titleHidden={isMobile}
+          >
             {headerView}
           </PageHeader>
         </div>

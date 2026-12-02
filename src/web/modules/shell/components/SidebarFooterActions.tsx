@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
+import { PanelLeftOpen, Plus } from "lucide-react";
 import type { Page } from "../../../../shared/route.js";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,8 +35,10 @@ export function SidebarFooterActions({
   const { toggleSidebar } = useSidebar();
   return (
     <SidebarFooter className="gap-1 border-t border-border p-2">
-      <SyncStatus sync={sync} collapsed={collapsed} />
-      {accountSlot}
+      <div className="flex flex-col">
+        <SyncStatus sync={sync} collapsed={collapsed} />
+        {accountSlot}
+      </div>
       <Button
         variant="secondary"
         size="sm"
@@ -48,20 +50,6 @@ export function SidebarFooterActions({
         <Plus size={16} strokeWidth={2} aria-hidden="true" />
         {collapsed ? null : <span>New ticket</span>}
       </Button>
-      {collapsed || !canToggle ? null : (
-        <div className="flex min-w-0 items-center justify-end gap-1">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Collapse sidebar"
-            title="Collapse sidebar"
-            className={FOOTER_BUTTON_CLASS}
-            onClick={toggleSidebar}
-          >
-            <PanelLeftClose size={16} />
-          </Button>
-        </div>
-      )}
       <SidebarMenu className="gap-0">
         <NavRow
           page="settings"

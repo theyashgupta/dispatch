@@ -33,7 +33,7 @@ export function PrFilterBar({
   onGroupByChange,
 }: PrFilterBarProps) {
   return (
-    <div className="flex flex-none flex-wrap items-center gap-2 border-b border-border bg-sidebar px-4 py-2">
+    <div className="flex flex-none flex-wrap items-center gap-2 border-b border-border bg-(--surface-column) px-4 py-2">
       <Toggle
         variant="segmented"
 

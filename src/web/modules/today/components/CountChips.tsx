@@ -10,7 +10,7 @@ interface CountChipsProps {
 }
 
 export function CountChips({ chips, filter, onFilterChange }: CountChipsProps) {
-  if (chips.length === 0) return null;
+  if (chips.length < 2) return null;
   return (
     <ToggleGroup
       type="multiple"
@@ -23,7 +23,7 @@ export function CountChips({ chips, filter, onFilterChange }: CountChipsProps) {
       onValueChange={(values) =>
         onFilterChange(values.find((value) => value !== filter) ?? null)
       }
-      className="w-full flex-wrap"
+      className="w-full flex-wrap px-(--space-lg) pb-2"
     >
       {chips.map(({ source, count }) => (
         <ToggleGroupItem

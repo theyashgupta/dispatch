@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { formatCount } from "../../../../shared/format-count.js";
 import type { BoardKey } from "../../../../shared/types.js";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import {
@@ -15,11 +16,13 @@ export const BOARD_ROW_CLASS =
 export function SidebarBoardRow({
   item,
   showLoops,
+  tinted,
   onOpen,
   children,
 }: {
   item: SwitcherItem;
   showLoops: boolean;
+  tinted: boolean;
   onOpen: (key: BoardKey) => void;
   children?: ReactNode;
 }) {
@@ -28,9 +31,14 @@ export function SidebarBoardRow({
     <SidebarMenuItem>
       <SidebarMenuButton
         type="button"
-        isActive={item.selected}
+        isActive={item.selected && tinted}
         aria-current={item.selected ? "true" : undefined}
-        className={BOARD_ROW_CLASS}
+        className={cn(
+          BOARD_ROW_CLASS,
+          item.selected &&
+            !tinted &&
+            "font-semibold text-foreground hover:text-foreground",
+        )}
         onClick={() => onOpen(item.key)}
       >
         <span className="min-w-0 flex-1 truncate" title={item.name}>

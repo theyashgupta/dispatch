@@ -34,7 +34,7 @@ export function SyncStatus({ sync, collapsed }: SyncStatusProps) {
       aria-live="polite"
       title={status.text}
       className={cn(
-        "flex h-8 min-w-0 items-center overflow-hidden px-2 text-sm font-medium whitespace-nowrap",
+        "flex min-h-5 min-w-0 items-center overflow-hidden px-2 text-xs font-medium whitespace-nowrap",
         collapsed && "justify-center",
         sync.connection === "disconnected"
           ? "text-destructive-text"

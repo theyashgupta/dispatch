@@ -7,10 +7,7 @@ import {
 import { startTarget } from "../../../../shared/start-request.js";
 import type { BoardSnapshot, Card, Column } from "../../../../shared/types.js";
 import { pageLocation } from "../../../../shared/route.js";
-import {
-  CAROUSEL_QUERY,
-  NARROW_QUERY,
-} from "../../../../shared/media-queries.js";
+import { CAROUSEL_QUERY } from "../../../../shared/media-queries.js";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { useBoardSnapshot } from "@/queries/board-snapshot-queries";
@@ -22,6 +19,7 @@ import { TicketsToolbar } from "@/modules/tickets/components/TicketsToolbar";
 import {
   filterTicketRows,
   groupTicketRows,
+  ticketChipScope,
   ticketRows,
 } from "@/modules/tickets/domain/ticket-rows";
 import { useTicketShortcuts } from "@/modules/tickets/hooks/use-ticket-shortcuts";
@@ -79,12 +77,12 @@ function TicketsPage({
   const [groupBy, setGroupBy] = useTicketsGroupBy();
   const [cursorId, setCursorId] = useState<string | null>(null);
   const iconOnly = useMediaQuery(CAROUSEL_QUERY);
-  const narrow = useMediaQuery(NARROW_QUERY);
   const [lastCursorIndex, setLastCursorIndex] = useState(0);
 
   const rows = useMemo(() => ticketRows(board.cards), [board.cards]);
   const visibleRows = filterTicketRows(rows, search);
   const groups = groupTicketRows(visibleRows, groupBy);
+  const chipScope = ticketChipScope(visibleRows);
   const orderedRows = groups.flatMap((g) => g.rows);
   const foundIndex = orderedRows.findIndex((r) => r.id === cursorId);
   const cursorIndex =
@@ -127,7 +125,9 @@ function TicketsPage({
       onStart={() => onStartRequest(card.id)}
       onDone={() => handleDone(card)}
       iconOnly={iconOnly}
-      narrow={narrow}
+      showState={groupBy !== "status"}
+      showTeam={chipScope.team}
+      showCycle={chipScope.cycle}
     />
   );
 

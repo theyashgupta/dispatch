@@ -21,7 +21,8 @@ export interface SidebarDashboardsData {
 export function SidebarDashboards({
   items,
   onOpenDashboard,
-}: SidebarDashboardsData) {
+  tinted,
+}: SidebarDashboardsData & { tinted: boolean }) {
   if (items === null || items.length === 0) return null;
   return (
     <Collapsible defaultOpen asChild>
@@ -30,7 +31,7 @@ export function SidebarDashboards({
           <SidebarGroupLabel asChild>
             <button
               type="button"
-              className="h-auto w-full justify-between rounded-none pt-2 pb-1 font-semibold tracking-(--tracking-label) text-muted-foreground uppercase [&[data-state=closed]>svg]:-rotate-90"
+              className="h-auto w-full justify-between rounded-none pt-2 pb-1 font-medium text-muted-foreground [&[data-state=closed]>svg]:-rotate-90"
             >
               Dashboards
               <ChevronDownIcon aria-hidden="true" />
@@ -44,6 +45,7 @@ export function SidebarDashboards({
                 key={item.key}
                 item={item}
                 showLoops={false}
+                tinted={tinted}
                 onOpen={onOpenDashboard}
               />
             ))}

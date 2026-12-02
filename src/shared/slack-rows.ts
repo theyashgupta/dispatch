@@ -40,9 +40,9 @@ export function slackRows(items: readonly Item[]): SlackRow[] {
     .sort((a, b) => b.time.localeCompare(a.time) || a.id.localeCompare(b.id));
 }
 
-/** Return the stored relevance reason, or "Not classified" for a row stored before U3-03. */
-export function slackReason(item: Item): string {
-  return item.meta.relevanceReason || "Not classified";
+/** Return the stored relevance reason, or null for a row stored without one. */
+export function slackReason(item: Item): string | null {
+  return item.meta.relevanceReason || null;
 }
 
 /**
@@ -59,11 +59,9 @@ export function slackAuthor(item: Item): string {
   return name || "unknown";
 }
 
-/** Return the pills a Slack item shows: who wrote it, DM or Mention, and Thread when it has replies. */
+/** Return the pills a Slack item shows: DM or Mention, and Thread when it has replies. */
 export function slackPills(item: Item): SlackPill[] {
-  const pills: SlackPill[] = [
-    { label: `From ${slackAuthor(item)}`, tone: "neutral" },
-  ];
+  const pills: SlackPill[] = [];
   if (Object.hasOwn(TYPE_PILL, item.type)) {
     pills.push({ label: TYPE_PILL[item.type], tone: "accent" });
   }

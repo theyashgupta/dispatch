@@ -81,11 +81,20 @@ export function InboxRow({
   const kind = menuKind ?? "menu";
   const dismissed = isDismissedRow(row);
   const needsSession = row.item?.meta.needsSession === "true";
-  const rowButton = (id: InboxActionId, label: string, Icon: LucideIcon) => (
+  const rowButton = (
+    id: InboxActionId,
+    label: string,
+    Icon: LucideIcon,
+    hoverOnly = false,
+  ) => (
     <Button
       variant="secondary"
       size={iconOnly ? "icon-md" : "md"}
       aria-label={label}
+      className={cn(
+        hoverOnly &&
+          "opacity-0 group-focus-within/item:opacity-100 group-hover/item:opacity-100",
+      )}
       onClick={(event) => {
         event.stopPropagation();
         if (event.detail > 1) return;
@@ -145,7 +154,7 @@ export function InboxRow({
                 : row.kind === "card"
                   ? "line-clamp-3 break-words"
                   : "line-clamp-2 break-words",
-              row.unread ? "font-semibold" : "font-normal",
+              "font-normal",
             )}
           >
             {row.kind === "card" || !iconOnly ? (
@@ -170,9 +179,11 @@ export function InboxRow({
               <Badge tone="neutral" className="shrink-0">
                 Needs a session
               </Badge>
-              <span className="max-w-full truncate text-xs text-muted-foreground">
-                {slackReason(row.item)}
-              </span>
+              {slackReason(row.item) != null && (
+                <span className="max-w-full truncate text-xs text-muted-foreground">
+                  {slackReason(row.item)}
+                </span>
+              )}
             </div>
           ) : null}
         </ItemContent>
@@ -200,9 +211,9 @@ export function InboxRow({
             rowButton("restore", "Restore", Undo2)
           ) : (
             <>
+              {iconOnly ? null : rowButton("dismiss", "Dismiss", X, true)}
+              {iconOnly ? null : rowButton("promote", "Promote", ArrowUp, true)}
               {rowButton("allow", "Allow", Check)}
-              {rowButton("dismiss", "Dismiss", X)}
-              {iconOnly ? null : rowButton("promote", "Promote", ArrowUp)}
             </>
           )}
           <DropdownMenuTrigger asChild>

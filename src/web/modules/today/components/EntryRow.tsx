@@ -8,11 +8,19 @@ interface EntryRowProps {
   entry: TodayEntry;
   id: string;
   number?: number;
+  p0?: boolean;
   now: number;
   onOpen: (entry: TodayEntry) => void;
 }
 
-export function EntryRow({ entry, id, number, now, onOpen }: EntryRowProps) {
+export function EntryRow({
+  entry,
+  id,
+  number,
+  p0 = false,
+  now,
+  onOpen,
+}: EntryRowProps) {
   return (
     <Item
       asChild
@@ -29,6 +37,11 @@ export function EntryRow({ entry, id, number, now, onOpen }: EntryRowProps) {
             )}
             <SourceBadge source={entry.source} />
             <span className="min-w-0 flex-auto truncate">{entry.title}</span>
+            {p0 ? (
+              <Badge tone="neutral" title="P0" className="shrink-0 font-mono">
+                P0
+              </Badge>
+            ) : null}
           </span>
           <span className="flex flex-wrap items-center gap-1">
             {entry.chips.map((chip, chipIndex) => (

@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 interface ListItemRowProps {
   id: string;
-  leading: ReactNode;
+  leading?: ReactNode;
   title: ReactNode;
   snippet?: string;
   detail?: string;
@@ -48,16 +48,11 @@ export function ListItemRow({
       onClick={onSelect}
       onKeyDown={handleKeyDown}
     >
-      <div className="flex shrink-0 items-center gap-1">{leading}</div>
+      {leading == null ? null : (
+        <div className="flex shrink-0 items-center gap-1">{leading}</div>
+      )}
       <ItemContent className="min-w-0 gap-0.5">
-        <span
-          className={cn(
-            "truncate text-base text-foreground",
-            unread && "font-semibold",
-          )}
-        >
-          {title}
-        </span>
+        <span className="truncate text-base text-foreground">{title}</span>
         {snippet ? (
           <span className="line-clamp-2 text-sm break-words text-muted-foreground">
             {snippet}
