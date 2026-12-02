@@ -433,7 +433,7 @@ export function DetailPanelContainer() {
           <StartAnotherSessionButton
             card={c}
             onStartRequest={onStartRequest}
-            narrowPanel={narrowPanel}
+            narrowPanel
           />
         )}
         {showRunClaude && (

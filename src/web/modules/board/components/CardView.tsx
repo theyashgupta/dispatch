@@ -232,9 +232,6 @@ export function CardView({
             <SourceBadge source={card.source ?? "linear"} />
           )}
           {!linearStateMatchesColumn(card) && <LinearStateChip card={card} />}
-          {blocker != null && (
-            <BlockedByChip label={blocker.label} title={blocker.title} />
-          )}
           {!isGroup &&
             prs
               .slice(0, PR_CHIP_CAP)
@@ -279,6 +276,11 @@ export function CardView({
           )}
         </div>
       </div>
+      {blocker != null && (
+        <div className="flex">
+          <BlockedByChip label={blocker.label} title={blocker.title} />
+        </div>
+      )}
 
       <div
         className={cn(

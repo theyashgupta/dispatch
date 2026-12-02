@@ -16,7 +16,6 @@ export function SessionSwitcher({ card, onSwitch }: SessionSwitcherProps) {
 
   const entries = card.sessionSummaries ?? [];
   const activeId = optimisticId ?? card.activeSessionId;
-  const activeEntry = entries.find((e) => e.id === activeId);
 
   return (
     <div className="flex max-w-full items-center gap-(--space-xs) overflow-x-auto">
@@ -57,11 +56,6 @@ export function SessionSwitcher({ card, onSwitch }: SessionSwitcherProps) {
           );
         })}
       </ToggleGroup>
-      {activeEntry?.parentOrdinal != null && (
-        <span className="flex-none text-sm whitespace-nowrap text-muted-foreground">
-          {`· from ${activeEntry.parentOrdinal}`}
-        </span>
-      )}
     </div>
   );
 }
