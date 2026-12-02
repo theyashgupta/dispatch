@@ -36,8 +36,9 @@ export function linearStateMatchesColumn(
 export function commonSource(
   cards: readonly Pick<Card, "source">[],
 ): string | null {
-  if (cards.length === 0) return null;
-  const first = cards[0]!.source ?? "linear";
+  const [head] = cards;
+  if (head === undefined) return null;
+  const first = head.source ?? "linear";
   return cards.every((card) => (card.source ?? "linear") === first)
     ? first
     : null;
