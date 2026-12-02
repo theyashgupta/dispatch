@@ -50,11 +50,6 @@ export function ChainContainer({ accounts, chain }: ChainContainerProps) {
     parse: (draft) => parseHysteresis(draft, chain.settings.thresholdPercent),
   });
 
-  /**
-   * Save the threshold and the hysteresis in one settings patch.
-   *
-   * @remarks One request keeps the two numbers consistent on the server; each field keeps its own error text.
-   */
   const saveNumbers = () => {
     if (threshold.value === null || hysteresis.value === null) return;
     threshold.onSaveStart();

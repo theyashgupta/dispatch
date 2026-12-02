@@ -93,11 +93,6 @@ export function BoardSettingsFormContainer({
     return true;
   };
 
-  /**
-   * Save each changed section with its own board update, in field order, and stop at the first refusal.
-   *
-   * @remarks Each field keeps its own request and its own error, so one Save sends the same calls the three Saves sent.
-   */
   const save = async () => {
     setSaving(true);
     try {
