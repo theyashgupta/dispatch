@@ -26,6 +26,7 @@ const {
   continueOrphans,
   continueSession,
   onPausedPidsReleased,
+  releasePausedPids,
   pauseCard,
   pauseEmitter,
   pauseTools,
@@ -746,18 +747,33 @@ const releasedBase = {
   ts: "2026-10-13T00:00:00.000Z",
 } as const;
 
-void test("onPausedPidsReleased continues the pids of any event that carries them and ignores the rest", async () => {
+void test("onPausedPidsReleased returns undefined at once and still continues the pids", async () => {
   const sent: number[] = [];
   pauseTools.kill = (pid) => {
     sent.push(pid);
   };
-  await onPausedPidsReleased({ ...releasedBase, type: "session_lost" });
-  await onPausedPidsReleased({
+  const result: unknown = onPausedPidsReleased({
+    ...releasedBase,
+    type: "cleanup",
+    pausedPids: [7],
+  });
+  assert.equal(result, undefined);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(sent, [7]);
+});
+
+void test("releasePausedPids continues the pids of any event that carries them and ignores the rest", async () => {
+  const sent: number[] = [];
+  pauseTools.kill = (pid) => {
+    sent.push(pid);
+  };
+  await releasePausedPids({ ...releasedBase, type: "session_lost" });
+  await releasePausedPids({
     ...releasedBase,
     type: "session_reset",
     pausedPids: [9],
   });
-  await onPausedPidsReleased({
+  await releasePausedPids({
     ...releasedBase,
     type: "cleanup",
     pausedPids: [101, 102],
@@ -765,12 +781,12 @@ void test("onPausedPidsReleased continues the pids of any event that carries the
   assert.deepEqual(sent, [9, 101, 102]);
 });
 
-void test("onPausedPidsReleased sends SIGCONT to every pid, then SIGHUP only to a pid that started before the pause", async () => {
+void test("releasePausedPids sends SIGCONT to every pid, then SIGHUP only to a pid that started before the pause", async () => {
   elapsed = new Map([
     [101, 3600],
     [102, 5],
   ]);
-  await onPausedPidsReleased({
+  await releasePausedPids({
     ...releasedBase,
     type: "session_lost",
     pausedPids: [101, 102, 103],
@@ -784,15 +800,15 @@ void test("onPausedPidsReleased sends SIGCONT to every pid, then SIGHUP only to 
   ]);
 });
 
-void test("onPausedPidsReleased sends no SIGHUP and does not throw when the elapsed read fails", async () => {
-  await onPausedPidsReleased({
+void test("releasePausedPids sends no SIGHUP and does not throw when the elapsed read fails", async () => {
+  await releasePausedPids({
     ...releasedBase,
     type: "session_lost",
     pausedPids: [101],
     pausedAt: new Date(Date.now() - 60000).toISOString(),
   });
   pauseTools.readElapsed = () => Promise.reject(new Error("ps"));
-  await onPausedPidsReleased({
+  await releasePausedPids({
     ...releasedBase,
     type: "session_lost",
     pausedPids: [102],
@@ -804,9 +820,9 @@ void test("onPausedPidsReleased sends no SIGHUP and does not throw when the elap
   ]);
 });
 
-void test("onPausedPidsReleased sends no SIGHUP when the event has no pause time", async () => {
+void test("releasePausedPids sends no SIGHUP when the event has no pause time", async () => {
   elapsed = new Map([[101, 3600]]);
-  await onPausedPidsReleased({
+  await releasePausedPids({
     ...releasedBase,
     type: "session_lost",
     pausedPids: [101],
@@ -873,7 +889,7 @@ void test("continueOrphans with the real kill resumes a stopped process", async 
   }
 });
 
-void test("onPausedPidsReleased with the real kill and ps continues a stopped process and hangs it up", async () => {
+void test("releasePausedPids with the real kill and ps continues a stopped process and hangs it up", async () => {
   const child = spawnPiped("sleep", ["30"]);
   const pid = child.pid as number;
   try {
@@ -881,7 +897,7 @@ void test("onPausedPidsReleased with the real kill and ps continues a stopped pr
     pauseTools.readElapsed = realTools.readElapsed;
     process.kill(pid, "SIGSTOP");
     const exited = new Promise((resolve) => child.once("exit", resolve));
-    await onPausedPidsReleased({
+    await releasePausedPids({
       ...releasedBase,
       type: "session_lost",
       pausedPids: [pid],
