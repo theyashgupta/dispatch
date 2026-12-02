@@ -1,6 +1,6 @@
 import type { Ref, KeyboardEventHandler } from "react";
 import { CircleCheck, Pause, Play, TriangleAlert } from "lucide-react";
-import { ToneBadge } from "@/components/badges/ToneBadge";
+import { SessionLamp } from "@/components/badges/SessionLamp";
 import { Eyebrow } from "@/modules/orchestrator/components/Eyebrow";
 import type {
   BranchTone,
@@ -47,11 +47,7 @@ export function CentreNode({
         <h2 className="m-0 min-w-0 text-base font-semibold wrap-anywhere">
           {node.name}
         </h2>
-        <ToneBadge
-          label={node.label}
-          tone={node.tone}
-          glyph={TONE_GLYPHS[node.tone]}
-        />
+        <SessionLamp label={node.label} tone={node.tone} />
       </div>
       <p className="m-0 flex flex-wrap gap-x-(--space-md) text-sm text-muted-foreground">
         <span>{node.scope}</span>

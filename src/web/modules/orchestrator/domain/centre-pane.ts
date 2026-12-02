@@ -19,7 +19,7 @@ export function parseCentreExpanded(raw: unknown): boolean {
  * Name how the terminal pane shows for the open, expanded, narrow and terminal-ready state.
  *
  * @remarks
- * An unset `open` follows the terminal: the pane covers the canvas only while the terminal is ready, so a narrow screen with no terminal keeps the canvas and its Start or Resume control.
+ * An unset `open` follows the terminal: the pane shows only while the terminal is ready, so a stopped orchestrator keeps one empty state, the canvas one with its Start or Resume control.
  * A narrow screen always gets the sheet, so the stored expanded flag does not apply there.
  */
 export function centrePaneMode(input: {
@@ -29,8 +29,7 @@ export function centrePaneMode(input: {
   terminalReady: boolean;
 }): CentrePaneMode {
   if (input.open === false) return "closed";
-  if (input.open === null && input.narrow && !input.terminalReady)
-    return "closed";
+  if (input.open === null && !input.terminalReady) return "closed";
   if (input.narrow) return "sheet";
   return input.expanded && input.terminalReady ? "expanded" : "side";
 }

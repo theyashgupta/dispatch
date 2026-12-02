@@ -16,13 +16,13 @@ interface NumberSettingSectionProps {
   invalid: boolean;
   loadErrorText?: string;
   saveErrorText: string | null;
-  saveLabel: string;
-  saving: boolean;
+  saveLabel?: string;
+  saving?: boolean;
   savedText?: string;
   buttonVariant?: ComponentProps<typeof LoadingButton>["variant"];
   inlineAction?: boolean;
   onChange: (value: string) => void;
-  onSave: () => void;
+  onSave?: () => void;
 }
 
 export function NumberSettingSection({
@@ -37,7 +37,7 @@ export function NumberSettingSection({
   loadErrorText,
   saveErrorText,
   saveLabel,
-  saving,
+  saving = false,
   savedText,
   buttonVariant,
   inlineAction = false,
@@ -57,9 +57,9 @@ export function NumberSettingSection({
       className="w-24"
     />
   );
-  const saveButton = (
+  const saveButton = onSave && (
     <LoadingButton
-      variant={buttonVariant ?? "primary"}
+      variant={buttonVariant ?? "secondary"}
       disabled={invalid}
       loading={saving}
       onClick={onSave}
@@ -101,7 +101,7 @@ export function NumberSettingSection({
         )}
         {saveErrorText && <ErrorAlert>{saveErrorText}</ErrorAlert>}
       </Field>
-      {!inlineAction && <div>{saveButton}</div>}
+      {!inlineAction && saveButton && <div>{saveButton}</div>}
     </section>
   );
 }

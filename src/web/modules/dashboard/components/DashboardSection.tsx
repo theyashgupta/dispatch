@@ -36,25 +36,18 @@ export function DashboardSection({
       aria-label={label ?? title}
       className={cn(
         "flex min-w-0 flex-col gap-(--space-md) rounded-(--radius-lg) bg-(--surface-column) p-(--space-lg) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-        tone === "danger" &&
-          "bg-[linear-gradient(var(--danger-soft),var(--danger-soft))]",
       )}
     >
       <div className="flex items-center gap-2">
-        <h2
-          className={cn(
-            "m-0 text-xs font-semibold tracking-wider uppercase",
-            tone === "danger" ? "text-foreground" : "text-muted-foreground",
-          )}
-        >
+        <h2 className="m-0 text-xs font-medium text-muted-foreground">
           {title}
         </h2>
-        {count !== null && state.kind === "ready" && (
+        {count !== null && count !== 0 && state.kind === "ready" && (
           <Badge
             tone="neutral"
             className={cn(
               "tabular-nums",
-              tone === "danger" && "text-foreground",
+              tone === "danger" && "text-destructive-text",
             )}
           >
             {typeof count === "number" ? formatCount(count) : count}

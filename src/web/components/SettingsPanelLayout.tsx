@@ -22,7 +22,7 @@ export function SettingsPanelLayout({
 }: SettingsPanelLayoutProps) {
   return (
     <>
-      <div className="flex min-h-0 w-full max-w-160 flex-1 flex-col gap-4 px-8 py-6">
+      <div className="flex min-h-0 w-full max-w-160 flex-1 flex-col gap-4 px-4 py-6 md:px-8">
         <div
           className={cn(
             "flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto p-1",
@@ -34,7 +34,7 @@ export function SettingsPanelLayout({
         </div>
       </div>
       {footer && (
-        <div className="flex shrink-0 justify-end border-t border-border px-8 py-4">
+        <div className="flex shrink-0 justify-end border-t border-border px-4 py-4 md:px-8">
           {footer}
         </div>
       )}

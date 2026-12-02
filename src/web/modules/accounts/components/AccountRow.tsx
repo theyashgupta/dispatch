@@ -84,7 +84,6 @@ export function AccountRow({
           </span>
         )}
       </ItemContent>
-      {active && <Badge tone="accent">Active</Badge>}
       {(shadowed || account.state === "needs-login") && (
         <Badge tone={chainStateBadge(account.state).tone}>
           {chainStateBadge(account.state).label}

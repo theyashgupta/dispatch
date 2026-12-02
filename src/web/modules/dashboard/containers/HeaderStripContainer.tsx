@@ -28,7 +28,6 @@ export function HeaderStripContainer() {
     snapshot,
     summary,
     decisions,
-    boardName,
     connection,
     now,
     orchestrators,
@@ -59,7 +58,6 @@ export function HeaderStripContainer() {
   }, [staleText, updatedAt, summary.data, cards, now, orchestrators]);
   return (
     <HeaderStrip
-      boardName={boardName}
       staleText={staleText}
       facts={facts}
       needsCount={needsCount}

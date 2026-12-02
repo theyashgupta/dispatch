@@ -89,10 +89,10 @@ void test("an available, non-active row shows no login warnings", () => {
   assert.doesNotMatch(text, /Same login as Default/);
 });
 
-void test("an active row shows Active and no Switch button", () => {
+void test("an active row shows no Active badge and no Switch button", () => {
   const html = render({}, true);
   const text = textOf(html);
-  assert.match(text, /Active/);
+  assert.doesNotMatch(text, /Active/);
   assert.doesNotMatch(text, /Switch/);
   assert.doesNotMatch(html, /aria-label="Switch to/);
 });

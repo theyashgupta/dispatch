@@ -21,6 +21,10 @@ interface WorktreeRowProps {
   onCleanup: () => void;
 }
 
+const DEFAULT_SIZE = "0 KB";
+const DEFAULT_AGE = "no commits read";
+const DEFAULT_DUE = "when Done";
+
 const EDITOR_LABEL = { code: "Open in VS Code", cursor: "Open in Cursor" };
 
 export function WorktreeRow({
@@ -38,16 +42,19 @@ export function WorktreeRow({
       : `committed ${formatAge(new Date(row.lastCommitAt).toISOString(), now)}`;
   const due =
     row.column !== "done"
-      ? "when Done"
+      ? DEFAULT_DUE
       : row.cleanupDueAt === null
         ? "not scheduled"
         : formatCleanupCountdown(row.cleanupDueAt, now);
   const size = formatSize(row.sizeKb);
-  const snippet = (
-    narrow
-      ? [size, due, age, row.branch ?? "no branch", row.repos.join(", ")]
-      : [row.branch ?? "no branch", row.repos.join(", ")]
-  )
+  const facts = [
+    size === DEFAULT_SIZE ? "" : size,
+    age === DEFAULT_AGE ? "" : age,
+    due === DEFAULT_DUE ? "" : due,
+  ].filter((fact) => fact !== "");
+  const branch =
+    row.branch === row.identifier ? "" : (row.branch ?? "no branch");
+  const snippet = [...(narrow ? facts : []), branch, row.repos.join(", ")]
     .filter((part) => part !== "")
     .join(" · ");
 
@@ -69,7 +76,6 @@ export function WorktreeRow({
       onClick={onSelect}
       onKeyDown={handleKeyDown}
     >
-      <Badge tone="neutral">{COLUMN_LABELS[row.column]}</Badge>
       <ItemContent className="min-w-0 gap-0.5">
         <span className="truncate text-base text-foreground">
           <span className="mr-1 font-mono text-xs font-semibold text-muted-foreground">
@@ -95,19 +101,16 @@ export function WorktreeRow({
           </Badge>
         )}
         {row.lost && <Badge tone="danger">Lost</Badge>}
-        {!narrow && (
-          <>
-            <span className="text-xs whitespace-nowrap text-muted-foreground">
-              {size}
+        {!narrow &&
+          facts.map((fact) => (
+            <span
+              key={fact}
+              className="text-xs whitespace-nowrap text-muted-foreground"
+            >
+              {fact}
             </span>
-            <span className="text-xs whitespace-nowrap text-muted-foreground">
-              {age}
-            </span>
-            <span className="text-xs whitespace-nowrap text-muted-foreground">
-              {due}
-            </span>
-          </>
-        )}
+          ))}
+        <Badge tone="neutral">{COLUMN_LABELS[row.column]}</Badge>
         {actions.editor && (
           <Button
             type="button"

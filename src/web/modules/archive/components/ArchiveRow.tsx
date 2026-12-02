@@ -50,7 +50,7 @@ export function ArchiveRow({
       </ItemContent>
       <ItemFooter className="flex-wrap justify-start">
         <Button
-          variant="primary"
+          variant="secondary"
           size="md"
           disabled={state.busy}
           onClick={onRestore}

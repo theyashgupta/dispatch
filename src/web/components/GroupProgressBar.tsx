@@ -1,5 +1,4 @@
 import { Check, Pause, X, type LucideIcon } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import type { NodeState, TrackNode } from "../../shared/track-nodes.js";
@@ -95,19 +94,12 @@ export function GroupProgressBar({
                 className={cn(
                   "absolute -top-4 left-3.25 h-4 w-0.5",
                   whenResponsive(
-                    "lg:top-9.5 lg:right-1/2 lg:left-auto lg:h-0.5 lg:w-full",
+                    "lg:top-3.25 lg:right-1/2 lg:left-auto lg:h-0.5 lg:w-full",
                   ),
                   segment,
                   rowSegment && whenResponsive(rowSegment),
                 )}
               />
-            )}
-            {orientation === "responsive" && (
-              <span aria-hidden="true" className="hidden h-5 items-end lg:flex">
-                {node.state === "current" && (
-                  <Badge tone="accent">You are here</Badge>
-                )}
-              </span>
             )}
             <span
               aria-hidden="true"
@@ -129,11 +121,6 @@ export function GroupProgressBar({
                 whenResponsive("lg:w-full lg:items-center lg:px-1"),
               )}
             >
-              {node.state === "current" && (
-                <Badge tone="accent" className={whenResponsive("lg:hidden")}>
-                  You are here
-                </Badge>
-              )}
               <span className="line-clamp-2 text-sm font-medium wrap-anywhere text-foreground">
                 {node.name}
               </span>

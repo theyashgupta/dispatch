@@ -42,8 +42,6 @@ export function AccountsList({
   onRemoveDuplicate,
   reloginDisabled,
 }: AccountsListProps) {
-  const defaultOnly = accounts.every((account) => account.isDefault);
-  const defaultEmail = accounts.find((account) => account.isDefault)?.email;
   return (
     <div className="flex flex-col gap-4" data-testid="accounts-tab">
       <div className="flex justify-between gap-2">
@@ -72,17 +70,6 @@ export function AccountsList({
       )}
       {failed && <ErrorAlert>Couldn't load Claude accounts.</ErrorAlert>}
       {removeError && <ErrorAlert>{removeError}</ErrorAlert>}
-
-      {loaded && defaultOnly && (
-        <p
-          className="text-sm text-foreground"
-          data-testid="accounts-empty-registry"
-        >
-          No accounts added yet. Default follows your home login
-          {defaultEmail ? ` (${defaultEmail})` : ""}. Add an account to run
-          sessions on another login.
-        </p>
-      )}
 
       {loaded && (
         <div className="flex flex-col gap-2">

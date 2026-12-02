@@ -43,7 +43,6 @@ export function SettingsContainer({
     <SettingsFrame
       tabId={tabId}
       onTabChange={(tab) => navigate("settings", tab, true)}
-      onOpenPage={(page) => navigate(page)}
     >
       <SettingsPanel tab="connections">{connections}</SettingsPanel>
       <SettingsPanel tab="board">

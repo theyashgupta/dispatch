@@ -162,9 +162,7 @@ src/web/modules/connections/components/SlackCard.tsx	grid-cols-[repeat(auto-fit,
 src/web/modules/connections/components/SlackChannelPicker.tsx	[overflow-wrap:anywhere]	CSS property with no Tailwind utility
 src/web/modules/connections/components/SlackChannelPicker.tsx	flex-[1_1_200px]	flex shorthand
 src/web/modules/connections/components/StatusBadge.tsx	[overflow-wrap:anywhere]	CSS property with no Tailwind utility
-src/web/modules/dashboard/components/DashboardSection.tsx	bg-[linear-gradient(var(--danger-soft),var(--danger-soft))]	tint of a signal token, pending a Badge tone or tint token
 src/web/components/GroupProgressBar.tsx	animate-[node-breathe_var(--motion-node-breathe)_ease-in-out_infinite]	keyframe shorthand built from motion tokens
-src/web/modules/dashboard/components/TicketTileView.tsx	bg-[linear-gradient(var(--warn-soft),var(--warn-soft))]	tint of a signal token, pending a Badge tone or tint token
 src/web/modules/dashboard/views/DashboardView.tsx	grid-cols-[minmax(0,1fr)_20rem]	grid track template
 src/web/modules/dashboard/views/DashboardView.tsx	grid-cols-[minmax(0,1fr)_24rem]	grid track template
 src/web/modules/dashboard/views/DashboardView.tsx	grid-rows-[repeat(7,auto)_1fr]	grid track template

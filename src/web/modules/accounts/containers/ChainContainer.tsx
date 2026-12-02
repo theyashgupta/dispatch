@@ -42,19 +42,40 @@ export function ChainContainer({ accounts, chain }: ChainContainerProps) {
   } | null>(null);
 
   const threshold = useChainNumberSetting({
-    field: "thresholdPercent",
     saved: chain.settings.thresholdPercent,
     parse: (draft) => parseThreshold(draft, chain.settings.hysteresisPercent),
-    settingsOnce,
-    saving: settings.isPending,
   });
   const hysteresis = useChainNumberSetting({
-    field: "hysteresisPercent",
     saved: chain.settings.hysteresisPercent,
     parse: (draft) => parseHysteresis(draft, chain.settings.thresholdPercent),
-    settingsOnce,
-    saving: settings.isPending,
   });
+
+  /**
+   * Save the threshold and the hysteresis in one settings patch.
+   *
+   * @remarks One request keeps the two numbers consistent on the server; each field keeps its own error text.
+   */
+  const saveNumbers = () => {
+    if (threshold.value === null || hysteresis.value === null) return;
+    threshold.onSaveStart();
+    hysteresis.onSaveStart();
+    settingsOnce(
+      {
+        thresholdPercent: threshold.value,
+        hysteresisPercent: hysteresis.value,
+      },
+      {
+        onSuccess: (result) => {
+          threshold.onSaveResult(result);
+          hysteresis.onSaveResult(result);
+        },
+        onError: () => {
+          threshold.onSaveResult(null);
+          hysteresis.onSaveResult(null);
+        },
+      },
+    );
+  };
 
   const changeOrder = (from: number, to: number) => {
     const ids = accounts.map((account) => account.id);
@@ -104,6 +125,8 @@ export function ChainContainer({ accounts, chain }: ChainContainerProps) {
       orderErrorText={orderError}
       autoMovePending={settings.isPending}
       autoMoveErrorText={autoMoveError}
+      numbersSaving={settings.isPending}
+      onSaveNumbers={saveNumbers}
       threshold={threshold}
       hysteresis={hysteresis}
       switchNow={{
