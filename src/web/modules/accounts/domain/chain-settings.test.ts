@@ -56,7 +56,8 @@ test("draftNumber reads a whole number draft and falls back otherwise", () => {
 });
 
 test("a pair that only fits together validates against the other draft", () => {
-  assert.equal(parseThreshold("40", draftNumber("30", 50)), 40);
-  assert.equal(parseHysteresis("30", draftNumber("40", 90)), 30);
-  assert.equal(parseHysteresis("40", draftNumber("30", 90)), null);
+  assert.equal(parseThreshold("60", draftNumber("30", 70)), 60);
+  assert.equal(parseThreshold("60", 70), null);
+  assert.equal(parseHysteresis("30", draftNumber("60", 90)), 30);
+  assert.equal(parseHysteresis("50", draftNumber("50", 90)), null);
 });
