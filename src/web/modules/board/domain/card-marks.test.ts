@@ -57,13 +57,25 @@ test("linearStateMatchesColumn keeps the chip on a disagreement or no state", ()
   assert.equal(linearStateMatchesColumn({ column: "todo" }), false);
 });
 
-test("commonSource returns the majority source and null without one", () => {
+test("commonSource returns the source only when every card shares it", () => {
   assert.equal(
     commonSource([{ source: "linear" }, { source: "linear" }, {}]),
     "linear",
   );
   assert.equal(
-    commonSource([{ source: "linear" }, { source: "review" }]),
+    commonSource([
+      { source: "linear" },
+      { source: "local" },
+      { source: "review" },
+    ]),
+    null,
+  );
+  assert.equal(
+    commonSource([
+      { source: "linear" },
+      { source: "linear" },
+      { source: "review" },
+    ]),
     null,
   );
   assert.equal(commonSource([]), null);

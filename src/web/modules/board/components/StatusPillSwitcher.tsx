@@ -1,8 +1,6 @@
 import { isInboxDismissed } from "../../../../shared/inbox-count.js";
 import { COLUMNS } from "../../../../shared/types.js";
 import type { Card, Column as ColumnId } from "../../../../shared/types.js";
-import { COLUMN_ACCENT } from "@/components/badges/column-accent";
-import { Badge } from "@/components/ui/badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { columnLabelSentence } from "@/modules/board/domain/card-marks";
@@ -58,12 +56,7 @@ export function StatusPillSwitcher({
                 )}
               >
                 {columnLabelSentence(column)}
-                <Badge
-                  stateColor={COLUMN_ACCENT[column]}
-                  className="h-auto rounded-sm border-0 bg-[color-mix(in_srgb,var(--badge-state)_16%,var(--surface-column))] px-(--space-xs) text-sm text-[color-mix(in_srgb,var(--badge-state)_35%,var(--text))]"
-                >
-                  {count}
-                </Badge>
+                <span className="font-mono text-mono font-normal">{count}</span>
               </span>
             </ToggleGroupItem>
           );

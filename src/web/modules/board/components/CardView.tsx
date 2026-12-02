@@ -82,16 +82,18 @@ const QUESTION_LINE_CLASS =
 interface CardNoticeProps {
   variant?: "destructive" | "muted";
   icon?: boolean;
+  title?: string;
   children: React.ReactNode;
 }
 
 function CardNotice({
   variant = "destructive",
   icon = false,
+  title,
   children,
 }: CardNoticeProps) {
   return (
-    <Alert variant={variant} className={NOTICE_ALERT_CLASS}>
+    <Alert variant={variant} className={NOTICE_ALERT_CLASS} title={title}>
       {icon && <TriangleAlert aria-hidden="true" />}
       <AlertTitle className={NOTICE_TITLE_CLASS}>{children}</AlertTitle>
     </Alert>
@@ -134,6 +136,10 @@ export function CardView({
   const showRecovery = showsSessionRecovery(card);
   const priorityDot = isGroup ? undefined : PRIORITY_DOT[card.priority];
   const memberCount = members?.length ?? 0;
+  const lostText =
+    card.sessionCount != null && card.sessionCount >= 2
+      ? `Session lost, ${card.sessionCount} sessions`
+      : "Session lost";
   const startError = card.startError;
   const startErrorCopy =
     startError != null ? errorCopy(startError, card.identifier) : null;
@@ -260,6 +266,7 @@ export function CardView({
             <Button
               variant="ghost"
               size="icon-sm"
+              className="size-4.5 [&_svg:not([class*='size-'])]:size-3"
               aria-expanded={expanded ?? false}
               aria-label={expanded ? "Hide members" : "Show members"}
               onPointerDown={(e) => e.stopPropagation()}
@@ -337,7 +344,9 @@ export function CardView({
         </div>
       ) : card.sessionLost === true && showRecovery ? (
         <div className="mt-(--space-xs) flex flex-col gap-(--space-xs)">
-          <CardNotice icon>Session lost</CardNotice>
+          <CardNotice icon title={lostText}>
+            {lostText}
+          </CardNotice>
 
           {card.workspacePath ? (
             <div className="flex flex-col gap-(--space-xs)">

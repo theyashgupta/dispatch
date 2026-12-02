@@ -129,8 +129,6 @@ src/web/modules/board/components/SearchField.tsx	text-[color-mix(in_srgb,var(--b
 src/web/modules/board/components/SearchField.tsx	w-[clamp(280px,60vw,360px)]	viewport or container relative size
 src/web/modules/board/components/SelectionBar.tsx	bottom-[calc(var(--space-xl)+var(--bottom-bar-height,0px))]	viewport or container relative size
 src/web/modules/board/components/SelectionBar.tsx	max-w-[calc(100vw_-_2*var(--space-lg))]	viewport or container relative size
-src/web/modules/board/components/StatusPillSwitcher.tsx	bg-[color-mix(in_srgb,var(--badge-state)_16%,var(--surface-column))]	tint of a signal token, pending a Badge tone or tint token
-src/web/modules/board/components/StatusPillSwitcher.tsx	text-[color-mix(in_srgb,var(--badge-state)_35%,var(--text))]	tint of a signal token, pending a Badge tone or tint token
 src/web/modules/board/components/dnd/BoardDragOverlay.tsx	h-[20px]	one-off pixel geometry without a token step
 src/web/modules/board/components/dnd/BoardDragOverlay.tsx	min-w-[20px]	one-off pixel geometry without a token step
 src/web/modules/board/components/dnd/BoardDragOverlay.tsx	translate-[4px]	one-off pixel geometry without a token step

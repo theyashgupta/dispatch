@@ -43,7 +43,7 @@ export function HeaderStripContainer() {
         : `Synced ${clock(new Date(updatedAt).toISOString(), undefined, false)}`;
     return [
       synced,
-      summary.data === undefined
+      summary.data === undefined || summary.data.runningLoops === 0
         ? null
         : loopsRunningText(
             summary.data.runningLoops,

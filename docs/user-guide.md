@@ -302,7 +302,7 @@ The page has the title "Project map" on a dot-grid background. Each section show
 Under the title, one status line shows these items:
 
 - "Synced HH:MM". When the stream is down, it reads "Data from <time>".
-- "<n> of <cap> loops running".
+- "<n> of <cap> loops running", only while at least one loop runs.
 - "<n> gates passed today". The count is the number of loop phases whose gate passed on the local calendar day.
 - "$<amount> spent". This is a running total of the group costs. It is not a daily figure.
 - The link "<n> need a call". With zero rows it reads "nothing needs you" and its dot is muted. The link moves focus to the **Needs your call** card.

@@ -657,7 +657,7 @@ This entry changes the look of Screen 4 and Screen 6. It changes no data, action
 - **Screen 6, bands.** The Needs you and Done bands have no tint. The band heading and the session lamp on each tile carry the state.
 - **Screen 6, inline reply.** Each Needs you tile shows a "Reply" button that opens the inline reply in place. It starts open when a draft exists. The character count shows only above the limit, with the over-limit message.
 - **Screen 6, terminal pane.** The pane starts closed whenever the orchestrator terminal is not ready, at every width, so the canvas empty state is the one empty state.
-- **Screen 4, status.** The board name eyebrow, the "<n> of <cap> loops running" badge on Progress per group and the count chips that read 0 are removed.
+- **Screen 4, status.** The board name eyebrow, the "<n> of <cap> loops running" badge on Progress per group and the count chips that read 0 are removed. In the status line under the title, the "<n> of <cap> loops running" part shows only while at least one loop runs.
 - **Screen 4, milestone track.** The current node keeps the accent ring and "Phase n of m"; the "You are here" pill is removed.
 - **Screen 4, Left on this board.** The section shows the count of open cards as text ("13 open", or "Nothing open."). The pills are removed; the tiles of Section 3 list the same cards.
 - **Retry buttons.** Every button that retries a failed load or action reads "Retry". It replaces the button text "Try again" in the screens and entries above. "Try resume again" keeps its text.

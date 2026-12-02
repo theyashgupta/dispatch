@@ -29,22 +29,18 @@ export function linearStateMatchesColumn(
 }
 
 /**
- * The source more than half of the board's cards share, or null when no source dominates.
+ * The source every card on the board shares, or null when the sources differ or the board is empty.
  *
- * @remarks Cards of that source drop their source tile; the cards that differ keep it.
+ * @remarks Cards of that source drop their source tile; on a mixed board every tile stays.
  */
 export function commonSource(
   cards: readonly Pick<Card, "source">[],
 ): string | null {
-  const counts = new Map<string, number>();
-  for (const card of cards) {
-    const source = card.source ?? "linear";
-    counts.set(source, (counts.get(source) ?? 0) + 1);
-  }
-  for (const [source, n] of counts) {
-    if (n * 2 > cards.length) return source;
-  }
-  return null;
+  if (cards.length === 0) return null;
+  const first = cards[0]!.source ?? "linear";
+  return cards.every((card) => (card.source ?? "linear") === first)
+    ? first
+    : null;
 }
 
 /** The column's title-case label in sentence case ("Needs input"). */
