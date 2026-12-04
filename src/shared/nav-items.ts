@@ -100,7 +100,6 @@ export function visibleNavItems(
   );
 }
 
-/** Pages that keep a palette "Go to" command and a route but get no sidebar row. */
 const PALETTE_ONLY_PAGES: ReadonlySet<Page> = new Set<Page>([
   "today",
   "ask",
