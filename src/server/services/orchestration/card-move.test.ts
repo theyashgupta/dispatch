@@ -20,6 +20,7 @@ const { tempRepoWithWorkspace } =
 const { setOrchestrationConfig } = await import("../infra/config-holder.js");
 const { sessionStarter } = await import("./start-session.js");
 const { moveCard } = await import("./card-move.js");
+const { doneStopTools } = await import("./done-stop.js");
 
 const fixture = await tempRepoWithWorkspace();
 const starts: string[] = [];
@@ -104,4 +105,57 @@ void test("a move to another column starts nothing", async () => {
     2000,
     "blocked card start",
   );
+});
+
+const killed: string[] = [];
+Object.assign(doneStopTools, {
+  find: () => Promise.resolve([]),
+  kill: (tmuxSession: string | undefined) => {
+    killed.push(tmuxSession ?? "");
+    return Promise.resolve();
+  },
+  terminate: () => Promise.resolve(),
+});
+
+async function liveTicket(title: string) {
+  const card = await ticket(title);
+  await store.completeStart(card.id, undefined, {
+    workspacePath: path.join(fixture.root, title),
+    tmuxSession: `dsp-${title}`,
+    branch: title,
+  });
+  return card;
+}
+
+void test("a move to Done stops the sessions of the card", async () => {
+  const card = await liveTicket("arrives");
+  await moveCard(card.id, "done");
+  await waitFor(
+    () => Promise.resolve(killed.length > 0),
+    2000,
+    "killed session",
+  );
+  assert.deepEqual(killed, ["dsp-arrives"]);
+  assert.equal(store.getCard(card.id)?.sessions?.[0].state, "stopped");
+  assert.equal(store.getCard(card.id)?.column, "done");
+});
+
+void test("a Done to Done move leaves a live session alone", async () => {
+  killed.length = 0;
+  const card = await liveTicket("already-done");
+  await store.moveCardManual(card.id, "done");
+  await moveCard(card.id, "done");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(killed, []);
+  assert.equal(store.getCard(card.id)?.tmuxSession, "dsp-already-done");
+});
+
+void test("a move to a column other than Done stops nothing", async () => {
+  killed.length = 0;
+  const card = await liveTicket("stays-live");
+  await moveCard(card.id, "parked");
+  await moveCard(card.id, "in_review");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(killed, []);
+  assert.equal(store.getCard(card.id)?.tmuxSession, "dsp-stays-live");
 });

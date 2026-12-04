@@ -324,6 +324,37 @@ void test("resumeLostSession on a live session that is not released keeps the 40
   assert.deepEqual(revived, []);
 });
 
+void test("resumeLostSession restarts a stopped session of a Done card through the resume saga and keeps the column", async () => {
+  recordMemory(2048, 1000);
+  const created = await store.createLocalCard(SBX, "stopped-done", "");
+  await store.completeStart(created.id, undefined, {
+    workspacePath: `${env.root}/stopped-done`,
+    tmuxSession: "dsp-stopped-done",
+    branch: "stopped-done",
+  });
+  await store.moveCardManual(created.id, "done");
+  await store.markSessionStopped(
+    created.id,
+    store.getCard(created.id)!.activeSessionId!,
+  );
+  const card = store.getCard(created.id)!;
+  assert.equal(card.tmuxSession, undefined);
+  assert.equal(sessionOf(card).state, "stopped");
+  const resumed: string[] = [];
+  const original = sessionTools.resume;
+  sessionTools.resume = (c) => {
+    resumed.push(c.id);
+    return Promise.resolve();
+  };
+  try {
+    await resumeLostSession(CALLER, card);
+  } finally {
+    sessionTools.resume = original;
+  }
+  assert.deepEqual(resumed, [card.id]);
+  assert.equal(store.getCard(card.id)?.column, "done");
+});
+
 void test("resumeLostSession on a released session refuses under low memory and when runClaude does not launch", async () => {
   revived.length = 0;
   const card = await liveGroup("released");

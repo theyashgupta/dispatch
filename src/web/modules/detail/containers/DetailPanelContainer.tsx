@@ -43,6 +43,7 @@ import {
   useResumeCardMutation,
   useResumeTargetQuery,
   useStartCardMutation,
+  useStopSessionMutation,
   useUnpauseCardMutation,
 } from "@/queries/cards-queries";
 import { useOrchestrationSummaryQuery } from "@/queries/orchestration-summary-queries";
@@ -77,10 +78,16 @@ import {
   PanelMutedNotice,
 } from "@/modules/detail/components/PanelNotice";
 import { liveResumeFailure } from "@/modules/detail/domain/live-resume-failure";
+import {
+  cleanupDateLine,
+  doneSessionKind,
+  stopFailureCopy,
+} from "@/modules/detail/domain/done-session";
 import { PanelHeader } from "@/modules/detail/components/PanelHeader";
 import { RunClaudeButton } from "@/modules/detail/components/RunClaudeButton";
 import { ReferenceBlocks } from "@/modules/detail/components/ReferenceBlocks";
 import { SessionFlowRow } from "@/modules/detail/components/SessionFlowRow";
+import { StopSessionButton } from "@/modules/detail/components/StopSessionButton";
 import {
   SessionLostSection,
   SessionResumeControls,
@@ -257,6 +264,7 @@ export function DetailPanelContainer() {
   const { mutateAsync: cleanupCard } = useCleanupCardMutation();
   const { mutateAsync: startCard } = useStartCardMutation();
   const { mutateAsync: resumeCard } = useResumeCardMutation();
+  const stop = useStopSessionMutation();
   const pause = usePauseCardMutation();
   const unpause = useUnpauseCardMutation();
   const runPauseChange = (change: Promise<ResumeResult>) => {
@@ -427,8 +435,14 @@ export function DetailPanelContainer() {
       }}
     />
   ) : null;
+  const doneSession = c != null ? doneSessionKind(c) : null;
+  const showStop =
+    c != null &&
+    doneSession === "running" &&
+    !hydrating &&
+    pinFetchError == null;
   const sessionControls =
-    showStartAnother || showRunClaude ? (
+    showStartAnother || showRunClaude || showStop ? (
       <>
         {showStartAnother && (
           <StartAnotherSessionButton
@@ -445,6 +459,16 @@ export function DetailPanelContainer() {
             }}
           />
         )}
+        {showStop && (
+          <StopSessionButton
+            pending={stop.isPending && stop.variables?.id === c.id}
+            onStop={() => {
+              void stop.mutateAsync({ id: c.id }).then((result) => {
+                if (!result.ok) toast.error(stopFailureCopy(result));
+              });
+            }}
+          />
+        )}
       </>
     ) : null;
   const lostControls =
@@ -452,6 +476,8 @@ export function DetailPanelContainer() {
       <SessionResumeControls
         card={c}
         resume={(id) => resumeCard({ id })}
+        stopped={doneSession === "stopped"}
+        cleanupLine={cleanupDateLine(c)}
         onRestart={(lost) => {
           if (lost.workspace) {
             startCard({
@@ -605,6 +631,7 @@ export function DetailPanelContainer() {
                       <SessionLostSection
                         canResume={Boolean(c.workspacePath)}
                         resumeLine={resumeLine}
+                        stopped={doneSession === "stopped"}
                       />
                     )}
 

@@ -355,7 +355,7 @@ export type ResumeResult = { ok: true } | ({ ok: false } & ActionRefusal);
 
 async function postCardAction(
   id: string,
-  action: "resume" | "pause" | "unpause",
+  action: "resume" | "pause" | "unpause" | "stop-session",
 ): Promise<ResumeResult> {
   try {
     const result = await http(
@@ -391,6 +391,16 @@ async function postCardAction(
  */
 export function resumeCard(id: string): Promise<ResumeResult> {
   return postCardAction(id, "resume");
+}
+
+/**
+ * Stop the live session of a Done card: POST /api/cards/:id/stop-session.
+ *
+ * @remarks
+ * Resolves like `resumeCard`: a 409 (the card is not in Done, or has no live session) carries its status, and a network failure has a null status. The stop keeps every file.
+ */
+export function stopSession(id: string): Promise<ResumeResult> {
+  return postCardAction(id, "stop-session");
 }
 
 /**

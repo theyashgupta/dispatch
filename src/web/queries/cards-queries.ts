@@ -14,6 +14,7 @@ import {
   resumeCard,
   startCard,
   startGroup,
+  stopSession,
   syncCardToLinear,
   unpauseCard,
 } from "./cards-api.js";
@@ -187,6 +188,18 @@ export function resumeCardMutationOptions() {
   };
 }
 
+/**
+ * Build the mutation options that stop the live session of a Done card.
+ *
+ * @remarks
+ * Resolves like the resume options. The card update arrives over the board stream, so no cache is written.
+ */
+export function stopSessionMutationOptions() {
+  return {
+    mutationFn: ({ id }: CardIdVariables) => stopSession(id),
+  };
+}
+
 export const cardsKeys = {
   resumeTarget: (id: string) => ["cards", id, "resume-target"] as const,
 };
@@ -215,6 +228,16 @@ export function useResumeCardMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     ...resumeCardMutationOptions(),
+    onSuccess: (_result, { id }) =>
+      queryClient.invalidateQueries({ queryKey: cardsKeys.resumeTarget(id) }),
+  });
+}
+
+/** Stop the live session of a Done card, then drop the cached resume target, which the restart reads. */
+export function useStopSessionMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...stopSessionMutationOptions(),
     onSuccess: (_result, { id }) =>
       queryClient.invalidateQueries({ queryKey: cardsKeys.resumeTarget(id) }),
   });

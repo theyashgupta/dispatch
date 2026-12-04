@@ -2079,7 +2079,8 @@ export type SupervisorState =
   | "lost"
   | "shell_prompt"
   | "paused"
-  | "released";
+  | "released"
+  | "stopped";
 
 export type SupervisorStateReason =
   | "usage_stop"

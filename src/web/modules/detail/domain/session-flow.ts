@@ -1,4 +1,5 @@
 import type { Card } from "../../../../shared/types.js";
+import { doneSessionKind } from "./done-session.js";
 
 export type SessionFlowStageId = "item" | "agent" | "terminal" | "result";
 export type SessionFlowState =
@@ -7,6 +8,7 @@ export type SessionFlowState =
   | "waiting"
   | "done"
   | "lost"
+  | "stopped"
   | "failed";
 
 type SessionFlowCard = Pick<
@@ -14,6 +16,7 @@ type SessionFlowCard = Pick<
   | "column"
   | "tmuxSession"
   | "activeSessionId"
+  | "sessionSummaries"
   | "provisioningStep"
   | "startError"
 >;
@@ -28,7 +31,7 @@ export function isActiveSessionLost(
 /**
  * Where a card's session sits on the item, agent, terminal, result row, and in what state.
  *
- * @remarks Start errors, provisioning and a lost session are read before the column, so a lost
+ * @remarks Start errors, provisioning, a stopped Done session and a lost session are read before the column, so a lost
  * session never reads as working whatever column it was left in.
  */
 export function sessionFlowStage(card: SessionFlowCard): {
@@ -37,6 +40,9 @@ export function sessionFlowStage(card: SessionFlowCard): {
 } {
   if (card.startError) return { stage: "agent", state: "failed" };
   if (card.provisioningStep) return { stage: "agent", state: "working" };
+  if (doneSessionKind(card) === "stopped") {
+    return { stage: "terminal", state: "stopped" };
+  }
   if (isActiveSessionLost(card)) return { stage: "terminal", state: "lost" };
   switch (card.column) {
     case "in_progress":

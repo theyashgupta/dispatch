@@ -98,6 +98,7 @@ import {
 } from "../services/orchestration/supervisor-registry.js";
 import { startSupervisorPass } from "../services/orchestration/supervisor-pass.js";
 import { resumeLostAtBoot } from "../services/orchestration/supervisor-boot.js";
+import { stopDoneCardsOnUpgrade } from "../services/orchestration/done-stop.js";
 import {
   onPausedPidsReleased,
   pauseEmitter,
@@ -419,6 +420,11 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   await ensureNoAltScreenOverride();
   store.on("activity", onPausedPidsReleased);
   await reconcileSessions();
+  void stopDoneCardsOnUpgrade().catch((err: unknown) => {
+    console.warn(
+      `[done-stop] upgrade stop rejected unexpectedly: ${(err as Error).message}`,
+    );
+  });
   await settleTransientRecords();
   if (isPackagedInstall()) {
     await healServicePlist({ repointNode: false }).catch((err: unknown) => {

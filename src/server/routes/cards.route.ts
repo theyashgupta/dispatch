@@ -30,6 +30,7 @@ import {
   launchableCard,
 } from "../services/orchestration/card-target.js";
 import { moveCard } from "../services/orchestration/card-move.js";
+import { stopDoneSession } from "../services/orchestration/done-stop.js";
 import { setCardBlockedBy } from "../services/orchestration/card-blocked-by.js";
 import { unwindGroup } from "../services/orchestration/unwind.js";
 import { resetCard } from "../services/orchestration/reset.js";
@@ -210,6 +211,12 @@ cardsRouter.post("/cards/:id/resume", (req, res) => {
 
   beginResume(card);
   res.status(202).json({ resuming: true });
+});
+
+cardsRouter.post("/cards/:id/stop-session", async (req, res) => {
+  const { id } = parseOrThrow(cardIdParamsSchema, req.params);
+  await stopDoneSession(id);
+  res.status(200).json({ stopped: true });
 });
 
 cardsRouter.post("/cards/:id/pause", async (req, res) => {

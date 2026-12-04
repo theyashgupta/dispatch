@@ -25,4 +25,5 @@ export const SESSION_STATES: Readonly<
   shell_prompt: { label: "Claude exited", tone: "error" },
   paused: { label: "Paused", tone: "muted" },
   released: { label: "Released", tone: "muted" },
+  stopped: { label: "Stopped", tone: "muted" },
 };

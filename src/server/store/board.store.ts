@@ -569,6 +569,7 @@ class BoardStore extends EventEmitter {
   private lastUsedFolder: string | null = null;
   private identifierCounters: Record<string, number> = {};
   private sourceCursors: Record<string, SourceCursor> = {};
+  private doneStopApplied = false;
   private readonly items = new Map<string, Item>();
   private readonly boards = new Map<string, Board>();
   private pendingItemUpserts: Item[] = [];
@@ -1041,6 +1042,7 @@ class BoardStore extends EventEmitter {
       groupTicketCounter: this.identifierCounters.GROUP ?? 0,
       schemaVersion: this.schemaVersion,
       sourceCursors: { ...this.sourceCursors },
+      doneStopApplied: this.doneStopApplied,
     };
   }
 
@@ -1123,6 +1125,7 @@ class BoardStore extends EventEmitter {
     });
     this.identifierCounters = seedIdentifierCounters(meta);
     this.sourceCursors = { ...(meta.sourceCursors ?? {}) };
+    this.doneStopApplied = meta.doneStopApplied === true;
     this.items.clear();
     for (const item of this.db.readAllItems()) this.items.set(item.id, item);
     this.boards.clear();
@@ -2409,7 +2412,7 @@ class BoardStore extends EventEmitter {
   /**
    * Write the supervisor state onto one session record and stamp `stateSince`.
    *
-   * @remarks Resolves false for an unknown card or session before the queue, like `setSessionMetersIfSession`. The reason is cleared when none is given, so an old reason never outlives its state.
+   * @remarks Resolves false for an unknown card or session before the queue, like `setSessionMetersIfSession`. The reason is cleared when none is given, so an old reason never outlives its state. A stopped session with no tmux keeps its state, so a watcher sample in flight at the stop cannot overwrite it.
    */
   setSessionStateIfSession(
     id: string,
@@ -2424,6 +2427,7 @@ class BoardStore extends EventEmitter {
     return this.enqueue(() => {
       const target = owns();
       if (!target) return [];
+      if (target.state === "stopped" && target.tmuxSession == null) return [];
       target.state = state;
       target.stateSince = new Date().toISOString();
       if (reason === undefined) delete target.stateReason;
@@ -2751,6 +2755,51 @@ class BoardStore extends EventEmitter {
             }),
           ]
         : [];
+    });
+  }
+
+  /**
+   * Mark one live session of a Done card stopped on purpose, clearing it the way {@link markSessionLost} does.
+   *
+   * @remarks The Done check and the mark are one queued step, so a card that left Done, or a session
+   * whose tmux name changed, is refused and the caller must not kill it. Emits no `session_lost`, so
+   * the supervisor does not resume it, and keeps `cleanupDueAt` and the workspace.
+   * @returns true when the session was marked.
+   */
+  markSessionStopped(
+    id: string,
+    sessionId: string,
+    tmuxSession?: string,
+  ): Promise<boolean> {
+    let marked = false;
+    return this.enqueue(() => {
+      const card = this.cards.get(id);
+      const target = card?.sessions?.find((s) => s.id === sessionId);
+      if (
+        card?.column !== "done" ||
+        !target?.tmuxSession ||
+        (tmuxSession !== undefined && target.tmuxSession !== tmuxSession)
+      )
+        return [];
+      this.loseSession(card, sessionId);
+      target.state = "stopped";
+      target.stateSince = new Date().toISOString();
+      delete target.stateReason;
+      marked = true;
+      return [];
+    }).then(() => marked);
+  }
+
+  /** Whether the one-time stop of every Done card's live session has run. */
+  getDoneStopApplied(): boolean {
+    return this.doneStopApplied;
+  }
+
+  /** Record that the one-time stop of every Done card's live session has run. */
+  setDoneStopApplied(): Promise<void> {
+    return this.enqueue(() => {
+      this.doneStopApplied = true;
+      return [];
     });
   }
 
@@ -3625,7 +3674,13 @@ class BoardStore extends EventEmitter {
         }
       }
       if (from === "done" && column !== "done") {
-        for (const s of c.sessions ?? []) s.cleanupDueAt = undefined;
+        for (const s of c.sessions ?? []) {
+          s.cleanupDueAt = undefined;
+          if (s.state === "stopped") {
+            s.state = "lost";
+            s.stateSince = new Date().toISOString();
+          }
+        }
         c.cleanupDueAt = undefined;
       }
       if (from === "inbox" && column === "todo") {
@@ -3743,6 +3798,14 @@ class BoardStore extends EventEmitter {
         },
         target ? sessionId : undefined,
       );
+      const resumed = card.sessions?.find(
+        (s) => s.id === (target ? sessionId : card.activeSessionId),
+      );
+      if (resumed?.state === "stopped") {
+        delete resumed.state;
+        delete resumed.stateSince;
+        delete resumed.stateReason;
+      }
       card.sessionLost = false;
       card.terminalError = null;
       card.resumeError = null;

@@ -16,6 +16,7 @@ import type { OutboundDeps } from "./linear-outbound.js";
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const { createDecisionItem } = await import("./decision-items.js");
+const { doneStopTools } = await import("./done-stop.js");
 const {
   commentOnTicket,
   commentOutbound,
@@ -202,6 +203,30 @@ void test("moveTicket moves a card by the manual rules and allows Done only for 
   assert.equal(parked.column, "parked");
   const done = await moveTicket(CALLER, store.getCard(card.id)!, "done");
   assert.equal(done.column, "done");
+});
+
+void test("moveTicket to Done stops the live session of the card", async () => {
+  const killed: string[] = [];
+  Object.assign(doneStopTools, {
+    find: () => Promise.resolve([]),
+    kill: (tmuxSession: string | undefined) => {
+      killed.push(tmuxSession ?? "");
+      return Promise.resolve();
+    },
+    terminate: () => Promise.resolve(),
+  });
+  const card = await own();
+  await store.completeStart(card.id, undefined, {
+    workspacePath: "/sbx/sessions/own-live",
+    tmuxSession: "dsp-own-live",
+    branch: "own-live",
+  });
+  await moveTicket(CALLER, store.getCard(card.id)!, "done");
+  for (let i = 0; i < 100 && killed.length === 0; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.deepEqual(killed, ["dsp-own-live"]);
+  assert.equal(store.getCard(card.id)?.sessions?.[0].state, "stopped");
 });
 
 void test("moveTicket refuses Done for a card of a person and for a group, and leaves the column", async () => {

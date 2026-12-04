@@ -33,6 +33,7 @@ const { run } = await import("../../adapters/exec.js");
 const { gitOutput, pushToBranch, pushToMain, shipStack, SHIP_IDENTITY } =
   await import("../../test-support/git-fixtures.js");
 const { setOrchestrationConfig } = await import("../infra/config-holder.js");
+const { doneStopTools } = await import("./done-stop.js");
 const {
   resumeShipFlows,
   runCheck,
@@ -42,6 +43,15 @@ const {
 
 const SBX = parseBoardKey("SBX") as BoardKey;
 const ME = SHIP_IDENTITY;
+const doneStops: string[] = [];
+Object.assign(doneStopTools, {
+  find: () => Promise.resolve([]),
+  kill: (tmuxSession: string | undefined) => {
+    doneStops.push(tmuxSession ?? "");
+    return Promise.resolve();
+  },
+  terminate: () => Promise.resolve(),
+});
 const SPECS = "test/ship-specs";
 const DIFF_ARGS = [
   "-c",
@@ -663,6 +673,11 @@ void test("with merge rights a two unit stack and its specs branch ship in order
     () => Promise.resolve(store.getCard(stack.card.id)?.column === "done"),
     5000,
     "card in Done",
+  );
+  await waitFor(
+    () => Promise.resolve(doneStops.includes(`dsp-${stack.card.id}`)),
+    5000,
+    "the stop of the shipped group session",
   );
   assert.equal(decisionsOf(stack.card.id).length, 0);
   assert.deepEqual(groupStatesOf(stack.card.id), ["shipped"]);

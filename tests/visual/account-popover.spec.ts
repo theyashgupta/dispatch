@@ -348,6 +348,7 @@ const bootRail = async (page: Page, rail: (typeof RAIL_STATES)[number]) => {
     return route.fulfill({ json: body });
   });
   await page.goto(url);
+  await expect(page.locator("div.z-9999")).toHaveCount(0);
   await page.getByRole("button", { name: "Collapse sidebar" }).click();
   await expect(page.locator("#usage-chip")).toHaveText(rail.label);
 };

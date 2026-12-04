@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SESSION_STATES } from "./session-states.js";
 
-test("the table holds the 15 states with the spec labels", () => {
-  assert.equal(Object.keys(SESSION_STATES).length, 15);
+test("the table holds the 16 states with the spec labels", () => {
+  assert.equal(Object.keys(SESSION_STATES).length, 16);
+  assert.equal(SESSION_STATES.stopped.label, "Stopped");
+  assert.equal(SESSION_STATES.stopped.tone, "muted");
   assert.equal(SESSION_STATES.frozen.label, "Frozen after compaction");
   assert.equal(SESSION_STATES.frozen.tone, "attention");
   assert.equal(SESSION_STATES.stale.label, "No progress");
