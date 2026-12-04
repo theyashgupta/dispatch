@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PAGES, parseRoute } from "./route.js";
-import { NAV_ITEMS, navGroups } from "./nav-items.js";
+import { PAGES, parseRoute, type Page } from "./route.js";
+import {
+  NAV_ITEMS,
+  navGroups,
+  sidebarNavItems,
+  visibleNavItems,
+} from "./nav-items.js";
 
 test("every route page except settings, boards, board settings, board, dashboard and the command centre has exactly one nav row", () => {
   for (const page of PAGES) {
@@ -88,4 +93,63 @@ test("no nav row opens the board or the dashboard", () => {
     NAV_ITEMS.some((i) => i.page === "board" || i.page === "dashboard"),
     false,
   );
+});
+
+const HIDDEN_PAGES: Page[] = [
+  "today",
+  "ask",
+  "calendar",
+  "accounts",
+  "playbooks",
+  "archive",
+  "workspaces",
+  "flow",
+];
+
+test("the sidebar list holds Inbox, Tickets, Pull Requests, Errors, Meetings, Slack and Vault only", () => {
+  const sidebar = sidebarNavItems(visibleNavItems(NAV_ITEMS, ["slack"]));
+  assert.deepEqual(
+    sidebar.map((item) => item.page),
+    [
+      "inbox",
+      "tickets",
+      "vault",
+      "pull-requests",
+      "errors",
+      "meetings",
+      "slack",
+    ],
+  );
+});
+
+test("the sidebar list drops Slack while its source is disabled", () => {
+  const sidebar = sidebarNavItems(visibleNavItems(NAV_ITEMS, []));
+  assert.equal(
+    sidebar.some((item) => item.page === "slack"),
+    false,
+  );
+});
+
+test("the sidebar groups Home, Sources and System, with Inbox alone in Home and Vault alone in System", () => {
+  const groups = navGroups(sidebarNavItems(NAV_ITEMS));
+  assert.deepEqual(
+    groups.map((entry) => [entry.group, entry.items.map((item) => item.page)]),
+    [
+      ["Home", ["inbox"]],
+      ["Sources", ["tickets", "pull-requests", "errors", "meetings", "slack"]],
+      ["System", ["vault"]],
+    ],
+  );
+});
+
+test("the palette list keeps a row for each of the eight pages the sidebar hides", () => {
+  const palette = visibleNavItems(NAV_ITEMS, []).map((item) => item.page);
+  const sidebar = sidebarNavItems(visibleNavItems(NAV_ITEMS, [])).map(
+    (item) => item.page,
+  );
+  for (const page of HIDDEN_PAGES) {
+    assert.ok(palette.includes(page), page);
+    assert.equal(sidebar.includes(page), false, page);
+  }
+  assert.equal(palette.length - sidebar.length, HIDDEN_PAGES.length);
 });

@@ -87,9 +87,9 @@ export function navGroups(
 }
 
 /**
- * Return the nav rows to show: a row tied to a source appears only while that source is enabled.
+ * Return the nav rows the palette lists: a row tied to a source appears only while that source is enabled.
  *
- * @remarks Rows without a source always show. The palette's "Go to" commands take this same list.
+ * @remarks Rows without a source always show. The sidebar takes a subset of this list, see `sidebarNavItems`.
  */
 export function visibleNavItems(
   items: readonly NavItem[],
@@ -98,4 +98,21 @@ export function visibleNavItems(
   return items.filter(
     (item) => item.source === undefined || enabledSources.includes(item.source),
   );
+}
+
+/** Pages that keep a palette "Go to" command and a route but get no sidebar row. */
+const PALETTE_ONLY_PAGES: ReadonlySet<Page> = new Set<Page>([
+  "today",
+  "ask",
+  "calendar",
+  "accounts",
+  "playbooks",
+  "archive",
+  "workspaces",
+  "flow",
+]);
+
+/** Return the rows the sidebar and the collapsed rail draw: the palette list without the palette-only pages. */
+export function sidebarNavItems(items: readonly NavItem[]): NavItem[] {
+  return items.filter((item) => !PALETTE_ONLY_PAGES.has(item.page));
 }
