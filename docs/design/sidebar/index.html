@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dispatch sidebar proposals, LOCAL-245</title>
+    <style>
+      body {
+        margin: 0;
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+        background: #f4f5f7;
+        color: #1c1d21;
+      }
+      html[data-theme="dark"] body {
+        background: #121316;
+        color: #e6e7ea;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 32px;
+        background: inherit;
+        border-bottom: 1px solid rgba(128, 128, 128, 0.2);
+      }
+      header h1 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+      }
+      header .note {
+        color: #6b6f76;
+      }
+      header .spacer {
+        flex: 1;
+      }
+      header button {
+        font: inherit;
+        padding: 4px 12px;
+        border: 1px solid rgba(128, 128, 128, 0.4);
+        background: transparent;
+        color: inherit;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+      header button[aria-pressed="true"] {
+        background: rgba(128, 128, 128, 0.18);
+      }
+      main {
+        max-width: 1280px;
+        padding: 24px 32px 64px;
+      }
+      h2 {
+        font-size: 16px;
+        font-weight: 600;
+        margin: 32px 0 8px;
+      }
+      p,
+      li {
+        max-width: 760px;
+      }
+      .muted {
+        color: #6b6f76;
+      }
+      .rec {
+        display: inline-block;
+        margin-left: 8px;
+        padding: 0 8px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 500;
+        background: rgba(90, 100, 220, 0.15);
+      }
+      .shots {
+        display: flex;
+        gap: 24px;
+        align-items: flex-start;
+        flex-wrap: wrap;
+      }
+      figure {
+        margin: 0;
+      }
+      figcaption {
+        font-size: 12px;
+        color: #6b6f76;
+        margin-bottom: 4px;
+      }
+      figure img {
+        display: block;
+        border: 1px solid rgba(128, 128, 128, 0.25);
+        border-radius: 8px;
+      }
+      img.sidebar {
+        width: 240px;
+      }
+      img.rail {
+        width: 55px;
+      }
+      img.phone {
+        width: 390px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Dispatch sidebar</h1>
+      <span class="note">LOCAL-245, proposals for review</span>
+      <span class="spacer"></span>
+      <button type="button" data-theme-set="light" aria-pressed="true">
+        Light
+      </button>
+      <button type="button" data-theme-set="dark" aria-pressed="false">
+        Dark
+      </button>
+    </header>
+    <main>
+      <p>
+        The eight rows (Today, Ask, Calendar, Accounts and usage, Playbooks,
+        Archive, Workspaces, Flow) are already gone from the sidebar and the
+        rail. They stay in the command palette, at their old URLs, and four of
+        them in Settings. Every image below is a real capture of this branch in
+        a seeded sandbox at 1440 px (sidebar, rail) and 390 px (phone sheet).
+        Answer with one proposal name. Nothing below is built until you pick.
+      </p>
+
+      <h2>Audit, after the row removal</h2>
+      <ul>
+        <li>
+          Home and System each label a single row (Inbox, Vault): three labels
+          for seven rows, and a label is longer than the group it names.
+        </li>
+        <li>
+          The rail fences single icons with separators: four separators for nine
+          icons.
+        </li>
+        <li>
+          The same needs-you count shows three times for the orchestrated board:
+          on the board row, the orchestrator row and the dashboard row. The
+          dashboard copy carries no extra decision.
+        </li>
+        <li>"Pull Requests" is the one nav label in title case.</li>
+        <li>Vault is setup, like Settings, but sits among the daily pages.</li>
+        <li>Not in scope here: the phone bottom bar still has a Today slot.</li>
+      </ul>
+
+      <h2>In all three proposals</h2>
+      <ul>
+        <li>"Pull requests" in sentence case.</li>
+        <li>Vault moves to the footer, above Settings.</li>
+        <li>
+          Dashboard rows drop the count that repeats the board row. Boards and
+          Dashboards keep every function.
+        </li>
+        <li>
+          The DISPATCH wordmark, the footer status lines and New ticket stay as
+          they are.
+        </li>
+      </ul>
+
+      <section data-proposal="p1">
+        <h2>P1 One list<span class="rec">Recommended</span></h2>
+        <p>
+          The six page rows form one list with no label at the top, then Boards
+          and Dashboards. The rail has one separator. Recommended because the
+          rows you open most sit where the eye starts, with no label to read
+          first and the fewest separators on the rail.
+        </p>
+      </section>
+
+      <section data-proposal="p2">
+        <h2>P2 Boards first</h2>
+        <p>
+          Boards and Dashboards move to the top, the six page rows follow below
+          one hairline. Use it if the board is where you start most days.
+        </p>
+      </section>
+
+      <section data-proposal="p3">
+        <h2>P3 Sources label kept</h2>
+        <p>
+          Inbox stands alone at the top, the five source rows keep the "Sources"
+          label. The smallest change from today.
+        </p>
+      </section>
+
+      <section data-proposal="before">
+        <h2>Before, this branch with the eight rows removed</h2>
+        <p class="muted">For comparison. Home, Sources and System labels.</p>
+      </section>
+    </main>
+    <script>
+      const VIEWS = [
+        ["sidebar", "Expanded, 1440"],
+        ["rail", "Collapsed rail"],
+        ["phone", "Phone, 390"],
+      ];
+      for (const section of document.querySelectorAll("[data-proposal]")) {
+        const id = section.dataset.proposal;
+        const row = document.createElement("div");
+        row.className = "shots";
+        for (const [view, caption] of VIEWS) {
+          const figure = document.createElement("figure");
+          const label = document.createElement("figcaption");
+          label.textContent = caption;
+          const img = document.createElement("img");
+          img.className = view;
+          img.dataset.base = `captures/${id}-${view}`;
+          img.alt = `${id} ${caption}`;
+          figure.append(label, img);
+          row.append(figure);
+        }
+        section.append(row);
+      }
+      function setTheme(theme) {
+        document.documentElement.dataset.theme = theme;
+        for (const img of document.querySelectorAll("img[data-base]")) {
+          img.src = `${img.dataset.base}-${theme}.png`;
+        }
+        for (const button of document.querySelectorAll("[data-theme-set]")) {
+          button.setAttribute(
+            "aria-pressed",
+            String(button.dataset.themeSet === theme),
+          );
+        }
+      }
+      for (const button of document.querySelectorAll("[data-theme-set]")) {
+        button.addEventListener("click", () =>
+          setTheme(button.dataset.themeSet),
+        );
+      }
+      setTheme("light");
+    </script>
+  </body>
+</html>
