@@ -2,15 +2,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SETTINGS_TABS, settingsTabFrom } from "./settings-tab.js";
 
-test("the tab list is the ten tabs in rail order", () => {
+test("the tab list is the twelve tabs in rail order", () => {
   assert.deepEqual(SETTINGS_TABS, [
     "connections",
     "board",
     "accounts",
+    "playbooks",
     "appearance",
     "notifications",
     "remote",
     "workspaces",
+    "archive",
     "about-you",
     "updates",
     "about",
@@ -26,7 +28,8 @@ test("every known tab id resolves to itself", () => {
 test("legacy ids resolve to the tab that now holds their controls", () => {
   const cases: [string, string][] = [
     ["filters", "connections"],
-    ["playbooks", "connections"],
+    ["playbooks", "playbooks"],
+    ["archive", "archive"],
     ["vault", "connections"],
     ["models", "board"],
     ["cleanup", "board"],

@@ -15,12 +15,14 @@ import {
 interface SettingsFrameProps {
   tabId: string | undefined;
   onTabChange: (tab: SettingsTab) => void;
+  titleAside?: ReactNode;
   children: ReactNode;
 }
 
 export function SettingsFrame({
   tabId,
   onTabChange,
+  titleAside,
   children,
 }: SettingsFrameProps) {
   const tab = settingsTabFrom(tabId);
@@ -48,9 +50,12 @@ export function SettingsFrame({
         <SettingsSidebar />
       )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <h2 className="m-0 shrink-0 px-4 pt-6 font-sans text-(length:--font-heading) font-semibold text-foreground md:px-8">
-          {active.label}
-        </h2>
+        <div className="flex shrink-0 items-center gap-2 px-4 pt-6 md:px-8">
+          <h2 className="m-0 font-sans text-(length:--font-heading) font-semibold text-foreground">
+            {active.label}
+          </h2>
+          {titleAside}
+        </div>
         {children}
       </div>
     </Tabs>

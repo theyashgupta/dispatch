@@ -15,18 +15,18 @@ export const BOARD_ROW_CLASS =
 
 export function SidebarBoardRow({
   item,
-  showLoops,
+  showStatus,
   tinted,
   onOpen,
   children,
 }: {
   item: SwitcherItem;
-  showLoops: boolean;
+  showStatus: boolean;
   tinted: boolean;
   onOpen: (key: BoardKey) => void;
   children?: ReactNode;
 }) {
-  const live = showLoops ? liveText(item.loops) : null;
+  const live = showStatus ? liveText(item.loops) : null;
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
@@ -44,7 +44,7 @@ export function SidebarBoardRow({
         <span className="min-w-0 flex-1 truncate" title={item.name}>
           {item.name}
         </span>
-        {item.attention > 0 ? (
+        {showStatus && item.attention > 0 ? (
           <Badge tone="accent" aria-label={attentionLabel(item.attention)}>
             {formatCount(item.attention)}
           </Badge>

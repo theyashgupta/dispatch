@@ -44,7 +44,7 @@ export function SidebarDashboards({
               <SidebarBoardRow
                 key={item.key}
                 item={item}
-                showLoops={false}
+                showStatus={false}
                 tinted={tinted}
                 onOpen={onOpenDashboard}
               />

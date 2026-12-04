@@ -84,7 +84,7 @@ export function SidebarBoards({
                 <SidebarBoardRow
                   key={item.key}
                   item={item}
-                  showLoops
+                  showStatus
                   tinted={tinted}
                   onOpen={onOpenBoard}
                 >

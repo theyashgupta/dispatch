@@ -21,7 +21,10 @@ export function AccountsContainer() {
   const accounts = useAccountsQuery();
   const thresholds = useUsageThresholds();
   const { refetch } = accounts;
-  const { id: routeId } = useParams({ from: "/accounts/{-$id}" });
+  const routeId = useParams({
+    from: "/accounts/{-$id}",
+    shouldThrow: false,
+  })?.id;
   const navigate = useNavigate();
   const [openedRouteId, setOpenedRouteId] = useState<string | undefined>();
   const [addTarget, setAddTarget] = useState<{

@@ -77,7 +77,11 @@ import { boardPageTitle } from "@/modules/shell/domain/board-title";
 import { BOARDS_GROUP, buildCommands } from "@/modules/shell/domain/commands";
 import { runningLoopKey } from "@/modules/shell/domain/running-loop-key";
 import { sidebarOrchestrator } from "@/modules/shell/domain/sidebar-orchestrator";
-import { NAV_ITEMS, visibleNavItems } from "../../../../shared/nav-items.js";
+import {
+  NAV_ITEMS,
+  sidebarNavItems,
+  visibleNavItems,
+} from "../../../../shared/nav-items.js";
 import { sidebarOpen } from "@/modules/shell/domain/nav-open";
 import { useNavPreference } from "@/modules/shell/hooks/use-nav-preference";
 import { useTransitionNotifications } from "@/modules/shell/hooks/use-transition-notifications";
@@ -143,7 +147,7 @@ const PAGE_TITLES: Record<Page, string> = {
   playbooks: "Playbooks",
   vault: "Vault",
   archive: "Archive",
-  "pull-requests": "Pull Requests",
+  "pull-requests": "Pull requests",
   errors: "Errors",
   today: "Today",
   slack: "Slack",
@@ -406,6 +410,7 @@ export function ShellContainer({
     () => visibleNavItems(NAV_ITEMS, enabledSources ?? []),
     [enabledSources],
   );
+  const sidebarItems = useMemo(() => sidebarNavItems(navItems), [navItems]);
 
   useShortcuts(
     bindShortcuts(GLOBAL_SHORTCUTS, {
@@ -525,7 +530,7 @@ export function ShellContainer({
       <ShellFrame
         route={route}
         onNavigate={navigate}
-        navItems={navItems}
+        navItems={sidebarItems}
         counts={{
           inbox: inboxCount,
           meetings: meetingItems.length,

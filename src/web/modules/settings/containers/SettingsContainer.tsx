@@ -7,6 +7,7 @@ import { playChime } from "@/components/ui/hooks/chime";
 import { SettingsPanelLayout } from "@/components/SettingsPanelLayout";
 import { SettingsFrame } from "@/modules/settings/components/SettingsFrame";
 import { SettingsPanel } from "@/modules/settings/components/SettingsPanel";
+import { SettingsPagePanel } from "@/modules/settings/components/SettingsPagePanel";
 import { AboutContainer } from "@/modules/settings/containers/AboutContainer";
 import { AboutYouContainer } from "@/modules/settings/containers/AboutYouContainer";
 import { AppearanceContainer } from "@/modules/settings/containers/AppearanceContainer";
@@ -15,16 +16,32 @@ import { NotificationsContainer } from "@/modules/settings/containers/Notificati
 import { RemoteContainer } from "@/modules/settings/containers/RemoteContainer";
 import { UsageThresholdsContainer } from "@/modules/settings/containers/UsageThresholdsContainer";
 import { UpdatesContainer } from "@/modules/settings/containers/UpdatesContainer";
-import { WorkspacesContainer } from "@/modules/settings/containers/WorkspacesContainer";
+import {
+  settingsTabFrom,
+  type SettingsTab,
+} from "@/modules/settings/domain/settings-tab";
+
+export interface PageSlot {
+  header: ReactNode;
+  page: ReactNode;
+}
 
 interface SettingsContainerProps {
   tabId: string | undefined;
   connections: ReactNode;
+  playbooks: PageSlot;
+  archive: PageSlot;
+  workspaces: PageSlot;
+  accounts: PageSlot;
 }
 
 export function SettingsContainer({
   tabId,
   connections,
+  playbooks,
+  archive,
+  workspaces,
+  accounts,
 }: SettingsContainerProps) {
   const { appStore } = useRouteContext({ from: "__root__" });
   const router = useRouter();
@@ -38,20 +55,32 @@ export function SettingsContainer({
       replace,
     });
   const onSaved = () => appStore.notice("Settings saved.");
+  const pageHeaders: Partial<Record<SettingsTab, ReactNode>> = {
+    playbooks: playbooks.header,
+    archive: archive.header,
+    workspaces: workspaces.header,
+    accounts: accounts.header,
+  };
 
   return (
     <SettingsFrame
       tabId={tabId}
       onTabChange={(tab) => navigate("settings", tab, true)}
+      titleAside={pageHeaders[settingsTabFrom(tabId)]}
     >
       <SettingsPanel tab="connections">{connections}</SettingsPanel>
       <SettingsPanel tab="board">
         <BoardContainer onSaved={onSaved} />
       </SettingsPanel>
-      <SettingsPanel tab="accounts">
-        <SettingsPanelLayout>
-          <UsageThresholdsContainer onSaved={onSaved} />
-        </SettingsPanelLayout>
+      <SettingsPanel tab="accounts" mountWhenActive>
+        <SettingsPagePanel page={accounts.page}>
+          <SettingsPanelLayout>
+            <UsageThresholdsContainer onSaved={onSaved} />
+          </SettingsPanelLayout>
+        </SettingsPagePanel>
+      </SettingsPanel>
+      <SettingsPanel tab="playbooks" mountWhenActive>
+        <SettingsPagePanel page={playbooks.page} />
       </SettingsPanel>
       <SettingsPanel tab="appearance">
         <AppearanceContainer
@@ -70,8 +99,11 @@ export function SettingsContainer({
       <SettingsPanel tab="remote">
         <RemoteContainer tunnelState={tunnelState} />
       </SettingsPanel>
-      <SettingsPanel tab="workspaces">
-        <WorkspacesContainer />
+      <SettingsPanel tab="workspaces" mountWhenActive>
+        <SettingsPagePanel page={workspaces.page} />
+      </SettingsPanel>
+      <SettingsPanel tab="archive" mountWhenActive>
+        <SettingsPagePanel page={archive.page} />
       </SettingsPanel>
       <SettingsPanel tab="about-you">
         <AboutYouContainer onSaved={onSaved} />
