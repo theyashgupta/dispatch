@@ -9,6 +9,8 @@ interface SettingsViewProps {
   connections: ReactNode;
   playbooks: PageSlot;
   archive: PageSlot;
+  workspaces: PageSlot;
+  accounts: PageSlot;
 }
 
 export function SettingsView(props: SettingsViewProps) {

@@ -147,7 +147,7 @@ const PAGE_TITLES: Record<Page, string> = {
   playbooks: "Playbooks",
   vault: "Vault",
   archive: "Archive",
-  "pull-requests": "Pull Requests",
+  "pull-requests": "Pull requests",
   errors: "Errors",
   today: "Today",
   slack: "Slack",

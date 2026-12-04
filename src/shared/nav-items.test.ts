@@ -106,7 +106,7 @@ const HIDDEN_PAGES: Page[] = [
   "flow",
 ];
 
-test("the sidebar list holds Inbox, Tickets, Pull Requests, Errors, Meetings, Slack and Vault only", () => {
+test("the sidebar list holds Inbox, Tickets, Pull requests, Errors, Meetings, Slack and Vault only", () => {
   const sidebar = sidebarNavItems(visibleNavItems(NAV_ITEMS, ["slack"]));
   assert.deepEqual(
     sidebar.map((item) => item.page),

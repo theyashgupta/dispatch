@@ -16,7 +16,6 @@ import { NotificationsContainer } from "@/modules/settings/containers/Notificati
 import { RemoteContainer } from "@/modules/settings/containers/RemoteContainer";
 import { UsageThresholdsContainer } from "@/modules/settings/containers/UsageThresholdsContainer";
 import { UpdatesContainer } from "@/modules/settings/containers/UpdatesContainer";
-import { WorkspacesContainer } from "@/modules/settings/containers/WorkspacesContainer";
 
 export interface PageSlot {
   header: ReactNode;
@@ -28,6 +27,8 @@ interface SettingsContainerProps {
   connections: ReactNode;
   playbooks: PageSlot;
   archive: PageSlot;
+  workspaces: PageSlot;
+  accounts: PageSlot;
 }
 
 export function SettingsContainer({
@@ -35,6 +36,8 @@ export function SettingsContainer({
   connections,
   playbooks,
   archive,
+  workspaces,
+  accounts,
 }: SettingsContainerProps) {
   const { appStore } = useRouteContext({ from: "__root__" });
   const router = useRouter();
@@ -58,12 +61,14 @@ export function SettingsContainer({
       <SettingsPanel tab="board">
         <BoardContainer onSaved={onSaved} />
       </SettingsPanel>
-      <SettingsPanel tab="accounts">
-        <SettingsPanelLayout>
-          <UsageThresholdsContainer onSaved={onSaved} />
-        </SettingsPanelLayout>
+      <SettingsPanel tab="accounts" mountWhenActive>
+        <SettingsPagePanel {...accounts}>
+          <SettingsPanelLayout>
+            <UsageThresholdsContainer onSaved={onSaved} />
+          </SettingsPanelLayout>
+        </SettingsPagePanel>
       </SettingsPanel>
-      <SettingsPanel tab="playbooks">
+      <SettingsPanel tab="playbooks" mountWhenActive>
         <SettingsPagePanel {...playbooks} />
       </SettingsPanel>
       <SettingsPanel tab="appearance">
@@ -83,10 +88,10 @@ export function SettingsContainer({
       <SettingsPanel tab="remote">
         <RemoteContainer tunnelState={tunnelState} />
       </SettingsPanel>
-      <SettingsPanel tab="workspaces">
-        <WorkspacesContainer />
+      <SettingsPanel tab="workspaces" mountWhenActive>
+        <SettingsPagePanel {...workspaces} />
       </SettingsPanel>
-      <SettingsPanel tab="archive">
+      <SettingsPanel tab="archive" mountWhenActive>
         <SettingsPagePanel {...archive} />
       </SettingsPanel>
       <SettingsPanel tab="about-you">

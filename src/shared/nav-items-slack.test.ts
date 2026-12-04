@@ -14,7 +14,7 @@ test("the Slack row shows only while Slack is enabled, as the last Sources row",
   );
   assert.deepEqual(
     sources?.items.map((item) => item.label),
-    ["Tickets", "Pull Requests", "Errors", "Meetings", "Calendar", "Slack"],
+    ["Tickets", "Pull requests", "Errors", "Meetings", "Calendar", "Slack"],
   );
 });
 

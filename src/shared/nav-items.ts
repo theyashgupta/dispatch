@@ -39,7 +39,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { page: "archive", label: "Archive", group: "System" },
   {
     page: "pull-requests",
-    label: "Pull Requests",
+    label: "Pull requests",
     group: "Sources",
     brand: "github",
   },

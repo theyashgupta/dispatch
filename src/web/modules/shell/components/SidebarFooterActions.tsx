@@ -10,11 +10,13 @@ import {
 import { NavRow } from "@/modules/shell/components/NavRow";
 import { SyncStatus } from "@/modules/shell/components/SyncStatus";
 import type { SyncSnapshot } from "@/modules/shell/domain/sync-status";
+import type { NavItem } from "../../../../shared/nav-items.js";
 
 const FOOTER_BUTTON_CLASS = "text-muted-foreground hover:text-muted-foreground";
 
 interface SidebarFooterActionsProps {
   current: Page;
+  navItems: readonly NavItem[];
   sync: SyncSnapshot;
   accountSlot?: ReactNode;
   collapsed: boolean;
@@ -25,6 +27,7 @@ interface SidebarFooterActionsProps {
 
 export function SidebarFooterActions({
   current,
+  navItems,
   sync,
   accountSlot,
   collapsed,
@@ -51,6 +54,16 @@ export function SidebarFooterActions({
         {collapsed ? null : <span>New ticket</span>}
       </Button>
       <SidebarMenu className="gap-0">
+        {navItems.map((item) => (
+          <NavRow
+            key={item.page}
+            page={item.page}
+            label={item.label}
+            active={current === item.page}
+            collapsed={collapsed}
+            onNavigate={onNavigate}
+          />
+        ))}
         <NavRow
           page="settings"
           label="Settings"

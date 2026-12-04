@@ -72,6 +72,8 @@ export function AppSidebar({
     ? { key: selectedItem.key, loops: selectedItem.loops }
     : null;
   const needsYou = boards.orchestrator?.needsYou ?? 0;
+  const pageItems = navItems.filter((item) => item.group !== "System");
+  const footerItems = navItems.filter((item) => item.group === "System");
   const brand = (
     <>
       <Glyph size={16} title={collapsed ? "Dispatch" : undefined} />
@@ -107,17 +109,17 @@ export function AppSidebar({
         </SidebarHeader>
 
         <SidebarContent className="gap-0 overflow-x-hidden p-2 group-data-[collapsible=icon]:overflow-y-auto">
-          {navGroups(navItems).map((entry, index) => (
+          {navGroups(pageItems).map((entry, index) => (
             <SidebarGroup key={entry.group} className="p-0">
               {collapsed ? (
                 index > 0 ? (
                   <SidebarSeparator className="mx-1 my-2 bg-border data-[orientation=horizontal]:w-auto" />
                 ) : null
-              ) : (
+              ) : entry.items.length > 1 ? (
                 <SidebarGroupLabel className="h-auto rounded-none pt-2 pb-1 font-medium text-muted-foreground">
                   {entry.group}
                 </SidebarGroupLabel>
-              )}
+              ) : null}
               <SidebarMenu className="gap-0">
                 {entry.items.map((item) => (
                   <NavRow
@@ -187,6 +189,7 @@ export function AppSidebar({
 
         <SidebarFooterActions
           current={current}
+          navItems={footerItems}
           sync={sync}
           accountSlot={accountSlot}
           collapsed={collapsed}
