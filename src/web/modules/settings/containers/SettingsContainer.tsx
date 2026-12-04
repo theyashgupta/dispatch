@@ -16,6 +16,10 @@ import { NotificationsContainer } from "@/modules/settings/containers/Notificati
 import { RemoteContainer } from "@/modules/settings/containers/RemoteContainer";
 import { UsageThresholdsContainer } from "@/modules/settings/containers/UsageThresholdsContainer";
 import { UpdatesContainer } from "@/modules/settings/containers/UpdatesContainer";
+import {
+  settingsTabFrom,
+  type SettingsTab,
+} from "@/modules/settings/domain/settings-tab";
 
 export interface PageSlot {
   header: ReactNode;
@@ -51,25 +55,32 @@ export function SettingsContainer({
       replace,
     });
   const onSaved = () => appStore.notice("Settings saved.");
+  const pageHeaders: Partial<Record<SettingsTab, ReactNode>> = {
+    playbooks: playbooks.header,
+    archive: archive.header,
+    workspaces: workspaces.header,
+    accounts: accounts.header,
+  };
 
   return (
     <SettingsFrame
       tabId={tabId}
       onTabChange={(tab) => navigate("settings", tab, true)}
+      titleAside={pageHeaders[settingsTabFrom(tabId)]}
     >
       <SettingsPanel tab="connections">{connections}</SettingsPanel>
       <SettingsPanel tab="board">
         <BoardContainer onSaved={onSaved} />
       </SettingsPanel>
       <SettingsPanel tab="accounts" mountWhenActive>
-        <SettingsPagePanel {...accounts}>
+        <SettingsPagePanel page={accounts.page}>
           <SettingsPanelLayout>
             <UsageThresholdsContainer onSaved={onSaved} />
           </SettingsPanelLayout>
         </SettingsPagePanel>
       </SettingsPanel>
       <SettingsPanel tab="playbooks" mountWhenActive>
-        <SettingsPagePanel {...playbooks} />
+        <SettingsPagePanel page={playbooks.page} />
       </SettingsPanel>
       <SettingsPanel tab="appearance">
         <AppearanceContainer
@@ -89,10 +100,10 @@ export function SettingsContainer({
         <RemoteContainer tunnelState={tunnelState} />
       </SettingsPanel>
       <SettingsPanel tab="workspaces" mountWhenActive>
-        <SettingsPagePanel {...workspaces} />
+        <SettingsPagePanel page={workspaces.page} />
       </SettingsPanel>
       <SettingsPanel tab="archive" mountWhenActive>
-        <SettingsPagePanel {...archive} />
+        <SettingsPagePanel page={archive.page} />
       </SettingsPanel>
       <SettingsPanel tab="about-you">
         <AboutYouContainer onSaved={onSaved} />
