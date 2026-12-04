@@ -26,6 +26,9 @@ const {
   superviseLost,
 } = await import("./supervisor-registry.js");
 const { actionTools } = await import("./supervisor-actions.js");
+const { resumeLostAtBoot } = await import("./supervisor-boot.js");
+const { planActions, initialPlanMemory } =
+  await import("../domain/supervisor-plan.js");
 const { recordMemory } = await import("../../test-support/memory-fixtures.js");
 const { LOOP_PROGRESS } =
   await import("../../test-support/supervised-session.js");
@@ -659,6 +662,53 @@ void test("superviseLost on a card whose active session is released plans no res
   assert.equal(calls.resume, 0);
   assert.equal(supervisorEvents(SBX, ids.cardId).length, 0);
   assert.equal(sessionOf(ids.cardId)?.state, "released");
+});
+
+void test("the supervisor never restarts a stopped Done session, in superviseLost, the plan and the boot sweep", async () => {
+  const calls = { resume: 0 };
+  Object.assign(actionTools, {
+    resume: () => {
+      calls.resume++;
+      return Promise.resolve();
+    },
+  });
+  const ids = await startedCard(SBX, "stopped-done");
+  await store.setSessionStateIfSession(ids.cardId, ids.sessionId, "idle");
+  await store.moveCardManual(ids.cardId, "done");
+  const seen: string[] = [];
+  const listener = (event: { type: string }) => seen.push(event.type);
+  store.on("activity", listener);
+  await store.markSessionStopped(ids.cardId, ids.sessionId);
+  store.off("activity", listener);
+  assert.ok(!seen.includes("session_lost"));
+  assert.equal(store.getCard(ids.cardId)?.sessionLost, true);
+  assert.equal(sessionOf(ids.cardId)?.state, "stopped");
+
+  await superviseLost(ids.cardId);
+  const swept: string[] = [];
+  await resumeLostAtBoot({
+    supervise: (id) => {
+      swept.push(id);
+      return Promise.resolve();
+    },
+    sample: () => Promise.resolve(),
+    log: () => undefined,
+  });
+  assert.ok(!swept.includes(ids.cardId));
+  assert.equal(calls.resume, 0);
+  assert.equal(supervisorEvents(SBX, ids.cardId).length, 0);
+  assert.equal(sessionOf(ids.cardId)?.state, "stopped");
+
+  const planned = planActions({
+    from: "stopped",
+    to: "stopped",
+    loop: { engineActive: true, handoffPending: false, unitPhase: "1/1" },
+    usageLimit: "wait",
+    wokeAt: null,
+    now: 1_000_000,
+    memory: initialPlanMemory(),
+  });
+  assert.deepEqual(planned.actions, []);
 });
 
 async function finishedLoop(title: string, completion: "running" | "complete") {

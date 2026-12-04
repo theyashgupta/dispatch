@@ -96,6 +96,7 @@ export interface BoardMeta {
    */
   schemaVersion?: number;
   sourceCursors?: Record<string, SourceCursor>;
+  doneStopApplied?: boolean;
 }
 
 export interface ItemWrites {

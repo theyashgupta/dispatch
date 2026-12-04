@@ -112,12 +112,78 @@ const startFailedRoutes = async (page: Page) => {
 
 const DEFAULT_WIDTHS = [1440, 390];
 
+const DONE_CARD_ID = "v-done";
+const CLEANUP_DUE_AT = Date.parse("2026-10-08T12:00:00.000Z");
+
+const doneSessionRoutes =
+  (kind: "running" | "stopped") => async (page: Page) => {
+    const sessionId = `${DONE_CARD_ID}-session`;
+    const live = { tmuxSession: "dsp-VIS-107", ttydPort: 7681 };
+    const summary = {
+      id: sessionId,
+      ordinal: 1,
+      lost: kind !== "running",
+      active: true,
+      createdAt: "2026-09-28T09:00:00.000Z",
+      updatedAt: "2026-09-30T09:00:00.000Z",
+      branch: "visual/vis-107",
+      state: kind === "running" ? "idle" : "stopped",
+    };
+    await page.route(
+      (url) => url.pathname === "/api/stream",
+      (route) => route.abort(),
+    );
+    await page.route(
+      (url) => url.pathname === `/api/cards/${DONE_CARD_ID}/resume-target`,
+      (route) =>
+        route.fulfill({
+          json: {
+            mode: "resume",
+            sessionId: "5f0c2a9e-7b1d-4c3e-9a8f-2d6b1e4c7a90",
+            startedAt: "2026-09-28T09:00:00.000Z",
+          },
+        }),
+    );
+    await page.route(
+      (url) => url.pathname === "/api/board",
+      async (route) => {
+        const response = await route.fetch();
+        const body = (await response.json()) as {
+          cards: Record<string, unknown>[];
+        };
+        await route.fulfill({
+          response,
+          json: {
+            ...body,
+            cards: body.cards.map((c) =>
+              c.id === DONE_CARD_ID
+                ? {
+                    ...c,
+                    sessionSummaries: [summary],
+                    activeSessionId: sessionId,
+                    cleanupDueAt: CLEANUP_DUE_AT,
+                    ...(kind === "running"
+                      ? live
+                      : {
+                          sessionLost: true,
+                          workspacePath: "/tmp/dispatch-visual/vis-107",
+                        }),
+                  }
+                : c,
+            ),
+          },
+        });
+      },
+    );
+  };
+
 const screens: {
   name: string;
   url: string;
   widths?: number[];
   routes?: (page: Page) => Promise<unknown>;
   ready: (page: Page) => Promise<void>;
+  maskSync?: boolean;
 }[] = [
   {
     name: "board",
@@ -173,6 +239,31 @@ const screens: {
       const url = new URL(page.url());
       expect(url.searchParams.has("card")).toBe(false);
       expect(url.hash).toBe("#/boards/LOCAL");
+    },
+  },
+  {
+    name: "card-panel-done-running",
+    maskSync: true,
+    url: `${seeded}/?card=${DONE_CARD_ID}#/boards/LOCAL`,
+    widths: [1440],
+    routes: doneSessionRoutes("running"),
+    ready: async (page) => {
+      await expect(
+        page.getByRole("button", { name: "Stop session" }),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: "card-panel-done-stopped",
+    maskSync: true,
+    url: `${seeded}/?card=${DONE_CARD_ID}#/boards/LOCAL`,
+    widths: [1440],
+    routes: doneSessionRoutes("stopped"),
+    ready: async (page) => {
+      await expect(
+        page.getByRole("button", { name: "Restart session" }),
+      ).toBeVisible();
+      await expect(page.getByText("Cleanup on Oct 8, 2026")).toBeVisible();
     },
   },
   {
@@ -401,6 +492,9 @@ for (const theme of ["dark", "light"] as const) {
               mask: [
                 page.locator("iframe"),
                 page.getByRole("button", { name: /^Claude account/ }),
+                ...(screen.maskSync
+                  ? [page.locator('[role="status"][aria-live="polite"]')]
+                  : []),
               ],
             },
           );

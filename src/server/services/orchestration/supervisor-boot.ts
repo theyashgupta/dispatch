@@ -43,6 +43,7 @@ function eligible(card: Card): boolean {
     card.sessionLost === true &&
     session !== undefined &&
     session.state !== "lost" &&
+    session.state !== "stopped" &&
     (card.column === "in_progress" || card.column === "needs_input") &&
     store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY)?.policy.supervisor ===
       "on"

@@ -9,6 +9,7 @@ import {
   Pause,
   Play,
   PowerOff,
+  CircleStop,
   ShieldQuestionMark,
   Snowflake,
   SquareTerminal,
@@ -36,6 +37,7 @@ const GLYPHS: Record<SupervisorState, LucideIcon> = {
   shell_prompt: SquareTerminal,
   paused: CirclePause,
   released: PowerOff,
+  stopped: CircleStop,
 };
 
 interface SessionStateBadgeProps {

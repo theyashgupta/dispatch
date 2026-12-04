@@ -254,8 +254,9 @@ async function act(
  * Record a lost session and run the resume duty once.
  *
  * @remarks A lost session leaves the watcher's capture set, so the store's `session_lost` event
- * is its only signal; a session already marked lost is not resumed twice. A partial loss (the card
- * still has a live session, emitted when a paused session dies) is not a lost card.
+ * is its only signal; a session already marked lost is not resumed twice, and a `stopped` session
+ * is never resumed. A partial loss (the card still has a live session, emitted when a paused
+ * session dies) is not a lost card.
  */
 export async function superviseLost(cardId: string): Promise<void> {
   const card = store.getCard(cardId);
@@ -265,7 +266,8 @@ export async function superviseLost(cardId: string): Promise<void> {
     card.sessionLost !== true ||
     !session ||
     session.state === "lost" ||
-    session.state === "released"
+    session.state === "released" ||
+    session.state === "stopped"
   )
     return;
   if (

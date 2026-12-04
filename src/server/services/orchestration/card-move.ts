@@ -10,6 +10,7 @@ import { boardRepository as store } from "../../store/board-repository.js";
 import { ConflictError } from "../domain/errors.js";
 import { startUnblockedCards } from "./blocked-start.js";
 import { actionableCard } from "./card-target.js";
+import { stopDoneCard } from "./done-stop.js";
 import { pushColumnChanges } from "./linear-outbound.js";
 
 /**
@@ -44,15 +45,29 @@ function manualMoveTransitionError(card: Card, column: Column): string | null {
   return `moving ${card.column} → ${column} is not an allowed manual transition`;
 }
 
-/** Move a card to a column by hand under the board's manual move rules, push the change to Linear, and start the cards a move to Done unblocks. */
+/**
+ * Move a card to a column by hand under the board's manual move rules and push the change to Linear.
+ *
+ * @remarks A move into Done stops the card's sessions and starts the cards it unblocks, and neither
+ * waits for the move to answer. The column is read before the move because `getCard` returns the
+ * live card.
+ */
 export async function moveCard(id: string, column: Column): Promise<void> {
   const card = actionableCard(id);
   const transitionError =
     inboxTransitionError(card, column) ??
     manualMoveTransitionError(card, column);
   if (transitionError != null) throw new ConflictError(transitionError);
+  const from = card.column;
   void pushColumnChanges(await store.moveCardManual(id, column));
   if (column === "done") {
     void startUnblockedCards(card.boardKey ?? DEFAULT_BOARD_KEY);
+    if (from !== "done") {
+      void stopDoneCard(id).catch((err: unknown) => {
+        console.warn(
+          `[done-stop] stop failed for ${card.identifier}: ${(err as Error).message}`,
+        );
+      });
+    }
   }
 }

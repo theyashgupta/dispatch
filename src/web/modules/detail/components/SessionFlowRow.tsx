@@ -14,6 +14,7 @@ const LAMP_TONE: Record<SessionFlowState, SessionTone> = {
   waiting: "attention",
   done: "success",
   lost: "error",
+  stopped: "muted",
   failed: "error",
 };
 

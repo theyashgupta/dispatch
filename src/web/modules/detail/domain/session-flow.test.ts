@@ -145,3 +145,26 @@ void test("an active session with no tmux session reads terminal lost though ses
   );
   assert.equal(isActiveSessionLost({}), false);
 });
+
+void test("a Done card whose active session is stopped reads terminal stopped, not lost", () => {
+  assert.deepEqual(
+    sessionFlowStage(
+      card({
+        column: "done",
+        activeSessionId: "s-1",
+        sessionSummaries: [
+          {
+            id: "s-1",
+            ordinal: 1,
+            lost: true,
+            active: true,
+            createdAt: "2026-12-01T00:00:00.000Z",
+            updatedAt: "2026-12-01T00:00:00.000Z",
+            state: "stopped",
+          },
+        ],
+      }),
+    ),
+    { stage: "terminal", state: "stopped" },
+  );
+});

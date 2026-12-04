@@ -269,6 +269,13 @@ export interface BoardRepository {
   recordTtydExit(session: string, e: TerminalError): Promise<void>;
   clearStaleTtydPort(id: string, sessionId: string | undefined): Promise<void>;
   markSessionLost(id: string, sessionId: string | undefined): Promise<void>;
+  markSessionStopped(
+    id: string,
+    sessionId: string,
+    tmuxSession?: string,
+  ): Promise<boolean>;
+  getDoneStopApplied(): boolean;
+  setDoneStopApplied(): Promise<void>;
   unwindGroup(
     groupId: string,
     destination: UnwindDestination,
