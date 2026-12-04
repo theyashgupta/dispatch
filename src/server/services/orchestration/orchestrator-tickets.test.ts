@@ -222,11 +222,7 @@ void test("moveTicket to Done stops the live session of the card", async () => {
     branch: "own-live",
   });
   await moveTicket(CALLER, store.getCard(card.id)!, "done");
-  for (
-    let i = 0;
-    i < 100 && killed.length === 0;
-    i++
-  ) {
+  for (let i = 0; i < 100 && killed.length === 0; i++) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   assert.deepEqual(killed, ["dsp-own-live"]);
