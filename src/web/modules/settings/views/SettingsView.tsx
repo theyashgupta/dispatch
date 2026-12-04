@@ -1,11 +1,16 @@
 import type { ReactNode } from "react";
-import { SettingsContainer } from "@/modules/settings/containers/SettingsContainer";
+import {
+  SettingsContainer,
+  type PageSlot,
+} from "@/modules/settings/containers/SettingsContainer";
 
 interface SettingsViewProps {
   tabId: string | undefined;
   connections: ReactNode;
+  playbooks: PageSlot;
+  archive: PageSlot;
 }
 
-export function SettingsView({ tabId, connections }: SettingsViewProps) {
-  return <SettingsContainer tabId={tabId} connections={connections} />;
+export function SettingsView(props: SettingsViewProps) {
+  return <SettingsContainer {...props} />;
 }

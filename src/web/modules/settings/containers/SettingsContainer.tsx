@@ -7,6 +7,7 @@ import { playChime } from "@/components/ui/hooks/chime";
 import { SettingsPanelLayout } from "@/components/SettingsPanelLayout";
 import { SettingsFrame } from "@/modules/settings/components/SettingsFrame";
 import { SettingsPanel } from "@/modules/settings/components/SettingsPanel";
+import { SettingsPagePanel } from "@/modules/settings/components/SettingsPagePanel";
 import { AboutContainer } from "@/modules/settings/containers/AboutContainer";
 import { AboutYouContainer } from "@/modules/settings/containers/AboutYouContainer";
 import { AppearanceContainer } from "@/modules/settings/containers/AppearanceContainer";
@@ -17,14 +18,23 @@ import { UsageThresholdsContainer } from "@/modules/settings/containers/UsageThr
 import { UpdatesContainer } from "@/modules/settings/containers/UpdatesContainer";
 import { WorkspacesContainer } from "@/modules/settings/containers/WorkspacesContainer";
 
+export interface PageSlot {
+  header: ReactNode;
+  page: ReactNode;
+}
+
 interface SettingsContainerProps {
   tabId: string | undefined;
   connections: ReactNode;
+  playbooks: PageSlot;
+  archive: PageSlot;
 }
 
 export function SettingsContainer({
   tabId,
   connections,
+  playbooks,
+  archive,
 }: SettingsContainerProps) {
   const { appStore } = useRouteContext({ from: "__root__" });
   const router = useRouter();
@@ -53,6 +63,9 @@ export function SettingsContainer({
           <UsageThresholdsContainer onSaved={onSaved} />
         </SettingsPanelLayout>
       </SettingsPanel>
+      <SettingsPanel tab="playbooks">
+        <SettingsPagePanel {...playbooks} />
+      </SettingsPanel>
       <SettingsPanel tab="appearance">
         <AppearanceContainer
           themePreference={preference}
@@ -72,6 +85,9 @@ export function SettingsContainer({
       </SettingsPanel>
       <SettingsPanel tab="workspaces">
         <WorkspacesContainer />
+      </SettingsPanel>
+      <SettingsPanel tab="archive">
+        <SettingsPagePanel {...archive} />
       </SettingsPanel>
       <SettingsPanel tab="about-you">
         <AboutYouContainer onSaved={onSaved} />

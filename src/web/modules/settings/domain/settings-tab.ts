@@ -2,10 +2,12 @@ export const SETTINGS_TABS = [
   "connections",
   "board",
   "accounts",
+  "playbooks",
   "appearance",
   "notifications",
   "remote",
   "workspaces",
+  "archive",
   "about-you",
   "updates",
   "about",
@@ -15,7 +17,6 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 const LEGACY_TAB_ALIASES: Readonly<Record<string, SettingsTab>> = {
   filters: "connections",
-  playbooks: "connections",
   vault: "connections",
   models: "board",
   cleanup: "board",
