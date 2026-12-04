@@ -42,7 +42,7 @@ export async function stopDoneCard(cardId: string): Promise<void> {
     ...sessions.filter((s) => s.id !== first.activeSessionId),
     ...sessions.filter((s) => s.id === first.activeSessionId),
   ];
-  let failure: unknown;
+  let failure: Error | undefined;
   for (const { id } of ordered) {
     try {
       const card = store.getCard(cardId);
@@ -57,10 +57,10 @@ export async function stopDoneCard(cardId: string): Promise<void> {
       await doneStopTools.kill(tmuxSession);
       await doneStopTools.terminate(pids);
     } catch (err) {
-      failure ??= err;
+      failure ??= err instanceof Error ? err : new Error(String(err));
     }
   }
-  if (failure !== undefined) throw failure;
+  if (failure) throw failure;
 }
 
 /**
