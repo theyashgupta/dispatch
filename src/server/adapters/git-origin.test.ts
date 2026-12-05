@@ -3,13 +3,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+import { reviewBranch } from "../../shared/pr-rows.js";
 import { run } from "./exec.js";
 import {
-  fetchOriginArgs,
   fetchPullHead,
   fetchPullHeadSha,
   originUrl,
-  pullRefspec,
+  pullFetchArgs,
   resetHardTo,
 } from "./git.js";
 
@@ -96,21 +96,28 @@ test("fetchPullHead fetches the pull head into review/pr-<n> and moves it on a f
   assert.equal(await git(clone, "rev-parse", "review/pr-9"), second);
 });
 
-test("fetchOriginArgs ends the options before origin and refuses a ref that starts with a hyphen", () => {
-  assert.deepEqual(fetchOriginArgs(pullRefspec(5, true)), [
+test("pullFetchArgs builds the ref from the number and ends the options before origin", () => {
+  assert.deepEqual(pullFetchArgs(5, true), [
     "fetch",
     "-".repeat(2),
     "origin",
-    "+pull/5/head:review/pr-5",
+    `+pull/5/head:${reviewBranch(5)}`,
   ]);
-  assert.deepEqual(fetchOriginArgs(pullRefspec(5, false)), [
+  assert.deepEqual(pullFetchArgs(5, false), [
     "fetch",
     "-".repeat(2),
     "origin",
     "pull/5/head",
   ]);
-  for (const ref of ["--upload-pack=touch /tmp/x", "-u"]) {
-    assert.throws(() => fetchOriginArgs(ref), /Invalid git ref/, ref);
+  for (const value of [0, -1, 1.5, Number.NaN, 2 ** 53]) {
+    assert.throws(
+      () => pullFetchArgs(value, true),
+      /Invalid pull request number/,
+      String(value),
+    );
+  }
+  for (const arg of pullFetchArgs(7, true).slice(2)) {
+    assert.ok(!arg.startsWith("-"), arg);
   }
 });
 

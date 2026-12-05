@@ -1,5 +1,4 @@
 import fsp from "node:fs/promises";
-import { reviewBranch } from "../../shared/pr-rows.js";
 import { run } from "./exec.js";
 
 const END_OF_OPTIONS = "-".repeat(2);
@@ -65,29 +64,22 @@ export async function fetchBase(repoPath: string, base: string): Promise<void> {
 }
 
 /**
- * The refspec of the head of pull request `number`, into the branch `review/pr-<number>` when `intoBranch` is true.
+ * The argv of `git fetch` of the head of pull request `number` from `origin`, into `review/pr-<number>` when `intoBranch` is true.
  *
- * @remarks Throws when `number` is not a positive safe integer, because the value comes from the
- * persisted card or review and reaches the refspec. The leading `+` lets a re-fetch move the branch
- * when the PR head was force-pushed.
+ * @remarks The ref is built here from the digits of a positive safe integer, so no request string
+ * reaches the argv. The leading `+` lets a re-fetch move the branch when the PR head was force-pushed.
  */
-export function pullRefspec(number: number, intoBranch: boolean): string {
+export function pullFetchArgs(number: number, intoBranch: boolean): string[] {
   if (!Number.isSafeInteger(number) || number <= 0) {
     throw new Error(`Invalid pull request number: ${String(number)}`);
   }
-  return intoBranch
-    ? `+pull/${number}/head:${reviewBranch(number)}`
-    : `pull/${number}/head`;
-}
-
-/**
- * The argv of `git fetch` of one ref from `origin`.
- *
- * @remarks A ref that starts with `-` throws and `--` ends the options, so no value reads as an
- * option such as `--upload-pack`.
- */
-export function fetchOriginArgs(ref: string): string[] {
-  if (ref.startsWith("-")) throw new Error(`Invalid git ref: ${ref}`);
+  const digits = String(number);
+  if (!/^[1-9][0-9]{0,15}$/.test(digits)) {
+    throw new Error(`Invalid pull request number: ${digits}`);
+  }
+  const ref = intoBranch
+    ? `+pull/${digits}/head:review/pr-${digits}`
+    : `pull/${digits}/head`;
   return ["fetch", END_OF_OPTIONS, "origin", ref];
 }
 
@@ -96,7 +88,7 @@ export async function fetchPullHead(
   repoPath: string,
   number: number,
 ): Promise<void> {
-  await run("git", fetchOriginArgs(pullRefspec(number, true)), {
+  await run("git", pullFetchArgs(number, true), {
     cwd: repoPath,
     timeout: 60_000,
     killEscalationMs: 5_000,
@@ -113,7 +105,7 @@ export async function fetchPullHeadSha(
   worktreePath: string,
   number: number,
 ): Promise<string> {
-  await run("git", fetchOriginArgs(pullRefspec(number, false)), {
+  await run("git", pullFetchArgs(number, false), {
     cwd: worktreePath,
     timeout: 60_000,
     killEscalationMs: 5_000,
