@@ -628,11 +628,11 @@ async function start(
       message: "The board of this repository has no sessions folder.",
     });
   }
-  const worktreeName = prReviewWorktreeName(req.owner, req.repo, req.number);
-  if (!/^pr-[A-Za-z0-9][A-Za-z0-9._-]{0,220}$/.test(worktreeName)) {
-    throw new ValidationError("invalid-pull-request");
-  }
-  const worktreePath = path.join(match.workspaceRoot, worktreeName);
+  const [storedOwner = "", storedRepo = ""] = match.repo.split("/");
+  const worktreePath = path.join(
+    match.workspaceRoot,
+    prReviewWorktreeName(storedOwner, storedRepo, req.number),
+  );
   const session: PrReviewSession = {
     id,
     owner: req.owner,

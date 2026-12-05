@@ -57,6 +57,7 @@ Object.assign(tools, {
         ? {
             boardKey: DEFAULT_BOARD_KEY,
             repoPath: "/repo/api",
+            repo: "acme/api",
             workspaceRoot: root,
           }
         : null,
@@ -203,6 +204,16 @@ test("start refuses an unknown playbook, the wrong case, a closed PR and a repo 
   pr = { ...pr, state: "closed" };
   assert.equal(await code(svc.startReview(start)), "pr-not-open");
   pr = { ...pr, state: "open" };
+  assert.equal(await svc.listReviews().then((l) => l.length), 0);
+});
+
+test("start refuses a repository that is not in the stored board repositories and makes nothing", async () => {
+  launchInput = undefined;
+  await assert.rejects(
+    svc.startReview({ ...start, owner: "other", repo: "api" }),
+    (err: Error & { code?: string }) => err.code === "no-local-clone",
+  );
+  assert.equal(launchInput, undefined);
   assert.equal(await svc.listReviews().then((l) => l.length), 0);
 });
 

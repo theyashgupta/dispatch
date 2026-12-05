@@ -39,6 +39,7 @@ Object.assign(prReviewTools, {
     Promise.resolve({
       boardKey: DEFAULT_BOARD_KEY,
       repoPath: "/repo",
+      repo: "acme/api",
       workspaceRoot: path.join(env.root, "ws"),
     }),
   waitForMemory: () => Promise.resolve({ ok: true }),

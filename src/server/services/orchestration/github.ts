@@ -46,6 +46,7 @@ export async function getPullRequest(
 export async function matchBoardRepo(repo: string): Promise<{
   boardKey: BoardKey;
   repoPath: string;
+  repo: string;
   workspaceRoot: string | null;
 } | null> {
   const { boards } = await listBoards(() => Promise.resolve(null));
@@ -57,6 +58,7 @@ export async function matchBoardRepo(repo: string): Promise<{
         return {
           boardKey: board.key,
           repoPath,
+          repo: found,
           workspaceRoot: board.workspaceRoot,
         };
       }

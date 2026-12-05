@@ -125,10 +125,15 @@ export interface PostReviewRequest {
 
 export const REVIEW_TEXT_MAX = 4000;
 
-/** The lower case `<owner>-<repo>-<number>` part of a review's tmux and worktree names. */
+/**
+ * The lower case `<owner>-<repo>-<number>` part of a review's tmux and worktree names.
+ *
+ * @remarks `toFixed(0)` writes the digits of the number as new text, so the request value is not
+ * carried into a name that becomes a path.
+ */
 function prReviewSlug(owner: string, repo: string, number: number): string {
   const slug = `${owner}-${repo}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-  return `${slug}-${number}`;
+  return `${slug}-${number.toFixed(0)}`;
 }
 
 /** True for the tmux session name of a pull request review, which no card owns. */
