@@ -98,6 +98,9 @@ test("every input is validated before the service runs", async () => {
     {},
     { ...start, number: 0 },
     { ...start, owner: ".." },
+    { ...start, owner: "../x" },
+    { ...start, repo: "a/b" },
+    { ...start, number: 1.5 },
     { ...start, model: "gpt" },
     { ...start, effort: "huge" },
     { ...start, capUsd: -1 },
@@ -133,6 +136,30 @@ test("every input is validated before the service runs", async () => {
       route,
     );
   }
+  for (const runId of ["../r", "r1", "ABCDEFGH-0a1b2c", "mihx1a2b-0a1b2"]) {
+    assert.deepEqual(
+      await call("POST", `/pr-reviews/${ID}/post`, {
+        runId,
+        findingIds: ["f1"],
+      }),
+      { status: 400, json: { error: "invalid review" } },
+      runId,
+    );
+    assert.equal(
+      (
+        await call(
+          "POST",
+          `/pr-reviews/${ID}/runs/${encodeURIComponent(runId)}/findings/f1/ask`,
+        )
+      ).status,
+      400,
+      runId,
+    );
+  }
+  assert.equal(
+    (await call("GET", `/pr-reviews/${encodeURIComponent("..__x__1")}`)).status,
+    400,
+  );
   assert.equal((await call("GET", "/pr-reviews")).json instanceof Array, true);
 });
 
@@ -229,7 +256,7 @@ test("a GitHub failure maps to its error kind and stop answers the stopped sessi
   const prState = prReviewTools.prState;
   prReviewTools.prState = () => Promise.reject(new GitHubAuthError());
   const res = await call("POST", `/pr-reviews/${ID}/post-preview`, {
-    runId: "x1",
+    runId: "zzzzzzzz-000000",
     findingIds: ["f1"],
   });
   assert.equal(res.status, 404);

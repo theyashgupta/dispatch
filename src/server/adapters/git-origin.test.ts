@@ -4,7 +4,14 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { run } from "./exec.js";
-import { fetchPullHead, originUrl } from "./git.js";
+import {
+  fetchOriginArgs,
+  fetchPullHead,
+  fetchPullHeadSha,
+  originUrl,
+  pullRefspec,
+  resetHardTo,
+} from "./git.js";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "t",
@@ -87,4 +94,32 @@ test("fetchPullHead fetches the pull head into review/pr-<n> and moves it on a f
   await git(author, "push", "-q", "-f", "origin", "side:refs/pull/9/head");
   await fetchPullHead(clone, 9);
   assert.equal(await git(clone, "rev-parse", "review/pr-9"), second);
+});
+
+test("fetchOriginArgs ends the options before origin and refuses a ref that starts with a hyphen", () => {
+  assert.deepEqual(fetchOriginArgs(pullRefspec(5, true)), [
+    "fetch",
+    "-".repeat(2),
+    "origin",
+    "+pull/5/head:review/pr-5",
+  ]);
+  assert.deepEqual(fetchOriginArgs(pullRefspec(5, false)), [
+    "fetch",
+    "-".repeat(2),
+    "origin",
+    "pull/5/head",
+  ]);
+  for (const ref of ["--upload-pack=touch /tmp/x", "-u"]) {
+    assert.throws(() => fetchOriginArgs(ref), /Invalid git ref/, ref);
+  }
+});
+
+test("fetchPullHeadSha refuses a bad number and resetHardTo refuses a sha that starts with a hyphen", async () => {
+  const repo = makeDir("guard-sha");
+  await git(repo, "init", "-q");
+  await assert.rejects(
+    fetchPullHeadSha(repo, -1),
+    /Invalid pull request number/,
+  );
+  await assert.rejects(resetHardTo(repo, "--hard=x"), /Invalid commit/);
 });

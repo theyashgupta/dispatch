@@ -1,9 +1,11 @@
-import { watch } from "node:fs";
+import { watch, type FSWatcher } from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import {
+  isPrNumber,
+  isRepoPart,
   prReviewSessionId,
   prReviewTmuxName,
   prReviewWorktreeName,
@@ -19,8 +21,9 @@ import { DEFAULT_CLAUDE_ARGS, type BoardKey } from "../../../shared/types.js";
 import {
   createReviewRun,
   readReviewSession,
+  insideReviews,
   readReviewSessions,
-  reviewDir,
+  reviewFile,
   reviewRunDir,
   writeReviewPost,
   writeReviewRun,
@@ -184,7 +187,7 @@ async function pasteText(
 ): Promise<void> {
   const file = path.join(
     os.tmpdir(),
-    `${tmuxSession}-${randomBytes(4).toString("hex")}.txt`,
+    `dispatch-paste-${randomBytes(8).toString("hex")}.txt`,
   );
   await fsp.writeFile(file, text, { encoding: "utf8", mode: 0o600 });
   try {
@@ -360,11 +363,23 @@ async function paneCost(tmuxSession: string): Promise<number | null> {
   return parseStatusLine(pane)?.cost ?? null;
 }
 
-const watchers = new Map<string, () => void>();
+const watchers = new Map<
+  string,
+  { watcher: FSWatcher; timer?: NodeJS.Timeout }
+>();
+
+/** Close the findings watch of a session and clear its pending read; an id with no watch does nothing. */
+export function stopRunWatch(id: string): void {
+  const entry = watchers.get(id);
+  if (!entry) return;
+  entry.watcher.close();
+  clearTimeout(entry.timer);
+  watchers.delete(id);
+}
 
 /** Read the findings file of a run into its record; an invalid file keeps the last valid list. */
 async function readFindings(id: string, runId: string): Promise<void> {
-  const file = path.join(reviewRunDir(id, runId), "findings.json");
+  const file = reviewFile(id, runId, "findings.json");
   const text = await fsp.readFile(file, "utf8").catch(() => null);
   if (text === null) return;
   const parsed = parseFindingsFile(text);
@@ -389,22 +404,15 @@ async function readFindings(id: string, runId: string): Promise<void> {
 
 /** Watch the folder of the session's current run; a new watch replaces the old one. */
 function watchRun(id: string, runId: string): void {
-  watchers.get(id)?.();
-  let timer: NodeJS.Timeout | undefined;
+  stopRunWatch(id);
   try {
-    const watcher = watch(
-      reviewRunDir(id, runId),
-      { persistent: false },
-      () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => void readFindings(id, runId), 300);
-      },
-    );
-    watchers.set(id, () => {
-      clearTimeout(timer);
-      watcher.close();
-      watchers.delete(id);
-    });
+    const entry: { watcher: FSWatcher; timer?: NodeJS.Timeout } = {
+      watcher: watch(reviewRunDir(id, runId), { persistent: false }, () => {
+        clearTimeout(entry.timer);
+        entry.timer = setTimeout(() => void readFindings(id, runId), 300);
+      }),
+    };
+    watchers.set(id, entry);
   } catch (err) {
     console.warn(`[pr-review] watch failed: ${(err as Error).message}`);
   }
@@ -458,7 +466,7 @@ async function writeContext(
       session.number,
     ),
   });
-  return path.join(reviewRunDir(session.id, run.id), "context.json");
+  return reviewFile(session.id, run.id, "context.json");
 }
 
 function newRun(
@@ -481,7 +489,7 @@ function newRun(
     status: "starting",
     startedAt: new Date().toISOString(),
     costUsd: 0,
-    findingsPath: path.join(reviewRunDir(sessionId, id), "findings.json"),
+    findingsPath: reviewFile(sessionId, id, "findings.json"),
     findings: [],
     dismissed: [],
     edits: {},
@@ -510,7 +518,7 @@ async function launch(
       r.headSha = run.headSha;
     });
     const contextPath = await writeContext(session, run);
-    const ghConfigDir = path.join(reviewDir(session.id), "gh-config");
+    const ghConfigDir = insideReviews(session.id, "gh-config");
     await fsp.mkdir(ghConfigDir, { recursive: true, mode: 0o700 });
     await doneStopTools.kill(session.tmuxSession);
     await prReviewTools.launch({
@@ -540,7 +548,7 @@ async function launch(
       if (s.state === "starting") s.state = "live";
     });
   } catch (err) {
-    watchers.get(session.id)?.();
+    stopRunWatch(session.id);
     await doneStopTools.kill(session.tmuxSession).catch(() => {});
     if (await isStopped(session.id).catch(() => false)) return;
     const message = (err as { stderr?: string }).stderr || String(err);
@@ -561,7 +569,16 @@ async function launch(
  * @remarks No card is made. The session starts as the playbook says and nothing else: Dispatch adds
  * the context block and the file rules only.
  */
-export function startReview(req: StartReviewRequest): Promise<PrReviewSession> {
+export async function startReview(
+  req: StartReviewRequest,
+): Promise<PrReviewSession> {
+  if (
+    !isRepoPart(req.owner) ||
+    !isRepoPart(req.repo) ||
+    !isPrNumber(req.number)
+  ) {
+    throw new ValidationError("invalid-pull-request");
+  }
   const id = prReviewSessionId(req.owner, req.repo, req.number);
   return once(
     `start:${id}`,
@@ -611,6 +628,14 @@ async function start(
       message: "The board of this repository has no sessions folder.",
     });
   }
+  const workspaceRoot = path.resolve(match.workspaceRoot);
+  const worktreePath = path.resolve(
+    workspaceRoot,
+    prReviewWorktreeName(req.owner, req.repo, req.number),
+  );
+  if (!worktreePath.startsWith(workspaceRoot + path.sep)) {
+    throw new ValidationError("invalid-pull-request");
+  }
   const session: PrReviewSession = {
     id,
     owner: req.owner,
@@ -619,10 +644,7 @@ async function start(
     author: pr.author,
     isMine,
     repoPath: match.repoPath,
-    worktreePath: path.join(
-      match.workspaceRoot,
-      prReviewWorktreeName(req.owner, req.repo, req.number),
-    ),
+    worktreePath,
     tmuxSession: prReviewTmuxName(req.owner, req.repo, req.number),
     state: "starting",
     latestHeadSha: pr.headSha,
@@ -930,7 +952,7 @@ export async function stopReview(
   reason: NonNullable<PrReviewSession["stoppedReason"]>,
 ): Promise<PrReviewSession> {
   const session = await getReview(id);
-  watchers.get(id)?.();
+  stopRunWatch(id);
   const pids = await doneStopTools.find(
     session.worktreePath,
     session.tmuxSession,
@@ -959,7 +981,7 @@ export async function stopReview(
 
 /** Mark a session whose tmux session is gone as stopped with reason lost. */
 async function markLost(session: PrReviewSession): Promise<void> {
-  watchers.get(session.id)?.();
+  stopRunWatch(session.id);
   await doneStopTools.kill(session.tmuxSession).catch(() => {});
   prReviewTools.killTtyd(session.tmuxSession);
   for (const run of session.runs.filter((r) => ACTIVE.has(r.status))) {

@@ -4,7 +4,13 @@ import {
   isOrchestratorModel,
   normalizeOrchestratorModel,
 } from "../../shared/orchestrator-models.js";
-import { REVIEW_TEXT_MAX } from "../../shared/pr-review.js";
+import {
+  isPrNumber,
+  isRepoPart,
+  isRunId,
+  isSessionId,
+  REVIEW_TEXT_MAX,
+} from "../../shared/pr-review.js";
 import {
   askAboutFinding,
   dismissFinding,
@@ -22,15 +28,14 @@ import {
 } from "../services/orchestration/pr-review-session.js";
 import { HttpError } from "../services/domain/errors.js";
 import { httpErrorHandler } from "./error-handler.js";
-import { repoNameSchema } from "./github-schemas.js";
 import { toHttpError } from "./github.route.js";
 import { parseOrThrow } from "./parse-input.js";
 
 const INVALID = "invalid review";
 
-const SESSION_ID = /^[A-Za-z0-9_.-]+__[A-Za-z0-9_.-]+__[1-9][0-9]{0,9}$/;
+const repoPartSchema = z.string(INVALID).refine(isRepoPart, INVALID);
 
-const RUN_ID = /^[a-z0-9-]{1,40}$/;
+const runIdSchema = z.string(INVALID).refine(isRunId, INVALID);
 
 const findingIdSchema = z.string(INVALID).min(1, INVALID).max(200, INVALID);
 
@@ -39,8 +44,8 @@ const capSchema = z.number(INVALID).positive(INVALID).max(1000, INVALID);
 /** The path params of a review route: the session, and the run and finding where the path has them. */
 const paramsSchema = z.object(
   {
-    id: z.string(INVALID).regex(SESSION_ID, INVALID),
-    runId: z.string(INVALID).regex(RUN_ID, INVALID).optional(),
+    id: z.string(INVALID).refine(isSessionId, INVALID),
+    runId: runIdSchema.optional(),
     findingId: findingIdSchema.optional(),
   },
   INVALID,
@@ -49,13 +54,9 @@ const paramsSchema = z.object(
 /** The start body: the pull request, a review playbook name, the model, the effort and the cap. */
 const startSchema = z.strictObject(
   {
-    owner: repoNameSchema,
-    repo: repoNameSchema,
-    number: z
-      .number(INVALID)
-      .int(INVALID)
-      .positive(INVALID)
-      .max(9_999_999_999, INVALID),
+    owner: repoPartSchema,
+    repo: repoPartSchema,
+    number: z.number(INVALID).refine(isPrNumber, INVALID),
     playbook: z.string(INVALID).min(1, INVALID).max(200, INVALID),
     model: z
       .string(INVALID)
@@ -70,7 +71,7 @@ const startSchema = z.strictObject(
 /** The post and preview body: the run, the chosen findings and an optional summary. */
 const postSchema = z.strictObject(
   {
-    runId: z.string(INVALID).regex(RUN_ID, INVALID),
+    runId: runIdSchema,
     findingIds: z
       .array(findingIdSchema, INVALID)
       .min(1, INVALID)

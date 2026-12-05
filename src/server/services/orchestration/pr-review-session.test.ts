@@ -479,3 +479,47 @@ test("a stop during launch kills the new tmux session and pastes no kickoff", as
   assert.equal(session.stoppedReason, "user");
   assert.equal(session.runs.at(-1)?.status, "stopped");
 });
+
+test("start refuses an owner, repo or number outside the accepted format with a typed 400", async () => {
+  for (const bad of [
+    { ...start, owner: "../x" },
+    { ...start, repo: ".." },
+    { ...start, number: 0 },
+  ]) {
+    await assert.rejects(svc.startReview(bad), {
+      status: 400,
+      code: "invalid-pull-request",
+    });
+  }
+});
+
+test("stopping the watch of an id with no watch does nothing", () => {
+  assert.equal(svc.stopRunWatch("acme__api__999"), undefined);
+  assert.equal(svc.stopRunWatch("../x"), undefined);
+});
+
+test("stopReview closes the findings watch of its own session only", async () => {
+  const ID2 = "acme__api__13";
+  await svc.startReview(start);
+  await svc.startReview({ ...start, number: 13 });
+  await waitFor(
+    async () =>
+      (await svc.getReview(ID)).state === "live" &&
+      (await svc.getReview(ID2)).state === "live",
+    3000,
+    "both live",
+  );
+  await svc.stopReview(ID, "user");
+  const stopped = (await svc.getReview(ID)).runs.at(-1)!;
+  const other = (await svc.getReview(ID2)).runs.at(-1)!;
+  fs.writeFileSync(stopped.findingsPath, findings());
+  fs.writeFileSync(other.findingsPath, findings());
+  await waitFor(
+    async () => (await svc.getReview(ID2)).runs.at(-1)!.findings.length === 2,
+    3000,
+    "other session read",
+  );
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.deepEqual((await svc.getReview(ID)).runs.at(-1)!.findings, []);
+  await svc.stopReview(ID2, "user");
+});
