@@ -3,6 +3,7 @@ import { store } from "../../store/board.store.js";
 import { capturePane, paneSize } from "../tmux.js";
 import { parseStatusLine } from "./status-line.js";
 import { killTtyd, trackedTtydSessions } from "../ttyd.js";
+import { isPrReviewTmuxName } from "../../../shared/pr-review.js";
 import {
   agentOutputView,
   diffFingerprint,
@@ -341,6 +342,21 @@ async function scanSession(
 }
 
 /**
+ * Answer the tracked sessions whose pane no card owns any more.
+ *
+ * @remarks A pull request review session has no card, and the review service owns its ttyd, so it is
+ * never an orphan here.
+ */
+export function orphanedSessions(
+  tracked: Iterable<string>,
+  live: ReadonlySet<string>,
+): string[] {
+  return [...tracked].filter(
+    (session) => !live.has(session) && !isPrReviewTmuxName(session),
+  );
+}
+
+/**
  * End-of-tick reaping: per-session map cleanup + orphaned-ttyd teardown (Phase-3 review IN-04), now
  * REACHABLE via the runtime dead-session detector in the scan (a mid-run markSessionLost clears
  * that session's own `tmuxSession`, so it drops out of `sessionsWithTmux()`). Called AFTER the scan
@@ -367,8 +383,7 @@ function reapDeadSessions(): void {
     ...agentViews.keys(),
     ...trackedTtydSessions(),
   ]);
-  for (const session of tracked) {
-    if (liveSessions.has(session)) continue;
+  for (const session of orphanedSessions(tracked, liveSessions)) {
     sessions.delete(session);
     warnedCaptures.delete(session);
     markerFreeTicks.delete(session);

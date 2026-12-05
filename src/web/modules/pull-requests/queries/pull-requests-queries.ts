@@ -109,7 +109,7 @@ export function usePrReviewQuery(id: string) {
 /**
  * Build the query options that ensure the ttyd of a review session and read its terminal path.
  *
- * @remarks The POST is idempotent on the server, so it is read once and kept for the session.
+ * @remarks Every mount asks again, because the server starts a new ttyd when the old one is gone.
  */
 export function prReviewTerminalQueryOptions(id: string) {
   return queryOptions({
@@ -122,7 +122,9 @@ export function prReviewTerminalQueryOptions(id: string) {
       if (!result.ok) throw new Error(result.message ?? result.error);
       return result.data.path;
     },
-    staleTime: Infinity,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
   });
 }
 

@@ -176,7 +176,12 @@ export function PrReviewContainer({
       status={sessionStatusText(session)}
       number={session.number}
       live={live}
-      terminalSrc={terminal.data ? terminalSrc(terminal.data) : null}
+      terminalSrc={
+        terminal.data && !terminal.isFetching
+          ? terminalSrc(terminal.data)
+          : null
+      }
+      onReconnect={() => void terminal.refetch()}
       terminalError={terminal.error ? terminal.error.message : null}
       stopping={stop.isPending}
       onStop={() => send(stop, prReviewActions.stop(session.id))}

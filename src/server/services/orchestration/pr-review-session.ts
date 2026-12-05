@@ -53,7 +53,7 @@ import {
   pasteBuffer,
   sendKeys,
 } from "../../adapters/tmux.js";
-import { ensureTtyd } from "../../adapters/ttyd.js";
+import { ensureTtyd, killTtyd } from "../../adapters/ttyd.js";
 import { sleep } from "../../adapters/exec.js";
 import { preSeedTrust } from "../../adapters/claude-trust.js";
 import { resolveBinaryPath } from "../../adapters/resolve-binary.js";
@@ -265,6 +265,7 @@ export const prReviewTools = {
   sendEscape: (tmuxSession: string) => sendKeys(`=${tmuxSession}:`, ["Escape"]),
   hasSession: (tmuxSession: string) => hasSession(`=${tmuxSession}`),
   ensureTtyd,
+  killTtyd,
 };
 
 const chains = new Map<string, Promise<unknown>>();
@@ -935,6 +936,7 @@ export async function stopReview(
     session.tmuxSession,
   );
   await doneStopTools.kill(session.tmuxSession);
+  prReviewTools.killTtyd(session.tmuxSession);
   await doneStopTools.terminate(pids);
   if (reason === "merged" || reason === "closed") {
     await prReviewTools.removeWorktree(
@@ -959,6 +961,7 @@ export async function stopReview(
 async function markLost(session: PrReviewSession): Promise<void> {
   watchers.get(session.id)?.();
   await doneStopTools.kill(session.tmuxSession).catch(() => {});
+  prReviewTools.killTtyd(session.tmuxSession);
   for (const run of session.runs.filter((r) => ACTIVE.has(r.status))) {
     await updateRun(session.id, run.id, (r) => {
       r.status = "stopped";

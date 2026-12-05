@@ -37,6 +37,7 @@ let pane = "";
 const pastes: { text: string; enter: boolean }[] = [];
 const posted: ReviewPayload[] = [];
 const killed: string[] = [];
+const ttydKilled: string[] = [];
 const removed: string[] = [];
 let launchInput: Parameters<typeof tools.launch>[0] | undefined;
 let live = true;
@@ -82,6 +83,9 @@ Object.assign(tools, {
   },
   hasSession: () => Promise.resolve(live),
   ensureTtyd: () => Promise.resolve(7000),
+  killTtyd: (tmux: string) => {
+    ttydKilled.push(tmux);
+  },
 });
 Object.assign(doneStopTools, {
   find: () => Promise.resolve([]),
@@ -419,6 +423,7 @@ test("a merged PR stops the session and removes its worktree", async () => {
   assert.equal(session.stoppedReason, "merged");
   assert.equal(session.runs.at(-1)?.status, "stopped");
   assert.ok(killed.includes("dsp-pr-acme-api-12"));
+  assert.ok(ttydKilled.includes("dsp-pr-acme-api-12"));
   assert.deepEqual(removed, [path.join(root, "pr-acme-api-12")]);
   pr = { ...pr, state: "open" };
 });
@@ -435,6 +440,7 @@ test("at boot a session whose tmux is gone becomes stopped with reason lost", as
   const session = await svc.getReview(ID);
   assert.equal(session.state, "stopped");
   assert.equal(session.stoppedReason, "lost");
+  assert.equal(ttydKilled.at(-1), "dsp-pr-acme-api-12");
   assert.equal(session.runs.length, 5);
 });
 

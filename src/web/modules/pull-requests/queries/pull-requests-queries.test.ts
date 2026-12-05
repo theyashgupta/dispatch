@@ -294,6 +294,12 @@ test("the terminal query posts the terminal route and resolves its path", async 
   assert.equal(calls[0]?.init?.method, "POST");
 });
 
+test("the terminal query asks again on every mount so a dead ttyd is started again", () => {
+  const options = prReviewTerminalQueryOptions("o__r__7");
+  assert.equal(options.staleTime, 0);
+  assert.equal(options.refetchOnMount, "always");
+});
+
 test("the terminal query fails with the server message", async () => {
   reply(409, { error: "conflict", message: "The session stopped." });
   await assert.rejects(

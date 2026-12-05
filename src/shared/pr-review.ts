@@ -131,6 +131,11 @@ function prReviewSlug(owner: string, repo: string, number: number): string {
   return `${slug}-${number}`;
 }
 
+/** True for the tmux session name of a pull request review, which no card owns. */
+export function isPrReviewTmuxName(name: string): boolean {
+  return name.startsWith("dsp-pr-");
+}
+
 /** The tmux session name of a pull request review. */
 export function prReviewTmuxName(
   owner: string,
