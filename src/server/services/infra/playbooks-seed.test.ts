@@ -45,8 +45,8 @@ await seedPlaybooks();
 const all = await loadPlaybooks();
 const orchestrator = all.find((p) => p.name === "Board Orchestrator");
 
-void test("the seed adds the Roadmap Loop, the Review a pull request playbook, the Board Orchestrator and the Release playbook to the four earlier playbooks", () => {
-  assert.equal(all.length, 8);
+void test("the seed adds the Roadmap Loop, the Board Orchestrator and the Release playbook to the four earlier playbooks", () => {
+  assert.equal(all.length, 7);
   assert.ok(orchestrator);
   assert.equal(orchestrator.slug, "board-orchestrator");
 });
@@ -105,24 +105,11 @@ void test("the Roadmap Loop seed sits before the Board Orchestrator and holds it
   );
 });
 
-const review = all.find((p) => p.slug === "review-pull-request");
-
-void test("the Review a pull request seed is loaded with its name and the review tag", () => {
-  assert.ok(review);
-  assert.equal(review.name, "Review a pull request");
-  assert.deepEqual(review.tags, ["review"]);
-  assert.ok(review.when && review.when.length > 0);
-});
-
-void test("the Review a pull request body holds the extra slot, the verdict rule and no reserved marker", () => {
-  assert.ok(review);
-  assert.ok(review.body.startsWith("## Extra direction\n{extra}\n"));
-  assert.ok(review.body.includes("\n## Workflow\n"));
-  assert.ok(review.body.includes('Its summary starts with "Review verdict: "'));
-  assert.equal(hasDispatchMarker(review.body), false);
-  assert.equal(hasDispatchMarker(review.when ?? ""), false);
-  assert.doesNotMatch(review.body, /\u2014/);
-  assert.equal(review.body.includes("-".repeat(2)), false);
+void test("the seed no longer writes the Review a pull request playbook", () => {
+  assert.equal(
+    all.some((p) => p.slug === "review-pull-request"),
+    false,
+  );
 });
 
 void test("the Release seed has a when line and the release steps", () => {

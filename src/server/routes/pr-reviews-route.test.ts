@@ -1,0 +1,277 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { after, test } from "node:test";
+import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
+import type { PrReviewSession } from "../../shared/pr-review.js";
+import { isolateEnv, waitFor } from "../test-support/fixtures.js";
+
+const env = isolateEnv();
+const express = (await import("express")).default;
+const { prReviewsRouter } = await import("./pr-reviews.route.js");
+const { prReviewTools } =
+  await import("../services/orchestration/pr-review-session.js");
+const { doneStopTools } =
+  await import("../services/orchestration/done-stop.js");
+const { GitHubAuthError } = await import("../adapters/source-gateway.js");
+
+const SHA = "a".repeat(40);
+const playbooks = path.join(env.dispatchDir, "playbooks");
+fs.mkdirSync(playbooks, { recursive: true });
+fs.writeFileSync(
+  path.join(playbooks, "colleague.md"),
+  "---\nname: Colleague review\nreview: both\n---\n{extra}",
+);
+let headSha = SHA;
+const pastes: string[] = [];
+let posts = 0;
+Object.assign(prReviewTools, {
+  prState: () => Promise.resolve({ state: "open", headSha, author: "mchen" }),
+  prFiles: () =>
+    Promise.resolve([{ filename: "a.ts", patch: "@@ -1 +1 @@\n+x" }]),
+  reviewComments: () => Promise.resolve([]),
+  postReview: () => {
+    posts += 1;
+    return Promise.resolve({ url: "https://github.com/r" });
+  },
+  login: () => Promise.resolve("yash"),
+  matchBoardRepo: () =>
+    Promise.resolve({
+      boardKey: DEFAULT_BOARD_KEY,
+      repoPath: "/repo",
+      repo: "acme/api",
+      workspaceRoot: path.join(env.root, "ws"),
+    }),
+  waitForMemory: () => Promise.resolve({ ok: true }),
+  prepareWorktree: () => Promise.resolve(SHA),
+  launch: () => Promise.resolve(),
+  paste: (_t: string, text: string) => {
+    pastes.push(text);
+    return Promise.resolve();
+  },
+  capturePane: () => Promise.resolve(""),
+  hasSession: () => Promise.resolve(true),
+  ensureTtyd: () => Promise.resolve(7000),
+});
+Object.assign(doneStopTools, {
+  find: () => Promise.resolve([]),
+  kill: () => Promise.resolve(),
+  terminate: () => Promise.resolve(),
+});
+
+const app = express();
+app.use("/api", express.json(), prReviewsRouter);
+const server = await new Promise<import("node:http").Server>((resolve) => {
+  const s = app.listen(0, "127.0.0.1", () => resolve(s));
+});
+const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+after(() => {
+  server.close();
+  env.cleanup();
+});
+
+async function call(method: string, route: string, body?: unknown) {
+  const res = await fetch(`${base}${route}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  const text = await res.text();
+  return {
+    status: res.status,
+    json: text ? (JSON.parse(text) as unknown) : null,
+  };
+}
+
+const start = {
+  owner: "acme",
+  repo: "api",
+  number: 12,
+  playbook: "Colleague review",
+  model: "claude-opus-5-5",
+  effort: "high",
+  capUsd: 3,
+};
+const ID = "acme__api__12";
+
+test("every input is validated before the service runs", async () => {
+  for (const body of [
+    {},
+    { ...start, number: 0 },
+    { ...start, owner: ".." },
+    { ...start, owner: "../x" },
+    { ...start, repo: "a/b" },
+    { ...start, number: 1.5 },
+    { ...start, model: "gpt" },
+    { ...start, effort: "huge" },
+    { ...start, capUsd: -1 },
+    { ...start, extra: 1 },
+  ]) {
+    const res = await call("POST", "/pr-reviews", body);
+    assert.equal(res.status, 400, JSON.stringify(body));
+  }
+  assert.deepEqual(await call("GET", "/pr-reviews/nope"), {
+    status: 400,
+    json: { error: "invalid review" },
+  });
+  assert.equal(
+    (await call("POST", `/pr-reviews/${ID}/cap`, { capUsd: "x" })).status,
+    400,
+  );
+  assert.equal(
+    (
+      await call("POST", `/pr-reviews/${ID}/post`, {
+        runId: "r",
+        findingIds: [],
+      })
+    ).status,
+    400,
+  );
+  for (const route of ["post", "post-preview"]) {
+    assert.deepEqual(
+      await call("POST", `/pr-reviews/${ID}/${route}`, {
+        runId: "r",
+        findingIds: ["f1", "f1"],
+      }),
+      { status: 400, json: { error: "invalid review" } },
+      route,
+    );
+  }
+  for (const runId of ["../r", "r1", "ABCDEFGH-0a1b2c", "mihx1a2b-0a1b2"]) {
+    assert.deepEqual(
+      await call("POST", `/pr-reviews/${ID}/post`, {
+        runId,
+        findingIds: ["f1"],
+      }),
+      { status: 400, json: { error: "invalid review" } },
+      runId,
+    );
+    assert.equal(
+      (
+        await call(
+          "POST",
+          `/pr-reviews/${ID}/runs/${encodeURIComponent(runId)}/findings/f1/ask`,
+        )
+      ).status,
+      400,
+      runId,
+    );
+  }
+  assert.equal(
+    (await call("GET", `/pr-reviews/${encodeURIComponent("..__x__1")}`)).status,
+    400,
+  );
+  assert.equal((await call("GET", "/pr-reviews")).json instanceof Array, true);
+});
+
+test("an unknown session answers 404", async () => {
+  assert.equal((await call("GET", `/pr-reviews/${ID}`)).status, 404);
+});
+
+test("start answers 201, then the session answers the API contract", async () => {
+  const res = await call("POST", "/pr-reviews", start);
+  assert.equal(res.status, 201);
+  assert.equal((res.json as PrReviewSession).id, ID);
+  await waitFor(
+    async () =>
+      ((await call("GET", `/pr-reviews/${ID}`)).json as PrReviewSession)
+        .state === "live",
+    3000,
+    "live",
+  );
+  const list = (await call("GET", "/pr-reviews")).json as PrReviewSession[];
+  assert.deepEqual(
+    list.map((s) => s.id),
+    [ID],
+  );
+  assert.deepEqual((await call("POST", `/pr-reviews/${ID}/terminal`)).json, {
+    path: "/sessions/dsp-pr-acme-api-12/terminal",
+  });
+});
+
+test("findings routes: ask answers 204, dismiss and comment answer the session, post answers 409 when the head moved", async () => {
+  const session = (await call("GET", `/pr-reviews/${ID}`))
+    .json as PrReviewSession;
+  const run = session.runs[0];
+  fs.writeFileSync(
+    run.findingsPath,
+    JSON.stringify({
+      version: 1,
+      headSha: SHA,
+      status: "done",
+      findings: [
+        {
+          id: "f1",
+          file: "a.ts",
+          line: 1,
+          severity: "nit",
+          comment: "c",
+          reason: "r",
+        },
+      ],
+    }),
+  );
+  await waitFor(
+    async () =>
+      ((await call("GET", `/pr-reviews/${ID}`)).json as PrReviewSession).runs[0]
+        .findings.length === 1,
+    3000,
+    "findings",
+  );
+  const finding = `/pr-reviews/${ID}/runs/${run.id}/findings/f1`;
+  assert.equal((await call("POST", `${finding}/ask`)).status, 204);
+  assert.equal(pastes.at(-1), "About finding f1 at a.ts:1: ");
+  const dismissed = await call("POST", `${finding}/dismiss`, {
+    dismissed: true,
+  });
+  assert.deepEqual((dismissed.json as PrReviewSession).runs[0].dismissed, [
+    "f1",
+  ]);
+  await call("POST", `${finding}/dismiss`, { dismissed: false });
+  const edited = await call("PUT", `${finding}/comment`, { comment: " New " });
+  assert.deepEqual((edited.json as PrReviewSession).runs[0].edits, {
+    f1: "New",
+  });
+  const preview = await call("POST", `/pr-reviews/${ID}/post-preview`, {
+    runId: run.id,
+    findingIds: ["f1"],
+  });
+  assert.equal(preview.status, 200);
+  headSha = "b".repeat(40);
+  const moved = await call("POST", `/pr-reviews/${ID}/post`, {
+    runId: run.id,
+    findingIds: ["f1"],
+  });
+  assert.equal(moved.status, 409);
+  assert.equal((moved.json as { error: string }).error, "head-moved");
+  headSha = SHA;
+  const ok = await call("POST", `/pr-reviews/${ID}/post`, {
+    runId: run.id,
+    findingIds: ["f1"],
+  });
+  assert.equal(ok.status, 200);
+  assert.equal(posts, 1);
+});
+
+test("a GitHub failure maps to its error kind and stop answers the stopped session", async () => {
+  const prState = prReviewTools.prState;
+  prReviewTools.prState = () => Promise.reject(new GitHubAuthError());
+  const res = await call("POST", `/pr-reviews/${ID}/post-preview`, {
+    runId: "zzzzzzzz-000000",
+    findingIds: ["f1"],
+  });
+  assert.equal(res.status, 404);
+  prReviewTools.prState = prState;
+  const run = ((await call("GET", `/pr-reviews/${ID}`)).json as PrReviewSession)
+    .runs[0];
+  prReviewTools.prState = () => Promise.reject(new GitHubAuthError());
+  const rejected = await call("POST", `/pr-reviews/${ID}/post-preview`, {
+    runId: run.id,
+    findingIds: ["f1"],
+  });
+  assert.deepEqual(rejected, { status: 401, json: { error: "rejected" } });
+  prReviewTools.prState = prState;
+  const stopped = await call("POST", `/pr-reviews/${ID}/stop`);
+  assert.equal((stopped.json as PrReviewSession).state, "stopped");
+  assert.equal((stopped.json as PrReviewSession).stoppedReason, "user");
+});

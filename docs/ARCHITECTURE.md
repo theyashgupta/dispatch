@@ -498,13 +498,30 @@ Mount prefix: `/api`.
 
 Mount prefix: `/api`.
 
-| Method | Path                                          | Auth | Purpose                                                                                                       |
-| ------ | --------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------- |
-| GET    | `/api/github/repos`                           | User | List the GitHub repositories behind the board repositories.                                                   |
-| GET    | `/api/github/pr/:owner/:repo/:number`         | User | Read a pull request.                                                                                          |
-| POST   | `/api/github/pr/:owner/:repo/:number/reviews` | User | Submit a review on a pull request.                                                                            |
-| POST   | `/api/github/pr/:owner/:repo/:number/review`  | User | Create or reuse the card that reviews a pull request (201 new, 200 reused). The optional body is `{ board }`. |
-| POST   | `/api/github/pr/:owner/:repo/:number/merge`   | User | Merge a pull request at a given commit.                                                                       |
+| Method | Path                                  | Auth | Purpose                                                     |
+| ------ | ------------------------------------- | ---- | ----------------------------------------------------------- |
+| GET    | `/api/github/repos`                   | User | List the GitHub repositories behind the board repositories. |
+| GET    | `/api/github/pr/:owner/:repo/:number` | User | Read a pull request.                                        |
+
+### `routes/pr-reviews.route.ts`
+
+Mount prefix: `/api`.
+
+| Method | Path                                                          | Auth | Purpose                                                |
+| ------ | ------------------------------------------------------------- | ---- | ------------------------------------------------------ |
+| GET    | `/api/pr-reviews`                                             | User | List the pull request review sessions.                 |
+| GET    | `/api/pr-reviews/:id`                                         | User | Read one review session with its runs and posts.       |
+| POST   | `/api/pr-reviews`                                             | User | Start a review session of a pull request.              |
+| POST   | `/api/pr-reviews/:id/run-again`                               | User | Start a new run on the new head in the same session.   |
+| POST   | `/api/pr-reviews/:id/stop`                                    | User | Stop the review session.                               |
+| POST   | `/api/pr-reviews/:id/cap`                                     | User | Raise the spend cap and continue a capped run.         |
+| POST   | `/api/pr-reviews/:id/terminal`                                | User | Start the terminal of the session and answer its path. |
+| POST   | `/api/pr-reviews/:id/runs/:runId/findings/:findingId/ask`     | User | Type a question stub about a finding into the session. |
+| POST   | `/api/pr-reviews/:id/runs/:runId/findings/:findingId/recheck` | User | Tell the session to check one finding again.           |
+| POST   | `/api/pr-reviews/:id/runs/:runId/findings/:findingId/dismiss` | User | Dismiss or restore a finding.                          |
+| PUT    | `/api/pr-reviews/:id/runs/:runId/findings/:findingId/comment` | User | Store the edited comment text of a finding.            |
+| POST   | `/api/pr-reviews/:id/post-preview`                            | User | Show the inline and body split of a post.              |
+| POST   | `/api/pr-reviews/:id/post`                                    | User | Post one COMMENT review to GitHub.                     |
 
 ### `routes/profile.route.ts`
 
@@ -3793,23 +3810,14 @@ sandbox server's PATH.
 source gateway. `GET /api/github/pr/:owner/:repo/:number` answers the PR with at most 50 files, each
 patch cut at 6000 characters (both cuts flagged), and one check list merged from check runs and
 legacy statuses, sorted fail, pending, pass (`github-pr.ts#classifyCheckRun` passes only success,
-skipped and neutral). `POST .../reviews` posts `APPROVE`, `REQUEST_CHANGES` or `COMMENT` (a body is
-required for the last two, at most 20000 characters). `POST .../merge` squash merges with the head
-SHA the client saw, so a head that moved answers 409 `not-mergeable`. `POST .../review` makes or reuses the one local card that reviews the pull request. The body is optional. When present, it is `{ board }`.
-`openReviewSchema` rejects any other field, so a body with `event` answers 400. The route answers:
-
-- 404 `not-found` for an unknown item.
-- 401 `no-credential` for a known item when no GitHub credential exists.
-- 409 `no-workspace` when no open board holds the repository.
-- Otherwise `{ cardId, created, column, boardKey }` with 201 or 200. `boardKey` is the board of the card.
-
-`openReviewCard` (`services/orchestration/github.ts`) prefers the board in `{ board }` when that board holds the repository.
-Otherwise it takes the first open board that holds it. It compares the `origin` name with the pull request repository and ignores case.
-`openReviewCard` stores `reviewPr.repoPath`, the repository path that it matched, and writes the workspace snapshot of the card only when the card has none (`setCardReview`).
-The Start dialog of a review card passes `reviewPr.repoPath` to the workspace picker (`StartContainer.tsx`). `resolveFolder` (`card-actions/domain/workspace-picker.ts`) selects the longest registered folder that is that path or holds it, after the folder that the user chose and before the remembered folder.
-`initialPlaybook` (`card-actions/domain/playbook-picker.ts`) skips a remembered playbook that has the tag `review` (`REVIEW_PLAYBOOK_TAG`), so the Start dialog and the group dialog never preselect it. A Review start names "Review a pull request" in the `playbook` field of the start request, and the picker selects it first.
+skipped and neutral). The detail also answers `reviewCommentCount`, the number of review comments on the pull request.
+The Pull requests tab reviews a pull request with no card and no board item (LOCAL-249). `services/orchestration/pr-review-session.ts` keeps one review session for each pull request in `store/review.store.ts`, under `reviews/<owner>__<repo>__<number>/` in the Dispatch data folder. Each run has its own folder, and a new run never overwrites an older run or a post record.
+A start finds the local clone through the board repositories (`matchBoardRepo`), waits for the memory check of that board, fetches `refs/pull/<n>/head` into `review/pr-<n>` on the server, and adds a worktree `pr-<owner>-<repo>-<n>` under the workspaces root. The session runs in tmux `dsp-pr-<owner>-<repo>-<n>` with the selected model and effort. `reviewLaunch` removes `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN` and `SSH_AUTH_SOCK`, sets `GH_CONFIG_DIR` to an empty folder and empties `credential.helper`, so the session cannot post to GitHub. The kickoff is the review playbook body with `{extra}` replaced by the review context; `docs/review-playbook-guide.md` gives the contract.
+The session writes `findings.json` in its run folder. The server watches the folder and parses each change with `services/domain/pr-review-findings.ts`; an invalid file keeps the last valid list. A tick every 15 seconds reads the cost from the status line in the pane. At the spend cap it sends Escape once and marks the run `capped`. Every 60 seconds the tick reads the pull request state, and a merged or closed pull request stops the session and removes its worktree. The supervisor and the boot reconcile read cards only, so they never touch a review session.
+A post reads the pull request again and stops with 409 when it is not open or when its head moved from the head of the run. `services/domain/pr-review-post.ts` maps the right-side diff lines of each file; a finding outside the diff goes into the review body. The post sends one review with `event: "COMMENT"` and `commit_id` set to the head of the run.
+`initialPlaybook` (`card-actions/domain/playbook-picker.ts`) skips a remembered playbook that has the tag `review` (`REVIEW_PLAYBOOK_TAG`), so the Start dialog and the group dialog never preselect it.
 `buildPrRows` (`shared/pr-rows.ts`) hides a done GitHub item only when it has no holding card or when the board snapshot holds that card as done. A review card on another board therefore keeps its row on every board that holds the repository.
-The web Review action switches the page to `boardKey` before it moves or opens the card (`pull-requests/domain/review-flow.ts`). The card keeps `source: "local"`, carries `reviewPr`, and its session starts on `review/pr-<n>`, fetched from `refs/pull/<n>/head`. Owner, repo, number and SHA are
+A card made before LOCAL-249 keeps `reviewPr`, and its session starts on `review/pr-<n>`, fetched from `refs/pull/<n>/head`. Owner, repo, number and SHA are
 validated before any GitHub call; errors answer an error kind (`rejected`, `not-found`,
 `sso-required`, `rate-limited`, `unreachable`, `no-credential`) and only GitHub's own message text
 for its refusals, never the token or a raw body. A successful write calls `pollNow("github")`.

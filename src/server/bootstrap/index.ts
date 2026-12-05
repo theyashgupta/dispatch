@@ -100,6 +100,10 @@ import { startSupervisorPass } from "../services/orchestration/supervisor-pass.j
 import { resumeLostAtBoot } from "../services/orchestration/supervisor-boot.js";
 import { stopDoneCardsOnUpgrade } from "../services/orchestration/done-stop.js";
 import {
+  resumeReviewsAtBoot,
+  startPrReviewTick,
+} from "../services/orchestration/pr-review-session.js";
+import {
   onPausedPidsReleased,
   pauseEmitter,
 } from "../services/orchestration/pause-card.js";
@@ -539,6 +543,11 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   startUsagePollLoop();
   pauseEmitter.on("resumed", (cardId: string) => void probeResume(cardId));
   startMemoryGovernor();
+  void resumeReviewsAtBoot()
+    .catch((err: unknown) => {
+      console.warn(`[pr-review] boot settle failed: ${(err as Error).message}`);
+    })
+    .finally(startPrReviewTick);
   void resumeLostAtBoot().catch((err: unknown) => {
     console.warn(`[supervisor] boot resume failed: ${(err as Error).message}`);
   });

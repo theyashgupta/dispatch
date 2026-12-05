@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { z } from "zod";
 import { httpErrorHandler } from "./error-handler.js";
 import { parseOrThrow } from "./parse-input.js";
 import {
@@ -67,9 +68,15 @@ playbooksRouter.get("/playbooks", async (_req, res) => {
   res.status(200).json({ playbooks });
 });
 
-playbooksRouter.get("/playbooks/picker", async (_req, res) => {
+const pickerQuerySchema = z.object(
+  { review: z.enum(["colleague", "own"], "invalid review").optional() },
+  "invalid review",
+);
+
+playbooksRouter.get("/playbooks/picker", async (req, res) => {
+  const { review } = parseOrThrow(pickerQuerySchema, req.query);
   try {
-    const { valid, invalid } = await loadPlaybooksForPicker();
+    const { valid, invalid } = await loadPlaybooksForPicker(review);
     const lastUsed = getOrchestrationConfig()?.lastUsedPlaybook ?? null;
     res.status(200).json({ valid, invalid, lastUsed });
   } catch {

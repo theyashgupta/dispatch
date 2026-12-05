@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
-import { startAgentFor } from "../../../../shared/item-actions.js";
 import type { BoardSnapshot, Item } from "../../../../shared/types.js";
 import {
   buildPrRows,
@@ -11,6 +10,10 @@ import {
   type PrFilters,
   type PrRow,
 } from "../../../../shared/pr-rows.js";
+import {
+  prReviewSessionId,
+  type PrReviewSession,
+} from "../../../../shared/pr-review.js";
 import { pageLocation } from "../../../../shared/route.js";
 import { DetailScroll } from "@/components/DetailPaneBody";
 import { SplitPane } from "@/components/SplitPane";
@@ -18,9 +21,7 @@ import { CAROUSEL_QUERY } from "../../../../shared/media-queries.js";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { useItems } from "@/components/ui/hooks/use-items";
-import { useLocalStorage } from "@/components/ui/hooks/use-local-storage";
 import { useBoardSnapshot } from "@/queries/board-snapshot-queries";
-import { actionApi } from "@/queries/action-services";
 import { setItemState } from "@/queries/item-actions-api";
 import { useSourceConnectionQuery } from "@/queries/source-connection-queries";
 import { PrList } from "@/modules/pull-requests/components/PrList";
@@ -30,18 +31,18 @@ import { PrListSkeleton } from "@/modules/pull-requests/components/PrListSkeleto
 import { PrNoSelection } from "@/modules/pull-requests/components/PrNoSelection";
 import { PrRow as PrRowView } from "@/modules/pull-requests/components/PrRow";
 import { prEmptyState } from "@/modules/pull-requests/domain/pr-list-copy";
-import {
-  groupPrRows,
-  parsePrGroupBy,
-  PR_GROUP_BY_KEY,
-} from "@/modules/pull-requests/domain/pr-list-rows";
+import { groupPrRows } from "@/modules/pull-requests/domain/pr-list-rows";
+import { prReviewStatus } from "@/modules/pull-requests/domain/pr-review";
 import { usePrShortcuts } from "@/modules/pull-requests/hooks/use-pr-shortcuts";
-import { useGithubReposQuery } from "@/modules/pull-requests/queries/pull-requests-queries";
-import type { ReviewStep } from "@/modules/pull-requests/domain/review-flow";
+import {
+  useGithubReposQuery,
+  usePrReviewsQuery,
+} from "@/modules/pull-requests/queries/pull-requests-queries";
 import { PrDetailContainer } from "./PrDetailContainer";
-import { useReviewFlow } from "./use-review-flow";
 
 const SCOPE_ID = "pr-list";
+
+const NO_REVIEWS: PrReviewSession[] = [];
 
 interface PullRequestsPageProps {
   board: BoardSnapshot;
@@ -50,11 +51,8 @@ interface PullRequestsPageProps {
   onSelect: (key: string | null) => void;
   login: string | null;
   boardRepos: string[] | null;
-  reviewingKey: string | null;
-  reviewStep: ReviewStep | null;
-  onReview: (row: PrRow) => void;
+  reviews: PrReviewSession[];
   onMarkRead: (itemId: string) => void;
-  onStartAgent: (row: PrRow, prompt: string) => void;
   onNotice: (text: string) => void;
 }
 
@@ -73,7 +71,7 @@ export function PullRequestsContainer({
   const items = useItems(board);
   const connection = useSourceConnectionQuery("github");
   const repos = useGithubReposQuery();
-  const { review, reviewingKey, reviewStep } = useReviewFlow();
+  const reviews = usePrReviewsQuery();
   if (board == null) return <PullRequestsLoading />;
   return (
     <PullRequestsPage
@@ -82,9 +80,7 @@ export function PullRequestsContainer({
       selectedKey={selectedKey}
       login={connection.data?.account ?? null}
       boardRepos={repos.data?.ok ? repos.data.repos : null}
-      reviewingKey={reviewingKey}
-      reviewStep={reviewStep}
-      onReview={(row) => void review(row)}
+      reviews={reviews.data ?? NO_REVIEWS}
       onSelect={(key) =>
         void router.navigate({
           href: pageLocation(
@@ -96,17 +92,6 @@ export function PullRequestsContainer({
       }
       onMarkRead={(id) => void setItemState(id, "read")}
       onNotice={appStore.notice}
-      onStartAgent={(row, prompt) =>
-        void startAgentFor(
-          {
-            ...actionApi(boardKey),
-            openStart: appStore.openStart,
-            notice: appStore.notice,
-          },
-          { itemId: row.itemId, cardId: row.cardId },
-          prompt,
-        )
-      }
     />
   );
 }
@@ -132,19 +117,13 @@ function PullRequestsPage({
   selectedKey,
   login,
   boardRepos,
-  reviewingKey,
-  reviewStep,
-  onReview,
+  reviews,
   onSelect,
   onMarkRead,
-  onStartAgent,
   onNotice,
 }: PullRequestsPageProps) {
   const narrow = useMediaQuery(CAROUSEL_QUERY);
   const [filters, setFilters] = useState<PrFilters>(NO_PR_FILTERS);
-  const [groupBy, setGroupBy] = useLocalStorage(PR_GROUP_BY_KEY, (raw) =>
-    parsePrGroupBy(typeof raw === "string" ? raw : null),
-  );
   const [lastSelectedRow, setLastSelectedRow] = useState<PrRow | null>(null);
   const [cursorKey, setCursorKey] = useState<string | null>(null);
   const rows = useMemo(
@@ -157,10 +136,14 @@ function PullRequestsPage({
     [rows, filters, login],
   );
   const groups = useMemo(
-    () => groupPrRows(visibleRows, groupBy),
-    [visibleRows, groupBy],
+    () => groupPrRows(visibleRows, login),
+    [visibleRows, login],
   );
   const orderedRows = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
+  const sessions = useMemo(
+    () => new Map(reviews.map((session) => [session.id, session])),
+    [reviews],
+  );
   const cursorRow = orderedRows.find((row) => row.key === cursorKey);
   const authors = useMemo(() => prFilterOptions(rows, "author"), [rows]);
   const repoOptions = useMemo(() => prFilterOptions(rows, "repo"), [rows]);
@@ -187,11 +170,8 @@ function PullRequestsPage({
       <PrDetailContainer
         key={row.key}
         row={row}
+        login={login}
         onBack={narrow ? () => onSelect(null) : undefined}
-        reviewBusy={reviewingKey !== null}
-        reviewStep={reviewingKey === row.key ? reviewStep : null}
-        onReview={onReview}
-        onStartAgent={onStartAgent}
         onNotice={onNotice}
       />
     );
@@ -220,7 +200,6 @@ function PullRequestsPage({
             id={SCOPE_ID}
             groups={groups}
             rows={orderedRows}
-            groupBy={groupBy}
             connected={connected}
             partial={partial}
             empty={prEmptyState({
@@ -234,15 +213,16 @@ function PullRequestsPage({
               <PrRowView
                 key={row.key}
                 row={row}
+                status={prReviewStatus(
+                  sessions.get(
+                    prReviewSessionId(row.owner, row.name, row.number),
+                  ),
+                )}
                 selected={row.key === selectedKey}
-                narrow={narrow}
-                reviewingKey={reviewingKey}
                 onSelect={() => handleSelect(row)}
-                onReview={() => onReview(row)}
               />
             )}
             onFiltersChange={setFilters}
-            onGroupByChange={setGroupBy}
             onClearFilters={() => setFilters(NO_PR_FILTERS)}
             onOpenSettings={() => {
               window.location.hash = `#${pageLocation({ page: "settings" }, board.boardKey)}`;

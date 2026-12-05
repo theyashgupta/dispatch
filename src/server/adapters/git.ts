@@ -1,6 +1,7 @@
 import fsp from "node:fs/promises";
-import { reviewBranch } from "../../shared/pr-rows.js";
 import { run } from "./exec.js";
+
+const END_OF_OPTIONS = "-".repeat(2);
 
 /**
  * `git worktree prune` — clears stale registrations (e.g. a worktree dir removed by hand)
@@ -63,25 +64,74 @@ export async function fetchBase(repoPath: string, base: string): Promise<void> {
 }
 
 /**
- * Fetch the head of pull request `number` from `origin` into the local branch `review/pr-<number>`.
+ * The argv of `git fetch` of the head of pull request `number` from `origin`, into `review/pr-<number>` when `intoBranch` is true.
  *
- * @remarks
- * The leading `+` lets a re-fetch move the branch when the PR head was force-pushed. Throws before
- * any git call when `number` is not a positive safe integer, because the value comes from the
- * persisted card and reaches the refspec.
+ * @remarks The ref is built here from the digits of a positive safe integer, so no request string
+ * reaches the argv. The leading `+` lets a re-fetch move the branch when the PR head was force-pushed.
  */
+export function pullFetchArgs(number: number, intoBranch: boolean): string[] {
+  if (!Number.isSafeInteger(number) || number <= 0) {
+    throw new Error(`Invalid pull request number: ${String(number)}`);
+  }
+  const digits = String(number);
+  if (!/^[1-9][0-9]{0,15}$/.test(digits)) {
+    throw new Error(`Invalid pull request number: ${digits}`);
+  }
+  const ref = intoBranch
+    ? `+pull/${digits}/head:review/pr-${digits}`
+    : `pull/${digits}/head`;
+  return ["fetch", END_OF_OPTIONS, "origin", ref];
+}
+
+/** Fetch the head of pull request `number` from `origin` into the local branch `review/pr-<number>`. */
 export async function fetchPullHead(
   repoPath: string,
   number: number,
 ): Promise<void> {
-  if (!Number.isSafeInteger(number) || number <= 0) {
-    throw new Error(`Invalid pull request number: ${String(number)}`);
-  }
-  await run(
-    "git",
-    ["fetch", "origin", `+pull/${number}/head:${reviewBranch(number)}`],
-    { cwd: repoPath, timeout: 60_000, killEscalationMs: 5_000 },
-  );
+  await run("git", pullFetchArgs(number, true), {
+    cwd: repoPath,
+    timeout: 60_000,
+    killEscalationMs: 5_000,
+  });
+}
+
+/**
+ * Fetch the head of pull request `number` into `FETCH_HEAD` of a review worktree and answer its sha.
+ *
+ * @remarks No local branch is the destination, because git refuses to fetch into the branch a
+ * worktree has checked out.
+ */
+export async function fetchPullHeadSha(
+  worktreePath: string,
+  number: number,
+): Promise<string> {
+  await run("git", pullFetchArgs(number, false), {
+    cwd: worktreePath,
+    timeout: 60_000,
+    killEscalationMs: 5_000,
+  });
+  return (
+    await run("git", ["rev-parse", "FETCH_HEAD"], { cwd: worktreePath })
+  ).stdout.trim();
+}
+
+/**
+ * Move the checked out branch of a worktree to `sha` and discard its local changes.
+ *
+ * @remarks `git reset --hard` reads arguments after `--` as paths and refuses them, so a `sha`
+ * that starts with `-` throws instead.
+ */
+export async function resetHardTo(
+  worktreePath: string,
+  sha: string,
+): Promise<void> {
+  if (sha.startsWith("-")) throw new Error(`Invalid commit: ${sha}`);
+  await run("git", ["reset", "--hard", sha], { cwd: worktreePath });
+}
+
+/** The commit `HEAD` names in `dir`. */
+export async function headSha(dir: string): Promise<string> {
+  return (await run("git", ["rev-parse", "HEAD"], { cwd: dir })).stdout.trim();
 }
 
 /**
@@ -267,7 +317,7 @@ export async function worktreeAddExistingBranch(
   worktreePath: string,
   branch: string,
 ): Promise<void> {
-  await run("git", ["worktree", "add", worktreePath, branch], {
+  await run("git", ["worktree", "add", END_OF_OPTIONS, worktreePath, branch], {
     cwd: repoPath,
   });
 }
@@ -281,9 +331,13 @@ export async function worktreeRemove(
   repoPath: string,
   worktreePath: string,
 ): Promise<void> {
-  await run("git", ["worktree", "remove", "--force", worktreePath], {
-    cwd: repoPath,
-  });
+  await run(
+    "git",
+    ["worktree", "remove", "--force", END_OF_OPTIONS, worktreePath],
+    {
+      cwd: repoPath,
+    },
+  );
 }
 
 /**
@@ -294,7 +348,7 @@ export async function branchDelete(
   repoPath: string,
   branch: string,
 ): Promise<void> {
-  await run("git", ["branch", "-D", branch], { cwd: repoPath });
+  await run("git", ["branch", "-D", END_OF_OPTIONS, branch], { cwd: repoPath });
 }
 
 /**

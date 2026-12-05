@@ -1,145 +1,153 @@
 import { useState } from "react";
-import type { PrReviewEvent } from "../../../../shared/types.js";
 import type { PrRow } from "../../../../shared/pr-rows.js";
-import { fixCiPrompt } from "../../../../shared/agent-prompt.js";
+import {
+  prReviewSessionId,
+  prReviewTmuxName,
+} from "../../../../shared/pr-review.js";
 import { isWebUrl } from "../../../../shared/web-url.js";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useSingleFlight } from "@/queries/single-flight";
 import { PrDetail } from "@/modules/pull-requests/components/PrDetail";
-import type { PrComposer } from "@/modules/pull-requests/components/PrReviewActions";
-import type { ReviewStep } from "@/modules/pull-requests/domain/review-flow";
-import { prFailureText } from "@/modules/pull-requests/domain/pr-error-copy";
-import { reviewNotice } from "@/modules/pull-requests/domain/pr-detail-state";
+import { PrReviewStart } from "@/modules/pull-requests/components/PrReviewStart";
+import { prHeaderLine } from "@/modules/pull-requests/domain/pr-detail-state";
 import {
-  useMergePullRequestMutation,
-  useReviewPullRequestMutation,
+  prFailureText,
+  reviewFailureText,
+} from "@/modules/pull-requests/domain/pr-error-copy";
+import {
+  DEFAULT_CAP_TEXT,
+  isMine,
+  lastRun,
+  parseCapUsd,
+  REVIEW_MODELS,
+  reviewScreen,
+  startHelperText,
+} from "@/modules/pull-requests/domain/pr-review";
+import {
+  prReviewActions,
+  usePrReviewQuery,
+  usePrReviewSessionMutation,
   usePullRequestQuery,
+  useReviewPlaybooksQuery,
 } from "@/modules/pull-requests/queries/pull-requests-queries";
+import { PrReviewContainer } from "./PrReviewContainer";
 
 interface PrDetailContainerProps {
   row: PrRow;
+  login: string | null;
   onBack?: () => void;
-  reviewBusy: boolean;
-  reviewStep: ReviewStep | null;
-  onReview: (row: PrRow) => void;
-  onStartAgent: (row: PrRow, prompt: string) => void;
   onNotice: (text: string) => void;
 }
 
 export function PrDetailContainer({
   row,
+  login,
   onBack,
-  reviewBusy,
-  reviewStep,
-  onReview,
-  onStartAgent,
   onNotice,
 }: PrDetailContainerProps) {
-  const [composer, setComposer] = useState<PrComposer>(null);
-  const [draft, setDraft] = useState("");
+  const [playbookChoice, setPlaybookChoice] = useState<string | null>(null);
+  const [model, setModel] = useState<string>(REVIEW_MODELS[0].id);
+  const [effort, setEffort] = useState("high");
+  const [capText, setCapText] = useState(DEFAULT_CAP_TEXT);
   const [error, setError] = useState<string | null>(null);
-  const [confirmMerge, setConfirmMerge] = useState(false);
 
-  const label = `${row.repo}#${row.number}`;
-  const ref = { owner: row.owner, repo: row.name, number: row.number };
   const {
     data: result,
     refetch,
     isFetching,
   } = usePullRequestQuery(row.owner, row.name, row.number);
   const detail = result?.ok ? result.detail : null;
-  const loadError =
-    result && !result.ok
-      ? prFailureText(result.error, result.message, result.ssoUrl)
-      : null;
+  const id = prReviewSessionId(row.owner, row.name, row.number);
+  const { data: session } = usePrReviewQuery(id);
+  const mine = session?.isMine ?? isMine(row.author, login);
+  const picker = useReviewPlaybooksQuery(mine ? "own" : "colleague");
+  const start = usePrReviewSessionMutation();
+  const submitStart = useSingleFlight(start.mutate);
 
-  const review = useReviewPullRequestMutation((outcome, vars) => {
-    if (!outcome.ok) {
-      setError(prFailureText(outcome.error, outcome.message, outcome.ssoUrl));
-      return;
-    }
-    setComposer(null);
-    setDraft("");
-    onNotice(reviewNotice(vars.event, label));
-  });
-  const merge = useMergePullRequestMutation((outcome) => {
-    if (!outcome.ok) {
-      setError(prFailureText(outcome.error, outcome.message, outcome.ssoUrl));
-      return;
-    }
-    onNotice(`Merged ${label}.`);
-  });
-  const submitReview = useSingleFlight(review.mutate);
-  const submitMerge = useSingleFlight(merge.mutate);
+  const header = {
+    title: row.title,
+    headerLine: prHeaderLine(row, detail),
+    loading: result === undefined,
+    loadError:
+      result && !result.ok
+        ? prFailureText(result.error, result.message, result.ssoUrl)
+        : null,
+    retrying: isFetching,
+    onBack,
+    onRetry: () => void refetch(),
+    onOpenOnGithub: () => {
+      if (isWebUrl(row.url)) window.open(row.url, "_blank", "noopener");
+    },
+  };
 
-  const busy = review.isPending
-    ? (review.variables?.event ?? null)
-    : merge.isPending
-      ? "MERGE"
-      : null;
-
-  function handleReview(event: PrReviewEvent, body?: string) {
-    setError(null);
-    submitReview({ ...ref, event, body });
+  const run = lastRun(session);
+  if (session && run && reviewScreen(session) !== "main") {
+    return (
+      <PrReviewContainer
+        key={run.id}
+        session={session}
+        run={run}
+        header={header}
+        onNotice={onNotice}
+      />
+    );
   }
 
-  function handleMerge() {
-    if (!detail) return;
+  const playbooks = picker.data?.valid ?? (picker.isError ? [] : null);
+  const lastUsed = picker.data?.lastUsed;
+  const playbook =
+    playbookChoice ??
+    (playbooks?.some((p) => p.name === lastUsed) ? lastUsed : undefined) ??
+    playbooks?.[0]?.name ??
+    "";
+  const capUsd = parseCapUsd(capText);
+
+  function handleStart() {
+    if (capUsd === null || playbook === "") return;
     setError(null);
-    submitMerge(
-      { ...ref, sha: detail.headSha },
-      { onSettled: () => setConfirmMerge(false) },
+    submitStart(
+      prReviewActions.start({
+        owner: row.owner,
+        repo: row.name,
+        number: row.number,
+        playbook,
+        model,
+        effort,
+        capUsd,
+      }),
+      {
+        onSuccess: (outcome) => {
+          if (!outcome.ok) setError(reviewFailureText(outcome));
+        },
+      },
     );
   }
 
   return (
-    <>
-      <PrDetail
-        row={row}
-        label={label}
+    <PrDetail {...header}>
+      <PrReviewStart
         detail={detail}
-        loading={result === undefined}
-        loadError={loadError}
-        retrying={isFetching}
-        busy={busy}
-        reviewBusy={reviewBusy}
-        reviewStep={reviewStep}
+        mine={mine}
+        playbooks={playbooks}
+        playbooksError={picker.isError}
+        playbook={playbook}
+        model={model}
+        effort={effort}
+        capText={capText}
+        capValid={capUsd !== null}
+        helper={startHelperText({
+          mine,
+          playbookSlug: playbooks?.find((p) => p.name === playbook)?.slug,
+          tmuxName: prReviewTmuxName(row.owner, row.name, row.number),
+          headSha: detail?.headSha ?? null,
+        })}
+        starting={start.isPending}
         error={error}
-        composer={composer}
-        draft={draft}
-        onBack={onBack}
-        onApprove={() => handleReview("APPROVE")}
-        onOpenComposer={setComposer}
-        onDraftChange={setDraft}
-        onSend={(event) => handleReview(event, draft.trim())}
-        onCancelComposer={() => {
-          setComposer(null);
-          setDraft("");
-        }}
-        onSquashMerge={() => setConfirmMerge(true)}
-        onReviewWithAgent={() => onReview(row)}
-        onFixCi={() =>
-          detail && onStartAgent(row, fixCiPrompt(detail, row.repo, row.number))
-        }
-        onRetry={() => void refetch()}
-        onOpenOnGithub={() => {
-          if (isWebUrl(row.url)) window.open(row.url, "_blank", "noopener");
-        }}
+        onPlaybookChange={setPlaybookChoice}
+        onModelChange={setModel}
+        onEffortChange={setEffort}
+        onCapTextChange={setCapText}
+        onStart={handleStart}
       />
-      {confirmMerge && detail && (
-        <ConfirmDialog
-          label="Squash merge pull request"
-          title={`Squash and merge ${label}?`}
-          description={`${row.title} will be squashed into one commit on ${detail.base}. This cannot be undone from Dispatch.`}
-          cancelLabel="Cancel"
-          confirmLabel="Squash and merge"
-          pending={merge.isPending}
-          onClose={() => {
-            if (!merge.isPending) setConfirmMerge(false);
-          }}
-          onConfirm={handleMerge}
-        />
-      )}
-    </>
+    </PrDetail>
   );
 }

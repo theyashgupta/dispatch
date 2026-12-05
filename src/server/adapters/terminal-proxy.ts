@@ -26,6 +26,8 @@ function rejectUpgrade(socket: Duplex, status: string): void {
   socket.end(`HTTP/1.1 ${status}\r\n\r\n`);
 }
 
+const PR_REVIEW_SESSION = /^dsp-pr-[a-z0-9-]+$/;
+
 /**
  * Resolve a session id to its currently-live loopback ttyd port, or `null` when the id is blank,
  * names no session, or its ttyd is not currently tracked as alive. Both `httpForward` and
@@ -38,10 +40,12 @@ function rejectUpgrade(socket: Duplex, status: string): void {
  * ever names the active session), so a non-active sibling resolves to its OWN tmux/ttyd instead of
  * being unreachable no matter where the card's active pointer sits (criterion 1). `id` is used
  * ONLY as an exact-match equality key against a known session id, never interpolated into a shell
- * command, file path, or regex (T-72-01).
+ * command, file path, or regex (T-72-01). A pull request review has no card, so its tmux name is its
+ * id and only a ttyd Dispatch spawned for that name has a port.
  */
 function resolveLiveTtydPort(id: string): number | null {
   if (id.trim().length === 0) return null;
+  if (PR_REVIEW_SESSION.test(id)) return getLiveTtydPort(id);
   const pair = store
     .sessionsWithTmux(ALL_BOARDS)
     .find((p) => p.session.id === id);

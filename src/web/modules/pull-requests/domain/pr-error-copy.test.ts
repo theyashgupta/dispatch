@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { prFailureText } from "./pr-error-copy.js";
+import { prFailureText, reviewFailureText } from "./pr-error-copy.js";
 
 const KNOWN: [string, string][] = [
   ["rejected", "GitHub rejected the token. Reconnect GitHub in Settings."],
@@ -16,9 +16,6 @@ const KNOWN: [string, string][] = [
     "unreachable",
     "Couldn't reach GitHub. Check your connection and try again.",
   ],
-  ["not-mergeable", "GitHub will not merge this pull request."],
-  ["refused", "GitHub refused the review."],
-  ["invalid review", "Write a comment before sending."],
 ];
 
 test("every known code maps to its sentence", () => {
@@ -35,8 +32,8 @@ test("an inherited object key reads as unreachable", () => {
 
 test("a GitHub message is appended to the sentence", () => {
   assert.equal(
-    prFailureText("not-mergeable", "Head branch was modified"),
-    "GitHub will not merge this pull request. GitHub said: Head branch was modified",
+    prFailureText("not-found", "Gone"),
+    "GitHub could not find this pull request. GitHub said: Gone",
   );
 });
 
@@ -44,5 +41,20 @@ test("a single sign-on link replaces the GitHub message", () => {
   assert.equal(
     prFailureText("sso-required", "ignored", "https://sso.example"),
     "GitHub needs you to authorize the token for this organization's SAML single sign-on. Authorize it at https://sso.example",
+  );
+});
+
+test("a review failure shows the server message, else a sentence for its code", () => {
+  assert.equal(
+    reviewFailureText({ error: "conflict", message: "The head moved." }),
+    "The head moved.",
+  );
+  assert.equal(
+    reviewFailureText({ error: "unreachable" }),
+    prFailureText("unreachable"),
+  );
+  assert.equal(
+    reviewFailureText({ error: "conflict" }),
+    "The review action failed: conflict.",
   );
 });

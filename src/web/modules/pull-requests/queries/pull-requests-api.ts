@@ -1,14 +1,16 @@
 import type {
-  BoardKey,
+  PlaybookPickerResponse,
   PrDetail,
-  PrReviewEvent,
-  ReviewCardAnswer,
 } from "../../../../shared/types.js";
+import type { PrReviewSession } from "../../../../shared/pr-review.js";
+import { http, httpError } from "@/lib/http";
 import {
   providerFailure,
   providerFetch,
   type ProviderResult,
 } from "@/queries/provider-api";
+
+const REVIEWS = "/api/pr-reviews";
 
 function prPath(owner: string, repo: string, number: number): string {
   return `/api/github/pr/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${number}`;
@@ -25,37 +27,6 @@ export async function getPullRequest(
   return { ok: true, detail: result.data };
 }
 
-/** Post a review on a pull request: POST /api/github/pr/:owner/:repo/:number/reviews. */
-export async function reviewPullRequest(
-  owner: string,
-  repo: string,
-  number: number,
-  event: PrReviewEvent,
-  body?: string,
-): Promise<ProviderResult<object>> {
-  const result = await providerFetch(`${prPath(owner, repo, number)}/reviews`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body ? { event, body } : { event }),
-  });
-  return result?.ok ? { ok: true } : providerFailure(result);
-}
-
-/** Squash merge a pull request at the head the user saw: POST .../merge. */
-export async function mergePullRequest(
-  owner: string,
-  repo: string,
-  number: number,
-  sha: string,
-): Promise<ProviderResult<object>> {
-  const result = await providerFetch(`${prPath(owner, repo, number)}/merge`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sha }),
-  });
-  return result?.ok ? { ok: true } : providerFailure(result);
-}
-
 export async function getGithubRepos(): Promise<
   ProviderResult<{ repos: string[] }>
 > {
@@ -64,24 +35,57 @@ export async function getGithubRepos(): Promise<
   return { ok: true, repos: result.data.repos };
 }
 
-export async function openReviewCard(
-  owner: string,
-  repo: string,
-  number: number,
-  board?: BoardKey,
-): Promise<ProviderResult<ReviewCardAnswer>> {
-  const result = await providerFetch<ReviewCardAnswer>(
-    `${prPath(owner, repo, number)}/review`,
-    {
-      method: "POST",
-      ...(board !== undefined
-        ? {
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ board }),
-          }
-        : {}),
-    },
+/** List every pull request review session: GET /api/pr-reviews. Throws on any non-2xx. */
+export async function listPrReviews(): Promise<PrReviewSession[]> {
+  const result = await http<PrReviewSession[]>(REVIEWS);
+  if (!result.ok) throw httpError("listPrReviews", result);
+  return result.data;
+}
+
+/**
+ * Read one review session: GET /api/pr-reviews/:id.
+ *
+ * @remarks A 404 means the pull request has no review yet, so it resolves null instead of throwing.
+ */
+export async function getPrReview(id: string): Promise<PrReviewSession | null> {
+  const result = await http<PrReviewSession>(
+    `${REVIEWS}/${encodeURIComponent(id)}`,
   );
+  if (result.ok) return result.data;
+  if (result.status === 404) return null;
+  throw httpError("getPrReview", result);
+}
+
+/** Read the review playbooks for a colleague's or an own pull request: GET /api/playbooks/picker?review=. */
+export async function getReviewPlaybooks(
+  review: "colleague" | "own",
+): Promise<PlaybookPickerResponse> {
+  const result = await http<PlaybookPickerResponse>(
+    `/api/playbooks/picker?review=${review}`,
+  );
+  if (!result.ok) throw httpError("getReviewPlaybooks", result);
+  return result.data;
+}
+
+/**
+ * Send one review action under /api/pr-reviews and return its body, or the typed failure.
+ *
+ * @remarks A refused post (409 head moved or PR not open) resolves a failure with the server message.
+ */
+export async function sendPrReview<T>(
+  path: string,
+  method: "POST" | "PUT",
+  body?: unknown,
+): Promise<ProviderResult<{ data: T }>> {
+  const result = await providerFetch<T>(`${REVIEWS}${path}`, {
+    method,
+    ...(body === undefined
+      ? {}
+      : {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+  });
   if (!result?.ok) return providerFailure(result);
-  return { ok: true, ...result.data };
+  return { ok: true, data: result.data };
 }

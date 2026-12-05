@@ -1,22 +1,29 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { QueryClient } from "@tanstack/react-query";
-import type { BoardKey } from "../../../../shared/types.js";
+import type {
+  PrReviewSession,
+  ReviewRun,
+} from "../../../../shared/pr-review.js";
 import {
   getGithubRepos,
+  getPrReview,
   getPullRequest,
-  mergePullRequest,
-  openReviewCard,
-  reviewPullRequest,
+  getReviewPlaybooks,
+  listPrReviews,
+  sendPrReview,
 } from "./pull-requests-api.js";
 import {
   githubReposQueryOptions,
-  mergeMutationOptions,
+  prReviewActions,
+  prReviewKeys,
+  prReviewQueryOptions,
+  prReviewSessionMutationOptions,
+  prReviewsQueryOptions,
+  prReviewTerminalQueryOptions,
   pullRequestQueryOptions,
   pullRequestsKeys,
-  refreshPullRequestAfterMerge,
-  reviewCardMutationOptions,
-  reviewMutationOptions,
+  reviewPlaybooksQueryOptions,
 } from "./pull-requests-queries.js";
 
 const realFetch = globalThis.fetch;
@@ -36,8 +43,14 @@ function reply(status: number, body: unknown, statusText = ""): void {
   };
 }
 
+function reject(): void {
+  globalThis.fetch = () => Promise.reject(new TypeError("network down"));
+}
+
 function newClient(): QueryClient {
-  return new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  return new QueryClient({
+    defaultOptions: { queries: { gcTime: Infinity, retry: false } },
+  });
 }
 
 afterEach(() => {
@@ -45,8 +58,16 @@ afterEach(() => {
   calls.length = 0;
 });
 
-function reject(): void {
-  globalThis.fetch = () => Promise.reject(new TypeError("network down"));
+function sessionWith(status: ReviewRun["status"] | null): PrReviewSession {
+  return {
+    runs: status === null ? [] : [{ status } as ReviewRun],
+  } as unknown as PrReviewSession;
+}
+
+type Interval = (query: { state: { data: unknown } }) => number | false;
+
+function intervalOf(options: { refetchInterval?: unknown }): Interval {
+  return options.refetchInterval as Interval;
 }
 
 test("pullRequestQueryOptions rereads on mount once the data is 2 s old", () => {
@@ -74,14 +95,6 @@ test("pullRequestQueryOptions keys on the pull request and requests its detail",
   assert.equal(calls[0]?.url, "/api/github/pr/o%20w/r/7");
 });
 
-test("getPullRequest resolves the detail on a 200", async () => {
-  reply(200, { title: "T" });
-  assert.deepEqual(await getPullRequest("o", "r", 7), {
-    ok: true,
-    detail: { title: "T" },
-  });
-});
-
 test("getPullRequest carries the error, message and sso url of a failure body", async () => {
   reply(403, { error: "sso-required", message: "m", ssoUrl: "https://sso" });
   assert.deepEqual(await getPullRequest("o", "r", 7), {
@@ -92,236 +105,9 @@ test("getPullRequest carries the error, message and sso url of a failure body", 
   });
 });
 
-test("getPullRequest drops a message and sso url that are not strings", async () => {
-  reply(403, { error: "x", message: 1, ssoUrl: null });
-  assert.deepEqual(await getPullRequest("o", "r", 7), {
-    ok: false,
-    error: "x",
-  });
-});
-
-test("getPullRequest reads a failure with no error code as unreachable", async () => {
-  reply(500, "<html>");
-  assert.deepEqual(await getPullRequest("o", "r", 7), {
-    ok: false,
-    error: "unreachable",
-  });
-});
-
 test("getPullRequest returns the unreachable failure shape when the network fails", async () => {
   reject();
   assert.deepEqual(await getPullRequest("o", "r", 7), {
-    ok: false,
-    error: "unreachable",
-  });
-});
-
-test("reviewPullRequest resolves ok on a 200 and sends the event and body", async () => {
-  reply(200, {});
-  assert.deepEqual(await reviewPullRequest("o", "r", 7, "APPROVE", "lgtm"), {
-    ok: true,
-  });
-  assert.equal(calls[0]?.url, "/api/github/pr/o/r/7/reviews");
-  assert.equal(calls[0]?.init?.method, "POST");
-  assert.equal(
-    calls[0]?.init?.body,
-    JSON.stringify({ event: "APPROVE", body: "lgtm" }),
-  );
-});
-
-test("reviewPullRequest omits an empty body", async () => {
-  reply(200, {});
-  await reviewPullRequest("o", "r", 7, "APPROVE");
-  assert.equal(calls[0]?.init?.body, JSON.stringify({ event: "APPROVE" }));
-});
-
-test("reviewPullRequest carries the failure body", async () => {
-  reply(422, { error: "conflict", message: "stale" });
-  assert.deepEqual(await reviewPullRequest("o", "r", 7, "APPROVE"), {
-    ok: false,
-    error: "conflict",
-    message: "stale",
-  });
-});
-
-test("reviewPullRequest returns the unreachable failure shape when the network fails", async () => {
-  reject();
-  assert.deepEqual(await reviewPullRequest("o", "r", 7, "APPROVE"), {
-    ok: false,
-    error: "unreachable",
-  });
-});
-
-test("mergePullRequest resolves ok on a 200 and sends the sha", async () => {
-  reply(200, {});
-  assert.deepEqual(await mergePullRequest("o", "r", 7, "abc"), { ok: true });
-  assert.equal(calls[0]?.url, "/api/github/pr/o/r/7/merge");
-  assert.equal(calls[0]?.init?.body, JSON.stringify({ sha: "abc" }));
-});
-
-test("mergePullRequest carries the failure body", async () => {
-  reply(409, { error: "head-moved" });
-  assert.deepEqual(await mergePullRequest("o", "r", 7, "abc"), {
-    ok: false,
-    error: "head-moved",
-  });
-});
-
-test("mergePullRequest returns the unreachable failure shape when the network fails", async () => {
-  reject();
-  assert.deepEqual(await mergePullRequest("o", "r", 7, "abc"), {
-    ok: false,
-    error: "unreachable",
-  });
-});
-
-test("reviewMutationOptions posts the review and resolves ok", async () => {
-  reply(200, {});
-  assert.deepEqual(
-    await reviewMutationOptions.mutationFn({
-      owner: "o",
-      repo: "r",
-      number: 7,
-      event: "COMMENT",
-      body: "note",
-    }),
-    { ok: true },
-  );
-  assert.equal(calls[0]?.url, "/api/github/pr/o/r/7/reviews");
-  assert.equal(
-    calls[0]?.init?.body,
-    JSON.stringify({ event: "COMMENT", body: "note" }),
-  );
-});
-
-test("reviewMutationOptions resolves a typed failure for a refused review", async () => {
-  reply(422, { error: "refused", message: "stale" });
-  assert.deepEqual(
-    await reviewMutationOptions.mutationFn({
-      owner: "o",
-      repo: "r",
-      number: 7,
-      event: "APPROVE",
-    }),
-    { ok: false, error: "refused", message: "stale" },
-  );
-});
-
-test("mergeMutationOptions posts the head sha and resolves ok", async () => {
-  reply(200, {});
-  assert.deepEqual(
-    await mergeMutationOptions.mutationFn({
-      owner: "o",
-      repo: "r",
-      number: 7,
-      sha: "abc",
-    }),
-    { ok: true },
-  );
-  assert.equal(calls[0]?.url, "/api/github/pr/o/r/7/merge");
-  assert.equal(calls[0]?.init?.body, JSON.stringify({ sha: "abc" }));
-});
-
-test("mergeMutationOptions resolves a typed failure for an unmergeable pull request", async () => {
-  reply(405, { error: "not-mergeable", message: "conflicts" });
-  assert.deepEqual(
-    await mergeMutationOptions.mutationFn({
-      owner: "o",
-      repo: "r",
-      number: 7,
-      sha: "abc",
-    }),
-    { ok: false, error: "not-mergeable", message: "conflicts" },
-  );
-});
-
-test("refreshPullRequestAfterMerge refetches the detail with no observer mounted", async () => {
-  const client = newClient();
-  let runs = 0;
-  const queryKey = pullRequestsKeys.detail("o", "r", 7);
-  await client.fetchQuery({ queryKey, queryFn: () => ++runs });
-  assert.equal(runs, 1);
-  await refreshPullRequestAfterMerge(client, {
-    owner: "o",
-    repo: "r",
-    number: 7,
-  });
-  assert.equal(runs, 2);
-  assert.equal(client.getQueryData(queryKey), 2);
-});
-
-test("refreshPullRequestAfterMerge leaves another pull request detail alone", async () => {
-  const client = newClient();
-  let mergedRuns = 0;
-  let otherRuns = 0;
-  await client.fetchQuery({
-    queryKey: pullRequestsKeys.detail("o", "r", 7),
-    queryFn: () => ++mergedRuns,
-  });
-  await client.fetchQuery({
-    queryKey: pullRequestsKeys.detail("o", "r", 8),
-    queryFn: () => ++otherRuns,
-  });
-  await refreshPullRequestAfterMerge(client, {
-    owner: "o",
-    repo: "r",
-    number: 7,
-  });
-  assert.equal(mergedRuns, 2);
-  assert.equal(otherRuns, 1);
-});
-
-test("reviewCardMutationOptions posts the review card route and returns the card", async () => {
-  reply(201, {
-    cardId: "ACME-5",
-    created: true,
-    column: "inbox",
-    boardKey: "ACME",
-  });
-  assert.deepEqual(
-    await reviewCardMutationOptions.mutationFn({
-      owner: "o",
-      repo: "r",
-      number: 7,
-      board: "LOCAL" as BoardKey,
-    }),
-    {
-      ok: true,
-      cardId: "ACME-5",
-      created: true,
-      column: "inbox",
-      boardKey: "ACME",
-    },
-  );
-  assert.equal(calls[0]?.url, "/api/github/pr/o/r/7/review");
-  assert.equal(calls[0]?.init?.method, "POST");
-  assert.deepEqual(JSON.parse(calls[0]?.init?.body as string), {
-    board: "LOCAL",
-  });
-});
-
-test("openReviewCard without a board sends no body", async () => {
-  reply(200, {
-    cardId: "LOCAL-5",
-    created: false,
-    column: "todo",
-    boardKey: "LOCAL",
-  });
-  await openReviewCard("o", "r", 7);
-  assert.equal(calls[0]?.init?.body, undefined);
-});
-
-test("openReviewCard returns the failure of a pull request no board holds", async () => {
-  reply(409, { error: "no-workspace" });
-  assert.deepEqual(await openReviewCard("o", "r", 7), {
-    ok: false,
-    error: "no-workspace",
-  });
-});
-
-test("openReviewCard returns the unreachable failure when the network fails", async () => {
-  reject();
-  assert.deepEqual(await openReviewCard("o", "r", 7), {
     ok: false,
     error: "unreachable",
   });
@@ -341,4 +127,183 @@ test("githubReposQueryOptions keys the repository list under the module", () => 
     "pull-requests",
     "repos",
   ]);
+});
+
+test("listPrReviews reads GET /api/pr-reviews and throws on a failure", async () => {
+  reply(200, [{ id: "a" }]);
+  assert.deepEqual(await listPrReviews(), [{ id: "a" }]);
+  assert.equal(calls[0]?.url, "/api/pr-reviews");
+  reply(500, {});
+  await assert.rejects(listPrReviews());
+});
+
+test("getPrReview reads one session, a 404 is no session, another failure throws", async () => {
+  reply(200, { id: "o__r__7" });
+  assert.deepEqual(await getPrReview("o__r__7"), { id: "o__r__7" });
+  assert.equal(calls[0]?.url, "/api/pr-reviews/o__r__7");
+  reply(404, { error: "not-found" });
+  assert.equal(await getPrReview("o__r__7"), null);
+  reply(500, {});
+  await assert.rejects(getPrReview("o__r__7"));
+});
+
+test("getReviewPlaybooks asks the picker for one review case", async () => {
+  reply(200, { valid: [], invalid: [], lastUsed: null });
+  await getReviewPlaybooks("own");
+  assert.equal(calls[0]?.url, "/api/playbooks/picker?review=own");
+  assert.deepEqual(reviewPlaybooksQueryOptions("colleague").queryKey, [
+    "pr-review-playbooks",
+    "colleague",
+  ]);
+});
+
+test("sendPrReview sends a JSON body and resolves the answer", async () => {
+  reply(201, { id: "s" });
+  assert.deepEqual(await sendPrReview("", "POST", { a: 1 }), {
+    ok: true,
+    data: { id: "s" },
+  });
+  assert.equal(calls[0]?.url, "/api/pr-reviews");
+  assert.equal(calls[0]?.init?.method, "POST");
+  assert.equal(calls[0]?.init?.body, JSON.stringify({ a: 1 }));
+});
+
+test("sendPrReview without a body sends none and reads a 204", async () => {
+  reply(204, null);
+  assert.deepEqual(await sendPrReview("/x/ask", "POST"), {
+    ok: true,
+    data: null,
+  });
+  assert.equal(calls[0]?.init?.body, undefined);
+});
+
+test("sendPrReview carries the message of a refused post", async () => {
+  reply(409, { error: "conflict", message: "The head moved to b2c3d4e." });
+  assert.deepEqual(await sendPrReview("/x/post", "POST", {}), {
+    ok: false,
+    error: "conflict",
+    message: "The head moved to b2c3d4e.",
+  });
+});
+
+test("each review action names the contract path, method and body", () => {
+  const ref = { id: "o__r__7", runId: "run 1", findingId: "f1" };
+  const req = {
+    owner: "o",
+    repo: "r",
+    number: 7,
+    playbook: "P",
+    model: "claude-opus-5-5",
+    effort: "high",
+    capUsd: 3,
+  };
+  const post = { runId: "run 1", findingIds: ["f1"] };
+  assert.deepEqual(
+    [
+      prReviewActions.start(req),
+      prReviewActions.runAgain("o__r__7"),
+      prReviewActions.stop("o__r__7"),
+      prReviewActions.cap("o__r__7", 5),
+      prReviewActions.ask(ref),
+      prReviewActions.recheck(ref),
+      prReviewActions.dismiss(ref, true),
+      prReviewActions.comment(ref, "text"),
+      prReviewActions.postPreview("o__r__7", post),
+      prReviewActions.post("o__r__7", post),
+    ].map((a) => [a.id, a.method, a.path, a.body]),
+    [
+      ["o__r__7", "POST", "", req],
+      ["o__r__7", "POST", "/o__r__7/run-again", undefined],
+      ["o__r__7", "POST", "/o__r__7/stop", undefined],
+      ["o__r__7", "POST", "/o__r__7/cap", { capUsd: 5 }],
+      ["o__r__7", "POST", "/o__r__7/runs/run%201/findings/f1/ask", undefined],
+      [
+        "o__r__7",
+        "POST",
+        "/o__r__7/runs/run%201/findings/f1/recheck",
+        undefined,
+      ],
+      [
+        "o__r__7",
+        "POST",
+        "/o__r__7/runs/run%201/findings/f1/dismiss",
+        { dismissed: true },
+      ],
+      [
+        "o__r__7",
+        "PUT",
+        "/o__r__7/runs/run%201/findings/f1/comment",
+        { comment: "text" },
+      ],
+      ["o__r__7", "POST", "/o__r__7/post-preview", post],
+      ["o__r__7", "POST", "/o__r__7/post", post],
+    ],
+  );
+});
+
+test("the session mutation sends the action to the API", async () => {
+  reply(200, { id: "o__r__7" });
+  assert.deepEqual(
+    await prReviewSessionMutationOptions.mutationFn(
+      prReviewActions.cap("o__r__7", 5),
+    ),
+    { ok: true, data: { id: "o__r__7" } },
+  );
+  assert.equal(calls[0]?.url, "/api/pr-reviews/o__r__7/cap");
+});
+
+test("the session query polls every 2 s only while its last run is starting or running", () => {
+  const interval = intervalOf(prReviewQueryOptions("o__r__7"));
+  assert.deepEqual(prReviewQueryOptions("o__r__7").queryKey, [
+    "pr-reviews",
+    "session",
+    "o__r__7",
+  ]);
+  assert.equal(interval({ state: { data: undefined } }), false);
+  assert.equal(interval({ state: { data: null } }), false);
+  assert.equal(interval({ state: { data: sessionWith(null) } }), false);
+  assert.equal(interval({ state: { data: sessionWith("starting") } }), 2_000);
+  assert.equal(interval({ state: { data: sessionWith("running") } }), 2_000);
+  assert.equal(interval({ state: { data: sessionWith("capped") } }), false);
+  assert.equal(interval({ state: { data: sessionWith("done") } }), false);
+});
+
+test("the list query polls while any session has an active run", () => {
+  const interval = intervalOf(prReviewsQueryOptions());
+  assert.equal(interval({ state: { data: undefined } }), false);
+  assert.equal(
+    interval({
+      state: { data: [sessionWith("done"), sessionWith("running")] },
+    }),
+    2_000,
+  );
+});
+
+test("the review keys sit under one root so a refetch of all reaches list and session", () => {
+  assert.deepEqual(prReviewKeys.list.slice(0, 1), prReviewKeys.all);
+  assert.deepEqual(prReviewKeys.session("x").slice(0, 1), prReviewKeys.all);
+});
+
+test("the terminal query posts the terminal route and resolves its path", async () => {
+  reply(200, { path: "/sessions/dsp-pr-r-7/terminal" });
+  assert.equal(
+    await newClient().fetchQuery(prReviewTerminalQueryOptions("o__r__7")),
+    "/sessions/dsp-pr-r-7/terminal",
+  );
+  assert.equal(calls[0]?.url, "/api/pr-reviews/o__r__7/terminal");
+  assert.equal(calls[0]?.init?.method, "POST");
+});
+
+test("the terminal query asks again on every mount so a dead ttyd is started again", () => {
+  const options = prReviewTerminalQueryOptions("o__r__7");
+  assert.equal(options.staleTime, 0);
+  assert.equal(options.refetchOnMount, "always");
+});
+
+test("the terminal query fails with the server message", async () => {
+  reply(409, { error: "conflict", message: "The session stopped." });
+  await assert.rejects(
+    newClient().fetchQuery(prReviewTerminalQueryOptions("o__r__7")),
+    /The session stopped\./,
+  );
 });

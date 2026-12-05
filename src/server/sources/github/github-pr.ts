@@ -1,9 +1,9 @@
+import type { ReviewPayload } from "../../../shared/pr-review-payload.js";
 import type {
   PrCheck,
   PrCheckState,
   PrDetail,
   PrFile,
-  PrReviewEvent,
 } from "../../../shared/types.js";
 import { githubRequest } from "./github.source.js";
 
@@ -26,6 +26,7 @@ export interface RawPull {
   additions?: number;
   deletions?: number;
   changed_files?: number;
+  review_comments?: number;
 }
 
 export interface RawFile {
@@ -102,6 +103,11 @@ export function mergeChecks(
   );
 }
 
+export type PrState = "open" | "closed" | "merged";
+
+const stateOf = (pull: RawPull): PrState =>
+  pull.merged_at ? "merged" : pull.state === "closed" ? "closed" : "open";
+
 /**
  * Shape a pull request, its files and its checks into the detail the page renders.
  *
@@ -129,11 +135,7 @@ export function mapPrDetail(
     title: pull.title,
     url: pull.html_url,
     author: pull.user?.login ?? "",
-    state: pull.merged_at
-      ? "merged"
-      : pull.state === "closed"
-        ? "closed"
-        : "open",
+    state: stateOf(pull),
     draft: pull.draft === true,
     body: pull.body ?? "",
     base: pull.base.ref,
@@ -147,6 +149,7 @@ export function mapPrDetail(
       files.length > FILES_MAX || (pull.changed_files ?? 0) > FILES_MAX,
     checks,
     checksTruncated,
+    reviewCommentCount: pull.review_comments ?? 0,
   };
 }
 
@@ -196,39 +199,116 @@ export async function fetchPrDetail(
   );
 }
 
-/** Post a review on a pull request. */
-export async function postPrReview(
+/** Read whether a pull request is open, closed or merged, with its head commit and author. */
+export async function fetchPrState(
   token: string,
   owner: string,
   repo: string,
   number: number,
-  review: { event: PrReviewEvent; body?: string },
-): Promise<void> {
-  await githubRequest(
+): Promise<{ state: PrState; headSha: string; author: string }> {
+  const pull = (await (
+    await githubRequest(token, `${repoPath(owner, repo)}/pulls/${number}`)
+  ).json()) as RawPull;
+  return {
+    state: stateOf(pull),
+    headSha: pull.head.sha,
+    author: pull.user?.login ?? "",
+  };
+}
+
+const PAGE = 100;
+
+const PAGES_MAX = 30;
+
+/**
+ * Read every page of a GitHub list endpoint.
+ *
+ * @remarks Stops at 30 pages, the 3000 file limit GitHub itself puts on a pull request's files.
+ */
+async function readPages<T>(token: string, path: string): Promise<T[]> {
+  const all: T[] = [];
+  for (let page = 1; page <= PAGES_MAX; page += 1) {
+    const items = (await (
+      await githubRequest(token, `${path}?per_page=${PAGE}&page=${page}`)
+    ).json()) as T[];
+    all.push(...items);
+    if (items.length < PAGE) break;
+  }
+  return all;
+}
+
+/** Read every file of a pull request with its patch; a binary or very large file has none. */
+export function fetchPrFiles(
+  token: string,
+  owner: string,
+  repo: string,
+  number: number,
+): Promise<RawFile[]> {
+  return readPages<RawFile>(
     token,
-    `${repoPath(owner, repo)}/pulls/${number}/reviews`,
-    {
-      method: "POST",
-      body: review.body ? review : { event: review.event },
-    },
+    `${repoPath(owner, repo)}/pulls/${number}/files`,
   );
 }
 
-/**
- * Squash merge a pull request, only when its head is still the commit the user reviewed.
- *
- * @remarks GitHub refuses the merge with 409 when the head moved, so a push that lands after the
- * user opened the detail can never be merged unseen.
- */
-export async function squashMergePr(
+export interface ExistingReviewComment {
+  author: string;
+  body: string;
+  path?: string;
+  line?: number;
+  state?: string;
+}
+
+const COMMENT_MAX = 2000;
+
+/** Read the inline review comments and the non-empty review bodies already on a pull request. */
+export async function fetchReviewComments(
   token: string,
   owner: string,
   repo: string,
   number: number,
-  sha: string,
-): Promise<void> {
-  await githubRequest(token, `${repoPath(owner, repo)}/pulls/${number}/merge`, {
-    method: "PUT",
-    body: { merge_method: "squash", sha },
-  });
+): Promise<ExistingReviewComment[]> {
+  const base = `${repoPath(owner, repo)}/pulls/${number}`;
+  const inline = await readPages<{
+    user?: { login?: string } | null;
+    body?: string;
+    path?: string;
+    line?: number | null;
+  }>(token, `${base}/comments`);
+  const reviews = await readPages<{
+    user?: { login?: string } | null;
+    body?: string | null;
+    state?: string;
+  }>(token, `${base}/reviews`);
+  return [
+    ...reviews
+      .filter((r) => (r.body ?? "").trim() !== "")
+      .map((r) => ({
+        author: r.user?.login ?? "",
+        body: (r.body ?? "").slice(0, COMMENT_MAX),
+        ...(r.state ? { state: r.state } : {}),
+      })),
+    ...inline.map((c) => ({
+      author: c.user?.login ?? "",
+      body: (c.body ?? "").slice(0, COMMENT_MAX),
+      ...(c.path ? { path: c.path } : {}),
+      ...(c.line ? { line: c.line } : {}),
+    })),
+  ];
+}
+
+/** Post one COMMENT review and answer its web URL. */
+export async function postReview(
+  token: string,
+  owner: string,
+  repo: string,
+  number: number,
+  payload: ReviewPayload,
+): Promise<{ url: string }> {
+  const res = await githubRequest(
+    token,
+    `${repoPath(owner, repo)}/pulls/${number}/reviews`,
+    { method: "POST", body: payload },
+  );
+  const body = (await res.json()) as { html_url?: string };
+  return { url: body.html_url ?? "" };
 }

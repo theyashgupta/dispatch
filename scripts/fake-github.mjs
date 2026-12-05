@@ -253,6 +253,7 @@ function answer(state, method, url, body, bearer) {
         additions: pr.additions ?? 0,
         deletions: pr.deletions ?? 0,
         changed_files: pr.changedFiles ?? (pr.files ?? []).length,
+        review_comments: (pr.reviewComments ?? []).length,
       },
       {},
     ];
@@ -270,11 +271,26 @@ function answer(state, method, url, body, bearer) {
       {},
     ];
   }
+  if (method === "GET" && rest === "/comments") {
+    return [200, pr.reviewComments ?? [], {}];
+  }
+  if (method === "GET" && rest === "/reviews") {
+    return [200, pr.reviews ?? [], {}];
+  }
   if (method === "POST" && rest === "/reviews") {
     if (pr.author === state.login && body?.event === "APPROVE") {
       return [422, { message: "Can not approve your own pull request" }, {}];
     }
-    return [200, { id: Date.now(), state: body?.event ?? "COMMENTED" }, {}];
+    const id = Date.now();
+    return [
+      200,
+      {
+        id,
+        state: body?.event ?? "COMMENTED",
+        html_url: `https://github.com/${pr.owner}/${pr.repo}/pull/${pr.number}#pullrequestreview-${id}`,
+      },
+      {},
+    ];
   }
   if (method === "PUT" && rest === "/merge") {
     if (pr.mergeable === false) {

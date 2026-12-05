@@ -47,7 +47,10 @@ function workspaceOrientation(
  * body instead, so typed direction always reaches the kickoff. The append fires only when the token
  * is absent, so the seeded playbooks (which carry it) keep their byte-exact substitution path.
  */
-function substitutePlaybookBody(body: string, direction: string): string {
+export function substitutePlaybookBody(
+  body: string,
+  direction: string,
+): string {
   const token = "{extra}";
   if (direction) {
     if (!body.includes(token)) {

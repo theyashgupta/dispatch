@@ -33,10 +33,14 @@ export {
   SlackThreadCache,
 } from "../sources/slack/slack-thread.js";
 export { renderSlackText, slackItem } from "../sources/slack/slack-message.js";
-import {
-  fetchPrDetail,
-  postPrReview,
-  squashMergePr,
+import { fetchPrDetail } from "../sources/github/github-pr.js";
+export {
+  fetchPrFiles,
+  fetchPrState,
+  fetchReviewComments,
+  postReview,
+  type ExistingReviewComment,
+  type PrState,
 } from "../sources/github/github-pr.js";
 
 export {
@@ -65,7 +69,6 @@ import type {
   CalendarSourceConfig,
   Config,
   PrDetail,
-  PrReviewEvent,
   SentryIssueDetail,
   SourceFilters,
 } from "../../shared/types.js";
@@ -194,28 +197,6 @@ export function fetchGithubPr(
   number: number,
 ): Promise<PrDetail> {
   return fetchPrDetail(token, owner, repo, number);
-}
-
-/** Post a review on one pull request with a GitHub token. */
-export function reviewGithubPr(
-  token: string,
-  owner: string,
-  repo: string,
-  number: number,
-  review: { event: PrReviewEvent; body?: string },
-): Promise<void> {
-  return postPrReview(token, owner, repo, number, review);
-}
-
-/** Squash merge one pull request at a given head commit with a GitHub token. */
-export function mergeGithubPr(
-  token: string,
-  owner: string,
-  repo: string,
-  number: number,
-  sha: string,
-): Promise<void> {
-  return squashMergePr(token, owner, repo, number, sha);
 }
 
 /** The source when it is registered and enabled, for services that write to it. */

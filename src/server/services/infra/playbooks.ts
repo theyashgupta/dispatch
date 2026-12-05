@@ -6,10 +6,7 @@ import writeFileAtomic from "write-file-atomic";
 import type { InvalidPlaybook, Playbook } from "../../../shared/types.js";
 import { DISPATCH_DIR } from "./paths.js";
 import { hasDispatchMarker } from "../../../shared/marker-key.js";
-import {
-  REVIEW_PLAYBOOK_NAME,
-  REVIEW_PLAYBOOK_TAG,
-} from "../../../shared/review-playbook.js";
+import type { ReviewPlaybookCase } from "../../../shared/pr-review.js";
 
 const PLAYBOOKS_DIR = path.join(DISPATCH_DIR, "playbooks");
 
@@ -85,21 +82,6 @@ Part 2, execution:
 3. Run the roadmap-loop skill on the roadmap. It executes every unit through the ralph-loop per-phase flow, audits each unit with readiness-audit, records deviations in changed-decisions.md and deferrals in todo.md, and commits each unit to a stacked local branch.
 4. Never push, tag, open a PR or merge. On completion, hand back with the end-of-run report.`;
 
-const REVIEW_PULL_REQUEST_PLAYBOOK = `---
-name: ${REVIEW_PLAYBOOK_NAME}
-when: One pull request to review before it merges.
-tags: ${REVIEW_PLAYBOOK_TAG}
----
-## Extra direction
-{extra}
-
-## Workflow
-Read the pull request first with gh pr view and gh pr diff. Review it from three perspectives with subagents: correctness, edge cases and security. Verify each finding against the code before you report it, and drop a finding that the code does not support.
-
-Present the comments to the user in this session. Post a comment with gh only after the user approves it in this session.
-
-End with the DONE status line. Its summary starts with "Review verdict: " followed by approve, request changes or comment, then one line of reason.`;
-
 const BOARD_ORCHESTRATOR_PLAYBOOK = `---
 name: Board Orchestrator
 when: Only the board orchestrator session. Dispatch starts it; never start a ticket with it.
@@ -131,15 +113,26 @@ An orchestrator never:
 9. Answers its own decision item, or approves a permission prompt.
 10. Deletes a branch, a worktree or a card that it did not create.`;
 
+export type ParsedPlaybook = Playbook & { review?: string };
+
+const REVIEW_CASES: readonly string[] = ["colleague", "own", "both"];
+
+const INVALID_REVIEW = "invalid review value, use colleague, own or both";
+
+/** True when the playbook declares a `review` value outside colleague, own and both. */
+function badReview(p: ParsedPlaybook): boolean {
+  return p.review !== undefined && !REVIEW_CASES.includes(p.review);
+}
+
 /**
  * Parse the front matter of a playbook file, or null when the fences are absent or `name` is empty.
  *
- * @remarks Only `name`, `when` and `tags` are read, and a `when` that is empty or longer than
+ * @remarks Only `name`, `when`, `tags` and `review` are read, and a `when` that is empty or longer than
  * {@link PLAYBOOK_WHEN_MAX} is dropped without failing the parse. `tags` is a comma separated list
  * (a surrounding `[ ]` and quotes around each tag are stripped), lower cased and deduplicated, and
  * is set only when it holds at least one tag.
  */
-function parseFrontMatter(raw: string): Playbook | null {
+function parseFrontMatter(raw: string): ParsedPlaybook | null {
   if (!raw.startsWith("---\n")) return null;
   const rest = raw.slice(4);
   const end = rest.indexOf("\n---\n");
@@ -150,6 +143,7 @@ function parseFrontMatter(raw: string): Playbook | null {
   let name = "";
   let when = "";
   let tags: string[] = [];
+  let review = "";
   for (const line of fmRegion.split("\n")) {
     const idx = line.indexOf(":");
     if (idx === -1) continue;
@@ -157,6 +151,7 @@ function parseFrontMatter(raw: string): Playbook | null {
     const value = line.slice(idx + 1).trim();
     if (key === "name") name = value;
     if (key === "when") when = value;
+    if (key === "review") review = value;
     if (key === "tags") {
       tags = [
         ...new Set(
@@ -183,6 +178,7 @@ function parseFrontMatter(raw: string): Playbook | null {
     body,
     ...(keepWhen ? { when } : {}),
     ...(tags.length > 0 ? { tags } : {}),
+    ...(review !== "" ? { review } : {}),
   };
 }
 
@@ -214,7 +210,7 @@ export function slugify(name: string, fallback = "playbook"): string {
  * skipped with a content-free warning: a playbook must never smuggle the status-protocol contract
  * into a kickoff.
  */
-export async function loadPlaybooks(): Promise<Playbook[]> {
+export async function loadPlaybooks(): Promise<ParsedPlaybook[]> {
   let entries: Dirent[];
   try {
     entries = await fsp.readdir(PLAYBOOKS_DIR, { withFileTypes: true });
@@ -222,7 +218,7 @@ export async function loadPlaybooks(): Promise<Playbook[]> {
     return [];
   }
 
-  const playbooks: Playbook[] = [];
+  const playbooks: ParsedPlaybook[] = [];
   for (const entry of entries) {
     if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
 
@@ -242,6 +238,10 @@ export async function loadPlaybooks(): Promise<Playbook[]> {
       console.warn(
         "[playbooks] skipped a file (footgun: DISPATCH_STATUS in body or when)",
       );
+      continue;
+    }
+    if (badReview(parsed)) {
+      console.warn(`[playbooks] skipped a file (${INVALID_REVIEW})`);
       continue;
     }
     playbooks.push(withSeedWhen({ ...parsed, slug: entry.name.slice(0, -3) }));
@@ -269,8 +269,10 @@ export async function playbookExists(name: string): Promise<boolean> {
  * front-matter didn't parse; once `name` is known, later checks (empty body, reserved marker) use
  * the parsed name instead of the stem.
  */
-export async function loadPlaybooksForPicker(): Promise<{
-  valid: Playbook[];
+export async function loadPlaybooksForPicker(
+  review?: Exclude<ReviewPlaybookCase, "both">,
+): Promise<{
+  valid: ParsedPlaybook[];
   invalid: InvalidPlaybook[];
 }> {
   let entries: Dirent[];
@@ -280,7 +282,7 @@ export async function loadPlaybooksForPicker(): Promise<{
     return { valid: [], invalid: [] };
   }
 
-  const valid: Playbook[] = [];
+  const valid: ParsedPlaybook[] = [];
   const invalid: InvalidPlaybook[] = [];
 
   for (const entry of entries) {
@@ -306,6 +308,13 @@ export async function loadPlaybooksForPicker(): Promise<{
     }
     if (parsed.body.trim() === "") {
       invalid.push({ name: parsed.name, reason: "empty body" });
+      continue;
+    }
+    if (badReview(parsed)) {
+      invalid.push({ name: parsed.name, reason: INVALID_REVIEW });
+      continue;
+    }
+    if (review && parsed.review !== review && parsed.review !== "both") {
       continue;
     }
     valid.push(withSeedWhen({ ...parsed, slug }));
@@ -340,7 +349,6 @@ const SEED_PLAYBOOKS: { slug: string; content: string }[] = [
   { slug: "gsd", content: GSD_PLAYBOOK },
   { slug: "write-code-directly", content: WRITE_CODE_DIRECTLY_PLAYBOOK },
   { slug: "roadmap-loop", content: ROADMAP_LOOP_PLAYBOOK },
-  { slug: "review-pull-request", content: REVIEW_PULL_REQUEST_PLAYBOOK },
   { slug: "board-orchestrator", content: BOARD_ORCHESTRATOR_PLAYBOOK },
   { slug: "release", content: RELEASE_PLAYBOOK },
 ];
@@ -356,7 +364,7 @@ export function isSeedSlug(slug: string): boolean {
   return SEED_PLAYBOOKS.some((s) => s.slug === slug);
 }
 
-function withSeedWhen(p: Playbook): Playbook {
+function withSeedWhen<T extends Playbook>(p: T): T {
   const seedWhen =
     p.slug === undefined ? undefined : SEED_WHEN_BY_SLUG.get(p.slug);
   return p.when === undefined && seedWhen !== undefined
@@ -470,13 +478,14 @@ export async function seedPlaybooks(): Promise<void> {
 
 function assembleContent(
   input: PlaybookWriteInput,
-  stored?: Pick<Playbook, "when" | "tags"> | null,
+  stored?: Pick<ParsedPlaybook, "when" | "tags" | "review"> | null,
 ): string {
   const whenLine = stored?.when ? `when: ${stored.when}\n` : "";
   const tagsLine = stored?.tags?.length
     ? `tags: ${stored.tags.join(", ")}\n`
     : "";
-  return `---\nname: ${input.name}\n${whenLine}${tagsLine}---\n${input.body}`;
+  const reviewLine = stored?.review ? `review: ${stored.review}\n` : "";
+  return `---\nname: ${input.name}\n${whenLine}${tagsLine}${reviewLine}---\n${input.body}`;
 }
 
 async function slugExists(slug: string): Promise<boolean> {

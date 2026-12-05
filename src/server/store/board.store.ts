@@ -2004,33 +2004,6 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Link a card to the pull request it reviews: the PR fields, the PR url and the workspace.
-   *
-   * @remarks
-   * The workspace is written only when the card has none, so a card that already started keeps its
-   * snapshot.
-   */
-  setCardReview(
-    id: string,
-    review: {
-      reviewPr: NonNullable<Card["reviewPr"]>;
-      url: string;
-      workspace: NonNullable<Card["workspace"]>;
-    },
-  ): Promise<void> {
-    return this.enqueue(() => {
-      const card = this.cards.get(id);
-      if (!card) return [];
-      card.reviewPr = review.reviewPr;
-      card.url = review.url;
-      if (!card.workspace) {
-        this.setActiveSession(card, { workspace: review.workspace });
-      }
-      return [];
-    });
-  }
-
-  /**
    * Set or clear the transient card status reason (e.g. clear the "Already running —
    * reattached" copy a few seconds after an idempotent reattach). No-op if the id is unknown.
    */
