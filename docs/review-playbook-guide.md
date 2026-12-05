@@ -104,6 +104,7 @@ Dispatch adds these rules to the Review context block. Write your playbook so th
 - Work only in the worktree that the Review context block gives.
 - Never run `git checkout`, `git switch`, `git stash` or `git reset` in another directory.
 - The session has no GitHub credential. It must never post to GitHub. Read the pull request from the worktree and from `context.json`.
+- Known limit: the session has no GitHub credential in its environment, but it runs with the permission bypass. A prompt-injected session can still read the gh login file or the keychain. A sandbox that hides the home directory and the keychain is a follow-up. Do not review a pull request that you do not trust until that follow-up ships.
 - Only Dispatch posts, and only after the user confirms.
 
 Dispatch also stops a session at its cost cap. You set the cap when you start the review.
