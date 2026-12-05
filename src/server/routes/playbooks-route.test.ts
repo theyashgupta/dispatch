@@ -118,6 +118,31 @@ test("GET /playbooks/picker answers tags for a tagged playbook and none for an u
   }
 });
 
+test("GET /playbooks/picker?review= filters review playbooks and refuses an unknown case", async () => {
+  fs.mkdirSync(playbooksDir, { recursive: true });
+  const own = path.join(playbooksDir, "own-pb.md");
+  const plain = path.join(playbooksDir, "plain-pb.md");
+  fs.writeFileSync(own, "---\nname: Own\nreview: own\n---\nBody");
+  fs.writeFileSync(plain, "---\nname: Plain\n---\nBody");
+  const slugs = async (query: string) =>
+    (
+      JSON.parse((await call("GET", `/playbooks/picker${query}`)).text) as {
+        valid: { slug: string }[];
+      }
+    ).valid.map((p) => p.slug);
+  try {
+    assert.deepEqual(await slugs("?review=own"), ["own-pb"]);
+    assert.deepEqual(await slugs("?review=colleague"), []);
+    assert.deepEqual((await slugs("")).sort(), ["own-pb", "plain-pb"]);
+    const bad = await call("GET", "/playbooks/picker?review=both");
+    assert.equal(bad.status, 400);
+    assert.equal(bad.text, '{"error":"invalid review"}');
+  } finally {
+    fs.rmSync(own);
+    fs.rmSync(plain);
+  }
+});
+
 test("POST /playbooks creates a playbook and answers it", async () => {
   const res = await call("POST", "/playbooks", {
     name: "  Alpha  ",

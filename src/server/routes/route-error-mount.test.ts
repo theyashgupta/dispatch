@@ -24,6 +24,7 @@ const routers = {
   linear: (await import("./linear.route.js")).linearRouter,
   meetings: (await import("./meetings.route.js")).meetingsRouter,
   playbooks: (await import("./playbooks.route.js")).playbooksRouter,
+  prReviews: (await import("./pr-reviews.route.js")).prReviewsRouter,
   profile: (await import("./profile.route.js")).profileRouter,
   push: (await import("./push.route.js")).pushRouter,
   remote: (await import("./remote.route.js")).remoteRouter,
@@ -133,6 +134,7 @@ const CASES: [keyof typeof routers, string, string, unknown, number, string][] =
       "invalid-meeting-id",
     ],
     ["playbooks", "POST", "/playbooks", {}, 400, "invalid-name"],
+    ["prReviews", "GET", "/pr-reviews/nope", undefined, 400, "invalid review"],
     [
       "profile",
       "PUT",

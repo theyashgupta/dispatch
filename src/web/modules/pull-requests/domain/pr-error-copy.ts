@@ -9,9 +9,6 @@ const PR_ERROR_COPY: Record<string, string> = {
     "GitHub needs you to authorize the token for this organization's SAML single sign-on.",
   "rate-limited": "GitHub's rate limit was reached. Try again in a minute.",
   unreachable: "Couldn't reach GitHub. Check your connection and try again.",
-  "not-mergeable": "GitHub will not merge this pull request.",
-  refused: "GitHub refused the review.",
-  "invalid review": "Write a comment before sending.",
 };
 
 /**
@@ -32,4 +29,18 @@ export function prFailureText(
     : PR_ERROR_COPY.unreachable;
   if (ssoUrl) return withSsoUrl(base, ssoUrl);
   return message ? `${base} GitHub said: ${message}` : base;
+}
+
+/**
+ * Turn a failed review action into the sentence the page shows.
+ *
+ * @remarks The review routes answer a readable message (head moved, PR not open), so it wins over the code.
+ */
+export function reviewFailureText(failure: {
+  error: string;
+  message?: string;
+}): string {
+  if (failure.message) return failure.message;
+  if (failure.error === "unreachable") return PR_ERROR_COPY.unreachable;
+  return `The review action failed: ${failure.error}.`;
 }

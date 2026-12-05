@@ -7,12 +7,8 @@ import { ConnectSourceEmpty } from "@/components/ConnectSourceEmpty";
 import { ListGroup } from "@/components/ListGroup";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { ItemGroup } from "@/components/ui/item";
 import type { PrEmptyState } from "@/modules/pull-requests/domain/pr-list-copy";
-import type {
-  PrGroup,
-  PrGroupBy,
-} from "@/modules/pull-requests/domain/pr-list-rows";
+import type { PrGroup } from "@/modules/pull-requests/domain/pr-list-rows";
 import { PrEmpty } from "./PrEmpty";
 import { PrFilterBar } from "./PrFilterBar";
 import { PrListScroll } from "./PrListScroll";
@@ -21,7 +17,6 @@ interface PrListProps {
   id: string;
   groups: PrGroup[];
   rows: readonly PrRowData[];
-  groupBy: PrGroupBy;
   connected: boolean;
   partial: boolean;
   empty: PrEmptyState;
@@ -30,7 +25,6 @@ interface PrListProps {
   repos: string[];
   renderRow: (row: PrRowData) => ReactNode;
   onFiltersChange: (filters: PrFilters) => void;
-  onGroupByChange: (groupBy: PrGroupBy) => void;
   onClearFilters: () => void;
   onOpenSettings: () => void;
 }
@@ -39,7 +33,6 @@ export function PrList({
   id,
   groups,
   rows,
-  groupBy,
   connected,
   partial,
   empty,
@@ -48,7 +41,6 @@ export function PrList({
   repos,
   renderRow,
   onFiltersChange,
-  onGroupByChange,
   onClearFilters,
   onOpenSettings,
 }: PrListProps) {
@@ -59,9 +51,7 @@ export function PrList({
           filters={filters}
           authors={authors}
           repos={repos}
-          groupBy={groupBy}
           onChange={onFiltersChange}
-          onGroupByChange={onGroupByChange}
         />
       ) : null}
       {partial && (
@@ -97,20 +87,16 @@ export function PrList({
           />
         ) : (
           <div data-testid="pr-table">
-            {groupBy === "none" ? (
-              <ItemGroup>{rows.map(renderRow)}</ItemGroup>
-            ) : (
-              groups.map((group) => (
-                <ListGroup
-                  key={group.key}
-                  title={group.label}
-                  count={group.rows.length}
-                  testId="pr-group"
-                >
-                  {group.rows.map(renderRow)}
-                </ListGroup>
-              ))
-            )}
+            {groups.map((group) => (
+              <ListGroup
+                key={group.key}
+                title={group.label}
+                count={group.rows.length}
+                testId="pr-group"
+              >
+                {group.rows.map(renderRow)}
+              </ListGroup>
+            ))}
           </div>
         )}
       </PrListScroll>

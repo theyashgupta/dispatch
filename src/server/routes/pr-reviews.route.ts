@@ -1,0 +1,204 @@
+import { Router } from "express";
+import { z } from "zod";
+import {
+  isOrchestratorModel,
+  normalizeOrchestratorModel,
+} from "../../shared/orchestrator-models.js";
+import { REVIEW_TEXT_MAX } from "../../shared/pr-review.js";
+import {
+  askAboutFinding,
+  dismissFinding,
+  editFindingComment,
+  getReview,
+  listReviews,
+  openTerminal,
+  postFindings,
+  previewPost,
+  recheckFinding,
+  runAgain,
+  setCap,
+  startReview,
+  stopReview,
+} from "../services/orchestration/pr-review-session.js";
+import { HttpError } from "../services/domain/errors.js";
+import { httpErrorHandler } from "./error-handler.js";
+import { repoNameSchema } from "./github-schemas.js";
+import { toHttpError } from "./github.route.js";
+import { parseOrThrow } from "./parse-input.js";
+
+const INVALID = "invalid review";
+
+const SESSION_ID = /^[A-Za-z0-9_.-]+__[A-Za-z0-9_.-]+__[1-9][0-9]{0,9}$/;
+
+const RUN_ID = /^[a-z0-9-]{1,40}$/;
+
+const findingIdSchema = z.string(INVALID).min(1, INVALID).max(200, INVALID);
+
+const capSchema = z.number(INVALID).positive(INVALID).max(1000, INVALID);
+
+/** The path params of a review route: the session, and the run and finding where the path has them. */
+const paramsSchema = z.object(
+  {
+    id: z.string(INVALID).regex(SESSION_ID, INVALID),
+    runId: z.string(INVALID).regex(RUN_ID, INVALID).optional(),
+    findingId: findingIdSchema.optional(),
+  },
+  INVALID,
+);
+
+/** The start body: the pull request, a review playbook name, the model, the effort and the cap. */
+const startSchema = z.strictObject(
+  {
+    owner: repoNameSchema,
+    repo: repoNameSchema,
+    number: z
+      .number(INVALID)
+      .int(INVALID)
+      .positive(INVALID)
+      .max(9_999_999_999, INVALID),
+    playbook: z.string(INVALID).min(1, INVALID).max(200, INVALID),
+    model: z
+      .string(INVALID)
+      .refine(isOrchestratorModel, INVALID)
+      .transform(normalizeOrchestratorModel),
+    effort: z.enum(["low", "medium", "high", "xhigh", "max"], INVALID),
+    capUsd: capSchema,
+  },
+  INVALID,
+);
+
+/** The post and preview body: the run, the chosen findings and an optional summary. */
+const postSchema = z.strictObject(
+  {
+    runId: z.string(INVALID).regex(RUN_ID, INVALID),
+    findingIds: z
+      .array(findingIdSchema, INVALID)
+      .min(1, INVALID)
+      .max(200, INVALID)
+      .refine((ids) => new Set(ids).size === ids.length, INVALID),
+    summary: z.string(INVALID).max(REVIEW_TEXT_MAX, INVALID).optional(),
+  },
+  INVALID,
+);
+
+const capBodySchema = z.strictObject({ capUsd: capSchema }, INVALID);
+
+const dismissSchema = z.strictObject(
+  { dismissed: z.boolean(INVALID) },
+  INVALID,
+);
+
+const commentSchema = z.strictObject(
+  {
+    comment: z
+      .string(INVALID)
+      .trim()
+      .min(1, INVALID)
+      .max(REVIEW_TEXT_MAX, INVALID),
+  },
+  INVALID,
+);
+
+export const prReviewsRouter = Router();
+
+/** Rethrow a service failure as a typed HTTP error; a GitHub failure maps as on the detail route. */
+function typed(err: unknown): never {
+  throw err instanceof HttpError ? err : toHttpError(err);
+}
+
+/** Parse the params of a finding route, where the path always holds the run and the finding. */
+function findingParams(params: unknown) {
+  const p = parseOrThrow(paramsSchema, params);
+  return { id: p.id, runId: p.runId ?? "", findingId: p.findingId ?? "" };
+}
+
+prReviewsRouter.get("/pr-reviews", async (_req, res) => {
+  res.status(200).json(await listReviews());
+});
+
+prReviewsRouter.get("/pr-reviews/:id", async (req, res) => {
+  const { id } = parseOrThrow(paramsSchema, req.params);
+  res.status(200).json(await getReview(id));
+});
+
+prReviewsRouter.post("/pr-reviews", async (req, res) => {
+  const body = parseOrThrow(startSchema, req.body);
+  res.status(201).json(await startReview(body).catch(typed));
+});
+
+prReviewsRouter.post("/pr-reviews/:id/run-again", async (req, res) => {
+  const { id } = parseOrThrow(paramsSchema, req.params);
+  res.status(200).json(await runAgain(id).catch(typed));
+});
+
+prReviewsRouter.post("/pr-reviews/:id/stop", async (req, res) => {
+  const { id } = parseOrThrow(paramsSchema, req.params);
+  res.status(200).json(await stopReview(id, "user").catch(typed));
+});
+
+prReviewsRouter.post("/pr-reviews/:id/cap", async (req, res) => {
+  const { id } = parseOrThrow(paramsSchema, req.params);
+  const { capUsd } = parseOrThrow(capBodySchema, req.body);
+  res.status(200).json(await setCap(id, capUsd).catch(typed));
+});
+
+prReviewsRouter.post("/pr-reviews/:id/terminal", async (req, res) => {
+  const { id } = parseOrThrow(paramsSchema, req.params);
+  res.status(200).json(await openTerminal(id).catch(typed));
+});
+
+prReviewsRouter.post(
+  "/pr-reviews/:id/runs/:runId/findings/:findingId/ask",
+  async (req, res) => {
+    const { id, runId, findingId } = findingParams(req.params);
+    await askAboutFinding(id, runId, findingId).catch(typed);
+    res.status(204).end();
+  },
+);
+
+prReviewsRouter.post(
+  "/pr-reviews/:id/runs/:runId/findings/:findingId/recheck",
+  async (req, res) => {
+    const { id, runId, findingId } = findingParams(req.params);
+    await recheckFinding(id, runId, findingId).catch(typed);
+    res.status(204).end();
+  },
+);
+
+prReviewsRouter.post(
+  "/pr-reviews/:id/runs/:runId/findings/:findingId/dismiss",
+  async (req, res) => {
+    const { id, runId, findingId } = findingParams(req.params);
+    const { dismissed } = parseOrThrow(dismissSchema, req.body);
+    res
+      .status(200)
+      .json(await dismissFinding(id, runId, findingId, dismissed).catch(typed));
+  },
+);
+
+prReviewsRouter.put(
+  "/pr-reviews/:id/runs/:runId/findings/:findingId/comment",
+  async (req, res) => {
+    const { id, runId, findingId } = findingParams(req.params);
+    const { comment } = parseOrThrow(commentSchema, req.body);
+    res
+      .status(200)
+      .json(
+        await editFindingComment(id, runId, findingId, comment).catch(typed),
+      );
+  },
+);
+
+prReviewsRouter.post("/pr-reviews/:id/post-preview", async (req, res) => {
+  const { id } = parseOrThrow(paramsSchema, req.params);
+  const body = parseOrThrow(postSchema, req.body);
+  res.status(200).json(await previewPost(id, body).catch(typed));
+});
+
+prReviewsRouter.post("/pr-reviews/:id/post", async (req, res) => {
+  const { id } = parseOrThrow(paramsSchema, req.params);
+  const body = parseOrThrow(postSchema, req.body);
+  res.status(200).json(await postFindings(id, body).catch(typed));
+});
+
+prReviewsRouter.use(httpErrorHandler);

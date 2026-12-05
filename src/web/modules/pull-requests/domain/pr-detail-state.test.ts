@@ -1,48 +1,44 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PrDetail } from "../../../../shared/types.js";
-import {
-  patchLineKind,
-  prStateBadge,
-  reviewNotice,
-} from "./pr-detail-state.js";
+import type { PrRow } from "../../../../shared/pr-rows.js";
+import { checksSummary, prHeaderLine } from "./pr-detail-state.js";
 
-function detail(state: PrDetail["state"], draft: boolean): PrDetail {
-  return { state, draft } as PrDetail;
-}
+const row = { repo: "acme/api", number: 12, author: "ana" } as PrRow;
 
-test("the state badge reads merged, closed, draft and open", () => {
-  assert.deepEqual(prStateBadge(detail("merged", false)), {
-    tone: "success",
-    label: "Merged",
-  });
-  assert.deepEqual(prStateBadge(detail("closed", true)), {
-    tone: "danger",
-    label: "Closed",
-  });
-  assert.deepEqual(prStateBadge(detail("open", true)), {
-    tone: "neutral",
-    label: "Draft",
-  });
-  assert.deepEqual(prStateBadge(detail("open", false)), {
-    tone: "neutral",
-    label: "Open",
-  });
-});
-
-test("patch lines classify by their first characters", () => {
-  assert.equal(patchLineKind("+added"), "add");
-  assert.equal(patchLineKind("-removed"), "remove");
-  assert.equal(patchLineKind("@@ -1 +1 @@"), "hunk");
-  assert.equal(patchLineKind(" same"), "context");
-  assert.equal(patchLineKind(""), "context");
-});
-
-test("review notices match the page copy", () => {
-  assert.equal(reviewNotice("APPROVE", "a/b#1"), "Approved a/b#1.");
+test("the header line names repo, number, author, branches and the short head", () => {
+  const detail = {
+    author: "ana",
+    base: "main",
+    head: "fix/retry",
+    headSha: "a1b2c3d4e5f6",
+  } as PrDetail;
   assert.equal(
-    reviewNotice("REQUEST_CHANGES", "a/b#1"),
-    "Requested changes on a/b#1.",
+    prHeaderLine(row, detail),
+    "acme/api #12 · ana · main ← fix/retry · head a1b2c3d",
   );
-  assert.equal(reviewNotice("COMMENT", "a/b#1"), "Commented on a/b#1.");
+});
+
+test("the header line before the detail loads has repo, number and author", () => {
+  assert.equal(prHeaderLine(row, null), "acme/api #12 · ana");
+});
+
+test("checks summarise by state with the worst tone", () => {
+  const check = (state: "pass" | "fail" | "pending") => ({
+    name: state,
+    state,
+  });
+  assert.deepEqual(checksSummary([]), { text: "None", tone: "neutral" });
+  assert.deepEqual(checksSummary([check("pass"), check("pass")]), {
+    text: "2 passed",
+    tone: "success",
+  });
+  assert.deepEqual(checksSummary([check("pass"), check("pending")]), {
+    text: "1 pending, 1 passed",
+    tone: "warning",
+  });
+  assert.deepEqual(
+    checksSummary([check("pending"), check("fail"), check("pass")]),
+    { text: "1 failing, 1 pending, 1 passed", tone: "danger" },
+  );
 });

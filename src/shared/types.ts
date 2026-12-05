@@ -1297,9 +1297,8 @@ export interface PrDetail {
   filesTruncated: boolean;
   checksTruncated: boolean;
   checks: PrCheck[];
+  reviewCommentCount: number;
 }
-
-export type PrReviewEvent = "APPROVE" | "REQUEST_CHANGES" | "COMMENT";
 
 /** Contents of ~/.dispatch/config.json. */
 export interface Config {
@@ -1772,13 +1771,6 @@ export interface SentryIssueDetail {
 export type BoardKey = string & { readonly __brand: "BoardKey" };
 
 export type BoardScope = BoardKey | "*";
-
-export interface ReviewCardAnswer {
-  cardId: string;
-  created: boolean;
-  column: Column;
-  boardKey: BoardKey;
-}
 
 export type ProviderResult<T> =
   | ({ ok: true } & T)

@@ -1,46 +1,44 @@
-import type {
-  PrCheckState,
-  PrDetail,
-  PrReviewEvent,
-} from "../../../../shared/types.js";
+import type { PrDetail } from "../../../../shared/types.js";
+import type { PrRow } from "../../../../shared/pr-rows.js";
 
 export type PrTone = "neutral" | "accent" | "danger" | "warning" | "success";
 
-export type PatchLineKind = "add" | "remove" | "hunk" | "context";
+/** The mono line under the title: `owner/repo #N · author · base ← head · head <short sha>`. */
+export function prHeaderLine(row: PrRow, detail: PrDetail | null): string {
+  const parts = [`${row.repo} #${row.number}`, detail?.author ?? row.author];
+  if (detail) {
+    parts.push(
+      `${detail.base} ← ${detail.head}`,
+      `head ${detail.headSha.slice(0, 7)}`,
+    );
+  }
+  return parts.filter((part) => part !== "").join(" · ");
+}
 
-export const CHECK_TONE: Record<PrCheckState, PrTone> = {
-  fail: "danger",
-  pending: "warning",
-  pass: "success",
-};
-
-export const CHECK_LABEL: Record<PrCheckState, string> = {
-  fail: "Failing",
-  pending: "Pending",
-  pass: "Passing",
-};
-
-/** Return the tone and label of the state badge in a pull request header. */
-export function prStateBadge(detail: PrDetail): {
+/**
+ * Summarise the checks of a pull request, for example "1 failing, 5 passed".
+ *
+ * @remarks The tone is the worst state present: a failing check wins over a pending one.
+ */
+export function checksSummary(checks: PrDetail["checks"]): {
+  text: string;
   tone: PrTone;
-  label: string;
 } {
-  if (detail.state === "merged") return { tone: "success", label: "Merged" };
-  if (detail.state === "closed") return { tone: "danger", label: "Closed" };
-  return { tone: "neutral", label: detail.draft ? "Draft" : "Open" };
-}
-
-/** Classify one line of a unified diff patch. */
-export function patchLineKind(line: string): PatchLineKind {
-  if (line.startsWith("+")) return "add";
-  if (line.startsWith("-")) return "remove";
-  if (line.startsWith("@@")) return "hunk";
-  return "context";
-}
-
-/** Return the notice shown after a review is sent. */
-export function reviewNotice(event: PrReviewEvent, label: string): string {
-  if (event === "APPROVE") return `Approved ${label}.`;
-  if (event === "REQUEST_CHANGES") return `Requested changes on ${label}.`;
-  return `Commented on ${label}.`;
+  if (checks.length === 0) return { text: "None", tone: "neutral" };
+  const count = (state: string) =>
+    checks.filter((c) => c.state === state).length;
+  const fail = count("fail");
+  const pending = count("pending");
+  const pass = count("pass");
+  const text = [
+    fail > 0 ? `${fail} failing` : "",
+    pending > 0 ? `${pending} pending` : "",
+    pass > 0 ? `${pass} passed` : "",
+  ]
+    .filter((part) => part !== "")
+    .join(", ");
+  return {
+    text,
+    tone: fail > 0 ? "danger" : pending > 0 ? "warning" : "success",
+  };
 }

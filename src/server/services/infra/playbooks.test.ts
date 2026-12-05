@@ -5,7 +5,8 @@ import path from "node:path";
 import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
-const { loadPlaybooks, updatePlaybook } = await import("./playbooks.js");
+const { loadPlaybooks, loadPlaybooksForPicker, updatePlaybook } =
+  await import("./playbooks.js");
 after(() => env.cleanup());
 
 const playbooksDir = path.join(env.dispatchDir, "playbooks");
@@ -60,4 +61,42 @@ void test("an update keeps the stored tags and when", async () => {
     "---\nname: Keep\nwhen: Stored.\ntags: review, security\n---\nNew",
   );
   assert.deepEqual((await bySlug("keep"))?.tags, ["review", "security"]);
+});
+
+void test("review: colleague, own and both load; a bad value makes the playbook invalid", async () => {
+  put("rv-colleague", "---\nname: Rv Colleague\nreview: colleague\n---\nBody");
+  put("rv-own", "---\nname: Rv Own\nreview: own\n---\nBody");
+  put("rv-both", "---\nname: Rv Both\nreview: both\n---\nBody");
+  put("rv-bad", "---\nname: Rv Bad\nreview: everyone\n---\nBody");
+  assert.equal((await bySlug("rv-own"))?.review, "own");
+  assert.equal(await bySlug("rv-bad"), undefined);
+  const { valid, invalid } = await loadPlaybooksForPicker();
+  assert.deepEqual(
+    invalid.find((p) => p.name === "Rv Bad"),
+    {
+      name: "Rv Bad",
+      reason: "invalid review value, use colleague, own or both",
+    },
+  );
+  assert.ok(valid.some((p) => p.slug === "rv-colleague"));
+  assert.ok(valid.some((p) => p.slug === "keep"));
+});
+
+void test("the picker for a review case lists only review playbooks of that case or both", async () => {
+  const names = async (review: "colleague" | "own") =>
+    (await loadPlaybooksForPicker(review)).valid.map((p) => p.slug).sort();
+  assert.deepEqual(await names("colleague"), ["rv-both", "rv-colleague"]);
+  assert.deepEqual(await names("own"), ["rv-both", "rv-own"]);
+});
+
+void test("an update keeps the stored review case", async () => {
+  const result = await updatePlaybook("rv-own", {
+    name: "Rv Own",
+    body: "New",
+  });
+  assert.ok(result.ok);
+  assert.equal(
+    fs.readFileSync(path.join(playbooksDir, "rv-own.md"), "utf8"),
+    "---\nname: Rv Own\nreview: own\n---\nNew",
+  );
 });

@@ -2,9 +2,16 @@ import { expect, test, type Page } from "@playwright/test";
 import type {
   BoardSnapshot,
   Item,
+  PlaybookPickerResponse,
   PrDetail,
   SourceConnection,
 } from "../../src/shared/types.js";
+import type {
+  PostPreview,
+  PrReviewSession,
+  ReviewFinding,
+  ReviewRun,
+} from "../../src/shared/pr-review.js";
 
 const seeded = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -156,9 +163,139 @@ const DETAIL: PrDetail = {
     { name: "build", state: "fail" },
     { name: "lint", state: "pass" },
   ],
+  reviewCommentCount: 2,
 };
 
-const stubPullRequests = async (page: Page) => {
+const PLAYBOOKS: PlaybookPickerResponse = {
+  valid: [
+    { name: "Review a pull request", body: "", slug: "review-pull-request" },
+    { name: "Self review before ship", body: "", slug: "self-review" },
+  ],
+  invalid: [],
+  lastUsed: null,
+};
+
+const finding = (
+  id: string,
+  severity: ReviewFinding["severity"],
+  file: string,
+  line: number,
+  comment: string,
+  reason: string,
+): ReviewFinding => ({ id, file, line, severity, comment, reason });
+
+const FINDINGS: ReviewFinding[] = [
+  finding(
+    "f1",
+    "blocker",
+    "src/auth/refresh.ts",
+    41,
+    "The delay can overflow to Infinity after attempt 1024, so the job retries in a tight loop. Apply the 5 min cap after the multiply.",
+    "the cap on line 38 runs before the multiply on line 41.",
+  ),
+  finding(
+    "f2",
+    "should-fix",
+    "src/auth/refresh.ts",
+    118,
+    "The retry counter is written after the request. A crash between the two loses the count. Write the counter first.",
+    "job.store.ts saves only at the end of runJob.",
+  ),
+  finding(
+    "f3",
+    "should-fix",
+    "src/auth/refresh.test.ts",
+    12,
+    "No test covers the cap. Add a case for attempt 20 that expects 300000 ms.",
+    "the highest attempt in the test file is 4.",
+  ),
+  finding(
+    "f4",
+    "nit",
+    "src/auth/refresh.ts",
+    9,
+    "BASE_MS and MAX_MS can be one options object, the worker already passes both.",
+    "two call sites pass the same pair.",
+  ),
+  finding(
+    "f5",
+    "nit",
+    "src/auth/refresh.ts",
+    3,
+    "The import order differs from the rest of the folder.",
+    "the other files sort imports by path.",
+  ),
+];
+
+const reviewRun = (over: Partial<ReviewRun>): ReviewRun => ({
+  id: "run-1",
+  headSha: DETAIL.headSha,
+  playbook: "Review a pull request",
+  model: "claude-opus-5-5",
+  effort: "high",
+  capUsd: 3,
+  status: "done",
+  startedAt: at(5),
+  costAtStartUsd: 0,
+  costUsd: 0.84,
+  findingsPath: "/tmp/findings.json",
+  findings: FINDINGS,
+  dismissed: [],
+  edits: {},
+  ...over,
+});
+
+const reviewSession = (run: ReviewRun): PrReviewSession => ({
+  id: "visual__app__12",
+  owner: "visual",
+  repo: "app",
+  number: 12,
+  author: "octo",
+  isMine: true,
+  repoPath: "/tmp/app",
+  worktreePath: "/tmp/app-review",
+  tmuxSession: "dsp-pr-visual-app-12",
+  state: "live",
+  latestHeadSha: DETAIL.headSha,
+  runs: [run],
+  posts: [],
+});
+
+const RUNNING = reviewSession(
+  reviewRun({
+    status: "running",
+    startedAt: new Date(now - 102_000).toISOString(),
+    costUsd: 0.31,
+    findings: FINDINGS.slice(0, 2),
+  }),
+);
+
+const FINISHED = reviewSession(
+  reviewRun({
+    startedAt: new Date(now - 600_000).toISOString(),
+    finishedAt: new Date(now - 408_000).toISOString(),
+    dismissed: ["f5"],
+  }),
+);
+
+const PREVIEW: PostPreview = {
+  headSha: DETAIL.headSha,
+  headMatches: true,
+  prOpen: true,
+  inline: FINDINGS.slice(0, 3).map((f) => ({
+    findingId: f.id,
+    file: f.file,
+    line: f.line,
+    comment: f.comment,
+    inDiff: true,
+  })),
+  body: [],
+};
+
+const stubPullRequests = async (
+  page: Page,
+  session: PrReviewSession | null,
+) => {
   await page.route("**/api/**", (route) =>
     route.request().method() === "GET" ? route.fallback() : route.abort(),
   );
@@ -195,11 +332,41 @@ const stubPullRequests = async (page: Page) => {
   await page.route("**/api/github/pr/visual/app/12", (route) =>
     route.fulfill({ json: DETAIL }),
   );
+  await page.route(
+    (url) => url.pathname === "/api/playbooks/picker",
+    (route) => route.fulfill({ json: PLAYBOOKS }),
+  );
+  await page.route(
+    (url) => url.pathname === "/api/pr-reviews",
+    (route) => route.fulfill({ json: session ? [session] : [] }),
+  );
+  await page.route("**/api/pr-reviews/visual__app__12", (route) =>
+    session
+      ? route.fulfill({ json: session })
+      : route.fulfill({ status: 404, json: { error: "not-found" } }),
+  );
+  await page.route("**/api/pr-reviews/visual__app__12/terminal", (route) =>
+    route.fulfill({
+      json: { path: "/sessions/dsp-pr-visual-app-12/terminal" },
+    }),
+  );
+  await page.route("**/api/pr-reviews/visual__app__12/post-preview", (route) =>
+    route.fulfill({ json: PREVIEW }),
+  );
+  await page.route("**/sessions/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<!doctype html>" }),
+  );
 };
+
+const visible = (page: Page, role: "button" | "heading", name: string) =>
+  expect(page.getByRole(role, { name }).locator("visible=true")).toBeVisible();
+
+const DETAIL_URL = `${seeded}/#/pull-requests/github%3Avisual%2Fapp%2312`;
 
 const screens: {
   name: string;
   url: string;
+  session?: PrReviewSession;
   ready: (page: Page) => Promise<void>;
 }[] = [
   {
@@ -213,11 +380,43 @@ const screens: {
   },
   {
     name: "pull-requests-detail",
-    url: `${seeded}/#/pull-requests/github%3Avisual%2Fapp%2312`,
+    url: DETAIL_URL,
     ready: async (page) => {
+      await visible(page, "button", "Start review");
       await expect(
-        page.getByRole("tab", { name: "Overview" }).locator("visible=true"),
+        page.getByText("2 review comments already on the pull request"),
       ).toBeVisible();
+    },
+  },
+  {
+    name: "pull-requests-review-running",
+    url: DETAIL_URL,
+    session: RUNNING,
+    ready: async (page) => {
+      await expect(page.getByText("Findings · 2 so far")).toBeVisible();
+      await visible(page, "button", "Stop session");
+    },
+  },
+  {
+    name: "pull-requests-review-findings",
+    url: DETAIL_URL,
+    session: FINISHED,
+    ready: async (page) => {
+      await expect(page.getByText("show all 5")).toBeVisible();
+      await visible(page, "button", "Review and post 3");
+    },
+  },
+  {
+    name: "pull-requests-review-confirm",
+    url: DETAIL_URL,
+    session: FINISHED,
+    ready: async (page) => {
+      await page
+        .getByRole("button", { name: "Review and post 3" })
+        .locator("visible=true")
+        .click();
+      await visible(page, "heading", "Post one review on #12");
+      await visible(page, "button", "Confirm and post");
     },
   },
 ];
@@ -234,7 +433,7 @@ for (const theme of ["dark", "light"] as const) {
           await page.addInitScript((value) => {
             localStorage.setItem("dsp.theme", value);
           }, theme);
-          await stubPullRequests(page);
+          await stubPullRequests(page, screen.session ?? null);
           const accounts = page.waitForResponse("**/api/accounts");
           await page.goto(screen.url);
           await accounts;

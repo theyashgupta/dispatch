@@ -8,7 +8,6 @@ import { isolateEnv } from "../test-support/fixtures.js";
 const env = isolateEnv();
 const ghPath = path.join(env.binDir, "gh");
 const GH_TOKEN = ["g5", "fake", "gh", "token"].join("-");
-const SHA = "b".repeat(40);
 
 const express = (await import("express")).default;
 const { githubRouter } = await import("./github.route.js");
@@ -89,8 +88,6 @@ async function expectError(
 
 const PR = "/github/pr/acme/api/12";
 const get = () => call("GET", PR);
-const review = (body?: unknown) => call("POST", `${PR}/reviews`, body);
-const merge = (body?: unknown) => call("POST", `${PR}/merge`, body);
 
 beforeEach(() => {
   githubCalls = 0;
@@ -126,7 +123,7 @@ afterEach(() => {
 
 const INVALID_PR = '{"error":"invalid pull request"}';
 
-test("a malformed owner, repo or number answers 400 invalid pull request on all three routes", async () => {
+test("a malformed owner, repo or number answers 400 invalid pull request", async () => {
   const bad = [
     "acme/api/abc",
     "acme/api/0",
@@ -138,16 +135,6 @@ test("a malformed owner, repo or number answers 400 invalid pull request on all 
   ];
   for (const tail of bad) {
     await expectError(call("GET", `/github/pr/${tail}`), 400, INVALID_PR);
-    await expectError(
-      call("POST", `/github/pr/${tail}/reviews`, { event: "APPROVE" }),
-      400,
-      INVALID_PR,
-    );
-    await expectError(
-      call("POST", `/github/pr/${tail}/merge`, { sha: SHA }),
-      400,
-      INVALID_PR,
-    );
   }
   assert.equal(githubCalls, 0);
 });
@@ -162,65 +149,8 @@ test("an owner or repo made only of dots answers 400 invalid pull request", asyn
   }
 });
 
-test("a bad pull request answers before the body is checked", async () => {
-  await expectError(
-    call("POST", "/github/pr/acme/api/abc/reviews", {}),
-    400,
-    INVALID_PR,
-  );
-  await expectError(
-    call("POST", "/github/pr/acme/api/abc/merge", {}),
-    400,
-    INVALID_PR,
-  );
-});
-
-test("a bad review answers 400 invalid review and posts nothing", async () => {
-  const bad: unknown[] = [
-    undefined,
-    [],
-    {},
-    { event: 5 },
-    { event: "MERGE" },
-    { event: "approve" },
-    { event: "REQUEST_CHANGES" },
-    { event: "COMMENT" },
-    { event: "COMMENT", body: "   " },
-    { event: "COMMENT", body: 5 },
-    { event: "COMMENT", body: null },
-    { event: "APPROVE", body: 5 },
-    { event: "APPROVE", body: null },
-    { event: "APPROVE", body: "x".repeat(20001) },
-    { event: "COMMENT", body: "x".repeat(20001) },
-  ];
-  for (const body of bad) {
-    await expectError(review(body), 400, '{"error":"invalid review"}');
-  }
-  assert.equal(githubCalls, 0);
-});
-
-test("a bad merge sha answers 400 invalid sha and calls nothing", async () => {
-  const bad: unknown[] = [
-    undefined,
-    [],
-    {},
-    { sha: 5 },
-    { sha: null },
-    { sha: "abc" },
-    { sha: "Z".repeat(40) },
-    { sha: "B".repeat(40) },
-    { sha: `${SHA}0` },
-  ];
-  for (const body of bad) {
-    await expectError(merge(body), 400, '{"error":"invalid sha"}');
-  }
-  assert.equal(githubCalls, 0);
-});
-
 const requests: [string, () => Promise<{ status: number; text: string }>][] = [
   ["detail", get],
-  ["review", () => review({ event: "APPROVE" })],
-  ["merge", () => merge({ sha: SHA })],
 ];
 
 for (const [name, send] of requests) {

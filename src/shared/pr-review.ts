@@ -1,0 +1,159 @@
+export const FINDING_SEVERITIES = ["blocker", "should-fix", "nit"] as const;
+
+export type FindingSeverity = (typeof FINDING_SEVERITIES)[number];
+
+export type FindingState = "open" | "fixed";
+
+export interface ReviewFinding {
+  id: string;
+  file: string;
+  line: number;
+  severity: FindingSeverity;
+  comment: string;
+  reason: string;
+  state?: FindingState;
+}
+
+export interface FindingsFile {
+  version: 1;
+  headSha: string;
+  status: "running" | "done";
+  summary?: string;
+  findings: ReviewFinding[];
+}
+
+export type ReviewPlaybookCase = "colleague" | "own" | "both";
+
+export type ReviewRunStatus =
+  | "starting"
+  | "running"
+  | "done"
+  | "capped"
+  | "failed"
+  | "stopped";
+
+export interface ReviewRun {
+  id: string;
+  headSha: string;
+  previousRunId?: string;
+  playbook: string;
+  model: string;
+  effort: string;
+  capUsd: number;
+  status: ReviewRunStatus;
+  error?: string;
+  startedAt: string;
+  finishedAt?: string;
+  costAtStartUsd: number;
+  costUsd: number;
+  findingsPath: string;
+  findings: ReviewFinding[];
+  findingsError?: string;
+  dismissed: string[];
+  edits: Record<string, string>;
+}
+
+export interface ReviewPost {
+  id: string;
+  runId: string;
+  headSha: string;
+  postedAt: string;
+  reviewUrl: string;
+  inlineFindingIds: string[];
+  bodyFindingIds: string[];
+  body: string;
+}
+
+export type ReviewSessionState = "starting" | "live" | "stopped";
+
+export interface PrReviewSession {
+  id: string;
+  owner: string;
+  repo: string;
+  number: number;
+  author: string;
+  isMine: boolean;
+  repoPath: string;
+  worktreePath: string;
+  tmuxSession: string;
+  state: ReviewSessionState;
+  latestHeadSha: string;
+  stoppedReason?: "user" | "merged" | "closed" | "lost";
+  runs: ReviewRun[];
+  posts: ReviewPost[];
+}
+
+export type PrReviewStatus =
+  | { kind: "not-reviewed" }
+  | { kind: "running" }
+  | { kind: "findings"; count: number }
+  | { kind: "new-commits" }
+  | { kind: "posted"; count: number }
+  | { kind: "failed" };
+
+export interface StartReviewRequest {
+  owner: string;
+  repo: string;
+  number: number;
+  playbook: string;
+  model: string;
+  effort: string;
+  capUsd: number;
+}
+
+export interface PostPreviewItem {
+  findingId: string;
+  file: string;
+  line: number;
+  comment: string;
+  inDiff: boolean;
+}
+
+export interface PostPreview {
+  headSha: string;
+  headMatches: boolean;
+  prOpen: boolean;
+  inline: PostPreviewItem[];
+  body: PostPreviewItem[];
+}
+
+export interface PostReviewRequest {
+  runId: string;
+  findingIds: string[];
+  summary?: string;
+}
+
+export const REVIEW_TEXT_MAX = 4000;
+
+/** The lower case `<owner>-<repo>-<number>` part of a review's tmux and worktree names. */
+function prReviewSlug(owner: string, repo: string, number: number): string {
+  const slug = `${owner}-${repo}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  return `${slug}-${number}`;
+}
+
+/** The tmux session name of a pull request review. */
+export function prReviewTmuxName(
+  owner: string,
+  repo: string,
+  number: number,
+): string {
+  return `dsp-pr-${prReviewSlug(owner, repo, number)}`;
+}
+
+/** The folder name of a pull request review worktree. */
+export function prReviewWorktreeName(
+  owner: string,
+  repo: string,
+  number: number,
+): string {
+  return `pr-${prReviewSlug(owner, repo, number)}`;
+}
+
+/** The store id of a pull request review session. */
+export function prReviewSessionId(
+  owner: string,
+  repo: string,
+  number: number,
+): string {
+  return `${owner}__${repo}__${number}`;
+}

@@ -4,7 +4,6 @@ import http from "node:http";
 import path from "node:path";
 import { after, afterEach, beforeEach, mock, test } from "node:test";
 import { isolateEnv } from "../test-support/fixtures.js";
-import { makeFakeSource } from "../test-support/fake-source.js";
 
 const env = isolateEnv();
 const ghPath = path.join(env.binDir, "gh");
@@ -16,7 +15,7 @@ const { githubRouter } = await import("./github.route.js");
 const { setOrchestrationConfig } =
   await import("../services/infra/config-holder.js");
 const { rebuildSources } = await import("../adapters/source-gateway.js");
-const { startPollers, stopPollers } = await import("../adapters/poller.js");
+const { stopPollers } = await import("../adapters/poller.js");
 
 const app = express();
 app.use("/api", express.json(), githubRouter);
@@ -65,6 +64,7 @@ const pull = {
   additions: 1,
   deletions: 0,
   changed_files: 1,
+  review_comments: 4,
 };
 
 function detailAnswer(call: GithubCall): Response {
@@ -168,8 +168,13 @@ test("an owner or repo made only of dots answers 400 before any GitHub call", as
 test("the detail answers the mapped PR with the gh token in the header only", async () => {
   const res = await call("GET", "/github/pr/acme/api/12");
   assert.equal(res.status, 200);
-  const body = JSON.parse(res.text) as { headSha: string; title: string };
+  const body = JSON.parse(res.text) as {
+    headSha: string;
+    title: string;
+    reviewCommentCount: number;
+  };
   assert.equal(body.headSha, SHA);
+  assert.equal(body.reviewCommentCount, 4);
   assert.equal(body.title, "Fix race");
   assert.equal(calls[0]?.auth, `Bearer ${GH_TOKEN}`);
   assert.ok(!res.text.includes(GH_TOKEN));
@@ -219,152 +224,10 @@ test("a disconnected source answers 401 no-credential although gh is logged in",
     linearApiKey: "",
     sources: { linear: { apiKey: "" }, github: { enabled: false } },
   });
-  for (const [method, route, body] of [
-    ["GET", "/github/pr/acme/api/12", undefined],
-    ["POST", "/github/pr/acme/api/12/reviews", { event: "APPROVE" }],
-    ["POST", "/github/pr/acme/api/12/merge", { sha: SHA }],
-  ] as const) {
-    const res = await call(method, route, body);
-    assert.equal(res.status, 401);
-    assert.deepEqual(JSON.parse(res.text), { error: "no-credential" });
-  }
+  const res = await call("GET", "/github/pr/acme/api/12");
+  assert.equal(res.status, 401);
+  assert.deepEqual(JSON.parse(res.text), { error: "no-credential" });
   assert.equal(calls.length, 0);
-});
-
-test("a review with an unknown event or a missing body answers 400 and posts nothing", async () => {
-  const bad = [
-    { event: "MERGE" },
-    { event: "REQUEST_CHANGES" },
-    { event: "COMMENT", body: "   " },
-    { event: "COMMENT", body: 5 },
-    { event: "COMMENT", body: "x".repeat(20001) },
-    {},
-  ];
-  for (const review of bad) {
-    const res = await call("POST", "/github/pr/acme/api/12/reviews", review);
-    assert.equal(res.status, 400, JSON.stringify(review).slice(0, 60));
-  }
-  assert.equal(calls.length, 0);
-});
-
-test("approve and comment post reviews and each triggers a GitHub poll", async () => {
-  let polls = 0;
-  startPollers([
-    makeFakeSource({
-      id: "github",
-      pollIntervalMs: 3_600_000,
-      fetch: () => {
-        polls += 1;
-        return Promise.resolve({ issues: [], items: [], truncated: true });
-      },
-    }),
-  ]);
-  const settle = () => new Promise((r) => setTimeout(r, 30));
-  await settle();
-  const before = polls;
-  answer = () => json(200, { id: 1 });
-  assert.equal(
-    (await call("POST", "/github/pr/acme/api/12/reviews", { event: "APPROVE" }))
-      .status,
-    200,
-  );
-  await settle();
-  assert.equal(polls, before + 1);
-  assert.equal(
-    (
-      await call("POST", "/github/pr/acme/api/12/reviews", {
-        event: "COMMENT",
-        body: " Looks good ",
-      })
-    ).status,
-    200,
-  );
-  await settle();
-  assert.equal(polls, before + 2);
-  assert.deepEqual(
-    calls.map((c) => [c.method, c.path, c.body]),
-    [
-      ["POST", "/repos/acme/api/pulls/12/reviews", { event: "APPROVE" }],
-      [
-        "POST",
-        "/repos/acme/api/pulls/12/reviews",
-        { event: "COMMENT", body: "Looks good" },
-      ],
-    ],
-  );
-});
-
-test("a failed review triggers no poll", async () => {
-  let polls = 0;
-  startPollers([
-    makeFakeSource({
-      id: "github",
-      pollIntervalMs: 3_600_000,
-      fetch: () => {
-        polls += 1;
-        return Promise.resolve({ issues: [], items: [], truncated: true });
-      },
-    }),
-  ]);
-  await new Promise((r) => setTimeout(r, 30));
-  const before = polls;
-  answer = () => json(401, {});
-  assert.equal(
-    (await call("POST", "/github/pr/acme/api/12/reviews", { event: "APPROVE" }))
-      .status,
-    401,
-  );
-  await new Promise((r) => setTimeout(r, 30));
-  assert.equal(polls, before);
-});
-
-test("a review GitHub refuses answers 422 with GitHub's message", async () => {
-  answer = () =>
-    json(422, { message: "Can not approve your own pull request" });
-  const res = await call("POST", "/github/pr/acme/api/12/reviews", {
-    event: "APPROVE",
-  });
-  assert.equal(res.status, 422);
-  assert.deepEqual(JSON.parse(res.text), {
-    error: "refused",
-    message: "Can not approve your own pull request",
-  });
-});
-
-test("merge sends squash with the given head sha", async () => {
-  answer = () => json(200, { merged: true });
-  const res = await call("POST", "/github/pr/acme/api/12/merge", { sha: SHA });
-  assert.equal(res.status, 200);
-  assert.deepEqual(calls[0], {
-    method: "PUT",
-    path: "/repos/acme/api/pulls/12/merge",
-    body: { merge_method: "squash", sha: SHA },
-    auth: `Bearer ${GH_TOKEN}`,
-  });
-});
-
-test("merge refuses a missing or malformed sha before any GitHub call", async () => {
-  for (const body of [{}, { sha: "abc" }, { sha: "Z".repeat(40) }]) {
-    assert.equal(
-      (await call("POST", "/github/pr/acme/api/12/merge", body)).status,
-      400,
-    );
-  }
-  assert.equal(calls.length, 0);
-});
-
-test("a PR GitHub will not merge answers 409 with GitHub's message", async () => {
-  for (const status of [405, 409]) {
-    answer = () => json(status, { message: "Head branch was modified." });
-    const res = await call("POST", "/github/pr/acme/api/12/merge", {
-      sha: SHA,
-    });
-    assert.equal(res.status, 409);
-    assert.deepEqual(JSON.parse(res.text), {
-      error: "not-mergeable",
-      message: "Head branch was modified.",
-    });
-  }
 });
 
 test("a network failure answers 502 unreachable without the token", async () => {
@@ -375,48 +238,6 @@ test("a network failure answers 502 unreachable without the token", async () => 
   assert.equal(res.status, 502);
   assert.deepEqual(JSON.parse(res.text), { error: "unreachable" });
   assert.ok(!res.text.includes(GH_TOKEN));
-});
-
-test("request changes posts its body and a confirmed merge triggers a GitHub poll", async () => {
-  let polls = 0;
-  startPollers([
-    makeFakeSource({
-      id: "github",
-      pollIntervalMs: 3_600_000,
-      fetch: () => {
-        polls += 1;
-        return Promise.resolve({ issues: [], items: [], truncated: true });
-      },
-    }),
-  ]);
-  const settle = () => new Promise((r) => setTimeout(r, 30));
-  await settle();
-  const before = polls;
-  answer = () => json(200, { merged: true });
-  const changes = await call("POST", "/github/pr/acme/api/12/reviews", {
-    event: "REQUEST_CHANGES",
-    body: "Add a test",
-  });
-  assert.equal(changes.status, 200);
-  const merged = await call("POST", "/github/pr/acme/api/12/merge", {
-    sha: SHA,
-  });
-  assert.equal(merged.status, 200);
-  await settle();
-  assert.equal(polls, before + 2);
-  assert.deepEqual(calls[0]?.body, {
-    event: "REQUEST_CHANGES",
-    body: "Add a test",
-  });
-});
-
-test("a review body over 20000 characters answers 400 and posts nothing", async () => {
-  const res = await call("POST", "/github/pr/acme/api/12/reviews", {
-    event: "COMMENT",
-    body: "x".repeat(20001),
-  });
-  assert.equal(res.status, 400);
-  assert.equal(calls.length, 0);
 });
 
 test("no route writes the token to the console", async () => {
@@ -430,10 +251,9 @@ test("no route writes the token to the console", async () => {
   await call("GET", "/github/pr/acme/api/12");
   answer = () => json(401, { message: "Bad credentials" });
   await call("GET", "/github/pr/acme/api/12");
-  await call("POST", "/github/pr/acme/api/12/reviews", { event: "APPROVE" });
   answer = () => {
     throw new TypeError("fetch failed");
   };
-  await call("POST", "/github/pr/acme/api/12/merge", { sha: SHA });
+  await call("GET", "/github/pr/acme/api/12");
   assert.ok(lines.every((line) => !line.includes(GH_TOKEN)));
 });

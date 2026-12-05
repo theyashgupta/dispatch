@@ -5,6 +5,10 @@ import {
   classifyStatus,
   FILES_MAX,
   fetchPrDetail,
+  fetchPrFiles,
+  fetchPrState,
+  fetchReviewComments,
+  postReview,
   mapPrDetail,
   mergeChecks,
   PATCH_MAX,
@@ -210,4 +214,101 @@ test("a check link that is not http or https is dropped", () => {
     checks.map((c) => c.url),
     [undefined, undefined],
   );
+});
+
+interface Seen {
+  path: string;
+  method: string;
+  body: unknown;
+}
+
+function fakeGithub(answer: (url: URL) => unknown): Seen[] {
+  const seen: Seen[] = [];
+  mock.method(globalThis, "fetch", (input: string, init?: RequestInit) => {
+    const url = new URL(input);
+    seen.push({
+      path: url.pathname + url.search,
+      method: init?.method ?? "GET",
+      body: typeof init?.body === "string" ? JSON.parse(init.body) : null,
+    });
+    return Promise.resolve(
+      new Response(JSON.stringify(answer(url)), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+  });
+  return seen;
+}
+
+test("fetchPrState reads open, closed and merged with the head and the author", async () => {
+  for (const [over, want] of [
+    [{}, "open"],
+    [{ state: "closed" }, "closed"],
+    [{ state: "closed", merged_at: "2026-12-01T00:00:00Z" }, "merged"],
+  ] as const) {
+    fakeGithub(() => ({ ...pull, ...over }));
+    assert.deepEqual(await fetchPrState("t", "acme", "api", 12), {
+      state: want,
+      headSha: "a".repeat(40),
+      author: "mchen",
+    });
+    mock.restoreAll();
+  }
+});
+
+test("fetchPrFiles reads every page until a short one", async () => {
+  const page = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ filename: `f${i}`, patch: "@@" }));
+  const seen = fakeGithub((url) =>
+    url.searchParams.get("page") === "1" ? page(100) : page(3),
+  );
+  const files = await fetchPrFiles("t", "acme", "api", 12);
+  assert.equal(files.length, 103);
+  assert.deepEqual(
+    seen.map((s) => s.path),
+    [
+      "/repos/acme/api/pulls/12/files?per_page=100&page=1",
+      "/repos/acme/api/pulls/12/files?per_page=100&page=2",
+    ],
+  );
+});
+
+test("fetchReviewComments keeps review bodies that have text and every inline comment", async () => {
+  fakeGithub((url) =>
+    url.pathname.endsWith("/reviews")
+      ? [
+          { user: { login: "a" }, body: "", state: "APPROVED" },
+          { user: { login: "b" }, body: "Please fix", state: "COMMENTED" },
+        ]
+      : [{ user: { login: "c" }, body: "nit", path: "x.ts", line: 4 }],
+  );
+  assert.deepEqual(await fetchReviewComments("t", "acme", "api", 12), [
+    { author: "b", body: "Please fix", state: "COMMENTED" },
+    { author: "c", body: "nit", path: "x.ts", line: 4 },
+  ]);
+});
+
+test("postReview sends the payload once and answers the review url", async () => {
+  const seen = fakeGithub(() => ({ html_url: "https://github.com/r/1" }));
+  const payload = {
+    commit_id: "s",
+    event: "COMMENT" as const,
+    body: "b",
+    comments: [{ path: "x.ts", line: 1, side: "RIGHT" as const, body: "c" }],
+  };
+  assert.deepEqual(await postReview("t", "acme", "api", 12, payload), {
+    url: "https://github.com/r/1",
+  });
+  assert.deepEqual(seen, [
+    { path: "/repos/acme/api/pulls/12/reviews", method: "POST", body: payload },
+  ]);
+});
+
+test("the detail carries the review comment count", () => {
+  assert.equal(
+    mapPrDetail({ ...pull, review_comments: 7 }, [], []).reviewCommentCount,
+    7,
+  );
+  assert.equal(mapPrDetail(pull, [], []).reviewCommentCount, 0);
 });

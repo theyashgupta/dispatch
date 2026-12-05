@@ -85,6 +85,42 @@ export async function fetchPullHead(
 }
 
 /**
+ * Fetch the head of pull request `number` into `FETCH_HEAD` of a review worktree and answer its sha.
+ *
+ * @remarks No local branch is the destination, because git refuses to fetch into the branch a
+ * worktree has checked out.
+ */
+export async function fetchPullHeadSha(
+  worktreePath: string,
+  number: number,
+): Promise<string> {
+  if (!Number.isSafeInteger(number) || number <= 0) {
+    throw new Error(`Invalid pull request number: ${String(number)}`);
+  }
+  await run("git", ["fetch", "origin", `pull/${number}/head`], {
+    cwd: worktreePath,
+    timeout: 60_000,
+    killEscalationMs: 5_000,
+  });
+  return (
+    await run("git", ["rev-parse", "FETCH_HEAD"], { cwd: worktreePath })
+  ).stdout.trim();
+}
+
+/** Move the checked out branch of a worktree to `sha` and discard its local changes. */
+export async function resetHardTo(
+  worktreePath: string,
+  sha: string,
+): Promise<void> {
+  await run("git", ["reset", "--hard", sha], { cwd: worktreePath });
+}
+
+/** The commit `HEAD` names in `dir`. */
+export async function headSha(dir: string): Promise<string> {
+  return (await run("git", ["rev-parse", "HEAD"], { cwd: dir })).stdout.trim();
+}
+
+/**
  * True if a LOCAL branch named `branch` exists. Uses `rev-parse --verify refs/heads/<branch>`;
  * swallows the failure into `false` (never rethrows) — this is a probe, not an operation.
  */

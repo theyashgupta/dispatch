@@ -1,0 +1,295 @@
+import {
+  FINDING_SEVERITIES,
+  type FindingSeverity,
+  type PrReviewSession,
+  type PrReviewStatus,
+  type ReviewFinding,
+  type ReviewPost,
+  type ReviewRun,
+} from "../../../../shared/pr-review.js";
+import { ORCHESTRATOR_MODELS } from "../../../../shared/orchestrator-models.js";
+import type { PrTone } from "./pr-detail-state.js";
+
+export type ReviewScreen = "main" | "running" | "findings";
+
+export const REVIEW_MODELS = ORCHESTRATOR_MODELS.filter(
+  (m) => m.id === "claude-opus-5-5" || m.id === "claude-sonnet-5-5",
+);
+
+export const REVIEW_EFFORTS = [
+  { id: "high", label: "High" },
+  { id: "medium", label: "Medium" },
+  { id: "low", label: "Low" },
+] as const;
+
+export const DEFAULT_CAP_TEXT = "$3.00";
+
+export const REVIEW_GUIDE_URL =
+  "https://github.com/theyashgupta/dispatch/blob/main/docs/review-playbook-guide.md";
+
+export const SEVERITY_LABEL: Record<FindingSeverity, string> = {
+  blocker: "Blocker",
+  "should-fix": "Should fix",
+  nit: "Nit",
+};
+
+const SEVERITY_NOUN: Record<FindingSeverity, [string, string]> = {
+  blocker: ["blocker", "blockers"],
+  "should-fix": ["should fix", "should fix"],
+  nit: ["nit", "nits"],
+};
+
+/** The latest run of a session, or undefined when it has none. */
+export function lastRun(
+  session: PrReviewSession | null | undefined,
+): ReviewRun | undefined {
+  return session?.runs[session.runs.length - 1];
+}
+
+/** True when the run is starting or running. */
+export function isRunActive(run: ReviewRun | undefined): boolean {
+  return run?.status === "starting" || run?.status === "running";
+}
+
+/** True when a session list holds a run that is starting or running, so the list keeps polling. */
+export function anyRunActive(
+  sessions: readonly PrReviewSession[] | null | undefined,
+): boolean {
+  return sessions?.some((s) => isRunActive(lastRun(s))) ?? false;
+}
+
+/** The first 7 characters of a commit sha. */
+export function shortSha(sha: string): string {
+  return sha.slice(0, 7);
+}
+
+/** True when the author is the connected GitHub login, ignoring case. */
+export function isMine(author: string, login: string | null): boolean {
+  return (
+    login !== null &&
+    author !== "" &&
+    author.toLowerCase() === login.toLowerCase()
+  );
+}
+
+/** The finding ids that a post for this run already sent, inline or in the body. */
+export function postedIds(
+  run: ReviewRun,
+  posts: readonly ReviewPost[],
+): Set<string> {
+  return new Set(
+    posts
+      .filter((post) => post.runId === run.id)
+      .flatMap((post) => [...post.inlineFindingIds, ...post.bodyFindingIds]),
+  );
+}
+
+/**
+ * Compute the review status chip of a pull request row from its review session.
+ *
+ * @remarks
+ * The checks run in this order: no run, active run, failed run, a head that moved since the run,
+ * a post for the run, then the open findings that are not dismissed.
+ */
+export function prReviewStatus(
+  session: PrReviewSession | undefined,
+): PrReviewStatus {
+  const run = lastRun(session);
+  if (!session || !run) return { kind: "not-reviewed" };
+  if (isRunActive(run)) return { kind: "running" };
+  if (run.status === "failed") return { kind: "failed" };
+  if (session.latestHeadSha !== run.headSha) return { kind: "new-commits" };
+  const post = session.posts.filter((p) => p.runId === run.id).at(-1);
+  if (post) {
+    return {
+      kind: "posted",
+      count: post.inlineFindingIds.length + post.bodyFindingIds.length,
+    };
+  }
+  const dismissed = new Set(run.dismissed);
+  return {
+    kind: "findings",
+    count: run.findings.filter(
+      (f) => f.state !== "fixed" && !dismissed.has(f.id),
+    ).length,
+  };
+}
+
+/** The label and tone of the row chip for a review status. */
+export function reviewStatusChip(status: PrReviewStatus): {
+  label: string;
+  tone: PrTone;
+} {
+  switch (status.kind) {
+    case "not-reviewed":
+      return { label: "Not reviewed", tone: "neutral" };
+    case "running":
+      return { label: "Running", tone: "accent" };
+    case "failed":
+      return { label: "Failed", tone: "danger" };
+    case "new-commits":
+      return { label: "New commits", tone: "warning" };
+    case "posted":
+      return { label: `Posted ${status.count}`, tone: "neutral" };
+    case "findings":
+      return {
+        label: `${status.count} ${status.count === 1 ? "finding" : "findings"}`,
+        tone: "accent",
+      };
+  }
+}
+
+/**
+ * Pick the screen of the detail pane for a review session.
+ *
+ * @remarks A capped run stays on the running screen, so the user can raise the cap there.
+ */
+export function reviewScreen(
+  session: PrReviewSession | null | undefined,
+): ReviewScreen {
+  const run = lastRun(session);
+  if (!run) return "main";
+  if (isRunActive(run) || run.status === "capped") return "running";
+  return "findings";
+}
+
+/** Copy the findings sorted blockers first, then should fix, then nits. */
+export function sortBySeverity(
+  findings: readonly ReviewFinding[],
+): ReviewFinding[] {
+  return [...findings].sort(
+    (a, b) =>
+      FINDING_SEVERITIES.indexOf(a.severity) -
+      FINDING_SEVERITIES.indexOf(b.severity),
+  );
+}
+
+/**
+ * The finding ids checked when the findings screen opens.
+ *
+ * @remarks Blockers and should fix are checked; nits, dismissed, fixed and already posted findings are not.
+ */
+export function defaultSelection(
+  run: ReviewRun,
+  posts: readonly ReviewPost[],
+): string[] {
+  const posted = postedIds(run, posts);
+  const dismissed = new Set(run.dismissed);
+  return run.findings
+    .filter(
+      (f) =>
+        f.severity !== "nit" &&
+        f.state !== "fixed" &&
+        !posted.has(f.id) &&
+        !dismissed.has(f.id),
+    )
+    .map((f) => f.id);
+}
+
+function severityCount(severity: FindingSeverity, count: number): string {
+  return `${count} ${SEVERITY_NOUN[severity][count === 1 ? 0 : 1]}`;
+}
+
+/** The severity counts of the findings label, for example "1 blocker, 2 should fix, 2 nits". */
+export function findingsCountLabel(findings: readonly ReviewFinding[]): string {
+  const parts = FINDING_SEVERITIES.map((severity) => ({
+    severity,
+    count: findings.filter((f) => f.severity === severity).length,
+  }))
+    .filter((p) => p.count > 0)
+    .map((p) => severityCount(p.severity, p.count));
+  return parts.length === 0 ? "none yet" : parts.join(", ");
+}
+
+/** The sentence that names the hidden findings, for example "One nit is hidden". */
+export function hiddenLabel(hidden: readonly ReviewFinding[]): string {
+  const severities = new Set(hidden.map((f) => f.severity));
+  const [only] = severities;
+  const noun =
+    severities.size === 1 && only !== undefined
+      ? SEVERITY_NOUN[only][hidden.length === 1 ? 0 : 1]
+      : hidden.length === 1
+        ? "finding"
+        : "findings";
+  return hidden.length === 1
+    ? `One ${noun} is hidden`
+    : `${hidden.length} ${noun} are hidden`;
+}
+
+/** Format a duration as seconds, minutes and seconds, or hours and minutes. */
+export function formatElapsed(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  if (total < 60) return `${total}s`;
+  const minutes = Math.floor(total / 60);
+  if (minutes < 60) return `${minutes}m ${total % 60}s`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+/** Format dollars with two decimals, for example "$3.00". */
+export function formatUsd(value: number): string {
+  return `$${value.toFixed(2)}`;
+}
+
+/** The display label of a model id, or the id when the model is unknown. */
+export function modelLabel(id: string): string {
+  return ORCHESTRATOR_MODELS.find((m) => m.id === id)?.label ?? id;
+}
+
+function runElapsed(run: ReviewRun, now: number): string {
+  const end = run.finishedAt ? Date.parse(run.finishedAt) : now;
+  return formatElapsed(end - Date.parse(run.startedAt));
+}
+
+/** The cost line of a running review: elapsed, cost of cap, model and effort. */
+export function runningCostLine(run: ReviewRun, now: number): string {
+  return `${runElapsed(run, now)} · ${formatUsd(run.costUsd)} of ${formatUsd(run.capUsd)} · ${modelLabel(run.model)}, ${run.effort}`;
+}
+
+/** The cost line of a finished review: duration, cost, model, effort and playbook. */
+export function doneCostLine(run: ReviewRun, now: number): string {
+  return `Took ${runElapsed(run, now)} · ${formatUsd(run.costUsd)} · ${modelLabel(run.model)}, ${run.effort} · ${run.playbook}`;
+}
+
+/**
+ * Parse the spend cap field into dollars, or null when it is not a positive amount.
+ *
+ * @remarks A leading dollar sign and surrounding spaces are accepted, since the field shows "$3.00".
+ */
+export function parseCapUsd(text: string): number | null {
+  const trimmed = text.trim().replace(/^\$/, "").trim();
+  if (!/^\d+(\.\d+)?$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return value > 0 ? value : null;
+}
+
+/** The status line of the Session aside. */
+export function sessionStatusText(session: PrReviewSession): string {
+  if (session.state === "stopped") return "Stopped";
+  if (session.state === "starting") return "Starting";
+  const run = lastRun(session);
+  if (isRunActive(run)) return "Working";
+  if (run?.status === "capped") return "Stopped at the spend cap";
+  return "Idle, waits for you";
+}
+
+/** The helper line under the start row of the main screen. */
+export function startHelperText(input: {
+  mine: boolean;
+  playbookSlug: string | undefined;
+  tmuxName: string;
+  headSha: string | null;
+}): string {
+  const who = input.mine
+    ? "For your own pull request."
+    : "For a colleague's pull request.";
+  const file = input.playbookSlug
+    ? ` File: ~/.dispatch/playbooks/${input.playbookSlug}.md.`
+    : "";
+  const head = input.headSha ? ` of head ${shortSha(input.headSha)}` : "";
+  return `${who}${file} Start opens a tmux Claude Code session, ${input.tmuxName}, in its own worktree${head}. No card and no board.`;
+}
+
+/** Turn a terminal path from the server into the iframe source a card terminal uses. */
+export function terminalSrc(path: string): string {
+  return path.endsWith("/") ? path : `${path}/`;
+}
