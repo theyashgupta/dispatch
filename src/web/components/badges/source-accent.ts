@@ -2,7 +2,6 @@ export const SOURCE_ACCENT: Record<string, string> = {
   github: "var(--src-github)",
   linear: "var(--src-linear)",
   slack: "var(--src-slack)",
-  sentry: "var(--src-sentry)",
   meeting: "var(--src-meeting)",
   calendar: "var(--src-calendar)",
   agent: "var(--src-agent)",

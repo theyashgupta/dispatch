@@ -50,7 +50,6 @@ test("the route table holds exactly the shell and source pages", () => {
     "boards",
     "calendar",
     "dashboard",
-    "errors",
     "flow",
     "inbox",
     "meetings",
@@ -308,8 +307,8 @@ test("pageLocation puts the board in a search parameter of any other page", () =
   );
   assert.equal(pageLocation({ page: "tickets" }, "LOCAL"), "/tickets");
   assert.equal(
-    pageLocation({ page: "errors", id: "e1" }, "NIMBUS"),
-    "/errors/e1?board=NIMBUS",
+    pageLocation({ page: "pull-requests", id: "p1" }, "NIMBUS"),
+    "/pull-requests/p1?board=NIMBUS",
   );
 });
 

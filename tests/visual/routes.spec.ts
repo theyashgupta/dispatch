@@ -12,8 +12,8 @@ const routes = [
   ),
 ];
 
-test("the route tree lists 19 page routes", () => {
-  expect(routes).toHaveLength(19);
+test("the route tree lists 18 page routes", () => {
+  expect(routes).toHaveLength(18);
 });
 
 for (const theme of ["dark", "light"] as const) {

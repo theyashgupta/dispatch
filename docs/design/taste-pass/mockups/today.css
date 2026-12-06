@@ -184,9 +184,6 @@ svg.glyph {
 .src-github {
   color: var(--src-github);
 }
-.src-sentry {
-  color: var(--src-sentry);
-}
 .src-meeting {
   color: var(--src-meeting);
 }

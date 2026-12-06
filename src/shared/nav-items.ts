@@ -44,12 +44,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
     brand: "github",
   },
   {
-    page: "errors",
-    label: "Errors",
-    group: "Sources",
-    brand: "sentry",
-  },
-  {
     page: "meetings",
     label: "Meetings",
     group: "Sources",

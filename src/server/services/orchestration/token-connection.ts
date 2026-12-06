@@ -6,7 +6,6 @@ import type {
 import { isProviderCode } from "../../../shared/credential.js";
 import {
   checkGithubToken,
-  checkSentryToken,
   GitHubSsoError,
 } from "../../adapters/source-gateway.js";
 import {
@@ -14,7 +13,6 @@ import {
   setSourceEnabled,
 } from "../infra/config-holder.js";
 import { GITHUB_TOKEN_KEY, resolveGithubToken } from "./github-token.js";
-import { resolveSentryToken, SENTRY_TOKEN_KEY } from "../infra/sentry-token.js";
 import { checkSlackAuth } from "./slack.js";
 import {
   resolveSlackToken,
@@ -44,14 +42,6 @@ export const TOKEN_SOURCES: Record<ItemSourceId, TokenSourceDef> = {
       "GitHub token for the Pull Requests source (repo scope). Empty means Dispatch uses gh auth token.",
     resolve: resolveGithubToken,
     check: checkGithubToken,
-  },
-  sentry: {
-    id: "sentry",
-    vaultKey: SENTRY_TOKEN_KEY,
-    purpose:
-      "Sentry user auth token for the Errors source (org:read, event:read, event:write).",
-    resolve: resolveSentryToken,
-    check: checkSentryToken,
   },
   slack: {
     id: "slack",

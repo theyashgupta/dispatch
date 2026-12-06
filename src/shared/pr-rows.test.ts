@@ -85,7 +85,7 @@ test("each non-done GitHub item becomes a row with its meta", () => {
         { draft: "true", category: "mention", author: "mchen" },
       ),
       item(3, "acme/api", { state: "done" }),
-      { ...item(4), source: "sentry", id: "sentry:4" },
+      { ...item(4), source: "meeting", id: "meeting:4" },
     ],
     [],
   );

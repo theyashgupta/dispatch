@@ -116,7 +116,6 @@ const MARK_NAMES = [
   "src-github",
   "src-linear",
   "src-slack",
-  "src-sentry",
   "src-meeting",
   "src-calendar",
   "src-agent",

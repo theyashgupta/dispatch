@@ -544,7 +544,7 @@ The Inbox lists the things that wait for your decision. It shows two kinds of ro
 - Slack messages that need a session.
 - Linear Inbox cards.
 
-GitHub, Sentry, Calendar and Meeting items do not show in the Inbox. They stay on their own pages.
+GitHub, Calendar and Meeting items do not show in the Inbox. They stay on their own pages.
 
 ### Needs a session
 

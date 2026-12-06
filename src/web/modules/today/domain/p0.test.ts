@@ -4,9 +4,6 @@ import { test } from "node:test";
 import type { Card, Column, Item } from "../../../../shared/types.js";
 import { P0_COUNTS, clampCount, rankToday, topPicks } from "./p0.js";
 
-const feedItems = (items: Item[], includeErrors: boolean): Item[] =>
-  includeErrors ? [...items] : items.filter((i) => i.source !== "sentry");
-
 const NOW = new Date(2026, 8, 25, 10, 0, 0).getTime();
 const TODAY = new Date(2026, 8, 25, 9, 0, 0).toISOString();
 const THREE_DAYS_AGO = new Date(2026, 8, 22, 10, 0, 0).toISOString();
@@ -171,23 +168,6 @@ test("non-urgent inbox, to do and in progress cards stay out; urgent done and pa
   assert.deepEqual(keys(rankToday(cards, [], "week", NOW)), []);
 });
 
-test("sentry items join only through the feed filter", () => {
-  const items = [
-    item("sentry:1", {
-      source: "sentry",
-      type: "error",
-      meta: { shortId: "API-1", project: "api" },
-    }),
-  ];
-  assert.deepEqual(
-    keys(rankToday([], feedItems(items, false), "today", NOW)),
-    [],
-  );
-  assert.deepEqual(keys(rankToday([], feedItems(items, true), "today", NOW)), [
-    "sentry:1",
-  ]);
-});
-
 test("an unparsable time is outside every window, except for a needs_input card", () => {
   const cards = [
     card("NI", "needs_input", 3, "not a date"),
@@ -211,11 +191,6 @@ test("chips and action labels follow the entry kind", () => {
       type: "pr_mention",
       meta: { repo: "acme/web", number: "7", author: "" },
     }),
-    item("sentry:107", {
-      source: "sentry",
-      type: "error_assigned",
-      meta: { shortId: "API-107", project: "api" },
-    }),
     item("slack:1", { source: "slack", type: "dm", meta: { channel: "#ops" } }),
   ];
   const byKey = new Map(
@@ -231,7 +206,6 @@ test("chips and action labels follow the entry kind", () => {
     ["acme/api#12", "by mchen"],
   ]);
   assert.deepEqual(view("github:acme/web#7"), ["Reply", ["acme/web#7"]]);
-  assert.deepEqual(view("sentry:107"), ["Fix with agent", ["API-107", "api"]]);
   assert.deepEqual(view("slack:1"), ["Open", ["#ops"]]);
   assert.equal(byKey.get("URG-1")?.source, "linear");
 });
@@ -311,24 +285,6 @@ test("the author chip shows the trimmed name", () => {
     NOW,
   );
   assert.deepEqual(entry.chips, ["acme/api#9", "by mchen"]);
-});
-
-test("a Sentry item with an empty shortId or project drops that chip", () => {
-  const sentry = (id: string, meta: Record<string, string>) =>
-    item(id, { source: "sentry", type: "error", meta });
-  const byKey = new Map(
-    rankToday(
-      [],
-      [
-        sentry("sentry:1", { shortId: "", project: "api" }),
-        sentry("sentry:2", { shortId: "API-2", project: "" }),
-      ],
-      "today",
-      NOW,
-    ).map((e) => [e.key, e.chips]),
-  );
-  assert.deepEqual(byKey.get("sentry:1"), ["api"]);
-  assert.deepEqual(byKey.get("sentry:2"), ["API-2"]);
 });
 
 test("two entries with unparsable times in one tier order by key", () => {

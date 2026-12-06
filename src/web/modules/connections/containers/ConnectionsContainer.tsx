@@ -1,12 +1,6 @@
 import { useRouteContext } from "@tanstack/react-router";
-import {
-  GITHUB_CONNECTION,
-  SENTRY_CONNECTION,
-} from "../../../../shared/connection-meta.js";
-import {
-  GITHUB_ERROR_COPY,
-  SENTRY_ERROR_COPY,
-} from "../../../../shared/connection-status.js";
+import { GITHUB_CONNECTION } from "../../../../shared/connection-meta.js";
+import { GITHUB_ERROR_COPY } from "../../../../shared/connection-status.js";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { CalendarContainer } from "@/modules/connections/containers/CalendarContainer";
 import { CredentialCardContainer } from "@/modules/connections/containers/CredentialCardContainer";
@@ -40,10 +34,6 @@ export function ConnectionsContainer() {
       <CredentialCardContainer
         meta={GITHUB_CONNECTION}
         errorCopy={GITHUB_ERROR_COPY}
-      />
-      <CredentialCardContainer
-        meta={SENTRY_CONNECTION}
-        errorCopy={SENTRY_ERROR_COPY}
       />
       <SlackContainer />
       <GranolaContainer />

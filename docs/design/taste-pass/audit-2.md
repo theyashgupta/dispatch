@@ -52,7 +52,6 @@ Token names are written without their leading hyphens.
 | D4 | Ask | good | good |
 | D5 | Tickets | too dense | good |
 | D6 | Pull Requests | dense | good |
-| D7 | Errors | good | good |
 | D8 | Meetings | dense | good |
 | D9 | Calendar | good | good |
 | D10 | Slack | dense | good |
@@ -232,7 +231,6 @@ No overflow, no title truncation and no layout break was found at 390 or 1440 on
   - The first row is selected on load.
   - New: the hover tap risk (regression 4).
 - **D6 Pull Requests, good.** The filter bar and the "Select a pull request" hint are hidden while GitHub is disconnected (`route-pull-requests.dark-1440`). Remaining sign: the empty state title is muted above a body in the foreground colour.
-- **D7 Errors, good.** No change. Remaining sign: the bare "Project" group-by select on a disconnected source (`ErrorList.tsx:30`).
 - **D8 Meetings, good.** One connect button. Remaining sign: the empty band at 390 (regression 2).
 - **D9 Calendar, good.** No change. Remaining sign: "Connect it in Settings" next to the "Open Settings" button (`route-calendar.light-390`).
 - **D10 Slack, good.** The "From author" chip, "Not classified" and the per-row glyph are gone (`src/shared/slack-rows.ts`). Remaining signs:

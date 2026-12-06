@@ -6,7 +6,7 @@
 
 ## 1. The decision
 
-Dispatch today is one screen: a kanban board that turns a Linear ticket into a Claude Code session. The direction now is a **developer dispatcher**: one local app that collects everything a developer must act on (tickets, pull requests, Slack asks, errors, meetings, calendar), ranks it, and dispatches an agent from any of it. The board stays, as one view among many, reached from a persistent left sidebar.
+Dispatch today is one screen: a kanban board that turns a Linear ticket into a Claude Code session. The direction now is a **developer dispatcher**: one local app that collects everything a developer must act on (tickets, pull requests, Slack asks, meetings, calendar), ranks it, and dispatches an agent from any of it. The board stays, as one view among many, reached from a persistent left sidebar.
 
 This reverses one written decision. `docs/ARCHITECTURE.md`, section "App Shell Zones", records "The written non-goal: no persistent left sidebar" and states that `AppShell.tsx` mounts exactly one chrome container so a sidebar cannot appear without a structural change. That non-goal was correct for a single-board product. It is no longer the product. The first shell ticket below updates that section and `docs/standards/design-contract.md` so the reversal is recorded the same way the original decision was.
 
@@ -53,7 +53,6 @@ SOURCES                           (a row appears only when its source is enabled
   Pull Requests              1
   Tickets                    4
   Slack                      3
-  Errors                     1
   Meetings
   Calendar
 
@@ -80,12 +79,12 @@ Two additions, both prerequisites for most pages below.
 
 ### 5.1 The `Item` entity
 
-A `Card` is heavy: sessions, worktrees, ports, tokens. Most things a dispatcher shows are not work units yet: a PR asking for review, a Slack mention, a Sentry error, a meeting action item, a calendar event. They need a cheap row that can become a card on demand.
+A `Card` is heavy: sessions, worktrees, ports, tokens. Most things a dispatcher shows are not work units yet: a PR asking for review, a Slack mention, a meeting action item, a calendar event. They need a cheap row that can become a card on demand.
 
 ```
 Item {
   id: string              // "<source>:<sourceKey>"
-  source: "github" | "slack" | "sentry" | "meeting" | "calendar" | "linear" | "agent"
+  source: "github" | "slack" | "meeting" | "calendar" | "linear" | "agent"
   type: string            // pr_review | mention | dm | incident | action_item | event | ticket | session_done
   title: string
   snippet: string
@@ -102,7 +101,7 @@ Item {
 Rules copied from fldsmdpr's upsert, restated for Dispatch:
 
 - one upsert per source poll; an existing row keeps `state`, `snoozedUntil` and `cardId`; `meta` is merged, connector keys overwrite, app keys survive;
-- snapshot sources (GitHub, Sentry, Calendar, Linear) auto-mark missing rows done after a complete, successful fetch; append sources (Slack, Meetings) never do;
+- snapshot sources (GitHub, Calendar, Linear) auto-mark missing rows done after a complete, successful fetch; append sources (Slack, Meetings) never do;
 - `POST /api/items/:id/promote` creates a local card from the item (title, description from snippet plus meta, source link) and sets `cardId`. The card's `source` and a `sourceKey` are stamped so the two stay linked;
 - items live in a new `items` table in `board.db`, written only through `BoardStore` so the single-writer rule holds; the SSE `data` frame on `/api/stream` (the `BoardSnapshot`) gains an `items` array with the same redaction discipline as cards, and `GET /api/board` returns the same shape.
 
@@ -141,8 +140,6 @@ Each source page is one list of items filtered by `source`, with a page-specific
 **8. Tickets.** The Linear list view: every Linear card on the board and every Linear item, grouped by status, priority, project, cycle or team, with the Linear state chip in Linear's color. Detail: description, comments, Move to, Assign to me, add comment, open in Linear. Actions: start session, promote. Data: existing Linear cards; LOCAL-23 to LOCAL-26 supply the outbound calls and the extra fields. New: `features/tickets/`. Effort S once those land. Depends on LOCAL-23 to LOCAL-26.
 
 **9. Slack.** Mentions, DMs and, later, AI-flagged messages and the user's own unanswered asks. Pills: From X, You sent, Awaiting reply, DM, Mention, Thread. Detail: the message, channel, permalink, thread on demand. Actions: Draft reply with agent, promote to ticket, snooze. A summary card at the top (Today and Week tabs) comes later through a `claude` round. Data: the Slack source. New: `features/slack/`. Effort M for the page; the source is LOCAL-27 to LOCAL-29. Depends on those and 5.1.
-
-**10. Errors.** Sentry unresolved issues, assigned first, then org wide, with level, project, event and user counts. Detail: exception, culprit, breadcrumbs, stack trace with in-app frames and source context, tags. Actions: Fix with agent (stack trace injected into the kickoff), Create ticket, Resolve in Sentry, snooze. Data: a `sentry` source over the org issues API and the latest-event route; `SENTRY_TOKEN` in the Vault. New: `sources/sentry/`, `features/errors/`. Effort M. Depends on 5.1, LOCAL-34. Reference: analysis 7 item 4 and `connectors/sentry.rs`.
 
 **11. Meetings.** Action items from meetings, grouped by meeting, with the sibling items and a transcript on demand. Actions: promote to ticket, run agent, done. Two feeds: the paste flow (LOCAL-30) and the Granola round (LOCAL-31). New: `features/meetings/`. Effort S once the sources land. Depends on LOCAL-30, LOCAL-31, 5.1.
 
@@ -185,7 +182,7 @@ Each source page is one list of items filtered by `source`, with a page-specific
 
 Additions to `tokens.css`, ratified in `design-contract.md` first:
 
-- per-source colors `--src-github`, `--src-linear`, `--src-slack`, `--src-sentry`, `--src-meeting`, `--src-calendar`, `--src-agent`, consumed only through one `SOURCE_ACCENT` map in `components/badges/` (extends the NEW-24 single-source rule to sources);
+- per-source colors `--src-github`, `--src-linear`, `--src-slack`, `--src-meeting`, `--src-calendar`, `--src-agent`, consumed only through one `SOURCE_ACCENT` map in `components/badges/` (extends the NEW-24 single-source rule to sources);
 - `--nav-width`, `--nav-width-collapsed`, `--page-header-height`;
 - a fourth surface for pills and inputs, `--surface-inset`, if the contract agrees a fourth level is needed (fldsmdpr uses four);
 - one new accent job, "active sidebar row", added to the accent role list in `design-contract.md`. The contract reserves the accent for a fixed list of jobs, so the addition is ratified there before any component uses it.
@@ -214,7 +211,7 @@ Thirty-one tickets (LOCAL-23 to LOCAL-53) in eight Dispatch groups. One group is
 | G2 Foundation            | v3.8    | LOCAL-34, LOCAL-38, LOCAL-40, LOCAL-39, LOCAL-33 | G1                                     |
 | G3 Linear                | v3.9    | LOCAL-26, LOCAL-24, LOCAL-25, LOCAL-23, LOCAL-42 | G1, G2                                 |
 | G4 Settings and Setup    | v3.10   | LOCAL-32, LOCAL-43, LOCAL-44                     | G1, G3                                 |
-| G5 GitHub, Sentry, Today | v4.0    | LOCAL-45, LOCAL-46, LOCAL-48                     | G2, G4                                 |
+| G5 GitHub, Today         | v4.0    | LOCAL-45, LOCAL-48                               | G2, G4                                 |
 | G6 Slack                 | v4.1    | LOCAL-27, LOCAL-28, LOCAL-29, LOCAL-47           | G2, G4                                 |
 | G7 Meetings and Calendar | v4.2    | LOCAL-30, LOCAL-31, LOCAL-49, LOCAL-50           | G2, G4                                 |
 | G8 Intelligence          | v4.3    | LOCAL-51, LOCAL-52, LOCAL-53                     | G2 (G5 to G7 make Flow and Ask useful) |
@@ -240,21 +237,20 @@ Created on the Dispatch board as LOCAL-35 to LOCAL-53, in the order below. Each 
 | 9   | Settings page: tab rail, Connections, Board, Appearance, Notifications, Remote, About you               | 3.9     | M      |
 | 10  | Setup flow: per-source onboarding steps with a live connection map                                      | 3.9     | M      |
 | 11  | GitHub source and Pull Requests page with review actions                                                | 4.0     | L      |
-| 12  | Sentry source and Errors page with stack trace context for the fix agent                                | 4.0     | M      |
-| 13  | Slack page over the Slack source, with pills, thread and Draft reply                                    | 4.0     | M      |
-| 14  | Today page: P0 picks, agenda, source counts, top of your list                                           | 4.0     | M      |
-| 15  | Meetings page over the paste flow and the Granola round                                                 | 4.1     | S      |
-| 16  | Calendar source and page with Join and prepare-with-agent                                               | 4.1     | M      |
-| 17  | Ask page: chat over the local database through the Claude runner                                        | 4.1     | M      |
-| 18  | Flow page and FlowStage primitive, reused for the session flow in the detail panel                      | 4.1     | M      |
-| 19  | Workspaces page: folders, repos, worktrees, disk usage, cleanup due dates                               | 4.1     | M      |
+| 12  | Slack page over the Slack source, with pills, thread and Draft reply                                    | 4.0     | M      |
+| 13  | Today page: P0 picks, agenda, source counts, top of your list                                           | 4.0     | M      |
+| 14  | Meetings page over the paste flow and the Granola round                                                 | 4.1     | S      |
+| 15  | Calendar source and page with Join and prepare-with-agent                                               | 4.1     | M      |
+| 16  | Ask page: chat over the local database through the Claude runner                                        | 4.1     | M      |
+| 17  | Flow page and FlowStage primitive, reused for the session flow in the detail panel                      | 4.1     | M      |
+| 18  | Workspaces page: folders, repos, worktrees, disk usage, cleanup due dates                               | 4.1     | M      |
 
-Together with LOCAL-23 to LOCAL-34 from the analysis, the backlog is 31 tickets in the eight groups of section 8.
+Together with LOCAL-23 to LOCAL-34 from the analysis, the backlog is 30 tickets in the eight groups of section 8.
 
 ## 10. Risks and open decisions
 
 - **Scope of the Item entity.** Keeping Linear on cards while other sources use items means the Inbox page merges two shapes. It is the smallest change that keeps the start saga untouched. Revisit only if the two-shape Inbox proves confusing in use.
-- **Sources need credentials the org may block.** fldsmdpr's whole Slack design exists because its org blocks Slack apps. If that is true here too, the Slack pages wait; the GitHub and Sentry sources use personal tokens and are not blocked the same way.
+- **Sources need credentials the org may block.** fldsmdpr's whole Slack design exists because its org blocks Slack apps. If that is true here too, the Slack pages wait; the GitHub source uses a personal token and are not blocked the same way.
 - **The bundle budget.** Every page is lazy loaded (`React.lazy` at the route switch) so the board's cold start does not pay for pages the user has not opened. The budget script must gain a per-chunk line.
 - **Mobile.** Every new page must pass the same 390 px check the strip does. List pages are naturally narrow; Flow is the exception and gets a "best on desktop" notice below 768 px.
 - **Tests.** Every pure helper (ranking, flattening, routing, upsert rules) ships with a `node:test` file. Pages are smoke tested through the existing panel scripts pattern in `scripts/`.

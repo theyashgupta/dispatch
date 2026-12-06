@@ -8,7 +8,6 @@ void test("each known source has its display name", () => {
     github: "GitHub",
     linear: "Linear",
     slack: "Slack",
-    sentry: "Sentry",
     meeting: "Meeting",
     calendar: "Calendar",
     agent: "Agent",

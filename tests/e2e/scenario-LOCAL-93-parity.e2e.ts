@@ -37,7 +37,6 @@ const SHADCN_RESTYLE =
   "LOCAL-74 to LOCAL-77: shadcn restyle (custom selects, buttons, inputs, badges)";
 const PIXEL_ATTRIBUTION: Record<string, string> = {
   "/ask": SHADCN_RESTYLE,
-  "/errors": SHADCN_RESTYLE,
   "/inbox": SHADCN_RESTYLE,
   "/meetings": SHADCN_RESTYLE,
   "/pull-requests": SHADCN_RESTYLE,
@@ -113,7 +112,12 @@ function judgeRoute(
   return { attribution, verdict: pixelsOk && requestsOk ? "pass" : "FAIL" };
 }
 
-const REMOVED_ROUTES = new Set(["/sessions", "/workspace", "/activity"]);
+const REMOVED_ROUTES = new Set([
+  "/sessions",
+  "/workspace",
+  "/activity",
+  "/errors",
+]);
 const note = makeNote("local-93-parity");
 
 /**

@@ -44,7 +44,6 @@ sections are scaffolded here and filled by the later Phase 10 migration plans.
   - [Ask](#ask)
   - [Linear Sync](#linear-sync)
   - [GitHub Source](#github-source)
-  - [Sentry Source](#sentry-source)
   - [SSE Transport](#sse-transport)
   - [Memory Scheduler](#memory-scheduler)
   - [Startup Preflight](#startup-preflight)
@@ -542,15 +541,6 @@ Mount prefix: `/api`.
 | GET    | `/api/config/linear-state-map` | User | Read the map from Linear states to columns. |
 | PUT    | `/api/config/linear-state-map` | User | Save the map from Linear states to columns. |
 
-### `routes/sentry.route.ts`
-
-Mount prefix: `/api`.
-
-| Method | Path                            | Auth | Purpose                                        |
-| ------ | ------------------------------- | ---- | ---------------------------------------------- |
-| GET    | `/api/sentry/issue/:id`         | User | Read a Sentry issue.                           |
-| POST   | `/api/sentry/issue/:id/resolve` | User | Resolve a Sentry issue and mark its item done. |
-
 ### `routes/slack.route.ts`
 
 Mount prefix: `/api`.
@@ -903,7 +893,7 @@ A Linear Inbox card has its own dismiss field, `Card.inboxDismissedAt`.
 - `meta.needsSession` is `"true"`.
 - The state is not `done` and not `dismissed`.
 
-`inboxFeed` applies `isInboxItem`. The Inbox also lists the Linear Inbox cards. GitHub, Sentry, Calendar and Meeting items stay on their own pages. The Slack page lists every open Slack item through `slackRows`. An open Slack item is not `done` and not `dismissed`.
+`inboxFeed` applies `isInboxItem`. The Inbox also lists the Linear Inbox cards. GitHub, Calendar and Meeting items stay on their own pages. The Slack page lists every open Slack item through `slackRows`. An open Slack item is not `done` and not `dismissed`.
 
 #### Slack relevance
 
@@ -3732,10 +3722,8 @@ outside printable ASCII answers 400 before any network call, a config write fail
 409 `superseded` and writes nothing. The key never appears in a response, a log line or an error
 body.
 
-**Token sources (LOCAL-45, LOCAL-46).** The same three routes also serve `github` and `sentry`,
-dispatched through `services/orchestration/token-connection.ts` (`TOKEN_SOURCES`). A Sentry token lives only
-in the Vault under `SENTRY_TOKEN` (`services/infra/sentry-token.ts`, no CLI fallback); its check lists
-the organizations the token sees and the account names up to three of them plus a count of the rest. A GitHub token lives in the Dispatch Vault under
+**Token sources (LOCAL-45).** The same three routes also serve `github`,
+dispatched through `services/orchestration/token-connection.ts` (`TOKEN_SOURCES`). A GitHub token lives in the Dispatch Vault under
 `GITHUB_TOKEN`; when that value is empty, `services/orchestration/github-token.ts#resolveGithubToken` asks
 `adapters/gh.ts#readGhToken` (`gh auth token` through the exec chokepoint) on every call and never
 caches or logs the result. A token that is not printable ASCII resolves to no credential. The
@@ -3821,38 +3809,6 @@ A card made before LOCAL-249 keeps `reviewPr`, and its session starts on `review
 validated before any GitHub call; errors answer an error kind (`rejected`, `not-found`,
 `sso-required`, `rate-limited`, `unreachable`, `no-credential`) and only GitHub's own message text
 for its refusals, never the token or a raw body. A successful write calls `pollNow("github")`.
-
-### Sentry Source
-
-`sources/sentry/sentry.source.ts` is a snapshot item source (LOCAL-46). Each poll resolves the token
-from the Vault `SENTRY_TOKEN` only (`services/infra/sentry-token.ts`), lists the organizations on the
-base URL, and for at most 10 organizations runs two issue queries in order, each with a 14-day period
-and one page of 100: `is:unresolved assigned:me`, then `is:unresolved`. The first query an issue
-appears in wins (types `error_assigned` at priority 100 or 75, `error` at 50 or 25, the higher value
-for fatal and error levels), so every assigned issue ranks above every organization-wide one. The
-pull is partial when a query fills its page or announces a next page, when the organization cap cuts
-organizations, or when an organization answers 403 (that organization is skipped); a partial pull
-never auto-resolves an item. Organization-scoped calls go to the organization's region URL only when
-`sentry.source.ts#allowedRegion` accepts it (an https origin on sentry.io or a subdomain, or the base
-itself), else to the base URL, so the token never follows an arbitrary host. Item ids are
-`sentry:<issue id>` and `createdAt` is the issue's last seen time. A 401 fails the poll with
-last-known-good kept and a 429 or an exhausted rate limit raises `RateLimited`.
-`DISPATCH_SENTRY_API_URL` replaces the base URL for sandbox runs against `scripts/fake-sentry.mjs`,
-started as `node scripts/fake-sentry.mjs <port> <state.json>` from a copy of
-`scripts/fixtures/fake-sentry-state.json`; its organizations report the fake's own origin as their
-region URL, which the allowlist accepts as the configured base.
-
-`routes/sentry.route.ts` serves the Errors page through `services/orchestration/sentry.ts` and the source
-gateway. `GET /api/sentry/issue/:id` answers the issue with its latest event (`sentry-issue.ts#mapSentryDetail`):
-the impact fields with the count as a number, the outermost exception's type and value, its newest 25
-frames newest first with their context lines, the last 12 breadcrumbs oldest first, the tags, the
-logger and the platform. `POST /api/sentry/issue/:id/resolve` sets the issue to resolved in Sentry and
-only then marks the item done (204). A latest event Sentry refuses or lacks leaves the detail without
-one instead of failing it. The id must be digits only (else 400) and must name a stored item
-(else 404), both before any Sentry call, because the item's meta names the organization and region;
-the stored region is re-checked through `allowedRegion` on every call. A disconnected source answers
-`no-credential`; other errors answer an error kind (`rejected`, `forbidden`, `not-found`,
-`rate-limited`, `unreachable`), never the token or a raw body.
 
 `POST /api/items/:id/promote` accepts an optional `context` string of at most 8000 characters and
 appends it under a `## Context` heading at the end of the new card's description, trimming the rest so
@@ -4855,9 +4811,9 @@ The web UI has a dark and a light theme. The html element always carries `data-t
 
 ### Brand Marks
 
-Since 2026-09-30 (G9 Unit 3) a source shows as the mark of its product. `src/web/components/icons/brands/` holds six mark components and one shared shell, `MarkSvg.tsx`, that renders the svg element: a 24 viewBox, `width` and `height` from the one prop `size` (each mark component sets the default 16), `fill="currentColor"`, `aria-hidden` and not focusable. A mark holds shapes only. It takes no colour prop and holds no colour literal: the colour comes from `sourceAccent()` through `currentColor`, so `SOURCE_ACCENT` stays the single definition of a source colour (`NEW-24`), and no file of the `brands` folder names a source token.
+Since 2026-09-30 (G9 Unit 3) a source shows as the mark of its product. `src/web/components/icons/brands/` holds five mark components and one shared shell, `MarkSvg.tsx`, that renders the svg element: a 24 viewBox, `width` and `height` from the one prop `size` (each mark component sets the default 16), `fill="currentColor"`, `aria-hidden` and not focusable. A mark holds shapes only. It takes no colour prop and holds no colour literal: the colour comes from `sourceAccent()` through `currentColor`, so `SOURCE_ACCENT` stays the single definition of a source colour (`NEW-24`), and no file of the `brands` folder names a source token.
 
-`src/web/components/badges/source-mark.ts` maps a source id to its mark. The six product ids map to the marks; `agent`, `local` and `group` keep the lucide glyphs `Bot`, `FileText` and `Layers`. `sourceMark()` reads the map through an own-property check and answers the lucide `Tag` glyph for any other id, so an id from data that names a prototype key never reaches a component slot. `src/web/components/badges/source-mark.test.ts` asserts that the map and `SOURCE_ACCENT` hold the same keys. Brand marks reach the screen in two forms. On a tile: `SourceBadge.tsx` draws the 18px tile and carries the name of the source as its accessible name, and `SourceIcon.tsx` draws the 32px tile and is decorative. With no tile: the six Sources rows of the sidebar (`NavIcon.tsx` in the shell module) and the source nodes and rows of the Flow page (`FlowDiagram.tsx`, `FlowNarrow.tsx`) show the bare mark in the colour of the source.
+`src/web/components/badges/source-mark.ts` maps a source id to its mark. The five product ids map to the marks; `agent`, `local` and `group` keep the lucide glyphs `Bot`, `FileText` and `Layers`. `sourceMark()` reads the map through an own-property check and answers the lucide `Tag` glyph for any other id, so an id from data that names a prototype key never reaches a component slot. `src/web/components/badges/source-mark.test.ts` asserts that the map and `SOURCE_ACCENT` hold the same keys. Brand marks reach the screen in two forms. On a tile: `SourceBadge.tsx` draws the 18px tile and carries the name of the source as its accessible name, and `SourceIcon.tsx` draws the 32px tile and is decorative. With no tile: the five Sources rows of the sidebar (`NavIcon.tsx` in the shell module) and the source nodes and rows of the Flow page (`FlowDiagram.tsx`, `FlowNarrow.tsx`) show the bare mark in the colour of the source.
 
 Each mark names an integration and nothing else, with one case to know: the Granola mark stands for the source id `meeting`, and a pasted meeting note carries the same id, so it shows the mark too; the name of that badge reads "Meeting". The table is the record of where every path comes from; a tsx file carries no comment, so the record lives here.
 
@@ -4865,7 +4821,6 @@ Each mark names an integration and nothing else, with one case to know: the Gran
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GitHubMark`   | simple-icons 16.33.0, `icons/github.svg`, the path copied byte for byte                                                                  | CC0 1.0               | 2026-09-30 |                                                                                                                                                                |
 | `LinearMark`   | simple-icons 16.33.0, `icons/linear.svg`, the path copied byte for byte                                                                  | CC0 1.0               | 2026-09-30 |                                                                                                                                                                |
-| `SentryMark`   | simple-icons 16.33.0, `icons/sentry.svg`, the path copied byte for byte                                                                  | CC0 1.0               | 2026-09-30 |                                                                                                                                                                |
 | `SlackMark`    | simple-icons 15.22.0, `icons/slack.svg`, the path copied byte for byte                                                                   | CC0 1.0               | 2026-09-30 | simple-icons holds the file through 15.22.0 and answers 404 for it from 16.0.0 on                                                                              |
 | `GranolaMark`  | drawn in-house: a spiral band of one and a half turns with a solid centre, a one colour redraw of the mark in the public Granola favicon | drawn for Dispatch    | 2026-09-30 | the favicon is a raster image, so no path was copied; the ink is 19.75 by 22.93 units on the 24 grid                                                           |
 | `CalendarMark` | drawn in-house: a rounded frame, a header band, two binding tabs and one date block                                                      | drawn for Dispatch    | 2026-09-30 | every feature is 2 units wide or more and every edge sits on an even unit of the 24 grid, so the mark lands on whole pixels at 12px; the ink is 20 by 20 units |
@@ -4900,12 +4855,12 @@ output is the proof. A reader who sees `PASS: 121/121` alone has not yet seen th
 run.
 
 **No file under `src/web` may carry a status-meaning colour literal (`NEW-24`).** The status,
-priority, column and source palettes each live once, in `src/web/styles/tokens.css`, as twenty-five
+priority, column and source palettes each live once, in `src/web/styles/tokens.css`, as twenty-four
 `--col-*`/`--prio-*`/`--status-*`/`--src-*` custom properties (eighteen status-meaning names plus
-the seven source colours ratified on 2026-09-23 in `docs/standards/design-contract.md`). `checkStatusColorSingleSource` in
-`scripts/check-invariants.mjs` reads those twenty-five declarations at run time and builds its
+the six source colours ratified on 2026-09-23 in `docs/standards/design-contract.md`). `checkStatusColorSingleSource` in
+`scripts/check-invariants.mjs` reads those twenty-four declarations at run time and builds its
 denylist from the resulting hex values, rather than hardcoding them, so a future palette retune
-can never leave a stale denylist behind; the check requires all twenty-five names present with a hex
+can never leave a stale denylist behind; the check requires all twenty-four names present with a hex
 value and reports a named missing-subject sentinel violation, not a silently emptied denylist, if
 any is absent or renamed. The literal scan covers `.ts`, `.tsx`, `.css` and `.html` under
 `src/web`, since a stylesheet reintroduces a palette hex as easily as a component, with one named
@@ -4935,7 +4890,7 @@ trips proving the check can fail: a reintroduced literal at a real consuming sit
 palette declaration hitting the missing-subject sentinel, and a renamed `COLUMN_ACCENT` hitting
 the mechanism half.
 
-Since 2026-09-29 (G9 Unit 1) `tokens.css` holds a light block that names the same tokens again. The count above does not change: the check reads the twenty-five declarations whose value is a bare hex, all in the `:root` block, and it skips a declaration whose value starts with `color-mix`, which is the only form the light block uses for these names. `--col-parked` is a twenty-sixth signal token that the check does not fence; the light block treats it the same way. See [Theme Engine](#theme-engine).
+Since 2026-09-29 (G9 Unit 1) `tokens.css` holds a light block that names the same tokens again. The count above does not change: the check reads the twenty-four declarations whose value is a bare hex, all in the `:root` block, and it skips a declaration whose value starts with `color-mix`, which is the only form the light block uses for these names. `--col-parked` is a twenty-fifth signal token that the check does not fence; the light block treats it the same way. See [Theme Engine](#theme-engine).
 
 `scripts/check-invariants.mjs` once covered all six through four checks, and three have retired. The global literal scan (the focus shadow, the float shadow and the wordmark weight) and the board reading rhythm check moved to the lint rules in the record above on 2026-10-07. The strip cascade check retired with the strip (see [App Shell Zones](#app-shell-zones)). The fourth, file-scoped check (`checkTerminalFence`, `NEW-20`, above) still covers the terminal client. It proves only the fenced subject set, never the fenced contents, as stated above.
 
@@ -4986,7 +4941,7 @@ control are gone: pages are chosen by hash route, parsed by `parseRoute` in `src
 and owned by TanStack Router on hash history (`src/web/routes/`); `src/web/main.tsx` remembers the last route under
 `dsp.route`. An unknown or old hash opens the board; `initialHash` takes the current hash, then the stored route, then the board. The sidebar dimensions
 (`--nav-width`, `--nav-width-collapsed`), the page header height (`--page-header-height`), the
-seven `--src-*` source colors and the "active sidebar row" accent job are ratified in
+six `--src-*` source colors and the "active sidebar row" accent job are ratified in
 `docs/standards/design-contract.md`.
 
 **Router cutover invariants.** These hold since the hash router took over page selection (R-12, R-15):

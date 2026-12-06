@@ -1237,7 +1237,7 @@ export type SourceCardStatus =
 
 export type ItemSourceConfig = Pick<SourceConfig, "enabled" | "pollIntervalMs">;
 
-export type ItemSourceId = "github" | "sentry" | "slack";
+export type ItemSourceId = "github" | "slack";
 
 export interface SourceCredential {
   token: string;
@@ -1314,7 +1314,6 @@ export interface Config {
   sources?: {
     linear?: SourceConfig;
     github?: ItemSourceConfig;
-    sentry?: ItemSourceConfig;
     slack?: SlackSourceConfig;
     meeting?: MeetingSourceConfig;
     calendar?: CalendarSourceConfig;
@@ -1727,45 +1726,6 @@ export interface ArchivedGroupSummary {
   destination: UnwindDestination;
   members: { id: string; identifier: string }[];
   deleteBlocked?: string;
-}
-
-export interface SentryFrame {
-  function: string | null;
-  file: string | null;
-  line: number | null;
-  column: number | null;
-  inApp: boolean;
-  module: string | null;
-  context: { line: number; code: string }[];
-}
-
-export interface SentryBreadcrumb {
-  timestamp: string | null;
-  type: string | null;
-  category: string | null;
-  level: string | null;
-  message: string | null;
-}
-
-export interface SentryIssueDetail {
-  id: string;
-  shortId: string;
-  title: string;
-  culprit: string;
-  permalink: string | null;
-  level: string;
-  project: string;
-  status: string;
-  count: number;
-  userCount: number;
-  firstSeen: string | null;
-  lastSeen: string | null;
-  exception: { type: string | null; value: string | null } | null;
-  frames: SentryFrame[];
-  breadcrumbs: SentryBreadcrumb[];
-  tags: { key: string; value: string }[];
-  logger: string | null;
-  platform: string | null;
 }
 
 export type BoardKey = string & { readonly __brand: "BoardKey" };

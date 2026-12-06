@@ -61,12 +61,12 @@ test("no nav row opens Activity", () => {
   );
 });
 
-test("the Sources group holds Tickets, Pull Requests, Errors, Meetings, Calendar and Slack", () => {
+test("the Sources group holds Tickets, Pull Requests, Meetings, Calendar and Slack", () => {
   assert.deepEqual(
     NAV_ITEMS.filter((item) => item.group === "Sources").map(
       (item) => item.page,
     ),
-    ["tickets", "pull-requests", "errors", "meetings", "calendar", "slack"],
+    ["tickets", "pull-requests", "meetings", "calendar", "slack"],
   );
 });
 
@@ -106,19 +106,11 @@ const HIDDEN_PAGES: Page[] = [
   "flow",
 ];
 
-test("the sidebar list holds Inbox, Tickets, Pull requests, Errors, Meetings, Slack and Vault only", () => {
+test("the sidebar list holds Inbox, Tickets, Pull requests, Meetings, Slack and Vault only", () => {
   const sidebar = sidebarNavItems(visibleNavItems(NAV_ITEMS, ["slack"]));
   assert.deepEqual(
     sidebar.map((item) => item.page),
-    [
-      "inbox",
-      "tickets",
-      "vault",
-      "pull-requests",
-      "errors",
-      "meetings",
-      "slack",
-    ],
+    ["inbox", "tickets", "vault", "pull-requests", "meetings", "slack"],
   );
 });
 
@@ -136,7 +128,7 @@ test("the sidebar groups Home, Sources and System, with Inbox alone in Home and 
     groups.map((entry) => [entry.group, entry.items.map((item) => item.page)]),
     [
       ["Home", ["inbox"]],
-      ["Sources", ["tickets", "pull-requests", "errors", "meetings", "slack"]],
+      ["Sources", ["tickets", "pull-requests", "meetings", "slack"]],
       ["System", ["vault"]],
     ],
   );

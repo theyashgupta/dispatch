@@ -186,7 +186,7 @@ test("PUT key answers 400 apiKey is required for a missing or blank key", async 
     { apiKey: "  " },
     { apiKey: ["a"] },
   ];
-  for (const source of ["linear", "github", "sentry", "slack"]) {
+  for (const source of ["linear", "github", "slack"]) {
     for (const body of bad) {
       await expectBody(
         "PUT",
