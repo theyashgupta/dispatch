@@ -4,6 +4,4 @@ export {
   linearFiltersQueryOptions,
   linearOptionsQueryOptions,
   linearStateMapQueryOptions,
-  savedSlackChannelsQueryOptions,
-  slackChannelsQueryOptions,
 } from "@/modules/connections/queries/connections-queries";

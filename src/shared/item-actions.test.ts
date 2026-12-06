@@ -60,30 +60,6 @@ function ctx() {
         if (id === "bad") throw new Error("409");
         await Promise.resolve();
       },
-      getSlackThread: async (id) => {
-        calls.push(`thread ${id}`);
-        await Promise.resolve();
-        return id.endsWith(":fail")
-          ? { ok: false as const, reason: "unreachable" as const }
-          : {
-              ok: true as const,
-              thread: {
-                messages: [
-                  {
-                    author: "ben",
-                    time: "2026-09-28T10:00:00.000Z",
-                    text: "ship it?",
-                  },
-                  {
-                    author: "ana",
-                    time: "2026-09-28T10:01:00.000Z",
-                    text: "not yet",
-                  },
-                ],
-                truncated: false,
-              },
-            };
-      },
     },
     showUndo: (label, u) => {
       calls.push(`undo-toast ${label}`);
@@ -305,80 +281,6 @@ test("Sync now posts nothing with no enabled source and names a refused source",
   ]);
 });
 
-function slackRow(id: string, meta: Record<string, string>): InboxRowModel {
-  return row({
-    id,
-    source: "slack",
-    item: {
-      id,
-      source: "slack",
-      type: "mention",
-      title: "ben in #eng-platform: ship it?",
-      snippet: "@g6-tester ship it?",
-      url: "https://acme.slack.com/archives/C1/p1700000000000100",
-      createdAt: "2026-09-28T10:00:00.000Z",
-      priority: 75,
-      state: "unread",
-      meta: {
-        channel: "C1",
-        channelName: "eng-platform",
-        author: "ben",
-        conversation: "channel",
-        ...meta,
-      },
-    },
-  });
-}
-
-test("Draft reply applies only to Slack item rows", () => {
-  const draft = action("draftReply");
-  assert.equal(draft.label, "Draft reply");
-  assert.equal(draft.key, undefined);
-  assert.equal(draft.appliesTo(slackRow("slack:C1:1", {})), true);
-  assert.equal(draft.appliesTo(row()), false);
-  assert.equal(
-    draft.appliesTo(row({ kind: "card", id: "LOCAL-1", source: "slack" })),
-    false,
-  );
-  assert.ok(
-    actionsFor(slackRow("slack:C1:1", {})).some((a) => a.id === "draftReply"),
-  );
-});
-
-test("Draft reply loads the thread, then starts the agent with the prompt holding it", async () => {
-  const { context, calls, prompts } = ctx();
-  await runAction(
-    action("draftReply"),
-    context,
-    slackRow("slack:C1:1", { threadTs: "1700000000.000100" }),
-  );
-  assert.deepEqual(calls, ["thread slack:C1:1", "start slack:C1:1"]);
-  assert.match(prompts[0], /Thread \(oldest first\):/);
-  assert.match(prompts[0], /ana \(2026-09-28T10:01:00.000Z\): not yet/);
-});
-
-test("Draft reply still drafts when the thread load fails, and skips the load without a thread", async () => {
-  const failed = ctx();
-  await runAction(
-    action("draftReply"),
-    failed.context,
-    slackRow("slack:C1:fail", { threadTs: "1700000000.000100" }),
-  );
-  assert.deepEqual(failed.calls, [
-    "thread slack:C1:fail",
-    "start slack:C1:fail",
-  ]);
-  assert.match(failed.prompts[0], /The thread could not be loaded\./);
-  const plain = ctx();
-  await runAction(
-    action("draftReply"),
-    plain.context,
-    slackRow("slack:C1:2", {}),
-  );
-  assert.deepEqual(plain.calls, ["start slack:C1:2"]);
-  assert.doesNotMatch(plain.prompts[0], /Thread|could not be loaded/);
-});
-
 test("ask applies to item rows and card rows with key a", () => {
   const ask = action("ask");
   assert.equal(ask.key, "a");
@@ -423,11 +325,21 @@ test("running ask on a card row calls askAbout with the card question", async ()
 });
 
 function dismissedItemRow(): InboxRowModel {
-  const base = slackRow("slack:C1:9", {});
   return row({
-    ...base,
+    id: "github:9",
+    source: "github",
     unread: false,
-    item: base.item && { ...base.item, state: "dismissed" },
+    item: {
+      id: "github:9",
+      source: "github",
+      type: "review",
+      title: "Review PR 9",
+      snippet: "",
+      createdAt: "2026-09-28T10:00:00.000Z",
+      priority: 75,
+      state: "dismissed",
+      meta: {},
+    },
   });
 }
 
@@ -501,7 +413,7 @@ test("Restore applies only to dismissed rows: an item returns to read, a card cl
     cardRow("2026-10-01T00:00:00.000Z"),
   );
   assert.deepEqual(c.calls, [
-    "state slack:C1:9 read",
+    "state github:9 read",
     "card-dismissed LOCAL-7 false",
   ]);
 });

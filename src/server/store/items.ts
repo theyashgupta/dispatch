@@ -25,11 +25,7 @@ export interface ItemUpsertResult {
   counts: { inserted: number; updated: number; resolved: number };
 }
 
-const INTERNAL_META_KEYS = new Set([
-  "needsSession",
-  "relevanceReason",
-  "authorAvatar",
-]);
+const INTERNAL_META_KEYS = new Set(["authorAvatar"]);
 
 /**
  * Present an expired snooze as unread.

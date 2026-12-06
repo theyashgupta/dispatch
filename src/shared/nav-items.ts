@@ -56,13 +56,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
     brand: "calendar",
   },
   {
-    page: "slack",
-    label: "Slack",
-    group: "Sources",
-    source: "slack",
-    brand: "slack",
-  },
-  {
     page: "workspaces",
     label: "Workspaces",
     group: "System",

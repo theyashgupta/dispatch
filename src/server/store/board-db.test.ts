@@ -155,6 +155,37 @@ void test("a stored sentry item is purged on open and other items survive", () =
   assert.equal(ids.includes("fake:kept"), true);
 });
 
+void test("a stored slack item is purged on every open and other items survive", () => {
+  openBoardDb();
+  const raw = new DatabaseSync(BOARD_DB_PATH);
+  const insert = raw.prepare(
+    "INSERT INTO items (id, source, state, data) VALUES (?, ?, ?, ?)",
+  );
+  const data = (id: string, source: string): string =>
+    JSON.stringify({
+      id,
+      source,
+      type: "t",
+      title: "t",
+      snippet: "s",
+      createdAt: "2026-09-24T09:00:00.000Z",
+      priority: 1,
+      state: "dismissed",
+      meta: {},
+    });
+  insert.run("slack:C1:1", "slack", "dismissed", data("slack:C1:1", "slack"));
+  insert.run("fake:kept2", "fake", "dismissed", data("fake:kept2", "fake"));
+  raw.close();
+  const ids = () =>
+    openBoardDb()
+      .readAllItems()
+      .map((r) => r.id);
+  const first = ids();
+  assert.equal(first.includes("slack:C1:1"), false);
+  assert.equal(first.includes("fake:kept2"), true);
+  assert.deepEqual(ids(), first);
+});
+
 /**
  * Build a version 2 board file, the shape Dispatch 4.2 writes, in its own folder.
  */

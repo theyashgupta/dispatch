@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inboxFeed } from "../../../../shared/feed-items.js";
-import type { Item } from "../../../../shared/types.js";
-import { clampCount, rankToday, type TodayEntry } from "./p0.js";
+import type { Card, Item } from "../../../../shared/types.js";
+import { clampCount, type TodayEntry } from "./p0.js";
 import {
   agendaItems,
   agendaTime,
   buildTodayModel,
-  entryTarget,
   joinLink,
   longDate,
   paginate,
@@ -72,43 +70,16 @@ test("agendaItems keeps calendar events starting today, earliest first", () => {
 test("the agenda never renders without the calendar source", () => {
   const items = [event("standup", at(11, 0).toISOString())];
   assert.deepEqual(visibleAgenda(undefined, items, at(10, 0)), []);
-  assert.deepEqual(visibleAgenda(["github", "slack"], items, at(10, 0)), []);
+  assert.deepEqual(visibleAgenda(["github", "linear"], items, at(10, 0)), []);
   assert.deepEqual(
     visibleAgenda(["calendar"], items, at(10, 0)).map((i) => i.id),
     ["standup"],
   );
 });
 
-test("the agenda reads every item while the ranked list reads the Inbox feed", () => {
-  const meeting = event("standup", at(11, 0).toISOString());
-  const ask: Item = {
-    ...event("slack:1", at(9, 0).toISOString()),
-    source: "slack",
-    type: "dm",
-    meta: { channel: "#ops", needsSession: "true" },
-  };
-  const enabled = ["calendar", "slack"];
-  const all = [meeting, ask];
-  const ranked = rankToday(
-    [],
-    inboxFeed(all, enabled),
-    "today",
-    at(10, 0).getTime(),
-  );
-  assert.deepEqual(
-    visibleAgenda(enabled, all, at(10, 0)).map((i) => i.id),
-    ["standup"],
-  );
-  assert.deepEqual(
-    ranked.map((e) => e.key),
-    ["slack:1"],
-  );
-});
-
 function entry(key: string, source: string): TodayEntry {
   return {
     key,
-    kind: "item",
     tier: 5,
     source,
     title: key,
@@ -116,12 +87,13 @@ function entry(key: string, source: string): TodayEntry {
     priority: 50,
     chips: [],
     actionLabel: "Open",
+    card: { id: key } as Card,
   };
 }
 
 const POOL = [
   entry("g1", "github"),
-  entry("s1", "slack"),
+  entry("m1", "meeting"),
   entry("g2", "github"),
   entry("l1", "linear"),
   entry("g3", "github"),
@@ -129,16 +101,16 @@ const POOL = [
 
 test("the chip filter never changes the P0 picks", () => {
   const all = buildTodayModel(POOL, 3, null, 1);
-  const filtered = buildTodayModel(POOL, 3, "slack", 1);
+  const filtered = buildTodayModel(POOL, 3, "meeting", 1);
   assert.deepEqual(
     filtered.picks.map((e) => e.key),
     all.picks.map((e) => e.key),
   );
   assert.deepEqual(
     filtered.list.rows.map((e) => e.key),
-    ["s1"],
+    ["m1"],
   );
-  assert.equal(filtered.filter, "slack");
+  assert.equal(filtered.filter, "meeting");
 });
 
 test("a filter whose source left the pool reads as no filter", () => {
@@ -151,7 +123,7 @@ test("chips count each source, largest first, ties by source id", () => {
   assert.deepEqual(buildTodayModel(POOL, 3, null, 1).chips, [
     { source: "github", count: 3 },
     { source: "linear", count: 1 },
-    { source: "slack", count: 1 },
+    { source: "meeting", count: 1 },
   ]);
   assert.deepEqual(buildTodayModel([], 3, null, 1).chips, []);
 });
@@ -202,28 +174,6 @@ test("joinLink keeps only http and https links", () => {
     ),
     null,
   );
-});
-
-test("entryTarget sends cards to the panel and items to their source page", () => {
-  const cardEntry = {
-    ...entry("QA-1", "linear"),
-    kind: "card" as const,
-    card: { id: "QA-1" } as TodayEntry["card"],
-  };
-  assert.deepEqual(entryTarget(cardEntry), { kind: "card", cardId: "QA-1" });
-  const withItem = (source: string, id: string) => ({
-    ...entry(id, source),
-    item: { id, source } as TodayEntry["item"],
-  });
-  assert.deepEqual(entryTarget(withItem("github", "github:acme/api#12")), {
-    kind: "page",
-    page: "pull-requests",
-    id: "github:acme/api#12",
-  });
-  assert.deepEqual(entryTarget(withItem("slack", "slack:1")), {
-    kind: "page",
-    page: "inbox",
-  });
 });
 
 test("stored window and count values fall back safely", () => {

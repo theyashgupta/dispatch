@@ -35,7 +35,7 @@ import { parseOrThrow } from "./parse-input.js";
  *
  * @remarks Replace is test-before-persist, so a rejected or unreachable key never reaches disk, and
  * a disconnect that lands while a replace is still checking its key wins. Linear keeps its key in
- * config.json while the token sources (GitHub, Slack) use the Vault, GitHub also the gh login. A key
+ * config.json while the token source GitHub uses the Vault or the gh login. A key
  * is never echoed, logged or placed in an error body.
  */
 export const connectionRouter = Router();

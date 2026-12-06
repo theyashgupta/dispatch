@@ -1,5 +1,4 @@
 import type { SourceConnection, SourceKeyError } from "../../shared/types.js";
-import { isProviderCode } from "../../shared/credential.js";
 import { http, type ApiResult } from "@/lib/http";
 
 /**
@@ -29,21 +28,17 @@ const SOURCE_KEY_ERRORS = new Set<string>([
 ]);
 
 /**
- * Read the error kind a failed key save or connect answered, plus the provider's own error code.
+ * Read the error kind a failed key save or connect answered.
  *
  * @remarks
  * The server names the kind in the body; the status fallback covers a body that is not
- * JSON, such as a proxy error page. Only a plain lowercase provider code is kept.
+ * JSON, such as a proxy error page.
  */
 function sourceKeyFailure(result: Extract<ApiResult<unknown>, { ok: false }>): {
   ok: false;
   reason: SourceKeyError;
-  providerError?: string;
 } {
-  const body = (result.body ?? {}) as {
-    error?: unknown;
-    providerError?: unknown;
-  };
+  const body = (result.body ?? {}) as { error?: unknown };
   const reason: SourceKeyError =
     typeof body.error === "string" && SOURCE_KEY_ERRORS.has(body.error)
       ? (body.error as SourceKeyError)
@@ -54,9 +49,7 @@ function sourceKeyFailure(result: Extract<ApiResult<unknown>, { ok: false }>): {
           : result.status === 409
             ? "superseded"
             : "failed";
-  return isProviderCode(body.providerError)
-    ? { ok: false, reason, providerError: body.providerError }
-    : { ok: false, reason };
+  return { ok: false, reason };
 }
 
 /**
@@ -71,8 +64,7 @@ export async function saveSourceKey(
   source: string,
   apiKey: string,
 ): Promise<
-  | { ok: true; account?: string }
-  | { ok: false; reason: SourceKeyError; providerError?: string }
+  { ok: true; account?: string } | { ok: false; reason: SourceKeyError }
 > {
   const result = await http<{ account?: string }>(
     `/api/sources/${encodeURIComponent(source)}/key`,
@@ -98,8 +90,7 @@ export async function saveSourceKey(
 export async function connectSource(
   source: string,
 ): Promise<
-  | { ok: true; account?: string }
-  | { ok: false; reason: SourceKeyError; providerError?: string }
+  { ok: true; account?: string } | { ok: false; reason: SourceKeyError }
 > {
   const result = await http<{ account?: string }>(
     `/api/sources/${encodeURIComponent(source)}/connect`,

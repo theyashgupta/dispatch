@@ -29,7 +29,6 @@ import {
   firstOtherBoard,
   splitLayout,
 } from "../../../../shared/board-split.js";
-import { inboxFeed } from "../../../../shared/feed-items.js";
 import { nowMs } from "../../../../shared/format-age.js";
 import { inboxWaitingCount } from "../../../../shared/inbox-count.js";
 import { syncSources } from "../../../../shared/item-actions.js";
@@ -51,8 +50,6 @@ import {
   INBOX_SHORTCUTS,
   bindShortcuts,
 } from "../../../../shared/shortcuts.js";
-import { hideDisabledSlack } from "../../../../shared/hide-disabled-slack.js";
-import { slackRows } from "../../../../shared/slack-rows.js";
 import { startTarget } from "../../../../shared/start-request.js";
 import type { BoardKey, BoardSnapshot } from "../../../../shared/types.js";
 import { BootScreen } from "@/components/BootScreen";
@@ -149,7 +146,6 @@ const PAGE_TITLES: Record<Page, string> = {
   archive: "Archive",
   "pull-requests": "Pull requests",
   today: "Today",
-  slack: "Slack",
   meetings: "Meetings",
   calendar: "Calendar",
   workspaces: "Workspaces",
@@ -397,14 +393,6 @@ export function ShellContainer({
 
   const items = useItems(board);
   const enabledSources = board?.enabledSources;
-  const inboxItems = useMemo(
-    () => inboxFeed(items, enabledSources ?? []),
-    [items, enabledSources],
-  );
-  const slack = useMemo(
-    () => slackRows(hideDisabledSlack(items, enabledSources ?? [])),
-    [items, enabledSources],
-  );
   const navItems = useMemo(
     () => visibleNavItems(NAV_ITEMS, enabledSources ?? []),
     [enabledSources],
@@ -448,20 +436,18 @@ export function ShellContainer({
         }).length;
   const orchestrator = sidebarOrchestrator(boardRecord, needsYouCount);
   const meetingItems = items.filter((item) => item.source === "meeting");
-  const inboxCount = inboxWaitingCount(board.cards, inboxItems);
+  const inboxCount = inboxWaitingCount(board.cards);
   const githubEnabled = board.enabledSources?.includes("github") === true;
   const prCount = githubEnabled
     ? items.filter((item) => item.source === "github" && item.state !== "done")
         .length
     : 0;
   const ticketsCount = board.cards.filter(isTicketCard).length;
-  const slackCount = slack.filter((row) => row.unread).length;
   const pageCounts: Partial<Record<Page, number>> = {
     board: board.cards.length,
     inbox: inboxCount,
     tickets: ticketsCount,
     "pull-requests": githubEnabled ? buildPrRows(items, board.cards).length : 0,
-    slack: slack.length,
     meetings: meetingItems.length,
   };
   const HeaderView = headerViews[route.page];
@@ -532,7 +518,6 @@ export function ShellContainer({
           meetings: meetingItems.length,
           "pull-requests": prCount,
           tickets: ticketsCount,
-          slack: slackCount,
         }}
         sync={{
           syncedAt: board.syncedAt ?? null,

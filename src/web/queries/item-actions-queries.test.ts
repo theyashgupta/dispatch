@@ -33,18 +33,18 @@ afterEach(() => {
 test("promoteItemMutationOptions posts to the promote route and resolves the card", async () => {
   reply(200, { card: { id: "c1", identifier: "DSP-1" } });
   assert.deepEqual(
-    await promoteItemMutationOptions(LOCAL).mutationFn({ itemId: "slack:1" }),
+    await promoteItemMutationOptions(LOCAL).mutationFn({ itemId: "github:1" }),
     { card: { id: "c1", identifier: "DSP-1" } },
   );
-  assert.equal(calls[0]?.url, "/api/items/slack%3A1/promote");
+  assert.equal(calls[0]?.url, "/api/items/github%3A1/promote");
   assert.equal(calls[0]?.init?.method, "POST");
   assert.equal(calls[0]?.init?.body, undefined);
 });
 
 test("promoteItemMutationOptions for ACME adds the board parameter", async () => {
   reply(200, { card: { id: "c1", identifier: "DSP-1" } });
-  await promoteItemMutationOptions(ACME).mutationFn({ itemId: "slack:1" });
-  assert.equal(calls[0]?.url, "/api/items/slack%3A1/promote?board=ACME");
+  await promoteItemMutationOptions(ACME).mutationFn({ itemId: "github:1" });
+  assert.equal(calls[0]?.url, "/api/items/github%3A1/promote?board=ACME");
 });
 
 test("promoteItemMutationOptions posts the context when given", async () => {

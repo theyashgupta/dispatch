@@ -265,22 +265,6 @@ test("buildPromotedCard builds a local Inbox card with the snippet, source link 
   );
 });
 
-test("buildPromotedCard leaves the Slack relevance meta out of the description", () => {
-  const card = buildPromotedCard(
-    item("a", {
-      meta: {
-        channel: "#ops",
-        needsSession: "true",
-        relevanceReason: "Direct question",
-      },
-    }),
-    DEFAULT_BOARD_KEY,
-    "LOCAL-8",
-    NOW,
-  );
-  assert.equal(card.description, "Snippet a\n\n- channel: #ops");
-});
-
 test("buildPromotedCard leaves the GitHub author avatar out of the description and keeps mergeable", () => {
   const card = buildPromotedCard(
     item("a", {

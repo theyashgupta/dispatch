@@ -1,18 +1,8 @@
-/* Slack rows, empty sources, workspaces rows: three small pairs. */
+/* Empty sources, workspaces rows: two small pairs. */
 
 .pane {
   background: var(--bg);
   color: var(--text);
-}
-.crop.slack {
-  width: 480px;
-  height: 236px;
-  max-width: 100%;
-}
-.crop.slack img {
-  margin-left: -240px;
-  margin-top: -52px;
-  max-width: none;
 }
 .crop.work {
   width: 692px;
@@ -57,11 +47,6 @@
   color: var(--text-muted);
   white-space: nowrap;
 }
-.badge.accent {
-  background: var(--accent-soft);
-  border-color: transparent;
-  color: var(--accent-text);
-}
 .badge.danger {
   background: var(--danger-soft);
   border-color: transparent;
@@ -74,82 +59,6 @@
 .mono {
   font-family: var(--font-mono);
   font-size: var(--font-micro);
-}
-
-.group-head {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 16px;
-  font-size: var(--font-label);
-  font-weight: var(--weight-semibold);
-  border-bottom: 1px solid var(--border);
-}
-.group-head svg {
-  width: 12px;
-  height: 12px;
-  color: var(--text-muted);
-}
-.group-head .spacer {
-  flex: 1;
-}
-.row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border);
-}
-.row .lead {
-  display: inline-flex;
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-  color: var(--src-slack);
-}
-.row .lead svg {
-  width: 16px;
-  height: 16px;
-}
-.row .body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.row .title {
-  font-size: var(--font-body);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.row .title.unread {
-  font-weight: var(--weight-semibold);
-}
-.row .snip {
-  font-size: var(--font-label);
-  color: var(--text-muted);
-}
-.row .detail {
-  font-size: var(--font-micro);
-  color: var(--text-muted);
-}
-.row .dot {
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  flex-shrink: 0;
-}
-.row .meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-  font-size: var(--font-label);
-  color: var(--text-muted);
 }
 
 .frame-hdr {
@@ -338,9 +247,6 @@
   font-size: var(--font-label);
   color: var(--text-muted);
   margin: 0;
-}
-.w480 {
-  max-width: 480px;
 }
 .w1200 {
   max-width: 1200px;

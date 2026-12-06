@@ -4,14 +4,12 @@ import { CalendarMark } from "@/components/icons/brands/CalendarMark";
 import { GitHubMark } from "@/components/icons/brands/GitHubMark";
 import { GranolaMark } from "@/components/icons/brands/GranolaMark";
 import { LinearMark } from "@/components/icons/brands/LinearMark";
-import { SlackMark } from "@/components/icons/brands/SlackMark";
 
 export type SourceMark = ComponentType<{ size?: number }>;
 
 export const SOURCE_MARK: Record<string, SourceMark> = {
   github: GitHubMark,
   linear: LinearMark,
-  slack: SlackMark,
   meeting: GranolaMark,
   calendar: CalendarMark,
   agent: Bot,

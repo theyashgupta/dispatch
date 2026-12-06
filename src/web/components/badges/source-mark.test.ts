@@ -5,7 +5,6 @@ import { CalendarMark } from "@/components/icons/brands/CalendarMark";
 import { GitHubMark } from "@/components/icons/brands/GitHubMark";
 import { GranolaMark } from "@/components/icons/brands/GranolaMark";
 import { LinearMark } from "@/components/icons/brands/LinearMark";
-import { SlackMark } from "@/components/icons/brands/SlackMark";
 import { SOURCE_ACCENT } from "./source-accent.js";
 import { SOURCE_MARK, sourceMark } from "./source-mark.js";
 
@@ -18,15 +17,13 @@ void test("every accent entry has a mark and no mark lacks an accent", () => {
 
 void test("each brand source maps to its own mark", () => {
   assert.deepEqual(
-    ["github", "linear", "slack", "meeting", "calendar"].map(
-      (id) => SOURCE_MARK[id],
-    ),
-    [GitHubMark, LinearMark, SlackMark, GranolaMark, CalendarMark],
+    ["github", "linear", "meeting", "calendar"].map((id) => SOURCE_MARK[id]),
+    [GitHubMark, LinearMark, GranolaMark, CalendarMark],
   );
 });
 
 void test("a brand id resolves to its mark and agent keeps the bot glyph", () => {
-  for (const id of ["github", "linear", "slack", "meeting", "calendar"]) {
+  for (const id of ["github", "linear", "meeting", "calendar"]) {
     assert.equal(sourceMark(id), SOURCE_MARK[id], id);
     assert.notEqual(sourceMark(id), Tag, id);
   }

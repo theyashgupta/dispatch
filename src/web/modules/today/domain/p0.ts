@@ -1,4 +1,4 @@
-import type { Card, Item } from "../../../../shared/types.js";
+import type { Card } from "../../../../shared/types.js";
 import { cardPriorityScore } from "../../../../shared/card-priority.js";
 import { isInboxDismissed } from "../../../../shared/inbox-count.js";
 import { COLUMN_LABELS } from "../../../../shared/event-copy.js";
@@ -7,16 +7,14 @@ export type TodayWindow = "today" | "week";
 
 export interface TodayEntry {
   key: string;
-  kind: "card" | "item";
-  tier: 1 | 2 | 3 | 4 | 5;
+  tier: 1 | 2 | 5;
   source: string;
   title: string;
   time: string;
   priority: number;
   chips: string[];
   actionLabel: string;
-  card?: Card;
-  item?: Item;
+  card: Card;
 }
 
 const WEEK_MS = 604_800_000;
@@ -42,7 +40,6 @@ function cardEntry(card: Card, tier: TodayEntry["tier"]): TodayEntry {
   const mapped = cardPriorityScore(card.priority);
   return {
     key: card.id,
-    kind: "card",
     tier,
     source: card.source ?? "linear",
     title: card.title,
@@ -54,45 +51,6 @@ function cardEntry(card: Card, tier: TodayEntry["tier"]): TodayEntry {
     chips: [card.identifier, COLUMN_LABELS[card.column]],
     actionLabel: cardAction(card),
     card,
-  };
-}
-
-function itemTier(item: Item): TodayEntry["tier"] {
-  if (item.type === "pr_review") return 3;
-  if (item.type.endsWith("mention")) return 4;
-  return 5;
-}
-
-function itemChips(item: Item): string[] {
-  const m = item.meta;
-  if (item.source === "github") {
-    const author = m.author?.trim();
-    return [`${m.repo}#${m.number}`, author ? `by ${author}` : ""].filter(
-      Boolean,
-    );
-  }
-  const origin = m.channel ?? m.from;
-  return origin ? [origin] : [];
-}
-
-function itemAction(item: Item): string {
-  if (item.type === "pr_review") return "Review";
-  if (item.type.endsWith("mention")) return "Reply";
-  return "Open";
-}
-
-function itemEntry(item: Item): TodayEntry {
-  return {
-    key: item.id,
-    kind: "item",
-    tier: itemTier(item),
-    source: item.source,
-    title: item.title,
-    time: item.createdAt,
-    priority: item.priority,
-    chips: itemChips(item),
-    actionLabel: itemAction(item),
-    item,
   };
 }
 
@@ -118,7 +76,7 @@ function compareEntries(a: TodayEntry, b: TodayEntry): number {
 }
 
 /**
- * Build the ordered Today pool from the board cards and the feed-filtered items.
+ * Build the ordered Today pool from the board cards.
  *
  * @remarks Cards waiting for input and finished agent results ignore the window because a column
  * move never bumps card.updatedAt (U3-04), so their age says nothing about whether they wait on
@@ -126,7 +84,6 @@ function compareEntries(a: TodayEntry, b: TodayEntry): number {
  */
 export function rankToday(
   cards: readonly Card[],
-  items: readonly Item[],
   window: TodayWindow,
   now: number,
 ): TodayEntry[] {
@@ -137,15 +94,11 @@ export function rankToday(
     const tier = cardTier(card);
     if (tier !== null) entries.push(cardEntry(card, tier));
   }
-  for (const item of items) {
-    if (item.state === "done" || item.state === "snoozed") continue;
-    entries.push(itemEntry(item));
-  }
   return entries
     .filter(
       (entry) =>
         entry.tier === 1 ||
-        entry.card?.column === "agent_done" ||
+        entry.card.column === "agent_done" ||
         timeOf(entry) >= start,
     )
     .sort(compareEntries);

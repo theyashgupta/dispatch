@@ -32,7 +32,7 @@ const ALLOWED_EXTRA = new Set(["GET /api/boards", "GET /api/boards/counts"]);
 const ROUTE_ALLOWED_EXTRA: Record<
   string,
   { ticket: string; requests: string[] }
-> = { "/settings": { ticket: "LOCAL-82", requests: ["GET /api/slack/mcp"] } };
+> = {};
 const SHADCN_RESTYLE =
   "LOCAL-74 to LOCAL-77: shadcn restyle (custom selects, buttons, inputs, badges)";
 const PIXEL_ATTRIBUTION: Record<string, string> = {
@@ -40,7 +40,6 @@ const PIXEL_ATTRIBUTION: Record<string, string> = {
   "/inbox": SHADCN_RESTYLE,
   "/meetings": SHADCN_RESTYLE,
   "/pull-requests": SHADCN_RESTYLE,
-  "/slack": SHADCN_RESTYLE,
   "/tickets": SHADCN_RESTYLE,
   "/today": SHADCN_RESTYLE,
   "/workspaces": SHADCN_RESTYLE,
@@ -117,6 +116,7 @@ const REMOVED_ROUTES = new Set([
   "/workspace",
   "/activity",
   "/errors",
+  "/slack",
 ]);
 const note = makeNote("local-93-parity");
 
@@ -618,14 +618,6 @@ void test("scenario-LOCAL-93-parity: the comparison flags a changed pixel and a 
     ),
     { extra: ["GET /api/novel"], missing: ["GET /api/ask"] },
   );
-  assert.deepEqual(diffRequests("/settings", [], ["GET /api/slack/mcp"]), {
-    extra: [],
-    missing: [],
-  });
-  assert.deepEqual(diffRequests("/board", [], ["GET /api/slack/mcp"]), {
-    extra: ["GET /api/slack/mcp"],
-    missing: [],
-  });
   assert.equal(judgeRoute("/vault", 32, [], []).verdict, "pass");
   assert.equal(judgeRoute("/vault", 33, [], []).verdict, "FAIL");
   assert.equal(judgeRoute("/vault", 0, ["GET /api/novel"], []).verdict, "FAIL");

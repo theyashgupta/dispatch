@@ -426,8 +426,8 @@ test("heldPrItems keeps only done GitHub items that a card holds", () => {
   const held = item(1, "acme/api", { state: "done", cardId: "LOCAL-1" });
   const loose = item(2, "acme/api", { state: "done" });
   const open = item(3, "acme/api", { cardId: "LOCAL-3" });
-  const slack = { ...held, id: "slack:x", source: "slack" };
-  assert.deepEqual(heldPrItems([held, loose, open, slack]), [held]);
+  const meeting = { ...held, id: "meeting:x", source: "meeting" };
+  assert.deepEqual(heldPrItems([held, loose, open, meeting]), [held]);
 });
 
 test("prUrl and reviewBranch build the URL and the local branch of a pull request", () => {

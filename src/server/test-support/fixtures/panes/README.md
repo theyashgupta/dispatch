@@ -53,7 +53,7 @@ Source folder: `~/.claude/projects/-Users-yash-dispatch-workspaces-LOCAL-22/` (r
   - `warming-up.txt`: whole result.
   - `warming-up-2.txt`: whole result.
   - `auto-continue-3.txt`: GROUP-14 section only; the lines before and after it are other commands.
-- Scrub rules checked on every fixture: API key prefixes (OpenAI style, GitHub, Slack, AWS), bearer headers, token query parameters, hex or base64 strings over 32 characters, and email addresses. No fixture contained a match, so nothing was replaced and the Scrubs column says none. The scan result is in `.planning/g18-orch-runtime-unit-2/qa/phase-1/secret-scan.txt`.
+- Scrub rules checked on every fixture: API key prefixes (OpenAI style, GitHub, `xox` chat tokens, AWS), bearer headers, token query parameters, hex or base64 strings over 32 characters, and email addresses. No fixture contained a match, so nothing was replaced and the Scrubs column says none. The scan result is in `.planning/g18-orch-runtime-unit-2/qa/phase-1/secret-scan.txt`.
 - Script source check: no fixture contains `#!/bin/`, `case "$` or `grep -E`. Every kept capture is a tool result, not text written by the orchestrator model.
 - The panes show the Claude Code footer with `bypass permissions on`. That mode hides `esc to interrupt`, so the working state is recognised by the spinner line (for example `✽ Boondoggling… (25m 53s · ↓ 33.3k tokens)`).
 - `peer-message.txt` also holds a `DISPATCH_STATUS: NEEDS_INPUT` line above the held message dialog.

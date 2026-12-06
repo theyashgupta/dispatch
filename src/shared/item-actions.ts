@@ -1,13 +1,6 @@
-import type {
-  Card,
-  Column,
-  Item,
-  SettableItemState,
-  SlackThread,
-} from "./types.js";
+import type { Card, Column, Item, SettableItemState } from "./types.js";
 import type { StartRequest } from "./start-request.js";
 import { isWebUrl } from "./web-url.js";
-import { draftReplyPrompt } from "./slack-prompt.js";
 import { askAboutQuestion, type AskAboutTarget } from "./ask.js";
 import { SNOOZE_LABELS, snoozeUntil, type SnoozePreset } from "./snooze.js";
 
@@ -37,7 +30,6 @@ export type InboxActionId =
   | "toggleRead"
   | "open"
   | "copyLink"
-  | "draftReply"
   | "ask";
 
 export interface ActionApi {
@@ -47,12 +39,6 @@ export interface ActionApi {
   moveCard: (id: string, column: Column) => Promise<void>;
   setCardInboxDismissed: (id: string, dismissed: boolean) => Promise<void>;
   pollSource: (id: string) => Promise<void>;
-  getSlackThread: (
-    itemId: string,
-  ) => Promise<
-    | { ok: true; thread: SlackThread }
-    | { ok: false; reason: "rejected" | "unreachable"; providerError?: string }
-  >;
 }
 
 export interface ActionContext {
@@ -99,8 +85,6 @@ const live =
 
 const hasUrl = (row: InboxRowModel) => isWebUrl(row.url);
 
-const isSlackItem = (row: InboxRowModel) =>
-  row.kind === "item" && row.item?.source === "slack";
 function askTarget(row: InboxRowModel): AskAboutTarget {
   return row.kind === "card" && row.card
     ? { kind: "card", identifier: row.card.identifier, title: row.title }
@@ -196,21 +180,6 @@ export const INBOX_ACTIONS: readonly InboxAction[] = [
       if (!isWebUrl(row.url)) return;
       await ctx.copyText(row.url);
       ctx.notice("Link copied");
-    },
-  },
-  {
-    id: "draftReply",
-    label: "Draft reply",
-    appliesTo: live(isSlackItem),
-    run: async (ctx, row) => {
-      const item = row.item;
-      if (!item) return;
-      let thread: SlackThread | null | undefined;
-      if (item.meta.threadTs) {
-        const loaded = await ctx.api.getSlackThread(item.id);
-        thread = loaded.ok ? loaded.thread : null;
-      }
-      await ctx.startAgent({ itemId: item.id }, draftReplyPrompt(item, thread));
     },
   },
   {

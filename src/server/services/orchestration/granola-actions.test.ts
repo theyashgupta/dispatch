@@ -15,7 +15,7 @@ const MACHINE_LIST = [
   "claude.ai Claude Docs: https://docs.example/mcp - ✔ Connected",
   "plugin:chrome-devtools-mcp:chrome-devtools: npx chrome-devtools-mcp@1.9.0 - ✔ Connected",
   "plugin:claude-mem:mcp-search: node -e const f=require('fs');f.granola=1 - ✔ Connected",
-  "plugin:design:slack: https://mcp.slack.example/mcp (HTTP) - ! Needs authentication",
+  "plugin:design:notion: https://mcp.notion.example/mcp (HTTP) - ! Needs authentication",
   "plugin:design:asana: https://mcp.asana.example/sse (HTTP) - ✘ Failed to connect - Incompatible auth server",
   "plugin:design:google calendar:  (HTTP) - - Not configured",
   "playwright: npx -y @playwright/mcp@latest - ✔ Connected",

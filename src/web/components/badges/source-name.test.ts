@@ -7,7 +7,6 @@ void test("each known source has its display name", () => {
   const names: Record<string, string> = {
     github: "GitHub",
     linear: "Linear",
-    slack: "Slack",
     meeting: "Meeting",
     calendar: "Calendar",
     agent: "Agent",

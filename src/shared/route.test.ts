@@ -57,7 +57,6 @@ test("the route table holds exactly the shell and source pages", () => {
     "playbooks",
     "pull-requests",
     "settings",
-    "slack",
     "tickets",
     "today",
     "vault",

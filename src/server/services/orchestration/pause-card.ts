@@ -68,7 +68,7 @@ const NO_LIVE_SESSION = "no live session";
 const OTHER_OWNER = "a command typed while paused owns the terminal";
 const POLL_MS = 100;
 const POLL_LIMIT = 10;
-const HANGUP_SLACK_SECONDS = 2;
+const HANGUP_GRACE_SECONDS = 2;
 
 type LiveSession = Session & { tmuxSession: string };
 
@@ -174,7 +174,7 @@ export async function releasePausedPids(event: ActivityEvent): Promise<void> {
     if (!elapsed) return;
     const ageSeconds = (Date.now() - pausedMs) / 1000;
     for (const [pid, seconds] of elapsed) {
-      if (!signalSafe(pid) || seconds + HANGUP_SLACK_SECONDS < ageSeconds)
+      if (!signalSafe(pid) || seconds + HANGUP_GRACE_SECONDS < ageSeconds)
         continue;
       try {
         pauseTools.kill(pid, "SIGHUP");

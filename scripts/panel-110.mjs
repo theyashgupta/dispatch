@@ -1419,7 +1419,7 @@ async function pollBoardDb(home, predicate, timeoutMs) {
   );
 }
 
-const NEEDS_INPUT_TRIGGER_TICK_SLACK_MS = 15_000;
+const NEEDS_INPUT_TRIGGER_TICK_GRACE_MS = 15_000;
 
 /** Boots a fresh sandbox home, starts a real detached tmux pane, seeds one fixture card shaped
  * for the watcher's preconditions, boots the real server, drives a real `NEEDS_INPUT` marker line
@@ -1465,7 +1465,7 @@ async function checkNeedsInputTriggerFires(violations) {
           if (cardOk && event) return { card, event };
           return null;
         },
-        NEEDS_INPUT_TRIGGER_TICK_SLACK_MS,
+        NEEDS_INPUT_TRIGGER_TICK_GRACE_MS,
       );
     } catch {
       observed = null;
@@ -1498,14 +1498,14 @@ async function checkNeedsInputTriggerFires(violations) {
       ) {
         violations.push(
           `needs-input-trigger-fires: card did not reach column "needs_input" with statusReason ` +
-            `${JSON.stringify(reason)} within ${NEEDS_INPUT_TRIGGER_TICK_SLACK_MS}ms, observed ` +
+            `${JSON.stringify(reason)} within ${NEEDS_INPUT_TRIGGER_TICK_GRACE_MS}ms, observed ` +
             `column ${JSON.stringify(lastCard?.column ?? null)}`,
         );
       }
       if (!hadEvent) {
         violations.push(
           `needs-input-trigger-fires: no events row with type "status_needs_input" and card_id ` +
-            `${JSON.stringify(cardId)} observed within ${NEEDS_INPUT_TRIGGER_TICK_SLACK_MS}ms`,
+            `${JSON.stringify(cardId)} observed within ${NEEDS_INPUT_TRIGGER_TICK_GRACE_MS}ms`,
         );
       }
     }
@@ -1571,8 +1571,8 @@ async function runBreakNeedsInputTriggerFires() {
   return { tripFired, restoreClean };
 }
 
-const PUSH_ENVELOPE_TICK_SLACK_MS = 15_000;
-const PUSH_LOG_TICK_SLACK_MS = 5_000;
+const PUSH_ENVELOPE_TICK_GRACE_MS = 15_000;
+const PUSH_LOG_TICK_GRACE_MS = 5_000;
 
 /** Makes a sandbox home, generates subscriber keys, starts the stub push service, seeds one card
  * with a real tmux session and one subscription row pointed at the stub's `/ok/` path (`origin`
@@ -1609,11 +1609,11 @@ async function checkPushEnvelopeDecrypts(violations) {
 
     await driveMarker(tmuxName, "NEEDS_INPUT", reason);
 
-    const requests = await stub.waitForRequests(1, PUSH_ENVELOPE_TICK_SLACK_MS);
+    const requests = await stub.waitForRequests(1, PUSH_ENVELOPE_TICK_GRACE_MS);
     if (requests.length !== 1) {
       violations.push(
         `push-envelope-decrypts: expected exactly 1 stub push request within ` +
-          `${PUSH_ENVELOPE_TICK_SLACK_MS}ms, observed ${requests.length}`,
+          `${PUSH_ENVELOPE_TICK_GRACE_MS}ms, observed ${requests.length}`,
       );
     }
     const req = requests[0];
@@ -1700,7 +1700,7 @@ async function checkPushEnvelopeDecrypts(violations) {
       }
     }
 
-    const logDeadline = Date.now() + PUSH_LOG_TICK_SLACK_MS;
+    const logDeadline = Date.now() + PUSH_LOG_TICK_GRACE_MS;
     let sawSendLog = false;
     while (Date.now() < logDeadline) {
       if (/\[push\] send 201/.test(boot.log())) {
@@ -1811,7 +1811,7 @@ async function runBreakPushEnvelopeDecrypts() {
 // tmux/board.db/stub-push machinery every earlier plan in this phase built.
 // ---------------------------------------------------------------------------
 
-const AGENT_DONE_EVENT_TICK_SLACK_MS = 15_000;
+const AGENT_DONE_EVENT_TICK_GRACE_MS = 15_000;
 const AGENT_DONE_SETTLE_MS = 3_000;
 
 /** Makes a sandbox home, a stub push service and one seeded subscription row on the stub's
@@ -1864,7 +1864,7 @@ async function checkAgentDoneNoPush(violations) {
           if (found) hadEvent = true;
           return found ?? null;
         },
-        AGENT_DONE_EVENT_TICK_SLACK_MS,
+        AGENT_DONE_EVENT_TICK_GRACE_MS,
       );
     } catch {
       // handled by the hadEvent check below
@@ -1873,7 +1873,7 @@ async function checkAgentDoneNoPush(violations) {
     if (!hadEvent) {
       violations.push(
         `agent-done-no-push: no events row with type "status_agent_done" and card_id ` +
-          `${JSON.stringify(cardId)} observed within ${AGENT_DONE_EVENT_TICK_SLACK_MS}ms, the ` +
+          `${JSON.stringify(cardId)} observed within ${AGENT_DONE_EVENT_TICK_GRACE_MS}ms, the ` +
           "positive control that the DONE transition really happened did not fire, so the " +
           "zero-push assertion below would be vacuous",
       );
@@ -1956,7 +1956,7 @@ async function runBreakAgentDoneNoPush() {
   return { tripFired, restoreClean };
 }
 
-const MULTI_DEVICE_PRUNE_TICK_SLACK_MS = 20_000;
+const MULTI_DEVICE_PRUNE_TICK_GRACE_MS = 20_000;
 const MULTI_DEVICE_PRUNE_SETTLE_MS = 3_000;
 
 /** Makes a sandbox home, a stub push service and FOUR seeded subscription rows (`/ok/alive` 201,
@@ -2019,13 +2019,13 @@ async function checkMultiDevicePrune(violations) {
 
     const requests = await stub.waitForRequests(
       5,
-      MULTI_DEVICE_PRUNE_TICK_SLACK_MS,
+      MULTI_DEVICE_PRUNE_TICK_GRACE_MS,
     );
     if (requests.length !== 5) {
       violations.push(
         `multi-device-prune: expected exactly 5 stub push requests (4 first attempts plus ` +
           `1 Retry-After retry of the 429 row) within ` +
-          `${MULTI_DEVICE_PRUNE_TICK_SLACK_MS}ms, observed ${requests.length}`,
+          `${MULTI_DEVICE_PRUNE_TICK_GRACE_MS}ms, observed ${requests.length}`,
       );
     }
     const busyCount = requests.filter(
@@ -2067,7 +2067,7 @@ async function checkMultiDevicePrune(violations) {
       }
     }
 
-    const logDeadline = Date.now() + PUSH_LOG_TICK_SLACK_MS;
+    const logDeadline = Date.now() + PUSH_LOG_TICK_GRACE_MS;
     let missingLogLines = [
       ...rows.map((row) => `[push] send ${row.status} ${row.endpoint}`),
       `[push] retry 429 ${rows.find((row) => row.status === 429).endpoint}`,
@@ -2175,7 +2175,7 @@ async function runBreakMultiDevicePrune() {
 // (D-06/D-07).
 // ---------------------------------------------------------------------------
 
-const PER_ORIGIN_DEEP_LINK_TICK_SLACK_MS = 15_000;
+const PER_ORIGIN_DEEP_LINK_TICK_GRACE_MS = 15_000;
 const PER_ORIGIN_DEEP_LINK_SETTLE_MS = 3_000;
 
 /** Seeds one loopback-origin row and one fake-tunnel-origin row (a device that subscribed under a
@@ -2228,12 +2228,12 @@ async function checkPerOriginDeepLink(violations) {
 
     const requests = await stub.waitForRequests(
       2,
-      PER_ORIGIN_DEEP_LINK_TICK_SLACK_MS,
+      PER_ORIGIN_DEEP_LINK_TICK_GRACE_MS,
     );
     if (requests.length !== 2) {
       violations.push(
         `per-origin-deep-link: expected exactly 2 stub push requests within ` +
-          `${PER_ORIGIN_DEEP_LINK_TICK_SLACK_MS}ms, observed ${requests.length}`,
+          `${PER_ORIGIN_DEEP_LINK_TICK_GRACE_MS}ms, observed ${requests.length}`,
       );
     }
 

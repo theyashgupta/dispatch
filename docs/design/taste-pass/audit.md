@@ -8,7 +8,7 @@ Token names in this file are written without their two leading hyphens (`space-l
 
 - Sandbox: `docs/design/taste-pass/harness/sandbox.mjs` boots the built server of this branch on its own data folder, its own HOME, its own tmux server (`-L dsp-<hash>`) and a stub `claude`, on a port above 48900. It seeds the LOCAL board (cards in every column, a group with three members, a draft PR, a PR with failing checks, a needs input card, three lost sessions, a review card, a start error, a blocked card, Linear and local tickets, inbox items) and the ORC board of the visual tests (an orchestrator, groups with loop progress, open decisions). Two cards have a real tmux session, so the panel shows a live terminal.
 - Captures: `docs/design/taste-pass/harness/capture.mjs` takes 47 shots (19 page routes, 9 board routes, 1 hover state, 18 panel states) in dark and light at 1440 and 390 px, 188 files in `captures/before/`, named `<shot>.<theme>-<width>.png`. All are real screenshots of the running app.
-- Sandbox artifacts that are not findings: "Linear sync stale", "Usage unavailable, sign in to see it", "Could not check: not authenticated" on PRs, and empty Slack, Meetings and Calendar data. They come from the sandbox having no credentials.
+- Sandbox artifacts that are not findings: "Linear sync stale", "Usage unavailable, sign in to see it", "Could not check: not authenticated" on PRs, and empty Meetings and Calendar data. They come from the sandbox having no credentials.
 - Timing: the board card (B) audit started before the light captures finished and section D and E notes name three light 390 shots as missing. All 188 shots exist now; light theme notes in B come from code plus the light check below.
 - Not captured, judged from code: setup and first run, the VS Code and Cursor buttons, Pause and paused Resume, Cleaning up, the stale account row, the Orchestrator field, a terminal error, the paused, frozen and live failure notes.
 
@@ -56,7 +56,6 @@ Token names in this file are written without their two leading hyphens (`space-l
 | D6 | Pull Requests | dense |
 | D8 | Meetings | dense |
 | D9 | Calendar | good |
-| D10 | Slack | dense |
 | E1 | Sidebar | dense |
 | E2 | App shell and page header | dense |
 | E3 | Accounts and usage | too dense |
@@ -564,7 +563,7 @@ Verdict: too dense. The header row carries up to six marks in a 170 px content w
 #### Remove, merge or move
 - Remove: Linear state chip when it matches the column (To Do with Todo, In Progress with In Progress, In Review with In Review). It fails "where is this ticket in its flow", the column already answers. Keep it when it disagrees (APP-119 and APP-115 show "In Progress" in Needs Input and Agent Done, which does tell the user Linear lags).
 - Remove: team and cycle text from the card. Identical on every card of the board, so it decides nothing; the team key repeats the identifier prefix. Keep it in the panel header.
-- Move: the Linear source tile behind the panel when it is the board's only source. On the Local board 9 of 10 ticket cards show the same indigo tile, so it fails "where did this come from". Keep it on cards whose source differs (review, local, Slack).
+- Move: the Linear source tile behind the panel when it is the board's only source. On the Local board 9 of 10 ticket cards show the same indigo tile, so it fails "where did this come from". Keep it on cards whose source differs (review, local).
 - Merge: the PR chip's CI dot into the chip tone, so one mark says "open, checks failing".
 
 #### Buttons
@@ -934,7 +933,7 @@ Icon sizes inside buttons, by button size (lucide icons in the children; the uns
 - Open in Linear: outline (`modules/detail/components/LinearSection.tsx:146`) vs secondary (`modules/tickets/components/TicketRow.tsx:113`). Open on GitHub: secondary with icon (`modules/pull-requests/components/PrDetail.tsx:126`) vs secondary 36 without (`PrDetailLoadError.tsx:33`). Open PR: ghost icon (`modules/detail/components/PrList.tsx:42`).
 - Dismiss: ghost icon-md with X 14 (`modules/board/components/FailedMoveAlert.tsx:18`) vs X 16 (`modules/shell/components/UpdateBanner.tsx:133`); Inbox Dismiss is secondary with label (`modules/inbox/components/InboxRow.tsx:85`).
 - Back: secondary 36 (`components/DetailPaneBody.tsx:48`, `modules/meetings/containers/MeetingsContainer.tsx:146`), secondary sm (`modules/meetings/components/MeetingNotesDialog.tsx:85`), outline sm (`modules/setup/components/SetupFooter.tsx:42`), link (`modules/boards/components/BoardSettingsNotFound.tsx:24`).
-- Open Settings: primary 36 (`components/ConnectSourceEmpty.tsx:30`, `modules/calendar/components/CalendarOff.tsx:14`, `modules/slack/components/SlackList.tsx:45`) vs primary sm (`modules/inbox/components/InboxList.tsx:128`).
+- Open Settings: primary 36 (`components/ConnectSourceEmpty.tsx:30`, `modules/calendar/components/CalendarOff.tsx:14`) vs primary sm (`modules/inbox/components/InboxList.tsx:128`).
 - Join: secondary (`modules/calendar/components/AgendaRow.tsx:51`) vs secondary-bordered (`modules/today/components/Agenda.tsx:49`).
 - Delete or Remove: destructive (`modules/archive/components/ArchiveRow.tsx:55`), ghost icon-xs (`modules/playbooks/components/PlaybookRow.tsx:50`, `modules/settings/components/WorkspacesSection.tsx:74`), ghost icon-sm 32 (`modules/vault/components/VaultKeyRow.tsx:65`), outline "Remove" (`modules/boards/components/BoardRepositoryRow.tsx:78`), secondary "Remove" (`modules/accounts/components/AccountRow.tsx:123`).
 - Clear filters: secondary sm (`modules/inbox/components/InboxList.tsx:162`) vs secondary 36 (`modules/pull-requests/components/PrList.tsx:86`) vs "Clear filter" 36 (`modules/tickets/components/TicketsList.tsx:72`).
@@ -1019,7 +1018,7 @@ Verdict: good. Inputs are quiet, but height, text size and the search pattern ch
 - Three search patterns: a wrapper box with a 16 icon and a stripped input (`SearchField.tsx:37-40`), an absolute 14 icon with `pl-7` (`VaultSearch.tsx:14-21`), and no icon (`InboxToolbar.tsx:83`, `TicketsToolbar.tsx:42`). One search field.
 - Two input skins: default (strong edge, translucent fill) and surface (hairline, card fill, input.tsx:11), plus the board search box with its own hairline and card fill (`SearchField.tsx:38`).
 - `shadow-xs` on the input base (input.tsx:6), stock residue on dark.
-- Placeholder copy: "Search tickets…" (`TicketsToolbar.tsx:46`, `SearchField.tsx:97`), "Search inbox…" (`InboxToolbar.tsx:87`), "Search…" (`components/MultiSelect.tsx:97`, `FilterMultiSelect.tsx:90`) vs "Search by name or purpose" (`VaultSearch.tsx:19`), "Filter channels" (`SlackChannelPicker.tsx:131`). Unslop: "Search", no ellipsis.
+- Placeholder copy: "Search tickets…" (`TicketsToolbar.tsx:46`, `SearchField.tsx:97`), "Search inbox…" (`InboxToolbar.tsx:87`), "Search…" (`components/MultiSelect.tsx:97`, `FilterMultiSelect.tsx:90`) vs "Search by name or purpose" (`VaultSearch.tsx:19`). Unslop: "Search", no ellipsis.
 - ASCII dots in placeholders: "Add a comment (markdown)..." (`modules/detail/components/LinearSection.tsx:163`), "Move to... (now: X)" (`LinearSection.tsx:118`).
 - Trailing period in one prompt placeholder and not its twin: `GroupStartDialog.tsx:104` ends with "." while `StartDialog.tsx:90` does not.
 - Instruction placeholders that carry a key hint: "Press Start to launch" (`StartDialog.tsx:90`, `GroupStartDialog.tsx:104`). The button already says Start; drop it.
@@ -1034,7 +1033,7 @@ Verdict: dense. The Inbox toolbar holds eight controls and the PR filter bar wra
 
 #### Signs
 - Two select heights: 36 default (`modules/dashboard/components/TicketsSection.tsx:81,94`, `modules/settings/components/SettingsSectionSelect.tsx:23`, `modules/orchestrator/components/SelectField.tsx:33`, `CrossSessionInboundSection.tsx:72`) and 32 sm (about 25 sites). One height.
-- MultiSelect is a Button (outline sm) with a 12 chevron (`components/MultiSelect.tsx:61`, `FilterMultiSelect.tsx:64`, `SlackChannelPicker.tsx:111`) beside SelectTriggers with a 16 chevron and a muted placeholder. They read as two control kinds.
+- MultiSelect is a Button (outline sm) with a 12 chevron (`components/MultiSelect.tsx:61`, `FilterMultiSelect.tsx:64`) beside SelectTriggers with a 16 chevron and a muted placeholder. They read as two control kinds.
 - `shadow-xs` and stock `dark:bg-input/30` on the trigger (select.tsx:52).
 - Item check indicator box is 14 but holds a 16 check (select.tsx:131-135; same in dropdown-menu.tsx:100-102).
 - Placeholder-as-value labels: "All sources", "All time", "No grouping", "All authors", "All repositories", "Group by repository" (`route-inbox`, `route-pull-requests`). Fine as values, but "Group by repository" puts the verb in the value while Tickets says "Group by status"; Inbox says "No grouping". One pattern.
@@ -1163,7 +1162,6 @@ Verdict: dense. The header itself is quiet, but at 390 px it repeats the title, 
 - Count "0" on a disconnected source: `ShellContainer.tsx:461-464` sends a count for pull-requests and meetings even when the source is off, so "Pull Requests 0" and "Meetings 0" sit next to a "Connect a source" empty state. Hide the count when the source is off or the count is 0.
 - Count of nothing on Ask: `ask/containers/AskHeaderContainer.tsx:14` shows the conversation turn count ("Ask 0"). Remove it.
 - The same number appears three times: the Tickets header shows "15", the sidebar shows "15" and the toolbar shows "15 rows" (`TicketsToolbar.tsx:66-70`). Inbox does the same with "2", "2" and "2 rows" (`InboxToolbar.tsx:160-164`). Keep the header count and show the toolbar figure only as "N of M" while a filter is active.
-- Two numbers for one source: the Slack header shows `slack.length` (2, `ShellContainer.tsx:462`) and the sidebar Slack badge shows unread (1). Use one meaning for both.
 - Calendar has no count, while every sibling page has one (`route-calendar.dark-1440.png`). This is fine. Note it only so that the fix for the 0 counts matches it.
 - Placeholders end in an ellipsis: "Search inbox…" (`InboxToolbar.tsx:87`), "Search tickets…" (`TicketsToolbar.tsx:46`), "Search…" (`components/MultiSelect.tsx:97`). Change each to "Search".
 - One surface, two token names: `InboxToolbar.tsx:82` paints the toolbar `bg-(surface-column)`, while `TicketsToolbar.tsx:41`, `PrFilterBar.tsx:36` and `GroupByToolbar.tsx:21` use `bg-sidebar`, an alias of the same value (`styles/globals.css:30`). Use one name.
@@ -1382,40 +1380,12 @@ Verdict: good. Only the empty-state shape differs from its siblings.
 | Join | sm | secondary | none | "Join" | agenda row, right | Today's Join is secondary-bordered |
 | Prepare with agent | sm (LoadingButton) | secondary | Spinner when busy | text | agenda row, right | none |
 
-### Slack (route-slack)
-
-Files: `modules/slack/components/SlackList.tsx`, `shared/slack-rows.ts` (repository root `src/`), `components/ListItemRow.tsx`, `components/ListGroup.tsx`
-Captures: `route-slack.dark-1440.png`, `route-slack.dark-390.png`, `route-slack.light-1440.png`, `route-slack.light-390.png`
-
-Verdict: dense. Every row repeats its author in a chip and its group in an accent chip, and every row says "Not classified".
-
-#### Signs
-- A chip that repeats the row title: "From Marco Rossi" (`src/shared/slack-rows.ts:65`), shown under the bold "Marco Rossi" title (`SlackList.tsx:67`). Remove it. The narrow view already drops it (`SlackList.tsx:73`).
-- Accent chips that repeat the group header: "DM" sits inside the "Direct messages" group, and "Mention" sits inside a channel group on a page that shows only mentions and DMs ("No Slack mentions or DMs yet", `SlackList.tsx:50`). Each chip is identical within its group, so it decides nothing. The contract names these chips as accent consumers, so removing them is an OPTION for the contract owner.
-- Multiple accent fills on one screen: the Mention and DM chips, the unread dot and the active sidebar row (`route-slack.light-1440.png`).
-- "Not classified" on every row (`src/shared/slack-rows.ts:44-46`, rendered as `detail` at `SlackList.tsx:69`). It states that a value is missing. Show the line only when a relevance reason exists.
-- The Slack glyph is on every row of a Slack-only page (`SlackList.tsx:66`).
-- The Slack-off empty state puts the whole sentence in `EmptyTitle`, in muted semibold (`SlackList.tsx:39-48`). That is a fourth empty-state shape.
-- Detail placeholder copy: "Pick a message to see it here." (1440 px right pane). Other pages say "Select a …".
-- At 390 px the layout holds: the author chip drops, and the Mention and DM chips plus the age fit.
-
-#### Remove, merge or move
-- Remove: the "From {author}" chip. It repeats the row title.
-- Remove: the "Not classified" detail line when there is no reason.
-- Remove (OPTION, contract change): the DM and Mention chips inside groups that already say Direct messages or #channel.
-- Remove: the source glyph on each row.
-
-#### Buttons
-| Button | Size | Variant | Icon (size) | Label | Position | Inconsistency |
-|-|-|-|-|-|-|-|
-| Open Settings (Slack off) | default (h-9) | default (primary) | none | "Open Settings" | empty state | title-only empty state, unlike its siblings |
-
 ### Cross-cutting
 
-- Four empty-state shapes for one job: `ConnectSourceEmpty` (top, muted title over foreground body: PR, Tickets), a centred div with no title (`MeetingsEmpty.tsx:9`, `CalendarOff.tsx:11`), a title-only `Empty` (`SlackList.tsx:39`) and `DetailPlaceholder` (`components/DetailPaneBody.tsx:35`). Use one component with the title in foreground and the body muted.
+- Three empty-state shapes for one job: `ConnectSourceEmpty` (top, muted title over foreground body: PR, Tickets), a centred div with no title (`MeetingsEmpty.tsx:9`, `CalendarOff.tsx:11`) and `DetailPlaceholder` (`components/DetailPaneBody.tsx:35`). Use one component with the title in foreground and the body muted.
 - Unread is signalled twice on every list row: semibold title plus accent dot (`ListItemRow.tsx:56` and `:73`, `InboxRow.tsx:148` and `:179`). Keep the dot, which is on the contract job list.
-- Two selection treatments: `Item` `selected` is a 2 px accent frame (`components/ui/item.tsx:47`, Inbox), and `ListItemRow` is a 1 px accent border (`ListItemRow.tsx:47`, Tickets, PR, Slack, Meetings). Inbox and Tickets also select their first row on load, so an accent frame shows before the user does anything.
-- Source glyph on every row of a single-source page: Slack, Meetings. It decides nothing there. Keep it on Today and Inbox, where sources mix.
+- Two selection treatments: `Item` `selected` is a 2 px accent frame (`components/ui/item.tsx:47`, Inbox), and `ListItemRow` is a 1 px accent border (`ListItemRow.tsx:47`, Tickets, PR, Meetings). Inbox and Tickets also select their first row on load, so an accent frame shows before the user does anything.
+- Source glyph on every row of a single-source page: Meetings. It decides nothing there. Keep it on Today and Inbox, where sources mix.
 - Counts repeated: page header count, toolbar "N rows", sidebar badge and group badge. On disconnected sources the header shows "0". Header count plus a filter-only "N of M" is enough.
 - Toolbars appear on a disconnected source (PR) and stack 2 to 4 rows deep at 390 px (Inbox, PR). Hide them until there is data, and move secondary filters behind one menu on narrow widths.
 - Ellipsis placeholders in every search field ("Search inbox…", "Search tickets…", "Search…").
@@ -1440,7 +1410,7 @@ Verdict: dense. Every row earns its place, but the chrome around the rows (track
 #### Signs
 - Uppercase tracked section labels: HOME, SOURCES, SYSTEM at `AppSidebar.tsx:103`, BOARDS at `SidebarBoards.tsx:52`, DASHBOARDS at `SidebarDashboards.tsx:33`. Sentence case, `font-medium`, no tracking. OPTION: the contract record of 2026-10-17 names `tracking-label` for "uppercase and small labels".
 - Tracked uppercase wordmark: `Wordmark.tsx:7` (`tracking-(tracking-display)`, 0.18em) and `Wordmark.tsx:11` ("DISPATCH"). OPTION: "Dispatch" in sentence case at zero tracking; needs a contract change to the `wordmark` row.
-- Coloured brand icons in navigation: `NavIcon.tsx:53-61` paints the Linear, GitHub, Granola, Calendar and Slack marks in their `src-*` colour (`nav-items.ts:26`, `:44`, `:56`, `:62`, `:69`). Five hues in one column, next to monochrome lucide icons. Render the marks in `text-muted-foreground` like the other icons.
+- Coloured brand icons in navigation: `NavIcon.tsx:53-61` paints the Linear, GitHub, Granola and Calendar marks in their `src-*` colour (`nav-items.ts:26`, `:44`, `:56`, `:62`). Four hues in one column, next to monochrome lucide icons. Render the marks in `text-muted-foreground` like the other icons.
 - `Badge` used as an icon tinter: `NavIcon.tsx:55-58` wraps the icon in a `Badge` with `h-auto border-0 bg-transparent p-0` to reuse `stateColor`. Drop the wrapper when the colour goes.
 - Two active rows on one screen: on Flow, Vault, Archive, Settings and every non-board page the page row and the board row "Local" both carry the accent tint (`route-flow.light-1440.png`, `route-settings.dark-1440.png`). `SidebarBoardRow.tsx:31` sets `isActive={item.selected}` with the same fill as `NavRow.tsx:8`. Mark the selected board with text weight or a check, keep the tint for the current page.
 - Board rows have no icon slot: `SidebarBoardRow.tsx:36` starts the label at the row edge, so "Orchestrated" and "Local" start 24 px left of "Today" and "Vault" (x 16 against x 40 in every 1440 capture). Give board rows the same 16 px icon column, or indent the label.
@@ -1451,7 +1421,7 @@ Verdict: dense. Every row earns its place, but the chrome around the rows (track
 - Status text in a different size than nav rows: `SyncStatus.tsx:37` uses `text-sm font-medium`, nav rows use `text-base` (`NavRow.tsx:8`). One size for the column.
 - New ticket built from overrides: `SidebarFooterActions.tsx:45` overrides `bg`, `shadow`, `font-semibold`, `h-7` and both dark variants of the outline Button. CLAUDE.md rule 12 asks for a `cva` variant (the `surface` variant in `components/ui/button.tsx` already exists).
 - Same count twice: on the ORC board the row "Orchestrated 9" and the sub row "Orchestrator 9" show the same accent badge (`SidebarBoardRow.tsx:40`, `SidebarOrchestratorRow.tsx:74`, `route-board-orc-orchestrator.dark-1440.png`). Show the count on one of them.
-- Three count styles in one column: accent badge (Inbox 2, Slack 1, board rows), neutral badge (Tickets 15, `NavRow.tsx:73` with `neutral`), and plain muted text for running loops (`SidebarBoardRow.tsx:45`). Pick one quiet style; keep the accent only for "needs you".
+- Three count styles in one column: accent badge (Inbox 2, board rows), neutral badge (Tickets 15, `NavRow.tsx:73` with `neutral`), and plain muted text for running loops (`SidebarBoardRow.tsx:45`). Pick one quiet style; keep the accent only for "needs you".
 - Dashboards section repeats the board list: `SidebarDashboards.tsx:42-48` renders the same `SidebarBoardRow` names and attention badges a second time below Boards. Move the dashboard link into the board row (a sub row like Orchestrator) or into the command palette only.
 - Sub row geometry from shadcn defaults: `sidebar.tsx:644` (`mx-3.5`, `px-2.5`, `translate-x-px`). Off the 4 px rhythm; align the sub row to the icon column.
 
@@ -1641,7 +1611,7 @@ Verdict: good. The diagram is the page's one moment and the 390 fallback is a cl
 #### Signs
 - Coloured side stripes: `FlowStage.tsx:193` gives every box a 3 px left border in its source or tray colour, including the five sources that are Off (`:196`, dimmed to 45%). Keep colour on the live edge and the lit node; Off nodes neutral.
 - Coloured count chips, also at 0: tray chips "0" in red and amber (`FlowDiagram.tsx:119`, `route-flow.dark-1440.png`). A zero in alarm colour. Neutral chip at 0.
-- Ten hues on one canvas: six source colours plus four tray colours. Only Slack is Enabled, so only one source path carries news.
+- Nine hues on one canvas: five source colours plus four tray colours.
 - Toolbar floats away from the stage: `FlowToolbar.tsx:35` right-aligns the controls over a stage that is centred and narrower, so "Sync now" sits past the stage's right edge (x 1340 against x 1310).
 - Speed choice as three separate bordered buttons: `FlowToolbar.tsx:20` styles each `ToggleGroupItem` as its own outlined box. One segmented control.
 

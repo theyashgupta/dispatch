@@ -80,7 +80,7 @@ test("a thrown fetch never changes the stored cursors", async () => {
     id: "cur-c",
     kind: "append",
     pollIntervalMs: 3_600_000,
-    fetch: () => Promise.reject(new Error("slack down")),
+    fetch: () => Promise.reject(new Error("source down")),
   });
   startPollers([source]);
   await settle();

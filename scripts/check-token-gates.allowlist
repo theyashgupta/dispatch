@@ -155,10 +155,6 @@ src/web/modules/connections/components/ConnectionCard.tsx	grid-cols-[20px_minmax
 src/web/modules/connections/components/CredentialForm.tsx	flex-[1_1_220px]	flex shorthand
 src/web/modules/connections/components/GranolaCard.tsx	[overflow-wrap:anywhere]	CSS property with no Tailwind utility
 src/web/modules/connections/components/LinearStateMapRows.tsx	grid-cols-[repeat(auto-fill,minmax(min(160px,100%),1fr))]	grid track template
-src/web/modules/connections/components/SlackCard.tsx	[overflow-wrap:anywhere]	CSS property with no Tailwind utility
-src/web/modules/connections/components/SlackCard.tsx	grid-cols-[repeat(auto-fit,minmax(200px,1fr))]	grid track template
-src/web/modules/connections/components/SlackChannelPicker.tsx	[overflow-wrap:anywhere]	CSS property with no Tailwind utility
-src/web/modules/connections/components/SlackChannelPicker.tsx	flex-[1_1_200px]	flex shorthand
 src/web/modules/connections/components/StatusBadge.tsx	[overflow-wrap:anywhere]	CSS property with no Tailwind utility
 src/web/components/GroupProgressBar.tsx	animate-[node-breathe_var(--motion-node-breathe)_ease-in-out_infinite]	keyframe shorthand built from motion tokens
 src/web/modules/dashboard/views/DashboardView.tsx	grid-cols-[minmax(0,1fr)_20rem]	grid track template

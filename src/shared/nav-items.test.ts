@@ -6,6 +6,7 @@ import {
   navGroups,
   sidebarNavItems,
   visibleNavItems,
+  type NavItem,
 } from "./nav-items.js";
 
 test("every route page except settings, boards, board settings, board, dashboard and the command centre has exactly one nav row", () => {
@@ -61,12 +62,12 @@ test("no nav row opens Activity", () => {
   );
 });
 
-test("the Sources group holds Tickets, Pull Requests, Meetings, Calendar and Slack", () => {
+test("the Sources group holds Tickets, Pull Requests, Meetings and Calendar", () => {
   assert.deepEqual(
     NAV_ITEMS.filter((item) => item.group === "Sources").map(
       (item) => item.page,
     ),
-    ["tickets", "pull-requests", "meetings", "calendar", "slack"],
+    ["tickets", "pull-requests", "meetings", "calendar"],
   );
 });
 
@@ -106,19 +107,26 @@ const HIDDEN_PAGES: Page[] = [
   "flow",
 ];
 
-test("the sidebar list holds Inbox, Tickets, Pull requests, Meetings, Slack and Vault only", () => {
-  const sidebar = sidebarNavItems(visibleNavItems(NAV_ITEMS, ["slack"]));
+test("the sidebar list holds Inbox, Tickets, Pull requests, Meetings and Vault only", () => {
+  const sidebar = sidebarNavItems(visibleNavItems(NAV_ITEMS, []));
   assert.deepEqual(
     sidebar.map((item) => item.page),
-    ["inbox", "tickets", "vault", "pull-requests", "meetings", "slack"],
+    ["inbox", "tickets", "vault", "pull-requests", "meetings"],
   );
 });
 
-test("the sidebar list drops Slack while its source is disabled", () => {
-  const sidebar = sidebarNavItems(visibleNavItems(NAV_ITEMS, []));
-  assert.equal(
-    sidebar.some((item) => item.page === "slack"),
-    false,
+test("visibleNavItems drops a row tied to a source while that source is disabled", () => {
+  const rows: NavItem[] = [
+    { page: "pull-requests", label: "PRs", group: "Sources", source: "github" },
+    { page: "vault", label: "Vault", group: "System" },
+  ];
+  assert.deepEqual(
+    visibleNavItems(rows, []).map((item) => item.page),
+    ["vault"],
+  );
+  assert.deepEqual(
+    visibleNavItems(rows, ["github"]).map((item) => item.page),
+    ["pull-requests", "vault"],
   );
 });
 
@@ -128,7 +136,7 @@ test("the sidebar groups Home, Sources and System, with Inbox alone in Home and 
     groups.map((entry) => [entry.group, entry.items.map((item) => item.page)]),
     [
       ["Home", ["inbox"]],
-      ["Sources", ["tickets", "pull-requests", "meetings", "slack"]],
+      ["Sources", ["tickets", "pull-requests", "meetings"]],
       ["System", ["vault"]],
     ],
   );

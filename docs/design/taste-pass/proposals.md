@@ -75,7 +75,6 @@ Tokens, fonts and the radius scale stay. Every proposal that touches a value the
   - B: Dismiss and Promote always visible as ghost buttons, Allow secondary.
 - **P-34 Inbox filters on a phone.** Range, grouping and the Dismissed toggle move into one "Filters" popover at 390, so the first item is not four toolbar rows down. [D3]
 - **P-35 Tickets rows by one rule.** A chip shows only when it can differ between visible rows and does not repeat the group header: identifier, priority dot, Linear state (hidden when grouped by status), the Dispatch column only when it says something Linear does not; Start stays visible, Done and Open in Linear go to hover and the row menu. [D5]
-- **P-36 Slack rows.** The "From author" chip (repeats the title), the "Not classified" line without a reason and the source glyph on every row go. [D10]
 - **P-37 Empty sources stay quiet.** Pull Requests hides its filter bar and the "Select a pull request" hint while GitHub is disconnected; Meetings shows one connect button, not two. [D6, D8]
 
 ## System screens (mockups: `mockups/accounts.html`, `mockups/settings.html`, `mockups/command-centre.html`, `mockups/dashboard.html`)

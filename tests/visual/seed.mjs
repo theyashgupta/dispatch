@@ -619,21 +619,6 @@ function seedRows(dir) {
         category: "review",
       },
     ),
-    item(
-      "slack:C1:1",
-      "slack",
-      "mention",
-      "Ada in #eng: can you check the deploy",
-      35,
-      {
-        channel: "C1",
-        channelName: "eng",
-        author: "Ada",
-        authorId: "U1",
-        ts: "1",
-        conversation: "channel",
-      },
-    ),
   ];
   const db = new DatabaseSync(join(dir, "board.db"));
   const insertCard = db.prepare(
@@ -669,7 +654,6 @@ const config =
         workspaceRoot: join(dir, "workspaces"),
         updateCheck: false,
         onboardingDone: true,
-        sources: { slack: { enabled: true, mode: "token", channels: [] } },
       };
 writeFileSync(
   join(dir, "config.json"),

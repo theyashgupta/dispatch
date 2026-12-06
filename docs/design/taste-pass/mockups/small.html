@@ -12,10 +12,9 @@
   <body>
     <header class="review-bar">
       <a class="home" href="../index.html">Taste pass</a>
-      <h1>Slack, empty sources, Workspaces</h1>
+      <h1>Empty sources, Workspaces</h1>
       <div class="ids">
-        <span class="pid">P-36</span><span class="pid">P-37</span
-        ><span class="pid">P-45</span>
+        <span class="pid">P-37</span><span class="pid">P-45</span>
       </div>
       <span class="spacer"></span>
       <div class="switch" role="group" aria-label="Theme">
@@ -28,94 +27,6 @@
       </div>
     </header>
     <main class="page">
-      <section>
-        <div class="pair-head">
-          <h2>Slack rows</h2>
-          <div class="ids"><span class="pid">P-36</span></div>
-          <p>
-            P-36: the "From author" chip (it repeats the title), the "Not
-            classified" line (shown when no relevance reason is stored) and the
-            source glyph on every row go. The Mention and DM chips stay, because
-            removing them is a contract option, not part of P-36.
-          </p>
-          <p>
-            Note on the before: the audit brief expected an empty Slack in the
-            sandbox, but the capture holds two seeded items, so the before is
-            the real capture. Rows are built from SlackList.tsx and
-            slack-rows.ts with the seeded item "Marco in #webhooks: is the retry
-            cap 3 or 5?" and the Priya Shah DM. The after is the same at 390,
-            except the glyph is gone there too (the narrow list already drops
-            the From chip).
-          </p>
-        </div>
-        <div class="pair">
-          <div class="side">
-            <span class="side-label"
-              ><b>Before</b>, real capture (list pane)</span
-            >
-            <div class="crop slack">
-              <img data-shot="route-slack" data-width="1440" alt="" />
-            </div>
-          </div>
-          <div class="side">
-            <span class="side-label"><b>After</b>, P-36</span>
-            <div class="frame pane w480">
-              <div class="group-head">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="m6 9 6 6 6-6" /></svg
-                ><span>#webhooks</span><span class="spacer"></span
-                ><span class="badge count">1</span>
-              </div>
-              <div class="row">
-                <div class="body">
-                  <span class="title unread">Marco Rossi</span
-                  ><span class="snip"
-                    >Marco in #webhooks: is the retry cap 3 or 5?</span
-                  >
-                </div>
-                <span class="dot"></span>
-                <div class="meta">
-                  <span class="badge accent">Mention</span><span>1h ago</span>
-                </div>
-              </div>
-              <div class="group-head">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="m6 9 6 6 6-6" /></svg
-                ><span>Direct messages</span><span class="spacer"></span
-                ><span class="badge count">1</span>
-              </div>
-              <div class="row">
-                <div class="body">
-                  <span class="title">Priya Shah</span
-                  ><span class="snip"
-                    >Priya: can you look at the 503 spike after lunch.</span
-                  >
-                </div>
-                <div class="meta">
-                  <span class="badge accent">DM</span><span>3h ago</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
       <section>
         <div class="pair-head">
           <h2>Empty sources stay quiet</h2>

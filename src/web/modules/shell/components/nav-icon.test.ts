@@ -33,7 +33,6 @@ test("every Sources row shows the mark of its brand, and no other row has a bran
       ["pull-requests", "github"],
       ["meetings", "meeting"],
       ["calendar", "calendar"],
-      ["slack", "slack"],
     ],
   );
 });

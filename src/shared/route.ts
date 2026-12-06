@@ -11,7 +11,6 @@ export const PAGES = [
   "archive",
   "pull-requests",
   "today",
-  "slack",
   "meetings",
   "calendar",
   "workspaces",

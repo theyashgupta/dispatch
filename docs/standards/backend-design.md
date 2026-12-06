@@ -18,7 +18,7 @@ The backend is already close to correct: the de-facto layering is **routes (vali
 
 2. **All subprocess execution goes through the exec chokepoint.** Every `tmux`/`ttyd`/`git`/`claude` call routes through the single argv-array `exec` adapter (no shell, no string interpolation) — the security chokepoint that prevents shell injection. No layer spawns a subprocess any other way. The one text a shell parses is the claude launch line typed into the ticket's login shell, every token single-quoted by `shellQuote` (`SHELL-01`, see `docs/standards/code-review-rules.md` named exceptions).
 
-3. **Producers form a DAG, they only call store mutations.** The marker watcher, the Linear poller, the Granola round (`services/orchestration/granola-round.ts`, an hourly timer that writes items and its cursor), the Slack round (`services/orchestration/slack-round.ts`, a timer that writes items and its cursor), the saga, and `services/orchestration/hook-events.ts` are "producers": they only ever call store mutations; they never call routes or SSE (grep-verified, every exported handler in `hook-events.ts` ends in a store mutation such as `applyMarker`/`flipBack`/`setClaudeSessionId`/`markHookRouted`/`setOutputChanged`). This makes the data flow a directed acyclic graph and is exactly what makes the system reconcilable on restart. The update-checker (`services/orchestration/update.ts`'s `startUpdateCheckLoop`) is producer-SHAPED, not a producer: it self-reschedules on a timer like the poller, but writes a local cache file rather than calling any store mutation, it sits outside the DAG by design. This is the **producer DAG** rule.
+3. **Producers form a DAG, they only call store mutations.** The marker watcher, the Linear poller, the Granola round (`services/orchestration/granola-round.ts`, an hourly timer that writes items and its cursor), the saga, and `services/orchestration/hook-events.ts` are "producers": they only ever call store mutations; they never call routes or SSE (grep-verified, every exported handler in `hook-events.ts` ends in a store mutation such as `applyMarker`/`flipBack`/`setClaudeSessionId`/`markHookRouted`/`setOutputChanged`). This makes the data flow a directed acyclic graph and is exactly what makes the system reconcilable on restart. The update-checker (`services/orchestration/update.ts`'s `startUpdateCheckLoop`) is producer-SHAPED, not a producer: it self-reschedules on a timer like the poller, but writes a local cache file rather than calling any store mutation, it sits outside the DAG by design. This is the **producer DAG** rule.
 
 4. **Imports are unidirectional; routes are transport-only.** Import direction is `shared → (store, adapters) → services → routes`, wired by `bootstrap`. Routes validate → delegate → respond, and fire-and-forget anything slower than ~50ms (cold ttyd start, the saga), carrying state to the client over SSE. Routes never reach past `services`/`adapters` to call `exec`/`tmux`/`git` themselves. This is the **unidirectional imports** rule. The transport rule and the exec chokepoint are both now lint-enforced at `error` severity (`boundaries/dependencies` and `no-restricted-imports` on `node:child_process`, gating `npm run check`) — see `docs/standards/code-review-rules.md` for the review-time checklist.
 
@@ -110,7 +110,7 @@ On 2026-09-30, ticket 18 moved 18 files: 15 did not obey this direction, and 3 m
 
 ### Test files by layer
 
-This list has 177 server test files. Each path is relative to `src/server/`. The folder of a file sets its layer. The mark "(crosses layers)" shows a test that breaks a rule above. For example, the test runs a real `git` binary, or a domain test runs a subprocess. A follow-up ticket changes these tests.
+This list has 157 server test files. Each path is relative to `src/server/`. The folder of a file sets its layer. The mark "(crosses layers)" shows a test that breaks a rule above. For example, the test runs a real `git` binary, or a domain test runs a subprocess. A follow-up ticket changes these tests.
 
 #### store (13)
 
@@ -155,20 +155,18 @@ This list has 177 server test files. Each path is relative to `src/server/`. The
 - `services/domain/claude-launch.test.ts` (crosses layers)
 - `services/domain/workspace-inventory.test.ts`
 
-#### infra (10)
+#### infra (8)
 
 - `services/infra/attachments.test.ts`
 - `services/infra/config-holder-linear-key.test.ts`
 - `services/infra/config-holder-source-enabled.test.ts`
 - `services/infra/config-holder.test.ts`
 - `services/infra/config-linear-fields.test.ts`
-- `services/infra/kickoff-slack.test.ts`
 - `services/infra/kickoff.test.ts`
-- `services/infra/slack-token.test.ts`
 - `services/infra/ttl-cache.test.ts`
 - `services/infra/vault-clear.test.ts`
 
-#### orchestration (27)
+#### orchestration (26)
 
 - `services/orchestration/archive-delete.test.ts` (crosses layers)
 - `services/orchestration/claude-accounts.test.ts`
@@ -194,11 +192,10 @@ This list has 177 server test files. Each path is relative to `src/server/`. The
 - `services/orchestration/steps.test.ts` (crosses layers)
 - `services/orchestration/terminal.test.ts` (crosses layers)
 - `services/orchestration/ticket-generate.test.ts`
-- `services/orchestration/token-connection-slack.test.ts`
 - `services/orchestration/unwind.test.ts`
 - `services/orchestration/workspaces.test.ts` (crosses layers)
 
-#### route (74)
+#### route (69)
 
 - `routes/accounts-errors-route.test.ts`
 - `routes/accounts-route.test.ts`
@@ -228,7 +225,6 @@ This list has 177 server test files. Each path is relative to `src/server/`. The
 - `routes/cards-sync-route.test.ts`
 - `routes/connection-errors-route.test.ts`
 - `routes/connection-route.test.ts`
-- `routes/connection-slack-route.test.ts`
 - `routes/connection-sources-route.test.ts`
 - `routes/events-errors-route.test.ts`
 - `routes/github-errors-route.test.ts`
@@ -240,7 +236,6 @@ This list has 177 server test files. Each path is relative to `src/server/`. The
 - `routes/images-errors-route.test.ts`
 - `routes/items-errors-route.test.ts`
 - `routes/items-promote-context.test.ts`
-- `routes/items-promote-slack.test.ts`
 - `routes/items-route.test.ts`
 - `routes/items-schemas.test.ts`
 - `routes/linear-errors-route.test.ts`
@@ -261,9 +256,6 @@ This list has 177 server test files. Each path is relative to `src/server/`. The
 - `routes/setup-errors-route.test.ts`
 - `routes/setup-onboarding-route.test.ts`
 - `routes/setup-route.test.ts`
-- `routes/slack-errors-route.test.ts`
-- `routes/slack-route.test.ts`
-- `routes/slack-thread-route.test.ts`
 - `routes/sse-profile.test.ts`
 - `routes/terminal-proxy-errors-route.test.ts`
 - `routes/update-errors-route.test.ts`
@@ -275,17 +267,16 @@ This list has 177 server test files. Each path is relative to `src/server/`. The
 - `routes/workspaces-errors-route.test.ts`
 - `routes/workspaces-route.test.ts`
 
-#### bootstrap (7)
+#### bootstrap (6)
 
 - `bootstrap/config-github.test.ts`
 - `bootstrap/config-onboarding.test.ts`
 - `bootstrap/config-profile.test.ts`
-- `bootstrap/config-slack.test.ts`
 - `bootstrap/config-state-map.test.ts`
 - `bootstrap/config-sync-flag.test.ts`
 - `bootstrap/config.test.ts`
 
-#### sources (24)
+#### sources (13)
 
 - `sources/calendar/calendar-events.test.ts`
 - `sources/calendar/calendar-source.test.ts`
@@ -299,18 +290,7 @@ This list has 177 server test files. Each path is relative to `src/server/`. The
 - `sources/linear/linear-viewer.test.ts`
 - `sources/linear/linear-workflow.test.ts`
 - `sources/registry-github.test.ts`
-- `sources/registry-slack.test.ts`
 - `sources/registry.test.ts`
-- `sources/slack/channel-ref.test.ts`
-- `sources/slack/slack-api.test.ts`
-- `sources/slack/slack-classify.test.ts`
-- `sources/slack/slack-permalink.test.ts`
-- `sources/slack/slack-readonly.test.ts`
-- `sources/slack/slack-source.test.ts`
-- `sources/slack/slack-targets.test.ts`
-- `sources/slack/slack-text.test.ts`
-- `sources/slack/slack-thread-cache.test.ts`
-- `sources/slack/slack-thread.test.ts`
 
 #### test-support (1)
 

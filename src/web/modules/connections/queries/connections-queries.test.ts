@@ -6,13 +6,10 @@ import {
   getLinearOptions,
   getLinearStateMap,
   listCalendars,
-  listSlackChannels,
   previewLinearFilters,
   putCalendarSettings,
-  resolveSlackChannel,
   saveLinearFilters,
   saveLinearStateMap,
-  saveSlackChannels,
 } from "./connections-api.js";
 import {
   checkCalendarAccessMutationOptions,
@@ -22,17 +19,10 @@ import {
   linearPreviewQueryOptions,
   listCalendarsMutationOptions,
   refreshLinearFilters,
-  resolveSlackChannelMutationOptions,
-  putSlackMcpMutationOptions,
-  runSlackMcpMutationOptions,
   saveCalendarSettingsMutationOptions,
   saveLinearFiltersMutationOptions,
   saveLinearStateMapMutationOptions,
-  saveSlackChannelsMutationOptions,
   linearStateMapQueryOptions,
-  savedSlackChannelsQueryOptions,
-  slackChannelsQueryOptions,
-  slackMcpQueryOptions,
 } from "./connections-queries.js";
 import { calendarStatusKeys } from "@/queries/calendar-status-queries";
 import { linearWorkflowKeys } from "@/queries/linear-workflow-queries";
@@ -93,17 +83,6 @@ test("connectionsKeys has the documented shape", () => {
     "options",
     "teams",
   ]);
-  assert.deepEqual(connectionsKeys.savedSlackChannels, [
-    "connections",
-    "slack",
-    "saved-channels",
-  ]);
-  assert.deepEqual(connectionsKeys.slackChannels, [
-    "connections",
-    "slack",
-    "channels",
-  ]);
-  assert.deepEqual(connectionsKeys.slackMcp, ["connections", "slack", "mcp"]);
 });
 
 test("linearFiltersQueryOptions requests the Linear filters", async () => {
@@ -134,33 +113,6 @@ test("linearStateMapQueryOptions keeps the settings key and requests the state m
   reply(200, { stateMap: { todo: "s1" } });
   assert.deepEqual(await newClient().fetchQuery(options), { todo: "s1" });
   assert.equal(calls[0]?.url, "/api/config/linear-state-map");
-});
-
-test("savedSlackChannelsQueryOptions requests the saved Slack channels", async () => {
-  const options = savedSlackChannelsQueryOptions();
-  assert.deepEqual(options.queryKey, [
-    "connections",
-    "slack",
-    "saved-channels",
-  ]);
-  assert.equal(options.staleTime, 0);
-  assert.equal(options.refetchOnReconnect, false);
-  reply(200, { channels: [] });
-  assert.deepEqual(await newClient().fetchQuery(options), []);
-  assert.equal(calls[0]?.url, "/api/sources/slack/channels");
-});
-
-test("slackChannelsQueryOptions requests the Slack channel picker list", async () => {
-  const options = slackChannelsQueryOptions();
-  assert.deepEqual(options.queryKey, ["connections", "slack", "channels"]);
-  assert.equal(options.staleTime, 0);
-  reply(200, { channels: [], truncated: false });
-  assert.deepEqual(await newClient().fetchQuery(options), {
-    ok: true,
-    channels: [],
-    truncated: false,
-  });
-  assert.equal(calls[0]?.url, "/api/slack/channels");
 });
 
 test("getLinearFilters resolves the body on a 200", async () => {
@@ -275,200 +227,6 @@ test("saveLinearFilters throws on any other failure status", async () => {
     saveLinearFilters(filters),
     new Error("saveLinearFilters failed: 500 Internal Server Error"),
   );
-});
-
-const channels = [
-  { id: "C1", name: "general" },
-  { id: "C2", name: "dev" },
-];
-
-const setupFailures = [
-  ["not-a-channel", "not-a-channel"],
-  ["disabled", "disabled"],
-  ["not-connected", "not-connected"],
-  ["rejected", "rejected"],
-  ["no-credential", "rejected"],
-  ["missing-scope", "restricted"],
-  ["anything-else", "unreachable"],
-] as const;
-
-test("listSlackChannels resolves the channels and the truncated flag on a 200", async () => {
-  reply(200, { channels, truncated: true }, "OK");
-  assert.deepEqual(await listSlackChannels(), {
-    ok: true,
-    channels,
-    truncated: true,
-  });
-});
-
-test("listSlackChannels reads a missing truncated flag as false", async () => {
-  reply(200, { channels }, "OK");
-  assert.deepEqual(await listSlackChannels(), {
-    ok: true,
-    channels,
-    truncated: false,
-  });
-});
-
-test("listSlackChannels resolves an empty channel list as ok", async () => {
-  reply(200, { channels: [], truncated: false }, "OK");
-  assert.deepEqual(await listSlackChannels(), {
-    ok: true,
-    channels: [],
-    truncated: false,
-  });
-});
-
-for (const [error, reason] of setupFailures) {
-  test(`listSlackChannels maps the ${error} error to ${reason}`, async () => {
-    reply(400, { error }, "Bad Request");
-    assert.deepEqual(await listSlackChannels(), { ok: false, reason });
-  });
-}
-
-test("listSlackChannels maps a 200 with no channels to unreachable", async () => {
-  reply(200, {}, "OK");
-  assert.deepEqual(await listSlackChannels(), {
-    ok: false,
-    reason: "unreachable",
-  });
-});
-
-test("listSlackChannels maps a 200 with an empty body to unreachable", async () => {
-  reply(200, "", "OK");
-  assert.deepEqual(await listSlackChannels(), {
-    ok: false,
-    reason: "unreachable",
-  });
-});
-
-test("listSlackChannels ignores channels on a failure status", async () => {
-  reply(500, { channels, error: "rejected" }, "Internal Server Error");
-  assert.deepEqual(await listSlackChannels(), {
-    ok: false,
-    reason: "rejected",
-  });
-});
-
-test("listSlackChannels maps a non-JSON failure body to unreachable", async () => {
-  reply(502, "<html>", "Bad Gateway");
-  assert.deepEqual(await listSlackChannels(), {
-    ok: false,
-    reason: "unreachable",
-  });
-});
-
-test("listSlackChannels maps a network failure to unreachable", async () => {
-  globalThis.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
-  assert.deepEqual(await listSlackChannels(), {
-    ok: false,
-    reason: "unreachable",
-  });
-});
-
-test("resolveSlackChannel resolves the id and name on a 200", async () => {
-  reply(200, { id: "C1", name: "general" }, "OK");
-  assert.deepEqual(await resolveSlackChannel("#general"), {
-    ok: true,
-    id: "C1",
-    name: "general",
-  });
-  assert.equal(calls[0]?.url, "/api/slack/channels/resolve");
-  assert.equal(calls[0]?.init?.method, "POST");
-  assert.equal(calls[0]?.init?.body, JSON.stringify({ input: "#general" }));
-});
-
-for (const [error, reason] of setupFailures) {
-  test(`resolveSlackChannel maps the ${error} error to ${reason}`, async () => {
-    reply(400, { error }, "Bad Request");
-    assert.deepEqual(await resolveSlackChannel("x"), { ok: false, reason });
-  });
-}
-
-test("resolveSlackChannel maps a 200 with no name to unreachable", async () => {
-  reply(200, { id: "C1" }, "OK");
-  assert.deepEqual(await resolveSlackChannel("x"), {
-    ok: false,
-    reason: "unreachable",
-  });
-});
-
-test("resolveSlackChannel maps a 200 with no id to unreachable", async () => {
-  reply(200, { name: "general" }, "OK");
-  assert.deepEqual(await resolveSlackChannel("x"), {
-    ok: false,
-    reason: "unreachable",
-  });
-});
-
-test("resolveSlackChannel maps a 200 with an empty body to unreachable", async () => {
-  reply(200, "", "OK");
-  assert.deepEqual(await resolveSlackChannel("x"), {
-    ok: false,
-    reason: "unreachable",
-  });
-});
-
-test("resolveSlackChannel ignores an id and name on a failure status", async () => {
-  reply(404, { id: "C1", name: "general", error: "not-a-channel" }, "x");
-  assert.deepEqual(await resolveSlackChannel("x"), {
-    ok: false,
-    reason: "not-a-channel",
-  });
-});
-
-test("resolveSlackChannel maps a non-JSON failure body to unreachable", async () => {
-  reply(502, "<html>", "Bad Gateway");
-  assert.deepEqual(await resolveSlackChannel("x"), {
-    ok: false,
-    reason: "unreachable",
-  });
-});
-
-test("resolveSlackChannel maps a network failure to unreachable", async () => {
-  globalThis.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
-  assert.deepEqual(await resolveSlackChannel("x"), {
-    ok: false,
-    reason: "unreachable",
-  });
-});
-
-test("saveSlackChannels resolves the saved channels on a 200", async () => {
-  reply(200, { channels }, "OK");
-  assert.deepEqual(await saveSlackChannels(channels), channels);
-  assert.equal(calls[0]?.url, "/api/sources/slack/channels");
-  assert.equal(calls[0]?.init?.method, "PUT");
-  assert.equal(calls[0]?.init?.body, JSON.stringify({ channels }));
-});
-
-test("saveSlackChannels resolves the server's list, not the sent one", async () => {
-  reply(200, { channels: [channels[0]] }, "OK");
-  assert.deepEqual(await saveSlackChannels(channels), [channels[0]]);
-});
-
-for (const [status, statusText] of [
-  [400, "Bad Request"],
-  [500, "Internal Server Error"],
-] as const) {
-  test(`saveSlackChannels resolves null on a ${status}`, async () => {
-    reply(status, { channels }, statusText);
-    assert.equal(await saveSlackChannels(channels), null);
-  });
-}
-
-test("saveSlackChannels resolves null on a 200 with a non-JSON body", async () => {
-  reply(200, "<html>", "OK");
-  assert.equal(await saveSlackChannels(channels), null);
-});
-
-test("saveSlackChannels resolves null on a 200 with an empty body", async () => {
-  reply(200, "", "OK");
-  assert.equal(await saveSlackChannels(channels), null);
-});
-
-test("saveSlackChannels resolves null on a network failure", async () => {
-  globalThis.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
-  assert.equal(await saveSlackChannels(channels), null);
 });
 
 test("connectionsKeys.linearPreview keys on the draft filters", () => {
@@ -588,49 +346,6 @@ test("a refused state map save leaves the cached map alone", async () => {
   ).mutate({ t1: { todo: "s1" } });
   assert.deepEqual(result, { ok: false, error: "Bad map" });
   assert.deepEqual(client.getQueryData(connectionsKeys.linearStateMap), {});
-});
-
-test("a saved channel list is written into the cached saved channels", async () => {
-  const client = newClient();
-  client.setQueryData(connectionsKeys.savedSlackChannels, []);
-  reply(200, { channels: [{ id: "C1", name: "general" }] });
-  await new MutationObserver(
-    client,
-    saveSlackChannelsMutationOptions(client),
-  ).mutate([{ id: "C1", name: "general" }]);
-  assert.deepEqual(client.getQueryData(connectionsKeys.savedSlackChannels), [
-    { id: "C1", name: "general" },
-  ]);
-  assert.equal(
-    calls[0]?.init?.body,
-    JSON.stringify({ channels: [{ id: "C1", name: "general" }] }),
-  );
-});
-
-test("a failed channel save leaves the cached saved channels alone", async () => {
-  const client = newClient();
-  client.setQueryData(connectionsKeys.savedSlackChannels, []);
-  reply(500, {});
-  const result = await new MutationObserver(
-    client,
-    saveSlackChannelsMutationOptions(client),
-  ).mutate([{ id: "C1", name: "general" }]);
-  assert.equal(result, null);
-  assert.deepEqual(client.getQueryData(connectionsKeys.savedSlackChannels), []);
-});
-
-test("the resolve mutation resolves a pasted channel and a typed refusal", async () => {
-  reply(200, { id: "C1", name: "general" });
-  assert.deepEqual(await resolveSlackChannelMutationOptions.mutationFn("C1"), {
-    ok: true,
-    id: "C1",
-    name: "general",
-  });
-  reply(404, { error: "not-a-channel" });
-  assert.deepEqual(await resolveSlackChannelMutationOptions.mutationFn("x"), {
-    ok: false,
-    reason: "not-a-channel",
-  });
 });
 
 test("the list calendars mutation lists this Mac's calendars", async () => {
@@ -798,78 +513,5 @@ test("putCalendarSettings throws on any other failure status", async () => {
   await assert.rejects(
     putCalendarSettings({ enabled: true }),
     new Error("calendar request failed: 400"),
-  );
-});
-
-const slackStatus = {
-  mode: "mcp" as const,
-  enabled: true,
-  running: false,
-  connector: "connected" as const,
-};
-
-test("slackMcpQueryOptions requests the Slack connector status", async () => {
-  const options = slackMcpQueryOptions();
-  assert.deepEqual(options.queryKey, ["connections", "slack", "mcp"]);
-  reply(200, slackStatus);
-  assert.deepEqual(await newClient().fetchQuery(options), slackStatus);
-  assert.equal(calls[0]?.url, "/api/slack/mcp");
-});
-
-test("a Slack mode save caches the answer and marks the Slack connection and channels stale", async () => {
-  const client = newClient();
-  client.setQueryData(connectionsKeys.slackMcp, {
-    ...slackStatus,
-    mode: "token",
-  });
-  client.setQueryData(connectionsKeys.detail("slack"), { connected: true });
-  client.setQueryData(connectionsKeys.slackChannels, { ok: true });
-  reply(200, slackStatus);
-  await new MutationObserver(client, putSlackMcpMutationOptions(client)).mutate(
-    { mode: "mcp" },
-  );
-  assert.equal(calls[0]?.url, "/api/slack/mcp");
-  assert.equal(calls[0]?.init?.method, "PUT");
-  assert.equal(calls[0]?.init?.body, JSON.stringify({ mode: "mcp" }));
-  assert.deepEqual(client.getQueryData(connectionsKeys.slackMcp), slackStatus);
-  assert.equal(
-    client.getQueryState(connectionsKeys.detail("slack"))?.isInvalidated,
-    true,
-  );
-  assert.equal(
-    client.getQueryState(connectionsKeys.slackChannels)?.isInvalidated,
-    true,
-  );
-  assert.equal(calls.length, 1);
-});
-
-test("a failed Slack save marks the status stale and keeps the old status", async () => {
-  const client = newClient();
-  client.setQueryData(connectionsKeys.slackMcp, slackStatus);
-  reply(500, {}, "Internal Server Error");
-  await assert.rejects(
-    new MutationObserver(client, putSlackMcpMutationOptions(client)).mutate({
-      enabled: false,
-    }),
-  );
-  assert.equal(
-    client.getQueryState(connectionsKeys.slackMcp)?.isInvalidated,
-    true,
-  );
-  assert.deepEqual(client.getQueryData(connectionsKeys.slackMcp), slackStatus);
-});
-
-test("Run now re-reads the status after a 409", async () => {
-  const client = newClient();
-  client.setQueryData(connectionsKeys.slackMcp, slackStatus);
-  reply(409, { error: "not-connected" });
-  await new MutationObserver(client, runSlackMcpMutationOptions(client)).mutate(
-    undefined,
-  );
-  assert.equal(calls[0]?.url, "/api/slack/mcp/run");
-  assert.equal(calls[0]?.init?.method, "POST");
-  assert.equal(
-    client.getQueryState(connectionsKeys.slackMcp)?.isInvalidated,
-    true,
   );
 });

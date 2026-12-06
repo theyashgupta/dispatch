@@ -9,7 +9,6 @@ const LOOP_SHELL_VARS = {
   DISPATCH_HOOK_PORT: "4710",
   DISPATCH_HOOK_TOKEN: "live-token",
   DISPATCH_GITHUB_API_URL: "http://127.0.0.1:1/github",
-  DISPATCH_SLACK_API_URL: "http://127.0.0.1:1/slack",
 };
 
 void test("isolateEnv clears the loop shell variables a fake claude inherits and restores them on cleanup", async () => {

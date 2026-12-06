@@ -6,7 +6,7 @@
 
 ## 1. The decision
 
-Dispatch today is one screen: a kanban board that turns a Linear ticket into a Claude Code session. The direction now is a **developer dispatcher**: one local app that collects everything a developer must act on (tickets, pull requests, Slack asks, meetings, calendar), ranks it, and dispatches an agent from any of it. The board stays, as one view among many, reached from a persistent left sidebar.
+Dispatch today is one screen: a kanban board that turns a Linear ticket into a Claude Code session. The direction now is a **developer dispatcher**: one local app that collects everything a developer must act on (tickets, pull requests, meetings, calendar), ranks it, and dispatches an agent from any of it. The board stays, as one view among many, reached from a persistent left sidebar.
 
 This reverses one written decision. `docs/ARCHITECTURE.md`, section "App Shell Zones", records "The written non-goal: no persistent left sidebar" and states that `AppShell.tsx` mounts exactly one chrome container so a sidebar cannot appear without a structural change. That non-goal was correct for a single-board product. It is no longer the product. The first shell ticket below updates that section and `docs/standards/design-contract.md` so the reversal is recorded the same way the original decision was.
 
@@ -52,7 +52,6 @@ WORK
 SOURCES                           (a row appears only when its source is enabled)
   Pull Requests              1
   Tickets                    4
-  Slack                      3
   Meetings
   Calendar
 
@@ -79,12 +78,12 @@ Two additions, both prerequisites for most pages below.
 
 ### 5.1 The `Item` entity
 
-A `Card` is heavy: sessions, worktrees, ports, tokens. Most things a dispatcher shows are not work units yet: a PR asking for review, a Slack mention, a meeting action item, a calendar event. They need a cheap row that can become a card on demand.
+A `Card` is heavy: sessions, worktrees, ports, tokens. Most things a dispatcher shows are not work units yet: a PR asking for review, a meeting action item, a calendar event. They need a cheap row that can become a card on demand.
 
 ```
 Item {
   id: string              // "<source>:<sourceKey>"
-  source: "github" | "slack" | "meeting" | "calendar" | "linear" | "agent"
+  source: "github" | "meeting" | "calendar" | "linear" | "agent"
   type: string            // pr_review | mention | dm | incident | action_item | event | ticket | session_done
   title: string
   snippet: string
@@ -101,7 +100,7 @@ Item {
 Rules copied from fldsmdpr's upsert, restated for Dispatch:
 
 - one upsert per source poll; an existing row keeps `state`, `snoozedUntil` and `cardId`; `meta` is merged, connector keys overwrite, app keys survive;
-- snapshot sources (GitHub, Calendar, Linear) auto-mark missing rows done after a complete, successful fetch; append sources (Slack, Meetings) never do;
+- snapshot sources (GitHub, Calendar, Linear) auto-mark missing rows done after a complete, successful fetch; the append source (Meetings) never does;
 - `POST /api/items/:id/promote` creates a local card from the item (title, description from snippet plus meta, source link) and sets `cardId`. The card's `source` and a `sourceKey` are stamped so the two stay linked;
 - items live in a new `items` table in `board.db`, written only through `BoardStore` so the single-writer rule holds; the SSE `data` frame on `/api/stream` (the `BoardSnapshot`) gains an `items` array with the same redaction discipline as cards, and `GET /api/board` returns the same shape.
 
@@ -139,35 +138,33 @@ Each source page is one list of items filtered by `source`, with a page-specific
 
 **8. Tickets.** The Linear list view: every Linear card on the board and every Linear item, grouped by status, priority, project, cycle or team, with the Linear state chip in Linear's color. Detail: description, comments, Move to, Assign to me, add comment, open in Linear. Actions: start session, promote. Data: existing Linear cards; LOCAL-23 to LOCAL-26 supply the outbound calls and the extra fields. New: `features/tickets/`. Effort S once those land. Depends on LOCAL-23 to LOCAL-26.
 
-**9. Slack.** Mentions, DMs and, later, AI-flagged messages and the user's own unanswered asks. Pills: From X, You sent, Awaiting reply, DM, Mention, Thread. Detail: the message, channel, permalink, thread on demand. Actions: Draft reply with agent, promote to ticket, snooze. A summary card at the top (Today and Week tabs) comes later through a `claude` round. Data: the Slack source. New: `features/slack/`. Effort M for the page; the source is LOCAL-27 to LOCAL-29. Depends on those and 5.1.
+**9. Meetings.** Action items from meetings, grouped by meeting, with the sibling items and a transcript on demand. Actions: promote to ticket, run agent, done. Two feeds: the paste flow (LOCAL-30) and the Granola round (LOCAL-31). New: `features/meetings/`. Effort S once the sources land. Depends on LOCAL-30, LOCAL-31, 5.1.
 
-**11. Meetings.** Action items from meetings, grouped by meeting, with the sibling items and a transcript on demand. Actions: promote to ticket, run agent, done. Two feeds: the paste flow (LOCAL-30) and the Granola round (LOCAL-31). New: `features/meetings/`. Effort S once the sources land. Depends on LOCAL-30, LOCAL-31, 5.1.
-
-**12. Calendar.** The next 48 hours as an agenda with a Join button, meeting-soon highlighting, and a "prepare with agent" action that gathers the tickets and PRs mentioned in the event description. Data: a `calendar` source reading the macOS Calendar through `osascript` (JXA) with a calendar picker, or a secret iCal URL parsed server side. New: `sources/calendar/`, `features/calendar/`. Effort M. Depends on 5.1, LOCAL-34. Reference: analysis 5.2.
+**10. Calendar.** The next 48 hours as an agenda with a Join button, meeting-soon highlighting, and a "prepare with agent" action that gathers the tickets and PRs mentioned in the event description. Data: a `calendar` source reading the macOS Calendar through `osascript` (JXA) with a calendar picker, or a secret iCal URL parsed server side. New: `sources/calendar/`, `features/calendar/`. Effort M. Depends on 5.1, LOCAL-34. Reference: analysis 5.2.
 
 ### System
 
-**13. Flow.** A live diagram of how work reaches the user: sources on the left, the poller in the middle, then triage, then the four urgency trays (or the board columns), with counts on every node and a chip that travels along the edge when a new item lands. Built with one `FlowStage` primitive: a fixed-coordinate stage scaled by `ResizeObserver`, one SVG of cubic edges, HTML nodes, and CSS `offset-path` tokens. No graph library. Also reused for the session flow inside the detail panel (item, agent, worktree, result). Data: the board stream and items. New: `primitives/FlowStage.tsx`, `features/flow/`. Effort M. Depends on 5.1. Reference: analysis 6.5 and screenshot `07-flow.png`.
+**11. Flow.** A live diagram of how work reaches the user: sources on the left, the poller in the middle, then triage, then the four urgency trays (or the board columns), with counts on every node and a chip that travels along the edge when a new item lands. Built with one `FlowStage` primitive: a fixed-coordinate stage scaled by `ResizeObserver`, one SVG of cubic edges, HTML nodes, and CSS `offset-path` tokens. No graph library. Also reused for the session flow inside the detail panel (item, agent, worktree, result). Data: the board stream and items. New: `primitives/FlowStage.tsx`, `features/flow/`. Effort M. Depends on 5.1. Reference: analysis 6.5 and screenshot `07-flow.png`.
 
-**14. Accounts and Usage.** The existing accounts UI as a page: each Claude account with its session and weekly windows, the pacing indicator (LOCAL-14), the active account switch, add and remove, login flow. Data: `GET /api/accounts`, `useClaudeAccounts`, `useClaudeLogin`. Effort S. Depends on the shell ticket.
+**12. Accounts and Usage.** The existing accounts UI as a page: each Claude account with its session and weekly windows, the pacing indicator (LOCAL-14), the active account switch, add and remove, login flow. Data: `GET /api/accounts`, `useClaudeAccounts`, `useClaudeLogin`. Effort S. Depends on the shell ticket.
 
-**15. Playbooks.** Playbooks as a page instead of a modal in Settings: list, editor with preview, generate with Claude, set default, duplicate, delete with confirm. Data: `GET /api/playbooks`, `POST /api/playbooks`, `POST /api/playbooks/generate`. Effort S. Depends on the shell ticket.
+**13. Playbooks.** Playbooks as a page instead of a modal in Settings: list, editor with preview, generate with Claude, set default, duplicate, delete with confirm. Data: `GET /api/playbooks`, `POST /api/playbooks`, `POST /api/playbooks/generate`. Effort S. Depends on the shell ticket.
 
-**16. Workspaces.** Workspace folders and repos: discover, add, remove; per card worktrees with branch, disk usage and age; cleanup due dates; open in editor. Data: `GET /api/workspace-folders`, `GET /api/workspace-folders/discover`, `GET /api/fs/dirs`, card session fields. New: a `GET /api/workspaces` aggregate route. Effort M. Depends on the shell ticket.
+**14. Workspaces.** Workspace folders and repos: discover, add, remove; per card worktrees with branch, disk usage and age; cleanup due dates; open in editor. Data: `GET /api/workspace-folders`, `GET /api/workspace-folders/discover`, `GET /api/fs/dirs`, card session fields. New: a `GET /api/workspaces` aggregate route. Effort M. Depends on the shell ticket.
 
-**17. Vault.** The existing Vault UI (LOCAL-10, LOCAL-12) as a page: keys, purposes, filled state, rotate with previous value, search. Gains one thing: each key shows which source uses it. Data: `GET /api/vault`. Effort S. Depends on the shell ticket.
+**15. Vault.** The existing Vault UI (LOCAL-10, LOCAL-12) as a page: keys, purposes, filled state, rotate with previous value, search. Gains one thing: each key shows which source uses it. Data: `GET /api/vault`. Effort S. Depends on the shell ticket.
 
-**18. Archive.** Archived groups and cards, restore, retention countdown. Data: `GET /api/archive`, `POST /api/archive/:id/restore`. Effort S. Depends on the shell ticket.
+**16. Archive.** Archived groups and cards, restore, retention countdown. Data: `GET /api/archive`, `POST /api/archive/:id/restore`. Effort S. Depends on the shell ticket.
 
-**19. Settings.** Reorganized as a page with a left tab rail: Connections (one connection card per source, LOCAL-32), Board (columns, cleanup delay, archive retention, Claude args), Appearance (density, terminal appearance, sound), Notifications (push, chime, which events), Remote access (tunnel, access code, QR), About you (name, handles, role, brief, used by triage and by "only mine"), Updates, About. Effort M. Depends on the shell ticket and LOCAL-32.
+**17. Settings.** Reorganized as a page with a left tab rail: Connections (one connection card per source, LOCAL-32), Board (columns, cleanup delay, archive retention, Claude args), Appearance (density, terminal appearance, sound), Notifications (push, chime, which events), Remote access (tunnel, access code, QR), About you (name, handles, role, brief, used by triage and by "only mine"), Updates, About. Effort M. Depends on the shell ticket and LOCAL-32.
 
-**20. Setup.** The first-run wizard extended into a source onboarding flow: one step per source reusing the connection cards, a progress bar, Next disabled until the connection validates, Skip this connection, and a small live map that lights up each connected source. Re-runnable from Settings and from the palette. Data: `GET /api/setup`, connection test routes per source. Effort M. Depends on LOCAL-32 and at least two sources. Reference: screenshots `01-onboarding.png`, `02-onboarding-github.png`.
+**18. Setup.** The first-run wizard extended into a source onboarding flow: one step per source reusing the connection cards, a progress bar, Next disabled until the connection validates, Skip this connection, and a small live map that lights up each connected source. Re-runnable from Settings and from the palette. Data: `GET /api/setup`, connection test routes per source. Effort M. Depends on LOCAL-32 and at least two sources. Reference: screenshots `01-onboarding.png`, `02-onboarding-github.png`.
 
 ### Overlays
 
-**21. Command palette.** LOCAL-33 covers it: Cmd+K, commands and card search, arrow keys, Enter. This plan widens the search to items and adds "go to page" commands for every sidebar row.
+**19. Command palette.** LOCAL-33 covers it: Cmd+K, commands and card search, arrow keys, Enter. This plan widens the search to items and adds "go to page" commands for every sidebar row.
 
-**22. Keyboard cheat sheet.** `?` opens a three-column list of every binding, generated from the same table the shortcuts hook reads, so it cannot drift.
+**20. Keyboard cheat sheet.** `?` opens a three-column list of every binding, generated from the same table the shortcuts hook reads, so it cannot drift.
 
 ## 7. UI revamp
 
@@ -182,7 +179,7 @@ Each source page is one list of items filtered by `source`, with a page-specific
 
 Additions to `tokens.css`, ratified in `design-contract.md` first:
 
-- per-source colors `--src-github`, `--src-linear`, `--src-slack`, `--src-meeting`, `--src-calendar`, `--src-agent`, consumed only through one `SOURCE_ACCENT` map in `components/badges/` (extends the NEW-24 single-source rule to sources);
+- per-source colors `--src-github`, `--src-linear`, `--src-meeting`, `--src-calendar`, `--src-agent`, consumed only through one `SOURCE_ACCENT` map in `components/badges/` (extends the NEW-24 single-source rule to sources);
 - `--nav-width`, `--nav-width-collapsed`, `--page-header-height`;
 - a fourth surface for pills and inputs, `--surface-inset`, if the contract agrees a fourth level is needed (fldsmdpr uses four);
 - one new accent job, "active sidebar row", added to the accent role list in `design-contract.md`. The contract reserves the accent for a fixed list of jobs, so the addition is ratified there before any component uses it.
@@ -203,7 +200,7 @@ One `actions.ts` module in `lib/` with every item and card action (done, snooze,
 
 ## 8. Execution groups
 
-Thirty-one tickets (LOCAL-23 to LOCAL-53) in eight Dispatch groups. One group is one Dispatch group card, one shared session, one roadmap loop, one version and one squash PR. Tickets inside a group are listed in implementation order; a later ticket may depend on an earlier one. Ticket titles still carry the milestone labels from the first draft of this plan (v3.7 to v4.1); the groups below are the authoritative sequence.
+Twenty-six tickets (LOCAL-23 to LOCAL-53) in seven Dispatch groups. One group is one Dispatch group card, one shared session, one roadmap loop, one version and one squash PR. Tickets inside a group are listed in implementation order; a later ticket may depend on an earlier one. Ticket titles still carry the milestone labels from the first draft of this plan (v3.7 to v4.1); the groups below are the authoritative sequence.
 
 | Group                    | Version | Tickets in order                                 | Depends on                             |
 | ------------------------ | ------- | ------------------------------------------------ | -------------------------------------- |
@@ -212,11 +209,10 @@ Thirty-one tickets (LOCAL-23 to LOCAL-53) in eight Dispatch groups. One group is
 | G3 Linear                | v3.9    | LOCAL-26, LOCAL-24, LOCAL-25, LOCAL-23, LOCAL-42 | G1, G2                                 |
 | G4 Settings and Setup    | v3.10   | LOCAL-32, LOCAL-43, LOCAL-44                     | G1, G3                                 |
 | G5 GitHub, Today         | v4.0    | LOCAL-45, LOCAL-48                               | G2, G4                                 |
-| G6 Slack                 | v4.1    | LOCAL-27, LOCAL-28, LOCAL-29, LOCAL-47           | G2, G4                                 |
 | G7 Meetings and Calendar | v4.2    | LOCAL-30, LOCAL-31, LOCAL-49, LOCAL-50           | G2, G4                                 |
 | G8 Intelligence          | v4.3    | LOCAL-51, LOCAL-52, LOCAL-53                     | G2 (G5 to G7 make Flow and Ask useful) |
 
-G1 to G4 are strictly sequential. G5, G6, G7 and G8 are independent of each other once G4 has merged; they can run one after another or in parallel worktrees, each on its own version.
+G1 to G4 are strictly sequential. G5, G7 and G8 are independent of each other once G4 has merged; they can run one after another or in parallel worktrees, each on its own version.
 
 Per group, the loop is: select the group's tickets in To Do, create the group card with the PRD and Ralph Loop playbook, and in the session run `write-roadmap` over the group (units = the tickets in the order above, with the two grills), `write-prd` per unit, then `roadmap-loop`. The grills are the one human-present step per group; the loop then runs unattended, commits at unit boundaries, never pushes. `/ship` opens the version PR when the loop ends.
 
@@ -237,20 +233,19 @@ Created on the Dispatch board as LOCAL-35 to LOCAL-53, in the order below. Each 
 | 9   | Settings page: tab rail, Connections, Board, Appearance, Notifications, Remote, About you               | 3.9     | M      |
 | 10  | Setup flow: per-source onboarding steps with a live connection map                                      | 3.9     | M      |
 | 11  | GitHub source and Pull Requests page with review actions                                                | 4.0     | L      |
-| 12  | Slack page over the Slack source, with pills, thread and Draft reply                                    | 4.0     | M      |
-| 13  | Today page: P0 picks, agenda, source counts, top of your list                                           | 4.0     | M      |
-| 14  | Meetings page over the paste flow and the Granola round                                                 | 4.1     | S      |
-| 15  | Calendar source and page with Join and prepare-with-agent                                               | 4.1     | M      |
-| 16  | Ask page: chat over the local database through the Claude runner                                        | 4.1     | M      |
-| 17  | Flow page and FlowStage primitive, reused for the session flow in the detail panel                      | 4.1     | M      |
-| 18  | Workspaces page: folders, repos, worktrees, disk usage, cleanup due dates                               | 4.1     | M      |
+| 12  | Today page: P0 picks, agenda, source counts, top of your list                                           | 4.0     | M      |
+| 13  | Meetings page over the paste flow and the Granola round                                                 | 4.1     | S      |
+| 14  | Calendar source and page with Join and prepare-with-agent                                               | 4.1     | M      |
+| 15  | Ask page: chat over the local database through the Claude runner                                        | 4.1     | M      |
+| 16  | Flow page and FlowStage primitive, reused for the session flow in the detail panel                      | 4.1     | M      |
+| 17  | Workspaces page: folders, repos, worktrees, disk usage, cleanup due dates                               | 4.1     | M      |
 
-Together with LOCAL-23 to LOCAL-34 from the analysis, the backlog is 30 tickets in the eight groups of section 8.
+Together with LOCAL-23 to LOCAL-34 from the analysis, the backlog is 26 tickets in the seven groups of section 8.
 
 ## 10. Risks and open decisions
 
 - **Scope of the Item entity.** Keeping Linear on cards while other sources use items means the Inbox page merges two shapes. It is the smallest change that keeps the start saga untouched. Revisit only if the two-shape Inbox proves confusing in use.
-- **Sources need credentials the org may block.** fldsmdpr's whole Slack design exists because its org blocks Slack apps. If that is true here too, the Slack pages wait; the GitHub source uses a personal token and are not blocked the same way.
+- **Sources need credentials the org may block.** An org can block third-party apps. The GitHub source uses a personal token, so such a block does not stop it.
 - **The bundle budget.** Every page is lazy loaded (`React.lazy` at the route switch) so the board's cold start does not pay for pages the user has not opened. The budget script must gain a per-chunk line.
 - **Mobile.** Every new page must pass the same 390 px check the strip does. List pages are naturally narrow; Flow is the exception and gets a "best on desktop" notice below 768 px.
 - **Tests.** Every pure helper (ranking, flattening, routing, upsert rules) ships with a `node:test` file. Pages are smoke tested through the existing panel scripts pattern in `scripts/`.

@@ -187,22 +187,6 @@ for (const [name, call, url, method] of keyCalls) {
     assert.deepEqual(await call(), { ok: false, reason: "failed" });
   });
 
-  test(`${name} keeps a plain lowercase provider error`, async () => {
-    reply(400, { error: "rejected", providerError: "invalid_auth" }, "x");
-    assert.deepEqual(await call(), {
-      ok: false,
-      reason: "rejected",
-      providerError: "invalid_auth",
-    });
-  });
-
-  for (const providerError of ["Invalid Auth!", "INVALID", "", 7, null]) {
-    test(`${name} drops the provider error ${JSON.stringify(providerError)}`, async () => {
-      reply(400, { error: "rejected", providerError }, "Bad Request");
-      assert.deepEqual(await call(), { ok: false, reason: "rejected" });
-    });
-  }
-
   test(`${name} rejects on a network failure`, async () => {
     const failure = new TypeError("Failed to fetch");
     globalThis.fetch = () => Promise.reject(failure);

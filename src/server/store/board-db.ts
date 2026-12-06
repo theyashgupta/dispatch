@@ -664,6 +664,15 @@ function purgeSentryItems(db: DatabaseSync): void {
   db.exec(`DELETE FROM items WHERE source = 'sentry'`);
 }
 
+/**
+ * Delete stored Slack items.
+ *
+ * @remarks The Slack source was removed, so these rows have no reader and would only show in the Inbox Dismissed list.
+ */
+function purgeSlackItems(db: DatabaseSync): void {
+  db.exec(`DELETE FROM items WHERE source = 'slack'`);
+}
+
 function persistedSchemaVersion(db: DatabaseSync): number | null {
   if (!hasTable(db, "meta")) return null;
   const row = db
@@ -947,6 +956,7 @@ export function openBoardDb(): BoardDb {
     migrateToBoards(db, `${BOARD_DB_PATH}.pre-boards`);
     addOrchestratorsColumn(db);
     purgeSentryItems(db);
+    purgeSlackItems(db);
   } catch (err) {
     try {
       db.close();

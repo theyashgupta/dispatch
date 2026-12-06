@@ -6,15 +6,9 @@ import type {
   FilterCapabilities,
   FilterOption,
   LinearStateMap,
-  SlackChannel,
-  SlackChannelOption,
-  SlackMcpStatus,
-  SlackMode,
   SourceFilters,
 } from "../../../../shared/types.js";
-import { http, type ApiResult, httpError, payload } from "@/lib/http";
-import type { SlackSetupFailure } from "@/modules/connections/domain/slack-channels";
-import { slackSavePayload } from "@/modules/connections/domain/slack-save-payload";
+import { http, type ApiResult, httpError } from "@/lib/http";
 
 export type LinearOptionDimension = "assignees" | "projects" | "teams";
 
@@ -113,115 +107,6 @@ export async function saveLinearFilters(
     return { ok: false, error: result.error ?? "Couldn't save filters." };
   }
   throw httpError("saveLinearFilters", result);
-}
-
-/**
- * Read the saved Slack channels: GET /api/sources/slack/channels.
- *
- * @remarks
- * Throws on any non-2xx.
- */
-export async function getSavedSlackChannels(): Promise<SlackChannel[]> {
-  const result = await http<{ channels: SlackChannel[] }>(
-    "/api/sources/slack/channels",
-  );
-  if (!result.ok) {
-    throw new Error(`getSavedSlackChannels failed: ${result.status}`);
-  }
-  return result.data.channels;
-}
-
-/**
- * Map a Slack setup route's error kind to the line the picker shows.
- *
- * @remarks
- * A missing token reads as rejected and any unknown or unreadable answer as unreachable, so
- * the picker always has a line to show.
- */
-function slackSetupFailure(error: unknown): SlackSetupFailure {
-  if (
-    error === "not-a-channel" ||
-    error === "disabled" ||
-    error === "not-connected" ||
-    error === "rejected"
-  ) {
-    return error;
-  }
-  if (error === "no-credential") return "rejected";
-  if (error === "missing-scope") return "restricted";
-  return "unreachable";
-}
-
-/** List the Slack channels to pick: GET /api/slack/channels; any refusal answers its reason. */
-export async function listSlackChannels(): Promise<
-  | { ok: true; channels: SlackChannelOption[]; truncated: boolean }
-  | { ok: false; reason: SlackSetupFailure }
-> {
-  try {
-    const result = await http<unknown>("/api/slack/channels");
-    const body = (payload(result) ?? {}) as {
-      channels?: SlackChannelOption[];
-      truncated?: boolean;
-      error?: unknown;
-    };
-    if (!result.ok || !body.channels) {
-      return { ok: false, reason: slackSetupFailure(body.error) };
-    }
-    return {
-      ok: true,
-      channels: body.channels,
-      truncated: body.truncated === true,
-    };
-  } catch {
-    return { ok: false, reason: "unreachable" };
-  }
-}
-
-/** Resolve a pasted channel link or id: POST /api/slack/channels/resolve; any refusal answers its reason. */
-export async function resolveSlackChannel(
-  input: string,
-): Promise<
-  | { ok: true; id: string; name: string }
-  | { ok: false; reason: SlackSetupFailure }
-> {
-  try {
-    const result = await http<unknown>("/api/slack/channels/resolve", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ input }),
-    });
-    const body = (payload(result) ?? {}) as {
-      id?: string;
-      name?: string;
-      error?: unknown;
-    };
-    if (result.ok && body.id && body.name) {
-      return { ok: true, id: body.id, name: body.name };
-    }
-    return { ok: false, reason: slackSetupFailure(body.error) };
-  } catch {
-    return { ok: false, reason: "unreachable" };
-  }
-}
-
-/** Save the picked Slack channels: PUT /api/sources/slack/channels; null when the save failed. */
-export async function saveSlackChannels(
-  channels: SlackChannel[],
-): Promise<SlackChannel[] | null> {
-  try {
-    const result = await http<{ channels: SlackChannel[] }>(
-      "/api/sources/slack/channels",
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(slackSavePayload(channels)),
-      },
-    );
-    if (!result.ok) return null;
-    return result.data.channels;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -329,36 +214,4 @@ export async function checkCalendarAccess(): Promise<
     await http("/api/calendar/access/check", { method: "POST" }),
     (body) => body as CalendarStatus,
   );
-}
-
-/** Read the Slack connector status: GET /api/slack/mcp. */
-export async function getSlackMcp(): Promise<SlackMcpStatus> {
-  const result = await http<SlackMcpStatus>("/api/slack/mcp");
-  if (!result.ok) throw httpError("getSlackMcp", result);
-  return result.data;
-}
-
-/** Save the Slack mode or the Poll Slack switch: PUT /api/slack/mcp; answers the status after the change. */
-export async function putSlackMcp(patch: {
-  mode?: SlackMode;
-  enabled?: boolean;
-}): Promise<SlackMcpStatus> {
-  const result = await http<SlackMcpStatus>("/api/slack/mcp", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(patch),
-  });
-  if (!result.ok) throw httpError("putSlackMcp", result);
-  return result.data;
-}
-
-/**
- * Run a Slack round now: POST /api/slack/mcp/run.
- *
- * @remarks
- * A 409 (running, disabled or not connected) needs no message of its own, because the status
- * read that follows shows the round running, the card off or the connector state.
- */
-export async function runSlackMcp(): Promise<void> {
-  await http("/api/slack/mcp/run", { method: "POST" });
 }

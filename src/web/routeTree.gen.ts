@@ -37,7 +37,6 @@ const PlaybooksChar123IdChar125LazyRouteImport =
   createFileRoute('/playbooks/{-$id}')()
 const SettingsChar123IdChar125LazyRouteImport =
   createFileRoute('/settings/{-$id}')()
-const SlackChar123IdChar125LazyRouteImport = createFileRoute('/slack/{-$id}')()
 const TicketsChar123IdChar125LazyRouteImport =
   createFileRoute('/tickets/{-$id}')()
 const TodayChar123IdChar125LazyRouteImport = createFileRoute('/today/{-$id}')()
@@ -139,14 +138,6 @@ const SettingsChar123IdChar125LazyRoute =
   } as any).lazy(() =>
     import('./routes/settings.{-$id}.lazy').then((d) => d.Route),
   )
-const SlackChar123IdChar125LazyRoute =
-  SlackChar123IdChar125LazyRouteImport.update({
-    id: '/slack/{-$id}',
-    path: '/slack/{-$id}',
-    getParentRoute: () => rootRouteImport,
-  } as any).lazy(() =>
-    import('./routes/slack.{-$id}.lazy').then((d) => d.Route),
-  )
 const TicketsChar123IdChar125LazyRoute =
   TicketsChar123IdChar125LazyRouteImport.update({
     id: '/tickets/{-$id}',
@@ -234,7 +225,6 @@ export interface FileRoutesByFullPath {
   '/meetings/{-$id}': typeof MeetingsChar123IdChar125LazyRoute
   '/playbooks/{-$id}': typeof PlaybooksChar123IdChar125LazyRoute
   '/settings/{-$id}': typeof SettingsChar123IdChar125LazyRoute
-  '/slack/{-$id}': typeof SlackChar123IdChar125LazyRoute
   '/tickets/{-$id}': typeof TicketsChar123IdChar125LazyRoute
   '/today/{-$id}': typeof TodayChar123IdChar125LazyRoute
   '/vault/{-$id}': typeof VaultChar123IdChar125LazyRoute
@@ -260,7 +250,6 @@ export interface FileRoutesByTo {
   '/meetings/{-$id}': typeof MeetingsChar123IdChar125LazyRoute
   '/playbooks/{-$id}': typeof PlaybooksChar123IdChar125LazyRoute
   '/settings/{-$id}': typeof SettingsChar123IdChar125LazyRoute
-  '/slack/{-$id}': typeof SlackChar123IdChar125LazyRoute
   '/tickets/{-$id}': typeof TicketsChar123IdChar125LazyRoute
   '/today/{-$id}': typeof TodayChar123IdChar125LazyRoute
   '/vault/{-$id}': typeof VaultChar123IdChar125LazyRoute
@@ -287,7 +276,6 @@ export interface FileRoutesById {
   '/meetings/{-$id}': typeof MeetingsChar123IdChar125LazyRoute
   '/playbooks/{-$id}': typeof PlaybooksChar123IdChar125LazyRoute
   '/settings/{-$id}': typeof SettingsChar123IdChar125LazyRoute
-  '/slack/{-$id}': typeof SlackChar123IdChar125LazyRoute
   '/tickets/{-$id}': typeof TicketsChar123IdChar125LazyRoute
   '/today/{-$id}': typeof TodayChar123IdChar125LazyRoute
   '/vault/{-$id}': typeof VaultChar123IdChar125LazyRoute
@@ -315,7 +303,6 @@ export interface FileRouteTypes {
     | '/meetings/{-$id}'
     | '/playbooks/{-$id}'
     | '/settings/{-$id}'
-    | '/slack/{-$id}'
     | '/tickets/{-$id}'
     | '/today/{-$id}'
     | '/vault/{-$id}'
@@ -341,7 +328,6 @@ export interface FileRouteTypes {
     | '/meetings/{-$id}'
     | '/playbooks/{-$id}'
     | '/settings/{-$id}'
-    | '/slack/{-$id}'
     | '/tickets/{-$id}'
     | '/today/{-$id}'
     | '/vault/{-$id}'
@@ -367,7 +353,6 @@ export interface FileRouteTypes {
     | '/meetings/{-$id}'
     | '/playbooks/{-$id}'
     | '/settings/{-$id}'
-    | '/slack/{-$id}'
     | '/tickets/{-$id}'
     | '/today/{-$id}'
     | '/vault/{-$id}'
@@ -394,7 +379,6 @@ export interface RootRouteChildren {
   MeetingsChar123IdChar125LazyRoute: typeof MeetingsChar123IdChar125LazyRoute
   PlaybooksChar123IdChar125LazyRoute: typeof PlaybooksChar123IdChar125LazyRoute
   SettingsChar123IdChar125LazyRoute: typeof SettingsChar123IdChar125LazyRoute
-  SlackChar123IdChar125LazyRoute: typeof SlackChar123IdChar125LazyRoute
   TicketsChar123IdChar125LazyRoute: typeof TicketsChar123IdChar125LazyRoute
   TodayChar123IdChar125LazyRoute: typeof TodayChar123IdChar125LazyRoute
   VaultChar123IdChar125LazyRoute: typeof VaultChar123IdChar125LazyRoute
@@ -507,13 +491,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsChar123IdChar125LazyRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/slack/{-$id}': {
-      id: '/slack/{-$id}'
-      path: '/slack/{-$id}'
-      fullPath: '/slack/{-$id}'
-      preLoaderRoute: typeof SlackChar123IdChar125LazyRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/tickets/{-$id}': {
       id: '/tickets/{-$id}'
       path: '/tickets/{-$id}'
@@ -594,7 +571,6 @@ const rootRouteChildren: RootRouteChildren = {
   MeetingsChar123IdChar125LazyRoute: MeetingsChar123IdChar125LazyRoute,
   PlaybooksChar123IdChar125LazyRoute: PlaybooksChar123IdChar125LazyRoute,
   SettingsChar123IdChar125LazyRoute: SettingsChar123IdChar125LazyRoute,
-  SlackChar123IdChar125LazyRoute: SlackChar123IdChar125LazyRoute,
   TicketsChar123IdChar125LazyRoute: TicketsChar123IdChar125LazyRoute,
   TodayChar123IdChar125LazyRoute: TodayChar123IdChar125LazyRoute,
   VaultChar123IdChar125LazyRoute: VaultChar123IdChar125LazyRoute,

@@ -14,7 +14,6 @@ Verdict: dense. The header itself is quiet, but at 390 px it repeats the title, 
 - Count "0" on a disconnected source: `ShellContainer.tsx:461-464` sends a count for pull-requests and meetings even when the source is off, so "Pull Requests 0" and "Meetings 0" sit next to a "Connect a source" empty state. Hide the count when the source is off or the count is 0.
 - Count of nothing on Ask: `ask/containers/AskHeaderContainer.tsx:14` shows the conversation turn count ("Ask 0"). Remove it.
 - The same number appears three times: the Tickets header shows "15", the sidebar shows "15" and the toolbar shows "15 rows" (`TicketsToolbar.tsx:66-70`). Inbox does the same with "2", "2" and "2 rows" (`InboxToolbar.tsx:160-164`). Keep the header count and show the toolbar figure only as "N of M" while a filter is active.
-- Two numbers for one source: the Slack header shows `slack.length` (2, `ShellContainer.tsx:462`) and the sidebar Slack badge shows unread (1). Use one meaning for both.
 - Calendar has no count, while every sibling page has one (`route-calendar.dark-1440.png`). This is fine. Note it only so that the fix for the 0 counts matches it.
 - Placeholders end in an ellipsis: "Search inbox…" (`InboxToolbar.tsx:87`), "Search tickets…" (`TicketsToolbar.tsx:46`), "Search…" (`components/MultiSelect.tsx:97`). Change each to "Search".
 - One surface, two token names: `InboxToolbar.tsx:82` paints the toolbar `bg-(surface-column)`, while `TicketsToolbar.tsx:41`, `PrFilterBar.tsx:36` and `GroupByToolbar.tsx:21` use `bg-sidebar`, an alias of the same value (`styles/globals.css:30`). Use one name.
@@ -233,40 +232,12 @@ Verdict: good. Only the empty-state shape differs from its siblings.
 | Join | sm | secondary | none | "Join" | agenda row, right | Today's Join is secondary-bordered |
 | Prepare with agent | sm (LoadingButton) | secondary | Spinner when busy | text | agenda row, right | none |
 
-## Slack (route-slack)
-
-Files: `modules/slack/components/SlackList.tsx`, `shared/slack-rows.ts` (repository root `src/`), `components/ListItemRow.tsx`, `components/ListGroup.tsx`
-Captures: `route-slack.dark-1440.png`, `route-slack.dark-390.png`, `route-slack.light-1440.png`, `route-slack.light-390.png`
-
-Verdict: dense. Every row repeats its author in a chip and its group in an accent chip, and every row says "Not classified".
-
-### Signs
-- A chip that repeats the row title: "From Marco Rossi" (`src/shared/slack-rows.ts:65`), shown under the bold "Marco Rossi" title (`SlackList.tsx:67`). Remove it. The narrow view already drops it (`SlackList.tsx:73`).
-- Accent chips that repeat the group header: "DM" sits inside the "Direct messages" group, and "Mention" sits inside a channel group on a page that shows only mentions and DMs ("No Slack mentions or DMs yet", `SlackList.tsx:50`). Each chip is identical within its group, so it decides nothing. The contract names these chips as accent consumers, so removing them is an OPTION for the contract owner.
-- Multiple accent fills on one screen: the Mention and DM chips, the unread dot and the active sidebar row (`route-slack.light-1440.png`).
-- "Not classified" on every row (`src/shared/slack-rows.ts:44-46`, rendered as `detail` at `SlackList.tsx:69`). It states that a value is missing. Show the line only when a relevance reason exists.
-- The Slack glyph is on every row of a Slack-only page (`SlackList.tsx:66`).
-- The Slack-off empty state puts the whole sentence in `EmptyTitle`, in muted semibold (`SlackList.tsx:39-48`). That is a fourth empty-state shape.
-- Detail placeholder copy: "Pick a message to see it here." (1440 px right pane). Other pages say "Select a …".
-- At 390 px the layout holds: the author chip drops, and the Mention and DM chips plus the age fit.
-
-### Remove, merge or move
-- Remove: the "From {author}" chip. It repeats the row title.
-- Remove: the "Not classified" detail line when there is no reason.
-- Remove (OPTION, contract change): the DM and Mention chips inside groups that already say Direct messages or #channel.
-- Remove: the source glyph on each row.
-
-### Buttons
-| Button | Size | Variant | Icon (size) | Label | Position | Inconsistency |
-|-|-|-|-|-|-|-|
-| Open Settings (Slack off) | default (h-9) | default (primary) | none | "Open Settings" | empty state | title-only empty state, unlike its siblings |
-
 ## Cross-cutting
 
-- Four empty-state shapes for one job: `ConnectSourceEmpty` (top, muted title over foreground body: PR, Tickets), a centred div with no title (`MeetingsEmpty.tsx:9`, `CalendarOff.tsx:11`), a title-only `Empty` (`SlackList.tsx:39`) and `DetailPlaceholder` (`components/DetailPaneBody.tsx:35`). Use one component with the title in foreground and the body muted.
+- Three empty-state shapes for one job: `ConnectSourceEmpty` (top, muted title over foreground body: PR, Tickets), a centred div with no title (`MeetingsEmpty.tsx:9`, `CalendarOff.tsx:11`) and `DetailPlaceholder` (`components/DetailPaneBody.tsx:35`). Use one component with the title in foreground and the body muted.
 - Unread is signalled twice on every list row: semibold title plus accent dot (`ListItemRow.tsx:56` and `:73`, `InboxRow.tsx:148` and `:179`). Keep the dot, which is on the contract job list.
-- Two selection treatments: `Item` `selected` is a 2 px accent frame (`components/ui/item.tsx:47`, Inbox), and `ListItemRow` is a 1 px accent border (`ListItemRow.tsx:47`, Tickets, PR, Slack, Meetings). Inbox and Tickets also select their first row on load, so an accent frame shows before the user does anything.
-- Source glyph on every row of a single-source page: Slack, Meetings. It decides nothing there. Keep it on Today and Inbox, where sources mix.
+- Two selection treatments: `Item` `selected` is a 2 px accent frame (`components/ui/item.tsx:47`, Inbox), and `ListItemRow` is a 1 px accent border (`ListItemRow.tsx:47`, Tickets, PR, Meetings). Inbox and Tickets also select their first row on load, so an accent frame shows before the user does anything.
+- Source glyph on every row of a single-source page: Meetings. It decides nothing there. Keep it on Today and Inbox, where sources mix.
 - Counts repeated: page header count, toolbar "N rows", sidebar badge and group badge. On disconnected sources the header shows "0". Header count plus a filter-only "N of M" is enough.
 - Toolbars appear on a disconnected source (PR) and stack 2 to 4 rows deep at 390 px (Inbox, PR). Hide them until there is data, and move secondary filters behind one menu on narrow widths.
 - Ellipsis placeholders in every search field ("Search inbox…", "Search tickets…", "Search…").

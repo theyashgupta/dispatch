@@ -57,7 +57,7 @@ test("pollSource throws server unreachable on a network failure", async () => {
 
 test("the poll mutation runs pollSource", async () => {
   reply(202, {});
-  await pollSourceMutationOptions.mutationFn("slack");
-  assert.equal(calls[0]?.url, "/api/sources/slack/poll");
+  await pollSourceMutationOptions.mutationFn("linear");
+  assert.equal(calls[0]?.url, "/api/sources/linear/poll");
   assert.equal(calls[0]?.init?.method, "POST");
 });

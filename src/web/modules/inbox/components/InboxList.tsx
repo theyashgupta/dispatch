@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type {
   InboxActionId,
   InboxAction,
@@ -18,11 +17,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
-import {
-  InboxRow,
-  type InboxMenuKind,
-  type SlackThreadSlotArgs,
-} from "./InboxRow";
+import { InboxRow, type InboxMenuKind } from "./InboxRow";
 import { CAROUSEL_QUERY } from "../../../../shared/media-queries.js";
 import type {
   InboxGroup,
@@ -53,7 +48,6 @@ interface InboxListProps {
   onPickSnooze: (row: InboxRowModel, preset: SnoozePreset) => void;
   onClearFilters: () => void;
   onOpenSettings: () => void;
-  renderSlackThread?: (args: SlackThreadSlotArgs) => ReactNode;
 }
 
 export function InboxList({
@@ -75,7 +69,6 @@ export function InboxList({
   onPickSnooze,
   onClearFilters,
   onOpenSettings,
-  renderSlackThread,
 }: InboxListProps) {
   const iconOnly = useMediaQuery(CAROUSEL_QUERY);
   const renderRow = (row: InboxRowModel) => (
@@ -97,7 +90,6 @@ export function InboxList({
       onAction={onAction}
       onPickAction={onPickAction}
       onPickSnooze={onPickSnooze}
-      renderSlackThread={renderSlackThread}
     />
   );
 

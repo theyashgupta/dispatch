@@ -8,7 +8,6 @@ import type { StartRequest } from "../../shared/start-request.js";
 import { isWebUrl } from "../../shared/web-url.js";
 import { moveCard, setCardInboxDismissed } from "./cards-api.js";
 import { promoteItem, setItemState, snoozeItem } from "./item-actions-api.js";
-import { getSlackThread } from "./slack-thread-api.js";
 import { pollSource } from "./source-poll-api.js";
 
 /** Build the item action API with `promoteItem` bound to a board. */
@@ -20,7 +19,6 @@ export function actionApi(board: BoardKey): ActionApi {
     moveCard,
     setCardInboxDismissed,
     pollSource,
-    getSlackThread,
   };
 }
 
