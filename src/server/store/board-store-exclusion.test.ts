@@ -77,7 +77,7 @@ void test("the inbox count and the column counts of the snapshot ignore the hidd
   );
   assert.equal(store.getCard(hidden.id)?.column, "needs_input");
   const snap = store.snapshot(SBX);
-  assert.equal(inboxWaitingCount(snap.cards, []), 0);
+  assert.equal(inboxWaitingCount(snap.cards), 0);
   assert.equal(snap.cards.filter((c) => c.column === "needs_input").length, 0);
 });
 

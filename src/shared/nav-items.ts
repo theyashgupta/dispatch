@@ -1,4 +1,3 @@
-import type { ItemSourceId } from "./types.js";
 import type { Page } from "./route.js";
 
 export type NavGroup = "Home" | "Sources" | "System";
@@ -7,7 +6,6 @@ export interface NavItem {
   page: Page;
   label: string;
   group: NavGroup;
-  source?: ItemSourceId;
   brand?: string;
 }
 
@@ -71,20 +69,6 @@ export function navGroups(
     group,
     items: items.filter((item) => item.group === group),
   })).filter((entry) => entry.items.length > 0);
-}
-
-/**
- * Return the nav rows the palette lists: a row tied to a source appears only while that source is enabled.
- *
- * @remarks Rows without a source always show. The sidebar takes a subset of this list, see `sidebarNavItems`.
- */
-export function visibleNavItems(
-  items: readonly NavItem[],
-  enabledSources: readonly string[],
-): NavItem[] {
-  return items.filter(
-    (item) => item.source === undefined || enabledSources.includes(item.source),
-  );
 }
 
 const PALETTE_ONLY_PAGES: ReadonlySet<Page> = new Set<Page>([

@@ -5,8 +5,6 @@ import {
   NAV_ITEMS,
   navGroups,
   sidebarNavItems,
-  visibleNavItems,
-  type NavItem,
 } from "./nav-items.js";
 
 test("every route page except settings, boards, board settings, board, dashboard and the command centre has exactly one nav row", () => {
@@ -108,25 +106,10 @@ const HIDDEN_PAGES: Page[] = [
 ];
 
 test("the sidebar list holds Inbox, Tickets, Pull requests, Meetings and Vault only", () => {
-  const sidebar = sidebarNavItems(visibleNavItems(NAV_ITEMS, []));
+  const sidebar = sidebarNavItems(NAV_ITEMS);
   assert.deepEqual(
     sidebar.map((item) => item.page),
     ["inbox", "tickets", "vault", "pull-requests", "meetings"],
-  );
-});
-
-test("visibleNavItems drops a row tied to a source while that source is disabled", () => {
-  const rows: NavItem[] = [
-    { page: "pull-requests", label: "PRs", group: "Sources", source: "github" },
-    { page: "vault", label: "Vault", group: "System" },
-  ];
-  assert.deepEqual(
-    visibleNavItems(rows, []).map((item) => item.page),
-    ["vault"],
-  );
-  assert.deepEqual(
-    visibleNavItems(rows, ["github"]).map((item) => item.page),
-    ["pull-requests", "vault"],
   );
 });
 
@@ -143,10 +126,8 @@ test("the sidebar groups Home, Sources and System, with Inbox alone in Home and 
 });
 
 test("the palette list keeps a row for each of the eight pages the sidebar hides", () => {
-  const palette = visibleNavItems(NAV_ITEMS, []).map((item) => item.page);
-  const sidebar = sidebarNavItems(visibleNavItems(NAV_ITEMS, [])).map(
-    (item) => item.page,
-  );
+  const palette = NAV_ITEMS.map((item) => item.page);
+  const sidebar = sidebarNavItems(NAV_ITEMS).map((item) => item.page);
   for (const page of HIDDEN_PAGES) {
     assert.ok(palette.includes(page), page);
     assert.equal(sidebar.includes(page), false, page);

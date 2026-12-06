@@ -4747,11 +4747,9 @@ sidebar row" accent job. The tint does not slide between rows. Rows are 32px tal
 through the outline of the primitive only, and expose `aria-current="page"`. Groups with no rows are omitted.
 Sources holds one row, Meetings, and stays present because the paste flow needs no connection.
 
-**A nav row tied to a source shows only while that source is enabled.** `NavItem` has an optional
-`source`; `visibleNavItems(NAV_ITEMS, board.enabledSources)` in `src/shared/nav-items.ts` drops a row whose
-source is not enabled and keeps every row without one. `AppSidebar` derives its groups from that
-list, and `ShellContainer.tsx` passes the same list to `buildCommands`, so the palette's "Go to" command
-follows the same rule. No row carries a source today, so every row is always present.
+**Every nav row is always present.** No row is tied to a source. `AppSidebar` derives its groups
+from `NAV_ITEMS` in `src/shared/nav-items.ts`, and `ShellContainer.tsx` passes the same list to
+`buildCommands`, so the palette's "Go to" command lists the same pages.
 
 **The footer status truncation chain moved with the status.** The sync status is the sidebar's only
 elastic text and the one piece that can be arbitrarily long (the server-supplied `syncWarning` has

@@ -33,6 +33,7 @@ const ROUTE_ALLOWED_EXTRA: Record<
   string,
   { ticket: string; requests: string[] }
 > = {};
+const REMOVED_SOURCE_REQUEST = /^GET \/api\/(sources\/)?(slack|sentry)(\/|$)/;
 const SHADCN_RESTYLE =
   "LOCAL-74 to LOCAL-77: shadcn restyle (custom selects, buttons, inputs, badges)";
 const PIXEL_ATTRIBUTION: Record<string, string> = {
@@ -48,6 +49,8 @@ const PIXEL_ATTRIBUTION: Record<string, string> = {
     "LOCAL-75: search width and column header; LOCAL-91: Add orchestrator button",
   "/accounts": "LOCAL-94 and LOCAL-80: account chain",
   "/playbooks": 'LOCAL-91: seeded "Board Orchestrator" playbook',
+  "/settings":
+    "LOCAL-246 and LOCAL-247: Sentry and Slack connection cards removed",
 };
 const UNLISTED_PIXEL_LIMIT = 32;
 const STREAMS = new Set(["/api/stream"]);
@@ -360,7 +363,11 @@ async function comparePixels(
   );
 }
 
-/** Return the requests only the new build made outside the global and per-route allowed lists, and the requests only the old build made. */
+/**
+ * Return the requests only the new build made outside the global and per-route allowed lists, and the requests only the old build made.
+ *
+ * @remarks A missing request to a removed source's API is expected, so it does not count.
+ */
 function diffRequests(
   route: string,
   oldRequests: string[],
@@ -373,7 +380,9 @@ function diffRequests(
         !ALLOWED_EXTRA.has(r) &&
         !ROUTE_ALLOWED_EXTRA[route]?.requests.includes(r),
     ),
-    missing: oldRequests.filter((r) => !newRequests.includes(r)),
+    missing: oldRequests.filter(
+      (r) => !newRequests.includes(r) && !REMOVED_SOURCE_REQUEST.test(r),
+    ),
   };
 }
 
@@ -617,6 +626,18 @@ void test("scenario-LOCAL-93-parity: the comparison flags a changed pixel and a 
       ["GET /api/board", "GET /api/boards/counts", "GET /api/novel"],
     ),
     { extra: ["GET /api/novel"], missing: ["GET /api/ask"] },
+  );
+  assert.deepEqual(
+    diffRequests(
+      "/settings",
+      [
+        "GET /api/sources/slack/connection",
+        "GET /api/slack/channels",
+        "GET /api/sources/slackware/connection",
+      ],
+      [],
+    ),
+    { extra: [], missing: ["GET /api/sources/slackware/connection"] },
   );
   assert.equal(judgeRoute("/vault", 32, [], []).verdict, "pass");
   assert.equal(judgeRoute("/vault", 33, [], []).verdict, "FAIL");

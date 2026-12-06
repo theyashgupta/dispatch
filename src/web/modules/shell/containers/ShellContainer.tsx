@@ -74,11 +74,7 @@ import { boardPageTitle } from "@/modules/shell/domain/board-title";
 import { BOARDS_GROUP, buildCommands } from "@/modules/shell/domain/commands";
 import { runningLoopKey } from "@/modules/shell/domain/running-loop-key";
 import { sidebarOrchestrator } from "@/modules/shell/domain/sidebar-orchestrator";
-import {
-  NAV_ITEMS,
-  sidebarNavItems,
-  visibleNavItems,
-} from "../../../../shared/nav-items.js";
+import { NAV_ITEMS, sidebarNavItems } from "../../../../shared/nav-items.js";
 import { sidebarOpen } from "@/modules/shell/domain/nav-open";
 import { useNavPreference } from "@/modules/shell/hooks/use-nav-preference";
 import { useTransitionNotifications } from "@/modules/shell/hooks/use-transition-notifications";
@@ -392,12 +388,7 @@ export function ShellContainer({
   }, [route.page, appStore]);
 
   const items = useItems(board);
-  const enabledSources = board?.enabledSources;
-  const navItems = useMemo(
-    () => visibleNavItems(NAV_ITEMS, enabledSources ?? []),
-    [enabledSources],
-  );
-  const sidebarItems = useMemo(() => sidebarNavItems(navItems), [navItems]);
+  const sidebarItems = useMemo(() => sidebarNavItems(NAV_ITEMS), []);
 
   useShortcuts(
     bindShortcuts(GLOBAL_SHORTCUTS, {
@@ -495,7 +486,7 @@ export function ShellContainer({
         : undefined,
       startOrchestrator: () => void startOrchestrator(),
     },
-    navItems,
+    NAV_ITEMS,
     selectedCardOf(board.cards, selectedCardId, pinned),
     boardItems,
     boardHasMain,
