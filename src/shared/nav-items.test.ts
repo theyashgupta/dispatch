@@ -1,11 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PAGES, parseRoute, type Page } from "./route.js";
-import {
-  NAV_ITEMS,
-  navGroups,
-  sidebarNavItems,
-} from "./nav-items.js";
+import { NAV_ITEMS, navGroups, sidebarNavItems } from "./nav-items.js";
 
 test("every route page except settings, boards, board settings, board, dashboard and the command centre has exactly one nav row", () => {
   for (const page of PAGES) {
