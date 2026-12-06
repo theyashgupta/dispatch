@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
-import { dismissedFeed, inboxFeed } from "../../../../shared/feed-items.js";
+import { dismissedFeed } from "../../../../shared/feed-items.js";
 import {
   pinFromBoard,
   selectedCardOf,
@@ -26,28 +26,20 @@ import {
   bindShortcuts,
 } from "../../../../shared/shortcuts.js";
 import type { SnoozePreset } from "../../../../shared/snooze.js";
-import type {
-  BoardKey,
-  BoardSnapshot,
-  Item,
-} from "../../../../shared/types.js";
+import type { BoardKey, BoardSnapshot } from "../../../../shared/types.js";
 import {
   stampLastOpened,
   useLastOpened,
 } from "@/components/ui/hooks/use-last-opened";
 import { useShortcuts } from "@/components/ui/hooks/use-shortcuts";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
-import { useItems } from "@/components/ui/hooks/use-items";
 import { actionServices } from "@/queries/action-services";
 import { useBoardSnapshot } from "@/queries/board-snapshot-queries";
 import {
   InboxList,
   type InboxOpenMenu,
 } from "@/modules/inbox/components/InboxList";
-import type {
-  InboxMenuKind,
-  SlackThreadSlotArgs,
-} from "@/modules/inbox/components/InboxRow";
+import type { InboxMenuKind } from "@/modules/inbox/components/InboxRow";
 import { InboxToolbar } from "@/modules/inbox/components/InboxToolbar";
 import { inboxRowDomId } from "@/modules/inbox/domain/inbox-ids";
 import {
@@ -69,18 +61,13 @@ import {
 interface InboxPageProps {
   boardKey: BoardKey;
   board: BoardSnapshot;
-  items: Item[];
   selectedCardId: string | null;
   onSelectCard: (id: string) => void;
   services: ActionServices;
   scopeId: string;
-  renderSlackThread?: (args: SlackThreadSlotArgs) => ReactNode;
 }
 
-export function InboxContainer({
-  scopeId,
-  renderSlackThread,
-}: Pick<InboxPageProps, "scopeId" | "renderSlackThread">) {
+export function InboxContainer({ scopeId }: Pick<InboxPageProps, "scopeId">) {
   const { appStore } = useRouteContext({ from: "__root__" });
   const router = useRouter();
   const boardKey = useAppStore(appStore, (s) => s.board);
@@ -90,12 +77,6 @@ export function InboxContainer({
   );
   const selectedId = useAppStore(appStore, (s) => s.selectedCardId);
   const pinned = useAppStore(appStore, (s) => s.pinned);
-  const items = useItems(board);
-  const enabledSources = board?.enabledSources;
-  const rows = useMemo(
-    () => inboxFeed(items, enabledSources ?? []),
-    [items, enabledSources],
-  );
   const services = useMemo(
     () =>
       actionServices({
@@ -115,7 +96,6 @@ export function InboxContainer({
     <InboxPage
       boardKey={boardKey}
       board={board}
-      items={rows}
       selectedCardId={
         selectedCardOf(board.cards, selectedId, pinned) != null
           ? selectedId
@@ -126,7 +106,6 @@ export function InboxContainer({
       }
       services={services}
       scopeId={scopeId}
-      renderSlackThread={renderSlackThread}
     />
   );
 }
@@ -134,12 +113,10 @@ export function InboxContainer({
 function InboxPage({
   boardKey,
   board,
-  items,
   selectedCardId,
   onSelectCard,
   services,
   scopeId,
-  renderSlackThread,
 }: InboxPageProps) {
   const lastOpened = useLastOpened();
   const { mutateAsync: setItemState } = useSetItemStateMutation();
@@ -159,8 +136,8 @@ function InboxPage({
   const [lastCursorIndex, setLastCursorIndex] = useState(0);
 
   const dismissedItems = useMemo(
-    () => dismissedFeed(board.items ?? [], board.enabledSources ?? []),
-    [board.items, board.enabledSources],
+    () => dismissedFeed(board.items ?? []),
+    [board.items],
   );
   const dismissedCards = useMemo(
     () => board.cards.filter(isInboxDismissed),
@@ -170,15 +147,8 @@ function InboxPage({
     () =>
       showDismissed
         ? mergeInboxRows(dismissedItems, dismissedCards, lastOpened)
-        : mergeInboxRows(items, board.cards.filter(isInboxWaiting), lastOpened),
-    [
-      showDismissed,
-      items,
-      dismissedItems,
-      dismissedCards,
-      board.cards,
-      lastOpened,
-    ],
+        : mergeInboxRows([], board.cards.filter(isInboxWaiting), lastOpened),
+    [showDismissed, dismissedItems, dismissedCards, board.cards, lastOpened],
   );
   const sourceOptions = rowSourceOptions(rows);
   const visibleRows = filterInboxRows(rows, {
@@ -359,7 +329,6 @@ function InboxPage({
         onOpenSettings={() => {
           window.location.hash = `#${pageLocation({ page: "settings" }, boardKey)}`;
         }}
-        renderSlackThread={renderSlackThread}
       />
     </>
   );

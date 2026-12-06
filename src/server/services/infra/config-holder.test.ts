@@ -64,7 +64,7 @@ test("updateLinearApiKey keeps enabled and pollIntervalMs on disk", () => {
 test("updateSourceFilters refuses an unknown source", () => {
   writeConfig();
   assert.throws(
-    () => updateSourceFilters("slack", DEFAULT_FILTERS),
+    () => updateSourceFilters("nope", DEFAULT_FILTERS),
     /unknown source/,
   );
 });

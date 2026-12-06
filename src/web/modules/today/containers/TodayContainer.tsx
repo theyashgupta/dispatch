@@ -1,9 +1,7 @@
-import { useMemo, useState } from "react";
-import { useRouteContext, useRouter } from "@tanstack/react-router";
-import { inboxFeed } from "../../../../shared/feed-items.js";
+import { useState } from "react";
+import { useRouteContext } from "@tanstack/react-router";
 import { pinFromBoard } from "../../../../shared/pinned-card.js";
 import { nowMs } from "../../../../shared/format-age.js";
-import { pageLocation, type Page } from "../../../../shared/route.js";
 import type { BoardSnapshot, Item } from "../../../../shared/types.js";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { useItems } from "@/components/ui/hooks/use-items";
@@ -12,10 +10,9 @@ import { CountChips } from "@/modules/today/components/CountChips";
 import { TodayDate } from "@/modules/today/components/TodayDate";
 import { useP0Preferences } from "@/modules/today/hooks/use-p0-preferences";
 import { TodayList } from "@/modules/today/components/TodayList";
-import { rankToday, type TodayEntry } from "@/modules/today/domain/p0";
+import { rankToday } from "@/modules/today/domain/p0";
 import {
   buildTodayModel,
-  entryTarget,
   longDate,
   visibleAgenda,
 } from "@/modules/today/domain/today-view";
@@ -23,64 +20,40 @@ import { useBoardSnapshot } from "@/queries/board-snapshot-queries";
 
 interface TodayPageProps {
   board: BoardSnapshot;
-  inboxItems: Item[];
   allItems: Item[];
   onSelectCard: (id: string) => void;
-  onNavigate: (page: Page, id?: string) => void;
 }
 
 export function TodayContainer() {
   const { appStore } = useRouteContext({ from: "__root__" });
-  const router = useRouter();
   const boardKey = useAppStore(appStore, (s) => s.board);
   const board = useBoardSnapshot(
     boardKey,
     useAppStore(appStore, (s) => s.doneLimit),
   );
   const items = useItems(board);
-  const enabledSources = board?.enabledSources;
-  const feed = useMemo(
-    () => inboxFeed(items, enabledSources ?? []),
-    [items, enabledSources],
-  );
   if (board == null) return null;
   return (
     <TodayPage
       board={board}
-      inboxItems={feed}
       allItems={items}
       onSelectCard={(id) =>
         appStore.selectCard(id, pinFromBoard(id, board.cards))
-      }
-      onNavigate={(page, id) =>
-        void router.navigate({ href: pageLocation({ page, id }, boardKey) })
       }
     />
   );
 }
 
-function TodayPage({
-  board,
-  inboxItems,
-  allItems,
-  onSelectCard,
-  onNavigate,
-}: TodayPageProps) {
+function TodayPage({ board, allItems, onSelectCard }: TodayPageProps) {
   const [filter, setFilter] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const { range, setRange, count, setCount } = useP0Preferences();
 
   const nowTs = nowMs();
   const now = new Date(nowTs);
-  const pool = rankToday(board.cards, inboxItems, range, nowTs);
+  const pool = rankToday(board.cards, range, nowTs);
   const view = buildTodayModel(pool, count, filter, page);
   const events = visibleAgenda(board.enabledSources, allItems, now);
-
-  function handleOpen(entry: TodayEntry) {
-    const target = entryTarget(entry);
-    if (target.kind === "card") onSelectCard(target.cardId);
-    else onNavigate(target.page, target.id);
-  }
 
   return (
     <>
@@ -110,7 +83,7 @@ function TodayPage({
           />
         }
         onPageChange={setPage}
-        onOpen={handleOpen}
+        onOpen={(entry) => onSelectCard(entry.card.id)}
         now={nowTs}
       />
     </>

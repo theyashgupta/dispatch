@@ -50,7 +50,7 @@ case "$1" in
     echo $$ > "$DIR/claude.pid"
     echo "$CLAUDE_CODE_MCP_STARTUP_WAIT_MS" >> "$DIR/env.log"
     echo "$MCP_CONNECTION_NONBLOCKING" >> "$DIR/nonblocking.log"
-    SERVERS='[{"name":"claude.ai Slack","status":"connected"}]'
+    SERVERS='[{"name":"claude.ai Granola","status":"connected"}]'
     [ -f "$DIR/servers.json" ] && SERVERS=$(cat "$DIR/servers.json")
     ALLOWED=""
     PREV=""
@@ -96,7 +96,7 @@ case "$1" in
           tr -d '\\n' < "$DIR/reply.json"; echo
         fi ;;
       notools)
-        echo '{"type":"system","subtype":"init","tools":[],"mcp_servers":[{"name":"claude.ai Slack","status":"pending"}]}'
+        echo '{"type":"system","subtype":"init","tools":[],"mcp_servers":[{"name":"claude.ai Granola","status":"pending"}]}'
         tr -d '\\n' < "$DIR/reply.json"; echo ;;
       sleep) exec sleep 30 ;;
       fail) exit 3 ;;
@@ -115,10 +115,10 @@ exit 0
  * uses every allowed tool and answers each with a tool result holding `tool-text.txt` when it is not empty,
  * else the text of `reply.json`. The `mode` file holds `reply`, `toolerror`, `denied`, `mixed` (the third
  * tool answers an error result), `profileonly`, `notools`, `nouse`, `sleep` or `fail`. The init event
- * lists the servers in `servers.json` when it exists, else the connected `claude.ai Slack` server.
+ * lists the servers in `servers.json` when it exists, else the connected `claude.ai Granola` server.
  * `nonblocking.log` gets the `MCP_CONNECTION_NONBLOCKING` value of each call, and `config-dir.log` the
  * `CLAUDE_CONFIG_DIR` value of each list read and call.
- * @public The Slack connector specs are the callers.
+ * @public The connector specs are the callers.
  */
 export function writeConnectorClaude(binDir: string): string {
   const file = path.join(binDir, "claude");

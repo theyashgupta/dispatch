@@ -14,7 +14,7 @@ Verdict: dense. Every row earns its place, but the chrome around the rows (track
 ### Signs
 - Uppercase tracked section labels: HOME, SOURCES, SYSTEM at `AppSidebar.tsx:103`, BOARDS at `SidebarBoards.tsx:52`, DASHBOARDS at `SidebarDashboards.tsx:33`. Sentence case, `font-medium`, no tracking. OPTION: the contract record of 2026-10-17 names `tracking-label` for "uppercase and small labels".
 - Tracked uppercase wordmark: `Wordmark.tsx:7` (`tracking-(tracking-display)`, 0.18em) and `Wordmark.tsx:11` ("DISPATCH"). OPTION: "Dispatch" in sentence case at zero tracking; needs a contract change to the `wordmark` row.
-- Coloured brand icons in navigation: `NavIcon.tsx:53-61` paints the Linear, GitHub, Granola, Calendar and Slack marks in their `src-*` colour (`nav-items.ts:26`, `:44`, `:56`, `:62`, `:69`). Five hues in one column, next to monochrome lucide icons. Render the marks in `text-muted-foreground` like the other icons.
+- Coloured brand icons in navigation: `NavIcon.tsx:53-61` paints the Linear, GitHub, Granola and Calendar marks in their `src-*` colour (`nav-items.ts:26`, `:44`, `:56`, `:62`). Four hues in one column, next to monochrome lucide icons. Render the marks in `text-muted-foreground` like the other icons.
 - `Badge` used as an icon tinter: `NavIcon.tsx:55-58` wraps the icon in a `Badge` with `h-auto border-0 bg-transparent p-0` to reuse `stateColor`. Drop the wrapper when the colour goes.
 - Two active rows on one screen: on Flow, Vault, Archive, Settings and every non-board page the page row and the board row "Local" both carry the accent tint (`route-flow.light-1440.png`, `route-settings.dark-1440.png`). `SidebarBoardRow.tsx:31` sets `isActive={item.selected}` with the same fill as `NavRow.tsx:8`. Mark the selected board with text weight or a check, keep the tint for the current page.
 - Board rows have no icon slot: `SidebarBoardRow.tsx:36` starts the label at the row edge, so "Orchestrated" and "Local" start 24 px left of "Today" and "Vault" (x 16 against x 40 in every 1440 capture). Give board rows the same 16 px icon column, or indent the label.
@@ -25,7 +25,7 @@ Verdict: dense. Every row earns its place, but the chrome around the rows (track
 - Status text in a different size than nav rows: `SyncStatus.tsx:37` uses `text-sm font-medium`, nav rows use `text-base` (`NavRow.tsx:8`). One size for the column.
 - New ticket built from overrides: `SidebarFooterActions.tsx:45` overrides `bg`, `shadow`, `font-semibold`, `h-7` and both dark variants of the outline Button. CLAUDE.md rule 12 asks for a `cva` variant (the `surface` variant in `components/ui/button.tsx` already exists).
 - Same count twice: on the ORC board the row "Orchestrated 9" and the sub row "Orchestrator 9" show the same accent badge (`SidebarBoardRow.tsx:40`, `SidebarOrchestratorRow.tsx:74`, `route-board-orc-orchestrator.dark-1440.png`). Show the count on one of them.
-- Three count styles in one column: accent badge (Inbox 2, Slack 1, board rows), neutral badge (Tickets 15, `NavRow.tsx:73` with `neutral`), and plain muted text for running loops (`SidebarBoardRow.tsx:45`). Pick one quiet style; keep the accent only for "needs you".
+- Three count styles in one column: accent badge (Inbox 2, board rows), neutral badge (Tickets 15, `NavRow.tsx:73` with `neutral`), and plain muted text for running loops (`SidebarBoardRow.tsx:45`). Pick one quiet style; keep the accent only for "needs you".
 - Dashboards section repeats the board list: `SidebarDashboards.tsx:42-48` renders the same `SidebarBoardRow` names and attention badges a second time below Boards. Move the dashboard link into the board row (a sub row like Orchestrator) or into the command palette only.
 - Sub row geometry from shadcn defaults: `sidebar.tsx:644` (`mx-3.5`, `px-2.5`, `translate-x-px`). Off the 4 px rhythm; align the sub row to the icon column.
 
@@ -215,7 +215,7 @@ Verdict: good. The diagram is the page's one moment and the 390 fallback is a cl
 ### Signs
 - Coloured side stripes: `FlowStage.tsx:193` gives every box a 3 px left border in its source or tray colour, including the five sources that are Off (`:196`, dimmed to 45%). Keep colour on the live edge and the lit node; Off nodes neutral.
 - Coloured count chips, also at 0: tray chips "0" in red and amber (`FlowDiagram.tsx:119`, `route-flow.dark-1440.png`). A zero in alarm colour. Neutral chip at 0.
-- Ten hues on one canvas: six source colours plus four tray colours. Only Slack is Enabled, so only one source path carries news.
+- Nine hues on one canvas: five source colours plus four tray colours.
 - Toolbar floats away from the stage: `FlowToolbar.tsx:35` right-aligns the controls over a stage that is centred and narrower, so "Sync now" sits past the stage's right edge (x 1340 against x 1310).
 - Speed choice as three separate bordered buttons: `FlowToolbar.tsx:20` styles each `ToggleGroupItem` as its own outlined box. One segmented control.
 

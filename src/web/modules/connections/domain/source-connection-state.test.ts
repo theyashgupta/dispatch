@@ -37,7 +37,7 @@ test("a failed later read keeps configured, enabled and account", () => {
 
 test("a failed read drops every other field", () => {
   const shown = connectionFromRead(
-    { configured: true, connected: true, via: "gh", tokenKind: "bot" },
+    { configured: true, connected: true, via: "gh" },
     true,
   );
   assert.deepEqual(shown, {

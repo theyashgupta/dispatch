@@ -9,5 +9,5 @@ test("Linear is connected only when the connection is on", () => {
 
 test("no other source reads as connected", () => {
   assert.equal(sourceConnected("github", true), false);
-  assert.equal(sourceConnected("slack", true), false);
+  assert.equal(sourceConnected("meeting", true), false);
 });

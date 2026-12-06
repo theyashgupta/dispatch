@@ -10,9 +10,6 @@ import type {
   CalendarSettingsPatch,
   CalendarStatus,
   LinearStateMap,
-  SlackChannel,
-  SlackMcpStatus,
-  SlackMode,
   SourceFilters,
   SourceKeyError,
 } from "../../../../shared/types.js";
@@ -39,18 +36,11 @@ import {
   getLinearFilters,
   getLinearOptions,
   getLinearStateMap,
-  getSavedSlackChannels,
-  getSlackMcp,
   listCalendars,
-  listSlackChannels,
   previewLinearFilters,
   putCalendarSettings,
-  putSlackMcp,
-  resolveSlackChannel,
-  runSlackMcp,
   saveLinearFilters,
   saveLinearStateMap,
-  saveSlackChannels,
   type LinearOptionDimension,
 } from "./connections-api.js";
 
@@ -63,9 +53,6 @@ export const connectionsKeys = {
   linearOptions: (dimension: LinearOptionDimension) =>
     ["connections", "linear", "options", dimension] as const,
   linearStateMap: ["settings", "linear-state-map"] as const,
-  savedSlackChannels: ["connections", "slack", "saved-channels"] as const,
-  slackChannels: ["connections", "slack", "channels"] as const,
-  slackMcp: ["connections", "slack", "mcp"] as const,
 };
 
 export function linearFiltersQueryOptions() {
@@ -87,23 +74,6 @@ export function linearStateMapQueryOptions() {
   return queryOptions({
     queryKey: connectionsKeys.linearStateMap,
     queryFn: getLinearStateMap,
-  });
-}
-
-export function savedSlackChannelsQueryOptions() {
-  return queryOptions({
-    queryKey: connectionsKeys.savedSlackChannels,
-    queryFn: getSavedSlackChannels,
-    staleTime: 0,
-    refetchOnReconnect: false,
-  });
-}
-
-export function slackChannelsQueryOptions() {
-  return queryOptions({
-    queryKey: connectionsKeys.slackChannels,
-    queryFn: listSlackChannels,
-    staleTime: 0,
   });
 }
 
@@ -129,92 +99,6 @@ export function useGranolaStatusQuery() {
     refetchInterval: (query) => granolaPollInterval(query.state.data),
     refetchIntervalInBackground: true,
   });
-}
-
-/**
- * Build the query options that read the Slack connector status.
- */
-export function slackMcpQueryOptions() {
-  return queryOptions({
-    queryKey: connectionsKeys.slackMcp,
-    queryFn: getSlackMcp,
-  });
-}
-
-/**
- * Read the Slack connector status, polling only while a round runs.
- *
- * @remarks
- * The status is re-read on mount, after every action and every 5 s only while a round runs, so an
- * idle Settings page makes no background requests.
- */
-export function useSlackMcpStatusQuery() {
-  return useQuery({
-    ...slackMcpQueryOptions(),
-    refetchOnMount: "always",
-    refetchInterval: (query) => granolaPollInterval(query.state.data),
-    refetchIntervalInBackground: true,
-  });
-}
-
-/**
- * Build the mutation options that save the Slack mode or the Poll Slack switch.
- *
- * @remarks
- * The answered status replaces the cached one after any in-flight read is cancelled. The Slack
- * connection and the channel list change with the mode, so they are marked stale; the channel list
- * is not re-read at once, because in `mcp` mode each list is a model call.
- */
-export function putSlackMcpMutationOptions(queryClient: QueryClient) {
-  return {
-    mutationFn: (patch: { mode?: SlackMode; enabled?: boolean }) =>
-      putSlackMcp(patch),
-    onMutate: () =>
-      queryClient.cancelQueries({ queryKey: connectionsKeys.slackMcp }),
-    onSuccess: (status: SlackMcpStatus) => {
-      queryClient.setQueryData(connectionsKeys.slackMcp, status);
-      void queryClient.invalidateQueries({
-        queryKey: connectionsKeys.detail("slack"),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: connectionsKeys.slackChannels,
-        refetchType: "none",
-      });
-    },
-    onError: () =>
-      queryClient.invalidateQueries({ queryKey: connectionsKeys.slackMcp }),
-  };
-}
-
-/**
- * Save the Slack mode or the Poll Slack switch.
- */
-export function usePutSlackMcpMutation() {
-  const queryClient = useQueryClient();
-  return useMutation(putSlackMcpMutationOptions(queryClient));
-}
-
-/**
- * Build the mutation options that start a Slack round now.
- *
- * @remarks
- * A refused run (running, off or not connected) needs no message of its own, so the mutation always
- * re-reads the status, which then shows the round running or the card state.
- */
-export function runSlackMcpMutationOptions(queryClient: QueryClient) {
-  return {
-    mutationFn: () => runSlackMcp().catch(() => undefined),
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: connectionsKeys.slackMcp }),
-  };
-}
-
-/**
- * Start a Slack round now.
- */
-export function useRunSlackMcpMutation() {
-  const queryClient = useQueryClient();
-  return useMutation(runSlackMcpMutationOptions(queryClient));
 }
 
 export function useLinearFiltersQuery(enabled: boolean) {
@@ -330,45 +214,6 @@ export function useSaveLinearStateMapMutation() {
   return useMutation(saveLinearStateMapMutationOptions(queryClient));
 }
 
-export function useSavedSlackChannelsQuery() {
-  return useQuery(savedSlackChannelsQueryOptions());
-}
-
-export function useSlackChannelsQuery(enabled: boolean) {
-  return useQuery({ ...slackChannelsQueryOptions(), enabled });
-}
-
-export const resolveSlackChannelMutationOptions = {
-  mutationFn: (input: string) => resolveSlackChannel(input),
-};
-
-export function useResolveSlackChannelMutation() {
-  return useMutation(resolveSlackChannelMutationOptions);
-}
-
-/**
- * Build the mutation options that save the picked Slack channels.
- *
- * @remarks
- * A saved list is written into the cached saved channels. A failed save answers null and leaves the
- * cache alone, so the picker keeps the picks.
- */
-export function saveSlackChannelsMutationOptions(queryClient: QueryClient) {
-  return {
-    mutationFn: (channels: SlackChannel[]) => saveSlackChannels(channels),
-    onSuccess: (stored: SlackChannel[] | null) => {
-      if (stored) {
-        queryClient.setQueryData(connectionsKeys.savedSlackChannels, stored);
-      }
-    },
-  };
-}
-
-export function useSaveSlackChannelsMutation() {
-  const queryClient = useQueryClient();
-  return useMutation(saveSlackChannelsMutationOptions(queryClient));
-}
-
 export function useCalendarConnectionStatusQuery() {
   return useQuery({
     ...calendarStatusQueryOptions(),
@@ -482,9 +327,6 @@ export function useSourceConnectionState(source: string) {
   const deleteKey = useDeleteSourceKeyMutation(source);
   const [action, setAction] = useState<CredentialBusy>(null);
   const [formError, setFormError] = useState<SourceKeyError | null>(null);
-  const [formProviderError, setFormProviderError] = useState<string | null>(
-    null,
-  );
   const [started, setStarted] = useState<boolean | null>(null);
   if (started === null && query.isFetchedAfterMount) {
     setStarted(startedConnectedFrom(query.data, query.isError));
@@ -493,7 +335,6 @@ export function useSourceConnectionState(source: string) {
   const begin = (next: Exclude<CredentialBusy, "load" | null>) => {
     setAction(next);
     setFormError(null);
-    setFormProviderError(null);
   };
 
   const connect = async (apiKey: string): Promise<boolean> => {
@@ -502,7 +343,6 @@ export function useSourceConnectionState(source: string) {
       const result = await saveKey.mutateAsync(apiKey);
       if (!result.ok) {
         setFormError(result.reason);
-        setFormProviderError(result.providerError ?? null);
         return false;
       }
       return true;
@@ -520,7 +360,6 @@ export function useSourceConnectionState(source: string) {
       const result = await connectMutation.mutateAsync();
       if (!result.ok) {
         setFormError(result.reason);
-        setFormProviderError(result.providerError ?? null);
       }
     } catch {
       setFormError("unreachable");
@@ -562,7 +401,6 @@ export function useSourceConnectionState(source: string) {
     startedConnected: started,
     busy: action ?? (query.isFetchedAfterMount ? null : "load"),
     formError,
-    formProviderError,
     connect,
     connectExisting,
     test,

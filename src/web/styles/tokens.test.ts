@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const WEB_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const LIGHT_SELECTOR = ':root[data-theme="light"]';
 const SIGNAL_NAME = /^--(?:prio|col|status|src)-[a-z-]+$/;
-const SIGNAL_COUNT = 25;
+const SIGNAL_COUNT = 24;
 const INSTRUMENT = join(WEB_ROOT, "../../scripts/contrast-113.mjs");
 const THEME_NEUTRAL = [
   "--destructive",
@@ -152,7 +152,7 @@ void test("the contrast instrument passes on both themes", () => {
       new RegExp(`Summary \\(${theme}\\): \\d+ pair\\(s\\) checked, 0 failing`),
     );
   }
-  assert.equal((output.match(/-mark\(computed\) on /g) ?? []).length, 60);
+  assert.equal((output.match(/-mark\(computed\) on /g) ?? []).length, 50);
 });
 
 void test("each motion role reads one step of the duration scale", () => {

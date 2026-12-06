@@ -11,7 +11,6 @@ import { isInboxDismissed } from "../../../../shared/inbox-count.js";
 export const FLOW_SOURCES = [
   { id: "github", label: "GitHub" },
   { id: "linear", label: "Linear" },
-  { id: "slack", label: "Slack" },
   { id: "meeting", label: "Meetings" },
   { id: "calendar", label: "Calendar" },
 ] as const;
@@ -44,7 +43,7 @@ export const STAGE_WIDTH = 1000;
 export const STAGE_HEIGHT = 560;
 
 export const SOURCE_RECTS: Record<string, Rect> = Object.fromEntries(
-  FLOW_SOURCES.map((s, i) => [s.id, { x: 40, y: 40 + i * 100, w: 200, h: 56 }]),
+  FLOW_SOURCES.map((s, i) => [s.id, { x: 40, y: 72 + i * 120, w: 200, h: 56 }]),
 );
 export const POLLER_RECT: Rect = { x: 380, y: 232, w: 180, h: 96 };
 export const TRIAGE_RECT: Rect = { x: 610, y: 252, w: 150, h: 56 };

@@ -49,7 +49,7 @@ Term rule: in this codebase, "orchestration" also names the session start saga (
 - Boards as a tag filter on one board: a tag cannot own a workspace root, a policy or a concurrency cap.
 - An opaque board id beside the key: the key is unique and fixed, so a second id only adds a mapping.
 - Accounts, vault or connections per board: one person owns them for the whole machine, and a copy per board splits secrets.
-- A board id on inbox items: an item from Slack, Gmail or Calendar has no project until the user promotes it.
+- A board id on inbox items: an item from Gmail or Calendar has no project until the user promotes it.
 
 **Governs:** LOCAL-85, LOCAL-86, LOCAL-87, LOCAL-92
 

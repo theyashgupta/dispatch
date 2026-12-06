@@ -142,17 +142,6 @@ export const ITEM_STATES = [
 export type ItemState = (typeof ITEM_STATES)[number];
 export type SettableItemState = Exclude<ItemState, "snoozed">;
 
-export interface SlackThreadMessage {
-  author: string;
-  time: string;
-  text: string;
-}
-
-export interface SlackThread {
-  messages: SlackThreadMessage[];
-  truncated: boolean;
-}
-
 export interface SourceCursor {
   cursor?: string;
   polledAt: string;
@@ -1223,8 +1212,6 @@ export interface SourceConnection {
   enabled?: boolean;
   error?: Exclude<SourceKeyError, "superseded" | "failed" | "no-credential">;
   ssoUrl?: string;
-  providerError?: string;
-  tokenKind?: "user" | "bot";
 }
 
 export type SourceCardStatus =
@@ -1237,31 +1224,13 @@ export type SourceCardStatus =
 
 export type ItemSourceConfig = Pick<SourceConfig, "enabled" | "pollIntervalMs">;
 
-export type ItemSourceId = "github" | "slack";
+export type ItemSourceId = "github";
 
 export interface SourceCredential {
   token: string;
   via: "vault" | "gh";
   key?: string;
-  kind?: "user" | "bot";
 }
-
-export interface SlackChannel {
-  id: string;
-  name: string;
-}
-
-export const SLACK_CHANNEL_NAME = /^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]{1,80}$/u;
-
-export interface SlackChannelOption extends SlackChannel {
-  private: boolean;
-}
-
-export type SlackSourceConfig = ItemSourceConfig & {
-  channels?: SlackChannel[];
-  mode?: SlackMode;
-  mcpIntervalMinutes?: number;
-};
 
 export type PrCheckState = "pass" | "pending" | "fail";
 
@@ -1314,7 +1283,6 @@ export interface Config {
   sources?: {
     linear?: SourceConfig;
     github?: ItemSourceConfig;
-    slack?: SlackSourceConfig;
     meeting?: MeetingSourceConfig;
     calendar?: CalendarSourceConfig;
   };
@@ -2108,27 +2076,6 @@ export interface OrchestrationSummary {
     budgetSource: "board" | "override";
     ownerName: string | null;
   }[];
-}
-
-export type SlackMode = "mcp" | "token";
-
-export type SlackConnectorState = GranolaCheckState;
-
-export type SlackRoundError =
-  | Exclude<SlackConnectorState, "connected">
-  | "timeout"
-  | "invalid-output";
-
-export interface SlackMcpStatus {
-  mode: SlackMode;
-  enabled: boolean;
-  running: boolean;
-  connector?: SlackConnectorState;
-  server?: string;
-  lastRunAt?: string;
-  lastError?: SlackRoundError;
-  lastCount?: number;
-  polledAt?: string;
 }
 
 export type EnvPresence = "unset" | "empty" | "filled";

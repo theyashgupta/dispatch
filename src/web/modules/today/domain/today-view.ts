@@ -1,7 +1,6 @@
 import type { Item } from "../../../../shared/types.js";
 import { isWebUrl } from "../../../../shared/web-url.js";
 import { topPicks, type TodayEntry, type TodayWindow } from "./p0.js";
-import type { Page } from "../../../../shared/route.js";
 
 export interface Paged<T> {
   rows: T[];
@@ -20,10 +19,6 @@ export interface TodayModel {
   filter: string | null;
   list: Paged<TodayEntry>;
 }
-
-export type EntryTarget =
-  | { kind: "card"; cardId: string }
-  | { kind: "page"; page: Page; id?: string };
 
 export const TODAY_PAGE_SIZE = 10;
 
@@ -143,15 +138,6 @@ export function agendaTime(iso: string): string {
 export function joinLink(item: Item): string | null {
   const url = item.meta.joinUrl;
   return isWebUrl(url) ? url : null;
-}
-
-/** Decide where a click on a Today entry goes: the card panel or a source page (U3-07). */
-export function entryTarget(entry: TodayEntry): EntryTarget {
-  if (entry.card) return { kind: "card", cardId: entry.card.id };
-  const item = entry.item;
-  if (item?.source === "github")
-    return { kind: "page", page: "pull-requests", id: item.id };
-  return { kind: "page", page: "inbox" };
 }
 
 /** Read a stored window choice, falling back to "today" for anything but "week". */

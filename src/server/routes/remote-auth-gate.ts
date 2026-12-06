@@ -48,7 +48,7 @@ export function isRequestAllowed(req: IncomingMessage): boolean {
  * OWN correct-code POST arrives with `Origin: null` and must fall through to the method/Referer
  * branch rather than be URL-parsed and rejected (which 403'd every real browser submission). The
  * `Referer` fallback is applied ONLY to state-changing (non-GET) submissions: the GET `?code=`
- * magic-link is a top-level navigation from a QR scan / Slack / email link, which legitimately
+ * magic-link is a top-level navigation from a QR scan / chat / email link, which legitimately
  * carries a FOREIGN or absent Referer (and never an Origin), so failing it on Referer alone would
  * break the very own-phone flow the feature exists to serve. CSRF stays meaningful where it matters:
  * a cross-site forger still cannot supply a real matching `Origin`, and forging the same-origin

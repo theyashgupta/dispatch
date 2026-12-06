@@ -95,42 +95,42 @@ test("CC4 the call env makes the CLI wait for the connector list", () => {
 });
 
 const INIT_CONNECTED =
-  '{"type":"system","subtype":"init","tools":["mcp__claude_ai_Slack__slack_read_user_profile"],"mcp_servers":[{"name":"claude.ai Slack","status":"connected"}]}';
+  '{"type":"system","subtype":"init","tools":["mcp__claude_ai_Notion__notion_search"],"mcp_servers":[{"name":"claude.ai Notion","status":"connected"}]}';
 const RESULT = '{"type":"result","is_error":false,"result":"OK"}';
 
 test("CC5 an init that lists the server as connected is loaded", () => {
   assert.equal(
-    connectorLoaded(`${INIT_CONNECTED}\n${RESULT}\n`, "claude.ai Slack"),
+    connectorLoaded(`${INIT_CONNECTED}\n${RESULT}\n`, "claude.ai Notion"),
     true,
   );
 });
 
 test("CC6 a server that is not connected in the init is not loaded", () => {
   const init =
-    '{"type":"system","subtype":"init","mcp_servers":[{"name":"claude.ai Slack","status":"needs-auth"}]}';
-  assert.equal(connectorLoaded(init, "claude.ai Slack"), false);
+    '{"type":"system","subtype":"init","mcp_servers":[{"name":"claude.ai Notion","status":"needs-auth"}]}';
+  assert.equal(connectorLoaded(init, "claude.ai Notion"), false);
 });
 
 test("CC7 an init with no entry for the server is not loaded", () => {
   const init =
     '{"type":"system","subtype":"init","mcp_servers":[{"name":"playwright","status":"connected"}]}';
-  assert.equal(connectorLoaded(init, "claude.ai Slack"), false);
+  assert.equal(connectorLoaded(init, "claude.ai Notion"), false);
   assert.equal(
-    connectorLoaded('{"type":"system","subtype":"init"}', "claude.ai Slack"),
+    connectorLoaded('{"type":"system","subtype":"init"}', "claude.ai Notion"),
     false,
   );
 });
 
 test("CC8 stdout with no init line is not loaded", () => {
-  assert.equal(connectorLoaded(`${RESULT}\n`, "claude.ai Slack"), false);
-  assert.equal(connectorLoaded("", "claude.ai Slack"), false);
+  assert.equal(connectorLoaded(`${RESULT}\n`, "claude.ai Notion"), false);
+  assert.equal(connectorLoaded("", "claude.ai Notion"), false);
 });
 
 test("CC9 blank and garbage lines before the init line are skipped", () => {
   assert.equal(
     connectorLoaded(
       `\nnot json\n   \n{"type":"assistant"}\n${INIT_CONNECTED}\n`,
-      "claude.ai Slack",
+      "claude.ai Notion",
     ),
     true,
   );
@@ -138,8 +138,8 @@ test("CC9 blank and garbage lines before the init line are skipped", () => {
 
 test("CC10 a connected server with none of its tools listed is not loaded", () => {
   const init =
-    '{"type":"system","subtype":"init","tools":["mcp__claude_ai_Gmail__search"],"mcp_servers":[{"name":"claude.ai Slack","status":"connected"}]}';
-  assert.equal(connectorLoaded(init, "claude.ai Slack"), false);
+    '{"type":"system","subtype":"init","tools":["mcp__claude_ai_Gmail__search"],"mcp_servers":[{"name":"claude.ai Notion","status":"connected"}]}';
+  assert.equal(connectorLoaded(init, "claude.ai Notion"), false);
 });
 
 test("CC11 runConnectorCall runs on the home login without a managed default and on the managed dir with one", async () => {
@@ -149,7 +149,7 @@ test("CC11 runConnectorCall runs on the home login without a managed default and
   fs.rmSync(log, { force: true });
   const call = () =>
     runConnectorCall(fake, {
-      allowed: ["mcp__claude_ai_Slack"],
+      allowed: ["mcp__claude_ai_Notion"],
       outputFormat: "text",
       prompt: "hi",
       timeoutMs: 10_000,

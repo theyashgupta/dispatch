@@ -7,7 +7,6 @@ import type {
   CrossSessionInbound,
   ItemSourceConfig,
   LinearStateMap,
-  SlackSourceConfig,
   CalendarSourceConfig,
   MeetingSourceConfig,
   SourceFilters,
@@ -41,11 +40,6 @@ import {
 import { parseProfile } from "../../shared/profile.js";
 import { parseStateMap } from "../../shared/linear-state-map.js";
 import { StartupError } from "./binary-check.js";
-import {
-  isSlackChannel,
-  normalizeSlackChannels,
-  SLACK_CHANNEL_MAX,
-} from "../sources/slack/channel-ref.js";
 import { CONFIG_PATH, DISPATCH_DIR } from "../services/infra/paths.js";
 
 const DEFAULT_PORT = 4700;
@@ -63,7 +57,7 @@ const CONFIG_TEMPLATE = {
   "// port": "Backend HTTP port (loopback only). Default 4700.",
   port: DEFAULT_PORT,
   "// pollIntervalMs":
-    "Default poll interval in ms for Linear and GitHub (Slack uses 120000 unless sources.slack.pollIntervalMs is set); sources.<id>.pollIntervalMs overrides it. Default 60000 (60s).",
+    "Default poll interval in ms for Linear and GitHub; sources.<id>.pollIntervalMs overrides it. Default 60000 (60s).",
   pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
   "// workspaceRoot": "Root folder for per-ticket workspaces.",
   workspaceRoot: DEFAULT_WORKSPACE_ROOT,
@@ -360,31 +354,6 @@ function readNestedSourceSettings(
 }
 
 /**
- * Read `sources.slack`: the item-source settings plus the picked channels.
- *
- * @remarks config.json is user-edited, so a malformed channel entry is dropped and the list is cut at
- * the save route's cap instead of failing boot.
- */
-function readSlackSettings(parsed: Record<string, unknown>): SlackSourceConfig {
-  const settings: SlackSourceConfig = readNestedSourceSettings(parsed, "slack");
-  const slack = nestedSource(parsed, "slack");
-  if (slack?.mode === "mcp" || slack?.mode === "token") {
-    settings.mode = slack.mode;
-  }
-  const minutes = slack?.mcpIntervalMinutes;
-  if (typeof minutes === "number" && Number.isInteger(minutes) && minutes > 0) {
-    settings.mcpIntervalMinutes = minutes;
-  }
-  const channels = slack?.channels;
-  if (Array.isArray(channels)) {
-    settings.channels = normalizeSlackChannels(
-      channels.filter(isSlackChannel),
-    ).slice(0, SLACK_CHANNEL_MAX);
-  }
-  return settings;
-}
-
-/**
  * Read `sources.meeting`, dropping a non-boolean `enabled` and an unlisted `windowHours`.
  */
 function readMeetingSource(
@@ -600,7 +569,6 @@ export function loadConfig(): Config {
         ...(stateMap ? { stateMap } : {}),
       },
       github: readNestedSourceSettings(parsed, "github"),
-      slack: readSlackSettings(parsed),
       meeting: readMeetingSource(parsed),
       calendar: readCalendarSource(parsed),
     },

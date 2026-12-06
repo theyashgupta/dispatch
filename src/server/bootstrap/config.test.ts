@@ -187,6 +187,24 @@ test("a leftover sources.sentry block loads and is not carried into the config",
   assert.equal(Object.hasOwn(cfg.sources ?? {}, "sentry"), false);
 });
 
+test("a leftover sources.slack block loads and is not carried into the config", () => {
+  writeConfig({
+    sources: {
+      linear: { apiKey: "k" },
+      slack: {
+        enabled: true,
+        pollIntervalMs: 120000,
+        channels: [{ id: "C1", name: "eng" }],
+        mode: "mcp",
+        mcpIntervalMinutes: 30,
+      },
+    },
+  });
+  const cfg = loadConfig();
+  assert.equal(cfg.linearApiKey, "k");
+  assert.equal(Object.hasOwn(cfg.sources ?? {}, "slack"), false);
+});
+
 test("a malformed filters block yields the default filters", () => {
   writeConfig({ sources: { linear: { apiKey: "k", filters: ["x"] } } });
   const filters = loadConfig().sources?.linear?.filters;

@@ -177,17 +177,17 @@ test("an already cleaned Done card offers no Clean up", () => {
   );
 });
 
-test("the palette has Go to Slack only when the filtered nav list keeps the Slack row", () => {
-  const withSlack = [
+test("the palette has Go to Meetings only when the filtered nav list keeps the Meetings row", () => {
+  const withMeetings = [
     { page: "inbox" as const, label: "Inbox" },
-    { page: "slack" as const, label: "Slack" },
+    { page: "meetings" as const, label: "Meetings" },
   ];
-  const goTo = (list: typeof withSlack) =>
+  const goTo = (list: typeof withMeetings) =>
     buildCommands(ctx().context, list, null)
       .map((c) => c.label)
       .filter((label) => label.startsWith("Go to"));
-  assert.ok(goTo(withSlack).includes("Go to Slack"));
-  assert.deepEqual(goTo(withSlack.slice(0, 1)), [
+  assert.ok(goTo(withMeetings).includes("Go to Meetings"));
+  assert.deepEqual(goTo(withMeetings.slice(0, 1)), [
     "Go to Board",
     "Go to Inbox",
     "Go to Settings",

@@ -61,7 +61,7 @@ const seedItems = [
   item("fake-snapshot:1", "linear", 95),
   item("fake-snapshot:2", "linear", 72),
   item("fake-snapshot:3", "github", 45),
-  item("fake-snapshot:4", "slack", 10),
+  item("fake-snapshot:4", "meeting", 10),
 ];
 const seedCards = [
   card("LOCAL-941", "inbox", 1, "local"),
@@ -111,7 +111,7 @@ void test("a dismissed item and a dismissed Inbox card are not rows", () => {
     inboxDismissedAt: "2026-09-25T00:00:00.000Z",
   };
   const rows = flowRows(
-    [item("a", "slack", 50, "dismissed"), item("b", "slack", 50)],
+    [item("a", "github", 50, "dismissed"), item("b", "github", 50)],
     [dismissedCard, card("d", "inbox", 1)],
   );
   assert.deepEqual(
@@ -142,8 +142,7 @@ void test("a source is lit only when enabled, and counts its rows", () => {
     [
       ["github", false, 1],
       ["linear", true, 2],
-      ["slack", false, 1],
-      ["meeting", false, 0],
+      ["meeting", false, 1],
       ["calendar", false, 0],
     ],
   );
@@ -188,7 +187,7 @@ void test("a ride starts at its source node and ends in its tray", () => {
   });
   assert.equal(d.match(/M/g)?.length, 1);
   assert.equal(d.match(/C/g)?.length, 3);
-  assert.ok(d.startsWith("M 240 168 C"));
+  assert.ok(d.startsWith("M 240 220 C"));
   assert.ok(d.endsWith(", 820 80"));
 });
 
@@ -291,7 +290,7 @@ void test("admitAll counts the running tokens against the cap and de-duplicates"
 
 void test("syncOutcome lists the started sources and each failure", () => {
   const { started, notice } = syncOutcome(
-    ["github", "linear", "slack"],
+    ["github", "linear", "meeting"],
     [
       { status: "fulfilled", value: undefined },
       { status: "rejected", reason: new Error("boom") },
@@ -301,7 +300,7 @@ void test("syncOutcome lists the started sources and each failure", () => {
   assert.deepEqual(started, ["github"]);
   assert.equal(
     notice,
-    "Syncing github. linear: boom. slack: server unreachable",
+    "Syncing github. linear: boom. meeting: server unreachable",
   );
 });
 

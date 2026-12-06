@@ -1421,8 +1421,7 @@ class BoardStore extends EventEmitter {
   /**
    * Record which sources the registry enabled so the Inbox can tell an empty feed from no feed.
    *
-   * @remarks A change is broadcast so open pages see a source switched on or off at once; the
-   * Inbox hides Slack items while Slack is off (U2-11).
+   * @remarks A change is broadcast so open pages see a source switched on or off at once.
    */
   setEnabledSources(ids: string[]): void {
     const next = [...ids];

@@ -30,7 +30,7 @@ test("humanizeType drops empty segments", () => {
 
 const item = {
   id: "i1",
-  source: "slack",
+  source: "github",
   type: "pr_review",
   title: "Review PR 42",
   snippet: "please look",
@@ -44,7 +44,7 @@ test("itemRow maps an unread item to an item row", () => {
   assert.deepEqual(itemRow(item), {
     kind: "item",
     id: "i1",
-    source: "slack",
+    source: "github",
     title: "Review PR 42",
     snippet: "please look",
     priority: 80,

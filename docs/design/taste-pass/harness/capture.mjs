@@ -22,7 +22,6 @@ const PAGES = [
   "pull-requests",
   "meetings",
   "calendar",
-  "slack",
   "accounts",
   "playbooks",
   "vault",

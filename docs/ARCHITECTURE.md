@@ -541,21 +541,6 @@ Mount prefix: `/api`.
 | GET    | `/api/config/linear-state-map` | User | Read the map from Linear states to columns. |
 | PUT    | `/api/config/linear-state-map` | User | Save the map from Linear states to columns. |
 
-### `routes/slack.route.ts`
-
-Mount prefix: `/api`.
-
-| Method | Path                          | Auth | Purpose                                           |
-| ------ | ----------------------------- | ---- | ------------------------------------------------- |
-| GET    | `/api/slack/channels`         | User | List the Slack channels that can be watched.      |
-| POST   | `/api/slack/channels/resolve` | User | Resolve a channel name or link to a channel.      |
-| GET    | `/api/sources/slack/channels` | User | Read the watched Slack channels.                  |
-| PUT    | `/api/sources/slack/channels` | User | Save the watched Slack channels and poll Slack.   |
-| GET    | `/api/slack/thread/:itemId`   | User | Read the Slack thread of an inbox item.           |
-| GET    | `/api/slack/mcp`              | User | Read the Slack connector status.                  |
-| PUT    | `/api/slack/mcp`              | User | Save the Slack connector settings and apply them. |
-| POST   | `/api/slack/mcp/run`          | User | Start one Slack read through the connector.       |
-
 ### `routes/meetings.route.ts`
 
 Mount prefix: `/api`.
@@ -887,40 +872,7 @@ A Linear Inbox card has its own dismiss field, `Card.inboxDismissedAt`.
 
 #### Inbox scope
 
-`src/shared/feed-items.ts` decides what the Inbox lists. `isInboxItem` accepts an item only when all these conditions are true:
-
-- The source is Slack.
-- `meta.needsSession` is `"true"`.
-- The state is not `done` and not `dismissed`.
-
-`inboxFeed` applies `isInboxItem`. The Inbox also lists the Linear Inbox cards. GitHub, Calendar and Meeting items stay on their own pages. The Slack page lists every open Slack item through `slackRows`. An open Slack item is not `done` and not `dismissed`.
-
-#### Slack relevance
-
-`slackRelevance` in `src/server/sources/slack/slack-relevance.ts` decides if a Slack message needs a session. `slackItem` calls it once. Both write paths use `slackItem`. The result goes into two `meta` keys:
-
-- `needsSession`: `"true"` or `"false"`.
-- `relevanceReason`: the reason text.
-
-The rules run in order. The first match wins.
-
-| Order | Reason                                          | Match                                                                                                                                                       |
-| ----- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | "Bot or app message"                            | The message has a bot id, or its subtype starts with `bot`. No session.                                                                                     |
-| 2     | "Reaction or emoji only"                        | The text has only mentions, emoji, punctuation or symbols. No session.                                                                                      |
-| 3     | "Acknowledgement"                               | The text has 6 words or fewer, no `?` and no request. It starts with an acknowledgement word. No session.                                                   |
-| 4     | "Greeting"                                      | The text has 6 words or fewer, no `?` and no request. It starts with a greeting word. No session.                                                           |
-| 5     | "FYI or broadcast"                              | The text has no `?` and no request. It starts with `fyi`, `heads up`, `psa` or `announcement`, or it has a channel, here or everyone mention. No session.   |
-| 6     | "Digest"                                        | The text has no `?` and no request. It has 5 lines or more and 3 bullet lines or more, or it has `digest`, `daily summary` or `weekly summary`. No session. |
-| 7     | "Direct question"                               | The text has a `?`. Needs a session.                                                                                                                        |
-| 8     | "Request with an action verb: <verb or phrase>" | The text has a request phrase, or its first word is an action verb. Needs a session.                                                                        |
-| 9     | "No question or request"                        | No earlier rule matched. No session.                                                                                                                        |
-
-A request phrase is one of `can you`, `could you`, `would you`, `please`, `pls`, `need you to` and `can someone`. An action verb is one of `check`, `review`, `fix`, `look`, `investigate`, `deploy`, `update`, `merge`, `approve`, `test`, `debug`, `run`, `add` and `remove`. The check for a first word skips a leading acknowledgement word, greeting word, broadcast token (`<!here>`, `<!channel>`, `<!everyone>`, with or without a label) and broadcast word (`fyi`, `heads up`, `psa`, `announcement`). A leading word of this kind does not hide a request. For example, "hey look at this", "<!here> deploy the hotfix" and "heads up, deploy the thing" are requests.
-
-The classifier reads only the first 4000 characters of the text. A `?` inside a link (`<...>`) does not count as a question.
-
-An item stored before this change has no `relevanceReason`. The UI shows "Not classified" for it. The classifier uses no model pass.
+The Inbox lists the Linear Inbox cards. It lists no items. GitHub, Calendar and Meeting items stay on their own pages. The Dismissed list (`dismissedFeed` in `src/shared/feed-items.ts`) keeps the dismissed items of every source.
 
 ### Meeting notes
 
@@ -1688,7 +1640,7 @@ member's) goes through `kickoff.ts#guardDescription` (LOCAL-29): the status-mark
 like a title's, and a card promoted from a provider item is fenced with
 `shared/untrusted.ts#fenceUntrusted`. A promoted card is one whose `issueId` is the item id
 (`<source>:...`, required by the store) rather than its own `LOCAL-<n>` identifier. That text came
-from a Slack message or a pull request body, so the fence keeps it from opening a fence of its own
+from a pull request body or another provider text, so the fence keeps it from opening a fence of its own
 or reading as the operator's direction.
 
 ### Watcher Discriminator
@@ -2997,7 +2949,7 @@ account. The login flow refuses a second record with the managed identity (`dupl
 
 **Headless Claude calls.** `managedClaudeEnv()` returns `{ CLAUDE_CONFIG_DIR: <managed dir> }` when
 a managed default exists, else `{}`. These calls merge it into their env: the connector calls and
-`claude mcp list` (the Granola and Slack rounds), the playbook, group title, meeting draft, Linear
+`claude mcp list` (the Granola round), the playbook, group title, meeting draft, Linear
 sync and ticket generators, and Ask. They use the managed default, not the active account, because
 the claude.ai connectors belong to the terminal identity. When the managed dir is missing, the
 calls fall back to the home login.
@@ -3817,190 +3769,6 @@ description, provider text and context alike, is disarmed to `DISPATCH-STATUS:`,
 inlines the description into a pane the marker parser reads. A second promote returns the existing
 card and ignores the context.
 
-### Slack Source
-
-The Slack source is read-only by construction (LOCAL-27). `sources/slack/slack-api.ts#slackGet` is
-the only Slack caller in the app: it sends GET with the token in the Authorization header and
-accepts only the six methods in its frozen `SLACK_READ_METHODS` allowlist (`auth.test`,
-`users.conversations`, `conversations.history`, `conversations.replies`, `conversations.info`,
-`users.info`). A read-only guard test beside the client fails when the allowlist changes or when any
-file under `src/` names a Slack write method. `DISPATCH_SLACK_API_URL` replaces the API base for
-sandbox runs against `scripts/fake-slack.mjs`.
-This section describes `token` mode. Slack Connector Mode below describes `mcp` mode, which calls no Slack API.
-
-The token lives in the Dispatch Vault under `SLACK_USER_TOKEN` (xoxp, preferred) or
-`SLACK_BOT_TOKEN` (xoxb). `services/infra/slack-token.ts#resolveSlackToken` reads the user key,
-then the bot key, on every call and skips a value that is not printable ASCII. Slack is a row in
-the token-source table (`services/orchestration/token-connection.ts`), so the connection routes above
-serve it: `PUT` stores a pasted token under the key its prefix names (`slackKeyFor`), then clears the other Slack key, and refuses any
-other prefix before calling Slack; the check is `auth.test`, whose account label is
-`<user> @ <team>`; a rejection answers Slack's error code as `providerError` when it is a plain
-lowercase code; `GET` adds `tokenKind` (`user` or `bot`); `DELETE` clears every key of the source. `POST
-/api/sources/:source/disable` (token sources only) writes `enabled: false` and keeps the token, so
-the Slack card's "Poll Slack" switch pauses the source; it bumps the same disconnect guard, so a
-connect still checking cannot re-enable it.
-
-`routes/slack.route.ts` serves Slack setup through `services/orchestration/slack.ts`.
-`GET /api/slack/channels` lists public and private channels (`users.conversations`, archived
-excluded, at most 5 pages of 200, `truncated` when more remain) and
-`POST /api/slack/channels/resolve` turns a channel link or id into `{ id, name }` through
-`conversations.info` (`sources/slack/channel-ref.ts#parseChannelRef`; when Slack answers
-`missing_scope`, `channel_not_found` or `not_in_channel` the id stands in as the name and Slack's
-code rides along). Both answer 409 `disabled` while `sources.slack.enabled` is not
-true and 409 `no-credential` without a token, before any Slack call. `GET /api/sources/slack/channels`
-answers the saved list and `PUT /api/sources/slack/channels`
-validates and saves `sources.slack.channels` (`{ id, name }[]`, at most 200, the first entry per id
-kept) through
-`config-holder.ts#setSlackChannels`. Errors answer `rejected` (Slack auth codes), `missing-scope`,
-`unreachable` or `not-a-channel`, never the token or a raw body. A save polls Slack at once
-(`pollNow("slack")`) when the source is running.
-
-`sources/slack/slack.source.ts#SlackSource` is an `append` item source (id `slack`, 120 s default
-interval, enabled only while `sources.slack.enabled` is true). Each poll checks the token with
-`auth.test` (the user id is "me", the workspace URL feeds permalinks), lists the user's DMs and
-group DMs (`users.conversations` `im,mpim`, at most 5 pages of 200 with a warning past that,
-deleted users dropped; a `missing_scope` refusal logs one warning, reads the picked channels only
-and keeps every stored cursor), then reads `conversations.history` one conversation at a time for
-at most 40 targets (`slack-targets.ts#orderTargets`): up to 10 slots stay with DMs, picked channels
-fill the rest and DMs take any channel slot left over, each group least recently read first with
-never-read first, so every target is read in turn and dormant DMs never delay a picked channel.
-A group DM that is also a picked channel is read once, as the channel. A history
-answer with `has_more` logs that older messages in the window were skipped. History starts at the
-target's cursor minus 600 s, or 24 h back on first sight, and the new cursor is the newest ts seen,
-never older than the last one; cursors live in the board meta through the cursor hand-off above.
-`slack-message.ts#classifyMessage` keeps a DM from anyone else and a channel message that mentions
-the user, and drops the user's own, bot, user-less and subtype messages except `thread_broadcast`
-and `file_share`. An item's id is `slack:<channel>:<ts>`, its title
-`<author> in #<channel>: <first 80 characters>` (`in DM` or `in group DM` for DMs) and its url the
-message permalink; authors come from `users.info`, at most 50 lookups per poll, and an author Slack
-will never name (`user_not_found`, `user_not_visible`, `missing_scope`) is cached as their id. A
-history row whose `ts`, `text`, `user`, `thread_ts` or `reply_count` has the wrong type is dropped. A conversation Slack
-refuses (`channel_not_found`, `not_in_channel`, `missing_scope`) is skipped for that poll with one
-warning; a 429 drops the whole poll through the rate-limit back-off and moves no cursor. Mentions
-inside thread replies are not read (R-17).
-
-`GET /api/slack/thread/:itemId` (the item id URL-encoded) loads the thread behind a Slack item
-through `services/orchestration/slack.ts#slackThread` and `sources/slack/slack-thread.ts#fetchSlackThread`
-(`conversations.replies`, limit 40, one page). It answers 404 `not-found` for a missing, non-Slack
-or thread-less item (no `meta.threadTs`) before any Slack call, 409 `disabled` while the switch is
-off and 409 `no-credential` without a token. The body is `{ messages: [{ author, time, text }],
-truncated }`: the parent first, then replies oldest first, text rendered like titles, bot messages
-kept and named by their username or bot id, at most 20 `users.info` lookups per call, `truncated`
-from Slack's `has_more`. Slack token codes answer 401 `rejected` with `providerError`,
-`thread_not_found` and `channel_not_found` answer 404, a 429 answers 429 `rate-limited` and
-anything else 502 `unreachable`. Loaded threads are cached in memory for 10 minutes keyed
-`<token hash>:<channel>:<threadTs>` (`SlackThreadCache`, at most 200 entries, the oldest evicted;
-the name cache is also per token hash, so nothing crosses Slack accounts); errors are
-never cached.
-
-In the Inbox, an expanded Slack item with `meta.threadTs` shows `modules/slack/views/SlackThreadView`: a
-collapsed "Thread" section whose "Load thread" button fetches the route through
-`useLoadSlackThread` (never on a timer, and never from a `#/slack/<id>` deep link) and lists the messages as plain text. Every
-expanded Slack item, and the Slack page detail below, also offers "Draft reply" (`src/shared/item-actions.ts`, no key): it loads the thread when
-there is one, builds the kickoff with `shared/slack-prompt.ts#draftReplyPrompt` (the message and the
-thread fenced by `fenceUntrusted`, the channel named, posting forbidden) and calls `startAgent`
-(`web/queries/action-services.ts`), which promotes the item, moves the card to To Do and opens the start dialog prefilled. The
-reply is printed in the session; Dispatch still calls no Slack write method.
-
-The Slack page (`#/slack` and `#/slack/<id>`, LOCAL-47) lists the same Slack items.
-`shared/slack-rows.ts` builds its rows (`slackRows`: Slack items not done, newest first, as Inbox row
-models), pills (`slackPills`: From, DM or Mention, Thread) and conversation groups
-(`groupSlackRows`); it sits in `shared/` so the shell container counts the rows for the nav chip and the page title
-without loading the page chunk. The slack route (`web/routes/slack.{-$id}.lazy.tsx`) lazy-loads the page,
-while the Inbox imports `SlackThread` from the same barrel eagerly. At 1024 px
-and wider the list and the detail sit side by side; below that the detail replaces the list and
-offers Back. Selecting a row marks it read. The detail runs `INBOX_ACTIONS` by id (Draft reply,
-Promote to ticket, Snooze, Done, Copy link), wraps promote to show "Created <identifier>", and
-clears the selection after a successful Promote, Done or snooze preset when that row is still
-selected (`runAction` and `snoozeRow` resolve whether the action succeeded). With Slack off the page shows only a
-notice that links to Settings; with no Slack items it shows only an empty message; an id that is
-not a listed row shows the list (and, when wide, the detail's "Pick a message" state).
-
-### Slack Connector Mode
-
-Slack runs in one of two modes (LOCAL-82), set in `sources.slack.mode`. `token` is the Slack API
-poll above. `mcp` reads Slack through the Slack connector of the user's claude.ai account, with the
-`claude` CLI login, and needs no Slack token. `shared/slack-mode.ts#resolveSlackMode` picks the
-mode. A configured `mcp` or `token` wins. Any other value counts as absent. An absent mode resolves
-to `token` when the Vault holds a Slack token, else to `mcp`. `config-holder.ts#slackMode` reads the
-Vault on each call, and nothing is written to `config.json` until the user picks a mode on the Slack
-card. In `mcp` mode `SlackSource.fetch` returns no items and no `cursors`, so the poller never
-overwrites the round cursor. The registry still enables `slack` from `sources.slack.enabled` only.
-
-The connector state comes from `claude mcp list` (`services/orchestration/connector-list.ts`).
-`pickConnector(stdout, /slack/i)` ranks the matching servers: connected first, then a server named
-`claude.ai ...`, then list order. The Granola parser `parseMcpList` keeps the first match. Only the
-name before the first ": " is matched. The states are connected, needs-auth, failed and not-found.
-The card shows "connected", "needs auth" and "not found". `slackConnector()` caches the read
-for 60 s and shares one read between callers. A failed read answers `failed` and is not cached. A
-round always reads fresh and refreshes the cache. A settings change clears the cache.
-
-The round (`services/orchestration/slack-round.ts`) is one restricted `claude -p` call. The claude
-CLI flags are `restricted`, `output-format stream-json`, `verbose`, `model sonnet`, `tools ""`, `allowedTools <list>`,
-`disallowedTools <list>`, `permission-mode dontAsk`, `permission-prompts none` and `no-session-persistence`.
-The hidden tool list holds every Slack tool of the chosen server that the call does not allow: the 13
-write tools and the nine read tools outside `SLACK_READ_TOOLS`. A hidden tool is never offered to the
-model, so it cannot be denied. The thread call and the channel call hide every Slack tool except their one. The limit is 300 s, with SIGKILL 5 s after SIGTERM. The prompt goes on
-stdin. It gives the window, the user's DMs (the self DM included) and the picked channels, and it
-carries a forbid line: "Never send, post, reply, react, edit, delete, schedule, draft or upload
-anything in Slack." The call sets `CLAUDE_CODE_MCP_STARTUP_WAIT_MS` and `MCP_TIMEOUT` to 60000, so
-it waits for the Slack server to connect. The output is stream-json lines. The init event must list
-an allowed tool and the model must call one, and at least one data read must return a result with no
-error, else the round ends `failed` with no item and no cursor move (`no-slack-tool`). An error result
-or a permission denial does not fail the round. The round logs their count, and the first error text. The
-last `result` event holds a `result` text that is one JSON object (one surrounding code fence is
-stripped), and `is_error` fails the round. The object must have a `messages` array, else the output is
-invalid. `slackMessageSchema` (`services/domain/slack-round-schema.ts`) checks each message
-`{ conversationId, ts, author, text, permalink, isMention, threadTs? }` alone. An invalid message is
-dropped and counted, and the round stands. An invalid output creates no item, keeps the cursor and
-stores `invalid-output` for the card.
-
-The model can read more than the user picked, so the code filters. `selectRoundRecords` keeps a DM
-(conversation id starts with `D`) and a mention in a picked channel, and drops every other record.
-Each kept record goes through `slackItem` with the id `slack:<conversationId>:<ts>`, the id of
-`token` mode, so a mode change creates no duplicate. A record needs its `ts`, as a whole token, in one tool
-result with no error, and its conversation id in that result or in the tool call input (a thread result
-names no channel). Its `ts` must be inside the round window. Any other record is dropped.
-The item url uses the workspace origin. The origin is the first workspace permalink in a search tool
-result, else the origin stored in the cursor. With neither, the url is
-`https://slack.com/app_redirect?channel=<id>`. The model permalink is never used. The cursor lives in `BoardMeta.sourceCursors` for `slack` under the key
-`mcp` and moves only after a valid output. The first round reads the last 24 hours. Later rounds
-start 30 minutes before the last success. A round can miss an item that the model does not extract.
-
-`SLACK_READ_TOOLS` allows five tools, all under `mcp__claude_ai_Slack__`: `slack_read_user_profile`,
-`slack_list_user_channels`, `slack_read_channel`, `slack_search_public_and_private` and
-`slack_read_thread`. A test requires a read word in each name and rejects the write tools of the
-server. `slackAllowedTools(server)` swaps the prefix for the server that `pickConnector` chose. In
-`mcp` mode a thread read and a channel list are separate one-tool calls with a 90 s limit. The
-thread call allows only `slack_read_thread`. `GET /api/slack/thread/:itemId` caches the result for
-10 minutes under `mcp:<channel>:<threadTs>` and runs one call per thread at a time. The channel call
-allows only `slack_list_user_channels` and caches the list for 10 minutes. `POST
-/api/slack/channels/resolve` parses a pasted link locally and makes no model call. These routes also
-answer 409 `not-connected`.
-
-The round runs each `sources.slack.mcpIntervalMinutes` (default 30). The code accepts an integer
-from 5 to 1440 and uses 30 for any other value. The timer runs only while `sources.slack.enabled` is
-true and the mode is `mcp`. At boot the first round runs at once only when the last success is older
-than the interval. `GET /api/slack/mcp` answers the status without model output or stderr.
-`PUT /api/slack/mcp` saves `mode`, `enabled` or both through `setSlackMcpSettings`, then
-`applySlackSettings` re-arms the timer or stops a running round. `POST /api/slack/mcp/run` is "Run
-now". It answers 202 `{ running: true }` after the connector check passes. It answers 409 `running`
-while a round runs, 409 `not-connected` and 409 `disabled`. One round runs at a time.
-
-The guard: no model call runs while the connector is not connected. A round checks the connector
-first, and a failed check stores the state as the last error. A thread read and a channel list check
-the 60 s cached state first.
-
-Costs. In spike attempt 1 one read call took 18 s (8 turns, sonnet) and cost $0.106. A round logs
-its duration and cost. The first real round (2026-10-08, two picked channels, a 24 hour window) took
-54 s in the call (11 turns, sonnet, 65 s from the switch to idle), cost $0.094 and created 6 items.
-
-The account rule: the connector belongs to a claude.ai account. A real call must run with the
-Claude account whose claude.ai Slack connector is connected. Any other account reads "not found".
-
-Known limit: a group DM that the user did not pick as a channel is dropped, because its id has no
-`D` prefix.
-
 ### SSE Transport
 
 The board receives state over a single hand-rolled Server-Sent-Events stream — no SSE library —
@@ -4811,9 +4579,9 @@ The web UI has a dark and a light theme. The html element always carries `data-t
 
 ### Brand Marks
 
-Since 2026-09-30 (G9 Unit 3) a source shows as the mark of its product. `src/web/components/icons/brands/` holds five mark components and one shared shell, `MarkSvg.tsx`, that renders the svg element: a 24 viewBox, `width` and `height` from the one prop `size` (each mark component sets the default 16), `fill="currentColor"`, `aria-hidden` and not focusable. A mark holds shapes only. It takes no colour prop and holds no colour literal: the colour comes from `sourceAccent()` through `currentColor`, so `SOURCE_ACCENT` stays the single definition of a source colour (`NEW-24`), and no file of the `brands` folder names a source token.
+Since 2026-09-30 (G9 Unit 3) a source shows as the mark of its product. `src/web/components/icons/brands/` holds four mark components and one shared shell, `MarkSvg.tsx`, that renders the svg element: a 24 viewBox, `width` and `height` from the one prop `size` (each mark component sets the default 16), `fill="currentColor"`, `aria-hidden` and not focusable. A mark holds shapes only. It takes no colour prop and holds no colour literal: the colour comes from `sourceAccent()` through `currentColor`, so `SOURCE_ACCENT` stays the single definition of a source colour (`NEW-24`), and no file of the `brands` folder names a source token.
 
-`src/web/components/badges/source-mark.ts` maps a source id to its mark. The five product ids map to the marks; `agent`, `local` and `group` keep the lucide glyphs `Bot`, `FileText` and `Layers`. `sourceMark()` reads the map through an own-property check and answers the lucide `Tag` glyph for any other id, so an id from data that names a prototype key never reaches a component slot. `src/web/components/badges/source-mark.test.ts` asserts that the map and `SOURCE_ACCENT` hold the same keys. Brand marks reach the screen in two forms. On a tile: `SourceBadge.tsx` draws the 18px tile and carries the name of the source as its accessible name, and `SourceIcon.tsx` draws the 32px tile and is decorative. With no tile: the five Sources rows of the sidebar (`NavIcon.tsx` in the shell module) and the source nodes and rows of the Flow page (`FlowDiagram.tsx`, `FlowNarrow.tsx`) show the bare mark in the colour of the source.
+`src/web/components/badges/source-mark.ts` maps a source id to its mark. The four product ids map to the marks; `agent`, `local` and `group` keep the lucide glyphs `Bot`, `FileText` and `Layers`. `sourceMark()` reads the map through an own-property check and answers the lucide `Tag` glyph for any other id, so an id from data that names a prototype key never reaches a component slot. `src/web/components/badges/source-mark.test.ts` asserts that the map and `SOURCE_ACCENT` hold the same keys. Brand marks reach the screen in two forms. On a tile: `SourceBadge.tsx` draws the 18px tile and carries the name of the source as its accessible name, and `SourceIcon.tsx` draws the 32px tile and is decorative. With no tile: the five Sources rows of the sidebar (`NavIcon.tsx` in the shell module) and the source nodes and rows of the Flow page (`FlowDiagram.tsx`, `FlowNarrow.tsx`) show the bare mark in the colour of the source.
 
 Each mark names an integration and nothing else, with one case to know: the Granola mark stands for the source id `meeting`, and a pasted meeting note carries the same id, so it shows the mark too; the name of that badge reads "Meeting". The table is the record of where every path comes from; a tsx file carries no comment, so the record lives here.
 
@@ -4821,7 +4589,6 @@ Each mark names an integration and nothing else, with one case to know: the Gran
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GitHubMark`   | simple-icons 16.33.0, `icons/github.svg`, the path copied byte for byte                                                                  | CC0 1.0               | 2026-09-30 |                                                                                                                                                                |
 | `LinearMark`   | simple-icons 16.33.0, `icons/linear.svg`, the path copied byte for byte                                                                  | CC0 1.0               | 2026-09-30 |                                                                                                                                                                |
-| `SlackMark`    | simple-icons 15.22.0, `icons/slack.svg`, the path copied byte for byte                                                                   | CC0 1.0               | 2026-09-30 | simple-icons holds the file through 15.22.0 and answers 404 for it from 16.0.0 on                                                                              |
 | `GranolaMark`  | drawn in-house: a spiral band of one and a half turns with a solid centre, a one colour redraw of the mark in the public Granola favicon | drawn for Dispatch    | 2026-09-30 | the favicon is a raster image, so no path was copied; the ink is 19.75 by 22.93 units on the 24 grid                                                           |
 | `CalendarMark` | drawn in-house: a rounded frame, a header band, two binding tabs and one date block                                                      | drawn for Dispatch    | 2026-09-30 | every feature is 2 units wide or more and every edge sits on an even unit of the 24 grid, so the mark lands on whole pixels at 12px; the ink is 20 by 20 units |
 
@@ -4855,12 +4622,12 @@ output is the proof. A reader who sees `PASS: 121/121` alone has not yet seen th
 run.
 
 **No file under `src/web` may carry a status-meaning colour literal (`NEW-24`).** The status,
-priority, column and source palettes each live once, in `src/web/styles/tokens.css`, as twenty-four
+priority, column and source palettes each live once, in `src/web/styles/tokens.css`, as twenty-three
 `--col-*`/`--prio-*`/`--status-*`/`--src-*` custom properties (eighteen status-meaning names plus
-the six source colours ratified on 2026-09-23 in `docs/standards/design-contract.md`). `checkStatusColorSingleSource` in
-`scripts/check-invariants.mjs` reads those twenty-four declarations at run time and builds its
+the five source colours ratified on 2026-09-23 in `docs/standards/design-contract.md`). `checkStatusColorSingleSource` in
+`scripts/check-invariants.mjs` reads those twenty-three declarations at run time and builds its
 denylist from the resulting hex values, rather than hardcoding them, so a future palette retune
-can never leave a stale denylist behind; the check requires all twenty-four names present with a hex
+can never leave a stale denylist behind; the check requires all twenty-three names present with a hex
 value and reports a named missing-subject sentinel violation, not a silently emptied denylist, if
 any is absent or renamed. The literal scan covers `.ts`, `.tsx`, `.css` and `.html` under
 `src/web`, since a stylesheet reintroduces a palette hex as easily as a component, with one named
@@ -4890,7 +4657,7 @@ trips proving the check can fail: a reintroduced literal at a real consuming sit
 palette declaration hitting the missing-subject sentinel, and a renamed `COLUMN_ACCENT` hitting
 the mechanism half.
 
-Since 2026-09-29 (G9 Unit 1) `tokens.css` holds a light block that names the same tokens again. The count above does not change: the check reads the twenty-four declarations whose value is a bare hex, all in the `:root` block, and it skips a declaration whose value starts with `color-mix`, which is the only form the light block uses for these names. `--col-parked` is a twenty-fifth signal token that the check does not fence; the light block treats it the same way. See [Theme Engine](#theme-engine).
+Since 2026-09-29 (G9 Unit 1) `tokens.css` holds a light block that names the same tokens again. The count above does not change: the check reads the twenty-three declarations whose value is a bare hex, all in the `:root` block, and it skips a declaration whose value starts with `color-mix`, which is the only form the light block uses for these names. `--col-parked` is a twenty-fifth signal token that the check does not fence; the light block treats it the same way. See [Theme Engine](#theme-engine).
 
 `scripts/check-invariants.mjs` once covered all six through four checks, and three have retired. The global literal scan (the focus shadow, the float shadow and the wordmark weight) and the board reading rhythm check moved to the lint rules in the record above on 2026-10-07. The strip cascade check retired with the strip (see [App Shell Zones](#app-shell-zones)). The fourth, file-scoped check (`checkTerminalFence`, `NEW-20`, above) still covers the terminal client. It proves only the fenced subject set, never the fenced contents, as stated above.
 
@@ -4941,7 +4708,7 @@ control are gone: pages are chosen by hash route, parsed by `parseRoute` in `src
 and owned by TanStack Router on hash history (`src/web/routes/`); `src/web/main.tsx` remembers the last route under
 `dsp.route`. An unknown or old hash opens the board; `initialHash` takes the current hash, then the stored route, then the board. The sidebar dimensions
 (`--nav-width`, `--nav-width-collapsed`), the page header height (`--page-header-height`), the
-six `--src-*` source colors and the "active sidebar row" accent job are ratified in
+five `--src-*` source colors and the "active sidebar row" accent job are ratified in
 `docs/standards/design-contract.md`.
 
 **Router cutover invariants.** These hold since the hash router took over page selection (R-12, R-15):
@@ -4980,12 +4747,9 @@ sidebar row" accent job. The tint does not slide between rows. Rows are 32px tal
 through the outline of the primitive only, and expose `aria-current="page"`. Groups with no rows are omitted.
 Sources holds one row, Meetings, and stays present because the paste flow needs no connection.
 
-**A nav row tied to a source shows only while that source is enabled.** `NavItem` has an optional
-`source`; `visibleNavItems(NAV_ITEMS, board.enabledSources)` in `src/shared/nav-items.ts` drops a row whose
-source is not enabled and keeps every row without one. `AppSidebar` derives its groups from that
-list, and `ShellContainer.tsx` passes the same list to `buildCommands`, so the palette's "Go to" command
-follows the same rule. Only the Slack row (last in Sources, with the unread non-done Slack count)
-carries a source today; every other row is always present.
+**Every nav row is always present.** No row is tied to a source. `AppSidebar` derives its groups
+from `NAV_ITEMS` in `src/shared/nav-items.ts`, and `ShellContainer.tsx` passes the same list to
+`buildCommands`, so the palette's "Go to" command lists the same pages.
 
 **The footer status truncation chain moved with the status.** The sync status is the sidebar's only
 elastic text and the one piece that can be arbitrarily long (the server-supplied `syncWarning` has

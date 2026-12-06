@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A522.22-brightgreen)](https://nodejs.org)
 
-Dispatch is a local kanban board for Claude Code. Each ticket gets its own git worktree and its own Claude session in tmux. The browser shows the real terminal of each session. An orchestrator session reads your directions, writes tickets, starts loops and ships the branches. Tickets come from Linear, GitHub, Slack, meetings and your calendar, or you write them yourself. Everything runs on your computer.
+Dispatch is a local kanban board for Claude Code. Each ticket gets its own git worktree and its own Claude session in tmux. The browser shows the real terminal of each session. An orchestrator session reads your directions, writes tickets, starts loops and ships the branches. Tickets come from Linear, GitHub, meetings and your calendar, or you write them yourself. Everything runs on your computer.
 
 ![Dispatch demo: a direction typed in the orchestrator terminal becomes a ticket, a loop starts, then the card detail panel, the dashboard and the Pull Requests page open](docs/media/dispatch-demo.gif)
 
@@ -140,7 +140,6 @@ Connect each source in **Settings**, **Connections**. Each source is optional.
 
 - **Linear.** Add a personal API key. Filters select the tickets to sync. The tickets show on **Tickets**, in the **Inbox** and on the boards.
 - **GitHub.** Add a personal access token to the vault, or use your `gh` login. The pull requests show on **Pull Requests**.
-- **Slack.** Add a Slack user token to the vault, or use the Claude Slack connector. The messages show on **Slack** and in the **Inbox**.
 - **Meetings.** Dispatch uses the Granola connector of your Claude login. Each hour it reads the action items of recent meetings. They show on **Meetings** and **Today**.
 - **Calendar.** Use the Calendar of this Mac, or add an iCal URL to the vault. The events show on **Calendar** and **Today**.
 
@@ -151,7 +150,7 @@ Choose **New ticket** in the sidebar to write a ticket without a source. You can
 Other pages:
 
 - **Today** ranks the work for today and shows your agenda.
-- **Inbox** lists the Slack messages that need a session and the Linear tickets to triage.
+- **Inbox** lists the Linear tickets to triage.
 - **Ask** answers questions about your boards. It can also create a board.
 - **Archive** lists the archived groups.
 - **Workspaces** lists the repositories, the worktrees and the folders on disk.

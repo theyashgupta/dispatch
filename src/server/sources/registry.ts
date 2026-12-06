@@ -10,7 +10,6 @@ import {
 import type { TicketSource } from "./ticket.source.js";
 import { GitHubSource } from "./github/github.source.js";
 import { LinearSource } from "./linear/linear.source.js";
-import { SlackSource } from "./slack/slack.source.js";
 import {
   CALENDAR_POLL_INTERVAL_MS,
   CalendarSource,
@@ -21,8 +20,6 @@ import {
 const sources = new Map<string, TicketSource>();
 
 const enabled = new Set<string>();
-
-const SLACK_POLL_MS = 120_000;
 
 type CredentialResolver = () => Promise<SourceCredential | null>;
 
@@ -61,8 +58,8 @@ export function setMacCalendarReader(read: MacCalendarReader): void {
  *
  * @remarks Every source object is built even when disabled, because the filter and options routes
  * need the Linear object with an empty key; only the poll loop consults the enabled set. The Linear
- * filters and the Slack channel list are read through live accessors over the SAME `config` object,
- * which the settings writers mutate in place, so a save is visible to the next poll.
+ * filters are read through a live accessor over the SAME `config` object, which the settings
+ * writers mutate in place, so a save is visible to the next poll.
  */
 export function buildRegistry(config: Config): void {
   sources.clear();
@@ -89,16 +86,6 @@ export function buildRegistry(config: Config): void {
   );
   sources.set(github.id, github);
   if (githubConfig?.enabled === true) enabled.add(github.id);
-  const slackPollMs = config.sources?.slack?.pollIntervalMs ?? SLACK_POLL_MS;
-  const slack = new SlackSource(
-    () => (resolvers.get("slack") ?? noCredential)(),
-    () => config.sources?.slack?.channels ?? [],
-    slackPollMs,
-    Date.now,
-    () => config.sources?.slack?.mode,
-  );
-  sources.set(slack.id, slack);
-  if (config.sources?.slack?.enabled === true) enabled.add(slack.id);
   const calendar = calendarSourceFor(
     () => config.sources?.calendar ?? { mode: "macos" },
   );

@@ -124,7 +124,7 @@ Icon sizes inside buttons, by button size (lucide icons in the children; the uns
 - Open in Linear: outline (`modules/detail/components/LinearSection.tsx:146`) vs secondary (`modules/tickets/components/TicketRow.tsx:113`). Open on GitHub: secondary with icon (`modules/pull-requests/components/PrDetail.tsx:126`) vs secondary 36 without (`PrDetailLoadError.tsx:33`). Open PR: ghost icon (`modules/detail/components/PrList.tsx:42`).
 - Dismiss: ghost icon-md with X 14 (`modules/board/components/FailedMoveAlert.tsx:18`) vs X 16 (`modules/shell/components/UpdateBanner.tsx:133`); Inbox Dismiss is secondary with label (`modules/inbox/components/InboxRow.tsx:85`).
 - Back: secondary 36 (`components/DetailPaneBody.tsx:48`, `modules/meetings/containers/MeetingsContainer.tsx:146`), secondary sm (`modules/meetings/components/MeetingNotesDialog.tsx:85`), outline sm (`modules/setup/components/SetupFooter.tsx:42`), link (`modules/boards/components/BoardSettingsNotFound.tsx:24`).
-- Open Settings: primary 36 (`components/ConnectSourceEmpty.tsx:30`, `modules/calendar/components/CalendarOff.tsx:14`, `modules/slack/components/SlackList.tsx:45`) vs primary sm (`modules/inbox/components/InboxList.tsx:128`).
+- Open Settings: primary 36 (`components/ConnectSourceEmpty.tsx:30`, `modules/calendar/components/CalendarOff.tsx:14`) vs primary sm (`modules/inbox/components/InboxList.tsx:128`).
 - Join: secondary (`modules/calendar/components/AgendaRow.tsx:51`) vs secondary-bordered (`modules/today/components/Agenda.tsx:49`).
 - Delete or Remove: destructive (`modules/archive/components/ArchiveRow.tsx:55`), ghost icon-xs (`modules/playbooks/components/PlaybookRow.tsx:50`, `modules/settings/components/WorkspacesSection.tsx:74`), ghost icon-sm 32 (`modules/vault/components/VaultKeyRow.tsx:65`), outline "Remove" (`modules/boards/components/BoardRepositoryRow.tsx:78`), secondary "Remove" (`modules/accounts/components/AccountRow.tsx:123`).
 - Clear filters: secondary sm (`modules/inbox/components/InboxList.tsx:162`) vs secondary 36 (`modules/pull-requests/components/PrList.tsx:86`) vs "Clear filter" 36 (`modules/tickets/components/TicketsList.tsx:72`).
@@ -209,7 +209,7 @@ Verdict: good. Inputs are quiet, but height, text size and the search pattern ch
 - Three search patterns: a wrapper box with a 16 icon and a stripped input (`SearchField.tsx:37-40`), an absolute 14 icon with `pl-7` (`VaultSearch.tsx:14-21`), and no icon (`InboxToolbar.tsx:83`, `TicketsToolbar.tsx:42`). One search field.
 - Two input skins: default (strong edge, translucent fill) and surface (hairline, card fill, input.tsx:11), plus the board search box with its own hairline and card fill (`SearchField.tsx:38`).
 - `shadow-xs` on the input base (input.tsx:6), stock residue on dark.
-- Placeholder copy: "Search tickets…" (`TicketsToolbar.tsx:46`, `SearchField.tsx:97`), "Search inbox…" (`InboxToolbar.tsx:87`), "Search…" (`components/MultiSelect.tsx:97`, `FilterMultiSelect.tsx:90`) vs "Search by name or purpose" (`VaultSearch.tsx:19`), "Filter channels" (`SlackChannelPicker.tsx:131`). Unslop: "Search", no ellipsis.
+- Placeholder copy: "Search tickets…" (`TicketsToolbar.tsx:46`, `SearchField.tsx:97`), "Search inbox…" (`InboxToolbar.tsx:87`), "Search…" (`components/MultiSelect.tsx:97`, `FilterMultiSelect.tsx:90`) vs "Search by name or purpose" (`VaultSearch.tsx:19`). Unslop: "Search", no ellipsis.
 - ASCII dots in placeholders: "Add a comment (markdown)..." (`modules/detail/components/LinearSection.tsx:163`), "Move to... (now: X)" (`LinearSection.tsx:118`).
 - Trailing period in one prompt placeholder and not its twin: `GroupStartDialog.tsx:104` ends with "." while `StartDialog.tsx:90` does not.
 - Instruction placeholders that carry a key hint: "Press Start to launch" (`StartDialog.tsx:90`, `GroupStartDialog.tsx:104`). The button already says Start; drop it.
@@ -224,7 +224,7 @@ Verdict: dense. The Inbox toolbar holds eight controls and the PR filter bar wra
 
 ### Signs
 - Two select heights: 36 default (`modules/dashboard/components/TicketsSection.tsx:81,94`, `modules/settings/components/SettingsSectionSelect.tsx:23`, `modules/orchestrator/components/SelectField.tsx:33`, `CrossSessionInboundSection.tsx:72`) and 32 sm (about 25 sites). One height.
-- MultiSelect is a Button (outline sm) with a 12 chevron (`components/MultiSelect.tsx:61`, `FilterMultiSelect.tsx:64`, `SlackChannelPicker.tsx:111`) beside SelectTriggers with a 16 chevron and a muted placeholder. They read as two control kinds.
+- MultiSelect is a Button (outline sm) with a 12 chevron (`components/MultiSelect.tsx:61`, `FilterMultiSelect.tsx:64`) beside SelectTriggers with a 16 chevron and a muted placeholder. They read as two control kinds.
 - `shadow-xs` and stock `dark:bg-input/30` on the trigger (select.tsx:52).
 - Item check indicator box is 14 but holds a 16 check (select.tsx:131-135; same in dropdown-menu.tsx:100-102).
 - Placeholder-as-value labels: "All sources", "All time", "No grouping", "All authors", "All repositories", "Group by repository" (`route-inbox`, `route-pull-requests`). Fine as values, but "Group by repository" puts the verb in the value while Tickets says "Group by status"; Inbox says "No grouping". One pattern.

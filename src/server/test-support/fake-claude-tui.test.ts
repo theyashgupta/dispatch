@@ -1224,7 +1224,7 @@ void test("mcp list answers no configured servers and exits instead of opening t
   const bin = writeFakeClaudeTui(dir);
   const out = await run(bin, ["mcp", "list"], { timeout: 5000 });
   assert.match(out.stdout, /^No MCP servers configured/);
-  assert.equal(parseMcpList(out.stdout, /slack/i).state, "not-found");
+  assert.equal(parseMcpList(out.stdout, /granola/i).state, "not-found");
 });
 
 void test(

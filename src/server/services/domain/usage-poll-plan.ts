@@ -45,7 +45,7 @@ const GROWTH = 1.5;
 const JITTER = 0.1;
 const URGENT_MARGIN_PERCENT = 15;
 const MOVE_PERCENT = 1;
-const RESET_SLACK = 60;
+const RESET_GRACE = 60;
 const POST_429_FLOOR = 360;
 export const POST_429_WINDOW = 3600;
 const POST_429_GROWTH = 1.5;
@@ -175,7 +175,7 @@ export function planNextPoll(prev: PollState, input: PollInput): PollPlan {
   );
   if (limited) delay = Math.max(delay, ms(LIMITED_MIN));
   if (nextResetAt !== null && nextResetAt > now)
-    delay = Math.min(delay, nextResetAt + ms(RESET_SLACK) - now);
+    delay = Math.min(delay, nextResetAt + ms(RESET_GRACE) - now);
   const floor = urgent
     ? ms(URGENT)
     : recent429 && result.kind !== "rejected"

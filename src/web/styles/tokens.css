@@ -135,7 +135,6 @@
      docs/standards/design-contract.md ## Source colors for the contrast record. */
   --src-github: #79c0ff;
   --src-linear: #8b93ff;
-  --src-slack: #4ac78f;
   --src-meeting: #c792ea;
   --src-calendar: #efb14a;
   --src-agent: #4fd1c5;
@@ -240,7 +239,6 @@
   --status-stopped: color-mix(in srgb, #3fb950 80%, black);
   --src-github: color-mix(in srgb, #79c0ff 48%, black);
   --src-linear: color-mix(in srgb, #8b93ff 56%, black);
-  --src-slack: color-mix(in srgb, #4ac78f 48%, black);
   --src-meeting: color-mix(in srgb, #c792ea 52%, black);
   --src-calendar: color-mix(in srgb, #efb14a 46%, black);
   --src-agent: color-mix(in srgb, #4fd1c5 46%, black);

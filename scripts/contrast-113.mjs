@@ -115,7 +115,6 @@ const SOFT_TINT_TIERS = ["--surface-card", "--surface-column"];
 const MARK_NAMES = [
   "src-github",
   "src-linear",
-  "src-slack",
   "src-meeting",
   "src-calendar",
   "src-agent",

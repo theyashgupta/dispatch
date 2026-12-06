@@ -1,7 +1,7 @@
 import { DEFAULT_BOARD_KEY } from "../../../../shared/board-key.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Card, Column, Item } from "../../../../shared/types.js";
+import type { Card, Column } from "../../../../shared/types.js";
 import { P0_COUNTS, clampCount, rankToday, topPicks } from "./p0.js";
 
 const NOW = new Date(2026, 8, 25, 10, 0, 0).getTime();
@@ -28,21 +28,6 @@ function card(
   };
 }
 
-function item(id: string, over: Partial<Item> = {}): Item {
-  return {
-    id,
-    source: "github",
-    type: "pr_assigned",
-    title: `Item ${id}`,
-    snippet: "",
-    createdAt: TODAY,
-    priority: 50,
-    state: "unread",
-    meta: { repo: "acme/api", number: "12", author: "mchen" },
-    ...over,
-  };
-}
-
 const keys = (entries: { key: string }[]) => entries.map((e) => e.key);
 
 test("a dismissed Inbox card is not a pick even when urgent", () => {
@@ -50,15 +35,10 @@ test("a dismissed Inbox card is not a pick even when urgent", () => {
     ...card("DIS", "inbox", 1, TODAY),
     inboxDismissedAt: TODAY,
   };
-  assert.deepEqual(keys(rankToday([dismissed], [], "today", NOW)), []);
+  assert.deepEqual(keys(rankToday([dismissed], "today", NOW)), []);
   assert.deepEqual(
     keys(
-      rankToday(
-        [{ ...dismissed, inboxDismissedAt: undefined }],
-        [],
-        "today",
-        NOW,
-      ),
+      rankToday([{ ...dismissed, inboxDismissedAt: undefined }], "today", NOW),
     ),
     ["DIS"],
   );
@@ -69,7 +49,7 @@ test("a needs_input card from 3 days ago ranks before an urgent card updated tod
     card("URG", "todo", 1, TODAY),
     card("NI", "needs_input", 3, THREE_DAYS_AGO),
   ];
-  assert.deepEqual(keys(topPicks(rankToday(cards, [], "today", NOW), 3)), [
+  assert.deepEqual(keys(topPicks(rankToday(cards, "today", NOW), 3)), [
     "NI",
     "URG",
   ]);
@@ -77,58 +57,48 @@ test("a needs_input card from 3 days ago ranks before an urgent card updated tod
 
 test("an urgent card from 3 days ago is outside today and inside this week (U3-05)", () => {
   const cards = [card("OLD", "todo", 1, THREE_DAYS_AGO)];
-  assert.deepEqual(keys(rankToday(cards, [], "today", NOW)), []);
-  assert.deepEqual(keys(rankToday(cards, [], "week", NOW)), ["OLD"]);
+  assert.deepEqual(keys(rankToday(cards, "today", NOW)), []);
+  assert.deepEqual(keys(rankToday(cards, "week", NOW)), ["OLD"]);
 });
 
 test("the week window drops entries older than 7 days", () => {
   const cards = [card("ANCIENT", "todo", 1, TEN_DAYS_AGO)];
-  assert.deepEqual(keys(rankToday(cards, [], "week", NOW)), []);
+  assert.deepEqual(keys(rankToday(cards, "week", NOW)), []);
 });
 
 test("counts 3, 5, 9 and 1 give 3, 5, 5 and 3 picks from 7 entries (U3-05)", () => {
-  const items = Array.from({ length: 7 }, (_, i) => item(`i${i}`));
-  assert.equal(topPicks(rankToday([], items, "today", NOW), 3).length, 3);
-  assert.equal(topPicks(rankToday([], items, "today", NOW), 5).length, 5);
-  assert.equal(topPicks(rankToday([], items, "today", NOW), 9).length, 5);
-  assert.equal(topPicks(rankToday([], items, "today", NOW), 1).length, 3);
+  const cards = Array.from({ length: 7 }, (_, i) =>
+    card(`NI-${i}`, "needs_input", 3, TODAY),
+  );
+  assert.equal(topPicks(rankToday(cards, "today", NOW), 3).length, 3);
+  assert.equal(topPicks(rankToday(cards, "today", NOW), 5).length, 5);
+  assert.equal(topPicks(rankToday(cards, "today", NOW), 9).length, 5);
+  assert.equal(topPicks(rankToday(cards, "today", NOW), 1).length, 3);
   assert.equal(clampCount(Number.NaN), 3);
 });
 
-test("tiers order needs input, urgent, review requests, mentions, then the rest", () => {
+test("tiers order needs input, urgent, then finished agent results", () => {
   const cards = [
     card("DONE-AGENT", "agent_done", 4, TODAY),
     card("URG", "in_progress", 1, TODAY),
     card("NI", "needs_input", 4, TODAY),
   ];
-  const items = [
-    item("other", { type: "pr_assigned", priority: 90 }),
-    item("mention", { type: "pr_mention", priority: 10 }),
-    item("review", { type: "pr_review", priority: 10 }),
-  ];
-  const pool = rankToday(cards, items, "today", NOW);
-  assert.deepEqual(keys(pool), [
-    "NI",
-    "URG",
-    "review",
-    "mention",
-    "other",
-    "DONE-AGENT",
-  ]);
+  const pool = rankToday(cards, "today", NOW);
+  assert.deepEqual(keys(pool), ["NI", "URG", "DONE-AGENT"]);
   assert.deepEqual(
     pool.map((e) => e.tier),
-    [1, 2, 3, 4, 5, 5],
+    [1, 2, 5],
   );
 });
 
 test("within a tier: priority, then newest time, then key", () => {
-  const items = [
-    item("b", { priority: 50, createdAt: TODAY }),
-    item("a", { priority: 50, createdAt: TODAY }),
-    item("older", { priority: 50, createdAt: THREE_DAYS_AGO }),
-    item("high", { priority: 80, createdAt: THREE_DAYS_AGO }),
+  const cards = [
+    card("b", "needs_input", 3, TODAY),
+    card("a", "needs_input", 3, TODAY),
+    card("older", "needs_input", 3, THREE_DAYS_AGO),
+    card("high", "needs_input", 2, THREE_DAYS_AGO),
   ];
-  assert.deepEqual(keys(rankToday([], items, "week", NOW)), [
+  assert.deepEqual(keys(rankToday(cards, "week", NOW)), [
     "high",
     "a",
     "b",
@@ -136,24 +106,10 @@ test("within a tier: priority, then newest time, then key", () => {
   ]);
 });
 
-test("an agent_done card ranks at least 75 on the item scale", () => {
-  const pool = rankToday(
-    [card("AD", "agent_done", 4, TODAY)],
-    [item("i", { priority: 70 })],
-    "today",
-    NOW,
-  );
-  assert.deepEqual(keys(pool), ["AD", "i"]);
+test("an agent_done card ranks at least 75 on the priority scale", () => {
+  const pool = rankToday([card("AD", "agent_done", 4, TODAY)], "today", NOW);
+  assert.deepEqual(keys(pool), ["AD"]);
   assert.equal(pool[0].priority, 75);
-});
-
-test("snoozed and done items never enter the pool", () => {
-  const items = [
-    item("snoozed", { state: "snoozed", snoozedUntil: TEN_DAYS_AGO }),
-    item("done", { state: "done" }),
-    item("read", { state: "read" }),
-  ];
-  assert.deepEqual(keys(rankToday([], items, "week", NOW)), ["read"]);
 });
 
 test("non-urgent inbox, to do and in progress cards stay out; urgent done and parked cards too", () => {
@@ -165,7 +121,7 @@ test("non-urgent inbox, to do and in progress cards stay out; urgent done and pa
     card("DONE", "done", 1, TODAY),
     card("PARKED", "parked", 1, TODAY),
   ];
-  assert.deepEqual(keys(rankToday(cards, [], "week", NOW)), []);
+  assert.deepEqual(keys(rankToday(cards, "week", NOW)), []);
 });
 
 test("an unparsable time is outside every window, except for a needs_input card", () => {
@@ -173,40 +129,23 @@ test("an unparsable time is outside every window, except for a needs_input card"
     card("NI", "needs_input", 3, "not a date"),
     card("URG", "todo", 1, "not a date"),
   ];
-  const items = [item("bad", { createdAt: "" })];
-  assert.deepEqual(keys(rankToday(cards, items, "today", NOW)), ["NI"]);
-  assert.deepEqual(keys(rankToday(cards, items, "week", NOW)), ["NI"]);
+  assert.deepEqual(keys(rankToday(cards, "today", NOW)), ["NI"]);
+  assert.deepEqual(keys(rankToday(cards, "week", NOW)), ["NI"]);
 });
 
-test("chips and action labels follow the entry kind", () => {
+test("chips and action labels follow the card column", () => {
   const cards = [
     card("NI-1", "needs_input", 3, TODAY),
     card("URG-1", "todo", 1, TODAY),
     card("URG-2", "in_review", 1, TODAY),
     card("AD-1", "agent_done", 2, TODAY),
   ];
-  const items = [
-    item("github:acme/api#12", { type: "pr_review" }),
-    item("github:acme/web#7", {
-      type: "pr_mention",
-      meta: { repo: "acme/web", number: "7", author: "" },
-    }),
-    item("slack:1", { source: "slack", type: "dm", meta: { channel: "#ops" } }),
-  ];
-  const byKey = new Map(
-    rankToday(cards, items, "today", NOW).map((e) => [e.key, e]),
-  );
+  const byKey = new Map(rankToday(cards, "today", NOW).map((e) => [e.key, e]));
   const view = (k: string) => [byKey.get(k)?.actionLabel, byKey.get(k)?.chips];
   assert.deepEqual(view("NI-1"), ["Answer the agent", ["NI-1", "Needs Input"]]);
   assert.deepEqual(view("URG-1"), ["Start", ["URG-1", "To Do"]]);
   assert.deepEqual(view("URG-2"), ["Open", ["URG-2", "In Review"]]);
   assert.deepEqual(view("AD-1"), ["Review the result", ["AD-1", "Agent Done"]]);
-  assert.deepEqual(view("github:acme/api#12"), [
-    "Review",
-    ["acme/api#12", "by mchen"],
-  ]);
-  assert.deepEqual(view("github:acme/web#7"), ["Reply", ["acme/web#7"]]);
-  assert.deepEqual(view("slack:1"), ["Open", ["#ops"]]);
   assert.equal(byKey.get("URG-1")?.source, "linear");
 });
 
@@ -216,20 +155,13 @@ test("an agent_done card ignores the window like a needs_input card (U3-04 chang
     card("AD-BAD", "agent_done", 3, "not a date"),
     card("TODO-OLD", "todo", 1, TEN_DAYS_AGO),
   ];
-  assert.deepEqual(keys(rankToday(cards, [], "today", NOW)), [
-    "AD-OLD",
-    "AD-BAD",
-  ]);
-  assert.deepEqual(keys(rankToday(cards, [], "week", NOW)), [
-    "AD-OLD",
-    "AD-BAD",
-  ]);
+  assert.deepEqual(keys(rankToday(cards, "today", NOW)), ["AD-OLD", "AD-BAD"]);
+  assert.deepEqual(keys(rankToday(cards, "week", NOW)), ["AD-OLD", "AD-BAD"]);
 });
 
 test("an urgent card in agent_done ranks as urgent but reads Review the result", () => {
   const [entry] = rankToday(
     [card("AD-URG", "agent_done", 1, TODAY)],
-    [],
     "today",
     NOW,
   );
@@ -244,47 +176,17 @@ test("group members never enter the pool; the group card stands for them", () =>
     { ...card("MEM-1", "needs_input", 3, TODAY), groupId: "GRP" },
     { ...card("MEM-2", "needs_input", 3, TODAY), groupId: "GRP" },
   ];
-  assert.deepEqual(keys(topPicks(rankToday(cards, [], "today", NOW), 3)), [
-    "GRP",
-  ]);
+  assert.deepEqual(keys(topPicks(rankToday(cards, "today", NOW), 3)), ["GRP"]);
 });
 
 test("the week window keeps an entry exactly 7 days old and drops one a millisecond older", () => {
   const edge = new Date(NOW - 604_800_000).toISOString();
   const older = new Date(NOW - 604_800_001).toISOString();
-  const items = [
-    item("edge", { createdAt: edge }),
-    item("older", { createdAt: older }),
+  const cards = [
+    card("edge", "todo", 1, edge),
+    card("older", "todo", 1, older),
   ];
-  assert.deepEqual(keys(rankToday([], items, "week", NOW)), ["edge"]);
-});
-
-test("a blank GitHub author yields no author chip", () => {
-  const [entry] = rankToday(
-    [],
-    [
-      item("github:acme/api#9", {
-        meta: { repo: "acme/api", number: "9", author: "  " },
-      }),
-    ],
-    "today",
-    NOW,
-  );
-  assert.deepEqual(entry.chips, ["acme/api#9"]);
-});
-
-test("the author chip shows the trimmed name", () => {
-  const [entry] = rankToday(
-    [],
-    [
-      item("github:acme/api#9", {
-        meta: { repo: "acme/api", number: "9", author: "  mchen " },
-      }),
-    ],
-    "today",
-    NOW,
-  );
-  assert.deepEqual(entry.chips, ["acme/api#9", "by mchen"]);
+  assert.deepEqual(keys(rankToday(cards, "week", NOW)), ["edge"]);
 });
 
 test("two entries with unparsable times in one tier order by key", () => {
@@ -292,11 +194,11 @@ test("two entries with unparsable times in one tier order by key", () => {
     card("NI-B", "needs_input", 3, "bad"),
     card("NI-A", "needs_input", 3, "also bad"),
   ];
-  assert.deepEqual(keys(rankToday(cards, [], "today", NOW)), ["NI-A", "NI-B"]);
+  assert.deepEqual(keys(rankToday(cards, "today", NOW)), ["NI-A", "NI-B"]);
 });
 
 test("an urgent card in the inbox column enters as urgent with Open", () => {
-  const [entry] = rankToday([card("INB", "inbox", 1, TODAY)], [], "today", NOW);
+  const [entry] = rankToday([card("INB", "inbox", 1, TODAY)], "today", NOW);
   assert.equal(entry.tier, 2);
   assert.equal(entry.actionLabel, "Open");
 });
@@ -308,11 +210,11 @@ test("clampCount keeps 4 and lifts 0 to 3", () => {
 
 test("an entry exactly at local midnight is inside today; one a millisecond earlier is not", () => {
   const midnight = new Date(2026, 8, 25, 0, 0, 0).getTime();
-  const items = [
-    item("mid", { createdAt: new Date(midnight).toISOString() }),
-    item("before", { createdAt: new Date(midnight - 1).toISOString() }),
+  const cards = [
+    card("mid", "todo", 1, new Date(midnight).toISOString()),
+    card("before", "todo", 1, new Date(midnight - 1).toISOString()),
   ];
-  assert.deepEqual(keys(rankToday([], items, "today", NOW)), ["mid"]);
+  assert.deepEqual(keys(rankToday(cards, "today", NOW)), ["mid"]);
 });
 
 test("every offered P0 count survives the clamp", () => {

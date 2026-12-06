@@ -6,7 +6,6 @@ import { CalendarContainer } from "@/modules/connections/containers/CalendarCont
 import { CredentialCardContainer } from "@/modules/connections/containers/CredentialCardContainer";
 import { GranolaContainer } from "@/modules/connections/containers/GranolaContainer";
 import { LinearFiltersContainer } from "@/modules/connections/containers/LinearFiltersContainer";
-import { SlackContainer } from "@/modules/connections/containers/SlackContainer";
 import { RunSetupRow } from "@/modules/connections/components/RunSetupRow";
 import { SoonConnectionCards } from "@/modules/connections/components/SoonConnectionCards";
 import { getSetup } from "@/queries/setup-api";
@@ -35,7 +34,6 @@ export function ConnectionsContainer() {
         meta={GITHUB_CONNECTION}
         errorCopy={GITHUB_ERROR_COPY}
       />
-      <SlackContainer />
       <GranolaContainer />
       <CalendarContainer />
       <SoonConnectionCards />

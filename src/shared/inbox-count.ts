@@ -1,4 +1,4 @@
-import type { Card, Item } from "./types.js";
+import type { Card } from "./types.js";
 
 /**
  * Whether a card is a ticket waiting in the Inbox: in the Inbox, not dismissed, not a group member.
@@ -26,10 +26,7 @@ export function isInboxDismissed(card: Card): boolean {
   );
 }
 
-/** Counts the Inbox rows: cards waiting (group members excluded) plus the listed items. */
-export function inboxWaitingCount(
-  cards: readonly Card[],
-  items: readonly Item[] = [],
-): number {
-  return cards.filter(isInboxWaiting).length + items.length;
+/** Counts the Inbox rows: cards waiting, group members excluded. */
+export function inboxWaitingCount(cards: readonly Card[]): number {
+  return cards.filter(isInboxWaiting).length;
 }

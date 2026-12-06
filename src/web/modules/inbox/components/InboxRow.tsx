@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import {
   ArrowUp,
   Check,
@@ -16,7 +15,6 @@ import {
 } from "../../../../shared/item-actions.js";
 import { formatAge, nowMs } from "../../../../shared/format-age.js";
 import type { SnoozePreset } from "../../../../shared/snooze.js";
-import { slackReason } from "../../../../shared/slack-rows.js";
 import { SourceBadge } from "@/components/badges/SourceBadge";
 import { PRIORITY_DOT } from "@/components/badges/priority-dot";
 import { Badge } from "@/components/ui/badge";
@@ -41,11 +39,6 @@ import { priorityDotKey } from "@/modules/inbox/domain/inbox-rows";
 
 export type InboxMenuKind = "menu" | "snooze";
 
-export interface SlackThreadSlotArgs {
-  itemId: string;
-  replyCount?: string;
-}
-
 interface InboxRowProps {
   row: InboxRowModel;
   selected: boolean;
@@ -58,7 +51,6 @@ interface InboxRowProps {
   onAction: (row: InboxRowModel, actionId: InboxActionId) => void;
   onPickAction: (row: InboxRowModel, action: InboxAction) => void;
   onPickSnooze: (row: InboxRowModel, preset: SnoozePreset) => void;
-  renderSlackThread?: (args: SlackThreadSlotArgs) => ReactNode;
 }
 
 export function InboxRow({
@@ -73,14 +65,12 @@ export function InboxRow({
   onAction,
   onPickAction,
   onPickSnooze,
-  renderSlackThread,
 }: InboxRowProps) {
   const dotKey = priorityDotKey(row.priority);
   const priorityDot = dotKey == null ? undefined : PRIORITY_DOT[dotKey];
   const meta = row.item?.meta ?? {};
   const kind = menuKind ?? "menu";
   const dismissed = isDismissedRow(row);
-  const needsSession = row.item?.meta.needsSession === "true";
   const rowButton = (
     id: InboxActionId,
     label: string,
@@ -174,18 +164,6 @@ export function InboxRow({
               {row.snippet}
             </ItemDescription>
           ) : null}
-          {needsSession && row.item ? (
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-              <Badge tone="neutral" className="shrink-0">
-                Needs a session
-              </Badge>
-              {slackReason(row.item) != null && (
-                <span className="max-w-full truncate text-xs text-muted-foreground">
-                  {slackReason(row.item)}
-                </span>
-              )}
-            </div>
-          ) : null}
         </ItemContent>
         {row.unread ? (
           <Badge
@@ -253,12 +231,6 @@ export function InboxRow({
               ))}
             </div>
           ) : null}
-          {row.item?.source === "slack" && meta.threadTs
-            ? renderSlackThread?.({
-                itemId: row.id,
-                replyCount: meta.replyCount,
-              })
-            : null}
           <div className="flex flex-wrap gap-1">
             {actionsFor(row).map((action) => (
               <Button

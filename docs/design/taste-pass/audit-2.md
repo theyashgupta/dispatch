@@ -1,6 +1,6 @@
 # LOCAL-243 taste pass: second audit
 
-Phase 4 of the taste pass. This audit gives each of the 56 surfaces of `audit.md` a new verdict from the after screenshots of the built branch. Method: unslop signs, with the LOCAL-243 rules on top. Dense is acceptable where the user scans many cards. Noise, a mark that decides nothing, is not acceptable.
+Phase 4 of the taste pass. This audit gives each of the 54 surfaces of `audit.md` a new verdict from the after screenshots of the built branch. Method: unslop signs, with the LOCAL-243 rules on top. Dense is acceptable where the user scans many cards. Noise, a mark that decides nothing, is not acceptable.
 
 Token names are written without their leading hyphens.
 
@@ -8,7 +8,7 @@ Token names are written without their leading hyphens.
 
 - After shots: `pages/after/<shot>.<theme>-<width>.png`. Before shots: `captures/before/` with the same names. The main sets are dark 1440 and light 390. Other sets were used where a theme or a width matters.
 - Code: `git diff origin/main...HEAD` on this branch. Code was read for surfaces with no capture (A2 stale account row, A10, A14, C1 to C6, E14) and for file:line references.
-- Not findings: "Linear sync stale", "Usage unavailable", "Login expired" on the sandbox account, "Could not check: not authenticated", empty Slack, Meetings and Calendar data. The after sandbox ran one day later than the before sandbox, so ages differ, and Today shows two rows instead of three.
+- Not findings: "Linear sync stale", "Usage unavailable", "Login expired" on the sandbox account, "Could not check: not authenticated", empty Meetings and Calendar data. The after sandbox ran one day later than the before sandbox, so ages differ, and Today shows two rows instead of three.
 
 ## Verdicts
 
@@ -54,7 +54,6 @@ Token names are written without their leading hyphens.
 | D6 | Pull Requests | dense | good |
 | D8 | Meetings | dense | good |
 | D9 | Calendar | good | good |
-| D10 | Slack | dense | good |
 | E1 | Sidebar | dense | good |
 | E2 | App shell and page header | dense | dense |
 | E3 | Accounts and usage | too dense | dense |
@@ -209,9 +208,8 @@ No overflow, no title truncation and no layout break was found at 390 or 1440 on
 
 ### D. Work screens
 
-- **D1 Page header pattern, dense.** The title shows once at 390, zero counts are gone, and "N rows" shows only with an active filter. It stays dense for these signs:
+- **D1 Page header pattern, dense.** The title shows once at 390, zero counts are gone, and "N rows" shows only with an active filter. It stays dense for this sign:
   - The leftover 44 px band (regression 2).
-  - The Slack header counts all rows (2) while the sidebar counts unread (1) (`route-slack.dark-1440`, `ShellContainer.tsx:463`).
 - **D2 Today, dense.** The greeting, the duplicate list, the single-chip source row and the one-page pager are gone (`route-today.dark-1440`, `route-today.light-390`). Remaining noise:
   - The Linear glyph is on every row (`EntryRow.tsx:38`).
   - "P0" is on every row, because the P0 count (3) exceeds the row count (2) (`EntryRow.tsx:40-44`).
@@ -233,10 +231,6 @@ No overflow, no title truncation and no layout break was found at 390 or 1440 on
 - **D6 Pull Requests, good.** The filter bar and the "Select a pull request" hint are hidden while GitHub is disconnected (`route-pull-requests.dark-1440`). Remaining sign: the empty state title is muted above a body in the foreground colour.
 - **D8 Meetings, good.** One connect button. Remaining sign: the empty band at 390 (regression 2).
 - **D9 Calendar, good.** No change. Remaining sign: "Connect it in Settings" next to the "Open Settings" button (`route-calendar.light-390`).
-- **D10 Slack, good.** The "From author" chip, "Not classified" and the per-row glyph are gone (`src/shared/slack-rows.ts`). Remaining signs:
-  - The DM and Mention chips repeat the group. No proposal covered them.
-  - The header count mismatch (D1).
-  - "Pick a message to see it here." (`SlackContainer.tsx:153`).
 
 ### E. System screens
 

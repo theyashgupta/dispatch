@@ -10,7 +10,6 @@ const ghPath = path.join(env.binDir, "gh");
 const GH_TOKEN = ["g14", "fake", "gh", "token"].join("-");
 const GH_PASTED = ["g14", "fake", "pasted", "token"].join("-");
 const LINEAR_KEY = "lin_api_g14_fake_key";
-const SLACK_USER = "xoxp-g14-fake-user";
 
 const express = (await import("express")).default;
 const { connectionRouter } = await import("./connection.route.js");
@@ -55,7 +54,6 @@ const LINEAR_REJECTED = () =>
 
 let github: Answer;
 let linear: Answer;
-let slack: Answer;
 
 function ghShim(token: string | null, sleep = 0): void {
   fs.writeFileSync(
@@ -138,8 +136,6 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 beforeEach(() => {
   github = () => json(200, { login: "g14-tester" });
   linear = LINEAR_VIEWER;
-  slack = () =>
-    json(200, { ok: true, url: "https://a.slack.com/", team: "A", user: "u" });
   ghShim(null);
   writeConfig();
   mock.method(
@@ -150,7 +146,6 @@ beforeEach(() => {
       const host = new URL(url).hostname;
       if (host === "api.github.com") return Promise.resolve(github());
       if (host === "api.linear.app") return Promise.resolve(linear());
-      if (host === "slack.com") return Promise.resolve(slack());
       return realFetch(input, init);
     },
   );
@@ -186,7 +181,7 @@ test("PUT key answers 400 apiKey is required for a missing or blank key", async 
     { apiKey: "  " },
     { apiKey: ["a"] },
   ];
-  for (const source of ["linear", "github", "slack"]) {
+  for (const source of ["linear", "github"]) {
     for (const body of bad) {
       await expectBody(
         "PUT",
@@ -209,7 +204,7 @@ test("PUT key answers 400 rejected for a key that is not printable ASCII, before
     calls += 1;
     return LINEAR_VIEWER();
   };
-  for (const source of ["linear", "github", "slack"]) {
+  for (const source of ["linear", "github"]) {
     for (const apiKey of ["a\nb", "a b", "tokén", "\u0001x", " a\tb "]) {
       await expectBody(
         "PUT",
@@ -260,40 +255,6 @@ test("PUT github key answers 400 rejected, 502 unreachable and 403 sso-required 
     { apiKey: GH_PASTED },
     403,
     err("sso-required"),
-  );
-});
-
-test("PUT slack key answers 400 rejected with the provider code, and 502 unreachable", async () => {
-  slack = () => json(200, { ok: false, error: "token_revoked" });
-  await expectBody(
-    "PUT",
-    "/slack/key",
-    { apiKey: SLACK_USER },
-    400,
-    '{"error":"rejected","providerError":"token_revoked"}',
-  );
-  slack = () => json(200, { ok: false, error: "Not_A_Code!" });
-  await expectBody(
-    "PUT",
-    "/slack/key",
-    { apiKey: SLACK_USER },
-    502,
-    err("unreachable"),
-  );
-  slack = () => json(502, {});
-  await expectBody(
-    "PUT",
-    "/slack/key",
-    { apiKey: SLACK_USER },
-    502,
-    err("unreachable"),
-  );
-  await expectBody(
-    "PUT",
-    "/slack/key",
-    { apiKey: "xoxc-g14-fake-session" },
-    400,
-    err("rejected"),
   );
 });
 

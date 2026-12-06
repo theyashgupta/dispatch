@@ -72,7 +72,7 @@ const pageNames = {
   "command-centre": "Orchestrator command centre",
   dashboard: "Dashboard",
   buttons: "Every button, before and after",
-  small: "Slack, empty sources, workspaces",
+  small: "Empty sources, workspaces",
 };
 const existing = new Set(
   readdirSync(join(root, "mockups"))

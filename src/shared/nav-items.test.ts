@@ -1,12 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PAGES, parseRoute, type Page } from "./route.js";
-import {
-  NAV_ITEMS,
-  navGroups,
-  sidebarNavItems,
-  visibleNavItems,
-} from "./nav-items.js";
+import { NAV_ITEMS, navGroups, sidebarNavItems } from "./nav-items.js";
 
 test("every route page except settings, boards, board settings, board, dashboard and the command centre has exactly one nav row", () => {
   for (const page of PAGES) {
@@ -61,12 +56,12 @@ test("no nav row opens Activity", () => {
   );
 });
 
-test("the Sources group holds Tickets, Pull Requests, Meetings, Calendar and Slack", () => {
+test("the Sources group holds Tickets, Pull Requests, Meetings and Calendar", () => {
   assert.deepEqual(
     NAV_ITEMS.filter((item) => item.group === "Sources").map(
       (item) => item.page,
     ),
-    ["tickets", "pull-requests", "meetings", "calendar", "slack"],
+    ["tickets", "pull-requests", "meetings", "calendar"],
   );
 });
 
@@ -106,19 +101,11 @@ const HIDDEN_PAGES: Page[] = [
   "flow",
 ];
 
-test("the sidebar list holds Inbox, Tickets, Pull requests, Meetings, Slack and Vault only", () => {
-  const sidebar = sidebarNavItems(visibleNavItems(NAV_ITEMS, ["slack"]));
+test("the sidebar list holds Inbox, Tickets, Pull requests, Meetings and Vault only", () => {
+  const sidebar = sidebarNavItems(NAV_ITEMS);
   assert.deepEqual(
     sidebar.map((item) => item.page),
-    ["inbox", "tickets", "vault", "pull-requests", "meetings", "slack"],
-  );
-});
-
-test("the sidebar list drops Slack while its source is disabled", () => {
-  const sidebar = sidebarNavItems(visibleNavItems(NAV_ITEMS, []));
-  assert.equal(
-    sidebar.some((item) => item.page === "slack"),
-    false,
+    ["inbox", "tickets", "vault", "pull-requests", "meetings"],
   );
 });
 
@@ -128,17 +115,15 @@ test("the sidebar groups Home, Sources and System, with Inbox alone in Home and 
     groups.map((entry) => [entry.group, entry.items.map((item) => item.page)]),
     [
       ["Home", ["inbox"]],
-      ["Sources", ["tickets", "pull-requests", "meetings", "slack"]],
+      ["Sources", ["tickets", "pull-requests", "meetings"]],
       ["System", ["vault"]],
     ],
   );
 });
 
 test("the palette list keeps a row for each of the eight pages the sidebar hides", () => {
-  const palette = visibleNavItems(NAV_ITEMS, []).map((item) => item.page);
-  const sidebar = sidebarNavItems(visibleNavItems(NAV_ITEMS, [])).map(
-    (item) => item.page,
-  );
+  const palette = NAV_ITEMS.map((item) => item.page);
+  const sidebar = sidebarNavItems(NAV_ITEMS).map((item) => item.page);
   for (const page of HIDDEN_PAGES) {
     assert.ok(palette.includes(page), page);
     assert.equal(sidebar.includes(page), false, page);

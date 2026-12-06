@@ -5,14 +5,17 @@ import { sourceState, vaultKeyUsers } from "./source-gateway.js";
 import { buildRegistry } from "../sources/registry.js";
 
 test("vaultKeyUsers names every source that declares the key and nobody else", () => {
-  const slack = makeFakeSource({ id: "slack", vaultKeys: ["SLACK_TOKEN"] });
+  const github = makeFakeSource({ id: "github", vaultKeys: ["SHARED_TOKEN"] });
   const meet = makeFakeSource({
     id: "meeting",
-    vaultKeys: ["SLACK_TOKEN", "GRANOLA_KEY"],
+    vaultKeys: ["SHARED_TOKEN", "GRANOLA_KEY"],
   });
   const linear = makeFakeSource({ id: "linear" });
-  const sources = [linear, slack, meet];
-  assert.deepEqual(vaultKeyUsers("SLACK_TOKEN", sources), ["slack", "meeting"]);
+  const sources = [linear, github, meet];
+  assert.deepEqual(vaultKeyUsers("SHARED_TOKEN", sources), [
+    "github",
+    "meeting",
+  ]);
   assert.deepEqual(vaultKeyUsers("GRANOLA_KEY", sources), ["meeting"]);
   assert.deepEqual(vaultKeyUsers("OTHER", sources), []);
 });

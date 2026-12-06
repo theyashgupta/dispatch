@@ -39,7 +39,7 @@ Verdict: too dense. The header row carries up to six marks in a 170 px content w
 ### Remove, merge or move
 - Remove: Linear state chip when it matches the column (To Do with Todo, In Progress with In Progress, In Review with In Review). It fails "where is this ticket in its flow", the column already answers. Keep it when it disagrees (APP-119 and APP-115 show "In Progress" in Needs Input and Agent Done, which does tell the user Linear lags).
 - Remove: team and cycle text from the card. Identical on every card of the board, so it decides nothing; the team key repeats the identifier prefix. Keep it in the panel header.
-- Move: the Linear source tile behind the panel when it is the board's only source. On the Local board 9 of 10 ticket cards show the same indigo tile, so it fails "where did this come from". Keep it on cards whose source differs (review, local, Slack).
+- Move: the Linear source tile behind the panel when it is the board's only source. On the Local board 9 of 10 ticket cards show the same indigo tile, so it fails "where did this come from". Keep it on cards whose source differs (review, local).
 - Merge: the PR chip's CI dot into the chip tone, so one mark says "open, checks failing".
 
 ### Buttons

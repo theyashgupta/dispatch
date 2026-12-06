@@ -11,7 +11,6 @@ type FoundCheck = Exclude<ConnectorCheck, { state: "not-found" }>;
 
 const LIST_TIMEOUT_MS = 60_000;
 const KILL_GRACE_MS = 5_000;
-const CLAUDE_AI_PREFIX = "claude.ai ";
 
 /**
  * Read the connection state of one `claude mcp list` line, or null when its server name misses `pattern`.
@@ -40,29 +39,6 @@ export function parseMcpList(stdout: string, pattern: RegExp): ConnectorCheck {
     if (check !== null) return check;
   }
   return { state: "not-found" };
-}
-
-/**
- * Pick the best server whose name matches `pattern`: connected first, then a `claude.ai` server, then list order.
- *
- * @remarks A plugin copy of a connector can need auth while the account connector is connected, so
- * the first match is not always the one a round can use.
- */
-export function pickConnector(stdout: string, pattern: RegExp): ConnectorCheck {
-  let best: ConnectorCheck = { state: "not-found" };
-  let bestRank = -1;
-  for (const line of stdout.split("\n")) {
-    const check = parseLine(line, pattern);
-    if (check === null) continue;
-    const rank =
-      (check.state === "connected" ? 2 : 0) +
-      (check.server.startsWith(CLAUDE_AI_PREFIX) ? 1 : 0);
-    if (rank > bestRank) {
-      best = check;
-      bestRank = rank;
-    }
-  }
-  return best;
 }
 
 /**

@@ -190,9 +190,6 @@ svg.glyph {
 .src-calendar {
   color: var(--src-calendar);
 }
-.src-slack {
-  color: var(--src-slack);
-}
 .menu {
   position: absolute;
   z-index: 2;
