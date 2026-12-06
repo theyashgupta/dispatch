@@ -26,8 +26,8 @@ const item = (
 
 const ids = (list: Item[]) => list.map((i) => i.id);
 
-test("needsSession true keeps only a Slack item, not github, sentry, calendar or meeting", () => {
-  const sources = ["github", "sentry", "calendar", "meeting", "slack"];
+test("needsSession true keeps only a Slack item, not github, calendar or meeting", () => {
+  const sources = ["github", "calendar", "meeting", "slack"];
   const feed = inboxFeed(
     sources.map((source) => item(source, "true")),
     sources,

@@ -175,6 +175,18 @@ test("a malformed sources block falls back on every source field", () => {
   assert.equal(cfg.sources?.linear?.pollIntervalMs, undefined);
 });
 
+test("a leftover sources.sentry block loads and is not carried into the config", () => {
+  writeConfig({
+    sources: {
+      linear: { apiKey: "k" },
+      sentry: { enabled: true, pollIntervalMs: 60000 },
+    },
+  });
+  const cfg = loadConfig();
+  assert.equal(cfg.linearApiKey, "k");
+  assert.equal(Object.hasOwn(cfg.sources ?? {}, "sentry"), false);
+});
+
 test("a malformed filters block yields the default filters", () => {
   writeConfig({ sources: { linear: { apiKey: "k", filters: ["x"] } } });
   const filters = loadConfig().sources?.linear?.filters;

@@ -927,23 +927,6 @@ function seedLocalRows() {
       },
     ),
     item(
-      "sentry:1",
-      "sentry",
-      "error",
-      "TypeError: Cannot read properties of undefined (reading 'secret')",
-      25,
-      {
-        org: "acme",
-        project: "api",
-        level: "error",
-        count: "38",
-        userCount: "6",
-        culprit: "webhooks/sign.ts in signPayload",
-        shortId: "API-3F",
-        category: "unresolved",
-      },
-    ),
-    item(
       "slack:C1:1",
       "slack",
       "mention",

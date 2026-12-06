@@ -619,16 +619,6 @@ function seedRows(dir) {
         category: "review",
       },
     ),
-    item("sentry:1", "sentry", "error", "TypeError in board render", 25, {
-      org: "visual",
-      project: "web",
-      level: "error",
-      count: "12",
-      userCount: "3",
-      culprit: "board/render",
-      shortId: "WEB-1",
-      category: "unresolved",
-    }),
     item(
       "slack:C1:1",
       "slack",

@@ -11,7 +11,7 @@ Verdict: dense. The header itself is quiet, but at 390 px it repeats the title, 
 
 ### Signs
 - Title shown twice at 390 px: `ShellFrame.tsx:136` renders `TopBar` with `pageTitle` and `ShellFrame.tsx:138` renders `PageHeader` with the same `pageTitle` right below it. That is 88 px of chrome that says "Today · Local" twice (`route-today.dark-390.png`). Drop the title from one of the two bars on mobile.
-- Count "0" on a disconnected source: `ShellContainer.tsx:461-464` sends a count for pull-requests, errors and meetings even when the source is off, so "Pull Requests 0", "Errors 0" and "Meetings 0" sit next to a "Connect a source" empty state. Hide the count when the source is off or the count is 0.
+- Count "0" on a disconnected source: `ShellContainer.tsx:461-464` sends a count for pull-requests and meetings even when the source is off, so "Pull Requests 0" and "Meetings 0" sit next to a "Connect a source" empty state. Hide the count when the source is off or the count is 0.
 - Count of nothing on Ask: `ask/containers/AskHeaderContainer.tsx:14` shows the conversation turn count ("Ask 0"). Remove it.
 - The same number appears three times: the Tickets header shows "15", the sidebar shows "15" and the toolbar shows "15 rows" (`TicketsToolbar.tsx:66-70`). Inbox does the same with "2", "2" and "2 rows" (`InboxToolbar.tsx:160-164`). Keep the header count and show the toolbar figure only as "N of M" while a filter is active.
 - Two numbers for one source: the Slack header shows `slack.length` (2, `ShellContainer.tsx:462`) and the sidebar Slack badge shows unread (1). Use one meaning for both.
@@ -19,7 +19,6 @@ Verdict: dense. The header itself is quiet, but at 390 px it repeats the title, 
 - Placeholders end in an ellipsis: "Search inbox…" (`InboxToolbar.tsx:87`), "Search tickets…" (`TicketsToolbar.tsx:46`), "Search…" (`components/MultiSelect.tsx:97`). Change each to "Search".
 - One surface, two token names: `InboxToolbar.tsx:82` paints the toolbar `bg-(surface-column)`, while `TicketsToolbar.tsx:41`, `PrFilterBar.tsx:36` and `GroupByToolbar.tsx:21` use `bg-sidebar`, an alias of the same value (`styles/globals.css:30`). Use one name.
 - Mixed control looks in one toolbar: in light the "All sources" `MultiSelect` trigger (a Button with `variant="outline"`, `MultiSelect.tsx:62`) has a grey fill, while the "All time" `SelectTrigger` next to it is white (`route-inbox.light-1440.png`). Make both triggers look the same.
-- The Errors group-by trigger reads "Project" (`errors/components/ErrorList.tsx:29-32`), while Tickets, PR and Inbox read "Group by status", "Group by repository" and "No grouping". Use "Group by project" and "Group by level".
 
 ### Remove, merge or move
 - Remove: the mobile `PageHeader` title row, or the `TopBar` title. The title is the same text twice, so the second copy decides nothing.
@@ -172,7 +171,7 @@ Verdict: dense. With GitHub off, the screen shows five filters and a "Select a p
 
 ### Signs
 - Filters on a disconnected source: Mine, Review requested, All authors, All repositories and Group by repository (`PrFilterBar.tsx:36-122`) take 2 rows at 1440 px, inside a 480 px list pane, above "GitHub is not connected". Hide the toolbar until the source is connected.
-- A detail hint with nothing to select: "Select a pull request. Use j and k to move" (`PrNoSelection.tsx:8-16`) shows while the list is empty and disconnected. Errors hides its hint in the same state (`errors/containers/ErrorsContainer.tsx:134`). Do the same here.
+- A detail hint with nothing to select: "Select a pull request. Use j and k to move" (`PrNoSelection.tsx:8-16`) shows while the list is empty and disconnected. Hide the hint in that state.
 - A sparkle for AI: the per-row "Review with Claude" button uses `Sparkles` (`PrRow.tsx:61`). Use a plain icon that names the action, or a text label.
 - Inverted hierarchy in the empty state: the title "Connect a source" is muted 13px and the description is foreground 15px (`components/ConnectSourceEmpty.tsx:23-27`). Swap them, or drop the title.
 - At 390 px the five filters wrap to 2 rows of chips above the empty state (`route-pull-requests.dark-390.png`).
@@ -190,29 +189,6 @@ Verdict: dense. With GitHub off, the screen shows five filters and a "Select a p
 | Open Settings | default (h-9) | default (primary) | none | "Open Settings" | empty state | none |
 | Review with Claude | icon-xs | secondary | Sparkles | none (aria-label) | row, right | sparkle icon; icon-xs while other row buttons are sm |
 
-## Errors (route-errors)
-
-Files: `modules/errors/components/ErrorList.tsx`, `modules/errors/containers/ErrorsContainer.tsx`, `components/GroupByToolbar.tsx`, `components/ConnectSourceEmpty.tsx`
-Captures: `route-errors.dark-1440.png`, `route-errors.dark-390.png`, `route-errors.light-1440.png`, `route-errors.light-390.png`
-
-Verdict: good. One stray control and the shared empty-state issues.
-
-### Signs
-- A group-by control on a disconnected source: the "Project" select (`ErrorList.tsx:48-52`) renders above "Sentry is not connected". Hide it until connected.
-- The group-by label is bare "Project" (`ErrorList.tsx:29-32`). Other pages say "Group by …".
-- The Sentry glyph is on every row (`ErrorList.tsx:88`) of a page that shows only Sentry. It decides nothing. Remove it on this page.
-- The partial-result notice is semibold muted text (`ErrorList.tsx:53-58`). Use regular weight, or the `Alert` muted variant that Ask uses.
-- The "Assigned" chip uses the accent tone (`ErrorList.tsx:97`). That is not on the contract accent job list, which is interactive or selected only. Use neutral.
-- The same empty-state hierarchy inversion as PR (`ConnectSourceEmpty.tsx:23-27`).
-- At 1440 px the detail pane is blank when disconnected (correct), but this differs from PR, which shows a hint in the same state.
-- At 390 px nothing overflows.
-
-### Buttons
-| Button | Size | Variant | Icon (size) | Label | Position | Inconsistency |
-|-|-|-|-|-|-|-|
-| Group by | sm | SelectTrigger | chevron | "Project" | toolbar | no "Group by" prefix; shown when disconnected |
-| Open Settings | default (h-9) | default (primary) | none | "Open Settings" | empty state | none |
-
 ## Meetings (route-meetings)
 
 Files: `modules/meetings/components/MeetingsEmpty.tsx`, `modules/meetings/containers/MeetingsContainer.tsx`, `modules/meetings/components/MeetingList.tsx`
@@ -223,7 +199,7 @@ Verdict: dense. Two filled accent buttons for the same action sit on an empty sc
 ### Signs
 - Multiple accent fills: the header "From meeting notes" (`MeetingsContainer.tsx:74-79`, size sm, primary) and the empty-state "From meeting notes" (`MeetingsEmpty.tsx:14`, default size, primary) are both visible at once, at two different heights.
 - A count of 0 in the header (see Page header).
-- An empty state with its own layout: the copy is vertically centred in the viewport (`MeetingsEmpty.tsx:9`), while PR and Errors put theirs at the top with `py-12` (`ConnectSourceEmpty.tsx:21`). It has no title, only a muted sentence.
+- An empty state with its own layout: the copy is vertically centred in the viewport (`MeetingsEmpty.tsx:9`), while PR puts its own at the top with `py-12` (`ConnectSourceEmpty.tsx:21`). It has no title, only a muted sentence.
 - The group meta has a "Granola" or "Pasted" chip on every group (`MeetingList.tsx:32-34`). It decides nothing when every group comes from one feed. Not seeded, so not judged visually.
 - The Meetings glyph is on every row of a meetings-only page (`MeetingList.tsx:45`).
 - At 390 px the header button fills a third of the header row next to the title. Nothing overflows.
@@ -245,7 +221,7 @@ Captures: `route-calendar.dark-1440.png`, `route-calendar.dark-390.png`, `route-
 Verdict: good. Only the empty-state shape differs from its siblings.
 
 ### Signs
-- A third empty-state layout: the copy is vertically centred with no title (`CalendarOff.tsx:11-17`), while PR and Errors use `ConnectSourceEmpty` with a "Connect a source" title at the top. Use `ConnectSourceEmpty`.
+- A third empty-state layout: the copy is vertically centred with no title (`CalendarOff.tsx:11-17`), while PR uses `ConnectSourceEmpty` with a "Connect a source" title at the top. Use `ConnectSourceEmpty`.
 - Copy: "Calendar is off. Connect it in Settings." beside an "Open Settings" button says Settings twice. "Calendar is off" plus the button is enough.
 - An agenda row (not seeded) mixes a warning chip, Join and "Prepare with agent" (`AgendaRow.tsx:48-63`). That is two buttons, under the threshold of three. Not judged visually.
 - At 390 px nothing overflows.
@@ -287,12 +263,12 @@ Verdict: dense. Every row repeats its author in a chip and its group in an accen
 
 ## Cross-cutting
 
-- Four empty-state shapes for one job: `ConnectSourceEmpty` (top, muted title over foreground body: PR, Errors, Tickets), a centred div with no title (`MeetingsEmpty.tsx:9`, `CalendarOff.tsx:11`), a title-only `Empty` (`SlackList.tsx:39`) and `DetailPlaceholder` (`components/DetailPaneBody.tsx:35`). Use one component with the title in foreground and the body muted.
+- Four empty-state shapes for one job: `ConnectSourceEmpty` (top, muted title over foreground body: PR, Tickets), a centred div with no title (`MeetingsEmpty.tsx:9`, `CalendarOff.tsx:11`), a title-only `Empty` (`SlackList.tsx:39`) and `DetailPlaceholder` (`components/DetailPaneBody.tsx:35`). Use one component with the title in foreground and the body muted.
 - Unread is signalled twice on every list row: semibold title plus accent dot (`ListItemRow.tsx:56` and `:73`, `InboxRow.tsx:148` and `:179`). Keep the dot, which is on the contract job list.
-- Two selection treatments: `Item` `selected` is a 2 px accent frame (`components/ui/item.tsx:47`, Inbox), and `ListItemRow` is a 1 px accent border (`ListItemRow.tsx:47`, Tickets, PR, Errors, Slack, Meetings). Inbox and Tickets also select their first row on load, so an accent frame shows before the user does anything.
-- Source glyph on every row of a single-source page: Errors, Slack, Meetings. It decides nothing there. Keep it on Today and Inbox, where sources mix.
+- Two selection treatments: `Item` `selected` is a 2 px accent frame (`components/ui/item.tsx:47`, Inbox), and `ListItemRow` is a 1 px accent border (`ListItemRow.tsx:47`, Tickets, PR, Slack, Meetings). Inbox and Tickets also select their first row on load, so an accent frame shows before the user does anything.
+- Source glyph on every row of a single-source page: Slack, Meetings. It decides nothing there. Keep it on Today and Inbox, where sources mix.
 - Counts repeated: page header count, toolbar "N rows", sidebar badge and group badge. On disconnected sources the header shows "0". Header count plus a filter-only "N of M" is enough.
-- Toolbars appear on a disconnected source (PR, Errors) and stack 2 to 4 rows deep at 390 px (Inbox, PR). Hide them until there is data, and move secondary filters behind one menu on narrow widths.
+- Toolbars appear on a disconnected source (PR) and stack 2 to 4 rows deep at 390 px (Inbox, PR). Hide them until there is data, and move secondary filters behind one menu on narrow widths.
 - Ellipsis placeholders in every search field ("Search inbox…", "Search tickets…", "Search…").
 - Two accent rows in the sidebar on every capture: the current page and the current board ("Today" and "Local", `route-today.light-1440.png`). The sidebar is outside this area, but the second fill competes with every accent on these screens. Flag it to the sidebar section.
 - Rows with three or more buttons that are always visible: Inbox (Allow, Dismiss, Promote, more) and Tickets (Start, Done, Open in Linear). Both should keep one visible next action and move the rest to hover and a menu.

@@ -121,7 +121,7 @@ Icon sizes inside buttons, by button size (lucide icons in the children; the uns
 - Cancel: secondary (`modules/accounts/components/AccountSwitchDialog.tsx:123`, `components/ConfirmDialog.tsx:83`), ghost (`modules/boards/components/BoardFormDialog.tsx:236`, `modules/orchestrator/components/MoveGroupsDialog.tsx:111`, `ExtraFormDialog.tsx:132`), secondary-bordered (`modules/ask/components/AskConversation.tsx:42`), "Cancel edit" (`modules/vault/components/VaultValueEditor.tsx:83`).
 - Save: primary almost everywhere, but secondary "Save state map" (`modules/connections/components/LinearStateMapRows.tsx:115`) and a variant prop (`components/NumberSettingSection.tsx:61`, secondary from `modules/archive/containers/ArchiveContainer.tsx:78`).
 - Restart: outline with RotateCw (`modules/board/components/CardView.tsx:386`, `modules/detail/components/SessionLostSection.tsx:34`) vs secondary, no icon (`components/SessionRestartButton.tsx:17` in `modules/detail/components/PanelFrame.tsx:70`).
-- Open in Linear: outline (`modules/detail/components/LinearSection.tsx:146`) vs secondary (`modules/tickets/components/TicketRow.tsx:113`). Open on GitHub: secondary with icon (`modules/pull-requests/components/PrDetail.tsx:126`) vs secondary 36 without (`PrDetailLoadError.tsx:33`). Open in Sentry: no icon (`modules/errors/components/ErrorDetail.tsx:119`). Open PR: ghost icon (`modules/detail/components/PrList.tsx:42`).
+- Open in Linear: outline (`modules/detail/components/LinearSection.tsx:146`) vs secondary (`modules/tickets/components/TicketRow.tsx:113`). Open on GitHub: secondary with icon (`modules/pull-requests/components/PrDetail.tsx:126`) vs secondary 36 without (`PrDetailLoadError.tsx:33`). Open PR: ghost icon (`modules/detail/components/PrList.tsx:42`).
 - Dismiss: ghost icon-md with X 14 (`modules/board/components/FailedMoveAlert.tsx:18`) vs X 16 (`modules/shell/components/UpdateBanner.tsx:133`); Inbox Dismiss is secondary with label (`modules/inbox/components/InboxRow.tsx:85`).
 - Back: secondary 36 (`components/DetailPaneBody.tsx:48`, `modules/meetings/containers/MeetingsContainer.tsx:146`), secondary sm (`modules/meetings/components/MeetingNotesDialog.tsx:85`), outline sm (`modules/setup/components/SetupFooter.tsx:42`), link (`modules/boards/components/BoardSettingsNotFound.tsx:24`).
 - Open Settings: primary 36 (`components/ConnectSourceEmpty.tsx:30`, `modules/calendar/components/CalendarOff.tsx:14`, `modules/slack/components/SlackList.tsx:45`) vs primary sm (`modules/inbox/components/InboxList.tsx:128`).
@@ -147,7 +147,6 @@ Icon sizes inside buttons, by button size (lucide icons in the children; the uns
 - Many primaries on one screen: one primary Save per section on Board settings (`modules/boards/components/BoardSettingsSection.tsx:52`; two disabled indigo Saves in view on `route-board-local-settings`), one primary Connect per source card on Settings Connections (`modules/connections/components/CredentialForm.tsx:97`).
 - Resume is primary on every lost card (`modules/board/components/CardView.tsx:371`) and again in the panel (`modules/detail/components/SessionLostSection.tsx:63`): two primaries for one card on `panel-APP-115`.
 - No primary where a decision exists: Approve, Request changes, Comment and Squash merge are all secondary (`modules/pull-requests/components/PrReviewActions.tsx:44-68`).
-- Six buttons in one row on Errors detail, one primary and five secondary (`modules/errors/components/ErrorDetail.tsx:88-127`). Move the rest behind a menu.
 - Order flips: dialogs put Cancel left and primary right (`components/ConfirmDialog.tsx:83-86`, `modules/card-actions/components/SyncToLinearDialog.tsx:139-148`), the PR composer puts Send before Cancel (`modules/pull-requests/components/PrReviewActions.tsx:88-95`).
 - The primary sits last at the bottom of the panel, below Activity (`panel-APP-115`, `panel-APP-104`: Resume at y 860), far from the header where the other actions are.
 - Orchestrator Start (`modules/orchestrator/components/CentreControls.tsx:38-56`) stacks the button over its reason text inside the fixed page header, so Start touches the top edge (`route-board-orc-orchestrator`).
@@ -173,7 +172,6 @@ Icon sizes inside buttons, by button size (lucide icons in the children; the uns
 
 ### Remove, merge or move
 - Remove: "Open in Linear" on every Tickets row (`modules/tickets/components/TicketRow.tsx:113`, 15 identical buttons on `route-tickets`). It decides nothing per row; move it to row hover or the row menu, and keep it in the panel.
-- Move: Errors detail secondary actions after the first two behind a "More" menu (`modules/errors/components/ErrorDetail.tsx:102-127`).
 - Merge: Try again and Retry into one label.
 - Remove: the spinner or the "…" label, not both, on the 20 LoadingButtons.
 - Merge: Resume on the card and Resume in the panel stay, but only one is primary while the panel is open.
@@ -220,7 +218,7 @@ Verdict: good. Inputs are quiet, but height, text size and the search pattern ch
 ## Other controls: selects and filter bars
 
 Files: `components/ui/select.tsx`, `components/MultiSelect.tsx`, `modules/connections/components/FilterMultiSelect.tsx`, `modules/pull-requests/components/PrFilterBar.tsx`, `modules/inbox/components/InboxToolbar.tsx`, `components/GroupByToolbar.tsx`
-Captures: `route-inbox.dark-1440.png`, `route-pull-requests.dark-1440.png`, `route-errors.dark-1440.png`, `route-today.dark-1440.png`
+Captures: `route-inbox.dark-1440.png`, `route-pull-requests.dark-1440.png`, `route-today.dark-1440.png`
 
 Verdict: dense. The Inbox toolbar holds eight controls and the PR filter bar wraps to two rows in a 480 column.
 

@@ -55,8 +55,8 @@ export function SetupStepBody({
     case "sources":
       return (
         <p className={BODY_TEXT}>
-          Connect GitHub and Sentry any time in Settings, Connections. Slack,
-          Meetings and Calendar arrive in later releases.
+          Connect GitHub any time in Settings, Connections. Slack, Meetings and
+          Calendar arrive in later releases.
         </p>
       );
     case "workspace":

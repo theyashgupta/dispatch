@@ -143,7 +143,6 @@ Connect each source in **Settings**, **Connections**. Each source is optional.
 - **Slack.** Add a Slack user token to the vault, or use the Claude Slack connector. The messages show on **Slack** and in the **Inbox**.
 - **Meetings.** Dispatch uses the Granola connector of your Claude login. Each hour it reads the action items of recent meetings. They show on **Meetings** and **Today**.
 - **Calendar.** Use the Calendar of this Mac, or add an iCal URL to the vault. The events show on **Calendar** and **Today**.
-- **Sentry.** Add a Sentry auth token to the vault. The errors show on **Errors**.
 
 The **Pull Requests** page lists the open pull requests of the board repositories. Choose **Review** on a row to start a review session with the **Review a pull request** playbook.
 

@@ -143,7 +143,6 @@ void test("a source is lit only when enabled, and counts its rows", () => {
       ["github", false, 1],
       ["linear", true, 2],
       ["slack", false, 1],
-      ["sentry", false, 0],
       ["meeting", false, 0],
       ["calendar", false, 0],
     ],
@@ -189,7 +188,7 @@ void test("a ride starts at its source node and ends in its tray", () => {
   });
   assert.equal(d.match(/M/g)?.length, 1);
   assert.equal(d.match(/C/g)?.length, 3);
-  assert.ok(d.startsWith("M 240 148 C"));
+  assert.ok(d.startsWith("M 240 168 C"));
   assert.ok(d.endsWith(", 820 80"));
 });
 

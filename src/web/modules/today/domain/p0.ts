@@ -71,8 +71,6 @@ function itemChips(item: Item): string[] {
       Boolean,
     );
   }
-  if (item.source === "sentry")
-    return [m.shortId ?? "", m.project ?? ""].filter(Boolean);
   const origin = m.channel ?? m.from;
   return origin ? [origin] : [];
 }
@@ -80,7 +78,6 @@ function itemChips(item: Item): string[] {
 function itemAction(item: Item): string {
   if (item.type === "pr_review") return "Review";
   if (item.type.endsWith("mention")) return "Reply";
-  if (item.source === "sentry") return "Fix with agent";
   return "Open";
 }
 

@@ -600,7 +600,6 @@ export function loadConfig(): Config {
         ...(stateMap ? { stateMap } : {}),
       },
       github: readNestedSourceSettings(parsed, "github"),
-      sentry: readNestedSourceSettings(parsed, "sentry"),
       slack: readSlackSettings(parsed),
       meeting: readMeetingSource(parsed),
       calendar: readCalendarSource(parsed),

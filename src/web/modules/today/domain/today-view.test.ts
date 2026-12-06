@@ -72,7 +72,7 @@ test("agendaItems keeps calendar events starting today, earliest first", () => {
 test("the agenda never renders without the calendar source", () => {
   const items = [event("standup", at(11, 0).toISOString())];
   assert.deepEqual(visibleAgenda(undefined, items, at(10, 0)), []);
-  assert.deepEqual(visibleAgenda(["github", "sentry"], items, at(10, 0)), []);
+  assert.deepEqual(visibleAgenda(["github", "slack"], items, at(10, 0)), []);
   assert.deepEqual(
     visibleAgenda(["calendar"], items, at(10, 0)).map((i) => i.id),
     ["standup"],
@@ -121,7 +121,7 @@ function entry(key: string, source: string): TodayEntry {
 
 const POOL = [
   entry("g1", "github"),
-  entry("s1", "sentry"),
+  entry("s1", "slack"),
   entry("g2", "github"),
   entry("l1", "linear"),
   entry("g3", "github"),
@@ -129,7 +129,7 @@ const POOL = [
 
 test("the chip filter never changes the P0 picks", () => {
   const all = buildTodayModel(POOL, 3, null, 1);
-  const filtered = buildTodayModel(POOL, 3, "sentry", 1);
+  const filtered = buildTodayModel(POOL, 3, "slack", 1);
   assert.deepEqual(
     filtered.picks.map((e) => e.key),
     all.picks.map((e) => e.key),
@@ -138,7 +138,7 @@ test("the chip filter never changes the P0 picks", () => {
     filtered.list.rows.map((e) => e.key),
     ["s1"],
   );
-  assert.equal(filtered.filter, "sentry");
+  assert.equal(filtered.filter, "slack");
 });
 
 test("a filter whose source left the pool reads as no filter", () => {
@@ -151,7 +151,7 @@ test("chips count each source, largest first, ties by source id", () => {
   assert.deepEqual(buildTodayModel(POOL, 3, null, 1).chips, [
     { source: "github", count: 3 },
     { source: "linear", count: 1 },
-    { source: "sentry", count: 1 },
+    { source: "slack", count: 1 },
   ]);
   assert.deepEqual(buildTodayModel([], 3, null, 1).chips, []);
 });
@@ -219,11 +219,6 @@ test("entryTarget sends cards to the panel and items to their source page", () =
     kind: "page",
     page: "pull-requests",
     id: "github:acme/api#12",
-  });
-  assert.deepEqual(entryTarget(withItem("sentry", "sentry:107")), {
-    kind: "page",
-    page: "errors",
-    id: "sentry:107",
   });
   assert.deepEqual(entryTarget(withItem("slack", "slack:1")), {
     kind: "page",

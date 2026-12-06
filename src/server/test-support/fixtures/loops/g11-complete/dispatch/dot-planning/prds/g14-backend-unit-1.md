@@ -4,7 +4,7 @@
 
 ### Phase 2: Route group A (profile, update, workspaces, linear, images, events, push, setup)
 
-### Phase 3: Route group B (sentry, slack, github, calendar, ask, archive, items)
+### Phase 3: Route group B (slack, github, calendar, ask, archive, items)
 
 ### Phase 4: Route group C (accounts, connection, vault, meetings)
 

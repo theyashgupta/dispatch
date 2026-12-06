@@ -14,7 +14,6 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as BoardChar123IdChar125RouteImport } from './routes/board.{-$id}'
 import { Route as BoardsIndexRouteImport } from './routes/boards.index'
 import { Route as DashboardChar123IdChar125RouteImport } from './routes/dashboard.{-$id}'
-import { Route as ErrorsChar123IdChar125RouteImport } from './routes/errors.{-$id}'
 import { Route as InboxChar123IdChar125RouteImport } from './routes/inbox.{-$id}'
 import { Route as OrchestratorChar123IdChar125RouteImport } from './routes/orchestrator.{-$id}'
 import { Route as PullRequestsChar123IdChar125RouteImport } from './routes/pull-requests.{-$id}'
@@ -91,11 +90,6 @@ const DashboardChar123IdChar125Route =
     path: '/dashboard/{-$id}',
     getParentRoute: () => rootRouteImport,
   } as any)
-const ErrorsChar123IdChar125Route = ErrorsChar123IdChar125RouteImport.update({
-  id: '/errors/{-$id}',
-  path: '/errors/{-$id}',
-  getParentRoute: () => rootRouteImport,
-} as any).lazy(() => import('./routes/errors.{-$id}.lazy').then((d) => d.Route))
 const FlowChar123IdChar125LazyRoute =
   FlowChar123IdChar125LazyRouteImport.update({
     id: '/flow/{-$id}',
@@ -229,7 +223,6 @@ const BoardsKeyOrchestratorChar123IdChar125Route =
 export interface FileRoutesByFullPath {
   '/board/{-$id}': typeof BoardChar123IdChar125Route
   '/dashboard/{-$id}': typeof DashboardChar123IdChar125Route
-  '/errors/{-$id}': typeof ErrorsChar123IdChar125Route
   '/inbox/{-$id}': typeof InboxChar123IdChar125Route
   '/orchestrator/{-$id}': typeof OrchestratorChar123IdChar125Route
   '/pull-requests/{-$id}': typeof PullRequestsChar123IdChar125Route
@@ -256,7 +249,6 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/board/{-$id}': typeof BoardChar123IdChar125Route
   '/dashboard/{-$id}': typeof DashboardChar123IdChar125Route
-  '/errors/{-$id}': typeof ErrorsChar123IdChar125Route
   '/inbox/{-$id}': typeof InboxChar123IdChar125Route
   '/orchestrator/{-$id}': typeof OrchestratorChar123IdChar125Route
   '/pull-requests/{-$id}': typeof PullRequestsChar123IdChar125Route
@@ -284,7 +276,6 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/board/{-$id}': typeof BoardChar123IdChar125Route
   '/dashboard/{-$id}': typeof DashboardChar123IdChar125Route
-  '/errors/{-$id}': typeof ErrorsChar123IdChar125Route
   '/inbox/{-$id}': typeof InboxChar123IdChar125Route
   '/orchestrator/{-$id}': typeof OrchestratorChar123IdChar125Route
   '/pull-requests/{-$id}': typeof PullRequestsChar123IdChar125Route
@@ -313,7 +304,6 @@ export interface FileRouteTypes {
   fullPaths:
     | '/board/{-$id}'
     | '/dashboard/{-$id}'
-    | '/errors/{-$id}'
     | '/inbox/{-$id}'
     | '/orchestrator/{-$id}'
     | '/pull-requests/{-$id}'
@@ -340,7 +330,6 @@ export interface FileRouteTypes {
   to:
     | '/board/{-$id}'
     | '/dashboard/{-$id}'
-    | '/errors/{-$id}'
     | '/inbox/{-$id}'
     | '/orchestrator/{-$id}'
     | '/pull-requests/{-$id}'
@@ -367,7 +356,6 @@ export interface FileRouteTypes {
     | '__root__'
     | '/board/{-$id}'
     | '/dashboard/{-$id}'
-    | '/errors/{-$id}'
     | '/inbox/{-$id}'
     | '/orchestrator/{-$id}'
     | '/pull-requests/{-$id}'
@@ -395,7 +383,6 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   BoardChar123IdChar125Route: typeof BoardChar123IdChar125Route
   DashboardChar123IdChar125Route: typeof DashboardChar123IdChar125Route
-  ErrorsChar123IdChar125Route: typeof ErrorsChar123IdChar125Route
   InboxChar123IdChar125Route: typeof InboxChar123IdChar125Route
   OrchestratorChar123IdChar125Route: typeof OrchestratorChar123IdChar125Route
   PullRequestsChar123IdChar125Route: typeof PullRequestsChar123IdChar125Route
@@ -469,13 +456,6 @@ declare module '@tanstack/react-router' {
       path: '/dashboard/{-$id}'
       fullPath: '/dashboard/{-$id}'
       preLoaderRoute: typeof DashboardChar123IdChar125RouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/errors/{-$id}': {
-      id: '/errors/{-$id}'
-      path: '/errors/{-$id}'
-      fullPath: '/errors/{-$id}'
-      preLoaderRoute: typeof ErrorsChar123IdChar125RouteImport
       parentRoute: typeof rootRouteImport
     }
     '/flow/{-$id}': {
@@ -603,7 +583,6 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   BoardChar123IdChar125Route: BoardChar123IdChar125Route,
   DashboardChar123IdChar125Route: DashboardChar123IdChar125Route,
-  ErrorsChar123IdChar125Route: ErrorsChar123IdChar125Route,
   InboxChar123IdChar125Route: InboxChar123IdChar125Route,
   OrchestratorChar123IdChar125Route: OrchestratorChar123IdChar125Route,
   PullRequestsChar123IdChar125Route: PullRequestsChar123IdChar125Route,

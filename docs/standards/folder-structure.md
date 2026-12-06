@@ -12,7 +12,7 @@ src/server/
 ├── routes/        # HTTP transport: route handlers (thin), SSE broadcaster, loopback/DNS-rebinding guard
 ├── services/      # orchestration: the start/cleanup saga, config validation, rollback
 ├── adapters/      # subprocess + external I/O: tmux, ttyd, git, the exec chokepoint, claude-trust, marker parse/watcher, Linear poller, editors, the macOS calendar reader (calendar-mac.ts)
-├── sources/       # ticket and item sources: provider seams (linear.source.ts, github/github.source.ts, sentry/sentry.source.ts, slack/slack-api.ts), source registry, per-source filters, the calendar snapshot source (calendar/)
+├── sources/       # ticket and item sources: provider seams (linear.source.ts, github/github.source.ts, slack/slack-api.ts), source registry, per-source filters, the calendar snapshot source (calendar/)
 └── store/         # single-writer state: board.store (never split) + Linear→Card mapping
 ```
 

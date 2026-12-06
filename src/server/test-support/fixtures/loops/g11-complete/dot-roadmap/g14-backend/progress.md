@@ -40,7 +40,7 @@ Roadmap complete. Units 1 and 2 committed; trailing branch test/g14-backend-spec
 - src/server/routes/remote-errors-route.test.ts
 - src/server/routes/route-error-mount.test.ts
 - src/server/routes/schema-primitives.test.ts
-- src/server/routes/sentry-errors-route.test.ts
+- src/server/routes/settings-errors-route.test.ts
 - src/server/routes/setup-errors-route.test.ts
 - src/server/routes/slack-errors-route.test.ts
 - src/server/routes/terminal-proxy-errors-route.test.ts

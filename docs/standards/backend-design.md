@@ -110,7 +110,7 @@ On 2026-09-30, ticket 18 moved 18 files: 15 did not obey this direction, and 3 m
 
 ### Test files by layer
 
-On 2026-09-30, this list has 184 server test files. Each path is relative to `src/server/`. The folder of a file sets its layer. The mark "(crosses layers)" shows a test that breaks a rule above. For example, the test runs a real `git` binary, or a domain test runs a subprocess. A follow-up ticket changes these tests.
+This list has 177 server test files. Each path is relative to `src/server/`. The folder of a file sets its layer. The mark "(crosses layers)" shows a test that breaks a rule above. For example, the test runs a real `git` binary, or a domain test runs a subprocess. A follow-up ticket changes these tests.
 
 #### store (13)
 
@@ -155,7 +155,7 @@ On 2026-09-30, this list has 184 server test files. Each path is relative to `sr
 - `services/domain/claude-launch.test.ts` (crosses layers)
 - `services/domain/workspace-inventory.test.ts`
 
-#### infra (11)
+#### infra (10)
 
 - `services/infra/attachments.test.ts`
 - `services/infra/config-holder-linear-key.test.ts`
@@ -164,7 +164,6 @@ On 2026-09-30, this list has 184 server test files. Each path is relative to `sr
 - `services/infra/config-linear-fields.test.ts`
 - `services/infra/kickoff-slack.test.ts`
 - `services/infra/kickoff.test.ts`
-- `services/infra/sentry-token.test.ts`
 - `services/infra/slack-token.test.ts`
 - `services/infra/ttl-cache.test.ts`
 - `services/infra/vault-clear.test.ts`
@@ -199,7 +198,7 @@ On 2026-09-30, this list has 184 server test files. Each path is relative to `sr
 - `services/orchestration/unwind.test.ts`
 - `services/orchestration/workspaces.test.ts` (crosses layers)
 
-#### route (77)
+#### route (74)
 
 - `routes/accounts-errors-route.test.ts`
 - `routes/accounts-route.test.ts`
@@ -229,7 +228,6 @@ On 2026-09-30, this list has 184 server test files. Each path is relative to `sr
 - `routes/cards-sync-route.test.ts`
 - `routes/connection-errors-route.test.ts`
 - `routes/connection-route.test.ts`
-- `routes/connection-sentry-route.test.ts`
 - `routes/connection-slack-route.test.ts`
 - `routes/connection-sources-route.test.ts`
 - `routes/events-errors-route.test.ts`
@@ -260,8 +258,6 @@ On 2026-09-30, this list has 184 server test files. Each path is relative to `sr
 - `routes/remote-errors-route.test.ts`
 - `routes/route-error-mount.test.ts`
 - `routes/schema-primitives.test.ts`
-- `routes/sentry-errors-route.test.ts`
-- `routes/sentry-route.test.ts`
 - `routes/setup-errors-route.test.ts`
 - `routes/setup-onboarding-route.test.ts`
 - `routes/setup-route.test.ts`
@@ -289,7 +285,7 @@ On 2026-09-30, this list has 184 server test files. Each path is relative to `sr
 - `bootstrap/config-sync-flag.test.ts`
 - `bootstrap/config.test.ts`
 
-#### sources (27)
+#### sources (24)
 
 - `sources/calendar/calendar-events.test.ts`
 - `sources/calendar/calendar-source.test.ts`
@@ -303,11 +299,8 @@ On 2026-09-30, this list has 184 server test files. Each path is relative to `sr
 - `sources/linear/linear-viewer.test.ts`
 - `sources/linear/linear-workflow.test.ts`
 - `sources/registry-github.test.ts`
-- `sources/registry-sentry.test.ts`
 - `sources/registry-slack.test.ts`
 - `sources/registry.test.ts`
-- `sources/sentry/sentry-issue.test.ts`
-- `sources/sentry/sentry-source.test.ts`
 - `sources/slack/channel-ref.test.ts`
 - `sources/slack/slack-api.test.ts`
 - `sources/slack/slack-classify.test.ts`

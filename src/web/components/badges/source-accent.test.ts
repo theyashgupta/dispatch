@@ -2,15 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SOURCE_ACCENT, sourceAccent } from "./source-accent.js";
 
-const SOURCES = [
-  "github",
-  "linear",
-  "slack",
-  "sentry",
-  "meeting",
-  "calendar",
-  "agent",
-];
+const SOURCES = ["github", "linear", "slack", "meeting", "calendar", "agent"];
 
 test("each plan source maps to its own --src-* token", () => {
   for (const id of SOURCES) {
@@ -30,6 +22,6 @@ test("an unknown id resolves to the neutral entry", () => {
   assert.equal(sourceAccent("__proto__"), "var(--text-muted)");
 });
 
-test("the map holds exactly nine keys", () => {
-  assert.equal(Object.keys(SOURCE_ACCENT).length, 9);
+test("the map holds exactly eight keys", () => {
+  assert.equal(Object.keys(SOURCE_ACCENT).length, 8);
 });

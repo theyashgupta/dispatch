@@ -151,8 +151,6 @@ export function entryTarget(entry: TodayEntry): EntryTarget {
   const item = entry.item;
   if (item?.source === "github")
     return { kind: "page", page: "pull-requests", id: item.id };
-  if (item?.source === "sentry")
-    return { kind: "page", page: "errors", id: item.id };
   return { kind: "page", page: "inbox" };
 }
 

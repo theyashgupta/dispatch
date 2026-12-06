@@ -10,7 +10,6 @@ export const PAGES = [
   "vault",
   "archive",
   "pull-requests",
-  "errors",
   "today",
   "slack",
   "meetings",

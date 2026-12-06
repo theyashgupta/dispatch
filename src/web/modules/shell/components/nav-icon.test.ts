@@ -31,7 +31,6 @@ test("every Sources row shows the mark of its brand, and no other row has a bran
     [
       ["tickets", "linear"],
       ["pull-requests", "github"],
-      ["errors", "sentry"],
       ["meetings", "meeting"],
       ["calendar", "calendar"],
       ["slack", "slack"],

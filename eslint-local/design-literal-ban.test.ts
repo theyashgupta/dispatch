@@ -14,7 +14,7 @@ const board = "src/web/modules/board/components/CardView.tsx";
 const boardTs = "src/web/modules/board/domain/board-keys.ts";
 const detail = "src/web/modules/detail/components/PanelFrame.tsx";
 const ui = "src/web/components/ui/item.tsx";
-const shared = "src/shared/agent-prompt.ts";
+const shared = "src/shared/feed-items.ts";
 
 const shadowClass = "Do not write an arbitrary shadow class.";
 const weightClass = "Do not write a weight 800 class.";

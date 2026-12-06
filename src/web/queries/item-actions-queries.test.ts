@@ -50,10 +50,10 @@ test("promoteItemMutationOptions for ACME adds the board parameter", async () =>
 test("promoteItemMutationOptions posts the context when given", async () => {
   reply(200, { card: { id: "c1", identifier: "DSP-1" } });
   await promoteItemMutationOptions(LOCAL).mutationFn({
-    itemId: "sentry:1",
+    itemId: "meeting:1",
     context: "ctx",
   });
-  assert.equal(calls[0]?.url, "/api/items/sentry%3A1/promote");
+  assert.equal(calls[0]?.url, "/api/items/meeting%3A1/promote");
   assert.equal(calls[0]?.init?.body, JSON.stringify({ context: "ctx" }));
 });
 

@@ -20,7 +20,6 @@ const PAGES = [
   "dashboard",
   "tickets",
   "pull-requests",
-  "errors",
   "meetings",
   "calendar",
   "slack",

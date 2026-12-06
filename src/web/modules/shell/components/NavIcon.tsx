@@ -29,7 +29,6 @@ export const NAV_ICON: Record<Page, ComponentType<{ size?: number }>> = {
   vault: KeyRound,
   archive: Archive,
   "pull-requests": sourceMark("github"),
-  errors: sourceMark("sentry"),
   meetings: sourceMark("meeting"),
   calendar: sourceMark("calendar"),
   slack: sourceMark("slack"),

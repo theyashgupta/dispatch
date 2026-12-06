@@ -127,6 +127,34 @@ void test("an unreadable items row is skipped on read instead of failing the loa
   );
 });
 
+void test("a stored sentry item is purged on open and other items survive", () => {
+  openBoardDb();
+  const raw = new DatabaseSync(BOARD_DB_PATH);
+  const insert = raw.prepare(
+    "INSERT INTO items (id, source, state, data) VALUES (?, ?, ?, ?)",
+  );
+  const data = (id: string, source: string): string =>
+    JSON.stringify({
+      id,
+      source,
+      type: "t",
+      title: "t",
+      snippet: "s",
+      createdAt: "2026-09-24T09:00:00.000Z",
+      priority: 1,
+      state: "dismissed",
+      meta: {},
+    });
+  insert.run("sentry:1", "sentry", "dismissed", data("sentry:1", "sentry"));
+  insert.run("fake:kept", "fake", "dismissed", data("fake:kept", "fake"));
+  raw.close();
+  const ids = openBoardDb()
+    .readAllItems()
+    .map((r) => r.id);
+  assert.equal(ids.includes("sentry:1"), false);
+  assert.equal(ids.includes("fake:kept"), true);
+});
+
 /**
  * Build a version 2 board file, the shape Dispatch 4.2 writes, in its own folder.
  */

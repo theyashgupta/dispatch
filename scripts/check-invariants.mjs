@@ -153,7 +153,6 @@ const STATUS_COLOR_PALETTE_TOKENS = [
   "--src-github",
   "--src-linear",
   "--src-slack",
-  "--src-sentry",
   "--src-meeting",
   "--src-calendar",
   "--src-agent",

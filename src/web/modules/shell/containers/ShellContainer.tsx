@@ -29,7 +29,7 @@ import {
   firstOtherBoard,
   splitLayout,
 } from "../../../../shared/board-split.js";
-import { inboxFeed, isListedError } from "../../../../shared/feed-items.js";
+import { inboxFeed } from "../../../../shared/feed-items.js";
 import { nowMs } from "../../../../shared/format-age.js";
 import { inboxWaitingCount } from "../../../../shared/inbox-count.js";
 import { syncSources } from "../../../../shared/item-actions.js";
@@ -148,7 +148,6 @@ const PAGE_TITLES: Record<Page, string> = {
   vault: "Vault",
   archive: "Archive",
   "pull-requests": "Pull requests",
-  errors: "Errors",
   today: "Today",
   slack: "Slack",
   meetings: "Meetings",
@@ -456,15 +455,12 @@ export function ShellContainer({
         .length
     : 0;
   const ticketsCount = board.cards.filter(isTicketCard).length;
-  const sentryEnabled = board.enabledSources?.includes("sentry") === true;
-  const errorCount = sentryEnabled ? items.filter(isListedError).length : 0;
   const slackCount = slack.filter((row) => row.unread).length;
   const pageCounts: Partial<Record<Page, number>> = {
     board: board.cards.length,
     inbox: inboxCount,
     tickets: ticketsCount,
     "pull-requests": githubEnabled ? buildPrRows(items, board.cards).length : 0,
-    errors: errorCount,
     slack: slack.length,
     meetings: meetingItems.length,
   };
@@ -536,7 +532,6 @@ export function ShellContainer({
           meetings: meetingItems.length,
           "pull-requests": prCount,
           tickets: ticketsCount,
-          errors: errorCount,
           slack: slackCount,
         }}
         sync={{
