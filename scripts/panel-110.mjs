@@ -213,7 +213,9 @@ import {
   randomUUID,
   verify as verifySignature,
 } from "node:crypto";
+import { isolateTmux } from "./tmux-sandbox.mjs";
 
+const TMUX_SOCKET = isolateTmux();
 const execFileP = promisify(execFile);
 
 // ---------------------------------------------------------------------------
@@ -1323,10 +1325,10 @@ async function startTmuxPane(name) {
   ]);
 }
 
-/** `tmux kill-session -t <name>`, best effort, always called from a `finally`. */
+/** `tmux -S <TMUX_SOCKET> kill-session -t <name>`, best effort, always called from a `finally`. */
 async function killTmuxPane(name) {
   try {
-    await execFileP("tmux", ["kill-session", "-t", name]);
+    await execFileP("tmux", ["-S", TMUX_SOCKET, "kill-session", "-t", name]);
   } catch {
     // best effort: an already-dead session has nothing left to kill
   }

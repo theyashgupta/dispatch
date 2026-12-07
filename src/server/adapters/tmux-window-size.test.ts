@@ -10,7 +10,8 @@ const { run } = await import("./exec.js");
 const { resolveBinaryPath } = await import("./resolve-binary.js");
 const hasTmux = (await resolveBinaryPath("tmux")) !== null;
 
-const CLIENT_SERVER = ["-L", `dspc-${process.pid}`];
+const CLIENT_LABEL = `dspc-${process.pid}`;
+const CLIENT_SERVER = ["-L", CLIENT_LABEL];
 const raw = (args: string[]) =>
   run("tmux", [...tmux.TMUX_SERVER_ARGS, ...args]);
 const windowSize = async (name: string) =>
@@ -88,11 +89,13 @@ void test(
 
       assert.equal(await windowSize(name), "200x50");
     } finally {
-      await run("tmux", [...CLIENT_SERVER, "kill-server"]).catch(
+      await run("tmux", ["-L", CLIENT_LABEL, "kill-server"]).catch(
         () => undefined,
       );
       await tmux.killSession(`=${name}`);
-      await raw(["kill-server"]).catch(() => undefined);
+      await run("tmux", [...tmux.TMUX_SERVER_ARGS, "kill-server"]).catch(
+        () => undefined,
+      );
     }
   },
 );
@@ -119,7 +122,9 @@ void test(
       );
     } finally {
       await tmux.killSession(`=${name}`);
-      await raw(["kill-server"]).catch(() => undefined);
+      await run("tmux", [...tmux.TMUX_SERVER_ARGS, "kill-server"]).catch(
+        () => undefined,
+      );
     }
   },
 );
@@ -144,11 +149,13 @@ void test(
 
       assert.equal(await windowSize(name), "200x50");
     } finally {
-      await run("tmux", [...CLIENT_SERVER, "kill-server"]).catch(
+      await run("tmux", ["-L", CLIENT_LABEL, "kill-server"]).catch(
         () => undefined,
       );
       await tmux.killSession(`=${name}`);
-      await raw(["kill-server"]).catch(() => undefined);
+      await run("tmux", [...tmux.TMUX_SERVER_ARGS, "kill-server"]).catch(
+        () => undefined,
+      );
     }
   },
 );
