@@ -37,6 +37,8 @@ const READ_ONLY_TMUX = new Set([
 ]);
 const STRIPPED_PREFIXES = ["DISPATCH_", "CLAUDE_", "ANTHROPIC_"];
 const STRIPPED_NAMES = new Set(["TMUX", "TMUX_PANE", "NODE_ENV"]);
+delete process.env.TMUX;
+delete process.env.TMUX_PANE;
 
 interface ApiResult<T = unknown> {
   status: number;

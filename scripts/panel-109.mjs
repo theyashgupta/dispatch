@@ -163,6 +163,9 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { isolateTmux } from "./tmux-sandbox.mjs";
+
+isolateTmux();
 
 // ---------------------------------------------------------------------------
 // Constants, sandbox/boot helper set. Ported from panel-108.mjs, renamed for

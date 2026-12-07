@@ -69,7 +69,9 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { isolateTmux } from "./tmux-sandbox.mjs";
 
+const TMUX_SOCKET = isolateTmux();
 const execFileP = promisify(execFile);
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -491,7 +493,7 @@ async function tmuxNewSession(name, cwd) {
 
 async function tmuxKillSession(name) {
   try {
-    await execFileP("tmux", ["kill-session", "-t", name]);
+    await execFileP("tmux", ["-S", TMUX_SOCKET, "kill-session", "-t", name]);
   } catch {
     // already gone — idempotent teardown
   }

@@ -65,6 +65,9 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isolateTmux } from "./tmux-sandbox.mjs";
+
+isolateTmux();
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SANDBOX_PREFIX = "dispatch-reinstall-sim-";
