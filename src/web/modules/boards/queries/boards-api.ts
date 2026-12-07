@@ -1,4 +1,8 @@
 import type { Board, BoardKey } from "../../../../shared/types.js";
+import {
+  policyRefusalText,
+  type PolicyPayload,
+} from "@/modules/boards/domain/policy-form";
 import type {
   BoardRefusal,
   UpdateBoardInput,
@@ -63,4 +67,41 @@ export async function restoreBoard(key: BoardKey): Promise<BoardWriteResult> {
   return send(`/api/boards/${encodeURIComponent(key)}/restore`, {
     method: "POST",
   });
+}
+
+export type PolicySaveResult =
+  | { ok: true; board: Board }
+  | { ok: false; reason: string; code?: string };
+
+/**
+ * Save the board policy: PUT /api/boards/:key/policy with the policy fields.
+ *
+ * @remarks
+ * A refusal and a network failure both resolve as `ok: false` with a readable reason, so the form handles one shape.
+ */
+export async function saveBoardPolicy(
+  key: BoardKey,
+  policy: PolicyPayload,
+): Promise<PolicySaveResult> {
+  try {
+    const result = await http<{ board: Board }>(
+      `/api/boards/${encodeURIComponent(key)}/policy`,
+      jsonInit("PUT", policy),
+    );
+    if (result.ok) return { ok: true, board: result.data.board };
+    const detail = (result.body as { reason?: unknown } | null)?.reason;
+    return {
+      ok: false,
+      reason: policyRefusalText(
+        result.error,
+        typeof detail === "string" ? detail : null,
+      ),
+      ...(result.error !== null && { code: result.error }),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: err instanceof Error ? err.message : "the request failed",
+    };
+  }
 }

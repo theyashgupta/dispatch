@@ -17,11 +17,11 @@ import {
   type OrchestrationEventRow,
   type Sandbox,
 } from "./harness/sandbox.js";
+import { startUserGroup } from "./harness/user-group.js";
 
 const NAME = "local-201-session-release";
 const BOARD = "REL";
-const CARD = "REL-1";
-const ORCHESTRATOR_CARD = "REL-2";
+const CARD = "REL-3";
 const SLUG = "local-201";
 const PROMISE = `<promise>RALPH COMPLETE ${SLUG}</promise>`;
 const DONE_LINE = "DISPATCH_STATUS: DONE - LOCAL-201 built";
@@ -32,11 +32,6 @@ const RUN_LOG = path.join(EVIDENCE_DIR, `${NAME}-run-log.txt`);
 const ENGINE_REL = ".claude/ralph-loop.local.md";
 
 const note = makeNote(NAME);
-
-interface Reply<T = Record<string, unknown>> {
-  status: number;
-  body: T;
-}
 
 /** Write a memory sample with low swap, so the memory governor never refuses a start. */
 function writeLowSwap(): void {
@@ -79,28 +74,6 @@ async function postHook(
   assert.equal(res.status, 204);
 }
 
-async function orch<T = Record<string, unknown>>(
-  sb: Sandbox,
-  token: string,
-  method: string,
-  route: string,
-  body?: unknown,
-): Promise<Reply<T>> {
-  const res = await fetch(`${sb.url}/api/orchestrator${route}`, {
-    method,
-    headers: {
-      "content-type": "application/json",
-      "x-orchestrator-token": token,
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  const text = await res.text();
-  return {
-    status: res.status,
-    body: (text === "" ? {} : JSON.parse(text)) as T,
-  };
-}
-
 async function setup(sb: Sandbox): Promise<string> {
   const sample = makeSampleRepo(sb.root, sb.home);
   const sessions = path.join(sb.workspaces, "rel-sessions");
@@ -115,103 +88,38 @@ async function setup(sb: Sandbox): Promise<string> {
   });
   assert.equal(board.status, 201);
   const policy = await sb.api("PUT", `/api/boards/${BOARD}/policy`, {
-    roadmapApproval: "all",
     concurrencyCap: 3,
     loopModel: "claude-sonnet-5-5:high",
-    orchestratorModel: "claude-sonnet-5-5",
     handoffPercent: 50,
     handoffHardPercent: 80,
     usageLimit: "stop",
-    shipRights: "merge",
     budgetPerGroup: null,
     supervisor: "on",
     groupPlaybook: null,
   });
   assert.equal(policy.status, 200);
-  const made = await sb.api<{ id: string }>(
-    "POST",
-    `/api/cards?board=${BOARD}`,
-    {
-      title: "Build the LOCAL-201 feature",
-      description: "One feature of one module.",
-    },
-  );
-  assert.equal(made.status, 201);
-  assert.equal(made.body.id, CARD);
-  const added = await sb.api("POST", `/api/boards/${BOARD}/orchestrators`, {
-    id: "main",
-    name: "Main",
-    role: "main",
-  });
-  assert.equal(added.status, 201);
   return sample.repo;
 }
 
-/** Writes the replay files, with a loop card whose fake Claude ends on `/exit`. */
-function writeScenarios(sb: Sandbox): { transcript: string; card: string } {
-  const transcript = path.join(sb.logs, "orchestrator.jsonl");
-  fs.writeFileSync(transcript, "");
+/** Writes the replay file of the group card, whose fake Claude ends on `/exit`. */
+function writeScenario(sb: Sandbox): string {
   const card = path.join(sb.scenarios, `${CARD}.json`);
   fs.writeFileSync(
     card,
     JSON.stringify({ statusRows: readyRows(), reply: "ok", exitOnExit: true }),
   );
-  fs.writeFileSync(
-    path.join(sb.scenarios, `${ORCHESTRATOR_CARD}.json`),
-    JSON.stringify({
-      statusRows: readyRows(),
-      reply: "ok",
-      transcriptPath: transcript,
-    }),
-  );
-  return { transcript, card };
+  return card;
 }
 
-async function startOrchestrator(
-  sb: Sandbox,
-  transcript: string,
-): Promise<string> {
-  const start = await sb.api(
-    "POST",
-    `/api/boards/${BOARD}/orchestrators/main/start`,
-  );
-  assert.equal(start.status, 202);
-  const session = await waitFor(
-    () =>
-      sb
-        .tmux(["list-sessions", "-F", "#{session_name}"])
-        .split("\n")
-        .filter((n) => n !== "")
-        .find(
-          (n) =>
-            sb
-              .tmux(["show-environment", "-t", `=${n}`, "DISPATCH_CARD_ID"])
-              .trim() === `DISPATCH_CARD_ID=${ORCHESTRATOR_CARD}`,
-        ),
-    MINUTE,
-    "the tmux session of the orchestrator card",
-  );
-  await postHook(sb, session, {
-    hook_event_name: "SessionStart",
-    session_id: "orchestrator",
-    transcript_path: transcript,
+/** Start the loop card as a user group of two To Do tickets. */
+async function startCard(sb: Sandbox, repo: string): Promise<Card> {
+  const group = await startUserGroup(sb, BOARD, {
+    title: "Build the LOCAL-201 feature",
+    members: ["Build the LOCAL-201 module", "Test the LOCAL-201 module"],
+    repo,
+    playbook: "Write code directly",
   });
-  const minted = await sb.api<{ token: string }>(
-    "POST",
-    `/api/boards/${BOARD}/orchestrators/main/token`,
-  );
-  assert.equal(minted.status, 201);
-  note("orchestrator started");
-  return minted.body.token;
-}
-
-async function startCard(sb: Sandbox, token: string): Promise<Card> {
-  const started = await orch(sb, token, "POST", `/cards/${CARD}/start`, {
-    playbook: "PRD + Ralph Loop",
-    direction: "Build it.",
-    account: "default",
-  });
-  assert.equal(started.status, 202);
+  assert.equal(group.groupId, CARD);
   const card = await waitFor(
     async () => {
       const read = await cardOf(sb, BOARD, CARD);
@@ -468,20 +376,19 @@ async function assertReleased(
 /**
  * Run one launched loop card from an open engine to a released session.
  *
- * @remarks The only inputs after the orchestrator start are the start_card route, the Stop hook, a transcript file and the engine file.
+ * @remarks The only inputs are the user group route, the Stop hook, a transcript file and the engine file.
  */
 async function runScenario(sb: Sandbox): Promise<void> {
   const repo = await setup(sb);
-  const files = writeScenarios(sb);
-  const token = await startOrchestrator(sb, files.transcript);
-  const card = await startCard(sb, token);
+  const scenarioFile = writeScenario(sb);
+  const card = await startCard(sb, repo);
   seedOpenEngine(card, repo);
-  const { since, pids } = await finishCard(sb, card, files.card);
+  const { since, pids } = await finishCard(sb, card, scenarioFile);
   await assertReleased(sb, card.tmuxSession ?? "", since, pids);
 }
 
 void test(
-  "scenario-LOCAL-201-session-release: a finished launched card gets /exit after the idle period, keeps its pane and column, and is never resumed",
+  "scenario-LOCAL-201-session-release: a finished user group gets /exit after the idle period, keeps its pane and column, and is never resumed",
   { timeout: 10 * MINUTE },
   async () => {
     writeLowSwap();

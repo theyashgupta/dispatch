@@ -54,9 +54,6 @@ import {
   startGranolaRound,
   stopGranolaRound,
 } from "../services/orchestration/granola-round.js";
-import { recordGroupState } from "../services/orchestration/group-state-events.js";
-import { queueWakeReason } from "../services/orchestration/orchestrator-wake.js";
-import { groupStateOfActivity } from "../services/domain/group-state.js";
 import { sendPushForCard } from "../services/orchestration/push-send.js";
 import { startArtifactDetectionLoop } from "../adapters/artifact-detect.js";
 import {
@@ -83,16 +80,15 @@ import { startCleanupScheduler } from "../services/orchestration/cleanup-schedul
 import { startPendingMoveSweep } from "../services/orchestration/session-account-apply.js";
 import { startLoopProgressReader } from "../services/orchestration/loop-progress-reader.js";
 import {
-  relaunchStaleTokenSessions,
-  settleTransientRecords,
-} from "../services/orchestration/orchestrator-session.js";
-import {
   supervisePane,
   superviseLost,
 } from "../services/orchestration/supervisor-registry.js";
 import { startSupervisorPass } from "../services/orchestration/supervisor-pass.js";
 import { resumeLostAtBoot } from "../services/orchestration/supervisor-boot.js";
-import { stopDoneCardsOnUpgrade } from "../services/orchestration/done-stop.js";
+import {
+  removeOrchestratorCardsOnUpgrade,
+  stopDoneCardsOnUpgrade,
+} from "../services/orchestration/done-stop.js";
 import {
   resumeReviewsAtBoot,
   startPrReviewTick,
@@ -103,10 +99,9 @@ import {
 } from "../services/orchestration/pause-card.js";
 import { startMemoryGovernor } from "../services/orchestration/memory-governor.js";
 import { probeResume } from "../services/orchestration/resume-probe.js";
-import { resumeShipFlows } from "../services/orchestration/ship-flow.js";
 import { startAccountChain } from "../services/orchestration/account-chain.js";
 import { healServicePlist } from "../services/orchestration/service.js";
-import type { ActivityEvent, OrchestrationEvent } from "../../shared/types.js";
+import type { ActivityEvent } from "../../shared/types.js";
 import {
   DEFAULT_CLEANUP_DELAY_DAYS,
   DEFAULT_ARCHIVE_RETENTION_DAYS,
@@ -413,13 +408,13 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   await ensureHyperlinksTerminalFeature();
   await ensureNoAltScreenOverride();
   store.on("activity", onPausedPidsReleased);
+  await removeOrchestratorCardsOnUpgrade();
   await reconcileSessions();
   void stopDoneCardsOnUpgrade().catch((err: unknown) => {
     console.warn(
       `[done-stop] upgrade stop rejected unexpectedly: ${(err as Error).message}`,
     );
   });
-  await settleTransientRecords();
   if (isPackagedInstall()) {
     await healServicePlist({ repointNode: false }).catch((err: unknown) => {
       console.warn(
@@ -491,7 +486,6 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   startMarkerWatcher(statusChannel);
   stopLoopProgressReader = startLoopProgressReader();
   stopSupervisorPass = startSupervisorPass();
-  resumeShipFlows();
   store.on("activity", (event: ActivityEvent) => {
     if (event.type !== "session_lost" || event.cardId == null) return;
     void superviseLost(event.cardId).catch((err: unknown) => {
@@ -512,18 +506,6 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
       },
     );
   });
-  store.on("activity", (event: ActivityEvent) => {
-    const state = groupStateOfActivity(event.type);
-    if (state === null || event.cardId == null) return;
-    recordGroupState(store.getCard(event.cardId), state, event.reason ?? state);
-  });
-  store.on("orchestration", (event: OrchestrationEvent) => {
-    try {
-      queueWakeReason(event);
-    } catch (err) {
-      console.warn(`[wake] queue failed: ${(err as Error).message}`);
-    }
-  });
   startArtifactDetectionLoop();
   if (config.updateCheck !== false) startUpdateCheckLoop(config);
   onDefaultUsageRefreshed(() => void checkDefaultIdentity());
@@ -539,11 +521,6 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
     .finally(startPrReviewTick);
   void resumeLostAtBoot().catch((err: unknown) => {
     console.warn(`[supervisor] boot resume failed: ${(err as Error).message}`);
-  });
-  void relaunchStaleTokenSessions().catch((err: unknown) => {
-    console.warn(
-      `[orchestrator] boot token relaunch failed: ${(err as Error).message}`,
-    );
   });
   return { port };
 }

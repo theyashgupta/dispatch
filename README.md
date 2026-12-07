@@ -4,11 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A522.22-brightgreen)](https://nodejs.org)
 
-Dispatch is a local kanban board for Claude Code. Each ticket gets its own git worktree and its own Claude session in tmux. The browser shows the real terminal of each session. An orchestrator session reads your directions, writes tickets, starts loops and ships the branches. Tickets come from Linear, GitHub, meetings and your calendar, or you write them yourself. Everything runs on your computer.
-
-![Dispatch demo: a direction typed in the orchestrator terminal becomes a ticket, a loop starts, then the card detail panel, the dashboard and the Pull Requests page open](docs/media/dispatch-demo.gif)
-
-[Watch the demo as an MP4 video](docs/media/dispatch-demo.mp4).
+Dispatch is a local kanban board for Claude Code. Each ticket gets its own git worktree and its own Claude session in tmux. The browser shows the real terminal of each session. Tickets come from Linear, GitHub, meetings and your calendar, or you write them yourself. Everything runs on your computer.
 
 Visit the [Dispatch website](https://dispatch.theyashgupta.me) for an overview, the docs and the changelog.
 
@@ -53,60 +49,34 @@ Dispatch keeps its data in `~/.dispatch`. Set `DISPATCH_DIR` to use a different 
 
 The release notes of each version are on the [changelog page](https://dispatch.theyashgupta.me/changelog/) and on [GitHub Releases](https://github.com/theyashgupta/dispatch/releases).
 
-## Boards and the orchestrator
+## Boards and loops
 
 ### Boards
 
 A board holds the tickets, the repositories and the policy of one project. The board has these columns: **To Do**, **In Progress**, **Needs Input**, **Agent Done**, **In Review**, **Parked** and **Done**.
 
 - The **Boards** section of the sidebar lists each board. Select a board to open it. Press `B` to switch boards from the keyboard.
-- The **Dashboards** section of the sidebar lists each board that has an orchestrator. Select a board to open its dashboard.
-- **Manage boards** in the command palette (`Cmd+K` or `Ctrl+K`) opens the boards page. There you create, edit, archive and restore boards. Each board also has a settings page.
+- **Manage boards** in the command palette (`Cmd+K` or `Ctrl+K`) opens the boards page. There you create, edit, archive and restore boards. Each board also has a settings page. The settings page holds the board policy.
 - On a screen 1024 px wide or wider, choose **Split** to show two boards side by side or stacked.
 
 To start a ticket by hand, drag its card to **In Progress**. The start dialog opens. Select the repositories, a playbook and an optional direction. Dispatch makes a worktree for each repository on a branch named after the ticket. Then it starts `claude` in tmux and sends the ticket as the first prompt.
 
-Select a card to open the card detail panel. The panel shows the live terminal, the ticket text, the timeline, the comments and the pull requests of the card. A session reports its state with a status line. When the session asks a question, the card moves to **Needs Input** and shows the question. When the session finishes, the card moves to **Agent Done**. When you move a card to **Done**, Dispatch stops the session and removes the worktrees. Dispatch keeps the branches.
+Select a card to open the card detail panel. The panel shows the live terminal, the ticket text, the timeline, the comments and the pull requests of the card. A session reports its state with a status line. When the session asks a question, the card moves to **Needs Input** and shows the question. Answer it in the card terminal. When the session finishes, the card moves to **Agent Done**. When you move a card to **Done**, Dispatch stops the session and removes the worktrees. Dispatch keeps the branches.
 
 When a session stops, for example after a restart, the card shows **Resume**. Resume starts Claude again in the same worktree and opens the same conversation.
 
-### The orchestrator terminal
+### Groups and loops
 
-The orchestrator is a Claude session that coordinates the work of one board. It uses the Dispatch tools. It cannot edit code and it cannot change the board policy.
-
-1. Open a board. Choose **Add orchestrator** in the page header. The command centre opens.
-2. Choose **Settings** to open the policy. Make sure that the supervisor is **On**.
-3. Choose **Start**.
-
-The command centre shows the orchestrator, one tile for each ticket and group that it runs, and its terminal. The terminal is the only way to talk to the orchestrator. It is the real Claude terminal, not a chat view.
-
-### How a direction becomes tickets
-
-Type a direction in the orchestrator terminal, for example "Add a health check endpoint to the orders service". Then:
-
-1. The orchestrator reads the board and the rule book.
-2. It writes one ticket, or several related tickets, on the board.
-3. It selects a playbook for each ticket. Two or more related tickets become a group that one session runs.
-4. It writes one plan as a decision item.
-5. You approve the plan in the dashboard. A board policy can also approve plans without you.
-6. The orchestrator starts each ticket or group inside the limit **Loops at once**.
-
-### How a loop ships
-
-A loop is a session that works through a plan phase by phase. The supervisor is the part of the Dispatch server that watches each loop.
+Select two or more related cards in **To Do** and start them as a group. One session runs the group with the playbook that you pick. A group is a loop: a session that works through a plan phase by phase. The supervisor is the part of the Dispatch server that watches each loop.
 
 - The supervisor sends a continue prompt, a handoff request or a resume when a loop needs one.
 - When the context of a loop fills, the supervisor starts a fresh conversation at the same place in the plan.
 - When the account reaches a usage limit, the supervisor waits for the reset or stops, as the policy tells it.
 - Dispatch refuses a new loop when the free memory of the Mac is below the floor in the policy.
 
-The dashboard shows the progress of each loop, the items that need you, and the cost against the budget. When a loop reaches **Agent Done**, the orchestrator starts the ship flow. The flow checks each branch, pushes it, opens its pull request and merges it in order. The policy **Ship rights** sets how far the flow goes:
+To ship a branch, type `/ship` in the card terminal.
 
-- **None, I ship**: you ship the branches.
-- **Open PRs**: the flow opens the pull requests and you merge them.
-- **Open and merge PRs**: the flow also merges the pull requests.
-
-The [user guide](docs/user-guide.md) gives the full details of boards, the policy, the dashboard and the ship flow.
+The [user guide](docs/user-guide.md) gives the full details of boards, groups and the policy.
 
 ## Playbooks
 
@@ -115,13 +85,10 @@ A playbook is a markdown file that tells a session how to work. Dispatch adds th
 Dispatch seeds these playbooks:
 
 - **Write code directly**: a small ticket that needs no process.
-- **PRD + Ralph Loop**: one ticket that needs a phased plan, QA and a gap analysis.
-- **Roadmap Loop**: two or more related tickets that one group session runs unit by unit.
 - **Superpowers**: a ticket that needs an approved design before code.
 - **GSD**: a repository that uses the GSD workflow.
 - **Review a pull request**: one pull request to review. The **Review** button selects it.
-- **Board Orchestrator**: the orchestrator session. Dispatch selects it.
-- **Release**: a release card. The orchestrator starts it.
+- **Release**: a release card that you start.
 
 Dispatch updates a seeded playbook at startup only when you did not edit it.
 
@@ -177,8 +144,7 @@ A session never reads a value. It runs a command through the vault runner `~/.di
 - **A required tool is missing.** Run `dispatch doctor`. Install each tool that it names.
 - **Dispatch does not open on the port that you expect.** Read the URL that Dispatch prints at startup. Run `dispatch -h` to see the port option.
 - **A card shows Session lost.** Choose **Resume** on the card.
-- **The orchestrator does not start.** Read the reason in the command centre. Make sure that the supervisor is **On**. Then choose **Try again**.
-- **Dispatch refuses to start a loop because of memory.** Stop other sessions, or change **Free memory floor (MB)** in the board policy.
+- **Dispatch refuses to start a loop because of memory.** Stop other sessions, or change **Free memory floor (MB)** in the board policy on the board settings page.
 - **An account shows Login expired.** Log in again to that account on the **Accounts and Usage** page.
 - **The Calendar source reads no events.** Choose **Check access** in **Settings**, **Connections**. Allow calendar access in System Settings.
 - **Remote access does not start.** Install `cloudflared`. On macOS, run `brew install cloudflared`.

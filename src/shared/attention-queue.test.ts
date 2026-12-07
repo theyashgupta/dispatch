@@ -2,13 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildAttentionQueue } from "./attention-queue.js";
 import { DEFAULT_BOARD_KEY, parseBoardKey } from "./board-key.js";
-import { decisionViews } from "./decision-view.js";
 import type {
   Card,
-  DecisionItem,
   LoopGate,
   LoopProgress,
-  OrchestrationEvent,
   Session,
   SupervisorState,
   SupervisorStateReason,
@@ -128,12 +125,10 @@ function progress(lastGate: LoopGate | null): LoopProgress {
   };
 }
 
-function build(cards: Card[], decisions: DecisionItem[] = [], events = []) {
+function build(cards: Card[]) {
   return buildAttentionQueue({
     boardKey: DEFAULT_BOARD_KEY,
     cards,
-    decisions,
-    events,
     pushoverMissing: null,
     now: NOW,
   });
@@ -187,40 +182,6 @@ test("stale adds the 15 minute threshold to the wait", () => {
   assert.equal(item?.reply, true);
 });
 
-test("permission_prompt reads the evidence of the newest matching event", () => {
-  const event = (
-    id: number,
-    ts: string,
-    to: string,
-    sessionId: string,
-  ): OrchestrationEvent => ({
-    id,
-    boardKey: DEFAULT_BOARD_KEY,
-    cardId: "id-GROUP-1",
-    sessionId,
-    kind: "supervisor_state",
-    data: { to, evidence: `evidence ${id}` },
-    ts,
-  });
-  const cards = [withSession("GROUP-1", "permission_prompt", minutesAgo(3))];
-  const items = buildAttentionQueue({
-    boardKey: DEFAULT_BOARD_KEY,
-    cards,
-    decisions: [],
-    events: [
-      event(1, minutesAgo(10), "permission_prompt", "s-GROUP-1"),
-      event(2, minutesAgo(4), "permission_prompt", "s-GROUP-1"),
-      event(3, minutesAgo(1), "working", "s-GROUP-1"),
-      event(4, minutesAgo(1), "permission_prompt", "other"),
-    ],
-    pushoverMissing: null,
-    now: NOW,
-  });
-  assert.equal(items[0]?.text, "evidence 2");
-  assert.equal(items[0]?.reply, false);
-  assert.equal(build(cards)[0]?.text, null);
-});
-
 test("other states yield no session item", () => {
   const states: SupervisorState[] = [
     "working",
@@ -254,40 +215,6 @@ test("a failed gate becomes an item and a later pass removes it", () => {
     build([card("GROUP-1", { loopProgress: progress(passed) })]),
     [],
   );
-});
-
-test("open decisions of the board join the queue and other boards are ignored", () => {
-  const decision = (
-    id: string,
-    boardKey: DecisionItem["boardKey"],
-    state: DecisionItem["state"],
-  ): DecisionItem => ({
-    id,
-    boardKey,
-    cardId: "id-GROUP-1",
-    orchestratorId: "o",
-    kind: "ruling",
-    question: `Question ${id}?`,
-    options: [],
-    recommendedOptionId: null,
-    state,
-    answer: null,
-    createdAt: minutesAgo(60),
-    answeredAt: null,
-  });
-  const items = build(
-    [card("GROUP-1")],
-    [
-      decision("d1", DEFAULT_BOARD_KEY, "open"),
-      decision("d2", DEFAULT_BOARD_KEY, "answered"),
-      decision("d3", OTHER, "open"),
-    ],
-  );
-  assert.equal(items.length, 1);
-  assert.equal(items[0]?.kind, "decision");
-  assert.equal(items[0]?.text, "Question d1?");
-  assert.equal(items[0]?.groupId, "GROUP-1");
-  assert.equal(items[0]?.waitMinutes, 60);
 });
 
 test("cards of another board are ignored and a missing board key means LOCAL", () => {
@@ -428,26 +355,14 @@ test("a wire-shape card with no sessions key yields the same session items", () 
   assert.equal(items[2]?.lost, true);
 });
 
-test("a wire-shape permission prompt reads the event evidence", () => {
-  const items = buildAttentionQueue({
-    boardKey: DEFAULT_BOARD_KEY,
-    cards: [withWireSession("GROUP-1", "permission_prompt", minutesAgo(3))],
-    decisions: [],
-    events: [
-      {
-        id: 1,
-        boardKey: DEFAULT_BOARD_KEY,
-        cardId: "id-GROUP-1",
-        sessionId: "s-GROUP-1",
-        kind: "supervisor_state",
-        data: { to: "permission_prompt", evidence: "Allow Bash?" },
-        ts: minutesAgo(4),
-      },
-    ],
-    pushoverMissing: null,
-    now: NOW,
-  });
+test("a wire-shape permission prompt reads the status reason", () => {
+  const items = build([
+    withWireSession("GROUP-1", "permission_prompt", minutesAgo(3), undefined, {
+      statusReason: "Allow Bash?",
+    }),
+  ]);
   assert.equal(items[0]?.text, "Allow Bash?");
+  assert.equal(items[0]?.reply, false);
 });
 
 test("a wire-shape Needs Input card with a supervisor state is not a bare column item", () => {
@@ -479,13 +394,17 @@ test("a failed gate on a done card or a complete loop yields no item", () => {
   );
 });
 
-test("a permission prompt with no event evidence reads the status reason", () => {
+test("a permission prompt reads the status reason and is null without one", () => {
   const [item] = build([
     withSession("GROUP-1", "permission_prompt", minutesAgo(3), undefined, {
       statusReason: "Allow Bash: npm test",
     }),
   ]);
   assert.equal(item?.text, "Allow Bash: npm test");
+  const [bare] = build([
+    withSession("GROUP-1", "permission_prompt", minutesAgo(3)),
+  ]);
+  assert.equal(bare?.text, null);
 });
 
 test("a Needs Input card whose session state is working or idle still yields the column item", () => {
@@ -529,63 +448,6 @@ test("a group in Needs Input gives one item, not one per mirrored member", () =>
     items.map((i) => [i.kind, i.cardId]),
     [["needs_input", "g1"]],
   );
-});
-
-test("auto-answered ticket_proposal and plan items stay out of the queue and the decision views", () => {
-  const base = {
-    boardKey: DEFAULT_BOARD_KEY,
-    cardId: "id-GROUP-1",
-    orchestratorId: "o",
-    options: [],
-    recommendedOptionId: null,
-    createdAt: minutesAgo(60),
-  };
-  const autoAnswered = {
-    ...base,
-    state: "answered" as const,
-    answer: {
-      optionId: "approve",
-      note: "Approved by the board policy (roadmapApproval: all).",
-    },
-    answeredAt: minutesAgo(60),
-  };
-  const items: DecisionItem[] = [
-    {
-      ...autoAnswered,
-      id: "d-proposal",
-      kind: "ticket_proposal",
-      question: "Proposal?",
-      proposal: {
-        tickets: [{ title: "t", description: "d" }],
-        usedIndexes: [],
-      },
-    },
-    {
-      ...autoAnswered,
-      id: "d-plan",
-      kind: "plan",
-      question: "Plan?",
-      plan: {
-        entries: [{ ref: "r", playbook: "p", order: 1, size: "small" }],
-      },
-    },
-    {
-      ...base,
-      id: "d-ruling",
-      kind: "ruling",
-      question: "Ruling?",
-      state: "open",
-      answer: null,
-      answeredAt: null,
-    },
-  ];
-  const queue = build([card("GROUP-1")], items);
-  assert.equal(queue.length, 1);
-  assert.equal(queue[0]?.kind, "decision");
-  assert.equal(queue[0]?.id, "decision:d-ruling");
-  const views = decisionViews(items, new Map(), NOW.getTime());
-  assert.equal(views.length, 1);
-  assert.equal(views[0]?.id, "d-ruling");
 });
 
 test("a budget warning mark yields one budget_warning item with the numbers and the mark time", () => {
@@ -650,7 +512,6 @@ function withGap(names: string[], cards: Card[] = [], since = minutesAgo(10)) {
   return buildAttentionQueue({
     boardKey: DEFAULT_BOARD_KEY,
     cards,
-    decisions: [],
     pushoverMissing: { names, since },
     now: NOW,
   });
@@ -692,7 +553,7 @@ test("the pushover_missing item sorts by its since among other items", () => {
 test("buildAttentionQueue requires the pushoverMissing input", () => {
   const items = buildAttentionQueue(
     // @ts-expect-error LOCAL-176: pushoverMissing is a required input
-    { boardKey: DEFAULT_BOARD_KEY, cards: [], decisions: [], now: NOW },
+    { boardKey: DEFAULT_BOARD_KEY, cards: [], now: NOW },
   );
   assert.deepEqual(items, []);
 });

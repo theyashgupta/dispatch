@@ -1,13 +1,7 @@
 import { REVIEW_PLAYBOOK_TAG } from "../../../../shared/review-playbook.js";
 import type { Playbook } from "../../../../shared/types.js";
 
-const SEED_SLUG_ORDER = [
-  "prd-ralph-loop",
-  "roadmap-loop",
-  "superpowers",
-  "gsd",
-  "write-code-directly",
-];
+const SEED_SLUG_ORDER = ["superpowers", "gsd", "write-code-directly"];
 
 const WRITE_CODE_DIRECTLY_NAME = "Write code directly";
 

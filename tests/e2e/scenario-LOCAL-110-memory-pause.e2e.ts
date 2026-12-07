@@ -3,7 +3,6 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { ORCHESTRATOR_TOKEN_HEADER } from "../../src/shared/orchestrator-limits.js";
 import type { Card } from "../../src/shared/types.js";
 import { makeSampleRepo, type SampleRepo } from "./fixtures/scenario-1/repo.js";
 import { readyRows } from "./fixtures/scenario-1/status-rows.js";
@@ -19,10 +18,10 @@ import {
   type OrchestrationEventRow,
   type Sandbox,
 } from "./harness/sandbox.js";
+import { startUserGroup } from "./harness/user-group.js";
 
 const NAME = "local-110-memory-pause";
 const BOARD = "MEM";
-const ORCHESTRATOR = "main";
 const RUN_LOG = path.join(EVIDENCE_DIR, "local-110-memory-pause-run-log.txt");
 const SAMPLE_FILE = path.join(SANDBOX_ROOT, `${NAME}-memory-sample.json`);
 const CEILING_MB = 8192;
@@ -126,11 +125,8 @@ async function pausedOf(
   return (await cardOf(sb, BOARD, id))?.paused ?? undefined;
 }
 
-/** Create the board with its three tickets, the cap and the memory policy, and the orchestrator record. */
-async function setup(
-  sb: Sandbox,
-  sample: SampleRepo,
-): Promise<[string, string, string]> {
+/** Create the board with the cap and the memory policy. */
+async function setup(sb: Sandbox, sample: SampleRepo): Promise<void> {
   fs.writeFileSync(
     path.join(sb.scenarios, "default.json"),
     JSON.stringify({ statusRows: readyRows(), reply: "ok" }),
@@ -147,14 +143,11 @@ async function setup(
   });
   assert.equal(board.status, 201);
   const policy = await sb.api("PUT", `/api/boards/${BOARD}/policy`, {
-    roadmapApproval: "all",
     concurrencyCap: 3,
     loopModel: "claude-sonnet-5-5:high",
-    orchestratorModel: "claude-sonnet-5-5",
     handoffPercent: 50,
     handoffHardPercent: 80,
     usageLimit: "stop",
-    shipRights: "merge",
     budgetPerGroup: null,
     supervisor: "off",
     groupPlaybook: null,
@@ -162,45 +155,24 @@ async function setup(
     swapCeilingMb: CEILING_MB,
   });
   assert.equal(policy.status, 200);
-  const added = await sb.api("POST", `/api/boards/${BOARD}/orchestrators`, {
-    id: ORCHESTRATOR,
-    name: "Main",
-    role: "main",
-  });
-  assert.equal(added.status, 201);
-  const ids: string[] = [];
-  for (const n of [1, 2, 3]) {
-    const made = await sb.api<{ id: string }>(
-      "POST",
-      `/api/cards?board=${BOARD}`,
-      { title: `Ticket ${n}`, description: `Do the work of ticket ${n}.` },
-    );
-    assert.equal(made.status, 201);
-    ids.push(made.body.id);
-  }
-  assert.deepEqual(ids, ["MEM-1", "MEM-2", "MEM-3"]);
-  return ids as [string, string, string];
 }
 
-/** Start one ticket through the `start_card` route with the orchestrator token and wait for its live session. */
+/**
+ * Start loop `n` as a user group of two To Do tickets and wait for its live session.
+ *
+ * @returns The group card id.
+ */
 async function startLoop(
   sb: Sandbox,
-  token: string,
   sample: SampleRepo,
-  id: string,
-): Promise<void> {
-  const res = await fetch(`${sb.url}/api/orchestrator/cards/${id}/start`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      [ORCHESTRATOR_TOKEN_HEADER]: token,
-    },
-    body: JSON.stringify({
-      playbook: "Write code directly",
-      repos: [{ path: sample.repo, base: "main" }],
-    }),
+  n: number,
+): Promise<string> {
+  const { groupId: id } = await startUserGroup(sb, BOARD, {
+    title: `Loop ${n}`,
+    members: [`Ticket ${n}a`, `Ticket ${n}b`],
+    repo: sample.repo,
+    playbook: "Write code directly",
   });
-  assert.equal(res.status, 202, await res.text());
   await waitFor(
     async () => {
       const card = await cardOf(sb, BOARD, id);
@@ -213,6 +185,7 @@ async function startLoop(
     `${id} with a live tmux session and an active session id`,
   );
   note(`${id} has a live session`);
+  return id;
 }
 
 interface Held {
@@ -239,24 +212,21 @@ async function restart(held: Held): Promise<Sandbox> {
 /**
  * Drive swap through the sample file and check that the governor pauses the newest loop, holds, and resumes it.
  *
- * @remarks The three loops start 2 s apart so `createdAt` orders them. The only inputs after the start are HTTP
+ * @remarks The three user groups start 2 s apart so `createdAt` orders them. The only inputs after the start are HTTP
  * calls, writes to the sample file and server restarts, and no key is typed into a pane. `held.userPaused` names
  * the card that the caller must unpause, and `held.sb` the live sandbox, whatever the outcome.
  */
 async function runScenario(held: Held): Promise<void> {
   let sb = held.sb;
   const sample = makeSampleRepo(sb.root, sb.home);
-  const [a, b, c] = await setup(sb, sample);
-  const minted = await sb.api<{ token: string }>(
-    "POST",
-    `/api/boards/${BOARD}/orchestrators/${ORCHESTRATOR}/token`,
-  );
-  assert.equal(minted.status, 201);
-
-  for (const id of [a, b, c]) {
-    await startLoop(sb, minted.body.token, sample, id);
+  await setup(sb, sample);
+  const loops: string[] = [];
+  for (const n of [1, 2, 3]) {
+    loops.push(await startLoop(sb, sample, n));
     await sleep(2000);
   }
+  assert.deepEqual(loops, ["MEM-3", "MEM-6", "MEM-9"]);
+  const [a, b, c] = loops as [string, string, string];
   assert.equal((await serverSample(sb))?.swapUsedMb, 1000);
   for (const id of [a, b, c]) assert.equal(await pausedOf(sb, id), undefined);
 

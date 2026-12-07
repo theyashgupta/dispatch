@@ -11,8 +11,7 @@ const { LOOP_PROGRESS } = await import("../test-support/supervised-session.js");
 const express = (await import("express")).default;
 const { boardsRouter } = await import("./boards.route.js");
 const { httpErrorHandler } = await import("./error-handler.js");
-const { groupCost } =
-  await import("../services/orchestration/orchestrator-read.js");
+const { groupCost } = await import("../services/orchestration/group-cost.js");
 
 const BRD_A = parseBoardKey("BRDA") as BoardKey;
 const BRD_B = parseBoardKey("BRDB") as BoardKey;
@@ -92,14 +91,12 @@ void test("GET /boards/:key/orchestration answers the cap, the running loops and
     groupId: string;
     cost: number;
     budget: number | null;
-    budgetSource: string;
   }[];
   assert.deepEqual(
     groups.map((g) => g.cardId),
     [running.g.id],
   );
   assert.equal(groups[0]?.groupId, running.g.identifier);
-  assert.equal(groups[0]?.budgetSource, "board");
   assert.equal(groups[0]?.budget, policy.budgetPerGroup);
   assert.equal(groups[0]?.cost, groupCost(store.getCard(running.g.id)!));
   assert.equal(groups[0]?.cost, 2.25);
@@ -213,36 +210,6 @@ void test("GET /boards/:key/orchestration and its events answer 404 for an archi
     [404, "unknown-board"],
   );
   assert.deepEqual([events.status, events.body.error], [404, "unknown-board"]);
-});
-
-void test("GET /boards/:key/orchestration takes a lower owner budget override and never a higher one", async () => {
-  const policy = store.getBoard(BRD_B)!.policy;
-  await store.setBoardPolicy(BRD_B, { ...policy, budgetPerGroup: 20 });
-  const extra = (budgetPerGroup: number) => ({
-    id: "x1",
-    name: "Release extra",
-    role: "extra" as const,
-    scope: { groupIds: [other.g.id], ticketIds: [] },
-    policyOverride: { budgetPerGroup },
-    cardId: null,
-    state: "stopped" as const,
-    createdAt: new Date().toISOString(),
-  });
-  type Group = { budget: number; budgetSource: string; ownerName: string };
-  const first = async () => {
-    const reply = await get("/boards/BRDB/orchestration");
-    const group = (reply.body.groups as Group[])[0];
-    return [group?.budget, group?.budgetSource, group?.ownerName];
-  };
-
-  await store.setBoardOrchestrators(BRD_B, [extra(12)]);
-  assert.deepEqual(await first(), [12, "override", "Release extra"]);
-
-  await store.setBoardOrchestrators(BRD_B, [extra(50)]);
-  assert.deepEqual(await first(), [20, "board", null]);
-
-  await store.setBoardOrchestrators(BRD_B, []);
-  assert.deepEqual(await first(), [20, "board", null]);
 });
 
 void test("GET /boards/:key/orchestration leaves out a group card in Done", async () => {

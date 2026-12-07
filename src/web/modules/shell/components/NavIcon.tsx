@@ -1,14 +1,12 @@
 import {
   Archive,
   ClipboardList,
-  Gauge,
   HardDrive,
   Inbox,
   Kanban,
   KeyRound,
   LayoutGrid,
   MessageCircleQuestion,
-  Network,
   Settings,
   Sun,
   Users,
@@ -34,8 +32,6 @@ export const NAV_ICON: Record<Page, ComponentType<{ size?: number }>> = {
   workspaces: HardDrive,
   flow: Workflow,
   boards: LayoutGrid,
-  dashboard: Gauge,
-  orchestrator: Network,
   settings: Settings,
   "board-settings": Settings,
 };

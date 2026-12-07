@@ -145,24 +145,3 @@ void test(
     assert.equal(store.isStarting(card.id), false);
   },
 );
-
-void test(
-  "a hidden orchestrator card start does not wait for memory",
-  { skip: !env.canRunRealTmux },
-  async (t) => {
-    await store.load();
-    const card = await store.createOrchestratorCard(
-      DEFAULT_BOARD_KEY,
-      "memory hidden",
-      "orch-memory",
-    );
-    const run = t.mock.method(steps[0], "run", () =>
-      Promise.reject(new Error("saga stopped by the test")),
-    );
-    await withMemoryFakes([812], async ({ slept }) => {
-      await startSession(card.id, "", config());
-      assert.deepEqual(slept, []);
-    });
-    assert.equal(run.mock.callCount(), 1);
-  },
-);

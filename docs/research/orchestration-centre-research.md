@@ -1,5 +1,7 @@
 # Orchestration Centre Research
 
+LOCAL-256 (2026-12-07) removed the board orchestrator. This document is kept as history.
+
 Status: accepted. Date: 2026-10-11. Ticket: LOCAL-104. Input to: `docs/standards/orchestration-ui-spec.md` Screen 6.
 
 ## Scope and sources

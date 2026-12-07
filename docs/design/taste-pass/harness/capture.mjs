@@ -17,7 +17,6 @@ const PAGES = [
   "inbox",
   "ask",
   "board",
-  "dashboard",
   "tickets",
   "pull-requests",
   "meetings",
@@ -29,7 +28,6 @@ const PAGES = [
   "workspaces",
   "flow",
   "settings",
-  "orchestrator",
 ];
 const shots = [
   ...PAGES.map((p) => ({ name: `route-${p}`, hash: `/${p}` })),
@@ -37,11 +35,8 @@ const shots = [
   { name: "route-boards", hash: "/boards" },
   { name: "route-board-local", hash: "/boards/LOCAL" },
   { name: "route-board-local-inbox", hash: "/boards/LOCAL/inbox" },
-  { name: "route-board-local-dashboard", hash: "/boards/LOCAL/dashboard" },
   { name: "route-board-local-settings", hash: "/boards/LOCAL/settings" },
   { name: "route-board-orc", hash: "/boards/ORC" },
-  { name: "route-board-orc-dashboard", hash: "/boards/ORC/dashboard" },
-  { name: "route-board-orc-orchestrator", hash: "/boards/ORC/orchestrator" },
   { name: "state-card-hover", hash: "/boards/LOCAL", hover: "APP-131" },
   ...[
     ["APP-118", "live session, two sessions, draft PR"],

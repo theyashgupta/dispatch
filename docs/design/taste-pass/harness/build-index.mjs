@@ -69,8 +69,6 @@ const pageNames = {
   tickets: "Tickets",
   accounts: "Accounts and usage",
   settings: "Settings and board settings",
-  "command-centre": "Orchestrator command centre",
-  dashboard: "Dashboard",
   buttons: "Every button, before and after",
   small: "Empty sources, workspaces",
 };
@@ -90,8 +88,6 @@ const order = [
   "tickets",
   "accounts",
   "settings",
-  "command-centre",
-  "dashboard",
   "small",
 ];
 const mockupList = order

@@ -27,14 +27,12 @@ import type {
   Board,
   BoardPolicy,
   BudgetWarning,
-  OrchestratorRecord,
   BoardKey,
   BoardPatch,
   BoardScope,
   BoardSnapshot,
   Card,
   CreateBoardResult,
-  DecisionItem,
   NewBoard,
   Column,
   ColumnChange,
@@ -52,7 +50,6 @@ import type {
   Item,
   LinearComment,
   LoopProgress,
-  ShipFlow,
   OrchestrationEvent,
   PushoverGap,
   SettableItemState,
@@ -69,7 +66,6 @@ import type { CardSearchResult } from "../../shared/search.js";
 import {
   type BoardDb,
   type BoardMeta,
-  type OrchestratorTokenRow,
   type PushSubscriptionRow,
   STORE_SCHEMA_VERSION,
   assertSchemaOpenable,
@@ -84,7 +80,6 @@ import {
 } from "../../shared/column-transitions.js";
 import { NEEDS_INPUT_MARKER_PREFIX } from "../../shared/marker-key.js";
 import { isDemoteEligible } from "../../shared/demote-eligibility.js";
-import { isHiddenCard } from "../../shared/hidden-card.js";
 import { DEFAULT_ARCHIVE_RETENTION_DAYS } from "../../shared/types.js";
 import { LINEAR_PUSH_FAILED_PREFIX } from "../../shared/linear-state-map.js";
 import {
@@ -515,6 +510,24 @@ function groupPrefix(board: BoardKey): string {
 export class BoardUnavailableError extends Error {
   constructor(readonly board: BoardKey) {
     super(`board ${board} does not exist or is archived`);
+  }
+}
+
+/**
+ * Delete the card fields that only the removed board orchestrator wrote.
+ *
+ * @remarks A card loaded or restored from an older build's data can still carry them.
+ */
+function dropOrchestratorFields(card: Card): void {
+  const legacy = card as unknown as Record<string, unknown>;
+  for (const field of [
+    "createdByOrchestrator",
+    "ownerOrchestrator",
+    "startQueued",
+    "dependsOn",
+    "shipFlow",
+  ]) {
+    delete legacy[field];
   }
 }
 
@@ -1195,6 +1208,7 @@ class BoardStore extends EventEmitter {
         delete legacy.planReady;
         delete legacy.previews;
         delete legacy.previewsUnknown;
+        dropOrchestratorFields(card);
         for (const session of card.sessions ?? []) {
           const legacySession = session as unknown as Record<string, unknown>;
           delete legacySession.previews;
@@ -1281,7 +1295,7 @@ class BoardStore extends EventEmitter {
     const { folders, lastUsed } = this.getWorkspaceFolders(board);
     const snap = {
       ...all,
-      cards: all.cards.filter((c) => boardOf(c) === board && !isHiddenCard(c)),
+      cards: all.cards.filter((c) => boardOf(c) === board),
       workspaceFolders: folders,
       lastUsed,
     };
@@ -1576,7 +1590,6 @@ class BoardStore extends EventEmitter {
       (c) =>
         boardOf(c) === board &&
         c.groupId == null &&
-        !isHiddenCard(c) &&
         (c.identifier.toLowerCase().includes(q) ||
           c.title.toLowerCase().includes(q)),
     );
@@ -1675,75 +1688,6 @@ class BoardStore extends EventEmitter {
     limit: number,
   ): OrchestrationEvent[] {
     return this.db.listLatestOrchestrationEvents(board, limit);
-  }
-
-  /** Store a token hash as the only live token of one orchestrator, revoking any earlier one. */
-  replaceOrchestratorToken(
-    tokenHash: string,
-    boardKey: BoardKey,
-    orchestratorId: string,
-  ): void {
-    this.db.replaceOrchestratorToken({
-      tokenHash,
-      boardKey,
-      orchestratorId,
-      createdAt: new Date().toISOString(),
-    });
-  }
-
-  /** Revoke every live token of one orchestrator and return how many were revoked. */
-  revokeOrchestratorTokens(boardKey: BoardKey, orchestratorId: string): number {
-    return this.db.revokeOrchestratorTokens(
-      boardKey,
-      orchestratorId,
-      new Date().toISOString(),
-    );
-  }
-
-  /** The token row stored under one SHA-256 hash, live or revoked, or undefined. */
-  findOrchestratorToken(tokenHash: string): OrchestratorTokenRow | undefined {
-    return this.db.findOrchestratorToken(tokenHash);
-  }
-
-  /** Store one new decision item. */
-  insertDecisionItem(item: DecisionItem): void {
-    this.db.insertDecisionItem(item);
-  }
-
-  /** One decision item by id, or undefined. */
-  getDecisionItem(id: string): DecisionItem | undefined {
-    return this.db.getDecisionItem(id);
-  }
-
-  /** Decision items of one board, oldest first, only those in `state` when given. */
-  listDecisionItems(
-    boardKey: BoardKey,
-    state?: DecisionItem["state"],
-  ): DecisionItem[] {
-    return this.db.listDecisionItems(boardKey, state);
-  }
-
-  /** Answer one open decision item and return it; null when it is unknown or already answered. */
-  answerDecisionItem(
-    id: string,
-    answer: NonNullable<DecisionItem["answer"]>,
-  ): DecisionItem | null {
-    return this.db.answerDecisionItem(id, answer, new Date().toISOString());
-  }
-
-  /** Mark one answered decision item used; false when it is unknown, open or already used. */
-  consumeDecisionItem(id: string): boolean {
-    return this.db.consumeDecisionItem(id, new Date().toISOString());
-  }
-
-  /** Mark one index of an answered proposal used in one guarded write; false when it is already used or the item has no proposal. */
-  useProposalIndex(id: string, index: number): boolean {
-    return this.db.useProposalIndex(id, index);
-  }
-
-  /** Free a used proposal index again, after the ticket create failed. */
-  releaseProposalIndex(id: string, index: number): void {
-    this.db.releaseProposalIndex(id, index);
   }
 
   /**
@@ -2927,6 +2871,7 @@ class BoardStore extends EventEmitter {
         return [];
       }
       const card = structuredClone(row.card);
+      dropOrchestratorFields(card);
       card.boardKey ??= row.boardKey ?? DEFAULT_BOARD_KEY;
       card.updatedAt = new Date().toISOString();
       this.cards.set(card.id, card);
@@ -3429,15 +3374,9 @@ class BoardStore extends EventEmitter {
    *
    * @remarks
    * Returns live Map entries like getCard; callers must not mutate them and must redact
-   * before anything leaves the process. An orchestrator session card is left out; `listAllCards`
-   * holds it.
+   * before anything leaves the process.
    */
   listCards(scope: BoardScope): Card[] {
-    return this.listAllCards(scope).filter((c) => !isHiddenCard(c));
-  }
-
-  /** Synchronous read of every card including the hidden orchestrator session cards. */
-  listAllCards(scope: BoardScope): Card[] {
     return [...this.cards.values()].filter((c) => inScope(c, scope));
   }
 
@@ -4533,7 +4472,6 @@ class BoardStore extends EventEmitter {
         linearTeamKeys: [...input.linearTeamKeys],
         lastUsedFolder: null,
         policy: defaultBoardPolicy(input.key),
-        orchestrators: [],
         createdAt: new Date().toISOString(),
         archived: false,
       };
@@ -4616,36 +4554,6 @@ class BoardStore extends EventEmitter {
     }).then(() => updated);
   }
 
-  /** Replace the orchestrator records of one board; resolves undefined for an unknown board. */
-  setBoardOrchestrators(
-    key: BoardKey,
-    orchestrators: OrchestratorRecord[],
-  ): Promise<Board | undefined> {
-    let updated: Board | undefined;
-    return this.enqueue(() => {
-      const board = this.boards.get(key);
-      if (board) {
-        board.orchestrators = orchestrators.map((o) => structuredClone(o));
-        updated = board;
-      }
-      return [];
-    }).then(() => updated);
-  }
-
-  /** Set the start hold of a group card and, when given, the groups it waits on. */
-  setGroupQueue(
-    id: string,
-    queue: { startQueued: boolean; dependsOn?: string[] },
-  ): Promise<void> {
-    return this.enqueue(() => {
-      const card = this.cards.get(id);
-      if (!card) return [];
-      card.startQueued = queue.startQueued;
-      if (queue.dependsOn !== undefined) card.dependsOn = [...queue.dependsOn];
-      return [];
-    });
-  }
-
   /** Store the blocker ids of a card; an empty list removes the field and an unknown card is a no-op. */
   setBlockedBy(id: string, ids: string[]): Promise<void> {
     return this.enqueue(() => {
@@ -4668,36 +4576,37 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Store the orchestrator that created a card and the launch values of a held group start. */
-  setOrchestratorFields(
+  /** Store the launch values of a card; an unknown card is a no-op. */
+  setCardLaunch(
     id: string,
-    fields: Pick<
-      Card,
-      "createdByOrchestrator" | "ownerOrchestrator" | "launch"
-    >,
+    launch: NonNullable<Card["launch"]>,
   ): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
-      if (!card) return [];
-      if (fields.createdByOrchestrator !== undefined) {
-        card.createdByOrchestrator = fields.createdByOrchestrator;
-      }
-      if (fields.ownerOrchestrator !== undefined) {
-        card.ownerOrchestrator = fields.ownerOrchestrator;
-      }
-      if (fields.launch !== undefined) card.launch = { ...fields.launch };
+      if (card) card.launch = { ...launch };
       return [];
     });
   }
 
-  /** Store the ship flow of a group card; an unknown card is a no-op. */
-  setShipFlow(id: string, flow: ShipFlow): Promise<void> {
+  /**
+   * Remove every card with `source === "orchestrator"` on every board and return the removed cards.
+   *
+   * @remarks The returned cards keep their session records, so the boot step can kill their tmux
+   * sessions. Older builds minted these cards for orchestrator sessions.
+   */
+  removeOrchestratorCards(): Promise<Card[]> {
+    const removed: Card[] = [];
     return this.enqueue(() => {
-      const card = this.cards.get(id);
-      if (!card) return [];
-      card.shipFlow = structuredClone(flow);
+      for (const card of this.cards.values()) {
+        if (card.source !== "orchestrator") continue;
+        for (const s of card.sessions ?? []) {
+          if (s.hookToken) this.releaseHookToken(s.hookToken, card.id, s.id);
+        }
+        this.cards.delete(card.id);
+        removed.push(card);
+      }
       return [];
-    });
+    }).then(() => removed);
   }
 
   /** Change the title or description of a local card; false for an unknown or non-local card. */
@@ -4796,51 +4705,6 @@ class BoardStore extends EventEmitter {
           cardId: created.id,
           toCol: "todo",
           source: "local",
-        }),
-      ];
-    }).then(() => {
-      if (!created) throw new BoardUnavailableError(board);
-      return created;
-    });
-  }
-
-  /**
-   * Mint the hidden session card of one orchestrator, in To Do and owned by that orchestrator.
-   *
-   * @remarks
-   * The card has no workspace repository, so the start saga creates no worktree for it, and
-   * every board read leaves it out (`isHiddenCard`).
-   */
-  createOrchestratorCard(
-    board: BoardKey,
-    title: string,
-    orchestratorId: string,
-  ): Promise<Card> {
-    let created: Card | undefined;
-    return this.enqueue(() => {
-      if (!this.isOpenBoard(board)) return [];
-      const identifier = this.nextIdentifier(board);
-      const now = new Date().toISOString();
-      created = {
-        id: identifier,
-        issueId: identifier,
-        identifier,
-        title,
-        description: "",
-        priority: 0,
-        column: "todo",
-        updatedAt: now,
-        promotedAt: now,
-        source: "orchestrator",
-        boardKey: board,
-        ownerOrchestrator: orchestratorId,
-      };
-      this.cards.set(created.id, created);
-      return [
-        this.event("local_created", {
-          cardId: created.id,
-          toCol: "todo",
-          source: "orchestrator",
         }),
       ];
     }).then(() => {

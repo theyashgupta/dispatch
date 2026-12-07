@@ -8,7 +8,6 @@ import type {
   BoardPolicy,
   LoopGate,
   OrchestrationEventKind,
-  OrchestratorPolicyOverride,
   PrInfo,
 } from "../../../shared/types.js";
 
@@ -16,8 +15,6 @@ const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const { initialPassMemory, runSupervisorPass } =
   await import("./supervisor-pass.js");
-const { recordMemory } = await import("../../test-support/memory-fixtures.js");
-type GroupStartOutcome = import("./group-launch.js").GroupStartOutcome;
 const { dropWatcher, ensureWatcher, watcherNames } =
   await import("./supervisor-registry.js");
 const { LOOP_PROGRESS } =
@@ -73,23 +70,6 @@ async function startCard(cardId: string): Promise<string> {
   return tmuxSession;
 }
 
-async function doneGroup(board: BoardKey, title: string) {
-  const card = await groupCard(board, title);
-  await store.moveCardManual(card.id, "done");
-  assert.equal(store.getCard(card.id)?.column, "done");
-  return card;
-}
-
-async function queuedGroup(
-  board: BoardKey,
-  title: string,
-  dependsOn: string[],
-) {
-  const card = await groupCard(board, title);
-  await store.setGroupQueue(card.id, { startQueued: true, dependsOn });
-  return card;
-}
-
 const pr = (state: PrInfo["state"]): PrInfo => ({
   number: 7,
   url: "https://example.test/pr/7",
@@ -100,23 +80,17 @@ const pr = (state: PrInfo["state"]): PrInfo => ({
   repo: "api",
 });
 
-function harness(outcome: GroupStartOutcome = { ok: true }) {
+function harness() {
   const powerCalls: boolean[] = [];
-  const started: string[] = [];
   const memory = initialPassMemory();
   const deps = {
     power: {
       set: (wanted: boolean) => powerCalls.push(wanted),
       pid: () => null,
     },
-    startGroup: (cardId: string) => {
-      started.push(cardId);
-      return Promise.resolve(outcome);
-    },
   };
   return {
     powerCalls,
-    started,
     pass: (lateMs = 0) => runSupervisorPass(memory, lateMs, Date.now(), deps),
   };
 }
@@ -125,12 +99,6 @@ function events(board: BoardKey, kind: OrchestrationEventKind) {
   return store
     .listOrchestrationEvents(board, 0, 500)
     .filter((e) => e.kind === kind);
-}
-
-function startActions(board: BoardKey, cardId: string) {
-  return events(board, "supervisor_action").filter(
-    (e) => e.cardId === cardId && e.data.action === "start_group",
-  );
 }
 
 const GATE: LoopGate = { unit: 1, phase: 3, result: "pass", at: "2026-10-07" };
@@ -183,143 +151,6 @@ test("the first pass records no pr_state, a changed PR list records one, an unch
 
   await h.pass();
   assert.equal(events(board, "pr_state").length, 1);
-});
-
-test("a queued group starts once when its dependency is Done and the board has room", async () => {
-  const board = await newBoard();
-  const dep = await doneGroup(board, "dep");
-  const queued = await queuedGroup(board, "held", [dep.id]);
-  const h = harness();
-  await h.pass();
-  assert.deepEqual(h.started, [queued.id]);
-  assert.equal(store.getCard(queued.id)?.startQueued, false);
-  const actions = startActions(board, queued.id);
-  assert.equal(actions.length, 1);
-  assert.deepEqual(actions[0].data.dependsOn, [dep.id]);
-
-  await h.pass();
-  assert.deepEqual(h.started, [queued.id]);
-  assert.equal(startActions(board, queued.id).length, 1);
-});
-
-test("a failed start of a queued group puts it back in the queue and records the failure", async () => {
-  const board = await newBoard();
-  const dep = await doneGroup(board, "dep");
-  const queued = await queuedGroup(board, "held", [dep.id]);
-  const h = harness({
-    ok: false,
-    reason: "start failed at creating worktrees",
-  });
-  await h.pass();
-  assert.deepEqual(h.started, [queued.id]);
-  await new Promise((r) => setTimeout(r, 50));
-  assert.equal(store.getCard(queued.id)?.startQueued, true);
-  const failures = events(board, "supervisor_action").filter(
-    (e) => e.cardId === queued.id && e.data.action === "start_group_failed",
-  );
-  assert.deepEqual(
-    failures.map((e) => e.data),
-    [
-      {
-        action: "start_group_failed",
-        reason: "start failed at creating worktrees",
-      },
-    ],
-  );
-});
-
-test("a queued group waits while memory is low, writes no event, and starts on the next pass after it recovers", async () => {
-  const board = await newBoard();
-  const dep = await doneGroup(board, "dep");
-  const queued = await queuedGroup(board, "held", [dep.id]);
-  const h = harness();
-  const eventsBefore = store.listOrchestrationEvents(board, 0, 500).length;
-  recordMemory(500, 1000);
-  try {
-    await h.pass();
-    assert.deepEqual(h.started, []);
-    assert.equal(store.getCard(queued.id)?.startQueued, true);
-    assert.equal(
-      store.listOrchestrationEvents(board, 0, 500).length,
-      eventsBefore,
-    );
-  } finally {
-    recordMemory(4000, 1000);
-  }
-  await h.pass();
-  assert.deepEqual(h.started, [queued.id]);
-});
-
-test("a queued group starts when every PR of its dependency is merged", async () => {
-  const board = await newBoard();
-  const dep = await groupCard(board, "dep");
-  const tmux = await startCard(dep.id);
-  await store.setPrsIfSession(dep.id, tmux, [pr("merged")]);
-  const queued = await queuedGroup(board, "held", [dep.id]);
-  const h = harness();
-  await h.pass();
-  assert.deepEqual(h.started, [queued.id]);
-});
-
-test("a queued group stays queued while another group of the board fills the cap", async () => {
-  const board = await newBoard({ concurrencyCap: 1 });
-  const dep = await doneGroup(board, "dep");
-  const busy = await groupCard(board, "busy");
-  await startCard(busy.id);
-  const queued = await queuedGroup(board, "held", [dep.id]);
-  const h = harness();
-  await h.pass();
-  assert.deepEqual(h.started, []);
-  assert.equal(store.getCard(queued.id)?.startQueued, true);
-  assert.deepEqual(startActions(board, queued.id), []);
-});
-
-test("a running single ticket does not count against the cap of a queued group start", async () => {
-  const board = await newBoard({ concurrencyCap: 1 });
-  const dep = await doneGroup(board, "dep");
-  const single = await store.createLocalCard(board, "single", "");
-  await startCard(single.id);
-  const queued = await queuedGroup(board, "held", [dep.id]);
-  const h = harness();
-  await h.pass();
-  assert.deepEqual(h.started, [queued.id]);
-  assert.equal(store.getCard(queued.id)?.startQueued, false);
-});
-
-test("a start that lands during the pass's queue write counts against the cap of the next held group", async () => {
-  const board = await newBoard({ concurrencyCap: 2 });
-  const dep = await doneGroup(board, "dep");
-  const first = await queuedGroup(board, "held-a", [dep.id]);
-  const second = await queuedGroup(board, "held-b", [dep.id]);
-  const outside = await groupCard(board, "outside");
-  const started: string[] = [];
-  const deps = {
-    power: { set: () => undefined, pid: () => null },
-    startGroup: (cardId: string) => {
-      started.push(cardId);
-      store.beginStart(cardId);
-      void Promise.resolve().then(() => store.beginStart(outside.id));
-      return Promise.resolve<GroupStartOutcome>({ ok: true });
-    },
-  };
-  try {
-    await runSupervisorPass(initialPassMemory(), 0, Date.now(), deps);
-    assert.deepEqual(started, [first.id]);
-    assert.equal(store.getCard(second.id)?.startQueued, true);
-  } finally {
-    for (const id of [first.id, second.id, outside.id]) store.endStart(id);
-  }
-});
-
-test("a queued group stays queued while its dependency is open", async () => {
-  const board = await newBoard();
-  const dep = await groupCard(board, "dep");
-  const queued = await queuedGroup(board, "held", [dep.id]);
-  const h = harness();
-  await h.pass();
-  assert.deepEqual(h.started, []);
-  assert.equal(store.getCard(queued.id)?.startQueued, true);
-  assert.deepEqual(startActions(board, queued.id), []);
 });
 
 test(
@@ -495,7 +326,6 @@ test("three passes over the threshold give one budget_warning item in the attent
   const items = buildAttentionQueue({
     boardKey: board,
     cards: store.listCards(board),
-    decisions: [],
     pushoverMissing: null,
     now: new Date(),
   }).filter((item) => item.kind === "budget_warning");
@@ -537,7 +367,6 @@ test("a warned group that then hits the hard stop shows budget_stop and no budge
   const kinds = buildAttentionQueue({
     boardKey: board,
     cards: store.listCards(board),
-    decisions: [],
     pushoverMissing: null,
     now: new Date(),
   }).map((item) => item.kind);
@@ -633,91 +462,4 @@ test("a pass drops the watcher of a session that is gone or on an unsupervised b
   assert.ok(!names.includes(unsupervised));
   assert.ok(!names.includes(gone));
   for (const name of [live, unsupervised, gone]) dropWatcher(name);
-});
-
-/** Put `groupIds` in the scope of extra `extra-1` with `override`, beside a main. */
-async function extraOwns(
-  board: BoardKey,
-  groupIds: string[],
-  override: OrchestratorPolicyOverride,
-) {
-  const base = {
-    policyOverride: {},
-    cardId: null,
-    state: "stopped" as const,
-    createdAt: "2026-10-08T00:00:00.000Z",
-  };
-  await store.setBoardOrchestrators(board, [
-    {
-      ...base,
-      id: "main",
-      name: "Main",
-      role: "main",
-      scope: { groupIds: [], ticketIds: [] },
-    },
-    {
-      ...base,
-      id: "extra-1",
-      name: "Extra 1",
-      role: "extra",
-      scope: { groupIds, ticketIds: [] },
-      policyOverride: override,
-    },
-  ]);
-}
-
-test("a group of an extra stops at the extra's narrower budget, not the board budget", async () => {
-  const board = await newBoard({ budgetPerGroup: 100 });
-  const card = await groupCard(board, "extra-budget");
-  await extraOwns(board, [card.id], { budgetPerGroup: 10 });
-  const tmux = await startCard(card.id);
-  await store.setSessionMetersIfSession(card.id, tmux, {
-    contextPercent: 10,
-    model: "Opus 5.5",
-    cost: 12,
-    usage: { fiveHourPercent: 1, sevenDayPercent: 1 },
-  });
-  await setGate(card.id, null);
-  const h = harness();
-  await h.pass();
-  await setGate(card.id, GATE);
-  await h.pass();
-  const live = store.getCard(card.id)!;
-  const session = live.sessions!.find((s) => s.id === live.activeSessionId)!;
-  assert.equal(session.stateReason, "budget");
-});
-
-test("a held group of an extra stays queued at the extra's narrower cap while the board has room", async () => {
-  const board = await newBoard({ concurrencyCap: 5 });
-  const dep = await doneGroup(board, "dep");
-  const busy = await groupCard(board, "busy");
-  await startCard(busy.id);
-  const queued = await queuedGroup(board, "held", [dep.id]);
-  await extraOwns(board, [queued.id], { concurrencyCap: 1 });
-  const h = harness();
-  await h.pass();
-  assert.deepEqual(h.started, []);
-  assert.equal(store.getCard(queued.id)?.startQueued, true);
-});
-
-test("a held group of an extra with no cap override follows the board cap", async () => {
-  const roomy = await newBoard({ concurrencyCap: 5 });
-  const roomyDep = await doneGroup(roomy, "dep");
-  await startCard((await groupCard(roomy, "busy")).id);
-  const free = await queuedGroup(roomy, "held", [roomyDep.id]);
-  await extraOwns(roomy, [free.id], {});
-  const h = harness();
-  await h.pass();
-  assert.deepEqual(h.started, [free.id]);
-  await silenceBoards();
-
-  const full = await newBoard({ concurrencyCap: 1 });
-  const fullDep = await doneGroup(full, "dep");
-  await startCard((await groupCard(full, "busy")).id);
-  const held = await queuedGroup(full, "held", [fullDep.id]);
-  await extraOwns(full, [held.id], {});
-  const second = harness();
-  await second.pass();
-  assert.deepEqual(second.started, []);
-  assert.equal(store.getCard(held.id)?.startQueued, true);
 });

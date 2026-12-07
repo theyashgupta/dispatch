@@ -9,6 +9,7 @@ import { AccountSwitchContainer } from "./AccountSwitchContainer";
 import { AccountChipFrame } from "@/modules/accounts/components/AccountChipFrame";
 import { AccountPopover } from "@/modules/accounts/components/AccountPopover";
 import { UsageChip } from "@/modules/accounts/components/UsageChip";
+import { accountsAttentionCount } from "@/modules/accounts/domain/accounts-attention";
 import { chipState } from "@/modules/accounts/domain/usage-format";
 import { useNow } from "@/modules/accounts/hooks/use-now";
 import { useRefreshAccountUsageMutation } from "@/modules/accounts/queries/accounts-queries";
@@ -53,6 +54,7 @@ export function AccountChipContainer() {
         compactLabel={chip.compactLabel}
         compact={collapsed}
         tone={chip.tone}
+        attention={accountsAttentionCount(data)}
         open={open}
         triggerRef={triggerRef}
         onOpenChange={handleOpenChange}

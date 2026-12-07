@@ -4,7 +4,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import test from "node:test";
-import type { Card, DecisionItem } from "../../src/shared/types.js";
+import type { Card } from "../../src/shared/types.js";
 import { makeSampleRepo } from "./fixtures/scenario-1/repo.js";
 import { readyRows } from "./fixtures/scenario-1/status-rows.js";
 import { cardOf, writeRunLog } from "./harness/board-reads.js";
@@ -20,9 +20,7 @@ import {
 } from "./harness/sandbox.js";
 
 const BOARD = "LAM";
-const DECISION_BOARD = "LOCAL";
 const CARD = "LAM-1";
-const ORCHESTRATOR_CARD = "LAM-2";
 const ACCOUNT_A = "a1a1a1a1-0000-4000-8000-00000000000a";
 const TOKEN_A = "fake-a";
 const EMAIL_A = "fake-a@example.com";
@@ -48,14 +46,7 @@ const HOME_IDENTITY_FILE = path.join(
 
 const note = makeNote("local-159-account-login-decision");
 
-interface Reply<T = Record<string, unknown>> {
-  status: number;
-  body: T;
-}
-
 interface SessionRow {
-  cardId: string;
-  id: string;
   claudeAccountId?: string;
   claudeAccountStale?: boolean;
 }
@@ -212,35 +203,13 @@ async function postHook(
   assert.equal(res.status, 204);
 }
 
-async function orch<T = Record<string, unknown>>(
-  sb: Sandbox,
-  token: string,
-  method: string,
-  route: string,
-  body?: unknown,
-): Promise<Reply<T>> {
-  const res = await fetch(`${sb.url}/api/orchestrator${route}`, {
-    method,
-    headers: {
-      "content-type": "application/json",
-      "x-orchestrator-token": token,
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  const text = await res.text();
-  return {
-    status: res.status,
-    body: (text === "" ? {} : JSON.parse(text)) as T,
-  };
-}
-
-async function setupBoard(sb: Sandbox): Promise<void> {
+async function setupBoard(sb: Sandbox): Promise<string> {
   const sample = makeSampleRepo(sb.root, sb.home);
   const sessions = path.join(sb.workspaces, "lam-sessions");
   fs.mkdirSync(sessions, { recursive: true });
   const board = await sb.api("POST", "/api/boards", {
     key: BOARD,
-    name: "Login decision board",
+    name: "Account login board",
     workspaceRoot: sessions,
     repositories: [
       { path: sample.repo, baseBranch: "main", checkCommand: "true" },
@@ -248,14 +217,11 @@ async function setupBoard(sb: Sandbox): Promise<void> {
   });
   assert.equal(board.status, 201);
   const policy = await sb.api("PUT", `/api/boards/${BOARD}/policy`, {
-    roadmapApproval: "all",
     concurrencyCap: 3,
     loopModel: "claude-sonnet-5-5:high",
-    orchestratorModel: "claude-sonnet-5-5",
     handoffPercent: 50,
     handoffHardPercent: 80,
     usageLimit: "wait",
-    shipRights: "merge",
     budgetPerGroup: null,
     supervisor: "on",
     groupPlaybook: null,
@@ -271,26 +237,19 @@ async function setupBoard(sb: Sandbox): Promise<void> {
   );
   assert.equal(made.status, 201);
   assert.equal(made.body.id, CARD);
-  const added = await sb.api("POST", `/api/boards/${BOARD}/orchestrators`, {
-    id: "main",
-    name: "Main",
-    role: "main",
-  });
-  assert.equal(added.status, 201);
+  return sample.repo;
 }
 
 /**
- * Write the replay files of both cards and return the transcript paths they append to.
+ * Write the replay file of the card and return the transcript path it appends to.
  *
- * @remarks The loop card answers every prompt with one normal reply and never stops at a limit.
+ * @remarks The card answers every prompt with one normal reply and never stops at a limit.
  */
-function writeScenarios(sb: Sandbox): { orchestrator: string; loop: string } {
+function writeScenarios(sb: Sandbox): { loop: string } {
   const loopDir = path.join(sb.home, ".claude", "projects", "lam");
   fs.mkdirSync(loopDir, { recursive: true });
   const loop = path.join(loopDir, `${CLAUDE_SESSION}.jsonl`);
-  const orchestrator = path.join(sb.logs, "orchestrator.jsonl");
   fs.writeFileSync(loop, "");
-  fs.writeFileSync(orchestrator, "");
   fs.writeFileSync(
     path.join(sb.scenarios, `${CARD}.json`),
     JSON.stringify({
@@ -300,64 +259,35 @@ function writeScenarios(sb: Sandbox): { orchestrator: string; loop: string } {
       exitOnExit: true,
     }),
   );
-  fs.writeFileSync(
-    path.join(sb.scenarios, `${ORCHESTRATOR_CARD}.json`),
-    JSON.stringify({
-      statusRows: readyRows(),
-      reply: "ok",
-      transcriptPath: orchestrator,
-    }),
-  );
-  return { orchestrator, loop };
+  return { loop };
 }
 
-async function startOrchestrator(
-  sb: Sandbox,
-  transcript: string,
-): Promise<string> {
-  const start = await sb.api(
-    "POST",
-    `/api/boards/${BOARD}/orchestrators/main/start`,
-  );
-  assert.equal(start.status, 202);
-  const session = await waitFor(
-    () =>
-      sb
-        .tmux(["list-sessions", "-F", "#{session_name}"])
-        .split("\n")
-        .filter((n) => n !== "")
-        .find(
-          (n) =>
-            sb
-              .tmux(["show-environment", "-t", `=${n}`, "DISPATCH_CARD_ID"])
-              .trim() === `DISPATCH_CARD_ID=${ORCHESTRATOR_CARD}`,
-        ),
-    MINUTE,
-    "the tmux session of the orchestrator card",
-  );
-  await postHook(sb, session, {
-    hook_event_name: "SessionStart",
-    session_id: "orchestrator",
-    transcript_path: transcript,
+/** Make `id` the account in use, without moving any running session. */
+async function setActive(sb: Sandbox, id: string): Promise<void> {
+  const active = await sb.api("PUT", "/api/accounts/active", {
+    id,
+    applyToRunning: "none",
   });
-  const minted = await sb.api<{ token: string }>(
-    "POST",
-    `/api/boards/${BOARD}/orchestrators/main/token`,
-  );
-  assert.equal(minted.status, 201);
-  note("orchestrator started");
-  return minted.body.token;
+  assert.equal(active.status, 200, JSON.stringify(active.body));
 }
 
-async function startLoopOnAccount(
-  sb: Sandbox,
-  token: string,
-  account: string,
-): Promise<Card> {
-  const started = await orch(sb, token, "POST", `/cards/${CARD}/start`, {
-    playbook: "PRD + Ralph Loop",
-    direction: "Build it.",
-    account,
+/**
+ * Start the card through the user start route on account A, then make Default the account in use.
+ *
+ * @remarks A user start takes the account in use, so A is made active for the start only. Auto move
+ * is off, so the chain never moves the session away from A when A needs a login.
+ */
+async function startLoopOnAccount(sb: Sandbox, repo: string): Promise<Card> {
+  const off = await sb.api("PUT", "/api/accounts/chain/settings", {
+    autoMove: false,
+  });
+  assert.equal(off.status, 200, JSON.stringify(off.body));
+  await setActive(sb, ACCOUNT_A);
+  const started = await sb.api("POST", `/api/cards/${CARD}/start`, {
+    folder: sb.workspaces,
+    repos: [{ path: repo, base: "main" }],
+    playbook: "Write code directly",
+    extraDirection: "Build it.",
   });
   assert.equal(started.status, 202, JSON.stringify(started.body));
   const card = await waitFor(
@@ -369,6 +299,7 @@ async function startLoopOnAccount(
     `the session of ${CARD}`,
   );
   note(`${CARD} started on ${TOKEN_A}`);
+  await setActive(sb, "default");
   return card;
 }
 
@@ -389,13 +320,16 @@ const readTranscript = (file: string): TranscriptRow[] =>
       };
     });
 
-const sessionRow = async (
-  sb: Sandbox,
-  token: string,
-): Promise<SessionRow | undefined> =>
-  (
-    await orch<{ sessions: SessionRow[] }>(sb, token, "GET", "/sessions")
-  ).body.sessions?.find((s) => s.cardId === CARD);
+/** Read the account of the active session of the card from the board. */
+const sessionRow = async (sb: Sandbox): Promise<SessionRow | undefined> => {
+  const card = await cardOf(sb, BOARD, CARD);
+  if (card === undefined) return undefined;
+  return {
+    claudeAccountId: card.claudeAccountId,
+    claudeAccountStale: card.sessionSummaries?.find((s) => s.active)
+      ?.claudeAccountStale,
+  };
+};
 
 const accountState = async (sb: Sandbox): Promise<string | undefined> =>
   (
@@ -404,22 +338,6 @@ const accountState = async (sb: Sandbox): Promise<string | undefined> =>
 
 const loginView = async (sb: Sandbox): Promise<LoginView> =>
   (await sb.api<LoginView>("GET", "/api/accounts/login")).body;
-
-async function decisionsOf(
-  sb: Sandbox,
-  state?: "open" | "answered",
-): Promise<DecisionItem[]> {
-  const query = `board=${DECISION_BOARD}${state ? `&state=${state}` : ""}`;
-  const res = await sb.api<{ items: DecisionItem[] }>(
-    "GET",
-    `/api/decisions?${query}`,
-  );
-  assert.equal(res.status, 200, JSON.stringify(res.body));
-  return res.body.items;
-}
-
-const namesAccountA = (d: DecisionItem): boolean =>
-  d.question.includes(EMAIL_A) || d.question.includes(ACCOUNT_A);
 
 async function finish(
   sb: Sandbox,
@@ -442,10 +360,9 @@ async function finish(
  */
 async function assertLoopOnAccount(
   sb: Sandbox,
-  token: string,
   tmuxSession: string,
 ): Promise<void> {
-  const row = await sessionRow(sb, token);
+  const row = await sessionRow(sb);
   assert.equal(row?.claudeAccountId, ACCOUNT_A);
   const env = sb
     .tmux(["show-environment", "-t", `=${tmuxSession}`, "CLAUDE_CONFIG_DIR"])
@@ -457,25 +374,24 @@ async function assertLoopOnAccount(
 }
 
 /**
- * Reject account A twice, answer the login decision, finish the login with code `good`, and check the loop kept running.
+ * Reject account A until it reads needs-login, log it in again through the accounts API with code `good`, and check the session kept running.
  *
- * @remarks The decision must stay single through further rejected reads. The server closes it with `later` only when it is still open, so the user's `login` answer stays.
+ * @remarks The account notice lives on the Accounts page only, so the evidence is the account state on `GET /api/accounts`.
  */
 async function runLoginDecision(
   sb: Sandbox,
   usage: UsageServer,
 ): Promise<void> {
-  await setupBoard(sb);
+  const repo = await setupBoard(sb);
   const transcripts = writeScenarios(sb);
-  const token = await startOrchestrator(sb, transcripts.orchestrator);
-  const card = await startLoopOnAccount(sb, token, ACCOUNT_A);
+  const card = await startLoopOnAccount(sb, repo);
   const tmuxSession = card.tmuxSession ?? "";
   await postHook(sb, tmuxSession, {
     hook_event_name: "SessionStart",
     session_id: CLAUDE_SESSION,
     transcript_path: transcripts.loop,
   });
-  await assertLoopOnAccount(sb, token, tmuxSession);
+  await assertLoopOnAccount(sb, tmuxSession);
   note("the loop session runs on account A with its config dir");
 
   await waitFor(
@@ -485,35 +401,15 @@ async function runLoginDecision(
     { pollMs: 1000 },
   );
   note("account A reads needs-login");
-  const open = await decisionsOf(sb, "open");
-  assert.equal(open.length, 1, JSON.stringify(open));
-  assert.equal(open[0].orchestratorId, "dispatch-accounts");
-  assert.equal(open[0].kind, "other");
-  assert.ok(
-    open[0].question.includes(`Account ${EMAIL_A} needs a login`),
-    open[0].question,
-  );
-  assert.ok(open[0].question.includes(`/#/accounts/${ACCOUNT_A}`));
-  assert.deepEqual(
-    open[0].options.map((o) => o.id),
-    ["login", "later"],
-  );
 
   await sleep(3 * REJECTED_PLAN_MS + 5000);
   assert.equal(await accountState(sb), "needs-login");
-  const stillOpen = await decisionsOf(sb, "open");
-  assert.equal(
-    stillOpen.length,
-    1,
-    `more rejected reads changed the open decisions: ${JSON.stringify(stillOpen)}`,
-  );
-  assert.equal(stillOpen[0].id, open[0].id);
-  note("two more planned reads left one open decision");
+  note("two more planned reads left account A in needs-login");
 
-  const answered = await sb.api("POST", `/api/decisions/${open[0].id}/answer`, {
-    optionId: "login",
+  const login = await sb.api("POST", "/api/accounts/login", {
+    accountId: ACCOUNT_A,
   });
-  assert.equal(answered.status, 200, JSON.stringify(answered.body));
+  assert.equal(login.status, 202, JSON.stringify(login.body));
   const awaiting = await waitFor(
     async () => {
       const view = await loginView(sb);
@@ -559,29 +455,6 @@ async function runLoginDecision(
   );
   note(`account A reads ${state}`);
 
-  const closed = await waitFor(
-    async () => {
-      const item = (await decisionsOf(sb, "answered")).find(
-        (d) => d.id === open[0].id,
-      );
-      return item ?? null;
-    },
-    MINUTE,
-    "the login decision to read answered",
-    { pollMs: 500 },
-  );
-  assert.equal(closed.answer?.optionId, "login");
-  note(
-    `decision stays answered with login, note ${JSON.stringify(closed.answer?.note)}`,
-  );
-  assert.deepEqual(await decisionsOf(sb, "open"), []);
-  const named = (await decisionsOf(sb)).filter(namesAccountA);
-  assert.equal(
-    named.length,
-    1,
-    `a second decision names account A: ${JSON.stringify(named)}`,
-  );
-
   assert.ok(
     sb
       .tmux(["list-sessions", "-F", "#{session_name}"])
@@ -589,13 +462,13 @@ async function runLoginDecision(
       .includes(tmuxSession),
     "the loop tmux session is gone",
   );
-  const row = await sessionRow(sb, token);
+  const row = await sessionRow(sb);
   assert.equal(row?.claudeAccountId, ACCOUNT_A);
   assert.notEqual(row?.claudeAccountStale, true);
   const repliesBefore = readTranscript(transcripts.loop).filter(
     (r) => r.type === "assistant" && r.text === LOOP_REPLY,
   ).length;
-  const input = await orch(sb, token, "POST", `/sessions/${CARD}/input`, {
+  const input = await sb.api("POST", `/api/sessions/${CARD}/input`, {
     text: "Continue with the next step.",
   });
   assert.equal(input.status, 200, JSON.stringify(input.body));
@@ -612,7 +485,7 @@ async function runLoginDecision(
 }
 
 void test(
-  "scenario-LOCAL-159-account-login-decision: a rejected account raises one login decision and the answered login clears it",
+  "scenario-LOCAL-159-account-login-decision: a rejected account reads needs-login and a login through the accounts API clears it",
   { timeout: 15 * MINUTE },
   async () => {
     const usage = await startUsageServer({});

@@ -113,10 +113,9 @@ test("blockerChip falls back to the id for a missing blocker", () => {
   });
 });
 
-test("canBeBlocked rejects groups, members and orchestrator cards", () => {
+test("canBeBlocked rejects groups and members", () => {
   assert.equal(canBeBlocked(card()), true);
   assert.equal(canBeBlocked(card({ source: "linear" })), true);
   assert.equal(canBeBlocked(card({ source: "group" })), false);
   assert.equal(canBeBlocked(card({ groupId: "g1" })), false);
-  assert.equal(canBeBlocked(card({ source: "orchestrator" })), false);
 });

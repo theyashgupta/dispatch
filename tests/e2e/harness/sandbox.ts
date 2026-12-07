@@ -4,10 +4,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { writeFakeClaudeTui } from "../../../src/server/test-support/fake-claude-tui.js";
-import {
-  setGhScenario,
-  writeFakeGh,
-} from "../../../src/server/test-support/fake-gh.js";
+import { setGhScenario, writeFakeGh } from "./fake-gh.js";
 
 const THIS_BUILD = path.resolve(import.meta.dirname, "../../..");
 export const SANDBOX_ROOT = path.resolve(

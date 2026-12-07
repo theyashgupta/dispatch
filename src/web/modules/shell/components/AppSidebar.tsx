@@ -20,10 +20,6 @@ import {
   SidebarBoards,
   type SidebarBoardsData,
 } from "@/modules/shell/components/SidebarBoards";
-import {
-  SidebarDashboards,
-  type SidebarDashboardsData,
-} from "./SidebarDashboards";
 import { SidebarFooterActions } from "@/modules/shell/components/SidebarFooterActions";
 import {
   navGroups,
@@ -33,7 +29,6 @@ import {
 import {
   boardsRailDot,
   boardsRailLabel,
-  orchestratorRailLabel,
 } from "@/modules/shell/domain/rail-label";
 import type { SyncSnapshot } from "@/modules/shell/domain/sync-status";
 
@@ -45,8 +40,6 @@ export interface AppSidebarProps {
   accountSlot?: ReactNode;
   carousel: boolean;
   boards: SidebarBoardsData;
-  dashboards: SidebarDashboardsData;
-  hasMainOrchestrator: boolean;
   onNavigate: (page: Page) => void;
   onOpenCreateTicket: () => void;
 }
@@ -59,8 +52,6 @@ export function AppSidebar({
   accountSlot,
   carousel,
   boards,
-  dashboards,
-  hasMainOrchestrator,
   onNavigate,
   onOpenCreateTicket,
 }: AppSidebarProps) {
@@ -71,7 +62,6 @@ export function AppSidebar({
   const selectedBoard = selectedItem
     ? { key: selectedItem.key, loops: selectedItem.loops }
     : null;
-  const needsYou = boards.orchestrator?.needsYou ?? 0;
   const pageItems = navItems.filter((item) => item.group !== "System");
   const footerItems = navItems.filter((item) => item.group === "System");
   const brand = (
@@ -146,44 +136,15 @@ export function AppSidebar({
                     label="Boards"
                     active={current === "boards"}
                     collapsed
-                    spokenLabel={boardsRailLabel(selectedBoard, needsYou)}
-                    dot={boardsRailDot(selectedBoard?.loops ?? 0, needsYou)}
+                    spokenLabel={boardsRailLabel(selectedBoard)}
+                    dot={boardsRailDot(selectedBoard?.loops ?? 0)}
                     onNavigate={onNavigate}
                   />
-                  {boards.orchestrator !== null ? (
-                    <NavRow
-                      page="orchestrator"
-                      label={boards.orchestrator.label}
-                      active={current === "orchestrator"}
-                      collapsed
-                      spokenLabel={orchestratorRailLabel(
-                        boards.orchestrator.label,
-                        boards.orchestrator.badge,
-                      )}
-                      dot={boards.orchestrator.badge === null ? null : "accent"}
-                      onNavigate={onNavigate}
-                    />
-                  ) : null}
-                  {hasMainOrchestrator ? (
-                    <NavRow
-                      page="dashboard"
-                      label="Dashboards"
-                      active={current === "dashboard"}
-                      collapsed
-                      onNavigate={onNavigate}
-                    />
-                  ) : null}
                 </SidebarMenu>
               </SidebarGroup>
             </>
           ) : (
-            <>
-              <SidebarBoards {...boards} tinted={current === "board"} />
-              <SidebarDashboards
-                {...dashboards}
-                tinted={current === "dashboard"}
-              />
-            </>
+            <SidebarBoards {...boards} tinted={current === "board"} />
           )}
         </SidebarContent>
 

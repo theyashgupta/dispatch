@@ -59,9 +59,6 @@ const { moveOrQueue, runPendingMove, sweepPendingMoves } =
   await import("./session-account-apply.js");
 const { liveTurnState, recordTurnEvent } = await import("./session-turn.js");
 const { refreshUsage } = await import("./claude-usage.js");
-const { closeAccountDecision, raiseExhaustedDecision, raiseLoginDecision } =
-  await import("./account-decisions.js");
-const { answerDecisionItem } = await import("./decision-items.js");
 const {
   setHooksRuntime,
   setOrchestrationConfig,
@@ -133,11 +130,6 @@ function surfaceAt(ms: number): string {
   return `Usage limit reached · continuing automatically at ${at.getHours() % 12 || 12}:${minutes}${half} · esc to cancel`;
 }
 
-const logins: (string | undefined)[] = [];
-const raised: string[] = [];
-const raisedExhausted: (string | null)[] = [];
-const closed: { decisionId: string; optionId: string; note: string }[] = [];
-
 const fakeDeps = {
   now: () => clock,
   setTimer: (run: () => void, ms: number) => {
@@ -162,24 +154,6 @@ const fakeDeps = {
   loggedIn: () => Promise.resolve(true),
   emit: (event: ChainEvent) => {
     events.push(event);
-  },
-  startLogin: (accountId?: string) => {
-    logins.push(accountId);
-    return Promise.resolve({ ok: true });
-  },
-  raiseLoginDecision: (accountId: string) => {
-    raised.push(accountId);
-    return Promise.resolve(
-      raiseLoginDecision(accountId, `${accountId}@x.test`),
-    );
-  },
-  raiseExhaustedDecision: (earliestResetAt: string | null) => {
-    raisedExhausted.push(earliestResetAt);
-    return Promise.resolve(raiseExhaustedDecision(earliestResetAt));
-  },
-  closeDecision: (decisionId: string, optionId: string, note: string) => {
-    closed.push({ decisionId, optionId, note });
-    closeAccountDecision(decisionId, optionId, note);
   },
   scanMs: 0,
 };
@@ -218,10 +192,6 @@ async function begin(
   due = [];
   events.length = 0;
   readLog.length = 0;
-  logins.length = 0;
-  raised.length = 0;
-  raisedExhausted.length = 0;
-  closed.length = 0;
   reads.clear();
   readMode = "fresh";
   clock = BASE;
@@ -1759,16 +1729,15 @@ const rejectedRead = (prior: ClaudeUsageSnapshot): ClaudeUsageSnapshot => ({
   fetchedAt: prior.fetchedAt,
 });
 
-void test("one token-rejected read keeps the account out of needs-login and raises nothing", async () => {
+void test("one token-rejected read keeps the account out of needs-login", async () => {
   await begin();
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   const saved = (await readChainState()).accounts[ACCOUNT_A];
   assert.notEqual(saved?.state, "needs-login");
   assert.equal(saved?.rejectedReads, 1);
-  assert.deepEqual(raised, []);
 });
 
-void test("two token-expired reads keep the account unknown and eligible and raise nothing", async () => {
+void test("two token-expired reads keep the account unknown and eligible", async () => {
   await begin();
   for (let i = 0; i < 3; i++) {
     await handleUsageRead(ACCOUNT_A, {
@@ -1779,10 +1748,9 @@ void test("two token-expired reads keep the account unknown and eligible and rai
   const saved = (await readChainState()).accounts[ACCOUNT_A];
   assert.equal(saved?.state, "unknown");
   assert.notEqual(saved?.rejectedReads, 3);
-  assert.deepEqual(raised, []);
 });
 
-void test("two token-rejected reads make needs-login and raise one decision, and later reads raise nothing", async () => {
+void test("two token-rejected reads make needs-login and later reads keep it", async () => {
   await begin();
   for (let i = 0; i < 4; i++) {
     await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
@@ -1791,9 +1759,6 @@ void test("two token-rejected reads make needs-login and raise one decision, and
   assert.equal(saved.accounts[ACCOUNT_A]?.state, "needs-login");
   assert.equal(saved.accounts[ACCOUNT_A]?.limitedUntil, null);
   assert.equal(saved.accounts[ACCOUNT_A]?.rejectedReads, 4);
-  assert.deepEqual(raised, [ACCOUNT_A]);
-  const decisionId = saved.decisions[`needs-login:${ACCOUNT_A}`];
-  assert.equal(store.getDecisionItem(decisionId ?? "")?.state, "open");
   assert.deepEqual(
     chainTimers().filter((t) => t.key === `return:${ACCOUNT_A}`),
     [],
@@ -1819,24 +1784,7 @@ void test("a limited account that becomes needs-login loses its return timer", a
   );
 });
 
-void test("removing an account whose decision close throws does not throw and drops the stored id", async () => {
-  await begin(
-    {},
-    {
-      closeDecision: () => {
-        throw new Error("close failed");
-      },
-    },
-  );
-  await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
-  await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
-  await forgetChainAccount(ACCOUNT_A);
-  const saved = await readChainState();
-  assert.equal(saved.accounts[ACCOUNT_A], undefined);
-  assert.equal(saved.decisions[`needs-login:${ACCOUNT_A}`], undefined);
-});
-
-void test("a restart then another rejected read raises nothing", async () => {
+void test("a restart then another rejected read keeps needs-login", async () => {
   await begin();
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
@@ -1844,7 +1792,6 @@ void test("a restart then another rejected read raises nothing", async () => {
   await whenChainIdle();
   stop = await startAccountChain({ ...fakeDeps });
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
-  assert.deepEqual(raised, [ACCOUNT_A]);
   assert.equal(
     (await readChainState()).accounts[ACCOUNT_A]?.state,
     "needs-login",
@@ -1863,7 +1810,6 @@ void test("a login-expired folder with two rejected reads becomes needs-login", 
     (await readChainState()).accounts[ACCOUNT_A]?.state,
     "needs-login",
   );
-  assert.deepEqual(raised, [ACCOUNT_A]);
 });
 
 void test("a 429 between two rejected reads keeps the count", async () => {
@@ -1886,35 +1832,16 @@ void test("a limit signal does not count as a rejected read", async () => {
   const [{ cardId, sessionId }] = made.slice(-1);
   await handleLimitSignal(cardId, sessionId, null);
   assert.equal((await readChainState()).accounts.default?.rejectedReads, 1);
-  assert.deepEqual(raised, []);
 });
 
-void test("an ok read after needs-login clears the state and closes the decision once with later", async () => {
+void test("an ok read after needs-login clears the state", async () => {
   await begin();
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
-  const decisionId = (await readChainState()).decisions[
-    `needs-login:${ACCOUNT_A}`
-  ];
   await handleUsageRead(ACCOUNT_A, usage(10));
   const saved = await readChainState();
   assert.equal(saved.accounts[ACCOUNT_A]?.state, "available");
   assert.equal(saved.accounts[ACCOUNT_A]?.rejectedReads ?? 0, 0);
-  assert.deepEqual(saved.decisions, {});
-  assert.deepEqual(closed, [
-    {
-      decisionId,
-      optionId: "later",
-      note: "The account returned to the chain.",
-    },
-  ]);
-  assert.deepEqual(store.getDecisionItem(decisionId)?.answer, {
-    optionId: "later",
-    note: "The account returned to the chain.",
-  });
-  await handleUsageRead(ACCOUNT_A, usage(10));
-  assert.equal(closed.length, 1);
-  assert.deepEqual(logins, []);
 });
 
 void test("a failover never selects a needs-login account", async () => {
@@ -1927,32 +1854,12 @@ void test("a failover never selects a needs-login account", async () => {
   assert.equal(sessionOf(s)?.claudeAccountId, ACCOUNT_B);
 });
 
-void test("answering the login decision with login starts the login of that account, and later starts nothing", async () => {
-  await begin();
-  await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
-  await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
-  await handleUsageRead(ACCOUNT_B, rejectedRead(usage(10)));
-  await handleUsageRead(ACCOUNT_B, rejectedRead(usage(10)));
-  const { decisions } = await readChainState();
-  answerDecisionItem(decisions[`needs-login:${ACCOUNT_B}`], {
-    optionId: "later",
-    note: null,
-  });
-  assert.deepEqual(logins, []);
-  answerDecisionItem(decisions[`needs-login:${ACCOUNT_A}`], {
-    optionId: "login",
-    note: null,
-  });
-  assert.deepEqual(logins, [ACCOUNT_A]);
-});
-
-void test("removing a needs-login account closes its decision and drops the cause", async () => {
+void test("removing a needs-login account drops its chain entry", async () => {
   await begin();
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   await forgetChainAccount(ACCOUNT_A);
-  assert.equal(closed.length, 1);
-  assert.deepEqual((await readChainState()).decisions, {});
+  assert.equal((await readChainState()).accounts[ACCOUNT_A], undefined);
 });
 
 const IDENTITY_A = {
@@ -1973,7 +1880,7 @@ void test("an account with the home login reads shadowed-by-home at start, with 
   assert.deepEqual(readLog, []);
 });
 
-void test("rejected reads on a shadowed account raise no login decision", async () => {
+void test("rejected reads on a shadowed account keep it shadowed-by-home", async () => {
   await begin({}, {}, IDENTITY_A);
   for (let i = 0; i < 3; i++) {
     await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
@@ -1981,8 +1888,6 @@ void test("rejected reads on a shadowed account raise no login decision", async 
   const saved = await readChainState();
   assert.equal(saved.accounts[ACCOUNT_A]?.state, "shadowed-by-home");
   assert.equal(saved.accounts[ACCOUNT_A]?.rejectedReads, undefined);
-  assert.deepEqual(raised, []);
-  assert.deepEqual(saved.decisions, {});
 });
 
 void test("a full read on a shadowed account stays shadowed-by-home and arms no return timer", async () => {
@@ -1998,26 +1903,13 @@ void test("a full read on a shadowed account stays shadowed-by-home and arms no 
   );
 });
 
-void test("the home login arriving after a needs-login account closes its open decision", async () => {
+void test("the home login arriving after a needs-login account shadows it", async () => {
   await begin({}, {}, { email: "other@example.com", orgId: "org" });
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
-  const decisionId = (await readChainState()).decisions[
-    `needs-login:${ACCOUNT_A}`
-  ];
-  assert.equal(store.getDecisionItem(decisionId)?.state, "open");
   await noteHomeIdentity(IDENTITY_A);
   const saved = await readChainState();
   assert.equal(saved.accounts[ACCOUNT_A]?.state, "shadowed-by-home");
-  assert.deepEqual(saved.decisions, {});
-  assert.deepEqual(closed, [
-    {
-      decisionId,
-      optionId: "later",
-      note: "The account returned to the chain.",
-    },
-  ]);
-  assert.notEqual(store.getDecisionItem(decisionId)?.state, "open");
 });
 
 void test("a failover never selects a shadowed account", async () => {
@@ -2155,104 +2047,49 @@ function holdAllLimited(): void {
 }
 
 /** Start the controller with every account limited and the chain exhausted. */
-async function beginExhausted(): Promise<string> {
+async function beginExhausted(): Promise<void> {
   await begin();
   await sessionCard("ex-held");
   holdAllLimited();
   for (const id of [ACCOUNT_A, ACCOUNT_B, "default"]) {
     await handleUsageRead(id, reads.get(id) as ClaudeUsageSnapshot);
   }
-  return (await readChainState()).decisions.exhausted;
 }
 
-void test("an exhausted chain raises one decision with the earliest reset", async () => {
-  const decisionId = await beginExhausted();
-  assert.deepEqual(raisedExhausted, [iso(BASE + 30 * MIN)]);
-  const item = store.getDecisionItem(decisionId);
-  assert.equal(item?.state, "open");
-  assert.ok(item?.question.includes(iso(BASE + 30 * MIN)));
+void test("an exhausted chain records the earliest reset and emits one exhausted event", async () => {
+  await beginExhausted();
+  assert.equal(
+    (await readChainState()).exhausted?.earliestResetAt,
+    iso(BASE + 30 * MIN),
+  );
   assert.equal(events.filter((e) => e.kind === "exhausted").length, 1);
 });
 
-void test("a second exhausted check while every account is still limited raises nothing", async () => {
+void test("a second exhausted check while every account is still limited keeps the chain exhausted", async () => {
   await beginExhausted();
   reads.set(ACCOUNT_A, usage(100, iso(BASE + 90 * MIN)));
   const reading = readLog.length;
   await advance(33 * MIN);
   assert.ok(readLog.length > reading);
   assert.notEqual((await readChainState()).exhausted, null);
-  assert.equal(raisedExhausted.length, 1);
-  assert.deepEqual(closed, []);
 });
 
-void test("the exhausted check that finds an account usable closes the decision with wait", async () => {
-  const decisionId = await beginExhausted();
+void test("the exhausted check that finds an account usable clears the exhausted record", async () => {
+  await beginExhausted();
   reads.set(ACCOUNT_A, usage(5));
   await advance(32 * MIN);
-  const saved = await readChainState();
-  assert.equal(saved.exhausted, null);
-  assert.equal(saved.decisions.exhausted, undefined);
-  assert.deepEqual(closed, [
-    { decisionId, optionId: "wait", note: "An account is usable again." },
-  ]);
-  assert.equal(store.getDecisionItem(decisionId)?.answer?.optionId, "wait");
+  assert.equal((await readChainState()).exhausted, null);
 });
 
-void test("a switch now that clears the exhausted record closes the decision", async () => {
+void test("a switch now clears the exhausted record", async () => {
   await begin();
-  const decisionId = raiseExhaustedDecision(null);
   const state = emptyChainState();
   state.exhausted = { since: iso(BASE), earliestResetAt: null };
-  state.decisions.exhausted = decisionId;
   await writeChainState(state);
   stop();
   stop = await startAccountChain(fakeDeps);
   assert.equal((await requestFailover("switch-now")).ok, true);
-  assert.deepEqual(closed, [
-    { decisionId, optionId: "wait", note: "An account is usable again." },
-  ]);
-  const saved = await readChainState();
-  assert.equal(saved.exhausted, null);
-  assert.equal(saved.decisions.exhausted, undefined);
-});
-
-void test("a restart of the controller with the stored decision raises none at the next exhausted check", async () => {
-  await beginExhausted();
-  reads.set(ACCOUNT_A, usage(100, iso(BASE + 90 * MIN)));
-  stop();
-  await whenChainIdle();
-  stop = await startAccountChain(fakeDeps);
-  await advance(33 * MIN);
-  assert.notEqual((await readChainState()).exhausted, null);
-  assert.equal(raisedExhausted.length, 1);
-});
-
-void test("a chain file exhausted before the upgrade raises one decision at the next exhausted check", async () => {
-  await begin();
-  const state = emptyChainState();
-  state.exhausted = {
-    since: iso(BASE),
-    earliestResetAt: iso(BASE + 30 * MIN),
-  };
-  await writeChainState(state);
-  holdAllLimited();
-  reads.set(ACCOUNT_A, usage(100, iso(BASE + 90 * MIN)));
-  stop();
-  stop = await startAccountChain(fakeDeps);
-  assert.deepEqual(raisedExhausted, []);
-  await advance(33 * MIN);
-  assert.deepEqual(raisedExhausted, [iso(BASE + 90 * MIN)]);
-  assert.equal(typeof (await readChainState()).decisions.exhausted, "string");
-  assert.equal(events.filter((e) => e.kind === "exhausted").length, 0);
-});
-
-void test("answering the exhausted decision starts no login, since the user adds the account on the accounts page", async () => {
-  const decisionId = await beginExhausted();
-  answerDecisionItem(decisionId, { optionId: "wait", note: null });
-  await beginExhausted();
-  const second = (await readChainState()).decisions.exhausted;
-  answerDecisionItem(second, { optionId: "add", note: null });
-  assert.deepEqual(logins, []);
+  assert.equal((await readChainState()).exhausted, null);
 });
 
 void test("a limited account that then becomes shadowed loses its return timer and is never read or returned to", async () => {
@@ -2275,107 +2112,6 @@ void test("a limited account that then becomes shadowed loses its return timer a
     (await readChainState()).accounts[ACCOUNT_A]?.state,
     "shadowed-by-home",
   );
-});
-
-void test("a login decision dep that throws leaves needs-login without a stored decision, and the next rejected read raises one", async () => {
-  let failing = true;
-  await begin(
-    {},
-    {
-      raiseLoginDecision: (accountId: string) => {
-        if (failing) throw new Error("raise failed");
-        return fakeDeps.raiseLoginDecision(accountId);
-      },
-    },
-  );
-  const warn = mock.method(console, "warn", () => undefined);
-  try {
-    await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
-    await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
-    const saved = await readChainState();
-    assert.equal(saved.accounts[ACCOUNT_A]?.state, "needs-login");
-    assert.equal(saved.decisions[`needs-login:${ACCOUNT_A}`], undefined);
-    assert.deepEqual(raised, []);
-    assert.equal(warn.mock.callCount() > 0, true);
-    failing = false;
-    await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
-  } finally {
-    warn.mock.restore();
-  }
-  assert.deepEqual(raised, [ACCOUNT_A]);
-  assert.equal(
-    typeof (await readChainState()).decisions[`needs-login:${ACCOUNT_A}`],
-    "string",
-  );
-});
-
-void test("an exhausted decision dep that rejects keeps the chain exhausted without a stored decision, and the next check raises one", async () => {
-  let failing = true;
-  await begin(
-    {},
-    {
-      raiseExhaustedDecision: (earliestResetAt: string | null) =>
-        failing
-          ? Promise.reject(new Error("raise failed"))
-          : fakeDeps.raiseExhaustedDecision(earliestResetAt),
-    },
-  );
-  await sessionCard("ex-dep-held");
-  holdAllLimited();
-  const warn = mock.method(console, "warn", () => undefined);
-  try {
-    for (const id of [ACCOUNT_A, ACCOUNT_B, "default"]) {
-      await handleUsageRead(id, reads.get(id) as ClaudeUsageSnapshot);
-    }
-    const saved = await readChainState();
-    assert.notEqual(saved.exhausted, null);
-    assert.equal(saved.decisions.exhausted, undefined);
-    assert.deepEqual(raisedExhausted, []);
-    assert.equal(warn.mock.callCount() > 0, true);
-    failing = false;
-    reads.set(ACCOUNT_A, usage(100, iso(BASE + 90 * MIN)));
-    await advance(33 * MIN);
-  } finally {
-    warn.mock.restore();
-  }
-  assert.deepEqual(raisedExhausted, [iso(BASE + 90 * MIN)]);
-  assert.equal(typeof (await readChainState()).decisions.exhausted, "string");
-});
-
-void test("answering a login decision when startLogin resolves not ok or rejects does not throw and keeps the decision answered", async () => {
-  const outcomes = [
-    () => Promise.resolve({ ok: false, error: "in-flight" }),
-    () => Promise.reject(new Error("login failed")),
-  ];
-  for (const outcome of outcomes) {
-    const attempts: (string | undefined)[] = [];
-    await begin(
-      {},
-      {
-        startLogin: (accountId?: string) => {
-          attempts.push(accountId);
-          return outcome();
-        },
-      },
-    );
-    await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
-    await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
-    const decisionId = (await readChainState()).decisions[
-      `needs-login:${ACCOUNT_A}`
-    ];
-    const warn = mock.method(console, "warn", () => undefined);
-    try {
-      assert.doesNotThrow(() =>
-        answerDecisionItem(decisionId, { optionId: "login", note: null }),
-      );
-      await new Promise((resolve) => setImmediate(resolve));
-      assert.deepEqual(attempts, [ACCOUNT_A]);
-      assert.equal(warn.mock.callCount(), 1);
-    } finally {
-      warn.mock.restore();
-    }
-    assert.equal(store.getDecisionItem(decisionId)?.state, "answered");
-  }
 });
 
 void test("a shadowed account removed from the registry file loses its chain entry at the next home identity note", async () => {

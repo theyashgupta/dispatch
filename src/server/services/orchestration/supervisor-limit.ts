@@ -28,7 +28,7 @@ import {
   continueText,
   giveUp,
   markNeedsInput,
-  ownerPolicy,
+  cardPolicy,
   record,
 } from "./supervisor-record.js";
 import { sendConfirmed } from "./supervisor-send.js";
@@ -100,7 +100,7 @@ const escaped = new Set<string>();
 function liveSession(cardId: string, sessionId: string, accountId?: string) {
   const card = store.getCard(cardId);
   const session = card?.sessions?.find((s) => s.id === sessionId);
-  const policy = card && ownerPolicy(card);
+  const policy = card && cardPolicy(card);
   return card &&
     session?.tmuxSession &&
     (accountId === undefined || accountOf(session) === accountId) &&
@@ -255,7 +255,7 @@ export async function answerLimit(
     result: "answered",
     row: check.row,
   });
-  const policy = ownerPolicy(card)?.usageLimit ?? "wait";
+  const policy = cardPolicy(card)?.usageLimit ?? "wait";
   if (policy === "stop") {
     await markNeedsInput(card, session, "usage_stop", "limit: policy stop");
     return;

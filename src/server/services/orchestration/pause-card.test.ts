@@ -184,14 +184,6 @@ void test("pause refuses a card that is not a loop", async () => {
   assert.equal(cards.get("card-1")?.paused, undefined);
 });
 
-void test("pause refuses the hidden orchestrator card", async () => {
-  loopCard({ source: "orchestrator", launch: { direction: "go" } });
-  const err = await refusal(pauseCard("card-1", { by: "user", reason: "r" }));
-  assert.deepEqual(err.details, { reason: "orchestrator session" });
-  assert.deepEqual(signals, []);
-  assert.equal(cards.get("card-1")?.paused, undefined);
-});
-
 void test("pause refuses a card whose start is in flight", async () => {
   loopCard();
   starting.add("card-1");

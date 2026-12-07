@@ -15,7 +15,7 @@ function event(boardKey: BoardKey, n: number): Omit<OrchestrationEvent, "id"> {
     boardKey,
     cardId: `${boardKey}-1`,
     sessionId: null,
-    kind: "loop_gate",
+    kind: "supervisor_action",
     data: { n },
     ts: `2026-10-06T00:00:0${n}.000Z`,
   };
@@ -85,7 +85,7 @@ void test("an unparsable data cell reads back as an empty object", () => {
   const raw = new DatabaseSync(BOARD_DB_PATH);
   raw
     .prepare(
-      "INSERT INTO orchestration_events (board_key, kind, data, ts) VALUES ('BAD', 'loop_gate', 'not json', '2026-10-06T00:00:00.000Z')",
+      "INSERT INTO orchestration_events (board_key, kind, data, ts) VALUES ('BAD', 'supervisor_action', 'not json', '2026-10-06T00:00:00.000Z')",
     )
     .run();
   const rows = db.listOrchestrationEvents("BAD" as BoardKey, 0, 10);

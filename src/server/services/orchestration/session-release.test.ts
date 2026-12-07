@@ -45,9 +45,7 @@ async function finishedCard(title: string) {
     tmuxSession,
     branch: title,
   });
-  await store.setOrchestratorFields(card.id, {
-    launch: { direction: "ship it" },
-  });
+  await store.setCardLaunch(card.id, { direction: "ship it" });
   await tmux.sendKeys(target, ["C-c"]);
   await waitFor(() => tmux.paneAtPrompt(target), 5000, "shell prompt");
   await tmux.sendLiteral(target, `echo '${DONE_LINE}'`);

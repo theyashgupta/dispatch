@@ -17,7 +17,6 @@ import {
   type Detection,
 } from "../domain/supervisor-state.js";
 import { promiseCompletes } from "../domain/loop-completion.js";
-import { groupStateOfSupervisor } from "../domain/group-state.js";
 import {
   holdsNeedsInput,
   initialPlanMemory,
@@ -27,19 +26,12 @@ import {
   type PlanMemory,
 } from "../domain/supervisor-plan.js";
 import { holdsReleased } from "../domain/session-release.js";
-import { recordGroupState } from "./group-state-events.js";
-import { driveWake, wakeInFlight } from "./orchestrator-wake.js";
 import { runActions, runPlanned } from "./supervisor-actions.js";
 import {
   checkHandoffCancel,
   checkHandoffThreshold,
 } from "./supervisor-handoff.js";
-import {
-  moveToNeedsInput,
-  orchestratorOf,
-  ownerPolicy,
-  record,
-} from "./supervisor-record.js";
+import { cardPolicy, moveToNeedsInput, record } from "./supervisor-record.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
 import { releaseIfDue } from "./session-release.js";
 import { refreshLoopProgress } from "./loop-progress-reader.js";
@@ -140,31 +132,13 @@ async function recordTransition(
     },
     "supervisor_state",
   );
-  const groupState = groupStateOfSupervisor(change.state);
-  if (groupState !== null)
-    recordGroupState(card, groupState, change.state, session.id);
   if (change.state === "needs_input")
     await moveToNeedsInput(card, session, change.evidence);
   return from;
 }
 
-/**
- * The loop facts the planner reads for a card, or null for a card with no loop.
- *
- * @remarks
- * An orchestrator has no unit or phase, so its once-per-phase continue budget is keyed by
- * the UTC day: a days-long orchestrator gets one continue per duty each day, not one for its life.
- */
-function loopOf(card: Card, now: number): LoopFacts | null {
-  const owner = orchestratorOf(card);
-  if (owner) {
-    return {
-      engineActive: owner.state === "running",
-      handoffPending: owner.handoffReady === true,
-      unitPhase: `orchestrator/${new Date(now).toISOString().slice(0, 10)}`,
-      orchestrator: true,
-    };
-  }
+/** The loop facts the planner reads for a card, or null for a card with no loop. */
+function loopOf(card: Card): LoopFacts | null {
   const progress = card.loopProgress;
   if (!isLoopCard(card) || progress === undefined) return null;
   const { currentUnit, currentPhase } = progress.summary;
@@ -178,16 +152,8 @@ function loopOf(card: Card, now: number): LoopFacts | null {
   };
 }
 
-/**
- * The second source `detectState` checks before it reports `handoff_ready`.
- *
- * @remarks
- * A loop names it in its engine file. An orchestrator has none, so its record flag
- * `handoffReady` stands in for the `handoff-pending` value.
- */
+/** The second source `detectState` checks before it reports `handoff_ready`: the loop engine file. */
 function engineSessionIdOf(card: Card): string | null {
-  const owner = orchestratorOf(card);
-  if (owner) return owner.handoffReady === true ? "handoff-pending" : null;
   return card.loopProgress?.engine?.sessionId ?? null;
 }
 
@@ -219,7 +185,7 @@ async function relaunchIfDue(
   )
     return;
   watcher.relaunchedFor = since;
-  const planned = planFrozenRelaunch(loopOf(card, now), watcher.plan, since);
+  const planned = planFrozenRelaunch(loopOf(card), watcher.plan, since);
   watcher.plan = planned.memory;
   await runActions(card, session, planned.actions, evidence);
 }
@@ -239,8 +205,8 @@ async function act(
     to: change.state,
     ...(change.promptKind ? { promptKind: change.promptKind } : {}),
     doneLine: change.doneLine,
-    loop: loopOf(card, now),
-    usageLimit: ownerPolicy(card)?.usageLimit ?? "wait",
+    loop: loopOf(card),
+    usageLimit: cardPolicy(card)?.usageLimit ?? "wait",
     wokeAt: lastWakeAt,
     now,
     memory: plan,
@@ -288,9 +254,8 @@ export async function superviseLost(cardId: string): Promise<void> {
  * Detect the state of one captured pane and record a change once.
  *
  * @remarks Sessions on a board with `supervisor: off` get no watcher, no state and no event. A sample
- * that arrives while the same session is still being sampled, or while a wake line is being typed
- * into the pane, is skipped. A group card's loop files are read before its first plan, and an orchestrator
- * card gets the wake duty after the sample's own state work, which a state change skips. The first sample
+ * that arrives while the same session is still being sampled is skipped. A group card's loop files
+ * are read before its first plan. The first sample
  * of a new watcher that reads a stored `usage_limit_wait` plans once as if from no state, so a restart
  * re-arms the limit move or wait. A session that stays `frozen` past the relaunch delay gets the
  * relaunch duty once per freeze.
@@ -309,7 +274,7 @@ export async function supervisePane(
   }
   const created = !watchers.has(sample.tmuxSession);
   const watcher = ensureWatcher(sample.tmuxSession, session.state ?? null);
-  if (watcher.running || wakeInFlight(card)) return;
+  if (watcher.running) return;
   watcher.running = true;
   try {
     await widenNarrowWindow(sample.tmuxSession);
@@ -394,8 +359,8 @@ export async function supervisePane(
       const planned = planActions({
         from: null,
         to: detection.state,
-        loop: loopOf(card, now),
-        usageLimit: ownerPolicy(card)?.usageLimit ?? "wait",
+        loop: loopOf(card),
+        usageLimit: cardPolicy(card)?.usageLimit ?? "wait",
         wokeAt: lastWakeAt,
         now,
         memory: watcher.plan,
@@ -412,8 +377,6 @@ export async function supervisePane(
       await checkHandoffThreshold(card, session, board.policy);
       await checkHandoffCancel(card, session, now);
     }
-    if (!changed)
-      driveWake(card, session, sample.pane, board.policy.wakeMinutes, now);
   } finally {
     watcher.running = false;
   }

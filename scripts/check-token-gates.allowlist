@@ -14,9 +14,6 @@ src/web/components/FolderBrowserDialog.tsx	max-h-[70vh]	viewport or container re
 src/web/components/GroupCollapsible.tsx	grid-rows-[0fr]	grid track template
 src/web/components/GroupCollapsible.tsx	grid-rows-[1fr]	grid track template
 src/web/components/GroupCollapsible.tsx	transition-[grid-template-rows]	transition property list, no value
-src/web/modules/orchestrator/components/GroupTileDetail.tsx	grid-rows-[0fr]	grid track template
-src/web/modules/orchestrator/components/GroupTileDetail.tsx	grid-rows-[1fr]	grid track template
-src/web/modules/orchestrator/components/GroupTileDetail.tsx	transition-[grid-template-rows]	transition property list, no value
 src/web/components/SettingsPanelLayout.tsx	[scrollbar-gutter:stable]	CSS property with no Tailwind utility
 src/web/components/SplitPane.tsx	[transition:var(--hover-transition)]	CSS property with no Tailwind utility
 src/web/components/badges/PrBadge.tsx	size-[5px]	one-off pixel geometry without a token step
@@ -143,6 +140,7 @@ src/web/modules/board/components/dnd/DroppableColumn.tsx	max-w-[360px]	one-off p
 src/web/modules/board/components/dnd/DroppableColumn.tsx	min-w-[220px]	one-off pixel geometry without a token step
 src/web/modules/board/components/dnd/DroppableColumn.tsx	min-w-[240px]	one-off pixel geometry without a token step
 src/web/modules/boards/components/BoardFormDialog.tsx	max-h-[calc(100dvh-2rem)]	viewport or container relative size
+src/web/modules/boards/components/SelectField.tsx	max-w-[calc(100vw-2rem)]	viewport or container relative size
 src/web/modules/calendar/components/AgendaRow.tsx	flex-[1_1_200px]	flex shorthand
 src/web/modules/calendar/components/CalendarAgenda.tsx	grid-cols-[minmax(0,1fr)]	grid track template
 src/web/modules/card-actions/components/GroupStartDialog.tsx	max-h-[80vh]	viewport or container relative size
@@ -156,10 +154,6 @@ src/web/modules/connections/components/CredentialForm.tsx	flex-[1_1_220px]	flex 
 src/web/modules/connections/components/GranolaCard.tsx	[overflow-wrap:anywhere]	CSS property with no Tailwind utility
 src/web/modules/connections/components/LinearStateMapRows.tsx	grid-cols-[repeat(auto-fill,minmax(min(160px,100%),1fr))]	grid track template
 src/web/modules/connections/components/StatusBadge.tsx	[overflow-wrap:anywhere]	CSS property with no Tailwind utility
-src/web/components/GroupProgressBar.tsx	animate-[node-breathe_var(--motion-node-breathe)_ease-in-out_infinite]	keyframe shorthand built from motion tokens
-src/web/modules/dashboard/views/DashboardView.tsx	grid-cols-[minmax(0,1fr)_20rem]	grid track template
-src/web/modules/dashboard/views/DashboardView.tsx	grid-cols-[minmax(0,1fr)_24rem]	grid track template
-src/web/modules/dashboard/views/DashboardView.tsx	grid-rows-[repeat(7,auto)_1fr]	grid track template
 src/web/modules/detail/components/LinearSection.tsx	[field-sizing:fixed]	CSS property with no Tailwind utility
 src/web/modules/detail/components/PanelFrame.tsx	flex-[0_1_auto]	flex shorthand
 src/web/modules/detail/components/PanelFrame.tsx	max-h-[40%]	viewport or container relative size
@@ -172,9 +166,6 @@ src/web/modules/flow/components/FlowWideFrame.tsx	max-w-[calc(var(--flow-stage-w
 src/web/modules/meetings/components/DraftReviewRow.tsx	grid-cols-[1.25rem_minmax(0,1fr)]	grid track template
 src/web/modules/meetings/components/MeetingNotesDialog.tsx	max-h-[85vh]	viewport or container relative size
 src/web/modules/meetings/components/MeetingTranscript.tsx	max-h-[50vh]	viewport or container relative size
-src/web/modules/orchestrator/components/ExtraFormDialog.tsx	max-h-[calc(100dvh-2rem)]	viewport or container relative size
-src/web/modules/orchestrator/components/MoveGroupsDialog.tsx	max-h-[calc(100dvh-2rem)]	viewport or container relative size
-src/web/modules/orchestrator/components/SelectField.tsx	max-w-[calc(100vw-2rem)]	viewport or container relative size
 src/web/modules/playbooks/components/PlaybookEditorDialog.tsx	max-h-[80vh]	viewport or container relative size
 src/web/modules/settings/components/CrossSessionInboundSection.tsx	max-w-[calc(100vw-2rem)]	viewport or container relative size
 src/web/modules/settings/components/SettingsSidebar.tsx	max-w-[80vw]	viewport or container relative size

@@ -2,26 +2,17 @@ import type { Card, PrInfo } from "../../../shared/types.js";
 import { ALL_BOARDS, DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { power, type PowerHolder } from "../../adapters/power.js";
-import { getOrchestrationConfig } from "../infra/config-holder.js";
-import { markNeedsInput, ownerPolicy, record } from "./supervisor-record.js";
+import { markNeedsInput, cardPolicy, record } from "./supervisor-record.js";
 import {
   dropWatcher,
   noteMachineWake,
   watcherNames,
 } from "./supervisor-registry.js";
-import { dependencyDone, isRunningCard, runningLoops } from "./boards.js";
-import {
-  recordStartFailure,
-  startGroup,
-  type GroupStartOutcome,
-} from "./group-launch.js";
-import { groupCost } from "./orchestrator-read.js";
-import { memoryCheck } from "./memory-governor.js";
+import { groupCost } from "./group-cost.js";
 import { budgetWarningStep } from "../domain/orchestrator-policy.js";
 
 export interface PassDeps {
   power: PowerHolder;
-  startGroup: (cardId: string) => Promise<GroupStartOutcome> | null;
 }
 
 export interface PassMemory {
@@ -32,19 +23,7 @@ export interface PassMemory {
 const PASS_MS = 60_000;
 const LATE_MS = 30_000;
 
-const DEFAULT_DEPS: PassDeps = {
-  power,
-  startGroup: (cardId) => {
-    const config = getOrchestrationConfig();
-    if (config === null) return null;
-    const launch = store.getCard(cardId)?.launch;
-    return startGroup(
-      cardId,
-      { extraDirection: launch?.direction, playbook: launch?.playbook },
-      config,
-    );
-  },
-};
+const DEFAULT_DEPS: PassDeps = { power };
 
 function groupCards(): Card[] {
   return store
@@ -79,44 +58,6 @@ function recordPrChanges(cards: Card[], memory: PassMemory): void {
 }
 
 /**
- * Start each queued group whose dependencies are done, while its board has room under the cap.
- *
- * @remarks A dependency counts as done in Done or with every PR merged. The running count is read
- * fresh for each group, because a start marks its card synchronously and an orchestrator start can
- * land during the queue write. The pass does not wait for a start; a failed one is queued again.
- */
-async function startHeldGroups(cards: Card[], deps: PassDeps): Promise<void> {
-  for (const card of cards) {
-    if (!card.startQueued || isRunningCard(card)) continue;
-    if (!(card.dependsOn ?? []).every(dependencyDone)) continue;
-    const key = card.boardKey ?? DEFAULT_BOARD_KEY;
-    const cap = ownerPolicy(card)?.concurrencyCap ?? 0;
-    if (runningLoops(key) >= cap) continue;
-    if (!memoryCheck(key).ok) continue;
-    const outcome = deps.startGroup(card.id);
-    if (outcome === null) continue;
-    await store.setGroupQueue(card.id, { startQueued: false });
-    store.appendOrchestrationEvent({
-      boardKey: key,
-      cardId: card.id,
-      sessionId: null,
-      kind: "supervisor_action",
-      data: { action: "start_group", dependsOn: card.dependsOn ?? [] },
-      ts: new Date().toISOString(),
-    });
-    void outcome
-      .then((result) =>
-        result.ok ? undefined : recordStartFailure(card, true, result.reason),
-      )
-      .catch((err: unknown) =>
-        console.warn(
-          `[supervisor] start failure of ${card.id} not recorded: ${(err as Error).message}`,
-        ),
-      );
-  }
-}
-
-/**
  * Stop a group at its budget: at the next gate change after its cost reaches `budgetPerGroup`.
  *
  * @remarks The cost is the running total of `groupCost`. Nothing is sent; the session only moves to
@@ -127,7 +68,7 @@ async function stopOverBudget(
   memory: PassMemory,
 ): Promise<void> {
   for (const card of cards) {
-    const budget = ownerPolicy(card)?.budgetPerGroup;
+    const budget = cardPolicy(card)?.budgetPerGroup;
     const cost = groupCost(card);
     const session = card.sessions?.find((s) => s.id === card.activeSessionId);
     if (
@@ -155,7 +96,7 @@ async function stopOverBudget(
 async function warnNearBudget(cards: Card[], now: number): Promise<void> {
   for (const card of cards) {
     if (card.column === "done") continue;
-    const policy = ownerPolicy(card);
+    const policy = cardPolicy(card);
     if (!policy) continue;
     const budget = policy.budgetPerGroup;
     const percent = policy.budgetWarnPercent;
@@ -239,7 +180,7 @@ export function initialPassMemory(): PassMemory {
 }
 
 /**
- * Run one supervisor pass: keep awake, wake check, PR changes, held group starts, budget stops and budget warnings.
+ * Run one supervisor pass: keep awake, wake check, PR changes, budget stops and budget warnings.
  *
  * @remarks `lateMs` is how much later than 60 s this pass fired; the loop passes it so a test can
  * stand in a slept machine.
@@ -254,7 +195,6 @@ export async function runSupervisorPass(
   recordWake(lateMs, now);
   const cards = groupCards();
   recordPrChanges(cards, memory);
-  await startHeldGroups(cards, deps);
   await stopOverBudget(cards, memory);
   await warnNearBudget(cards, now);
   await clearUnsupervisedWarnings();

@@ -5,6 +5,7 @@ import {
   findWorktreeProcesses,
   terminatePids,
 } from "../../adapters/worktree-processes.js";
+import { hasSession } from "../../adapters/tmux.js";
 import { ConflictError } from "../domain/errors.js";
 import { actionableCard } from "./card-target.js";
 import { killSessionProcesses } from "./cleanup.js";
@@ -13,12 +14,14 @@ interface DoneStopDeps {
   find: typeof findWorktreeProcesses;
   kill: typeof killSessionProcesses;
   terminate: typeof terminatePids;
+  has: (name: string) => Promise<boolean>;
 }
 
 export const doneStopTools: DoneStopDeps = {
   find: findWorktreeProcesses,
   kill: killSessionProcesses,
   terminate: terminatePids,
+  has: (name) => hasSession(`=${name}`),
 };
 
 function withTmux(session: Session): session is Session & {
@@ -97,4 +100,43 @@ export async function stopDoneCardsOnUpgrade(): Promise<void> {
     });
   }
   await store.setDoneStopApplied();
+}
+
+/**
+ * Kill the tmux sessions of every legacy board orchestrator card, then remove those cards.
+ *
+ * @remarks The names include `dsp-<branch>` and `dsp-<identifier>`, because a start that died
+ * before it stored `tmuxSession` leaves a session under one of them.
+ */
+export async function removeOrchestratorCardsOnUpgrade(): Promise<void> {
+  const cards = store
+    .listCards(ALL_BOARDS)
+    .filter((c) => c.source === "orchestrator");
+  if (cards.length === 0) return;
+  for (const card of cards) {
+    const sessions = card.sessions ?? [];
+    const names = new Set(
+      [
+        card.tmuxSession,
+        `dsp-${card.identifier}`,
+        card.branch && `dsp-${card.branch}`,
+        ...sessions.map((s) => s.tmuxSession),
+        ...sessions.map((s) => s.branch && `dsp-${s.branch}`),
+      ].filter((n): n is string => typeof n === "string" && n !== ""),
+    );
+    for (const name of names) {
+      if (!(await doneStopTools.has(name))) continue;
+      await doneStopTools.kill(name).catch(() => undefined);
+      if (await doneStopTools.has(name)) {
+        console.warn(
+          `[done-stop] orchestrator session ${name} of ${card.identifier} not stopped`,
+        );
+      } else {
+        console.log(
+          `[done-stop] stopped orchestrator session ${name} of ${card.identifier}`,
+        );
+      }
+    }
+  }
+  await store.removeOrchestratorCards();
 }

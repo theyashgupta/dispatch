@@ -75,21 +75,6 @@ void test("each transition maps to its action list", () => {
       },
       [],
     ],
-    [
-      {
-        to: "roadmap_complete",
-        doneLine: true,
-        loop: { ...LOOP, orchestrator: true },
-      },
-      [],
-    ],
-    [
-      {
-        to: "roadmap_complete",
-        loop: { ...LOOP, orchestrator: true },
-      },
-      [],
-    ],
     [{ to: "lost" }, [{ kind: "resume" }]],
     [{ to: "shell_prompt", loop: null }, [{ kind: "resume" }]],
     [{ to: "needs_input" }, []],
@@ -327,20 +312,6 @@ void test("the reset time comes from the pane in local time", () => {
   );
   assert.equal(parseResetAt("resets soon", now), null);
   assert.equal(parseResetAt("no limit here", now), null);
-});
-
-void test("an idle orchestrator gets no restart nudge, but its handoff still runs", () => {
-  const orchestrator = {
-    engineActive: true,
-    handoffPending: true,
-    unitPhase: "orchestrator",
-    orchestrator: true,
-  };
-  assert.deepEqual(plan({ loop: orchestrator }).actions, []);
-  assert.deepEqual(plan({ from: "idle", loop: orchestrator }).actions, []);
-  assert.deepEqual(plan({ to: "handoff_ready", loop: orchestrator }).actions, [
-    { kind: "handoff" },
-  ]);
 });
 
 void test("a frozen relaunch is planned once per unit and phase, then the session gives up", () => {

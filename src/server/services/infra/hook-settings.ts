@@ -27,14 +27,11 @@ const LOOP_SETTINGS = { idleCompaction: false, promptSuggestionEnabled: false };
  * `VAULT_VALUES_PATH` carries one and a single slash is a silent no-op on the installed CLI.
  * A loop file sets `idleCompaction` and `promptSuggestionEnabled` to false, because a compaction
  * while idle froze loop sessions and a suggested `/ship` line sat unsent in a loop prompt box
- * (LOCAL-184); the orchestrator file leaves both keys out.
+ * (LOCAL-184).
  * @see docs/ARCHITECTURE.md#hooks-status-channel
  * @see docs/ARCHITECTURE.md#security-threat-model
  */
-export function hookSettingsJson(
-  inbound: CrossSessionInbound,
-  orchestrator = false,
-): string {
+export function hookSettingsJson(inbound: CrossSessionInbound): string {
   const entry = [
     { hooks: [{ type: "command", command: HOOK_SCRIPT_PATH, timeout: 5 }] },
   ];
@@ -58,7 +55,7 @@ export function hookSettingsJson(
         },
       ],
     },
-    ...(orchestrator ? {} : LOOP_SETTINGS),
+    ...LOOP_SETTINGS,
   };
   return JSON.stringify(settings, null, 2) + "\n";
 }
@@ -76,11 +73,6 @@ export async function writeHookSettings(
     await writeFileAtomic(hookSettingsPath(value), hookSettingsJson(value), {
       mode: 0o644,
     });
-    await writeFileAtomic(
-      hookSettingsPath(value, true),
-      hookSettingsJson(value, true),
-      { mode: 0o644 },
-    );
   }
   await writeFileAtomic(HOOK_SETTINGS_PATH, hookSettingsJson(configValue), {
     mode: 0o644,

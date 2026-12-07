@@ -1,12 +1,10 @@
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
-import { isHiddenCard } from "../../../shared/hidden-card.js";
 import type { BoardKey, Card, Config } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { ConflictError, ValidationError } from "../domain/errors.js";
 import { getOrchestrationConfig } from "../infra/config-holder.js";
 import { playbookExists } from "../infra/playbooks.js";
 import { boardRefusal, mapBoardUnavailable } from "./boards.js";
-import { recordGroupState } from "./group-state-events.js";
 import { startSession } from "./start-session.js";
 import { restatRepos } from "./workspaces.js";
 import { assertMemoryHeadroom } from "./memory-governor.js";
@@ -39,7 +37,6 @@ function memberIneligibleReason(
   if (card.column !== "todo") return "not in To Do";
   if (card.groupId != null) return "already grouped";
   if (card.source === "group") return "is itself a group";
-  if (isHiddenCard(card)) return "is an orchestrator session";
   return null;
 }
 
@@ -163,27 +160,4 @@ export function startGroup(
       return { ok: false, reason: "start failed" };
     },
   );
-}
-
-/**
- * Put a failed group start back as it was and record the failure as one orchestration event.
- *
- * @remarks `wasQueued` is the queue flag before the start, so a held group is picked up again
- * and a direct start of a group that was not held stays unqueued.
- */
-export async function recordStartFailure(
-  card: Card,
-  wasQueued: boolean,
-  reason: string,
-): Promise<void> {
-  if (wasQueued) await store.setGroupQueue(card.id, { startQueued: true });
-  store.appendOrchestrationEvent({
-    boardKey: card.boardKey ?? DEFAULT_BOARD_KEY,
-    cardId: card.id,
-    sessionId: null,
-    kind: "supervisor_action",
-    data: { action: "start_group_failed", reason },
-    ts: new Date().toISOString(),
-  });
-  recordGroupState(card, "start_failed", reason, null);
 }

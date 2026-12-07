@@ -6,14 +6,12 @@ export const ORCHESTRATOR_MODELS = [
 
 export const LOOP_EFFORTS = ["high", "max"] as const;
 
-export const DEFAULT_ORCHESTRATOR_MODEL = ORCHESTRATOR_MODELS[0].id;
-
 export const LOOP_MODEL_VALUES: readonly string[] = ORCHESTRATOR_MODELS.flatMap(
   (m) => LOOP_EFFORTS.map((effort) => `${m.id}:${effort}`),
 );
 
 const LEGACY_ALIASES: Readonly<Record<string, string>> = {
-  opus: DEFAULT_ORCHESTRATOR_MODEL,
+  opus: ORCHESTRATOR_MODELS[0].id,
 };
 
 /** Map the legacy stored name `opus` to Opus 5.5 and keep every other value as it is. */

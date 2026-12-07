@@ -84,8 +84,7 @@ async function loop(launch: boolean): Promise<string> {
     tmuxSession: "dsp-LOOP-1",
     branch: "loop-1",
   });
-  if (launch)
-    await store.setOrchestratorFields(id, { launch: { direction: "go" } });
+  if (launch) await store.setCardLaunch(id, { direction: "go" });
   return id;
 }
 

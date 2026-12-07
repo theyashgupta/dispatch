@@ -56,8 +56,9 @@ async function lostCard(
     branch: created.id,
   });
   if (opts.launch) {
-    await store.setOrchestratorFields(created.id, {
-      launch: { playbook: "Write code directly", direction: "" },
+    await store.setCardLaunch(created.id, {
+      playbook: "Write code directly",
+      direction: "",
     });
   }
   if (opts.column === "agent_done") {
@@ -134,22 +135,6 @@ void test("only in_progress and needs_input cards are passed", async () => {
   await s.run();
   assert.deepEqual([...s.passed].sort(), [inProgress, needsInput].sort());
   assert.equal(s.lines.length, 2);
-});
-
-void test("an orchestrator card is not passed", async () => {
-  const board = await newBoard();
-  const hidden = await store.createOrchestratorCard(board, "Orch", "main");
-  await store.completeStart(hidden.id, undefined, {
-    workspacePath: "/tmp/ws-orch-boot",
-    tmuxSession: "dsp-orch-boot",
-    branch: "orch-boot",
-  });
-  await store.markSessionLost(hidden.id, undefined);
-  assert.equal(store.getCard(hidden.id)?.sessionLost, true);
-  const ticket = await lostCard(board, "ticket beside orchestrator");
-  const s = sweep();
-  await s.run();
-  assert.deepEqual(s.passed, [ticket]);
 });
 
 void test("a card on a board with supervisor off is not passed", async () => {

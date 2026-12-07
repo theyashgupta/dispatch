@@ -23,7 +23,6 @@ import {
 const BOARD = "LAM";
 const EVENT_BOARD = "LOCAL";
 const CARD = "LAM-1";
-const ORCHESTRATOR_CARD = "LAM-2";
 const CLAUDE_SESSION = "7d3e9f10-2b4c-4a5d-8e6f-0a1b2c3d4e5f";
 const LOOP_REPLY = "Still running on the managed account.";
 
@@ -36,18 +35,11 @@ const HOME_IDENTITY_FILE = path.join(
 
 const note = makeNote("local-159-managed-default");
 
-interface Reply<T = Record<string, unknown>> {
-  status: number;
-  body: T;
-}
-
 type AccountEventRow = Omit<ActivityEvent, "type"> & {
   type: AccountEventType | ActivityEvent["type"];
 };
 
 interface SessionRow {
-  cardId: string;
-  id: string;
   claudeAccountId?: string;
   claudeAccountStale?: boolean;
 }
@@ -110,29 +102,7 @@ async function postHook(
   assert.equal(res.status, 204);
 }
 
-async function orch<T = Record<string, unknown>>(
-  sb: Sandbox,
-  token: string,
-  method: string,
-  route: string,
-  body?: unknown,
-): Promise<Reply<T>> {
-  const res = await fetch(`${sb.url}/api/orchestrator${route}`, {
-    method,
-    headers: {
-      "content-type": "application/json",
-      "x-orchestrator-token": token,
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  const text = await res.text();
-  return {
-    status: res.status,
-    body: (text === "" ? {} : JSON.parse(text)) as T,
-  };
-}
-
-async function setupBoard(sb: Sandbox): Promise<void> {
+async function setupBoard(sb: Sandbox): Promise<string> {
   const sample = makeSampleRepo(sb.root, sb.home);
   const sessions = path.join(sb.workspaces, "lam-sessions");
   fs.mkdirSync(sessions, { recursive: true });
@@ -146,14 +116,11 @@ async function setupBoard(sb: Sandbox): Promise<void> {
   });
   assert.equal(board.status, 201);
   const policy = await sb.api("PUT", `/api/boards/${BOARD}/policy`, {
-    roadmapApproval: "all",
     concurrencyCap: 3,
     loopModel: "claude-sonnet-5-5:high",
-    orchestratorModel: "claude-sonnet-5-5",
     handoffPercent: 50,
     handoffHardPercent: 80,
     usageLimit: "wait",
-    shipRights: "merge",
     budgetPerGroup: null,
     supervisor: "on",
     groupPlaybook: null,
@@ -169,26 +136,19 @@ async function setupBoard(sb: Sandbox): Promise<void> {
   );
   assert.equal(made.status, 201);
   assert.equal(made.body.id, CARD);
-  const added = await sb.api("POST", `/api/boards/${BOARD}/orchestrators`, {
-    id: "main",
-    name: "Main",
-    role: "main",
-  });
-  assert.equal(added.status, 201);
+  return sample.repo;
 }
 
 /**
- * Write the replay files of both cards and return the transcript paths they append to.
+ * Write the replay file of the card and return the transcript path it appends to.
  *
- * @remarks The loop card answers every prompt with one normal reply and never stops at a limit.
+ * @remarks The card answers every prompt with one normal reply and never stops at a limit.
  */
-function writeScenarios(sb: Sandbox): { orchestrator: string; loop: string } {
+function writeScenarios(sb: Sandbox): { loop: string } {
   const loopDir = path.join(sb.home, ".claude", "projects", "lam");
   fs.mkdirSync(loopDir, { recursive: true });
   const loop = path.join(loopDir, `${CLAUDE_SESSION}.jsonl`);
-  const orchestrator = path.join(sb.logs, "orchestrator.jsonl");
   fs.writeFileSync(loop, "");
-  fs.writeFileSync(orchestrator, "");
   fs.writeFileSync(
     path.join(sb.scenarios, `${CARD}.json`),
     JSON.stringify({
@@ -198,59 +158,16 @@ function writeScenarios(sb: Sandbox): { orchestrator: string; loop: string } {
       exitOnExit: true,
     }),
   );
-  fs.writeFileSync(
-    path.join(sb.scenarios, `${ORCHESTRATOR_CARD}.json`),
-    JSON.stringify({
-      statusRows: readyRows(),
-      reply: "ok",
-      transcriptPath: orchestrator,
-    }),
-  );
-  return { orchestrator, loop };
+  return { loop };
 }
 
-async function startOrchestrator(
-  sb: Sandbox,
-  transcript: string,
-): Promise<string> {
-  const start = await sb.api(
-    "POST",
-    `/api/boards/${BOARD}/orchestrators/main/start`,
-  );
-  assert.equal(start.status, 202);
-  const session = await waitFor(
-    () =>
-      sb
-        .tmux(["list-sessions", "-F", "#{session_name}"])
-        .split("\n")
-        .filter((n) => n !== "")
-        .find(
-          (n) =>
-            sb
-              .tmux(["show-environment", "-t", `=${n}`, "DISPATCH_CARD_ID"])
-              .trim() === `DISPATCH_CARD_ID=${ORCHESTRATOR_CARD}`,
-        ),
-    MINUTE,
-    "the tmux session of the orchestrator card",
-  );
-  await postHook(sb, session, {
-    hook_event_name: "SessionStart",
-    session_id: "orchestrator",
-    transcript_path: transcript,
-  });
-  const minted = await sb.api<{ token: string }>(
-    "POST",
-    `/api/boards/${BOARD}/orchestrators/main/token`,
-  );
-  assert.equal(minted.status, 201);
-  note("orchestrator started");
-  return minted.body.token;
-}
-
-async function startLoop(sb: Sandbox, token: string): Promise<Card> {
-  const started = await orch(sb, token, "POST", `/cards/${CARD}/start`, {
-    playbook: "PRD + Ralph Loop",
-    direction: "Build it.",
+/** Start the card through the user start route, on the account in use. */
+async function startLoop(sb: Sandbox, repo: string): Promise<Card> {
+  const started = await sb.api("POST", `/api/cards/${CARD}/start`, {
+    folder: sb.workspaces,
+    repos: [{ path: repo, base: "main" }],
+    playbook: "Write code directly",
+    extraDirection: "Build it.",
   });
   assert.equal(started.status, 202, JSON.stringify(started.body));
   return waitFor(
@@ -263,13 +180,16 @@ async function startLoop(sb: Sandbox, token: string): Promise<Card> {
   );
 }
 
-const sessionRow = async (
-  sb: Sandbox,
-  token: string,
-): Promise<SessionRow | undefined> =>
-  (
-    await orch<{ sessions: SessionRow[] }>(sb, token, "GET", "/sessions")
-  ).body.sessions?.find((s) => s.cardId === CARD);
+/** Read the account of the active session of the card from the board. */
+const sessionRow = async (sb: Sandbox): Promise<SessionRow | undefined> => {
+  const card = await cardOf(sb, BOARD, CARD);
+  if (card === undefined) return undefined;
+  return {
+    claudeAccountId: card.claudeAccountId,
+    claudeAccountStale: card.sessionSummaries?.find((s) => s.active)
+      ?.claudeAccountStale,
+  };
+};
 
 const accountsView = async (sb: Sandbox): Promise<AccountsView> =>
   (await sb.api<AccountsView>("GET", "/api/accounts")).body;
@@ -315,11 +235,10 @@ async function loginManagedDefault(sb: Sandbox): Promise<string> {
 /** Check the loop session row and its tmux environment both name the managed account. */
 async function assertLoopOnManaged(
   sb: Sandbox,
-  token: string,
   tmuxSession: string,
   managedId: string,
 ): Promise<void> {
-  const row = await sessionRow(sb, token);
+  const row = await sessionRow(sb);
   assert.equal(row?.claudeAccountId, managedId);
   const env = sb
     .tmux(["show-environment", "-t", `=${tmuxSession}`, "CLAUDE_CONFIG_DIR"])
@@ -380,24 +299,23 @@ async function runManagedDefault(sb: Sandbox): Promise<void> {
   assert.equal(after.activeId, managedId);
   note(`managed default ${managedId} is active`);
 
-  await setupBoard(sb);
+  const repo = await setupBoard(sb);
   const transcripts = writeScenarios(sb);
-  const token = await startOrchestrator(sb, transcripts.orchestrator);
-  const card = await startLoop(sb, token);
+  const card = await startLoop(sb, repo);
   const tmuxSession = card.tmuxSession ?? "";
   await postHook(sb, tmuxSession, {
     hook_event_name: "SessionStart",
     session_id: CLAUDE_SESSION,
     transcript_path: transcripts.loop,
   });
-  await assertLoopOnManaged(sb, token, tmuxSession, managedId);
+  await assertLoopOnManaged(sb, tmuxSession, managedId);
   note("the loop runs on the managed account with its config dir");
 
   writeHomeIdentity(OTHER);
   const changed = await waitForLoginChanged(sb);
   note(`event recorded: ${changed.reason}`);
 
-  const row = await sessionRow(sb, token);
+  const row = await sessionRow(sb);
   assert.equal(row?.claudeAccountId, managedId);
   assert.notEqual(row?.claudeAccountStale, true);
   const final = await accountsView(sb);

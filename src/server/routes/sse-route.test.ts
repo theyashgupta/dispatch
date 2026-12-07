@@ -127,33 +127,29 @@ test("two clients on two boards get disjoint snapshots", async () => {
   assert.ok(!cardIds(acme).includes(localCard.id));
 });
 
-test("an orchestration event of ACME reaches only the ACME client, as a frame of the board key and the event id", async () => {
-  const local = await connect("?board=LOCAL");
+test("an orchestration event sends no SSE frame", async () => {
   const acme = await connect("?board=ACME");
-  const event = store.appendOrchestrationEvent({
+  store.appendOrchestrationEvent({
     boardKey: ACME,
     cardId: acmeCard.id,
     sessionId: null,
     kind: "supervisor_action",
-    data: { secret: "not on the wire" },
+    data: {},
     ts: new Date().toISOString(),
   });
-  const orchestration = (s: Stream) =>
-    s.frames().filter((f) => f.startsWith("event: orchestration"));
-  await acme.until(() => orchestration(acme).length > 0, "ACME orchestration");
-  assert.deepEqual(orchestration(acme), [
-    `event: orchestration\ndata: ${JSON.stringify({ boardKey: "ACME", lastEventId: event.id })}`,
-  ]);
-  const own = await store.createLocalCard(LOCAL, "after orchestration", "");
-  await local.until(() => local.text().includes(own.id), "LOCAL activity");
-  assert.deepEqual(orchestration(local), []);
+  const own = await store.createLocalCard(ACME, "after orchestration", "");
+  await acme.until(() => acme.text().includes(own.id), "ACME activity");
+  assert.equal(
+    acme.frames().some((f) => f.startsWith("event: orchestration")),
+    false,
+  );
 });
 
 test("eleven clients add no store listener and raise no listener warning", async () => {
   const warnings: string[] = [];
   const onWarning = (warning: Error) => warnings.push(warning.name);
   process.on("warning", onWarning);
-  const channels = ["change", "activity", "orchestration"];
+  const channels = ["change", "activity"];
   const before = channels.map((name) => store.listenerCount(name));
   for (let i = 0; i < 11; i++) await connect("?board=ACME");
   await new Promise((resolve) => setImmediate(resolve));

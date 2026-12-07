@@ -11,7 +11,6 @@ import { floorReleasable } from "./floor-release.js";
 interface CardOptions {
   column?: Column;
   engine?: Pick<LoopEngine, "active" | "closed"> | null;
-  shipState?: "running" | "stopped" | "done";
   paused?: boolean;
   source?: string;
 }
@@ -25,10 +24,6 @@ function makeCard(options: CardOptions = {}): Card {
       options.engine === undefined || options.engine === null
         ? undefined
         : { engine: options.engine },
-    shipFlow:
-      options.shipState === undefined
-        ? undefined
-        : { state: options.shipState },
     paused: options.paused
       ? { at: "2026-10-26T00:00:00.000Z", by: "memory", reason: "x" }
       : undefined,
@@ -87,21 +82,6 @@ void test("an open engine keeps the session in done", () => {
   assert.equal(floorReleasable(card, makeSession(), false), false);
 });
 
-void test("a running ship flow keeps the session", () => {
-  const card = makeCard({ shipState: "running" });
-  assert.equal(floorReleasable(card, makeSession(), false), false);
-});
-
-void test("a stopped ship flow keeps the session", () => {
-  const card = makeCard({ shipState: "stopped" });
-  assert.equal(floorReleasable(card, makeSession(), false), false);
-});
-
-void test("a done ship flow does not keep the session", () => {
-  const card = makeCard({ shipState: "done" });
-  assert.equal(floorReleasable(card, makeSession(), false), true);
-});
-
 void test("a paused card is not releasable", () => {
   const card = makeCard({ paused: true });
   assert.equal(floorReleasable(card, makeSession(), false), false);
@@ -124,9 +104,4 @@ void test("a session already released is not releasable", () => {
 void test("a session waiting at needs_input is not releasable", () => {
   const session = makeSession({ state: "needs_input" });
   assert.equal(floorReleasable(makeCard(), session, false), false);
-});
-
-void test("a hidden orchestrator card is not releasable", () => {
-  const card = makeCard({ source: "orchestrator" });
-  assert.equal(floorReleasable(card, makeSession(), false), false);
 });

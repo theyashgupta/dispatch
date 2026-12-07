@@ -1,11 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  budgetWarningStep,
-  checkBudget,
-  checkCap,
-  checkShipRights,
-} from "./orchestrator-policy.js";
+import { budgetWarningStep, checkCap } from "./orchestrator-policy.js";
 
 void test("checkCap allows below the cap and refuses at, above and with a cap of 0", () => {
   assert.deepEqual(
@@ -24,33 +19,6 @@ void test("checkCap allows below the cap and refuses at, above and with a cap of
     checkCap({ policy: { concurrencyCap: 0 }, runningLoops: 0 }),
     { ok: false, reason: "concurrency cap reached: 0 of 0 loops running" },
   );
-});
-
-void test("checkBudget allows a null budget and a cost below it, and refuses at and above it", () => {
-  assert.deepEqual(
-    checkBudget({ policy: { budgetPerGroup: null }, cost: 1e9 }),
-    { ok: true },
-  );
-  assert.deepEqual(checkBudget({ policy: { budgetPerGroup: 5 }, cost: 4.5 }), {
-    ok: true,
-  });
-  assert.deepEqual(checkBudget({ policy: { budgetPerGroup: 5 }, cost: 5 }), {
-    ok: false,
-    reason: "budget reached: cost 5 of 5",
-  });
-  assert.deepEqual(checkBudget({ policy: { budgetPerGroup: 5 }, cost: 7.25 }), {
-    ok: false,
-    reason: "budget reached: cost 7.25 of 5",
-  });
-});
-
-void test("checkShipRights refuses none and allows open_prs and merge", () => {
-  assert.deepEqual(checkShipRights({ shipRights: "none" }), {
-    ok: false,
-    reason: "ship rights are none",
-  });
-  assert.deepEqual(checkShipRights({ shipRights: "open_prs" }), { ok: true });
-  assert.deepEqual(checkShipRights({ shipRights: "merge" }), { ok: true });
 });
 
 void test("budgetWarningStep sets at the threshold, keeps a mark on a cost drop, refreshes a changed setting the cost still passes and clears by the re-arm rule", () => {

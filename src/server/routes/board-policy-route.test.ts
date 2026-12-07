@@ -48,19 +48,15 @@ async function put(route: string, body: unknown): Promise<Reply> {
 }
 
 const VALID: BoardPolicy = {
-  roadmapApproval: "rules",
   concurrencyCap: 5,
   loopModel: "claude-sonnet-5-5:high",
-  orchestratorModel: "opus",
   handoffPercent: 40,
   handoffHardPercent: 70,
   usageLimit: "stop",
-  shipRights: "open_prs",
   budgetPerGroup: 25.5,
   budgetWarnPercent: 80,
   supervisor: "off",
   groupPlaybook: null,
-  wakeMinutes: 15,
   crossSessionInbound: null,
   memoryFloorMb: 1024,
   swapCeilingMb: 8192,
@@ -166,17 +162,15 @@ test("an unknown board key answers 404", async () => {
   assert.equal(got.body.error, "unknown-board");
 });
 
-test("an unknown orchestratorModel answers 400 and writes nothing", async () => {
-  await expectRefusal(
-    { ...VALID, orchestratorModel: "gpt-9" },
-    400,
-    "invalid-orchestratorModel",
-  );
-  await expectRefusal(
-    { ...VALID, orchestratorModel: "" },
-    400,
-    "invalid-orchestratorModel",
-  );
+test("a retired orchestrator field answers 400 unknown-field and writes nothing", async () => {
+  for (const retired of [
+    { orchestratorModel: "opus" },
+    { wakeMinutes: 15 },
+    { roadmapApproval: "rules" },
+    { shipRights: "open_prs" },
+  ]) {
+    await expectRefusal({ ...VALID, ...retired }, 400, "unknown-field");
+  }
 });
 
 test("an unknown loopModel answers 400 and writes nothing", async () => {
@@ -189,11 +183,11 @@ test("an unknown loopModel answers 400 and writes nothing", async () => {
   }
 });
 
-test("the listed models are accepted, with the legacy name opus and a null loop model", async () => {
+test("the listed loop models are accepted, with a null loop model", async () => {
   for (const body of [
-    { ...VALID, orchestratorModel: "claude-fable-5-1", loopModel: null },
-    { ...VALID, orchestratorModel: "claude-sonnet-5-5" },
-    { ...VALID, orchestratorModel: "opus", loopModel: "claude-opus-5-5:max" },
+    { ...VALID, loopModel: null },
+    { ...VALID, loopModel: "claude-sonnet-5-5:high" },
+    { ...VALID, loopModel: "claude-opus-5-5:max" },
   ]) {
     const got = await put("/boards/PLC/policy", body);
     assert.equal(got.status, 200, got.text);
@@ -241,32 +235,6 @@ test("an empty, over 200 unit or non-string groupPlaybook answers 400 and writes
       "invalid-groupPlaybook",
     );
   }
-});
-
-test("wakeMinutes accepts 0, 15 and 1440 and reads each back", async () => {
-  for (const wakeMinutes of [0, 15, 1440]) {
-    const got = await put("/boards/PLC/policy", { ...VALID, wakeMinutes });
-    assert.equal(got.status, 200, got.text);
-    assert.equal(got.body.board.policy.wakeMinutes, wakeMinutes);
-    assert.equal(stored()?.wakeMinutes, wakeMinutes);
-  }
-});
-
-test("wakeMinutes of -1, 1441, 1.5 or a string answers 400 and the policy does not change", async () => {
-  for (const wakeMinutes of [-1, 1441, 1.5, "15"]) {
-    await expectRefusal({ ...VALID, wakeMinutes }, 400, "invalid-wakeMinutes");
-  }
-});
-
-test("an omitted wakeMinutes keeps the stored value", async () => {
-  await put("/boards/PLC/policy", { ...VALID, wakeMinutes: 42 });
-  const kept = await put("/boards/PLC/policy", {
-    ...VALID,
-    wakeMinutes: undefined,
-  });
-  assert.equal(kept.status, 200, kept.text);
-  assert.equal(kept.body.board.policy.wakeMinutes, 42);
-  assert.equal(stored()?.wakeMinutes, 42);
 });
 
 test("crossSessionInbound accepts each value and null and reads each back", async () => {

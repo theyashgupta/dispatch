@@ -18,8 +18,6 @@ Both platform folders must be updated: `tests/visual/__screenshots__/darwin` (lo
 | `settings-*`, `settings-accounts-*` | 8 | The settings rail without the PAGES group, the section heading as an h2, one secondary Save for the two thresholds, secondary Connect per source card, 32px controls (P-38, P-40, P-02, P-07) |
 | `board-settings-*` | 4 | One form with one Save, no restating descriptions, the muted empty line (P-39) |
 | `boards-*` | 4 | Button and control sizes, sentence case labels (P-01, P-09) |
-| `dashboard-*` | 4 | No eyebrow, no zero chips, no "You are here" pill, no fills on tiles, sentence case section labels (P-43, P-44, P-09) |
-| `command-centre-*`, `centre-group-collapsed-*`, `centre-group-expanded-*`, `centre-settings-*`, `centre-start-failed-*`, `centre-tree-*` | 22 | Header line with the reason under it, untinted bands, the Reply button per tile, the session lamp, sentence case band headings, the pane closed when the terminal is not ready, the Retry label (P-41, P-42, P-09, P-05) |
 | `setup-wizard-*`, `start-no-repository-*` | 8 | Button vocabulary and 32px controls, steady working labels, the Retry label (P-01, P-04, P-05, P-07) |
 | `gallery-*` | 4 | The primitive gallery shows the new variants and sizes and the session lamp (P-01, P-08) |
 
@@ -34,8 +32,10 @@ The update after commits b31ff645 and be121da7 passed 125 of 125 and rewrote 42 
 
 - `board-*`, `board-keyed-*`, `sidebar-boards-*`, `start-no-repository-*`, `account-popover-*`: group card headers at the ticket card height, the every-card source tile rule, "Session lost, 2 sessions" on lost cards (the board shows behind the dialog and popover shots).
 - `card-panel-*`: Resume back as the one primary, Clean up now secondary, one More item as a button, Start in a todo panel, Run Claude disabled while Claude works, the lamp showing a lost session, the section snap and hairline.
-- `dashboard-*`: the status line without "0 of n loops running".
 - `settings-accounts-*`: card titles below the section h2.
-- `command-centre-light-1440`, `centre-group-*-light-1440`, `centre-start-failed-light-1440`: the band column capped at 672px.
 - `gallery-*`, `setup-wizard-*-390`: components the gallery and the wizard render (card and panel parts, the pill count).
 - `card-panel-*` again after commit a5903575: one start action on a start error, grouped session row buttons, no snap in the capped reference column (125 of 125 passed).
+
+## LOCAL-256 change (2026-12-07)
+
+LOCAL-256 removed the command centre and the dashboard. Their baselines are deleted in both platform folders: `command-centre-*`, `dashboard-*`, `centre-group-collapsed-*`, `centre-group-expanded-*`, `centre-settings-*`, `centre-start-failed-*` and `centre-tree-*`, 26 names per folder. The rows for these names are removed from the tables above.

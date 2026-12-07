@@ -23,8 +23,7 @@ const done = card({ id: "d", identifier: "LOCAL-3", column: "done" });
 const b = card({ id: "b", identifier: "LOCAL-4", title: "Beta" });
 const member = card({ id: "m", groupId: "g" });
 const group = card({ id: "g", source: "group" });
-const hidden = card({ id: "h", source: "orchestrator" });
-const all = [self, a, done, b, member, group, hidden];
+const all = [self, a, done, b, member, group];
 
 test("blockerRows resolves identifiers and flags open or missing blockers", () => {
   assert.deepEqual(blockerRows(self, all), [
@@ -38,7 +37,7 @@ test("blockerRows resolves identifiers and flags open or missing blockers", () =
   assert.deepEqual(blockerRows(card({}), all), []);
 });
 
-test("blockerOptions drops self, current blockers, members and hidden cards, and keeps a group card", () => {
+test("blockerOptions drops self, current blockers and members, and keeps a group card", () => {
   assert.deepEqual(
     blockerOptions(self, all).map((o) => o.id),
     ["d", "b", "g"],

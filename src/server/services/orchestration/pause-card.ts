@@ -2,7 +2,6 @@ import { EventEmitter } from "node:events";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { ALL_BOARDS } from "../../../shared/board-key.js";
-import { isHiddenCard } from "../../../shared/hidden-card.js";
 import type {
   ActivityEvent,
   Card,
@@ -79,7 +78,6 @@ export function activeSession(card: Card): LiveSession | undefined {
 }
 
 function pausable(card: Card): { session: LiveSession } | { reason: string } {
-  if (isHiddenCard(card)) return { reason: "orchestrator session" };
   if (card.source !== "group" && card.launch === undefined)
     return { reason: "not a loop" };
   if (store.isStarting(card.id)) return { reason: "start in progress" };

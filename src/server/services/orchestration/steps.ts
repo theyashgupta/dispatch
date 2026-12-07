@@ -32,7 +32,6 @@ import {
   pasteBuffer,
   sendKeys,
   sendLiteral,
-  setSessionEnv,
   wrapWithPtyShim,
 } from "../../adapters/tmux.js";
 import { preSeedTrust } from "../../adapters/claude-trust.js";
@@ -63,17 +62,8 @@ import {
 import { worktreePath as buildWorktreePath } from "../domain/workspace-paths.js";
 import { boardWorkspace } from "../domain/board-workspace.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
-import { isHiddenCard } from "../../../shared/hidden-card.js";
 import { reviewBranch } from "../../../shared/pr-rows.js";
-import { DISPATCH_DATA_DIR } from "../../store/data-dir.js";
-import {
-  orchestratorLaunchArgs,
-  orchestratorMcpConfigPath,
-  orchestratorSessionEnv,
-} from "../domain/orchestrator-launch.js";
 import { groupLaunchArgs } from "../domain/group-launch.js";
-import type { OrchestratorIdentity } from "../domain/orchestrator-scope.js";
-import { mintOrchestratorToken } from "./orchestrator-tokens.js";
 
 /** Linear identifier shape (defense-in-depth; the route also validates before we reach here). */
 const IDENTIFIER_RE = /^[A-Za-z0-9]+-\d+$/;
@@ -653,7 +643,6 @@ export async function launchClaude(input: LaunchClaudeInput): Promise<boolean> {
   if (created) {
     await newSession(tmuxSession, cwd, [], {
       ...launch.env,
-      ...(card && isHiddenCard(card) ? mintOrchestratorEnv(card) : {}),
       [SHELL_SESSION_ENV]: "1",
     });
     input.onCreated?.();
@@ -662,75 +651,6 @@ export async function launchClaude(input: LaunchClaudeInput): Promise<boolean> {
   await typeLaunchLine(tmuxSession, launch.argv);
   await awaitReplReady(tmuxSession);
   return created;
-}
-
-function orchestratorIdentity(card: Card): OrchestratorIdentity {
-  if (card.ownerOrchestrator === undefined) {
-    throw new StartStepError(
-      "starting claude",
-      "orchestrator card has no orchestrator id",
-      "config",
-    );
-  }
-  return {
-    boardKey: card.boardKey ?? DEFAULT_BOARD_KEY,
-    orchestratorId: card.ownerOrchestrator,
-  };
-}
-
-/**
- * Mint a fresh orchestrator token and answer the session environment that carries it.
- *
- * @remarks
- * The token reaches the MCP server only through the environment of a session this call
- * creates, and minting revokes the previous token of the same orchestrator.
- */
-export function mintOrchestratorEnv(card: Card): Record<string, string> {
-  const port = getHooksRuntime()?.port;
-  if (port === undefined) {
-    throw new StartStepError(
-      "starting claude",
-      "server port is not known",
-      "config",
-    );
-  }
-  const token = mintOrchestratorToken(orchestratorIdentity(card));
-  return orchestratorSessionEnv({ token, port });
-}
-
-/**
- * Give the shell of a live orchestrator session a fresh token before claude is typed into it.
- *
- * @remarks
- * `tmux set-environment` reaches only processes tmux starts, never a running shell, so
- * the token goes through a 0600 file that the shell sources and that is removed once the prompt
- * is back. The typed line names the file, never the token, so the pane holds no secret.
- */
-export async function primeOrchestratorShell(
-  card: Card,
-  session: string,
-): Promise<void> {
-  const env = mintOrchestratorEnv(card);
-  const { boardKey, orchestratorId } = orchestratorIdentity(card);
-  const dir = path.join(DISPATCH_DATA_DIR, "orchestrators");
-  const file = path.join(dir, `${boardKey}-${orchestratorId}.activate.sh`);
-  await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
-  await fsp.writeFile(
-    file,
-    Object.entries(env)
-      .map(([key, value]) => `export ${key}=${shellQuote([value])}\n`)
-      .join(""),
-    { mode: 0o600 },
-  );
-  try {
-    for (const [key, value] of Object.entries(env)) {
-      await setSessionEnv(`=${session}`, key, value);
-    }
-    await typeAccountEnvLine(session, `. ${shellQuote([file])}`);
-    await awaitShellPrompt(session);
-  } finally {
-    await fsp.rm(file, { force: true });
-  }
 }
 
 /**
@@ -780,31 +700,10 @@ export function existingHooks(card: Card | undefined): LaunchHooks {
     : null;
 }
 
-function orchestratorArgs(
-  card: Card,
-  claudeArgs: string[],
-): { leadingArgs: string[]; claudeArgs: string[] } {
-  const { boardKey, orchestratorId } = orchestratorIdentity(card);
-  const board = store.getBoard(boardKey);
-  if (!board) {
-    throw new StartStepError("starting claude", "unknown board", "config");
-  }
-  return orchestratorLaunchArgs({
-    model: board.policy.orchestratorModel,
-    mcpConfigPath: orchestratorMcpConfigPath(
-      DISPATCH_DATA_DIR,
-      boardKey,
-      orchestratorId,
-    ),
-    claudeArgs,
-  });
-}
-
 function cardPolicyArgs(
   card: Card,
   claudeArgs: string[],
 ): { leadingArgs: string[]; claudeArgs: string[] } | null {
-  if (isHiddenCard(card)) return orchestratorArgs(card, claudeArgs);
   if (card.source !== "group") return null;
   const board = store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY);
   return groupLaunchArgs({
@@ -851,10 +750,7 @@ export async function buildLaunch(
     claudePath: (await resolveBinaryPath("claude")) ?? "claude",
     claudeArgs: policy?.claudeArgs ?? configured,
     leadingArgs: [...(policy?.leadingArgs ?? []), ...leadingArgs],
-    settingsPath: hookSettingsPath(
-      inbound,
-      current !== undefined && isHiddenCard(current),
-    ),
+    settingsPath: hookSettingsPath(inbound),
     hooks,
     configDir: account.configDir,
   });

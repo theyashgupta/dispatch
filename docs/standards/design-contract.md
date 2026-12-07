@@ -239,23 +239,25 @@ a diff line means "added" or "removed", the same meaning those two chip tones al
 
 ## Session status colours
 
-Five tokens colour every session state in the session badge and the centre tiles.
+Five tokens colour every session state in the session badge.
 
-| Token              | Dark      | Light                | States                                                                                                             |
-| ------------------ | --------- | -------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `--status-running` | `#5e6ad2` | `theme neutral`      | `working`, `handoff_ready`; centre Running                                                                         |
-| `--status-idle`    | `#8a8f98` | `92% mix with black` | `idle`, `paused`, `usage_limit_wait`; centre Planned, Shipped; orchestrator Stopped, Stopping                      |
-| `--status-waiting` | `#ef8e3b` | `78% mix with black` | `needs_input`, `permission_prompt`, `usage_limit_dialog`, `stale`; centre Needs input, Usage limit, Budget reached |
-| `--status-stopped` | `#3fb950` | `80% mix with black` | `roadmap_complete`; centre Agent done                                                                              |
-| `--status-errored` | `#e5484d` | `theme neutral`      | `api_error`, `lost`, `shell_prompt`; centre Resume failed                                                          |
+| Token              | Dark      | Light                | States                                                            |
+| ------------------ | --------- | -------------------- | ----------------------------------------------------------------- |
+| `--status-running` | `#5e6ad2` | `theme neutral`      | `working`, `handoff_ready`                                        |
+| `--status-idle`    | `#8a8f98` | `92% mix with black` | `idle`, `paused`, `usage_limit_wait`                              |
+| `--status-waiting` | `#ef8e3b` | `78% mix with black` | `needs_input`, `permission_prompt`, `usage_limit_dialog`, `stale` |
+| `--status-stopped` | `#3fb950` | `80% mix with black` | `roadmap_complete`                                                |
+| `--status-errored` | `#e5484d` | `theme neutral`      | `api_error`, `lost`, `shell_prompt`                               |
 
-The session badge and the centre tiles read these five tokens, each state keeps the tone group it had before, and a running centre tile pulses through `animate-status-pulse`, which the global reduced-motion rule stops.
+The session badge reads these five tokens, and each state keeps the tone group it had before.
 
 `scripts/contrast-113.mjs` measures each token as a 3:1 mark on every tier and as a 35% ink on a 16% tint of itself. The badge renders a 12% tint, which only raises contrast.
 
-`--status-stopped` marks a session that finished its work (`roadmap_complete`, centre Agent done); a stopped or stopping orchestrator keeps the idle group, because every state keeps the tone group it had before this change.
+`--status-stopped` marks a session that finished its work (`roadmap_complete`).
 
 **Record, 2026-12-02 (LOCAL-243).** One component shows a session state in a scan row: `SessionLamp` (`src/web/components/badges/SessionLamp.tsx`), a 6px dot in the session status token of the state's tone followed by the lower case state label in `font-mono`. The board card, the ticket panel session row (where the label is the stage and the flow state, for example "terminal · working"), the command centre tiles and the orchestrator node use it. The dot pulses only for a working session in the panel, under `motion-safe`. The tokens of the table above are unchanged.
+
+**Record, 2026-12-07 (LOCAL-256).** The board orchestrator, the command centre and the dashboard are removed. The table above lists the session states only. The records in this file that name the dashboard, the command centre, the centre tiles or the orchestrator node are history. A token that only these screens used, such as `--font-page-title`, `--font-rail-headline`, `--glow-current`, `--dot-grid` and the soft tints, has no consumer in these screens now. Each such token stays in `tokens.css` until a change removes it and its record.
 
 ## Source colors
 

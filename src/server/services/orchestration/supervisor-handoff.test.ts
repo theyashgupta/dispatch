@@ -87,9 +87,7 @@ const DEMO_PRD = "repo/.planning/prds/demo.md";
 /** Start a launched ticket card whose one-unit progress names a PRD, with an active engine. */
 async function launchedTicket(title: string) {
   const s = await startSupervised({ tmpRoot: env.root, title });
-  await store.setOrchestratorFields(s.card().id, {
-    launch: { direction: "ship it" },
-  });
+  await store.setCardLaunch(s.card().id, { direction: "ship it" });
   await store.setLoopProgress(s.card().id, {
     ...LOOP_PROGRESS,
     slug: "demo-feature",

@@ -1,6 +1,5 @@
 import { Router } from "express";
 import { boardLink } from "../../shared/board-key.js";
-import type { OrchestratorIdentity } from "../services/domain/orchestrator-scope.js";
 import { initBoardRepository } from "../services/orchestration/board-repository-init.js";
 import {
   archiveBoard,
@@ -8,16 +7,11 @@ import {
   createBoard,
   getBoard,
   listBoards,
-  resolveBoard,
   resolveOpenBoard,
   restoreBoard,
   updateBoard,
 } from "../services/orchestration/boards.js";
 import { orchestrationSummary } from "../services/orchestration/orchestration-summary.js";
-import {
-  mintOrchestratorToken,
-  revokeOrchestratorToken,
-} from "../services/orchestration/orchestrator-tokens.js";
 import {
   createBoardBodySchema,
   parseBoardKeyParam,
@@ -25,7 +19,6 @@ import {
   patchBoardBodySchema,
 } from "./boards-schemas.js";
 import { httpErrorHandler } from "./error-handler.js";
-import { orchestratorIdSchema } from "./orchestrator-schemas.js";
 import { parseBoardBody, parseOrThrow } from "./parse-input.js";
 import { boardRepository } from "../store/board-repository.js";
 
@@ -90,29 +83,6 @@ boardsRouter.post("/boards/:key/restore", async (req, res) => {
   res
     .status(200)
     .json({ board: await restoreBoard(parseBoardKeyParam(req.params.key)) });
-});
-
-/** The `{ boardKey, orchestratorId }` a token route names, or the typed 400 or 404. */
-function orchestratorOf(params: {
-  key: string;
-  id: string;
-}): OrchestratorIdentity {
-  const boardKey = parseBoardKeyParam(params.key);
-  const orchestratorId = parseOrThrow(orchestratorIdSchema, params.id);
-  resolveBoard(boardKey);
-  return { boardKey, orchestratorId };
-}
-
-boardsRouter.post("/boards/:key/orchestrators/:id/token", (req, res) => {
-  res
-    .status(201)
-    .json({ token: mintOrchestratorToken(orchestratorOf(req.params)) });
-});
-
-boardsRouter.delete("/boards/:key/orchestrators/:id/token", (req, res) => {
-  res
-    .status(200)
-    .json({ revoked: revokeOrchestratorToken(orchestratorOf(req.params)) });
 });
 
 boardsRouter.use(httpErrorHandler);

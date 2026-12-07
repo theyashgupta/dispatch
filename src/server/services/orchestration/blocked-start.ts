@@ -1,13 +1,15 @@
 import path from "node:path";
-import type { BoardKey, Card } from "../../../shared/types.js";
+import type { Board, BoardKey, Card } from "../../../shared/types.js";
 import {
   boardRepository as store,
   compareTodoOrder,
 } from "../../store/board-repository.js";
 import { isReadyBlocked } from "../domain/blocked-by.js";
+import { ValidationError } from "../domain/errors.js";
 import { checkCap } from "../domain/orchestrator-policy.js";
 import { playbookExists } from "../infra/playbooks.js";
 import {
+  boardRefusal,
   dependencyDone,
   getBoard,
   isLiveSessionCard,
@@ -16,15 +18,23 @@ import {
   withCapLock,
 } from "./boards.js";
 import { memoryCheck } from "./memory-governor.js";
-import { resolveRepos } from "./orchestrator-groups.js";
 import { commitCardStart, prepareCardStart } from "./start-session.js";
-import { ownerPolicy } from "./supervisor-record.js";
 
 export const RETRY_MS = 60_000;
 
 type Outcome = "started" | "skipped" | "memory-wait" | "cap-wait";
 
 const retryTimers = new Map<BoardKey, NodeJS.Timeout>();
+
+/** Every board repository with its base branch, or the typed 400 when one is missing. */
+function boardRepos(board: Board): { path: string; base: string }[] {
+  if (board.repositories.length === 0) throw boardRefusal("no-repositories");
+  return board.repositories.map((r) => {
+    if (!r.baseBranch)
+      throw new ValidationError("missing-base", { path: r.path });
+    return { path: r.path, base: r.baseBranch };
+  });
+}
 
 function stillReady(card: Card | undefined): card is Card {
   return (
@@ -93,7 +103,7 @@ async function startOne(boardKey: BoardKey, id: string): Promise<Outcome> {
       const direction = card.launch?.direction ?? card.extraDirection ?? "";
       let workspace: NonNullable<Card["workspace"]> | undefined;
       if (!card.workspace?.repos.length) {
-        const repos = resolveRepos(board, undefined);
+        const repos = boardRepos(board);
         workspace = {
           folder: path.dirname(repos[0]?.path ?? ""),
           repos,
@@ -104,13 +114,14 @@ async function startOne(boardKey: BoardKey, id: string): Promise<Outcome> {
       const memory = memoryCheck(boardKey);
       if (!memory.ok) return wait(card, memory.reason, "memory-wait");
       const cap = checkCap({
-        policy: ownerPolicy(card) ?? board.policy,
+        policy: board.policy,
         runningLoops: runningLoops(boardKey),
       });
       if (!cap.ok) return wait(card, cap.reason, "cap-wait");
       await commitCardStart(card.id, config, start, () =>
-        store.setOrchestratorFields(card.id, {
-          launch: { direction, ...(playbook ? { playbook } : {}) },
+        store.setCardLaunch(card.id, {
+          direction,
+          ...(playbook ? { playbook } : {}),
         }),
       );
       store.appendOrchestrationEvent({

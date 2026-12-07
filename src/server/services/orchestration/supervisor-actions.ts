@@ -2,7 +2,6 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { DONE_MARKER_PREFIX } from "../../../shared/marker-key.js";
-import { isHiddenCard } from "../../../shared/hidden-card.js";
 import type { Card, Session } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import {
@@ -39,7 +38,6 @@ import { SHELL_SESSION_ENV } from "./steps.js";
 import { sendConfirmed, waitFor, type SendResult } from "./supervisor-send.js";
 import {
   isHandoffPending,
-  orchestratorResumePromptText,
   resumePromptText,
   runHandoff,
 } from "./supervisor-handoff.js";
@@ -47,7 +45,6 @@ import { answerLimit, escapeLimit, moveOrWait } from "./supervisor-limit.js";
 import {
   continueText,
   markNeedsInput,
-  orchestratorOf,
   record,
   rootOf,
 } from "./supervisor-record.js";
@@ -212,15 +209,11 @@ export async function closeLoopOnDone(
 }
 
 /**
- * The reason a resume must not act on a card, or null when it may.
+ * The memory refusal that blocks a claude launch on a card, or null when it may launch.
  *
- * @remarks A hidden orchestrator card resumes only while its orchestrator runs. The memory check
- * applies only where a claude launch follows, so `resume` skips it on the lost-session path.
+ * @remarks Only a claude launch needs memory, so `resume` skips the check on the lost-session path.
  */
-function resumeBlocked(card: Card, withMemory = true): string | null {
-  if (isHiddenCard(card) && orchestratorOf(card)?.state !== "running")
-    return "the orchestrator is not running";
-  if (!withMemory) return null;
+function resumeBlocked(card: Card): string | null {
   const memory = memoryCheck(card.boardKey ?? DEFAULT_BOARD_KEY);
   return memory.ok ? null : memory.reason;
 }
@@ -228,8 +221,8 @@ function resumeBlocked(card: Card, withMemory = true): string | null {
 /**
  * Whether the live card sits in Agent done with its DONE marker.
  *
- * @remarks A busy relaunch on such a card must not move it to Needs input, because
- * `start_ship` then refuses the finished card.
+ * @remarks A busy relaunch on such a card must not move it to Needs input, because the card
+ * already finished.
  */
 function finishedCard(card: Card): boolean {
   const live = store.getCard(card.id);
@@ -262,16 +255,6 @@ async function resume(
     });
     return null;
   }
-  const hidden = resumeBlocked(card, false);
-  if (hidden !== null) {
-    record(card, session, {
-      action: "resume",
-      result: "skipped",
-      reason: hidden,
-    });
-    return null;
-  }
-  const owner = orchestratorOf(card);
   const failed = async (why: string) => {
     await markNeedsInput(card, session, "resume_failed", `resume: ${why}`);
     return null;
@@ -298,14 +281,13 @@ async function resume(
   } else {
     await deps.resume(card.id);
   }
-  return promptAfterResume(card, session, owner, deps, failed);
+  return promptAfterResume(card, session, deps, failed);
 }
 
 /** Wait for claude to take the foreground of the relaunched session, then type its resume prompt. */
 async function promptAfterResume(
   card: Card,
   session: Session,
-  owner: ReturnType<typeof orchestratorOf>,
   deps: ActionDeps,
   failed: (why: string) => Promise<null>,
 ): Promise<SendResult | null> {
@@ -322,9 +304,8 @@ async function promptAfterResume(
   );
   if (!up) return failed("claude did not start");
   const slug = live.loopProgress?.slug;
-  const text = owner
-    ? orchestratorResumePromptText(owner.id, live.boardKey ?? DEFAULT_BOARD_KEY)
-    : isHandoffPending(live) && slug
+  const text =
+    isHandoffPending(live) && slug
       ? resumePromptText(
           slug,
           rootOf(live, resumed),
@@ -539,32 +520,4 @@ export async function runPlanned(
     deps,
   );
   return confirmed ? planned.memory : before;
-}
-
-/**
- * Relaunch a lost card for the `resume_session` tool and type its resume prompt, as the lost-session duty does.
- *
- * @remarks The saga starts before any await, so the start latch is taken inside the caller's cap
- * lock. With the supervisor off or no session record it types nothing.
- */
-export async function resumeLostCard(
-  card: Card,
-  deps: ActionDeps = actionTools,
-): Promise<void> {
-  const session = card.sessions?.find((s) => s.id === card.activeSessionId);
-  const supervised =
-    store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY)?.policy.supervisor ===
-    "on";
-  await deps.resume(card.id);
-  if (!session || !supervised) return;
-  await promptAfterResume(
-    card,
-    session,
-    orchestratorOf(card),
-    deps,
-    async (why) => {
-      await markNeedsInput(card, session, "resume_failed", `resume: ${why}`);
-      return null;
-    },
-  );
 }

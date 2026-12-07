@@ -99,7 +99,7 @@ function segmentState(progress: LoopProgress, unit: LoopUnit): SegmentState {
 }
 
 /**
- * Turns loop progress into the model of the dashboard progress row.
+ * Turns loop progress into the progress model of a loop card.
  *
  * @remarks The percent counts passed gates of the current unit as a fraction of its phase count, so
  * the bar moves inside a unit and not only when a unit ends. A complete loop reads 100.
@@ -124,12 +124,4 @@ export function loopView(
     }),
     lastGateText: lastGateTextOf(progress, opts.timeZone),
   };
-}
-
-/** Formats a minute count as "45 min", "3 h" or "2 h 10 min". */
-export function formatMinutes(m: number): string {
-  if (m < 60) return `${m} min`;
-  const hours = Math.floor(m / 60);
-  const rest = m % 60;
-  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }

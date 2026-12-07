@@ -52,7 +52,6 @@ function dueNow(
     changed,
     paused: Boolean(card.paused),
     starting: store.isStarting(card.id),
-    shipFlowState: card.shipFlow?.state,
     columnSince: card.columnSince,
     stateSince: session.stateSince,
     now,

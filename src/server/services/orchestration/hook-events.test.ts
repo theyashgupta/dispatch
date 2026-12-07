@@ -431,9 +431,7 @@ async function loopCardOn(
     );
   }
   const created = await store.createLocalCard(LOOP_BOARD, title, "");
-  await store.setOrchestratorFields(created.id, {
-    launch: { direction: "ship it" },
-  });
+  await store.setCardLaunch(created.id, { direction: "ship it" });
   await store.completeStart(created.id, undefined, {
     workspacePath: root,
     tmuxSession: `dsp-${title}`,

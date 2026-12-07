@@ -6,7 +6,7 @@ import { readMemory } from "../../adapters/memory-sampler.js";
 import { checkCap } from "../domain/orchestrator-policy.js";
 import { runningLoops } from "./boards.js";
 import { memoryCheck, recordSample } from "./memory-governor.js";
-import { ownerPolicy } from "./supervisor-record.js";
+import { cardPolicy } from "./supervisor-record.js";
 import { superviseLost } from "./supervisor-registry.js";
 
 export interface BootDeps {
@@ -96,7 +96,7 @@ export async function resumeLostAtBoot(
     }
     if (card.source === "group" || card.launch !== undefined) {
       const cap = checkCap({
-        policy: ownerPolicy(card) ?? { concurrencyCap: 0 },
+        policy: cardPolicy(card) ?? { concurrencyCap: 0 },
         runningLoops: runningLoops(key),
       });
       if (!cap.ok) {

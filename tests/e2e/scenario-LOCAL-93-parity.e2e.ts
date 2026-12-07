@@ -45,10 +45,10 @@ const PIXEL_ATTRIBUTION: Record<string, string> = {
   "/today": SHADCN_RESTYLE,
   "/workspaces": SHADCN_RESTYLE,
   "/flow": SHADCN_RESTYLE,
-  "/board":
-    "LOCAL-75: search width and column header; LOCAL-91: Add orchestrator button",
+  "/board": "LOCAL-75: search width and column header",
   "/accounts": "LOCAL-94 and LOCAL-80: account chain",
-  "/playbooks": 'LOCAL-91: seeded "Board Orchestrator" playbook',
+  "/playbooks":
+    'LOCAL-109: seeded "Release" playbook; LOCAL-256: the Board Orchestrator and loop seeds removed',
   "/settings":
     "LOCAL-246 and LOCAL-247: Sentry and Slack connection cards removed",
 };

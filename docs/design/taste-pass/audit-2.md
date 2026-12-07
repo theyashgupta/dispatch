@@ -1,5 +1,7 @@
 # LOCAL-243 taste pass: second audit
 
+LOCAL-256 (2026-12-07) removed the board orchestrator, the command centre and the dashboard. Their findings and captures are deleted from this audit. Totals and counts below still include them.
+
 Phase 4 of the taste pass. This audit gives each of the 54 surfaces of `audit.md` a new verdict from the after screenshots of the built branch. Method: unslop signs, with the LOCAL-243 rules on top. Dense is acceptable where the user scans many cards. Noise, a mark that decides nothing, is not acceptable.
 
 Token names are written without their leading hyphens.
@@ -23,7 +25,6 @@ Token names are written without their leading hyphens.
 | A7 | PrList | good | good |
 | A8 | ReviewPrBlock | dense | good |
 | A9 | BlockedByField | dense | good |
-| A10 | OrchestratorField | good (code only) | good (code only) |
 | A11 | LinearSection | dense | good |
 | A12 | CardTimeline | dense | good |
 | A13 | SessionLostSection and ResumeTargetLine | dense | good |
@@ -65,8 +66,6 @@ Token names are written without their leading hyphens.
 | E9 | Settings | dense | good |
 | E10 | Board settings | dense | good |
 | E11 | Boards page | good | good |
-| E12 | Dashboard | too dense | dense |
-| E13 | Orchestrator command centre | too dense | dense |
 | E14 | Setup and first run | good (code only) | good (code only) |
 
 Totals after the pass: 46 good, 10 dense, 0 too dense. Before the pass: 19 good, 27 dense, 10 too dense.
@@ -88,7 +87,7 @@ Ordered by severity.
    - Shots: `panel-APP-104.dark-1440`, `panel-APP-104.light-390`.
    - Code: `src/web/modules/detail/components/PanelHeader.tsx:252` (the LoadingButton) and `:256-258`.
 2. **Empty or label-free header band at 390.** P-14 hides the title, but `PageHeader.tsx:30` skips the band only when `children == null`. `ShellContainer.tsx:569-576` always passes a header view element, even when that view renders nothing. The result is a 44 px bar that is empty or holds a count with no label, and P-14 meant to save that space.
-   - Empty bar: `route-vault.light-390`, `route-archive.light-390`, `route-meetings.light-390`, `route-orchestrator.light-390`, `route-board-orc-orchestrator.light-390`.
+   - Empty bar: `route-vault.light-390`, `route-archive.light-390`, `route-meetings.light-390`.
    - Bare count: "1" in `route-accounts.light-390`, "8" in `route-playbooks.light-390`, "7" in `route-workspaces.light-390`.
    - Code: `src/web/modules/shell/components/PageHeader.tsx:30`, `src/web/modules/shell/containers/ShellContainer.tsx:569-576`.
 3. **The start error cause is now hidden.** P-27 moved the detail line ("Branch APP-133 is attached to another worktree.") off the card so that the panel would show it. The panel shows only "Provisioning error: worktree" and the stderr. The plain-language cause is now on neither surface, and only the card heading carries the gist.
@@ -118,9 +117,6 @@ Ordered by severity.
 12. **Heading rank inverted on Settings, Accounts and usage.** The section heading is now an h2, and the "Usage thresholds" card title (an icon plus larger text) outranks it visually.
     - Shot: `route-settings-accounts.dark-1440`.
     - Code: `UsageThresholdsSection.tsx:73-74`.
-13. **Command centre tiles are too wide at 1440.** With the pane closed, each tile stretches to about 865 px with three ruled bands. The content sits on the left, the right half is empty, and four tiles fill the screen.
-    - Shot: `route-board-orc-orchestrator.dark-1440`.
-    - Code: `BranchTile.tsx:157`.
 
 No overflow, no title truncation and no layout break was found at 390 or 1440 on the 188 after shots that were checked.
 
@@ -130,10 +126,9 @@ No overflow, no title truncation and no layout break was found at 390 or 1440 on
 |-|-|-|
 | P-02 | The panel "Clean up now" is primary (regression 1). Each unconnected source on Settings, Connections renders its own primary Connect. They are disabled until a key is typed, but they still show as pale accent blocks. | `CredentialForm.tsx:98`, `route-settings.dark-1440` |
 | P-04 | The Start another session label swaps to "Starting…". | `src/web/modules/detail/components/StartAnotherSessionButton.tsx:20` |
-| P-05 | "Try again" is still a button label in two places. | `src/web/modules/shell/components/SidebarBoards.tsx:72`, `src/web/modules/dashboard/components/SectionError.tsx:15` |
+| P-05 | "Try again" is still a button label in two places. | `src/web/modules/shell/components/SidebarBoards.tsx:72` and the removed dashboard |
 | P-08 | The Flow speed control has separate segments, not the joined look. | `FlowToolbar.tsx:41` (`spacing={1}`) |
 | P-27 | The detail line did not land in the panel (regression 3). | |
-| P-43 | "0 of 3 loops running" is no longer a badge, but it remains as text in the header meta line. | `route-board-orc-dashboard.dark-1440`, `src/web/modules/dashboard/domain/progress-rows.ts:78` |
 
 ## Out of scope defects still present
 
@@ -161,7 +156,6 @@ No overflow, no title truncation and no layout break was found at 390 or 1440 on
   - ", Last checked" has a capital L (`PrList.tsx:86`).
 - **A8 ReviewPrBlock, good.** The verdict shows once, in the header (`panel-REVIEW-77`).
 - **A9 BlockedByField, good.** An empty field is one row, "Blocked by" plus "+ Add" (`panel-APP-110`, `panel-APP-132`).
-- **A10 OrchestratorField, good (code only).** No change.
 - **A11 LinearSection, good.** It has a "Linear" heading, comments above the composer, and the placeholder "Comment". Remaining sign: the state select placeholder "Move to (now: X)" (`LinearSection.tsx:142`).
 - **A12 CardTimeline, good.** Empty Activity is one row, and Activity and Comments share one disclosure. New sign: the dead chevron (regression 6).
 - **A13 Lost section, good.** Resume is the primary in the session row, the helper is one sentence, and the resume target prints once (`panel-APP-104`, `panel-APP-115`). Remaining sign: the watchdog and failure alerts have no icon (`SessionLostSection.tsx:58,62`).
@@ -234,13 +228,10 @@ No overflow, no title truncation and no layout break was found at 390 or 1440 on
 
 ### E. System screens
 
-- **E1 Sidebar, good.** Sentence case labels, muted source icons, one active row, the merged status block, and the collapse control in the header. "Add orchestrator" is above the fold at 1440 (`route-board-local.dark-1440`). Remaining signs:
-  - "Orchestrated 9" and "Orchestrator 9" repeat one count (`route-board-orc-orchestrator.dark-1440`).
+- **E1 Sidebar, good.** Sentence case labels, muted source icons, one active row, the merged status block, and the collapse control in the header. Remaining signs:
   - Board rows have no icon slot, so their labels start at x 16 against x 40.
   - "Accounts and Usage" in the nav and "Accounts and usage" in Settings use two spellings.
-  - The Dashboards label is cut by the footer at 1440 (`route-today.dark-1440`), as before the pass.
 - **E2 App shell and page header, dense.** The title shows once at 390, but the empty or bare-count band is new noise (regression 2). Remaining signs:
-  - The Orchestrator tab in the bottom bar badges "1" on Local, which has no orchestrator (`BottomBar.tsx:41`, `route-vault.light-390`).
   - The header count repeats the section badge: "7" and "Worktrees 7" (`route-workspaces.dark-1440`).
 - **E3 Accounts and usage, dense.** One primary (Add account), one secondary Save, "Active" gone, and the repeated empty sentence gone (`route-accounts.dark-1440`, `route-settings-accounts.dark-1440`). It stays dense, not good, for these signs:
   - A two-line hint under every field. Five sit on the thresholds card (`route-accounts.light-390`).
@@ -274,18 +265,6 @@ No overflow, no title truncation and no layout break was found at 390 or 1440 on
   - Badges repeat their column heads.
   - Bare "0" values at 390 (`route-boards.light-390`).
   - "Archived boards (0)".
-- **E12 Dashboard, dense.** Fills, eyebrow, zero chips and "You are here" are gone. The Local dashboard reads as good. The Orchestrated dashboard stays dense (`route-board-orc-dashboard.dark-1440`):
-  - Figures are bordered badges ("Context 42%", "Session 19 h 6 min", "About 2 h 10 min left", `ProgressRowView.tsx:34`).
-  - The state chips carry both a dot and an icon ("Working", "Needs input", "No progress").
-  - The phase shows twice ("phase 4 of 9" right, "Phase 4 of 9" under the node).
-  - A group row is about 170 px tall for three nodes.
-  - "0 of 3 loops running" stays in the meta line (P-43 in the table above).
-  - The groups are a scan surface, so this is dense, not too dense.
-- **E13 Command centre, dense.** The header holds one line with the reason under it, the bands are untinted, Reply sits behind a click, and the pane is closed (`route-board-orc-orchestrator.dark-1440`). Remaining signs:
-  - The lamp "needs input" and the line "Needs your answer" say the same thing on GROUP-22. That is noise.
-  - Each tile has three ruled bands and runs about 865 px wide (regression 13).
-  - The disabled Start shows as a pale accent block in the header.
-  - The tiles are a scan surface, so this is dense, not too dense.
 - **E14 Setup and first run, good (code only).** Button vocabulary and 32 px controls. Remaining signs:
   - Two Skip buttons (`SetupFooter.tsx:37,54`).
   - "Setup, step n of m" next to the progress segments (`StepProgressBar.tsx:12`).
@@ -321,11 +300,9 @@ Regressions 5 to 13:
 - 10: the 390 column pills show the plain count of the column header.
 - 11: the group card header row is the height of a ticket card header row (18px chevron button).
 - 12: the card titles in Settings, Accounts and usage (and the two sibling sections with the same inversion) sit below the section h2.
-- 13: the command centre band column is capped at 672px.
 
 Proposals not fully applied before:
 - P-04: Start another session keeps its label and shows the spinner while a start runs.
-- P-43: the dashboard status line shows "n of m loops running" only while a loop runs.
 - P-08: the Flow speed control uses the joined segmented look.
 
 Behaviour defects, fixed in this card at Yash's request, each with a node:test:
@@ -357,8 +334,6 @@ Evidence: the after shots recaptured from HEAD 7be1e794, dark 1440 and light 390
 | 11: the group card header is the height of a ticket card header | PASS | `route-board-local.dark-1440`: GROUP-1 and APP-131 have the same identifier to title offset. Same on the Orchestrated board (`panel-GROUP-22-orc.dark-1440`) |
 | 10: the 390 column pills show plain counts | PASS | `route-board-local.light-390` |
 | 12: card titles sit below the section h2 | PASS | `route-settings-accounts.dark-1440`: "Usage thresholds" is smaller than the "Accounts and usage" h2. `route-accounts.dark-1440`: the section headings sit below the page title |
-| P-43: no "0 of n loops running" when no loop runs | PASS | `route-board-orc-dashboard.dark-1440`: the meta line has no loop count |
-| 13: the command centre band column is capped and the tiles do not stretch | PASS | `route-board-orc-orchestrator.dark-1440`: the column is about 672 px wide |
 | P-08: the Flow speed control is joined | PASS | `route-flow.dark-1440` |
 
 All 18 claims pass. Three of them bring a new regression.
@@ -393,7 +368,6 @@ Signs that are not regressions:
 | A7 | PrList | good | good | No change |
 | A8 | ReviewPrBlock | good | good | No change |
 | A9 | BlockedByField | good | good | No change |
-| A10 | OrchestratorField | good (code only) | good (code only) | No change |
 | A11 | LinearSection | good | good | No change |
 | A12 | CardTimeline | good | good | The dead chevron is gone |
 | A13 | SessionLostSection and ResumeTargetLine | good | good | Resume is the one primary |
@@ -412,8 +386,6 @@ Signs that are not regressions:
 | B11 | Badge family | dense | dense | The primitive signs stay: the triple encoded Linear chip, Badge lookalikes |
 | E3 | Accounts and usage | dense | dense | The heading rank is fixed. Signs left: a two-line hint under every field, a "Pin to account" switch on every session row, the chain row repeats the account card |
 | E8 | Flow | good | good | The speed control is joined. Signs left: stripes on sources that are off, zero counts in red and amber |
-| E12 | Dashboard | dense | dense | The zero loop line is gone. Signs left: bordered figure badges, a dot and an icon on state chips, the phase shown twice |
-| E13 | Orchestrator command centre | dense | dense | The tiles no longer stretch. Signs left: "needs input" next to "Needs your answer", three ruled bands per tile, the disabled Start as a pale accent block |
 
 No surface is too dense. No verdict changed, so the totals stay at 46 good, 10 dense, 0 too dense. N1 to N3 should be fixed before ship.
 

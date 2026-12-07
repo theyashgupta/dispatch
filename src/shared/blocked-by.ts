@@ -1,4 +1,3 @@
-import { isHiddenCard } from "./hidden-card.js";
 import type { Card } from "./types.js";
 
 /**
@@ -53,7 +52,7 @@ export function blockerChip(
   };
 }
 
-/** True for a card that can take blockers: not a group, not a group member, not an orchestrator card. */
+/** True for a card that can take blockers: not a group and not a group member. */
 export function canBeBlocked(card: Pick<Card, "source" | "groupId">): boolean {
-  return card.source !== "group" && card.groupId == null && !isHiddenCard(card);
+  return card.source !== "group" && card.groupId == null;
 }

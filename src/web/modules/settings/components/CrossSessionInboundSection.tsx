@@ -84,10 +84,10 @@ export function CrossSessionInboundSection({
               </SelectContent>
             </Select>
             <FieldDescription>
-              Applies to sessions that you start from a ticket. Roadmap Loop and
-              orchestrator sessions refuse these messages unless the board
-              policy or the start request sets a value. A running session keeps
-              its value until it restarts.
+              Applies to sessions that you start from a ticket. Roadmap Loop
+              sessions refuse these messages unless the board policy or the
+              start request sets a value. A running session keeps its value
+              until it restarts.
             </FieldDescription>
           </Field>
           {saveError && (

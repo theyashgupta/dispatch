@@ -1,16 +1,9 @@
 import { activeSessionView, type ActiveSessionView } from "./active-session.js";
 import { DEFAULT_BOARD_KEY } from "./board-key.js";
 import { STALE_MINUTES } from "./orchestrator-limits.js";
-import type {
-  BoardKey,
-  Card,
-  DecisionItem,
-  OrchestrationEvent,
-  SupervisorState,
-} from "./types.js";
+import type { BoardKey, Card, SupervisorState } from "./types.js";
 
 export type AttentionKind =
-  | "decision"
   | "needs_input"
   | "stale"
   | "permission_prompt"
@@ -41,35 +34,9 @@ function waitMinutesOf(since: string, now: Date): number {
   return Number.isNaN(minutes) ? 0 : Math.max(0, minutes);
 }
 
-function permissionEvidence(
-  events: readonly OrchestrationEvent[],
-  sessionId: string,
-): string | null {
-  let newest: OrchestrationEvent | null = null;
-  for (const event of events) {
-    if (
-      event.kind !== "supervisor_state" ||
-      event.sessionId !== sessionId ||
-      event.data.to !== "permission_prompt"
-    ) {
-      continue;
-    }
-    if (
-      newest === null ||
-      event.ts > newest.ts ||
-      (event.ts === newest.ts && event.id > newest.id)
-    ) {
-      newest = event;
-    }
-  }
-  const evidence = newest?.data.evidence;
-  return typeof evidence === "string" ? evidence : null;
-}
-
 function sessionItem(
   card: Card,
   session: ActiveSessionView,
-  events: readonly OrchestrationEvent[],
   now: Date,
 ): AttentionItem | null {
   const state = session.state;
@@ -122,11 +89,7 @@ function sessionItem(
     );
   }
   if (state === "permission_prompt") {
-    return make(
-      "permission_prompt",
-      permissionEvidence(events, session.id) ?? card.statusReason ?? null,
-      false,
-    );
+    return make("permission_prompt", card.statusReason ?? null, false);
   }
   return null;
 }
@@ -239,19 +202,17 @@ function byWait(a: AttentionItem, b: AttentionItem): number {
 /**
  * Builds the attention queue of a board: every item that waits for the user, oldest wait first.
  *
- * @remarks Each item reads from the active session, the last gate of a group card or an open
- * decision, so a state that moves on or a later passing gate drops its item with no extra step.
+ * @remarks Each item reads from the active session or the last gate of a group card, so a state
+ * that moves on or a later passing gate drops its item with no extra step.
  * A group mirrors its column onto its members, so a member gets no column item of its own.
  */
 export function buildAttentionQueue(input: {
   boardKey: BoardKey;
   cards: readonly Card[];
-  decisions: readonly DecisionItem[];
-  events?: readonly OrchestrationEvent[];
   pushoverMissing: { names: readonly string[]; since: string } | null;
   now: Date;
 }): AttentionItem[] {
-  const { boardKey, now, events = [] } = input;
+  const { boardKey, now } = input;
   const cards = input.cards.filter(
     (card) => (card.boardKey ?? DEFAULT_BOARD_KEY) === boardKey,
   );
@@ -260,7 +221,7 @@ export function buildAttentionQueue(input: {
   for (const card of cards) {
     const session = activeSessionView(card);
     const fromSession =
-      session === null ? null : sessionItem(card, session, events, now);
+      session === null ? null : sessionItem(card, session, now);
     if (fromSession !== null) items.push(fromSession);
     else if (card.column === "needs_input" && !memberIds.has(card.id)) {
       items.push(columnItem(card, session, now));
@@ -269,24 +230,6 @@ export function buildAttentionQueue(input: {
     if (fromGate !== null) items.push(fromGate);
     const fromWarning = warningItem(card, session, now);
     if (fromWarning !== null) items.push(fromWarning);
-  }
-  const identifiers = new Map(cards.map((card) => [card.id, card.identifier]));
-  for (const decision of input.decisions) {
-    if (decision.state !== "open" || decision.boardKey !== boardKey) continue;
-    items.push({
-      id: `decision:${decision.id}`,
-      kind: "decision",
-      cardId: decision.cardId,
-      groupId:
-        decision.cardId === null
-          ? null
-          : (identifiers.get(decision.cardId) ?? null),
-      state: null,
-      waitingSince: decision.createdAt,
-      waitMinutes: waitMinutesOf(decision.createdAt, now),
-      text: decision.question,
-      reply: false,
-    });
   }
   const gap = input.pushoverMissing;
   if (gap && gap.names.length > 0) items.push(pushoverItem(gap, now));

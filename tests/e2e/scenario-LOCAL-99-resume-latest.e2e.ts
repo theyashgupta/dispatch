@@ -114,14 +114,11 @@ async function startCard(sb: Sandbox): Promise<string> {
   });
   assert.equal(board.status, 201);
   const policy = await sb.api("PUT", `/api/boards/${BOARD}/policy`, {
-    roadmapApproval: "all",
     concurrencyCap: 2,
     loopModel: "claude-sonnet-5-5:high",
-    orchestratorModel: "claude-sonnet-5-5",
     handoffPercent: 50,
     handoffHardPercent: 80,
     usageLimit: "stop",
-    shipRights: "merge",
     budgetPerGroup: null,
     supervisor: "off",
     groupPlaybook: null,

@@ -63,8 +63,7 @@ sections are scaffolded here and filled by the later Phase 10 migration plans.
 - [Orchestration Initiative](#orchestration-initiative)
   - [Loop Progress](#loop-progress)
   - [Session Supervisor](#session-supervisor)
-  - [Orchestrator Control Surface](#orchestrator-control-surface)
-  - [Orchestrator Session](#orchestrator-session)
+  - [Orchestration Summary](#orchestration-summary)
 
 ## System Overview
 
@@ -98,28 +97,26 @@ research). The backend is layered `bootstrap → routes → services → adapter
 [docs/standards/backend-design.md](standards/backend-design.md) — this table names the layers
 and roles only, it does not restate the layering policy.
 
-| Layer               | Modules                                                                                                                                                                                                                                                                                                                                         | Role                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bootstrap           | `bootstrap/index.ts`, `bootstrap/cli.ts`, `bootstrap/binary-check.ts`, `bootstrap/config.ts`, `bootstrap/reconcile.ts`                                                                                                                                                                                                                          | CLI entry (`doctor`/`uninstall`/boot), informative startup preflight lines (via `services/infra/preflight.ts`), `StartupError` for config failures, config load/bootstrap, boot session reconcile, then wire routes + SSE and start poller/watcher.                                                                                                                                                                                                              |
-| Routes              | `routes/index.ts`, `routes/cards.route.ts`, `routes/board.route.ts`, `routes/sse.route.ts`, `routes/loopback.ts`                                                                                                                                                                                                                                | Loopback-gated REST router, the hand-rolled SSE broadcast endpoint, and the loopback request guard.                                                                                                                                                                                                                                                                                                                                                              |
-| Linear + mapping    | `adapters/poller.ts`, `store/mapping.ts`                                                                                                                                                                                                                                                                                                        | GraphQL poll loop and the pure issue-versus-card reconcile mapping.                                                                                                                                                                                                                                                                                                                                                                                              |
-| Store               | `store/board.store.ts`, `store/board-repository.ts`                                                                                                                                                                                                                                                                                             | Single-writer card store: serialized mutation queue, atomic persist, snapshot ordering.                                                                                                                                                                                                                                                                                                                                                                          |
-| Services (start)    | `services/orchestration/start-session.ts`, `services/orchestration/steps.ts`, `services/infra/kickoff.ts`                                                                                                                                                                                                                                       | Start-saga runner, its do/undo steps, and the infra kickoff-prompt builder.                                                                                                                                                                                                                                                                                                                                                                                      |
-| Services (sessions) | `services/orchestration/cleanup.ts`, `services/infra/config-holder.ts`, `services/domain/workspace-paths.ts`                                                                                                                                                                                                                                    | Teardown saga, the orchestration-config holder (routes read config through it, value-free 400 when unset), and the canonical worktree-path builder.                                                                                                                                                                                                                                                                                                              |
-| Orchestration       | `services/orchestration/boards.ts`, `services/orchestration/orchestrator-session.ts`, `services/orchestration/orchestrator-groups.ts`, `services/orchestration/loop-progress-reader.ts`, `services/orchestration/ship-flow.ts`                                                                                                                  | Board records and policy, the orchestrator lifecycle with its hidden session card, the group create and start rules for orchestrators, the read-only loop file reader, and the ship flow runner.                                                                                                                                                                                                                                                                 |
-| Supervisor          | `services/orchestration/supervisor-registry.ts`, `services/orchestration/supervisor-pass.ts`, `services/orchestration/supervisor-actions.ts`, `services/orchestration/supervisor-limit.ts`, `services/orchestration/supervisor-handoff.ts`, `adapters/power.ts`                                                                                 | One watcher for each live tmux session, the 60 s pass (keep awake, wake check, PR changes, held group starts, budget stop), the planned actions, the usage limit flow, the handoff, and the keep awake holder.                                                                                                                                                                                                                                                   |
-| Orchestrator API    | `routes/orchestrator.route.ts`, `routes/orchestrator.handlers.ts`, `routes/orchestrators.route.ts`, `routes/boards.route.ts`, `routes/board-policy.route.ts`, `routes/loops.route.ts`                                                                                                                                                           | The token-gated orchestrator tool router and its handlers, the user routes for orchestrator records and boards, the policy route, and the loop gate report route. The API section lists every route.                                                                                                                                                                                                                                                             |
-| Claude accounts     | `orchestration/claude-accounts.ts`, `domain/claude-launch.ts`, `services/orchestration/claude-login.ts`, `services/orchestration/claude-usage.ts`, `services/orchestration/claude-account-ops.ts`, `adapters/claude-cli.ts`, `adapters/claude-login.ts`, `adapters/claude-usage.ts`, `routes/accounts.route.ts`, `src/server/store/data-dir.ts` | Account registry and config dirs (orchestration); the pure launch builder (domain); the CLI login state machine, the usage poll and cache, and the account operations that compose CLI calls (orchestration); the CLI, login-process and usage adapters; their routes; and the data-dir resolver every layer shares.                                                                                                                                             |
-| Markers             | `adapters/markers/parse.ts`, `adapters/markers/scan-decision.ts`, `adapters/markers/pane-view.ts`, `adapters/markers/watcher.ts`                                                                                                                                                                                                                | Pure marker parser, the pure per-tick decision core, the pane-view helpers, and the I/O-shell pane watcher applying one card decision per tick.                                                                                                                                                                                                                                                                                                                  |
-| Adapters            | `adapters/exec.ts`, `adapters/git.ts`, `adapters/tmux.ts`, `adapters/ttyd.ts`, `adapters/claude-trust.ts`, `adapters/editors.ts`, `adapters/resolve-binary.ts`                                                                                                                                                                                  | The argv-only subprocess chokepoint, the git / tmux / ttyd / claude-trust adapters over it, editor launch, and binary-path resolution.                                                                                                                                                                                                                                                                                                                           |
-| Shared              | `shared/types.ts`                                                                                                                                                                                                                                                                                                                               | Pure cross-half contracts; `BoardSnapshot` is both the SSE payload and the on-disk board file.                                                                                                                                                                                                                                                                                                                                                                   |
-| Frontend entry      | `web/main.tsx`, `web/lib/app-store.ts`, `web/lib/query-client.ts`, `web/lib/http.ts`                                                                                                                                                                                                                                                            | The provider stack (QueryClientProvider, ThemeProvider, RouterProvider and the splash), the app store for cross-module UI state, the query client, and the HTTP client that returns 4xx and 5xx responses as typed data.                                                                                                                                                                                                                                         |
-| Frontend routes     | `web/routes/__root.tsx`, `web/routes/board.{-$id}.lazy.tsx`, `web/modules/shell/containers/ShellContainer.tsx`                                                                                                                                                                                                                                  | Hash routes own the URL and its params. The router context gives the query client and the app store to every container. The root route renders the shell view with module views in its slots: the page, the detail panel and the card action dialogs.                                                                                                                                                                                                            |
-| Frontend modules    | `web/modules/board/views/BoardView.tsx`, `web/modules/board/containers/BoardContainer.tsx`, `web/modules/detail/containers/DetailPanelContainer.tsx`, `web/modules/shell/components/AppSidebar.tsx`                                                                                                                                             | One folder per feature under `web/modules/`, with the layers views, containers, components, hooks, domain and queries. A module never imports a sibling module. [frontend-architecture.md](standards/frontend-architecture.md) has the layer rules.                                                                                                                                                                                                              |
-| Frontend boards     | `web/modules/boards/views/BoardsView.tsx`, `web/modules/boards/containers/BoardsContainer.tsx`, `web/modules/boards/containers/BoardFormContainer.tsx`, `web/modules/shell/components/SidebarBoards.tsx`, `web/modules/shell/components/SidebarDashboards.tsx`                                                                                  | The boards page (list, create, edit, archive, restore) and the sidebar. The sidebar has a Boards section and a Dashboards section (the boards with a main orchestrator). The path key selects the board on the keyed pages (`/boards/<key>`, `/boards/<key>/inbox` and so on). The `board` search parameter selects it on the other pages. `/sessions` opens the boards list and `/boards/<key>/sessions` opens that board.                                      |
-| Orchestrator centre | `web/modules/shell/components/SidebarOrchestratorRow.tsx`, `web/modules/orchestrator/views/CentreView.tsx`, `web/modules/orchestrator/containers/SettingsSheetContainer.tsx`, `web/modules/orchestrator/containers/PolicyContainer.tsx`, `web/modules/orchestrator/containers/OrchestratorsContainer.tsx`                                       | The sidebar row under the selected board and the palette command "Open orchestrator" open the command centre page of the board. The settings sheet on the centre has the tabs Policy and Orchestrators. The policy form is the only place where a user changes a board policy. The `view` search parameter switches the canvas between Bands and Tree; Tree shows every orchestrator with the groups it owns (`web/modules/orchestrator/domain/centre-tree.ts`). |
-| Frontend dashboard  | `web/routes/dashboard.{-$id}.lazy.tsx`, `web/modules/dashboard/views/DashboardView.tsx`, `web/modules/dashboard/containers/use-dashboard-data.ts`                                                                                                                                                                                               | The `/dashboard` page of the selected board. Each section container reads its inputs through `use-dashboard-data.ts` and shows its own loading, error and empty state. The header strip at the top of the page shows the title, the sync state and the stale text.                                                                                                                                                                                               |
-| Frontend shared     | `web/components/ui/button.tsx`, `web/components/ui/hooks/use-app-store.ts`, `web/components/ThemeProvider.tsx`, `web/queries/board-snapshot-queries.ts`                                                                                                                                                                                         | The shadcn primitives and app-wide hooks, the shared components, the queries that two or more modules read (the board snapshot and its SSE stream), and the design tokens in `web/styles/tokens.css`.                                                                                                                                                                                                                                                            |
+| Layer               | Modules                                                                                                                                                                                                                                                                                                                                         | Role                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bootstrap           | `bootstrap/index.ts`, `bootstrap/cli.ts`, `bootstrap/binary-check.ts`, `bootstrap/config.ts`, `bootstrap/reconcile.ts`                                                                                                                                                                                                                          | CLI entry (`doctor`/`uninstall`/boot), informative startup preflight lines (via `services/infra/preflight.ts`), `StartupError` for config failures, config load/bootstrap, boot session reconcile, then wire routes + SSE and start poller/watcher.                                                                                                                                                               |
+| Routes              | `routes/index.ts`, `routes/cards.route.ts`, `routes/board.route.ts`, `routes/sse.route.ts`, `routes/loopback.ts`                                                                                                                                                                                                                                | Loopback-gated REST router, the hand-rolled SSE broadcast endpoint, and the loopback request guard.                                                                                                                                                                                                                                                                                                               |
+| Linear + mapping    | `adapters/poller.ts`, `store/mapping.ts`                                                                                                                                                                                                                                                                                                        | GraphQL poll loop and the pure issue-versus-card reconcile mapping.                                                                                                                                                                                                                                                                                                                                               |
+| Store               | `store/board.store.ts`, `store/board-repository.ts`                                                                                                                                                                                                                                                                                             | Single-writer card store: serialized mutation queue, atomic persist, snapshot ordering.                                                                                                                                                                                                                                                                                                                           |
+| Services (start)    | `services/orchestration/start-session.ts`, `services/orchestration/steps.ts`, `services/infra/kickoff.ts`                                                                                                                                                                                                                                       | Start-saga runner, its do/undo steps, and the infra kickoff-prompt builder.                                                                                                                                                                                                                                                                                                                                       |
+| Services (sessions) | `services/orchestration/cleanup.ts`, `services/infra/config-holder.ts`, `services/domain/workspace-paths.ts`                                                                                                                                                                                                                                    | Teardown saga, the orchestration-config holder (routes read config through it, value-free 400 when unset), and the canonical worktree-path builder.                                                                                                                                                                                                                                                               |
+| Orchestration       | `services/orchestration/boards.ts`, `services/orchestration/loop-progress-reader.ts`, `services/orchestration/group-launch.ts`                                                                                                                                                                                                                  | Board records and policy, the user group create and start, and the read-only loop file reader.                                                                                                                                                                                                                                                                                                                    |
+| Supervisor          | `services/orchestration/supervisor-registry.ts`, `services/orchestration/supervisor-pass.ts`, `services/orchestration/supervisor-actions.ts`, `services/orchestration/supervisor-limit.ts`, `services/orchestration/supervisor-handoff.ts`, `adapters/power.ts`                                                                                 | One watcher for each live tmux session, the 60 s pass (keep awake, wake check, PR changes, budget stop), the planned actions, the usage limit flow, the handoff, and the keep awake holder.                                                                                                                                                                                                                       |
+| Board API           | `routes/boards.route.ts`, `routes/board-policy.route.ts`, `routes/session-input.route.ts`                                                                                                                                                                                                                                                       | The user routes for boards, the policy route and the session input route. The API section lists every route.                                                                                                                                                                                                                                                                                                      |
+| Claude accounts     | `orchestration/claude-accounts.ts`, `domain/claude-launch.ts`, `services/orchestration/claude-login.ts`, `services/orchestration/claude-usage.ts`, `services/orchestration/claude-account-ops.ts`, `adapters/claude-cli.ts`, `adapters/claude-login.ts`, `adapters/claude-usage.ts`, `routes/accounts.route.ts`, `src/server/store/data-dir.ts` | Account registry and config dirs (orchestration); the pure launch builder (domain); the CLI login state machine, the usage poll and cache, and the account operations that compose CLI calls (orchestration); the CLI, login-process and usage adapters; their routes; and the data-dir resolver every layer shares.                                                                                              |
+| Markers             | `adapters/markers/parse.ts`, `adapters/markers/scan-decision.ts`, `adapters/markers/pane-view.ts`, `adapters/markers/watcher.ts`                                                                                                                                                                                                                | Pure marker parser, the pure per-tick decision core, the pane-view helpers, and the I/O-shell pane watcher applying one card decision per tick.                                                                                                                                                                                                                                                                   |
+| Adapters            | `adapters/exec.ts`, `adapters/git.ts`, `adapters/tmux.ts`, `adapters/ttyd.ts`, `adapters/claude-trust.ts`, `adapters/editors.ts`, `adapters/resolve-binary.ts`                                                                                                                                                                                  | The argv-only subprocess chokepoint, the git / tmux / ttyd / claude-trust adapters over it, editor launch, and binary-path resolution.                                                                                                                                                                                                                                                                            |
+| Shared              | `shared/types.ts`                                                                                                                                                                                                                                                                                                                               | Pure cross-half contracts; `BoardSnapshot` is both the SSE payload and the on-disk board file.                                                                                                                                                                                                                                                                                                                    |
+| Frontend entry      | `web/main.tsx`, `web/lib/app-store.ts`, `web/lib/query-client.ts`, `web/lib/http.ts`                                                                                                                                                                                                                                                            | The provider stack (QueryClientProvider, ThemeProvider, RouterProvider and the splash), the app store for cross-module UI state, the query client, and the HTTP client that returns 4xx and 5xx responses as typed data.                                                                                                                                                                                          |
+| Frontend routes     | `web/routes/__root.tsx`, `web/routes/board.{-$id}.lazy.tsx`, `web/modules/shell/containers/ShellContainer.tsx`                                                                                                                                                                                                                                  | Hash routes own the URL and its params. The router context gives the query client and the app store to every container. The root route renders the shell view with module views in its slots: the page, the detail panel and the card action dialogs.                                                                                                                                                             |
+| Frontend modules    | `web/modules/board/views/BoardView.tsx`, `web/modules/board/containers/BoardContainer.tsx`, `web/modules/detail/containers/DetailPanelContainer.tsx`, `web/modules/shell/components/AppSidebar.tsx`                                                                                                                                             | One folder per feature under `web/modules/`, with the layers views, containers, components, hooks, domain and queries. A module never imports a sibling module. [frontend-architecture.md](standards/frontend-architecture.md) has the layer rules.                                                                                                                                                               |
+| Frontend boards     | `web/modules/boards/views/BoardsView.tsx`, `web/modules/boards/containers/BoardsContainer.tsx`, `web/modules/boards/containers/BoardFormContainer.tsx`, `web/modules/shell/components/SidebarBoards.tsx`                                                                                                                                        | The boards page (list, create, edit, archive, restore), the board settings page with the board policy form, and the sidebar. The sidebar has a Boards section. The path key selects the board on the keyed pages (`/boards/<key>`, `/boards/<key>/inbox` and so on). The `board` search parameter selects it on the other pages. `/sessions` opens the boards list and `/boards/<key>/sessions` opens that board. |
+| Frontend shared     | `web/components/ui/button.tsx`, `web/components/ui/hooks/use-app-store.ts`, `web/components/ThemeProvider.tsx`, `web/queries/board-snapshot-queries.ts`                                                                                                                                                                                         | The shadcn primitives and app-wide hooks, the shared components, the queries that two or more modules read (the board snapshot and its SSE stream), and the design tokens in `web/styles/tokens.css`.                                                                                                                                                                                                             |
 
 ### Board split view
 
@@ -127,7 +124,7 @@ The board route `/boards/$key` takes two search parameters, `split` and `dir`. `
 
 In split mode the container renders two `BoardContainer` panes in a `ResizablePanelGroup`. The pane sizes go to local storage under `dsp.split.board.row` and `dsp.split.board.column`, after a user drag only. Each pane has a `SplitPaneHeader`. A close, a board change or a direction change is a router navigation without `replace`, so Back undoes it.
 
-The app store holds `splitBoard` (the secondary board key) and `activeBoard` (the secondary key while the user works in the second pane, else null). The container sets `splitBoard` in an effect and clears it on unmount. A pointer press or a focus inside a pane sets `activeBoard`. The header orchestrator entry reads `activeBoard ?? board`. The secondary pane opens its own board stream (`SecondaryBoardStream` in `BoardContainer.tsx`), because the shell streams the primary board only. The command palette entry "Split board view" or "Close split view" comes from the shell container, which reads the same search parameters and does not import the board module.
+The app store holds `splitBoard` (the secondary board key) and `activeBoard` (the secondary key while the user works in the second pane, else null). The container sets `splitBoard` in an effect and clears it on unmount. A pointer press or a focus inside a pane sets `activeBoard`. The secondary pane opens its own board stream (`SecondaryBoardStream` in `BoardContainer.tsx`), because the shell streams the primary board only. The command palette entry "Split board view" or "Close split view" comes from the shell container, which reads the same search parameters and does not import the board module.
 
 ## API
 
@@ -137,54 +134,9 @@ The remote auth gate (`routes/remote-auth-gate.ts`) is the first handler of the 
 
 The Auth column uses these values:
 
-- **User.** The request passes the gate and has no other credential. The API router refuses a state-changing request on these routes when the request carries an `x-orchestrator-token` header. The refusal is the 403 `orchestrator-token-on-user-route`.
+- **User.** The request passes the gate and has no other credential.
 - **Hook token.** The `x-dispatch-token` header must hold a token of the hook token registry. The token names the card and the session. Ids in the body are ignored.
-- **Orchestrator token.** The `x-orchestrator-token` header must hold the token of an orchestrator. A missing or unknown token gets a 401. Each call, accepted or refused, adds one `tool_call` event.
 - **None.** The route has no credential check.
-
-### `routes/orchestrator.route.ts`
-
-Mount prefix: `/api/orchestrator`.
-
-| Method | Path                                               | Auth               | Purpose                                                                                             |
-| ------ | -------------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------- |
-| GET    | `/api/orchestrator/cards`                          | Orchestrator token | Tool `list_cards`: list the cards of the board of the caller, with filters.                         |
-| GET    | `/api/orchestrator/cards/:id`                      | Orchestrator token | Tool `get_card`: read one card of the board with its members.                                       |
-| GET    | `/api/orchestrator/sessions`                       | Orchestrator token | Tool `list_sessions`: list the sessions of the board, only the live ones when asked.                |
-| GET    | `/api/orchestrator/groups/:id/progress`            | Orchestrator token | Tool `get_group_progress`: read the loop progress of one group card.                                |
-| GET    | `/api/orchestrator/cards/:id/progress`             | Orchestrator token | Tool `get_card_progress`: read the loop progress of one ticket card that `start_card` started.      |
-| GET    | `/api/orchestrator/sessions/:cardId/pane`          | Orchestrator token | Tool `read_pane_tail`: read the last lines of the terminal of a session.                            |
-| GET    | `/api/orchestrator/events`                         | Orchestrator token | Tool `list_events`: list the board events after a cursor, oldest first.                             |
-| GET    | `/api/orchestrator/policy`                         | Orchestrator token | Tool `get_policy`: read the policy of the caller with the running loop count and the group costs.   |
-| GET    | `/api/orchestrator/board-workspace`                | Orchestrator token | Tool `get_board_workspace`: read the board folder, repositories, playbook names and group playbook. |
-| POST   | `/api/orchestrator/boards`                         | Orchestrator token | Tool `create_board`: create a board from a name and answer the key and the link.                    |
-| POST   | `/api/orchestrator/tickets`                        | Orchestrator token | Tool `create_ticket`: create a local ticket marked as created by the caller.                        |
-| PATCH  | `/api/orchestrator/tickets/:id`                    | Orchestrator token | Tool `update_ticket`: change the title or description of a local ticket, or the `blockedBy` list.   |
-| POST   | `/api/orchestrator/tickets/:id/move`               | Orchestrator token | Tool `move_card`: move a card to a column under the manual move rules.                              |
-| POST   | `/api/orchestrator/tickets/:id/comments`           | Orchestrator token | Tool `add_comment`: add a comment to a card, local or on Linear.                                    |
-| POST   | `/api/orchestrator/base-branches`                  | Orchestrator token | Tool `create_base_branch`: create a local base branch in a board repository.                        |
-| POST   | `/api/orchestrator/groups`                         | Orchestrator token | Tool `create_group`: create a group card without starting it.                                       |
-| POST   | `/api/orchestrator/groups/:id/start`               | Orchestrator token | Tool `start_group`: start a group, or queue it behind its dependencies.                             |
-| POST   | `/api/orchestrator/sessions/:cardId/input`         | Orchestrator token | Tool `send_input`: type text into a running session.                                                |
-| POST   | `/api/orchestrator/groups/:cardId/approve-roadmap` | Orchestrator token | Tool `approve_roadmap`: tell a group loop that its plan is approved.                                |
-| POST   | `/api/orchestrator/sessions/:cardId/handoff`       | Orchestrator token | Tool `request_handoff`: ask a session loop to hand off its context.                                 |
-| POST   | `/api/orchestrator/sessions/:cardId/resume`        | Orchestrator token | Tool `resume_loop`: resume a loop that `stop_session` or a supervisor give-up stopped.              |
-| POST   | `/api/orchestrator/sessions/:cardId/resume-lost`   | Orchestrator token | Tool `resume_session`: resume a lost session through the Resume saga, refused while memory is low.  |
-| POST   | `/api/orchestrator/sessions/:cardId/stop`          | Orchestrator token | Tool `stop_session`: press Escape in a session pane and park it at Needs input.                     |
-| POST   | `/api/orchestrator/sessions/:cardId/pause`         | Orchestrator token | Tool `pause_card`: stop the processes of a loop in place with a user pause mark.                    |
-| POST   | `/api/orchestrator/sessions/:cardId/unpause`       | Orchestrator token | Tool `resume_card`: continue a paused loop, waits up to 30 minutes while memory is low.             |
-| POST   | `/api/orchestrator/decisions`                      | Orchestrator token | Tool `create_decision_item`: raise a decision item for the user to answer.                          |
-| POST   | `/api/orchestrator/events/wait`                    | Orchestrator token | Tool `wait_for_event`: hold the call until a board event matches or the time limit passes.          |
-| POST   | `/api/orchestrator/groups/:cardId/ship`            | Orchestrator token | Tool `start_ship`: start the ship flow of a finished group card or a finished single card.          |
-| GET    | `/api/orchestrator/groups/:cardId/ship`            | Orchestrator token | Tool `get_ship_state`: read the stored ship flow of a group card.                                   |
-| GET    | `/api/orchestrator/state`                          | Orchestrator token | Tool `read_state`: read the saved state of the calling orchestrator.                                |
-| PUT    | `/api/orchestrator/state`                          | Orchestrator token | Tool `write_state`: replace the saved state of the calling orchestrator.                            |
-| GET    | `/api/orchestrator/playbooks`                      | Orchestrator token | Tool `list_playbooks`: list the playbooks with the name, the when line and the source.              |
-| GET    | `/api/orchestrator/rulebook`                       | Orchestrator token | Tool `get_rulebook`: read the orchestration rule book.                                              |
-| GET    | `/api/orchestrator/accounts`                       | Orchestrator token | Tool `list_accounts`: list the Claude accounts with state and usage windows, from the cached meter. |
-| POST   | `/api/orchestrator/cards/:cardId/start`            | Orchestrator token | Tool `start_card`: start the session of one ticket card with a playbook and a direction.            |
-| POST   | `/api/orchestrator/cards/:cardId/assign`           | Orchestrator token | Tool `assign_card`: a feature orchestrator takes one card of the main orchestrator into its scope.  |
-| POST   | `/api/orchestrator/releases`                       | Orchestrator token | Tool `release_prep`: create a To Do release card with the next version from the base branch.        |
 
 ### `routes/board.route.ts`
 
@@ -219,60 +171,34 @@ Mount prefix: `/api`.
 
 Mount prefix: `/api`.
 
-| Method | Path                                       | Auth | Purpose                                                                            |
-| ------ | ------------------------------------------ | ---- | ---------------------------------------------------------------------------------- |
-| GET    | `/api/boards`                              | User | List the boards and the known Linear team keys.                                    |
-| GET    | `/api/boards/counts`                       | User | Read the running, open group, attention and loop counts of each board.             |
-| POST   | `/api/boards`                              | User | Create a board.                                                                    |
-| GET    | `/api/boards/:key`                         | User | Read one board.                                                                    |
-| GET    | `/api/boards/:key/orchestration`           | User | Read the orchestration summary of a board.                                         |
-| GET    | `/api/boards/:key/orchestration/events`    | User | List the orchestration events of a board, the latest ones or those after a cursor. |
-| PATCH  | `/api/boards/:key`                         | User | Change the name, sessions folder, repositories or Linear team keys of a board.     |
-| POST   | `/api/boards/:key/repositories/init`       | User | Make a local repository in the folder of the board and add it to the board.        |
-| POST   | `/api/boards/:key/archive`                 | User | Archive a board.                                                                   |
-| POST   | `/api/boards/:key/restore`                 | User | Restore an archived board.                                                         |
-| POST   | `/api/boards/:key/orchestrators/:id/token` | User | Mint the token of an orchestrator.                                                 |
-| DELETE | `/api/boards/:key/orchestrators/:id/token` | User | Revoke the token of an orchestrator.                                               |
+| Method | Path                                    | Auth | Purpose                                                                                                                                                |
+| ------ | --------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| GET    | `/api/boards`                           | User | List the boards and the known Linear team keys.                                                                                                        |
+| GET    | `/api/boards/counts`                    | User | Read the running, open group, attention and loop counts of each board.                                                                                 |
+| POST   | `/api/boards`                           | User | Create a board.                                                                                                                                        |
+| GET    | `/api/boards/:key`                      | User | Read one board.                                                                                                                                        |
+| GET    | `/api/boards/:key/orchestration`        | User | Read the orchestration summary of a board. The card detail cost line reads it.                                                                         |
+| GET    | `/api/boards/:key/orchestration/events` | User | List the orchestration events of a board, the latest ones or those after a cursor. No page reads it. It stays as a diagnostic log and as e2e evidence. |
+| PATCH  | `/api/boards/:key`                      | User | Change the name, sessions folder, repositories or Linear team keys of a board.                                                                         |
+| POST   | `/api/boards/:key/repositories/init`    | User | Make a local repository in the folder of the board and add it to the board.                                                                            |
+| POST   | `/api/boards/:key/archive`              | User | Archive a board.                                                                                                                                       |
+| POST   | `/api/boards/:key/restore`              | User | Restore an archived board.                                                                                                                             |
 
 ### `routes/board-policy.route.ts`
 
 Mount prefix: `/api`.
 
-| Method | Path                      | Auth | Purpose                                                              |
-| ------ | ------------------------- | ---- | -------------------------------------------------------------------- |
-| PUT    | `/api/boards/:key/policy` | User | Replace the policy of a board. The body holds all ten policy fields. |
-
-### `routes/orchestrators.route.ts`
-
-Mount prefix: `/api`.
-
-| Method | Path                                          | Auth | Purpose                                                                                                                                                                                                             |
-| ------ | --------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/api/boards/:key/orchestrators`              | User | List the orchestrators of a board with their session views.                                                                                                                                                         |
-| POST   | `/api/boards/:key/orchestrators`              | User | Add an orchestrator record, main or extra.                                                                                                                                                                          |
-| PATCH  | `/api/boards/:key/orchestrators/:id`          | User | Edit the name, scope or policy override of an orchestrator.                                                                                                                                                         |
-| DELETE | `/api/boards/:key/orchestrators/:id`          | User | Remove a stopped orchestrator and revoke its token.                                                                                                                                                                 |
-| POST   | `/api/boards/:key/orchestrators/:id/start`    | User | Start the session of a stopped orchestrator.                                                                                                                                                                        |
-| POST   | `/api/boards/:key/orchestrators/:id/stop`     | User | Stop a running orchestrator.                                                                                                                                                                                        |
-| POST   | `/api/boards/:key/orchestrators/:id/resume`   | User | Bring an orchestrator back after a lost session or a Claude exit.                                                                                                                                                   |
-| PUT    | `/api/boards/:key/cards/:cardId/orchestrator` | User | Move the owner of one card to the named orchestrator in one record write. Refuses a group member with 400 `group-member` and an orchestrator token with 403. Appends `intake_submitted` for a feature orchestrator. |
-
-### `routes/intake.route.ts`
-
-Mount prefix: `/api`.
-
-| Method | Path                      | Auth | Purpose                                                                     |
-| ------ | ------------------------- | ---- | --------------------------------------------------------------------------- |
-| POST   | `/api/boards/:key/intake` | User | Submit a goal, with optional requirements, as an intake event of the board. |
+| Method | Path                      | Auth | Purpose                                                                                                                                                                                     |
+| ------ | ------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PUT    | `/api/boards/:key/policy` | User | Replace the policy of a board. The schema is strict: it refuses an unknown field, which includes the retired fields `orchestratorModel`, `wakeMinutes`, `roadmapApproval` and `shipRights`. |
 
 ### `routes/session-input.route.ts`
 
 Mount prefix: `/api`.
 
-| Method | Path                                | Auth | Purpose                                                     |
-| ------ | ----------------------------------- | ---- | ----------------------------------------------------------- |
-| POST   | `/api/sessions/:cardId/input`       | User | Type a reply of the user into the running Claude of a card. |
-| POST   | `/api/sessions/:cardId/resume-loop` | User | Send a continue prompt to a loop that waits at Needs input. |
+| Method | Path                          | Auth | Purpose                                                                                           |
+| ------ | ----------------------------- | ---- | ------------------------------------------------------------------------------------------------- |
+| POST   | `/api/sessions/:cardId/input` | User | Type a line into the running Claude of a card. No page calls it. Scripts and the delegate use it. |
 
 ### `routes/cards.route.ts`
 
@@ -309,15 +235,6 @@ Mount prefix: `/api`.
 | GET    | `/api/cards/:id/attachments/:name`   | User | Serve one stored attachment of a card.                                                    |
 | POST   | `/api/cards/:id/sync-linear`         | User | Promote a local card to a Linear issue.                                                   |
 
-### `routes/decisions.route.ts`
-
-Mount prefix: `/api`.
-
-| Method | Path                        | Auth | Purpose                                                     |
-| ------ | --------------------------- | ---- | ----------------------------------------------------------- |
-| GET    | `/api/decisions`            | User | List the decision items of a board, filtered by state.      |
-| POST   | `/api/decisions/:id/answer` | User | Answer a decision item with an option and an optional note. |
-
 ### `routes/events.route.ts`
 
 Mount prefix: `/api`.
@@ -349,14 +266,6 @@ Mount prefix: `/api`.
 | Method | Path               | Auth       | Purpose                                                                |
 | ------ | ------------------ | ---------- | ---------------------------------------------------------------------- |
 | POST   | `/api/hook/claude` | Hook token | Receive a Claude hook event. The token names the card and the session. |
-
-### `routes/loops.route.ts`
-
-Mount prefix: `/api`.
-
-| Method | Path                | Auth       | Purpose                                                                                                           |
-| ------ | ------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------- |
-| POST   | `/api/loops/report` | Hook token | Report a phase gate or unit gate of a loop. The report adds a gate event and starts a new read of the loop files. |
 
 ### `routes/setup.route.ts`
 
@@ -673,9 +582,9 @@ puts each existing card, event and archive row on `LOCAL`.
 
 **Tables.** The `boards` table holds one row for each board: `key` (the primary key), `name`,
 `workspace_root`, `repositories`, `linear_team_keys`, `last_used_folder`, `policy`, `orchestrators`,
-`created_at` and `archived`. The `orchestrators` column is JSON text with the default `'[]'`; an
-`ALTER TABLE` adds it when it is absent, with no schema version change (see
-[Orchestrator Session](#orchestrator-session)). The `cards`, `events` and `archive` tables each have a `board_key` column with the
+`created_at` and `archived`. The `orchestrators` column is a leftover of the board orchestrator
+that LOCAL-256 removed. The store does not read or write it. Its default `'[]'` keeps inserts valid,
+and an older build still finds its rows after a rollback. The `cards`, `events` and `archive` tables each have a `board_key` column with the
 default `LOCAL` and an index. The JSON blobs of cards and archive rows also hold `boardKey`. The
 `items` table has no board key. Items stay global and each snapshot holds all items, because an
 inbox item has no board until the user promotes it.
@@ -727,9 +636,7 @@ seconds. `POST /api/boards` creates a board and returns `201` with
 `{ board, link }`, where `link` is `/boards/<key>`. Only `name` is required. The server derives the
 key from the name. The default folder is `<workspaces root>/<key>`, and the server makes it on
 create. Repositories are optional. `POST /api/boards/:key/repositories/init` makes a local
-repository in `<board folder>/<lowercase key>` and adds it to the board. The MCP tool `create_board`
-calls the same service through `POST /api/orchestrator/boards`. The tool `get_board_workspace` lists
-all boards. `GET /api/boards/:key` and `PATCH /api/boards/:key` return `{ board }`. A patch accepts
+repository in `<board folder>/<lowercase key>` and adds it to the board. `GET /api/boards/:key` and `PATCH /api/boards/:key` return `{ board }`. A patch accepts
 only `name`, `workspaceRoot`, `repositories` and `linearTeamKeys`, and the key never changes. A
 patch of `LOCAL` writes `workspaceRoot` to `config.json` and the repository paths to the workspace
 folders. `POST /api/boards/:key/archive` and `POST /api/boards/:key/restore` set and clear the
@@ -745,8 +652,7 @@ remove the last repository of a board other than `LOCAL`.
 `{ counts: [{ key, running, openGroups, attention, loops }], at }` for each board, archived boards
 included. `running` counts the cards that show the Live session chip. `openGroups` counts the group
 cards that are not in Done. `attention` is the length of the attention queue of the board, built by
-`buildAttentionQueue` in `src/shared/attention-queue.ts` from the cards and the open decisions of
-that board. `loops` lists `{ groupId, percent }` for each group card of the board whose loop
+`buildAttentionQueue` in `src/shared/attention-queue.ts` from the cards of that board. `loops` lists `{ groupId, percent }` for each group card of the board whose loop
 progress is `running`, sorted by `groupId`.
 
 **List routes.** `GET /api/cards?board=&column=&source=&hasSession=` returns `{ cards, total }`
@@ -789,31 +695,29 @@ viewer allows the folder of each board and the path of each live session.
 
 **Blocked-by relation (LOCAL-147).** A ticket card can hold `blockedBy`, a list of at most 50 card
 ids on its own board. `PUT /api/cards/:id/blocked-by` with `{ blockedBy }` sets the list; an empty list
-clears it. The orchestrator tools `create_ticket` and `update_ticket` take the same field. The pure
+clears it. The pure
 check `services/domain/blocked-by.ts#checkBlockers` refuses before any write: `400`
-`invalid-blocked-card` for a group card, a grouped member or a hidden card; `400` `invalid-blocker` for
-an unknown id, a card on another board, a grouped member or a hidden card; and `400`
+`invalid-blocked-card` for a group card or a grouped member; `400` `invalid-blocker` for
+an unknown id, a card on another board or a grouped member; and `400`
 `blocked-by-cycle` when the card blocks itself through any chain, with `reason` naming the chain of
 identifiers (`LOCAL-1 -> LOCAL-2 -> LOCAL-1`). Existing guards answer first on two paths: the user
-route answers `409` for a grouped member (`card-target.ts#actionableCard`), and `update_ticket` answers
-`409` `not-a-ticket` for a group card. A group card can be a blocker. A blocker is done by the
+route answers `409` for a grouped member (`card-target.ts#actionableCard`). A group card can be a blocker. A blocker is done by the
 group dependency rule (`shared/blocked-by.ts#isBlockerDone`): in Done, or with at least one PR and every
 PR merged. A blocker that is no longer in the store is not done, so the card waits.
 
 **Auto start.** `card-move.ts#moveCard` runs `blocked-start.ts#startUnblockedCards` after a move to
-Done. The manual move, the orchestrator `move_card` and the ship flow merge all use `moveCard`. The
+Done. The manual move uses `moveCard`. The
 sweep takes each To Do ticket of the board whose blockers are all done and that never started (no
 `startError`, no session), in To Do order, and starts it inside the cap lock: `prepareCardStart`, then
-the memory guard and the cap of the owner policy (the board policy when no orchestrator owns the card)
+the memory guard and the cap of the board policy
 with no await before `commitCardStart`, which writes `launch` first, so the card holds a cap slot. The playbook is the first
 that exists of `launch.playbook`, `startIntent.playbook` and the board `groupPlaybook`; the direction is
 `launch.direction`, else `extraDirection`. When the cap or the memory guard refuses, the card stays in To
 Do, the server logs `[blocked-start] <identifier> waits: <reason>`, and a 60 s timer runs the sweep
-again. A memory refusal stops the sweep for that board; a cap refusal goes on to the next card, because
-cards of different owners can have different caps. The next Done on the board also runs the sweep. The
+again. A memory refusal stops the sweep for that board; a cap refusal goes on to the next card. The next Done on the board also runs the sweep. The
 timer lives in memory, so a restart drops it until the next Done. A card that failed to start or already
-ran a session is left to the user. `start_card` refuses a card with an open blocker with `409`
-`blocked`; the user start dialog does not. The card face chip shows on To Do and Inbox cards only.
+ran a session is left to the user. The user start dialog does not refuse a card with an open
+blocker. The card face chip shows on To Do and Inbox cards only.
 
 ### Items
 
@@ -1816,17 +1720,16 @@ relaunches `claude --resume` in the same worktree.
 supervisor's `session_lost` listener exists, so `bootstrap/index.ts` calls
 `resumeLostAtBoot` (`services/orchestration/supervisor-boot.ts`) at the end of `main()`, in the
 background. It takes the lost cards in In progress and Needs input on a board with
-`supervisor: on`, skips orchestrator cards (their own lifecycle relaunches them), and runs
+`supervisor: on` and runs
 `superviseLost` for each, oldest `columnSince` first, one awaited card at a time. Each card is
 checked again just before its turn, so a card moved meanwhile is left alone. A card held by
-`stop_session`, a `usage_stop` or the `budget` is skipped, because only the user or the
-orchestrator resumes it. Before each card the sweep takes a fresh memory reading, because the
+a `usage_stop` or the `budget` is skipped, because only the user resumes it. Before each card the sweep takes a fresh memory reading, because the
 governor has no sample yet at boot and `admitStart` admits on no reading. A failed memory check
 stops the sweep. A card that holds a loop slot (a group, or a card with `launch`) is skipped while
 its board is at the concurrency cap. Each card logs one
 `[supervisor] boot resume <identifier>: <result>` line, and `resumed` means the session is live and
-not at `resume_failed`. Cards in Agent done or a later column stay lost until the user or the
-orchestrator (`resume_session`, which also runs the `resume_loop` cap check) resumes them.
+not at `resume_failed`. Cards in Agent done or a later column stay lost until the user resumes
+them.
 
 **Bounded consecutive probe-failure ceiling — 3 consecutive detection-tool failures (`RESIL-02`).**
 The same shape as `RESIL-01`, applied to the artifact-detection probes (`adapters/artifact-detect.ts`):
@@ -1953,12 +1856,11 @@ missing, `resumeSession` launches nothing. It sets the session to `needs_input` 
 `resume_failed`, and `recordResumeFailure` writes `Resume failed: workspace-missing: <path>` and
 emits one `resume_failed` event. The reason: tmux starts a pane in the home folder when its cwd is
 missing, and a continued claude there resumes the newest conversation of a different session. This
-rule applies to the Resume route, Reconnect, the orchestrator `resume_session` tool and the boot
+rule applies to the Resume route, Reconnect and the boot
 resume sweep, because all of them go through `resumeSession`. On the boot sweep the supervisor also
 moves the card to Needs input. A reattach to a live tmux session does not launch claude, so it does
 not check the folder. The supervisor relaunch into a live shell-prompt pane has its own check
-(LOCAL-166, see Session Supervisor). `runClaude` has the same check for the Run Claude button and
-the orchestrator in-place relaunch (LOCAL-178): if the folder is missing, it launches nothing,
+(LOCAL-166, see Session Supervisor). `runClaude` has the same check for the Run Claude button: if the folder is missing, it launches nothing,
 moves the card to Needs input with the LOCAL-166 status reason and returns `workspace-missing`.
 
 In Review's opposite in-edge/out-edge asymmetry versus Agent Done, and the full trigger-by-trigger
@@ -2920,8 +2822,7 @@ server removes the new dir. The `home-login` refusal does not apply in this mode
 the managed account, or to any login after the move. A re-login whose record was removed during
 the login ends as cancelled. On success, one registry write puts the record at the Default
 position and sets `managedDefaultId`. The active pointer moves to the managed id when it was
-`default`. No running session moves. The chain then forgets its `default` entry and closes an open
-`needs-login:default` decision.
+`default`. No running session moves. The chain then forgets its `default` entry.
 
 **The mapping.** After the move, these calls use the managed account for a session recorded on
 `default`:
@@ -3038,8 +2939,7 @@ the user must turn them on.
 by creation time. The runtime state is in `chain-state.json` next to it
 (`account-chain-state.ts`): the state, buckets and `limitedUntil` of each account, `inUseSince`, the
 exhausted record, the last 50 moves and `loginExpiryNotified`. An account entry also holds the
-`fetchedAt` of its last read and, when above 0, `rejectedReads`. The `decisions` map holds the id of
-each open account decision by cause (see Account decisions). A corrupt file reads as empty and does
+`fetchedAt` of its last read and, when above 0, `rejectedReads`. A corrupt file reads as empty and does
 not stop the boot. The settings are in `config.json` under `claudeAccounts`: `autoMove` (default
 false), `thresholdPercent` (default 100, range 50 to 100), `minDwellMinutes` (default 15, range 0 to 240) and `hysteresisPercent` (default 10, range 0 to 50). The config reader clamps a stored value to
 its range. The usage thresholds are in `config.json` under `usageThresholds`: `warningPercent`
@@ -3065,12 +2965,12 @@ rule that applies sets the state:
 - `limited`: a bucket is at or above its limit percent, or a limit signal arrived. The entry also
   holds `limitSource`: `claude` when a limit signal arrived or a full bucket is at 100, else
   `threshold` (`usage-thresholds.ts#limitSourceOf`). A held `limited` state keeps its prior source.
-  `GET /accounts` and `list_accounts` show `limitSource` only for a `limited` state. `limitedUntil` is the
+  `GET /accounts` shows `limitSource` only for a `limited` state. `limitedUntil` is the
   latest reset of the full buckets, so a full 7 day bucket holds the account until the 7 day reset.
   A bucket whose reset passed is not full. A stored `limited` state stays until `limitedUntil` only
   while the reads are not good (rate limited, failed, stale or unavailable). A good read that gives
   another state replaces it (LOCAL-152). A held `limited` state also ends when the snapshot shows a
-  new period (see Stability). `GET /accounts` and the orchestrator `list_accounts` show a
+  new period (see Stability). `GET /accounts` shows a
   stored `limited` state whose `limitedUntil` passed as `unknown` with no `limitedUntil`
   (`account-state.ts#expireLimit`).
 - `unknown`: no good read exists, a 401 or 403 read comes from a logged in folder, or a good read
@@ -3213,8 +3113,7 @@ the loops stay, and Claude's own limit and the `usageLimit` rule act later. Like
 move, it does not read `autoMove`. An error in the move does not stop the failover of the account in
 use, which runs after the move.
 
-**Start on a limited account (LOCAL-228).** The `starting claude` saga step of `start_card` and
-`start_group` asks `account-chain.ts#launchAccountFor` for the launch account. When the chain holds
+**Start on a limited account (LOCAL-228).** The `starting claude` saga step of a start asks `account-chain.ts#launchAccountFor` for the launch account. When the chain holds
 the asked account as `limited` with the source `threshold`, the session starts on the
 `pickHeadroomAccount` target. An account that Claude limits keeps the start as before. With no
 target, or with the controller stopped, it starts on the asked account.
@@ -3244,7 +3143,7 @@ controller checks it at the start of the chain, against the registry `defaultIde
 each identity watch check that reads a logged in home (`account-chain.ts#noteHomeIdentity`). The
 account in use is never shadowed. A failed or logged out home read changes nothing, because the CLI
 reports every failure as logged out. A shadowed account gets
-`shadowed-by-home`, loses its return timer, gets no login decision and is never a return target. A
+`shadowed-by-home`, loses its return timer and is never a return target. A
 registry account that stops matching goes back to `unknown`. The Accounts row shows the badge
 `Same login as Default` and the button `Remove duplicate`. The button removes the account and signs
 out only the config directory of that account.
@@ -3258,23 +3157,12 @@ passed and the refresh token is not known to be expired (`claude-usage.ts`). A `
 sets the count to 0 and keeps the account `unknown`, so the first launch on it renews the token. A
 429 or a network error keeps the count.
 
-**Account decisions.** `account-decisions.ts` raises the account decisions on the default board
-`LOCAL` with the orchestrator id `dispatch-accounts`. No orchestrator wakes for them. Each has the
-kind `other`. The controller raises one decision for each cause and stores its id in
-`chain-state.json` under `decisions` (`needs-login:<id>` and `exhausted`), so a restart or a later
-read raises no second one. A failed raise leaves the id absent, and the next read tries again.
-
-- The login decision asks the user to log in. Its options are `login` and `later`. The question links
-  to `/#/accounts/<id>`, which opens the login dialog of that account. The answer `login` starts the
-  login for that account. The listener `decision-items.ts#onDecisionAnswered`, registered in
-  `account-chain.ts`, runs it. The login flow repairs only registry accounts, so a `needs-login`
-  decision for `default` cannot start a login until the managed default (Unit B).
-- The exhausted decision names the earliest reset, or says "No reset time is known." Its options are
-  `wait` and `add`. The answer starts no login. The decision closes when the exhausted record clears
-  or a move runs.
-- When the cause ends, the server answers its own item with the passive option and a note
-  (`later` for a login decision, `wait` for the exhausted decision). An item that the user already
-  answered stays as answered. Removing an account closes its open login decision.
+**Account notices (LOCAL-256).** The chain raises no decision item. The decision item store was
+removed with the board orchestrator. The Accounts page shows the `needs-login` state with the
+Re-login button and the exhausted banner. The account usage chip in the sidebar
+(`src/web/modules/accounts/components/UsageChip.tsx`) shows an attention count while an account
+needs a login or the chain is exhausted (`accounts-attention.ts#accountsAttentionCount`). A `decisions` map in an older
+`chain-state.json` is ignored.
 
 **Login expiry.** The usage read also reads `claudeAiOauth.refreshTokenExpiresAt` (epoch ms) from
 the same credential text as the token (`claude-usage.ts#readCredential`). The value stays in memory.
@@ -3896,19 +3784,19 @@ freshness guarantee for the point where a start actually gets requested.
 
 **Wire shape.** `GET /api/system/memory` and the named `memory` frame of `GET /api/stream` carry the same `SystemMemory` body: `{ supported: false }` when there is no sample (Linux, or before the first read), else `{ supported: true, sample, stale }`. The frame is sent on connect after the board and tunnel frames, and to every client after each sample. Memory is not a field of the board snapshot: the snapshot is per board and rebuilt on each board change, while the reading is per machine and changes every 15 seconds.
 
-**Admission gate.** `assertMemoryHeadroom(boardKey)` in the governor checks the latest reading against the board's `memoryFloorMb` and `swapCeilingMb` through the pure `admitStart` (`services/domain/memory-admission.ts`) and throws the 409 `{ error: "memory-pressure", reason }`. The reason is `free memory <n> MB is below the <floor> MB floor` or `swap used <n> MB is above the <ceiling> MB ceiling`, the free-memory check first. No reading or a stale reading admits, so a sampler fault never blocks every start. The gate runs on the human group start (`createAndStartGroup`, before the group card exists; `createGroup` itself stays ungated because the orchestrator `create_group` tool creates without starting) and the orchestrator `start_card`, `start_group` and `resume_loop` (inside the cap lock, before the cap check). The orchestrator `resume_session` runs `memoryCheck` itself before `beginResume` and answers 409 `{ error: "memory-low", reason }`. The human card start and every resume through `resumeSession` (the human Resume, a Reconnect on a dead pane and the supervisor's plain resume) do not refuse at once (LOCAL-186): `waitForMemory` in `services/orchestration/memory-wait.ts` checks again every 30 seconds for up to 30 minutes. The start saga waits after its in-flight guard is set and before its first step, with the provisioning step `Waiting for memory…`, so the route answers 202 and a second start answers 409. The resume saga waits with the status reason `Waiting for memory…`. After 30 minutes the start fails at the step `checking memory` and the resume shows `Resume failed: <reason> after 30 minutes of retries`, with the session still lost. The supervisor's `resume` action still checks at once before its shell-prompt relaunch; that refusal sets `needs_input` with `resume_failed` and evidence that carries the reason, and nothing retries it when memory recovers. The orchestrator `start_card`, `start_group` and `resume_card` do not refuse with `memory-pressure` either (LOCAL-192): they answer 202 with `waitingForMemory: <reason>`, the two starts wait in the start saga, `resume_card` waits through `waitForMemory` with the status reason `Waiting for memory…` and after 30 minutes shows `Resume failed: <reason> after 30 minutes of retries`, and a failed `start_group` wait records `start_group_failed` with the reason `start failed at checking memory`.
+**Admission gate.** `assertMemoryHeadroom(boardKey)` in the governor checks the latest reading against the board's `memoryFloorMb` and `swapCeilingMb` through the pure `admitStart` (`services/domain/memory-admission.ts`) and throws the 409 `{ error: "memory-pressure", reason }`. The reason is `free memory <n> MB is below the <floor> MB floor` or `swap used <n> MB is above the <ceiling> MB ceiling`, the free-memory check first. No reading or a stale reading admits, so a sampler fault never blocks every start. The gate runs on the human group start (`createAndStartGroup`, before the group card exists). The human card start and every resume through `resumeSession` (the human Resume, a Reconnect on a dead pane and the supervisor's plain resume) do not refuse at once (LOCAL-186): `waitForMemory` in `services/orchestration/memory-wait.ts` checks again every 30 seconds for up to 30 minutes. The start saga waits after its in-flight guard is set and before its first step, with the provisioning step `Waiting for memory…`, so the route answers 202 and a second start answers 409. The resume saga waits with the status reason `Waiting for memory…`. After 30 minutes the start fails at the step `checking memory` and the resume shows `Resume failed: <reason> after 30 minutes of retries`, with the session still lost. The supervisor's `resume` action still checks at once before its shell-prompt relaunch; that refusal sets `needs_input` with `resume_failed` and evidence that carries the reason, and nothing retries it when memory recovers.
 
-**Release before a memory refusal (LOCAL-211).** When the first memory check fails, `waitForMemory` and the orchestrator `resume_loop` call `releaseForMemory` in `memory-wait.ts` before they queue or refuse. It runs `releaseFinished` in `services/orchestration/floor-release.ts`, which exits Claude in the active session of each finished card on the board, in parallel. A card is finished in Agent done or Done, or when its loop engine is closed, whatever its column (`floorReleasable` in `services/domain/floor-release.ts`). An open engine, a running or stopped ship flow, a paused card, a hidden card, a start in flight, a session already `released` and a pane that is not idle at the Claude prompt keep Claude. A legacy session with no shell under Claude is skipped. Under the card lock the session state becomes `released`, then `/exit` and Enter are typed and the shell prompt must come back in 15 s, or the previous state is restored. While the exit runs, `floorExiting` makes the supervisor hold `released` even though the pane still shows Claude. The tmux session, the pane text, the column and the DONE marker stay, so `start_ship` and Run Claude still work, and `holdsReleased` keeps the supervisor from relaunching Claude. Events are `release_session` with the evidence `memory floor` and a `supervisor_state` row to `released`. When at least one session is released, the check runs every 5 seconds for up to 30 seconds; with none released there is no wait. When memory is still low after that, the 30 minute queue and the `memory-pressure` refusal of `resume_loop` behave as before. Because the release sits in `waitForMemory`, the human card start and the resumes through `resumeSession` also release finished sessions first.
+**Release before a memory refusal (LOCAL-211).** When the first memory check fails, `waitForMemory` calls `releaseForMemory` in `memory-wait.ts` before they queue or refuse. It runs `releaseFinished` in `services/orchestration/floor-release.ts`, which exits Claude in the active session of each finished card on the board, in parallel. A card is finished in Agent done or Done, or when its loop engine is closed, whatever its column (`floorReleasable` in `services/domain/floor-release.ts`). An open engine, a paused card, a start in flight, a session already `released` and a pane that is not idle at the Claude prompt keep Claude. A legacy session with no shell under Claude is skipped. Under the card lock the session state becomes `released`, then `/exit` and Enter are typed and the shell prompt must come back in 15 s, or the previous state is restored. While the exit runs, `floorExiting` makes the supervisor hold `released` even though the pane still shows Claude. The tmux session, the pane text, the column and the DONE marker stay, so Run Claude still works, and `holdsReleased` keeps the supervisor from relaunching Claude. Events are `release_session` with the evidence `memory floor` and a `supervisor_state` row to `released`. When at least one session is released, the check runs every 5 seconds for up to 30 seconds; with none released there is no wait. When memory is still low after that, the 30 minute queue and the `memory-pressure` refusal of `resume_loop` behave as before. Because the release sits in `waitForMemory`, the human card start and the resumes through `resumeSession` also release finished sessions first.
 
-**Pause and unpause.** `services/orchestration/pause-card.ts` stops a loop card in place. `pauseCard` and `unpauseCard` run under the per-card lock (`card-lock.ts#withCardLock`, shared with Run Claude and the account move), so two pauses, two unpauses, or a pause and a relaunch never interleave; a second caller answers 409 `busy`. The lock also answers `busy` for a paused card, so Run Claude, the account move and the orchestrator and user resume-loop paths never type into a stopped pane (resume-loop answers `session-state-refused`, reason `session is paused`), and a stored `needs_input` does not hold against a `paused` detection. `pauseCard` writes the mark first, `paused: { at, by, sessionId, pids, reason, swapMb }` with empty pids (`by` is `memory` or `user`, and only a governor pause writes `swapMb`, the swap reading of that pause), through `markCardPaused`, a compare-and-set that refuses when the card is lost or its active session is not the one pause read. It then sends SIGSTOP to the pane process tree of that session (the pane roots first, then their descendants, with one re-scan for children forked in between), stores the signalled pids with `setPausedPids`, and logs one `supervisor_action` event with `action: "pause"`. When the signal fails or stops nothing, pause continues what it stopped, removes the mark and answers 409 `not-pausable` with reason `process read failed` or `no live session`. A legacy session whose pane root is claude itself has no shell and answers reason `no shell session`, because tmux continues a stopped pane root. Before the mark, pause reads each `check-slot-N` file in the lock folder (`DISPATCH_CHECK_LOCK_DIR`, else `locks` in the Dispatch home). When a pid in the pane process tree holds a slot, pause answers 409 `not-pausable` with reason `pid <n> holds the check slot`, because a stopped holder keeps the slot and all other checks wait behind it. `unpauseCard` continues the stored pids first (this works when `ps` or tmux fails and reaches children reparented to pid 1), then the live tree. The pane shell takes the terminal while claude is stopped, so unpause waits up to 1 s for the shell to own the terminal, types `C-u`, `fg` and Enter to the exact target `=<session>:`, and checks within 1 s that the shell let go, with one retry. If the shell still holds the terminal, the mark stays and unpause answers 409 `unpause-incomplete`. With no live pane, unpause only continues the stored pids and clears the mark, and it logs `action: "resume"`. The tree signal skips any per-pid error and never signals pid 0, pid 1, the server or its parent. Whenever the store clears a mark outside unpause (lost session, reset, Done cleanup, unwind), the emitted event carries `pausedPids`, and one listener, `onPausedPidsReleased`, registered in bootstrap before boot reconcile, continues them. Every session kill sends SIGCONT first, to the live tree and to the stored pids of a card paused in that session, because a stopped process ignores SIGHUP and SIGTERM. A start of a new session on a paused card answers 409 `card-paused`. The supervisor reports a paused card as the `paused` state: a lost session wins over paused, the growth clock resets so the pause time does not count as no progress. Paused loops still count in the concurrency cap. `POST /api/cards/:id/pause` and `POST /api/cards/:id/unpause` answer 200 with the redacted card. A repeat answers 409 `already-paused` or `not-paused`, a card that cannot pause answers 409 `{ error: "not-pausable", reason }` (`not a loop`, `orchestrator session`, `start in progress`, `no live session`, `no shell session`, `process read failed` or `pid <n> holds the check slot`), and an unknown id answers 404.
+**Pause and unpause.** `services/orchestration/pause-card.ts` stops a loop card in place. `pauseCard` and `unpauseCard` run under the per-card lock (`card-lock.ts#withCardLock`, shared with Run Claude and the account move), so two pauses, two unpauses, or a pause and a relaunch never interleave; a second caller answers 409 `busy`. The lock also answers `busy` for a paused card, so Run Claude and the account move never type into a stopped pane, and a stored `needs_input` does not hold against a `paused` detection. `pauseCard` writes the mark first, `paused: { at, by, sessionId, pids, reason, swapMb }` with empty pids (`by` is `memory` or `user`, and only a governor pause writes `swapMb`, the swap reading of that pause), through `markCardPaused`, a compare-and-set that refuses when the card is lost or its active session is not the one pause read. It then sends SIGSTOP to the pane process tree of that session (the pane roots first, then their descendants, with one re-scan for children forked in between), stores the signalled pids with `setPausedPids`, and logs one `supervisor_action` event with `action: "pause"`. When the signal fails or stops nothing, pause continues what it stopped, removes the mark and answers 409 `not-pausable` with reason `process read failed` or `no live session`. A legacy session whose pane root is claude itself has no shell and answers reason `no shell session`, because tmux continues a stopped pane root. Before the mark, pause reads each `check-slot-N` file in the lock folder (`DISPATCH_CHECK_LOCK_DIR`, else `locks` in the Dispatch home). When a pid in the pane process tree holds a slot, pause answers 409 `not-pausable` with reason `pid <n> holds the check slot`, because a stopped holder keeps the slot and all other checks wait behind it. `unpauseCard` continues the stored pids first (this works when `ps` or tmux fails and reaches children reparented to pid 1), then the live tree. The pane shell takes the terminal while claude is stopped, so unpause waits up to 1 s for the shell to own the terminal, types `C-u`, `fg` and Enter to the exact target `=<session>:`, and checks within 1 s that the shell let go, with one retry. If the shell still holds the terminal, the mark stays and unpause answers 409 `unpause-incomplete`. With no live pane, unpause only continues the stored pids and clears the mark, and it logs `action: "resume"`. The tree signal skips any per-pid error and never signals pid 0, pid 1, the server or its parent. Whenever the store clears a mark outside unpause (lost session, reset, Done cleanup, unwind), the emitted event carries `pausedPids`, and one listener, `onPausedPidsReleased`, registered in bootstrap before boot reconcile, continues them. Every session kill sends SIGCONT first, to the live tree and to the stored pids of a card paused in that session, because a stopped process ignores SIGHUP and SIGTERM. A start of a new session on a paused card answers 409 `card-paused`. The supervisor reports a paused card as the `paused` state: a lost session wins over paused, the growth clock resets so the pause time does not count as no progress. Paused loops still count in the concurrency cap. `POST /api/cards/:id/pause` and `POST /api/cards/:id/unpause` answer 200 with the redacted card. A repeat answers 409 `already-paused` or `not-paused`, a card that cannot pause answers 409 `{ error: "not-pausable", reason }` (`not a loop`, `start in progress`, `no live session`, `no shell session`, `process read failed` or `pid <n> holds the check slot`), and an unknown id answers 404.
 
 **Automatic pause and resume.** After each recorded sample, `memoryPauseStep` in the governor builds the candidates from `activeSession` and `pauseRefusal` in `pause-card.ts`: a loop card with a live active session that is memory-paused in any column, or is unpaused, outside Agent done and Done, and passes the pausable rule. A user-paused loop is not a candidate. The step takes the lowest `swapCeilingMb` among the boards of those candidates and passes the reading to the pure `decideMemoryPause` (`services/domain/memory-pause.ts`). When swap used is above that ceiling, it pauses the newest unpaused loop by session start, with the reason `swap used <n> MB is above the <ceiling> MB ceiling`. A pause needs swap to have grown 256 MB past the swap of the last pause in the same run, because SIGSTOP frees no memory and the next reading would otherwise pause every loop in turn. The resume floor is the ceiling minus 1024 MB, and never below half the ceiling. The run ends only when swap falls below the floor; a reading from the floor up to the ceiling keeps the run and resets the low count. Resume needs two readings in a row below the floor; it then continues the memory-paused loop with the oldest session start, with the reason `swap used <n> MB is below <floor> MB`. A loop paused by the user is never resumed by this rule. A refused pause or resume (for example 409 `busy`) does not advance the run, so the next sample tries again, and the governor logs the same refusal once. A 409 `not-pausable` on a pause or `unpause-incomplete` on a resume also puts that card on a 5 minute cooldown: the decision skips it as the pause or resume target, and it still counts for the ceiling. A successful action on the card clears its cooldown. A failed read keeps the previous sample and the run until that sample is stale. A stale reading, no reading at all and Linux fail open: nothing is paused or resumed and the run resets. The run is kept in memory, but each governor mark is in the board store (LOCAL-121). The first fresh reading after a server start rebuilds the run from the candidates that have a `by: memory` mark, through the pure `decideAfterRestart`. If swap is at or under the ceiling, it resumes the governor-paused loop with the oldest session start at once, with the reason `swap used <n> MB is not above the <ceiling> MB ceiling after a restart`. If swap is over the ceiling, the run continues from the highest `swapMb` of those marks (the current reading for a mark without `swapMb`), so a new pause needs 256 MB of growth past that reading. The rebuild runs one time per start, and later readings use the rules above. A user-paused loop is not a candidate, so the rebuild never touches it. The environment variable `DISPATCH_MEMORY_SAMPLE_FILE` is a test seam: when set, `readMemory` reads one sample from that JSON file instead of running `vm_stat`, so a scenario on any platform can drive swap. The reader logs `[memory] sampling from file <path>` once, accepts only a regular file of at most 4096 bytes, and checks the five fields with zod as finite numbers that are not negative.
 
-**Input after a resume (LOCAL-139).** A SIGSTOP of the pane tree and the `fg` of unpause leave the pane tty in the cooked mode of the shell, so Enter reaches claude as a line feed (a new line in the input box, not a submit) and focus and status replies show as text. The pty shim (`bootstrap/pty-shim-setup.ts`) handles SIGCONT: when it owns the foreground of the pane tty, it sets raw mode again (without flushing typed input) and changes the inner pty size by one row and back after 100 ms, then re-syncs the size from the outer terminal, so claude redraws (Node emits `resize` only on a real size change). In the background it does nothing, because `tcsetattr` there stops the shim with SIGTTOU. A pane started before this shim runs the old script until claude relaunches. As a safety net, each successful governor resume emits `resumed` on `memoryEmitter`, and the server subscribes `probeResume` (`services/orchestration/resume-probe.ts`) to it at boot, without waiting for it. The probe runs only for an In Progress card whose session is not in `needs_input` or `permission_prompt`, and it stops when the card is paused again, starts again, or changes its active session, or when the tmux session ends. It waits while the pane is busy or a capture fails (one capture every 5 s, 30 min at most). A pane with an open dialog is skipped (`resume_probe` result `skipped`), because a relaunch would close the dialog. Otherwise it claims the supervisor watcher of the session and the card lock (a held one means a retry after 5 s, 3 attempts, then `resume_probe` `skipped` with reason `supervisor busy`), then types the line `Dispatch resume check: the session continued after a memory pause. ...` through `sendLine`, the reason-returning form of `sendConfirmed`, with a 30 s ready wait and two 30 s confirm windows (60 s in all for the line to reach the transcript). A confirmed line logs `resume_probe` with `result: "confirmed"`. On `not ready` or `not in transcript` it captures the pane again: a busy pane means a turn began, so it logs `unconfirmed` with reason `turn began`, never types the line again and kills nothing. It relaunches only when `paneTtyCooked` reads true, because a healthy REPL always has a raw tty, and the session carries `DISPATCH_SHELL_SESSION`, because a pane rooted at claude always reads as at its prompt. Then it logs a `supervisor_action` with `action: "relaunch"`, `level: "WARN"`, sends SIGHUP to the foreground process group of the pane (never the shell group, never an unsafe pid), waits 10 s for the shell prompt, then sends SIGKILL only if the same group still owns the terminal, waits 5 s more, and runs the supervisor `resume` action, which relaunches `claude --resume <recorded id>` through `runClaude` and types the resume continue line. The probe checks the card again after the job ends. If the shell does not come back, the card goes to Needs Input with `resume_failed`. Other unconfirmed reasons, and a tty that is not cooked, only log the result. User and orchestrator unpause get the shim fix but no probe.
+**Input after a resume (LOCAL-139).** A SIGSTOP of the pane tree and the `fg` of unpause leave the pane tty in the cooked mode of the shell, so Enter reaches claude as a line feed (a new line in the input box, not a submit) and focus and status replies show as text. The pty shim (`bootstrap/pty-shim-setup.ts`) handles SIGCONT: when it owns the foreground of the pane tty, it sets raw mode again (without flushing typed input) and changes the inner pty size by one row and back after 100 ms, then re-syncs the size from the outer terminal, so claude redraws (Node emits `resize` only on a real size change). In the background it does nothing, because `tcsetattr` there stops the shim with SIGTTOU. A pane started before this shim runs the old script until claude relaunches. As a safety net, each successful governor resume emits `resumed` on `memoryEmitter`, and the server subscribes `probeResume` (`services/orchestration/resume-probe.ts`) to it at boot, without waiting for it. The probe runs only for an In Progress card whose session is not in `needs_input` or `permission_prompt`, and it stops when the card is paused again, starts again, or changes its active session, or when the tmux session ends. It waits while the pane is busy or a capture fails (one capture every 5 s, 30 min at most). A pane with an open dialog is skipped (`resume_probe` result `skipped`), because a relaunch would close the dialog. Otherwise it claims the supervisor watcher of the session and the card lock (a held one means a retry after 5 s, 3 attempts, then `resume_probe` `skipped` with reason `supervisor busy`), then types the line `Dispatch resume check: the session continued after a memory pause. ...` through `sendLine`, the reason-returning form of `sendConfirmed`, with a 30 s ready wait and two 30 s confirm windows (60 s in all for the line to reach the transcript). A confirmed line logs `resume_probe` with `result: "confirmed"`. On `not ready` or `not in transcript` it captures the pane again: a busy pane means a turn began, so it logs `unconfirmed` with reason `turn began`, never types the line again and kills nothing. It relaunches only when `paneTtyCooked` reads true, because a healthy REPL always has a raw tty, and the session carries `DISPATCH_SHELL_SESSION`, because a pane rooted at claude always reads as at its prompt. Then it logs a `supervisor_action` with `action: "relaunch"`, `level: "WARN"`, sends SIGHUP to the foreground process group of the pane (never the shell group, never an unsafe pid), waits 10 s for the shell prompt, then sends SIGKILL only if the same group still owns the terminal, waits 5 s more, and runs the supervisor `resume` action, which relaunches `claude --resume <recorded id>` through `runClaude` and types the resume continue line. The probe checks the card again after the job ends. If the shell does not come back, the card goes to Needs Input with `resume_failed`. Other unconfirmed reasons, and a tty that is not cooked, only log the result. User unpause gets the shim fix but no probe.
 
-**Pause below the pane job (LOCAL-180).** `pauseCard` stops only the processes two levels or more below the pane root, through `stopBelowJob` (`adapters/process-tree.ts`). The pane shell and its job (the pty shim, or claude in a pane without the shim) keep running. The shell then never sees a stopped job and never takes the terminal, so the pane tty stays raw. Unpause types no `fg`, and keys typed during the pause reach claude after the resume. Under the shim, the pause stops claude and its tool processes. In a pane without the shim, it stops only the tool processes of claude. The mark stores only the stopped pids. A whole-tree mark has the pane shell as its first pid: an older Dispatch wrote it. Only for a whole-tree mark does unpause check the terminal and type `fg`. A successful `unpauseCard` of a whole-tree mark emits `resumed` on `pauseEmitter` (`services/orchestration/pause-card.ts`), and at boot the server subscribes `probeResume` to that event. So the user unpause, the orchestrator `resume_card` tool and the memory governor resume all run the resume probe for a whole-tree mark. A pause below the job cannot leave the tty cooked, so its resume runs no probe: the probe line would clear a draft that the user typed during the pause. The probe line reads `Dispatch resume check: the session continued after a pause. ...` (`RESUME_PROBE_LINE`). Separately, `moveToNeedsInput` (`supervisor-record.ts`) keeps a card in Agent done when its last marker is a DONE key and its loop progress reads `complete`, also while the engine file is open. The session state still records `needs_input`, but the column and the DONE marker stay, so `start_ship` does not answer `card-not-done` for a finished loop on a frozen pane. This paragraph replaces these statements above: the whole-tree SIGSTOP and the `fg` steps of "Pause and unpause" (now only for a whole-tree mark), and the `memoryEmitter` subscription and the last sentence of "Input after a resume". The shim still gets SIGCONT when unpause continues the tree, but a pause below the job does not need its raw-mode repair.
+**Pause below the pane job (LOCAL-180).** `pauseCard` stops only the processes two levels or more below the pane root, through `stopBelowJob` (`adapters/process-tree.ts`). The pane shell and its job (the pty shim, or claude in a pane without the shim) keep running. The shell then never sees a stopped job and never takes the terminal, so the pane tty stays raw. Unpause types no `fg`, and keys typed during the pause reach claude after the resume. Under the shim, the pause stops claude and its tool processes. In a pane without the shim, it stops only the tool processes of claude. The mark stores only the stopped pids. A whole-tree mark has the pane shell as its first pid: an older Dispatch wrote it. Only for a whole-tree mark does unpause check the terminal and type `fg`. A successful `unpauseCard` of a whole-tree mark emits `resumed` on `pauseEmitter` (`services/orchestration/pause-card.ts`), and at boot the server subscribes `probeResume` to that event. So the user unpause and the memory governor resume both run the resume probe for a whole-tree mark. A pause below the job cannot leave the tty cooked, so its resume runs no probe: the probe line would clear a draft that the user typed during the pause. The probe line reads `Dispatch resume check: the session continued after a pause. ...` (`RESUME_PROBE_LINE`). Separately, `moveToNeedsInput` (`supervisor-record.ts`) keeps a card in Agent done when its last marker is a DONE key and its loop progress reads `complete`, also while the engine file is open. The session state still records `needs_input`, but the column and the DONE marker stay for a finished loop on a frozen pane. This paragraph replaces these statements above: the whole-tree SIGSTOP and the `fg` steps of "Pause and unpause" (now only for a whole-tree mark), and the `memoryEmitter` subscription and the last sentence of "Input after a resume". The shim still gets SIGCONT when unpause continues the tree, but a pause below the job does not need its raw-mode repair.
 
-**Known limit.** The gate reads one 15 second sample and does not count the starts it admits, so a burst of starts between two samples can all pass; the concurrency cap still bounds the burst. The supervisor's held-group start skips the group for that pass, with no event. Run Claude on a hand-opened session and the user's resume of a loop at `needs_input` are not gated.
+**Known limit.** The gate reads one 15 second sample and does not count the starts it admits, so a burst of starts between two samples can all pass; the concurrency cap still bounds the burst. Run Claude on a hand-opened session and the user's resume of a loop at `needs_input` are not gated.
 
 ### Startup Preflight
 
@@ -3950,7 +3838,7 @@ install would otherwise re-read as "still missing". The storage line reuses the 
 `board.db`.
 
 `resolveBinaryPath` — in `adapters/resolve-binary.ts` — stays PATH-only (via `which`) and resolves the
-absolute `claude` path the orchestrator passes to tmux, immunizing the session against tmux-server
+absolute `claude` path the start saga passes to tmux, immunizing the session against tmux-server
 env/PATH drift; it never rejects. Its sibling `resolveWithPrefixes` unions the known install prefixes
 and is used ONLY by the post-install re-probe. The formerly built-but-unwired degraded-serving surface
 (`StartupErrorScreen`) has since been DELETED; its disposition is recorded under
@@ -4250,16 +4138,16 @@ since LOCAL-99) goes to `store.startClaudeSession` instead and sets the start th
 "session_id mismatch" log any more: a differing id is a new node, not an error. Nodes are never
 deleted; a conversation Claude refuses on `--resume` is stamped `missingAt` and skipped.
 
-**Messages from other sessions (LOCAL-98).** The boot writes seven settings files through
+**Messages from other sessions (LOCAL-98).** The boot writes four settings files through
 `services/infra/hook-settings.ts`: `hook-settings-accept.json`, `hook-settings-hold.json` and
-`hook-settings-refuse.json` for loops, the same three with the `-orchestrator` suffix, plus
-`hook-settings.json` with `Config.crossSessionInbound` (default `accept`). The three files of one
-kind differ only in `crossSessionInbound`. `buildLaunch` in `steps.ts` is the one launch chokepoint:
+`hook-settings-refuse.json` for loops, plus
+`hook-settings.json` with `Config.crossSessionInbound` (default `accept`). The three loop files
+differ only in `crossSessionInbound`. `buildLaunch` in `steps.ts` is the one launch chokepoint:
 it calls the pure `resolveCrossSessionInbound`
 (`services/domain/cross-session-inbound.ts`) and passes the file of the result to `--settings`. The
-start intent value wins. A guarded launch (an orchestrator card, or a start intent playbook whose
+start intent value wins. A guarded launch (a start intent playbook whose
 name starts with "Roadmap Loop") then takes the board policy value, or `refuse`. Every other launch
-takes the config value. `PUT /api/config/cross-session-inbound` writes `config.json` and the seven
+takes the config value. `PUT /api/config/cross-session-inbound` writes `config.json` and the four
 files. The next launch reads the new config value from memory, so no restart is needed. The file
 rewrite keeps `hook-settings.json` in step with the config. A running session keeps its file.
 
@@ -4875,17 +4763,9 @@ is a behavior change, not a refactor.
    `redactCard` copies them from the active session, and `board.json` never stores them on the card.
    A `Session` record also stores the supervisor fields `state`, `stateReason`, `stateSince` and
    `transcriptPath` (LOCAL-89, see [Session Supervisor](#session-supervisor)); `redactCard`
-   copies them from the active session onto the wire card. A group card stores `dependsOn` and
-   `startQueued`.
-   `Board.orchestrators` (an `OrchestratorRecord[]`, LOCAL-91, see
-   [Orchestrator Session](#orchestrator-session)) holds `id`, `name`, `role` (`main` or `extra`),
-   `kind` (`board` for the main and `feature` for an extra; a record without `kind` has the kind of its role),
-   `scope` (`groupIds` and `ticketIds`), `policyOverride`, `cardId`, `state` (`stopped`, `starting`,
-   `running` or `stopping`), `createdAt` and the state fields `stateMarkdown`, `stateUpdatedAt` and
-   `handoffReady`. A group card that an orchestrator creates stores `ownerOrchestrator` as provenance only (the
-   scopes decide the owner), and the hidden card of an orchestrator session has `source: "orchestrator"`
-   and the id of its orchestrator in `ownerOrchestrator`.
-   A `DecisionItem` of kind `ticket_proposal` stores `proposal` (`tickets` and `usedIndexes`).
+   copies them from the active session onto the wire card. `Board` has no `orchestrators` field, and
+   a card has no `createdByOrchestrator`, `ownerOrchestrator`, `shipFlow`, `startQueued` or
+   `dependsOn` (LOCAL-256). The store load deletes these legacy card fields.
 2. **SSE frame format.** `data: ${JSON.stringify(BoardSnapshot)}\n\n`; named heartbeat
    `event: ping\ndata: 1\n\n`; headers incl. `X-Accel-Buffering: no`; **server `KEEPALIVE_MS` (15s)
    must stay in lockstep with client `HEARTBEAT_MS`** (watchdog trips at 3×). No compression on
@@ -4910,48 +4790,13 @@ is a behavior change, not a refactor.
    real membership directly, independent of windowing` below for the full envelope contract. Each
    collection route takes the optional `board` query parameter, and the board routes live under
    `/api/boards` (see Board API).
-   `POST /api/loops/report` (LOCAL-88) answers `202`, `401` for a missing or unknown
-   `x-dispatch-token`, and `400` for a token of a card that is not a group or for a body outside
-   the schema.
    `PUT /api/boards/:key/policy` (LOCAL-89) answers `200` with `{ board }`, `400` for an invalid
    board key or a body outside the strict policy schema (an unknown field, `usageLimit` other than
    `wait` or `stop`, a value out of range, `handoffHardPercent` below `handoffPercent`) and `404`
    for an unknown board.
-   The orchestrator routes (LOCAL-90, see
-   [Orchestrator Control Surface](#orchestrator-control-surface)) all sit under `/api/orchestrator/`
-   and answer `401` for a missing or bad token, `403` for a card of another board or a policy
-   refusal (`policy-refused`, `done-not-own-card`), `400`, `404` or `409` for a refusal, and `502`
-   when Linear refuses an `add_comment`. Their success codes: `200` for `GET /cards`, `GET /cards/:id`,
-   `GET /sessions`, `GET /groups/:id/progress`, `GET /sessions/:cardId/pane`, `GET /events`,
-   `GET /policy`, `PATCH /tickets/:id`, `POST /tickets/:id/move`, `POST /sessions/:cardId/input`,
-   `POST /sessions/:cardId/resume`, `POST /sessions/:cardId/stop`,
-   `POST /groups/:cardId/approve-roadmap`, `POST /events/wait` and `GET /groups/:cardId/ship`;
-   `201` for `POST /tickets`, `POST /tickets/:id/comments`, `POST /base-branches`,
-   `POST /groups` and `POST /decisions`; `202` for `POST /groups/:id/start`,
-   `POST /sessions/:cardId/handoff` and `POST /groups/:cardId/ship`.
-   `GET /state` and `PUT /state` (`read_state` and `write_state`) answer `200`; `PUT /state` answers
-   `400` `state-too-large` for a markdown text of more than 65536 bytes, and both answer `404`
-   `unknown-orchestrator` for a token with no record. `POST /tickets` takes `{ proposalItemId, index }`
-   only and answers `201`; the refusals are in the Tool reference.
-   The user routes of the orchestrator record (LOCAL-91) sit under `/api/boards/:key/`:
-   `GET /orchestrators` answers `200` with `{ orchestrators }`, and each entry holds its `session`
-   view and no `stateMarkdown`; `POST /orchestrators` answers `201` with `{ orchestrator }`;
-   `PATCH /orchestrators/:id` answers `200`; `DELETE /orchestrators/:id` answers `204`;
-   `POST /orchestrators/:id/start`, `/stop` and `/resume` answer `202` with the transitional record;
-   `POST /intake` answers `202` with `{ eventId }`. A refusal is `400` (a body outside the strict
-   schema, `wider-override`, `kind-mismatch`, `ticket-owned`), `404` `unknown-orchestrator` or
-   `unknown-board`, or `409` (`main-exists`, `duplicate-id`, `group-owned`, `orchestrator-running`,
-   `orchestrator-not-running`, `orchestrator-not-resumable`, `orchestrator-session-live`,
-   `no-main-orchestrator`); a start or resume with `supervisor: off` is refused as a policy refusal, and
-   an unexpected start or resume failure answers `500` `orchestrator-start-failed` or
-   `orchestrator-resume-failed`.
-   `POST /api/sessions/:cardId/input` and `POST /api/sessions/:cardId/resume-loop` answer `200` with
+   `POST /api/sessions/:cardId/input` answers `200` with
    `{ result }` (`confirmed` or `unconfirmed`), `400` `invalid-text`, `404` `unknown-card`, or `409`
-   (`session-state-refused`, `no-live-session`, `session-busy`, `not-resumable`).
-   `GET /api/decisions` answers `200` with `{ items }`, and the optional `?state=` is `open` or
-   `answered`. `POST /api/decisions/:id/answer` takes `{ optionId, note? }` and answers `200` with
-   `{ item }`, `400` for an unknown option or a bad body, `404` for an unknown item and `409`
-   `already-answered`.
+   (`session-state-refused`, `no-live-session`, `session-busy`).
    `GET /api/events` takes `?since=<event id>` (digits only). With it the route answers the rows
    after that id, oldest first, in the same `{ events }` envelope, and a value that is not a
    safe integer answers `400`.
@@ -5409,7 +5254,7 @@ question; none of them read prose for truth.
   Waiters take a slot in queue order (LOCAL-210). Each waiting gate writes the entry
   `check-queue/<pid>.json` in the lock directory, with `pid`, `class`, `card` and `arrivedAt`, and
   writes it again on each poll. The class is `ship` when `DISPATCH_CHECK_CLASS=ship`, else `loop`;
-  the ship flow check sets it. The card is `DISPATCH_CARD_ID`, or null. The order is ship before
+  a caller sets it in the environment. The card is `DISPATCH_CARD_ID`, or null. The order is ship before
   loop, then arrival time, then pid. A gate takes a slot only when the open slots are more than the
   live waiters ahead of it. A gate removes the entry of a dead pid, and an entry of a waiter that
   holds no slot and is older than 15 seconds, so a stopped waiter, a zombie or a reused pid does not
@@ -5457,11 +5302,11 @@ question; none of them read prose for truth.
   does not. Another leg is `checkAttentionSingleSource`, reported as
   `ATTENTION SINGLE SOURCE (NEW-22)`: it fences the attention PREDICATE, not the helper's name.
   Two halves: no `src/web` file outside `src/shared/card-attention.ts` may export a rival
-  `needsAttention`/`attentionTitle`, and none may OR two or more of
+  `needsAttention`, and none may OR two or more of
   `startError`/`sessionLost`/`cleanupBlocked` together into its own attention claim (a parse, so
   the claim is found wherever it is written and whatever it is called). Consumers that IMPORT the
   single source are unrestricted. It fails, rather than passing vacuously, if `src/shared/card-attention.ts`
-  no longer declares both `needsAttention` and `attentionTitle`. The predecessor censused files
+  no longer declares `needsAttention`. The predecessor censused files
   whose text merely CONTAINED those identifiers against a closed four-file list, which inverted
   both directions: an independent computation does not reference the helper, so it was invisible,
   while a correct new consumer turned the build red — the same wrong-subject shape as `NEW-21`
@@ -5736,29 +5581,17 @@ Run `node scripts/scenario-names.mjs` after you add or rename a scenario file, b
 
 [//]: # "scenario-list:start"
 
-- tests/e2e/scenario-LOCAL-93-orchestrated.e2e.ts (LOCAL-93)
 - tests/e2e/scenario-LOCAL-93-parity.e2e.ts (LOCAL-93)
 - tests/e2e/scenario-LOCAL-93-upgrade.e2e.ts (LOCAL-93)
-- tests/e2e/scenario-LOCAL-95-no-loop-ship.e2e.ts (LOCAL-95)
-- tests/e2e/scenario-LOCAL-95-wake.e2e.ts (LOCAL-95)
 - tests/e2e/scenario-LOCAL-99-resume-latest.e2e.ts (LOCAL-99)
-- tests/e2e/scenario-LOCAL-103-intake-judgment.e2e.ts (LOCAL-103)
-- tests/e2e/scenario-LOCAL-104-centre.e2e.ts (LOCAL-104)
-- tests/e2e/scenario-LOCAL-109-ship-order.e2e.ts (LOCAL-109)
 - tests/e2e/scenario-LOCAL-110-memory-pause.e2e.ts (LOCAL-110)
-- tests/e2e/scenario-LOCAL-136-user-started-ship.e2e.ts (LOCAL-136)
-- tests/e2e/scenario-LOCAL-150-feature-scope.e2e.ts (LOCAL-150)
-- tests/e2e/scenario-LOCAL-151-engine-close.e2e.ts (LOCAL-151)
 - tests/e2e/scenario-LOCAL-152-limit-account-move.e2e.ts (LOCAL-152)
-- tests/e2e/scenario-LOCAL-153-unit-branch-ship.e2e.ts (LOCAL-153)
 - tests/e2e/scenario-LOCAL-159-account-login-decision.e2e.ts (LOCAL-159)
 - tests/e2e/scenario-LOCAL-159-managed-default.e2e.ts (LOCAL-159)
 - tests/e2e/scenario-LOCAL-163-missing-workspace.e2e.ts (LOCAL-163)
 - tests/e2e/scenario-LOCAL-166-live-missing-workspace.e2e.ts (LOCAL-166)
 - tests/e2e/scenario-LOCAL-168-pushover-attention.e2e.ts (LOCAL-168)
 - tests/e2e/scenario-LOCAL-170-frozen-relaunch.e2e.ts (LOCAL-170)
-- tests/e2e/scenario-LOCAL-171-ship-retry.e2e.ts (LOCAL-171)
-- tests/e2e/scenario-LOCAL-172-promise-close.e2e.ts (LOCAL-172)
 - tests/e2e/scenario-LOCAL-180-pause-resume-echo.e2e.ts (LOCAL-180)
 - tests/e2e/scenario-LOCAL-197-live-isolation.e2e.ts (LOCAL-197)
 - tests/e2e/scenario-LOCAL-201-session-release.e2e.ts (LOCAL-201)
@@ -5766,31 +5599,11 @@ Run `node scripts/scenario-names.mjs` after you add or rename a scenario file, b
 
 [//]: # "scenario-list:end"
 
-The scenario in tests/e2e/scenario-LOCAL-95-no-loop-ship.e2e.ts proves that a group with no loop files ships through `start_ship` to the bare origin of its sandbox, with the fake `claude` as orchestrator and as group session and with the fake `gh`.
-
-The scenario in tests/e2e/scenario-LOCAL-95-wake.e2e.ts proves that the server wakes the orchestrator. The board has one group of two tickets, and the fake orchestrator replays its tool calls under busy status rows and waits under idle rows. The test answers the orchestrator decision item through `POST /api/decisions/:id/answer` and checks that the `Dispatch wake: decision` line reaches the fake in 30 s or less. It then makes the group commit, print the done marker and report Stop, and checks that an Agent done wake line follows at least 20 s after the first, after which the orchestrator calls `start_ship` and the PR merges into the bare origin. The test also checks that every wake line has one confirmed `orchestrator_wake` row and that no wake line or row falls inside a busy status window of the fake. The scenario types no key into any pane, and a static check of its own files enforces that.
-
-The scenario in tests/e2e/scenario-LOCAL-103-intake-judgment.e2e.ts proves that the orchestrator judges an intake and starts three loops inside a cap of 2. The board has four tickets (a quick fix, a single feature and two related tickets), the policy **Ask me for each roadmap** and a cap of 2. The fake orchestrator reads the rule book and the playbooks, raises one plan decision item and waits for it. The test answers the plan through `POST /api/decisions/:id/answer`. The orchestrator then calls `start_card` for the quick fix with "Write code directly" and for the single feature with "PRD + Ralph Loop", and creates a group of the two related tickets with "Roadmap Loop". The test checks that the accepted `start_card` and `start_group` rows are in that order, that each card and the group carry their playbook, and that the first `start_group` answers 403 `policy-refused` and starts no session. The test then makes the quick fix card reach Agent done with a Stop hook, which frees a slot, and checks that the second `start_group` starts the group. A watcher checks that no more than 2 cards or groups hold a slot at any time. The scenario types no key into any pane, and a static check of its own files enforces that.
-
-The scenario in tests/e2e/scenario-LOCAL-109-ship-order.e2e.ts proves the ship order and the release version. The board has a cap of 3, the ship rights **merge** and a sample repository with `package.json` version `1.2.3`. The test calls the orchestrator routes with a minted token and starts a quick fix with "Write code directly", a single feature with "PRD + Ralph Loop" and a group of two tickets, and checks that `start_ship` of the running feature answers 409 `card-not-done`. Each session commits on its branch and sends the done Stop hook, and the feature card carries seeded loop files with every phase passed and a closed engine. The test checks one `agent_done` `group_state` event and one wake line for the feature, and that `get_card_progress` and the card read show its phases. It then ships the quick fix, the feature and the group one at a time and checks that the fake `gh` log creates and merges their PRs in that order and that the bare origin `main` holds the three files. `release_prep` with bump `minor` creates `Release v1.3.0` in To Do, and a second call answers 409 `release-exists`. A watcher checks that no more than 3 cards or groups hold a slot at any time.
-
-The scenario in tests/e2e/scenario-LOCAL-110-memory-pause.e2e.ts proves that the memory governor pauses and resumes loops end to end. The sandbox sets `DISPATCH_MEMORY_SAMPLE_FILE` through the `memorySampleFile` option of `startSandbox`, so the test drives swap by rewriting a JSON sample file that the server reads every 15 s. The board has three loops started through `start_card` 2 s apart, a swap ceiling of 8192 MB and the supervisor off. The test sets swap to 9000 MB and checks that only the newest loop gets a `by: "memory"` mark, that one `pause` row carries the reason, and that a child process of its pane is in state T. A rise to 9100 MB, which is under 256 MB of growth, must pause nothing more. The test then pauses the second loop as the user and sets swap to 6000 MB, and checks that the first memory-paused loop resumes with one `resume` row, that none of its processes stay stopped, and that the user-paused loop stays paused through three more readings. The test then sets swap to 9000 MB, checks that the newest loop gets a `by: "memory"` mark again with `swapMb` 9000, and sets swap to 9100 MB. It stops the server and starts a new server on the same data folder, and the tmux sessions continue. Through two readings after the restart, the memory-paused loop stays paused, the user-paused loop stays paused and the oldest loop gets no pause. The test then sets swap to 8000 MB, which is under the ceiling and over the resume floor, and restarts the server again. In 20 s the memory-paused loop must resume with the reason `swap used 8000 MB is not above the 8192 MB ceiling after a restart`, none of its processes stay stopped, and the user-paused loop stays paused. The scenario types no key into any pane.
-
-The scenario in tests/e2e/scenario-LOCAL-153-unit-branch-ship.e2e.ts proves that a finished Roadmap loop group whose two unit branches use the `feat/` prefix, recorded only in the roadmap Status lines with no progress table, ships through `start_ship`: a branch name with a space answers 400 `invalid-branch-name` with no flow, and the two unit branches reach `gh pr create` in stack order and the flow ends `done`.
-
-The scenario in tests/e2e/scenario-LOCAL-151-engine-close.e2e.ts proves that the supervisor closes the engine file of a finished PRD loop with no human Restart. The board has the supervisor on and the ship rights **merge**, and the test starts one "PRD + Ralph Loop" card. The session commits on its branch, and the test seeds a PRD, a state file with `gate=pass` for every phase and an engine file that stays open. The test checks that `get_card_progress` shows `completion: "complete"` with an open engine and that `start_ship` answers 409 `engine-not-closed`. The test then writes a session transcript whose last assistant message ends with the `RALPH COMPLETE` promise and the `DISPATCH_STATUS: DONE` line, and posts the Stop hook with that message and path while the pane shows no promise line. In 60 s the board holds one `close_loop` row with the result `closed`, the engine shows `closed`, `loopProgress.readAt` is not before the Stop hook, and the card has no `resume` row and no `continue` row with the duty `restart`. `start_ship` then answers 202, the fake `gh` log creates and merges one PR, and the bare origin `main` holds the work file. The test does not rename the engine file, and it types no key into any pane.
-
-The scenario in tests/e2e/scenario-LOCAL-136-user-started-ship.e2e.ts proves that a single ticket card that the user started from the board start dialog ships through `start_ship`: the board has the ship rights **merge**, and the test starts ticket card A with `POST /api/cards/:id/start`, the route of the start dialog, not with the orchestrator tool `start_card`. The card read has a session branch and no `launch`. The session commits a work file on that branch, and the Stop hook moves the card to Agent done. `start_ship` with the session branch as the one branch answers 202, the flow ends `done`, the fake `gh` log creates and merges one PR, and the bare origin `main` holds the work file. A second ticket card B that nobody started has no `launch` and no session branch, so `start_ship` answers 400 `not-group-card` and the card has no ship flow. The test types no key into any pane.
-
-The scenario in tests/e2e/scenario-LOCAL-150-feature-scope.e2e.ts proves that a feature orchestrator with an empty scope sees and starts only the ticket that the user assigns to it: the board has a main orchestrator (kind **board**) and an extra orchestrator `feat` (kind **feature**) with no scope, and the test mints both tokens with `POST /api/boards/:key/orchestrators/:id/token` without a start of either orchestrator. One user ticket is in To Do. `list_cards` for `feat` answers `total` 0, and `list_cards` for the main includes the ticket. `start_card` from `feat` on the ticket answers 403 `out-of-scope`, and the card has no `launch` and no session. The user then assigns the ticket to `feat` with `PUT /api/boards/:key/cards/:cardId/orchestrator`, which answers 200 with `changed` true and adds exactly one `intake_submitted` event for `feat` and the ticket. After the assignment, `list_cards` for `feat` answers `total` 1, `start_card` from `feat` answers 202 with the Write code directly playbook, and the card carries `launch.playbook`. `start_card` from the main on the same card then answers 403 `other-owner`. All sandbox folders are under the sandbox root and not under `~/.dispatch`. The test types no key into any pane.
+The scenario in tests/e2e/scenario-LOCAL-110-memory-pause.e2e.ts proves that the memory governor pauses and resumes loops end to end. The sandbox sets `DISPATCH_MEMORY_SAMPLE_FILE` through the `memorySampleFile` option of `startSandbox`, so the test drives swap by rewriting a JSON sample file that the server reads every 15 s. The board has three loops, each a user group of two tickets started through `POST /api/cards/group` 2 s apart, a swap ceiling of 8192 MB and the supervisor off. The test sets swap to 9000 MB and checks that only the newest loop gets a `by: "memory"` mark, that one `pause` row carries the reason, and that a child process of its pane is in state T. A rise to 9100 MB, which is under 256 MB of growth, must pause nothing more. The test then pauses the second loop as the user and sets swap to 6000 MB, and checks that the first memory-paused loop resumes with one `resume` row, that none of its processes stay stopped, and that the user-paused loop stays paused through three more readings. The test then sets swap to 9000 MB, checks that the newest loop gets a `by: "memory"` mark again with `swapMb` 9000, and sets swap to 9100 MB. It stops the server and starts a new server on the same data folder, and the tmux sessions continue. Through two readings after the restart, the memory-paused loop stays paused, the user-paused loop stays paused and the oldest loop gets no pause. The test then sets swap to 8000 MB, which is under the ceiling and over the resume floor, and restarts the server again. In 20 s the memory-paused loop must resume with the reason `swap used 8000 MB is not above the 8192 MB ceiling after a restart`, none of its processes stay stopped, and the user-paused loop stays paused. The scenario types no key into any pane.
 
 The scenario in tests/e2e/scenario-LOCAL-163-missing-workspace.e2e.ts proves that the boot resume sweep refuses a lost session whose workspace folder is missing (LOCAL-163). The test starts one card with the fake `claude`, sets `supervisor: on`, stops the server, stops the sandbox tmux server and renames the workspace folder of the card. It then boots the server again on the same data folder. The card must show `Resume failed: workspace-missing: <path>`, stay lost, be in Needs input with `resume_failed`, and have exactly one `resume_failed` event. The fake `claude` must record no new launch, and the sandbox tmux server must have no session.
 
-The scenario in tests/e2e/scenario-LOCAL-171-ship-retry.e2e.ts proves that a ship retry reports the failing step, skips a check that already passed and adopts the open PR of the branch (LOCAL-171). The board has the ship rights **merge**, and its repository check command is a script in the sandbox folder, outside the repository, that reads a mode file. The test starts two cards with the orchestrator `start_card` route, so both have a `launch`, and moves both to Agent done. Card A ships three times on the same branch. With the mode `fail`, the first `start_ship` stops at `checking`. The stored reason, the `ship_failure` decision item question and the `ship_stopped` group state hold `step test`, `exit code 3` and the last output line `not ok 1 - the real failure`. With the mode `pass` and failing PR checks, the second `start_ship` stops at `waiting_checks` with one PR, and the check script has run once. With passing PR checks, the third `start_ship` ends `done`: the branch shows `checkSkipped` true, the script does not run again, there is one `ship_check_skipped` group state, the fake `gh` log holds one `pr create`, and the bare origin `main` holds the work file. Card B has an open PR in the fake `gh` state before its first `start_ship`. That one ship ends `done` on the seeded PR with no `pr create` call for the branch. The test types no key into any pane.
-
-The scenario in tests/e2e/scenario-LOCAL-172-promise-close.e2e.ts proves that the supervisor closes the engine of a single PRD loop that has no phases from the promise alone (LOCAL-172). The engine file has the LOCAL-159 shape: the prompt has no "Execute the PRD at" line, and the test seeds no PRD file and no state file. The test checks that `get_card_progress` shows the open engine and that `start_ship` answers 409 `engine-not-closed`. The test then writes a session transcript whose last assistant message ends with `<promise>RALPH COMPLETE local-159</promise>` and the `DISPATCH_STATUS: DONE` line, and posts the Stop hook. In 60 s the board holds one `close_loop` row with the result `closed` and the reason `promise`. The engine file is renamed to its `.done` copy, which holds `closed_reason: promise`. `get_card_progress` shows `engine.closedReason` `promise`, `completion` `complete`, 1 unit done of 1, and a `lastMarker` that starts with `DONE `. `start_ship` then answers 202. The test does not check a push, a PR or a merge. The test does not rename the engine file, and it types no key into any pane.
-
-The scenario in tests/e2e/scenario-LOCAL-201-session-release.e2e.ts proves that the supervisor exits Claude in a finished launched card after the idle period and does not resume it (LOCAL-201). The board has `supervisor: on`, and the server runs with `DISPATCH_RELEASE_AFTER_MS` set to 20 s. The test starts one card with the orchestrator `start_card` route and the playbook `PRD + Ralph Loop`, seeds an open engine, and posts the Stop hook with the promise and the `DISPATCH_STATUS: DONE` line. The card moves to Agent done and its engine closes. After the supervisor shows the session idle, the board holds one `release_session` row with the result `released`, at least 20 s after the `idle` state row. The card then shows the state `released`, the column Agent done and a `lastMarker` that starts with `DONE `. The `pty-shim.py` process and the fake `claude` process of the pane are gone, and the pane runs the shell. The tmux session is live and its pane history still holds the DONE line. `GET /api/boards/<key>/orchestration` shows `runningLoops` 0. After 60 s the board still holds exactly one `release_session` row and no `resume` row after it, and the card is still `released`. The test types no key into any pane.
+The scenario in tests/e2e/scenario-LOCAL-201-session-release.e2e.ts proves that the supervisor exits Claude in a finished loop card after the idle period and does not resume it (LOCAL-201). The board has `supervisor: on`, and the server runs with `DISPATCH_RELEASE_AFTER_MS` set to 20 s. The test starts one user group of two tickets through `POST /api/cards/group` with the playbook `Write code directly`, seeds an open engine, and posts the Stop hook with the promise and the `DISPATCH_STATUS: DONE` line. The group card moves to Agent done and its engine closes. After the supervisor shows the session idle, the board holds one `release_session` row with the result `released`, at least 20 s after the `idle` state row. The group card then shows the state `released`, the column Agent done and a `lastMarker` that starts with `DONE `. The `pty-shim.py` process and the fake `claude` process of the pane are gone, and the pane runs the shell. The tmux session is live and its pane history still holds the DONE line. `GET /api/boards/<key>/orchestration` shows `runningLoops` 0. After 60 s the board still holds exactly one `release_session` row and no `resume` row after it, and the card is still `released`. The test types no key into any pane.
 
 The scenario in tests/e2e/scenario-LOCAL-166-live-missing-workspace.e2e.ts proves that the supervisor does not relaunch claude in a live shell whose workspace folder is missing (LOCAL-166). The test starts one card with the fake `claude`, renames the workspace folder of the card inside the sandbox, stops the fake `claude` with `C-c` so that the pane is at the shell prompt, and sets `supervisor: on`. The card must be in Needs input with `resume_failed` and the status reason `resume: Resume failed: workspace-missing: <path>`. The card must not be lost, the tmux session must stay live, and the fake `claude` must record no new launch.
 
@@ -5800,20 +5613,28 @@ The scenario in tests/e2e/scenario-LOCAL-170-frozen-relaunch.e2e.ts proves that 
 
 The scenario in tests/e2e/scenario-LOCAL-197-live-isolation.e2e.ts proves that a test process cannot write to the live board (LOCAL-197). A Node test process (`NODE_TEST_CONTEXT` is set) with no `DISPATCH_DIR` uses the data folder `<tmpdir>/dispatch-unisolated-<pid>` and not `~/.dispatch`. The tmux adapter uses the same rule, so that process also gets its own tmux server label. The process deletes the folder when it exits. The first test starts two sandboxes, each with card LIS-1 under the same tmux session name and the supervisor on. It stops the session of one sandbox. That supervisor must record `lost`, and in the other sandbox the card must stay live with no new orchestration event and no `session_lost`, `session_resume`, `resume_failed` or `status_needs_input` event. The second test runs a probe under the Node test runner that imports the store before it calls `isolateEnv()`. Its `HOME/.dispatch` is a link to the data folder of a running sandbox. The probe must open a database under `<tmpdir>/dispatch-unisolated-`, and the sandbox board must get no probe card and no `local_created` event.
 
-The two account scenarios (tests/e2e/scenario-LOCAL-159-account-login-decision.e2e.ts and tests/e2e/scenario-LOCAL-159-managed-default.e2e.ts) have one npm script. Run `npm run build` first, then run `npm run test:e2e:accounts`. The script runs the two files one after the other. The script is not part of `npm run check`.
+The scenario in tests/e2e/scenario-LOCAL-180-pause-resume-echo.e2e.ts proves that a pause and an unpause keep the REPL usable (LOCAL-180). The test starts one user group of two tickets through `POST /api/cards/group`, pauses the group card with `POST /api/cards/:id/pause` and continues it with `POST /api/cards/:id/unpause`. The pane shell and the pty shim are never stopped. A line sent through `POST /api/sessions/:cardId/input` after the unpause answers `confirmed` and reaches the transcript.
 
-The three engine close scenarios (tests/e2e/scenario-LOCAL-93-orchestrated.e2e.ts, tests/e2e/scenario-LOCAL-151-engine-close.e2e.ts and tests/e2e/scenario-LOCAL-172-promise-close.e2e.ts) have one npm script. Run `npm run build` first, then run `npm run test:e2e:engine-close`. The script runs the three files one after the other. The script is not part of `npm run check`.
+The scenario in tests/e2e/scenario-LOCAL-152-limit-account-move.e2e.ts proves the account limit move of a loop (LOCAL-152). The loop tests turn auto move off, make account A active, start the loop as a user group through `POST /api/cards/group` with the playbook `Write code directly`, then make account B active with `applyToRunning: "none"`. A loop on a weekly limited account continues on the account with headroom. A fresh read under the limit clears a stale `limited` state in `GET /api/accounts`. With no account under the headroom line, the loop waits at the limit and the board shows the reason.
+
+The scenario in tests/e2e/scenario-LOCAL-159-account-login-decision.e2e.ts proves that a rejected account shows the `needs-login` state and that a new login clears it (LOCAL-159). The test turns auto move off, makes account A active, starts one card through `POST /api/cards/:id/start` and then makes Default active. LOCAL-256 removed the decision items, so the test reads the account state from `GET /api/accounts`, starts the new login with `POST /api/accounts/login`, and sends a line through `POST /api/sessions/:cardId/input` after the login.
+
+The scenario in tests/e2e/scenario-LOCAL-159-managed-default.e2e.ts proves that a managed default account keeps its session when the home login changes (LOCAL-159). It starts one card through `POST /api/cards/:id/start` on the managed account in use.
+
+The two account scenarios (tests/e2e/scenario-LOCAL-159-account-login-decision.e2e.ts and tests/e2e/scenario-LOCAL-159-managed-default.e2e.ts) have one npm script. Run `npm run build` first, then run `npm run test:e2e:accounts`. The script runs the two files one after the other. The script is not part of `npm run check`.
 
 In the full run, the files run in parallel. Each sandbox server claims one port from 48931 to 48939 with a lock file in the sandbox folder, so two files never share a port. The harness refuses to boot while a Dispatch service answers on port 4700, and it removes every `DISPATCH_`, `CLAUDE_` and `ANTHROPIC_` variable from the server environment.
 
 ## Orchestration Initiative
 
-The orchestration initiative (LOCAL-83 to LOCAL-93) adds one board per project, an optional orchestrator per board and a dashboard. LOCAL-83 wrote two documents, and their records govern LOCAL-84 to LOCAL-93:
+The orchestration initiative (LOCAL-83 to LOCAL-93) added one board per project, an optional orchestrator per board and a dashboard. LOCAL-83 wrote two documents, and their records govern LOCAL-84 to LOCAL-93:
 
 - `docs/research/orchestration-research.md`: Dispatch today, the manual orchestration run of 2026-09-25 to 2026-10-05, and a survey of 17 products.
 - `docs/standards/orchestration-design.md`: the glossary and the decision records D-1 to D-9 (board model, card identifiers, supervisor and orchestrator duties, control surface, progress protocol, policy, more than one orchestrator, ship flow, never list), with the scope change for each later ticket.
 
-Term rule: "orchestrator" is a Claude session that belongs to one board, and "supervisor" is the server code that watches sessions. The [Orchestration Saga](#orchestration-saga) is the session start saga and keeps its name.
+Term rule: "supervisor" is the server code that watches sessions. The [Orchestration Saga](#orchestration-saga) is the session start saga and keeps its name.
+
+**LOCAL-256 (2026-12-07).** LOCAL-256 removed the board orchestrator. The orchestrator sessions, the Board Orchestrator playbook, the command centre, the orchestrated dashboard, the orchestrator tool routes, the MCP tools, the ship flow, the decision items and the intake route are gone. Boards, cards, user groups, blocked-by, the supervisor, loop progress, the board policy and the orchestration event log stay. The board policy form is on the board settings page. A loop card is a user group (`POST /api/cards/group`) or a card that the blocked start launched. At boot, the server kills the tmux session of each card with `source: "orchestrator"` and removes the card (`removeOrchestratorCards`). The store keeps the `orchestrators` column and the tables `orchestrator_tokens` and `decision_items`, and does not read them.
 
 ### Loop Progress
 
@@ -5825,7 +5646,7 @@ that `progress.md` line 1 names (else the only `ROADMAP*.md`), the loop engine f
 `.claude/ralph-loop.local.md` (else its `.done` copy), and for each unit its PRD and the
 `state.md` and `attempts.md` files of `<repo>/.planning/<slug>-unit-<n>/`. The pure parsers are in
 `loop-progress.ts`. The result is `Card.loopProgress`. A tracked card is a loop card
-(a group card, or a ticket card that `start_card` started) that is not in Done and has a
+(a group card, or a ticket card that the blocked start launched) that is not in Done and has a
 `workspacePath`. For a ticket card the reader reads its single PRD loop.
 
 **Refresh.** The reader reads a tracked card when a watched folder changes (300 ms debounce per
@@ -5847,23 +5668,6 @@ into `engine.closedReason`. The values are `promise`, `close_loop` and `manual`.
 A single PRD loop with a closed engine and no phase headings reads as built and complete. When the
 PRD shows phases, the phases decide.
 
-**Report call.** A loop can report a gate result, so that the board shows it at once. A session
-has the variables `DISPATCH_HOOK_PORT` and `DISPATCH_HOOK_TOKEN`. Run this command after each gate
-line (pass or RED attempt) and after each unit boundary commit (`"kind":"unit"`, no `phase`):
-
-```bash
-[ -n "$DISPATCH_HOOK_PORT" ] && [ -n "$DISPATCH_HOOK_TOKEN" ] && curl -s -m 5 -o /dev/null -X POST -H "content-type: application/json" -H "x-dispatch-token: $DISPATCH_HOOK_TOKEN" -d '{"kind":"phase","unit":2,"phase":5,"result":"pass"}' "http://127.0.0.1:${DISPATCH_HOOK_PORT}/api/loops/report" || true
-```
-
-The body is strict: `kind` (`phase` or `unit`), `unit` (1 to 99), `phase` (1 to 99, required for
-`phase`), `result` (`pass` or `fail`) and an optional `note` (at most 500 characters). The server
-takes the card and the session from the token, records one `loop_gate` row in the
-`orchestration_events` table, and starts a read of that card. The row append does not go through
-the store queue, because the table is append-only and changes no card (the push subscription
-write is the precedent). It answers `202`. The report never
-writes progress: the loop files stay the only source. `loops.route.ts` holds the route and
-`loop-report.ts` the service.
-
 **Session meters.** On each pane capture, on every status channel, the marker watcher parses the
 two status line rows that `~/.claude/statusline.sh` draws (`status-line.ts`). When the meters of a
 session change, `setSessionMetersIfSession` writes `contextPercent`, `model`, `cost`, `usage` and
@@ -5874,15 +5678,14 @@ card and into `sessionSummaries`. A status line of another format gives no meter
 `Phase <number>` patterns for the loop file modules only, because those words are their input
 format.
 
-**Loop settings.** Boot and the config route also write `hook-settings-<value>-orchestrator.json`
-for each inbound value, which the orchestrator session gets, and every other session gets
+**Loop settings.** Every session gets
 `hook-settings-<value>.json`, which also sets `idleCompaction` and `promptSuggestionEnabled` to
 `false` so that a loop session does not compact while idle and its prompt box never shows a
 suggested `/ship` line (LOCAL-184). Each session start also merges both keys into the
 `settings.json` of the config dir it launches on, which for an added account is the link to the home
 file, so a new account dir has them too (LOCAL-198).
 
-**Engine close on the DONE marker (LOCAL-174).** When a Stop hook carries a DONE marker, `applyStopEvent` (`hook-events.ts`) applies the column and calls `closeLoopOnDone` (`supervisor-actions.ts`). That function reads the loop progress again. It acts only for the active session of a board that runs the supervisor, and only while the engine is open. The loop must read `complete`, or, for a loop with no phase model, the same message must also have the promise line. The close reason is `done_marker`, a fourth `closedReason` value. The pane does not need to show a promise. A promise line is a whole line that is the promise tag with `RALPH COMPLETE` or `ROADMAP COMPLETE` and the slug of the card (`isPromiseLine` in `loop-completion.ts`). In the pane, only the newest agent block can hold it. When no `⏺` line is visible, the whole visible transcript can hold it. A tag in prose, in a diff or for another slug is not a promise line. A `.done` file is the close of this loop only when its slug and its session id match the loop that the card last read (`doneMatchesLoop` in `prd-progress.ts`). The reader ignores the `.done` of another loop, and a close writes a fresh closed text over it. When the engine file disappears with no close, the reader keeps the last open engine with `kept_open: true` and warns `engine file removed without a close`. Then `start_ship` still answers `engine-not-closed`, but the supervisor does not prompt a kept engine to continue.
+**Engine close on the DONE marker (LOCAL-174).** When a Stop hook carries a DONE marker, `applyStopEvent` (`hook-events.ts`) applies the column and calls `closeLoopOnDone` (`supervisor-actions.ts`). That function reads the loop progress again. It acts only for the active session of a board that runs the supervisor, and only while the engine is open. The loop must read `complete`, or, for a loop with no phase model, the same message must also have the promise line. The close reason is `done_marker`, a fourth `closedReason` value. The pane does not need to show a promise. A promise line is a whole line that is the promise tag with `RALPH COMPLETE` or `ROADMAP COMPLETE` and the slug of the card (`isPromiseLine` in `loop-completion.ts`). In the pane, only the newest agent block can hold it. When no `⏺` line is visible, the whole visible transcript can hold it. A tag in prose, in a diff or for another slug is not a promise line. A `.done` file is the close of this loop only when its slug and its session id match the loop that the card last read (`doneMatchesLoop` in `prd-progress.ts`). The reader ignores the `.done` of another loop, and a close writes a fresh closed text over it. When the engine file disappears with no close, the reader keeps the last open engine with `kept_open: true` and warns `engine file removed without a close`. The supervisor does not prompt a kept engine to continue.
 
 ### Session Supervisor
 
@@ -5935,7 +5738,7 @@ action that finds nothing to do, such as an `Escape` already sent, writes no row
 - Busy relaunch on a finished card (LOCAL-193): when `runClaude` answers `busy` and the card is in
   Agent done with a DONE marker, the supervisor records the `resume` action with result `skipped`
   and reason `run claude busy on a finished card`. The card stays in Agent done with its DONE
-  marker, and the session does not get `resume_failed`, so `start_ship` can still ship the card.
+  marker, and the session does not get `resume_failed`, so the user can still ship the card.
 - Missing workspace folder before a relaunch (LOCAL-166): before `runClaude` types the launch line
   into a shell-prompt pane, the supervisor checks that the session root (the session
   `workspacePath`, else the card `workspacePath`) is a folder. If the folder is missing, the
@@ -5952,7 +5755,7 @@ action that finds nothing to do, such as an `Escape` already sent, writes no row
   the session `FROZEN_RELAUNCH_MINUTES` (15) after `stateSince`. A sandbox server reads
   `DISPATCH_FROZEN_RELAUNCH_MS` instead. `relaunchFrozen` in `supervisor-actions.ts` first checks
   the live card (same session and tmux name, not paused, no start in flight), the workspace
-  folder (a missing folder fails with `workspace-missing`), the orchestrator state, the memory governor and the shell root of the pane. A blocked relaunch sends no signal.
+  folder (a missing folder fails with `workspace-missing`), the memory governor and the shell root of the pane. A blocked relaunch sends no signal.
   It then stops claude with `endJob` (`end-job.ts`, shared with the resume probe) under the card
   lock: a hangup, then a kill, to the foreground process group of the pane, never to the group of
   the root shell. A typed `/exit` would only queue in the box. The relaunch then uses the resume
@@ -5962,7 +5765,7 @@ action that finds nothing to do, such as an `Escape` already sent, writes no row
   It writes one `session_relaunch` activity event only after the prompt send. A session gets one
   relaunch per freeze. A second freeze in the same unit and phase sets `needs_input` with
   `resume_failed`, which a `frozen` reading does not release. A `frozen` reading releases only a
-  `supervisor_gave_up` hold. While the line stays in a live input box, `send_input` answers
+  `supervisor_gave_up` hold. While the line stays in a live input box, `POST /api/sessions/:cardId/input` answers
   `unconfirmed` with the reason `held in prompt box`, and the resume probe treats that reason as a
   stuck REPL. `relaunchFrozen` is the one function where a check before the relaunch goes.
 - Handoff (`supervisor-handoff.ts`): at `handoffPercent` the session gets the handoff request
@@ -5995,41 +5798,15 @@ action that finds nothing to do, such as an `Escape` already sent, writes no row
   a pane after a memory resume can show no Claude text.
 - The 60 s pass (`supervisor-pass.ts`): it holds the keep awake child, records a
   `machine_wake` row when its timer fires more than 30 s late, records a `pr_state` row for each
-  change of the PR list of a group, starts a queued group when each group in `dependsOn` is done
-  and the board is under `concurrencyCap`, and sets `needs_input` with `budget` at the next gate
+  change of the PR list of a group, and sets `needs_input` with `budget` at the next gate
   change after the cost of a group reaches `budgetPerGroup`. The cost of a session is a running
   total: when its status line meter drops (a claude relaunch starts it at 0), the pass adds the
   last value. The total lives in server memory. Each pass also compares the group cost with
-  `budgetWarnPercent` of the effective budget. At or above it, a card with no mark gets
+  `budgetWarnPercent` of the budget. At or above it, a card with no mark gets
   `budgetWarning` and one `supervisor_action` row with `action: "budget_warning"`. The mark clears
   when the budget is removed, or when the budget or percent changes and the cost is below the new
   threshold. The attention queue shows one `budget_warning` item per mark, hidden in Done and under
   a `budget` stop.
-- Group state events (`group-state-events.ts`, `domain/group-state.ts`): `recordGroupState` appends
-  one `group_state` row (`{ state, reason }`) for a group card only, never for the orchestrator card
-  or a ticket card, and skips a state equal to the last `group_state` row of that card, unless that card's session went back to `working` after it. The writers
-  are the `status_agent_done` and `status_needs_input` activity subscription in `bootstrap/index.ts`
-  (`agent_done`, `needs_input`), the ship flow (`shipped`, `ship_stopped`, `ship_check_skipped`), `recordStartFailure`
-  (`start_failed`) and the supervisor state change (`loop_error` for `api_error`, `stale`, `lost`
-  and `shell_prompt`; `usage_limit` for `usage_limit_dialog` and `usage_limit_wait`).
-- Wake duty (`orchestrator-wake.ts`, `domain/orchestrator-wake.ts`): a running orchestrator gets a
-  typed line when a `decision_answered` or `group_state` event or its timer calls for it. A
-  `decision_answered` event goes to the orchestrator in its `data.orchestratorId`; a `group_state`
-  event goes to the owner of the group by the scope rule, else the main. Each running orchestrator
-  has one in-memory queue of reasons, keyed by event id, that a restart empties. `list_events` and
-  `wait_for_event` record the ids of the events they return, and a queued reason of exactly those events is dropped. A
-  stopped orchestrator has no queue and gets no line. The 2 s pane sample of the orchestrator card
-  runs the duty after its own state work, and sends with the confirmed send, without blocking the
-  sample, when the queue is not empty, no wake send is in flight, the last wake line is 20 s or
-  more old, the pane is ready and not busy, and the hook turn state is not `busy`. The line is
-  `Dispatch wake: <reasons>. Read the board state with the dispatch tools and continue.` with at
-  most 5 reasons (`decision <id> answered`, `<group> <state>`, `timer <n> min`), then `and <n> more`.
-  A reason leaves the queue only on a confirmed send; an unconfirmed send keeps it. Each send writes
-  one `orchestrator_wake` action row with its reasons and result, and a confirmed send sets
-  `lastWake` on the orchestrator record. The timer is the policy field `wakeMinutes` (0 to 1440,
-  default 15, 0 off): when the last confirmed wake, the last `tool_call` of the orchestrator or the
-  server start is that old, the sample queues one `timer <n> min` reason, which waits in the queue
-  without a repeat.
 
 **Hold.** A `needs_input` that the supervisor set with a `stateReason` stays until a busy sign,
 a permission prompt, a lost session or a shell prompt shows. Quiet samples do not plan again.
@@ -6046,8 +5823,8 @@ message of the transcript tail, because after a memory pause the pane can show o
 control lines. The signal gives `roadmap_complete` only when the loop progress says
 `completion: complete`, and while the engine is open no hold reason keeps it back. The planner
 then runs the same `close_loop` as after a relaunch, only while the engine is active and not
-closed and never for an orchestrator, and every close attempt refreshes the loop progress at
-once, so `engine.closed` is true for `start_ship` within one sample. A session that stays at
+closed and every close attempt refreshes the loop progress at
+once, so `engine.closed` is true within one sample. A session that stays at
 `roadmap_complete` with an open engine, after a failed rename or a server stop between the state
 write and the rename, gets one more close attempt at most once a minute. A `status_agent_done` activity
 also forces a progress write, so `readAt` is never older than the last DONE marker; a gate line
@@ -6062,391 +5839,85 @@ after 15 minutes with a busy sign and no transcript growth, one continue prompt 
 phase, send waits of 1.5 s, 10 s and 10 s, a ready wait of 60 s, and a reset wait plus 2 minutes.
 
 **Policy route.** `PUT /api/boards/:key/policy` writes the D-6 policy fields of a board. It is a
-user route; no orchestrator route or tool changes a policy. The `groupPlaybook` field (a playbook name
+user route. The board settings page holds its form. The strict schema refuses the retired fields
+`orchestratorModel`, `wakeMinutes`, `roadmapApproval` and `shipRights` (LOCAL-256). The `groupPlaybook` field (a playbook name
 or null) is one of these fields. A save that omits `groupPlaybook` keeps the stored value, and a save
-with null clears it. `wakeMinutes` (whole number, 0 to 1440, else 400 `invalid-wakeMinutes`) is optional
-the same way, and so are `memoryFloorMb` (0 to 65536, default 1024, else 400 `invalid-memoryFloorMb`)
-and `swapCeilingMb` (256 to 65536, default 8192, else 400 `invalid-swapCeilingMb`). `budgetWarnPercent`
+with null clears it. `memoryFloorMb` (0 to 65536, default 1024, else 400 `invalid-memoryFloorMb`)
+and `swapCeilingMb` (256 to 65536, default 8192, else 400 `invalid-swapCeilingMb`) are optional the same way. `budgetWarnPercent`
 (whole number, 1 to 99, default 80, else 400 `invalid-budgetWarnPercent`) is optional the same way. The store reads each stored policy as the defaults of `defaultBoardPolicy` with
-the stored values over them, so a board saved before a new field gets its default. A stored policy
+the stored keys of `defaultBoardPolicy` over them, so a board saved before a new field gets its
+default and a retired key never reaches the API. A stored policy
 that is JSON `null` or an array reads as the defaults alone.
 
 **Handoff clear and relaunch prompt.** At a handoff the supervisor sends Enter on the typed
 `/clear` when the pane is ready or shows the Claude Code command menu with `/clear` selected, and
 never on another dialog (LOCAL-202). It confirms the clear from the transcript: a new `.jsonl` in
 the same project folder that holds the `/clear` command entry within 10 s. It types `/clear` one more
-time when no confirmation comes, then gives up with step `clear`. The `resume_session` tool relaunches a
-lost card through the `resume` action on a board with the supervisor on, so the supervisor types and
-confirms the resume prompt after claude starts; with the supervisor off the relaunch types nothing. A
+time when no confirmation comes, then gives up with step `clear`. A
 loop whose engine is `handoff-pending` gets the handoff resume prompt instead of the continue line.
 
-**Running count and session release.** LOCAL-201 changes the running count (`runningLoops`). It skips a card in Agent done or Done, and it skips a card whose loop engine is closed. A card with no engine yet still counts. The `get_policy` read and every cap check read this count. The supervisor releases a finished launched card to free memory. The release is due 10 minutes (`RELEASE_AFTER_MS`, or `DISPATCH_RELEASE_AFTER_MS` for the sandbox) after the later of the move to Agent done and the last session state change. These conditions must also hold: the last marker is a DONE marker, the engine is closed or absent, the pane is idle, and no ship flow is running or stopped. The supervisor then types `/exit`, and the session state becomes `released`. The tmux session, the pane, the column and the marker stay. The supervisor kills nothing. A stored `released` holds against every detection until Run Claude or `resume_session` relaunches Claude, a lost tmux session does not resume it, and account moves and pause skip it. `send_prompt` refuses a released session. `resume_session` brings Claude back through `runClaude`, as Run Claude does.
+**Running count and session release.** LOCAL-201 changes the running count (`runningLoops`). It skips a card in Agent done or Done, and it skips a card whose loop engine is closed. A card with no engine yet still counts. Every cap check and the orchestration summary read this count. The supervisor releases a finished loop card to free memory. The release is due 10 minutes (`RELEASE_AFTER_MS`, or `DISPATCH_RELEASE_AFTER_MS` for the sandbox) after the later of the move to Agent done and the last session state change. These conditions must also hold: the last marker is a DONE marker, the engine is closed or absent, and the pane is idle. The supervisor then types `/exit`, and the session state becomes `released`. The tmux session, the pane, the column and the marker stay. The supervisor kills nothing. A stored `released` holds against every detection until Run Claude relaunches Claude, a lost tmux session does not resume it, and account moves and pause skip it.
 
 **Close only on the DONE line (LOCAL-187).** The supervisor closes a loop engine file only when the session printed a DONE line. `detectState` sets `doneLine` on a `roadmap_complete` detection when a `DISPATCH_STATUS: DONE` line is in the newest agent block of the pane (or in the whole visible transcript when no `⏺` line shows) or in the transcript tail. `planActions` plans `close_loop` on `roadmap_complete` only with `doneLine`, and the once-a-minute close retry in `supervisePane` runs only while the detection still has `doneLine`. A promise without a DONE line gives `roadmap_complete` ("Roadmap done") and closes nothing, because a session can still work after it prints its promise. Every Dispatch close, from the supervisor or from the Stop hook, passes the reason `done_marker`; the recorded reason reads `manual` only when reading or rewriting the renamed `.done` file fails. The reasons `promise` and `close_loop` stay readable in older `.done` files, but no new close writes them. This paragraph replaces these statements above: the close at `roadmap_complete` without a DONE line in the "Loop close" bullet and in the paragraph on the pane signal after a memory pause (the planner and the once-a-minute retry now also need the DONE line), the reasons `close_loop` and `promise` in the "Loop close" bullet and in the `engine.closedReason` value list, and the reason `promise` in the scenario 17 paragraph.
 
-### Orchestrator Control Surface
+### Orchestration Summary
 
-LOCAL-90 gives an orchestrator a fixed set of server calls (decision records D-4 and D-9). The
-tool and route reference is the Tool reference of `docs/standards/orchestration-design.md`; this
-section holds the parts that span files.
+LOCAL-90 and LOCAL-91 added the orchestrator tool routes, the MCP tools and the orchestrator
+sessions. LOCAL-256 removed them. This section keeps the parts that stay.
 
-**Router.** `routes/orchestrator.route.ts` holds every route under `/api/orchestrator/`, and
-`routes/orchestrator.handlers.ts` holds their handlers. The router's `tool()` wrapper
-authenticates the `x-orchestrator-token` header first, runs the handler and
-appends one `tool_call` row to `orchestration_events` for each call, accepted or refused. The row
-is written when the response closes, so a refusal that the error handler answers later carries its
-final status. A close before the response finished is recorded as `client-closed`. A call with no
-token or an unknown token goes under board `-`, which no board read lists; a revoked token is
-recorded on its own board. The row keeps the params, query and
-body apart, with every string cut to 4096 characters.
+**Summary route.** `GET /api/boards/:key/orchestration` returns
+`{ concurrencyCap, runningLoops, groups }`. A group is `{ cardId, groupId, cost, budget }` for
+each group card outside Done that has loop progress or a session. `groupId` is the identifier of
+the card. `cost` is the running cost total of the group, the same total that the supervisor budget
+stop reads. `budget` is `budgetPerGroup` of the board policy, or null. The card detail header of a
+group card shows the cost line from this route: "$X of $Y" when the group has a budget, else "$X".
+The route answers 400 `invalid-board` for a bad key and 404 `unknown-board` for a key with no
+board or an archived board.
 
-**Tokens.** `orchestrator-tokens.ts` mints a 256-bit token and stores only its SHA-256 hash in the
-`orchestrator_tokens` table. A new token revokes the earlier live token of the same orchestrator,
-so there is one live token for each orchestrator. Only the user routes
-`POST` and `DELETE /api/boards/:key/orchestrators/:id/token` mint and revoke. A revoked token still
-resolves, so its refused call is recorded on its board.
-
-**Board scope.** Each call acts on the board of its token. `checkScope` in
-`services/domain/orchestrator-scope.ts` refuses a card of another board with 403 `other-board`, and a card that another orchestrator owns with
-403 `other-owner` (see [Orchestrator Session](#orchestrator-session)).
-`refuseOrchestratorTokenOnUserRoute` is mounted first on the API router and answers 403
-`orchestrator-token-on-user-route` for an orchestrator token on any state changing user route,
-the token mint route included. The `/sessions` terminal proxy lies outside `/api` and is not
-covered; the launch limits of the [Orchestrator Session](#orchestrator-session) close that path,
-because the session has no `Bash` tool.
-
-**Policy.** `services/domain/orchestrator-policy.ts` holds the pure checks: `checkCap` (running
-loops against `concurrencyCap`), `checkBudget` (group cost against `budgetPerGroup`) and
-`checkShipRights` (`shipRights` is not `none`). A refused check is the 403 `policy-refused` with a
-`reason`. Each tool runs its checks before its first write. `start_group` starts the session in
-the tick of its cap check, so two overlapping calls cannot both take the last slot, and waits for
-the start: a failed start restores the queue flag, records a `supervisor_action` event and answers
-409 `start-failed`.
-
-**Session tools.** `orchestrator-sessions.ts` holds `send_input`, `approve_roadmap`,
-`request_handoff`, `resume_loop` and `stop_session`. Each refuses the four keyless states
-(`permission_prompt`, `usage_limit_dialog`, `usage_limit_wait`, `shell_prompt`) with 409
-`session-state-refused`, and refuses a session that stopped on `budget` or `usage_stop` with 403
-`user must resume`; `resume_loop` checks only the stop. A per card in-memory lock answers 409
-`session-busy` for a second session tool on a card, and a running ship flow of the card answers
-409 `ship-running`. `send_input` refuses a text whose typed line starts with `!`, `/`, `#`, `&` or
-`@` with 400 `invalid-text`, because Claude Code reads those as input modes, and a text whose
-typed line is empty. The typed line comes from `typedLine` in `supervisor-send.ts`, the same
-helper `sendConfirmed` types with, so a leading control character cannot hide the mode key.
-`sendLiteral` passes the end of options separator before the text and puts a backslash before a
-trailing semicolon, so a text that starts with a hyphen or ends with a semicolon types as written.
-The ready check refuses a pane whose input box row (the first row between its last two rule lines)
-is not the prompt line, such as a box left in bash, memory or background mode.
-`approve_roadmap` under `roadmapApproval: ask` marks the approve item used in the store write
-that checks it, so one answer approves one plan.
-The budget checks use `groupCost` in `orchestrator-read.ts`, the running total that the supervisor
-budget stop also reads, so a claude relaunch does not reset it. Every typed text goes through
-`supervisor-send.ts#sendConfirmed`, and `stop_session` presses `Escape` once and sets
-`needs_input` with `stop_session`; nothing is killed.
-
-**Decision items and the wait.** `decision-items.ts` stores an open item and records
-`decision_raised`; a `roadmap_approval` item always gets the server options `approve` and
-`reject`. Only the user route `POST /api/decisions/:id/answer` answers an item, and it
-records `decision_answered`. `orchestrator-wait.ts` answers `wait_for_event` from the table first,
-then listens to the store `orchestration` event until a match or the time limit, which is 1 to
-540 seconds. A `tool_call` row never ends a wait unless `kinds` names it, because every call,
-the wait call included, writes one. An aborted request ends the wait and leaves no listener.
-
-**Machine sleep (LOCAL-189).** A `machine_wake` row that arrives while a wait runs ends that wait,
-also when `kinds` or `cardIds` does not name it, so the orchestrator reads the board again after a
-sleep. A stored row does not end a later wait, so a caller that repeats an old `since` does not loop. The wait
-reads the deadline from the wall clock once per poll interval (1 s), because a Node timer on
-macOS stops while the machine sleeps. When one poll gap is more than the interval plus 30 s, the
-wait ends with `{ timedOut: true, cursor, machineWake: true }`. Before the supervisor types a
-continue line (`restart`, `api_error` or `sleep_cut`), it reads the input box and the transcript
-user entries. When the box holds text that no user entry shows, the supervisor types nothing,
-records the `continue` action with `result: "skipped"` and `reason: "previous line unsent"`, and
-sets `needs_input` with `supervisor_gave_up`. A continue line spends its once per phase slot only
-when `sendConfirmed` confirms it in the transcript, so an unconfirmed `sleep_cut` line can be sent
-again at the next stop in the 2 minutes after the wake.
-
-**Dashboard reads.** Two user routes serve the dashboard. Both take a board key and answer 400
-`invalid-board` for a bad key and 404 `unknown-board` for a key with no board or an archived
-board. `GET /api/boards/:key/orchestration` returns
-`{ concurrencyCap, runningLoops, groups }`. A group is
-`{ cardId, groupId, cost, budget, budgetSource, ownerName }` for each group card outside Done that
-has loop progress or a session. `groupId` is the identifier of the card. `cost` is `groupCost`.
-`budget` is `budgetPerGroup` of the board policy narrowed by the override of the owner orchestrator of the group (the rule of the supervisor budget stop), or null. A
-lower override sets `budgetSource` to `override` and `ownerName` to the name of the owner; a higher
-override is ignored, and then `budgetSource` is `board` and `ownerName` is null. `GET /api/boards/:key/orchestration/events?since=&limit=` returns `{ events }`.
+**Event log.** `GET /api/boards/:key/orchestration/events?since=&limit=` returns `{ events }`.
 `limit` is 1 to 1000 and defaults to 200. Without `since`, the answer is the newest `limit` events,
 newest first. With `since`, the answer is the events after that id, oldest first. A bad `limit`
-answers 400 `invalid-limit` and a bad `since` answers 400 `invalid-since`.
+answers 400 `invalid-limit` and a bad `since` answers 400 `invalid-since`. The kinds are
+`supervisor_state`, `supervisor_action`, `pr_state` and `machine_wake`. No page reads
+the log. It stays as a diagnostic log, and the e2e scenarios read it as evidence. The SSE stream
+sends no `orchestration` frame. Older rows of a removed kind stay in the table.
 
-**Orchestration frame.** On every store `orchestration` event, `routes/sse.route.ts` writes
-`event: orchestration` with the data `{"boardKey":"<key>","lastEventId":<id>}`. Only the clients
-whose window board equals the event board get the frame. The frame holds no event data. The browser
-reacts with an invalidation of the query prefix `["orchestration", boardKey]` and then reads the
-routes above.
+**Continue after a sleep (LOCAL-189).** Before the supervisor types a continue line (`restart`,
+`api_error` or `sleep_cut`), it reads the input box and the transcript user entries. When the box
+holds text that no user entry shows, the supervisor types nothing, records the `continue` action
+with `result: "skipped"` and `reason: "previous line unsent"`, and sets `needs_input` with
+`supervisor_gave_up`. A continue line spends its once per phase slot only when `sendConfirmed`
+confirms it in the transcript, so an unconfirmed `sleep_cut` line can be sent again at the next
+stop in the 2 minutes after the wake.
 
-**Ship flow.** `ship-flow.ts` runs the D-8 steps for the branches of a finished group in stack
-order. The branch states are `queued`, `merging_main`, `checking`, `pushing`, `waiting_checks`,
-`waiting_merge` (with `open_prs`) or `merging` (with `merge`), `verifying`, `merged` and `failed`.
-Each branch must be a loop unit branch or `test/<slug>-specs` (the session branch of the group for a
-group with no loop progress, D-10), with a local `refs/heads/<name>`, and never `main`, `master`,
-`HEAD`, a full ref name or the repository base. A unit branch is the `Branch` cell of the progress table, else the name in backticks after `branch` in the roadmap unit Status line, and the name schema accepts every name that git accepts as a branch name (the `git check-ref-format` branch rules), up to 255 characters. The first step checks that the worktree is clean, then runs `git fetch origin`, a checkout with the no-guess option and
-a merge of `origin/main` with no edit, and records the merged commit as `checked`. The check
-runs on that commit, the push uses the refspec `<checked>:refs/heads/<name>`, and the merge
-passes gh's match head commit option with it; a resumed flow whose HEAD moved stops. Each branch
-stores `passed`, the commit on which its check last passed. A new flow copies `passed` from the
-previous flow of the same card, repository and branch name. The flow does not run the check command
-when the tree of `checked` equals the tree of `passed` and the worktree has no change. A failed git
-read runs the check. A skipped check sets `checkSkipped` to true and records one
-`ship_check_skipped` group state (loop cards only). The diff scope check and the prose check still
-run. Each gh
-call names the repository of the `origin` remote (`repo` on the flow; null unless the host is
-`github.com` or `ssh.github.com`, so an SSH host alias, another host or a local path gives none), and
-an open PR is reused only from the same repository and into `main`. The push step looks up that
-PR before the push, because the PR list can answer empty right after a push. After the push, the
-flow adopts the PR when its head equals the checked commit (up to 5 reads, then the flow stops).
-When `gh pr create` fails with `already exists` and a `/pull/<n>` URL, the flow adopts `<n>`. A
-closed PR is not adopted, and a new PR opens. The admin merge retry runs only when every violation clause of the merge error (lines split on
-sentence ends, commas and semicolons) matches the signature rule wording `must have verified
-signatures`.
-The flow does not rebase. It edits files only in a docs-only merge. Every git and gh call has a
-time limit (120 s, 300 s
-for fetch and push, 30 min for the check command) and a 64 MiB output buffer, and the diffs run
-with fixed color, prefix and path settings. The check command gets `DISPATCH_CHECK_WAIT_SECONDS=5400`.
-Its 30 min stop while the slot gate prints its waiting line and start again at the gate's
-`with-check-slot: acquired` line, and the call ends after 5400 s plus 30 min in all. The gate lines
-are never the reason of a failed check. A failed check command stores the reason
-`check command failed at step <step> with exit code <code>:` followed by the last 40 non-empty
-lines of the combined stdout and stderr, capped at 4000 characters. The step is the script of the
-last npm header line `> pkg@ver script`, else the first word of the check command. A timeout
-stores `check command failed: timed out after 30 minutes in the check slot`. The decision item question and the `ship_stopped` group state carry the same
-reason. The runner reads the board policy before each step
-and poll: `none` stops the flow and `open_prs` stops the merges. The runner keeps its board key,
-and a card that is gone stops it with no write; unwind refuses a group whose flow runs with 409
-`ship-running`. A thrown runner is stored as stopped. A refused move to Done after the last merge
-keeps the flow done and raises a `ship_failure` item for a manual move. A conflict, a refused
-session send, the wait cap, the send cap, a failed check or an identity mismatch stops the flow
-and raises one `ship_failure` decision item. The identity stop compares the author and message of
-the new `origin/main` tip with the `git config` identity that the flow read at its start. One flow
-runs on a board at a time. A flow in the state `running` is started again at boot by
-`resumeShipFlows`, and a stopped flow is replaced by a new `start_ship` call. When the merge of
-`origin/main` conflicts only in Markdown files, the flow merges each file with the lines of main
-first and the lines of the branch after them. Then it makes a merge commit. For any other
-conflict, the flow aborts the merge. It sends one merge instruction to the session of the card
-through the send path, with the ship flow exception. Then it waits in `merging_main`. The wait
-ends when the branch holds that main commit, the worktree is clean and the card is in Agent done.
-The wait is 60 minutes for each send, and a branch gets 2 sends. A resumed flow counts one send.
-It waits when the worktree is dirty. After a failed `gh pr merge`, the flow reads the PR state and
-head once. A PR that is `MERGED` on the checked commit counts as merged. For any other answer, the
-first line of the merge error is the stop reason.
+**Session input route.** `routes/session-input.route.ts` holds `POST /api/sessions/:cardId/input`.
+It types one line into the running Claude of a card with the confirmed send and answers
+`confirmed` or `unconfirmed`. No page calls it. Scripts and the delegate use it. A user may send to
+a loop that stopped on `budget` or `usage_stop`. The route refuses the four keyless states
+(`permission_prompt`, `usage_limit_dialog`, `usage_limit_wait`, `shell_prompt`) with 409
+`session-state-refused`. A per card in-memory lock answers 409 `session-busy` for a second send on
+a card. A text whose typed line starts with `!`, `/`, `#`, `&` or `@`, or is empty, answers 400
+`invalid-text`, because Claude Code reads those as input modes. The typed line comes from
+`typedLine` in `supervisor-send.ts`, the same helper that `sendConfirmed` types with, so a leading
+control character cannot hide the mode key. `sendLiteral` passes the end of options separator
+before the text and puts a backslash before a trailing semicolon. The ready check refuses a pane
+whose input box row is not the prompt line, such as a box left in bash, memory or background mode.
 
-**Ship gate for a group with no loop progress.** A group with no loop progress has no
-`loopProgress` or zero units (decision record D-10). `assertShippable` refuses 409
-`engine-not-closed` for any group whose engine is active and not closed, whatever its unit count.
-For a group with no loop progress it replaces `loop-not-finished` with 409 `card-not-done`, or with
-409 `already-shipped` and the PR number in `pr` when the card is in Done, and
-`assertGroupBranches` allows only the session branch of the card (`branch`, else the identifier).
-`startShip` then refuses 409 `engine-not-closed` when the session root holds the file
-`.claude/ralph-loop.local.md`, before any git call. After the local branch checks, and before it
-reads the identity or writes, `assertAheadAndClean` resolves the base once. The base is
-`refs/remotes/origin/<base>` when that ref exists, else `refs/heads/<base>`. It answers 409
-`unknown-base` for a base that is empty, starts with a hyphen, is not a plain branch name or resolves to neither ref. Each branch must be ahead of that ref (409
-`branch-not-ahead`) and the worktree must be clean (409 `worktree-dirty`). A failed git call of
-these two checks answers 409 `no-workspace`. A group with loop progress keeps the D-8 rules. A card
-that is not a group loop also passes the column check in Needs input when its loop engine is closed
-and its loop completion is complete. The ahead and clean checks still run for that card.
-A single ticket card with a stale loop record skips the `loop-not-finished` check (LOCAL-227). The
-record is stale when `loopProgress.engine` is null, `loopProgress.completion` is `not_started` and
-`launch.playbook` is a name that is not empty and does not hold "loop" or "ralph". The reader can
-keep a record from an earlier run while no engine file exists, so a restart without Reset under a
-playbook such as "Build with subagents" can keep an old record. A card with an engine, gate evidence, a loop
-playbook or no named playbook still gets `loop-not-finished`.
+**Playbook when line and seed upgrade.** A playbook can have a `when` line in its front matter,
+300 characters or fewer, and the start dialog picker shows it. A seeded playbook without the line
+gets the `when` line of its seed. `seedPlaybooks` rewrites a seeded file only when the SHA-256 hash
+of its content is in the retired set of its slug, so a file that the user edited stays as it is.
+The Release seed describes a release card that the user starts. Its old hash is in the retired set,
+so an installed copy updates. The seed has four playbooks: Superpowers, GSD, Write code directly and
+Release. LOCAL-256 removed the Board Orchestrator, PRD + Ralph Loop and Roadmap Loop seeds. At boot
+the server deletes an installed `board-orchestrator.md`, `prd-ralph-loop.md` or `roadmap-loop.md`
+once when its hash matches a seeded version, and leaves a file that the user edited.
 
-**MCP server.** `dispatch mcp` serves the 37 tools over stdio. `bootstrap/cli.ts` reads and checks
-`DISPATCH_ORCHESTRATOR_TOKEN` and `DISPATCH_PORT`, and `bootstrap/mcp-server.ts` forwards each call to its route, and
-`bootstrap/mcp-tools.ts` holds the zod input and the description of each tool. The dependency
-cruiser rule `mcp-server-isolated` refuses an import of `routes`, `services`, `store`, `adapters`
-or `sources` in both files, so they never import the app they call. The server uses `node:http` with no client
-timeout, because `wait_for_event` can hold a response for 540 seconds before any header, and a
-cancelled tool call aborts its request. `src/server/test-support/orchestrator-client.ts` is a
-scripted client that starts this server and replays a manual run on a sandbox.
-
-### Orchestrator Session
-
-LOCAL-91 gives a board an orchestrator record and runs its Claude session (decision records D-3,
-D-7 and D-9). The route and tool reference is `docs/standards/orchestration-design.md`; this section
-holds the parts that span files.
-
-**Record.** `Board.orchestrators` is an array of `OrchestratorRecord` in the JSON column
-`orchestrators` of the `boards` table (default `'[]'`, added at open, no schema version change).
-A board has at most one `main` record and any number of `extra` records. The main has an empty scope
-and no override and owns every group and ticket that no extra holds. An extra needs a main and a scope
-with at least one group or ticket. `services/domain/orchestrator-rules.ts` (pure) holds the checks and
-`checkRecords` runs them on every add, edit and remove:
-
-- Ids are distinct, and an id matches `[a-z][a-z0-9-]{1,20}`.
-- A group or ticket is in the scope of one extra only. A user scope edit that takes a group another
-  extra holds is refused with 409 `group-owned` and the owner, and one that takes a ticket with 400
-  `ticket-owned`. An orchestrator claim of a group that another holds (for example `start_group`) is
-  refused earlier by the owner scope check with 403 `other-owner`.
-- An override can only narrow. It has five fields (`roadmapApproval`, `concurrencyCap`, `usageLimit`,
-  `shipRights`, `budgetPerGroup`), and a value wider than the board policy is refused with 400
-  `wider-override` and the field. A `PATCH` checks the narrowing only when it sends `policyOverride`, so
-  a stored override that a later board policy change made wider does not block a name or scope edit.
-  `effectivePolicy` takes the narrower value of each field at read time, so a board policy that narrows
-  later still wins. `callerPolicy` and `policySummary` use it, so every
-  cap, budget, approval and ship check of an orchestrator call reads the effective policy, and
-  `get_policy` returns it.
-- Only the user changes a scope or an override, through the user routes. An orchestrator token is refused
-  on them. A record can be removed only when it is `stopped`, and not while the tmux session of its
-  hidden card is open (see Lifecycle).
-
-`groupOwner` gives the owner of a group: the extra that lists it, else the main. The scopes are the one
-ownership source, and `Card.ownerOrchestrator` is provenance only, so a group the user moves to the main
-follows the move. A group or ticket that an extra creates (`create_group`, `create_ticket`) joins that
-extra's scope through `appendToExtraScope`, a queued append that runs no scope or override check, so the
-card write never fails on a stale scope. `create_group` refuses a member outside the scope of the caller
-with 403 `other-owner` (403 `out-of-scope` for a feature caller), and any hidden orchestrator card as an ineligible member (409). A member follows
-its group, and a loose ticket follows `scope.ticketIds`, else the main. `scopeTargetOf` in `boards.ts` passes that owner to `checkScope`,
-so a call on a card of another orchestrator answers 403 `other-owner`. A feature orchestrator
-(`orchestratorKind` is `feature`) gets 403 `out-of-scope` instead, through `scopeRefusalCode`, for each card it does not own, and
-`list_cards` gives it only its own cards. The tool `assign_card` (`assignCard` with `by: "orchestrator"`) adds a card
-of the main orchestrator to the scope of the calling feature orchestrator; it refuses a call from the board orchestrator with 400
-`not-feature-orchestrator`, a card of another extra with 403 `other-owner`, a group member with 400 `group-member` and a card outside To Do with 409 `not-todo`.
-A board with no records has no
-owner, and only the board is checked. The ship routes skip the owner check for the board orchestrator only, and `mayShip` lets the
-main and a feature orchestrator start a ship flow. A feature orchestrator ships only the cards that it owns (403 `out-of-scope` for
-another card), and a caller with no record gets 403 `main-only`. The concurrency cap counts the running loops of the whole
-board, whoever owns them. A `ticket_proposal` or other decision item about a card goes to the owner of
-that card.
-
-**Session.** The orchestrator runs as a hidden card, so the start saga, the terminal, the hooks and the
-supervisor are the machinery of a card session with no copy. `createOrchestratorCard` mints it on the
-first start (title `Orchestrator: <name>`, column To Do, `source: "orchestrator"`,
-`ownerOrchestrator: <id>`) and the record keeps its id in `cardId`. It has no repository, so the saga
-creates no worktree and the session root is a folder with no checkout. `isHiddenCard`
-(`shared/hidden-card.ts`) is the one test. `listCards`, `snapshot` and `searchCards` leave the hidden
-card out, so no board column, count or search shows it. `listAllCards` keeps it for
-`activeSessionCount`, so a board with a running orchestrator still refuses to archive (the hidden card of a
-`stopped` orchestrator does not count, because stop leaves its shell open), and
-`sessionsWithTmux` still returns it, so the pane watcher and the supervisor watch it. Its kickoff is the
-playbook body with the extra direction and nothing else (no ticket framing, workspace notes, vault
-notes or status protocol), and an orchestrator start does not change the remembered picker playbook.
-
-**Lifecycle.** `orchestrator-session.ts` holds the lifecycle, and `routes/orchestrators.route.ts` the user
-routes. `start`, `stop` and `resume` answer 202 with the transitional record (`starting` or `stopping`)
-and finish in the background; the record then holds `running` or `stopped`. A per record lock in
-server memory answers a second call with 409 `orchestrator-running`. Start and resume are refused when
-the board has `supervisor: off`. Start writes the MCP config file, creates the hidden card on the first
-start and runs the start saga with the playbook `Board Orchestrator`. The playbook tells the orchestrator to end every turn with `wait_for_event`, and the supervisor wake duty types a "Dispatch wake:" line into an idle orchestrator pane for its decision answers, its `group_state` events and its wake timer. When the tmux session of the
-hidden card is still open, start answers 409 `orchestrator-session-live` and resume relaunches claude in
-that session through `runClaude`, with `--resume` of the recorded conversation, and otherwise runs the
-start saga again. Resume accepts a `stopped` record and a `running` record whose session is `lost` or at
-`shell_prompt`; any other record answers 409 `orchestrator-not-resumable`. The config check runs before
-the first record write. A launch that throws leaves the record `stopped`, and a launch that settles
-`stopped` (a throw or a start error) revokes its token. A resume whose in place relaunch answers `busy`
-(another launch of the session is in flight, or claude already holds the pane) yields: the record goes
-back to the state it had and keeps its token. A failed MCP config write sets the start error of the
-hidden card, links the card to the record, leaves the record `stopped` and answers 500
-`orchestrator-start-failed` as JSON. The playbook is a built-in
-seed (`board-orchestrator` in `playbooks.ts`) that holds the duties, the ten rules of D-9 and the two
-rules of F13 and F18. It tells the session to act on an `intake_submitted` or `decision_answered` event
-only when `data.orchestratorId` names its own id, so an extra ignores the intake of the main.
-
-**Playbook when line and seed upgrade.** A playbook can have a `when` line in its front matter, 300 characters or fewer, and `list_playbooks` and the start dialog picker show it. A seeded playbook without the line gets the `when` line of its seed. `seedPlaybooks` rewrites a seeded file only when the SHA-256 hash of its content is in the retired set of its slug, so a file that the user edited stays as it is. The rule book `docs/orchestration/rulebook.md` ships in the package, and `get_rulebook` reads it. The Board Orchestrator playbook tells the session to load it.
-
-**Remove and boot.** Remove revokes the token. It is refused with 409 `orchestrator-running` unless the
-record is `stopped`, and with 409 `orchestrator-session-live` while the tmux session of the hidden card is
-open. At boot `settleTransientRecords` moves each `starting` or `stopping` record to `running` while its
-hidden tmux session is open (the supervisor then classifies the session), else to `stopped` with its
-token revoked. The session is probed by `card.tmuxSession`, else by the name the start saga gives it
-(`dsp-<branch or identifier>`), because a first start writes `tmuxSession` only once claude is ready. After the server listens, `relaunchStaleTokenSessions` reads `DISPATCH_ORCHESTRATOR_TOKEN` from the tmux environment of each open orchestrator session where claude runs. When that token is missing, unknown, revoked or of another orchestrator, it presses `Escape`, types `/exit`, waits for the shell prompt and relaunches claude through `runClaude`, which gives the shell a fresh token and resumes the recorded conversation. The MCP server reads its token only when claude starts, so a running claude cannot get a fresh token without a relaunch. Each relaunch writes one `supervisor_action` event with `action: "orchestrator_relaunch"`, the `reason` and the `result`. A session at its shell prompt makes no tool call and stays as it is. The supervisor applies the effective policy of the owner (`ownerPolicy`) to each loop:
-the budget per group, the cap on running loops and the usage limit.
-
-**Launch limits.** When the card is hidden, `buildLaunch` in `steps.ts` adds the arguments of
-`orchestratorLaunchArgs` in `services/domain/orchestrator-launch.ts`:
-`--model <orchestratorModel of the policy>`, `--mcp-config <file>`, `--strict-mcp-config`,
-`--tools Read Glob Grep`, `--allowedTools mcp__dispatch` (the board tools run without a permission
-dialog), `--dangerously-skip-permissions` (the session runs unattended, so a permission prompt must
-not stop it) and `--disallowedTools Bash Write Edit NotebookEdit`. The `--tools` list is an allowlist of the built-in
-tools, so a code running tool such as `Monitor` is out, which a deny list alone misses. The configured Settings arguments lose every `--model`,
-`--permission-mode`, `--mcp-config`, tool list and bypass flag first, so the policy values win and the
-argv holds one bypass flag and no permission mode. The orchestrator has the MCP tools and the read-only file tools; it
-cannot run a shell or write a file, so it cannot reach a user route. The MCP config file
-(`<data dir>/orchestrators/<board>-<id>.mcp.json`, directory `0700`, file `0600`) names the `dispatch mcp`
-command and holds no token. The token (`DISPATCH_ORCHESTRATOR_TOKEN`) and `DISPATCH_PORT` go into the
-environment of the new tmux session, through `-e`, and nowhere else: not the argv, the config file or
-the pane. Each mint revokes the earlier token of the orchestrator. A resume in a live shell cannot use
-`tmux set-environment`, which does not reach a running shell, so `primeOrchestratorShell` writes a `0600`
-file that the shell sources and that is removed once the prompt is back. The typed line names the
-file, never the token.
-
-**Stop.** `stop` presses `Escape` once, types `/exit` through the confirmed send, waits up to 30 s for
-the shell prompt, revokes the token and sets the record `stopped`. Nothing is killed, and the tmux
-session stays, so a later resume relaunches claude in it. The session is then at `shell_prompt`. When
-the prompt does not return while the tmux session is open, claude may still run, so the record returns
-to `running` with its token and the user can stop again.
-
-**State tools.** `read_state` (`GET /api/orchestrator/state`) and `write_state` (`PUT
-/api/orchestrator/state`) keep the state of an orchestrator on its record, because it has no file
-write tool. `write_state` replaces `stateMarkdown` (64 KiB at most, in UTF-8; a larger text is
-refused with 400 `state-too-large` and the stored state stays), sets `stateUpdatedAt`, and sets
-`handoffReady` to the given value, `false` when absent. The user route list leaves `stateMarkdown` out.
-
-**Handoff.** For a hidden card the supervisor reads the record instead of a loop engine file.
-`handoffReady: true` is the second source of the `handoff_ready` state, and `orchestratorHandoffRequestText`
-asks for `write_state` with the flag and the line `HANDOFF_READY <id>` at `handoffPercent` and at
-`handoffHardPercent`. At `handoff_ready` the fresh session path (`runFreshSession`) types `/clear` and
-the resume prompt, which tells the orchestrator to call `read_state` before any action. A confirmed
-prompt clears `handoffReady`. An orchestrator has no loop engine, so it gets no restart prompt, and
-a lost session or a shell prompt resumes only while the record is `running`.
-
-**Intake gate.** `POST /api/boards/:key/intake` takes `{ goal, requirements? }` (`goal` up to 2000
-characters, `requirements` up to 64 KiB) and appends one `intake_submitted` event for the main
-orchestrator (`intake.ts`). It creates no ticket, and 409 `no-main-orchestrator` answers a board with
-no main. The orchestrator turns the event into a `create_decision_item` of kind `ticket_proposal`
-(1 to 20 tickets; the server sets the options `approve` and `reject`). Only the user answers it. Then
-`create_ticket` takes `{ proposalItemId, index }` and creates the ticket from that entry. It refuses an
-item that is not a proposal, an item of another orchestrator, an open or rejected proposal and an
-index that is out of range or used. The index is marked used in one guarded write before the create, so
-two racing calls make one ticket, and a failed create frees the index. No tool creates a ticket from free
-text.
-
-**User session routes.** `routes/session-input.route.ts` holds `POST /api/sessions/:cardId/input` and
-`POST /api/sessions/:cardId/resume-loop` for the dashboard and the command centre. They use the same send and state checks as
-`send_input` and `resume_loop`, but a user may reply to a loop that stopped on `budget` or `usage_stop`,
-and `resume-loop` runs no cap or budget check. They are state changing user routes, so
-`refuseOrchestratorTokenOnUserRoute` refuses an orchestrator token on them.
-
-**Command centre.** The `orchestrator` web module (`web/modules/orchestrator/`) holds the command centre. The
-route `/boards/$key/orchestrator/{-$id}` shows it. The entry is the Orchestrator row under the selected board in the sidebar, the Orchestrator icon in the collapsed sidebar, and the palette command "Open orchestrator".
-Its label is "Add orchestrator" on a board with no record. Its label is "Orchestrator" on a board with a
-record. It reads only the `Board` that the board list holds.
-
-The tile of a group branch and the detail panel header of a group card show the group cost total from
-`GET /api/boards/:key/orchestration`. The text is "$X of $Y" when the group has a budget. Otherwise it is "$X".
-
-The toolbar of the centre shows one control for the selected record. It is Start on a board with no
-record. It is also Start on a stopped record, unless the session state is `lost` or `shell_prompt`. It is
-Stop on a running record. It is Resume when the session state is `lost` or `shell_prompt`, also on a
-stopped record. The control calls the lifecycle routes. The toolbar shows no control while the
-record starts or stops. Every control is off while the board stream is down. Start is also off while the
-board policy has the supervisor off. Stop is off while the session state is `permission_prompt`,
-`usage_limit_dialog` or `usage_limit_wait`.
-
-A stopped record can hold a start error from a background start. The toolbar then shows the alert "The
-orchestrator did not start: <reason>." with a retry button. The retry button runs Start.
-
-The command centre has no conversation view. The pane shows the terminal only. A decision item is answered in the attention queue of the dashboard through `POST /api/decisions/:id/answer`. A `roadmap_approval`,
-`ticket_proposal` or `plan` item is a gate. A gate has no "Other answer" field. It offers its options
-only. Any other kind shows the field. The field sends the typed text as `note` with the recommended
-option id. If no option is recommended, it sends the first option id.
-
-The settings sheet on the centre has two tabs:
-
-- Policy: the board policy form, saved through `PUT /api/boards/:key/policy`. The model lists are in
-  `shared/orchestrator-models.ts`, and the route refuses any other model with 400.
-- Orchestrators: the main and the extras, with the form to add an extra, edit its override and move
-  groups.
+**Upgrade.** At boot, after the store load and before the session reconcile, the server kills the
+tmux session of each card with `source: "orchestrator"` and removes those cards through the store
+method `removeOrchestratorCards`. A failed kill logs and still removes the card. When no such card
+is left, the step does nothing. Uninstall still removes the leftover orchestrator files in the
+data folder.
 
 When the engine file of a single PRD loop names no PRD path, the reader finds the PRD by its slug in `.planning/prds/` at the session root or in a repo folder one level below it: the engine slug, or, when the engine names no slug, the card identifier in lowercase and then as written (LOCAL-200).
 

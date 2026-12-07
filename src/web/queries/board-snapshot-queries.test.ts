@@ -9,7 +9,6 @@ import type {
   TunnelState,
 } from "../../shared/types.js";
 import { activityFeedQueryOptions, activityKeys } from "./activity-queries.js";
-import { systemMemoryKeys } from "./system-memory-queries.js";
 import { fetchBoardSnapshot } from "./board-snapshot-api.js";
 import {
   applyActivityEvent,
@@ -20,7 +19,6 @@ import {
   connectBoardStream,
   latestBoard,
   newestBoardSnapshot,
-  orchestrationKeyOf,
   sameBoard,
   shouldPrefetchBoard,
   tunnelKeys,
@@ -308,58 +306,33 @@ test("activity and tunnel frames route to their callbacks and cache keys", () =>
   h.dispose();
 });
 
-test("a memory frame writes the system memory cache and a garbled one is ignored", () => {
-  const h = start();
-  const reading = {
-    supported: true,
-    sample: {
-      at: "2026-10-14T00:00:00.000Z",
-      freeMb: 900,
-      compressorMb: 10,
-      swapUsedMb: 100,
-      swapTotalMb: 2048,
-      load1: 1,
-    },
-    stale: false,
-  };
-  h.source().emitNamed("memory", reading);
-  assert.deepEqual(
-    h.queryClient.getQueryData(systemMemoryKeys.reading),
-    reading,
-  );
-  assert.doesNotThrow(() => h.source().emitRaw("memory", "not json"));
-  assert.deepEqual(
-    h.queryClient.getQueryData(systemMemoryKeys.reading),
-    reading,
-  );
-  h.dispose();
-});
-
-test("orchestrationKeyOf reads the board key of a frame and refuses an unreadable one", () => {
-  assert.deepEqual(orchestrationKeyOf('{"boardKey":"ACME","lastEventId":4}'), [
-    "orchestration",
-    "ACME",
-  ]);
-  for (const bad of ["not json", "{}", '{"boardKey":7}', "null"]) {
-    assert.equal(orchestrationKeyOf(bad), null, bad);
-  }
-});
-
-test("an orchestration frame invalidates only the orchestration queries of its board", () => {
+test("a snapshot frame invalidates only the orchestration queries of its board", () => {
   const h = start();
   const seed = (key: readonly unknown[]) =>
     h.queryClient.setQueryData(key, { seeded: true });
-  seed(["orchestration", "ACME", "summary"]);
-  seed(["orchestration", "ACME", "events", {}]);
   seed(["orchestration", "LOCAL", "summary"]);
+  seed(["orchestration", "ACME", "summary"]);
   seed(["accounts", "list"]);
-  h.source().emitNamed("orchestration", { boardKey: "ACME", lastEventId: 4 });
   const stale = (key: readonly unknown[]) =>
     h.queryClient.getQueryState(key)?.isInvalidated;
-  assert.equal(stale(["orchestration", "ACME", "summary"]), true);
-  assert.equal(stale(["orchestration", "ACME", "events", {}]), true);
+  h.source().emitMessage({ ...snap(5), boardKey: "ACME" });
   assert.equal(stale(["orchestration", "LOCAL", "summary"]), false);
+  h.source().emitMessage(snap(6));
+  assert.equal(stale(["orchestration", "LOCAL", "summary"]), true);
+  assert.equal(stale(["orchestration", "ACME", "summary"]), false);
   assert.equal(stale(["accounts", "list"]), false);
+  h.dispose();
+});
+
+test("no listener reads an orchestration frame", () => {
+  const h = start();
+  h.queryClient.setQueryData(["orchestration", "LOCAL", "summary"], {});
+  h.source().emitNamed("orchestration", { boardKey: "LOCAL" });
+  assert.equal(
+    h.queryClient.getQueryState(["orchestration", "LOCAL", "summary"])
+      ?.isInvalidated,
+    false,
+  );
   h.dispose();
 });
 

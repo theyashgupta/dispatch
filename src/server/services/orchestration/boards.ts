@@ -15,10 +15,6 @@ import { BOARD_NAME_MAX } from "../../../shared/orchestrator-limits.js";
 import { buildAttentionQueue } from "../../../shared/attention-queue.js";
 import { loopView } from "../../../shared/loop-view.js";
 import {
-  cardOwner,
-  orchestratorKind,
-} from "../../../shared/orchestrator-owner.js";
-import {
   hasLiveSession,
   hasLoopProgress,
   isActiveCard,
@@ -34,7 +30,6 @@ import type {
   Card,
   Column,
   CrossSessionInbound,
-  SessionSummary,
 } from "../../../shared/types.js";
 import {
   BoardUnavailableError,
@@ -43,16 +38,10 @@ import {
 } from "../../store/board-repository.js";
 import { boardWorkspace } from "../domain/board-workspace.js";
 import { hasControlByte } from "../domain/claude-launch.js";
-import { effectivePolicy } from "../domain/orchestrator-rules.js";
-import type {
-  OrchestratorIdentity,
-  ScopeTarget,
-} from "../domain/orchestrator-scope.js";
 import {
   BoardConflictError,
   BoardNotFoundError,
   BoardValidationError,
-  ForbiddenError,
 } from "../domain/errors.js";
 import {
   getOrchestrationConfig,
@@ -63,7 +52,7 @@ import {
   noteWorkflowFailure,
   workflowFailedRecently,
 } from "./linear-outbound.js";
-import { isWithinHome, restatRepos, validateFolder } from "./workspaces.js";
+import { restatRepos, validateFolder } from "./workspaces.js";
 
 const COPY = {
   "invalid-key":
@@ -138,49 +127,6 @@ export function resolveOpenBoard(key: BoardKey): Board {
   return board;
 }
 
-/** The policy an orchestrator works under: its board policy narrowed by its own override. */
-export function callerPolicy(caller: OrchestratorIdentity): BoardPolicy {
-  const board = resolveBoard(caller.boardKey);
-  return effectivePolicy(
-    board.policy,
-    board.orchestrators.find((r) => r.id === caller.orchestratorId),
-  );
-}
-
-/** Whether the caller is a feature orchestrator; a missing record answers false. */
-export function isFeatureCaller(caller: OrchestratorIdentity): boolean {
-  const record = store
-    .getBoard(caller.boardKey)
-    ?.orchestrators.find((r) => r.id === caller.orchestratorId);
-  return record !== undefined && orchestratorKind(record) === "feature";
-}
-
-/**
- * The error code of a scope refusal for this caller.
- *
- * @remarks A feature orchestrator sees only its own cards, so a card it does not own is out of its
- * scope, not another owner's. The board orchestrator keeps the exact reason.
- */
-export function scopeRefusalCode(
-  caller: OrchestratorIdentity,
-  reason: "other-board" | "other-owner",
-): string {
-  return reason === "other-owner" && isFeatureCaller(caller)
-    ? "out-of-scope"
-    : reason;
-}
-
-/** The board and the owner orchestrator of a card, for the scope check of an orchestrator call. */
-export function scopeTargetOf(card: Card): ScopeTarget {
-  const records =
-    store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY)?.orchestrators ?? [];
-  const group = card.groupId ? store.getCard(card.groupId) : undefined;
-  return {
-    boardKey: card.boardKey,
-    owner: cardOwner(records, card, group),
-  };
-}
-
 /** Resolve the board of a create request; an archived board throws the typed 409 `board-archived`. */
 export function resolveBoardForCreate(key: BoardKey | undefined): Board {
   const board = resolveBoard(key);
@@ -219,8 +165,8 @@ export function engineClosed(card: Card): boolean {
 /**
  * The number of loops that hold a cap slot on a board, without the card `exceptId` when given.
  *
- * @remarks A loop is a running group, or a running ticket card that an orchestrator launched, so it
- * carries `launch`. A card in Agent done is waiting on the user and holds no slot, and neither does a
+ * @remarks A loop is a running group, or a running ticket card that the blocked start launched, so
+ * it carries `launch`. A card in Agent done is waiting on the user and holds no slot, and neither does a
  * card whose loop engine is closed, whatever its column.
  */
 export function runningLoops(board: BoardKey, exceptId?: string): number {
@@ -268,15 +214,12 @@ interface CardListFilters {
  * The cards of one board that match the filters, redacted for the wire.
  *
  * @remarks Each card passes through `redactCard`, so no `hookToken` or session record leaves. A
- * missing filter matches every card; `total` counts the matches. `owner` keeps only the cards that
- * orchestrator owns.
+ * missing filter matches every card; `total` counts the matches.
  */
 export function listBoardCards(
   board: BoardKey,
   filters: CardListFilters,
-  owner?: string,
 ): { cards: Card[]; total: number } {
-  const records = store.getBoard(board)?.orchestrators ?? [];
   const cards = store
     .listCards(board)
     .filter(
@@ -286,13 +229,7 @@ export function listBoardCards(
           (card.source ?? "linear") === filters.source) &&
         (filters.hasSession === undefined ||
           hasSession(card) === filters.hasSession) &&
-        (filters.text === undefined || matchesText(card, filters.text)) &&
-        (owner === undefined ||
-          cardOwner(
-            records,
-            card,
-            card.groupId ? store.getCard(card.groupId) : undefined,
-          ) === owner),
+        (filters.text === undefined || matchesText(card, filters.text)),
     )
     .map(redactCard);
   return { cards, total: cards.length };
@@ -308,27 +245,6 @@ function matchesText(card: Card, text: string): boolean {
 
 function hasSession(card: Card): boolean {
   return (card.sessions?.length ?? 0) > 0 || card.tmuxSession != null;
-}
-
-type SessionListEntry = SessionSummary & { cardId: string };
-
-/**
- * The session records of one board, each with the id of its card.
- *
- * @remarks Each record is the wire `SessionSummary` built by `redactCard`, so the hook token never
- * leaves. `live` keeps the sessions whose terminal is up, or the lost ones when false.
- */
-export function listBoardSessions(
-  board: BoardKey,
-  live: boolean | undefined,
-): SessionListEntry[] {
-  return store
-    .listCards(board)
-    .flatMap((card) =>
-      (redactCard(card).sessionSummaries ?? [])
-        .filter((summary) => live === undefined || summary.lost !== live)
-        .map((summary) => ({ cardId: card.id, ...summary })),
-    );
 }
 
 /**
@@ -378,7 +294,6 @@ export function boardCounts(): BoardCounts {
     count.attention = buildAttentionQueue({
       boardKey: count.key,
       cards: cardsByKey.get(count.key) ?? [],
-      decisions: store.listDecisionItems(count.key, "open"),
       pushoverMissing: store.pushoverMissing(),
       now,
     }).length;
@@ -386,28 +301,15 @@ export function boardCounts(): BoardCounts {
   return { counts: [...byKey.values()], at: now.toISOString() };
 }
 
-/**
- * The sessions that block a board archive.
- *
- * @remarks
- * A stopped orchestrator keeps its hidden card's tmux shell, because stop never kills, so
- * that card does not count.
- */
+/** The sessions that block a board archive. */
 function activeSessionCount(key: BoardKey): number {
-  const stopped = new Set(
-    store
-      .getBoard(key)
-      ?.orchestrators.filter((r) => r.state === "stopped")
-      .map((r) => r.cardId),
-  );
   return store
-    .listAllCards(key)
+    .listCards(key)
     .filter(
       (card) =>
-        !stopped.has(card.id) &&
-        (isLiveSessionCard(card) ||
-          card.provisioningStep != null ||
-          store.isStarting(card.id)),
+        isLiveSessionCard(card) ||
+        card.provisioningStep != null ||
+        store.isStarting(card.id),
     ).length;
 }
 
@@ -487,8 +389,8 @@ export function getBoard(key: BoardKey): Board {
 /**
  * Store a board policy and answer the board as the API shows it, or the typed 404 `unknown-board`.
  *
- * @remarks An omitted `groupPlaybook`, `wakeMinutes`, `crossSessionInbound`, `memoryFloorMb`,
- * `swapCeilingMb` or `budgetWarnPercent` keeps the stored value, and an explicit null clears the
+ * @remarks An omitted `groupPlaybook`, `crossSessionInbound`, `memoryFloorMb`, `swapCeilingMb` or
+ * `budgetWarnPercent` keeps the stored value, and an explicit null clears the
  * playbook or the inbound value.
  */
 export async function setBoardPolicy(
@@ -496,14 +398,12 @@ export async function setBoardPolicy(
   policy: Omit<
     BoardPolicy,
     | "groupPlaybook"
-    | "wakeMinutes"
     | "crossSessionInbound"
     | "memoryFloorMb"
     | "swapCeilingMb"
     | "budgetWarnPercent"
   > & {
     groupPlaybook?: string | null | undefined;
-    wakeMinutes?: number | undefined;
     crossSessionInbound?: CrossSessionInbound | null | undefined;
     memoryFloorMb?: number | undefined;
     swapCeilingMb?: number | undefined;
@@ -516,8 +416,6 @@ export async function setBoardPolicy(
     policy.groupPlaybook === undefined
       ? (stored?.groupPlaybook ?? null)
       : policy.groupPlaybook;
-  const wakeMinutes =
-    policy.wakeMinutes ?? stored?.wakeMinutes ?? defaults.wakeMinutes;
   const crossSessionInbound =
     policy.crossSessionInbound === undefined
       ? (stored?.crossSessionInbound ?? null)
@@ -525,7 +423,6 @@ export async function setBoardPolicy(
   const board = await store.setBoardPolicy(key, {
     ...policy,
     groupPlaybook,
-    wakeMinutes,
     crossSessionInbound,
     memoryFloorMb:
       policy.memoryFloorMb ?? stored?.memoryFloorMb ?? defaults.memoryFloorMb,
@@ -755,26 +652,6 @@ function refusalFor(
     case "folder-exists":
       return boardRefusal("no-free-key");
   }
-}
-
-/**
- * Create a board for an orchestrator, which may only name folders inside the home folder.
- *
- * @remarks A session folder or a repository outside the home folder answers the typed 403
- * `outside-home` before any other check, so an orchestrator cannot point a board at the system.
- */
-export async function createBoardForOrchestrator(
-  input: NewBoardInput,
-  readTeamKeys?: LinearTeamKeyReader,
-): Promise<Board> {
-  const folders = [
-    ...(input.workspaceRoot === undefined ? [] : [input.workspaceRoot]),
-    ...input.repositories.map((repo) => repo.path),
-  ];
-  for (const folder of folders) {
-    if (!(await isWithinHome(folder))) throw new ForbiddenError("outside-home");
-  }
-  return createBoard(input, readTeamKeys);
 }
 
 export function repositoryEntry(

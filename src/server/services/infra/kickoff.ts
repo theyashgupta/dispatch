@@ -1,4 +1,3 @@
-import { isHiddenCard } from "../../../shared/hidden-card.js";
 import { reviewBranch } from "../../../shared/pr-rows.js";
 import type { Card } from "../../../shared/types.js";
 import { fenceUntrusted } from "../../../shared/untrusted.js";
@@ -289,8 +288,6 @@ export function buildKickoff(
     opts.playbookBody !== undefined
       ? substitutePlaybookBody(opts.playbookBody, extra)
       : null;
-
-  if (isHiddenCard(card)) return substituted ?? extra;
 
   return [
     ...(url ? [`Linear ticket: ${url}`, ``] : []),

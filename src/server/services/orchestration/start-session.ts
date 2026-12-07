@@ -18,8 +18,7 @@ import {
   updateLastUsedPlaybook,
 } from "../infra/config-holder.js";
 import { ConflictError, ValidationError } from "../domain/errors.js";
-import { recordGroupState } from "./group-state-events.js";
-import { launchableCard } from "./card-target.js";
+import { actionableCard } from "./card-target.js";
 import { getBoard } from "./boards.js";
 import { restatRepos } from "./workspaces.js";
 import {
@@ -35,7 +34,6 @@ import {
   type SagaStep,
 } from "./steps.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
-import { isHiddenCard } from "../../../shared/hidden-card.js";
 import { waitForMemory } from "./memory-wait.js";
 
 const MEMORY_STEP = "checking memory";
@@ -269,14 +267,12 @@ export async function startSession(
     const done: SagaStep[] = [];
     let currentStep: SagaStep | undefined;
     try {
-      if (!isHiddenCard(card)) {
-        const memory = await waitForMemory(
-          card.boardKey ?? DEFAULT_BOARD_KEY,
-          () => store.setProvisioning(cardId, "Waiting for memory…"),
-        );
-        if (!memory.ok)
-          throw new StartStepError(MEMORY_STEP, memory.reason, "config");
-      }
+      const memory = await waitForMemory(
+        card.boardKey ?? DEFAULT_BOARD_KEY,
+        () => store.setProvisioning(cardId, "Waiting for memory…"),
+      );
+      if (!memory.ok)
+        throw new StartStepError(MEMORY_STEP, memory.reason, "config");
       for (const step of steps) {
         currentStep = step;
         await store.setProvisioning(cardId, step.statusText);
@@ -299,7 +295,7 @@ export async function startSession(
       if (ctx.warnings.length > 0) {
         await store.setStartWarning(cardId, ctx.warnings.join("; "));
       }
-      if (opts?.playbook !== undefined && !isHiddenCard(card)) {
+      if (opts?.playbook !== undefined) {
         try {
           updateLastUsedPlaybook(opts.playbook);
         } catch (err) {
@@ -322,14 +318,6 @@ export async function startSession(
         wantsNewSession,
       );
       await store.setStartError(cardId, startError);
-      if (card.source !== "group") {
-        recordGroupState(
-          store.getCard(cardId),
-          "start_failed",
-          `start failed at ${startError.step}`,
-          null,
-        );
-      }
     }
   } finally {
     store.endStart(cardId);
@@ -371,8 +359,8 @@ function inheritFromError(
 /**
  * Run every check of a card start and answer what the commit needs, writing nothing.
  *
- * @remarks The start dialog route and the orchestrator `start_card` tool both call it, so the two
- * paths cannot drift. A paused card is refused (`card-paused`) because a new session would orphan
+ * @remarks The start dialog route and the blocked start both call it, so the two paths cannot
+ * drift. A paused card is refused (`card-paused`) because a new session would orphan
  * its stopped processes.
  */
 export async function prepareCardStart(
@@ -380,7 +368,7 @@ export async function prepareCardStart(
   input: CardStartInput,
 ): Promise<Config> {
   const { playbook, newSession, inheritFrom, workspace } = input;
-  const card = launchableCard(id);
+  const card = actionableCard(id);
 
   if (card.paused) throw new ConflictError("card-paused");
 
@@ -483,7 +471,7 @@ export async function startCardFromDialog(
   id: string,
   input: CardStartInput,
 ): Promise<void> {
-  const card = launchableCard(id);
+  const card = actionableCard(id);
   const start = {
     ...input,
     workspace: bodyWorkspace(card, input.workspace),

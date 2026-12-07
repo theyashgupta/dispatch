@@ -255,11 +255,13 @@ void test("the launch record uses the card playbook, then the board group playbo
   const fromBoard = await ticket(board);
   const ghost = await ticket(board);
   for (const card of [fromCard, fromBoard, ghost]) await blockedBy(card, a);
-  await store.setOrchestratorFields(fromCard.id, {
-    launch: { playbook: PLAYBOOK, direction: "from the card" },
+  await store.setCardLaunch(fromCard.id, {
+    playbook: PLAYBOOK,
+    direction: "from the card",
   });
-  await store.setOrchestratorFields(ghost.id, {
-    launch: { playbook: "no such playbook", direction: "ghost" },
+  await store.setCardLaunch(ghost.id, {
+    playbook: "no such playbook",
+    direction: "ghost",
   });
   await done(a);
 
@@ -282,7 +284,6 @@ void test("the launch record uses the card playbook, then the board group playbo
     store.getCard(fromBoard.id)?.workspace?.folder,
     path.dirname(fixture.repo),
   );
-  assert.equal(store.getCard(fromCard.id)?.ownerOrchestrator, undefined);
 });
 
 void test("with no playbook anywhere the launch record holds the direction only", async () => {
@@ -309,59 +310,6 @@ void test("a sweep that leaves nothing waiting arms no timer", async () => {
   await settle();
   await settle();
   assert.deepEqual(startedIds(), [b.id]);
-});
-
-async function ownWithCap(board: BoardKey, cap: number, ...cards: Card[]) {
-  await store.setBoardOrchestrators(board, [
-    {
-      id: "extra-1",
-      name: "Extra",
-      role: "extra",
-      cardId: null,
-      state: "stopped",
-      createdAt: "2026-10-08T00:00:00.000Z",
-      scope: { groupIds: [], ticketIds: cards.map((c) => c.id) },
-      policyOverride: { concurrencyCap: cap },
-    },
-  ]);
-}
-
-void test("a card in the scope of an extra orchestrator obeys its lower concurrency cap", async () => {
-  const board = await newBoard(3);
-  const a = await ticket(board);
-  const b = await ticket(board);
-  const c = await ticket(board);
-  await blockedBy(b, a);
-  await blockedBy(c, a);
-  await done(a);
-  await ownWithCap(board, 1, b, c);
-  mock.timers.enable({ apis: ["setTimeout"] });
-
-  const lines = await sweepLogs(board);
-
-  assert.deepEqual(startedIds(), [c.id]);
-  assert.ok(
-    lines.some((l) => l.startsWith(`[blocked-start] ${b.identifier} waits:`)),
-  );
-});
-
-void test("a cap wait on one card still lets the sweep reach a card of another owner", async () => {
-  const board = await newBoard(3);
-  const a = await ticket(board);
-  const d = await ticket(board);
-  const b = await ticket(board);
-  const c = await ticket(board);
-  for (const card of [b, c, d]) await blockedBy(card, a);
-  await done(a);
-  await ownWithCap(board, 1, b, c);
-  mock.timers.enable({ apis: ["setTimeout"] });
-
-  const lines = await sweepLogs(board);
-
-  assert.deepEqual(startedIds(), [c.id, d.id]);
-  assert.ok(
-    lines.some((l) => l.startsWith(`[blocked-start] ${b.identifier} waits:`)),
-  );
 });
 
 void test("a ready card with a start error does not start", async () => {

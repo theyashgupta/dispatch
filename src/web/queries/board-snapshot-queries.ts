@@ -13,13 +13,11 @@ import type {
   BoardKey,
   BoardSnapshot,
   ConnectionStatus,
-  SystemMemory,
   TunnelState,
 } from "../../shared/types.js";
 import { activityKeys, mergeActivity } from "./activity-queries.js";
-import { orchestrationKey } from "./attention-actions-queries.js";
 import { fetchBoardSnapshot } from "./board-snapshot-api.js";
-import { applyMemoryFrame } from "./system-memory-queries.js";
+import { orchestrationKey } from "./orchestration-summary-queries.js";
 
 export const boardSnapshotKeys = {
   all: ["board-snapshot"] as const,
@@ -191,18 +189,6 @@ export function applyTunnelState(
   queryClient.setQueryData(tunnelKeys.state, state);
 }
 
-/** The orchestration query prefix of the board named in an `orchestration` frame, or null for an unreadable frame. */
-export function orchestrationKeyOf(
-  data: string,
-): ReturnType<typeof orchestrationKey> | null {
-  try {
-    const { boardKey } = JSON.parse(data) as { boardKey?: unknown };
-    return typeof boardKey === "string" ? orchestrationKey(boardKey) : null;
-  } catch {
-    return null;
-  }
-}
-
 interface StreamSource {
   onopen: ((event: Event) => void) | null;
   onmessage: ((event: MessageEvent) => void) | null;
@@ -371,6 +357,7 @@ export function connectBoardStream(
       }
       stopPolling();
       publishSnapshot(snapshot, true);
+      refreshOrchestration();
       setConnection("connected");
     };
     src.addEventListener("ping", () => {
@@ -388,22 +375,6 @@ export function connectBoardStream(
       const state = JSON.parse(e.data as string) as TunnelState;
       options.onTunnelState?.(state);
       applyTunnelState(queryClient, state);
-    });
-    src.addEventListener("memory", (e) => {
-      lastEventAt = Date.now();
-      try {
-        applyMemoryFrame(
-          queryClient,
-          JSON.parse(e.data as string) as SystemMemory,
-        );
-      } catch {
-        return;
-      }
-    });
-    src.addEventListener("orchestration", (e) => {
-      lastEventAt = Date.now();
-      const queryKey = orchestrationKeyOf(e.data as string);
-      if (queryKey) void queryClient.invalidateQueries({ queryKey });
     });
     src.onerror = () => {
       if (es === src) {

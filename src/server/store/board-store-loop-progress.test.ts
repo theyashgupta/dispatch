@@ -129,7 +129,7 @@ void test("appendOrchestrationEvent emits exactly one orchestration event with t
       boardKey: ACME,
       cardId: acmeGroup,
       sessionId: null,
-      kind: "loop_gate",
+      kind: "supervisor_action",
       data: { unit: 1 },
       ts: "2026-10-06T04:00:00.000Z",
     });

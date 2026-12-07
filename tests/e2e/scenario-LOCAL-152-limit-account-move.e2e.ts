@@ -17,10 +17,10 @@ import {
   type OrchestrationEventRow,
   type Sandbox,
 } from "./harness/sandbox.js";
+import { startUserGroup } from "./harness/user-group.js";
 
 const BOARD = "LAM";
-const CARD = "LAM-1";
-const ORCHESTRATOR_CARD = "LAM-2";
+const CARD = "LAM-3";
 const ACCOUNT_A = "a1a1a1a1-0000-4000-8000-00000000000a";
 const ACCOUNT_B = "b2b2b2b2-0000-4000-8000-00000000000b";
 const ACCOUNT_C = "c3c3c3c3-0000-4000-8000-00000000000c";
@@ -38,14 +38,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 const note = makeNote("local-152-limit-account-move");
 
-interface Reply<T = Record<string, unknown>> {
-  status: number;
-  body: T;
-}
-
 interface SessionRow {
-  cardId: string;
-  id: string;
   claudeAccountId?: string;
   claudeAccountStale?: boolean;
 }
@@ -172,29 +165,7 @@ async function postHook(
   assert.equal(res.status, 204);
 }
 
-async function orch<T = Record<string, unknown>>(
-  sb: Sandbox,
-  token: string,
-  method: string,
-  route: string,
-  body?: unknown,
-): Promise<Reply<T>> {
-  const res = await fetch(`${sb.url}/api/orchestrator${route}`, {
-    method,
-    headers: {
-      "content-type": "application/json",
-      "x-orchestrator-token": token,
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  const text = await res.text();
-  return {
-    status: res.status,
-    body: (text === "" ? {} : JSON.parse(text)) as T,
-  };
-}
-
-async function setupBoard(sb: Sandbox): Promise<void> {
+async function setupBoard(sb: Sandbox): Promise<string> {
   const sample = makeSampleRepo(sb.root, sb.home);
   const sessions = path.join(sb.workspaces, "lam-sessions");
   fs.mkdirSync(sessions, { recursive: true });
@@ -208,50 +179,30 @@ async function setupBoard(sb: Sandbox): Promise<void> {
   });
   assert.equal(board.status, 201);
   const policy = await sb.api("PUT", `/api/boards/${BOARD}/policy`, {
-    roadmapApproval: "all",
     concurrencyCap: 3,
     loopModel: "claude-sonnet-5-5:high",
-    orchestratorModel: "claude-sonnet-5-5",
     handoffPercent: 50,
     handoffHardPercent: 80,
     usageLimit: "wait",
-    shipRights: "merge",
     budgetPerGroup: null,
     supervisor: "on",
     groupPlaybook: null,
   });
   assert.equal(policy.status, 200);
-  const made = await sb.api<{ id: string }>(
-    "POST",
-    `/api/cards?board=${BOARD}`,
-    {
-      title: "Add the export button",
-      description: "One feature of one module.",
-    },
-  );
-  assert.equal(made.status, 201);
-  assert.equal(made.body.id, CARD);
-  const added = await sb.api("POST", `/api/boards/${BOARD}/orchestrators`, {
-    id: "main",
-    name: "Main",
-    role: "main",
-  });
-  assert.equal(added.status, 201);
+  return sample.repo;
 }
 
 /**
- * Write the replay files of both cards and return the path of the transcript the loop card appends to.
+ * Write the replay file of the group card and return the path of the transcript it appends to.
  *
  * @remarks The loop card answers every prompt with the synthetic limit stop under account A and with a normal
  * reply under any other account. Both runs append to one transcript file, as a resumed conversation does.
  */
-function writeScenarios(sb: Sandbox): { orchestrator: string; loop: string } {
+function writeScenarios(sb: Sandbox): { loop: string } {
   const loopDir = path.join(sb.home, ".claude", "projects", "lam");
   fs.mkdirSync(loopDir, { recursive: true });
   const loop = path.join(loopDir, `${CLAUDE_SESSION}.jsonl`);
-  const orchestrator = path.join(sb.logs, "orchestrator.jsonl");
   fs.writeFileSync(loop, "");
-  fs.writeFileSync(orchestrator, "");
   fs.writeFileSync(
     path.join(sb.scenarios, `${CARD}.json`),
     JSON.stringify({
@@ -262,66 +213,41 @@ function writeScenarios(sb: Sandbox): { orchestrator: string; loop: string } {
       byConfigDir: { [ACCOUNT_A]: { limitStop: LIMIT_TEXT } },
     }),
   );
-  fs.writeFileSync(
-    path.join(sb.scenarios, `${ORCHESTRATOR_CARD}.json`),
-    JSON.stringify({
-      statusRows: readyRows(),
-      reply: "ok",
-      transcriptPath: orchestrator,
-    }),
-  );
-  return { orchestrator, loop };
+  return { loop };
 }
 
-async function startOrchestrator(
-  sb: Sandbox,
-  transcript: string,
-): Promise<string> {
-  const start = await sb.api(
-    "POST",
-    `/api/boards/${BOARD}/orchestrators/main/start`,
-  );
-  assert.equal(start.status, 202);
-  const session = await waitFor(
-    () =>
-      sb
-        .tmux(["list-sessions", "-F", "#{session_name}"])
-        .split("\n")
-        .filter((n) => n !== "")
-        .find(
-          (n) =>
-            sb
-              .tmux(["show-environment", "-t", `=${n}`, "DISPATCH_CARD_ID"])
-              .trim() === `DISPATCH_CARD_ID=${ORCHESTRATOR_CARD}`,
-        ),
-    MINUTE,
-    "the tmux session of the orchestrator card",
-  );
-  await postHook(sb, session, {
-    hook_event_name: "SessionStart",
-    session_id: "orchestrator",
-    transcript_path: transcript,
+/** Make `id` the account in use, without moving any running session. */
+async function setActive(sb: Sandbox, id: string): Promise<void> {
+  const active = await sb.api("PUT", "/api/accounts/active", {
+    id,
+    applyToRunning: "none",
   });
-  const minted = await sb.api<{ token: string }>(
-    "POST",
-    `/api/boards/${BOARD}/orchestrators/main/token`,
-  );
-  assert.equal(minted.status, 201);
-  note("orchestrator started");
-  return minted.body.token;
+  assert.equal(active.status, 200, JSON.stringify(active.body));
 }
 
+/**
+ * Start the loop as a user group on `account`, then make B the account in use.
+ *
+ * @remarks A user start takes the account in use, so the account is set before the start. Auto move
+ * is off, so the chain never moves the session; only the supervisor limit path can move it.
+ */
 async function startLoopOnAccount(
   sb: Sandbox,
-  token: string,
+  repo: string,
   account: string,
 ): Promise<Card> {
-  const started = await orch(sb, token, "POST", `/cards/${CARD}/start`, {
-    playbook: "PRD + Ralph Loop",
-    direction: "Build it.",
-    account,
+  const off = await sb.api("PUT", "/api/accounts/chain/settings", {
+    autoMove: false,
   });
-  assert.equal(started.status, 202, JSON.stringify(started.body));
+  assert.equal(off.status, 200, JSON.stringify(off.body));
+  await setActive(sb, account);
+  const group = await startUserGroup(sb, BOARD, {
+    title: "Add the export button",
+    members: ["Add the export button", "Test the export button"],
+    repo,
+    playbook: "Write code directly",
+  });
+  assert.equal(group.groupId, CARD);
   const card = await waitFor(
     async () => {
       const read = await cardOf(sb, BOARD, CARD);
@@ -330,7 +256,9 @@ async function startLoopOnAccount(
     4 * MINUTE,
     `the session of ${CARD}`,
   );
+  assert.equal(card.claudeAccountId, account);
   note(`${CARD} started on ${TOKENS[account]}`);
+  await setActive(sb, ACCOUNT_B);
   return card;
 }
 
@@ -352,22 +280,41 @@ const readTranscript = (file: string): TranscriptRow[] =>
       };
     });
 
-const sessionRow = async (
-  sb: Sandbox,
-  token: string,
-): Promise<SessionRow | undefined> =>
-  (
-    await orch<{ sessions: SessionRow[] }>(sb, token, "GET", "/sessions")
-  ).body.sessions?.find((s) => s.cardId === CARD);
+/** Read the account of the active session of the loop card from the board. */
+const sessionRow = async (sb: Sandbox): Promise<SessionRow | undefined> => {
+  const card = await cardOf(sb, BOARD, CARD);
+  if (card === undefined) return undefined;
+  return {
+    claudeAccountId: card.claudeAccountId,
+    claudeAccountStale: card.sessionSummaries?.find((s) => s.active)
+      ?.claudeAccountStale,
+  };
+};
 
+/** Read one account from `GET /api/accounts`. */
 const accountRow = async (
   sb: Sandbox,
-  token: string,
   id: string,
-): Promise<AccountRow | undefined> =>
-  (
-    await orch<{ accounts: AccountRow[] }>(sb, token, "GET", "/accounts")
-  ).body.accounts?.find((a) => a.id === id);
+): Promise<AccountRow | undefined> => {
+  const res = await sb.api<{
+    accounts: {
+      id: string;
+      state: string;
+      limitedUntil: string | null;
+      usage: { windows: { kind: string; percent: number }[] };
+    }[];
+  }>("GET", "/api/accounts");
+  assert.equal(res.status, 200);
+  const account = res.body.accounts.find((a) => a.id === id);
+  return account === undefined
+    ? undefined
+    : {
+        id: account.id,
+        state: account.state,
+        limitedUntil: account.limitedUntil,
+        windows: account.usage.windows,
+      };
+};
 
 const supervisorActions = (events: OrchestrationEventRow[]): string =>
   events
@@ -395,21 +342,14 @@ async function finish(
 }
 
 /**
- * Start a loop on account A while B is the active account, let A answer with the weekly limit stop, and check the loop continues on B.
+ * Start a user group on account A, make B the active account, let A answer with the weekly limit stop, and check the loop continues on B.
  *
  * @remarks The session is not on the account in use, which is the case the chain controller ignores, so only the supervisor can move it.
  */
 async function runLimitMove(sb: Sandbox): Promise<void> {
-  await setupBoard(sb);
+  const repo = await setupBoard(sb);
   const transcripts = writeScenarios(sb);
-  const token = await startOrchestrator(sb, transcripts.orchestrator);
-  const active = await sb.api("PUT", "/api/accounts/active", {
-    id: ACCOUNT_B,
-    applyToRunning: "none",
-  });
-  assert.equal(active.status, 200, JSON.stringify(active.body));
-
-  const card = await startLoopOnAccount(sb, token, ACCOUNT_A);
+  const card = await startLoopOnAccount(sb, repo, ACCOUNT_A);
   await postHook(sb, card.tmuxSession ?? "", {
     hook_event_name: "SessionStart",
     session_id: CLAUDE_SESSION,
@@ -429,7 +369,7 @@ async function runLimitMove(sb: Sandbox): Promise<void> {
 
   const moved = await waitFor(
     async () => {
-      const row = await sessionRow(sb, token);
+      const row = await sessionRow(sb);
       return row?.claudeAccountId === ACCOUNT_B ? row : null;
     },
     MOVE_LIMIT_MS,
@@ -437,7 +377,7 @@ async function runLimitMove(sb: Sandbox): Promise<void> {
     { pollMs: 1000 },
   ).catch(() => null);
   const events = await sb.orchestrationEvents(BOARD);
-  const row = moved ?? (await sessionRow(sb, token));
+  const row = moved ?? (await sessionRow(sb));
   note(
     `after ${Math.round((Date.now() - limitAt) / 1000)} s the session runs on ${row?.claudeAccountId}; supervisor actions: ${supervisorActions(events)}`,
   );
@@ -471,7 +411,7 @@ async function runLimitMove(sb: Sandbox): Promise<void> {
   assert.equal(limitMoves[0].data.from, ACCOUNT_A);
   assert.equal(limitMoves[0].data.to, ACCOUNT_B);
   assert.equal(limitMoves[0].data.result, "moved");
-  const settled = await sessionRow(sb, token);
+  const settled = await sessionRow(sb);
   assert.equal(settled?.claudeAccountId, ACCOUNT_B);
   assert.notEqual(settled?.claudeAccountStale, true);
 
@@ -488,16 +428,14 @@ async function runLimitMove(sb: Sandbox): Promise<void> {
 }
 
 /**
- * Seed an account that the chain holds as limited for five more days, refresh it while its usage reads 13 percent, and check list_accounts stops calling it limited.
+ * Seed an account that the chain holds as limited for five more days, refresh it while its usage reads 13 percent, and check the accounts API stops calling it limited.
  */
 async function runLimitedFlag(sb: Sandbox): Promise<void> {
   await setupBoard(sb);
-  const transcripts = writeScenarios(sb);
-  const token = await startOrchestrator(sb, transcripts.orchestrator);
 
   await waitFor(
     async () => {
-      const row = await accountRow(sb, token, ACCOUNT_C);
+      const row = await accountRow(sb, ACCOUNT_C);
       return row?.windows.some(
         (w) => w.kind === "weekly_all" && w.percent === 13,
       )
@@ -516,38 +454,31 @@ async function runLimitedFlag(sb: Sandbox): Promise<void> {
   assert.ok([200, 429].includes(refreshed.status));
 
   await waitFor(
-    async () => (await accountRow(sb, token, ACCOUNT_C))?.state !== "limited",
+    async () => (await accountRow(sb, ACCOUNT_C))?.state !== "limited",
     20_000,
     "account C to stop reading limited",
     { pollMs: 500 },
   ).catch(() => null);
-  const row = await accountRow(sb, token, ACCOUNT_C);
+  const row = await accountRow(sb, ACCOUNT_C);
   note(
-    `list_accounts answers ${row?.state} for C, limitedUntil ${row?.limitedUntil}`,
+    `the accounts API answers ${row?.state} for C, limitedUntil ${row?.limitedUntil}`,
   );
   assert.notEqual(
     row?.state,
     "limited",
-    `list_accounts still answers limited until ${row?.limitedUntil} for an account whose fresh read shows weekly 13 percent`,
+    `the accounts API still answers limited until ${row?.limitedUntil} for an account whose fresh read shows weekly 13 percent`,
   );
 }
 
 /**
- * Start a loop on account A while B is the active account, let A answer with the weekly limit stop, and check that B above the headroom line leaves the loop waiting on A.
+ * Start a user group on account A, make B the active account, let A answer with the weekly limit stop, and check that B above the headroom line leaves the loop waiting on A.
  *
  * @remarks The wait must show on the board as usage_limit_wait and no prompt may reach the fake after the limit text.
  */
 async function runNoHeadroom(sb: Sandbox): Promise<void> {
-  await setupBoard(sb);
+  const repo = await setupBoard(sb);
   const transcripts = writeScenarios(sb);
-  const token = await startOrchestrator(sb, transcripts.orchestrator);
-  const active = await sb.api("PUT", "/api/accounts/active", {
-    id: ACCOUNT_B,
-    applyToRunning: "none",
-  });
-  assert.equal(active.status, 200, JSON.stringify(active.body));
-
-  const card = await startLoopOnAccount(sb, token, ACCOUNT_A);
+  const card = await startLoopOnAccount(sb, repo, ACCOUNT_A);
   await postHook(sb, card.tmuxSession ?? "", {
     hook_event_name: "SessionStart",
     session_id: CLAUDE_SESSION,
@@ -602,7 +533,7 @@ async function runNoHeadroom(sb: Sandbox): Promise<void> {
     `a limit_move event exists; supervisor actions: ${supervisorActions(events)}`,
   );
 
-  const row = await sessionRow(sb, token);
+  const row = await sessionRow(sb);
   assert.equal(row?.claudeAccountId, ACCOUNT_A);
   const waiting = await waitFor(
     async () => {
@@ -659,7 +590,7 @@ void test(
 );
 
 void test(
-  "scenario-LOCAL-152-limit-account-move: a fresh read under the limit clears a stale limited flag in list_accounts",
+  "scenario-LOCAL-152-limit-account-move: a fresh read under the limit clears a stale limited flag in the accounts API",
   { timeout: 10 * MINUTE },
   async () => {
     const usage = await startUsageServer({

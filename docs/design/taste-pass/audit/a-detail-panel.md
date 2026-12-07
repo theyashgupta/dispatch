@@ -1,5 +1,7 @@
 # A. Ticket detail panel
 
+LOCAL-256 (2026-12-07) removed the board orchestrator, the command centre and the dashboard. Their findings and captures are deleted from this audit. Totals and counts below still include them.
+
 Audit method: unslop by Damir Sokolovsky (@heydamir), CC BY 4.0, adapted by the LOCAL-243 brief (density rules win over "keep all content").
 
 Token names are written without their leading hyphens (`space-lg` means the `space-lg` custom property) so this file has no double hyphen.
@@ -240,22 +242,6 @@ Verdict: dense. An empty field takes three rows (label, "No blockers", Add block
 |-|-|-|-|-|-|-|
 | Add blocker | sm | outline | Plus (size-3) | "Add blocker" | own row under the list | a full row for an add control |
 | Remove blocker | icon-md (28px) | ghost | X (size-3.5) | aria "Remove blocker APP-131" | row end | foreground colour, other row icons muted |
-
-## OrchestratorField
-
-Files: `src/web/modules/detail/components/OrchestratorField.tsx`, `src/web/modules/detail/containers/OrchestratorFieldContainer.tsx`
-Captures: none show the field (it renders only for an assignable card on a board with orchestrator records, `OrchestratorFieldContainer.tsx:34`)
-
-Verdict: good. One label and one select, same heading style as the other fields.
-
-### Signs
-- Label then control on two rows: `OrchestratorField.tsx:26-35`. Could share one row like the BlockedByField merge, for rhythm.
-- Placeholder "No orchestrator" (`:37`) is plain and short. Keep.
-
-### Buttons
-| Button | Size | Variant | Icon (size) | Label | Position | Inconsistency |
-|-|-|-|-|-|-|-|
-| Assign to orchestrator (select) | SelectTrigger sm | surface | chevron from the primitive | current owner or "No orchestrator" | under the label | none found in code |
 
 ## LinearSection (comments)
 

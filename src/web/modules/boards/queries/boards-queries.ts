@@ -5,16 +5,20 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import type { BoardKey } from "../../../../shared/types.js";
+import type { Board, BoardKey, BoardList } from "../../../../shared/types.js";
 import type { UpdateBoardInput } from "../../../../shared/board-create.js";
+import type { PolicyPayload } from "@/modules/boards/domain/policy-form";
 import { boardListKeys } from "@/queries/board-list-queries";
+import { orchestrationKey } from "@/queries/orchestration-summary-queries";
 import { workspaceFoldersKeys } from "@/queries/workspace-folders-queries";
 import {
   archiveBoard,
   getBoardDetail,
   restoreBoard,
+  saveBoardPolicy,
   updateBoard,
   type BoardWriteResult,
+  type PolicySaveResult,
 } from "./boards-api.js";
 
 export const boardsKeys = {
@@ -99,4 +103,41 @@ export function useArchiveBoardMutation() {
 
 export function useRestoreBoardMutation() {
   return useMutation(restoreBoardMutationOptions(useQueryClient()));
+}
+
+/**
+ * Build the mutation options of Save policy.
+ *
+ * @remarks
+ * The saved policy goes into the cached board detail and board list at once, so the form never shows the old values before the next refetch. The orchestration summary refreshes too, because its group budgets come from the policy.
+ */
+export function savePolicyMutationOptions(
+  queryClient: QueryClient,
+  key: BoardKey,
+) {
+  const withPolicy = (board: Board, saved: Board): Board =>
+    board.key === key ? { ...board, policy: saved.policy } : board;
+  return {
+    mutationFn: (policy: PolicyPayload) => saveBoardPolicy(key, policy),
+    onSuccess: (outcome: PolicySaveResult) => {
+      if (!outcome.ok) return;
+      queryClient.setQueryData<Board | null>(boardsKeys.detail(key), (board) =>
+        board ? withPolicy(board, outcome.board) : board,
+      );
+      queryClient.setQueryData<BoardList>(boardListKeys.list, (list) =>
+        list === undefined
+          ? list
+          : {
+              ...list,
+              boards: list.boards.map((b) => withPolicy(b, outcome.board)),
+            },
+      );
+      void queryClient.invalidateQueries({ queryKey: orchestrationKey(key) });
+    },
+  };
+}
+
+/** Save the loop policy of the board. */
+export function useSavePolicyMutation(key: BoardKey) {
+  return useMutation(savePolicyMutationOptions(useQueryClient(), key));
 }
