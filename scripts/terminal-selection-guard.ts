@@ -18,7 +18,7 @@
  */
 import { execFile } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -63,7 +63,11 @@ try {
   failures.push(`guard could not run: ${(err as Error).message}`);
 } finally {
   await killSession(name);
-  await tmux("kill-server").catch(() => {});
+  await tmux(
+    "-S",
+    join(socketDir, `tmux-${userInfo().uid}`, "default"),
+    "kill-server",
+  ).catch(() => {});
   rmSync(socketDir, { recursive: true, force: true });
 }
 

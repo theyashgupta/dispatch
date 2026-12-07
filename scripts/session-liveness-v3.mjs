@@ -269,7 +269,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { randomBytes, randomUUID, createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { isolateTmux } from "./tmux-sandbox.mjs";
 
+const TMUX_SOCKET = isolateTmux();
 const execFileP = promisify(execFile);
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -1073,17 +1075,18 @@ async function tmuxNewSession(name, cwd) {
   ]);
 }
 
-/** `tmux kill-session -t <name>`, tolerant of an already-gone session. */
+/** `tmux -S <TMUX_SOCKET> kill-session -t <name>`, tolerant of an already-gone session. */
 async function tmuxKillSession(name) {
   try {
-    await execFileP("tmux", ["kill-session", "-t", name]);
+    await execFileP("tmux", ["-S", TMUX_SOCKET, "kill-session", "-t", name]);
   } catch {
     // already gone — idempotent teardown
   }
 }
 
 /**
- * `tmux kill-session -t =<name>` — the `=` EXACT-MATCH form, tolerant of an already-gone session.
+ * `tmux -S <TMUX_SOCKET> kill-session -t =<name>`, the `=` EXACT-MATCH form, tolerant of an
+ * already-gone session.
  * Required whenever a target name can be a tmux PREFIX of a live sibling (`dsp-<identifier>`
  * beside `dsp-<identifier>-2`): the bare form in {@link tmuxKillSession} prefix-matches on tmux
  * 3.6a when no exact match exists, so killing session 1 by its bare name after session 2 already
@@ -1094,7 +1097,13 @@ async function tmuxKillSession(name) {
  */
 async function tmuxKillSessionExact(name) {
   try {
-    await execFileP("tmux", ["kill-session", "-t", `=${name}`]);
+    await execFileP("tmux", [
+      "-S",
+      TMUX_SOCKET,
+      "kill-session",
+      "-t",
+      `=${name}`,
+    ]);
   } catch {
     // already gone — idempotent teardown
   }
@@ -2407,7 +2416,7 @@ async function tearDownFixture(built, violations) {
   );
   if (remaining.length > 0) {
     violations.push(
-      `teardown: tmux sessions still present after kill-session: ${remaining.join(", ")}`,
+      `teardown: tmux sessions still present after the session kill: ${remaining.join(", ")}`,
     );
   }
   for (const key of built.sessionKeys) {
@@ -2567,7 +2576,7 @@ async function tearDownRealSagaFixture(built, violations) {
   );
   if (remaining.length > 0) {
     violations.push(
-      `teardown (real-saga): tmux sessions still present after kill-session: ${remaining.join(", ")}`,
+      `teardown (real-saga): tmux sessions still present after the session kill: ${remaining.join(", ")}`,
     );
   }
   if (ttydA && (await isPortListening(ttydA.port))) {
@@ -9101,7 +9110,7 @@ async function checkSecondStartRollbackDirection2(built) {
   );
   if (!liveAfter.includes(session2Name)) {
     violations.push(
-      `second-start-rollback (d2): session 2's EXACT tmux name ${session2Name} MISSING after session 1's rolled-back restart — the tmux 3.6a prefix-match trap: an unprefixed kill-session target absent its own exact match resolves onto the longer sibling instead. live=${JSON.stringify(liveAfter)}`,
+      `second-start-rollback (d2): session 2's EXACT tmux name ${session2Name} MISSING after session 1's rolled-back restart, the tmux 3.6a prefix-match trap: an unprefixed session-kill target absent its own exact match resolves onto the longer sibling instead. live=${JSON.stringify(liveAfter)}`,
     );
   } else {
     // Only attempt the answerability round trip when the tmux name itself is confirmed present —
@@ -13313,7 +13322,7 @@ async function cleanupExtraGroupSession(built, sessionId, violations) {
     );
     if (stillLive) {
       violations.push(
-        `cleanup: extra group session's real tmux "${current.tmuxSession}" still present after kill-session`,
+        `cleanup: extra group session's real tmux "${current.tmuxSession}" still present after the session kill`,
       );
     }
   }

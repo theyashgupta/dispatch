@@ -74,7 +74,9 @@ void test(
       assert.equal(paneHeight, windowHeight);
     } finally {
       await tmux.killSession(`=${name}`);
-      await raw(["kill-server"]).catch(() => undefined);
+      await run("tmux", [...tmux.TMUX_SERVER_ARGS, "kill-server"]).catch(
+        () => undefined,
+      );
     }
   },
 );
@@ -100,7 +102,9 @@ void test(
       assert.equal((await geometry(name)).split(" ")[0], "0");
     } finally {
       await tmux.killSession(`=${name}`);
-      await raw(["kill-server"]).catch(() => undefined);
+      await run("tmux", [...tmux.TMUX_SERVER_ARGS, "kill-server"]).catch(
+        () => undefined,
+      );
     }
   },
 );

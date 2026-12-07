@@ -104,6 +104,9 @@ import {
 import { tmpdir, homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isolateTmux } from "./tmux-sandbox.mjs";
+
+isolateTmux();
 
 const execFileP = promisify(execFile);
 
