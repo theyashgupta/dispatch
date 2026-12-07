@@ -7,7 +7,7 @@ import {
 } from "@playwright/test";
 
 const port = Number(process.env.DISPATCH_VISUAL_PORT);
-const multiBoard = `http://127.0.0.1:${port + 3}`;
+const orchestrated = `http://127.0.0.1:${port + 3}`;
 const BAR_HEIGHT = 64;
 
 test.use({ viewport: { width: 390, height: 900 } });
@@ -59,7 +59,7 @@ test("toasts and floating bars clear the bottom bar through its height variable"
     route.fulfill({ status: 500, json: { error: "boom" } }),
   );
 
-  await page.goto(`${multiBoard}/#/boards/ORC`);
+  await page.goto(`${orchestrated}/#/boards/ORC`);
   await expect(bar).toBeVisible();
   await expect(page.getByText("Board ORC could not be loaded.")).toBeVisible();
 
@@ -80,12 +80,12 @@ test("toasts and floating bars clear the bottom bar through its height variable"
   );
 
   await page.unroute("**/api/board?*board=ORC*");
-  await page.goto(`${multiBoard}/#/boards/ORC`);
+  await page.goto(`${orchestrated}/#/boards/ORC`);
   await page.reload();
   await expect(bar).toBeVisible();
   await expect.poll(() => barHeightVar(page)).toBe(`${BAR_HEIGHT}px`);
   await page
-    .getByText("Second todo ticket")
+    .getByText("Todo by the orchestrator")
     .click({ modifiers: ["ControlOrMeta"] });
   await page
     .getByText("Plain todo ticket")
@@ -121,20 +121,11 @@ test("the bottom bar hides on scroll down and returns on scroll up, and reduced 
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await guardWrites(page);
   const bar = page.locator('nav[aria-label="Primary"]');
-  const column = page
-    .locator(".scroll-stable-y")
-    .filter({ hasText: "Write code directly" })
-    .first();
+  const column = page.locator(".scroll-stable-y.dot-grid");
 
-  await page.goto(`${multiBoard}/#/playbooks`);
+  await page.goto(`${orchestrated}/#/boards/ORC/dashboard`);
   await expect(bar).toBeVisible();
   await expect(bar).toHaveCSS("height", `${BAR_HEIGHT}px`);
-  await expect(column).toBeVisible();
-  await column.evaluate((el) => {
-    const spacer = document.createElement("div");
-    spacer.style.height = "2000px";
-    el.append(spacer);
-  });
   await expect
     .poll(() => column.evaluate((el) => el.scrollHeight - el.clientHeight))
     .toBeGreaterThan(500);
@@ -197,7 +188,7 @@ const measureFieldSizes = async (browser: Browser, hasTouch: boolean) => {
   try {
     const page = await context.newPage();
     await guardWrites(page);
-    await page.goto(`${multiBoard}/#/boards/ORC`);
+    await page.goto(`${orchestrated}/#/boards/ORC`);
     await expect(page.locator('nav[aria-label="Primary"]')).toBeVisible();
     const coarse = await page.evaluate(
       () => matchMedia("(pointer: coarse)").matches,

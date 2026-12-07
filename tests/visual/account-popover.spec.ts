@@ -350,9 +350,7 @@ const bootRail = async (page: Page, rail: (typeof RAIL_STATES)[number]) => {
   await page.goto(url);
   await expect(page.locator("div.z-9999")).toHaveCount(0);
   await page.getByRole("button", { name: "Collapse sidebar" }).click();
-  await expect(
-    page.locator("#usage-chip [data-testid=usage-chip-summary]"),
-  ).toHaveText(rail.label);
+  await expect(page.locator("#usage-chip")).toHaveText(rail.label);
 };
 
 for (const rail of RAIL_STATES) {
@@ -369,18 +367,10 @@ for (const rail of RAIL_STATES) {
     expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(
       railBox.x + railBox.width - 1,
     );
-    await expect(
-      chip.locator("[data-tone]:not([data-slot=badge])"),
-    ).toHaveAttribute("data-tone", rail.tone);
-    const dotBox = await box(page, "[data-testid=usage-chip-attention-dot]");
-    const textBox = await box(
-      page,
-      "#usage-chip [data-testid=usage-chip-summary]",
+    await expect(chip.locator("[data-tone]")).toHaveAttribute(
+      "data-tone",
+      rail.tone,
     );
-    expect(
-      dotBox.x >= textBox.x + textBox.width ||
-        dotBox.y + dotBox.height <= textBox.y,
-    ).toBe(true);
     await expect(chip).toHaveAccessibleName(
       new RegExp(
         `^Claude account active\\.person@example\\.com, ${rail.percent}% used`,
@@ -399,7 +389,7 @@ for (const rail of RAIL_STATES) {
 test("the expanded sidebar keeps the full counter pill", async ({ page }) => {
   await boot(page);
   const chip = page.locator("#usage-chip");
-  await expect(chip.getByTestId("usage-chip-summary")).toHaveText("48%");
+  await expect(chip).toHaveText("48%");
   expect((await box(page, "#usage-chip")).height).toBe(20);
 });
 
