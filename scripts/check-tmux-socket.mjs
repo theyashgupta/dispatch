@@ -17,17 +17,21 @@ const EXEMPT = new Set([
 const VERBS = new Set(["kill-server", "kill-session"]);
 
 const COMMAND_RE =
-  /(?<![\w.-])(?:[\w.~-]*\/)*tmux(?=\s)((?:(?!(?<![\w./-])tmux\s)[^\n])*?)\bkill-(server|session)\b/g;
+  /(?<![\w.-])["']?(?:[\w.~-]*\/)*tmux["']?(?=\s)((?:(?!(?<![\w./-])tmux\s)[^\n])*?)\bkill-(server|session)\b/g;
 
 /**
  * Report every tmux command in a line of text whose kill verb has no -L or -S before it.
  *
- * @remarks The `(?=\s)` lookahead keeps a socket path such as `/tmp/tmux-501/x` from counting as
- * the command, and the negative lookahead pairs each verb with its nearest preceding command word.
+ * @remarks Each `;`, `&&`, `||` or `|` part is scanned alone so an option of one command never
+ * covers the next, and the `(?=\s)` lookahead keeps a socket path such as `/tmp/tmux-501/x` from
+ * counting as the command.
  */
 function scanCommandText(text) {
   const reasons = [];
-  for (const match of text.matchAll(COMMAND_RE)) {
+  const matches = text
+    .split(/;|&&|\|\|?/)
+    .flatMap((part) => [...part.matchAll(COMMAND_RE)]);
+  for (const match of matches) {
     if (!/\s-[LS]\s/.test(`${match[1]} `)) {
       reasons.push(
         `kill-${match[2]} without -L or -S reaches the server named by $TMUX`,
@@ -39,7 +43,7 @@ function scanCommandText(text) {
 
 const TEST_FILE = /\.test\.(ts|mjs)$|\/test-support\//;
 
-const SERVER_BOOT = /bootstrap(?:\/|["'],\s*["'])index\.js/;
+const SERVER_BOOT = /bootstrap(?:\/|["'],\s*["'])(?:index|cli)\.(?:js|ts)/;
 
 /**
  * Tell whether an argv list names its server with a literal -L/-S, or a TMUX_SERVER_ARGS spread in a test file.
@@ -58,19 +62,21 @@ function namesServer(elements, file) {
 }
 
 /**
- * Report a script under scripts/ that boots a Dispatch server without isolating its tmux server.
+ * Report a script under scripts/ that boots a Dispatch server or runs the CLI without isolating tmux.
  *
  * @remarks A server booted with a sandbox HOME has an empty `TMUX_SERVER_ARGS`, so its bare tmux
  * calls reach the default server unless the script sets `TMUX_TMPDIR`, usually through `isolateTmux()`.
  */
 function scanServerBoot(file, text) {
-  if (!/^scripts\/.*\.(mjs|js|ts)$/.test(file)) return [];
+  if (!/^scripts\/.*\.(mjs|js|ts)$/.test(file) || TEST_FILE.test(file))
+    return [];
   const index = text.split("\n").findIndex((l) => SERVER_BOOT.test(l));
   if (index === -1 || /isolateTmux\(|TMUX_TMPDIR/.test(text)) return [];
   return [
     {
       line: index + 1,
-      reason: "boots a Dispatch server without isolateTmux() or TMUX_TMPDIR",
+      reason:
+        "boots a Dispatch server or runs the dispatch CLI without isolateTmux() or TMUX_TMPDIR",
     },
   ];
 }

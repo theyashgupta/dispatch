@@ -31,5 +31,13 @@ export function isolateTmux() {
     spawnSync("tmux", ["-S", candidate, "kill-server"], { stdio: "ignore" });
     rmSync(dir, { recursive: true, force: true });
   });
+  for (const [signal, code] of [
+    ["SIGINT", 130],
+    ["SIGTERM", 143],
+  ]) {
+    process.once(signal, () => {
+      if (process.listenerCount(signal) === 0) process.exit(code);
+    });
+  }
   return socketPath;
 }

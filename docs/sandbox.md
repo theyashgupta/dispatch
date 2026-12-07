@@ -26,4 +26,4 @@ scripts/release-sandbox.sh stop demo
 - The e2e harness (`tests/e2e/harness/sandbox.ts`) gives each instance its own `-L` label.
 - Unit tests use `TMUX_SERVER_ARGS` from `src/server/adapters/tmux.ts`, which is a private `-L` label outside the home instance.
 
-`npm run tmux-socket` (part of `npm run check`) fails when a file calls `kill-server` or `kill-session` without `-L` or `-S`, or when a script under `scripts/` boots a Dispatch server without `isolateTmux()` or `TMUX_TMPDIR`.
+`npm run tmux-socket` (part of `npm run check`) fails when a file calls `kill-server` or `kill-session` without `-L` or `-S`, or when a script under `scripts/` boots a Dispatch server or runs the `dispatch` CLI without `isolateTmux()` or `TMUX_TMPDIR`.

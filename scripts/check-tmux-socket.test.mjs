@@ -86,3 +86,14 @@ void test("a script that boots a server without isolateTmux fails", () => {
   passes("scripts/a.mjs", `const S = isolateTmux();\n${boot}`);
   passes("src/a.ts", boot);
 });
+
+void test("a full-path or quoted tmux after another command fails", () => {
+  fails("a.sh", `tmux -L a new-session; /usr/bin/tmux ${KS}`);
+  fails("a.sh", `tmux -S s ls && /opt/homebrew/bin/tmux ${KSESS} -t x`);
+  fails("a.sh", `"/opt/homebrew/bin/tmux" ${KS}`);
+  passes("a.sh", `tmux -S /x/tmux ${KS}`);
+});
+
+void test("a script that runs the dispatch CLI without isolateTmux fails", () => {
+  fails("scripts/a.mjs", `const E = "dist/server/bootstrap/cli.js";`);
+});

@@ -2789,6 +2789,9 @@ const PROBES = {};
 // ---------------------------------------------------------------------------
 
 async function main() {
+  process.on("exit", () =>
+    rmSync(TMUX_TMPDIR_112, { recursive: true, force: true }),
+  );
   await assertNoLiveService();
 
   const argv = process.argv.slice(2);
