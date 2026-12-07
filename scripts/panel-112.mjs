@@ -127,6 +127,8 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
+delete process.env.TMUX;
+delete process.env.TMUX_PANE;
 const execFileP = promisify(execFile);
 
 // ---------------------------------------------------------------------------
@@ -358,11 +360,14 @@ function unregisterRestore(path) {
 }
 
 /** `entry` is REALPATH'd before being handed to `node`, the macOS /var -> /private/var trap.
+ * Every boot gets `TMUX_TMPDIR_112`, so the server never reaches the default tmux server.
  * Returns `{ child, log }`; `log()` returns the accumulated stdout+stderr text observed so far. */
 function bootServerAt(home, extraEnv = {}) {
   assertBuilt();
+  mkdirSync(TMUX_TMPDIR_112, { recursive: true, mode: 0o700 });
   const env = {
     ...process.env,
+    TMUX_TMPDIR: TMUX_TMPDIR_112,
     ...extraEnv,
     HOME: home,
     NODE_ENV: "production",
@@ -385,9 +390,8 @@ function bootServerAt(home, extraEnv = {}) {
  * `SANDBOX_PORT`: `listenWithFallback` silently falls back to an OS-assigned port on EADDRINUSE,
  * so a stale server from an earlier run could otherwise satisfy `waitForReady` and every
  * assertion would target a server with the wrong HOME. Stops the child before rethrowing so a
- * failed boot never leaks a listener. `extraEnv` (task 3's `TMUX_TMPDIR`) is layered under
- * `HOME`/`NODE_ENV`, which always win, so a tmux-aware boot can never accidentally point at the
- * wrong sandbox home.
+ * failed boot never leaks a listener. `extraEnv` is layered under `HOME`/`NODE_ENV`, which always
+ * win, so a boot can never accidentally point at the wrong sandbox home.
  */
 async function bootAndWait(home, extraEnv = {}) {
   const boot = bootServerAt(home, extraEnv);
@@ -676,6 +680,11 @@ async function dispatchRealClick(cdp, sessionId, point, modifiers = 0) {
  * (`<dir>/tmux-<uid>/default`) is bounded by a 104-byte `sun_path`.
  */
 const TMUX_TMPDIR_112 = join(tmpdir(), `p112tmux-${process.pid}`);
+const TMUX_SOCKET_112 = join(
+  TMUX_TMPDIR_112,
+  `tmux-${process.getuid()}`,
+  "default",
+);
 
 /** Retained fingerprint key `adoptAndSweep` (adapters/ttyd.ts) looks for; must match
  * `TTYD_RUNTIME_REVISION_RETAINED_KEY`'s exact value verbatim. */
@@ -875,8 +884,14 @@ async function tearDownTmux112(tmuxName, ttydChild) {
       // already gone
     }
   }
-  await tmuxP112(["kill-session", "-t", `=${tmuxName}:`]).catch(() => {});
-  await tmuxP112(["kill-server"]).catch(() => {});
+  await tmuxP112([
+    "-S",
+    TMUX_SOCKET_112,
+    "kill-session",
+    "-t",
+    `=${tmuxName}:`,
+  ]).catch(() => {});
+  await tmuxP112(["-S", TMUX_SOCKET_112, "kill-server"]).catch(() => {});
   rmSync(TMUX_TMPDIR_112, { recursive: true, force: true });
 }
 
@@ -2482,7 +2497,7 @@ async function checkMdLinkOpensViewer(violations) {
     // seeded session record's port, and its ensureHyperlinksTerminalFeature() grants the
     // hyperlinks terminal-feature against the ALREADY-LIVE isolated tmux server, so ttyd's later
     // `-T tmux-256color` attach picks it up. Both require TMUX_TMPDIR to reach this tmux server.
-    boot = await bootAndWait(home, { TMUX_TMPDIR: TMUX_TMPDIR_112 });
+    boot = await bootAndWait(home);
     chrome = launchChrome();
     await waitForCdpUp();
     cdp = await connectCDP();
@@ -2774,6 +2789,9 @@ const PROBES = {};
 // ---------------------------------------------------------------------------
 
 async function main() {
+  process.on("exit", () =>
+    rmSync(TMUX_TMPDIR_112, { recursive: true, force: true }),
+  );
   await assertNoLiveService();
 
   const argv = process.argv.slice(2);

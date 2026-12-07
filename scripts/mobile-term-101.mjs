@@ -103,6 +103,8 @@ import { promisify } from "node:util";
 import { randomBytes, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
+delete process.env.TMUX;
+delete process.env.TMUX_PANE;
 const execFileP = promisify(execFile);
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -131,6 +133,11 @@ const SANDBOX_PREFIX = "dispatch-mobile-term-101-";
  * the full prefix plus a 5-digit pid leaves only three bytes of headroom.
  */
 const SANDBOX_TMUX_TMPDIR = join(tmpdir(), `mtm101-tmux-${process.pid}`);
+const SANDBOX_TMUX_SOCKET = join(
+  SANDBOX_TMUX_TMPDIR,
+  `tmux-${process.getuid()}`,
+  "default",
+);
 
 /** The sandbox tmux env, creating the socket directory on first use. `extra` wins over the
  * override so a caller can still layer `HOME` on top. */
@@ -146,8 +153,9 @@ function tmuxP(args) {
   return execFileP("tmux", args, { env: tmuxEnv() });
 }
 
-/** The DEVELOPER's own tmux server (ambient env, no `TMUX_TMPDIR` override), read for exactly one
- * reason: to PROVE in teardown that the isolation held and no fixture session ever landed there. */
+/** The DEVELOPER's own tmux server (ambient env with `TMUX` deleted and no `TMUX_TMPDIR` override,
+ * so the default socket), read for exactly one reason: to PROVE in teardown that the isolation
+ * held and no fixture session ever landed there. */
 async function realTmuxSessionNames() {
   try {
     const { stdout } = await execFileP("tmux", [
@@ -1095,11 +1103,17 @@ async function tearDownFixture(handle) {
     problems.push(`ttyd port ${handle.ttyd.port} still LISTENING after kill`);
   }
 
-  await tmuxP(["kill-session", "-t", `=${handle.tmuxName}:`]).catch(() => {});
+  await tmuxP([
+    "-S",
+    SANDBOX_TMUX_SOCKET,
+    "kill-session",
+    "-t",
+    `=${handle.tmuxName}:`,
+  ]).catch(() => {});
   const liveAfter = await tmuxListSessionNames();
   if (liveAfter.includes(handle.tmuxName)) {
     problems.push(
-      `tmux session ${handle.tmuxName} still listed after kill-session`,
+      `tmux session ${handle.tmuxName} still listed after the session kill`,
     );
   }
 
@@ -1112,7 +1126,7 @@ async function tearDownFixture(handle) {
         `TMUX_TMPDIR isolation did not hold`,
     );
   }
-  await tmuxP(["kill-server"]).catch(() => {});
+  await tmuxP(["-S", SANDBOX_TMUX_SOCKET, "kill-server"]).catch(() => {});
   rmSync(SANDBOX_TMUX_TMPDIR, { recursive: true, force: true });
 
   if (handle.home) rmSync(handle.home, { recursive: true, force: true });

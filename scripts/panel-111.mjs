@@ -109,6 +109,9 @@ import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { isolateTmux } from "./tmux-sandbox.mjs";
+
+isolateTmux();
 
 const execFileP = promisify(execFile);
 

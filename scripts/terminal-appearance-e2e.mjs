@@ -27,6 +27,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { strict as assert } from "node:assert";
+import { isolateTmux } from "./tmux-sandbox.mjs";
+
+const TMUX_SOCKET = isolateTmux();
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SANDBOX_PORT = 47866;
@@ -761,9 +764,13 @@ async function main() {
     await killAndWait(chrome);
     await killAndWait(server);
     try {
-      execFileSync("tmux", ["kill-session", "-t", tmuxSession], {
-        stdio: "ignore",
-      });
+      execFileSync(
+        "tmux",
+        ["-S", TMUX_SOCKET, "kill-session", "-t", tmuxSession],
+        {
+          stdio: "ignore",
+        },
+      );
     } catch {}
     rmSync(home, { recursive: true, force: true });
     rmSync(chromeDir, { recursive: true, force: true });
