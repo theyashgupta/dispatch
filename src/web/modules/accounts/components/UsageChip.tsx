@@ -66,12 +66,16 @@ export function UsageChip({
                 {compact ? compactLabel : label}
               </span>
             )}
-            {attention > 0 ? (
+            {attention > 0 && compact ? (
               <Badge
-                tone="danger"
+                variant="destructive"
                 aria-hidden="true"
-                className={compact ? "absolute -top-1 -right-1" : "ml-auto"}
-              >
+                data-testid="usage-chip-attention-dot"
+                className="absolute -top-1 -right-1 size-2.5 rounded-full p-0"
+              />
+            ) : null}
+            {attention > 0 && !compact ? (
+              <Badge tone="danger" aria-hidden="true" className="ml-auto">
                 {attention}
               </Badge>
             ) : null}

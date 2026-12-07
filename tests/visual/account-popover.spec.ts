@@ -372,6 +372,15 @@ for (const rail of RAIL_STATES) {
     await expect(
       chip.locator("[data-tone]:not([data-slot=badge])"),
     ).toHaveAttribute("data-tone", rail.tone);
+    const dotBox = await box(page, "[data-testid=usage-chip-attention-dot]");
+    const textBox = await box(
+      page,
+      "#usage-chip [data-testid=usage-chip-summary]",
+    );
+    expect(
+      dotBox.x >= textBox.x + textBox.width ||
+        dotBox.y + dotBox.height <= textBox.y,
+    ).toBe(true);
     await expect(chip).toHaveAccessibleName(
       new RegExp(
         `^Claude account active\\.person@example\\.com, ${rail.percent}% used`,
