@@ -8,8 +8,8 @@ How to read this document:
 
 1. Section 1 lists the decisions for Yash. Open points A to C come from the ticket. Points D to H came up during the mapping.
 2. Sections 2 to 5 give the summary: data migration, upgrade behaviour, test and visual baseline impact, and the Phase 2 work order.
-3. Sections 6 to 11 are the file maps, one per area. Each row gives the path, the action, the reason and the evidence (`file:line`). Line numbers are from `6f41e09f`.
-4. A row that depends on a decision names the option, for example "if A1" or "if B2". When a map row and section 1 disagree, section 1 and the corrections in section 1.1 govern.
+3. Sections 6 to 11 are the file maps, one per area. Section 12 is the coverage check. Each row gives the path, the action, the reason and the evidence (`file:line`). Line numbers are from `6f41e09f`.
+4. Sections 6 to 11 are the area maps as the mapping agents wrote them, before the decisions. Most rows that depend on a decision do not name the option. Section 1.2 lists, per decision, the rows that change with the answer. When a map row and sections 1 to 3 disagree, sections 1 to 3 govern.
 5. The area maps refer to each other by name: "routes map" is section 6, "services map" is section 7, "store map" or "shared map" is section 8, "web map" is section 9, "tests map" is section 10. The tests map ids X1 to X7 match these decisions: X1 is correction 2, X2 is A, X3 is E, X4 is D, X5 is B, X6 is data migration rule 7, X7 is G.
 
 ## 1. Decisions for Yash
@@ -23,7 +23,14 @@ How to read this document:
 | E | Event log (`orchestration_events` table, `GET /api/boards/:key/orchestration/events`, SSE frame `orchestration`). The supervisor, loop report, floor release and session release write six kinds. After the removal no product code reads them. Nine surviving e2e scenarios and `src/server/test-support/supervised-session.ts` read them as test evidence. | E1: keep the table, the six non-orchestrator kinds and the read route as a diagnostic log. Remove the kinds `tool_call`, `decision_raised`, `decision_answered`, `intake_submitted`, `group_state`, and the SSE frame. E2: delete the whole log. Rewrite the nine scenarios and the helper to assert on card state. | E1 in this ticket. E2 can be a follow-up ticket. E1 keeps the e2e evidence and makes the ticket smaller. |
 | F | Reply and resume UI. `POST /api/sessions/:cardId/input` and `/resume-loop` (`src/server/routes/session-input.route.ts`) have web callers only in the dashboard and the Command centre. The "needs you" count in the sidebar and the bottom bar comes from the same pages. | F1: remove the route, `userSendInput`, `userResumeLoop`, and the "needs you" count. The user answers a loop in the card terminal. F2: move a reply box and a resume button into the card detail panel, and keep the route. | F1. The card terminal is already the direct way to answer a session. |
 | G | Release playbook. Its `when` line and step text expect a card from `release_prep` and a message from the orchestrator (`src/server/services/infra/playbooks.ts:326-345`). `release_prep` is an orchestrator tool. | G1: remove the Release seed with `release-prep.ts` and `release-version.ts`. G2: keep the Release seed and rewrite its text for a card that the user starts. Delete `release-prep.ts` and `release-version.ts`. Add the old seed hash to `RETIRED_SEED_HASHES` so installed copies update. | G2. Playbooks other than Board Orchestrator are on the keep list. The text change is small. |
-| H | Upgrade: an orchestrator tmux session that runs from an older version. The ticket requires "not relaunched". | H1: at boot, kill the tmux session of each card with `source === "orchestrator"`, then remove those cards. H2: leave the tmux session alone. Keep a filter so that boot resume and the pane supervisor skip these cards and the board hides them. Remove the filter in a later release. | H1. H2 leaves an unowned claude process on an 8 GB machine and keeps the hidden-card guard in 23 files. Details in section 3. |
+| H | Upgrade: an orchestrator tmux session that runs from an older version. The ticket requires "not relaunched". | H1: at boot, kill the tmux session of each card with `source === "orchestrator"`, then remove those cards. H2: leave the tmux session alone. Keep a filter so that boot resume and the pane supervisor skip these cards and the board hides them. Remove the filter in a later release. H3: remove the cards, but do not kill the tmux session. | H1. H2 and H3 leave an unowned claude process on an 8 GB machine. H2 also keeps the hidden-card guard in 23 files. Details in section 3. |
+
+Capability changes that the user sees after the removal, for any answer:
+
+1. The user cannot start a single ticket as a loop card. Today only the orchestrator and the blocked start set `card.launch`. After the removal, loop cards are user groups (`POST /api/cards/group`) and cards that the blocked start launched. Pause, memory pause, session release, engine close and boot resume of loops apply to those cards only (correction 2).
+2. Old links to `/orchestrator`, `/dashboard`, `/boards/<key>/orchestrator` and `/boards/<key>/dashboard` open the board (section 9, "Old URL behaviour").
+3. The phone bottom bar has 4 slots: Today, Inbox, New ticket, Board.
+4. If F1: the user answers a waiting loop only in the card terminal. If B2: account notices show only on the Accounts page and its badge.
 
 ### 1.1 Corrections to the area maps
 
@@ -31,11 +38,26 @@ The six area maps (sections 6 to 11) were made in parallel. These checks were ma
 
 1. `startQueued`, `dependsOn` and `setGroupQueue` are orchestrator only. The only writers are `src/server/services/orchestration/orchestrator-groups.ts:199`, `:239`, `:255`, and `src/server/services/orchestration/group-launch.ts:179` when `wasQueued` is true, which only the orchestrator paths set. Section 8 lists them under KEEP: that row is wrong. Remove them (C1).
 2. `card.launch` is set only by `orchestrator-cards.ts:111`, `orchestrator-groups.ts:191`, `orchestrator-tickets.ts:76`, `release-prep.ts:118` and `blocked-start.ts:112`. A card counts as a loop card when `source === "group"` or `launch` is set (`src/shared/running-group.ts:28-29`). A single ticket that the user starts from the start dialog is not a loop card today, and this does not change. After the removal, loop cards are user groups and cards that the blocked start launched. Pause, memory pause, session release, engine close and boot resume of loops apply to those cards only. This is not a regression for user paths, but the e2e rewrites in section 10 must start user groups where a scenario needs a loop card.
-3. The policy form in section 9 (decision D1 there) drops Handoff percent, Hard handoff percent, Budget per group, Budget warning and the Supervisor switch. That is wrong: the loop handoff, the group budget stop and the supervisor read these fields for user groups (section 7, "Still alive"). Use the field list in decision D.
+3. The policy form in section 9 (row W1 there) drops Handoff percent, Hard handoff percent, Budget per group, Budget warning and the Supervisor switch. That is wrong: the loop handoff, the group budget stop and the supervisor read these fields for user groups (section 7, "Still alive"). Use the field list in decision D.
 4. `PUT /api/boards/:key/policy` uses `z.strictObject` (`src/server/routes/board-policy.route.ts:31`). The web form builds the body from named fields (`src/web/modules/orchestrator/domain/policy-form.ts:153-171`), so stored retired keys do not return through the form. The narrowing of `mergedPolicy` in section 2 is recommended (retired keys stop reaching the API), not required for the save to work.
 5. Sections 6 and 7 keep `decisions.route.ts`, `decision-items.ts` and `account-decisions.ts`. Sections 8, 9 and 11 delete them. Both are correct for one option: keep if B1, delete if B2.
 6. Section 8 recommends deleting the event log. Section 7 keeps it. Follow decision E.
-7. The orchestration summary (`GET /api/boards/:key/orchestration`, `src/server/services/orchestration/orchestration-summary.ts`) stays. The card detail cost line for a user group reads it. Remove only the owner override branch. Section 9 row D2 then resolves to "keep the cost line".
+7. The orchestration summary (`GET /api/boards/:key/orchestration`, `src/server/services/orchestration/orchestration-summary.ts`) stays. The card detail cost line for a user group reads it. Remove only the owner override branch. Section 9 row W2 then resolves to "keep the cost line".
+8. Tables. Section 8 adds `dropOrchestratorTables`, and its migration test asserts that the three tables are gone. Section 6, risk 6, asks for the drop of the token table. Section 2, rule 3, governs: do not drop the tables in this release. The test asserts that the store does not read them. No old token can authenticate, because the routes that resolve a token are deleted.
+9. Release. Section 7 deletes `release-prep.ts` and `release-version.ts` "if A goes". Decision G deletes both files with either answer, because `release_prep` is an orchestrator tool.
+
+### 1.2 Rows that change with each decision
+
+| Decision | Rows that change with the answer |
+|-|-|
+| A | Section 6, table "SHIP FLOW". Section 7, table "SHIP FLOW". Section 8: `Card.shipFlow`, `ShipFlow`, `ShipBranch`, `ShipBranchState`, `setShipFlow`, `SHIP_*` and `isShipBranchName` in `src/shared/orchestrator-limits.ts`. Section 6: `BoardPolicy.shipRights` in the `board-policy.route.ts` row. Section 10: scenarios 109, 136, 153, 171, 95-no-loop-ship (tests map id X2). If A1, also delete the `shipFlow` guards in `unwind.ts`, `floor-release.ts` and `session-release.ts` (section 11, part A1). |
+| B | Keep if B1, delete if B2: `src/server/routes/decisions.route.ts` and `src/server/routes/decisions-route.test.ts` (and its `TIMING_FILES` entry), `src/server/services/orchestration/decision-items.ts`, `src/server/services/orchestration/account-decisions.ts`, the decision store methods (section 8, "Store methods"), `DecisionItem` and `DECISION_KINDS` in `src/shared/types.ts`, `src/shared/decision-view.ts` (except `refusalText`, which moves with D1), the decision rows in `src/shared/attention-queue.ts`, `src/web/components/attention/DecisionCard.tsx`, and the decision functions in `src/web/queries/attention-actions-api.ts` and `src/web/queries/attention-actions-queries.ts`. Scenario LOCAL-159 account login decision (tests map id X5). Sections 8 and 9 show these as plain deletes (B2). Sections 6 and 7 show them as kept (B1). |
+| C | Section 7: `startHeldGroups` in `supervisor-pass.ts`, `recordStartFailure` in `group-launch.ts`, the move of `resolveRepos`. Section 8: `Card.startQueued`, `Card.dependsOn`, `setGroupQueue` (correction 1). |
+| D | Section 9, row W1 (the move set) with the field list of decision D. Section 6, row `board-policy.route.ts`. Section 8, row `src/shared/board-key.ts`. Section 10, the policy bodies of the e2e scenarios (tests map id X4). |
+| E | E1 keeps: `appendOrchestrationEvent`, `listOrchestrationEvents`, `listLatestOrchestrationEvents`, `GET /boards/:key/orchestration/events` in `src/server/routes/boards.route.ts` and `orchestrationEventsQuerySchema`, the `orchestration_events` table, `tests/e2e/harness/sandbox.ts` `orchestrationEvents`, `tests/e2e/harness/board-reads.ts` `writeRunLog`. E1 removes the kinds `tool_call`, `decision_raised`, `decision_answered`, `intake_submitted`, `group_state`, the SSE frame `orchestration` in `src/server/routes/sse.route.ts` and the web listener in `src/web/queries/board-snapshot-queries.ts`. Section 8, "Event kinds", describes E2. Section 7, risk 5, describes E1 (tests map id X3). |
+| F | Delete if F1, keep if F2: `src/server/routes/session-input.route.ts` and its test, `userSendInput` and `userResumeLoop` (and their helpers) in `orchestrator-sessions.ts`, `SESSION_INPUT_MAX`, `src/web/components/attention/ReplyField.tsx`, the input and resume-loop functions in `src/web/queries/attention-actions-api.ts`. Section 9, row W4 (the "needs you" count). |
+| G | G1 deletes `RELEASE_PLAYBOOK` and its `SEED_PLAYBOOKS` row in `src/server/services/infra/playbooks.ts`. G2 rewrites its text and adds a `release` entry with the current hash to `RETIRED_SEED_HASHES`. Both delete `release-prep.ts`, `release-version.ts`, their tests and `RELEASE_*` in `src/shared/orchestrator-limits.ts` (tests map id X7). |
+| H | Section 3 and section 8, "Upgrade behaviour". H1 deletes `src/shared/hidden-card.ts` and the 23 guards. H2 keeps them. |
 
 ## 2. Data migration
 
@@ -49,7 +71,7 @@ Rules:
 4. Policy JSON: narrow `mergedPolicy` (`src/server/store/board-db.ts:265`) to the keys of `defaultBoardPolicy`. Use `key in stored`, not `??`, because `loopModel` and `budgetPerGroup` hold `null` on purpose. Retired keys then stop reaching the API and go away at the next board write.
 5. Card fields: in `hydrateFromParsed` (`src/server/store/board.store.ts:1194`), delete `createdByOrchestrator`, `ownerOrchestrator`, `startQueued`, `dependsOn`, and `shipFlow` if A1, the same way as the legacy `mode` field.
 6. Orchestrator session cards (`source === "orchestrator"`): at boot, kill their tmux session, then remove them (section 3). Do not strip them in `hydrateFromParsed`: that leaves the tmux session running with nothing to find it.
-7. Installed playbook file `~/.dispatch/playbooks/board-orchestrator.md`: when the code drops the seed, the file stays on disk and shows as a user playbook. Delete it once at boot when its content hash matches a seeded version (current or in `RETIRED_SEED_HASHES`). Leave it when the user edited it.
+7. Installed playbook file `~/.dispatch/playbooks/board-orchestrator.md`: when the code drops the seed, the file stays on disk and shows as a user playbook. Delete it once at boot when its content hash matches a seeded version (the current seed or a hash in `RETIRED_SEED_HASHES`). Leave it when the user edited it. This needs new code: the current seed logic (`src/server/services/infra/playbooks.ts:406`) only rewrites a file whose hash is retired, and never deletes one. Also remove the slug from the seed state file `.seeded.json`.
 
 Test (unit, Phase 2): build a version 3 `board.db` in an isolated data folder with the old shape: two orchestrator records in `boards.orchestrators`, `orchestratorModel` and `wakeMinutes` in the policy, one row in each of the three tables, one `source: "orchestrator"` card, and one ticket card with `createdByOrchestrator` and `ownerOrchestrator`. Assert that `store.load()` does not throw, the schema version stays 3, the API board has no `orchestrators` key and no retired policy key, the ticket card has no orchestrator field, and an older-build upsert still succeeds. Details in section 8, "Data migration". The Phase 2 boot check uses a copy of this database, never `~/.dispatch`.
 
@@ -68,6 +90,12 @@ Recommended step (H1): a one-time boot step beside `stopDoneCardsOnUpgrade` in `
 Rollback cost: an older build finds orchestrator records in `boards.orchestrators` whose `cardId` no longer exists. This path was not tested in Phase 1. Expect the user to remove and add the orchestrator again on the older build.
 
 Test (real tmux, Phase 2): start a tmux session `dsp-SBX-1`, store a `source: "orchestrator"` card for it on a board with `supervisor: "on"`, and store one normal lost loop card. Run the step, `reconcileSessions()` and `resumeLostAtBoot()`. Assert that `dsp-SBX-1` is gone, the orchestrator card is gone, the normal card resumed, and a second run changes nothing. Add the file to `TIMING_FILES`.
+
+Other state that is in flight at the upgrade:
+
+1. A ship flow that runs (if A1): boot no longer calls `resumeShipFlows`, so the flow stops where it is. The branch and any open pull request stay. The user finishes with `/ship` in the card terminal. Rule 5 of section 2 drops `shipFlow` from the card.
+2. A group with `startQueued` (C1): it does not start by itself any more. The user starts it from the board. Rule 5 of section 2 drops the field.
+3. Open decision items (if B2): the store stops reading them. The account chain still shows the same state on the Accounts page.
 
 Other leftovers on disk: `<DISPATCH_DATA_DIR>/orchestrators/*.mcp.json`, `*.activate.sh`, and `~/.dispatch/hook-settings-<value>-orchestrator.json`. Keep the uninstall entry (`src/server/services/orchestration/uninstall.ts:132`) so that uninstall still removes them. The boot step can also delete them.
 
@@ -496,11 +524,11 @@ Options:
 
 | Option | What | Where | Cost | Risk |
 |-|-|-|-|-|
-| A. Kill and remove (recommended) | One-time boot step: for every card with `source === "orchestrator"`, kill each session's tmux with `killSessionProcesses()` (`src/server/services/orchestration/cleanup.ts:29`, also kills the ttyd and continues a paused pid), then remove the cards through one new store method. Idempotent by data: with no such card left it is a no-op, so it needs no meta flag (unlike `doneStopApplied`). | Function beside `stopDoneCardsOnUpgrade` in `src/server/services/orchestration/done-stop.ts`; call it in `src/server/bootstrap/index.ts` after `store.load()` (`:398`) and BEFORE `reconcileSessions()` (`:416`), so reconcile never re-registers the hook token or adopts the ttyd. | about 20 lines plus one store method | The user loses an in-flight orchestrator turn. That is the point of the ticket. Kill before remove, so a crash between the two retries on the next boot. |
-| B. Remove only, leave tmux alone | Drop the cards in `hydrateFromParsed` or the same store method, never kill. `adoptAndSweep` (`src/server/adapters/ttyd.ts:336-356`) kills the orphan ttyd because it is no longer a candidate. | store only | smallest | The tmux session and its claude process stay alive with no owner (memory on an 8 GB machine), its MCP server answers 404 or fails, and nothing ever cleans it up except `dispatch uninstall`. |
-| C. Keep cards hidden | Keep `hidden-card.ts` and every filter forever. | no migration | none now | Dead code stays in 23 files, the tmux sessions still run, and `resumeLostAtBoot` stays safe only by accident. |
+| H1. Kill and remove (recommended) | One-time boot step: for every card with `source === "orchestrator"`, kill each session's tmux with `killSessionProcesses()` (`src/server/services/orchestration/cleanup.ts:29`, also kills the ttyd and continues a paused pid), then remove the cards through one new store method. Idempotent by data: with no such card left it is a no-op, so it needs no meta flag (unlike `doneStopApplied`). | Function beside `stopDoneCardsOnUpgrade` in `src/server/services/orchestration/done-stop.ts`; call it in `src/server/bootstrap/index.ts` after `store.load()` (`:398`) and BEFORE `reconcileSessions()` (`:416`), so reconcile never re-registers the hook token or adopts the ttyd. | about 20 lines plus one store method | The user loses an in-flight orchestrator turn. That is the point of the ticket. Kill before remove, so a crash between the two retries on the next boot. |
+| H3. Remove only, leave tmux alone | Drop the cards in `hydrateFromParsed` or the same store method, never kill. `adoptAndSweep` (`src/server/adapters/ttyd.ts:336-356`) kills the orphan ttyd because it is no longer a candidate. | store only | smallest | The tmux session and its claude process stay alive with no owner (memory on an 8 GB machine), its MCP server answers 404 or fails, and nothing ever cleans it up except `dispatch uninstall`. |
+| H2. Keep cards hidden | Keep `hidden-card.ts` and every filter forever. | no migration | none now | Dead code stays in 23 files, the tmux sessions still run, and `resumeLostAtBoot` stays safe only by accident. |
 
-Recommendation: Option A. Log one line per killed session, the same style as `[done-stop]`. A failed kill logs and still removes the card, because a card that stays would be relaunched by `resumeLostAtBoot`.
+Recommendation: H1. Log one line per killed session, the same style as `[done-stop]`. A failed kill logs and still removes the card, because a card that stays would be relaunched by `resumeLostAtBoot`.
 
 Test idea (timing, real tmux): extend the pattern of `src/server/bootstrap/boot-resume-tmux.test.ts` (uses `isolateTmuxEnv()` and the fake claude TUI). Start a real tmux session `dsp-SBX-1`, persist a card `{ source: "orchestrator", column: "in_progress", sessions: [{ tmuxSession: "dsp-SBX-1" }] }` on a board with `supervisor: "on"`, plus one normal lost In progress card. Run the retire step, `reconcileSessions()`, then `resumeLostAtBoot()`. Assert: `dsp-SBX-1` no longer exists in `listSessions()`; the orchestrator card is gone from the store and from `board.db`; the normal card was resumed as before; a second run of the retire step changes nothing. Add the file to `TIMING_FILES` in `scripts/run-tests.mjs`.
 
@@ -512,17 +540,17 @@ Scope: `src/web/` only. Read only, no file changed. Layer rules from the repo `C
 
 | # | Decision | Evidence | Recommendation |
 |:-|:-|:-|:-|
-| D1 | Board policy editor lives only in the orchestrator module. The ticket keeps "policy". | `src/web/modules/orchestrator/containers/PolicyContainer.tsx:28`, `src/web/modules/orchestrator/components/PolicyForm.tsx:68-195`, `src/web/modules/orchestrator/queries/orchestrator-api.ts:144-150` (PUT `/api/boards/:key/policy`). No policy UI in `src/web/modules/boards/` (grep for `policy` finds nothing there). | MOVE, do not delete: `PolicyForm.tsx`, `TextField.tsx`, `SelectField.tsx`, `PolicyContainer.tsx`, `domain/policy-form.ts` (+ test), `domain/orchestrator-models.ts` (+ test), `saveBoardPolicy`, `savePolicyMutationOptions`/`useSavePolicyMutation`, `boardRecordQueryOptions` into `src/web/modules/boards/` and render it on the board settings page (`BoardSettingsView`). Drop orchestrator only fields from the form: Orchestrator model, Handoff percent, Hard handoff percent, Wake timer, Roadmap approval, Ship rights, Budget per group, Budget warning, Supervisor switch (cross-check with server map which policy fields survive). Keep loop fields: Loops at once, Free memory floor, Swap ceiling, Loop model, Group playbook, Messages from other sessions, At a usage limit. The `centre-model` import `actionErrorCopy` (`PolicyContainer.tsx:9`) must move or be inlined. |
-| D2 | Group card cost line in card detail reads the orchestration summary. | `src/web/modules/detail/containers/DetailPanelContainer.tsx:172-175` and `:596`, `src/web/queries/orchestration-summary-api.ts:9` (GET `/api/boards/:key/orchestration`). | If the server drops the orchestration summary (expected), delete the cost line: `group-cost-line.ts` (+ test), `orchestration-summary-*` (3 files), the `costLine` prop on `PanelHeader.tsx:58,85,134-136`. If the server keeps it, `orchestrationKey` must move out of `attention-actions-queries.ts` first. |
-| D3 | `orchestrationKey` is defined in `src/web/queries/attention-actions-queries.ts:18` and imported by `src/web/queries/board-snapshot-queries.ts:20` and `src/web/queries/orchestration-summary-queries.ts:3`. | see left | With D2 = delete, remove `orchestrationKey`, `orchestrationKeyOf`, `refreshOrchestration` and the `orchestration` SSE listener together (see SSE section). |
-| D4 | The "needs you" count has no home after removal. | `src/web/modules/shell/containers/ShellContainer.tsx:418-428` builds it from `buildAttentionQueue` with open decisions (`useOpenDecisionsQuery`, `:182`). It feeds the sidebar orchestrator badge, the bottom bar Orchestrator badge and the collapsed Boards rail label and dot (`AppSidebar.tsx:74,149-150`). Attention kinds include loop states (`needs_input`, `permission_prompt`, `resume_failed`, `usage_stop`), not only decisions (`src/shared/attention-queue.ts:12-22`). The only UI that answers these items (reply, resume loop, retry resume, answer decision) is in the two deleted modules plus `src/web/components/attention/`. | Simplest: drop `needsYouCount` and the decisions query from the shell; the Boards rail dot then shows live loops only (`boardsRailDot(loops, 0)`). Open question for Yash: loops waiting at needs_input lose their dashboard reply box; the card detail terminal is the remaining way to answer. |
+| W1 | Board policy editor lives only in the orchestrator module. The ticket keeps "policy". | `src/web/modules/orchestrator/containers/PolicyContainer.tsx:28`, `src/web/modules/orchestrator/components/PolicyForm.tsx:68-195`, `src/web/modules/orchestrator/queries/orchestrator-api.ts:144-150` (PUT `/api/boards/:key/policy`). No policy UI in `src/web/modules/boards/` (grep for `policy` finds nothing there). | MOVE, do not delete: `PolicyForm.tsx`, `TextField.tsx`, `SelectField.tsx`, `PolicyContainer.tsx`, `domain/policy-form.ts` (+ test), `domain/orchestrator-models.ts` (+ test), `saveBoardPolicy`, `savePolicyMutationOptions`/`useSavePolicyMutation`, `boardRecordQueryOptions` into `src/web/modules/boards/` and render it on the board settings page (`BoardSettingsView`). Drop orchestrator only fields from the form: Orchestrator model, Handoff percent, Hard handoff percent, Wake timer, Roadmap approval, Ship rights, Budget per group, Budget warning, Supervisor switch (cross-check with server map which policy fields survive). Keep loop fields: Loops at once, Free memory floor, Swap ceiling, Loop model, Group playbook, Messages from other sessions, At a usage limit. The `centre-model` import `actionErrorCopy` (`PolicyContainer.tsx:9`) must move or be inlined. |
+| W2 | Group card cost line in card detail reads the orchestration summary. | `src/web/modules/detail/containers/DetailPanelContainer.tsx:172-175` and `:596`, `src/web/queries/orchestration-summary-api.ts:9` (GET `/api/boards/:key/orchestration`). | If the server drops the orchestration summary (expected), delete the cost line: `group-cost-line.ts` (+ test), `orchestration-summary-*` (3 files), the `costLine` prop on `PanelHeader.tsx:58,85,134-136`. If the server keeps it, `orchestrationKey` must move out of `attention-actions-queries.ts` first. |
+| W3 | `orchestrationKey` is defined in `src/web/queries/attention-actions-queries.ts:18` and imported by `src/web/queries/board-snapshot-queries.ts:20` and `src/web/queries/orchestration-summary-queries.ts:3`. | see left | With W2 = delete, remove `orchestrationKey`, `orchestrationKeyOf`, `refreshOrchestration` and the `orchestration` SSE listener together (see SSE section). |
+| W4 | The "needs you" count has no home after removal. | `src/web/modules/shell/containers/ShellContainer.tsx:418-428` builds it from `buildAttentionQueue` with open decisions (`useOpenDecisionsQuery`, `:182`). It feeds the sidebar orchestrator badge, the bottom bar Orchestrator badge and the collapsed Boards rail label and dot (`AppSidebar.tsx:74,149-150`). Attention kinds include loop states (`needs_input`, `permission_prompt`, `resume_failed`, `usage_stop`), not only decisions (`src/shared/attention-queue.ts:12-22`). The only UI that answers these items (reply, resume loop, retry resume, answer decision) is in the two deleted modules plus `src/web/components/attention/`. | Simplest: drop `needsYouCount` and the decisions query from the shell; the Boards rail dot then shows live loops only (`boardsRailDot(loops, 0)`). Open question for Yash: loops waiting at needs_input lose their dashboard reply box; the card detail terminal is the remaining way to answer. |
 
 ### Whole module deletes
 
 | Path | Action | Reason and evidence |
 |:-|:-|:-|
 | `src/web/modules/dashboard/` (all 54 files) | DELETE | Only outside imports: `src/web/routes/boards.$key.dashboard.{-$id}.lazy.tsx:2`. Private query files `queries/orchestration-api.ts` (GET `/api/boards/:key/orchestration/events`) and `queries/orchestration-queries.ts` go with it. |
-| `src/web/modules/orchestrator/` (all files except the D1 move set) | DELETE | Only outside imports: `src/web/routes/__root.tsx:78-82` (lazy `CentreHeaderView`) and `src/web/routes/boards.$key.orchestrator.{-$id}.lazy.tsx:2`. Also `tests/e2e/scenario-LOCAL-104-centre.e2e.ts:10` (outside `src/web`). Includes the settings sheet (`SettingsSheet.tsx`, `SettingsSheetContainer.tsx`, Orchestrators tab `OrchestratorsTable.tsx`, `ExtraFormDialog.tsx`, `MoveGroupsDialog.tsx`, `OverrideFields.tsx`, `domain/override-form.ts`, `domain/ownership.ts`). |
+| `src/web/modules/orchestrator/` (all files except the W1 move set) | DELETE | Only outside imports: `src/web/routes/__root.tsx:78-82` (lazy `CentreHeaderView`) and `src/web/routes/boards.$key.orchestrator.{-$id}.lazy.tsx:2`. Also `tests/e2e/scenario-LOCAL-104-centre.e2e.ts:10` (outside `src/web`). Includes the settings sheet (`SettingsSheet.tsx`, `SettingsSheetContainer.tsx`, Orchestrators tab `OrchestratorsTable.tsx`, `ExtraFormDialog.tsx`, `MoveGroupsDialog.tsx`, `OverrideFields.tsx`, `domain/override-form.ts`, `domain/ownership.ts`). |
 | `src/web/components/attention/` (`AttentionCard.tsx`, `AttentionItemCard.tsx`, `DecisionCard.tsx`, `ReplyField.tsx`) | DELETE | Only users: `src/web/modules/dashboard/components/AttentionQueueSection.tsx:2-4` and `src/web/modules/orchestrator/components/BranchTile.tsx:11`. |
 
 Shared web pieces the deleted modules used that stay alive (other users found): `accounts-queries`, `usage-thresholds-queries`, `system-memory-queries`, `board-list-queries`, `playbook-picker-queries`, `GroupProgressBar`, `badges/SessionLamp`, every `components/ui/*` primitive they import.
@@ -565,7 +593,7 @@ If `src/shared/route.ts` is not edited, `/orchestrator` still ends at `/board`, 
 | `src/web/modules/shell/components/SidebarDashboards.tsx` | DELETE | "Dashboards" group. Users `AppSidebar.tsx:23-26,182-185`, `ShellFrame.tsx:10`. |
 | `src/web/modules/shell/domain/sidebar-orchestrator.ts` (+ `sidebar-orchestrator.test.ts`) | DELETE | Only users `ShellContainer.tsx:76,428`, `SidebarBoards.tsx:18`, `SidebarOrchestratorRow.tsx:15`. |
 | `src/web/modules/shell/components/SidebarBoards.tsx` | EDIT | Remove `orchestrator`, `orchestratorActive`, `onOpenOrchestrator` from `SidebarBoardsData` and props, the `SidebarOrchestratorRow` child of `SidebarBoardRow` (lines 91-97) and the two imports. Board rows and "Create board" stay. |
-| `src/web/modules/shell/components/AppSidebar.tsx` | EDIT | Remove `dashboards` and `hasMainOrchestrator` props, `SidebarDashboards` import and JSX (182-185), collapsed rail `NavRow page="orchestrator"` (153-166) and `NavRow page="dashboard"` (167-175), `orchestratorRailLabel` import. Line 74 `needsYou` comes from `boards.orchestrator`; replace per D4. |
+| `src/web/modules/shell/components/AppSidebar.tsx` | EDIT | Remove `dashboards` and `hasMainOrchestrator` props, `SidebarDashboards` import and JSX (182-185), collapsed rail `NavRow page="orchestrator"` (153-166) and `NavRow page="dashboard"` (167-175), `orchestratorRailLabel` import. Line 74 `needsYou` comes from `boards.orchestrator`; replace per W4. |
 | `src/web/modules/shell/components/ShellFrame.tsx` | EDIT | Remove `dashboards`, `hasMainOrchestrator`, `needsYouCount` props, the `SidebarDashboardsData` import, the `onOpenOrchestrator` wrapper (107-110), the `dashboards` wrapper (112-118), and `needsYouCount` passed to `BottomBar` (153). |
 | `src/web/modules/shell/containers/ShellContainer.tsx` | EDIT | Remove imports `buildAttentionQueue` (25), `dashboardItems` (70), `sidebarOrchestrator` (76), `useOpenDecisionsQuery` (85), `useStartOrchestratorMutation` (99). Remove `decisions` (182), `dashboardRows` and `boardHasMain` (192-200), `openDashboard` (242-247), `boardRecord`, `startMutation`, `startOrchestrator` (275-290), `needsYouCount` and `orchestrator` (418-428), `PAGE_TITLES` entries `dashboard` and `orchestrator` (151-152, compile forced once `Page` shrinks), `startOrchestrator` in the palette ctx (487), last two `buildCommands` args (492-493), `orchestrator*` fields in `boards` (533-535), `dashboards` and `hasMainOrchestrator` props (537-538), `needsYouCount` prop (560). |
 | `src/web/modules/shell/components/BottomBar.tsx` | EDIT | Remove `needsYouCount` prop, `badged` logic and the `Badge` (41, 48-50, 65-69). Change `grid-cols-5` to `grid-cols-4` (34). |
@@ -574,7 +602,7 @@ If `src/shared/route.ts` is not edited, `/orchestrator` still ends at `/board`, 
 | `src/web/modules/shell/domain/board-switcher.ts` (+ `board-switcher.test.ts:3,6,68-160`) | EDIT | Delete `hasMainOrchestrator` and `dashboardItems` (33-49). Keep `switcherItems`, `attentionLabel`, `liveText`. `attentionLabel` stays used by `SidebarBoardRow.tsx:48` after `SidebarOrchestratorRow` goes. |
 | `src/web/modules/shell/domain/board-title.ts` (+ `board-title.test.ts:24,27`) | EDIT | Remove `"dashboard"` and `"orchestrator"` from `BOARD_PAGES` (11-12). |
 | `src/web/modules/shell/domain/commands.ts` (+ `commands.test.ts:50,68,296-317,376-418`) | EDIT | Remove `startOrchestrator` from `CommandContext` (39), the `hasMainOrchestrator` and `canStartOrchestrator` params (71-72), "Go to Dashboard" (106-108), "Open orchestrator" (122-126), "Start orchestrator" (127-135), and fix the TSDoc on lines 62-64. |
-| `src/web/modules/shell/domain/rail-label.ts` (+ `rail-label.test.ts:8,44-53`) | EDIT | Delete `orchestratorRailLabel` (25-33). `boardsRailLabel` and `boardsRailDot` keep their `needsYou` param or drop it per D4. |
+| `src/web/modules/shell/domain/rail-label.ts` (+ `rail-label.test.ts:8,44-53`) | EDIT | Delete `orchestratorRailLabel` (25-33). `boardsRailLabel` and `boardsRailDot` keep their `needsYou` param or drop it per W4. |
 | `src/web/modules/shell/components/NavRow.tsx`, `SidebarBoardRow.tsx`, `CommandPalette.tsx`, `views/ShellView.tsx`, `index.ts` | KEEP | No orchestrator reference. |
 
 ### Detail module (`src/web/modules/detail/`)
@@ -584,9 +612,9 @@ If `src/shared/route.ts` is not edited, `/orchestrator` still ends at `/board`, 
 | `src/web/modules/detail/components/OrchestratorField.tsx` | DELETE | "Orchestrator" select on card detail. Only user `OrchestratorFieldContainer.tsx:9`. |
 | `src/web/modules/detail/containers/OrchestratorFieldContainer.tsx` | DELETE | Only user `DetailPanelContainer.tsx:120,523-529`. |
 | `src/web/modules/detail/domain/orchestrator-field.ts` (+ `orchestrator-field.test.ts`) | DELETE | Only user the container above. |
-| `src/web/modules/detail/domain/group-cost-line.ts` (+ `group-cost-line.test.ts`) | DELETE (D2) | Only user `DetailPanelContainer.tsx:100,596`. |
+| `src/web/modules/detail/domain/group-cost-line.ts` (+ `group-cost-line.test.ts`) | DELETE (W2) | Only user `DetailPanelContainer.tsx:100,596`. |
 | `src/web/modules/detail/containers/DetailPanelContainer.tsx` | EDIT | Remove `useOrchestrationSummaryQuery` import and call (49, 172-175), `groupCostLine` import and `costLine` prop (100, 596), `OrchestratorFieldContainer` import and JSX block (120, 523-529). |
-| `src/web/modules/detail/components/PanelHeader.tsx` | EDIT (D2) | Remove the `costLine` prop and its render (58, 85, 134-136). |
+| `src/web/modules/detail/components/PanelHeader.tsx` | EDIT (W2) | Remove the `costLine` prop and its render (58, 85, 134-136). |
 | `src/web/modules/detail/queries/detail-api.ts` (+ `detail-queries.test.ts:13,279-306`) | EDIT | Delete `SetCardOrchestratorResult` and `setCardOrchestrator` (152-179). |
 | `src/web/modules/detail/queries/detail-queries.ts` | EDIT | Delete the `setCardOrchestrator` import (23) and `useSetCardOrchestratorMutation` (165-190). |
 | `src/web/modules/detail/domain/pause-copy.ts` | KEEP, mention | Loop pause and frozen copy, not orchestrator. Imports `FROZEN_RELAUNCH_MINUTES` from `src/shared/orchestrator-limits.ts` (line 6); that constant must survive or move. |
@@ -596,21 +624,21 @@ If `src/shared/route.ts` is not edited, `/orchestrator` still ends at `/board`, 
 
 | Path | Action | Detail |
 |:-|:-|:-|
-| `src/web/queries/attention-actions-api.ts` | DELETE | After the module deletes, the only remaining user is `ShellContainer.tsx:85` (`useOpenDecisionsQuery`), removed per D4. Calls GET `/api/decisions`, POST `/api/decisions/:id/answer`, POST `/api/sessions/:cardId/input`, POST `/api/sessions/:cardId/resume-loop`, POST `/api/cards/:id/resume`. |
-| `src/web/queries/attention-actions-queries.ts` (+ test) | DELETE after D3 | Holds `orchestrationKey` (18) used by `board-snapshot-queries.ts:20`; remove that use first. |
-| `src/web/queries/orchestration-summary-api.ts`, `orchestration-summary-queries.ts` (+ test) | DELETE (D2) | Remaining user only `DetailPanelContainer.tsx:49`. |
+| `src/web/queries/attention-actions-api.ts` | DELETE | After the module deletes, the only remaining user is `ShellContainer.tsx:85` (`useOpenDecisionsQuery`), removed per W4. Calls GET `/api/decisions`, POST `/api/decisions/:id/answer`, POST `/api/sessions/:cardId/input`, POST `/api/sessions/:cardId/resume-loop`, POST `/api/cards/:id/resume`. |
+| `src/web/queries/attention-actions-queries.ts` (+ test) | DELETE after W3 | Holds `orchestrationKey` (18) used by `board-snapshot-queries.ts:20`; remove that use first. |
+| `src/web/queries/orchestration-summary-api.ts`, `orchestration-summary-queries.ts` (+ test) | DELETE (W2) | Remaining user only `DetailPanelContainer.tsx:49`. |
 | `src/web/queries/orchestrator-start-api.ts`, `orchestrator-start-queries.ts` (+ test) | DELETE | Only user `ShellContainer.tsx:99,276`. |
 | `src/web/queries/board-snapshot-queries.ts` (+ `board-snapshot-queries.test.ts:23,338-360`) | EDIT | Remove `orchestrationKey` import (20), `orchestrationKeyOf` (194-204), `refreshOrchestration` (273-274) and its two calls (326, 357), the `orchestration` named event listener (403-407). Keep `missedFrames` only if something else still reads it. |
 
 ### SSE and event handling
 
-Only one listener: `src/web/queries/board-snapshot-queries.ts:403-407` listens to the `orchestration` named event on `/api/stream` and invalidates the `["orchestration", board]` query prefix. The poll fallback (`:326`) and reconnect (`:357`) also invalidate that prefix. No other `EventSource` or `addEventListener` in `src/web/` reacts to orchestrator events. Remove with D3. The server map should drop the `orchestration` SSE frame.
+Only one listener: `src/web/queries/board-snapshot-queries.ts:403-407` listens to the `orchestration` named event on `/api/stream` and invalidates the `["orchestration", board]` query prefix. The poll fallback (`:326`) and reconnect (`:357`) also invalidate that prefix. No other `EventSource` or `addEventListener` in `src/web/` reacts to orchestrator events. Remove with W3. The server map should drop the `orchestration` SSE frame.
 
 ### Other modules
 
 | Path | Action | Detail |
 |:-|:-|:-|
-| `src/web/modules/settings/components/CrossSessionInboundSection.tsx` | EDIT | Copy on lines 87-90 names "Roadmap Loop and orchestrator sessions" and "the board policy". Drop "and orchestrator". Keep the board policy mention only if D1 keeps `crossSessionInbound` on the policy form. |
+| `src/web/modules/settings/components/CrossSessionInboundSection.tsx` | EDIT | Copy on lines 87-90 names "Roadmap Loop and orchestrator sessions" and "the board policy". Drop "and orchestrator". Keep the board policy mention only if W1 keeps `crossSessionInbound` on the policy form. |
 | `src/web/modules/settings/containers/CrossSessionInboundContainer.tsx`, `src/web/modules/settings/queries/settings-api.ts` | KEEP | Global cross session setting, not orchestrator. |
 | `src/web/modules/pull-requests/domain/pr-review.ts` | KEEP, mention | Imports `ORCHESTRATOR_MODELS` from `src/shared/orchestrator-models.ts` (lines 10, 15, 235) for the review model list. The shared file must survive (a rename is fine). |
 | `src/web/modules/playbooks/` | KEEP | No web reference to the Board Orchestrator playbook. It is seeded on the server (`src/server/services/infra/playbooks.ts`); the page lists whatever the server returns. Server map removes it. |
@@ -629,7 +657,7 @@ Only one listener: `src/web/queries/board-snapshot-queries.ts:403-407` listens t
 | POST `/api/boards/:key/orchestrators/:id/start`, `/stop`, `/resume` | `orchestrator-api.ts:96`, `orchestrator-start-api.ts:58` |
 | PATCH `/api/boards/:key/orchestrators/:id` (policy override, scope) | `orchestrator-api.ts:165,182` |
 | GET `/api/boards/:key/orchestration/events` | `src/web/modules/dashboard/queries/orchestration-api.ts:17` |
-| GET `/api/boards/:key/orchestration` (summary) | `src/web/queries/orchestration-summary-api.ts:5` (dead only with D2 = delete) |
+| GET `/api/boards/:key/orchestration` (summary) | `src/web/queries/orchestration-summary-api.ts:5` (dead only with W2 = delete) |
 | GET `/api/decisions?board=&state=` | `src/web/queries/attention-actions-api.ts:15` |
 | POST `/api/decisions/:id/answer` | `attention-actions-api.ts:59` |
 | POST `/api/sessions/:cardId/input` | `attention-actions-api.ts:71` |
@@ -637,16 +665,16 @@ Only one listener: `src/web/queries/board-snapshot-queries.ts:403-407` listens t
 | PUT `/api/boards/:board/cards/:id/orchestrator` | `src/web/modules/detail/queries/detail-api.ts:163` |
 | SSE named event `orchestration` on `/api/stream` | `src/web/queries/board-snapshot-queries.ts:403` |
 
-Still called after removal (not dead): POST `/api/cards/:id/resume` (`src/web/queries/cards-api.ts:393`), POST `/api/cards/:id/terminal` (`src/web/modules/detail/queries/detail-api.ts:12`), PUT `/api/boards/:key/policy` (kept if D1 moves the form).
+Still called after removal (not dead): POST `/api/cards/:id/resume` (`src/web/queries/cards-api.ts:393`), POST `/api/cards/:id/terminal` (`src/web/modules/detail/queries/detail-api.ts:12`), PUT `/api/boards/:key/policy` (kept if W1 moves the form).
 
 ### Visible UI changes
 
 | Screen | Change |
 |:-|:-|
-| Sidebar | "Dashboards" group gone; the "Orchestrator" / "Add orchestrator" sub row under the selected board gone; collapsed rail loses the Orchestrator and Dashboards icons; the Boards rail dot and spoken label lose the needs-you count (D4). Board list, "Create board" stay. |
+| Sidebar | "Dashboards" group gone; the "Orchestrator" / "Add orchestrator" sub row under the selected board gone; collapsed rail loses the Orchestrator and Dashboards icons; the Boards rail dot and spoken label lose the needs-you count (W4). Board list, "Create board" stay. |
 | Board | No change, except `?panel=orchestrator` links no longer jump to the Command centre. |
-| Card detail | The "Orchestrator" assignment select is gone; group cards lose the "Cost x of y" line in the header (D2). |
-| Settings | Cross session messages description drops the orchestrator wording. Board settings page gains the policy form if D1 moves it there. |
+| Card detail | The "Orchestrator" assignment select is gone; group cards lose the "Cost x of y" line in the header (W2). |
+| Settings | Cross session messages description drops the orchestrator wording. Board settings page gains the policy form if W1 moves it there. |
 | Command palette | "Go to Dashboard", "Open orchestrator", "Start orchestrator" gone. Board switch, create board, Go to pages stay. |
 | Bottom bar (phone) | Orchestrator slot and its badge gone; four slots: Today, Inbox, New ticket, Board. |
 | Page header | Command centre header button (`CentreHeaderView`) gone; page titles "Dashboard" and "Orchestrator" no longer exist. |
@@ -659,10 +687,10 @@ Still called after removal (not dead): POST `/api/cards/:id/resume` (`src/web/qu
 | `tests/e2e/scenario-LOCAL-93-orchestrated.e2e.ts` | Drives the orchestrated dashboard flow. |
 | `tests/visual/bottom-bar.spec.ts`, `tests/visual/visual.spec.ts` | Reference the orchestrator or dashboard URLs and the five slot bottom bar. |
 | `scripts/check-token-gates.allowlist` | Lines 17-19, 160-162, 175-177 name deleted files; line 89 names the side panel inline width if that is cleaned. |
-| `scripts/check-doc-drift.mjs` | Lines 215-217, 248-249 name deleted web test and source files (PolicyForm and policy-form paths change if D1 moves them). |
+| `scripts/check-doc-drift.mjs` | Lines 215-217, 248-249 name deleted web test and source files (PolicyForm and policy-form paths change if W1 moves them). |
 | `src/shared/route.ts`, `src/shared/route.test.ts`, `src/shared/nav-items.test.ts`, `src/shared/route-from-match.test.ts` | Drop the two pages (see Old URL behaviour). |
 | `src/shared/orchestrator-settings.ts` (+ test) | Web users all deleted: routes, orchestrator module, `dashboard/domain/attention-rows.ts`. Delete. |
-| `src/shared/orchestrator-models.ts`, `src/shared/orchestrator-limits.ts`, `src/shared/hidden-card.ts` | Still needed by kept web code (`pr-review.ts`, `pause-copy.ts`, `blocked-by-field.ts`) and by D1 policy fields. |
+| `src/shared/orchestrator-models.ts`, `src/shared/orchestrator-limits.ts`, `src/shared/hidden-card.ts` | Still needed by kept web code (`pr-review.ts`, `pause-copy.ts`, `blocked-by-field.ts`) and by W1 policy fields. |
 
 ## 10. Tests, visual baselines, scripts, docs and test support
 
@@ -1077,3 +1105,28 @@ Deletes the user group dialog and route (`GroupStartDialog.tsx`, `GroupStartCont
 #### Recommendation
 
 Keep both (C1). Group creation and blocked-by each have a complete user path (dialog or detail field, `cards.route.ts` route, service) that never touches the orchestrator, and the auto start on Done runs from the user move route. Only the edges are orchestrator only: `dependsOn` and the start queue, the `createdByOrchestrator` and `ownerOrchestrator` fields, the orchestrator start gate, and the `group_state` events whose only readers go away. Strip those, move `resolveRepos` out of `orchestrator-groups.ts`, and give `concurrencyCap`, `groupPlaybook` and `budgetPerGroup` a home in board settings so the auto start and the cost line stay configurable once the Policy form is gone.
+
+## 12. Coverage check
+
+Phase 1 compared the 525 files that contain "orchestrat" (`grep -rli orchestrat src tests scripts`) with the paths in sections 6 to 11. Routes that only import from `src/server/services/orchestration/` are covered by the "Checked and clean" line of section 6. These 14 files were not in any area map:
+
+| Path | Action | Reason |
+|-|-|-|
+| `src/server/adapters/image-proxy.ts` | KEEP | Calls `getOrchestrationConfig`, the global config name. Not orchestrator code. |
+| `src/server/adapters/markers/watcher.ts` | KEEP | Comment names the layer folder only. |
+| `src/server/adapters/resolve-binary.ts` | KEEP | Comments at lines 8 and 42 name the session start saga, not the board orchestrator. |
+| `src/server/services/infra/config-holder.test.ts`, `src/server/services/infra/config-holder-linear-key.test.ts`, `src/server/services/infra/config-holder-source-enabled.test.ts` | KEEP | Use `getOrchestrationConfig` and `setOrchestrationConfig`, the global config names. |
+| `src/server/services/infra/hook-settings.test.ts` | EDIT | Remove the two tests of the orchestrator settings file (lines 43 and 60). Follows the `hook-settings.ts` row in section 7. |
+| `src/server/services/infra/kickoff.test.ts` | EDIT | Remove the hidden orchestrator card test (line 84). Follows the `kickoff.ts` row in section 7. |
+| `src/shared/blocked-by.test.ts` | EDIT | Remove the orchestrator card case (line 121). Follows the `src/shared/blocked-by.ts` row in section 8. |
+| `src/shared/board-key.test.ts` | EDIT | Remove `orchestratorModel` (line 47). Follows decision D. |
+| `src/shared/hidden-card.test.ts` | DELETE if H1 | Goes with `src/shared/hidden-card.ts`. |
+| `src/shared/orchestrator-limits.test.ts` | EDIT | Follows the removed exports of `src/shared/orchestrator-limits.ts` (section 8). |
+| `src/shared/orchestrator-models.test.ts` | EDIT | Remove `DEFAULT_ORCHESTRATOR_MODEL` cases if section 8 removes the export. |
+| `src/shared/orchestrator-settings.test.ts` | DELETE | Goes with `src/shared/orchestrator-settings.ts`. |
+
+Other checks:
+
+1. `native/` has no file that contains "orchestrat".
+2. `package.json`: remove the dependency `@modelcontextprotocol/sdk`. After the removal its only user is `src/server/test-support/orchestrator-client.ts`, which section 10 deletes. Also remove the script `test:e2e:engine-close` and the `docs/orchestration` entry in `files` (section 10, part 3).
+3. Line numbers in sections 6 to 11 come from the mapping agents at `6f41e09f`. Phase 1 checked that every cited path exists. Phase 1 did not check every line number again.
