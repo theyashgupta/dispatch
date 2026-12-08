@@ -282,6 +282,7 @@ export const prReviewTools = {
     (await checkGithubToken(await githubToken()))?.account ?? "",
   matchBoardRepo,
   waitForMemory,
+  assertSandboxAvailable,
   loadPlaybooks,
   prepareWorktree,
   updateWorktree,
@@ -651,6 +652,7 @@ async function start(
     (p) => p.name === req.playbook && p.review !== undefined,
   );
   if (!playbook) throw new ValidationError("unknown-playbook");
+  prReviewTools.assertSandboxAvailable();
   const pr = await prReviewTools.prState(req.owner, req.repo, req.number);
   if (pr.state !== "open") {
     throw new ConflictError("pr-not-open", {

@@ -18,6 +18,9 @@ const canRun =
   process.platform === "darwin" &&
   env.canRunRealTmux &&
   fs.existsSync(SANDBOX_EXEC);
+const skipReason = canRun
+  ? false
+  : `needs macOS with ${SANDBOX_EXEC} and a real tmux (platform ${process.platform})`;
 
 const home = fs.realpathSync(env.home);
 const keychain = path.join(fs.realpathSync(env.root), "probe.keychain-db");
@@ -95,7 +98,7 @@ function readProbe(file: string): Record<string, string> {
 
 void test(
   "a review session in the sandbox cannot read the gh login file, the keychain or reach tmux and loopback, and still reads its worktree",
-  { skip: !canRun },
+  { skip: skipReason },
   async () => {
     const git = (args: string[], cwd: string) =>
       run("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
@@ -219,11 +222,13 @@ void test("a relaunch rebuilds claude-config and never writes through a link or 
 });
 
 void test("the review login token is refused when it is missing, expires within 30 minutes or has no expiry", async () => {
-  const { keychainServiceName } = await import("./claude-accounts.js");
   const configDir = path.join(home, "account-a");
-  const item = path.join(env.keychainDir, keychainServiceName(configDir));
+  fs.mkdirSync(configDir, { recursive: true });
   const store = (oauth: Record<string, unknown>) =>
-    fs.writeFileSync(item, JSON.stringify({ claudeAiOauth: oauth }));
+    fs.writeFileSync(
+      path.join(configDir, ".credentials.json"),
+      JSON.stringify({ claudeAiOauth: oauth }),
+    );
   await assert.rejects(reviewLoginToken(configDir), /no Claude login/);
   store({ accessToken: "sk-soon", expiresAt: Date.now() + 29 * 60_000 });
   await assert.rejects(reviewLoginToken(configDir), /under 30 minutes/);

@@ -7,6 +7,7 @@ import { preSeedTrust } from "../../adapters/claude-trust.js";
 import { readCredential } from "../../adapters/claude-usage.js";
 import { run } from "../../adapters/exec.js";
 import { gitCommonDir } from "../../adapters/git.js";
+import { ConflictError } from "../domain/errors.js";
 import { CLAUDE_HOME_DIR } from "../infra/paths.js";
 import {
   SANDBOX_EXEC,
@@ -29,12 +30,12 @@ const CONFIG_ENTRIES = [
 
 const MIN_TOKEN_LIFE_MS = 30 * 60_000;
 
-/** Throw unless macOS `sandbox-exec` is present, so a review never starts without the sandbox. */
+/** Throw a typed refusal unless macOS `sandbox-exec` is present, so a review never starts unsandboxed. */
 export function assertSandboxAvailable(): void {
   if (process.platform !== "darwin" || !fs.existsSync(SANDBOX_EXEC)) {
-    throw new Error(
-      `A review session runs only in the macOS sandbox, and ${SANDBOX_EXEC} is not on this machine.`,
-    );
+    throw new ConflictError("review-sandbox-unavailable", {
+      message: `A review session runs only in the macOS sandbox, and ${SANDBOX_EXEC} is not on this machine.`,
+    });
   }
 }
 

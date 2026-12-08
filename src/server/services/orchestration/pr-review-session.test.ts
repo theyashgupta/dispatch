@@ -63,6 +63,7 @@ Object.assign(tools, {
         : null,
     ),
   waitForMemory: () => Promise.resolve({ ok: true }),
+  assertSandboxAvailable: () => {},
   prepareWorktree: () => Promise.resolve(SHA),
   updateWorktree: () => Promise.resolve(NEW_SHA),
   removeWorktree: (_r: string, worktreePath: string) => {
@@ -205,6 +206,34 @@ test("start refuses an unknown playbook, the wrong case, a closed PR and a repo 
   pr = { ...pr, state: "closed" };
   assert.equal(await code(svc.startReview(start)), "pr-not-open");
   pr = { ...pr, state: "open" };
+  assert.equal(await svc.listReviews().then((l) => l.length), 0);
+});
+
+test("start refuses with review-sandbox-unavailable off macOS and makes nothing", async () => {
+  const { assertSandboxAvailable } = await import("./pr-review-sandbox.js");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const stub = tools.assertSandboxAvailable;
+  let prepared = false;
+  const prepare = tools.prepareWorktree;
+  launchInput = undefined;
+  tools.assertSandboxAvailable = assertSandboxAvailable;
+  tools.prepareWorktree = () => {
+    prepared = true;
+    return Promise.resolve(SHA);
+  };
+  Object.defineProperty(process, "platform", { value: "linux" });
+  try {
+    await assert.rejects(svc.startReview(start), {
+      code: "review-sandbox-unavailable",
+      status: 409,
+    });
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    tools.assertSandboxAvailable = stub;
+    tools.prepareWorktree = prepare;
+  }
+  assert.equal(prepared, false);
+  assert.equal(launchInput, undefined);
   assert.equal(await svc.listReviews().then((l) => l.length), 0);
 });
 
