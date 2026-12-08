@@ -274,13 +274,18 @@ void test("the cache keeps a bounded window and re-reads older pages from the fi
   const truth = await transcriptPage(card("win-all", file), { limit: 500 });
   assert.ok(truth.events.length > 12);
   const saved = { ...transcriptLimits };
-  Object.assign(transcriptLimits, { windowEvents: 5, markEvery: 3 });
+  Object.assign(transcriptLimits, {
+    windowEvents: 5,
+    markEvery: 3,
+    marksMax: 3,
+  });
   try {
     const capped = card("win-cap", file);
     let page = await transcriptPage(capped, { limit: 4 });
-    const delta = await transcriptDelta(capped, page.generation, 0);
+    assert.equal(await transcriptDelta(capped, page.generation, 0), "reset");
+    const delta = await transcriptDelta(capped, page.generation, page.rev);
     assert.ok(delta !== "reset");
-    assert.equal(delta.events.length, 5);
+    assert.equal(delta.events.length, 0);
     const pages = [page.events];
     while (page.hasOlder) {
       page = await transcriptPage(capped, {

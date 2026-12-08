@@ -23,7 +23,8 @@ export const transcriptTiming = {
 export const transcriptLimits = {
   windowEvents: 1_000,
   markEvery: 200,
-  resultSlack: 50,
+  marksMax: 512,
+  resultSlack: 200,
 };
 
 const CACHE_MAX = 8;
@@ -46,6 +47,7 @@ interface Cache {
   cwd: string;
   offset: number;
   floor: number;
+  evictedRev: number;
   marks: Mark[];
   ino: number | null;
   mapper: TranscriptMapper;
@@ -69,6 +71,7 @@ function fresh(path: string | null, sessionId: string | null, cwd: string) {
     cwd,
     offset: 0,
     floor: 0,
+    evictedRev: 0,
     marks: [] as Mark[],
     ino: null as number | null,
     mapper: createTranscriptMapper({ cwd }),
@@ -133,7 +136,7 @@ async function load(cache: Cache, card: Card): Promise<void> {
       const state = cache.mapper.state();
       const last = cache.marks.at(-1);
       if (!last || state.seq - last.state.seq >= transcriptLimits.markEvery)
-        cache.marks.push({ offset: chunk.starts[i], state });
+        addMark(cache, { offset: chunk.starts[i], state });
       for (const event of cache.mapper.push(line)) {
         if (event.seq < cache.floor) continue;
         if (!cache.revs.has(event.id)) cache.events.push(event);
@@ -148,11 +151,28 @@ async function load(cache: Cache, card: Card): Promise<void> {
   }
 }
 
+/**
+ * Record a re-read point, dropping every other older mark once the list is full.
+ *
+ * @remarks Thinning keeps the first mark, so any seq stays reachable while the gap between marks grows.
+ */
+function addMark(cache: Cache, mark: Mark): void {
+  cache.marks.push(mark);
+  if (cache.marks.length > transcriptLimits.marksMax)
+    cache.marks = cache.marks.filter((_, i) => i % 2 === 0);
+}
+
 /** Drop the oldest events of a cache beyond the window cap. */
 function trim(cache: Cache): void {
   const over = cache.events.length - transcriptLimits.windowEvents;
   if (over <= 0) return;
-  for (const event of cache.events.splice(0, over)) cache.revs.delete(event.id);
+  for (const event of cache.events.splice(0, over)) {
+    cache.evictedRev = Math.max(
+      cache.evictedRev,
+      cache.revs.get(event.id) ?? 0,
+    );
+    cache.revs.delete(event.id);
+  }
   cache.floor = cache.events[0]?.seq ?? cache.floor + over;
 }
 
@@ -205,12 +225,16 @@ async function refresh(card: Card): Promise<Cache> {
   return cache;
 }
 
-/** The delta of a cache after a cursor, a reset when the generation differs, or null when nothing changed. */
+/**
+ * The delta of a cache after a cursor, a reset when the cursor cannot be served, or null when nothing changed.
+ *
+ * @remarks A cursor behind an event the window evicted gets a reset, because its delta would have a hole.
+ */
 function frameFor(
   cache: Cache,
   cursor: TranscriptCursor,
 ): Exclude<TranscriptFrame, { kind: "end" }> | null {
-  if (cursor.generation !== cache.generation)
+  if (cursor.generation !== cache.generation || cursor.since < cache.evictedRev)
     return { kind: "reset", generation: cache.generation, rev: cache.rev };
   if (cache.rev <= cursor.since) return null;
   return {

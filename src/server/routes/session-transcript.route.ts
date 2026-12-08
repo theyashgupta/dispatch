@@ -81,17 +81,17 @@ function sseFrame(frame: TranscriptFrame): string {
  * Write a frame to a stream and report whether the stream stays open.
  *
  * @remarks
- * An end frame closes the stream. A client more than `bufferBytes` behind is dropped instead of
- * buffered, and its EventSource reconnects with Last-Event-ID, which resyncs it from its cursor.
+ * An end frame closes the stream. A client still holding more than `bufferBytes` unsent from earlier
+ * frames is dropped, and its EventSource reconnects with Last-Event-ID, which resyncs it from its cursor.
  */
 function sendFrame(res: Response, frame: TranscriptFrame): boolean {
+  if (res.writableLength > transcriptStreamLimits.bufferBytes) {
+    res.destroy();
+    return false;
+  }
   if (!safeWrite(res, sseFrame(frame))) return false;
   if (frame.kind === "end") {
     res.end();
-    return false;
-  }
-  if (res.writableLength > transcriptStreamLimits.bufferBytes) {
-    res.destroy();
     return false;
   }
   return true;

@@ -269,9 +269,59 @@ void test("a client that stops reading is dropped instead of buffered", async ()
         }) + "\n";
     }
     fs.appendFileSync(file, lines);
-    await until(() => transcriptPollerCount() === 0);
+    for (let i = 0; i < 100 && transcriptPollerCount() > 0; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      fs.appendFileSync(
+        file,
+        JSON.stringify({
+          type: "user",
+          uuid: `u-more-${i}`,
+          message: { content: "more" },
+        }) + "\n",
+      );
+    }
+    assert.equal(transcriptPollerCount(), 0);
   } finally {
     transcriptStreamLimits.bufferBytes = saved;
     await res.body?.cancel().catch(() => {});
+  }
+});
+
+void test("a reading client gets a delta larger than the buffer cap", async () => {
+  const { file } = card("bigdelta", "user");
+  const page = (await get("/sessions/bigdelta/transcript")).body;
+  const s = await stream(
+    `/sessions/bigdelta/transcript/stream?generation=${String(page.generation)}&since=${String(page.rev)}`,
+  );
+  const saved = transcriptStreamLimits.bufferBytes;
+  transcriptStreamLimits.bufferBytes = 64 * 1024;
+  try {
+    await until(() => transcriptPollerCount() === 1);
+    const text = "y".repeat(60 * 1024);
+    let lines = "";
+    for (let i = 0; i < 40; i++) {
+      lines +=
+        JSON.stringify({
+          type: "user",
+          uuid: `u-big-${i}`,
+          message: { content: text },
+        }) + "\n";
+    }
+    fs.appendFileSync(file, lines);
+    await until(() => s.frames.some((f) => f.event === "delta"));
+    fs.appendFileSync(
+      file,
+      JSON.stringify({
+        type: "user",
+        uuid: "u-after",
+        message: { content: "after" },
+      }) + "\n",
+    );
+    await until(() => s.frames.filter((f) => f.event === "delta").length === 2);
+    assert.equal(transcriptPollerCount(), 1);
+  } finally {
+    transcriptStreamLimits.bufferBytes = saved;
+    s.close();
+    await until(() => transcriptPollerCount() === 0);
   }
 });
