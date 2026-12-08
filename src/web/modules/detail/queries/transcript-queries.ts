@@ -76,7 +76,7 @@ export interface ConnectTranscriptStreamOptions {
  * @remarks
  * The stream starts from the generation and rev of the cached newest page, read at open time. A
  * `reset` frame or a delta of another generation closes it, refetches the pages and reopens from the
- * new cursor, retrying every few seconds while that refetch fails. A page fetch that settles writes
+ * new cursor, retrying every few seconds while that refetch fails. An `end` frame closes it for good. A page fetch that settles writes
  * the pages it read at its start, dropping deltas merged meanwhile, so the stream then reopens from the
  * restored rev and the server replays them.
  */
@@ -135,6 +135,11 @@ export function connectTranscriptStream(
     });
     next.addEventListener("reset", () => {
       if (source === next) reset();
+    });
+    next.addEventListener("end", () => {
+      if (source !== next) return;
+      next.close();
+      source = null;
     });
   };
 

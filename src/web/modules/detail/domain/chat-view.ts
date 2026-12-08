@@ -5,6 +5,23 @@ import {
 import type { TranscriptFormat } from "../../../../shared/transcript-events.js";
 import type { Card } from "../../../../shared/types.js";
 
+/**
+ * Whether the detail panel shows the Chat and Terminal tabs for a card.
+ *
+ * @remarks A PR review card keeps its plain terminal panel, because the chat does not cover review sessions yet.
+ */
+export function showsSessionTabs(
+  card: Pick<
+    Card,
+    "reviewPr" | "activeSessionId" | "tmuxSession" | "sessionLost"
+  >,
+): boolean {
+  if (card.reviewPr) return false;
+  return (
+    card.activeSessionId != null || (!!card.tmuxSession && !card.sessionLost)
+  );
+}
+
 /** The label and tone of the chat status line, or null before the supervisor names a state. */
 export function chatStatus(
   card: Pick<Card, "state" | "paused" | "tmuxSession" | "sessionLost">,

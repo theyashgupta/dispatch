@@ -20,6 +20,8 @@ export const sessionTranscriptRouter = Router({ caseSensitive: true });
 
 const KEEPALIVE_MS = 15_000;
 
+export const transcriptStreamLimits = { bufferBytes: 1024 * 1024 };
+
 const cardParamsSchema = z.object({
   cardId: z
     .string("invalid-card-id")
@@ -70,8 +72,29 @@ function sseFrame(frame: TranscriptFrame): string {
     const { generation, rev } = frame.delta;
     return `id: ${generation}:${rev}\nevent: delta\ndata: ${JSON.stringify(frame.delta)}\n\n`;
   }
+  if (frame.kind === "end") return "event: end\ndata: 1\n\n";
   const { generation, rev } = frame;
   return `id: ${generation}:${rev}\nevent: reset\ndata: ${JSON.stringify({ generation, rev })}\n\n`;
+}
+
+/**
+ * Write a frame to a stream and report whether the stream stays open.
+ *
+ * @remarks
+ * An end frame closes the stream. A client more than `bufferBytes` behind is dropped instead of
+ * buffered, and its EventSource reconnects with Last-Event-ID, which resyncs it from its cursor.
+ */
+function sendFrame(res: Response, frame: TranscriptFrame): boolean {
+  if (!safeWrite(res, sseFrame(frame))) return false;
+  if (frame.kind === "end") {
+    res.end();
+    return false;
+  }
+  if (res.writableLength > transcriptStreamLimits.bufferBytes) {
+    res.destroy();
+    return false;
+  }
+  return true;
 }
 
 sessionTranscriptRouter.get(
@@ -115,7 +138,7 @@ sessionTranscriptRouter.get(
       if (!safeWrite(res, "event: ping\ndata: 1\n\n")) close();
     }, KEEPALIVE_MS);
     stop = subscribeTranscript(cardId, cursor, (frame) => {
-      if (!safeWrite(res, sseFrame(frame))) close();
+      if (!sendFrame(res, frame)) close();
     });
     res.on("close", close);
   },

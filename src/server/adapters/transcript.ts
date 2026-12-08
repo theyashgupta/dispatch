@@ -200,6 +200,7 @@ export async function readTranscriptTail(
 
 export interface TranscriptChunk {
   lines: string[];
+  starts: number[];
   nextOffset: number;
   size: number;
   ino: number;
@@ -211,7 +212,7 @@ export interface TranscriptChunk {
  * @remarks
  * The read stops after the last newline byte, so a line still being written stays for the next
  * read. A single line longer than `maxBytes` makes the read grow until it ends, so a refresh never
- * stalls on it. Resolves null when the file cannot be read.
+ * stalls on it. `starts` holds the byte offset of each line. Resolves null when the file cannot be read.
  */
 export async function readTranscriptFrom(
   file: string,
@@ -232,13 +233,20 @@ export async function readTranscriptFrom(
       const { bytesRead } = await handle.read(buffer, 0, length, offset);
       const end = buffer.subarray(0, bytesRead).lastIndexOf(10);
       if (end >= 0) {
-        const lines = buffer.subarray(0, end).toString("utf8").split("\n");
-        return { lines, nextOffset: offset + end + 1, size, ino };
+        const lines: string[] = [];
+        const starts: number[] = [];
+        for (let from = 0; from <= end;) {
+          const newline = buffer.indexOf(10, from);
+          lines.push(buffer.toString("utf8", from, newline));
+          starts.push(offset + from);
+          from = newline + 1;
+        }
+        return { lines, starts, nextOffset: offset + end + 1, size, ino };
       }
       if (offset + bytesRead >= size || bytesRead < length) break;
       length = Math.min(length * 2, size - offset);
     }
-    return { lines: [], nextOffset: offset, size, ino };
+    return { lines: [], starts: [], nextOffset: offset, size, ino };
   } catch {
     return null;
   } finally {

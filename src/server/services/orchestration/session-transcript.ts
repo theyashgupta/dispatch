@@ -9,6 +9,7 @@ import { readTranscriptFrom } from "../../adapters/transcript.js";
 import { boardRepository } from "../../store/board-repository.js";
 import {
   createTranscriptMapper,
+  type MapperState,
   type TranscriptMapper,
 } from "../domain/transcript-events.js";
 import { rootOf } from "./supervisor-record.js";
@@ -19,18 +20,33 @@ export const transcriptTiming = {
   chunkBytes: 4 * 1024 * 1024,
 };
 
+export const transcriptLimits = {
+  windowEvents: 1_000,
+  markEvery: 200,
+  resultSlack: 50,
+};
+
 const CACHE_MAX = 8;
 
 export type TranscriptCursor = { generation: string; since: number };
 
 export type TranscriptFrame =
   | { kind: "delta"; delta: TranscriptDelta }
-  | { kind: "reset"; generation: string; rev: number };
+  | { kind: "reset"; generation: string; rev: number }
+  | { kind: "end" };
+
+interface Mark {
+  offset: number;
+  state: MapperState;
+}
 
 interface Cache {
   path: string | null;
   sessionId: string | null;
+  cwd: string;
   offset: number;
+  floor: number;
+  marks: Mark[];
   ino: number | null;
   mapper: TranscriptMapper;
   events: ChatEvent[];
@@ -38,7 +54,7 @@ interface Cache {
   rev: number;
   generation: string;
   refreshing: Promise<void> | null;
-  listeners: Set<() => void>;
+  listeners: Set<(end?: boolean) => void>;
   poll: object | null;
   timer: NodeJS.Timeout | undefined;
 }
@@ -50,7 +66,10 @@ function fresh(path: string | null, sessionId: string | null, cwd: string) {
   return {
     path,
     sessionId,
+    cwd,
     offset: 0,
+    floor: 0,
+    marks: [] as Mark[],
     ino: null as number | null,
     mapper: createTranscriptMapper({ cwd }),
     events: [] as ChatEvent[],
@@ -110,17 +129,70 @@ async function load(cache: Cache, card: Card): Promise<void> {
       continue;
     }
     cache.ino = chunk.ino;
-    for (const line of chunk.lines) {
+    for (const [i, line] of chunk.lines.entries()) {
+      const state = cache.mapper.state();
+      const last = cache.marks.at(-1);
+      if (!last || state.seq - last.state.seq >= transcriptLimits.markEvery)
+        cache.marks.push({ offset: chunk.starts[i], state });
       for (const event of cache.mapper.push(line)) {
+        if (event.seq < cache.floor) continue;
         if (!cache.revs.has(event.id)) cache.events.push(event);
         cache.revs.set(event.id, ++cache.rev);
       }
     }
+    trim(cache);
     const advanced = chunk.nextOffset > cache.offset;
     cache.offset = chunk.nextOffset;
     if (!advanced || cache.offset >= chunk.size) return;
     await new Promise((resolve) => setImmediate(resolve));
   }
+}
+
+/** Drop the oldest events of a cache beyond the window cap. */
+function trim(cache: Cache): void {
+  const over = cache.events.length - transcriptLimits.windowEvents;
+  if (over <= 0) return;
+  for (const event of cache.events.splice(0, over)) cache.revs.delete(event.id);
+  cache.floor = cache.events[0]?.seq ?? cache.floor + over;
+}
+
+/**
+ * Re-read the events with a seq in `[start, end)` from the file, from the last mark at or before `start`.
+ *
+ * @remarks
+ * Reading goes on for `resultSlack` events past `end`, so a tool result written after its call still
+ * attaches. It stops at the offset the cache has read, or when the file is replaced.
+ */
+async function readOlder(
+  cache: Cache,
+  start: number,
+  end: number,
+): Promise<ChatEvent[]> {
+  const { path, ino, offset: limit } = cache;
+  const mark = [...cache.marks].reverse().find((m) => m.state.seq <= start);
+  if (path === null || mark === undefined) return [];
+  const mapper = createTranscriptMapper({ cwd: cache.cwd, from: mark.state });
+  const stop = end + transcriptLimits.resultSlack;
+  const found = new Map<string, ChatEvent>();
+  let offset = mark.offset;
+  while (offset < limit && mapper.state().seq < stop) {
+    const chunk = await readTranscriptFrom(
+      path,
+      offset,
+      transcriptTiming.chunkBytes,
+    );
+    if (chunk === null || chunk.ino !== ino || chunk.nextOffset <= offset)
+      break;
+    for (const [i, line] of chunk.lines.entries()) {
+      if (chunk.starts[i] >= limit || mapper.state().seq >= stop) break;
+      for (const event of mapper.push(line)) {
+        if (event.seq >= start && event.seq < end) found.set(event.id, event);
+      }
+    }
+    offset = chunk.nextOffset;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return [...found.values()].sort((a, b) => a.seq - b.seq);
 }
 
 /** Bring a card's cache up to date, sharing one read between concurrent callers. */
@@ -137,7 +209,7 @@ async function refresh(card: Card): Promise<Cache> {
 function frameFor(
   cache: Cache,
   cursor: TranscriptCursor,
-): TranscriptFrame | null {
+): Exclude<TranscriptFrame, { kind: "end" }> | null {
   if (cursor.generation !== cache.generation)
     return { kind: "reset", generation: cache.generation, rev: cache.rev };
   if (cache.rev <= cursor.since) return null;
@@ -157,26 +229,33 @@ function frameFor(
 /**
  * The last `limit` chat events of the card's active session before the seq `before`.
  *
- * @remarks `found` is false, with no events, when the card has no active session or no transcript.
+ * @remarks
+ * `found` is false, with no events, when the card has no active session or no transcript. A page
+ * older than the cached window is re-read from the file.
  */
 export async function transcriptPage(
   card: Card,
   opts: { before?: number; limit: number },
 ): Promise<TranscriptPage> {
   const cache = await refresh(card);
-  const before = opts.before;
-  const found =
-    before === undefined ? -1 : cache.events.findIndex((e) => e.seq >= before);
-  const end = found === -1 ? cache.events.length : found;
+  const { generation, rev, sessionId, floor } = cache;
+  const next = cache.mapper.state().seq;
+  const end = Math.min(opts.before ?? next, next);
   const start = Math.max(0, end - opts.limit);
+  const format = cache.mapper.format();
+  const found = cache.path !== null;
+  const events =
+    start >= floor
+      ? cache.events.filter((e) => e.seq >= start && e.seq < end)
+      : await readOlder(cache, start, end);
   return {
-    found: cache.path !== null,
-    sessionId: cache.sessionId,
-    generation: cache.generation,
-    rev: cache.rev,
-    events: cache.events.slice(start, end),
+    found,
+    sessionId,
+    generation,
+    rev,
+    events,
     hasOlder: start > 0,
-    format: cache.mapper.format(),
+    format,
   };
 }
 
@@ -203,21 +282,32 @@ export async function transcriptDelta(
   );
 }
 
-/** Refresh a watched cache, tell its listeners, and schedule the next poll while the loop is current. */
+/**
+ * Refresh a watched cache, tell its listeners, and schedule the next poll while the loop is current.
+ *
+ * @remarks When the card is gone or its session no longer runs, the listeners get a last delta and an end frame, and the poller stops.
+ */
 async function tick(cardId: string, cache: Cache, poll: object): Promise<void> {
   const card = boardRepository.getCard(cardId);
   if (card) {
     try {
       await refresh(card);
     } catch {}
-    if (cache.poll !== poll) return;
-    for (const listener of cache.listeners) {
-      try {
-        listener();
-      } catch {}
-    }
   }
   if (cache.poll !== poll) return;
+  const live = !!card?.tmuxSession && !card.sessionLost;
+  for (const listener of cache.listeners) {
+    try {
+      if (card) listener();
+      if (!live) listener(true);
+    } catch {}
+  }
+  if (!live) {
+    cache.poll = null;
+    cache.listeners.clear();
+    if (!card) caches.delete(cardId);
+    return;
+  }
   cache.timer = setTimeout(
     () => void tick(cardId, cache, poll),
     transcriptTiming.pollMs,
@@ -239,12 +329,16 @@ export function subscribeTranscript(
 ): () => void {
   const cache = cacheOf(cardId);
   const at = { ...cursor };
-  const listener = (): void => {
+  const listener = (end?: boolean): void => {
+    if (end) {
+      send({ kind: "end" });
+      return;
+    }
     const frame = frameFor(cache, at);
     if (frame === null) return;
     at.generation =
-      frame.kind === "reset" ? frame.generation : frame.delta.generation;
-    at.since = frame.kind === "reset" ? frame.rev : frame.delta.rev;
+      frame.kind === "delta" ? frame.delta.generation : frame.generation;
+    at.since = frame.kind === "delta" ? frame.delta.rev : frame.rev;
     send(frame);
   };
   cache.listeners.add(listener);

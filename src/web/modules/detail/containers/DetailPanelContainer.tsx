@@ -107,6 +107,7 @@ import {
   isActiveSessionLost,
   terminalReady,
 } from "@/modules/detail/domain/session-flow";
+import { showsSessionTabs } from "@/modules/detail/domain/chat-view";
 import { useFocusReturn } from "@/modules/detail/hooks/use-focus-return";
 import { usePanelHistory } from "@/modules/detail/hooks/use-panel-history";
 import {
@@ -392,7 +393,7 @@ export function DetailPanelContainer() {
     setFullscreen(false);
   }
 
-  const showSessionTabs = c?.activeSessionId != null || hasLiveSession;
+  const showSessionTabs = c ? showsSessionTabs(c) : false;
   if (!hasLiveSession && sessionTab === "terminal") {
     setSessionTab("chat");
   }
@@ -683,6 +684,15 @@ export function DetailPanelContainer() {
                       >
                         <PanelAlert>{liveFailure}</PanelAlert>
                       </div>
+                    )}
+
+                    {!showSessionTabs && hasLiveSession && c && (
+                      <TerminalRegion
+                        card={c}
+                        onReconnect={(id) => {
+                          ensureTerminal(id).catch(console.error);
+                        }}
+                      />
                     )}
 
                     {showSessionTabs && c && (

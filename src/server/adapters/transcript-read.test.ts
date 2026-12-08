@@ -21,6 +21,7 @@ void test("reads complete lines and leaves a partial last line for the next read
   const ino = fs.statSync(p).ino;
   assert.deepEqual(chunk, {
     lines: ["one", "two"],
+    starts: [0, 4],
     nextOffset: 8,
     size: 11,
     ino,
@@ -28,12 +29,14 @@ void test("reads complete lines and leaves a partial last line for the next read
   fs.appendFileSync(p, "ee\n");
   assert.deepEqual(await readTranscriptFrom(p, 8, 1024), {
     lines: ["three"],
+    starts: [8],
     nextOffset: 14,
     size: 14,
     ino,
   });
   assert.deepEqual(await readTranscriptFrom(p, 14, 1024), {
     lines: [],
+    starts: [],
     nextOffset: 14,
     size: 14,
     ino,
@@ -45,12 +48,14 @@ void test("a chunk ends at the last newline within maxBytes", async () => {
   const ino = fs.statSync(p).ino;
   assert.deepEqual(await readTranscriptFrom(p, 0, 5), {
     lines: ["aa"],
+    starts: [0],
     nextOffset: 3,
     size: 9,
     ino,
   });
   assert.deepEqual(await readTranscriptFrom(p, 3, 5), {
     lines: ["bb"],
+    starts: [3],
     nextOffset: 6,
     size: 9,
     ino,
@@ -77,4 +82,11 @@ void test("an unreadable file resolves null", async () => {
     await readTranscriptFrom(path.join(dir, "missing.jsonl"), 0, 10),
     null,
   );
+});
+
+void test("line starts are byte offsets, not character offsets", async () => {
+  const p = file("bytes.jsonl", "\u00e9\u00e9\nb\n\u20ac\n");
+  const chunk = await readTranscriptFrom(p, 0, 1024);
+  assert.deepEqual(chunk?.lines, ["\u00e9\u00e9", "b", "\u20ac"]);
+  assert.deepEqual(chunk?.starts, [0, 5, 7]);
 });

@@ -288,6 +288,26 @@ test("a delta of another generation is treated as a reset", async () => {
   unsubscribe();
 });
 
+test("an end frame closes the stream without reopening it", async () => {
+  const client = newClient();
+  const options = transcriptQueryOptions("c1", "s1");
+  client.setQueryData(options.queryKey, {
+    pages: [page([1], false, "g1", 3)],
+    pageParams: [undefined],
+  });
+  const dispose = connectTranscriptStream({
+    cardId: "c1",
+    sessionId: "s1",
+    queryClient: client,
+    eventSource: FakeSource,
+  });
+  FakeSource.all[0].emit("end", 1);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(FakeSource.all[0].closed, true);
+  assert.equal(FakeSource.all.length, 1);
+  dispose();
+});
+
 test("no stream opens before the first page is cached", () => {
   const dispose = connectTranscriptStream({
     cardId: "c1",

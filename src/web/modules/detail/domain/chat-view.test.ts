@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { SESSION_STATES } from "../../../../shared/session-states.js";
 import type { SupervisorState } from "../../../../shared/types.js";
 import {
+  showsSessionTabs,
   chatStatus,
   compactionLabel,
   formatNotice,
@@ -38,6 +39,31 @@ test("the status line reads finished and paused before the state", () => {
       paused: { at: "t", by: "user", sessionId: "s", pids: [] },
     }),
     SESSION_STATES.paused,
+  );
+});
+
+test("session tabs show for a session card and never for a PR review card", () => {
+  const review = {
+    repo: "acme/app",
+    number: 7,
+    url: "https://example.test/pr/7",
+    head: "feature",
+    base: "main",
+  };
+  assert.equal(showsSessionTabs({ activeSessionId: "s1" }), true);
+  assert.equal(showsSessionTabs({ tmuxSession: "dsp-1" }), true);
+  assert.equal(
+    showsSessionTabs({ tmuxSession: "dsp-1", sessionLost: true }),
+    false,
+  );
+  assert.equal(showsSessionTabs({}), false);
+  assert.equal(
+    showsSessionTabs({
+      reviewPr: review,
+      activeSessionId: "s1",
+      tmuxSession: "dsp-1",
+    }),
+    false,
   );
 });
 

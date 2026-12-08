@@ -14,6 +14,7 @@ const {
   subscribeTranscript,
   transcriptDelta,
   transcriptPage,
+  transcriptLimits,
   transcriptPollerCount,
   transcriptTiming,
 } = await import("./session-transcript.js");
@@ -44,6 +45,7 @@ function card(
   const c = {
     id,
     workspacePath: "/work/repo",
+    tmuxSession: `dsp-${id}`,
     activeSessionId: transcriptPath === undefined ? undefined : sessionId,
     sessions:
       transcriptPath === undefined
@@ -265,4 +267,48 @@ void test("a stale cursor gets a reset frame on subscribe", async () => {
   assert.equal(frames[0].kind, "reset");
   stop();
   assert.equal(transcriptPollerCount(), 0);
+});
+
+void test("the cache keeps a bounded window and re-reads older pages from the file by offset", async () => {
+  const file = copy("full-session");
+  const truth = await transcriptPage(card("win-all", file), { limit: 500 });
+  assert.ok(truth.events.length > 12);
+  const saved = { ...transcriptLimits };
+  Object.assign(transcriptLimits, { windowEvents: 5, markEvery: 3 });
+  try {
+    const capped = card("win-cap", file);
+    let page = await transcriptPage(capped, { limit: 4 });
+    const delta = await transcriptDelta(capped, page.generation, 0);
+    assert.ok(delta !== "reset");
+    assert.equal(delta.events.length, 5);
+    const pages = [page.events];
+    while (page.hasOlder) {
+      page = await transcriptPage(capped, {
+        before: page.events[0].seq,
+        limit: 4,
+      });
+      pages.unshift(page.events);
+    }
+    assert.deepEqual(pages.flat(), truth.events);
+  } finally {
+    Object.assign(transcriptLimits, saved);
+  }
+});
+
+void test("the poller sends an end frame and stops when the session ends or the card is deleted", async () => {
+  for (const ending of ["session", "card"] as const) {
+    const c = card(`end-${ending}`, copy("user"));
+    const page = await transcriptPage(c, { limit: 50 });
+    const frames: TranscriptFrame[] = [];
+    subscribeTranscript(
+      c.id,
+      { generation: page.generation, since: page.rev },
+      (f) => frames.push(f),
+    );
+    assert.equal(transcriptPollerCount(), 1);
+    if (ending === "session") c.sessionLost = true;
+    else cards.delete(c.id);
+    await until(() => frames.some((f) => f.kind === "end"));
+    assert.equal(transcriptPollerCount(), 0);
+  }
 });

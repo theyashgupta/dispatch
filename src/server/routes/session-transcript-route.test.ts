@@ -11,7 +11,7 @@ const express = (await import("express")).default;
 const { setBoardRepository } = await import("../store/board-repository.js");
 const { fakeBoardRepository } =
   await import("../test-support/fake-board-repository.js");
-const { sessionTranscriptRouter } =
+const { sessionTranscriptRouter, transcriptStreamLimits } =
   await import("./session-transcript.route.js");
 const { transcriptPollerCount, transcriptTiming } =
   await import("../services/orchestration/session-transcript.js");
@@ -43,6 +43,7 @@ function card(id: string, fixture: string): { card: Card; file: string } {
   const c = {
     id,
     workspacePath: "/work/repo",
+    tmuxSession: `dsp-${id}`,
     activeSessionId: `${id}-s`,
     sessions: [
       { id: `${id}-s`, createdAt: "", updatedAt: "", transcriptPath: file },
@@ -73,6 +74,7 @@ async function stream(route: string, headers: Record<string, string> = {}) {
   const res = await fetch(`${base}${route}`, { headers, signal: abort.signal });
   const frames: Frame[] = [];
   let buffer = "";
+  let ended = false;
   const decoder = new TextDecoder();
   void (async () => {
     try {
@@ -89,9 +91,10 @@ async function stream(route: string, headers: Record<string, string> = {}) {
           buffer = buffer.slice(end + 2);
         }
       }
+      ended = true;
     } catch {}
   })();
-  return { res, frames, close: () => abort.abort() };
+  return { res, frames, ended: () => ended, close: () => abort.abort() };
 }
 
 /** Wait until `check` returns true, failing after two seconds. */
@@ -229,4 +232,46 @@ void test("Last-Event-ID takes precedence over the query cursor", async () => {
   );
   s.close();
   await until(() => transcriptPollerCount() === 0);
+});
+
+void test("the stream sends an end frame and closes when the session ends", async () => {
+  const { card: c } = card("ending", "user");
+  const page = (await get("/sessions/ending/transcript")).body;
+  const s = await stream(
+    `/sessions/ending/transcript/stream?generation=${String(page.generation)}&since=${String(page.rev)}`,
+  );
+  await until(() => transcriptPollerCount() === 1);
+  c.sessionLost = true;
+  await until(() => s.ended());
+  assert.equal(s.frames.at(-1)?.event, "end");
+  assert.equal(transcriptPollerCount(), 0);
+});
+
+void test("a client that stops reading is dropped instead of buffered", async () => {
+  const { file } = card("slow", "user");
+  const page = (await get("/sessions/slow/transcript")).body;
+  const res = await fetch(
+    `${base}/sessions/slow/transcript/stream?generation=${String(page.generation)}&since=${String(page.rev)}`,
+  );
+  assert.equal(res.status, 200);
+  const saved = transcriptStreamLimits.bufferBytes;
+  transcriptStreamLimits.bufferBytes = 64 * 1024;
+  try {
+    await until(() => transcriptPollerCount() === 1);
+    const text = "x".repeat(60 * 1024);
+    let lines = "";
+    for (let i = 0; i < 160; i++) {
+      lines +=
+        JSON.stringify({
+          type: "user",
+          uuid: `u-big-${i}`,
+          message: { content: text },
+        }) + "\n";
+    }
+    fs.appendFileSync(file, lines);
+    await until(() => transcriptPollerCount() === 0);
+  } finally {
+    transcriptStreamLimits.bufferBytes = saved;
+    await res.body?.cancel().catch(() => {});
+  }
 });

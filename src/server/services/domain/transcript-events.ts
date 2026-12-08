@@ -17,6 +17,8 @@ const NOTICE_MAX = 500;
 const SUMMARY_MAX = 80;
 const DIFF_LINES_MAX = 400;
 const FIELD_MAX = 8 * 1024;
+const IDS_MAX = 20_000;
+const PENDING_TOOLS_MAX = 256;
 const DIFF_LINE_MAX = 2 * 1024;
 const TRUNCATED = "\n[truncated]";
 
@@ -61,9 +63,16 @@ type Json = Record<string, unknown>;
 type ToolEvent = Extract<ChatEvent, { type: "tool" }>;
 type EditDetail = Extract<ToolDetail, { kind: "edit" }>;
 
+export interface MapperState {
+  seq: number;
+  reportedCost: number;
+  pendingCost?: number;
+}
+
 export interface TranscriptMapper {
   push(line: string): ChatEvent[];
   format(): TranscriptFormat;
+  state(): MapperState;
 }
 
 const isObject = (value: unknown): value is Json =>
@@ -207,18 +216,20 @@ function userTextBody(text: string): ChatEventBody {
  * @remarks
  * `push` returns the events a line added plus the tool events it changed in place, so a cache can
  * bump the revision of each. An unknown line carries only its type and subtype, never its body.
+ * `from` resumes at a `state()` taken before a line, so re-reading from that line repeats its seqs.
  */
 export function createTranscriptMapper(opts: {
   cwd: string;
+  from?: MapperState;
 }): TranscriptMapper {
   const prefix = opts.cwd === "" ? null : opts.cwd.replace(/\/+$/, "") + "/";
   const ids = new Set<string>();
   const tools = new Map<string, ToolEvent>();
   const versions = new Set<string>();
-  let seq = 0;
+  let seq = opts.from?.seq ?? 0;
   let unknownCount = 0;
-  let reportedCost = 0;
-  let pendingCost: number | undefined;
+  let reportedCost = opts.from?.reportedCost ?? 0;
+  let pendingCost = opts.from?.pendingCost;
 
   const rel = (path: string): string =>
     prefix !== null && path.startsWith(prefix)
@@ -232,6 +243,7 @@ export function createTranscriptMapper(opts: {
   ): ChatEvent | null {
     if (ids.has(id)) return null;
     ids.add(id);
+    if (ids.size > IDS_MAX) ids.delete(ids.values().next().value as string);
     const event = { ...body, id, seq: seq++ } as ChatEvent;
     if (typeof at === "string") event.at = at;
     return event;
@@ -381,6 +393,8 @@ export function createTranscriptMapper(opts: {
     const event = make(id, { type: "tool", name, summary, detail }, at);
     if (!event) return [];
     tools.set(id, event as ToolEvent);
+    if (tools.size > PENDING_TOOLS_MAX)
+      tools.delete(tools.keys().next().value as string);
     return [event];
   }
 
@@ -391,6 +405,7 @@ export function createTranscriptMapper(opts: {
   ): ChatEvent | null {
     const tool = tools.get(toolUseId);
     if (!tool) return null;
+    tools.delete(toolUseId);
     tool.result = {
       text: cap(result.text, RESULT_MAX),
       isError: result.isError,
@@ -569,6 +584,9 @@ export function createTranscriptMapper(opts: {
       if (!isObject(entry)) return unknown("invalid-json");
       if (typeof entry.version === "string") versions.add(entry.version);
       return entryEvents(entry);
+    },
+    state(): MapperState {
+      return { seq, reportedCost, pendingCost };
     },
     format(): TranscriptFormat {
       return {

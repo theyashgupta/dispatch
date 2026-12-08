@@ -319,30 +319,142 @@ void test("a server tool maps to other and its encrypted result is never forward
   assert.ok(!JSON.stringify(event).includes("FAKE-ENCRYPTED"));
 });
 
-void test("synthetic TodoWrite maps to todos with a done count", () => {
-  const event = tool("tool-todowrite");
-  assert.equal(event.summary, "Todos 2/5 done");
-  assert.ok(event.detail.kind === "todos");
-  assert.deepEqual(event.detail.todos[2], {
-    content: "Write tests",
-    status: "in_progress",
+/** The tool events of a fixture with the event types in order and the format of the mapper. */
+function toolsOf(name: string) {
+  const { events, mapper, changed } = mapFixture(name);
+  assert.equal(mapper.format().unknownCount, 0);
+  const tools = events.filter(
+    (e): e is Extract<ChatEvent, { type: "tool" }> => e.type === "tool",
+  );
+  return { events, tools, changed, types: events.map((e) => e.type) };
+}
+
+void test("TodoWrite maps to todos with statuses and a done count, without activeForm", () => {
+  const { tools, types, events } = toolsOf("tool-todowrite");
+  assert.deepEqual(types, ["user", "thinking", "tool", "assistant"]);
+  const [event] = tools;
+  assert.equal(event.name, "TodoWrite");
+  assert.equal(event.summary, "Todos 1/3 done");
+  assert.deepEqual(event.detail, {
+    kind: "todos",
+    todos: [
+      { content: "Read the form handler", status: "completed" },
+      { content: "Add the schema check", status: "in_progress" },
+      { content: "Run the tests", status: "pending" },
+    ],
+  });
+  assert.equal(event.result?.isError, false);
+  assert.match(
+    event.result?.text ?? "",
+    /^Todos have been modified successfully/,
+  );
+  const text = JSON.stringify(events);
+  assert.ok(!text.includes("activeForm"));
+  assert.ok(!text.includes("FAKE-SIGNATURE"));
+});
+
+void test("ExitPlanMode maps to a plan, a rejected plan is an error and the approved plan is not", () => {
+  const { tools, types } = toolsOf("tool-exit-plan-mode");
+  assert.deepEqual(types, [
+    "user",
+    "assistant",
+    "tool",
+    "user",
+    "tool",
+    "assistant",
+  ]);
+  const [rejected, approved] = tools;
+  assert.equal(rejected.name, "ExitPlanMode");
+  assert.equal(rejected.summary, "Plan ready for approval");
+  assert.deepEqual(rejected.detail, {
+    kind: "plan",
+    plan: "# Plan\n\n1. Move parsing into `src/config/parse.ts`\n2. Keep the loader as a thin wrapper\n3. Add tests for both files",
+  });
+  assert.equal(rejected.result?.isError, true);
+  assert.match(
+    rejected.result?.text ?? "",
+    /^The user doesn't want to proceed/,
+  );
+  assert.ok(approved.detail.kind === "plan");
+  assert.match(approved.detail.plan, /^# Plan\n\n1\. Keep parsing/);
+  assert.deepEqual(approved.result, {
+    text: "User has approved your plan. You can now start coding. Start with updating your todo list if applicable",
+    isError: false,
+    truncated: false,
   });
 });
 
-void test("synthetic ExitPlanMode maps to a plan", () => {
-  const event = tool("tool-exit-plan-mode");
-  assert.equal(event.summary, "Plan ready for approval");
-  assert.deepEqual(event.detail, { kind: "plan", plan: "1. Parse\n2. Serve" });
+void test("Task maps to a task detail, joins the text parts of its result and skips sidechain lines", () => {
+  const { tools, types, events, changed } = toolsOf("tool-task");
+  assert.deepEqual(types, ["user", "assistant", "tool", "assistant"]);
+  const [event] = tools;
+  assert.equal(event.name, "Task");
+  assert.equal(event.summary, "Task Find retry limit");
+  assert.deepEqual(event.detail, {
+    kind: "task",
+    description: "Find retry limit",
+    prompt:
+      "Search the repo for where the HTTP retry limit is configured. Report the file and the line number. Do not change any file.",
+    agentType: "general-purpose",
+  });
+  assert.deepEqual(event.result, {
+    text: "The retry limit is set in src/http.ts on line 12: RETRY_LIMIT = 3.\nagentId: fakeagent01 (for resuming to continue this agent's work if needed)",
+    isError: false,
+    truncated: false,
+  });
+  assert.deepEqual(changed.slice(3, 6), [[], [], []]);
+  assert.ok(!events.some((e) => e.id === "toolu_fake_side_grep"));
+  assert.ok(!JSON.stringify(events).includes("SIDECHAIN-ONLY"));
 });
 
-void test("synthetic Task maps to a task like Agent", () => {
-  const event = tool("tool-task");
-  assert.equal(event.summary, "Task Review the diff");
-  assert.equal(event.detail.kind, "task");
+void test("MultiEdit builds hunks from its edits, then takes the structuredPatch and never forwards originalFile", () => {
+  const before = createTranscriptMapper({ cwd: "/work/repo" });
+  const [pending] = before.push(
+    fs
+      .readFileSync(new URL("tool-multiedit.jsonl", DIR), "utf8")
+      .split("\n")[2],
+  );
+  assert.ok(pending?.type === "tool");
+  assert.equal(pending.summary, "MultiEdit src/a.ts +2 -2");
+
+  const { tools, types, events } = toolsOf("tool-multiedit");
+  assert.deepEqual(types, ["user", "assistant", "tool", "assistant"]);
+  const [event] = tools;
+  assert.equal(event.name, "MultiEdit");
+  assert.equal(event.summary, "MultiEdit src/a.ts +2 -2");
+  assert.deepEqual(event.detail, {
+    kind: "edit",
+    path: "src/a.ts",
+    added: 2,
+    removed: 2,
+    truncated: false,
+    hunks: [
+      {
+        oldStart: 1,
+        newStart: 1,
+        lines: [
+          ' import { log } from "./log.js";',
+          "-const TIMEOUT_MS = 1000;",
+          "+const TIMEOUT_MS = 5000;",
+          " ",
+          "-export function oldName() {",
+          "+export function newName() {",
+          '   log("call");',
+          "   return TIMEOUT_MS;",
+          " }",
+        ],
+      },
+    ],
+  });
+  assert.equal(event.result?.isError, false);
+  assert.match(
+    event.result?.text ?? "",
+    /^Applied 2 edits to \/work\/repo\/src\/a\.ts/,
+  );
+  assert.ok(!JSON.stringify(events).includes("ORIGINAL-FILE-MARKER"));
 });
 
-void test("synthetic MultiEdit and NotebookEdit map to edit details", () => {
-  assert.equal(tool("tool-multiedit").summary, "MultiEdit src/c.ts +1 -2");
+void test("synthetic NotebookEdit maps to an edit detail", () => {
   assert.equal(
     tool("tool-notebookedit").summary,
     "NotebookEdit nb.ipynb +2 -0",
