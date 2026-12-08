@@ -104,10 +104,48 @@ Dispatch adds these rules to the Review context block. Write your playbook so th
 - Work only in the worktree that the Review context block gives.
 - Never run `git checkout`, `git switch`, `git stash` or `git reset` in another directory.
 - The session has no GitHub credential. It must never post to GitHub. Read the pull request from the worktree and from `context.json`.
-- Known limit: the session has no GitHub credential in its environment, but it runs with the permission bypass. A prompt-injected session can still read the gh login file or the keychain. A sandbox that hides the home directory and the keychain is a follow-up. Do not review a pull request that you do not trust until that follow-up ships.
 - Only Dispatch posts, and only after the user confirms.
 
 Dispatch also stops a session at its cost cap. You set the cap when you start the review.
+
+## The sandbox
+
+Dispatch starts each review session in a macOS sandbox (`sandbox-exec`). The sandbox is the root process of the tmux pane, so each process that the session starts is in the sandbox too. When claude exits, the pane closes. No shell stays.
+
+The session can write only to these places:
+
+- The worktree. The session cannot write a `.git` entry anywhere in the worktree or replace the worktree folder.
+- The `findings.json` file of each run in the review folder `~/.dispatch/reviews/<owner>__<repo>__<N>/`.
+- Its own Claude config folder `claude-config` in the review folder. Its temp files go to `claude-config/tmp`. Dispatch deletes and builds this folder again at each start.
+
+The session can read:
+
+- The worktree.
+- The git folder of the repository.
+- The review folder.
+- These entries of the Claude config folder of the account, read only: `settings.json`, `CLAUDE.md`, `agents`, `skills`, `commands`, `hooks`, `plugins`, `output-styles` and `statusline.sh`.
+- The folder of the claude binary.
+- Folders outside the home folder, such as `/opt/homebrew` and `/usr`. The session cannot write there.
+
+The session cannot:
+
+- Read or write the rest of the home folder. This includes `~/.config/gh`, `~/.ssh`, `~/.dispatch/vault`, the shell profile files and other Claude transcripts.
+- Read the shared temp folders `/private/tmp` and `/private/var/folders`. These hold the files of other sessions.
+- Use a macOS service. The sandbox denies every mach service, so the keychain, the preferences daemon, Shortcuts, the clipboard and the app launcher are closed.
+- Read the memory of another process. The sandbox denies the task port of other processes, so tools such as `vmmap` and `heap` fail.
+- Connect to a port on `127.0.0.1` or to a unix socket. This stops the session from using the Dispatch API, the tmux server and the SSH agent. DNS still works.
+- Send Apple Events.
+
+How claude logs in: Claude Code keeps its login in the keychain, and the sandbox blocks the keychain. Before the start, Dispatch reads the access token of the account from the keychain and gives it to the session in `CLAUDE_CODE_OAUTH_TOKEN`. Dispatch never gives the refresh token to the session. The session uses its own config folder `claude-config`, which links to the entries of the account above.
+
+Limits:
+
+- The access token does not renew in the sandbox. Dispatch refuses to start a review when the token expires in less than 30 minutes or has no expiry. A session that runs past the expiry stops answering. Start a new review.
+- The session holds a Claude access token and has internet access. Tools that use the macOS certificate service, such as `/usr/bin/curl` over https, fail, because the sandbox denies every mach service.
+- The session can read the command line and the environment of your other processes. macOS does not let a sandbox profile block this. These include the Claude tokens of other review sessions and the Dispatch hook tokens. Do not keep a GitHub token in the environment of a running process, for example an `export GH_TOKEN` in an open terminal or a `vault-run` command, while a review runs. A separate macOS user for review sessions would close this.
+- A tool that is installed in the home folder can start, but it cannot read its own files there. For example, `node` from `nvm` runs, but `npm` fails. Write playbooks that read the code. Do not run the tests of the project.
+- Hooks of your user settings that need the home folder or a local port fail in the session. The session continues.
+- Review sessions run only on macOS. On another system the start fails.
 
 ## What the buttons send to the session
 

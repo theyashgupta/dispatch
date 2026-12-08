@@ -14,6 +14,8 @@ const { prReviewTools } =
 const { doneStopTools } =
   await import("../services/orchestration/done-stop.js");
 const { GitHubAuthError } = await import("../adapters/source-gateway.js");
+const { assertSandboxAvailable } =
+  await import("../services/orchestration/pr-review-sandbox.js");
 
 const SHA = "a".repeat(40);
 const playbooks = path.join(env.dispatchDir, "playbooks");
@@ -43,6 +45,7 @@ Object.assign(prReviewTools, {
       workspaceRoot: path.join(env.root, "ws"),
     }),
   waitForMemory: () => Promise.resolve({ ok: true }),
+  assertSandboxAvailable: () => {},
   prepareWorktree: () => Promise.resolve(SHA),
   launch: () => Promise.resolve(),
   paste: (_t: string, text: string) => {
@@ -165,6 +168,25 @@ test("every input is validated before the service runs", async () => {
 });
 
 test("an unknown session answers 404", async () => {
+  assert.equal((await call("GET", `/pr-reviews/${ID}`)).status, 404);
+});
+
+test("start answers 409 review-sandbox-unavailable off macOS and stores no session", async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const stub = prReviewTools.assertSandboxAvailable;
+  prReviewTools.assertSandboxAvailable = assertSandboxAvailable;
+  Object.defineProperty(process, "platform", { value: "linux" });
+  try {
+    const res = await call("POST", "/pr-reviews", start);
+    assert.equal(res.status, 409);
+    assert.equal(
+      (res.json as { error: string }).error,
+      "review-sandbox-unavailable",
+    );
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    prReviewTools.assertSandboxAvailable = stub;
+  }
   assert.equal((await call("GET", `/pr-reviews/${ID}`)).status, 404);
 });
 

@@ -63,6 +63,7 @@ Object.assign(tools, {
         : null,
     ),
   waitForMemory: () => Promise.resolve({ ok: true }),
+  assertSandboxAvailable: () => {},
   prepareWorktree: () => Promise.resolve(SHA),
   updateWorktree: () => Promise.resolve(NEW_SHA),
   removeWorktree: (_r: string, worktreePath: string) => {
@@ -167,6 +168,7 @@ test("the review launch carries no GitHub credential, points gh at an empty fold
   assert.ok(launch.argv.includes("GIT_CONFIG_VALUE_0="));
   assert.equal(launch.env.GIT_CONFIG_KEY_0, "credential.helper");
   assert.equal(launch.env.GIT_TERMINAL_PROMPT, "0");
+  assert.equal(launch.env.GIT_CONFIG_GLOBAL, "/dev/null");
   const claude = launch.argv.indexOf("/bin/claude");
   assert.ok(claude > launch.argv.indexOf("GIT_CONFIG_VALUE_0="));
   assert.deepEqual(launch.argv.slice(claude), [
@@ -204,6 +206,34 @@ test("start refuses an unknown playbook, the wrong case, a closed PR and a repo 
   pr = { ...pr, state: "closed" };
   assert.equal(await code(svc.startReview(start)), "pr-not-open");
   pr = { ...pr, state: "open" };
+  assert.equal(await svc.listReviews().then((l) => l.length), 0);
+});
+
+test("start refuses with review-sandbox-unavailable off macOS and makes nothing", async () => {
+  const { assertSandboxAvailable } = await import("./pr-review-sandbox.js");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const stub = tools.assertSandboxAvailable;
+  let prepared = false;
+  const prepare = tools.prepareWorktree;
+  launchInput = undefined;
+  tools.assertSandboxAvailable = assertSandboxAvailable;
+  tools.prepareWorktree = () => {
+    prepared = true;
+    return Promise.resolve(SHA);
+  };
+  Object.defineProperty(process, "platform", { value: "linux" });
+  try {
+    await assert.rejects(svc.startReview(start), {
+      code: "review-sandbox-unavailable",
+      status: 409,
+    });
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    tools.assertSandboxAvailable = stub;
+    tools.prepareWorktree = prepare;
+  }
+  assert.equal(prepared, false);
+  assert.equal(launchInput, undefined);
   assert.equal(await svc.listReviews().then((l) => l.length), 0);
 });
 
@@ -270,6 +300,23 @@ test("the findings watch keeps the last valid list when the file breaks", async 
     "error",
   );
   assert.equal((await lastRun()).findings.length, 2);
+});
+
+test("the findings watch never follows a findings file that the session made a link", async () => {
+  const run = await lastRun();
+  const target = path.join(env.root, "home-file.json");
+  fs.writeFileSync(target, findings());
+  fs.rmSync(run.findingsPath);
+  fs.symlinkSync(target, run.findingsPath);
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  assert.notEqual((await lastRun()).findingsError, undefined);
+  fs.rmSync(run.findingsPath);
+  fs.writeFileSync(run.findingsPath, findings());
+  await waitFor(
+    async () => (await lastRun()).findingsError === undefined,
+    3000,
+    "regular file read",
+  );
 });
 
 test("ask pastes without Enter and recheck sends with Enter", async () => {
