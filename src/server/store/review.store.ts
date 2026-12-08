@@ -21,6 +21,7 @@ const FIXED_NAMES = new Set([
   "findings.json",
   "context.json",
   "gh-config",
+  "claude-config",
 ]);
 
 /** True for a post file name `<postId>.json`. */

@@ -1,4 +1,4 @@
-import { watch, type FSWatcher } from "node:fs";
+import { constants as fsConstants, watch, type FSWatcher } from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -58,7 +58,6 @@ import {
 } from "../../adapters/tmux.js";
 import { ensureTtyd, killTtyd } from "../../adapters/ttyd.js";
 import { sleep } from "../../adapters/exec.js";
-import { preSeedTrust } from "../../adapters/claude-trust.js";
 import { resolveBinaryPath } from "../../adapters/resolve-binary.js";
 import { parseStatusLine } from "../../adapters/markers/status-line.js";
 import { buildClaudeLaunch } from "../domain/claude-launch.js";
@@ -72,6 +71,7 @@ import {
   ValidationError,
 } from "../domain/errors.js";
 import { getOrchestrationConfig } from "../infra/config-holder.js";
+import { CLAUDE_HOME_DIR } from "../infra/paths.js";
 import { writeLoopSettings } from "../infra/hook-settings.js";
 import { substitutePlaybookBody } from "../infra/kickoff.js";
 import { loadPlaybooks } from "../infra/playbooks.js";
@@ -79,7 +79,12 @@ import { getActiveAccountId, resolveLaunchAccount } from "./claude-accounts.js";
 import { doneStopTools } from "./done-stop.js";
 import { githubToken, matchBoardRepo } from "./github.js";
 import { waitForMemory } from "./memory-wait.js";
-import { awaitReplReady, awaitShellPrompt, typeLaunchLine } from "./steps.js";
+import { awaitReplReady } from "./steps.js";
+import {
+  assertSandboxAvailable,
+  reviewLoginToken,
+  sandboxReviewLaunch,
+} from "./pr-review-sandbox.js";
 
 const CREDENTIAL_VARS = [
   "GH_TOKEN",
@@ -92,10 +97,10 @@ const CREDENTIAL_VARS = [
 /**
  * Build the claude launch of a review session with no GitHub credential.
  *
- * @remarks The `env -u` prefix runs after the login shell, so a token its profile exports never
- * reaches claude. The empty `credential.helper` resets the keychain helper of the git config, and
- * the empty `GH_CONFIG_DIR` holds no gh login. The tmux env empties each credential variable, because
- * tmux copies its server environment into the shell that stays when claude exits.
+ * @remarks The `env -u` prefix drops a token that the tmux server environment carries from the
+ * shell that started Dispatch. The empty `credential.helper` resets the keychain helper of the git
+ * config, the empty `GH_CONFIG_DIR` holds no gh login, and `GIT_CONFIG_GLOBAL` skips the home git
+ * config, which the sandbox hides and git treats as a fatal read error.
  */
 export function reviewLaunch(input: {
   claudePath: string;
@@ -125,6 +130,7 @@ export function reviewLaunch(input: {
   const isolation: Record<string, string> = {
     GH_CONFIG_DIR: input.ghConfigDir,
     GIT_TERMINAL_PROMPT: "0",
+    GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_COUNT: "1",
     GIT_CONFIG_KEY_0: "credential.helper",
     GIT_CONFIG_VALUE_0: "",
@@ -145,11 +151,14 @@ export function reviewLaunch(input: {
 }
 
 /**
- * Start claude in a new tmux session for a review, with the launch of {@link reviewLaunch}.
+ * Start claude in a new tmux session for a review, with the launch of {@link reviewLaunch} inside
+ * the macOS sandbox of {@link sandboxReviewLaunch}.
  *
- * @remarks The worktree is pre-trusted because the trust dialog would block the launch. That is
- * safe only because {@link reviewLaunch} loads user settings alone and no MCP server, so the hooks
- * of a PR's `.claude/settings.json` and the servers of its `.mcp.json` never run.
+ * @remarks The pane runs the sandbox directly (under the pty shim when it is installed), so no
+ * unsandboxed shell stays when claude exits.
+ * The worktree is pre-trusted in the private config dir because the trust dialog would block the
+ * launch. That is safe only because {@link reviewLaunch} loads user settings alone and no MCP
+ * server, so the hooks of a PR's `.claude/settings.json` and the servers of its `.mcp.json` never run.
  */
 async function launchReviewClaude(input: {
   tmuxSession: string;
@@ -157,25 +166,40 @@ async function launchReviewClaude(input: {
   model: string;
   effort: string;
   ghConfigDir: string;
+  claudeConfigDir: string;
+  reviewDir: string;
 }): Promise<void> {
+  assertSandboxAvailable();
   const account = await resolveLaunchAccount(getActiveAccountId());
   if (account.external !== true) {
-    await preSeedTrust(input.cwd, account.configDir);
     await writeLoopSettings(account.configDir);
   }
-  const launch = reviewLaunch({
-    claudePath: (await resolveBinaryPath("claude")) ?? "claude",
-    claudeArgs: parseClaudeArgs(
-      getOrchestrationConfig()?.claudeArgs ?? DEFAULT_CLAUDE_ARGS,
-    ),
-    model: input.model,
-    effort: input.effort,
-    configDir: account.configDir,
-    ghConfigDir: input.ghConfigDir,
-  });
-  await newSession(input.tmuxSession, input.cwd, [], launch.env);
-  await awaitShellPrompt(input.tmuxSession);
-  await typeLaunchLine(input.tmuxSession, launch.argv);
+  const token = await reviewLoginToken(account.configDir);
+  const claudePath = await resolveBinaryPath("claude");
+  if (claudePath === null) {
+    throw new Error("The claude binary is not on this machine.");
+  }
+  const launch = await sandboxReviewLaunch(
+    reviewLaunch({
+      claudePath,
+      claudeArgs: parseClaudeArgs(
+        getOrchestrationConfig()?.claudeArgs ?? DEFAULT_CLAUDE_ARGS,
+      ),
+      model: input.model,
+      effort: input.effort,
+      configDir: input.claudeConfigDir,
+      ghConfigDir: input.ghConfigDir,
+    }),
+    {
+      worktree: input.cwd,
+      reviewDir: input.reviewDir,
+      claudeConfigDir: input.claudeConfigDir,
+      claudePath,
+      sourceConfigDir: account.configDir ?? CLAUDE_HOME_DIR,
+      token,
+    },
+  );
+  await newSession(input.tmuxSession, input.cwd, launch.argv, launch.env);
   await awaitReplReady(input.tmuxSession);
 }
 
@@ -377,10 +401,33 @@ export function stopRunWatch(id: string): void {
   watchers.delete(id);
 }
 
+/**
+ * Read a regular file that is not a link, or answer null.
+ *
+ * @remarks The sandboxed session writes the findings file and can make it a link or a FIFO; the
+ * server reads it outside the sandbox, so following a link would hand a home file to the run record.
+ */
+async function readOwnFile(file: string): Promise<string | null> {
+  const handle = await fsp
+    .open(
+      file,
+      fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK,
+    )
+    .catch(() => null);
+  if (handle === null) return null;
+  try {
+    if (!(await handle.stat()).isFile()) return null;
+    return await handle.readFile("utf8");
+  } catch {
+    return null;
+  } finally {
+    await handle.close();
+  }
+}
+
 /** Read the findings file of a run into its record; an invalid file keeps the last valid list. */
 async function readFindings(id: string, runId: string): Promise<void> {
-  const file = reviewFile(id, runId, "findings.json");
-  const text = await fsp.readFile(file, "utf8").catch(() => null);
+  const text = await readOwnFile(reviewFile(id, runId, "findings.json"));
   if (text === null) return;
   const parsed = parseFindingsFile(text);
   await updateRun(id, runId, (run) => {
@@ -527,6 +574,8 @@ async function launch(
       model: run.model,
       effort: run.effort,
       ghConfigDir,
+      claudeConfigDir: insideReviews(session.id, "claude-config"),
+      reviewDir: insideReviews(session.id),
     });
     if (await isStopped(session.id)) {
       await doneStopTools.kill(session.tmuxSession);
