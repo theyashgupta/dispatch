@@ -1,4 +1,8 @@
-import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
+import {
+  DEFAULT_BOARD_KEY,
+  defaultBoardPolicy,
+  parseBoardKey,
+} from "../../shared/board-key.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -6,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isolateEnv } from "../test-support/fixtures.js";
-import type { ArchivedGroup } from "../../shared/types.js";
+import type { ArchivedGroup, BoardKey } from "../../shared/types.js";
 
 isolateEnv();
 const { openBoardDb, migrateToBoards, assertSchemaOpenable, BOARD_DB_PATH } =
@@ -533,5 +537,61 @@ void test("a board stamped with a newer schema version is refused with its table
     assert.deepEqual(objects(), before);
   } finally {
     for (const f of files) fs.rmSync(f, { force: true });
+  }
+});
+
+void test("a stored policy keeps its known values, reads defaults for missing keys and drops retired keys", () => {
+  openBoardDb();
+  const OLD = parseBoardKey("OLD") as BoardKey;
+  const legacy: Record<string, unknown> = {
+    ...defaultBoardPolicy(OLD),
+    concurrencyCap: 7,
+    budgetPerGroup: 25,
+    shipRights: "merge",
+    wakeMinutes: 30,
+  };
+  delete legacy.groupPlaybook;
+  delete legacy.crossSessionInbound;
+  const conn = new DatabaseSync(BOARD_DB_PATH);
+  conn
+    .prepare(
+      `INSERT INTO boards (key, name, workspace_root, repositories, linear_team_keys, last_used_folder, policy, created_at, archived)
+       VALUES (?, 'Old', NULL, '[]', '[]', NULL, ?, ?, 0)`,
+    )
+    .run(OLD, JSON.stringify(legacy), "2026-10-07T00:00:00.000Z");
+  conn.close();
+  const read = openBoardDb()
+    .readBoards()
+    .find((b) => b.key === OLD);
+  assert.deepEqual(read?.policy, {
+    ...defaultBoardPolicy(OLD),
+    concurrencyCap: 7,
+    budgetPerGroup: 25,
+  });
+});
+
+void test("a stored policy that is JSON null or an array reads back as the defaults", () => {
+  openBoardDb();
+  const NUL = parseBoardKey("NUL") as BoardKey;
+  const ARR = parseBoardKey("ARR") as BoardKey;
+  const conn = new DatabaseSync(BOARD_DB_PATH);
+  for (const [key, policy] of [
+    [NUL, "null"],
+    [ARR, "[1,2]"],
+  ] as const) {
+    conn
+      .prepare(
+        `INSERT INTO boards (key, name, workspace_root, repositories, linear_team_keys, last_used_folder, policy, created_at, archived)
+         VALUES (?, 'Odd', NULL, '[]', '[]', NULL, ?, ?, 0)`,
+      )
+      .run(key, policy, "2026-10-07T00:00:00.000Z");
+  }
+  conn.close();
+  const boards = openBoardDb().readBoards();
+  for (const key of [NUL, ARR]) {
+    assert.deepEqual(
+      boards.find((b) => b.key === key)?.policy,
+      defaultBoardPolicy(key),
+    );
   }
 });

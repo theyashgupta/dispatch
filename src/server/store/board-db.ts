@@ -18,7 +18,6 @@ import type {
   ArchivedGroup,
   Item,
   OrchestrationEvent,
-  DecisionItem,
   SourceCursor,
 } from "../../shared/types.js";
 
@@ -145,33 +144,6 @@ export interface BoardDb {
     board: BoardKey,
     limit: number,
   ): OrchestrationEvent[];
-  /** Revoke every live token of one orchestrator, then store the new token hash as its only live token. */
-  replaceOrchestratorToken(row: Omit<OrchestratorTokenRow, "revokedAt">): void;
-  /** Revoke every live token of one orchestrator and return how many were revoked. */
-  revokeOrchestratorTokens(
-    boardKey: BoardKey,
-    orchestratorId: string,
-    revokedAt: string,
-  ): number;
-  /** The token row stored under one SHA-256 hash, live or revoked, or undefined. */
-  findOrchestratorToken(tokenHash: string): OrchestratorTokenRow | undefined;
-  insertDecisionItem(item: DecisionItem): void;
-  getDecisionItem(id: string): DecisionItem | undefined;
-  /** Decision items of one board, oldest first, only those in `state` when given. */
-  listDecisionItems(
-    boardKey: BoardKey,
-    state?: DecisionItem["state"],
-  ): DecisionItem[];
-  /** Answer one open decision item and return it; null when it is unknown or already answered. */
-  answerDecisionItem(
-    id: string,
-    answer: NonNullable<DecisionItem["answer"]>,
-    answeredAt: string,
-  ): DecisionItem | null;
-  /** Mark one answered, unused item used; whether this call marked it. */
-  consumeDecisionItem(id: string, consumedAt: string): boolean;
-  useProposalIndex(id: string, index: number): boolean;
-  releaseProposalIndex(id: string, index: number): void;
   /** Write or replace one archived group row (LOCAL-17); the row id is the group card id. */
   upsertArchive(row: ArchivedGroup): void;
   /** Drop one archived group row; false when no row had that id. */
@@ -258,16 +230,23 @@ interface EventRow {
 }
 
 /**
- * The board policy of a stored row, over the defaults.
+ * The board policy of a stored row: each default key takes its stored value when the row has it.
  *
- * @remarks A stored value that is JSON `null` or an array is not an object, so the defaults stand alone.
+ * @remarks `key in stored` and not `??`, because `loopModel` and `budgetPerGroup` hold `null` on
+ * purpose. A retired key such as `wakeMinutes` stays out, so it never reaches the API and goes at
+ * the next board write. A stored value that is JSON `null` or an array leaves the defaults alone.
  */
 function mergedPolicy(row: BoardRow): Board["policy"] {
   const stored: unknown = JSON.parse(row.policy);
-  const defaults = defaultBoardPolicy(row.key as BoardKey);
-  return typeof stored === "object" && stored !== null && !Array.isArray(stored)
-    ? { ...defaults, ...(stored as Partial<Board["policy"]>) }
-    : defaults;
+  const policy: Record<string, unknown> = {
+    ...defaultBoardPolicy(row.key as BoardKey),
+  };
+  if (typeof stored === "object" && stored !== null && !Array.isArray(stored)) {
+    for (const key of Object.keys(policy)) {
+      if (key in stored) policy[key] = (stored as Record<string, unknown>)[key];
+    }
+  }
+  return policy as unknown as Board["policy"];
 }
 
 function toActivityEvent(r: EventRow): ActivityEvent {
@@ -332,7 +311,6 @@ interface BoardRow {
   linear_team_keys: string;
   last_used_folder: string | null;
   policy: string;
-  orchestrators: string;
   created_at: string;
   archived: number;
 }
@@ -344,14 +322,6 @@ export interface PushSubscriptionRow {
   auth: string;
   origin: string;
   createdAt: string;
-}
-
-export interface OrchestratorTokenRow {
-  tokenHash: string;
-  boardKey: BoardKey;
-  orchestratorId: string;
-  createdAt: string;
-  revokedAt: string | null;
 }
 
 /** Slot path for the Nth snapshot backup in the `.bak.N` chain. */
@@ -636,26 +606,6 @@ function hasBoardKeyColumn(db: DatabaseSync, table: string): boolean {
 }
 
 /**
- * Add the `orchestrators` column to the boards table when it is absent.
- *
- * @remarks
- * An added column with a default needs no schema version change, and an older build
- * keeps the value because its board upsert names its own columns only.
- */
-function addOrchestratorsColumn(db: DatabaseSync): void {
-  const present = db
-    .prepare(
-      `SELECT 1 AS ok FROM pragma_table_info('boards') WHERE name = 'orchestrators'`,
-    )
-    .get();
-  if (!present) {
-    db.exec(
-      `ALTER TABLE boards ADD COLUMN orchestrators TEXT NOT NULL DEFAULT '[]'`,
-    );
-  }
-}
-
-/**
  * Delete stored Sentry items.
  *
  * @remarks The Sentry source was removed, so these rows have no reader and would only show in the Inbox Dismissed list.
@@ -937,24 +887,9 @@ export function openBoardDb(): BoardDb {
       ts         TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_orchestration_events_board_id ON orchestration_events(board_key, id);
-    CREATE TABLE IF NOT EXISTS orchestrator_tokens (
-      token_hash      TEXT PRIMARY KEY,
-      board_key       TEXT NOT NULL,
-      orchestrator_id TEXT NOT NULL,
-      created_at      TEXT NOT NULL,
-      revoked_at      TEXT
-    );
-    CREATE TABLE IF NOT EXISTS decision_items (
-      id        TEXT PRIMARY KEY,
-      board_key TEXT NOT NULL,
-      state     TEXT NOT NULL,
-      data      TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_decision_items_board_state ON decision_items(board_key, state);
   `);
   try {
     migrateToBoards(db, `${BOARD_DB_PATH}.pre-boards`);
-    addOrchestratorsColumn(db);
     purgeSentryItems(db);
     purgeSlackItems(db);
   } catch (err) {
@@ -1006,56 +941,6 @@ export function openBoardDb(): BoardDb {
     `SELECT id, board_key, card_id, session_id, kind, data, ts
        FROM orchestration_events WHERE board_key = ? ORDER BY id DESC LIMIT ?`,
   );
-  const insertOrchestratorToken = db.prepare(
-    `INSERT INTO orchestrator_tokens (token_hash, board_key, orchestrator_id, created_at, revoked_at)
-     VALUES (@tokenHash, @boardKey, @orchestratorId, @createdAt, NULL)`,
-  );
-  const revokeOrchestratorTokens = db.prepare(
-    `UPDATE orchestrator_tokens SET revoked_at = @revokedAt
-      WHERE board_key = @boardKey AND orchestrator_id = @orchestratorId AND revoked_at IS NULL`,
-  );
-  const selectOrchestratorToken = db.prepare(
-    `SELECT token_hash AS tokenHash, board_key AS boardKey,
-            orchestrator_id AS orchestratorId, created_at AS createdAt,
-            revoked_at AS revokedAt
-       FROM orchestrator_tokens WHERE token_hash = ?`,
-  );
-  const insertDecisionItem = db.prepare(
-    `INSERT INTO decision_items (id, board_key, state, data)
-     VALUES (@id, @boardKey, @state, @data)`,
-  );
-  const selectDecisionItem = db.prepare(
-    `SELECT data FROM decision_items WHERE id = ?`,
-  );
-  const selectDecisionItems = db.prepare(
-    `SELECT data FROM decision_items
-      WHERE board_key = @boardKey AND (@state IS NULL OR state = @state) ORDER BY rowid`,
-  );
-  const decisionItem = (id: string): DecisionItem | undefined => {
-    const row = selectDecisionItem.get(id) as { data: string } | undefined;
-    return row ? (JSON.parse(row.data) as DecisionItem) : undefined;
-  };
-  const answerDecisionItem = db.prepare(
-    `UPDATE decision_items SET state = 'answered', data = @data
-      WHERE id = @id AND state = 'open'`,
-  );
-  const consumeDecisionItem = db.prepare(
-    `UPDATE decision_items SET data = json_set(data, '$.consumedAt', @consumedAt)
-      WHERE id = @id AND state = 'answered' AND json_extract(data, '$.consumedAt') IS NULL`,
-  );
-  const useProposalIndex = db.prepare(
-    `UPDATE decision_items SET data = json_set(data, '$.proposal.usedIndexes[#]', CAST(@index AS INTEGER))
-      WHERE id = @id AND state = 'answered' AND json_type(data, '$.proposal.usedIndexes') = 'array'
-        AND NOT EXISTS (
-          SELECT 1 FROM json_each(decision_items.data, '$.proposal.usedIndexes')
-           WHERE value = CAST(@index AS INTEGER))`,
-  );
-  const releaseProposalIndex = db.prepare(
-    `UPDATE decision_items SET data = json_set(data, '$.proposal.usedIndexes', json(
-        (SELECT json_group_array(value) FROM json_each(decision_items.data, '$.proposal.usedIndexes')
-          WHERE value != CAST(@index AS INTEGER))))
-      WHERE id = @id AND json_type(data, '$.proposal.usedIndexes') = 'array'`,
-  );
   const evictExcessPushSubscriptions = db.prepare(
     `DELETE FROM push_subscriptions
       WHERE NOT EXISTS (SELECT 1 FROM push_subscriptions WHERE endpoint = @endpoint)
@@ -1097,12 +982,12 @@ export function openBoardDb(): BoardDb {
     `SELECT * FROM boards ORDER BY created_at, key`,
   );
   const upsertBoard = db.prepare(
-    `INSERT INTO boards (key, name, workspace_root, repositories, linear_team_keys, last_used_folder, policy, orchestrators, created_at, archived)
-     VALUES (@key, @name, @workspaceRoot, @repositories, @linearTeamKeys, @lastUsedFolder, @policy, @orchestrators, @createdAt, @archived)
+    `INSERT INTO boards (key, name, workspace_root, repositories, linear_team_keys, last_used_folder, policy, created_at, archived)
+     VALUES (@key, @name, @workspaceRoot, @repositories, @linearTeamKeys, @lastUsedFolder, @policy, @createdAt, @archived)
      ON CONFLICT(key) DO UPDATE SET name = excluded.name, workspace_root = excluded.workspace_root,
        repositories = excluded.repositories, linear_team_keys = excluded.linear_team_keys,
        last_used_folder = excluded.last_used_folder, policy = excluded.policy,
-       orchestrators = excluded.orchestrators, archived = excluded.archived`,
+       archived = excluded.archived`,
   );
 
   function persistTxn(
@@ -1122,7 +1007,6 @@ export function openBoardDb(): BoardDb {
           linearTeamKeys: JSON.stringify(board.linearTeamKeys),
           lastUsedFolder: board.lastUsedFolder,
           policy: JSON.stringify(board.policy),
-          orchestrators: JSON.stringify(board.orchestrators),
           createdAt: board.createdAt,
           archived: board.archived ? 1 : 0,
         });
@@ -1201,7 +1085,6 @@ export function openBoardDb(): BoardDb {
         linearTeamKeys: JSON.parse(row.linear_team_keys) as string[],
         lastUsedFolder: row.last_used_folder,
         policy: mergedPolicy(row),
-        orchestrators: JSON.parse(row.orchestrators) as Board["orchestrators"],
         createdAt: row.created_at,
         archived: row.archived === 1,
       }));
@@ -1252,74 +1135,6 @@ export function openBoardDb(): BoardDb {
           limit,
         ) as unknown as OrchestrationEventRow[]
       ).map(toOrchestrationEvent);
-    },
-    replaceOrchestratorToken(row) {
-      withTxn(db, () => {
-        revokeOrchestratorTokens.run({
-          boardKey: row.boardKey,
-          orchestratorId: row.orchestratorId,
-          revokedAt: row.createdAt,
-        });
-        insertOrchestratorToken.run({
-          tokenHash: row.tokenHash,
-          boardKey: row.boardKey,
-          orchestratorId: row.orchestratorId,
-          createdAt: row.createdAt,
-        });
-      });
-    },
-    revokeOrchestratorTokens(boardKey, orchestratorId, revokedAt) {
-      const info = revokeOrchestratorTokens.run({
-        boardKey,
-        orchestratorId,
-        revokedAt,
-      });
-      return Number(info.changes);
-    },
-    findOrchestratorToken(tokenHash) {
-      return selectOrchestratorToken.get(tokenHash) as
-        | OrchestratorTokenRow
-        | undefined;
-    },
-    insertDecisionItem(item) {
-      insertDecisionItem.run({
-        id: item.id,
-        boardKey: item.boardKey,
-        state: item.state,
-        data: JSON.stringify(item),
-      });
-    },
-    getDecisionItem: decisionItem,
-    listDecisionItems(boardKey, state) {
-      const rows = selectDecisionItems.all({
-        boardKey,
-        state: state ?? null,
-      }) as { data: string }[];
-      return rows.map((r) => JSON.parse(r.data) as DecisionItem);
-    },
-    answerDecisionItem(id, answer, answeredAt) {
-      const item = decisionItem(id);
-      if (item?.state !== "open") return null;
-      const answered: DecisionItem = {
-        ...item,
-        state: "answered",
-        answer,
-        answeredAt,
-      };
-      const info = answerDecisionItem.run({
-        id,
-        data: JSON.stringify(answered),
-      });
-      return Number(info.changes) > 0 ? answered : null;
-    },
-    consumeDecisionItem(id, consumedAt) {
-      return Number(consumeDecisionItem.run({ id, consumedAt }).changes) > 0;
-    },
-    useProposalIndex(id, index) {
-      return Number(useProposalIndex.run({ id, index }).changes) > 0;
-    },
-    releaseProposalIndex(id, index) {
-      releaseProposalIndex.run({ id, index });
     },
     backupTick(force?: boolean): Promise<void> {
       try {

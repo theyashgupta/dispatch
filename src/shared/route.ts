@@ -17,18 +17,10 @@ export const PAGES = [
   "ask",
   "flow",
   "boards",
-  "dashboard",
-  "orchestrator",
   "board-settings",
 ] as const;
 
-export const KEYED_PAGES = [
-  "board",
-  "dashboard",
-  "orchestrator",
-  "inbox",
-  "board-settings",
-] as const;
+export const KEYED_PAGES = ["board", "inbox", "board-settings"] as const;
 
 export type Page = (typeof PAGES)[number];
 
@@ -62,7 +54,7 @@ function parseBoardsPath(segments: string[]): Route {
   if (key === undefined || key === "") return { page: "boards" };
   const board = decode(key);
   if (child === "settings") return { page: "board-settings", board };
-  if (child === "dashboard" || child === "orchestrator" || child === "inbox") {
+  if (child === "inbox") {
     const id = tail.join("/");
     return id === ""
       ? { page: child, board }

@@ -1,6 +1,5 @@
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { canBeBlocked, openBlockers } from "../../../shared/blocked-by.js";
-import { isHiddenCard } from "../../../shared/hidden-card.js";
 import type { BoardKey, Card } from "../../../shared/types.js";
 
 export type BlockedByCode =
@@ -28,9 +27,6 @@ function blockedCardError(card: Blocked): BlockedByResult | null {
   if (card.groupId != null) {
     return refuse("invalid-blocked-card", "a group member cannot be blocked");
   }
-  if (isHiddenCard(card)) {
-    return refuse("invalid-blocked-card", "this card cannot be blocked");
-  }
   return null;
 }
 
@@ -46,7 +42,7 @@ function blockerError(
   if ((blocker.boardKey ?? DEFAULT_BOARD_KEY) !== boardKey) {
     return refuse("invalid-blocker", `blocker ${id} is on another board`);
   }
-  if (blocker.groupId != null || isHiddenCard(blocker)) {
+  if (blocker.groupId != null) {
     return refuse("invalid-blocker", `blocker ${id} cannot block a card`);
   }
   return null;

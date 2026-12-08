@@ -1,12 +1,9 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import {
   HANDOFF_CANCEL_LINE,
   HANDOFF_REQUEST_TITLE,
-  ORCHESTRATOR_RESUME_PREFIX,
 } from "../../../shared/dispatch-lines.js";
-import { isHiddenCard } from "../../../shared/hidden-card.js";
 import type { BoardPolicy, Card, Session } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { sleep } from "../../adapters/exec.js";
@@ -20,8 +17,7 @@ import {
 import { isPrdModel, resumeFilePath } from "../domain/prd-progress.js";
 import { paneBusy, paneReady } from "../domain/supervisor-state.js";
 import { readLoopFile } from "./loop-progress-reader.js";
-import { setHandoffReady } from "./orchestrator-session.js";
-import { giveUp, orchestratorOf, record, rootOf } from "./supervisor-record.js";
+import { giveUp, record, rootOf } from "./supervisor-record.js";
 import {
   sendConfirmed,
   SEND_TIMING,
@@ -106,48 +102,10 @@ export function resumePromptText(
   ].join(" ");
 }
 
-/** The handoff request an orchestrator receives at the context threshold: save the state, then signal. */
-export function orchestratorHandoffRequestText(
-  orchestratorId: string,
-  hard: boolean,
-): string {
-  return [
-    hard
-      ? `${HANDOFF_REQUEST_TITLE} (hard limit). Your context is at the hard limit. Hand off now: do not start or wait for more work. Record where you are, then:`
-      : `${HANDOFF_REQUEST_TITLE}. Your context is high. Do not interrupt in-flight work. Let running tool calls finish. Then, at that safe point:`,
-    "1. Call write_state with the full current state (every group and its status, pending decisions, next steps) and handoffReady set to true.",
-    `2. Print the line HANDOFF_READY ${orchestratorId} and end your turn without starting new work.`,
-  ].join("\n");
-}
-
-/** The first prompt of the fresh orchestrator session after a handoff. */
-export function orchestratorResumePromptText(
-  orchestratorId: string,
-  boardKey: string,
-): string {
-  return `${ORCHESTRATOR_RESUME_PREFIX}${orchestratorId} orchestrator of board ${boardKey}. Before any action call read_state, then list_cards, list_events and the open decision items; act only on what the tools return.`;
-}
-
-/**
- * The name the handoff request carries and whether the card is active and already pending.
- *
- * @remarks
- * A loop reads both from its engine file. An orchestrator reads them from its record: it
- * is active while `running` and pending once `write_state` set `handoffReady`.
- */
+/** The loop name the handoff request carries and whether the loop engine is active and already pending. */
 function handoffFacts(
   card: Card,
 ): { name: string; active: boolean; pending: boolean } | null {
-  if (isHiddenCard(card)) {
-    const owner = orchestratorOf(card);
-    return owner
-      ? {
-          name: owner.id,
-          active: owner.state === "running",
-          pending: owner.handoffReady === true,
-        }
-      : null;
-  }
   const progress = card.loopProgress;
   const engine = progress?.engine;
   return progress && engine
@@ -159,7 +117,7 @@ function handoffFacts(
     : null;
 }
 
-/** Whether the loop engine or the orchestrator record already says the handoff is pending. */
+/** Whether the loop engine already says the handoff is pending. */
 export function isHandoffPending(card: Card): boolean {
   return handoffFacts(card)?.pending === true;
 }
@@ -175,8 +133,7 @@ async function quietAndReady(target: string): Promise<boolean> {
  *
  * @remarks
  * The crossing re-arms when the meter falls under `handoffPercent`, as after a clear. A
- * session that is already `handoff-pending` gets no request. An orchestrator still pending in a
- * quiet pane runs the fresh session steps here, since a user /clear can wipe its HANDOFF_READY line.
+ * session that is already `handoff-pending` gets no request.
  */
 export async function checkHandoffThreshold(
   card: Card,
@@ -185,11 +142,6 @@ export async function checkHandoffThreshold(
 ): Promise<void> {
   const facts = handoffFacts(card);
   if (!facts?.active) return;
-  if (facts.pending && isHiddenCard(card)) {
-    if (await quietAndReady(`=${session.tmuxSession}:`))
-      await runFreshSession(card, session);
-    return;
-  }
   const percent = session.contextPercent;
   if (percent == null) return;
   if (percent < policy.handoffPercent) {
@@ -206,7 +158,7 @@ export async function checkHandoffThreshold(
   });
 }
 
-/** Send the handoff request of a loop or an orchestrator and record its `handoff_request` row. */
+/** Send the handoff request of a loop and record its `handoff_request` row. */
 export async function sendHandoffRequest(
   card: Card,
   session: Session,
@@ -218,15 +170,13 @@ export async function sendHandoffRequest(
   const result = await send(
     card,
     session,
-    isHiddenCard(card)
-      ? orchestratorHandoffRequestText(slug, hard)
-      : handoffRequestText(
-          slug,
-          rootOf(card, session),
-          hard,
-          card.loopProgress?.prdFile,
-          isPrdModel(card.loopProgress),
-        ),
+    handoffRequestText(
+      slug,
+      rootOf(card, session),
+      hard,
+      card.loopProgress?.prdFile,
+      isPrdModel(card.loopProgress),
+    ),
     hard ? "handoff-hard" : "handoff",
   );
   record(card, session, { action: "handoff_request", hard, ...data, result });
@@ -270,21 +220,19 @@ async function engineSessionId(root: string): Promise<string | null> {
 }
 
 /**
- * Start a fresh conversation in the same pane and resume the loop or the orchestrator in it.
+ * Start a fresh conversation in the same pane and resume the loop in it.
  *
  * @remarks
  * The clear is confirmed by a new transcript file in the project folder that holds the `/clear`
  * command entry, and an unconfirmed `/clear` is typed once more. Enter goes out only on a ready
- * pane or the command menu with `/clear` selected. The resume prompt is confirmed in that file; a
- * loop must also have its engine name it within 80 s, an orchestrator clears its `handoffReady`
- * flag instead, and any unconfirmed step leaves the session at `needs_input`.
+ * pane or the command menu with `/clear` selected. The resume prompt is confirmed in that file, the
+ * engine must name it within 80 s, and any unconfirmed step leaves the session at `needs_input`.
  */
 export async function runFreshSession(
   card: Card,
   session: Session,
   timing: HandoffTiming = HANDOFF_TIMING,
 ): Promise<boolean> {
-  const owner = orchestratorOf(card);
   const slug = card.loopProgress?.slug;
   const root = rootOf(card, session);
   const target = `=${session.tmuxSession}:`;
@@ -298,7 +246,7 @@ export async function runFreshSession(
     );
     return false;
   };
-  if ((!owner && !slug) || old === null) return fail("transcript");
+  if (!slug || old === null) return fail("transcript");
   const dir = path.dirname(old);
   const newest = () => newestJsonl(dir);
   const quiet = () => quietAndReady(target);
@@ -338,17 +286,12 @@ export async function runFreshSession(
   const sent = await sendConfirmed(
     card,
     session,
-    owner
-      ? orchestratorResumePromptText(
-          owner.id,
-          card.boardKey ?? DEFAULT_BOARD_KEY,
-        )
-      : resumePromptText(
-          slug!,
-          root,
-          card.loopProgress?.prdFile,
-          isPrdModel(card.loopProgress),
-        ),
+    resumePromptText(
+      slug,
+      root,
+      card.loopProgress?.prdFile,
+      isPrdModel(card.loopProgress),
+    ),
     "resume",
     SEND_TIMING,
     newest,
@@ -357,16 +300,12 @@ export async function runFreshSession(
   if (sent !== "confirmed" || fresh === null || fresh === old)
     return fail("resume prompt");
   const id = path.basename(fresh, ".jsonl");
-  if (owner) {
-    await setHandoffReady(card.boardKey ?? DEFAULT_BOARD_KEY, owner.id, false);
-  } else {
-    const named = await waitFor(
-      async () => (await engineSessionId(root)) === id,
-      timing.engineMs,
-      timing.pollMs,
-    );
-    if (!named) return fail("engine session id");
-  }
+  const named = await waitFor(
+    async () => (await engineSessionId(root)) === id,
+    timing.engineMs,
+    timing.pollMs,
+  );
+  if (!named) return fail("engine session id");
   await store.setTranscriptPath(card.id, session.id, fresh);
   resumed.set(session.id, { at: Date.now(), transcript: fresh });
   crossings.delete(session.id);

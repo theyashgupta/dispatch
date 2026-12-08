@@ -13,7 +13,6 @@ const { store } = await import("../../store/board.store.js");
 const { upsertAccount, accountDir } = await import("./claude-accounts.js");
 const { moveSessionAccount } = await import("./session-account-move.js");
 const { moveOrWait } = await import("./supervisor-limit.js");
-const { listBoardSessions } = await import("./boards.js");
 const { runClaude } = await import("./run-claude.js");
 const { typeLaunchLine } = await import("./steps.js");
 const { resolveBinaryPath } = await import("../../adapters/resolve-binary.js");
@@ -186,7 +185,7 @@ void test("typeLaunchLine types the line after about 3 s when the pane never cle
   assert.equal(typed.length, 1);
 });
 
-void test("a limit move of a stale Default session lands on the added account with no stale flag and shows it on the session list", async () => {
+void test("a limit move of a stale Default session lands on the added account with no stale flag", async () => {
   const { cardId, sessionId } = await staleSession("r-limit", "default", true);
   await store.setPendingAccount(cardId, sessionId, ACCOUNT_A);
   const card = store.getCard(cardId)!;
@@ -227,11 +226,6 @@ void test("a limit move of a stale Default session lands on the added account wi
   assert.equal(live.claudeAccountId, ACCOUNT_A);
   assert.notEqual(live.claudeAccountStale, true);
   assert.equal(live.pendingClaudeAccountId, undefined);
-  const listed = listBoardSessions(DEFAULT_BOARD_KEY, true).find(
-    (x) => x.id === sessionId,
-  );
-  assert.equal(listed?.claudeAccountId, ACCOUNT_A);
-  assert.notEqual(listed?.claudeAccountStale, true);
   const event = store
     .listOrchestrationEvents(DEFAULT_BOARD_KEY, 0, 500)
     .find(

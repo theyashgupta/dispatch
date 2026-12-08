@@ -1,5 +1,7 @@
 # C. Buttons and controls
 
+LOCAL-256 (2026-12-07) removed the board orchestrator, the command centre and the dashboard. Their findings and captures are deleted from this audit. Totals and counts below still include them.
+
 Paths below are under `src/web/` unless they start with `src/`. Signs follow unslop by Damir Sokolovsky (@heydamir), CC BY 4.0.
 Census method: a script parsed every `<Button`, `<LoadingButton`, `<SessionRestartButton` and `<SessionContinueButton` opening tag in `src/web/**/*.tsx`, excluding `components/ui/`, tests and `gallery-main.tsx` (13 sites). Result: 289 call sites in 153 files (208 Button, 77 LoadingButton, 4 session wrappers).
 
@@ -76,7 +78,7 @@ Sizes (button.tsx:27-37), with call sites:
 ## Button census
 
 Files: every call site, see method above
-Captures: `route-tickets.dark-1440.png`, `route-inbox.dark-1440.png`, `panel-APP-118.dark-1440.png`, `panel-APP-115.dark-1440.png`, `panel-APP-140.dark-390.png`, `route-board-orc-orchestrator.dark-1440.png`, `route-flow.dark-1440.png`
+Captures: `route-tickets.dark-1440.png`, `route-inbox.dark-1440.png`, `panel-APP-118.dark-1440.png`, `panel-APP-115.dark-1440.png`, `panel-APP-140.dark-390.png`, `route-flow.dark-1440.png`
 
 Verdict: dense. The same action changes variant, size, icon size and label between screens, and 76 of 289 sites patch the primitive by className.
 
@@ -149,7 +151,6 @@ Icon sizes inside buttons, by button size (lucide icons in the children; the uns
 - No primary where a decision exists: Approve, Request changes, Comment and Squash merge are all secondary (`modules/pull-requests/components/PrReviewActions.tsx:44-68`).
 - Order flips: dialogs put Cancel left and primary right (`components/ConfirmDialog.tsx:83-86`, `modules/card-actions/components/SyncToLinearDialog.tsx:139-148`), the PR composer puts Send before Cancel (`modules/pull-requests/components/PrReviewActions.tsx:88-95`).
 - The primary sits last at the bottom of the panel, below Activity (`panel-APP-115`, `panel-APP-104`: Resume at y 860), far from the header where the other actions are.
-- Orchestrator Start (`modules/orchestrator/components/CentreControls.tsx:38-56`) stacks the button over its reason text inside the fixed page header, so Start touches the top edge (`route-board-orc-orchestrator`).
 
 (f) Icon-only buttons
 - 47 icon-size buttons, all with `aria-label` (good). Only 11 also set a native `title`: `modules/detail/components/PanelHeader.tsx:148,160,172`, `modules/shell/components/SidebarFooterActions.tsx:53,76`, `modules/board/components/SearchField.tsx:241`, `modules/accounts/components/AccountPopover.tsx:79`, `modules/workspaces/components/WorktreeRow.tsx:112,124`, `modules/workspaces/components/WorkspaceFolders.tsx:51`, `modules/accounts/components/UsageChip.tsx:42`. The other 36 show no name to a mouse user, for example `modules/playbooks/components/PlaybookRow.tsx:32,41,50`, `modules/vault/components/VaultKeyRow.tsx:57,65`, `modules/shell/components/UpdateBanner.tsx:107,133`, `modules/detail/components/PanelHeader.tsx:317`.
@@ -192,7 +193,6 @@ Icon sizes inside buttons, by button size (lucide icons in the children; the uns
 | Inbox Allow, Dismiss, Promote (InboxRow:85) | 32 | secondary | 12 | label | row end | three equal weights, no primary |
 | Inbox row menu (InboxRow:209) | 30x32 | secondary | 12 | none | row end | off-grid 30 width |
 | New ticket (SidebarFooterActions:40) | 28 by override | outline | Plus 16 | New ticket | sidebar foot | h-7 override, font-semibold |
-| Orchestrator Start (CentreControls:26) | 32 | default | none | Start | header right | touches the top edge |
 | Today Previous, Next (TodayList:44,59) | 32 | secondary-bordered | none | Previous, Next | list foot | only screen using this variant for paging; shown for "Page 1 of 1" |
 
 ## Other controls: inputs and search

@@ -22,9 +22,8 @@ const ATTENTION_TITLES: ReadonlyArray<(card: CardModel) => string | null> = [
  * Whether a card needs attention: a start failure, a lost session outside In Review, Parked and Done, or blocked cleanup.
  *
  * @remarks
- * Derives from the same ordered list as `attentionTitle`, so the board card and the dashboard ticket
- * tiles cannot disagree. `checkAttentionSingleSource` (NEW-22) fails any other `src/web` or `src/shared` file
- * that exports a rival predicate.
+ * `checkAttentionSingleSource` (NEW-22) fails any other `src/web` or `src/shared` file that exports a
+ * rival predicate.
  */
 export function needsAttention(card: CardModel): boolean {
   return ATTENTION_TITLES.some((title) => title(card) != null);
@@ -55,18 +54,4 @@ export function errorCopy(
     default:
       return { heading: `Start failed: ${err.step}` };
   }
-}
-
-/**
- * Returns the attention title shown on the dashboard ticket tiles, or `null` when the card needs no attention.
- *
- * @remarks
- * The first matching entry in `ATTENTION_TITLES` wins, so the list order is the render priority.
- */
-export function attentionTitle(card: CardModel): string | null {
-  for (const title of ATTENTION_TITLES) {
-    const copy = title(card);
-    if (copy != null) return copy;
-  }
-  return null;
 }

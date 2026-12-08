@@ -1,5 +1,4 @@
 import { isBlockerDone } from "../../../../shared/blocked-by.js";
-import { isHiddenCard } from "../../../../shared/hidden-card.js";
 import type { Card } from "../../../../shared/types.js";
 
 export interface BlockerOption {
@@ -33,13 +32,7 @@ export function blockerOptions(
 ): BlockerOption[] {
   const taken = new Set(card.blockedBy ?? []);
   return cards
-    .filter(
-      (c) =>
-        c.id !== card.id &&
-        !taken.has(c.id) &&
-        c.groupId == null &&
-        !isHiddenCard(c),
-    )
+    .filter((c) => c.id !== card.id && !taken.has(c.id) && c.groupId == null)
     .map(({ id, identifier, title }) => ({ id, identifier, title }));
 }
 

@@ -1,5 +1,7 @@
 # Orchestration Research Record
 
+LOCAL-256 (2026-12-07) removed the board orchestrator. This document is kept as history.
+
 Date: 2026-10-05. Ticket: LOCAL-83. Decisions that use this record: `docs/standards/orchestration-design.md`.
 
 This record has three parts. Part one states what Dispatch does today. Part two analyses the manual orchestration run of 2026-09-25 to 2026-10-05. Part three surveys 17 products that run more than one coding agent. The record ends with a comparison, the patterns to copy, the pitfalls, and the dashboard content in order of use.

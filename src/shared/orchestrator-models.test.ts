@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  DEFAULT_ORCHESTRATOR_MODEL,
   isLoopModel,
   isOrchestratorModel,
   LOOP_MODEL_VALUES,
@@ -9,7 +8,7 @@ import {
   ORCHESTRATOR_MODELS,
 } from "./orchestrator-models.js";
 
-test("the list holds Opus 5.5, Sonnet 5.5 and Fable 5.1 with Opus as the default", () => {
+test("the list holds Opus 5.5, Sonnet 5.5 and Fable 5.1", () => {
   assert.deepEqual(
     ORCHESTRATOR_MODELS.map((m) => [m.id, m.label]),
     [
@@ -18,7 +17,6 @@ test("the list holds Opus 5.5, Sonnet 5.5 and Fable 5.1 with Opus as the default
       ["claude-fable-5-1", "Fable 5.1"],
     ],
   );
-  assert.equal(DEFAULT_ORCHESTRATOR_MODEL, "claude-opus-5-5");
 });
 
 test("the loop model values are each model at high and max effort", () => {

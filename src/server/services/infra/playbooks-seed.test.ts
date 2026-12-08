@@ -3,24 +3,34 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const { seedPlaybooks, loadPlaybooks, hasDispatchMarker } =
   await import("./playbooks.js");
-const { buildKickoff } = await import("./kickoff.js");
 after(() => env.cleanup());
 
 const playbooksDir = path.join(env.dispatchDir, "playbooks");
-const fixturePath = path.join(
-  import.meta.dirname,
-  "../../test-support/fixtures/playbooks/board-orchestrator-v450.md",
-);
-const prdFixturePath = path.join(
-  import.meta.dirname,
-  "../../test-support/fixtures/playbooks/prd-ralph-loop-v460.md",
-);
+const fixture = (name: string): string =>
+  fs.readFileSync(
+    path.join(
+      import.meta.dirname,
+      "../../test-support/fixtures/playbooks",
+      name,
+    ),
+    "utf8",
+  );
+const OLD_RELEASE_WORKFLOW = `## Workflow
+Read the release card first: it names the next version, the bump, the repository, the base, the features, the pull requests and the ship rights.
+1. On the session branch, run npm pkg set version=<version> with the card version, run npm install so the lock file takes the same version, run the check command, and commit chore(release): v<version>.
+2. Draft the release notes with the release-notes skill: the user problem first, then the limits and the upgrade notes.
+3. Record the demo with the record-flow skill and make the GIF and the MP4.
+4. Never push, tag or open a pull request yourself. End with the DONE status line.
+After the orchestrator tells you the bump pull request merged, it also names the current ship rights of the board. Use the ship rights in that message, not the ones in the card.
+5. When the message says ship rights merge, create the draft release, upload the GIF and the MP4, add the inline player, publish the release (the Publish workflow publishes to npm), and end with the DONE status line.
+6. Else end with the NEEDS_INPUT status line and ask the user to publish.
+Never publish by hand and never use a token. When the Publish workflow fails, or when a skill asks for the approval of a person, end with the NEEDS_INPUT status line.
+Never read an env file or a vault.`;
 const sha256 = (text: string): string =>
   createHash("sha256").update(text, "utf8").digest("hex");
 const read = (slug: string): string =>
@@ -28,81 +38,40 @@ const read = (slug: string): string =>
 const write = (slug: string, text: string): void =>
   fs.writeFileSync(path.join(playbooksDir, `${slug}.md`), text);
 
-const D9_RULES = [
-  "1. Writes or edits product code or any file in a repository.",
-  "2. Commits, pushes, merges or rebases outside the ship flow of D-8.",
-  "3. Selects usage credits.",
-  "4. Reads the vault or an env file.",
-  "5. Changes a policy, its own or another one.",
-  "6. Kills a process or a port holder.",
-  "7. Starts a loop above the concurrency cap.",
-  "8. Acts on another board, or on a card outside its scope (D-7).",
-  "9. Answers its own decision item, or approves a permission prompt.",
-  "10. Deletes a branch, a worktree or a card that it did not create.",
-];
+const tombstone = path.join(playbooksDir, ".seeded.json");
+const seededSlugs = (): string[] =>
+  JSON.parse(fs.readFileSync(tombstone, "utf8")) as string[];
 
 await seedPlaybooks();
 const all = await loadPlaybooks();
-const orchestrator = all.find((p) => p.name === "Board Orchestrator");
+const releaseSeed = read("release");
+const oldRelease = releaseSeed
+  .replace(
+    /^when: .*$/m,
+    "when: One release card from release_prep. Bump the version, draft the notes, record the demo, then publish after the bump merges.",
+  )
+  .replace(/## Workflow\n[\s\S]*$/, OLD_RELEASE_WORKFLOW);
 
-void test("the seed adds the Roadmap Loop, the Board Orchestrator and the Release playbook to the four earlier playbooks", () => {
-  assert.equal(all.length, 7);
-  assert.ok(orchestrator);
-  assert.equal(orchestrator.slug, "board-orchestrator");
-});
+const REMOVED_SLUGS = ["board-orchestrator", "prd-ralph-loop", "roadmap-loop"];
 
-void test("the body holds the extra direction slot and a Workflow section", () => {
-  assert.ok(orchestrator);
-  assert.ok(orchestrator.body.startsWith("## Extra direction\n{extra}\n"));
-  assert.ok(orchestrator.body.includes("\n## Workflow\n"));
-});
-
-void test("the body introduces the ten D-9 rules with An orchestrator never: and holds each one verbatim", () => {
-  assert.ok(orchestrator);
-  const lines = orchestrator.body.split("\n");
-  const at = lines.indexOf("An orchestrator never:");
-  assert.ok(at > 0);
-  assert.deepEqual(lines.slice(at + 1, at + 11), D9_RULES);
-});
-
-void test("the body holds the loader duties", () => {
-  assert.ok(orchestrator);
-  const body = orchestrator.body;
-  for (const part of [
-    "Call read_state first.",
-    "Your state lives in the tools, never in your memory.",
-    "get_rulebook",
-    "A user turn typed in your terminal is a direction from the user.",
-    "Dispatch wake:",
-    "End every turn with wait_for_event.",
-    "HANDOFF_READY",
-    "write_state",
-    "data.orchestratorId",
-  ]) {
-    assert.ok(body.includes(part), part);
+void test("the seed writes four playbooks and none of the removed ones", () => {
+  assert.deepEqual(all.map((p) => p.slug).sort(), [
+    "gsd",
+    "release",
+    "superpowers",
+    "write-code-directly",
+  ]);
+  for (const slug of REMOVED_SLUGS) {
+    assert.equal(
+      all.some((p) => p.slug === slug),
+      false,
+      slug,
+    );
   }
 });
 
-void test("the body carries no status marker, no em dash and no double hyphen", () => {
-  assert.ok(orchestrator);
-  assert.equal(hasDispatchMarker(orchestrator.body), false);
-  assert.doesNotMatch(orchestrator.body, /\u2014/);
-  assert.equal(orchestrator.body.includes("-".repeat(2)), false);
-});
-
-const currentOrchestrator = read("board-orchestrator");
-const currentPrd = read("prd-ralph-loop");
-
 void test("each seeded playbook has a non-empty when", () => {
   for (const p of all) assert.ok(p.when && p.when.length > 0, p.name);
-});
-
-void test("the Roadmap Loop seed sits before the Board Orchestrator and holds its workflow", () => {
-  const roadmap = all.find((p) => p.name === "Roadmap Loop");
-  assert.equal(roadmap?.slug, "roadmap-loop");
-  assert.ok(
-    roadmap?.body.includes("Run the roadmap-loop skill on the roadmap."),
-  );
 });
 
 void test("the seed no longer writes the Review a pull request playbook", () => {
@@ -122,11 +91,10 @@ void test("the Release seed has a when line and the release steps", () => {
     "release-notes",
     "record-flow",
     "inline player",
-    "ship rights merge",
     "npm pkg set version=",
     "chore(release): v",
     "NEEDS_INPUT status line",
-    "Use the ship rights in that message",
+    "ship the bump pull request",
     "Never publish by hand",
   ]) {
     assert.ok(release.body.includes(part), part);
@@ -138,6 +106,19 @@ void test("the Release seed has a when line and the release steps", () => {
   for (const secret of ["NPM_TOKEN", "GITHUB_TOKEN", "values.env", ".env"]) {
     assert.equal(release.body.includes(secret), false, secret);
   }
+  for (const gone of ["release_prep", "orchestrator", "ship rights"]) {
+    assert.equal(`${release.when} ${release.body}`.includes(gone), false, gone);
+  }
+});
+
+void test("a Release file of the orchestrator era is rewritten with the current seed", async () => {
+  assert.equal(
+    sha256(oldRelease),
+    "18c03c4d6e9c9b5deec474de8857e9ef3eaa5280ac752ff2973292b4a147fbec",
+  );
+  write("release", oldRelease);
+  await seedPlaybooks();
+  assert.equal(read("release"), releaseSeed);
 });
 
 void test("an edited Release file stays after a second seed", async () => {
@@ -147,89 +128,74 @@ void test("an edited Release file stays after a second seed", async () => {
   assert.equal(read("release"), edited);
 });
 
-void test("a v4.5.0 Board Orchestrator file is rewritten with the current seed", async () => {
-  const old = fs.readFileSync(fixturePath, "utf8");
-  assert.equal(
-    sha256(old),
+const ANALOGUE_RULE =
+  "Every phase of the PRD, a review phase or a fix phase included, needs its own `## Phase <N>` section in analogues.md before its gate runs. Write this rule into the PRD.md. A gate stops on a missing section before any other check runs, and its message names the phase number and the analogues.md path.";
+const prdV460 = fixture("prd-ralph-loop-v460.md").replace(
+  "{double-hyphen}",
+  "-".repeat(2),
+);
+const SEEDED_VERSIONS: [slug: string, text: string, hash: string][] = [
+  [
+    "board-orchestrator",
+    fixture("board-orchestrator-v450.md"),
     "20ec6f18f070b4abd7a6677127bcd9955140bb7a465f6a08253e88772c75f057",
-  );
-  write("board-orchestrator", old);
-  await seedPlaybooks();
-  assert.equal(read("board-orchestrator"), currentOrchestrator);
-});
-
-const ANALOGUE_RULE = [
-  "Every phase of the PRD, a review phase or a fix phase included, needs its own `## Phase <N>` section in analogues.md before its gate runs.",
-  "Write this rule into the PRD.md.",
-  "A gate stops on a missing section before any other check runs, and its message names the phase number and the analogues.md path.",
+  ],
+  [
+    "prd-ralph-loop",
+    prdV460,
+    "4502b55abb166b936fdb7dcf8397ba5f6c0b833338804d15600426d4acf05fb6",
+  ],
+  [
+    "prd-ralph-loop",
+    `${prdV460}\n\n${ANALOGUE_RULE}`,
+    "c16e38e64ef0e2657f29aeb6b62da85b817c50c22dfadd44e02b418bb127dd21",
+  ],
+  [
+    "roadmap-loop",
+    fixture("seed-roadmap-loop-v4100.md"),
+    "0c1caf2c9704b9551fd4dfcfe9e1bbb30965c48c694584a71738542bd5d90d8e",
+  ],
 ];
 
-void test("the PRD + Ralph Loop body holds the analogue rule for every phase", () => {
-  const prd = all.find((p) => p.slug === "prd-ralph-loop");
-  assert.ok(prd);
-  for (const part of ANALOGUE_RULE) assert.ok(prd.body.includes(part), part);
-  assert.doesNotMatch(prd.body, /\u2014/);
-});
-
-void test("the kickoff of a PRD + Ralph Loop card holds the analogue rule before the status protocol", () => {
-  const prd = all.find((p) => p.slug === "prd-ralph-loop");
-  assert.ok(prd);
-  const kickoff = buildKickoff(
-    {
-      id: "LOCAL-7",
-      boardKey: DEFAULT_BOARD_KEY,
-      issueId: "LOCAL-7",
-      identifier: "LOCAL-7",
-      title: "Feature",
-      description: "Build it.",
-      priority: 0,
-      column: "todo",
-      updatedAt: "",
-      source: "local",
-    },
-    "",
-    ["repo"],
-    { playbookBody: prd.body },
-  );
-  const status = kickoff.indexOf("## Status protocol (required)");
-  for (const part of ANALOGUE_RULE) {
-    const at = kickoff.indexOf(part);
-    assert.ok(at > 0 && at < status, part);
+void test("a removed seed file of a seeded version is deleted and leaves the seed record", async () => {
+  for (const [slug, text, hash] of SEEDED_VERSIONS) {
+    assert.equal(sha256(text), hash, slug);
+    fs.writeFileSync(tombstone, JSON.stringify([...seededSlugs(), slug]));
+    write(slug, text);
+    await seedPlaybooks();
+    assert.equal(
+      fs.existsSync(path.join(playbooksDir, `${slug}.md`)),
+      false,
+      slug,
+    );
+    assert.equal(seededSlugs().includes(slug), false, slug);
   }
 });
 
-void test("a v4.6.0 PRD + Ralph Loop file is rewritten with the current seed", async () => {
-  const old = fs
-    .readFileSync(prdFixturePath, "utf8")
-    .replace("{double-hyphen}", "-".repeat(2));
-  assert.equal(
-    sha256(old),
-    "4502b55abb166b936fdb7dcf8397ba5f6c0b833338804d15600426d4acf05fb6",
+void test("an edited removed seed file stays byte for byte as a user playbook", async () => {
+  for (const [slug, text] of SEEDED_VERSIONS) {
+    const edited = `${text}\nMy own extra line.\n`;
+    write(slug, edited);
+    await seedPlaybooks();
+    assert.equal(read(slug), edited, slug);
+    assert.ok(
+      (await loadPlaybooks()).some((p) => p.slug === slug),
+      slug,
+    );
+    fs.unlinkSync(path.join(playbooksDir, `${slug}.md`));
+  }
+});
+
+void test("a user file at a seed slug before the first seed stays as it is", async () => {
+  const mine = "---\nname: My GSD\n---\nMine.";
+  fs.unlinkSync(path.join(playbooksDir, "gsd.md"));
+  fs.writeFileSync(
+    tombstone,
+    JSON.stringify(seededSlugs().filter((s) => s !== "gsd")),
   );
-  write("prd-ralph-loop", old);
+  write("gsd", mine);
   await seedPlaybooks();
-  assert.equal(read("prd-ralph-loop"), currentPrd);
-});
-
-void test("an edited seed file stays byte for byte", async () => {
-  const edited = `${currentPrd}\nMy own extra line.\n`;
-  write("prd-ralph-loop", edited);
-  await seedPlaybooks();
-  assert.equal(read("prd-ralph-loop"), edited);
-  write("prd-ralph-loop", currentPrd);
-});
-
-void test("a user file at the roadmap-loop slug before the first seed stays as it is", async () => {
-  const mine = "---\nname: My roadmap\n---\nMine.";
-  fs.unlinkSync(path.join(playbooksDir, "roadmap-loop.md"));
-  const tombstone = path.join(playbooksDir, ".seeded.json");
-  const slugs = (
-    JSON.parse(fs.readFileSync(tombstone, "utf8")) as string[]
-  ).filter((s) => s !== "roadmap-loop");
-  fs.writeFileSync(tombstone, JSON.stringify(slugs));
-  write("roadmap-loop", mine);
-  await seedPlaybooks();
-  assert.equal(read("roadmap-loop"), mine);
+  assert.equal(read("gsd"), mine);
 });
 
 void test("a second seed call rewrites nothing", async () => {
@@ -256,8 +222,7 @@ void test("a retired seed file whose upgrade write fails does not reject the see
     t.skip("root ignores directory permissions");
     return;
   }
-  const old = fs.readFileSync(fixturePath, "utf8");
-  write("board-orchestrator", old);
+  write("release", oldRelease);
   const warn = t.mock.method(console, "warn", () => undefined);
   fs.chmodSync(playbooksDir, 0o555);
   try {
@@ -265,13 +230,13 @@ void test("a retired seed file whose upgrade write fails does not reject the see
   } finally {
     fs.chmodSync(playbooksDir, 0o700);
   }
-  assert.equal(read("board-orchestrator"), old);
+  assert.equal(read("release"), oldRelease);
   const messages = warn.mock.calls.map((c) => String(c.arguments[0]));
   assert.equal(
     messages.filter((m) =>
-      m.startsWith("[playbooks] could not upgrade seed board-orchestrator"),
+      m.startsWith("[playbooks] could not upgrade seed release"),
     ).length,
     1,
   );
-  write("board-orchestrator", currentOrchestrator);
+  write("release", releaseSeed);
 });

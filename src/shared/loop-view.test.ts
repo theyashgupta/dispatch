@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatMinutes, loopView } from "./loop-view.js";
+import { loopView } from "./loop-view.js";
 import type {
   LoopGate,
   LoopPhase,
@@ -244,12 +244,6 @@ test("last gate text covers pass, fail with a limit and fail without one", () =>
     "Phase 4 gate failed 13:05, attempt 1 of 2",
   );
   assert.equal(loopView(progress([failing]), UTC).lastGateText, null);
-});
-
-test("formatMinutes writes minutes, whole hours and mixed", () => {
-  assert.equal(formatMinutes(45), "45 min");
-  assert.equal(formatMinutes(180), "3 h");
-  assert.equal(formatMinutes(130), "2 h 10 min");
 });
 
 test("a garbage gate time never throws and the gate text drops the time", () => {

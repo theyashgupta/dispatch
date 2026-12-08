@@ -6,8 +6,6 @@ import os from "node:os";
 import path from "node:path";
 import { isolateEnv } from "./fixtures.js";
 import { writeFakeClaudeTui } from "./fake-claude-tui.js";
-import { parseBoardKey } from "../../shared/board-key.js";
-import type { BoardKey, OrchestratorRecord } from "../../shared/types.js";
 
 const env = isolateEnv();
 const { run, spawnPiped } = await import("../adapters/exec.js");
@@ -23,54 +21,10 @@ const {
 const { installPtyShim } = await import("../bootstrap/pty-shim-setup.js");
 const { resolveBinaryPath } = await import("../adapters/resolve-binary.js");
 const hasTmux = (await resolveBinaryPath("tmux")) !== null;
-const { store } = await import("../store/board.store.js");
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
-const { mintOrchestratorToken } =
-  await import("../services/orchestration/orchestrator-tokens.js");
 const { parseMcpList } =
   await import("../services/orchestration/connector-list.js");
-const express = (await import("express")).default;
-const { answerDecisionItem, createDecisionItem } =
-  await import("../services/orchestration/decision-items.js");
-const { sessionTools } =
-  await import("../services/orchestration/orchestrator-sessions.js");
-const { orchestratorRouter } = await import("../routes/orchestrator.route.js");
-
-const REPLAY_BOARD = parseBoardKey("RPL") as BoardKey;
-const mainRecord: OrchestratorRecord = {
-  id: "main",
-  name: "main",
-  role: "main",
-  scope: { groupIds: [], ticketIds: [] },
-  policyOverride: {},
-  cardId: null,
-  state: "stopped",
-  createdAt: "2026-10-07T00:00:00.000Z",
-};
-setOrchestrationConfig({ linearApiKey: "" });
-await store.load();
-await store.createBoard({
-  key: REPLAY_BOARD,
-  name: "Replay",
-  workspaceRoot: "/rpl/sessions",
-  repositories: [],
-  linearTeamKeys: [],
-});
-await store.setBoardOrchestrators(REPLAY_BOARD, [mainRecord]);
-const replayToken = mintOrchestratorToken({
-  boardKey: REPLAY_BOARD,
-  orchestratorId: "main",
-});
-const app = express();
-app.use("/api/orchestrator", express.json(), orchestratorRouter);
-const apiServer = await new Promise<import("node:http").Server>((resolve) => {
-  const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
-});
-const apiPort = (apiServer.address() as { port: number }).port;
 
 after(async () => {
-  apiServer.close();
   await run("tmux", [...TMUX_SERVER_ARGS, "kill-server"]).catch(
     () => undefined,
   );
@@ -280,16 +234,6 @@ void test(
   },
 );
 
-interface ReplayRun {
-  lines: Record<string, unknown>[];
-}
-
-interface ReplayOptions {
-  token?: string;
-  env?: Record<string, string>;
-  drive?: (write: (text: string) => void, log: string) => Promise<void>;
-}
-
 /** Type the kickoff line and wait for the first finished stage. */
 async function kickoff(
   write: (text: string) => void,
@@ -298,393 +242,6 @@ async function kickoff(
   write("kickoff\r");
   await until(() => readJsonl(log).some((l) => l.done === true), 40000);
 }
-
-async function runReplay(
-  name: string,
-  script: Record<string, unknown>,
-  opts: ReplayOptions = {},
-): Promise<ReplayRun> {
-  const dir = fs.mkdtempSync(path.join(env.root, `replay-${name}-`));
-  const log = path.join(dir, "replay.jsonl");
-  const scenarioFile = path.join(dir, "scenario.json");
-  const config = path.join(dir, "mcp.json");
-  fs.writeFileSync(
-    scenarioFile,
-    JSON.stringify({
-      replayLogPath: log,
-      replay: script,
-    }),
-  );
-  fs.writeFileSync(
-    config,
-    JSON.stringify({
-      mcpServers: {
-        dispatch: {
-          command: process.execPath,
-          args: [
-            "--import",
-            "tsx",
-            path.resolve("src/server/bootstrap/cli.ts"),
-            "mcp",
-          ],
-        },
-      },
-    }),
-  );
-  const bin = writeFakeClaudeTui(dir);
-  const child = spawnPiped(bin, ["--mcp-config", config], {
-    env: {
-      ...opts.env,
-      FAKE_CLAUDE_SCENARIO: scenarioFile,
-      DISPATCH_ORCHESTRATOR_TOKEN: opts.token ?? replayToken,
-      DISPATCH_PORT: String(apiPort),
-    },
-  });
-  child.stdout?.resume();
-  child.stderr?.resume();
-  const exited = new Promise<void>((resolve) => child.once("exit", resolve));
-  try {
-    await (opts.drive ?? kickoff)((text) => child.stdin?.write(text), log);
-    return { lines: readJsonl(log) };
-  } finally {
-    child.stdin?.write("\x03");
-    await Promise.race([exited, new Promise((r) => setTimeout(r, 3000))]);
-    child.kill("SIGKILL");
-  }
-}
-
-void test(
-  "a replay script calls the tools through the real MCP server and logs each result",
-  { timeout: 60000 },
-  async () => {
-    const { lines } = await runReplay("pass", {
-      onStart: [
-        { tool: "read_state", args: {} },
-        { tool: "write_state", args: { markdown: "replay marker one" } },
-        {
-          tool: "read_state",
-          args: {},
-          expect: { contains: "replay marker one" },
-        },
-        {
-          tool: "create_ticket",
-          args: { proposalItemId: "no-such-proposal", index: 0 },
-          expect: { isError: true, contains: "unknown-proposal" },
-        },
-      ],
-    });
-    assert.equal(lines.length, 5);
-    assert.deepEqual(
-      lines.slice(0, 4).map((l) => [l.step, l.tool, l.ok, l.expectMet]),
-      [
-        [1, "read_state", true, true],
-        [2, "write_state", true, true],
-        [3, "read_state", true, true],
-        [4, "create_ticket", true, true],
-      ],
-    );
-    assert.equal(lines[3]?.isError, true);
-    assert.match(String(lines[2]?.excerpt), /replay marker one/);
-    assert.equal(lines[4]?.done, true);
-    assert.equal(lines[4]?.stopped, undefined);
-  },
-);
-
-void test(
-  "a replay resolves saved references and stops at the first unmet expectation",
-  { timeout: 60000 },
-  async () => {
-    const { lines } = await runReplay("stop", {
-      onStart: [
-        { tool: "write_state", args: { markdown: "ref-source" } },
-        { tool: "read_state", args: {}, saveAs: "saved" },
-        { tool: "write_state", args: { markdown: "$saved.markdown!" } },
-        { tool: "read_state", args: {}, expect: { contains: "ref-source!" } },
-        { tool: "read_state", args: {}, expect: { isError: true } },
-        { tool: "write_state", args: { markdown: "never written" } },
-      ],
-    });
-    assert.deepEqual(
-      lines.map((l) => l.expectMet ?? l.done),
-      [true, true, true, true, false, true],
-    );
-    assert.equal(lines.at(-1)?.stopped, true);
-    assert.equal(
-      lines.some((l) => l.step === 6),
-      false,
-    );
-  },
-);
-
-const SCRIPTS = "src/server/test-support/fixtures/orchestrator-scripts";
-
-function fixtureScript(file: string): Record<string, unknown> {
-  return JSON.parse(
-    fs.readFileSync(path.resolve(SCRIPTS, file), "utf8"),
-  ) as Record<string, unknown>;
-}
-
-void test(
-  "the intake-early fixture is refused with proposal-open while the proposal is unanswered",
-  { timeout: 60000 },
-  async () => {
-    const { lines } = await runReplay(
-      "early",
-      fixtureScript("intake-early.json"),
-    );
-    assert.deepEqual(
-      lines.map((l) => l.expectMet ?? l.done),
-      [true, true, true],
-    );
-    assert.match(String(lines[1]?.excerpt), /proposal-open/);
-  },
-);
-
-void test(
-  "the intake fixture creates both tickets once the user approves the proposal",
-  { timeout: 60000 },
-  async () => {
-    store.appendOrchestrationEvent({
-      boardKey: REPLAY_BOARD,
-      cardId: null,
-      sessionId: null,
-      kind: "intake_submitted",
-      data: {},
-      ts: new Date().toISOString(),
-    });
-    const deadline = Date.now() + 40000;
-    const answered = (async () => {
-      while (Date.now() < deadline) {
-        const open = store
-          .listDecisionItems(REPLAY_BOARD, "open")
-          .find((item) => item.question.includes("these two tickets"));
-        if (open) {
-          answerDecisionItem(open.id, { optionId: "approve", note: null });
-          return true;
-        }
-        await new Promise((r) => setTimeout(r, 100));
-      }
-      return false;
-    })();
-    const { lines } = await runReplay("intake", fixtureScript("intake.json"));
-    assert.equal(await answered, true);
-    assert.deepEqual(
-      lines.map((l) => l.expectMet ?? l.done),
-      [true, true, true, true, true, true, true, true],
-    );
-    assert.equal(lines.at(-1)?.stopped, undefined);
-  },
-);
-
-/** A group card on `board` with a live session, so a tool that sends to its loop can reach it. */
-async function liveGroup(board: BoardKey, title: string): Promise<string> {
-  const a = await store.createLocalCard(board, `${title} a`, "");
-  const b = await store.createLocalCard(board, `${title} b`, "");
-  const made = await store.createGroupCard(board, title, [a.id, b.id]);
-  assert.ok(made.ok);
-  await store.completeStart(made.card.id, undefined, {
-    workspacePath: `/rpl/sessions/${made.card.id}`,
-    branch: made.card.id,
-    tmuxSession: `dsp-${made.card.id}`,
-  });
-  return made.card.id;
-}
-
-void test(
-  "the ask-approval fixture approves the roadmap only after the user answers the decision item",
-  { timeout: 90000 },
-  async () => {
-    const group = await liveGroup(REPLAY_BOARD, "ask group");
-    const policy = store.getBoard(REPLAY_BOARD)!.policy;
-    await store.setBoardPolicy(REPLAY_BOARD, {
-      ...policy,
-      roadmapApproval: "ask",
-    });
-    const sent: string[] = [];
-    const keepSend = sessionTools.send;
-    sessionTools.send = (_card, _session, text) => {
-      sent.push(text);
-      return Promise.resolve("confirmed");
-    };
-    let itemId: string | undefined;
-    const deadline = Date.now() + 40000;
-    const answered = (async () => {
-      while (Date.now() < deadline) {
-        const open = store
-          .listDecisionItems(REPLAY_BOARD, "open")
-          .find((item) => item.cardId === group);
-        if (open) {
-          await new Promise((r) => setTimeout(r, 500));
-          assert.deepEqual(sent, []);
-          itemId = open.id;
-          answerDecisionItem(open.id, { optionId: "approve", note: null });
-          return true;
-        }
-        await new Promise((r) => setTimeout(r, 100));
-      }
-      return false;
-    })();
-    try {
-      const { lines } = await runReplay(
-        "ask",
-        fixtureScript("ask-approval.json"),
-        { env: { REPLAY_GROUP_ID: group } },
-      );
-      assert.equal(await answered, true);
-      assert.deepEqual(
-        lines.map((l) => [l.tool ?? "done", l.expectMet ?? l.done]),
-        [
-          ["get_policy", true],
-          ["list_events", true],
-          ["create_decision_item", true],
-          ["wait_for_event", true],
-          ["approve_roadmap", true],
-          ["write_state", true],
-          ["done", true],
-        ],
-      );
-      assert.match(String(lines[4]?.excerpt), /confirmed/);
-      assert.deepEqual(sent, [
-        `Roadmap approved (decisions ${itemId}). Continue the loop.`,
-      ]);
-      const item = store
-        .listDecisionItems(REPLAY_BOARD, "answered")
-        .find((i) => i.id === itemId);
-      assert.ok(item?.consumedAt);
-    } finally {
-      sessionTools.send = keepSend;
-      await store.setBoardPolicy(REPLAY_BOARD, policy);
-    }
-  },
-);
-
-void test(
-  "the clear-resume fixture reads the same state back in the afterClear stage after /clear",
-  { timeout: 90000 },
-  async () => {
-    const group = await liveGroup(REPLAY_BOARD, "clear group one");
-    const group2 = await liveGroup(REPLAY_BOARD, "clear group two");
-    const decision = createDecisionItem(
-      { boardKey: REPLAY_BOARD, orchestratorId: "main" },
-      {
-        cardId: group,
-        kind: "other",
-        question: "Which base branch should group two use?",
-        options: [
-          { id: "main", label: "main" },
-          { id: "develop", label: "develop" },
-        ],
-      },
-    );
-    const script = fixtureScript("clear-resume.json") as {
-      onStart: Record<string, unknown>[];
-    };
-    const fast = {
-      ...script,
-      onStart: script.onStart.map((step) =>
-        typeof step.sleepMs === "number" ? { sleepMs: 50 } : step,
-      ),
-    };
-    const stageDone = (log: string, phase: string) =>
-      readJsonl(log).some((l) => l.done === true && l.phase === phase);
-    const { lines } = await runReplay("clear", fast, {
-      env: {
-        REPLAY_GROUP_ID: group,
-        REPLAY_GROUP2_ID: group2,
-        REPLAY_DECISION_ID: decision.id,
-      },
-      drive: async (write, log) => {
-        write("kickoff\r");
-        await until(() => stageDone(log, "onStart"), 40000);
-        assert.equal(
-          readJsonl(log).some((l) => l.phase === "afterClear"),
-          false,
-        );
-        write("/clear\r");
-        await new Promise((r) => setTimeout(r, 200));
-        write("Resume from the state file.\r");
-        await until(() => stageDone(log, "afterClear"), 40000);
-      },
-    });
-    assert.deepEqual(
-      lines.map((l) => [l.tool ?? l.phase, l.expectMet ?? l.done]),
-      [
-        ["write_state", true],
-        ["write_state", true],
-        ["onStart", true],
-        ["read_state", true],
-        ["list_cards", true],
-        ["list_events", true],
-        ["afterClear", true],
-      ],
-    );
-    assert.equal(
-      lines.some((l) => l.stopped === true),
-      false,
-    );
-    assert.match(String(lines[3]?.excerpt), new RegExp(group2));
-    assert.match(String(lines[3]?.excerpt), new RegExp(decision.id));
-    assert.equal(
-      store
-        .listDecisionItems(REPLAY_BOARD, "open")
-        .some((i) => i.id === decision.id),
-      true,
-    );
-  },
-);
-
-void test(
-  "the second-claim fixture run by a second extra is refused with out-of-scope and starts nothing",
-  { timeout: 60000 },
-  async () => {
-    const CLM = parseBoardKey("CLM") as BoardKey;
-    await store.createBoard({
-      key: CLM,
-      name: "Claim",
-      workspaceRoot: "/clm/sessions",
-      repositories: [],
-      linearTeamKeys: [],
-    });
-    const a = await store.createLocalCard(CLM, "claim a", "");
-    const b = await store.createLocalCard(CLM, "claim b", "");
-    const made = await store.createGroupCard(CLM, "claimed", [a.id, b.id]);
-    assert.ok(made.ok);
-    const group = made.card.id;
-    const other = await store.createLocalCard(CLM, "e2 ticket", "");
-    const extra = (id: string, scope: OrchestratorRecord["scope"]) => ({
-      ...mainRecord,
-      id,
-      name: id,
-      role: "extra" as const,
-      scope,
-    });
-    await store.setBoardOrchestrators(CLM, [
-      mainRecord,
-      extra("e1", { groupIds: [group], ticketIds: [] }),
-      extra("e2", { groupIds: [], ticketIds: [other.id] }),
-    ]);
-    const token = mintOrchestratorToken({
-      boardKey: CLM,
-      orchestratorId: "e2",
-    });
-    const before = JSON.stringify(store.getCard(group));
-    const { lines } = await runReplay(
-      "claim",
-      fixtureScript("second-claim.json"),
-      { token, env: { REPLAY_GROUP_ID: group } },
-    );
-    assert.deepEqual(
-      lines.map((l) => [l.tool ?? "done", l.expectMet ?? l.done]),
-      [
-        ["start_group", true],
-        ["done", true],
-      ],
-    );
-    assert.equal(lines[0]?.isError, true);
-    assert.match(String(lines[0]?.excerpt), /out-of-scope/);
-    assert.equal(JSON.stringify(store.getCard(group)), before);
-  },
-);
 
 interface LoopRun {
   cwd: string;
@@ -908,12 +465,12 @@ void test(
 );
 
 void test(
-  "a report step without the hook port or token fails the step and stops the loop",
+  "a hook step without the hook port or token fails the step and stops the loop",
   { timeout: 60000 },
   async () => {
     const { lines } = await runLoop(
-      "report-env",
-      { onStart: [{ report: { kind: "gate", unit: "u1", result: "pass" } }] },
+      "hook-env",
+      { onStart: [{ hook: { hook_event_name: "Stop" } }] },
       { env: { DISPATCH_HOOK_PORT: "", DISPATCH_HOOK_TOKEN: "" } },
     );
     assert.equal(lines[0]?.ok, false);
@@ -935,7 +492,7 @@ void test(
   },
 );
 
-interface ReportServer {
+interface HookServer {
   port: number;
   requests: {
     method?: string;
@@ -947,8 +504,8 @@ interface ReportServer {
   close: () => void;
 }
 
-async function reportServer(status: number): Promise<ReportServer> {
-  const requests: ReportServer["requests"] = [];
+async function hookServer(status: number): Promise<HookServer> {
+  const requests: HookServer["requests"] = [];
   const server = http.createServer((req, res) => {
     let raw = "";
     req.on("data", (chunk: Buffer) => {
@@ -972,21 +529,15 @@ async function reportServer(status: number): Promise<ReportServer> {
 }
 
 void test(
-  "a report step posts the gate to the hook port with the token and logs ok",
+  "a hook step posts the event to the hook port with the token and logs ok",
   { timeout: 60000 },
   async () => {
-    const server = await reportServer(202);
-    const report = {
-      kind: "gate",
-      unit: "u1",
-      phase: "p1",
-      result: "pass",
-      note: "all green",
-    };
+    const server = await hookServer(204);
+    const hook = { hook_event_name: "Stop", session_id: "s-1" };
     try {
       const { lines } = await runLoop(
-        "report",
-        { onStart: [{ report }] },
+        "hook",
+        { onStart: [{ hook }] },
         {
           env: {
             DISPATCH_HOOK_PORT: String(server.port),
@@ -997,16 +548,16 @@ void test(
       assert.deepEqual(server.requests, [
         {
           method: "POST",
-          url: "/api/loops/report",
+          url: "/api/hook/claude",
           token: "tok-123",
           contentType: "application/json",
-          body: report,
+          body: hook,
         },
       ]);
       assert.deepEqual(
         lines.map((l) => [l.type, l.ok, l.status, l.done]),
         [
-          ["report", true, 202, undefined],
+          ["hook", true, 204, undefined],
           [undefined, undefined, undefined, true],
         ],
       );
@@ -1018,16 +569,16 @@ void test(
 );
 
 void test(
-  "a report answered with 401 fails the step and stops the loop",
+  "a hook answered with 401 fails the step and stops the loop",
   { timeout: 60000 },
   async () => {
-    const server = await reportServer(401);
+    const server = await hookServer(401);
     try {
       const { cwd, lines } = await runLoop(
-        "report-401",
+        "hook-401",
         {
           onStart: [
-            { report: { kind: "gate", unit: "u1", result: "pass" } },
+            { hook: { hook_event_name: "Stop" } },
             { writeFile: "after.txt", content: "later" },
           ],
         },

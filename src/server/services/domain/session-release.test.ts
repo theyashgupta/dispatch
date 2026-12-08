@@ -42,7 +42,6 @@ const due: ReleaseFacts = {
   changed: false,
   paused: false,
   starting: false,
-  shipFlowState: undefined,
   columnSince: iso(RELEASE_AFTER_MS),
   stateSince: iso(RELEASE_AFTER_MS),
   now: NOW,
@@ -52,9 +51,6 @@ const due: ReleaseFacts = {
 void test("a loop card with every precondition is due at exactly 10 minutes", () => {
   assert.deepEqual(releaseDue(due), { due: true });
   assert.deepEqual(releaseDue({ ...due, detectedState: "roadmap_complete" }), {
-    due: true,
-  });
-  assert.deepEqual(releaseDue({ ...due, shipFlowState: "done" }), {
     due: true,
   });
 });
@@ -78,8 +74,6 @@ const failing: [string, Partial<ReleaseFacts>][] = [
   ["a state change this sample", { changed: true }],
   ["a paused card", { paused: true }],
   ["a start in flight", { starting: true }],
-  ["a running ship flow", { shipFlowState: "running" }],
-  ["a stopped ship flow", { shipFlowState: "stopped" }],
   ["a card that is not a loop card", { loopCard: false }],
 ];
 

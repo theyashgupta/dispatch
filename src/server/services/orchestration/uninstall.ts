@@ -129,7 +129,9 @@ export async function scanFootprint(opts: {
     HOOK_SCRIPT_PATH,
     HOOK_SETTINGS_PATH,
     ...CROSS_SESSION_INBOUND_VALUES.map((v) => hookSettingsPath(v)),
-    ...CROSS_SESSION_INBOUND_VALUES.map((v) => hookSettingsPath(v, true)),
+    ...CROSS_SESSION_INBOUND_VALUES.map((v) =>
+      path.join(DISPATCH_DIR, `hook-settings-${v}-orchestrator.json`),
+    ),
     PTY_SHIM_PATH,
     VAULT_RUN_PATH,
     VAULT_GUARD_PATH,

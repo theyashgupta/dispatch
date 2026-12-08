@@ -71,19 +71,15 @@ export function identifierPrefix(id: string): string {
  */
 export function defaultBoardPolicy(key: BoardKey): BoardPolicy {
   return {
-    roadmapApproval: "ask",
     concurrencyCap: 3,
     loopModel: null,
-    orchestratorModel: "opus",
     handoffPercent: 50,
     handoffHardPercent: 80,
     usageLimit: "wait",
-    shipRights: "none",
     budgetPerGroup: null,
     budgetWarnPercent: 80,
     supervisor: key === DEFAULT_BOARD_KEY ? "off" : "on",
     groupPlaybook: null,
-    wakeMinutes: 15,
     crossSessionInbound: null,
     memoryFloorMb: 1024,
     swapCeilingMb: 8192,

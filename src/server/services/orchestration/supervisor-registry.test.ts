@@ -14,7 +14,6 @@ import { installFakeTmux } from "../../test-support/fake-tmux.js";
 import { DEFAULT_BOARD_KEY, parseBoardKey } from "../../../shared/board-key.js";
 import type { BoardKey } from "../../../shared/types.js";
 import type { ActionDeps } from "./supervisor-actions.js";
-import { startedGroup } from "../../test-support/group-fixtures.js";
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
@@ -221,127 +220,6 @@ void test("a paused card gets the paused state and no action even over an api er
   await store.clearCardPaused(ids.cardId);
   await supervisePane({ ...ids, pane: pane("working.txt") });
   assert.equal(sessionOf(ids.cardId)?.state, "working");
-});
-
-void test("an orchestrator's continue budget is keyed by the UTC day, so a new day gets a fresh one", async () => {
-  const hidden = await store.createOrchestratorCard(
-    SBX,
-    "Orchestrator: Main",
-    "main",
-  );
-  await store.completeStart(hidden.id, undefined, {
-    workspacePath: "/tmp/ws-orchestrator",
-    tmuxSession: "dsp-orchestrator-day",
-    branch: "orchestrator",
-  });
-  await store.setBoardOrchestrators(SBX, [
-    {
-      id: "main",
-      name: "Main",
-      role: "main",
-      scope: { groupIds: [], ticketIds: [] },
-      policyOverride: {},
-      cardId: hidden.id,
-      state: "running",
-      createdAt: "2026-10-08T00:00:00.000Z",
-    },
-  ]);
-  const card = store.getCard(hidden.id)!;
-  const ids = {
-    cardId: card.id,
-    sessionId: card.activeSessionId!,
-    tmuxSession: "dsp-orchestrator-day",
-  };
-  const dayOne = Date.UTC(2026, 9, 8, 12);
-  const dayTwo = Date.UTC(2026, 9, 9, 12);
-  actionTools.send = () => Promise.resolve("confirmed");
-  try {
-    for (const now of [dayOne, dayTwo]) {
-      await store.setSessionStateIfSession(
-        ids.cardId,
-        ids.sessionId,
-        "working",
-      );
-      await supervisePane({ ...ids, pane: pane("api-error.txt") }, now);
-    }
-  } finally {
-    delete actionTools.send;
-  }
-  assert.deepEqual(ensureWatcher(ids.tmuxSession).plan.prompts, {
-    "retry:orchestrator/2026-10-08": 1,
-    "retry:orchestrator/2026-10-09": 1,
-  });
-  dropWatcher(ids.tmuxSession);
-});
-
-function groupStates(board: BoardKey, cardId: string) {
-  return store
-    .listOrchestrationEvents(board, 0, 500)
-    .filter((e) => e.cardId === cardId && e.kind === "group_state")
-    .map((e) => e.data);
-}
-
-async function groupSession() {
-  const { g } = await startedGroup(store, { board: SBX });
-  const card = store.getCard(g.id)!;
-  return {
-    cardId: card.id,
-    sessionId: card.activeSessionId!,
-    tmuxSession: card.tmuxSession!,
-  };
-}
-
-void test("a group card entering api_error writes one loop_error event, and a repeat sample writes none", async () => {
-  const ids = await groupSession();
-  await supervisePane({ ...ids, pane: pane("working.txt") });
-  await supervisePane({ ...ids, pane: pane("api-error.txt") });
-  await supervisePane({ ...ids, pane: pane("api-error.txt") });
-  assert.deepEqual(groupStates(SBX, ids.cardId), [
-    { state: "loop_error", reason: "api_error" },
-  ]);
-});
-
-void test("a group card at the usage limit dialog writes a usage_limit event", async () => {
-  const ids = await groupSession();
-  await supervisePane({ ...ids, pane: pane("working.txt") });
-  await supervisePane({ ...ids, pane: pane("limit-menu.txt") });
-  await supervisePane({ ...ids, pane: pane("limit-menu.txt") }).catch(
-    () => undefined,
-  );
-  assert.equal(sessionOf(ids.cardId)?.state, "usage_limit_dialog");
-  const states = groupStates(SBX, ids.cardId);
-  assert.equal(states.length, 1);
-  assert.equal(states[0].state, "usage_limit");
-});
-
-void test("a ticket card and the orchestrator card write no group_state event on an error state", async () => {
-  const ticket = await startedCard(SBX, "ticket-error");
-  await supervisePane({ ...ticket, pane: pane("working.txt") });
-  await supervisePane({ ...ticket, pane: pane("api-error.txt") });
-  assert.equal(sessionOf(ticket.cardId)?.state, "api_error");
-  assert.equal(groupStates(SBX, ticket.cardId).length, 0);
-
-  const hidden = await store.createOrchestratorCard(
-    SBX,
-    "Orchestrator: Err",
-    "err",
-  );
-  await store.completeStart(hidden.id, undefined, {
-    workspacePath: "/tmp/ws-orchestrator-err",
-    tmuxSession: "dsp-orchestrator-err",
-    branch: "orchestrator",
-  });
-  const card = store.getCard(hidden.id)!;
-  const ids = {
-    cardId: card.id,
-    sessionId: card.activeSessionId!,
-    tmuxSession: "dsp-orchestrator-err",
-  };
-  await supervisePane({ ...ids, pane: pane("working.txt") });
-  await supervisePane({ ...ids, pane: pane("api-error.txt") });
-  assert.equal(sessionOf(ids.cardId)?.state, "api_error");
-  assert.equal(groupStates(SBX, ids.cardId).length, 0);
-  dropWatcher(ids.tmuxSession);
 });
 
 function supervisorEvents(board: BoardKey, cardId: string) {
@@ -601,13 +479,6 @@ void test("a released session that samples a shell prompt keeps its state, recor
   assert.equal(sessionOf(ids.cardId)?.state, "released");
   assert.equal(stateEvents(SBX, ids.cardId).length, events);
   assert.deepEqual(calls, { resume: 0, relaunch: 0 });
-  assert.equal(
-    store
-      .listOrchestrationEvents(SBX, 0, 500)
-      .filter((e) => e.cardId === ids.cardId && e.kind === "group_state")
-      .length,
-    0,
-  );
 });
 
 void test("a released session whose pane shows another foreground command writes no supervisor_state event and stays released", async () => {
@@ -713,9 +584,7 @@ void test("the supervisor never restarts a stopped Done session, in superviseLos
 
 async function finishedLoop(title: string, completion: "running" | "complete") {
   const ids = await startedCard(SBX, title);
-  await store.setOrchestratorFields(ids.cardId, {
-    launch: { direction: "run the loop" },
-  });
+  await store.setCardLaunch(ids.cardId, { direction: "run the loop" });
   await store.setLoopProgress(ids.cardId, {
     ...LOOP_PROGRESS,
     completion,
@@ -775,9 +644,7 @@ void test("an unchanged pane still moves a running loop in Agent done to Needs i
 
 void test("an idle loop whose engine Dispatch only kept open gets no restart prompt", async () => {
   const ids = await startedCard(SBX, "kept-open");
-  await store.setOrchestratorFields(ids.cardId, {
-    launch: { direction: "run the loop" },
-  });
+  await store.setCardLaunch(ids.cardId, { direction: "run the loop" });
   await store.setLoopProgress(ids.cardId, {
     ...LOOP_PROGRESS,
     engine: {
@@ -819,9 +686,7 @@ const DONE_PANE = PROMISE_PANE.replace(
 async function completeLoop(title: string, blockedClose = false) {
   const root = mkdtempSync(path.join(env.root, `${title}-`));
   const ids = await startedCard(SBX, title, root);
-  await store.setOrchestratorFields(ids.cardId, {
-    launch: { direction: "run the loop" },
-  });
+  await store.setCardLaunch(ids.cardId, { direction: "run the loop" });
   const engine = path.join(root, ENGINE_REL);
   mkdirSync(path.dirname(engine), { recursive: true });
   writeFileSync(

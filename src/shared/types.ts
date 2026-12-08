@@ -308,12 +308,8 @@ export interface Card {
   stateReason?: SupervisorStateReason;
   stateSince?: string;
   transcriptPath?: string;
-  dependsOn?: string[];
   blockedBy?: string[];
   budgetWarning?: BudgetWarning;
-  startQueued?: boolean;
-  createdByOrchestrator?: string;
-  ownerOrchestrator?: string;
   launch?: { playbook?: string; direction: string };
   /**
    * The id of this card's ACTIVE session within `sessions` — the one the six flat fields mirror.
@@ -356,7 +352,6 @@ export interface Card {
    */
   sessionSummaries?: SessionSummary[];
   loopProgress?: LoopProgress;
-  shipFlow?: ShipFlow;
   /**
    * Set when the card's `dsp-<identifier>` tmux session is gone — by boot reconcile (session
    * absent from the live `list-sessions` set after a reboot) AND by the Plan-02 watcher's
@@ -1487,7 +1482,6 @@ export interface ChainStateFile {
   exhausted: ChainExhaustedRecord | null;
   moves: ChainMove[];
   loginExpiryNotified: Record<string, string>;
-  decisions: Record<string, string>;
 }
 
 /**
@@ -1711,75 +1705,19 @@ export interface BoardWorkspaceRepo {
 }
 
 export interface BoardPolicy {
-  roadmapApproval: "ask" | "rules" | "all";
   concurrencyCap: number;
   loopModel: string | null;
-  orchestratorModel: string;
   handoffPercent: number;
   handoffHardPercent: number;
   usageLimit: "wait" | "stop";
-  shipRights: "none" | "open_prs" | "merge";
   budgetPerGroup: number | null;
   budgetWarnPercent: number;
   supervisor: "on" | "off";
   groupPlaybook: string | null;
-  wakeMinutes: number;
   crossSessionInbound: CrossSessionInbound | null;
   memoryFloorMb: number;
   swapCeilingMb: number;
 }
-
-export type OrchestratorPolicyOverride = Partial<
-  Pick<
-    BoardPolicy,
-    | "roadmapApproval"
-    | "concurrencyCap"
-    | "usageLimit"
-    | "shipRights"
-    | "budgetPerGroup"
-  >
->;
-
-export type OrchestratorKind = "board" | "feature";
-
-export interface OrchestratorScope {
-  groupIds: string[];
-  ticketIds: string[];
-}
-
-export interface OrchestratorRecord {
-  id: string;
-  name: string;
-  role: "main" | "extra";
-  kind?: OrchestratorKind;
-  scope: OrchestratorScope;
-  policyOverride: OrchestratorPolicyOverride;
-  cardId: string | null;
-  state: "stopped" | "starting" | "running" | "stopping";
-  createdAt: string;
-  stateMarkdown?: string;
-  stateUpdatedAt?: string;
-  handoffReady?: boolean;
-  lastWake?: { reasons: string[]; at: string } | null;
-}
-
-export interface OrchestratorSessionView {
-  cardId: string;
-  state: SupervisorState | null;
-  stateReason: string | null;
-  contextPercent: number | null;
-  cost: number | null;
-  model: string | null;
-  hasTmuxSession: boolean;
-  activeSessionId: string | null;
-  ttydPort: number | null;
-  stateSince: string | null;
-  startError: string | null;
-}
-
-export type OrchestratorView = Omit<OrchestratorRecord, "stateMarkdown"> & {
-  session: OrchestratorSessionView | null;
-};
 
 export interface Board {
   key: BoardKey;
@@ -1789,7 +1727,6 @@ export interface Board {
   linearTeamKeys: string[];
   lastUsedFolder: string | null;
   policy: BoardPolicy;
-  orchestrators: OrchestratorRecord[];
   createdAt: string;
   archived: boolean;
 }
@@ -1912,77 +1849,14 @@ export interface LoopProgress {
   prdFile?: string;
 }
 
-export type ShipBranchState =
-  | "queued"
-  | "merging_main"
-  | "checking"
-  | "pushing"
-  | "waiting_checks"
-  | "waiting_merge"
-  | "merging"
-  | "verifying"
-  | "merged"
-  | "failed";
-
-export interface ShipBranch {
-  name: string;
-  title: string;
-  body: string;
-  state: ShipBranchState;
-  pr: number | null;
-  checks: "pending" | "passed" | "failed" | null;
-  identity: "passed" | "failed" | null;
-  admin: boolean;
-  tip: string | null;
-  checked: string | null;
-  passed: string | null;
-  checkSkipped: boolean;
-}
-
-export interface ShipFlow {
-  state: "running" | "stopped" | "done";
-  rights: "open_prs" | "merge";
-  repository: string;
-  repo: string | null;
-  orchestratorId: string;
-  identity: { name: string; email: string };
-  branches: ShipBranch[];
-  failedStep: ShipBranchState | null;
-  reason: string | null;
-  decisionId: string | null;
-  startedAt: string;
-  finishedAt: string | null;
-}
-
 export const ORCHESTRATION_EVENT_KINDS = [
-  "loop_gate",
   "supervisor_state",
   "supervisor_action",
   "pr_state",
   "machine_wake",
-  "tool_call",
-  "decision_raised",
-  "decision_answered",
-  "intake_submitted",
-  "group_state",
 ] as const;
 
 export type OrchestrationEventKind = (typeof ORCHESTRATION_EVENT_KINDS)[number];
-
-export type GroupState =
-  | "agent_done"
-  | "needs_input"
-  | "start_failed"
-  | "shipped"
-  | "ship_stopped"
-  | "ship_check_skipped"
-  | "loop_error"
-  | "usage_limit";
-
-export type GroupStateData = {
-  state: GroupState;
-  reason: string;
-};
 
 export type SupervisorState =
   | "working"
@@ -2019,45 +1893,6 @@ export interface OrchestrationEvent {
   ts: string;
 }
 
-export const DECISION_KINDS = [
-  "roadmap_approval",
-  "ruling",
-  "ship_failure",
-  "ticket_proposal",
-  "other",
-  "plan",
-] as const;
-
-export const PLAN_SIZES = ["small", "medium", "large"] as const;
-
-export interface PlanEntry {
-  ref: string;
-  playbook: string;
-  order: number;
-  size: (typeof PLAN_SIZES)[number];
-}
-
-export interface DecisionItem {
-  id: string;
-  boardKey: BoardKey;
-  cardId: string | null;
-  orchestratorId: string;
-  kind: (typeof DECISION_KINDS)[number];
-  question: string;
-  options: { id: string; label: string }[];
-  recommendedOptionId: string | null;
-  state: "open" | "answered";
-  answer: { optionId: string; note: string | null } | null;
-  createdAt: string;
-  answeredAt: string | null;
-  consumedAt?: string;
-  proposal?: {
-    tickets: { title: string; description: string }[];
-    usedIndexes: number[];
-  };
-  plan?: { entries: PlanEntry[] };
-}
-
 export interface SessionMeters {
   contextPercent: number | null;
   model: string | null;
@@ -2073,8 +1908,6 @@ export interface OrchestrationSummary {
     groupId: string;
     cost: number;
     budget: number | null;
-    budgetSource: "board" | "override";
-    ownerName: string | null;
   }[];
 }
 

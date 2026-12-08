@@ -24,12 +24,7 @@ export function hasLoopProgress(
   return (card.loopProgress?.units.length ?? 0) > 0;
 }
 
-/** True for a group card or a ticket card that an orchestrator launched. */
+/** True for a group card or a ticket card that the blocked start launched. */
 export function isLoopCard(card: Card): boolean {
   return card.source === "group" || card.launch !== undefined;
-}
-
-/** True for a loop card with a live session or a provisioning step. */
-export function isRunningLoopCard(card: Card): boolean {
-  return isLoopCard(card) && isActiveCard(card);
 }

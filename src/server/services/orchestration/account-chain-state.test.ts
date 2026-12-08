@@ -58,7 +58,6 @@ void test("chain state round trips every field", async () => {
     },
     moves: [move(1)],
     loginExpiryNotified: { [ID]: "2026-10-04T00:00:00.000Z" },
-    decisions: { [`needs-login:${ID}`]: "decision-1" },
   };
   await chain.writeChainState(state);
   assert.deepEqual(await chain.readChainState(), state);
@@ -168,7 +167,7 @@ void test("a file without loginExpiryNotified reads it as empty, and a non-strin
   });
 });
 
-void test("decisions and rejectedReads round trip, and a needs-login entry survives the reader", async () => {
+void test("rejectedReads round trips, and a needs-login entry survives the reader", async () => {
   const state: ChainStateFile = {
     ...chain.emptyChainState(),
     accounts: {
@@ -179,23 +178,17 @@ void test("decisions and rejectedReads round trip, and a needs-login entry survi
         rejectedReads: 2,
       },
     },
-    decisions: { [`needs-login:${ID}`]: "decision-1" },
   };
   await chain.writeChainState(state);
   assert.deepEqual(await chain.readChainState(), state);
 });
 
-void test("a file without decisions reads an empty record, and a non-string decision id is dropped", async () => {
+void test("a file from an older build drops its retired decisions record", async () => {
   fs.writeFileSync(
     chain.CHAIN_STATE_PATH,
-    JSON.stringify({ accounts: {}, loginExpiryNotified: {} }),
+    JSON.stringify({ accounts: {}, decisions: { a: "x" } }),
   );
-  assert.deepEqual((await chain.readChainState()).decisions, {});
-  fs.writeFileSync(
-    chain.CHAIN_STATE_PATH,
-    JSON.stringify({ accounts: {}, decisions: { a: "x", b: 3, c: null } }),
-  );
-  assert.deepEqual((await chain.readChainState()).decisions, { a: "x" });
+  assert.equal("decisions" in (await chain.readChainState()), false);
 });
 
 void test("an entry keeps a limitSource of claude or threshold and drops any other value", async () => {

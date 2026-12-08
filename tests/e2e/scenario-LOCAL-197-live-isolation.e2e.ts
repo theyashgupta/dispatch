@@ -28,14 +28,11 @@ const note = makeNote("local-197-live-isolation");
 
 /** Answer the board policy body with the supervisor on. */
 const policy = () => ({
-  roadmapApproval: "all",
   concurrencyCap: 2,
   loopModel: "claude-sonnet-5-5:high",
-  orchestratorModel: "claude-sonnet-5-5",
   handoffPercent: 50,
   handoffHardPercent: 80,
   usageLimit: "stop",
-  shipRights: "merge",
   budgetPerGroup: null,
   supervisor: "on",
   groupPlaybook: null,

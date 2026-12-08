@@ -14,7 +14,7 @@ const { stopPollers } = await import("../adapters/poller.js");
 const express = (await import("express")).default;
 const { apiRouter } = await import("./index.js");
 const { sessionTools } =
-  await import("../services/orchestration/orchestrator-sessions.js");
+  await import("../services/orchestration/session-input.js");
 const { sendConfirmed } =
   await import("../services/orchestration/supervisor-send.js");
 const { SBX, setupSupervisedBoard, startSupervised, stopSupervisedTmux } =
@@ -45,16 +45,11 @@ interface Reply {
   body: Record<string, unknown>;
 }
 
-async function call(
-  route: string,
-  body?: unknown,
-  token?: string,
-): Promise<Reply> {
+async function call(route: string, body?: unknown): Promise<Reply> {
   const res = await fetch(`${base}${route}`, {
     method: "POST",
     headers: {
       ...(body === undefined ? {} : { "content-type": "application/json" }),
-      ...(token === undefined ? {} : { "x-orchestrator-token": token }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -64,9 +59,6 @@ async function call(
     body: (text === "" ? {} : JSON.parse(text)) as Record<string, unknown>,
   };
 }
-
-const minted = await call("/boards/SBX/orchestrators/orc-sbx/token");
-const TOKEN = minted.body.token as string;
 
 const start = (title: string, opts: Record<string, unknown> = {}) =>
   startSupervised({
@@ -98,11 +90,10 @@ async function refused(
   body: unknown,
   status: number,
   error: string,
-  token?: string,
 ): Promise<void> {
   const keys = s.keys().length;
   const before = s.session();
-  const reply = await call(route, body, token);
+  const reply = await call(route, body);
   assert.equal(reply.status, status, JSON.stringify(reply.body));
   assert.equal(reply.body.error, error, route);
   await new Promise((r) => setTimeout(r, 300));
@@ -213,37 +204,14 @@ void test(
   },
 );
 
-void test(
-  "the inline reply reaches the hidden card of an orchestrator",
-  { skip: !hasTmux },
-  async () => {
-    const s = await start("reply-orch", { orchestrator: "main" });
-    const reply = await call(`/sessions/${s.card().id}/input`, {
-      text: "plan the intake",
-    });
-    assert.equal(reply.status, 200, JSON.stringify(reply.body));
-    assert.deepEqual(reply.body, { result: "confirmed" });
-    assert.deepEqual(s.userTexts(), ["plan the intake"]);
-    await refused(
-      s,
-      `/sessions/${s.card().id}/input`,
-      { text: "/exit" },
-      400,
-      "invalid-text",
-    );
-  },
-);
-
 void test("a card with no live session is 409 and an unknown card is 404", async () => {
   const card = await store.createLocalCard(SBX, "no session", "");
-  for (const route of ["input", "resume-loop"]) {
-    const reply = await call(`/sessions/${card.id}/${route}`, { text: "x" });
-    assert.equal(reply.status, 409, route);
-    assert.equal(reply.body.error, "no-live-session", route);
-    const gone = await call(`/sessions/NO-SUCH-1/${route}`, { text: "x" });
-    assert.equal(gone.status, 404, route);
-    assert.equal(gone.body.error, "unknown-card", route);
-  }
+  const reply = await call(`/sessions/${card.id}/input`, { text: "x" });
+  assert.equal(reply.status, 409);
+  assert.equal(reply.body.error, "no-live-session");
+  const gone = await call(`/sessions/NO-SUCH-1/input`, { text: "x" });
+  assert.equal(gone.status, 404);
+  assert.equal(gone.body.error, "unknown-card");
 });
 
 void test(
@@ -263,142 +231,3 @@ void test(
     );
   },
 );
-
-void test(
-  "the user resume continues a loop after a usage stop and after a budget stop",
-  { skip: !hasTmux },
-  async () => {
-    const s = await start("resume-user", { group: true });
-    const id = s.card().id;
-    const route = `/sessions/${id}/resume-loop`;
-    for (const reason of ["usage_stop", "budget", "stop_session"] as const) {
-      await setState(s, "needs_input", reason);
-      const reply = await call(route);
-      assert.equal(reply.status, 200, JSON.stringify(reply.body));
-      assert.deepEqual(reply.body, { result: "confirmed" });
-      assert.equal(s.session().state, "working");
-      assert.equal(s.session().stateReason, undefined);
-    }
-    assert.equal(s.userTexts().length, 3);
-    assert.match(s.userTexts()[0] ?? "", /^The session was restarted\./);
-    const rows = store
-      .listOrchestrationEvents(SBX, 0, 1000)
-      .filter((e) => e.cardId === id && e.kind === "supervisor_state");
-    assert.equal(rows.at(-1)?.data.evidence, "resume_loop by user");
-    assert.equal(rows.at(-1)?.data.to, "working");
-  },
-);
-
-void test(
-  "the user resume is refused for a card with the paused mark",
-  { skip: !hasTmux },
-  async () => {
-    const s = await start("resume-user-paused", { group: true });
-    const id = s.card().id;
-    await setState(s, "needs_input", "usage_stop");
-    await store.markCardPaused(id, s.session().id, {
-      at: "2026-10-13T00:00:00.000Z",
-      by: "user",
-      sessionId: s.session().id,
-      pids: [101],
-    });
-    await refused(
-      s,
-      `/sessions/${id}/resume-loop`,
-      undefined,
-      409,
-      "session-state-refused",
-    );
-    assert.deepEqual(s.userTexts(), []);
-  },
-);
-
-void test(
-  "a user resume whose send is unconfirmed answers unconfirmed and leaves the session stopped",
-  { skip: !hasTmux },
-  async () => {
-    const s = await start("resume-user-lost", {
-      group: true,
-      scenario: {
-        transcriptPath: path.join(env.root, "resume-user-lost.jsonl"),
-      },
-    });
-    const id = s.card().id;
-    await setState(s, "needs_input", "usage_stop");
-    const column = s.card().column;
-    const reply = await call(`/sessions/${id}/resume-loop`);
-    assert.equal(reply.status, 200, JSON.stringify(reply.body));
-    assert.deepEqual(reply.body, { result: "unconfirmed" });
-    assert.equal(s.session().state, "needs_input");
-    assert.equal(s.session().stateReason, "usage_stop");
-    assert.equal(s.card().column, column);
-    const events = store
-      .listOrchestrationEvents(SBX, 0, 1000)
-      .filter((e) => e.cardId === id);
-    assert.deepEqual(
-      events.filter((e) => e.kind === "supervisor_state"),
-      [],
-    );
-    assert.deepEqual(
-      events
-        .filter((e) => e.data.action === "send")
-        .map((e) => [e.data.kind, e.data.result]),
-      [["resume", "unconfirmed"]],
-    );
-  },
-);
-
-void test(
-  "the user resume is refused for a session that is not at needs_input",
-  { skip: !hasTmux },
-  async () => {
-    const s = await start("resume-working", { group: true });
-    await refused(
-      s,
-      `/sessions/${s.card().id}/resume-loop`,
-      undefined,
-      409,
-      "not-resumable",
-    );
-    assert.deepEqual(s.userTexts(), []);
-  },
-);
-
-void test(
-  "both user session routes refuse an orchestrator token and send nothing",
-  { skip: !hasTmux },
-  async () => {
-    const s = await start("reply-token", { group: true });
-    await setState(s, "needs_input", "usage_stop");
-    const id = s.card().id;
-    await refused(
-      s,
-      `/sessions/${id}/input`,
-      { text: "x" },
-      403,
-      "orchestrator-token-on-user-route",
-      TOKEN,
-    );
-    await refused(
-      s,
-      `/sessions/${id}/resume-loop`,
-      undefined,
-      403,
-      "orchestrator-token-on-user-route",
-      TOKEN,
-    );
-    assert.deepEqual(s.userTexts(), []);
-  },
-);
-
-void test("an orchestrator token is refused before the card is read", async () => {
-  for (const route of ["input", "resume-loop"]) {
-    const reply = await call(
-      `/sessions/NO-SUCH-1/${route}`,
-      { text: "x" },
-      TOKEN,
-    );
-    assert.equal(reply.status, 403, route);
-    assert.equal(reply.body.error, "orchestrator-token-on-user-route", route);
-  }
-});

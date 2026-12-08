@@ -1,17 +1,16 @@
 # Dispatch user guide
 
-This guide explains the orchestration feature of Dispatch. It covers boards, the orchestrated board setup, the orchestrator, loops, the dashboard, the attention queue, budgets, usage limits, handoff and the ship flow. It also lists the seeded playbooks and the manual scripts that Dispatch replaces.
+This guide explains boards, groups and loops in Dispatch. It covers boards, the board setup, the board policy, groups, loops, budgets, usage limits and handoff. It also lists the seeded playbooks and the manual scripts that Dispatch replaces.
 
-## What the orchestration feature does
+## Boards, groups and the supervisor
 
-Dispatch runs Claude sessions in tmux. The orchestration feature adds four parts on top of these sessions.
+Dispatch runs Claude sessions in tmux. Three parts work on top of these sessions.
 
 - **Boards.** A board holds the tickets, the repositories and the policy of one project.
-- **Orchestrator.** An orchestrator is a Claude session that coordinates the work of one board. It uses the Dispatch tools. It cannot write code and it cannot change the policy.
+- **Groups.** A group is one session that works on several tickets. You start a group from the board.
 - **Supervisor.** The supervisor is part of the Dispatch server. It watches every live session of a board. It sends the fixed prompts that need no judgment, such as a continue prompt, a handoff request or a resume.
-- **Dashboard.** The dashboard shows what needs you now and how each loop progresses.
 
-A group is one session that works on several tickets. A loop is a roadmap that a group session runs unit by unit. The supervisor and the dashboard read the loop files to show the progress.
+A loop is a roadmap that a group session runs unit by unit. The supervisor reads the loop files to follow the progress.
 
 ## Boards
 
@@ -28,7 +27,7 @@ A group is one session that works on several tickets. A loop is a roadmap that a
 | **Folder**           | The folder in which Dispatch makes one folder for each session.                                                                    |
 | **Repository path**  | The path of a git repository. Choose **Add repository** to add more rows.                                                          |
 | **Base branch**      | The base branch of that repository.                                                                                                |
-| **Check command**    | The command that the ship flow runs as the check of that repository. The row shows the placeholder `npm run check`.                |
+| **Check command**    | The check command of that repository. The row shows the placeholder `npm run check`.                                               |
 | **Linear team keys** | Linear team keys, separated by commas. New Linear issues of these teams go to this board.                                          |
 
 4. Choose **Create**. The dialog closes, the message "Created board <name> (<KEY>)" shows and Dispatch opens the new board.
@@ -47,7 +46,7 @@ Select the label **Boards** to fold or unfold the section. Press `Enter` or `Spa
 
 Press `B` to open the command palette with the boards only. Type to filter the boards. The palette lists **Switch to board** for each active board except the current one, then **Manage boards** and **Create board**. `B` does nothing while you type in a text field or while a dialog is open. Select a board in the palette to show the same page on that board.
 
-The address of a board page holds the board key. The pages with a keyed address are the board (`/boards/<key>`), the dashboard (`/boards/<key>/dashboard`), the inbox (`/boards/<key>/inbox`) and the board settings (`/boards/<key>/settings`). The other pages keep the `board` search parameter, for example `/tickets?board=<key>`. The old addresses, such as `/board`, `/inbox` and `/dashboard?board=<key>`, still open the same pages.
+The address of a board page holds the board key. The pages with a keyed address are the board (`/boards/<key>`), the inbox (`/boards/<key>/inbox`) and the board settings (`/boards/<key>/settings`). The other pages keep the `board` search parameter, for example `/tickets?board=<key>`. The old addresses, such as `/board` and `/inbox`, still open the same pages. An old link to the dashboard or the orchestrator, such as `/dashboard` or `/boards/<key>/orchestrator`, opens the board.
 
 ### Split the board view
 
@@ -61,7 +60,7 @@ On a screen 1024 px wide or wider, you can show two boards at once.
 
 You can also open the palette (`Cmd+K`) and choose **Split board view** or **Close split view**.
 
-The address holds the split, for example `/boards/LOCAL?split=OPS&dir=column`. A reload opens the same two boards, and Back undoes a change. Below 1024 px only the first board shows and the split controls are hidden. The address keeps the split, and the split shows again on a wider screen. The pane with the colored top border is the active pane. The orchestrator button in the page header opens the orchestrator of the active pane.
+The address holds the split, for example `/boards/LOCAL?split=OPS&dir=column`. A reload opens the same two boards, and Back undoes a change. Below 1024 px only the first board shows and the split controls are hidden. The address keeps the split, and the split shows again on a wider screen. The pane with the colored top border is the active pane.
 
 ### Create a board from the palette
 
@@ -87,7 +86,7 @@ The row menu **Board actions** has three items.
 
 ### Board settings
 
-Choose **Edit** in the row menu **Board actions**, or open `/boards/<key>/settings`. The page changes the name, the repositories and the Linear team keys of the board. The key does not change. An active board shows **Create a repository here**. It makes the repository `<folder>/<lowercase key>`.
+Choose **Edit** in the row menu **Board actions**, or open `/boards/<key>/settings`. The page changes the name, the repositories and the Linear team keys of the board. It also holds the board policy (see "Board policy"). The key does not change. An active board shows **Create a repository here**. It makes the repository `<folder>/<lowercase key>`.
 
 ### Start a card on a board with no repository
 
@@ -105,55 +104,47 @@ If the board has no repository, **Start** shows "This board has no repository." 
 - Its repositories come from **Settings**, **Workspaces**. A change on its board settings page also changes that list. The page shows the repository path only.
 - Its supervisor starts **Off**. A new board starts with the supervisor **On**.
 
-## Orchestrated board setup
+## Board setup
 
-An orchestrated board needs three things: repositories, a policy and an orchestrator.
+A board needs repositories and a policy.
 
 ### Repositories
 
-Add the repositories when you create the board, or choose **Edit** later. Each repository has a path, a base branch and a check command. The ship flow runs the check command.
+Add the repositories when you create the board, or choose **Edit** later. Each repository has a path, a base branch and a check command.
 
 ### Board policy
 
 To open the policy form of a board:
 
 1. If the board does not exist, create it (see "Create a board").
-2. Select the board in the **Boards** section (see "Switch boards").
-3. Open the board page.
-4. Choose the **Orchestrator** row under the selected board in the sidebar. The row reads **Add orchestrator** when the board has none. The command centre opens. Choose **Settings** to open the settings sheet. The sheet has two tabs: **Policy** and **Orchestrators**. The terminal and the decisions are on the command centre.
-5. Open **Policy**. The form is called **Policy for** and the board name.
+2. Open the board settings page (see "Board settings").
+3. Find the policy form on that page.
 
-Only you can change the policy. The orchestrator reads it. No tool can change it.
+Only you can change the policy.
 
-| Label                                                     | Allowed values                                                                                   | Default                     |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------- |
-| **Roadmap approval**                                      | **Ask me for each roadmap**, **Approve when the rules pass, else ask**, **Approve each roadmap** | **Ask me for each roadmap** |
-| **Loops at once**                                         | A whole number from 1 to 10                                                                      | 3                           |
-| **Free memory floor (MB)**                                | A whole number from 0 to 65536. 0 turns the floor off                                            | 1024                        |
-| **Swap ceiling (MB)**                                     | A whole number from 256 to 65536                                                                 | 8192                        |
-| **Loop model**                                            | **Session settings**, or a model with the effort `high` or `max`                                 | **Session settings**        |
-| **Group playbook**                                        | **None**, or a playbook name                                                                     | **None**                    |
-| **Messages from other sessions (loops and orchestrator)** | **Refuse (default)**, **Accept**, **Hold for review**                                            | **Refuse (default)**        |
-| **Orchestrator model**                                    | **Opus 5.5**, **Sonnet 5.5**, **Fable 5.1**                                                      | **Opus 5.5**                |
-| **Handoff at context percent**                            | A whole number from 10 to 95                                                                     | 50                          |
-| **Hard handoff at context percent**                       | A whole number above the handoff percent, up to 100                                              | 80                          |
-| **Wake timer (minutes)**                                  | A whole number from 0 to 1440                                                                    | 15                          |
-| **At a usage limit**                                      | **Wait for the reset**, **Stop and ask me**                                                      | **Wait for the reset**      |
-| **Ship rights**                                           | **None, I ship**, **Open PRs**, **Open and merge PRs**                                           | **None, I ship**            |
-| **Budget per group (USD)**                                | An amount above 0 and at most 100000, or empty for **No limit**                                  | Empty (**No limit**)        |
-| **Budget warning (%)**                                    | A whole number from 1 to 99                                                                      | 80                          |
-| **Supervisor**                                            | **On**, **Off**                                                                                  | **On** (**Off** on `LOCAL`) |
+| Label                                    | Allowed values                                                   | Default                     |
+| ---------------------------------------- | ---------------------------------------------------------------- | --------------------------- |
+| **Loops at once**                        | A whole number from 1 to 10                                      | 3                           |
+| **Free memory floor (MB)**               | A whole number from 0 to 65536. 0 turns the floor off            | 1024                        |
+| **Swap ceiling (MB)**                    | A whole number from 256 to 65536                                 | 8192                        |
+| **Loop model**                           | **Session settings**, or a model with the effort `high` or `max` | **Session settings**        |
+| **Group playbook**                       | **None**, or a playbook name                                     | **None**                    |
+| **Messages from other sessions (loops)** | **Refuse (default)**, **Accept**, **Hold for review**            | **Refuse (default)**        |
+| **Handoff at context percent**           | A whole number from 10 to 95                                     | 50                          |
+| **Hard handoff at context percent**      | A whole number above the handoff percent, up to 100              | 80                          |
+| **At a usage limit**                     | **Wait for the reset**, **Stop and ask me**                      | **Wait for the reset**      |
+| **Budget per group (USD)**               | An amount above 0 and at most 100000, or empty for **No limit**  | Empty (**No limit**)        |
+| **Budget warning (%)**                   | A whole number from 1 to 99                                      | 80                          |
+| **Supervisor**                           | **On**, **Off**                                                  | **On** (**Off** on `LOCAL`) |
 
 Notes on the fields:
 
-- **Roadmap approval** controls how the orchestrator approves the plan of a loop. With **Ask me for each roadmap**, the `approve_roadmap` tool needs your approve answer on a decision item of that group. With the two other values, the tool call is allowed. With **Approve when the rules pass, else ask**, the playbook judges the rules.
-- **Memory floor and swap ceiling.** Dispatch reads the memory of this Mac every 15 seconds. When free memory is below the board's memory floor (default 1024 MB) or swap used is above its swap ceiling (default 8192 MB), Dispatch refuses a group start and the orchestrator tools that start or resume a loop. A card start and a resume of a lost session wait instead: Dispatch reads the memory again every 30 seconds for up to 30 minutes, the card shows "Waiting for memory…", and the start or the resume continues when memory recovers. After 30 minutes it fails with the reason, for example "free memory 812 MB is below the 1024 MB floor after 30 minutes of retries". The refusal names the reading and the limit, for example "free memory 812 MB is below the 1024 MB floor". A group that waits in the queue starts when memory recovers. On Linux there is no reading and nothing is refused. Set the two limits with **Free memory floor (MB)** and **Swap ceiling (MB)**, which are next to **Loops at once** on the **Policy** tab. A start, a group start or a resume that Dispatch refuses for memory shows the reason in the usual place for that action. See also "Memory and paused loops".
-- **Loops at once** is the concurrency cap. It covers groups and the ticket cards that the orchestrator starts. Dispatch refuses the orchestrator tools that start a group or a card above the cap. A card or group in Agent done frees its slot. A group that waits for its dependencies stays queued. The supervisor starts it when the dependencies are done and a slot is free.
+- **Memory floor and swap ceiling.** Dispatch reads the memory of this Mac every 15 seconds. When free memory is below the board's memory floor (default 1024 MB) or swap used is above its swap ceiling (default 8192 MB), Dispatch refuses a group start. A card start and a resume of a lost session wait instead: Dispatch reads the memory again every 30 seconds for up to 30 minutes, the card shows "Waiting for memory…", and the start or the resume continues when memory recovers. After 30 minutes it fails with the reason, for example "free memory 812 MB is below the 1024 MB floor after 30 minutes of retries". The refusal names the reading and the limit, for example "free memory 812 MB is below the 1024 MB floor". On Linux there is no reading and nothing is refused. A start, a group start or a resume that Dispatch refuses for memory shows the reason in the usual place for that action. See also "Memory and paused loops".
+- **Loops at once** is the concurrency cap of the board. It covers groups and the blocked cards that Dispatch starts by itself. The blocked start and the boot resume wait while the board is at the cap. A card or group in Agent done frees its slot.
 - **Loop model**: The model and effort of the sessions of a group. When you choose a model, Dispatch starts each group session with that model and effort, and it ignores any model or effort in the Settings Claude arguments. When you choose **Session settings**, Dispatch uses the Settings.
-- **Group playbook**: the playbook of a group that the orchestrator creates without one. When the playbook no longer exists, the group starts with no playbook. When the stored name is not in the list of playbooks, the select shows it as "<name> (not found)", and **Save policy** keeps the name.
-- **Messages from other sessions (loops and orchestrator)**: how a Roadmap Loop session and the orchestrator session of this board treat a message from another Claude session on this computer. **Refuse (default)** blocks the message. **Accept** delivers it. **Hold for review** shows a dialog in the session. The supervisor denies that dialog only when the board supervisor is **On**. When it is **Off**, you answer the dialog in the terminal. The value applies at the next session start. An extra orchestrator cannot override it.
-- **Wake timer (minutes)**: Wakes an idle orchestrator after this many quiet minutes. 0 turns it off. An extra orchestrator cannot override it.
-- **Supervisor** must be **On** to start an orchestrator. The form says: "The supervisor watches the loops of this board. An orchestrator needs it."
+- **Group playbook**: the playbook of a blocked card that Dispatch starts by itself when the card has no playbook of its own. When the playbook no longer exists, the card starts with no playbook. When the stored name is not in the list of playbooks, the select shows it as "<name> (not found)", and **Save policy** keeps the name.
+- **Messages from other sessions (loops)**: how a Roadmap Loop session of this board treats a message from another Claude session on this computer. **Refuse (default)** blocks the message. **Accept** delivers it. **Hold for review** shows a dialog in the session. The supervisor denies that dialog only when the board supervisor is **On**. When it is **Off**, you answer the dialog in the terminal. The value applies at the next session start.
+- **Supervisor**: **On** lets the supervisor watch the loops of this board.
 - Choose **Save policy** to save. The button is off until a field changes. The message "Policy saved." confirms the save.
 - The number fields are text inputs. The form checks the ranges while you type and shows an error under the field. **Save policy** saves nothing while a field has an error.
 
@@ -168,93 +159,11 @@ Another Claude session on this computer can send a message to a session that Dis
 3. In **Messages from other Claude sessions**, choose **Accept**, **Hold for review** or **Refuse**. The default is **Accept**.
 4. Choose **Save**.
 
-The page says: "Applies to sessions that you start from a ticket. Roadmap Loop and orchestrator sessions refuse these messages unless the board policy or the start request sets a value. A running session keeps its value until it restarts."
+The page says: "Applies to sessions that you start from a ticket. Roadmap Loop sessions refuse these messages unless the board policy or the start request sets a value. A running session keeps its value until it restarts."
 
-A session that runs a playbook whose name starts with "Roadmap Loop", and an orchestrator session, use the board policy value (see "Board policy"). The start route also accepts the field `crossSessionInbound` for one card; the card keeps that value for each later launch only when the request starts the session of the card itself. A "start another session" request applies the value to the first launch of that new session only.
+A session that runs a playbook whose name starts with "Roadmap Loop" uses the board policy value (see "Board policy"). The start route also accepts the field `crossSessionInbound` for one card; the card keeps that value for each later launch only when the request starts the session of the card itself. A "start another session" request applies the value to the first launch of that new session only.
 
 A session that starts without hooks gets no settings file, so this value does not apply to it. A session starts without hooks when the status channel is the pane, when the Claude CLI is below the hooks version, or when hooks are off.
-
-## Add and start an orchestrator
-
-1. Select the board in the **Boards** section. Every board has its own **Orchestrator** row under it in the sidebar. `LOCAL` has one too, and its supervisor starts **Off**.
-2. Choose **Add orchestrator** under the selected board in the sidebar. When the board already has an orchestrator, the row reads **Orchestrator**. In the collapsed sidebar, use the Orchestrator icon. The palette command **Open orchestrator** opens it too. The command centre opens (see "The command centre"). Choose **Settings** to open the settings sheet at the right of the command centre. The sheet opens at the **Policy** tab.
-3. Make sure the supervisor is **On** in the **Policy** tab. With the supervisor **Off**, the button **Start** of the command centre is off. The command centre shows this line under the button: "Turn on the supervisor in Policy to start an orchestrator."
-4. Close the settings sheet. Choose **Start** in the controls of the command centre. The palette command **Start orchestrator** also starts it.
-
-When the board has no orchestrator record, **Start** first adds the main orchestrator. The record has the id `main` and the name "Main orchestrator". Then it starts the orchestrator.
-
-The orchestrator can create a board with the tool `create_board`. It gives a name, and the tool answers the key and the link. The tool `get_board_workspace` lists all boards.
-
-The orchestrator reads the folder and the repositories of the board by itself. It does not ask you for a repository path or a base branch. Set the base branch of each repository in the board settings.
-
-The default board `LOCAL` stores no base branch, so its repositories answer base null. On `LOCAL` the orchestrator passes `repos` with a base to `create_group`. For example, it uses a branch that it makes with `create_base_branch`.
-
-The start does these things:
-
-- It creates a hidden card named "Orchestrator: Main orchestrator". The card holds the session.
-- It writes an MCP configuration file for the `dispatch mcp` command. The file holds no token.
-- It starts a Claude session in tmux with the playbook **Board Orchestrator**.
-- It passes the model of the **Orchestrator model** field to Claude.
-- It limits the tools. Claude gets the read tools `Read`, `Glob` and `Grep`, and the Dispatch tools. The tools `Bash`, `Write`, `Edit` and `NotebookEdit` are off.
-
-The orchestrator node of the command centre shows the state of the session as a badge. The badge uses the session states of a loop. These are the values you see most:
-
-- **Starting** (with a spinner). The start runs.
-- **Working**. The orchestrator runs. This is the healthy state. The **Stop** button shows.
-- **Idle**. The session runs and waits.
-- **Needs input**, **Permission prompt**, **Usage limit dialog** and **Waiting for usage reset**. The session waits. Open the terminal pane.
-- **Session lost** and **Claude exited**. The session ended. **Resume** shows.
-- **Frozen after compaction**. Claude stopped after an idle compaction. See [A frozen session](#a-frozen-session).
-- **Released**. Claude exited on purpose after the loop finished, to free memory. The card keeps its column, its marker and its terminal text. **Run Claude** starts Claude again.
-- **Roadmap done**. The loop printed its completion promise or its DONE line. Dispatch closes the loop file only when the DONE line shows.
-
-When the orchestrator waits at its prompt, Dispatch wakes it. Dispatch types one line that starts with "Dispatch wake:" when you answer its decision item, when one of its groups reaches Agent done, needs input, fails to start, ships, stops its ship flow, hits a loop error or a usage limit, and when the **Wake timer (minutes)** of the policy runs out. Dispatch never types while the orchestrator works, types at most one line in 20 seconds, and never wakes a stopped orchestrator.
-
-The hidden card and the MCP configuration file do not show in the UI. To confirm a start, check these signs:
-
-1. The badge reads **Working** and the **Stop** button shows.
-2. The terminal pane shows the live terminal.
-
-The start can fail. The controls of the command centre then show the line "The orchestrator did not start: <reason>." The reason names the step and the last text of the Claude pane. Dispatch waits about 30 seconds for Claude to be ready, so the badge can read **Starting** for some time before the line shows. Choose **Retry** beside the line to start again. The board now has a main orchestrator, so the sidebar row of the board reads **Orchestrator**.
-
-The terminal pane shows the live terminal. The buttons of the command centre depend on the state:
-
-- **Start** starts a stopped orchestrator. It shows when the orchestrator is stopped, also after a failed start.
-- **Stop** interrupts the current turn. The session stays open. The button is off when the session shows a permission prompt, the usage limit dialog or the wait for the usage reset.
-- **Resume** shows when the session is lost or Claude exited. It starts Claude again in the open session, or it starts the session again.
-
-The **Orchestrators** tab of the settings sheet lists the orchestrators. The **Last wake** column, after **Policy**, shows the reasons and the time of the last wake, for example "timer 15 min at 14:05", or **None** when the orchestrator has not woken. An extra orchestrator needs a scope of groups or tickets, and it needs the main orchestrator first. Choose **Add extra orchestrator** to add one.
-
-## How the orchestrator judges and starts work
-
-The orchestrator loads the rule book [`docs/orchestration/rulebook.md`](orchestration/rulebook.md) with the tool `get_rulebook`. It loads it at the start of a session and again after each handoff.
-
-For each ticket or set of tickets, the orchestrator chooses one of three paths. The rule book gives these criteria:
-
-- "Write code directly: one known fix of a few lines with no new surface"
-- "PRD + Ralph Loop: one ticket or one feature of one module, up to a few hundred lines, with phases, QA and a gap analysis"
-- "a group with the Roadmap Loop: two or more related tickets with an order or shared files, or any ticket that spans server, web and docs across modules"
-
-The orchestrator reads the playbooks with the tool `list_playbooks`. The tool gives the name, the when line and the source (seeded or user) of each playbook. The start dialog shows the when line under the name of the playbook. Dispatch seeds a when line for each seeded playbook. A user playbook can have a `when:` line in its front matter. The line must have 300 characters or fewer. The playbook editor keeps the line when you save the playbook.
-
-The orchestrator writes one plan for the whole intake. The plan is a decision item with the options approve and reject. The plan has one line for each ticket or group, with the playbook, the order and the size. With **Ask me for each roadmap**, you approve the plan with one click in the **Decisions** tab. The orchestrator starts no work until you approve.
-
-After the approval, the orchestrator starts the work:
-
-- For a single ticket card, it calls `start_card`. The tool starts the card the way the start dialog does, with a playbook and a direction.
-- For a group, it calls `create_group` and then `start_group`.
-
-The cards that the orchestrator starts count against **Loops at once** together with groups. A card or group in Agent done frees its slot. At the cap, the orchestrator waits for a slot.
-
-A line that you type in the terminal pane of the orchestrator is a direction. The orchestrator handles it like a new intake.
-
-Dispatch updates a seeded playbook file that you never edited at the next start of Dispatch. Dispatch keeps a file that you edited.
-
-When a single card that the orchestrator started reaches Agent done, the orchestrator ships it. It calls `start_ship` with the session branch of the card. The ship checks are the same as for a group. The ship rights of the board decide what the flow does. With **None, I ship**, the orchestrator raises a decision item and you ship the branch.
-
-The orchestrator can prepare a release. It calls `release_prep` with the bump, the features and the merged pull requests. Dispatch reads the version of the base branch and creates a card **Release v<next version>** in **To Do**. The orchestrator starts that card with the **Release** playbook. The release session bumps the version, drafts the notes and records the demo. When the bump pull request is merged, the orchestrator tells the session, and the session publishes only when the **Ship rights** are **Open and merge PRs**. Else it asks you to publish.
-
-Before it starts a long loop, the orchestrator calls `list_accounts`. It chooses the account with the most weekly headroom and starts the card on that account. It never chooses usage credits. The start dialog that you use is unchanged.
 
 ## Groups and loops
 
@@ -267,8 +176,6 @@ A group is one session for several tickets.
 3. Check the **Title**, the **Repositories** and the **Playbook**. Dispatch can suggest a title.
 4. Type an optional direction. It applies to the whole group.
 5. Choose **Start group**.
-
-An orchestrator does the same with its tools: it creates a group card and starts it. The `start_group` tool refuses a start above the **Loops at once** cap. The supervisor starts a queued group when its dependencies are done and a slot is free.
 
 ### The loop files
 
@@ -286,61 +193,17 @@ A loop is a roadmap that the group session runs. The session writes the loop fil
 
 Dispatch reads these files again when a file changes and every 60 seconds. A bad or missing file gives a partial result. It never stops the board.
 
-The loop also reports each phase gate and unit gate to Dispatch. The report uses the token of the session. It adds a gate event and starts a new read of the files. It writes no progress field.
-
 ### How progress shows
 
-- The boards page **Loops** column shows each running loop as a group id and a percent.
-- The dashboard section **Progress per group** shows one row for each group that has a loop. It also shows each single card that the orchestrator started, with the phases of its PRD.
-
-## The dashboard
-
-Open the dashboard from the row of the board in the **Dashboards** section of the sidebar, or from the palette command **Go to Dashboard**. The **Dashboards** section lists only boards that have a main orchestrator. In the collapsed sidebar, the **Dashboards** icon opens the dashboard of the current board. The icon and the palette command show only when the current board has a main orchestrator. The dashboard shows the board that is selected in the **Boards** section.
-
-The page has the title "Project map" on a dot-grid background. Each section shows its own loading state and its own error. A section error has the button **Retry**. The other sections stay.
-
-Under the title, one status line shows these items:
-
-- "Synced HH:MM". When the stream is down, it reads "Data from <time>".
-- "<n> of <cap> loops running", only while at least one loop runs.
-- "<n> gates passed today". The count is the number of loop phases whose gate passed on the local calendar day.
-- "$<amount> spent". This is a running total of the group costs. It is not a daily figure.
-- The link "<n> need a call". With zero rows it reads "nothing needs you" and its dot is muted. The link moves focus to the **Needs your call** card.
-
-At 1024 px and wider, the sections show in this order:
-
-1. The status line.
-2. **Progress per group**, full width.
-3. **Left on this board**, full width.
-4. Two columns. The main column holds **Tickets by column**. The rail holds **Next step**, **Needs your call** and **Cost and usage**.
-
-Below 1024 px, the sections show in this order: the status line, **Needs your call**, **Progress per group**, **Left on this board**, **Tickets by column**, **Next step** and **Cost and usage**. Each section shows once in the page. The section headings are small uppercase labels. A screen reader still reads the names "Attention queue", "Progress per group", "Left on this board", "Tickets by column", "Next step", "Activity log" and "Cost and usage".
-
-- **Progress per group.** The first line of the section is the memory line, for example "Memory: 812 MB free, swap 2048 of 8192 MB". It adds ", <n> paused" when loops are paused. It updates every 15 seconds. It shows "(stale)" after 60 seconds without a reading, and it is hidden when the computer is not a Mac. Each loop is a milestone track with one node for each unit. With no units it shows "No loop progress". The session badges and the last gate text stay on the track header. A node has one of these states:
-  - Done. The node has a check glyph and the state line "Done HH:MM" or "Done".
-  - Current. The node has an accent ring, a glow, the pill "You are here" and a phase sub-bar. The state line reads "Phase n of m". The glow moves only when the system allows motion.
-  - Failed gate. The node has an X glyph and the state line "Gate failed".
-  - Pending. The node is an outline. The state line reads "Next" for the first pending node and "Later" for the other nodes.
-- **Left on this board.** The count of open cards and one pill for each open card. An open card is a card that is not in **Agent done**, **In review** or **Done**. A pill shows the card id and a glyph. The order is stuck, needs input, current, not started. With no open card it shows "Nothing open."
-- **Tickets by column.** The filters **Group** and **Column** are above the tiles and stay visible. The section shows one tile for each card that the filters select. With no match it shows "No cards match." The link **Open board** stays on the section header. The collapsible **Show column counts** holds the table of column counts, with the count of cards that an orchestrator created (**By orchestrator**). Below 768 px, it holds a list. A tile shows these items:
-  - The card id in a mono font and the title.
-  - A state pill with a glyph and the column label, or "Stuck: <reason>".
-  - A footer line when there is data: the last gate text, "Depends on <ids>" or "Shipped HH:MM".
-- **Next step.** For the first running loop that has a current unit, it shows "<group id> unit <n>: <unit title>" and "Phase <n> of <m>: <phase name>". With no such loop it shows "No loop running" and "Start a group from the board."
-- **Needs your call.** Each item that needs you, oldest wait first. With no item it shows "Nothing needs you." The card has a red tint only when it holds at least one item. The recommended decision option is bold. See the section "The attention queue".
-- **Cost and usage.** The cost of each group against its budget, and the usage meters of the Claude account, as compact rows. With no cost it shows "No cost yet." See the section "Budgets and usage limits".
-
-Each node and each tile state has a glyph and a text. The page reads without color.
-
-When the connection to the server drops, the dashboard keeps the last data. The status line reads "Data from <time>". The reply, resume and decision buttons are off, with the reason "Reconnecting. Actions are off until the board stream is back."
+The boards page **Loops** column shows each running loop as a group id and a percent. The card detail panel of a group card shows its cost, for example "Cost $12.40 of $20.00".
 
 ## Memory and paused loops
 
-Dispatch reads the memory of a Mac every 15 seconds. The reading shows as the memory line at the top of **Progress per group** on the dashboard (see "The dashboard"). Off macOS there is no reading, so the line is hidden. When 60 seconds pass without a new reading, the line adds "(stale)".
+Dispatch reads the memory of a Mac every 15 seconds. Off macOS there is no reading.
 
-The two limits are **Free memory floor (MB)** (0 to 65536, where 0 turns the floor off) and **Swap ceiling (MB)** (256 to 65536). Set them on the **Policy** tab (see "Board policy"). When a group start is refused for memory, or a card start or a resume still has no memory after 30 minutes, Dispatch shows the reason, for example "free memory 812 MB is below the 1024 MB floor".
+The two limits are **Free memory floor (MB)** (0 to 65536, where 0 turns the floor off) and **Swap ceiling (MB)** (256 to 65536). Set them in the board policy (see "Board policy"). When a group start is refused for memory, or a card start or a resume still has no memory after 30 minutes, Dispatch shows the reason, for example "free memory 812 MB is below the 1024 MB floor".
 
-When free memory is below the floor and a start or a resume must wait or be refused, Dispatch first stops Claude in each finished session on the board. A finished session is a card in **Agent done** or **Done**, or a card whose loop has closed. Dispatch does not stop a loop that still runs, a card that waits for a ship fix, or a paused card. The card keeps its terminal text and its column, its session badge shows **Released**, and you can still ship it or choose **Run Claude**. Dispatch then waits up to 30 seconds for memory to come back before it waits longer or refuses.
+When free memory is below the floor and a start or a resume must wait or be refused, Dispatch first stops Claude in each finished session on the board. A finished session is a card in **Agent done** or **Done**, or a card whose loop has closed. Dispatch does not stop a loop that still runs or a paused card. The card keeps its terminal text and its column, its session badge shows **Released**, and you can still choose **Run Claude**. Dispatch then waits up to 30 seconds for memory to come back before it waits longer or refuses.
 
 To stop a loop by hand:
 
@@ -350,192 +213,6 @@ To stop a loop by hand:
 4. Choose **Resume** in the same place to continue the loop.
 
 **Run Claude** is off on a paused card. Its tooltip reads "Resume the loop first". When a pause or a resume fails, a message names the reason.
-
-## The command centre
-
-The command centre shows one orchestrator of a board as one page. It has the orchestrator, one branch for each ticket and group that it runs, and the terminal of the orchestrator. The orchestrator is a plain terminal, so the page has no conversation view. The page reads the decision items every 3 seconds. You answer a decision in the attention queue of the dashboard, and you reply to a loop from its tile on the canvas. The branches follow the board stream.
-
-### Open the command centre
-
-- Choose the **Orchestrator** row under the selected board in the sidebar. The row reads **Add orchestrator** when the board has no orchestrator. In the collapsed sidebar, choose the Orchestrator icon. Or run the palette command **Open orchestrator**. All three open the command centre.
-- Choose **Open command centre** next to the **Project map** title of the dashboard.
-- Open `/boards/<key>/orchestrator` for the main orchestrator. Open `/boards/<key>/orchestrator/<orchestrator id>` for another orchestrator.
-- The address `/orchestrator?board=<key>` only redirects to `/boards/<key>/orchestrator`. The same applies to `/orchestrator/<orchestrator id>?board=<key>`.
-
-The sidebar has no row for the command centre.
-
-### The orchestrator node
-
-The node is the card at the top left of the canvas. It shows these items:
-
-- The heading "Orchestrator", the name and the state badge. The badge reads **Starting**, **Stopping**, **Stopped** or the label of the session state.
-- "Context <n>%" and "$<cost> today". Each shows only when Dispatch has the value.
-- The count line "<n> branches, <m> need you". One branch reads "1 branch, 0 need you".
-
-The count <n> is the number of branches in the bands. A shipped branch is not counted. The count <m> is the size of the band **Needs you**.
-
-### The bands and the tiles
-
-The branches stand in four bands, in this order: **Needs you**, **Running**, **Planned** and **Done**. Each band heading shows its count. A band with no branch shows only the heading. A branch belongs to the orchestrator that owns its card. A hidden card, a group member and a shipped card are not branches. Shipped work shows in the activity feed and in the board column Done.
-
-- **Needs you** holds a branch at Needs input, Usage limit, Budget reached or Resume failed. It also holds a branch in a stuck session state.
-- **Running** holds a branch with a session that works.
-- **Planned** holds a branch with no session. It comes from the plan, also when its card does not exist yet.
-- **Done** holds a branch at Agent done.
-
-The stuck session states are **No progress**, **Permission prompt**, **API error**, **Session lost** and **Claude exited**.
-
-The newest approved plan of the orchestrator sets the planned branches and their order. A newer open plan adds only the tickets that the approved plan lacks, after them. A rejected plan adds nothing.
-
-A tile shows these items:
-
-- The card id, the state badge and the title.
-- A detail line. See the list below.
-- "Playbook <name>", "Context <n>%" and "$<cost>". A planned branch with no session shows "Not started" in place of the meters.
-
-The detail line reads as follows:
-
-- Running: "Unit <n> of <m>, phase <p> of <q>", or "Phase <p> of <q>". A group with no phase reads "Group of <n> tickets".
-- Planned: "Plan order <n>, size <size>".
-- Needs input: "Needs your answer". Usage limit: "Stopped at the usage limit". Budget reached: "Budget reached".
-- Done: "Done <time>, awaiting ship".
-
-A time reads "HH:MM" on the current day. On another day it reads "<day> <month> HH:MM". The clock has 24 hours.
-
-At 768 px wide and more, the canvas draws a line from the node to each tile. The line is dashed for a planned branch. Choose a tile to open its card. A planned branch with no card has nothing to open.
-
-### Tile actions
-
-A tile shows only the actions that fit its state. The actions are the same as in the attention queue.
-
-| Action               | When it shows                                                                               |
-| -------------------- | ------------------------------------------------------------------------------------------- |
-| Inline reply         | The field "Reply to <card id>" and **Send reply**. The state is Needs input or No progress. |
-| **Resume loop**      | The loop stopped at the usage limit or at the budget.                                       |
-| **Try resume again** | The state is Resume failed.                                                                 |
-| **Open terminal**    | A stuck session state, or Resume failed.                                                    |
-
-How the actions work:
-
-- A reply shows the count "<n> of 500 characters. A longer reply goes as a file." The result shows next to the buttons: "Delivered" or "Not confirmed. Check the terminal."
-- When the session changed state, a reply shows "Not sent. <card id> is now at <state label>. Open the terminal."
-- A failed action shows an alert, for example "Reply failed: <message>." The alert has the button **Retry**.
-- A result and an alert hide when the branch changes state. A reply draft stays when you change a tab.
-- **Open terminal** goes to the board page.
-
-### Orchestrator controls
-
-From 768 px wide, the controls sit in the page header. Below 768 px, they sit above the node in the page. The controls are:
-
-- A badge "Data from <time>". It shows only while the connection is down.
-- The switcher. It has the hidden label "Orchestrator". It shows only when the board has more than one orchestrator. Each option reads "<name> (Main)" or "<name> (Extra)". Choose an option to open that orchestrator.
-- **Start**, **Stop** or **Resume**. One of them shows at a time. The state badge is part of the node and not of the controls.
-- **Settings**. It opens the settings sheet at the **Policy** tab.
-
-The rules of the buttons depend on the state of the session:
-
-- **Start** shows for a stopped orchestrator. It is off when the supervisor is **Off**. Then the reason reads "Turn on the supervisor in Policy to start an orchestrator."
-- **Stop** shows for a running orchestrator. It interrupts the current turn. The session stays open. It is off at a permission prompt, at a usage limit and at a shell prompt.
-- **Resume** shows when the session is lost or Claude exited.
-- No button shows while the orchestrator starts or stops.
-- A failed button shows an alert with the reason and the button **Retry**.
-
-### The settings sheet
-
-The settings sheet holds the policy of the board and the orchestrators of the board. It opens at the right of the command centre. Its title is "Orchestrator settings".
-
-To open the settings sheet:
-
-- Choose **Settings** in the controls. The sheet opens at the **Policy** tab. Dispatch adds one history entry, so Back closes the sheet.
-- Open a link that has `settings=policy` or `settings=orchestrators`. The sheet opens at that tab. Any other value opens no sheet.
-- Choose **Change budget** in the attention queue of the dashboard. The sheet opens at the **Policy** tab.
-
-The sheet has two tabs:
-
-- **Policy**. It shows the form **Policy for** and the board name (see "Board policy").
-- **Orchestrators**. It shows the table of the orchestrators and the dialogs to add one, to edit its overrides and to move groups. The tab label shows the count, for example "Orchestrators (2)". While the list loads, the label reads "Orchestrators".
-
-A tab change does not add a history entry.
-
-To close the sheet, choose the X button or press Escape. Back also closes it. A click on the dimmed page does not close the sheet, so an unsaved policy edit stays. Focus then returns to **Settings**. When a dialog is open, Escape closes the dialog first. A second Escape closes the sheet.
-
-An old board link that has `panel=orchestrator` opens the command centre of the main orchestrator. With `tab=policy` or `tab=orchestrators`, the sheet opens at that tab. With `tab=terminal`, `tab=decisions` or no tab, the sheet stays closed.
-
-While the board stream is down, the sheet header shows the badge "Data from <time>". When the list of orchestrators does not load, the **Orchestrators** tab shows the line "Orchestrators did not load: <error message>." with the button **Retry**.
-
-From 768 px wide, the sheet has the width of the detail panel. Below 768 px, the sheet fills the full width of the screen.
-
-### The pane
-
-The pane shows the live terminal of the orchestrator session. It has no tabs. It covers the canvas only while the orchestrator terminal is live or connecting. Otherwise the canvas with **Start** or **Resume** shows, and **Terminal** in the toolbar opens the pane.
-
-The first time, the pane fills the main area and the side navigation stays visible. Choose **Collapse terminal** to see the canvas beside the pane. Drag the edge of the pane to change its width. The default width is 420 px. Choose **Expand terminal** to fill the main area again. Dispatch remembers the width and the expanded state after a reload.
-
-Choose **Close terminal**, or press Escape, to close the pane. Choose **Terminal** in the toolbar to open it again.
-
-### Narrow screens
-
-Below 768 px, the page has one column:
-
-1. The controls: the switcher, **Start**, **Stop** or **Resume**, and **Settings**.
-2. The node in a compact form. It has no heading "Orchestrator".
-3. The branches, as a list with the same tiles and actions. The list has no lines between the node and the tiles.
-
-The terminal opens as a sheet over the full screen. Choose **Close terminal** to see the branches. Choose **Terminal** in the controls to open the sheet again.
-
-Enter on the node has no action. When you leave the page and come back, the terminal sheet opens again only while the terminal is live or connecting.
-
-### States
-
-| State   | What shows                                                                                                                                                |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Empty   | "This board has no orchestrator." and **Start**. A board with no branch shows "No tickets or groups yet. Ask the orchestrator in the terminal."           |
-| Loading | Three grey blocks. The hidden text reads "Loading command centre".                                                                                        |
-| Error   | An alert in the region that did not load, for example "Canvas did not load: <message>." The other region stays. The alert has the button **Retry**.       |
-| Stale   | The last data stays. The badge "Data from <time>" shows. The line "Reconnecting. Actions are off until the board stream is back." shows above the canvas. |
-
-- A path with an unknown orchestrator id shows "Canvas did not load: no orchestrator <id> on this board."
-- While the connection is down, these controls are off: **Reply**, **Resume loop**, **Try resume again**, **Start**, **Stop**, **Resume** and the decision buttons. **Settings**, **Open terminal** and the tiles stay on.
-
-### Keyboard
-
-- Tab goes through the page header, the node, the tiles in band order, and then the pane.
-- The down arrow and the up arrow move focus to the next tile and to the previous tile. The node is the first stop.
-- Home moves focus to the node. End moves focus to the last tile.
-- Enter on a tile opens its card.
-- Enter on the node has no action.
-- The reply field and the buttons inside a tile take Tab. The arrow keys do not move focus away from them.
-
-## The attention queue
-
-The attention queue is the card **Needs your call** on the dashboard. Dispatch builds it from the sessions, the last gate of each group and the open decision items. An item leaves the queue when its cause ends.
-
-Each item shows the group id, a badge, the wait time ("waiting 34 min", "waiting 5 h" or "waiting 3 d") and the actions of its kind.
-
-| Item                  | What it shows                                                                                                               | Actions                                                                                       |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| **Decision**          | The question, and who asked it and when. One button for each option. The recommended option has a **Recommended** badge.    | Choose an option. Or type in "Or type an answer" and choose **Send answer**.                  |
-| **Needs input**       | The last question of the loop.                                                                                              | Reply in the field "Reply to <group id>". Choose **Send reply**. Or choose **Open terminal**. |
-| **No progress**       | "No progress for <n> min." The loop did not grow its transcript for 15 minutes while it worked.                             | Same as **Needs input**.                                                                      |
-| **Permission prompt** | The prompt text from the pane.                                                                                              | **Open terminal**. Answer the prompt in the terminal.                                         |
-| Usage limit stop      | "Stopped at the usage limit. The limit resets at <time>."                                                                   | **Resume loop**, **Open terminal**.                                                           |
-| Budget stop           | "Budget reached: $<cost> of $<budget>."                                                                                     | **Resume loop**, **Change budget**, **Open terminal**.                                        |
-| **Failed gate**       | "Phase <n> gate failed, attempt <k> of <limit>."                                                                            | **Open terminal**.                                                                            |
-| Failed resume         | "The session was lost and the resume failed: <reason>." or "Claude exited and the resume failed: <reason>."                 | **Try resume again**, **Open terminal**.                                                      |
-| **Notifications**     | "Pushover <names> <is or are> empty or not set. Loop phase notifications are not sent. Fill the value(s) in the env vault." | None in Dispatch. Fill the value in the env vault.                                            |
-
-How each action works:
-
-- **Answer a decision.** Dispatch stores the answer on the decision item. Dispatch records a `decision_answered` event. The orchestrator that owns the item reads it with its tools. A decision about a roadmap or a ticket proposal has no free-text answer.
-- **Reply.** The reply goes to the session as typed input. Dispatch confirms that the text reached the transcript. The result shows next to the buttons: "Delivered", or "Not confirmed. Check the terminal." A reply of more than 500 characters goes to a file. The loop gets a one-line pointer to the file. The field shows the count "<n> of 500 characters. A longer reply goes as a file." Dispatch refuses a reply in the states Permission prompt, Usage limit dialog, Waiting for usage reset and Claude exited. The message then reads "Not sent. <group id> is now at <state>. Open the terminal."
-- **Resume loop.** It sends the loop a continue prompt. The prompt tells Claude to read `progress.md` and `resume.md` and to continue from the recorded position. It works on a session at **Needs input**. It runs no budget check and no cap check, because you decide.
-- **Try resume again.** It starts the resume of the dead session again. This is the same resume that the supervisor tried.
-- **Open terminal.** It opens the detail panel of the group with its live terminal.
-- **Permission prompt.** The queue has no approve button and no deny button. Answer the prompt in the terminal. The supervisor itself declines only two prompts: a dangerous delete, and a held message from a peer session.
-
-The **Notifications** item shows when loop phase notifications are on and `PUSHOVER_USER_KEY` or `PUSHOVER_APP_TOKEN` is empty or not set. Notifications are on when a Pushover name is set in the server environment or in the env vault. When both have the same name, the env vault file wins over the server environment. Each board shows the item. Dispatch checks the values every 60 seconds. Dispatch removes the item a maximum of 60 seconds after you fill both values. Dispatch does not see the messages that the loop sends. Thus Dispatch removes the item when both values have text, also if a send fails. When no Pushover name is set, the item does not show. The start log has one line that names the variables that are empty or not set. Dispatch never shows a value and never writes a value to the log.
-
-A board with the supervisor **Off** still lists a card at **Needs input**, with a reply field when the card has a session.
 
 ## Inbox
 
@@ -648,19 +325,13 @@ The block shows no verdict until the session writes a DONE line with "Review ver
 
 ### Budget per group
 
-The field **Budget per group (USD)** sets a cost limit for each group. The cost of a group is the sum of the costs of its sessions, as the status line reports them.
+The field **Budget per group (USD)** sets a cost limit for each group. The cost of a group is the sum of the costs of its sessions, as the status line reports them. The card detail panel of a group card shows the cost, for example "Cost $12.40 of $20.00", or "Cost $12.40" with no budget.
 
 - The supervisor checks the cost when the last gate of a loop changes.
 - When the cost has reached the budget, the session moves to **Needs input** with the reason "budget". The supervisor sends no key to the loop.
-- The attention queue shows "Budget reached: $<cost> of $<budget>." with **Resume loop**, **Change budget** and **Open terminal**.
-- **Change budget** opens the **Policy** tab of the settings sheet on the command centre.
-- When you raise the budget above the cost, or remove it, the supervisor clears the budget reason within one minute. The item then becomes a normal **Needs input** item with a reply field.
+- To continue, raise or remove the budget in the board policy. The supervisor clears the budget reason within one minute. Then type a continue line in the card terminal.
 
-When a group reaches the warning percent of its budget (80 by default), one "Budget warning" item shows in the attention queue. The sidebar count includes the item. The item goes away when you raise or remove the budget, when the group stops at its budget, or when the group is done.
-
-The section **Cost and usage** shows a bar for each group. The text reads "$12.40 of $20.00, 62%". At the budget warning percent of the board or more (default 80) it reads "$17.10 of $20.00, 86%, near budget" and shows a warning glyph. Above 100 percent it reads "$25.00 of $20.00, 125%, over budget". With no budget it reads "$12.40, no budget". When an orchestrator override sets the budget, the text ends with "budget set by <name>".
-
-The same section shows the usage meters of the Claude account that each live session uses: the current window and the current week. The text reads "Window 23%, resets 18:00" or "Week 85%, near limit, resets Mon 05:30". The meters come from the status line of the sessions. No control offers usage credits.
+The usage meters of the Claude account come from the status line of the sessions. No control offers usage credits.
 
 ### Usage limits: wait or stop
 
@@ -679,8 +350,7 @@ Claude shows a usage limit dialog when the account reaches its limit. The field 
 
 1. The supervisor answers the dialog in the same safe way.
 2. The session moves to **Needs input** with the reason "usage_stop". The supervisor sends nothing more.
-3. The attention queue shows "Stopped at the usage limit. The limit resets at <time>." with **Resume loop**.
-4. Choose **Resume loop** after the limit resets.
+3. After the limit resets, open the card and type a continue line in the card terminal.
 
 Only you resume a loop that stopped at a usage limit or a budget.
 
@@ -698,17 +368,17 @@ The **Accounts** page shows one state for each Claude account:
 
 A limited account returns by itself. When its usage shows a new period, Dispatch puts the account back in the chain before the old reset time. You do nothing.
 
-When an account needs a login, Dispatch raises the decision "Account <email> needs a login" on the default board:
+When an account needs a login, its row on the **Accounts** page shows **Needs login**, and the account usage chip in the sidebar shows a count. To log in again:
 
-1. Choose **Start the login**.
-2. Open the link in the decision. It opens the login dialog of that account.
+1. Open the **Accounts** page.
+2. Choose **Re-login** on the row of that account. The login dialog of that account opens.
 3. Open the sign-in address and paste the code into the dialog.
 
-The account returns to the chain after the login. You do not restart Dispatch. Choose **Not now** to leave the account out of the chain. The decision closes by itself when the account works again, or when you remove the account. Dispatch refuses a switch to an account that needs a login. The switch dialog tells you to log in again first.
+The account returns to the chain after the login. You do not restart Dispatch. Until you log in again, the chain does not use the account. Dispatch refuses a switch to an account that needs a login. The switch dialog tells you to log in again first.
 
 When an account shows **Same login as Default**, choose **Remove duplicate**. The button removes the account and signs out only the folder of that account. Your home login stays signed in. Dispatch refuses a switch to an account that shows **Same login as Default**. The switch dialog tells you to switch to **Default** or remove the duplicate.
 
-When every account is at its limit, Dispatch raises the decision "Every Claude account is at its limit". The text shows when the first account resets. Work resumes at that time. To continue sooner, choose **Add an account** and add an account on the **Accounts** page. Choose **Wait for the reset** to do nothing. The decision closes by itself when an account is usable again.
+When every account is at its limit, the **Accounts** page shows each account as **Limited** with its reset time. Work resumes when the first account resets. To continue sooner, choose **Add account** on the **Accounts** page.
 
 When the home login is signed in and you did not move Default, the **Accounts** page shows the panel **Move the Default account to a Dispatch login**. If an added account has the same login as Default, remove that duplicate first; the panel then shows. You cannot dismiss the panel. It goes away when you finish the move.
 
@@ -769,7 +439,7 @@ When the supervisor is on, Dispatch finds the freeze and handles it:
 
 Dispatch relaunches a session one time for each freeze. When the session freezes a second time in the same unit and phase, Dispatch does not relaunch it again. The card moves to **Needs input** with a failed resume. When memory is low, Dispatch does not stop Claude. The card moves to **Needs input** and Claude keeps running.
 
-While a line stays in the prompt box, the `send_input` call answers `unconfirmed` with the reason "held in prompt box". Dispatch does not count the line as received.
+While a line stays in the prompt box, a call to `POST /api/sessions/<card id>/input` answers `unconfirmed` with the reason "held in prompt box". Dispatch does not count the line as received.
 
 ## Handoff
 
@@ -793,59 +463,17 @@ If a repeated handoff request arrives in the first five minutes after the resume
 
 The supervisor also hands off a single PRD loop at the handoff percent. The loop writes its resume prompt in its feature folder.
 
-An orchestrator uses the same thresholds. Its request tells it to call `write_state` with the full state and `handoffReady` set to true. Then it prints `HANDOFF_READY <orchestrator id>`. The fresh session starts with a prompt to call `read_state` first.
+## Ship a branch
 
-## Ship flow
-
-The ship flow merges the branches of a finished group in order. It runs when the main orchestrator calls the `start_ship` tool for a group, or for a single card that it started. The field **Ship rights** decides what it may do.
-
-| Ship rights            | What the flow does                                                                                               |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **None, I ship**       | Dispatch refuses the `start_ship` call. A flow that runs stops when you set this value. You ship by hand.        |
-| **Open PRs**           | The flow checks and pushes each branch, opens its PR and waits for the checks. You merge each PR.                |
-| **Open and merge PRs** | The flow does the same, and then squash merges each PR. When every branch is merged, it moves the group to Done. |
-
-A flow starts only when all of these are true:
-
-- Every unit of the loop is built or shipped.
-- The loop engine file is closed.
-- Every group that this group depends on is merged.
-- No other flow runs on the board.
-- The branches are unit branches or the specs branch of the loop. The flow refuses `main`, `master`, `HEAD` and the base branch.
-
-For each branch, the flow goes through these states.
-
-| State            | Label                  |
-| ---------------- | ---------------------- |
-| `queued`         | Queued                 |
-| `merging_main`   | Merging main           |
-| `checking`       | Checking               |
-| `pushing`        | Pushing                |
-| `waiting_checks` | Waiting for checks     |
-| `waiting_merge`  | Waiting for your merge |
-| `merging`        | Merging                |
-| `verifying`      | Verifying              |
-| `merged`         | Merged                 |
-| `failed`         | Failed                 |
-
-The state **Waiting for your merge** replaces **Merging** when the rights are **Open PRs**. In the **Checking** state, the flow checks that the diff holds only this branch and that the check command of the repository passes. In the **Verifying** state, it checks the author and the message of the new tip of main against the git identity at the start.
-
-The section shows one block for each group. A block shows the flow state: **Running**, **Stopped** or **Done**. It also shows one row for each branch. The columns are **Order**, **Branch**, **PR**, **Ship state**, **Checks** and **Author**. The check states are **Not started**, **Pending**, **Passing** and **Failing**. The author states are **Not checked yet**, **Author verified** and **Author mismatch**.
-
-When a branch fails, the flow stops. The block shows "Stopped at <step>: <reason>". Dispatch raises a decision item in the attention queue. A flow that ran when the server stopped starts again at boot.
+Dispatch does not ship branches by itself. To ship the branch of a card or a group, type `/ship` in the card terminal.
 
 ## Playbook reference
 
-A playbook is a markdown file with a name. Dispatch gives its text to Claude when a session starts. Dispatch seeds eight playbooks on the first boot of a machine. Each seeded playbook is a file in the `playbooks` folder of the Dispatch data folder. Dispatch seeds a name once. If you delete a seeded playbook, it stays deleted. Open **Playbooks** in the sidebar, group **System**, to edit, copy or delete playbooks.
+A playbook is a markdown file with a name. Dispatch gives its text to Claude when a session starts. Dispatch seeds four playbooks on the first boot of a machine. Each seeded playbook is a file in the `playbooks` folder of the Dispatch data folder. Dispatch seeds a name once. If you delete a seeded playbook, it stays deleted. Open **Playbooks** in the sidebar, group **System**, to edit, copy or delete playbooks.
 
 Every seeded playbook has one input: the extra direction. It is the optional text that you type in the start dialog. The token `{extra}` in the playbook marks where the text goes. When you type nothing, Dispatch removes the block that holds the token.
 
-### PRD + Ralph Loop
-
-- **File:** `prd-ralph-loop.md`
-- **When to use:** a ticket whose scope is not settled and that needs a phased PRD and a loop.
-- **Inputs:** the extra direction.
-- **What it does:** it tells Claude to use the grill-me skill to test the scope until the requirements stop changing. Then it tells Claude to use the write-prd skill to write a phased `PRD.md`. Then it tells Claude to use the ralph-loop skill to run the PRD phase by phase. Claude uses the QA subagent mode unless the PRD is trivial. Claude passes the path of the PRD from the write-prd step to the ralph-loop step. Each phase, also a review phase or a fix phase, must have its own `## Phase <N>` section in `analogues.md`. If the section is missing, the gate stops before it runs other checks.
+Dispatch no longer seeds the PRD + Ralph Loop and Roadmap Loop playbooks (LOCAL-256). At startup it deletes an installed copy that you did not edit. A copy that you edited stays as your own playbook.
 
 ### Superpowers
 
@@ -868,13 +496,6 @@ Every seeded playbook has one input: the extra direction. It is the optional tex
 - **Inputs:** the extra direction.
 - **What it does:** it adds no workflow text. The session gets your extra direction. Dispatch still adds its standard kickoff text, such as the workspace orientation and the status protocol.
 
-### Roadmap Loop
-
-- **File:** `roadmap-loop.md`
-- **When to use:** two or more related tickets with an order or shared files, or any ticket that spans server, web and docs across modules.
-- **Inputs:** the extra direction.
-- **What it does:** it tells Claude to read every ticket of the group first. In part 1, Claude uses the write-roadmap skill on the whole group and stops for roadmap approval. After the approval, Claude uses the grill-me skill and then the write-prd skill for each unit in order. In part 2, Claude uses the roadmap-loop skill to run every unit. Claude commits each unit to a stacked local branch. Claude never pushes, tags, opens a PR or merges.
-
 ### Review a pull request
 
 - **File:** `review-pull-request.md`
@@ -883,39 +504,12 @@ Every seeded playbook has one input: the extra direction. It is the optional tex
 - **What it does:** it tells Claude to read the pull request first with `gh pr view` and `gh pr diff`. Then it tells Claude to review the pull request with subagents from three perspectives: correctness, edge cases and security. Claude verifies each finding against the code and drops a finding that the code does not support. Claude shows the comments to you in the session. Claude posts a comment with `gh` only after you approve it in the session. Claude ends with the DONE status line. The summary of that line starts with "Review verdict: ", then approve, request changes or comment, then one line of reason.
 - **Tag:** the playbook has the tag `review`.
 
-### Board Orchestrator
-
-- **File:** `board-orchestrator.md`
-- **When to use:** you do not pick this playbook. Dispatch selects it by name when it starts an orchestrator.
-- **Inputs:** the extra direction. For an orchestrator, Dispatch writes it: "You are the orchestrator "<name>" (id <id>) of board <KEY>. Use the dispatch tools to coordinate the work of this board."
-- **What it does:** it tells the orchestrator to keep its state in the tools and not in memory. The orchestrator follows these steps:
-  1. Call `read_state`. Then call `get_rulebook` and follow the rule book. Call `get_rulebook` again after each handoff.
-  2. Handle a line that you type in the terminal as a direction, like a new intake.
-  3. Read a message that starts with "Dispatch wake:" as a message from Dispatch. Read the board state with the dispatch tools and continue.
-  4. End every turn with `wait_for_event`. Never end a turn with only a report.
-  5. Call `write_state` after each decision, with the full state.
-
-  The rule book holds the rules for intake, playbook choice, grouping, the plan, starts, directions, monitoring, ship and release (see "How the orchestrator judges and starts work").
-
-  The rule book tells the orchestrator to check `get_group_progress` and `read_pane_tail` after a usage limit, before it sends input. It tells each loop never to run a dangerous `rm`. The orchestrator hands off only when asked. The playbook forbids these actions:
-
-  - Write or edit code or any file in a repository.
-  - Commit, push, merge or rebase outside the ship flow.
-  - Select usage credits.
-  - Read the vault or an env file.
-  - Change a policy.
-  - Kill a process.
-  - Start a loop above the cap.
-  - Act on another board.
-  - Answer its own decision item or approve a permission prompt.
-  - Delete a branch, a worktree or a card that it did not create.
-
 ### Release
 
 - **File:** `release.md`
-- **When to use:** you do not pick this playbook. The orchestrator starts it on the card that `release_prep` made.
+- **When to use:** a release card that you write and start yourself.
 - **Inputs:** the extra direction.
-- **What it does:** it tells Claude to read the release card, bump the version in `package.json`, run the check command and commit the bump. Then it tells Claude to draft the release notes and record the demo. Claude never pushes, tags or opens a pull request. When the orchestrator says that the bump pull request merged, the orchestrator also names the current ship rights. Claude publishes the release only when those ship rights are merge, and never by hand. Else Claude asks you to publish.
+- **What it does:** it tells Claude to read the release card, bump the version in `package.json`, run the check command and commit the bump. Then it tells Claude to draft the release notes and record the demo. Claude never pushes, tags or opens a pull request. Claude never publishes by hand. It asks you to publish.
 
 ### The tags key
 
@@ -934,8 +528,8 @@ Before this feature, a person ran a set of manual scripts next to Dispatch. Disp
 | Manual script or session     | What Dispatch does instead                                                                                                                                                                                                                                                     |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `watch-loops.zsh`            | The marker watcher and the status-line parser. The marker watcher reads every live pane every 2 seconds. The supervisor sorts each session into one of 12 states. It marks a session idle when the pane is unchanged in three reads, 60 seconds apart, and shows no busy sign. |
-| `resume-loop.zsh`            | The resume loop. The supervisor resumes a lost session or a session at a shell prompt, and sends the resume prompt. If the resume fails, the attention queue shows **Try resume again**. The button **Resume loop** sends a continue prompt to a loop at **Needs input**.      |
-| `resume-after-reset.zsh`     | The usage limit flow. With **Wait for the reset**, the supervisor sends one continue prompt two minutes after the reset. With **Stop and ask me**, the attention queue holds the loop until you choose **Resume loop**.                                                        |
+| `resume-loop.zsh`            | The resume loop. The supervisor resumes a lost session or a session at a shell prompt, and sends the resume prompt. If the resume fails, the card shows **Resume**. To continue a loop at **Needs input**, type in the card terminal.                                          |
+| `resume-after-reset.zsh`     | The usage limit flow. With **Wait for the reset**, the supervisor sends one continue prompt two minutes after the reset. With **Stop and ask me**, the loop waits at **Needs input** until you type a continue line in the card terminal.                                      |
 | `handoff-request.md`         | The supervisor handoff request. It sends the request at the handoff percent and the hard request at the hard handoff percent, and then starts the fresh session itself.                                                                                                        |
 | The `keepawake` tmux session | The supervisor keep-awake. The supervisor holds one `caffeinate -is` process while a session of a supervised board runs. It stops the process when no such session runs. The `-w` option ties the process to the server, so a crashed server never keeps the Mac awake.        |
 

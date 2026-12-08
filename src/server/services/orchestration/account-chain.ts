@@ -5,7 +5,6 @@ import {
   type ChainStateFile,
   type ClaudeAccountsSettings,
   type ClaudeUsageSnapshot,
-  type DecisionItem,
   type SessionRef,
 } from "../../../shared/types.js";
 import { SWITCH_NOW_REASON } from "../../../shared/account-chain.js";
@@ -44,11 +43,6 @@ import {
 } from "./account-chain-state.js";
 import { recordChainEvent, type ChainEvent } from "./account-chain-records.js";
 import {
-  closeAccountDecision,
-  raiseExhaustedDecision as raiseAccountExhaustedDecision,
-  raiseLoginDecision as raiseAccountLoginDecision,
-} from "./account-decisions.js";
-import {
   accountDir,
   canonicalAccountId,
   getActiveAccountId,
@@ -59,7 +53,7 @@ import {
   setActiveAccount,
   type DefaultIdentity,
 } from "./claude-accounts.js";
-import { onManagedDefaultAdopted, startLogin } from "./claude-login.js";
+import { onManagedDefaultAdopted } from "./claude-login.js";
 import {
   getUsage,
   onUsageRefreshed,
@@ -67,7 +61,6 @@ import {
   usageBuckets,
   usageLimitOf,
 } from "./claude-usage.js";
-import { onDecisionAnswered } from "./decision-items.js";
 import {
   applyAutomaticMove,
   clearAutomaticPendingMoves,
@@ -75,7 +68,7 @@ import {
 import { continueAtLimit, sessionOf } from "./session-account-move.js";
 import { liveTurnState, onLimitSignal } from "./session-turn.js";
 import { setLaunchAccountOf } from "./steps.js";
-import { ownerPolicy, record } from "./supervisor-record.js";
+import { cardPolicy, record } from "./supervisor-record.js";
 
 const RESET_GRACE_MS = 2 * 60 * 1000;
 const RECHECK_MS = 15 * 60 * 1000;
@@ -83,8 +76,6 @@ const MAX_TIMER_MS = 24 * 24 * 60 * 60 * 1000;
 const SURFACE_CAP_MS = 5 * 60 * 60 * 1000;
 const SCAN_MS = 30_000;
 const EXHAUSTED_TIMER = "exhausted";
-const NEEDS_LOGIN_CAUSE = "needs-login:";
-const EXHAUSTED_CAUSE = "exhausted";
 
 export interface ChainDeps {
   now: () => number;
@@ -97,10 +88,6 @@ export interface ChainDeps {
   cachedUsage: (id: string) => ClaudeUsageSnapshot;
   loggedIn: (id: string) => Promise<boolean>;
   emit: (event: ChainEvent) => void;
-  startLogin: (accountId?: string) => Promise<{ ok: boolean; error?: string }>;
-  raiseLoginDecision: (accountId: string) => Promise<string>;
-  raiseExhaustedDecision: (earliestResetAt: string | null) => Promise<string>;
-  closeDecision: (decisionId: string, optionId: string, note: string) => void;
   scanMs: number;
 }
 
@@ -123,21 +110,6 @@ const realDeps: ChainDeps = {
   emit: (event) => {
     void recordChainEvent(event).catch(warnChain);
   },
-  startLogin,
-  raiseLoginDecision: async (id) => {
-    const email =
-      id === DEFAULT_CLAUDE_ACCOUNT_ID
-        ? (await readDefaultIdentity())?.email
-        : (await readRegistry()).find((a) => a.id === id)?.email;
-    return raiseAccountLoginDecision(
-      id,
-      email ?? id,
-      id === DEFAULT_CLAUDE_ACCOUNT_ID,
-    );
-  },
-  raiseExhaustedDecision: (earliestResetAt) =>
-    Promise.resolve(raiseAccountExhaustedDecision(earliestResetAt)),
-  closeDecision: closeAccountDecision,
   scanMs: SCAN_MS,
 };
 
@@ -300,46 +272,6 @@ export async function limitMoveCandidates(): Promise<BucketedCandidate[]> {
 }
 
 /**
- * Answer the decision stored for `cause` and drop its id.
- *
- * @remarks The id is dropped also when the close fails, so a later cause of the same kind can raise
- * a new decision.
- */
-function closeCause(cause: string, optionId: string, note: string): void {
-  const stored = chain.decisions[cause];
-  if (stored === undefined) return;
-  delete chain.decisions[cause];
-  try {
-    deps.closeDecision(stored, optionId, note);
-  } catch (err) {
-    warnChain(err);
-  }
-}
-
-/**
- * Raise the login decision of an account that needs a login, or close it once the account recovered.
- *
- * @remarks The decision id is stored per cause, so a restart or a later rejected read never raises a
- * second one.
- */
-async function syncLoginDecision(
-  id: string,
-  state: ChainAccountEntry["state"],
-): Promise<void> {
-  const cause = `${NEEDS_LOGIN_CAUSE}${id}`;
-  const stored = chain.decisions[cause];
-  try {
-    if (state === "needs-login" && stored === undefined) {
-      chain.decisions[cause] = await deps.raiseLoginDecision(id);
-    } else if (state !== "needs-login") {
-      closeCause(cause, "later", "The account returned to the chain.");
-    }
-  } catch (err) {
-    warnChain(err);
-  }
-}
-
-/**
  * Copy an entry with a new state, keeping its buckets and read time and dropping the hold.
  */
 function entryWithState(
@@ -358,7 +290,7 @@ function entryWithState(
  * Recompute which registry accounts hold the home login and move their chain entries to match.
  *
  * @remarks Call it inside the queue. A newly shadowed account gets `shadowed-by-home`, loses its
- * return timer and closes an open login decision; an account that stopped matching goes back to
+ * return timer; an account that stopped matching goes back to
  * `unknown`, so the next read derives its state.
  */
 async function refreshShadows(): Promise<void> {
@@ -379,7 +311,6 @@ async function refreshShadows(): Promise<void> {
     changed = true;
     chain.accounts[id] = entryWithState(chain.accounts[id], "shadowed-by-home");
     cancel(`return:${id}`);
-    await syncLoginDecision(id, "shadowed-by-home");
   }
   for (const id of [...shadowed]) {
     if (next.has(id)) continue;
@@ -473,7 +404,6 @@ async function ingest(
   } else if (entry.state === "needs-login") {
     cancel(`return:${id}`);
   }
-  await syncLoginDecision(id, entry.state);
   await persist();
   return entry;
 }
@@ -517,16 +447,10 @@ async function clearExhausted(): Promise<void> {
   cancel(EXHAUSTED_TIMER);
   if (chain.exhausted === null) return;
   chain.exhausted = null;
-  closeCause(EXHAUSTED_CAUSE, "wait", "An account is usable again.");
   await persist();
 }
 
-/**
- * Record the exhausted chain and raise the one board decision for it.
- *
- * @remarks The decision is raised when none is stored, which also covers a chain file written
- * before the decision existed. A failure keeps the id absent, so the next check tries again.
- */
+/** Record the exhausted chain and schedule its recheck. */
 async function markExhausted(
   from: string,
   earliestResetAt: string | null,
@@ -536,14 +460,6 @@ async function markExhausted(
     since: chain.exhausted?.since ?? nowIso(),
     earliestResetAt,
   };
-  if (chain.decisions[EXHAUSTED_CAUSE] === undefined) {
-    try {
-      chain.decisions[EXHAUSTED_CAUSE] =
-        await deps.raiseExhaustedDecision(earliestResetAt);
-    } catch (err) {
-      warnChain(err);
-    }
-  }
   scheduleExhausted(recheckAt(earliestResetAt));
   await persist();
   if (first) deps.emit({ kind: "exhausted", from, earliestResetAt });
@@ -565,7 +481,6 @@ async function moveTo(
   lastOffer = null;
   cancel(EXHAUSTED_TIMER);
   chain.exhausted = null;
-  closeCause(EXHAUSTED_CAUSE, "wait", "An account is usable again.");
   let moves: AccountApplyResult | null = null;
   try {
     await persist();
@@ -624,7 +539,7 @@ async function onLimited(
 function isWaitingLoop(ref: SessionRef): boolean {
   const card = store.getCard(ref.cardId);
   const session = sessionOf(ref.cardId, ref.sessionId);
-  const policy = card && ownerPolicy(card);
+  const policy = card && cardPolicy(card);
   return (
     session?.stateReason === undefined &&
     policy?.supervisor === "on" &&
@@ -908,15 +823,7 @@ export function forgetChainAccount(id: string): Promise<void> {
     cancel(`return:${id}`);
     shadowed.delete(id);
     const hadNotice = id in chain.loginExpiryNotified;
-    const cause = `${NEEDS_LOGIN_CAUSE}${id}`;
-    if (
-      chain.accounts[id] === undefined &&
-      !hadNotice &&
-      chain.decisions[cause] === undefined
-    ) {
-      return;
-    }
-    closeCause(cause, "later", "The account was removed.");
+    if (chain.accounts[id] === undefined && !hadNotice) return;
     delete chain.accounts[id];
     delete chain.loginExpiryNotified[id];
     await persist();
@@ -953,30 +860,6 @@ async function scanInUseSessions(): Promise<void> {
 }
 
 /**
- * Start the login of a needs-login account when its decision is answered with `login`.
- */
-function handleDecisionAnswered(item: DecisionItem): void {
-  if (!running) return;
-  const cause = Object.keys(chain.decisions).find(
-    (key) => chain.decisions[key] === item.id,
-  );
-  if (
-    !cause?.startsWith(NEEDS_LOGIN_CAUSE) ||
-    item.answer?.optionId !== "login"
-  ) {
-    return;
-  }
-  const accountId = cause.slice(NEEDS_LOGIN_CAUSE.length);
-  void deps.startLogin(accountId).then((result) => {
-    if (!result.ok) {
-      console.warn(
-        `[account-chain] login for ${accountId} did not start: ${result.error}`,
-      );
-    }
-  }, warnChain);
-}
-
-/**
  * Start the chain controller and return a function that stops it.
  *
  * @remarks `overrides` replace the clock, timers, usage reader and event sink in tests.
@@ -1001,7 +884,6 @@ export async function startAccountChain(
     onUsageRefreshed((id, usage) => {
       if (running) void handleUsageRead(id, usage).catch(() => undefined);
     });
-    onDecisionAnswered(handleDecisionAnswered);
     onManagedDefaultAdopted(() =>
       forgetChainAccount(DEFAULT_CLAUDE_ACCOUNT_ID),
     );

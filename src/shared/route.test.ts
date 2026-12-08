@@ -49,11 +49,9 @@ test("the route table holds exactly the shell and source pages", () => {
     "board-settings",
     "boards",
     "calendar",
-    "dashboard",
     "flow",
     "inbox",
     "meetings",
-    "orchestrator",
     "playbooks",
     "pull-requests",
     "settings",
@@ -130,10 +128,7 @@ test("routeHash encodes a boards id whole like other pages", () => {
 });
 
 test("the keyed pages are exactly the board-scoped ones", () => {
-  assert.deepEqual(
-    [...KEYED_PAGES],
-    ["board", "dashboard", "orchestrator", "inbox", "board-settings"],
-  );
+  assert.deepEqual([...KEYED_PAGES], ["board", "inbox", "board-settings"]);
   assert.equal(isKeyedPage("inbox"), true);
   assert.equal(isKeyedPage("tickets"), false);
   assert.equal(isKeyedPage("boards"), false);
@@ -167,11 +162,7 @@ test("a keyed inbox hash keeps its id and board", () => {
   });
 });
 
-test("a keyed dashboard and inbox hash without an id carry no id", () => {
-  assert.deepEqual(parseRoute("#/boards/NIMBUS/dashboard"), {
-    page: "dashboard",
-    board: "NIMBUS",
-  });
+test("a keyed inbox hash without an id carries no id", () => {
   assert.deepEqual(parseRoute("#/boards/NIMBUS/inbox/"), {
     page: "inbox",
     board: "NIMBUS",
@@ -195,23 +186,16 @@ test("a board Sessions child opens the board", () => {
   });
 });
 
-test("a keyed orchestrator hash carries the board and an optional orchestrator id", () => {
-  assert.deepEqual(parseRoute("#/boards/NIMBUS/orchestrator"), {
-    page: "orchestrator",
-    board: "NIMBUS",
-  });
+test("an old dashboard or orchestrator link opens the board", () => {
+  assert.deepEqual(parseRoute("#/orchestrator"), { page: "board" });
+  assert.deepEqual(parseRoute("#/dashboard/d1"), { page: "board" });
   assert.deepEqual(parseRoute("#/boards/NIMBUS/orchestrator/o1"), {
-    page: "orchestrator",
+    page: "board",
     board: "NIMBUS",
-    id: "o1",
   });
-});
-
-test("a flat orchestrator hash carries no board", () => {
-  assert.deepEqual(parseRoute("#/orchestrator"), { page: "orchestrator" });
-  assert.deepEqual(parseRoute("#/orchestrator/o1"), {
-    page: "orchestrator",
-    id: "o1",
+  assert.deepEqual(parseRoute("#/boards/NIMBUS/dashboard"), {
+    page: "board",
+    board: "NIMBUS",
   });
 });
 
@@ -245,10 +229,6 @@ test("routeHash round-trips every keyed page with a board", () => {
   const routes: Route[] = [
     { page: "board", board: "NIMBUS" },
     { page: "board-settings", board: "NIMBUS" },
-    { page: "dashboard", board: "NIMBUS" },
-    { page: "dashboard", board: "NIMBUS", id: "d1" },
-    { page: "orchestrator", board: "NIMBUS" },
-    { page: "orchestrator", board: "NIMBUS", id: "o1" },
     { page: "inbox", board: "NIMBUS" },
     { page: "inbox", board: "NIMBUS", id: "a/b c" },
   ];
@@ -270,16 +250,10 @@ test("routeHash writes the keyed hash for each keyed page", () => {
     routeHash({ page: "inbox", board: "NIMBUS", id: "a/b" }),
     "#/boards/NIMBUS/inbox/a%2Fb",
   );
-  assert.equal(
-    routeHash({ page: "orchestrator", board: "NIMBUS" }),
-    "#/boards/NIMBUS/orchestrator",
-  );
 });
 
 test("a keyed page without a board keeps its legacy hash", () => {
   assert.equal(routeHash({ page: "inbox" }), "#/inbox");
-  assert.equal(routeHash({ page: "dashboard", id: "d1" }), "#/dashboard/d1");
-  assert.equal(routeHash({ page: "orchestrator" }), "#/orchestrator");
   assert.equal(routeHash({ page: "board" }), "#/board");
 });
 
@@ -313,8 +287,8 @@ test("pageLocation puts the board in a search parameter of any other page", () =
 
 test("switchBoardLocation moves a keyed page to the target board without its id", () => {
   assert.equal(
-    switchBoardLocation({ page: "dashboard", board: "NIMBUS" }, "GARNET"),
-    "/boards/GARNET/dashboard",
+    switchBoardLocation({ page: "board-settings", board: "NIMBUS" }, "GARNET"),
+    "/boards/GARNET/settings",
   );
   assert.equal(
     switchBoardLocation({ page: "inbox", board: "NIMBUS", id: "x" }, "GARNET"),

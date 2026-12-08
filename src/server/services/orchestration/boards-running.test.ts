@@ -50,8 +50,9 @@ async function launchedTicket(engine: LoopEngine | null): Promise<Card> {
     tmuxSession: `dsp-${card.id}`,
     branch: card.id,
   });
-  await store.setOrchestratorFields(card.id, {
-    launch: { playbook: "Write code directly", direction: "" },
+  await store.setCardLaunch(card.id, {
+    playbook: "Write code directly",
+    direction: "",
   });
   await store.setLoopProgress(card.id, { ...LOOP_PROGRESS, engine });
   return store.getCard(card.id)!;

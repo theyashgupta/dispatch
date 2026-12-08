@@ -27,7 +27,6 @@ import { cleanupWorkspace } from "../services/orchestration/cleanup.js";
 import {
   actionableCard,
   groupedMemberError,
-  launchableCard,
 } from "../services/orchestration/card-target.js";
 import { moveCard } from "../services/orchestration/card-move.js";
 import { stopDoneSession } from "../services/orchestration/done-stop.js";
@@ -251,7 +250,7 @@ cardsRouter.post("/cards/:id/terminal", (req, res) => {
 cardsRouter.post("/cards/:id/run-claude", async (req, res) => {
   const { id } = req.params;
 
-  const card = launchableCard(id);
+  const card = actionableCard(id);
 
   if (!card.tmuxSession || !card.activeSessionId) {
     throw new ValidationError("card has no live session");

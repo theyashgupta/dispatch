@@ -374,7 +374,7 @@ function srgbMix(hexA, hexB, pctA) {
  *    column tokens themselves stay graphic tokens.
  * 5. A source mark (SourceBadge.tsx, SourceIcon.tsx): the `--src-*` token as a graphic on the 16%
  *    tint of the same token over every background tier, at the 3:1 floor.
- * 6. A soft tint surface of the dashboard: `--text` and the state text role on the 16%
+ * 6. A soft tint surface: `--text` and the state text role on the 16%
  *    tint over the card and column tiers. Muted text never sits on a soft tint, so it has no pair.
  *
  * A referenced token missing from the parsed file is pushed as a violation, never silently

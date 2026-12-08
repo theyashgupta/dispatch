@@ -23,20 +23,6 @@ export type PlaybookWriteResult =
   | { ok: true; playbook: Playbook }
   | { ok: false; error: "name-exists" | "footgun" | "not-found" };
 
-const FLAG_DASH = "-".repeat(2);
-
-const PRD_RALPH_LOOP_PLAYBOOK = `---
-name: PRD + Ralph Loop
-when: One ticket or one feature of one module, up to a few hundred lines, with phases, QA and a gap analysis.
----
-## Extra direction
-{extra}
-
-## Workflow
-Use the grill-me skill first to stress-test the scope of this ticket until requirements stop changing. Once the scope is settled, use the write-prd skill to produce a phased PRD.md for it. Then use the ralph-loop skill to execute the PRD phase by phase (default ${FLAG_DASH}qa-subagent mode unless the PRD is trivial). Hand off between steps by naming the PRD's path when moving from write-prd to ralph-loop.
-
-Every phase of the PRD, a review phase or a fix phase included, needs its own \`## Phase <N>\` section in analogues.md before its gate runs. Write this rule into the PRD.md. A gate stops on a missing section before any other check runs, and its message names the phase number and the analogues.md path.`;
-
 const SUPERPOWERS_PLAYBOOK = `---
 name: Superpowers
 when: A ticket whose design is still open and needs a brainstorm before a plan.
@@ -63,55 +49,6 @@ when: One known fix of a few lines with no new surface.
 ---
 ## Extra direction
 {extra}`;
-
-const ROADMAP_LOOP_PLAYBOOK = `---
-name: Roadmap Loop
-when: Two or more related tickets with an order or shared files, or any ticket that spans server, web and docs across modules.
----
-## Extra direction
-{extra}
-
-## Workflow
-Use this playbook for one feature that spans several related tickets and runs end to end as one stack. Read every ticket above, with its description and comments, first.
-
-Part 1, planning:
-1. Run the write-roadmap skill on the whole ticket group. It verifies claims against the code, grills the unknowns and the unit cut, then writes the roadmap. Stop for roadmap approval.
-2. After the approval, for each unit in order: run grill-me scoped to that unit, then write-prd for that unit. Decision ids go to .roadmap/<slug>/decisions.md, and every id must appear in the PRD of its unit.
-
-Part 2, execution:
-3. Run the roadmap-loop skill on the roadmap. It executes every unit through the ralph-loop per-phase flow, audits each unit with readiness-audit, records deviations in changed-decisions.md and deferrals in todo.md, and commits each unit to a stacked local branch.
-4. Never push, tag, open a PR or merge. On completion, hand back with the end-of-run report.`;
-
-const BOARD_ORCHESTRATOR_PLAYBOOK = `---
-name: Board Orchestrator
-when: Only the board orchestrator session. Dispatch starts it; never start a ticket with it.
----
-## Extra direction
-{extra}
-
-## Workflow
-You coordinate the work of one board with the dispatch tools. Your state lives in the tools, never in your memory.
-1. Call read_state first. Then call get_rulebook and follow the rule book that it returns. Call get_rulebook again after each handoff.
-2. The rule book tells you how to triage an intake, judge the playbook of each ticket, group related tickets, write one plan as a decision item, start cards and groups inside the concurrency cap, write directions, monitor, ship and release.
-3. A user turn typed in your terminal is a direction from the user. Handle it as the rule book says for an intake.
-4. A message that starts with "Dispatch wake:" comes from Dispatch. Read the board state with the dispatch tools and continue.
-5. End every turn with wait_for_event. Never end a turn with only a report.
-6. Call write_state after each decision, with the full current state: cards, groups, pending decisions and next steps.
-Act on an intake_submitted or decision_answered event only when its data.orchestratorId is your orchestrator id.
-Hand off only when asked. At a handoff, call write_state with handoffReady set to true, print HANDOFF_READY and your orchestrator id, and end your turn.
-You do not change product code.
-
-An orchestrator never:
-1. Writes or edits product code or any file in a repository.
-2. Commits, pushes, merges or rebases outside the ship flow of D-8.
-3. Selects usage credits.
-4. Reads the vault or an env file.
-5. Changes a policy, its own or another one.
-6. Kills a process or a port holder.
-7. Starts a loop above the concurrency cap.
-8. Acts on another board, or on a card outside its scope (D-7).
-9. Answers its own decision item, or approves a permission prompt.
-10. Deletes a branch, a worktree or a card that it did not create.`;
 
 export type ParsedPlaybook = Playbook & { review?: string };
 
@@ -326,30 +263,26 @@ export async function loadPlaybooksForPicker(
 
 const RELEASE_PLAYBOOK = `---
 name: Release
-when: One release card from release_prep. Bump the version, draft the notes, record the demo, then publish after the bump merges.
+when: One release card that the user starts. Bump the version, draft the notes, record the demo, then publish after the bump merges.
 ---
 ## Extra direction
 {extra}
 
 ## Workflow
-Read the release card first: it names the next version, the bump, the repository, the base, the features, the pull requests and the ship rights.
-1. On the session branch, run npm pkg set version=<version> with the card version, run npm install so the lock file takes the same version, run the check command, and commit chore(release): v<version>.
+Read the extra direction first: it names the next version, or the bump (patch, minor or major) to apply to the current version.
+1. On the session branch, run npm pkg set version=<version> with the next version, run npm install so the lock file takes the same version, run the check command, and commit chore(release): v<version>.
 2. Draft the release notes with the release-notes skill: the user problem first, then the limits and the upgrade notes.
 3. Record the demo with the record-flow skill and make the GIF and the MP4.
-4. Never push, tag or open a pull request yourself. End with the DONE status line.
-After the orchestrator tells you the bump pull request merged, it also names the current ship rights of the board. Use the ship rights in that message, not the ones in the card.
-5. When the message says ship rights merge, create the draft release, upload the GIF and the MP4, add the inline player, publish the release (the Publish workflow publishes to npm), and end with the DONE status line.
+4. Never push, tag or open a pull request yourself. End with the NEEDS_INPUT status line and ask the user to ship the bump pull request.
+5. When the user tells you that the bump pull request merged and asks you to publish, create the draft release, upload the GIF and the MP4, add the inline player, publish the release (the Publish workflow publishes to npm), and end with the DONE status line.
 6. Else end with the NEEDS_INPUT status line and ask the user to publish.
 Never publish by hand and never use a token. When the Publish workflow fails, or when a skill asks for the approval of a person, end with the NEEDS_INPUT status line.
 Never read an env file or a vault.`;
 
 const SEED_PLAYBOOKS: { slug: string; content: string }[] = [
-  { slug: "prd-ralph-loop", content: PRD_RALPH_LOOP_PLAYBOOK },
   { slug: "superpowers", content: SUPERPOWERS_PLAYBOOK },
   { slug: "gsd", content: GSD_PLAYBOOK },
   { slug: "write-code-directly", content: WRITE_CODE_DIRECTLY_PLAYBOOK },
-  { slug: "roadmap-loop", content: ROADMAP_LOOP_PLAYBOOK },
-  { slug: "board-orchestrator", content: BOARD_ORCHESTRATOR_PLAYBOOK },
   { slug: "release", content: RELEASE_PLAYBOOK },
 ];
 
@@ -360,10 +293,6 @@ const SEED_WHEN_BY_SLUG: ReadonlyMap<string, string> = new Map(
   }),
 );
 
-export function isSeedSlug(slug: string): boolean {
-  return SEED_PLAYBOOKS.some((s) => s.slug === slug);
-}
-
 function withSeedWhen<T extends Playbook>(p: T): T {
   const seedWhen =
     p.slug === undefined ? undefined : SEED_WHEN_BY_SLUG.get(p.slug);
@@ -373,10 +302,6 @@ function withSeedWhen<T extends Playbook>(p: T): T {
 }
 
 const RETIRED_SEED_HASHES: Readonly<Record<string, readonly string[]>> = {
-  "prd-ralph-loop": [
-    "61328e5d08d8c54c0f017bcd9fa5e5ab51eb74b06c7e54769ebd09b1c6cb3298",
-    "4502b55abb166b936fdb7dcf8397ba5f6c0b833338804d15600426d4acf05fb6",
-  ],
   superpowers: [
     "31ac4e5c6844d4a5d6f78f834a64d28452fda3faaa3f08561086488bb3e31bd0",
   ],
@@ -384,10 +309,23 @@ const RETIRED_SEED_HASHES: Readonly<Record<string, readonly string[]>> = {
   "write-code-directly": [
     "6cd92780a37c31f451a1113f9e4173802eaf693d0ab9fcb028fb67f98dfaf451",
   ],
+  release: ["18c03c4d6e9c9b5deec474de8857e9ef3eaa5280ac752ff2973292b4a147fbec"],
+};
+
+const REMOVED_SEED_HASHES: Readonly<Record<string, readonly string[]>> = {
   "board-orchestrator": [
     "20ec6f18f070b4abd7a6677127bcd9955140bb7a465f6a08253e88772c75f057",
     "bf061f731d3c651ccbf81a2deb55a1ba0920589b1ff1f40852982ff8c7b414de",
     "9ceacc27bb0734cb81ebd898a341cd71bb95f9b63b5fa505caf17f2464727076",
+    "a80addebd713c2bb4f03d4907619e28df6b7e82b486f499b97a8fa9b68990706",
+  ],
+  "prd-ralph-loop": [
+    "61328e5d08d8c54c0f017bcd9fa5e5ab51eb74b06c7e54769ebd09b1c6cb3298",
+    "4502b55abb166b936fdb7dcf8397ba5f6c0b833338804d15600426d4acf05fb6",
+    "c16e38e64ef0e2657f29aeb6b62da85b817c50c22dfadd44e02b418bb127dd21",
+  ],
+  "roadmap-loop": [
+    "0c1caf2c9704b9551fd4dfcfe9e1bbb30965c48c694584a71738542bd5d90d8e",
   ],
 };
 
@@ -415,6 +353,31 @@ async function upgradeRetiredSeed(seed: {
 }
 
 const SEED_STATE_PATH = path.join(PLAYBOOKS_DIR, ".seeded.json");
+
+/**
+ * Delete the file of a seed that Dispatch no longer ships when its hash matches a seeded version.
+ *
+ * @remarks A match proves the user never edited it, so it would only show as a stray user playbook.
+ * An edited file stays.
+ */
+async function removeRetiredSeed(slug: string): Promise<void> {
+  const file = path.join(PLAYBOOKS_DIR, `${slug}.md`);
+  let raw: string;
+  try {
+    raw = await fsp.readFile(file, "utf8");
+  } catch {
+    return;
+  }
+  const hash = createHash("sha256").update(raw, "utf8").digest("hex");
+  if (!REMOVED_SEED_HASHES[slug]?.includes(hash)) return;
+  try {
+    await fsp.unlink(file);
+  } catch (err) {
+    console.warn(
+      `[playbooks] could not remove seed ${slug}: ${(err as Error).message}`,
+    );
+  }
+}
 
 /**
  * Read the seeded-once tombstone record (a JSON string array of slugs) written by
@@ -447,12 +410,17 @@ async function readSeededSlugs(): Promise<Set<string>> {
  *
  * @remarks A seed file whose SHA-256 is in the retired set of its slug is rewritten with the
  * current seed, because a match proves the user never edited it. Any other content stays untouched.
+ * A slug that is no longer a seed leaves the record.
  */
 export async function seedPlaybooks(): Promise<void> {
   await fsp.mkdir(PLAYBOOKS_DIR, { recursive: true, mode: 0o700 });
 
   const seeded = await readSeededSlugs();
   let changed = false;
+  for (const slug of Object.keys(REMOVED_SEED_HASHES)) {
+    await removeRetiredSeed(slug);
+    changed = seeded.delete(slug) || changed;
+  }
   for (const seed of SEED_PLAYBOOKS) {
     await upgradeRetiredSeed(seed);
     if (seeded.has(seed.slug)) continue;

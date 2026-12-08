@@ -15,7 +15,7 @@ assert.notEqual(
 );
 const { store } = await import("../../store/board.store.js");
 const { ValidationError } = await import("../domain/errors.js");
-const { assertBlockers, checkCardBlockedBy, setCardBlockedBy } =
+const { checkCardBlockedBy, setCardBlockedBy } =
   await import("./card-blocked-by.js");
 
 await store.load();
@@ -86,15 +86,4 @@ void test("checkCardBlockedBy refuses a cycle and writes nothing", async () => {
   );
   assert.deepEqual(checkCardBlockedBy(a, []), []);
   assert.equal(store.getCard(a.id)?.blockedBy, undefined);
-});
-
-void test("assertBlockers refuses a card on another board", async () => {
-  const board = await newBoard();
-  const other = await newBoard();
-  const foreign = await ticket(other);
-
-  assert.throws(
-    () => assertBlockers(board, [foreign.id]),
-    refusal("invalid-blocker"),
-  );
 });

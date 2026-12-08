@@ -3,16 +3,14 @@ import assert from "node:assert/strict";
 import { PAGES, parseRoute, type Page } from "./route.js";
 import { NAV_ITEMS, navGroups, sidebarNavItems } from "./nav-items.js";
 
-test("every route page except settings, boards, board settings, board, dashboard and the command centre has exactly one nav row", () => {
+test("every route page except settings, boards, board settings and board has exactly one nav row", () => {
   for (const page of PAGES) {
     const rows = NAV_ITEMS.filter((item) => item.page === page).length;
     const noNavRow =
       page === "settings" ||
       page === "boards" ||
       page === "board-settings" ||
-      page === "board" ||
-      page === "dashboard" ||
-      page === "orchestrator";
+      page === "board";
     assert.equal(rows, noNavRow ? 0 : 1, page);
   }
 });
@@ -83,9 +81,9 @@ test("navGroups orders Home, Sources, System", () => {
   assert.deepEqual(groups, ["Home", "Sources", "System"]);
 });
 
-test("no nav row opens the board or the dashboard", () => {
+test("no nav row opens the board", () => {
   assert.equal(
-    NAV_ITEMS.some((i) => i.page === "board" || i.page === "dashboard"),
+    NAV_ITEMS.some((i) => i.page === "board"),
     false,
   );
 });

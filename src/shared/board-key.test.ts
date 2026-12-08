@@ -41,19 +41,15 @@ void test("identifierPrefix drops one numeric suffix and returns any other id wh
 
 void test("the default policy has the D-6 values and the supervisor off only on LOCAL", () => {
   assert.deepEqual(defaultBoardPolicy(DEFAULT_BOARD_KEY), {
-    roadmapApproval: "ask",
     concurrencyCap: 3,
     loopModel: null,
-    orchestratorModel: "opus",
     handoffPercent: 50,
     handoffHardPercent: 80,
     usageLimit: "wait",
-    shipRights: "none",
     budgetPerGroup: null,
     budgetWarnPercent: 80,
     supervisor: "off",
     groupPlaybook: null,
-    wakeMinutes: 15,
     crossSessionInbound: null,
     memoryFloorMb: 1024,
     swapCeilingMb: 8192,

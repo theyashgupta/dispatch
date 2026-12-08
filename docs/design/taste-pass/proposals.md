@@ -21,7 +21,7 @@ Tokens, fonts and the radius scale stay. Every proposal that touches a value the
 
 ## Shell and sidebar (mockup: `mockups/sidebar.html`)
 
-- **P-09 Sentence case labels (contract).** Sidebar sections, board column headers, command centre bands and dashboard section labels drop uppercase and wide tracking.
+- **P-09 Sentence case labels (contract).** Sidebar sections and board column headers drop uppercase and wide tracking. LOCAL-256 removed the command centre and the dashboard, so their labels no longer apply.
   - A: sentence case, medium weight, muted ("Sources", "To do").
   - B: keep uppercase, drop the wide tracking to zero.
   - C: keep as today.
@@ -77,19 +77,12 @@ Tokens, fonts and the radius scale stay. Every proposal that touches a value the
 - **P-35 Tickets rows by one rule.** A chip shows only when it can differ between visible rows and does not repeat the group header: identifier, priority dot, Linear state (hidden when grouped by status), the Dispatch column only when it says something Linear does not; Start stays visible, Done and Open in Linear go to hover and the row menu. [D5]
 - **P-37 Empty sources stay quiet.** Pull Requests hides its filter bar and the "Select a pull request" hint while GitHub is disconnected; Meetings shows one connect button, not two. [D6, D8]
 
-## System screens (mockups: `mockups/accounts.html`, `mockups/settings.html`, `mockups/command-centre.html`, `mockups/dashboard.html`)
+## System screens (mockups: `mockups/accounts.html`, `mockups/settings.html`)
 
 - **P-38 Accounts and usage with one primary.** Add account is the one primary; threshold and hysteresis share one secondary Save; one of "Active" and "In use" goes (In use stays, it is the chain fact); the empty registry sentence that repeats the intro goes; the two hints become one line each under their field. [E3]
 - **P-39 Board settings as one form.** Name, Repositories and Linear team keys sit in one form with one Save at the end, card descriptions that restate the field label go, the bordered empty block becomes one muted line. [E10]
 - **P-40 Settings without the second nav.** The PAGES group in the settings rail (a copy of the sidebar System group) goes, the second h1 inside the panel becomes the section heading, connection setup guides start closed once a source is connected. [E9]
-- **P-41 Command centre header and tiles.** Start and Settings sit on the header line with the supervisor reason as one muted line under the header (not inside it), each Needs you tile shows a Reply button that opens the reply field in place, the per tile character count goes, the duplicate empty state in the pane goes. [E13]
-- **P-42 Command centre band tint (contract).**
-  - A: no tint on the Needs you and Done bands, the band heading and the tile lamp carry the state.
-  - B: keep the tints.
-- **P-43 Dashboard without repeats.** The board name eyebrow, the "Left on this board" pills (they repeat the tiles), the "0 of 3 loops running" badge, the zero count chips and the "You are here" pill go. [E12]
-- **P-44 Dashboard fills (contract).**
-  - A: the red hatch, amber tint and red wash become a glyph and a pill only, so the one item that needs you stands out.
-  - B: keep the fills.
+- P-41 to P-44 (command centre and dashboard) were removed with those screens in LOCAL-256.
 - **P-45 Workspaces rows.** Default facts that are the same on every row ("0 KB", "no commits read", "when Done") and the branch when it equals the identifier go; the column badge moves to the right meta group. [E7]
 
 ## Not proposed

@@ -145,10 +145,6 @@ void test("a guarded launch never takes the config value when intent and policy 
   }
 });
 
-void test("an orchestrator card is guarded", () => {
-  assert.equal(isGuardedLaunch({ source: "orchestrator" }), true);
-});
-
 void test("a Roadmap Loop playbook name is guarded in any case", () => {
   for (const playbook of [
     "Roadmap Loop (autonomous)",
@@ -156,7 +152,7 @@ void test("a Roadmap Loop playbook name is guarded in any case", () => {
     "  ROADMAP LOOP",
   ]) {
     assert.equal(
-      isGuardedLaunch({ source: "group", startIntent: { playbook } }),
+      isGuardedLaunch({ startIntent: { playbook } }),
       true,
       playbook,
     );
@@ -166,15 +162,14 @@ void test("a Roadmap Loop playbook name is guarded in any case", () => {
 void test("other playbooks and cards without an intent are not guarded", () => {
   assert.equal(
     isGuardedLaunch({
-      source: "group",
       startIntent: { playbook: "Roadmap + PRD + Ralph Loop" },
     }),
     false,
   );
   assert.equal(
-    isGuardedLaunch({ source: "group", startIntent: { playbook: "Ship it" } }),
+    isGuardedLaunch({ startIntent: { playbook: "Ship it" } }),
     false,
   );
-  assert.equal(isGuardedLaunch({ source: "linear" }), false);
-  assert.equal(isGuardedLaunch({ source: undefined, startIntent: {} }), false);
+  assert.equal(isGuardedLaunch({}), false);
+  assert.equal(isGuardedLaunch({ startIntent: {} }), false);
 });

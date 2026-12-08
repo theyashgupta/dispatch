@@ -3,7 +3,6 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { ORCHESTRATOR_TOKEN_HEADER } from "../../src/shared/orchestrator-limits.js";
 import { makeSampleRepo } from "./fixtures/scenario-1/repo.js";
 import { readyRows } from "./fixtures/scenario-1/status-rows.js";
 import { cardOf, writeRunLog } from "./harness/board-reads.js";
@@ -16,11 +15,11 @@ import {
   waitFor,
   type Sandbox,
 } from "./harness/sandbox.js";
+import { startUserGroup } from "./harness/user-group.js";
 
 const NAME = "local-180-pause-resume-echo";
 const BOARD = "PRS";
-const ORCHESTRATOR = "main";
-const CARD = "PRS-1";
+const CARD = "PRS-3";
 const CONVERSATION = "conv-pause-resume";
 const RUN_LOG = path.join(
   EVIDENCE_DIR,
@@ -64,24 +63,6 @@ function childOf(pid: number): number | undefined {
   return first === undefined ? undefined : Number(first);
 }
 
-/** Call one orchestrator route with the orchestrator token. */
-async function orchestrator(
-  sb: Sandbox,
-  token: string,
-  route: string,
-  body?: unknown,
-): Promise<{ status: number; text: string }> {
-  const res = await fetch(`${sb.url}/api/orchestrator${route}`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      [ORCHESTRATOR_TOKEN_HEADER]: token,
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  return { status: res.status, text: await res.text() };
-}
-
 /** Post one hook event for a session with the hook token of its tmux environment. */
 async function postHook(
   sb: Sandbox,
@@ -105,7 +86,7 @@ async function postHook(
 }
 
 /**
- * Start one loop through the orchestrator, pause it with `pause_card`, resume it with `resume_card`, then send one line.
+ * Start one loop as a user group, pause it and resume it through the user routes, then send one line.
  *
  * @remarks The fake inserts a line feed into its prompt box, so a pane tty left cooked by the shell would hold the line and the send would answer unconfirmed.
  */
@@ -139,28 +120,13 @@ async function runScenario(sb: Sandbox): Promise<void> {
     ],
   });
   assert.equal(board.status, 201);
-  const added = await sb.api("POST", `/api/boards/${BOARD}/orchestrators`, {
-    id: ORCHESTRATOR,
-    name: "Main",
-    role: "main",
-  });
-  assert.equal(added.status, 201);
-  const minted = await sb.api<{ token: string }>(
-    "POST",
-    `/api/boards/${BOARD}/orchestrators/${ORCHESTRATOR}/token`,
-  );
-  const token = minted.body.token;
-  const made = await sb.api<{ id: string }>(
-    "POST",
-    `/api/cards?board=${BOARD}`,
-    { title: "Pause me", description: "A loop that is paused and resumed." },
-  );
-  assert.equal(made.body.id, CARD);
-  const started = await orchestrator(sb, token, `/cards/${CARD}/start`, {
+  const group = await startUserGroup(sb, BOARD, {
+    title: "Pause me",
+    members: ["Pause me, part one", "Pause me, part two"],
+    repo: sample.repo,
     playbook: "Write code directly",
-    repos: [{ path: sample.repo, base: "main" }],
   });
-  assert.equal(started.status, 202, started.text);
+  assert.equal(group.groupId, CARD);
   const live = await waitFor(
     async () => {
       const card = await cardOf(sb, BOARD, CARD);
@@ -193,8 +159,8 @@ async function runScenario(sb: Sandbox): Promise<void> {
   const shimPid = childOf(shellPid);
   assert.ok(shimPid !== undefined, "the pane shell runs a job");
 
-  const paused = await orchestrator(sb, token, `/sessions/${CARD}/pause`);
-  assert.equal(paused.status, 200, paused.text);
+  const paused = await sb.api("POST", `/api/cards/${CARD}/pause`);
+  assert.equal(paused.status, 200, JSON.stringify(paused.body));
   const mark = (await cardOf(sb, BOARD, CARD))?.paused;
   assert.ok(mark && mark.pids.length > 0, "the card has a pause mark");
   assert.ok(!mark.pids.includes(shellPid), "the pane shell is not stopped");
@@ -207,12 +173,12 @@ async function runScenario(sb: Sandbox): Promise<void> {
   assert.doesNotMatch(stateOf(shimPid), /^T/);
   note(`paused, stopped pids ${mark.pids.join(" ")}`);
 
-  const resumed = await orchestrator(sb, token, `/sessions/${CARD}/unpause`);
-  assert.equal(resumed.status, 200, resumed.text);
+  const resumed = await sb.api("POST", `/api/cards/${CARD}/unpause`);
+  assert.equal(resumed.status, 200, JSON.stringify(resumed.body));
   assert.equal((await cardOf(sb, BOARD, CARD))?.paused ?? null, null);
   for (const pid of mark.pids)
     assert.doesNotMatch(stateOf(pid), /^T/, `pid ${pid} is still stopped`);
-  note("resumed through resume_card");
+  note("resumed through the unpause route");
 
   const sent = await sb.api<{ result: string }>(
     "POST",
@@ -226,7 +192,7 @@ async function runScenario(sb: Sandbox): Promise<void> {
 }
 
 void test(
-  "scenario-LOCAL-180-pause-resume-echo: pause_card and resume_card keep the REPL usable and a line typed after the resume is echoed",
+  "scenario-LOCAL-180-pause-resume-echo: pause and unpause of a user group keep the REPL usable and a line typed after the resume is echoed",
   { timeout: 6 * MINUTE, skip: TMUX_MISSING },
   async () => {
     writeLowSwap();

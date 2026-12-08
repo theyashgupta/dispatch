@@ -22,14 +22,12 @@ import {
   boardSwitchTarget,
   staleCountsLabel,
 } from "../../../../shared/board-select.js";
-import { buildAttentionQueue } from "../../../../shared/attention-queue.js";
 import { createdBoardText } from "../../../../shared/board-create.js";
 import { DEFAULT_BOARD_KEY } from "../../../../shared/board-key.js";
 import {
   firstOtherBoard,
   splitLayout,
 } from "../../../../shared/board-split.js";
-import { nowMs } from "../../../../shared/format-age.js";
 import { inboxWaitingCount } from "../../../../shared/inbox-count.js";
 import { syncSources } from "../../../../shared/item-actions.js";
 import { isTicketCard } from "../../../../shared/linear-state.js";
@@ -66,14 +64,10 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { CheatSheet } from "@/modules/shell/components/CheatSheet";
 import { ShellFrame } from "@/modules/shell/components/ShellFrame";
-import {
-  dashboardItems,
-  switcherItems,
-} from "@/modules/shell/domain/board-switcher";
+import { switcherItems } from "@/modules/shell/domain/board-switcher";
 import { boardPageTitle } from "@/modules/shell/domain/board-title";
 import { BOARDS_GROUP, buildCommands } from "@/modules/shell/domain/commands";
 import { runningLoopKey } from "@/modules/shell/domain/running-loop-key";
-import { sidebarOrchestrator } from "@/modules/shell/domain/sidebar-orchestrator";
 import { NAV_ITEMS, sidebarNavItems } from "../../../../shared/nav-items.js";
 import { sidebarOpen } from "@/modules/shell/domain/nav-open";
 import { useNavPreference } from "@/modules/shell/hooks/use-nav-preference";
@@ -82,7 +76,6 @@ import { useUndoToast } from "@/modules/shell/hooks/use-undo-toast";
 import { useViewportNav } from "@/modules/shell/hooks/use-viewport-nav";
 import { CommandPaletteContainer } from "@/modules/shell/containers/CommandPaletteContainer";
 import { UpdateBannerContainer } from "@/modules/shell/containers/UpdateBannerContainer";
-import { useOpenDecisionsQuery } from "@/queries/attention-actions-queries";
 import { useCreateBoardMutation } from "@/queries/board-create-queries";
 import {
   useBoardCountsQuery,
@@ -96,7 +89,6 @@ import {
   useBoardSnapshotQuery,
 } from "@/queries/board-snapshot-queries";
 import { moveCard } from "@/queries/cards-api";
-import { useStartOrchestratorMutation } from "@/queries/orchestrator-start-queries";
 import { refreshPushSubscription } from "@/queries/push-api";
 
 export interface ShellContainerProps {
@@ -148,8 +140,6 @@ const PAGE_TITLES: Record<Page, string> = {
   ask: "Ask",
   flow: "Flow",
   boards: "Boards",
-  dashboard: "Dashboard",
-  orchestrator: "Orchestrator",
   "board-settings": "Board settings",
 };
 
@@ -179,7 +169,6 @@ export function ShellContainer({
   const setupWizardOpen = useAppStore(appStore, (s) => s.setupWizard != null);
   const selectedCardId = useAppStore(appStore, (s) => s.selectedCardId);
   const pinned = useAppStore(appStore, (s) => s.pinned);
-  const decisions = useOpenDecisionsQuery(boardKey);
   const list = useBoardListQuery();
   const boardList = list.data;
   const listFailed =
@@ -189,15 +178,6 @@ export function ShellContainer({
     boardList !== undefined
       ? switcherItems(boardList.boards, counts.data?.counts, boardKey)
       : null;
-  const dashboardRows =
-    boardList !== undefined
-      ? dashboardItems(boardList.boards, counts.data?.counts, {
-          page: routePage,
-          board: boardKey,
-        })
-      : null;
-  const boardHasMain =
-    dashboardRows?.some((row) => row.key === boardKey) ?? false;
   const boardName =
     boardItems !== null && boardItems.length > 1
       ? (boardItems.find((item) => item.selected)?.name ?? null)
@@ -239,13 +219,6 @@ export function ShellContainer({
     [router],
   );
 
-  const openDashboard = useCallback(
-    (key: BoardKey) => {
-      void router.navigate({ href: pageLocation({ page: "dashboard" }, key) });
-    },
-    [router],
-  );
-
   const openCreateBoard = useCallback(() => {
     void router.navigate({
       to: "/boards",
@@ -270,23 +243,6 @@ export function ShellContainer({
     toast.success(createdBoardText(result.board));
     closeOverlay(appStore, () => setPaletteOpen(false), true);
     openBoard(result.board.key);
-  };
-
-  const boardRecord = boardList?.boards.find((b) => b.key === boardKey) ?? null;
-  const startMutation = useStartOrchestratorMutation();
-  const startOrchestrator = async () => {
-    if (startMutation.isPending) return;
-    const key = boardKey;
-    const result = await startMutation.mutateAsync({
-      board: key,
-      hasMainRecord: orchestrator?.hasMain ?? false,
-    });
-    if (!result.ok) {
-      toast.error(result.error);
-      return;
-    }
-    toast.success("Orchestrator started.");
-    if (appStore.getState().board === key) navigate("orchestrator");
   };
 
   const [liveBoard, setLiveBoard] = useState<BoardSnapshot | null>(null);
@@ -415,17 +371,6 @@ export function ShellContainer({
     return <BootScreen connection={connection} />;
   }
 
-  const needsYouCount =
-    decisions.data === undefined
-      ? 0
-      : buildAttentionQueue({
-          boardKey,
-          cards: board.cards,
-          decisions: decisions.data,
-          pushoverMissing: board.pushoverMissing ?? null,
-          now: new Date(nowMs()),
-        }).length;
-  const orchestrator = sidebarOrchestrator(boardRecord, needsYouCount);
   const meetingItems = items.filter((item) => item.source === "meeting");
   const inboxCount = inboxWaitingCount(board.cards);
   const githubEnabled = board.enabledSources?.includes("github") === true;
@@ -484,13 +429,10 @@ export function ShellContainer({
               }),
           }
         : undefined,
-      startOrchestrator: () => void startOrchestrator(),
     },
     NAV_ITEMS,
     selectedCardOf(board.cards, selectedCardId, pinned),
     boardItems,
-    boardHasMain,
-    orchestrator?.canStart ?? false,
   );
   return (
     <SidebarProvider
@@ -530,12 +472,7 @@ export function ShellContainer({
           onOpenBoard: openBoard,
           onCreate: openCreateBoard,
           onRetry: () => void list.refetch(),
-          orchestrator,
-          orchestratorActive: routePage === "orchestrator",
-          onOpenOrchestrator: () => navigate("orchestrator"),
         }}
-        dashboards={{ items: dashboardRows, onOpenDashboard: openDashboard }}
-        hasMainOrchestrator={boardHasMain}
         pageTitle={boardPageTitle(
           route.page,
           PAGE_TITLES[route.page],
@@ -557,7 +494,6 @@ export function ShellContainer({
           <PageErrorBoundary key={route.page}>{content}</PageErrorBoundary>
         }
         detail={detail}
-        needsYouCount={needsYouCount}
       >
         {children}
         {shortcutsOpen && (

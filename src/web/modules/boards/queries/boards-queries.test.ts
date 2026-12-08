@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { QueryClient } from "@tanstack/react-query";
-import type { BoardKey } from "../../../../shared/types.js";
+import {
+  DEFAULT_BOARD_KEY,
+  defaultBoardPolicy,
+} from "../../../../shared/board-key.js";
+import type { BoardKey, BoardPolicy } from "../../../../shared/types.js";
+import { boardListKeys } from "@/queries/board-list-queries";
 import {
   archiveBoardMutationOptions,
   boardDetailQueryOptions,
   boardsKeys,
   restoreBoardMutationOptions,
+  savePolicyMutationOptions,
   updateBoardMutationOptions,
 } from "./boards-queries.js";
 
@@ -254,4 +260,72 @@ test("a network failure resolves as a refusal", async () => {
     await restoreBoardMutationOptions(newClient()).mutationFn(ACME),
     refusal("offline", "network"),
   );
+});
+
+const policy: BoardPolicy = defaultBoardPolicy(DEFAULT_BOARD_KEY);
+
+function savePolicy(client: QueryClient, input: BoardPolicy) {
+  const options = savePolicyMutationOptions(client, ACME);
+  return options
+    .mutationFn(input)
+    .then((outcome) => (options.onSuccess(outcome), outcome));
+}
+
+test("Save policy puts the twelve fields, then writes the policy into the detail and the list", async () => {
+  const client = newClient();
+  const cached = { ...board, policy };
+  client.setQueryData(boardsKeys.detail(ACME), cached);
+  client.setQueryData(boardListKeys.list, {
+    boards: [cached],
+    knownLinearTeamKeys: [],
+  });
+  const saved = { ...policy, concurrencyCap: 4 };
+  reply(200, { board: { ...board, policy: saved } });
+  const result = await savePolicy(client, saved);
+  assert.equal(result.ok, true);
+  assert.equal(calls[0]?.url, "/api/boards/ACME/policy");
+  assert.equal(calls[0]?.init?.method, "PUT");
+  assert.equal(
+    Object.keys(JSON.parse(calls[0]?.init?.body as string) as object).length,
+    12,
+  );
+  const detail = client.getQueryData<{ policy: BoardPolicy }>(
+    boardsKeys.detail(ACME),
+  );
+  assert.equal(detail?.policy.concurrencyCap, 4);
+  const list = client.getQueryData<{ boards: { policy: BoardPolicy }[] }>(
+    boardListKeys.list,
+  );
+  assert.equal(list?.boards[0]?.policy.concurrencyCap, 4);
+});
+
+test("Save policy refreshes the orchestration summary of the board", async () => {
+  const client = newClient();
+  client.setQueryData(["orchestration", ACME, "summary"], { groups: [] });
+  reply(200, { board: { ...board, policy } });
+  await savePolicy(client, policy);
+  assert.equal(
+    client.getQueryState(["orchestration", ACME, "summary"])?.isInvalidated,
+    true,
+  );
+});
+
+test("a refused policy save maps the code to text and leaves the cache as it was", async () => {
+  const client = newClient();
+  const cached = { ...board, policy };
+  client.setQueryData(boardsKeys.detail(ACME), cached);
+  reply(400, { error: "invalid-loopModel" }, "Bad Request");
+  const result = await savePolicy(client, policy);
+  assert.deepEqual(result, {
+    ok: false,
+    reason: "the loop model is not a supported model",
+    code: "invalid-loopModel",
+  });
+  assert.equal(client.getQueryData(boardsKeys.detail(ACME)), cached);
+});
+
+test("a network failure on Save policy resolves as a refusal", async () => {
+  globalThis.fetch = () => Promise.reject(new Error("offline"));
+  const result = await savePolicy(newClient(), policy);
+  assert.deepEqual(result, { ok: false, reason: "offline" });
 });

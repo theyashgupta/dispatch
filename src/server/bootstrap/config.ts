@@ -65,7 +65,7 @@ const CONFIG_TEMPLATE = {
     'Status source: "hooks", "pane", or "auto" (prefer hooks per session, pane fallback). Default "auto".',
   statusChannel: "auto",
   "// crossSessionInbound":
-    'How sessions you start from a ticket treat messages from other Claude sessions: "accept", "hold" or "refuse". Roadmap Loop and orchestrator sessions refuse unless the board policy or the start request sets a value. Default "accept".',
+    'How sessions you start from a ticket treat messages from other Claude sessions: "accept", "hold" or "refuse". Roadmap Loop sessions refuse unless the board policy or the start request sets a value. Default "accept".',
   crossSessionInbound: DEFAULT_CROSS_SESSION_INBOUND,
   "// updateCheck":
     "Set to false to disable the on-boot update check. Default true.",

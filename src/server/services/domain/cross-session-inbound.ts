@@ -1,4 +1,3 @@
-import { isHiddenCard } from "../../../shared/hidden-card.js";
 import {
   CROSS_SESSION_INBOUND_VALUES,
   type Card,
@@ -6,15 +5,12 @@ import {
 } from "../../../shared/types.js";
 
 /**
- * Whether a launch is guarded: an orchestrator card or a Roadmap Loop start.
+ * Whether a launch is guarded: a Roadmap Loop start.
  *
  * @remarks The name match is a case-insensitive prefix, so "Roadmap Loop (autonomous)" matches and
  * "Roadmap + PRD + Ralph Loop" does not.
  */
-export function isGuardedLaunch(
-  card: Pick<Card, "source" | "startIntent">,
-): boolean {
-  if (isHiddenCard(card)) return true;
+export function isGuardedLaunch(card: Pick<Card, "startIntent">): boolean {
   return /^roadmap loop/i.test(card.startIntent?.playbook?.trim() ?? "");
 }
 

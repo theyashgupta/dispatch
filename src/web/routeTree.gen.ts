@@ -13,15 +13,11 @@ import { createFileRoute } from '@tanstack/react-router'
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as BoardChar123IdChar125RouteImport } from './routes/board.{-$id}'
 import { Route as BoardsIndexRouteImport } from './routes/boards.index'
-import { Route as DashboardChar123IdChar125RouteImport } from './routes/dashboard.{-$id}'
 import { Route as InboxChar123IdChar125RouteImport } from './routes/inbox.{-$id}'
-import { Route as OrchestratorChar123IdChar125RouteImport } from './routes/orchestrator.{-$id}'
 import { Route as PullRequestsChar123IdChar125RouteImport } from './routes/pull-requests.{-$id}'
 import { Route as BoardsKeyIndexRouteImport } from './routes/boards.$key.index'
 import { Route as BoardsKeySettingsRouteImport } from './routes/boards.$key.settings'
-import { Route as BoardsKeyDashboardChar123IdChar125RouteImport } from './routes/boards.$key.dashboard.{-$id}'
 import { Route as BoardsKeyInboxChar123IdChar125RouteImport } from './routes/boards.$key.inbox.{-$id}'
-import { Route as BoardsKeyOrchestratorChar123IdChar125RouteImport } from './routes/boards.$key.orchestrator.{-$id}'
 
 const AccountsChar123IdChar125LazyRouteImport =
   createFileRoute('/accounts/{-$id}')()
@@ -83,12 +79,6 @@ const CalendarChar123IdChar125LazyRoute =
   } as any).lazy(() =>
     import('./routes/calendar.{-$id}.lazy').then((d) => d.Route),
   )
-const DashboardChar123IdChar125Route =
-  DashboardChar123IdChar125RouteImport.update({
-    id: '/dashboard/{-$id}',
-    path: '/dashboard/{-$id}',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const FlowChar123IdChar125LazyRoute =
   FlowChar123IdChar125LazyRouteImport.update({
     id: '/flow/{-$id}',
@@ -108,12 +98,6 @@ const MeetingsChar123IdChar125LazyRoute =
   } as any).lazy(() =>
     import('./routes/meetings.{-$id}.lazy').then((d) => d.Route),
   )
-const OrchestratorChar123IdChar125Route =
-  OrchestratorChar123IdChar125RouteImport.update({
-    id: '/orchestrator/{-$id}',
-    path: '/orchestrator/{-$id}',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const PlaybooksChar123IdChar125LazyRoute =
   PlaybooksChar123IdChar125LazyRouteImport.update({
     id: '/playbooks/{-$id}',
@@ -184,14 +168,6 @@ const BoardsKeySettingsRoute = BoardsKeySettingsRouteImport.update({
 } as any).lazy(() =>
   import('./routes/boards.$key.settings.lazy').then((d) => d.Route),
 )
-const BoardsKeyDashboardChar123IdChar125Route =
-  BoardsKeyDashboardChar123IdChar125RouteImport.update({
-    id: '/boards/$key/dashboard/{-$id}',
-    path: '/boards/$key/dashboard/{-$id}',
-    getParentRoute: () => rootRouteImport,
-  } as any).lazy(() =>
-    import('./routes/boards.$key.dashboard.{-$id}.lazy').then((d) => d.Route),
-  )
 const BoardsKeyInboxChar123IdChar125Route =
   BoardsKeyInboxChar123IdChar125RouteImport.update({
     id: '/boards/$key/inbox/{-$id}',
@@ -200,22 +176,10 @@ const BoardsKeyInboxChar123IdChar125Route =
   } as any).lazy(() =>
     import('./routes/boards.$key.inbox.{-$id}.lazy').then((d) => d.Route),
   )
-const BoardsKeyOrchestratorChar123IdChar125Route =
-  BoardsKeyOrchestratorChar123IdChar125RouteImport.update({
-    id: '/boards/$key/orchestrator/{-$id}',
-    path: '/boards/$key/orchestrator/{-$id}',
-    getParentRoute: () => rootRouteImport,
-  } as any).lazy(() =>
-    import('./routes/boards.$key.orchestrator.{-$id}.lazy').then(
-      (d) => d.Route,
-    ),
-  )
 
 export interface FileRoutesByFullPath {
   '/board/{-$id}': typeof BoardChar123IdChar125Route
-  '/dashboard/{-$id}': typeof DashboardChar123IdChar125Route
   '/inbox/{-$id}': typeof InboxChar123IdChar125Route
-  '/orchestrator/{-$id}': typeof OrchestratorChar123IdChar125Route
   '/pull-requests/{-$id}': typeof PullRequestsChar123IdChar125Route
   '/accounts/{-$id}': typeof AccountsChar123IdChar125LazyRoute
   '/archive/{-$id}': typeof ArchiveChar123IdChar125LazyRoute
@@ -232,15 +196,11 @@ export interface FileRoutesByFullPath {
   '/boards/': typeof BoardsIndexRoute
   '/boards/$key/settings': typeof BoardsKeySettingsRoute
   '/boards/$key/': typeof BoardsKeyIndexRoute
-  '/boards/$key/dashboard/{-$id}': typeof BoardsKeyDashboardChar123IdChar125Route
   '/boards/$key/inbox/{-$id}': typeof BoardsKeyInboxChar123IdChar125Route
-  '/boards/$key/orchestrator/{-$id}': typeof BoardsKeyOrchestratorChar123IdChar125Route
 }
 export interface FileRoutesByTo {
   '/board/{-$id}': typeof BoardChar123IdChar125Route
-  '/dashboard/{-$id}': typeof DashboardChar123IdChar125Route
   '/inbox/{-$id}': typeof InboxChar123IdChar125Route
-  '/orchestrator/{-$id}': typeof OrchestratorChar123IdChar125Route
   '/pull-requests/{-$id}': typeof PullRequestsChar123IdChar125Route
   '/accounts/{-$id}': typeof AccountsChar123IdChar125LazyRoute
   '/archive/{-$id}': typeof ArchiveChar123IdChar125LazyRoute
@@ -257,16 +217,12 @@ export interface FileRoutesByTo {
   '/boards': typeof BoardsIndexRoute
   '/boards/$key/settings': typeof BoardsKeySettingsRoute
   '/boards/$key': typeof BoardsKeyIndexRoute
-  '/boards/$key/dashboard/{-$id}': typeof BoardsKeyDashboardChar123IdChar125Route
   '/boards/$key/inbox/{-$id}': typeof BoardsKeyInboxChar123IdChar125Route
-  '/boards/$key/orchestrator/{-$id}': typeof BoardsKeyOrchestratorChar123IdChar125Route
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/board/{-$id}': typeof BoardChar123IdChar125Route
-  '/dashboard/{-$id}': typeof DashboardChar123IdChar125Route
   '/inbox/{-$id}': typeof InboxChar123IdChar125Route
-  '/orchestrator/{-$id}': typeof OrchestratorChar123IdChar125Route
   '/pull-requests/{-$id}': typeof PullRequestsChar123IdChar125Route
   '/accounts/{-$id}': typeof AccountsChar123IdChar125LazyRoute
   '/archive/{-$id}': typeof ArchiveChar123IdChar125LazyRoute
@@ -283,17 +239,13 @@ export interface FileRoutesById {
   '/boards/': typeof BoardsIndexRoute
   '/boards/$key/settings': typeof BoardsKeySettingsRoute
   '/boards/$key/': typeof BoardsKeyIndexRoute
-  '/boards/$key/dashboard/{-$id}': typeof BoardsKeyDashboardChar123IdChar125Route
   '/boards/$key/inbox/{-$id}': typeof BoardsKeyInboxChar123IdChar125Route
-  '/boards/$key/orchestrator/{-$id}': typeof BoardsKeyOrchestratorChar123IdChar125Route
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/board/{-$id}'
-    | '/dashboard/{-$id}'
     | '/inbox/{-$id}'
-    | '/orchestrator/{-$id}'
     | '/pull-requests/{-$id}'
     | '/accounts/{-$id}'
     | '/archive/{-$id}'
@@ -310,15 +262,11 @@ export interface FileRouteTypes {
     | '/boards/'
     | '/boards/$key/settings'
     | '/boards/$key/'
-    | '/boards/$key/dashboard/{-$id}'
     | '/boards/$key/inbox/{-$id}'
-    | '/boards/$key/orchestrator/{-$id}'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/board/{-$id}'
-    | '/dashboard/{-$id}'
     | '/inbox/{-$id}'
-    | '/orchestrator/{-$id}'
     | '/pull-requests/{-$id}'
     | '/accounts/{-$id}'
     | '/archive/{-$id}'
@@ -335,15 +283,11 @@ export interface FileRouteTypes {
     | '/boards'
     | '/boards/$key/settings'
     | '/boards/$key'
-    | '/boards/$key/dashboard/{-$id}'
     | '/boards/$key/inbox/{-$id}'
-    | '/boards/$key/orchestrator/{-$id}'
   id:
     | '__root__'
     | '/board/{-$id}'
-    | '/dashboard/{-$id}'
     | '/inbox/{-$id}'
-    | '/orchestrator/{-$id}'
     | '/pull-requests/{-$id}'
     | '/accounts/{-$id}'
     | '/archive/{-$id}'
@@ -360,16 +304,12 @@ export interface FileRouteTypes {
     | '/boards/'
     | '/boards/$key/settings'
     | '/boards/$key/'
-    | '/boards/$key/dashboard/{-$id}'
     | '/boards/$key/inbox/{-$id}'
-    | '/boards/$key/orchestrator/{-$id}'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   BoardChar123IdChar125Route: typeof BoardChar123IdChar125Route
-  DashboardChar123IdChar125Route: typeof DashboardChar123IdChar125Route
   InboxChar123IdChar125Route: typeof InboxChar123IdChar125Route
-  OrchestratorChar123IdChar125Route: typeof OrchestratorChar123IdChar125Route
   PullRequestsChar123IdChar125Route: typeof PullRequestsChar123IdChar125Route
   AccountsChar123IdChar125LazyRoute: typeof AccountsChar123IdChar125LazyRoute
   ArchiveChar123IdChar125LazyRoute: typeof ArchiveChar123IdChar125LazyRoute
@@ -386,9 +326,7 @@ export interface RootRouteChildren {
   BoardsIndexRoute: typeof BoardsIndexRoute
   BoardsKeySettingsRoute: typeof BoardsKeySettingsRoute
   BoardsKeyIndexRoute: typeof BoardsKeyIndexRoute
-  BoardsKeyDashboardChar123IdChar125Route: typeof BoardsKeyDashboardChar123IdChar125Route
   BoardsKeyInboxChar123IdChar125Route: typeof BoardsKeyInboxChar123IdChar125Route
-  BoardsKeyOrchestratorChar123IdChar125Route: typeof BoardsKeyOrchestratorChar123IdChar125Route
 }
 
 declare module '@tanstack/react-router' {
@@ -435,13 +373,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CalendarChar123IdChar125LazyRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/dashboard/{-$id}': {
-      id: '/dashboard/{-$id}'
-      path: '/dashboard/{-$id}'
-      fullPath: '/dashboard/{-$id}'
-      preLoaderRoute: typeof DashboardChar123IdChar125RouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/flow/{-$id}': {
       id: '/flow/{-$id}'
       path: '/flow/{-$id}'
@@ -461,13 +392,6 @@ declare module '@tanstack/react-router' {
       path: '/meetings/{-$id}'
       fullPath: '/meetings/{-$id}'
       preLoaderRoute: typeof MeetingsChar123IdChar125LazyRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/orchestrator/{-$id}': {
-      id: '/orchestrator/{-$id}'
-      path: '/orchestrator/{-$id}'
-      fullPath: '/orchestrator/{-$id}'
-      preLoaderRoute: typeof OrchestratorChar123IdChar125RouteImport
       parentRoute: typeof rootRouteImport
     }
     '/playbooks/{-$id}': {
@@ -533,13 +457,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BoardsKeySettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/boards/$key/dashboard/{-$id}': {
-      id: '/boards/$key/dashboard/{-$id}'
-      path: '/boards/$key/dashboard/{-$id}'
-      fullPath: '/boards/$key/dashboard/{-$id}'
-      preLoaderRoute: typeof BoardsKeyDashboardChar123IdChar125RouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/boards/$key/inbox/{-$id}': {
       id: '/boards/$key/inbox/{-$id}'
       path: '/boards/$key/inbox/{-$id}'
@@ -547,21 +464,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BoardsKeyInboxChar123IdChar125RouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/boards/$key/orchestrator/{-$id}': {
-      id: '/boards/$key/orchestrator/{-$id}'
-      path: '/boards/$key/orchestrator/{-$id}'
-      fullPath: '/boards/$key/orchestrator/{-$id}'
-      preLoaderRoute: typeof BoardsKeyOrchestratorChar123IdChar125RouteImport
-      parentRoute: typeof rootRouteImport
-    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   BoardChar123IdChar125Route: BoardChar123IdChar125Route,
-  DashboardChar123IdChar125Route: DashboardChar123IdChar125Route,
   InboxChar123IdChar125Route: InboxChar123IdChar125Route,
-  OrchestratorChar123IdChar125Route: OrchestratorChar123IdChar125Route,
   PullRequestsChar123IdChar125Route: PullRequestsChar123IdChar125Route,
   AccountsChar123IdChar125LazyRoute: AccountsChar123IdChar125LazyRoute,
   ArchiveChar123IdChar125LazyRoute: ArchiveChar123IdChar125LazyRoute,
@@ -578,11 +486,7 @@ const rootRouteChildren: RootRouteChildren = {
   BoardsIndexRoute: BoardsIndexRoute,
   BoardsKeySettingsRoute: BoardsKeySettingsRoute,
   BoardsKeyIndexRoute: BoardsKeyIndexRoute,
-  BoardsKeyDashboardChar123IdChar125Route:
-    BoardsKeyDashboardChar123IdChar125Route,
   BoardsKeyInboxChar123IdChar125Route: BoardsKeyInboxChar123IdChar125Route,
-  BoardsKeyOrchestratorChar123IdChar125Route:
-    BoardsKeyOrchestratorChar123IdChar125Route,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

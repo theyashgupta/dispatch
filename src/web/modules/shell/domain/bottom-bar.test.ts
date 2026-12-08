@@ -2,10 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BOTTOM_BAR_SLOTS, nextBarState } from "./bottom-bar.js";
 
-test("the slots read Today, Inbox, New ticket, Board, Orchestrator in order", () => {
+test("the slots read Today, Inbox, New ticket, Board in order", () => {
   assert.deepEqual(
     BOTTOM_BAR_SLOTS.map((slot) => slot.label),
-    ["Today", "Inbox", "New ticket", "Board", "Orchestrator"],
+    ["Today", "Inbox", "New ticket", "Board"],
   );
 });
 

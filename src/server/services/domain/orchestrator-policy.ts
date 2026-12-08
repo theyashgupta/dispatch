@@ -20,34 +20,6 @@ export function checkCap({
 }
 
 /**
- * Refuse more work on a group whose cost has reached the board's budget per group.
- *
- * @remarks A null budget means no budget. A cost equal to the budget is refused, the same rule the
- * supervisor pass uses to stop a group.
- */
-export function checkBudget({
-  policy,
-  cost,
-}: {
-  policy: Pick<BoardPolicy, "budgetPerGroup">;
-  cost: number;
-}): PolicyCheck {
-  const budget = policy.budgetPerGroup;
-  return budget == null || cost < budget
-    ? { ok: true }
-    : { ok: false, reason: `budget reached: cost ${cost} of ${budget}` };
-}
-
-/** Refuse a ship action when the board gives the orchestrator no ship rights. */
-export function checkShipRights(
-  policy: Pick<BoardPolicy, "shipRights">,
-): PolicyCheck {
-  return policy.shipRights === "none"
-    ? { ok: false, reason: "ship rights are none" }
-    : { ok: true };
-}
-
-/**
  * Decide whether the budget warning mark of a group card is set, cleared or kept.
  *
  * @remarks A mark clears when the budget goes away, or when the budget or percent changed and the

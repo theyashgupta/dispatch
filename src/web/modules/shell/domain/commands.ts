@@ -36,7 +36,6 @@ export interface CommandContext {
   switchBoard: (key: BoardKey) => void;
   createBoard: (name: string) => Promise<void>;
   split?: { open: boolean; available: boolean; toggle: () => void };
-  startOrchestrator: () => void;
 }
 
 const hasLiveSession = (card: Card) =>
@@ -59,17 +58,15 @@ function splitCommands(split: CommandContext["split"]): Command[] {
 }
 
 /**
- * The palette commands: card actions, pages, general actions, the orchestrator, then the boards.
+ * The palette commands: card actions, pages, general actions, then the boards.
  *
- * @remarks Card commands come first, only for a selected card and only where it can take them. "Go to Board" always shows; "Go to Dashboard" shows only when the current board has a main orchestrator. The "Boards" group comes last.
+ * @remarks Card commands come first, only for a selected card and only where it can take them. "Go to Board" always shows. The "Boards" group comes last.
  */
 export function buildCommands(
   ctx: CommandContext,
   navItems: readonly { page: Page; label: string }[],
   card: Card | null,
   switcher: readonly SwitcherItem[] | null = null,
-  hasMainOrchestrator = false,
-  canStartOrchestrator = false,
 ): Command[] {
   const boards: Command[] = [
     ...(switcher ?? [])
@@ -103,9 +100,6 @@ export function buildCommands(
       { page: "board" as const, label: "Board" },
       ...navItems,
       { page: "settings" as const, label: "Settings" },
-      ...(hasMainOrchestrator
-        ? [{ page: "dashboard" as const, label: "Dashboard" }]
-        : []),
     ].map((item) => ({
       id: `go:${item.page}`,
       label: `Go to ${item.label}`,
@@ -119,20 +113,6 @@ export function buildCommands(
     },
     { id: "sync-now", label: "Sync now", run: ctx.syncNow },
     ...splitCommands(ctx.split),
-    {
-      id: "open-orchestrator",
-      label: "Open orchestrator",
-      run: () => ctx.navigate("orchestrator"),
-    },
-    ...(canStartOrchestrator
-      ? [
-          {
-            id: "start-orchestrator",
-            label: "Start orchestrator",
-            run: ctx.startOrchestrator,
-          },
-        ]
-      : []),
   ];
   if (card == null || card.groupId != null) return [...general, ...boards];
   const commands: Command[] = [];

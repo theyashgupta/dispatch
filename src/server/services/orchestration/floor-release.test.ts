@@ -18,11 +18,9 @@ const { setBoardRepository } = await import("../../store/board-repository.js");
 const { floorExiting, floorReleaseTools, releaseFinished } =
   await import("./floor-release.js");
 
-const { ConflictError } = await import("../domain/errors.js");
 const { releaseForMemory, waitForMemory } = await import("./memory-wait.js");
 const { withMemoryFakes } =
   await import("../../test-support/memory-fixtures.js");
-const { resumeLoop, sessionTools } = await import("./orchestrator-sessions.js");
 
 const BOARD = DEFAULT_BOARD_KEY;
 const LOW_812 = "free memory 812 MB is below the 1024 MB floor";
@@ -37,7 +35,6 @@ interface CardSpec {
   state?: SupervisorState;
   reason?: SupervisorStateReason;
   engine?: { active: boolean; closed: boolean };
-  shipState?: "running" | "stopped" | "done";
 }
 
 interface Fixture {
@@ -62,7 +59,6 @@ function makeCard(spec: CardSpec): Card {
     activeSessionId: session.id,
     sessions: [session],
     loopProgress: spec.engine ? { engine: spec.engine } : undefined,
-    shipFlow: spec.shipState ? { state: spec.shipState } : undefined,
   } as unknown as Card;
 }
 
@@ -118,7 +114,6 @@ function releaseEvents(fixture: Fixture, result: string) {
 }
 
 const saved = { ...floorReleaseTools };
-const savedSessionTools = { ...sessionTools };
 
 beforeEach(() => {
   Object.assign(floorReleaseTools, saved);
@@ -126,7 +121,6 @@ beforeEach(() => {
 
 afterEach(() => {
   Object.assign(floorReleaseTools, saved);
-  Object.assign(sessionTools, savedSessionTools);
   setBoardRepository(store);
 });
 
@@ -177,16 +171,6 @@ void test("releaseFinished exits every finished idle session and leaves the runn
     (e) => e.kind === "supervisor_state" && e.data.to === "released",
   );
   assert.equal(stateRows.length, 2);
-});
-
-void test("releaseFinished keeps a finished card whose ship flow is running", async () => {
-  const fixture = install([
-    { id: "b-ship", column: "agent_done", shipState: "running" },
-  ]);
-
-  assert.equal(await releaseFinished(BOARD), 0);
-  assert.equal(stateOf(fixture, "b-ship"), "idle");
-  assert.equal(fixture.literals.length + fixture.keys.length, 0);
 });
 
 void test("releaseFinished keeps a finished card whose pane is busy", async () => {
@@ -301,7 +285,6 @@ void test("the floor path never releases a running session", async () => {
       column: "agent_done",
       engine: { active: true, closed: false },
     },
-    { id: "h-ship", column: "done", shipState: "running" },
   ]);
 
   await withMemoryFakes([812], async ({ slept }) => {
@@ -311,7 +294,7 @@ void test("the floor path never releases a running session", async () => {
   });
 
   assert.equal(fixture.literals.length + fixture.keys.length, 0);
-  for (const id of ["h-running", "h-agent-done", "h-ship"]) {
+  for (const id of ["h-running", "h-agent-done"]) {
     assert.equal(stateOf(fixture, id), "idle");
   }
 });
@@ -326,38 +309,6 @@ void test("memory still low 30 seconds after a release answers the low check", a
   });
 
   assert.equal(stateOf(fixture, "i-done"), "released");
-});
-
-void test("resume_loop still answers memory-pressure when no finished session exists", async () => {
-  const fixture = install([
-    {
-      id: "j-stopped",
-      column: "in_progress",
-      state: "needs_input",
-      reason: "stop_session",
-    },
-  ]);
-  const sends: string[] = [];
-  sessionTools.send = (_card, _session, text) => {
-    sends.push(text);
-    return Promise.resolve("confirmed");
-  };
-  const caller = { boardKey: BOARD, orchestratorId: "orc-floor" };
-
-  await withMemoryFakes([812], async ({ slept }) => {
-    await assert.rejects(
-      resumeLoop(caller, fixture.cards[0]),
-      (err) =>
-        err instanceof ConflictError &&
-        err.code === "memory-pressure" &&
-        err.details?.reason === LOW_812,
-    );
-    assert.deepEqual(slept, []);
-  });
-
-  assert.deepEqual(sends, []);
-  assert.equal(fixture.literals.length + fixture.keys.length, 0);
-  assert.equal(stateOf(fixture, "j-stopped"), "needs_input");
 });
 
 void test("memory above the floor releases nothing", async () => {

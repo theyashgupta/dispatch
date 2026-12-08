@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attentionTitle, errorCopy, needsAttention } from "./card-attention.js";
+import { errorCopy, needsAttention } from "./card-attention.js";
 import { DEFAULT_BOARD_KEY } from "./board-key.js";
 import type { Card } from "./types.js";
 
@@ -51,46 +51,27 @@ test("errorCopy falls back to the failed step for every other variant", () => {
   );
 });
 
-test("a card with no attention condition needs none and has no title", () => {
+test("a card with no attention condition needs none", () => {
   assert.equal(needsAttention(card()), false);
-  assert.equal(attentionTitle(card()), null);
   assert.equal(needsAttention(card({ startError: null })), false);
   assert.equal(needsAttention(card({ cleanupBlocked: [] })), false);
 });
 
-test("a start error needs attention and its heading is the title", () => {
+test("a start error needs attention", () => {
   const withError = card({ startError: { step: "git", stderr: "x" } });
   assert.equal(needsAttention(withError), true);
-  assert.equal(attentionTitle(withError), "Start failed: git");
 });
 
 test("a lost session needs attention outside In Review, Parked and Done and not inside them", () => {
   const lost = card({ sessionLost: true });
   assert.equal(needsAttention(lost), true);
-  assert.equal(attentionTitle(lost), "Session lost");
   for (const column of ["in_review", "parked", "done"] as const) {
     const parked = card({ sessionLost: true, column });
     assert.equal(needsAttention(parked), false, column);
-    assert.equal(attentionTitle(parked), null, column);
   }
 });
 
 test("blocked cleanup needs attention", () => {
   const blocked = card({ cleanupBlocked: [{ repo: "api", count: 2 }] });
   assert.equal(needsAttention(blocked), true);
-  assert.equal(attentionTitle(blocked), "Uncommitted work: cleanup blocked");
-});
-
-test("the first matching condition wins the title: start error, then lost session, then cleanup", () => {
-  const all = card({
-    startError: { step: "git", stderr: "" },
-    sessionLost: true,
-    cleanupBlocked: [{ repo: "api", count: 1 }],
-  });
-  assert.equal(attentionTitle(all), "Start failed: git");
-  const lostAndBlocked = card({
-    sessionLost: true,
-    cleanupBlocked: [{ repo: "api", count: 1 }],
-  });
-  assert.equal(attentionTitle(lostAndBlocked), "Session lost");
 });

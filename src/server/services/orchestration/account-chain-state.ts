@@ -35,7 +35,6 @@ export function emptyChainState(): ChainStateFile {
     exhausted: null,
     moves: [],
     loginExpiryNotified: {},
-    decisions: {},
   };
 }
 
@@ -111,7 +110,6 @@ export async function readChainState(): Promise<ChainStateFile> {
       ? (parsed.moves as ChainMove[]).slice(-MAX_CHAIN_MOVES)
       : [],
     loginExpiryNotified: stringRecord(parsed.loginExpiryNotified),
-    decisions: stringRecord(parsed.decisions),
   };
 }
 

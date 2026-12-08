@@ -1,8 +1,10 @@
 import type { ReactNode, Ref } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { UsageDot } from "./UsageDot";
+import { accountsAttentionText } from "@/modules/accounts/domain/accounts-attention";
 import type { UsageTone } from "@/modules/accounts/domain/usage-format";
 
 interface UsageChipProps {
@@ -12,6 +14,7 @@ interface UsageChipProps {
   compactLabel: string;
   compact: boolean;
   tone: UsageTone | "muted";
+  attention: number;
   open: boolean;
   triggerRef: Ref<HTMLButtonElement>;
   onOpenChange: (open: boolean) => void;
@@ -25,6 +28,7 @@ export function UsageChip({
   compactLabel,
   compact,
   tone,
+  attention,
   open,
   triggerRef,
   onOpenChange,
@@ -44,7 +48,7 @@ export function UsageChip({
             id="usage-chip"
             variant={compact ? "secondary" : "ghost"}
             size={compact ? "icon-md" : "sm"}
-            aria-label={`Claude account ${email}, ${summary}`}
+            aria-label={`Claude account ${email}, ${summary}${accountsAttentionText(attention)}`}
             title={`${email}: ${summary}`}
             className={cn(
               "font-medium",
@@ -62,6 +66,19 @@ export function UsageChip({
                 {compact ? compactLabel : label}
               </span>
             )}
+            {attention > 0 && compact ? (
+              <Badge
+                variant="destructive"
+                aria-hidden="true"
+                data-testid="usage-chip-attention-dot"
+                className="absolute -top-1 -right-1 size-2.5 rounded-full p-0"
+              />
+            ) : null}
+            {attention > 0 && !compact ? (
+              <Badge tone="danger" aria-hidden="true" className="ml-auto">
+                {attention}
+              </Badge>
+            ) : null}
           </Button>
         </PopoverTrigger>
       </div>

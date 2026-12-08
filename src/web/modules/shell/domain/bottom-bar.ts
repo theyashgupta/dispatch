@@ -10,7 +10,6 @@ export const BOTTOM_BAR_SLOTS: readonly BottomBarSlot[] = [
   { label: "Inbox", page: "inbox" },
   { label: "New ticket", page: null },
   { label: "Board", page: "board" },
-  { label: "Orchestrator", page: "orchestrator" },
 ];
 
 export interface BarState {

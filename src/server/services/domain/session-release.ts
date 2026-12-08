@@ -27,7 +27,6 @@ export interface ReleaseFacts {
   changed: boolean;
   paused: boolean;
   starting: boolean;
-  shipFlowState: "running" | "stopped" | "done" | undefined;
   columnSince: string | undefined;
   stateSince: string | undefined;
   now: number;
@@ -41,8 +40,7 @@ export type ReleaseDecision = { due: true } | { due: false; reason: string };
  *
  * @remarks
  * The clock starts at the later of the move to Agent done and the last state change, so a
- * revived session that goes idle again waits a full period. A stopped ship flow keeps the session,
- * because a fix instruction can still follow.
+ * revived session that goes idle again waits a full period.
  */
 export function releaseDue(f: ReleaseFacts): ReleaseDecision {
   const no = (reason: string): ReleaseDecision => ({ due: false, reason });
@@ -58,8 +56,6 @@ export function releaseDue(f: ReleaseFacts): ReleaseDecision {
   if (f.changed) return no("state changed this sample");
   if (f.paused) return no("card is paused");
   if (f.starting) return no("start in flight");
-  if (f.shipFlowState === "running" || f.shipFlowState === "stopped")
-    return no(`ship flow ${f.shipFlowState}`);
   const stamps = [f.columnSince, f.stateSince]
     .map((t) => Date.parse(t ?? ""))
     .filter(Number.isFinite);

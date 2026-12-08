@@ -81,21 +81,21 @@ void test("updatePlaybook keeps the stored when line and refuses a marker in the
 
 void test("an edited seed file without a when loads with the seed when, and its own when wins", async () => {
   await seedPlaybooks();
-  const seedWhen = (await bySlug("prd-ralph-loop"))?.when;
+  const seedWhen = (await bySlug("superpowers"))?.when;
   assert.ok(seedWhen);
-  put("prd-ralph-loop", "---\nname: PRD + Ralph Loop\n---\nMy custom body");
-  const edited = await bySlug("prd-ralph-loop");
+  put("superpowers", "---\nname: Superpowers\n---\nMy custom body");
+  const edited = await bySlug("superpowers");
   assert.equal(edited?.body, "My custom body");
   assert.equal(edited?.when, seedWhen);
   const picker = await loadPlaybooksForPicker();
   assert.equal(
-    picker.valid.find((p) => p.slug === "prd-ralph-loop")?.when,
+    picker.valid.find((p) => p.slug === "superpowers")?.when,
     seedWhen,
   );
 
   put(
-    "prd-ralph-loop",
-    "---\nname: PRD + Ralph Loop\nwhen: Mine.\n---\nMy custom body",
+    "superpowers",
+    "---\nname: Superpowers\nwhen: Mine.\n---\nMy custom body",
   );
-  assert.equal((await bySlug("prd-ralph-loop"))?.when, "Mine.");
+  assert.equal((await bySlug("superpowers"))?.when, "Mine.");
 });

@@ -92,7 +92,7 @@ function orcCard(id, title, column, minutesAgo, source, extra) {
   };
 }
 
-/** One session record with the supervisor state and the meters the dashboard reads. */
+/** One session record with the supervisor state and the meters. */
 function orcSession(id, minutesAgo, extra) {
   return {
     id,
@@ -170,56 +170,29 @@ function orcLoop(slug, units, completion, currentUnit, currentPhase, lastGate) {
 }
 
 /**
- * Write the second board, ORC, with a main orchestrator, running loops, session states, open decisions, events and costs.
+ * Write the second board, ORC, with running loops, session states, events and costs.
  *
  * @remarks The group cards have no workspace path, so the loop progress reader never replaces the stored loop model.
  */
-function seedOrchestrated(db) {
+function seedSecondBoard(db) {
   const policy = {
-    roadmapApproval: "ask",
     concurrencyCap: 3,
     loopModel: null,
-    orchestratorModel: "opus",
     handoffPercent: 50,
     handoffHardPercent: 80,
     usageLimit: "wait",
-    shipRights: "open_prs",
     budgetPerGroup: 20,
     supervisor: "off",
   };
-  const orchestrators = [
-    {
-      id: "orch-main",
-      name: "Main",
-      role: "main",
-      scope: { groupIds: [], ticketIds: [] },
-      policyOverride: {},
-      cardId: null,
-      state: "stopped",
-      createdAt: iso(600),
-    },
-  ];
   db.prepare(
-    "INSERT OR REPLACE INTO boards (key, name, workspace_root, repositories, linear_team_keys, last_used_folder, policy, created_at, archived, orchestrators) VALUES ('ORC', 'Orchestrated', NULL, '[]', '[]', NULL, ?, ?, 0, ?)",
-  ).run(JSON.stringify(policy), iso(600), JSON.stringify(orchestrators));
+    "INSERT OR REPLACE INTO boards (key, name, workspace_root, repositories, linear_team_keys, last_used_folder, policy, created_at, archived) VALUES ('ORC', 'Operations', NULL, '[]', '[]', NULL, ?, ?, 0)",
+  ).run(JSON.stringify(policy), iso(600));
 
   const gate = (unit, phase, result, minutesAgo) => ({
     unit,
     phase,
     result,
     at: iso(minutesAgo),
-  });
-  const branch = (name, state, pr, checks) => ({
-    name,
-    title: name,
-    body: "",
-    state,
-    pr,
-    checks,
-    identity: state === "merged" ? "passed" : null,
-    admin: false,
-    tip: null,
-    checked: null,
   });
   const group = (id, title, column, minutesAgo, extra) =>
     orcCard(id, title, column, minutesAgo, "group", extra);
@@ -285,24 +258,6 @@ function seedOrchestrated(db) {
         null,
         gate(2, 4, "pass", 150),
       ),
-      shipFlow: {
-        state: "running",
-        rights: "open_prs",
-        repository: "/tmp/repo",
-        repo: null,
-        orchestratorId: "orch-main",
-        identity: { name: "Dispatch", email: "dispatch@example.invalid" },
-        branches: [
-          branch("feat/ORC-11-unit-1", "merged", 41, "passed"),
-          branch("feat/ORC-12-unit-2", "waiting_checks", 42, "pending"),
-          branch("test/docs-specs", "queued", null, null),
-        ],
-        failedStep: null,
-        reason: null,
-        decisionId: null,
-        startedAt: iso(50),
-        finishedAt: null,
-      },
       sessions: [orcSession("s23", 90, { cost: 3.5, contextPercent: 18 })],
       activeSessionId: "s23",
     }),
@@ -344,13 +299,9 @@ function seedOrchestrated(db) {
       sessions: [orcSession("s101", 21, { state: "permission_prompt" })],
       activeSessionId: "s101",
     }),
-    ticket("ORC-102", "Todo by the orchestrator", "todo", 60, {
-      createdByOrchestrator: "orch-main",
-    }),
+    ticket("ORC-102", "Second todo ticket", "todo", 60),
     ticket("ORC-103", "Plain todo ticket", "todo", 70),
-    ticket("ORC-104", "Agent done ticket", "agent_done", 45, {
-      createdByOrchestrator: "orch-main",
-    }),
+    ticket("ORC-104", "Agent done ticket", "agent_done", 45),
     ticket("ORC-105", "Parked ticket", "parked", 300),
     ticket("ORC-106", "Done ticket", "done", 500),
     ticket("ORC-121", "Billing schema tickets", "in_progress", 30, {
@@ -379,46 +330,6 @@ function seedOrchestrated(db) {
   );
   for (const c of cards) insertCard.run(c.id, JSON.stringify(c));
 
-  const decision = (id, cardId, question, minutesAgo, recommended, labelA) => ({
-    id,
-    boardKey: "ORC",
-    cardId,
-    orchestratorId: "orch-main",
-    kind: "ruling",
-    question,
-    options: [
-      { id: "a", label: labelA },
-      { id: "b", label: "Option B" },
-    ],
-    recommendedOptionId: recommended,
-    state: "open",
-    answer: null,
-    createdAt: iso(minutesAgo),
-    answeredAt: null,
-  });
-  const decisions = [
-    decision(
-      "dec-orc-1",
-      "GROUP-22",
-      "Retry the Phase 5 gate now, or send GROUP-22 a fix instruction first?",
-      12,
-      "a",
-      "Retry the Phase 5 gate now, then send GROUP-22 the fix after",
-    ),
-    decision(
-      "dec-orc-2",
-      "GROUP-21",
-      "Backfill in one pass, or in batches of 10 000 rows?",
-      30,
-      null,
-      "Option A",
-    ),
-  ];
-  const insertDecision = db.prepare(
-    "INSERT OR REPLACE INTO decision_items (id, board_key, state, data) VALUES (?, 'ORC', 'open', ?)",
-  );
-  for (const d of decisions) insertDecision.run(d.id, JSON.stringify(d));
-
   const events = [
     [
       "GROUP-23",
@@ -443,20 +354,6 @@ function seedOrchestrated(db) {
       },
       21,
     ],
-    [
-      "GROUP-22",
-      null,
-      "tool_call",
-      {
-        orchestratorId: "orch-main",
-        tool: "create_decision_item",
-        args: {},
-        status: 201,
-        result: "created",
-      },
-      12,
-    ],
-    ["GROUP-22", null, "decision_raised", { decisionId: "dec-orc-1" }, 12],
   ];
   const insertEvent = db.prepare(
     "INSERT INTO orchestration_events (board_key, card_id, session_id, kind, data, ts) VALUES ('ORC', ?, ?, ?, ?, ?)",
@@ -933,7 +830,7 @@ function seedLocalRows() {
   for (const i of items)
     insertItem.run(i.id, i.source, i.state, JSON.stringify(i));
   writeMeta(db, { groupTicketCounter: 1 });
-  seedOrchestrated(db);
+  seedSecondBoard(db);
   db.close();
 }
 

@@ -1,5 +1,5 @@
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
-import type { BoardKey, Card } from "../../../shared/types.js";
+import type { Card } from "../../../shared/types.js";
 import {
   redactCard,
   boardRepository as store,
@@ -12,11 +12,6 @@ function unwrap(result: ReturnType<typeof checkBlockers>): string[] {
     throw new ValidationError(result.code, { reason: result.reason });
   }
   return result.ids;
-}
-
-/** Check blockers for a card that does not exist yet and return them without duplicates. */
-export function assertBlockers(boardKey: BoardKey, ids: string[]): string[] {
-  return unwrap(checkBlockers(boardKey, ids, (id) => store.getCard(id)));
 }
 
 /**

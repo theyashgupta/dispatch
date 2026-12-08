@@ -110,16 +110,12 @@ void test("an unknown blocker is refused and named", () => {
   });
 });
 
-void test("a grouped member and a hidden card cannot block", () => {
+void test("a grouped member cannot block", () => {
   const member = card(2, { groupId: "id-g" });
-  const hidden = card(3, { source: "orchestrator" });
-  const get = lookup(member, hidden);
-  for (const id of ["id-2", "id-3"]) {
-    const result = checkBlockers(LOCAL, [id], get, card(1));
-    assert.equal(result.ok, false);
-    assert.equal(!result.ok && result.code, "invalid-blocker");
-    assert.equal(!result.ok && result.reason.includes(id), true);
-  }
+  const result = checkBlockers(LOCAL, ["id-2"], lookup(member), card(1));
+  assert.equal(result.ok, false);
+  assert.equal(!result.ok && result.code, "invalid-blocker");
+  assert.equal(!result.ok && result.reason.includes("id-2"), true);
 });
 
 void test("a group card can block", () => {
@@ -130,13 +126,9 @@ void test("a group card can block", () => {
   });
 });
 
-void test("a group card, a group member and a hidden card cannot be blocked", () => {
+void test("a group card and a group member cannot be blocked", () => {
   const get = lookup(card(2));
-  const cases = [
-    card(1, { source: "group" }),
-    card(1, { groupId: "id-g" }),
-    card(1, { source: "orchestrator" }),
-  ];
+  const cases = [card(1, { source: "group" }), card(1, { groupId: "id-g" })];
   for (const blocked of cases) {
     const result = checkBlockers(LOCAL, ["id-2"], get, blocked);
     assert.equal(result.ok, false);
@@ -171,14 +163,13 @@ void test("isReadyBlocked refuses every other column", () => {
   }
 });
 
-void test("isReadyBlocked refuses paused, group, member and hidden cards", () => {
+void test("isReadyBlocked refuses paused, group and member cards", () => {
   const base = { blockedBy: ["id-1"], column: "todo" as const };
   const paused = { by: "user", at: "", sessionId: "s", pids: [] };
   for (const extra of [
     { paused },
     { source: "group" as const },
     { groupId: "g-1" },
-    { source: "orchestrator" as const },
   ] as Partial<Card>[]) {
     assert.equal(
       isReadyBlocked(card(9, { ...base, ...extra }), isDone),

@@ -509,7 +509,6 @@ void test("a managed default replaces the home login in launch, pointer, order a
   const launch = await accounts.resolveLaunchAccount(DEFAULT_CLAUDE_ACCOUNT_ID);
   assert.equal(launch.id, ID_B);
   assert.equal(launch.configDir, accounts.accountDir(ID_B));
-  assert.equal(await accounts.isLaunchableAccount("default"), true);
 
   assert.equal(accounts.getActiveAccountId(), ID_B);
   await accounts.setActiveAccount(DEFAULT_CLAUDE_ACCOUNT_ID);

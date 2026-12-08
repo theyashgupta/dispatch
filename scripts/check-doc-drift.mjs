@@ -211,18 +211,11 @@ const LOOP_FORMAT_FILES = [
   /^src\/server\/services\/orchestration\/loop-progress-model\.test\.ts$/,
   /^src\/server\/test-support\/loop-fixtures\.ts$/,
   /^src\/server\/services\/orchestration\/g19-manual-run-fixture\.test\.ts$/,
-  /^src\/shared\/(attention-queue|loop-view|track-nodes)\.test\.ts$/,
-  /^src\/web\/modules\/dashboard\/domain\/(attention-rows|header-strip|progress-rows|ticket-tiles|time-left)\.test\.ts$/,
-  /^src\/web\/modules\/orchestrator\/domain\/centre-graph\.test\.ts$/,
-  /^src\/web\/modules\/orchestrator\/components\/branch-tile\.test\.ts$/,
-  /^src\/web\/components\/group-progress-bar\.test\.ts$/,
+  /^src\/shared\/(attention-queue|loop-view)\.test\.ts$/,
   /^src\/server\/services\/domain\/prd-progress(\.test)?\.ts$/,
   /^src\/server\/services\/orchestration\/supervisor-handoff(\.test)?\.ts$/,
   /^src\/server\/services\/orchestration\/supervisor-record\.test\.ts$/,
-  /^src\/server\/services\/orchestration\/orchestrator-sessions\.test\.ts$/,
-  /^src\/server\/routes\/orchestrator-sessions-route\.test\.ts$/,
   /^src\/server\/routes\/loop-engine-close-route\.test\.ts$/,
-  /^src\/server\/routes\/orchestrator-card-progress-route\.test\.ts$/,
   /^src\/server\/services\/domain\/loop-completion(\.test)?\.ts$/,
   /^src\/server\/services\/orchestration\/hook-events\.test\.ts$/,
 ];
@@ -232,34 +225,21 @@ const LOOP_FORMAT_PATTERNS = new Set([
   "Phase <number>",
 ]);
 const ROADMAP_TOOL_FILES = [
-  /^src\/server\/routes\/orchestrator\.route\.ts$/,
-  /^src\/server\/routes\/orchestrator-sessions-route\.test\.ts$/,
-  /^src\/server\/routes\/orchestrator-route-auth\.test\.ts$/,
-  /^src\/server\/routes\/orchestrator-route-table\.test\.ts$/,
-  /^src\/server\/services\/orchestration\/orchestrator-sessions\.test\.ts$/,
-  /^src\/server\/services\/orchestration\/orchestrator-sessions\.ts$/,
-  /^src\/server\/bootstrap\/mcp-tools\.ts$/,
-  /^src\/server\/bootstrap\/mcp-tools\.test\.ts$/,
   /^src\/server\/test-support\/fake-claude-tui\.test\.ts$/,
-  /^src\/server\/services\/orchestration\/decision-items\.ts$/,
-  /^src\/server\/routes\/decisions-route\.test\.ts$/,
   /^src\/shared\/session-states(\.test)?\.ts$/,
   /^src\/server\/services\/infra\/playbooks\.ts$/,
-  /^src\/web\/modules\/orchestrator\/components\/(OverrideFields|PolicyForm)\.tsx$/,
-  /^src\/web\/modules\/orchestrator\/domain\/(ownership|policy-form)(\.test)?\.ts$/,
   /^src\/server\/bootstrap\/config\.ts$/,
   /^src\/server\/services\/domain\/cross-session-inbound(\.test)?\.ts$/,
   /^src\/server\/services\/orchestration\/(build-launch|start-session-reattach|steps)\.test\.ts$/,
   /^src\/web\/modules\/settings\/components\/CrossSessionInboundSection\.tsx$/,
   /^src\/server\/services\/infra\/playbooks-seed\.test\.ts$/,
-  /^src\/server\/services\/infra\/rulebook\.test\.ts$/,
   /^src\/web\/modules\/card-actions\/domain\/playbook-picker(\.test)?\.ts$/,
 ];
 
 /**
  * Class 2 — scan every src/**\/*.{ts,tsx} line for planning-process vocabulary.
  * @remarks Files in `LOOP_FORMAT_FILES` parse roadmap loop files, so `.planning/`, ROADMAP and phase lines are their input format and skip those patterns only.
- * Files in `ROADMAP_TOOL_FILES` serve the orchestrator's roadmap approval tool or match the "Roadmap Loop" playbook name, so they skip ROADMAP only.
+ * Files in `ROADMAP_TOOL_FILES` name roadmaps on purpose, for example the "Roadmap Loop" playbook name, so they skip ROADMAP only.
  * @returns Violation report lines.
  */
 function checkPlanningVocabulary() {

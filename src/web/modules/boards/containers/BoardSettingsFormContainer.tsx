@@ -34,6 +34,7 @@ import {
   initRepositoryErrorText,
   useInitRepositoryMutation,
 } from "@/queries/board-repository-queries";
+import { PolicyContainer } from "./PolicyContainer";
 import { useRepositoryBrowser } from "./use-repository-browser";
 
 interface BoardSettingsFormContainerProps {
@@ -181,6 +182,7 @@ export function BoardSettingsFormContainer({
           />
         )}
         <BoardFolderSection folder={board.workspaceRoot} />
+        <PolicyContainer board={board} />
       </FieldSet>
       <FolderBrowserDialog
         {...repositoryBrowser.browser}

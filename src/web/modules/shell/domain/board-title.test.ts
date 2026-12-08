@@ -17,14 +17,12 @@ test("a global page keeps its title when a board name is given", () => {
   assert.equal(boardPageTitle("vault", "Vault", "Acme"), "Vault");
 });
 
-test("BOARD_PAGES holds exactly the ten board pages", () => {
+test("BOARD_PAGES holds exactly the seven board pages", () => {
   assert.deepEqual([...BOARD_PAGES].sort(), [
     "archive",
     "board",
-    "dashboard",
     "flow",
     "inbox",
-    "orchestrator",
     "tickets",
     "today",
     "workspaces",

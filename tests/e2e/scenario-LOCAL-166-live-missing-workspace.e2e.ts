@@ -35,14 +35,11 @@ const launches = (): number =>
 
 /** Answer the board policy body with the supervisor on or off. */
 const policy = (supervisor: "on" | "off") => ({
-  roadmapApproval: "all",
   concurrencyCap: 2,
   loopModel: "claude-sonnet-5-5:high",
-  orchestratorModel: "claude-sonnet-5-5",
   handoffPercent: 50,
   handoffHardPercent: 80,
   usageLimit: "stop",
-  shipRights: "merge",
   budgetPerGroup: null,
   supervisor,
   groupPlaybook: null,

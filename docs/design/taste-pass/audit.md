@@ -1,16 +1,18 @@
 # LOCAL-243 taste pass: audit
 
+LOCAL-256 (2026-12-07) removed the board orchestrator, the command centre and the dashboard. Their findings and captures are deleted from this audit. Totals and counts below still include them.
+
 Phase 1 of the app-wide UI taste pass for the Dispatch web app. Method: unslop by Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), CC BY 4.0, with the LOCAL-243 rules on top: density verdicts, and a remove, merge or move list where a surface is dense. No app code changed in this phase.
 
 Token names in this file are written without their two leading hyphens (`space-lg` is the `space-lg` custom property), because the prose rule bans the double hyphen.
 
 ## How the evidence was made
 
-- Sandbox: `docs/design/taste-pass/harness/sandbox.mjs` boots the built server of this branch on its own data folder, its own HOME, its own tmux server (`-L dsp-<hash>`) and a stub `claude`, on a port above 48900. It seeds the LOCAL board (cards in every column, a group with three members, a draft PR, a PR with failing checks, a needs input card, three lost sessions, a review card, a start error, a blocked card, Linear and local tickets, inbox items) and the ORC board of the visual tests (an orchestrator, groups with loop progress, open decisions). Two cards have a real tmux session, so the panel shows a live terminal.
+- Sandbox: `docs/design/taste-pass/harness/sandbox.mjs` boots the built server of this branch on its own data folder, its own HOME, its own tmux server (`-L dsp-<hash>`) and a stub `claude`, on a port above 48900. It seeds the LOCAL board (cards in every column, a group with three members, a draft PR, a PR with failing checks, a needs input card, three lost sessions, a review card, a start error, a blocked card, Linear and local tickets, inbox items) and the ORC board of the visual tests (groups with loop progress). Two cards have a real tmux session, so the panel shows a live terminal.
 - Captures: `docs/design/taste-pass/harness/capture.mjs` takes 47 shots (19 page routes, 9 board routes, 1 hover state, 18 panel states) in dark and light at 1440 and 390 px, 188 files in `captures/before/`, named `<shot>.<theme>-<width>.png`. All are real screenshots of the running app.
 - Sandbox artifacts that are not findings: "Linear sync stale", "Usage unavailable, sign in to see it", "Could not check: not authenticated" on PRs, and empty Meetings and Calendar data. They come from the sandbox having no credentials.
 - Timing: the board card (B) audit started before the light captures finished and section D and E notes name three light 390 shots as missing. All 188 shots exist now; light theme notes in B come from code plus the light check below.
-- Not captured, judged from code: setup and first run, the VS Code and Cursor buttons, Pause and paused Resume, Cleaning up, the stale account row, the Orchestrator field, a terminal error, the paused, frozen and live failure notes.
+- Not captured, judged from code: setup and first run, the VS Code and Cursor buttons, Pause and paused Resume, Cleaning up, the stale account row, a terminal error, the paused, frozen and live failure notes.
 
 ## Verdicts
 
@@ -25,7 +27,6 @@ Token names in this file are written without their two leading hyphens (`space-l
 | A7 | PrList | good |
 | A8 | ReviewPrBlock | dense |
 | A9 | BlockedByField | dense |
-| A10 | OrchestratorField | good (code only) |
 | A11 | LinearSection | dense |
 | A12 | CardTimeline | dense |
 | A13 | SessionLostSection and ResumeTargetLine | dense |
@@ -67,8 +68,6 @@ Token names in this file are written without their two leading hyphens (`space-l
 | E9 | Settings | dense |
 | E10 | Board settings | dense |
 | E11 | Boards page | good |
-| E12 | Dashboard | too dense |
-| E13 | Orchestrator command centre | too dense |
 | E14 | Setup and first run | good (code only) |
 
 Ten surfaces are too dense: the panel header, the panel at 390 px, the ticket card, the start error card, Today, Inbox, Tickets, Accounts and usage, the dashboard and the command centre. The second audit in phase 4 must find none of them too dense.
@@ -98,7 +97,7 @@ The contract and the orchestration UI spec fix these values. Every change to the
 
 ## Grill of this audit
 
-- Every surface named in the ticket has a verdict (56 rows above). Setup and the Orchestrator field are judged from code only, said in their rows.
+- Every surface named in the ticket has a verdict (56 rows above). Setup is judged from code only, said in its row.
 - Every remove, merge or move item names the decision it fails to serve, or why it belongs behind a click. No item removes a feature: each removed mark is either a repeat of a fact shown elsewhere on the same screen, or moves to the panel, a hover, a menu or a tooltip.
 - Light check by the session model: the light 1440 board and the light 390 panel show the same signs as dark, plus the black terminal slab inside a light frame (A4).
 - The button inconsistencies are complete for the call sites: section C2 is a census of all 289 `Button` call sites (variant, size, icon size, label, working state, className patches), and every surface section has its own button table.
@@ -350,22 +349,6 @@ Verdict: dense. An empty field takes three rows (label, "No blockers", Add block
 |-|-|-|-|-|-|-|
 | Add blocker | sm | outline | Plus (size-3) | "Add blocker" | own row under the list | a full row for an add control |
 | Remove blocker | icon-md (28px) | ghost | X (size-3.5) | aria "Remove blocker APP-131" | row end | foreground colour, other row icons muted |
-
-### OrchestratorField
-
-Files: `src/web/modules/detail/components/OrchestratorField.tsx`, `src/web/modules/detail/containers/OrchestratorFieldContainer.tsx`
-Captures: none show the field (it renders only for an assignable card on a board with orchestrator records, `OrchestratorFieldContainer.tsx:34`)
-
-Verdict: good. One label and one select, same heading style as the other fields.
-
-#### Signs
-- Label then control on two rows: `OrchestratorField.tsx:26-35`. Could share one row like the BlockedByField merge, for rhythm.
-- Placeholder "No orchestrator" (`:37`) is plain and short. Keep.
-
-#### Buttons
-| Button | Size | Variant | Icon (size) | Label | Position | Inconsistency |
-|-|-|-|-|-|-|-|
-| Assign to orchestrator (select) | SelectTrigger sm | surface | chevron from the primitive | current owner or "No orchestrator" | under the label | none found in code |
 
 ### LinearSection (comments)
 
@@ -885,7 +868,7 @@ Sizes (button.tsx:27-37), with call sites:
 ### Button census
 
 Files: every call site, see method above
-Captures: `route-tickets.dark-1440.png`, `route-inbox.dark-1440.png`, `panel-APP-118.dark-1440.png`, `panel-APP-115.dark-1440.png`, `panel-APP-140.dark-390.png`, `route-board-orc-orchestrator.dark-1440.png`, `route-flow.dark-1440.png`
+Captures: `route-tickets.dark-1440.png`, `route-inbox.dark-1440.png`, `panel-APP-118.dark-1440.png`, `panel-APP-115.dark-1440.png`, `panel-APP-140.dark-390.png`, `route-flow.dark-1440.png`
 
 Verdict: dense. The same action changes variant, size, icon size and label between screens, and 76 of 289 sites patch the primitive by className.
 
@@ -958,7 +941,6 @@ Icon sizes inside buttons, by button size (lucide icons in the children; the uns
 - No primary where a decision exists: Approve, Request changes, Comment and Squash merge are all secondary (`modules/pull-requests/components/PrReviewActions.tsx:44-68`).
 - Order flips: dialogs put Cancel left and primary right (`components/ConfirmDialog.tsx:83-86`, `modules/card-actions/components/SyncToLinearDialog.tsx:139-148`), the PR composer puts Send before Cancel (`modules/pull-requests/components/PrReviewActions.tsx:88-95`).
 - The primary sits last at the bottom of the panel, below Activity (`panel-APP-115`, `panel-APP-104`: Resume at y 860), far from the header where the other actions are.
-- Orchestrator Start (`modules/orchestrator/components/CentreControls.tsx:38-56`) stacks the button over its reason text inside the fixed page header, so Start touches the top edge (`route-board-orc-orchestrator`).
 
 (f) Icon-only buttons
 - 47 icon-size buttons, all with `aria-label` (good). Only 11 also set a native `title`: `modules/detail/components/PanelHeader.tsx:148,160,172`, `modules/shell/components/SidebarFooterActions.tsx:53,76`, `modules/board/components/SearchField.tsx:241`, `modules/accounts/components/AccountPopover.tsx:79`, `modules/workspaces/components/WorktreeRow.tsx:112,124`, `modules/workspaces/components/WorkspaceFolders.tsx:51`, `modules/accounts/components/UsageChip.tsx:42`. The other 36 show no name to a mouse user, for example `modules/playbooks/components/PlaybookRow.tsx:32,41,50`, `modules/vault/components/VaultKeyRow.tsx:57,65`, `modules/shell/components/UpdateBanner.tsx:107,133`, `modules/detail/components/PanelHeader.tsx:317`.
@@ -1001,7 +983,6 @@ Icon sizes inside buttons, by button size (lucide icons in the children; the uns
 | Inbox Allow, Dismiss, Promote (InboxRow:85) | 32 | secondary | 12 | label | row end | three equal weights, no primary |
 | Inbox row menu (InboxRow:209) | 30x32 | secondary | 12 | none | row end | off-grid 30 width |
 | New ticket (SidebarFooterActions:40) | 28 by override | outline | Plus 16 | New ticket | sidebar foot | h-7 override, font-semibold |
-| Orchestrator Start (CentreControls:26) | 32 | default | none | Start | header right | touches the top edge |
 | Today Previous, Next (TodayList:44,59) | 32 | secondary-bordered | none | Previous, Next | list foot | only screen using this variant for paging; shown for "Page 1 of 1" |
 
 ### Other controls: inputs and search
@@ -1396,14 +1377,14 @@ Verdict: good. Only the empty-state shape differs from its siblings.
 
 ## Part E: System screens (priority 4, part 2)
 
-Signs follow unslop by Damir Sokolovsky (@heydamir), CC BY 4.0. Paths are relative to `src/web/`. Captures are in `docs/design/taste-pass/captures/before/`. Light 390 captures do not exist for `route-board-local-settings`, `route-board-orc-dashboard` and `route-board-orc-orchestrator`; their other three captures were used. No capture shows the 390 sidebar sheet or the 56 px collapsed rail, so those findings come from code. The page header count and the 390 double title are also covered in `d-work-screens.md`; they are repeated here only where a system page adds a new case.
+Signs follow unslop by Damir Sokolovsky (@heydamir), CC BY 4.0. Paths are relative to `src/web/`. Captures are in `docs/design/taste-pass/captures/before/`. Light 390 captures do not exist for `route-board-local-settings`; its other three captures were used. No capture shows the 390 sidebar sheet or the 56 px collapsed rail, so those findings come from code. The page header count and the 390 double title are also covered in `d-work-screens.md`; they are repeated here only where a system page adds a new case.
 
 Where the design contract or `docs/standards/orchestration-ui-spec.md` requires a look (the tracked wordmark, uppercase dashboard and band labels, the dot grid, the glow on the current node, the red and amber tints), the fix is written as an OPTION, because it needs a contract or spec change first.
 
 ### Sidebar (nav sections, wordmark, counts, boards list, status lines, New ticket, collapse, Settings)
 
 Files: `modules/shell/components/AppSidebar.tsx`, `modules/shell/components/NavRow.tsx`, `modules/shell/components/NavIcon.tsx`, `modules/shell/components/SidebarBoards.tsx`, `modules/shell/components/SidebarBoardRow.tsx`, `modules/shell/components/SidebarOrchestratorRow.tsx`, `modules/shell/components/SidebarDashboards.tsx`, `modules/shell/components/SidebarFooterActions.tsx`, `modules/shell/components/SyncStatus.tsx`, `modules/accounts/components/UsageChip.tsx`, `components/Wordmark.tsx`, `components/ui/sidebar.tsx`, `shared/nav-items.ts`
-Captures: the sidebar of every `route-*.dark-1440.png` and `route-*.light-1440.png`, in particular `route-accounts`, `route-board-orc-orchestrator`, `route-dashboard.light-1440.png`, `route-settings`, `route-flow`
+Captures: the sidebar of every `route-*.dark-1440.png` and `route-*.light-1440.png`, in particular `route-accounts`, `route-settings`, `route-flow`
 
 Verdict: dense. Every row earns its place, but the chrome around the rows (tracked caps, brand colours, two active rows, a five-part footer) is louder than the content and pushes the board rows below the fold.
 
@@ -1415,21 +1396,17 @@ Verdict: dense. Every row earns its place, but the chrome around the rows (track
 - Two active rows on one screen: on Flow, Vault, Archive, Settings and every non-board page the page row and the board row "Local" both carry the accent tint (`route-flow.light-1440.png`, `route-settings.dark-1440.png`). `SidebarBoardRow.tsx:31` sets `isActive={item.selected}` with the same fill as `NavRow.tsx:8`. Mark the selected board with text weight or a check, keep the tint for the current page.
 - Board rows have no icon slot: `SidebarBoardRow.tsx:36` starts the label at the row edge, so "Orchestrated" and "Local" start 24 px left of "Today" and "Vault" (x 16 against x 40 in every 1440 capture). Give board rows the same 16 px icon column, or indent the label.
 - Active fill written as a colour formula: `NavRow.tsx:8` repeats `color-mix(in_srgb,var(accent)_16%,var(surface-column))` twice in a class string. Use the `accent-soft` token the contract defines for this.
-- Footer pushes the Boards list out of view: sync line (32 px) + usage chip (28 px) + New ticket (28 px) + collapse row (28 px) + Settings (32 px) + gaps is about 180 px (`SidebarFooterActions.tsx:37-87`). At 1440 by 900 the "Add orchestrator" sub row under Local is clipped in every dark capture and shows only in `route-dashboard.light-1440.png`, where the usage chip is absent.
+- Footer pushes the Boards list out of view: sync line (32 px) + usage chip (28 px) + New ticket (28 px) + collapse row (28 px) + Settings (32 px) + gaps is about 180 px (`SidebarFooterActions.tsx:37-87`). At 1440 by 900 the rows under Local are clipped in every dark capture.
 - Collapse control on its own row: `SidebarFooterActions.tsx:51-64` spends a full 28 px row on one right-aligned icon (`route-accounts.dark-1440.png` y 842). Move it into the sidebar header beside the wordmark.
 - Two status lines in two looks: the sync line is plain text with a dot (`SyncStatus.tsx:37`), the usage line is an outlined button with a dot (`UsageChip.tsx:42-53`). They read as one kind of fact. Render both as the same muted row; keep the usage row a button only through its hover.
 - Status text in a different size than nav rows: `SyncStatus.tsx:37` uses `text-sm font-medium`, nav rows use `text-base` (`NavRow.tsx:8`). One size for the column.
 - New ticket built from overrides: `SidebarFooterActions.tsx:45` overrides `bg`, `shadow`, `font-semibold`, `h-7` and both dark variants of the outline Button. CLAUDE.md rule 12 asks for a `cva` variant (the `surface` variant in `components/ui/button.tsx` already exists).
-- Same count twice: on the ORC board the row "Orchestrated 9" and the sub row "Orchestrator 9" show the same accent badge (`SidebarBoardRow.tsx:40`, `SidebarOrchestratorRow.tsx:74`, `route-board-orc-orchestrator.dark-1440.png`). Show the count on one of them.
 - Three count styles in one column: accent badge (Inbox 2, board rows), neutral badge (Tickets 15, `NavRow.tsx:73` with `neutral`), and plain muted text for running loops (`SidebarBoardRow.tsx:45`). Pick one quiet style; keep the accent only for "needs you".
-- Dashboards section repeats the board list: `SidebarDashboards.tsx:42-48` renders the same `SidebarBoardRow` names and attention badges a second time below Boards. Move the dashboard link into the board row (a sub row like Orchestrator) or into the command palette only.
 - Sub row geometry from shadcn defaults: `sidebar.tsx:644` (`mx-3.5`, `px-2.5`, `translate-x-px`). Off the 4 px rhythm; align the sub row to the icon column.
 
 #### Remove, merge or move (only for dense and too dense)
 - Merge: the sync line and the usage chip into one status block with one look. Two styles for two facts of the same kind decide nothing extra.
 - Move: the collapse button into the sidebar header. A full footer row for one icon costs a board row.
-- Remove: the Dashboards group in the expanded sidebar. It repeats the board names and counts; reach the dashboard from the board's sub row or the palette.
-- Remove: the attention badge on the board row when the Orchestrator sub row shows the same number.
 - Remove: brand colour on the source icons. The label already names the source, so colour decides nothing.
 
 #### Buttons (only if the surface has buttons)
@@ -1437,7 +1414,6 @@ Verdict: dense. Every row earns its place, but the chrome around the rows (track
 | - | - | - | - | - | - | - |
 | Nav row | sidebar `default` (h-8) | SidebarMenuButton | lucide or brand mark (16) | page name | content | brand marks coloured, others muted |
 | Board row | h-8 | SidebarMenuButton | none | board name | Boards group | no icon slot, labels misalign |
-| Orchestrator sub row | sub button md | SidebarMenuSubButton | state glyph (16) | "Orchestrator" / "Add orchestrator" | under selected board | indented by shadcn defaults |
 | Create board | h-8 | SidebarMenuButton | Plus (16) | "Create board" | end of Boards | none |
 | Boards group trigger | h-auto | SidebarGroupLabel button | ChevronDown | "BOARDS" | group head | uppercase tracked |
 | Usage chip | sm, `h-7` override | outline + overrides | dot | usage text | footer | outlined, sync line is not |
@@ -1458,7 +1434,6 @@ Verdict: dense. The header row is calm at 1440, but the system pages add counts 
 - Zero counts on system pages: "Vault 0" (`VaultContainer.tsx:112`), "Archive · Local 0" (`ArchiveContainer.tsx:91`). The empty state below already says it. Hide a 0.
 - Header count repeats the list length one line below: Playbooks 8 (`playbooks/containers/PlaybooksContainer.tsx:107`), Workspaces 7 plus the Worktrees section badge 7 (`workspaces/components/WorkspaceSection.tsx:29`).
 - Chrome stack at 390: TopBar 44 + PageHeader 44 + BottomBar 64 (`BottomBar.tsx:35`) leave about 690 px of 844 for content. Removing the duplicate title gives back 44 px.
-- Bottom bar Orchestrator badge on a board with no orchestrator: `route-orchestrator.dark-390.png` shows "1" on the Orchestrator tab for Local, while the page says "This board has no orchestrator". `BottomBar.tsx:41` badges any `needsYouCount > 0`. Use the orchestrator needs-you count only.
 
 #### Remove, merge or move (only for dense and too dense)
 - Remove: the PageHeader title row at 390 (or the TopBar title). Same text twice.
@@ -1709,94 +1684,6 @@ Verdict: good. A small table that matches the spec; the badges repeat their colu
 | New board | sm | default (accent) | none | "New board" | page header right | none |
 | Board actions | icon-xs | ghost | Ellipsis (12) | icon only | row right | none |
 | Archived boards | full row | Collapsible trigger | ChevronRight | "Archived boards (0)" | below table | shows at 0 |
-
-### Dashboard (route-dashboard, route-board-local-dashboard, route-board-orc-dashboard)
-
-Files: `modules/dashboard/views/DashboardView.tsx`, `modules/dashboard/components/DashboardSection.tsx`, `modules/dashboard/components/HeaderStrip.tsx`, `modules/dashboard/components/ProgressRowView.tsx`, `modules/dashboard/components/LeftStripSection.tsx`, `modules/dashboard/components/TicketTileView.tsx`, `modules/dashboard/components/AttentionQueueSection.tsx`, `components/GroupProgressBar.tsx`, `components/attention/ReplyField.tsx`, `styles/globals.css`
-Captures: `route-dashboard.dark-1440.png`, `route-dashboard.light-1440.png`, `route-dashboard.dark-390.png`, `route-dashboard.light-390.png`, `route-board-local-dashboard.dark-1440.png`, `route-board-local-dashboard.light-1440.png`, `route-board-local-dashboard.dark-390.png`, `route-board-local-dashboard.light-390.png`, `route-board-orc-dashboard.dark-1440.png`, `route-board-orc-dashboard.light-1440.png`, `route-board-orc-dashboard.dark-390.png`
-
-Verdict: too dense. Every section carries its own colour treatment (red hatch, amber tint, red wash, accent ring, glow, dashed outline, dot grid), so the one thing that needs the user does not stand out, and two sections list the same tickets.
-
-#### Signs
-- Dot grid behind the page: `DashboardView.tsx:12` (`dot-grid`, `globals.css:155`). OPTION: plain `bg`; the spec entry of 2026-10-13 (LOCAL-106) requires it.
-- Three names for one page: page header "Dashboard · Orchestrated", eyebrow "ORCHESTRATED" (`HeaderStrip.tsx:51-53`), title "Project map" at 26 px (`HeaderStrip.tsx:56`). Drop the eyebrow; it repeats the header suffix.
-- Uppercase tracked section labels: PROGRESS PER GROUP, LEFT ON THIS BOARD, TICKETS BY COLUMN, NEXT STEP, NEEDS YOUR CALL, COST AND USAGE (`DashboardSection.tsx:46`, `tracking-wider`, a raw utility, not `tracking-label`). OPTION: sentence case; the contract record of 2026-10-13 requires uppercase.
-- Red wash behind a section: `DashboardSection.tsx:39-40` paints "Needs your call" with `danger-soft` through a `linear-gradient` trick (`route-dashboard.dark-390.png`, a brown-red block 290 px tall). OPTION: a hairline and the count in `destructive-text`; the spec asks for "a red tint".
-- Red hatch on stuck tiles and amber tint on needs-input tiles: `TicketTileView.tsx:14-21` (`segment-hatch-danger`, `warn-soft`). Three of the first four tiles are striped red (`route-dashboard.dark-1440.png`). OPTION: the glyph and the state pill already carry the state; a hairline in the state colour is enough.
-- Glow and breathing on the current node: `GroupProgressBar.tsx:31` (`shadow-glow-current`, `node-breathe` loop). OPTION: a static accent ring; the spec asks for "Accent ring with a glow".
-- "You are here" pill above every current node: `GroupProgressBar.tsx:108` (accent badge), plus "Phase 4 of 9" in accent below it and a sub bar. Three accent marks for one node. Keep the ring and the phase line.
-- Same fact twice in 60 px: "0 of 3 loops running" in the status line (`HeaderStrip.tsx:62`) and again as the badge on Progress per group (`DashboardSection.tsx:53`).
-- Values styled as badges: "Context 42%", "Session 3 h 35 min", "About 2 h 10 min left" are bordered neutral badges (`ProgressRowView.tsx:34-46`). They are figures, not states. Muted text separated by spacing.
-- Left on this board repeats Tickets by column: 13 id pills with state glyphs (`LeftStripSection.tsx:37`) and, 100 px below, a tile for each of the same tickets with the same states (`route-dashboard.dark-1440.png`).
-- Count chips on every heading, also at 0: "Cost and usage 0" (`DashboardSection.tsx:53`) above "No cost yet."
-- Needs your call is below the fold at 1440: the rail puts the empty "Next step" card first (`DashboardView.tsx:30-31`, row 4) and the attention queue in row 5 at y 500. The spec purpose says the attention queue comes first. OPTION: swap rail rows 4 and 5.
-- Helper text under every reply field: "0 of 500 characters. A longer reply goes as a file." (`ReplyField.tsx:44-46`). Show it once the user types, or near the limit.
-- Wide milestone tracks with three nodes: nodes spread across 1100 px with dotted connectors, so each group row is 190 px tall for three facts (`route-board-orc-dashboard.dark-1440.png`).
-- Two dot-grid utilities: `dot-grid` (`globals.css:155`, 18% muted) here and `canvas-dots` (`globals.css:147`, 35% muted, written as `color-mix` in globals.css, outside tokens.css) on the command centre. One utility, one token.
-
-#### Remove, merge or move (only for dense and too dense)
-- Remove: the board-name eyebrow. The page header already names the board.
-- Merge: "Left on this board" into the Tickets by column header as a count ("13 open"). The pills repeat the tiles below.
-- Remove: the "0 of 3 loops running" badge on the Progress section. The status line says it.
-- Remove: heading count chips that read 0.
-- Remove: the "You are here" pill. The ring and "Phase n of m" already mark the current node.
-- Move: the reply character count behind typing. It describes a limit most replies never reach.
-- Remove: the red hatch, amber tint and red wash as fills (OPTION, spec change). The glyph and pill carry the state; three fills on one screen make nothing stand out.
-
-#### Buttons (only if the surface has buttons)
-| Button | Size | Variant | Icon (size) | Label | Position | Inconsistency |
-| - | - | - | - | - | - | - |
-| Open command centre | sm | outline | none | "Open command centre" | title row right | none |
-| "n need a call" | sm, `h-auto p-0` | link | dot (8) | "1 needs a call" | status line end | accent link next to a red dot |
-| Group / Column filter | default | SelectTrigger | ChevronDown | "All groups" / "All columns" | Tickets section | none |
-| Open board | sm | link | none | "Open board" | Tickets header right | none |
-| Send reply | sm | outline | none | "Send reply" | attention item | none |
-| Open terminal | sm, `h-auto p-0` | link | none | "Open terminal" | attention item | none |
-| Decision option | sm | outline | none | option text | attention item | none |
-
-### Orchestrator command centre (route-board-orc-orchestrator, route-orchestrator)
-
-Files: `modules/orchestrator/components/CentreToolbar.tsx`, `modules/orchestrator/components/CentreControls.tsx`, `modules/orchestrator/containers/CentreControlsContainer.tsx`, `modules/orchestrator/components/CentreCanvas.tsx`, `modules/orchestrator/components/CentreNode.tsx`, `modules/orchestrator/components/BranchBand.tsx`, `modules/orchestrator/components/BranchTile.tsx`, `modules/orchestrator/components/Eyebrow.tsx`, `modules/orchestrator/components/CentrePane.tsx`, `modules/orchestrator/components/CentreStates.tsx`, `modules/orchestrator/domain/centre-page-state.ts`, `components/attention/ReplyField.tsx`
-Captures: `route-board-orc-orchestrator.dark-1440.png`, `route-board-orc-orchestrator.light-1440.png`, `route-board-orc-orchestrator.dark-390.png`, `route-orchestrator.dark-1440.png`, `route-orchestrator.light-1440.png`, `route-orchestrator.dark-390.png`, `route-orchestrator.light-390.png`
-
-Verdict: too dense. The header breaks, the Needs you band is a tinted column of full reply forms, and the empty board shows two empty states side by side.
-
-#### Signs
-- Broken header: `CentreControls.tsx:38` stacks the Start button above its reason (`flex-col items-end`) inside the 52 px page header, so Start sits at the top edge (y 14) and "Turn on the supervisor in Policy to start an orchestrator." spills below the header line (`route-board-orc-orchestrator.dark-1440.png`). Put the reason in the Start tooltip or in a line under the header, and keep the header one row.
-- At 390 the same block takes three rows: Start alone, the reason, then Terminal and Settings (`route-board-orc-orchestrator.dark-390.png`).
-- Tinted column: `BranchBand.tsx:8` paints the Needs you band `bg-warn-soft` and `:9` the Done band `bg-ok-soft` (`route-board-orc-orchestrator.dark-1440.png`, a brown column 440 px wide). Remove the band fills; the band heading and tile badges carry the state.
-- Dot grid canvas: `CentreCanvas.tsx:29` (`canvas-dots`). OPTION: plain surface; the spec layout requires "the faint dot grid".
-- Uppercase tracked eyebrows: "ORCHESTRATOR" (`CentreNode.tsx:45`) and "NEEDS YOU · 4" (`BranchBand.tsx:33`) through `Eyebrow.tsx:11` (`tracking-wide uppercase`). OPTION: sentence case; the spec asks for "an uppercase eyebrow heading".
-- A full reply form in every Needs you tile: textarea, character count, Send reply, Open terminal, "Show 2 units" (`BranchTile.tsx:152-188`). Four tiles fill 1.5 screens; the 390 list shows one and a half tiles per screen.
-- Repeated helper per tile: "0 of 500 characters. A longer reply goes as a file." under each textarea (`ReplyField.tsx:45`). Once per page at most, or only while typing.
-- Node far from its branches: `CentreCanvas.tsx:32` sets `gap-(space-3xl)` (48 px) plus the 240 px node column, so the orchestrator card ends at x 503 and the tiles start at x 560 with long elbow edges.
-- Terminal pane open while the orchestrator is stopped: the right 420 px show "The orchestrator is not running / Start the orchestrator to open its terminal." (`route-board-orc-orchestrator.dark-1440.png`). The spec says the canvas with Start shows, and the Terminal button opens the pane.
-- Two empty states on one screen: "This board has no orchestrator." with Start on the canvas (`CentreStates.tsx:50-57`) and "No orchestrator on this board" with a three-line description in the pane (`route-orchestrator.dark-1440.png`). Keep the canvas one; close the pane.
-- Label drift: the header and empty Start read "Start" (`centre-page-state.ts:23`, `CentreStates.tsx:56`); the spec part row and `centre-model.ts:86` say "Start orchestrator".
-- Disabled accent Start reads as a tint, not a button (`route-orchestrator.light-1440.png`, pale lavender block).
-- Pane header label: "Terminal" at `text-xs` muted (`CentrePane.tsx:29`) beside a 16 px close icon in a 37 px bar. The page already has a Terminal button; the label adds nothing.
-
-#### Remove, merge or move (only for dense and too dense)
-- Move: the supervisor reason out of the header into the Start tooltip (or one line under the header). It breaks the header row.
-- Remove: the Needs you and Done band tints. The band heading and the tile badge say the same.
-- Move: the reply textarea behind a "Reply" button per tile, opening in place. Four open forms make the band four screens tall.
-- Remove: the per-tile character count line.
-- Remove: the pane empty state when no orchestrator runs (close the pane). It repeats the canvas empty state.
-- Remove: the "Terminal" label in the pane bar.
-
-#### Buttons (only if the surface has buttons)
-| Button | Size | Variant | Icon (size) | Label | Position | Inconsistency |
-| - | - | - | - | - | - | - |
-| Start | sm | default (accent) | none | "Start" | page header right | stacked above its reason; spec says "Start orchestrator" |
-| Stop | sm | outline | Square (16) | "Stop" | page header right | none seen |
-| Settings | sm | outline | none | "Settings" | page header right | none |
-| Terminal | sm | outline | none | "Terminal" | toolbar (390 inline) | none |
-| Close pane | icon | ghost | X (16) | icon only | pane bar right | none |
-| Start (empty) | default (h-9) | default (accent) | none | "Start" | canvas empty state | h-9, header Start is sm |
-| Send reply | sm | outline | none | "Send reply" | tile | one per tile |
-| Open terminal | sm, `h-auto p-0` | link | none | "Open terminal" | tile | none |
-| Resume loop | sm | outline | none | "Resume loop" | tile | none |
-| Show n units | full row | Collapsible trigger | ChevronRight | "Show 2 units" | tile bottom | none |
 
 ### Setup and first-run screens (no capture)
 

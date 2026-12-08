@@ -3,7 +3,6 @@ import path from "node:path";
 
 const FAKE_CLAUDE_SCRIPT = String.raw`import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
 
 if (process.argv[2] === "--version") {
   process.stdout.write("2.1.999 (fake)\n");
@@ -121,7 +120,6 @@ let wasCleared = false;
 let replayChain = Promise.resolve();
 let replayStopped = false;
 let replayStep = 0;
-let mcp = null;
 const saved = {};
 const waiters = [];
 
@@ -307,13 +305,8 @@ function submit() {
   triggerReplay();
 }
 
-function mcpConfigArg() {
-  const at = process.argv.indexOf("--mcp-config");
-  return at === -1 ? undefined : process.argv[at + 1];
-}
-
 function triggerReplay() {
-  const replay = mcpConfigArg() && scenario.replay ? scenario.replay : scenario.loop;
+  const replay = scenario.loop;
   if (!replay || typeof replay !== "object") return;
   if (replayStage === 0) {
     replayStage = 1;
@@ -452,7 +445,6 @@ async function postToHookPort(route, body, expected, label) {
 const ACTIONS = {
   writeFile: (step) => writeFileStep(step, false),
   appendFile: (step) => writeFileStep(step, true),
-  report: (step) => postToHookPort("/api/loops/report", step.report, 202, "report"),
   hook: (step) => postToHookPort("/api/hook/claude", step.hook, 204, "hook"),
   waitKeys: waitForKeys,
 };
@@ -472,144 +464,10 @@ async function actionStep(type, step) {
   }
 }
 
-function mcpSend(client, method, params, timeoutMs) {
-  const id = client.nextId++;
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      client.pending.delete(id);
-      reject(new Error(method + " timed out after " + timeoutMs + " ms"));
-    }, timeoutMs);
-    client.pending.set(id, { resolve, reject, timer });
-    client.child.stdin.write(
-      JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n",
-    );
-  });
-}
-
-function openMcp() {
-  if (mcp) return mcp;
-  mcp = (async () => {
-    const config = JSON.parse(fs.readFileSync(mcpConfigArg(), "utf8"));
-    const server = config.mcpServers.dispatch;
-    const child = spawn(server.command, server.args ?? [], {
-      env: process.env,
-      cwd: scenario.replay.cwd ?? process.cwd(),
-      stdio: ["pipe", "pipe", "ignore"],
-    });
-    const client = { child, nextId: 1, pending: new Map() };
-    let buffer = "";
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk) => {
-      buffer += chunk;
-      let at;
-      while ((at = buffer.indexOf("\n")) !== -1) {
-        const line = buffer.slice(0, at);
-        buffer = buffer.slice(at + 1);
-        let message;
-        try {
-          message = JSON.parse(line);
-        } catch {
-          continue;
-        }
-        const waiting = client.pending.get(message.id);
-        if (!waiting) continue;
-        client.pending.delete(message.id);
-        clearTimeout(waiting.timer);
-        if (message.error) waiting.reject(new Error(message.error.message));
-        else waiting.resolve(message.result);
-      }
-    });
-    child.on("exit", () => {
-      for (const waiting of client.pending.values()) {
-        clearTimeout(waiting.timer);
-        waiting.reject(new Error("mcp server exited"));
-      }
-      client.pending.clear();
-    });
-    child.stdin.on("error", () => undefined);
-    process.on("exit", () => child.kill());
-    await mcpSend(
-      client,
-      "initialize",
-      {
-        protocolVersion: "2025-06-18",
-        capabilities: {},
-        clientInfo: { name: "fake-claude", version: "1" },
-      },
-      scenario.replay.initTimeoutMs ?? 30000,
-    );
-    child.stdin.write(
-      JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) +
-        "\n",
-    );
-    return client;
-  })();
-  return mcp;
-}
-
-function expectationMet(expect, isError, text) {
-  const want = expect?.isError ?? false;
-  if (isError !== want) return false;
-  return expect?.contains === undefined || text.includes(expect.contains);
-}
-
-async function callStep(step) {
-  const n = ++replayStep;
-  const entry = { step: n, tool: step.tool };
-  let text = "";
-  try {
-    const args = expand(step.args ?? {});
-    const expect = step.expect ? expand(step.expect) : undefined;
-    const client = await openMcp();
-    const result = await mcpSend(
-      client,
-      "tools/call",
-      { name: step.tool, arguments: args },
-      step.timeoutMs ?? 70000,
-    );
-    text = result.content?.find((c) => c.type === "text")?.text ?? "";
-    const isError = result.isError === true;
-    let met = expectationMet(expect, isError, text);
-    let reason = met ? "" : "expectation not met";
-    if (met && step.saveAs) {
-      try {
-        saved[step.saveAs] = JSON.parse(text);
-      } catch {
-        met = false;
-        reason = "saveAs needs a JSON result";
-      }
-    }
-    replayLog({
-      ...entry,
-      ok: true,
-      isError,
-      expectMet: met,
-      excerpt: text.slice(0, 300),
-    });
-    shown.push("⏺ " + step.tool + (met ? " ok" : " FAILED " + reason));
-    return met;
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    replayLog({
-      ...entry,
-      ok: false,
-      isError: true,
-      expectMet: false,
-      excerpt: reason.slice(0, 300),
-    });
-    shown.push("⏺ " + step.tool + " FAILED " + reason);
-    return false;
-  }
-}
-
 async function runSteps(phase, steps) {
   if (replayStopped) return;
   for (const step of steps) {
-    if (step.tool) {
-      const met = await callStep(step);
-      render();
-      if (!met) return halt(phase);
-    } else if (typeof step.print === "string") {
+    if (typeof step.print === "string") {
       shown.push(step.print);
       render();
     } else if (Array.isArray(step.statusRows)) {

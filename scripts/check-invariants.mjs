@@ -118,10 +118,10 @@ const CARD_ATTENTION_PATH = join("src", "shared", "card-attention.ts");
 const ATTENTION_FIELDS = ["startError", "sessionLost", "cleanupBlocked"];
 
 /**
- * The two functions that together ARE the shared predicate. `NEW-22`'s single-definition half
- * asserts no `src/web` file other than {@link CARD_ATTENTION_PATH} declares either.
+ * The function that IS the shared predicate. `NEW-22`'s single-definition half asserts no
+ * `src/web` file other than {@link CARD_ATTENTION_PATH} declares it.
  */
-const ATTENTION_EXPORTS = ["needsAttention", "attentionTitle"];
+const ATTENTION_EXPORTS = ["needsAttention"];
 
 /**
  * The twenty-five `--col-*`/`--prio-*`/`--status-*`/`--src-*` custom-property names `NEW-24` requires present
@@ -528,7 +528,7 @@ function checkAttentionSingleSource() {
 
     for (const claim of attentionClaims(parseSource(file, content))) {
       violations.push(
-        `${file}:${claim.lineNumber}: retired pattern NEW-22 — computes an attention claim independently (ORs ${claim.fields.join(" + ")}); import needsAttention/attentionTitle from ${CARD_ATTENTION_PATH} instead`,
+        `${file}:${claim.lineNumber}: retired pattern NEW-22 — computes an attention claim independently (ORs ${claim.fields.join(" + ")}); import needsAttention from ${CARD_ATTENTION_PATH} instead`,
       );
     }
   }

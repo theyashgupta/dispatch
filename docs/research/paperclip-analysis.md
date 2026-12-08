@@ -1,5 +1,7 @@
 # Paperclip analysis: design tokens, UI patterns, orchestrator placement and org chart for Dispatch
 
+LOCAL-256 (2026-12-07) removed the board orchestrator. This document is kept as history.
+
 **Ticket:** LOCAL-138
 **Studied:** [paperclipai/paperclip](https://github.com/paperclipai/paperclip) at commit `854ab294cc82a40f5fbcaa2afaa13466b436e944` (2026-10-15). Cloned into a scratch folder and read as data. No Paperclip code was run.
 **Dispatch baseline:** `LOCAL-138` branch at `f25154f9` (v4.5.4).

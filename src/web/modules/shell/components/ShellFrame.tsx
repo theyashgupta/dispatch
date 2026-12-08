@@ -7,7 +7,6 @@ import { BottomBar } from "@/modules/shell/components/BottomBar";
 import { PageHeader } from "@/modules/shell/components/PageHeader";
 import { TopBar } from "@/modules/shell/components/TopBar";
 import type { SidebarBoardsData } from "./SidebarBoards";
-import type { SidebarDashboardsData } from "./SidebarDashboards";
 import type { NavCounts, NavItem } from "../../../../shared/nav-items.js";
 import type { SyncSnapshot } from "@/modules/shell/domain/sync-status";
 import { useBarVisible } from "@/modules/shell/hooks/use-bar-visible";
@@ -24,8 +23,6 @@ interface ShellFrameProps {
   onOpenCreateTicket: () => void;
   carousel: boolean;
   boards: SidebarBoardsData;
-  dashboards: SidebarDashboardsData;
-  hasMainOrchestrator: boolean;
   pageTitle: string;
   pageCount?: number;
   headerView?: ReactNode;
@@ -34,7 +31,6 @@ interface ShellFrameProps {
   detail: ReactNode;
   children?: ReactNode;
   onMobileOpenChange?: (open: boolean) => void;
-  needsYouCount: number;
 }
 
 export function ShellFrame({
@@ -46,8 +42,6 @@ export function ShellFrame({
   accountSlot,
   carousel,
   boards,
-  dashboards,
-  hasMainOrchestrator,
   pageTitle,
   pageCount,
   headerView,
@@ -57,7 +51,6 @@ export function ShellFrame({
   children,
   onMobileOpenChange,
   onOpenCreateTicket,
-  needsYouCount,
 }: ShellFrameProps) {
   const { isMobile, openMobile, setOpenMobile, state } = useSidebar();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
@@ -104,19 +97,7 @@ export function ShellFrame({
             boards.onCreate();
             setOpenMobile(false);
           },
-          onOpenOrchestrator: () => {
-            boards.onOpenOrchestrator();
-            setOpenMobile(false);
-          },
         }}
-        dashboards={{
-          ...dashboards,
-          onOpenDashboard: (key) => {
-            dashboards.onOpenDashboard(key);
-            setOpenMobile(false);
-          },
-        }}
-        hasMainOrchestrator={hasMainOrchestrator}
         onNavigate={(page) => {
           onNavigate(page);
           setOpenMobile(false);
@@ -150,7 +131,6 @@ export function ShellFrame({
             onNavigate={onNavigate}
             onOpenCreateTicket={onOpenCreateTicket}
             hidden={barHidden}
-            needsYouCount={needsYouCount}
           />
         ) : null}
       </div>
