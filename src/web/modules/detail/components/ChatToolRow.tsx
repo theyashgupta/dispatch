@@ -1,4 +1,17 @@
 import type { ReactNode } from "react";
+import {
+  Bot,
+  ClipboardList,
+  FilePen,
+  FileText,
+  Globe,
+  ListTodo,
+  MessageCircleQuestion,
+  Search,
+  SquareTerminal,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
 import type {
   ChatEventBody,
   ToolDetail,
@@ -7,10 +20,25 @@ import type {
 import { cn } from "@/lib/utils";
 import { Markdown } from "@/components/markdown/Markdown";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ChatDiff } from "./ChatDiff";
+import { Spinner } from "@/components/ui/spinner";
+import { toolRowLabel } from "@/modules/detail/domain/chat-groups";
+import { ChatDiff, ChatDiffStat } from "./ChatDiff";
 import { ChatDisclosure } from "./ChatDisclosure";
 
 type ToolEvent = Extract<ChatEventBody, { type: "tool" }>;
+
+const ICON: Record<ToolDetail["kind"], LucideIcon> = {
+  bash: SquareTerminal,
+  read: FileText,
+  edit: FilePen,
+  search: Search,
+  fetch: Globe,
+  task: Bot,
+  todos: ListTodo,
+  question: MessageCircleQuestion,
+  plan: ClipboardList,
+  other: Wrench,
+};
 
 const MONO =
   "max-h-80 overflow-auto rounded-md border border-border bg-(--surface-inset) px-(--space-md) py-(--space-sm) font-mono text-xs leading-(--line-label) whitespace-pre-wrap wrap-anywhere";
@@ -77,13 +105,19 @@ function Detail({
     case "edit":
       return (
         <>
-          <div className="flex flex-wrap items-center gap-(--space-sm) font-mono text-xs">
-            <span className="min-w-0 wrap-anywhere">{detail.path}</span>
-            <span className="text-(--status-ok)">{`+${detail.added}`}</span>
-            <span className="text-destructive-text">{`-${detail.removed}`}</span>
-          </div>
-          {detail.hunks.length > 0 && (
-            <ChatDiff hunks={detail.hunks} truncated={detail.truncated} />
+          {detail.hunks.length > 0 ? (
+            <ChatDiff
+              path={detail.path}
+              added={detail.added}
+              removed={detail.removed}
+              hunks={detail.hunks}
+              truncated={detail.truncated}
+            />
+          ) : (
+            <div className="flex items-center gap-(--space-sm) font-mono text-xs">
+              <span className="min-w-0 wrap-anywhere">{detail.path}</span>
+              <ChatDiffStat added={detail.added} removed={detail.removed} />
+            </div>
           )}
           {result?.isError === true && <Output result={result} />}
         </>
@@ -200,12 +234,30 @@ function Detail({
   }
 }
 
-export function ChatToolRow({ event }: { event: ToolEvent }) {
+export function ChatToolRow({
+  event,
+  running,
+}: {
+  event: ToolEvent;
+  running: boolean;
+}) {
   const failed = event.result?.isError === true;
+  const Icon = ICON[event.detail.kind];
   return (
     <ChatDisclosure
       tone={failed ? "error" : "muted"}
-      label={event.summary === "" ? event.name : event.summary}
+      icon={<Icon className="size-3.5" />}
+      label={toolRowLabel(event)}
+      trailing={
+        running ? (
+          <Spinner className="size-3.5" />
+        ) : event.detail.kind === "edit" ? (
+          <ChatDiffStat
+            added={event.detail.added}
+            removed={event.detail.removed}
+          />
+        ) : undefined
+      }
     >
       <Detail detail={event.detail} result={event.result} />
     </ChatDisclosure>

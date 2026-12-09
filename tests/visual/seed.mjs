@@ -1,5 +1,11 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +15,7 @@ import { parseSeedArgs } from "./seed-args.mjs";
 const STRIPPED_PREFIXES = ["DISPATCH_", "CLAUDE_", "ANTHROPIC_"];
 const STRIPPED_NAMES = new Set(["TMUX", "TMUX_PANE", "NODE_ENV"]);
 const ENTRY = join(import.meta.dirname, "../../dist/server/bootstrap/index.js");
+const CHAT_FIXTURE = join(import.meta.dirname, "fixtures/chat-session.jsonl");
 
 const { kind, port, now } = parseSeedArgs(process.argv.slice(2), process.env);
 
@@ -114,11 +121,23 @@ function card(id, identifier, title, column, minutesAgo, extra = {}) {
   };
 }
 
-/** Card with one active session record and no tmux session behind it (U4-21). */
+/**
+ * Card with one active session record and no tmux session behind it (U4-21).
+ *
+ * @remarks The session gets the chat fixture as its transcript, with the fixture cwd set to the workspace so the chat shows workspace relative paths.
+ */
 function withSession(c, dir) {
   const workspacePath = join(dir, "workspaces", c.identifier);
   mkdirSync(workspacePath, { recursive: true });
+  const projectDir = join(dir, "home", ".claude", "projects", "visual");
+  mkdirSync(projectDir, { recursive: true });
+  const transcriptPath = join(projectDir, `${c.id}-session.jsonl`);
+  writeFileSync(
+    transcriptPath,
+    readFileSync(CHAT_FIXTURE, "utf8").replaceAll("__CWD__", workspacePath),
+  );
   const session = {
+    transcriptPath,
     id: `${c.id}-session`,
     createdAt: iso(180),
     updatedAt: iso(180),

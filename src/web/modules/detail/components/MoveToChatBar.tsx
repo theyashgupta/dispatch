@@ -19,7 +19,7 @@ export function MoveToChatBar({
 }: MoveToChatBarProps) {
   return (
     <>
-      <div className="flex flex-wrap items-center justify-end gap-(--space-sm) px-(--space-lg) pt-(--space-sm)">
+      <div className="flex flex-wrap items-center justify-end gap-(--space-sm)">
         {offerWhenIdle && !queued && (
           <Button
             variant="ghost"
@@ -45,15 +45,12 @@ export function MoveToChatBar({
         </Button>
       </div>
       {queued && (
-        <div className="px-(--space-lg) pt-(--space-sm) text-sm text-muted-foreground">
+        <div className="text-sm text-muted-foreground">
           Moves to chat when this turn ends.
         </div>
       )}
       {error !== null && (
-        <div
-          role="alert"
-          className="px-(--space-lg) pt-(--space-sm) text-sm text-destructive-text"
-        >
+        <div role="alert" className="text-sm text-destructive-text">
           {error}
         </div>
       )}

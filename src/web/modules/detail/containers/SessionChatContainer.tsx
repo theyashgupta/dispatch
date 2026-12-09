@@ -189,6 +189,7 @@ export function SessionChatContainer({
       }}
       onOpenTerminal={onOpenTerminal}
       stream={stream}
+      live={live}
       move={move}
     />
   );

@@ -52,6 +52,7 @@ interface SessionChatProps {
   onSend: (text: string) => Promise<boolean>;
   onOpenTerminal: () => void;
   stream?: SessionChatStream | null;
+  live: boolean;
   move?: MoveToChatBarProps | null;
 }
 
@@ -71,10 +72,11 @@ export function SessionChat({
   onSend,
   onOpenTerminal,
   stream = null,
+  live,
   move = null,
 }: SessionChatProps) {
   return (
-    <div className="flex min-h-0 flex-auto flex-col">
+    <div className="@container/chat flex min-h-0 flex-auto flex-col">
       {formatNote !== null && (
         <div className="border-b border-border px-(--space-lg) py-(--space-xs) text-xs text-muted-foreground">
           {formatNote}
@@ -109,12 +111,13 @@ export function SessionChat({
           hasOlder={hasOlder}
           loadingOlder={loadingOlder}
           onLoadOlder={onLoadOlder}
+          live={live}
         />
       )}
-      <div className="border-t border-border">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-(--space-sm) px-(--space-lg) pt-(--space-sm) pb-(--space-md) @5xl/chat:max-w-5xl">
         {stream === null ? (
           status !== null && (
-            <div className="px-(--space-lg) pt-(--space-sm)">
+            <div>
               <SessionLamp
                 label={status.label}
                 tone={status.tone}
@@ -150,14 +153,10 @@ function StreamFooter({
   return (
     <>
       {stream.notice !== null && (
-        <div className="px-(--space-lg) pt-(--space-sm)">
-          <PanelMutedNotice label="Interrupted">
-            {stream.notice}
-          </PanelMutedNotice>
-        </div>
+        <PanelMutedNotice label="Interrupted">{stream.notice}</PanelMutedNotice>
       )}
       {stream.requests.length > 0 && (
-        <div className="scroll-stable-y flex max-h-96 flex-col gap-(--space-sm) overflow-y-auto px-(--space-lg) pt-(--space-sm)">
+        <div className="scroll-stable-y flex max-h-96 flex-col gap-(--space-sm) overflow-y-auto">
           {stream.requests.map((request) => (
             <ChatRequestCard
               key={request.id}
@@ -174,7 +173,7 @@ function StreamFooter({
         </div>
       )}
       {(status !== null || stream.terminalAction !== null) && (
-        <div className="flex flex-wrap items-center justify-between gap-(--space-sm) px-(--space-lg) pt-(--space-sm)">
+        <div className="flex flex-wrap items-center justify-between gap-(--space-sm)">
           {status !== null ? (
             <SessionLamp
               label={status.label}
@@ -206,10 +205,7 @@ function StreamFooter({
         </div>
       )}
       {stream.terminalError !== null && (
-        <div
-          role="alert"
-          className="px-(--space-lg) pt-(--space-sm) text-sm text-destructive-text"
-        >
+        <div role="alert" className="text-sm text-destructive-text">
           {stream.terminalError}
         </div>
       )}

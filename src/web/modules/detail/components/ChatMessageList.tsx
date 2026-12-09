@@ -1,17 +1,35 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { groupChatEvents } from "@/modules/detail/domain/chat-groups";
 import { ChatEventRow } from "./ChatEventRow";
+import { ChatWorkGroup } from "./ChatWorkGroup";
 
 const BOTTOM_SLACK_PX = 48;
 const TOP_FETCH_PX = 64;
+
+function isAtBottom(el: HTMLElement): boolean {
+  return el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK_PX;
+}
+
+function offsetInView(scroller: HTMLElement, row: HTMLElement): number {
+  return row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+}
 
 interface ChatMessageListProps {
   events: ChatEvent[];
   hasOlder: boolean;
   loadingOlder: boolean;
   onLoadOlder: () => void;
+  live: boolean;
 }
 
 export function ChatMessageList({
@@ -19,31 +37,51 @@ export function ChatMessageList({
   hasOlder,
   loadingOlder,
   onLoadOlder,
+  live,
 }: ChatMessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
-  const anchor = useRef<{ id: string; top: number } | null>(null);
+  const anchor = useRef<{ id: string; el: HTMLElement; top: number } | null>(
+    null,
+  );
   const firstId = events[0]?.id;
+  const items = useMemo(() => groupChatEvents(events, live), [events, live]);
+  const [openIds, setOpenIds] = useState<ReadonlySet<string>>(new Set());
+  const toggleGroup = useCallback((ids: string[], open: boolean) => {
+    setOpenIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (open) next.add(id);
+        if (open) atBottom.current = false;
+        else next.delete(id);
+      }
+      return next;
+    });
+  }, []);
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     const content = contentRef.current;
     if (scroller == null || content == null) return;
     const previous = anchor.current;
-    if (atBottom.current) {
+    const row =
+      previous == null || previous.id === firstId
+        ? null
+        : content.querySelector<HTMLElement>(
+            `[data-event-ids~="${CSS.escape(previous.id)}"]`,
+          );
+    if (previous != null && row != null) {
+      scroller.scrollTop += offsetInView(scroller, row) - previous.top;
+      atBottom.current = isAtBottom(scroller);
+    } else if (atBottom.current) {
       scroller.scrollTop = scroller.scrollHeight;
-    } else if (previous != null && previous.id !== firstId) {
-      const row = content.querySelector<HTMLElement>(
-        `[data-event-id="${CSS.escape(previous.id)}"]`,
-      );
-      if (row != null) scroller.scrollTop += row.offsetTop - previous.top;
     }
-    const first = content.querySelector<HTMLElement>("[data-event-id]");
+    const first = content.querySelector<HTMLElement>("[data-event-ids]");
     anchor.current =
       firstId === undefined || first == null
         ? null
-        : { id: firstId, top: first.offsetTop };
+        : { id: firstId, el: first, top: offsetInView(scroller, first) };
   }, [events, firstId]);
 
   useEffect(() => {
@@ -62,8 +100,10 @@ export function ChatMessageList({
       ref={scrollRef}
       onScroll={(e) => {
         const el = e.currentTarget;
-        atBottom.current =
-          el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK_PX;
+        atBottom.current = isAtBottom(el);
+        if (anchor.current != null) {
+          anchor.current.top = offsetInView(el, anchor.current.el);
+        }
         if (el.scrollTop < TOP_FETCH_PX && hasOlder && !loadingOlder) {
           onLoadOlder();
         }
@@ -74,7 +114,7 @@ export function ChatMessageList({
     >
       <div
         ref={contentRef}
-        className="relative mx-auto flex max-w-3xl flex-col gap-(--space-md) px-(--space-lg) py-(--space-md)"
+        className="relative mx-auto flex w-full max-w-3xl flex-col gap-(--space-md) px-(--space-lg) py-(--space-md) @5xl/chat:max-w-5xl"
       >
         {hasOlder && (
           <Button
@@ -88,13 +128,22 @@ export function ChatMessageList({
             Load earlier
           </Button>
         )}
-        {events.map((event) => (
+        {items.map((item) => (
           <div
-            key={event.id}
-            data-event-id={event.id}
+            key={item.id}
+            data-event-id={item.id}
+            data-event-ids={item.ids.join(" ")}
             className="flex min-w-0 flex-col [contain-intrinsic-size:auto_2.5rem] [content-visibility:auto]"
           >
-            <ChatEventRow event={event} />
+            {item.kind === "group" ? (
+              <ChatWorkGroup
+                group={item}
+                open={item.ids.some((id) => openIds.has(id))}
+                onOpenChange={toggleGroup}
+              />
+            ) : (
+              <ChatEventRow event={item.event} running={item.running} />
+            )}
           </div>
         ))}
       </div>
