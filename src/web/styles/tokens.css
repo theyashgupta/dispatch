@@ -148,6 +148,10 @@
      same value in both themes. */
   --editor-vscode: #007acc;
 
+  /* Claude provider mark in the model picker. The light value is darker for 3:1 on the light
+     surfaces. */
+  --icon-claude: #d97757;
+
   /* File, tool and source icon hues, from the @pierre/trees icon palette (Apache-2.0, see
      THIRD_PARTY_NOTICES.md); file-icon.ts maps a file type to one hue. */
   --icon-blue: #69b1ff;
@@ -284,6 +288,7 @@
   --src-calendar: color-mix(in srgb, #ffa359 57%, black);
   --src-agent: color-mix(in srgb, #64d1db 55%, black);
   --editor-vscode: #007acc;
+  --icon-claude: #c15f3c;
   --icon-blue: #1a84d2;
   --icon-cyan: #188aab;
   --icon-gray: #7f7f84;
