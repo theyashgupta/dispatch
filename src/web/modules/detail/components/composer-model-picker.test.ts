@@ -45,11 +45,12 @@ const html = (providerId: string, modelId: string) =>
     }),
   );
 
-test("the picker renders one rail tab per provider from the provider list", () => {
+test("the picker renders one rail tab per provider, with the Claude mark or the neutral icon", () => {
   const out = html("claude", "m-a");
   assert.match(out, /role="tab"[^>]*aria-label="Claude"/);
   assert.match(out, /role="tab"[^>]*aria-label="Second provider"/);
   assert.match(out, /data-provider-icon="fallback"/);
+  assert.match(out, /data-provider-icon="claude"[^>]*fill-\(--icon-claude\)/);
 });
 
 test("the picker lists the models of the current provider and its option sets", () => {

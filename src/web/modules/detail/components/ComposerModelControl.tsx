@@ -1,11 +1,6 @@
-import { useEffect, useState } from "react";
-import {
-  Bot,
-  Check,
-  ChevronDown,
-  Sparkles,
-  type LucideIcon,
-} from "lucide-react";
+import { useEffect, useState, type ComponentType, type SVGProps } from "react";
+import { ClaudeMark } from "@/components/icons/brands/ClaudeMark";
+import { Bot, Check, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Command,
@@ -41,7 +36,9 @@ export interface ComposerModel {
   onOpen: () => void;
 }
 
-const PROVIDER_ICON: Record<string, LucideIcon> = { claude: Sparkles };
+const PROVIDER_ICON: Record<string, ComponentType<SVGProps<SVGSVGElement>>> = {
+  claude: ClaudeMark,
+};
 
 function ProviderIcon({
   icon,
@@ -50,13 +47,17 @@ function ProviderIcon({
   icon: string;
   className?: string;
 }) {
-  const Icon = PROVIDER_ICON[icon] ?? Bot;
+  const Icon = PROVIDER_ICON[icon];
+  if (Icon === undefined)
+    return (
+      <Bot
+        aria-hidden="true"
+        data-provider-icon="fallback"
+        className={cn("text-(--accent-text)", className)}
+      />
+    );
   return (
-    <Icon
-      aria-hidden="true"
-      data-provider-icon={icon in PROVIDER_ICON ? icon : "fallback"}
-      className={cn("text-(--accent-text)", className)}
-    />
+    <Icon aria-hidden="true" data-provider-icon={icon} className={className} />
   );
 }
 
@@ -246,7 +247,7 @@ export function ComposerModelControl({ model }: { model: ComposerModel }) {
             <Spinner aria-hidden={true} />
           ) : (
             summary.provider !== null && (
-              <ProviderIcon icon={summary.provider.icon} className="size-3.5" />
+              <ProviderIcon icon={summary.provider.icon} className="size-4" />
             )
           )}
           <span className="min-w-0 truncate text-foreground">
