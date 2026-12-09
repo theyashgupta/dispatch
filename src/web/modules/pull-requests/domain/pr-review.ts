@@ -12,6 +12,18 @@ import type { PrTone } from "./pr-detail-state.js";
 
 export type ReviewScreen = "main" | "running" | "findings";
 
+export interface ReviewStage {
+  kind:
+    | "running"
+    | "capped"
+    | "failed"
+    | "head-moved"
+    | "no-findings"
+    | "posted"
+    | "reviewed";
+  title: string;
+}
+
 export const REVIEW_MODELS = ORCHESTRATOR_MODELS.filter(
   (m) => m.id === "claude-opus-5-5" || m.id === "claude-sonnet-5-5",
 );
@@ -31,12 +43,6 @@ export const SEVERITY_LABEL: Record<FindingSeverity, string> = {
   blocker: "Blocker",
   "should-fix": "Should fix",
   nit: "Nit",
-};
-
-const SEVERITY_NOUN: Record<FindingSeverity, [string, string]> = {
-  blocker: ["blocker", "blockers"],
-  "should-fix": ["should fix", "should fix"],
-  nit: ["nit", "nits"],
 };
 
 /** The latest run of a session, or undefined when it has none. */
@@ -139,6 +145,51 @@ export function reviewStatusChip(status: PrReviewStatus): {
   }
 }
 
+/** The title of a run that is active or stopped at its spend cap. */
+export function runningTitle(run: ReviewRun): string {
+  return run.status === "capped"
+    ? `Stopped at the ${formatUsd(run.capUsd)} spend cap`
+    : `Reviewing at ${shortSha(run.headSha)}`;
+}
+
+/**
+ * Name the stage of a review and its title for the sticky summary bar.
+ *
+ * @remarks
+ * The stage follows `prReviewStatus` so the bar matches the row chip, except that a capped run
+ * reads as capped first, since the chip has no capped kind.
+ */
+export function reviewStage(
+  session: PrReviewSession,
+  run: ReviewRun,
+): ReviewStage {
+  if (run.status === "capped")
+    return { kind: "capped", title: runningTitle(run) };
+  const sha = shortSha(run.headSha);
+  const status = prReviewStatus(session);
+  switch (status.kind) {
+    case "running":
+      return { kind: "running", title: runningTitle(run) };
+    case "failed":
+      return { kind: "failed", title: `Review failed at ${sha}` };
+    case "new-commits":
+      return {
+        kind: "head-moved",
+        title: `Head moved to ${shortSha(session.latestHeadSha)} since the review`,
+      };
+    case "posted":
+      return {
+        kind: "posted",
+        title: `Posted ${status.count} ${status.count === 1 ? "comment" : "comments"}`,
+      };
+    case "findings":
+    case "not-reviewed":
+      return run.findings.length === 0
+        ? { kind: "no-findings", title: `No findings at ${sha}` }
+        : { kind: "reviewed", title: `Reviewed at ${sha}` };
+  }
+}
+
 /**
  * Pick the screen of the detail pane for a review session.
  *
@@ -184,36 +235,6 @@ export function defaultSelection(
         !dismissed.has(f.id),
     )
     .map((f) => f.id);
-}
-
-function severityCount(severity: FindingSeverity, count: number): string {
-  return `${count} ${SEVERITY_NOUN[severity][count === 1 ? 0 : 1]}`;
-}
-
-/** The severity counts of the findings label, for example "1 blocker, 2 should fix, 2 nits". */
-export function findingsCountLabel(findings: readonly ReviewFinding[]): string {
-  const parts = FINDING_SEVERITIES.map((severity) => ({
-    severity,
-    count: findings.filter((f) => f.severity === severity).length,
-  }))
-    .filter((p) => p.count > 0)
-    .map((p) => severityCount(p.severity, p.count));
-  return parts.length === 0 ? "none yet" : parts.join(", ");
-}
-
-/** The sentence that names the hidden findings, for example "One nit is hidden". */
-export function hiddenLabel(hidden: readonly ReviewFinding[]): string {
-  const severities = new Set(hidden.map((f) => f.severity));
-  const [only] = severities;
-  const noun =
-    severities.size === 1 && only !== undefined
-      ? SEVERITY_NOUN[only][hidden.length === 1 ? 0 : 1]
-      : hidden.length === 1
-        ? "finding"
-        : "findings";
-  return hidden.length === 1
-    ? `One ${noun} is hidden`
-    : `${hidden.length} ${noun} are hidden`;
 }
 
 /** Format a duration as seconds, minutes and seconds, or hours and minutes. */
@@ -270,6 +291,15 @@ export function sessionStatusText(session: PrReviewSession): string {
   if (isRunActive(run)) return "Working";
   if (run?.status === "capped") return "Stopped at the spend cap";
   return "Idle, waits for you";
+}
+
+/** The tone of the session dot, matching the status line of {@link sessionStatusText}. */
+export function sessionStatusTone(session: PrReviewSession): PrTone {
+  if (session.state === "stopped") return "neutral";
+  if (session.state === "starting") return "accent";
+  const run = lastRun(session);
+  if (isRunActive(run)) return "accent";
+  return "warning";
 }
 
 /** The helper line under the start row of the main screen. */

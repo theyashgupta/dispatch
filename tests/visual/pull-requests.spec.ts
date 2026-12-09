@@ -278,6 +278,31 @@ const FINISHED = reviewSession(
   }),
 );
 
+const FORTY: ReviewFinding[] = Array.from({ length: 40 }, (_, i) =>
+  finding(
+    `g${i + 1}`,
+    i < 4 ? "blocker" : i < 18 ? "should-fix" : "nit",
+    FINDINGS[i % FINDINGS.length].file,
+    10 + i * 7,
+    FINDINGS[i % FINDINGS.length].comment,
+    FINDINGS[i % FINDINGS.length].reason,
+  ),
+);
+
+const reviewed = (
+  run: Partial<ReviewRun>,
+  over: Partial<PrReviewSession> = {},
+): PrReviewSession => ({
+  ...reviewSession(
+    reviewRun({
+      startedAt: new Date(now - 600_000).toISOString(),
+      finishedAt: new Date(now - 408_000).toISOString(),
+      ...run,
+    }),
+  ),
+  ...over,
+});
+
 const PREVIEW: PostPreview = {
   headSha: DETAIL.headSha,
   headMatches: true,
@@ -292,6 +317,13 @@ const PREVIEW: PostPreview = {
   body: [],
 };
 
+/**
+ * Leave a routed request pending for the life of the page.
+ *
+ * @remarks An aborted event stream flips the sidebar to "Disconnected, reconnecting" after a timer, so a slow screen and a fast one would differ there.
+ */
+const holdOpen = () => undefined;
+
 const stubPullRequests = async (
   page: Page,
   session: PrReviewSession | null,
@@ -299,10 +331,7 @@ const stubPullRequests = async (
   await page.route("**/api/**", (route) =>
     route.request().method() === "GET" ? route.fallback() : route.abort(),
   );
-  await page.route(
-    (url) => url.pathname === "/api/stream",
-    (route) => route.abort(),
-  );
+  await page.route((url) => url.pathname === "/api/stream", holdOpen);
   await page.route(
     (url) => url.pathname === "/api/board",
     async (route) => {
@@ -394,7 +423,7 @@ const screens: {
     session: RUNNING,
     ready: async (page) => {
       await expect(page.getByText("Findings · 2 so far")).toBeVisible();
-      await visible(page, "button", "Stop session");
+      await visible(page, "button", "Terminal, Working");
     },
   },
   {
@@ -404,6 +433,46 @@ const screens: {
     ready: async (page) => {
       await expect(page.getByText("show all 5")).toBeVisible();
       await visible(page, "button", "Review and post 3");
+    },
+  },
+  {
+    name: "pull-requests-review-findings-40",
+    url: DETAIL_URL,
+    session: reviewed({ findings: FORTY }),
+    ready: async (page) => {
+      await visible(page, "button", "Review and post 18");
+    },
+  },
+  {
+    name: "pull-requests-review-head-moved",
+    url: DETAIL_URL,
+    session: reviewed({}, { latestHeadSha: "89abcdef".padEnd(40, "0") }),
+    ready: async (page) => {
+      await expect(
+        page.getByText("Head moved to 89abcde since the review"),
+      ).toBeVisible();
+      await visible(page, "button", "Run again");
+    },
+  },
+  {
+    name: "pull-requests-review-no-findings",
+    url: DETAIL_URL,
+    session: reviewed({ findings: [] }),
+    ready: async (page) => {
+      await expect(page.getByText("No findings at 0123456")).toBeVisible();
+    },
+  },
+  {
+    name: "pull-requests-review-terminal-open",
+    url: DETAIL_URL,
+    session: FINISHED,
+    ready: async (page) => {
+      await page
+        .getByRole("button", { name: /^Terminal, / })
+        .locator("visible=true")
+        .click();
+      await visible(page, "button", "Stop session");
+      await visible(page, "button", "Close the terminal");
     },
   },
   {

@@ -10,16 +10,16 @@ import {
   anyRunActive,
   defaultSelection,
   doneCostLine,
-  findingsCountLabel,
   formatElapsed,
-  hiddenLabel,
   isMine,
   parseCapUsd,
   prReviewStatus,
   reviewScreen,
+  reviewStage,
   reviewStatusChip,
   runningCostLine,
   sessionStatusText,
+  sessionStatusTone,
   sortBySeverity,
   startHelperText,
   terminalSrc,
@@ -216,29 +216,6 @@ test("findings sort blocker, should fix, nit and keep order inside", () => {
   );
 });
 
-test("the count label matches the mock wording", () => {
-  assert.equal(
-    findingsCountLabel([
-      finding("a", "blocker"),
-      finding("b", "should-fix"),
-      finding("c", "should-fix"),
-      finding("d", "nit"),
-      finding("e", "nit"),
-    ]),
-    "1 blocker, 2 should fix, 2 nits",
-  );
-  assert.equal(findingsCountLabel([]), "none yet");
-  assert.equal(hiddenLabel([finding("d", "nit")]), "One nit is hidden");
-  assert.equal(
-    hiddenLabel([finding("a", "blocker"), finding("b", "blocker")]),
-    "2 blockers are hidden",
-  );
-  assert.equal(
-    hiddenLabel([finding("a", "blocker"), finding("b", "nit")]),
-    "2 findings are hidden",
-  );
-});
-
 test("elapsed time reads seconds, minutes and hours", () => {
   assert.equal(formatElapsed(-5), "0s");
   assert.equal(formatElapsed(42_000), "42s");
@@ -322,4 +299,88 @@ test("the terminal source ends with a slash like a card terminal", () => {
     "/sessions/dsp-pr-a-1/terminal/",
   );
   assert.equal(terminalSrc("/sessions/x/terminal/"), "/sessions/x/terminal/");
+});
+
+test("a capped run is capped before any other status", () => {
+  assert.deepEqual(
+    reviewStage(
+      session([run({ status: "capped" })], { latestHeadSha: "ffff" }),
+      run({ status: "capped" }),
+    ),
+    { kind: "capped", title: "Stopped at the $3.00 spend cap" },
+  );
+});
+
+test("an active run is reviewing at its head", () => {
+  const r = run({ status: "running", headSha: "0123456789" });
+  assert.deepEqual(reviewStage(session([r]), r), {
+    kind: "running",
+    title: "Reviewing at 0123456",
+  });
+});
+
+test("a failed run names its head", () => {
+  const r = run({ status: "failed", headSha: "0123456789" });
+  assert.deepEqual(reviewStage(session([r]), r), {
+    kind: "failed",
+    title: "Review failed at 0123456",
+  });
+});
+
+test("a head that moved since the run names the new head", () => {
+  const r = run({ findings: [finding("a", "blocker")] });
+  assert.deepEqual(
+    reviewStage(session([r], { latestHeadSha: "89abcdef01" }), r),
+    { kind: "head-moved", title: "Head moved to 89abcde since the review" },
+  );
+});
+
+test("a run without findings has nothing to post", () => {
+  const r = run({ headSha: "0123456789" });
+  assert.deepEqual(
+    reviewStage(session([r], { latestHeadSha: "0123456789" }), r),
+    { kind: "no-findings", title: "No findings at 0123456" },
+  );
+});
+
+test("a run whose findings are all dismissed is still reviewed", () => {
+  const r = run({ findings: [finding("a", "nit")], dismissed: ["a"] });
+  assert.deepEqual(reviewStage(session([r]), r), {
+    kind: "reviewed",
+    title: "Reviewed at a1b2c3d",
+  });
+});
+
+test("a posted run counts the posted comments", () => {
+  const r = run({ findings: [finding("a", "blocker"), finding("b", "nit")] });
+  assert.deepEqual(
+    reviewStage(session([r], { posts: [post("r1", ["a", "b"], ["c"])] }), r),
+    { kind: "posted", title: "Posted 3 comments" },
+  );
+  assert.deepEqual(
+    reviewStage(session([r], { posts: [post("r1", ["a"], [])] }), r).title,
+    "Posted 1 comment",
+  );
+});
+
+test("a reviewed run names its head", () => {
+  const r = run({ findings: [finding("a", "blocker")] });
+  assert.deepEqual(reviewStage(session([r]), r), {
+    kind: "reviewed",
+    title: "Reviewed at a1b2c3d",
+  });
+});
+
+test("the session tone follows the status line", () => {
+  assert.equal(sessionStatusTone(session([], { state: "stopped" })), "neutral");
+  assert.equal(sessionStatusTone(session([], { state: "starting" })), "accent");
+  assert.equal(
+    sessionStatusTone(session([run({ status: "running" })])),
+    "accent",
+  );
+  assert.equal(
+    sessionStatusTone(session([run({ status: "capped" })])),
+    "warning",
+  );
+  assert.equal(sessionStatusTone(session([run()])), "warning");
 });

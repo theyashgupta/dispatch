@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import { useEffect, type ReactNode, type RefObject } from "react";
 import {
   usePanelRef,
   type PanelImperativeHandle,
@@ -19,7 +19,12 @@ interface SplitPaneProps {
   list: ReactNode;
   detail: ReactNode;
   only?: "list" | "detail";
+  rail?: ReactNode;
+  collapsed?: boolean;
+  onCollapsedChange?: (collapsed: boolean) => void;
 }
+
+const RAIL_PX = 64;
 
 export const RESIZE_HANDLE_CLASS =
   "[transition:var(--hover-transition)] data-[separator=active]:bg-primary data-[separator=hover]:bg-(--hover-resize-handle)";
@@ -35,9 +40,25 @@ function storeWidthNextFrame(
   });
 }
 
-export function SplitPane({ list, detail, only }: SplitPaneProps) {
+export function SplitPane({
+  list,
+  detail,
+  only,
+  rail,
+  collapsed = false,
+  onCollapsedChange,
+}: SplitPaneProps) {
   const [width, setWidth] = useLocalStorage("dsp.split.width", clampSplitWidth);
   const listPanel = usePanelRef();
+  const canCollapse = rail !== undefined;
+  const showRail = canCollapse && collapsed;
+
+  useEffect(() => {
+    const panel = listPanel.current;
+    if (!panel) return;
+    if (showRail && !panel.isCollapsed()) panel.collapse();
+    if (!showRail && panel.isCollapsed()) panel.resize(width);
+  }, [listPanel, showRail, width]);
 
   if (only !== undefined) {
     return (
@@ -54,17 +75,24 @@ export function SplitPane({ list, detail, only }: SplitPaneProps) {
       <ResizablePanelGroup
         orientation="horizontal"
         onLayoutChanged={(_, meta) => {
-          if (meta.isUserInteraction) storeWidthNextFrame(listPanel, setWidth);
+          if (!meta.isUserInteraction) return;
+          const panel = listPanel.current;
+          if (canCollapse && panel && panel.isCollapsed() !== showRail) {
+            onCollapsedChange?.(panel.isCollapsed());
+          }
+          if (!panel?.isCollapsed()) storeWidthNextFrame(listPanel, setWidth);
         }}
       >
         <ResizablePanel
           panelRef={listPanel}
-          defaultSize={width}
+          defaultSize={showRail ? RAIL_PX : width}
           minSize={SPLIT_WIDTH_MIN}
+          collapsible={showRail}
+          collapsedSize={RAIL_PX}
           maxSize={SPLIT_WIDTH_MAX}
           groupResizeBehavior="preserve-pixel-size"
         >
-          <div className={PANE}>{list}</div>
+          <div className={PANE}>{showRail ? rail : list}</div>
         </ResizablePanel>
         <ResizableHandle className={RESIZE_HANDLE_CLASS} />
         <ResizablePanel minSize={240}>

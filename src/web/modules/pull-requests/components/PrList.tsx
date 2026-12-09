@@ -1,15 +1,16 @@
 import type { ReactNode } from "react";
+import { PanelLeftClose } from "lucide-react";
 import type {
   PrFilters,
   PrRow as PrRowData,
 } from "../../../../shared/pr-rows.js";
 import { ConnectSourceEmpty } from "@/components/ConnectSourceEmpty";
 import { ListGroup } from "@/components/ListGroup";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { PrEmptyState } from "@/modules/pull-requests/domain/pr-list-copy";
 import type { PrGroup } from "@/modules/pull-requests/domain/pr-list-rows";
 import { PrEmpty } from "./PrEmpty";
+import { PrPartialAlert } from "./PrPartialAlert";
 import { PrFilterBar } from "./PrFilterBar";
 import { PrListScroll } from "./PrListScroll";
 
@@ -27,6 +28,7 @@ interface PrListProps {
   onFiltersChange: (filters: PrFilters) => void;
   onClearFilters: () => void;
   onOpenSettings: () => void;
+  onCollapse?: () => void;
 }
 
 export function PrList({
@@ -43,25 +45,36 @@ export function PrList({
   onFiltersChange,
   onClearFilters,
   onOpenSettings,
+  onCollapse,
 }: PrListProps) {
+  const filterBar = (
+    <PrFilterBar
+      filters={filters}
+      authors={authors}
+      repos={repos}
+      onChange={onFiltersChange}
+    />
+  );
   return (
     <div id={id} className="flex min-h-0 flex-1 flex-col">
-      {connected ? (
-        <PrFilterBar
-          filters={filters}
-          authors={authors}
-          repos={repos}
-          onChange={onFiltersChange}
-        />
-      ) : null}
-      {partial && (
-        <Alert variant="muted" role="status" className="px-4 py-2">
-          <AlertDescription className="font-semibold">
-            Some pull requests may be missing: GitHub returned more than 100
-            results in a search, or an organization needs SAML single sign-on.
-          </AlertDescription>
-        </Alert>
+      {!connected ? null : onCollapse ? (
+        <div className="flex flex-none items-stretch">
+          <div className="min-w-0 flex-1">{filterBar}</div>
+          <div className="flex flex-none items-center border-b border-border bg-(--surface-column) pr-2">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Hide the pull request list"
+              onClick={onCollapse}
+            >
+              <PanelLeftClose aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+      ) : (
+        filterBar
       )}
+      {partial && <PrPartialAlert />}
       <PrListScroll>
         {!connected ? (
           <ConnectSourceEmpty

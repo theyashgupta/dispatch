@@ -6,11 +6,14 @@ import type {
   ReviewRun,
 } from "../../../../shared/pr-review.js";
 import type { ProviderResult } from "../../../../shared/types.js";
+import { CAROUSEL_QUERY } from "../../../../shared/media-queries.js";
+import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { PrDetail } from "@/modules/pull-requests/components/PrDetail";
 import { PrReviewConfirm } from "@/modules/pull-requests/components/PrReviewConfirm";
 import { PrReviewFindings } from "@/modules/pull-requests/components/PrReviewFindings";
 import { PrReviewRunning } from "@/modules/pull-requests/components/PrReviewRunning";
 import { PrReviewSessionPanel } from "@/modules/pull-requests/components/PrReviewSessionPanel";
+import { PrTerminalToggle } from "@/modules/pull-requests/components/PrTerminalToggle";
 import { useCommentSaver } from "@/modules/pull-requests/hooks/use-comment-saver";
 import { reviewFailureText } from "@/modules/pull-requests/domain/pr-error-copy";
 import {
@@ -21,8 +24,10 @@ import {
   parseCapUsd,
   postedIds,
   reviewScreen,
+  reviewStage,
   runningCostLine,
   sessionStatusText,
+  sessionStatusTone,
   sortBySeverity,
   terminalSrc,
 } from "@/modules/pull-requests/domain/pr-review";
@@ -37,7 +42,7 @@ import {
 interface PrReviewContainerProps {
   session: PrReviewSession;
   run: ReviewRun;
-  header: Omit<ComponentProps<typeof PrDetail>, "children" | "aside">;
+  header: Omit<ComponentProps<typeof PrDetail>, "children" | "terminal">;
   onNotice: (text: string) => void;
 }
 
@@ -58,6 +63,8 @@ export function PrReviewContainer({
   const [summary, setSummary] = useState("");
   const [capText, setCapText] = useState(formatUsd(run.capUsd * 2));
   const [error, setError] = useState<string | null>(null);
+  const [terminalOpen, setTerminalOpen] = useState(false);
+  const narrow = useMediaQuery(CAROUSEL_QUERY);
 
   const stop = usePrReviewSessionMutation();
   const again = usePrReviewSessionMutation();
@@ -66,9 +73,9 @@ export function PrReviewContainer({
   const call = usePrReviewCallMutation<null>();
   const preview = usePrReviewCallMutation<PostPreview>();
   const post = usePrReviewCallMutation<unknown>();
-  const terminal = usePrReviewTerminalQuery(
+  const terminalQuery = usePrReviewTerminalQuery(
     session.id,
-    session.state === "live",
+    session.state === "live" && terminalOpen,
   );
 
   useEffect(() => {
@@ -170,27 +177,44 @@ export function PrReviewContainer({
     setSelection(null);
   }
 
-  const aside = (
-    <PrReviewSessionPanel
-      tmuxSession={session.tmuxSession}
-      status={sessionStatusText(session)}
-      number={session.number}
-      live={live}
-      terminalSrc={
-        terminal.data && !terminal.isFetching
-          ? terminalSrc(terminal.data)
-          : null
-      }
-      onReconnect={() => void terminal.refetch()}
-      terminalError={terminal.error ? terminal.error.message : null}
-      stopping={stop.isPending}
-      onStop={() => send(stop, prReviewActions.stop(session.id))}
+  const status = sessionStatusText(session);
+  const tone = sessionStatusTone(session);
+  const terminal = {
+    open: terminalOpen,
+    narrow,
+    onClose: () => setTerminalOpen(false),
+    panel: (
+      <PrReviewSessionPanel
+        tmuxSession={session.tmuxSession}
+        status={status}
+        tone={tone}
+        number={session.number}
+        live={live}
+        terminalSrc={
+          terminalQuery.data && !terminalQuery.isFetching
+            ? terminalSrc(terminalQuery.data)
+            : null
+        }
+        onReconnect={() => void terminalQuery.refetch()}
+        terminalError={terminalQuery.error ? terminalQuery.error.message : null}
+        stopping={stop.isPending}
+        onStop={() => send(stop, prReviewActions.stop(session.id))}
+        onClose={() => setTerminalOpen(false)}
+      />
+    ),
+  };
+  const toggle = (
+    <PrTerminalToggle
+      label={status}
+      tone={tone}
+      open={terminalOpen}
+      onToggle={() => setTerminalOpen((value) => !value)}
     />
   );
 
   if (confirm) {
     return (
-      <PrDetail {...header}>
+      <PrDetail {...header} terminal={terminal}>
         <PrReviewConfirm
           number={session.number}
           author={session.author}
@@ -212,7 +236,7 @@ export function PrReviewContainer({
 
   if (reviewScreen(session) === "running" && !skip) {
     return (
-      <PrDetail {...header} aside={aside}>
+      <PrDetail {...header} terminal={terminal}>
         <PrReviewRunning
           run={run}
           costLine={runningCostLine(run, now)}
@@ -229,16 +253,18 @@ export function PrReviewContainer({
               send(cap, prReviewActions.cap(session.id, capUsd));
           }}
           onSkip={() => setSkip(true)}
+          terminal={toggle}
         />
       </PrDetail>
     );
   }
 
   return (
-    <PrDetail {...header} aside={aside}>
+    <PrDetail {...header} terminal={terminal}>
       <PrReviewFindings
         run={run}
-        latestHeadSha={session.latestHeadSha}
+        stage={reviewStage(session, run)}
+        terminal={toggle}
         costLine={doneCostLine(run, now)}
         findings={showAll ? sorted : sorted.filter((f) => !dismissed.has(f.id))}
         hidden={sorted.filter((f) => dismissed.has(f.id))}
@@ -256,17 +282,25 @@ export function PrReviewContainer({
             on ? [...selectedIds, id] : selectedIds.filter((x) => x !== id),
           )
         }
+        onSelectMany={(ids, on) =>
+          setSelection(
+            on
+              ? [...new Set([...selectedIds, ...ids])]
+              : selectedIds.filter((x) => !ids.includes(x)),
+          )
+        }
         onTextChange={(id, text) => {
           setDrafts((current) => ({ ...current, [id]: text }));
           saver.schedule(id, text);
         }}
-        onAsk={(id) =>
+        onAsk={(id) => {
+          setTerminalOpen(true);
           send(
             call,
             prReviewActions.ask(ref(id)),
             "The question starts in the terminal prompt. Finish it there.",
-          )
-        }
+          );
+        }}
         onRecheck={(id) =>
           send(
             call,

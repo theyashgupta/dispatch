@@ -59,6 +59,7 @@ export function PrReviewConfirm({
           {inline === 1 ? "comment" : "comments"} to {author}.
         </span>
       </div>
+      {error && <ErrorAlert>{error}</ErrorAlert>}
       <Card className="gap-0 py-0 shadow-none">
         <div className="flex flex-wrap justify-between gap-4 px-4 py-3 text-sm">
           <span>
@@ -119,7 +120,6 @@ export function PrReviewConfirm({
           onChange={(event) => onSummaryChange(event.target.value)}
         />
       </div>
-      {error && <ErrorAlert>{error}</ErrorAlert>}
       <div className="flex flex-wrap items-center gap-2">
         <LoadingButton
           variant="primary"
@@ -127,7 +127,7 @@ export function PrReviewConfirm({
           disabled={!ready}
           onClick={onConfirm}
         >
-          Confirm and post
+          {error ? "Try again" : "Confirm and post"}
         </LoadingButton>
         <LoadingButton variant="secondary" disabled={posting} onClick={onBack}>
           Back

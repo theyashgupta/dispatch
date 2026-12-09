@@ -20,6 +20,7 @@ import { SplitPane } from "@/components/SplitPane";
 import { CAROUSEL_QUERY } from "../../../../shared/media-queries.js";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
+import { useLocalStorage } from "@/components/ui/hooks/use-local-storage";
 import { useItems } from "@/components/ui/hooks/use-items";
 import { useBoardSnapshot } from "@/queries/board-snapshot-queries";
 import { setItemState } from "@/queries/item-actions-api";
@@ -29,6 +30,8 @@ import { PrDetailSheet } from "@/modules/pull-requests/components/PrDetailSheet"
 import { PrListScroll } from "@/modules/pull-requests/components/PrListScroll";
 import { PrListSkeleton } from "@/modules/pull-requests/components/PrListSkeleton";
 import { PrNoSelection } from "@/modules/pull-requests/components/PrNoSelection";
+import { PrPartialAlert } from "@/modules/pull-requests/components/PrPartialAlert";
+import { PrRail } from "@/modules/pull-requests/components/PrRail";
 import { PrRow as PrRowView } from "@/modules/pull-requests/components/PrRow";
 import { prEmptyState } from "@/modules/pull-requests/domain/pr-list-copy";
 import { groupPrRows } from "@/modules/pull-requests/domain/pr-list-rows";
@@ -43,6 +46,8 @@ import { PrDetailContainer } from "./PrDetailContainer";
 const SCOPE_ID = "pr-list";
 
 const NO_REVIEWS: PrReviewSession[] = [];
+
+const parseCollapsed = (raw: unknown) => raw !== false;
 
 interface PullRequestsPageProps {
   board: BoardSnapshot;
@@ -126,6 +131,10 @@ function PullRequestsPage({
   const [filters, setFilters] = useState<PrFilters>(NO_PR_FILTERS);
   const [lastSelectedRow, setLastSelectedRow] = useState<PrRow | null>(null);
   const [cursorKey, setCursorKey] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useLocalStorage(
+    "dsp.pr.list.collapsed",
+    parseCollapsed,
+  );
   const rows = useMemo(
     () =>
       buildPrRows([...items, ...heldPrItems(board.items ?? [])], board.cards),
@@ -157,6 +166,10 @@ function PullRequestsPage({
     setLastSelectedRow(selectedRow);
   }
   const sheetRow = selectedRow ?? lastSelectedRow;
+  const statusOf = (row: PrRow) =>
+    prReviewStatus(
+      sessions.get(prReviewSessionId(row.owner, row.name, row.number)),
+    );
 
   function renderDetail(row: PrRow | null) {
     if (row === null) {
@@ -191,10 +204,24 @@ function PullRequestsPage({
     onSelect: handleSelect,
   });
 
+  const railShown = !narrow && collapsed && selectedRow !== null;
+
   return (
     <>
       <SplitPane
         only={narrow ? "list" : undefined}
+        collapsed={railShown}
+        onCollapsedChange={setCollapsed}
+        rail={
+          <PrRail
+            id={SCOPE_ID}
+            rows={orderedRows}
+            selectedKey={selectedKey}
+            statusOf={statusOf}
+            onSelect={handleSelect}
+            onExpand={() => setCollapsed(false)}
+          />
+        }
         list={
           <PrList
             id={SCOPE_ID}
@@ -213,23 +240,31 @@ function PullRequestsPage({
               <PrRowView
                 key={row.key}
                 row={row}
-                status={prReviewStatus(
-                  sessions.get(
-                    prReviewSessionId(row.owner, row.name, row.number),
-                  ),
-                )}
+                status={statusOf(row)}
                 selected={row.key === selectedKey}
                 onSelect={() => handleSelect(row)}
               />
             )}
             onFiltersChange={setFilters}
             onClearFilters={() => setFilters(NO_PR_FILTERS)}
+            onCollapse={
+              !narrow && selectedRow !== null
+                ? () => setCollapsed(true)
+                : undefined
+            }
             onOpenSettings={() => {
               window.location.hash = `#${pageLocation({ page: "settings" }, board.boardKey)}`;
             }}
           />
         }
-        detail={narrow ? null : renderDetail(selectedRow)}
+        detail={
+          narrow ? null : (
+            <>
+              {railShown && partial ? <PrPartialAlert /> : null}
+              {renderDetail(selectedRow)}
+            </>
+          )
+        }
       />
       {narrow && (
         <PrDetailSheet
