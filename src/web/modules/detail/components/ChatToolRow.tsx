@@ -18,6 +18,7 @@ import type {
   ToolResult,
 } from "../../../../shared/transcript-events.js";
 import { cn } from "@/lib/utils";
+import { FileTypeIcon } from "@/components/icons/FileTypeIcon";
 import { Markdown } from "@/components/markdown/Markdown";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Spinner } from "@/components/ui/spinner";
@@ -39,6 +40,31 @@ const ICON: Record<ToolDetail["kind"], LucideIcon> = {
   plan: ClipboardList,
   other: Wrench,
 };
+
+const HUE: Record<ToolDetail["kind"], string> = {
+  bash: "text-(--icon-green)",
+  read: "text-(--icon-blue)",
+  edit: "text-(--icon-orange)",
+  search: "text-(--icon-cyan)",
+  fetch: "text-(--icon-teal)",
+  task: "text-(--icon-indigo)",
+  todos: "text-(--icon-yellow)",
+  question: "text-(--icon-pink)",
+  plan: "text-(--icon-purple)",
+  other: "text-(--icon-gray)",
+};
+
+function ToolIcon({ detail, failed }: { detail: ToolDetail; failed: boolean }) {
+  if (failed) {
+    const Icon = ICON[detail.kind];
+    return <Icon className="size-3.5" />;
+  }
+  if (detail.kind === "read" || detail.kind === "edit") {
+    return <FileTypeIcon path={detail.path} />;
+  }
+  const Icon = ICON[detail.kind];
+  return <Icon className={cn("size-3.5", HUE[detail.kind])} />;
+}
 
 const MONO =
   "max-h-80 overflow-auto rounded-md border border-border bg-(--surface-inset) px-(--space-md) py-(--space-sm) font-mono text-xs leading-(--line-label) whitespace-pre-wrap wrap-anywhere";
@@ -242,11 +268,10 @@ export function ChatToolRow({
   running: boolean;
 }) {
   const failed = event.result?.isError === true;
-  const Icon = ICON[event.detail.kind];
   return (
     <ChatDisclosure
       tone={failed ? "error" : "muted"}
-      icon={<Icon className="size-3.5" />}
+      icon={<ToolIcon detail={event.detail} failed={failed} />}
       label={toolRowLabel(event)}
       trailing={
         running ? (

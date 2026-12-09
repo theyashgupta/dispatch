@@ -139,3 +139,15 @@ test("the diff box has a file header with the path and the diff stat", () => {
   assert.match(html, />-1</);
   assert.match(html, /Unified/);
 });
+
+void test("a file tool row shows the file type icon and another tool its hue", () => {
+  const [bash, edit, read] = EVERY_KIND.filter((e) => e.type === "tool");
+  const html = (event: ChatEvent) =>
+    renderToStaticMarkup(createElement(ChatEventRow, { event }));
+  assert.match(html(edit), /data-file-icon="typescript"/);
+  assert.match(html(read), /data-file-icon="typescript"/);
+  assert.match(html(bash), /text-\(--icon-green\)/);
+  assert.doesNotMatch(html(bash), /data-file-icon/);
+  const failed = { ...read, result: { ...ok, isError: true } };
+  assert.doesNotMatch(html(failed), /data-file-icon|--icon-/);
+});
