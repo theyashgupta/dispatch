@@ -31,6 +31,7 @@ import {
   loadBuffer,
   newSession,
   paneAtPrompt,
+  paneTtyCooked,
   pasteBuffer,
   sendKeys,
   sendLiteral,
@@ -577,13 +578,13 @@ export async function awaitReplReady(session: string): Promise<void> {
 }
 
 /**
- * Poll a pane until its root shell owns the terminal for two consecutive polls, throwing on the
- * readiness budget with the pane contents.
+ * Poll a pane until its root shell sits at its interactive prompt for two consecutive polls,
+ * throwing on the readiness budget with the pane contents.
  *
- * @remarks The launch line is typed, so it must not land while the shell's rc files still own
- * the terminal: an ssh-agent PIN prompt or a `read` would swallow it as its own input. Two idle
- * polls are required because a fresh pane reads idle for a few tens of milliseconds before the
- * rc's first child takes the tty (measured 35ms to 72ms after `new-session`).
+ * @remarks The launch line is typed, so it must not land while the shell's rc files still run: a
+ * PIN prompt or a `read` later in the rc would take it as input. The shell owning the terminal is
+ * not enough, because the shell owns it while it runs its own rc code; only the line editor at the
+ * prompt puts the tty in raw mode, so a cooked or unreadable tty counts as not ready.
  */
 export async function awaitShellPrompt(
   session: string,
@@ -593,7 +594,10 @@ export async function awaitShellPrompt(
   const deadline = Date.now() + timeoutMs;
   let idlePolls = 0;
   while (Date.now() < deadline) {
-    idlePolls = (await paneAtPrompt(paneTarget)) ? idlePolls + 1 : 0;
+    const ready =
+      (await paneAtPrompt(paneTarget)) &&
+      (await paneTtyCooked(paneTarget)) === false;
+    idlePolls = ready ? idlePolls + 1 : 0;
     if (idlePolls >= 2) return;
     await sleep(POLL_INTERVAL_MS);
   }
@@ -1059,6 +1063,7 @@ const sendKickoff: SagaStep = {
       return;
     }
     const session = "dsp-" + ctx.sessionName;
+    await assertReplInput(session);
     const tmpFile = path.join(
       os.tmpdir(),
       `dsp-kickoff-${ctx.sessionName}-${Date.now()}.txt`,
@@ -1084,6 +1089,24 @@ const sendKickoff: SagaStep = {
   },
   async undo() {},
 };
+
+/**
+ * Throw unless the pane shows the Claude Code input prompt with Claude, not the shell, in front.
+ *
+ * @remarks The kickoff is pasted and submitted, so a pane that shows anything else, such as a
+ * shell or a PIN prompt, gets no keys. The pane text stays out of the error on purpose.
+ */
+async function assertReplInput(session: string): Promise<void> {
+  const paneTarget = `=${session}:`;
+  const pane = await capturePane(paneTarget).catch(() => "");
+  if (!READY.test(pane) || (await paneAtPrompt(paneTarget))) {
+    throw new StartStepError(
+      "sending kickoff",
+      "the pane does not show the Claude Code input prompt",
+      "generic",
+    );
+  }
+}
 
 /** The four steps, in forward execution order. */
 export const steps: SagaStep[] = [
