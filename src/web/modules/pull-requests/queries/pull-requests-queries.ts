@@ -122,11 +122,6 @@ export function prReviewCodesQueryOptions(id: string, runId: string) {
   });
 }
 
-/** Read the code of each finding of one run. */
-export function usePrReviewCodesQuery(id: string, runId: string) {
-  return useQuery(prReviewCodesQueryOptions(id, runId));
-}
-
 /**
  * Build the query options that ensure the ttyd of a review session and read its terminal path.
  *
