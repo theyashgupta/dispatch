@@ -200,7 +200,9 @@ export function PolicyForm({
           </ToggleGroup>
           <FieldDescription>
             New sessions start this way. The default stays Terminal while chat
-            is a preview.
+            is a preview. Chat sessions use the Claude arguments from Settings,
+            so approval cards appear only when those arguments do not skip
+            permissions.
           </FieldDescription>
         </Field>
         {readOnly ? null : (
