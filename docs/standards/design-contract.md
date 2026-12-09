@@ -268,7 +268,7 @@ Semantic tokens take the T3 semantic steps: success emerald (`--status-ok` `#00d
 `--status-errored`, `--prio-urgent` `#fb2c36`) and the accent for running and in progress. The
 light theme keeps the mix with black per token. The source, syntax and icon hues come from the
 `@pierre/trees` file icon palette (Apache-2.0), the icon set T3 Code uses: `--icon-<hue>` holds the
-12 hues in both themes, and `src/web/components/icons/file-icon.ts` maps a file type to one hue.
+13 hues in both themes, and `src/web/components/icons/file-icon.ts` maps a file type to one hue.
 
 **Record, 2026-12-09 (LOCAL-267), type scale.** The type scale follows T3 Code, which runs on a
 16px root with the standard Tailwind rem steps. This record supersedes the 13, 12, 11 and 17 px
