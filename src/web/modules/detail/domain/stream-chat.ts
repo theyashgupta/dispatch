@@ -1,0 +1,124 @@
+import {
+  hasLiveSession,
+  isStreamCard,
+  STREAM_ANSWER_MAX,
+  STREAM_DENY_MESSAGE_MAX,
+  TURN_LOST_NOTICE,
+  type StreamAnswer,
+  type StreamStatus,
+} from "../../../../shared/stream-session.js";
+import type { QuestionItem } from "../../../../shared/transcript-events.js";
+import type { Card } from "../../../../shared/types.js";
+
+type StreamCard = Pick<
+  Card,
+  "tmuxSession" | "sessionRuntime" | "sessionLost" | "stateReason" | "paused"
+>;
+
+export type TerminalAction = "continue" | "back";
+
+export const TERMINAL_FINISHED_REASON =
+  "Terminal closed: the session finished.";
+export const TERMINAL_STREAM_REASON =
+  "Chat session: use Continue in terminal to open one.";
+
+/**
+ * Whether the stream status should poll: a live stream card whose chat is on a visible page.
+ *
+ * @remarks A tmux card never polls, so it makes no new requests.
+ */
+export function streamPollEnabled(
+  card: Pick<Card, "tmuxSession" | "sessionRuntime" | "sessionLost">,
+  shown: boolean,
+  visible: boolean,
+): boolean {
+  return shown && visible && isStreamCard(card) && hasLiveSession(card);
+}
+
+/** The notice above the composer: the status notice, else the lost-turn copy, else null. */
+export function streamNotice(
+  card: Pick<Card, "stateReason">,
+  status: Pick<StreamStatus, "notice"> | undefined,
+): string | null {
+  if (status?.notice != null && status.notice !== "") return status.notice;
+  return card.stateReason === "turn_lost" ? TURN_LOST_NOTICE : null;
+}
+
+/** The queued count hint under the composer, or null when nothing waits. */
+export function queuedHint(queued: number): string | null {
+  if (queued <= 0) return null;
+  return queued === 1
+    ? "1 message queued for the next turn"
+    : `${queued} messages queued for the next turn`;
+}
+
+/**
+ * The terminal action a stream card offers, or null.
+ *
+ * @remarks Continue shows only once the status reads idle with no open request, because the server
+ * refuses the terminal while a turn runs or a request waits.
+ */
+export function terminalAction(
+  card: StreamCard,
+  status: Pick<StreamStatus, "turn" | "requests"> | undefined,
+): TerminalAction | null {
+  if (!isStreamCard(card) || !hasLiveSession(card) || card.paused != null) {
+    return null;
+  }
+  if (card.tmuxSession != null) return "back";
+  return status?.turn === "idle" && status.requests.length === 0
+    ? "continue"
+    : null;
+}
+
+/** Why the Terminal tab is disabled, or null when it has a terminal to show. */
+export function terminalTabDisabledReason(
+  card: Pick<Card, "tmuxSession" | "sessionRuntime" | "sessionLost">,
+): string | null {
+  if (card.tmuxSession != null && card.sessionLost !== true) return null;
+  return isStreamCard(card) && hasLiveSession(card)
+    ? TERMINAL_STREAM_REASON
+    : TERMINAL_FINISHED_REASON;
+}
+
+/** A decline of any request, with the trimmed message when one is given. */
+export function denyAnswer(message: string): StreamAnswer {
+  const text = message.trim().slice(0, STREAM_DENY_MESSAGE_MAX);
+  return text === "" ? { choice: "deny" } : { choice: "deny", message: text };
+}
+
+/**
+ * The answer to a question request, keyed by question text, or null while a question has no pick.
+ *
+ * @remarks Several picks of a multi-select question join with ", ", the form Claude's own picker sends.
+ */
+export function questionAnswer(
+  questions: readonly QuestionItem[],
+  picks: Readonly<Record<string, readonly string[]>>,
+): StreamAnswer | null {
+  const answers: Record<string, string> = {};
+  for (const q of questions) {
+    const chosen = (picks[q.question] ?? []).filter((p) =>
+      q.options.includes(p),
+    );
+    if (chosen.length === 0) return null;
+    const ordered = q.multiSelect
+      ? q.options.filter((o) => chosen.includes(o))
+      : chosen.slice(0, 1);
+    answers[q.question] = ordered.join(", ").slice(0, STREAM_ANSWER_MAX);
+  }
+  return { choice: "answer", answers };
+}
+
+/** The copy under a request card or the terminal action when the server refuses it. */
+export function streamActionFailureCopy(failure: {
+  status: number;
+  error: string | null;
+}): string {
+  if (failure.status === 0) return "Couldn't reach Dispatch. Try again.";
+  if (failure.status === 404) return "This request is no longer open.";
+  if (failure.status === 409) {
+    return "Claude is busy. Wait for the turn to end and try again.";
+  }
+  return "That didn't work. Try again.";
+}

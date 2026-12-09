@@ -473,6 +473,35 @@ void test("compact_boundary maps to compaction and the isCompactSummary entry af
   );
 });
 
+void test("a stop marker maps to a quiet notice, not a user message", () => {
+  const mapper = createTranscriptMapper({ cwd: "/work/repo" });
+  const line = (uuid: string, content: unknown) =>
+    JSON.stringify({
+      type: "user",
+      uuid,
+      timestamp: "2026-12-01T10:00:00.000Z",
+      version: "2.1.339",
+      message: { role: "user", content },
+    });
+  const events = [
+    ...mapper.push(line("u1", "[Request interrupted by user]")),
+    ...mapper.push(
+      line("u2", [
+        { type: "text", text: "[Request interrupted by user for tool use]" },
+      ]),
+    ),
+    ...mapper.push(line("u3", "[Request interrupted by user] but also this")),
+  ];
+  assert.deepEqual(
+    events.map((e) => [e.type, "text" in e ? e.text : null]),
+    [
+      ["notice", "Stopped by you"],
+      ["notice", "Stopped by you"],
+      ["user", "[Request interrupted by user] but also this"],
+    ],
+  );
+});
+
 void test("system entries map to turns with cost deltas, errors and notices", () => {
   const { events } = mapFixture("system");
   assert.deepEqual(

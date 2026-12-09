@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import { QueryClient } from "@tanstack/react-query";
+import type { StreamStatus } from "../../../../shared/stream-session.js";
+import {
+  getStreamStatus,
+  postStreamAnswer,
+  postStreamInterrupt,
+  setStreamTerminal,
+} from "./stream-api.js";
+import {
+  STREAM_POLL_MS,
+  streamKeys,
+  streamStatusQueryOptions,
+} from "./stream-queries.js";
+
+const realFetch = globalThis.fetch;
+const calls: { url: string; init?: RequestInit }[] = [];
+
+const STATUS: StreamStatus = {
+  alive: true,
+  turn: "running",
+  queued: 1,
+  requests: [],
+  terminal: false,
+  notice: null,
+};
+
+function serve(status: number, body?: unknown): void {
+  globalThis.fetch = (url: string | URL | Request, init?: RequestInit) => {
+    const href =
+      typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+    calls.push({ url: href, init });
+    return Promise.resolve(
+      new Response(body === undefined ? null : JSON.stringify(body), {
+        status,
+      }),
+    );
+  };
+}
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+  calls.length = 0;
+});
+
+test("the status key carries the card and the session, under the card's stream prefix", () => {
+  assert.deepEqual(streamKeys.status("c1", "s1"), [
+    "detail",
+    "card",
+    "c1",
+    "stream",
+    "s1",
+  ]);
+  assert.deepEqual(
+    streamKeys.status("c1", "s1").slice(0, 4),
+    streamKeys.card("c1"),
+  );
+  const options = streamStatusQueryOptions("c1", "s1");
+  assert.equal(options.refetchInterval, STREAM_POLL_MS);
+  assert.equal(STREAM_POLL_MS, 1_500);
+});
+
+test("the status query reads GET /api/sessions/:cardId/stream", async () => {
+  serve(200, STATUS);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  assert.deepEqual(
+    await client.fetchQuery(streamStatusQueryOptions("a/b", "s1")),
+    STATUS,
+  );
+  assert.equal(calls[0]?.url, "/api/sessions/a%2Fb/stream");
+  serve(404, { error: "no-live-session" });
+  await assert.rejects(getStreamStatus("c1"), /getStreamStatus failed: 404/);
+});
+
+test("an answer posts the body to the request path and resolves 204 as ok", async () => {
+  serve(204);
+  assert.deepEqual(
+    await postStreamAnswer("c1", "r/1", { choice: "deny", message: "no" }),
+    { ok: true },
+  );
+  assert.equal(calls[0]?.url, "/api/sessions/c1/stream/requests/r%2F1");
+  assert.equal(calls[0]?.init?.method, "POST");
+  assert.equal(
+    calls[0]?.init?.body,
+    JSON.stringify({ choice: "deny", message: "no" }),
+  );
+});
+
+test("a refused or unreachable action resolves as typed data", async () => {
+  serve(404, { error: "unknown-request" });
+  assert.deepEqual(
+    await postStreamAnswer("c1", "r1", { choice: "allow_once" }),
+    { ok: false, status: 404, error: "unknown-request" },
+  );
+  globalThis.fetch = () => Promise.reject(new TypeError("offline"));
+  assert.deepEqual(await setStreamTerminal("c1", true), {
+    ok: false,
+    status: 0,
+    error: null,
+  });
+});
+
+test("interrupt reads the interrupted flag", async () => {
+  serve(200, { interrupted: true });
+  assert.deepEqual(await postStreamInterrupt("c1"), {
+    ok: true,
+    interrupted: true,
+  });
+  assert.equal(calls[0]?.url, "/api/sessions/c1/stream/interrupt");
+  assert.equal(calls[0]?.init?.method, "POST");
+  serve(200, { interrupted: false });
+  assert.deepEqual(await postStreamInterrupt("c1"), {
+    ok: true,
+    interrupted: false,
+  });
+});
+
+test("the terminal fork opens with POST and closes with DELETE", async () => {
+  serve(204);
+  assert.deepEqual(await setStreamTerminal("c1", true), { ok: true });
+  assert.deepEqual(await setStreamTerminal("c1", false), { ok: true });
+  assert.deepEqual(
+    calls.map((c) => [c.url, c.init?.method]),
+    [
+      ["/api/sessions/c1/stream/terminal", "POST"],
+      ["/api/sessions/c1/stream/terminal", "DELETE"],
+    ],
+  );
+  assert.equal(calls[0]?.init?.body, undefined);
+});

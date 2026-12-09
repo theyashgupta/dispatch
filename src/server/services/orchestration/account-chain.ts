@@ -64,6 +64,7 @@ import {
 import {
   applyAutomaticMove,
   clearAutomaticPendingMoves,
+  continueStreamsAtLimit,
 } from "./session-account-apply.js";
 import { continueAtLimit, sessionOf } from "./session-account-move.js";
 import { liveTurnState, onLimitSignal } from "./session-turn.js";
@@ -798,6 +799,7 @@ async function checkExhausted(): Promise<void> {
     if (accountOf(session) === inUse)
       await continueAtLimit(card.id, session.id);
   }
+  await continueStreamsAtLimit(inUse);
 }
 
 /**

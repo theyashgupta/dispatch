@@ -271,7 +271,7 @@ function savePolicy(client: QueryClient, input: BoardPolicy) {
     .then((outcome) => (options.onSuccess(outcome), outcome));
 }
 
-test("Save policy puts the twelve fields, then writes the policy into the detail and the list", async () => {
+test("Save policy puts the thirteen fields, then writes the policy into the detail and the list", async () => {
   const client = newClient();
   const cached = { ...board, policy };
   client.setQueryData(boardsKeys.detail(ACME), cached);
@@ -287,7 +287,7 @@ test("Save policy puts the twelve fields, then writes the policy into the detail
   assert.equal(calls[0]?.init?.method, "PUT");
   assert.equal(
     Object.keys(JSON.parse(calls[0]?.init?.body as string) as object).length,
-    12,
+    13,
   );
   const detail = client.getQueryData<{ policy: BoardPolicy }>(
     boardsKeys.detail(ACME),

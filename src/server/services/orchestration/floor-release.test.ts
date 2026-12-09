@@ -35,6 +35,7 @@ interface CardSpec {
   state?: SupervisorState;
   reason?: SupervisorStateReason;
   engine?: { active: boolean; closed: boolean };
+  stream?: boolean;
 }
 
 interface Fixture {
@@ -47,7 +48,8 @@ interface Fixture {
 function makeCard(spec: CardSpec): Card {
   const session = {
     id: `${spec.id}-s`,
-    tmuxSession: `dsp-${spec.id}`,
+    tmuxSession: spec.stream ? undefined : `dsp-${spec.id}`,
+    runtime: spec.stream ? "stream" : undefined,
     state: spec.state ?? "idle",
     stateReason: spec.reason,
   } as Session;
@@ -360,4 +362,31 @@ void test("floorExiting holds while the exit runs and ends after it", async () =
 
   assert.deepEqual(seen, [true]);
   assert.equal(floorExiting("n-done-s"), false);
+});
+
+void test("releaseFinished stops an idle stream child on a finished card and keeps its state", async () => {
+  const fixture = install([
+    { id: "s-idle", column: "agent_done", stream: true },
+    { id: "s-busy", column: "agent_done", stream: true },
+    { id: "s-down", column: "agent_done", stream: true },
+  ]);
+  const stopped: string[] = [];
+  floorReleaseTools.streamStatus = (cardId) => ({
+    alive: cardId !== "s-down",
+    turn: "idle",
+    queued: 0,
+    requests: [],
+    terminal: false,
+    notice: null,
+  });
+  floorReleaseTools.streamBusy = (id) => id === "s-busy-s";
+  floorReleaseTools.stopStream = (id) => {
+    stopped.push(id);
+    return Promise.resolve();
+  };
+
+  assert.equal(await releaseFinished(BOARD), 1);
+  assert.deepEqual(stopped, ["s-idle-s"]);
+  assert.equal(stateOf(fixture, "s-idle"), "idle");
+  assert.equal(fixture.literals.length + fixture.keys.length, 0);
 });

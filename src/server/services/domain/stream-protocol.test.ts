@@ -1,0 +1,349 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  answerLine,
+  controlErrorLine,
+  controlRequestLine,
+  parseStreamLine,
+  requestState,
+  resultState,
+  sessionRules,
+  toPendingRequest,
+  turnCost,
+  userMessageLine,
+} from "./stream-protocol.js";
+
+const AT = "2026-12-09T00:00:00.000Z";
+
+const ADD_RULE = {
+  type: "addRules",
+  rules: [{ toolName: "Bash", ruleContent: "ls -1" }],
+  behavior: "allow",
+  destination: "localSettings",
+};
+const SET_MODE = {
+  type: "setMode",
+  mode: "acceptEdits",
+  destination: "session",
+};
+
+/** Parse a can_use_tool line built from the probed shape. */
+function requestFrame(
+  toolName: string,
+  input: Record<string, unknown>,
+  suggestions?: unknown[],
+) {
+  const frame = parseStreamLine(
+    JSON.stringify({
+      type: "control_request",
+      request_id: "req-1",
+      request: {
+        subtype: "can_use_tool",
+        tool_name: toolName,
+        input,
+        tool_use_id: "toolu_1",
+        ...(suggestions ? { permission_suggestions: suggestions } : {}),
+      },
+    }),
+  );
+  assert.equal(frame?.kind, "request");
+  return frame;
+}
+
+/** The control response object of an answer line. */
+function responseOf(line: string | null): Record<string, unknown> {
+  assert.ok(line !== null && line.endsWith("\n"));
+  const parsed = JSON.parse(line) as {
+    type: string;
+    response: {
+      subtype: string;
+      request_id: string;
+      response: Record<string, unknown>;
+    };
+  };
+  assert.equal(parsed.type, "control_response");
+  assert.equal(parsed.response.subtype, "success");
+  assert.equal(parsed.response.request_id, "req-1");
+  return parsed.response.response;
+}
+
+void test("parseStreamLine maps the probed frame types", () => {
+  assert.equal(parseStreamLine("not json"), null);
+  assert.equal(parseStreamLine("[1]"), null);
+  assert.deepEqual(
+    parseStreamLine(
+      JSON.stringify({
+        type: "system",
+        subtype: "init",
+        session_id: "s-1",
+        model: "m",
+        permissionMode: "default",
+      }),
+    ),
+    { kind: "init", sessionId: "s-1", model: "m" },
+  );
+  for (const type of [
+    "stream_event",
+    "assistant",
+    "user",
+    "control_response",
+  ]) {
+    assert.deepEqual(parseStreamLine(JSON.stringify({ type })), {
+      kind: "other",
+    });
+  }
+  assert.deepEqual(
+    parseStreamLine(
+      JSON.stringify({ type: "system", subtype: "hook_started" }),
+    ),
+    { kind: "other" },
+  );
+  assert.deepEqual(
+    parseStreamLine(
+      JSON.stringify({ type: "control_cancel_request", request_id: "r" }),
+    ),
+    { kind: "cancel", requestId: "r" },
+  );
+  assert.deepEqual(
+    parseStreamLine(
+      JSON.stringify({
+        type: "rate_limit_event",
+        rate_limit_info: { status: "rejected" },
+      }),
+    ),
+    { kind: "rate_limit", status: "rejected" },
+  );
+  assert.deepEqual(
+    parseStreamLine(
+      JSON.stringify({
+        type: "control_request",
+        request_id: "r2",
+        request: { subtype: "mcp_message" },
+      }),
+    ),
+    { kind: "unknown_request", requestId: "r2", subtype: "mcp_message" },
+  );
+  assert.deepEqual(
+    parseStreamLine(
+      JSON.stringify({
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        total_cost_usd: 0.25,
+      }),
+    ),
+    { kind: "result", subtype: "success", isError: false, totalCostUsd: 0.25 },
+  );
+  assert.deepEqual(
+    parseStreamLine(
+      JSON.stringify({ type: "result", subtype: "error_during_execution" }),
+    ),
+    {
+      kind: "result",
+      subtype: "error_during_execution",
+      isError: true,
+      totalCostUsd: null,
+    },
+  );
+});
+
+void test("the stdin builders write one JSON line each", () => {
+  const parse = (line: string) => JSON.parse(line) as Record<string, unknown>;
+  assert.deepEqual(parse(controlRequestLine("i1", "initialize")), {
+    type: "control_request",
+    request_id: "i1",
+    request: { subtype: "initialize" },
+  });
+  assert.deepEqual(parse(controlRequestLine("i2", "interrupt")).request, {
+    subtype: "interrupt",
+  });
+  assert.deepEqual(parse(userMessageLine("hi\nthere")), {
+    type: "user",
+    message: { role: "user", content: "hi\nthere" },
+    parent_tool_use_id: null,
+    session_id: "",
+  });
+  assert.equal(userMessageLine("a\nb").split("\n").length, 2);
+  assert.deepEqual(parse(controlErrorLine("r", "unsupported")), {
+    type: "control_response",
+    response: { subtype: "error", request_id: "r", error: "unsupported" },
+  });
+});
+
+void test("sessionRules keeps allow addRules only and forces the session destination", () => {
+  assert.deepEqual(
+    sessionRules([
+      ADD_RULE,
+      SET_MODE,
+      { ...ADD_RULE, behavior: "deny" },
+      "junk",
+      null,
+    ]),
+    [{ ...ADD_RULE, destination: "session" }],
+  );
+});
+
+void test("a permission request allows once, for the session, and denies with a message", () => {
+  const input = { command: "ls -1", description: "List files" };
+  const pending = toPendingRequest(
+    requestFrame("Bash", input, [ADD_RULE, SET_MODE]),
+    AT,
+  );
+  assert.equal(pending.view.kind, "permission");
+  assert.equal(pending.view.summary, "Bash List files");
+  assert.equal(pending.view.canAllowSession, true);
+  assert.equal(pending.view.sessionRule, "Bash(ls -1)");
+  assert.equal(pending.view.input, JSON.stringify(input));
+  assert.equal(requestState(pending.view.kind), "permission_prompt");
+
+  assert.deepEqual(responseOf(answerLine(pending, { choice: "allow_once" })), {
+    behavior: "allow",
+    updatedInput: input,
+  });
+  assert.deepEqual(
+    responseOf(answerLine(pending, { choice: "allow_session" })),
+    {
+      behavior: "allow",
+      updatedInput: input,
+      updatedPermissions: [{ ...ADD_RULE, destination: "session" }],
+    },
+  );
+  assert.deepEqual(
+    responseOf(
+      answerLine(pending, { choice: "deny", message: " Use d.txt instead. " }),
+    ),
+    { behavior: "deny", message: "Use d.txt instead." },
+  );
+  assert.deepEqual(responseOf(answerLine(pending, { choice: "deny" })), {
+    behavior: "deny",
+    message: "The user denied this request.",
+  });
+  assert.equal(
+    answerLine(pending, { choice: "answer", answers: { a: "b" } }),
+    null,
+  );
+});
+
+void test("allow for the session is refused when no allow rule is suggested", () => {
+  const pending = toPendingRequest(
+    requestFrame("Write", { file_path: "a.txt", content: "x" }, [SET_MODE]),
+    AT,
+  );
+  assert.equal(pending.view.canAllowSession, false);
+  assert.equal(pending.view.summary, "Write a.txt");
+  assert.equal(answerLine(pending, { choice: "allow_session" }), null);
+});
+
+void test("a question answers by question text and drops unknown keys", () => {
+  const input = {
+    questions: [
+      {
+        question: "Which colour?",
+        header: "Colour",
+        options: [{ label: "red" }, { label: "blue" }],
+        multiSelect: false,
+      },
+    ],
+  };
+  const pending = toPendingRequest(requestFrame("AskUserQuestion", input), AT);
+  assert.equal(pending.view.kind, "question");
+  assert.equal(pending.view.summary, "Question Which colour?");
+  assert.deepEqual(pending.view.questions, [
+    { question: "Which colour?", options: ["red", "blue"], multiSelect: false },
+  ]);
+  assert.equal(pending.view.canAllowSession, false);
+  assert.equal(requestState(pending.view.kind), "needs_input");
+  assert.deepEqual(
+    responseOf(
+      answerLine(pending, {
+        choice: "answer",
+        answers: { "Which colour?": "blue", "Injected?": "yes" },
+      }),
+    ),
+    {
+      behavior: "allow",
+      updatedInput: { ...input, answers: { "Which colour?": "blue" } },
+    },
+  );
+  assert.equal(
+    answerLine(pending, { choice: "answer", answers: { Other: "x" } }),
+    null,
+  );
+  assert.equal(answerLine(pending, { choice: "allow_once" }), null);
+  assert.equal(
+    (
+      responseOf(answerLine(pending, { choice: "deny" })) as {
+        behavior: string;
+      }
+    ).behavior,
+    "deny",
+  );
+});
+
+void test("a plan approves with allow and keeps planning with deny", () => {
+  const input = { plan: "Add e.txt containing hello." };
+  const pending = toPendingRequest(requestFrame("ExitPlanMode", input), AT);
+  assert.equal(pending.view.kind, "plan");
+  assert.equal(pending.view.plan, "Add e.txt containing hello.");
+  assert.equal(pending.view.summary, "Plan ready for approval");
+  assert.equal(requestState(pending.view.kind), "needs_input");
+  assert.deepEqual(responseOf(answerLine(pending, { choice: "allow_once" })), {
+    behavior: "allow",
+    updatedInput: input,
+  });
+  assert.deepEqual(
+    responseOf(
+      answerLine(pending, {
+        choice: "deny",
+        message: "Not yet, plan rejected.",
+      }),
+    ),
+    { behavior: "deny", message: "Not yet, plan rejected." },
+  );
+  assert.equal(answerLine(pending, { choice: "allow_session" }), null);
+});
+
+void test("request text is capped", () => {
+  const pending = toPendingRequest(
+    requestFrame("Bash", { command: "x".repeat(20_000) }),
+    AT,
+  );
+  assert.ok(pending.view.input.length < 9 * 1024);
+  assert.ok(pending.view.input.endsWith("[truncated]"));
+  assert.ok(pending.view.summary.length <= 80);
+  assert.equal(pending.input.command, "x".repeat(20_000));
+});
+
+void test("resultState maps success, interrupt, error and limit", () => {
+  const ok = {
+    kind: "result" as const,
+    subtype: "success",
+    isError: false,
+    totalCostUsd: 1,
+  };
+  const failed = {
+    kind: "result" as const,
+    subtype: "error_during_execution",
+    isError: true,
+    totalCostUsd: 1,
+  };
+  const plain = { interrupted: false, limited: false };
+  assert.equal(resultState(ok, plain), "idle");
+  assert.equal(resultState(failed, plain), "api_error");
+  assert.equal(resultState(failed, { ...plain, interrupted: true }), "idle");
+  assert.equal(
+    resultState(failed, { ...plain, limited: true }),
+    "usage_limit_wait",
+  );
+  assert.equal(resultState(ok, { ...plain, limited: true }), "idle");
+  assert.equal(
+    resultState(failed, { interrupted: true, limited: true }),
+    "idle",
+  );
+});
+
+void test("turnCost is the delta of the cumulative total", () => {
+  assert.equal(turnCost(0, 0.5), 0.5);
+  assert.equal(turnCost(0.5, 0.75), 0.25);
+  assert.equal(turnCost(0.75, 0.1), 0.1);
+});

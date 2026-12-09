@@ -7,6 +7,7 @@ import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const { unwindGroup } = await import("./unwind.js");
+const { streamTools } = await import("./cleanup.js");
 
 void test("unwindGroup resolves the group from a member id and archives it", async () => {
   const { g, a, b } = await startedGroup(store);
@@ -50,4 +51,22 @@ void test("unwindGroup refuses an unknown card, a plain ticket, and a group with
   } finally {
     store.endCleanup(g.id);
   }
+});
+
+void test("unwindGroup stops the process of a stream session", async () => {
+  const { g } = await startedGroup(store);
+  const sessionId = store.getCard(g.id)!.activeSessionId!;
+  await store.setSessionRuntime(g.id, sessionId, "stream");
+  const stopped: string[] = [];
+  const real = streamTools.stop;
+  streamTools.stop = (id) => {
+    stopped.push(id);
+    return Promise.resolve();
+  };
+  try {
+    assert.equal((await unwindGroup(g.id, "todo")).ok, true);
+  } finally {
+    streamTools.stop = real;
+  }
+  assert.deepEqual(stopped, [sessionId]);
 });

@@ -330,6 +330,14 @@ test("postSessionInput posts the text and resolves the send result", async () =>
   assert.equal(calls[0]?.init?.body, JSON.stringify({ text: "hello" }));
 });
 
+test("postSessionInput passes a queued result through", async () => {
+  serve(() => [200, { result: "queued" }]);
+  assert.deepEqual(await postSessionInput("c1", "next"), {
+    ok: true,
+    result: "queued",
+  });
+});
+
 test("postSessionInput resolves a refusal as typed data", async () => {
   serve(() => [
     409,

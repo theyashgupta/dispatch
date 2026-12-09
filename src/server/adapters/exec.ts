@@ -204,15 +204,26 @@ export function runInherit(cmd: string, args: string[]): Promise<number> {
  * Spawn a long-lived argv-only child with every stdio stream piped, for the one adapter that must
  * write to a child's stdin (the Claude login's pasted code). Same no-shell guarantee as {@link run};
  * the caller owns the lifetime.
+ *
+ * @remarks `replaceEnv` makes `env` the whole child environment, for a caller that built it without
+ * server-only variables; by default `env` adds to the inherited environment.
  */
 export function spawnPiped(
   cmd: string,
   args: string[],
-  opts: { cwd?: string; env?: Record<string, string> } = {},
+  opts: {
+    cwd?: string;
+    env?: Record<string, string>;
+    replaceEnv?: boolean;
+  } = {},
 ): ChildProcess {
   return spawn(cmd, args, {
     ...(opts.cwd ? { cwd: opts.cwd } : {}),
-    env: opts.env ? { ...process.env, ...opts.env } : process.env,
+    env: opts.env
+      ? opts.replaceEnv
+        ? opts.env
+        : { ...process.env, ...opts.env }
+      : process.env,
     stdio: ["pipe", "pipe", "pipe"],
   });
 }

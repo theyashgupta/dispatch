@@ -113,3 +113,19 @@ test("stopFailureCopy names a 409, a vanished card and a network failure", () =>
     "Couldn't reach the server. Try again.",
   );
 });
+
+test("a live stream session in Done is running, a lost one is not", () => {
+  assert.equal(
+    doneSessionKind({ column: "done", sessionRuntime: "stream" }),
+    "running",
+  );
+  assert.equal(
+    doneSessionKind({
+      column: "done",
+      sessionRuntime: "stream",
+      sessionLost: true,
+      sessionSummaries: [summary({ state: "stopped" })],
+    }),
+    "stopped",
+  );
+});

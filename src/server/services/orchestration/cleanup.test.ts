@@ -11,8 +11,15 @@ const { branchExists, worktreeAddNewBranch } =
   await import("../../adapters/git.js");
 const { TMUX_SERVER_ARGS, hasSession } = await import("../../adapters/tmux.js");
 const { pauseTools } = await import("./pause-card.js");
-const { dirtyRepos, killSessionProcesses, removeWorkspaceFiles } =
-  await import("./cleanup.js");
+const {
+  cleanupWorkspace,
+  dirtyRepos,
+  killSessionProcesses,
+  removeWorkspaceFiles,
+  streamTools,
+} = await import("./cleanup.js");
+const { store } = await import("../../store/board.store.js");
+const { DEFAULT_BOARD_KEY } = await import("../../../shared/board-key.js");
 
 const realTools = { ...pauseTools };
 
@@ -153,3 +160,27 @@ void test(
     assert.equal(await hasSession("=dsp-cleanup-throws"), false);
   },
 );
+
+void test("cleanupWorkspace stops the process of a stream session", async () => {
+  await store.load();
+  const card = await store.createLocalCard(DEFAULT_BOARD_KEY, "chat", "");
+  await store.completeStart(card.id, undefined, {
+    workspacePath: undefined as unknown as string,
+    tmuxSession: undefined,
+    branch: "chat",
+  });
+  const sessionId = store.getCard(card.id)!.activeSessionId!;
+  await store.setSessionRuntime(card.id, sessionId, "stream");
+  const stopped: string[] = [];
+  const real = streamTools.stop;
+  streamTools.stop = (id) => {
+    stopped.push(id);
+    return Promise.resolve();
+  };
+  try {
+    await cleanupWorkspace(card.id, sessionId);
+  } finally {
+    streamTools.stop = real;
+  }
+  assert.deepEqual(stopped, [sessionId]);
+});

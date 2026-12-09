@@ -53,6 +53,7 @@ void test("the default policy has the D-6 values and the supervisor off only on 
     crossSessionInbound: null,
     memoryFloorMb: 1024,
     swapCeilingMb: 8192,
+    sessionRuntime: "tmux",
   });
   const acme = parseBoardKey("ACME");
   assert.ok(acme);

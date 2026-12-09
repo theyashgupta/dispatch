@@ -60,6 +60,7 @@ import type {
   SourceCursor,
   UnwindDestination,
   WorkflowState,
+  SessionRuntime,
 } from "../../shared/types.js";
 import { DEFAULT_CLEANUP_DELAY_DAYS } from "../../shared/types.js";
 import type { CardSearchResult } from "../../shared/search.js";
@@ -80,6 +81,7 @@ import {
 } from "../../shared/column-transitions.js";
 import { NEEDS_INPUT_MARKER_PREFIX } from "../../shared/marker-key.js";
 import { isDemoteEligible } from "../../shared/demote-eligibility.js";
+import { sessionAlive } from "../../shared/stream-session.js";
 import { DEFAULT_ARCHIVE_RETENTION_DAYS } from "../../shared/types.js";
 import { LINEAR_PUSH_FAILED_PREFIX } from "../../shared/linear-state-map.js";
 import {
@@ -239,6 +241,8 @@ export function redactCard(card: Card): Card {
     wireCard.stateSince = activeSession.stateSince;
   if (activeSession?.transcriptPath !== undefined)
     wireCard.transcriptPath = activeSession.transcriptPath;
+  if (activeSession?.runtime !== undefined)
+    wireCard.sessionRuntime = activeSession.runtime;
   const hasMultipleSessions = (card.sessions?.length ?? 0) >= 2;
   wireCard.sessionCount = hasMultipleSessions
     ? card.sessions!.length
@@ -257,7 +261,7 @@ export function redactCard(card: Card): Card {
     return {
       id: s.id,
       ordinal: i + 1,
-      lost: s.tmuxSession == null,
+      lost: !sessionAlive(s),
       active: s.id === card.activeSessionId,
       createdAt: s.createdAt,
       updatedAt: s.updatedAt,
@@ -2156,6 +2160,42 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /** Set or clear how a session's Claude runs. No-op when the session is unknown. */
+  setSessionRuntime(
+    id: string,
+    sessionId: string,
+    runtime: SessionRuntime | undefined,
+  ): Promise<void> {
+    return this.enqueue(() => {
+      const card = this.cards.get(id);
+      if (card?.sessions?.some((s) => s.id === sessionId)) {
+        this.setActiveSession(card, { runtime }, sessionId);
+      }
+      return [];
+    });
+  }
+
+  /**
+   * Clear the tmux name and ttyd port of a stream session after its terminal ended.
+   *
+   * @remarks Column-preserving and never touches `sessionLost`, because the stream session behind
+   * the terminal is still the card's live session.
+   */
+  detachSessionTerminal(id: string, sessionId: string): Promise<void> {
+    return this.enqueue(() => {
+      const card = this.cards.get(id);
+      const session = card?.sessions?.find((s) => s.id === sessionId);
+      if (card && session?.runtime === "stream") {
+        this.setActiveSession(
+          card,
+          { tmuxSession: undefined, ttydPort: undefined },
+          sessionId,
+        );
+      }
+      return [];
+    });
+  }
+
   /** Mark a session stale after its Default login changed under it. */
   markAccountStale(id: string, sessionId: string): Promise<void> {
     return this.enqueue(() => {
@@ -2323,6 +2363,24 @@ class BoardStore extends EventEmitter {
       written = true;
       return [];
     }).then(() => written);
+  }
+
+  /**
+   * Add one turn's cost to a session's cost meter, keyed by session id.
+   *
+   * @remarks A stream session has no tmux name, so {@link setSessionMetersIfSession} cannot address
+   * it, and the add runs inside the queue so two turns never lose an update.
+   */
+  addSessionCost(id: string, sessionId: string, delta: number): Promise<void> {
+    return this.enqueue(() => {
+      const target = this.cards
+        .get(id)
+        ?.sessions?.find((s) => s.id === sessionId);
+      if (!target || !Number.isFinite(delta) || delta <= 0) return [];
+      target.cost = (target.cost ?? 0) + delta;
+      target.metersAt = new Date().toISOString();
+      return [];
+    });
   }
 
   /**
@@ -2693,7 +2751,7 @@ class BoardStore extends EventEmitter {
       const target = card?.sessions?.find((s) => s.id === sessionId);
       if (
         card?.column !== "done" ||
-        !target?.tmuxSession ||
+        (!target?.tmuxSession && target?.runtime !== "stream") ||
         (tmuxSession !== undefined && target.tmuxSession !== tmuxSession)
       )
         return [];
@@ -2704,6 +2762,32 @@ class BoardStore extends EventEmitter {
       marked = true;
       return [];
     }).then(() => marked);
+  }
+
+  /**
+   * Bring a lost or stopped stream session back as the card's live session, without a process.
+   *
+   * @remarks A stream session has no tmux name to attach, so {@link resumeSession} does not fit;
+   * the next message starts the process lazily with `--resume`. No-op unless the session runs on
+   * the stream runtime.
+   */
+  reviveStreamSession(id: string, sessionId: string): Promise<boolean> {
+    let revived = false;
+    return this.enqueue(() => {
+      const card = this.cards.get(id);
+      const target = card?.sessions?.find((s) => s.id === sessionId);
+      if (!card || target?.runtime !== "stream") return [];
+      this.setActiveSession(card, {}, sessionId, true);
+      if (target.state === "stopped") {
+        target.state = "idle";
+        target.stateSince = new Date().toISOString();
+        delete target.stateReason;
+      }
+      card.sessionLost = false;
+      card.resumeError = null;
+      revived = true;
+      return [];
+    }).then(() => revived);
   }
 
   /** Whether the one-time stop of every Done card's live session has run. */
@@ -2740,7 +2824,7 @@ class BoardStore extends EventEmitter {
     if (target && target.id === card.paused?.sessionId) card.paused = null;
     if (target && targetId === card.activeSessionId) {
       const promoted = (card.sessions ?? [])
-        .filter((s) => s.id !== target.id && s.tmuxSession != null)
+        .filter((s) => s.id !== target.id && sessionAlive(s))
         .sort((a, b) =>
           a.updatedAt === b.updatedAt
             ? a.id.localeCompare(b.id)
@@ -2750,7 +2834,8 @@ class BoardStore extends EventEmitter {
     }
     const sessions = card.sessions ?? [];
     const derivedLost =
-      sessions.length === 0 || sessions.every((s) => s.tmuxSession == null);
+      sessions.length === 0 ||
+      sessions.every((s) => s.id === target?.id || !sessionAlive(s));
     card.sessionLost = derivedLost;
     if (derivedLost) {
       card.paused = null;

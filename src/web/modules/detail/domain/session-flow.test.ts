@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   hasSessionFlow,
   isActiveSessionLost,
+  sessionFlowLamp,
   sessionFlowStage,
   terminalReady,
 } from "./session-flow.js";
@@ -166,5 +167,61 @@ void test("a Done card whose active session is stopped reads terminal stopped, n
       }),
     ),
     { stage: "terminal", state: "stopped" },
+  );
+});
+
+void test("a live stream card has no tmux session and still reads as live", () => {
+  const stream = {
+    activeSessionId: "s-1",
+    sessionRuntime: "stream" as const,
+    column: "in_progress" as const,
+  };
+  assert.equal(isActiveSessionLost(stream), false);
+  assert.deepEqual(sessionFlowStage(stream), {
+    stage: "terminal",
+    state: "working",
+  });
+  assert.equal(isActiveSessionLost({ ...stream, sessionLost: true }), true);
+  assert.deepEqual(sessionFlowStage({ ...stream, sessionLost: true }), {
+    stage: "terminal",
+    state: "lost",
+  });
+  assert.equal(
+    hasSessionFlow({ sessionRuntime: "stream", activeSessionId: "s-1" }),
+    true,
+  );
+});
+
+void test("a chat card's lamp reads the chat state, not the column", () => {
+  const chat = {
+    column: "in_progress" as const,
+    activeSessionId: "s-1",
+    sessionRuntime: "stream" as const,
+  };
+  assert.deepEqual(sessionFlowLamp({ ...chat, state: "idle" }), {
+    prefix: "chat",
+    label: "Idle",
+    tone: "muted",
+    pulse: false,
+  });
+  assert.deepEqual(sessionFlowLamp({ ...chat, state: "permission_prompt" }), {
+    prefix: "chat",
+    label: "Permission prompt",
+    tone: "attention",
+    pulse: false,
+  });
+  assert.equal(sessionFlowLamp({ ...chat, state: "working" }).pulse, true);
+  assert.deepEqual(
+    sessionFlowLamp({ ...chat, state: "idle", tmuxSession: "dsp-1" }),
+    { prefix: "terminal", label: "Idle", tone: "muted", pulse: false },
+  );
+  assert.deepEqual(
+    sessionFlowLamp({
+      column: "in_progress",
+      activeSessionId: "s-1",
+      tmuxSession: "dsp-1",
+      state: "idle",
+    }),
+    { prefix: "terminal", label: "working", tone: "neutral", pulse: true },
   );
 });

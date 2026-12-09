@@ -24,6 +24,7 @@ void test("a vanished tmux pane checks isCleaningUp, then calls markSessionLost 
         calls.push(["isCleaningUp", id]);
         return false;
       },
+      getCard: () => undefined,
       markSessionLost: (id, sid) => {
         calls.push(["markSessionLost", id, sid]);
         return Promise.resolve();

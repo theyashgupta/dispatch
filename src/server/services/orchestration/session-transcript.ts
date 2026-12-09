@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Card } from "../../../shared/types.js";
+import { hasLiveSession } from "../../../shared/stream-session.js";
 import type {
   ChatEvent,
   TranscriptDelta,
@@ -319,7 +320,7 @@ async function tick(cardId: string, cache: Cache, poll: object): Promise<void> {
     } catch {}
   }
   if (cache.poll !== poll) return;
-  const live = !!card?.tmuxSession && !card.sessionLost;
+  const live = card !== undefined && hasLiveSession(card);
   for (const listener of cache.listeners) {
     try {
       if (card) listener();

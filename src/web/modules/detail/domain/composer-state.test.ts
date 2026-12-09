@@ -11,7 +11,9 @@ import {
   KEYLESS_REASONS,
   MODE_TEXT_REASON,
   PAUSED_REASON,
+  REQUEST_OPEN_REASON,
   sendFailureCopy,
+  TERMINAL_FORK_REASON,
 } from "./composer-state.js";
 
 const LIVE = { activeSessionId: "s1", tmuxSession: "dsp-a" } as const;
@@ -96,4 +98,68 @@ test("each send failure has copy, with the server reason when given", () => {
     sendFailureCopy({ status: 500, error: "boom", reason: null }),
     /Couldn't send the message/,
   );
+});
+
+const STREAM = { activeSessionId: "s1", sessionRuntime: "stream" } as const;
+const REQUEST = {
+  id: "r1",
+  kind: "question" as const,
+  toolName: "AskUserQuestion",
+  summary: "",
+  input: "",
+  canAllowSession: false,
+  at: "t",
+};
+
+test("a live stream card with no tmux session takes input, also mid-turn", () => {
+  assert.deepEqual(composerState({ ...STREAM, state: "working" }), {
+    enabled: true,
+  });
+  assert.deepEqual(composerState({ ...STREAM }, { requests: [] }), {
+    enabled: true,
+  });
+});
+
+test("a stream card refuses input while a request is open, never with the terminal card", () => {
+  const refused = {
+    enabled: false,
+    reason: REQUEST_OPEN_REASON,
+    permission: false,
+  };
+  assert.deepEqual(
+    composerState({ ...STREAM, state: "working" }, { requests: [REQUEST] }),
+    refused,
+  );
+  for (const state of ["permission_prompt", "needs_input"] as const) {
+    assert.deepEqual(composerState({ ...STREAM, state }), refused, state);
+  }
+  assert.deepEqual(
+    composerState({ ...STREAM, state: "permission_prompt" }, { requests: [] }),
+    { enabled: true },
+  );
+  assert.deepEqual(
+    composerState({ ...STREAM, state: "needs_input" }, { requests: [] }),
+    { enabled: true },
+  );
+});
+
+test("a stream card is read-only while its terminal fork is open", () => {
+  assert.deepEqual(composerState({ ...STREAM, tmuxSession: "dsp-fork" }), {
+    enabled: false,
+    reason: TERMINAL_FORK_REASON,
+    permission: false,
+  });
+});
+
+test("a lost or paused stream card keeps the finished and paused reasons", () => {
+  assert.deepEqual(composerState({ ...STREAM, sessionLost: true }), {
+    enabled: false,
+    reason: FINISHED_REASON,
+    permission: false,
+  });
+  assert.deepEqual(composerState({ ...STREAM, paused: PAUSE }), {
+    enabled: false,
+    reason: PAUSED_REASON,
+    permission: false,
+  });
 });

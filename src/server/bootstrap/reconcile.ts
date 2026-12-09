@@ -54,7 +54,9 @@ export async function reconcileSessions(): Promise<void> {
   for (const { card, session } of store.sessionsWithTmux(ALL_BOARDS)) {
     const sessionName = session.tmuxSession;
     if (!live.has(sessionName)) {
-      if (card.column !== "todo") {
+      if (session.runtime === "stream") {
+        await store.detachSessionTerminal(card.id, session.id);
+      } else if (card.column !== "todo") {
         await store.markSessionLost(card.id, session.id);
         lost++;
       }
@@ -81,4 +83,45 @@ export async function reconcileSessions(): Promise<void> {
   console.log(
     `[reconcile] session-lost sessions: ${lost}; hook tokens rebuilt: ${rebuilt}; ttyd adopted: ${adopted.size}; ttyd candidates not adopted: ${candidates.length - adopted.size}`,
   );
+  await markStreamTurnsLost();
+}
+
+const TURN_STATES: ReadonlySet<string | undefined> = new Set([
+  "working",
+  "permission_prompt",
+  "needs_input",
+]);
+
+/**
+ * Set every stream session that was mid-turn at the last shutdown to `idle` with `turn_lost`.
+ *
+ * @remarks The stream child dies with Dispatch, so its turn and any open request are gone. Nothing
+ * is spawned here: the next message starts the process with `--resume`. A session with its
+ * terminal still open is skipped, because that state belongs to the live tmux Claude.
+ */
+export async function markStreamTurnsLost(): Promise<number> {
+  let marked = 0;
+  for (const card of store.listCards(ALL_BOARDS)) {
+    if (card.sessionLost === true) continue;
+    for (const session of card.sessions ?? []) {
+      if (
+        session.runtime !== "stream" ||
+        session.tmuxSession != null ||
+        !TURN_STATES.has(session.state)
+      ) {
+        continue;
+      }
+      if (
+        await store.setSessionStateIfSession(
+          card.id,
+          session.id,
+          "idle",
+          "turn_lost",
+        )
+      ) {
+        marked++;
+      }
+    }
+  }
+  return marked;
 }

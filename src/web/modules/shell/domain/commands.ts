@@ -1,6 +1,7 @@
 import { COLUMN_LABELS } from "../../../../shared/column-labels.js";
 import { isManualMoveAllowed } from "../../../../shared/column-transitions.js";
 import type { Page } from "../../../../shared/route.js";
+import { hasLiveSession } from "../../../../shared/stream-session.js";
 import {
   COLUMNS,
   type BoardKey,
@@ -37,9 +38,6 @@ export interface CommandContext {
   createBoard: (name: string) => Promise<void>;
   split?: { open: boolean; available: boolean; toggle: () => void };
 }
-
-const hasLiveSession = (card: Card) =>
-  card.tmuxSession != null && card.sessionLost !== true;
 
 /**
  * The one split-view command, or none when the board page cannot split.

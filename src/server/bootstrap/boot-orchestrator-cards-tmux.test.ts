@@ -21,7 +21,7 @@ const { removeOrchestratorCardsOnUpgrade } =
   await import("../services/orchestration/done-stop.js");
 const { resumeLostAtBoot } =
   await import("../services/orchestration/supervisor-boot.js");
-const { hasLiveSession } = await import("../../shared/running-group.js");
+const { hasRunningSession } = await import("../../shared/running-group.js");
 const { SBX, setupSupervisedBoard, startSupervised, stopSupervisedTmux } =
   await import("../test-support/supervised-session.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
@@ -118,7 +118,7 @@ void test(
       assert.deepEqual(lines, [
         `[supervisor] boot resume ${loop.card().identifier}: resumed`,
       ]);
-      assert.ok(hasLiveSession(loop.card()));
+      assert.ok(hasRunningSession(loop.card()));
 
       const cards = JSON.stringify(store.listCards(SBX));
       await removeOrchestratorCardsOnUpgrade();

@@ -1,4 +1,5 @@
 import { isOpenItem } from "../../../shared/feed-items.js";
+import { sessionAlive } from "../../../shared/stream-session.js";
 import type { Card, Item } from "../../../shared/types.js";
 
 const RECORD_LINES = 250;
@@ -92,7 +93,7 @@ function sessionLines(cards: readonly Card[]): string[] {
       updatedAt: session.updatedAt,
       branch: session.branch ?? null,
       account: session.claudeAccountId ?? null,
-      lost: session.tmuxSession == null,
+      lost: !sessionAlive(session),
       active: session.id === card.activeSessionId,
       prs: session.prs?.length ?? 0,
     }),

@@ -115,3 +115,16 @@ test("durations, thinking labels, turn footers and compaction labels", () => {
     "Conversation compacted by request from 151k tokens",
   );
 });
+
+test("a live stream card shows the tabs and reads its state, a lost one reads finished", () => {
+  const stream = { sessionRuntime: "stream" as const };
+  assert.equal(showsSessionTabs(stream), true);
+  assert.deepEqual(
+    chatStatus({ ...stream, state: "working" }),
+    SESSION_STATES.working,
+  );
+  assert.deepEqual(chatStatus({ ...stream, sessionLost: true }), {
+    label: "Session finished",
+    tone: "muted",
+  });
+});

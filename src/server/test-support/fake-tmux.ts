@@ -12,7 +12,7 @@ export const NO_STOP_LIMIT_PANE =
 /**
  * Put a fake `tmux` and `ps` on the isolated PATH and return the directory that drives them.
  *
- * @remarks State files in the returned `state` directory steer the fakes: `pane` or `pane.<name>` is the capture, `legacy` hides the shell marker, `dead.<name>` ends one tmux session, `stuck` stops a `/exit` from returning the shell, and `at-prompt` puts the shell in the foreground from the start. A typed `--resume` or bare `--dangerously-skip-permissions` launch line blanks the pane for one capture and then restores it unless `sticky` exists, a `--resume` of a `missing-` id shows the no-conversation error, a `C-l` key blanks the pane to a bare prompt until the next launch line restores it unless `no-clear` exists, a `launched` file is the screen a launch line leaves behind in place of the pane it found, and the file that `FAKE_TRUST_PROBE` names is copied to `trust-at-launch` at the launch. Each key send (not a literal one) moves the first `next.<name>.<n>` file to `pane.<name>`, so a test scripts how a pane answers its keys.
+ * @remarks State files in the returned `state` directory steer the fakes: `pane` or `pane.<name>` is the capture, `legacy` hides the shell marker, `dead.<name>` ends one tmux session, `stuck` stops a `/exit` from returning the shell, and `at-prompt` puts the shell in the foreground from the start, `cooked` puts the pane tty in cooked mode as rc code does. A typed `--resume` or bare `--dangerously-skip-permissions` launch line blanks the pane for one capture and then restores it unless `sticky` exists, a `--resume` of a `missing-` id shows the no-conversation error, a `C-l` key blanks the pane to a bare prompt until the next launch line restores it unless `no-clear` exists, a `launched` file is the screen a launch line leaves behind in place of the pane it found, and the file that `FAKE_TRUST_PROBE` names is copied to `trust-at-launch` at the launch. Each key send (not a literal one) moves the first `next.<name>.<n>` file to `pane.<name>`, so a test scripts how a pane answers its keys.
  */
 export function installFakeTmux(env: Pick<IsolatedEnv, "root" | "binDir">): {
   state: string;
@@ -87,6 +87,13 @@ exit 0
     `#!/bin/sh
 for a in "$@"; do pid="$a"; done
 if [ -f "$FAKE_TMUX_STATE/at-prompt.$pid" ] || [ -f "$FAKE_TMUX_STATE/at-prompt" ]; then echo "1 1"; else echo "1 2"; fi
+`,
+    { mode: 0o755 },
+  );
+  fs.writeFileSync(
+    path.join(env.binDir, "stty"),
+    `#!/bin/sh
+if [ -f "$FAKE_TMUX_STATE/cooked" ]; then echo "lflags: icanon echo"; else echo "lflags: -icanon echo"; fi
 `,
     { mode: 0o755 },
   );

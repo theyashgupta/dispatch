@@ -9,6 +9,7 @@ import {
 } from "../../adapters/tmux.js";
 import { floorReleasable } from "../domain/floor-release.js";
 import { withCardLock } from "./card-lock.js";
+import { stopStream, streamBusy, streamStatus } from "./stream-session.js";
 import { footer } from "./session-account-move.js";
 import { turnStateOf } from "./session-turn.js";
 import { awaitShellPrompt, READY, SHELL_SESSION_ENV } from "./steps.js";
@@ -27,6 +28,9 @@ export const floorReleaseTools: {
   sendLiteral: typeof sendLiteral;
   awaitShellPrompt: typeof awaitShellPrompt;
   sessionEnvHas: typeof sessionEnvHas;
+  streamStatus: typeof streamStatus;
+  streamBusy: typeof streamBusy;
+  stopStream: typeof stopStream;
 } = {
   capturePane,
   paneAtPrompt,
@@ -34,6 +38,9 @@ export const floorReleaseTools: {
   sendLiteral,
   awaitShellPrompt,
   sessionEnvHas,
+  streamStatus,
+  streamBusy,
+  stopStream,
 };
 
 /**
@@ -52,7 +59,7 @@ function liveSession(cardId: string, sessionId: string) {
 }
 
 /**
- * Exit Claude in one finished session and mark it `released`, or answer false and leave it as it was.
+ * Exit Claude in one finished session and mark it `released`, or only stop a stream child, or answer false.
  *
  * @remarks The tmux session, the pane text, the column and the DONE marker stay. A legacy session has no
  * shell under Claude, so it is skipped. The state is written before `/exit` so `send_prompt` refuses in
@@ -67,6 +74,15 @@ async function releaseOne(card: Card, session: Session): Promise<boolean> {
       !floorReleasable(live.card, live.session, store.isStarting(card.id))
     )
       return false;
+    if (live.session.runtime === "stream") {
+      if (
+        !tools.streamStatus(card.id, session.id).alive ||
+        tools.streamBusy(session.id)
+      )
+        return false;
+      await tools.stopStream(session.id);
+      return "stopped";
+    }
     const tmuxSession = live.session.tmuxSession!;
     const target = `=${tmuxSession}:`;
     const shellUnder = await tools
@@ -104,12 +120,13 @@ async function releaseOne(card: Card, session: Session): Promise<boolean> {
     }
     return true;
   });
-  if (outcome !== true) return false;
+  if (outcome === false) return false;
   record(card, session, {
     action: "release_session",
     result: "released",
     evidence: EVIDENCE,
   });
+  if (outcome === "stopped") return true;
   record(
     card,
     session,

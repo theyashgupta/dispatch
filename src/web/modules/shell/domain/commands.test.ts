@@ -355,3 +355,22 @@ test("no command names the orchestrator or a dashboard", () => {
     false,
   );
 });
+
+test("a live stream card offers the session command without a tmux name", () => {
+  assert.equal(
+    ids(card({ column: "in_progress", sessionRuntime: "stream" })).includes(
+      "open-terminal",
+    ),
+    true,
+  );
+  assert.equal(
+    ids(
+      card({
+        column: "in_progress",
+        sessionRuntime: "stream",
+        sessionLost: true,
+      }),
+    ).includes("open-terminal"),
+    false,
+  );
+});

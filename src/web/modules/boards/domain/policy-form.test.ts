@@ -21,6 +21,7 @@ import {
   policyRefusalText,
   policySaveFailedText,
   serverFieldErrors,
+  SESSION_RUNTIME_OPTIONS,
   USAGE_LIMIT_OPTIONS,
   validatePolicyForm,
   type PolicyFormValues,
@@ -139,6 +140,7 @@ test("a form is dirty when any field differs from the saved values", () => {
     { supervisor: saved.supervisor === "on" ? "off" : "on" },
     { groupPlaybook: "Write code directly" },
     { crossSessionInbound: "accept" },
+    { sessionRuntime: "stream" },
   ];
   for (const patch of patches) {
     assert.equal(
@@ -149,7 +151,7 @@ test("a form is dirty when any field differs from the saved values", () => {
   }
 });
 
-test("the payload holds the twelve policy fields with numbers, null and the stored model", () => {
+test("the payload holds the thirteen policy fields with numbers, null and the stored model", () => {
   const payload = policyPayload(
     edit({
       concurrencyCap: "4",
@@ -167,6 +169,7 @@ test("the payload holds the twelve policy fields with numbers, null and the stor
     "handoffPercent",
     "loopModel",
     "memoryFloorMb",
+    "sessionRuntime",
     "supervisor",
     "swapCeilingMb",
     "usageLimit",
@@ -425,5 +428,24 @@ test("the save failure toast names the action and ends with one period", () => {
   assert.equal(
     policySaveFailedText("the request failed."),
     "Save policy failed: the request failed.",
+  );
+});
+
+test("the session runtime defaults to Terminal and round-trips through the payload", () => {
+  assert.equal(saved.sessionRuntime, "tmux");
+  assert.deepEqual(
+    SESSION_RUNTIME_OPTIONS.map((o) => [o.value, o.label]),
+    [
+      ["tmux", "Terminal"],
+      ["stream", "Chat (stream-json, preview)"],
+    ],
+  );
+  assert.equal(
+    policyPayload(edit({ sessionRuntime: "stream" })).sessionRuntime,
+    "stream",
+  );
+  assert.equal(
+    policyRefusalText("invalid-sessionRuntime", null),
+    "the session runtime has to be terminal or chat",
   );
 });

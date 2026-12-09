@@ -1,0 +1,428 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
+
+const env = isolateEnv();
+const { store } = await import("../../store/board.store.js");
+const { SBX, setupSupervisedBoard } =
+  await import("../../test-support/supervised-session.js");
+const { fakeStreamArgv, writeFakeClaudeStream, writeFakeClaudeStreamBin } =
+  await import("../../test-support/fake-claude-stream.js");
+const stream = await import("./stream-session.js");
+
+await setupSupervisedBoard();
+const script = writeFakeClaudeStream(env.binDir);
+after(async () => {
+  await stream.stopAllStreams();
+  env.cleanup();
+});
+
+const ADD_RULE = {
+  type: "addRules",
+  rules: [{ toolName: "Bash", ruleContent: "ls -1" }],
+  behavior: "allow",
+  destination: "localSettings",
+};
+const SET_MODE = {
+  type: "setMode",
+  mode: "acceptEdits",
+  destination: "session",
+};
+
+interface Frame {
+  type?: string;
+  request?: { subtype?: string };
+  message?: unknown;
+  response?: { response?: Record<string, unknown> };
+}
+
+/** A card with one stream session and a fake whose turns come from `turns`. */
+async function streamCard(
+  title: string,
+  turns: unknown[][],
+  fork = false,
+  startCost = 0,
+) {
+  const card = await store.createLocalCard(SBX, title, "");
+  await store.completeStart(card.id, undefined, {
+    workspacePath: env.root,
+    tmuxSession: `fork-${title}`,
+    branch: title,
+  });
+  const sessionId = store.getCard(card.id)!.activeSessionId!;
+  await store.setSessionRuntime(card.id, sessionId, "stream");
+  if (!fork) await store.detachSessionTerminal(card.id, sessionId);
+  const dir = fs.mkdtempSync(path.join(env.root, `${title}-`));
+  const scenarioFile = path.join(dir, "scenario.json");
+  const log = path.join(dir, "log.jsonl");
+  fs.writeFileSync(scenarioFile, JSON.stringify({ turns, startCost }));
+  const launch = (extra: string[] = []) => ({
+    argv: fakeStreamArgv(script, extra),
+    env: {
+      FAKE_CLAUDE_STREAM_SCENARIO: scenarioFile,
+      FAKE_CLAUDE_STREAM_LOG: log,
+    },
+    cwd: dir,
+  });
+  const entries = () =>
+    fs.existsSync(log)
+      ? fs
+          .readFileSync(log, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => JSON.parse(l) as { argv?: string[]; stdin?: string })
+      : [];
+  const stdin = () =>
+    entries()
+      .filter((e) => e.stdin !== undefined)
+      .map((e) => JSON.parse(e.stdin!) as Frame);
+  const session = () =>
+    store.getCard(card.id)!.sessions!.find((s) => s.id === sessionId)!;
+  const status = () => stream.streamStatus(card.id, sessionId);
+  const state = (want: string) =>
+    waitFor(
+      () => Promise.resolve(session().state === want),
+      5_000,
+      `state ${want}`,
+    );
+  return {
+    cardId: card.id,
+    sessionId,
+    launch,
+    entries,
+    stdin,
+    session,
+    status,
+    state,
+  };
+}
+
+void test("a turn runs to idle and stdin starts with initialize", async () => {
+  const s = await streamCard("basic", [[{ type: "text", text: "hi" }]]);
+  const bin = writeFakeClaudeStreamBin(
+    fs.mkdtempSync(path.join(env.root, "bin-")),
+  );
+  await stream.startStream(
+    s.cardId,
+    s.sessionId,
+    { ...s.launch(), argv: [bin] },
+    "hello",
+  );
+  await s.state("idle");
+  const frames = s.stdin();
+  assert.equal(frames[0]?.type, "control_request");
+  assert.equal(frames[0]?.request?.subtype, "initialize");
+  assert.deepEqual(frames[1]?.message, { role: "user", content: "hello" });
+  assert.deepEqual(s.status(), {
+    alive: true,
+    turn: "idle",
+    queued: 0,
+    requests: [],
+    terminal: false,
+    notice: null,
+  });
+  assert.equal(stream.streamBusy(s.sessionId), false);
+  await stream.stopStream(s.sessionId);
+  assert.equal(s.status().alive, false);
+  assert.equal(s.status().notice, null);
+});
+
+void test("a permission request allows for the session with addRules only", async () => {
+  const s = await streamCard("perm", [
+    [
+      {
+        type: "ask",
+        tool: "Bash",
+        input: { command: "ls -1" },
+        suggestions: [ADD_RULE, SET_MODE],
+      },
+    ],
+  ]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "list");
+  await s.state("permission_prompt");
+  const [request] = s.status().requests;
+  assert.equal(request?.kind, "permission");
+  assert.equal(request?.canAllowSession, true);
+  assert.equal(stream.streamBusy(s.sessionId), true);
+  await assert.rejects(
+    stream.answerStream(s.cardId, s.sessionId, request.id, {
+      choice: "answer",
+      answers: {},
+    }),
+    { name: "ValidationError", message: "invalid-answer" },
+  );
+  await assert.rejects(
+    stream.answerStream(s.cardId, s.sessionId, "nope", {
+      choice: "allow_once",
+    }),
+    { name: "NotFoundError", message: "unknown-request" },
+  );
+  await stream.answerStream(s.cardId, s.sessionId, request.id, {
+    choice: "allow_session",
+  });
+  await s.state("idle");
+  const answer = s.stdin().find((f) => f.type === "control_response");
+  assert.deepEqual(answer?.response?.response, {
+    behavior: "allow",
+    updatedInput: { command: "ls -1" },
+    updatedPermissions: [{ ...ADD_RULE, destination: "session" }],
+  });
+  await stream.stopStream(s.sessionId);
+});
+
+void test("a question sets needs_input and a mid-turn message is held until the turn ends", async () => {
+  const questions = [
+    { question: "Colour?", options: [{ label: "red" }, { label: "blue" }] },
+  ];
+  const s = await streamCard("question", [
+    [{ type: "ask", tool: "AskUserQuestion", input: { questions } }],
+    [{ type: "text", text: "second" }],
+  ]);
+  const userTexts = () =>
+    s
+      .stdin()
+      .filter((f) => f.type === "user")
+      .map((f) => (f.message as { content: string }).content);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "ask me");
+  await s.state("needs_input");
+  assert.equal(
+    await stream.sendStream(s.cardId, s.sessionId, "also this"),
+    "queued",
+  );
+  assert.equal(s.status().queued, 1);
+  assert.deepEqual(userTexts(), ["ask me"]);
+  const [request] = s.status().requests;
+  await stream.answerStream(s.cardId, s.sessionId, request.id, {
+    choice: "answer",
+    answers: { "Colour?": "blue" },
+  });
+  await waitFor(
+    () => Promise.resolve(userTexts().length === 2),
+    5_000,
+    "held message written",
+  );
+  await s.state("idle");
+  assert.equal(s.status().queued, 0);
+  assert.equal(s.status().turn, "idle");
+  assert.deepEqual(userTexts(), ["ask me", "also this"]);
+  const answer = s.stdin().find((f) => f.type === "control_response");
+  assert.deepEqual(answer?.response?.response?.updatedInput, {
+    questions,
+    answers: { "Colour?": "blue" },
+  });
+  await stream.stopStream(s.sessionId);
+});
+
+void test("interrupt settles the open request and ends the turn idle", async () => {
+  const s = await streamCard("interrupt", [
+    [{ type: "ask", tool: "Bash", input: { command: "sleep 30" } }],
+    [{ type: "wait" }],
+  ]);
+  assert.equal(await stream.interruptStream(s.cardId, s.sessionId), false);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "run it");
+  await s.state("permission_prompt");
+  assert.equal(await stream.interruptStream(s.cardId, s.sessionId), true);
+  assert.deepEqual(s.status().requests, []);
+  await waitFor(
+    () => Promise.resolve(s.status().turn === "idle"),
+    5_000,
+    "turn idle",
+  );
+  await s.state("idle");
+  assert.equal(await stream.sendStream(s.cardId, s.sessionId, "again"), "sent");
+  await s.state("working");
+  assert.equal(
+    await stream.sendStream(s.cardId, s.sessionId, "held"),
+    "queued",
+  );
+  assert.equal(await stream.interruptStream(s.cardId, s.sessionId), true);
+  assert.equal(s.status().queued, 0);
+  assert.match(s.status().notice ?? "", /1 queued message\(s\) were not sent/);
+  await waitFor(
+    () => Promise.resolve(s.status().turn === "idle"),
+    5_000,
+    "turn idle",
+  );
+  assert.equal(await stream.sendStream(s.cardId, s.sessionId, "next"), "sent");
+  assert.equal(s.status().notice, null);
+  await waitFor(
+    () => Promise.resolve(s.status().turn === "idle"),
+    5_000,
+    "turn idle",
+  );
+  await s.state("idle");
+  assert.equal(
+    s.stdin().filter((f) => f.request?.subtype === "interrupt").length,
+    2,
+  );
+  await stream.stopStream(s.sessionId);
+});
+
+void test("a rejected rate limit and an error result map to their states", async () => {
+  const s = await streamCard("limits", [
+    [
+      { type: "rate_limit", status: "rejected" },
+      { type: "result", subtype: "error_during_execution" },
+    ],
+    [
+      { type: "rate_limit", status: "allowed" },
+      { type: "result", subtype: "error_during_execution" },
+    ],
+  ]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+  await waitFor(
+    () => Promise.resolve(s.status().turn === "idle"),
+    5_000,
+    "turn idle",
+  );
+  await s.state("usage_limit_wait");
+  await stream.sendStream(s.cardId, s.sessionId, "again");
+  await s.state("api_error");
+  await stream.stopStream(s.sessionId);
+});
+
+void test("a crash sets idle with a notice and the next send resumes lazily", async () => {
+  const s = await streamCard("crash", [[{ type: "crash", code: 3 }]]);
+  await store.startClaudeSession(
+    s.cardId,
+    s.sessionId,
+    "claude-sid-1",
+    new Date().toISOString(),
+  );
+  const calls: (string | undefined)[] = [];
+  stream.setStreamLauncher((_cardId, _sessionId, resumeId) => {
+    calls.push(resumeId);
+    return Promise.resolve(s.launch(resumeId ? ["--resume", resumeId] : []));
+  });
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "boom");
+  await waitFor(() => Promise.resolve(!s.status().alive), 5_000, "child gone");
+  await s.state("idle");
+  assert.match(s.status().notice ?? "", /code 3/);
+  const sends = await Promise.all([
+    stream.sendStream(s.cardId, s.sessionId, "one"),
+    stream.sendStream(s.cardId, s.sessionId, "two"),
+  ]);
+  assert.deepEqual(sends.sort(), ["queued", "sent"]);
+  assert.deepEqual(calls, ["claude-sid-1"]);
+  assert.equal(s.status().notice, null);
+  await s.state("idle");
+  const argvs = s
+    .entries()
+    .filter((e) => e.argv)
+    .map((e) => e.argv);
+  assert.deepEqual(argvs.at(-1), ["--resume", "claude-sid-1"]);
+  await stream.stopStream(s.sessionId);
+});
+
+void test("stop denies open requests and writes no state or notice", async () => {
+  const s = await streamCard("stop", [
+    [{ type: "ask", tool: "Bash", input: { command: "rm x" } }],
+  ]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "do it");
+  await s.state("permission_prompt");
+  await stream.stopStream(s.sessionId);
+  assert.equal(s.status().alive, false);
+  assert.equal(s.status().notice, null);
+  assert.equal(stream.streamBusy(s.sessionId), false);
+  const deny = s.stdin().find((f) => f.type === "control_response");
+  assert.equal(deny?.response?.response?.behavior, "deny");
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(s.session().state, "permission_prompt");
+});
+
+void test("send refuses while a forked terminal is open, and an unknown session is 404", async () => {
+  const s = await streamCard("fork", [], true);
+  await assert.rejects(stream.sendStream(s.cardId, s.sessionId, "x"), {
+    name: "ConflictError",
+    message: "terminal-open",
+  });
+  assert.equal(s.status().terminal, true);
+  await assert.rejects(stream.sendStream(s.cardId, "no-such", "x"), {
+    name: "NotFoundError",
+  });
+});
+
+void test("a lost turn shows the restart notice until the process runs", async () => {
+  const s = await streamCard("lost", []);
+  await store.setSessionStateIfSession(
+    s.cardId,
+    s.sessionId,
+    "idle",
+    "turn_lost",
+  );
+  assert.match(s.status().notice ?? "", /Dispatch restarted/);
+});
+
+void test("an unknown control request is refused with an error answer and a notice", async () => {
+  const s = await streamCard("unknown", [
+    [{ type: "ask", subtype: "mcp_message", tool: "x" }],
+  ]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+  await s.state("idle");
+  const refusal = s.stdin().find((f) => f.type === "control_response") as
+    | { response?: { subtype?: string } }
+    | undefined;
+  assert.equal(refusal?.response?.subtype, "error");
+  assert.match(s.status().notice ?? "", /mcp_message/);
+  await stream.stopStream(s.sessionId);
+});
+
+void test("each turn adds its own cost, not the process total", async () => {
+  const s = await streamCard("cost", [
+    [{ type: "result", cost: 0.25 }],
+    [{ type: "result", cost: 0.5 }],
+  ]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "one");
+  await waitFor(
+    () => Promise.resolve(s.session().cost === 0.25),
+    5_000,
+    "first cost",
+  );
+  await stream.sendStream(s.cardId, s.sessionId, "two");
+  await waitFor(
+    () => Promise.resolve(s.session().cost === 0.75),
+    5_000,
+    "second cost",
+  );
+});
+
+void test("a resumed process counts cost from the session's recorded cost", async () => {
+  const s = await streamCard(
+    "cost-resume",
+    [[{ type: "result", cost: 0.25 }]],
+    false,
+    1,
+  );
+  await store.startClaudeSession(
+    s.cardId,
+    s.sessionId,
+    "claude-sid-cost",
+    new Date().toISOString(),
+  );
+  await store.addSessionCost(s.cardId, s.sessionId, 1);
+  stream.setStreamLauncher(() => Promise.resolve(s.launch()));
+  await stream.sendStream(s.cardId, s.sessionId, "again");
+  await s.state("idle");
+  await waitFor(
+    () => Promise.resolve(s.session().cost === 1.25),
+    5_000,
+    `resumed cost, got ${String(s.session().cost)}`,
+  );
+  await stream.stopStream(s.sessionId);
+});
+
+void test("a send while the session is being stopped is refused, not lost", async () => {
+  const s = await streamCard("stopping", [[{ type: "text", text: "hi" }]]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "hello");
+  await s.state("idle");
+  const stopping = stream.stopStream(s.sessionId);
+  assert.equal(stream.streamBusy(s.sessionId), true);
+  await assert.rejects(stream.sendStream(s.cardId, s.sessionId, "late"), {
+    name: "ConflictError",
+    message: "session-busy",
+  });
+  await stopping;
+  assert.equal(stream.streamBusy(s.sessionId), false);
+});

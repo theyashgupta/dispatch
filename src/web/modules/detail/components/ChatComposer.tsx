@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Send, ShieldQuestion, SquareTerminal } from "lucide-react";
+import { Send, ShieldQuestion, Square, SquareTerminal } from "lucide-react";
 import { SESSION_INPUT_MAX } from "../../../../shared/orchestrator-limits.js";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,8 @@ interface ChatComposerProps {
   feedback: { text: string; error: boolean } | null;
   onSend: (text: string) => Promise<boolean>;
   onOpenTerminal: () => void;
+  stop?: { pending: boolean; onStop: () => void } | null;
+  hint?: string | null;
 }
 
 export function ChatComposer({
@@ -24,6 +26,8 @@ export function ChatComposer({
   feedback,
   onSend,
   onOpenTerminal,
+  stop = null,
+  hint = null,
 }: ChatComposerProps) {
   const [draft, setDraft] = useState("");
   const refusal = draftRefusal(draft);
@@ -97,7 +101,28 @@ export function ChatComposer({
           )}
           Send
         </Button>
+        {stop !== null && (
+          <Button
+            variant="secondary"
+            size="md"
+            className="h-9"
+            disabled={stop.pending}
+            onClick={stop.onStop}
+          >
+            {stop.pending ? (
+              <Spinner aria-hidden={true} />
+            ) : (
+              <Square aria-hidden={true} />
+            )}
+            Stop
+          </Button>
+        )}
       </div>
+      {hint !== null && (
+        <div role="status" className="text-sm text-muted-foreground">
+          {hint}
+        </div>
+      )}
       {note !== null && (
         <div
           role={note.error ? "alert" : "status"}

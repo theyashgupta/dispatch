@@ -15,6 +15,7 @@ import {
 import { sweepStrayTunnels } from "../adapters/cloudflared.js";
 import { disableTunnel } from "../services/orchestration/tunnel.js";
 import { stopAskRuns } from "../services/orchestration/ask.js";
+import { stopAllStreams } from "../services/orchestration/stream-session.js";
 import { terminalProxyRouter } from "../routes/terminal-proxy.route.js";
 import { viewerPageRouter } from "../routes/viewer-page.route.js";
 import { httpErrorHandler } from "../routes/error-handler.js";
@@ -274,7 +275,8 @@ let stopSupervisorPass: (() => void) | undefined;
  * subprocess (ttyd, tmux, git) is either deliberately detached-to-survive or short-lived-and-
  * awaited, so nothing else needed a "clean up before I die" hook until cloudflared. Scoped
  * NARROWLY to `disableTunnel()` (kills cloudflared + clears the token) and a running Granola round,
- * which exit waits for (at most 6 s) so its claude child is gone first; it does NOT tear down
+ * and the stream-json claude children, which exit waits for (at most 6 s) so they are gone first;
+ * a stream turn cut here shows as lost at the next boot. It does NOT tear down
  * ttyd/tmux sessions, which intentionally survive a backend restart.
  * @remarks T-74-03: `disableTunnel()`'s `clearToken()` call is synchronous, so the token stops
  * validating immediately even though cloudflared's own default 30s grace period means the OS
@@ -289,7 +291,9 @@ function shutdown(signal: NodeJS.Signals): void {
   disableTunnel();
   stopAskRuns();
   setTimeout(() => process.exit(0), SHUTDOWN_WAIT_MS).unref();
-  void stopGranolaRound().finally(() => process.exit(0));
+  void Promise.all([stopGranolaRound(), stopAllStreams()]).finally(() =>
+    process.exit(0),
+  );
 }
 
 /** Options for {@link main}; `desiredPort` overrides the configured port (the CLI's `--port`). */

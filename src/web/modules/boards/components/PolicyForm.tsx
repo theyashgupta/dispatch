@@ -10,6 +10,7 @@ import {
   crossSessionInboundSelectValue,
   groupPlaybookFromSelect,
   groupPlaybookSelectValue,
+  SESSION_RUNTIME_OPTIONS,
   USAGE_LIMIT_OPTIONS,
   type PolicyFormErrors,
   type PolicyFormValues,
@@ -174,6 +175,34 @@ export function PolicyForm({
           </div>
           <FieldDescription>
             The supervisor watches the loops of this board.
+          </FieldDescription>
+        </Field>
+        <Field>
+          <Label id="policy-session-runtime-label">Sessions run in</Label>
+          <ToggleGroup
+            type="single"
+            variant="segmented"
+            aria-labelledby="policy-session-runtime-label"
+            value={values.sessionRuntime}
+            onValueChange={(value) => {
+              if (value !== "") {
+                onChange({
+                  sessionRuntime: value as PolicyFormValues["sessionRuntime"],
+                });
+              }
+            }}
+          >
+            {SESSION_RUNTIME_OPTIONS.map((option) => (
+              <ToggleGroupItem key={option.value} value={option.value}>
+                {option.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <FieldDescription>
+            New sessions start this way. The default stays Terminal while chat
+            is a preview. Chat sessions use the Claude arguments from Settings,
+            so approval cards appear only when those arguments do not skip
+            permissions.
           </FieldDescription>
         </Field>
         {readOnly ? null : (

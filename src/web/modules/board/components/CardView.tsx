@@ -18,6 +18,7 @@ import {
   needsAttention as getNeedsAttention,
 } from "../../../../shared/card-attention.js";
 import { cardPrs } from "../../../../shared/card-prs.js";
+import { hasLiveSession } from "../../../../shared/stream-session.js";
 import { GoneBadge } from "@/components/badges/GoneBadge";
 import { LinearStateChip } from "@/components/badges/LinearStateChip";
 import { PrBadge } from "@/components/badges/PrBadge";
@@ -158,7 +159,7 @@ export function CardView({
         <RotateCw aria-hidden="true" />
         {`Provisioning${sessionCountSuffix}`}
       </Badge>
-    ) : card.sessionLost === true ? null : card.tmuxSession != null ? (
+    ) : hasLiveSession(card) ? (
       <SessionLamp state={card.state ?? "working"} count={card.sessionCount} />
     ) : null;
 

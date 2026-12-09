@@ -11,6 +11,18 @@ sessionTools.send = async (_card, _session, text, kind) => {
   return "confirmed";
 };
 
+const streamSends: string[] = [];
+let streamAnswer: "sent" | "queued" = "sent";
+let openRequests = 0;
+sessionTools.sendStream = (_cardId, sessionId, text) => {
+  streamSends.push(`${sessionId}:${text}`);
+  return Promise.resolve(streamAnswer);
+};
+sessionTools.streamStatus = () =>
+  ({
+    requests: Array.from({ length: openRequests }, () => ({})),
+  }) as unknown as ReturnType<typeof sessionTools.streamStatus>;
+
 function cardWith(session: Partial<Session> | null, extra: Partial<Card> = {}) {
   return {
     id: `C-${Math.random()}`,
@@ -61,4 +73,64 @@ void test("a second reply on the same card while one runs is session-busy", asyn
   assert.equal(await first, "confirmed");
   hold = Promise.resolve();
   assert.equal(await userSendInput(card, "third"), "confirmed");
+});
+
+function streamCard(session: Partial<Session> = {}, extra: Partial<Card> = {}) {
+  return cardWith(
+    { tmuxSession: undefined, runtime: "stream", ...session },
+    extra,
+  );
+}
+
+void test("a reply to a stream session is written to the stream: confirmed when sent, queued mid-turn", async () => {
+  streamSends.length = 0;
+  sends.length = 0;
+  streamAnswer = "sent";
+  assert.equal(await userSendInput(streamCard(), "go on"), "confirmed");
+  streamAnswer = "queued";
+  assert.equal(
+    await userSendInput(streamCard({ state: "working" }), "and this"),
+    "queued",
+  );
+  streamAnswer = "sent";
+  assert.deepEqual(streamSends, ["s1:go on", "s1:and this"]);
+  assert.deepEqual(sends, [], "nothing is typed into a pane");
+});
+
+void test("a stream reply is refused while paused, lost, open in a terminal or with a request open", async () => {
+  streamSends.length = 0;
+  await refusedWith(
+    userSendInput(streamCard({}, { paused: {} as Card["paused"] }), "x"),
+    "session-state-refused",
+  );
+  await refusedWith(
+    userSendInput(streamCard({}, { sessionLost: true }), "x"),
+    "no-live-session",
+  );
+  await refusedWith(
+    userSendInput(streamCard({ tmuxSession: "dsp-fork" }), "x"),
+    "session-state-refused",
+  );
+  openRequests = 1;
+  try {
+    for (const state of ["permission_prompt", "needs_input"] as const) {
+      await refusedWith(
+        userSendInput(streamCard({ state }), "x"),
+        "session-state-refused",
+      );
+    }
+  } finally {
+    openRequests = 0;
+  }
+  await refusedWith(userSendInput(streamCard(), "/clear"), "invalid-text");
+  assert.deepEqual(streamSends, []);
+});
+
+void test("a stream session at a request state with no open request takes the reply", async () => {
+  streamSends.length = 0;
+  assert.equal(
+    await userSendInput(streamCard({ state: "permission_prompt" }), "x"),
+    "confirmed",
+  );
+  assert.deepEqual(streamSends, ["s1:x"]);
 });

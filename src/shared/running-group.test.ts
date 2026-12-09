@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hasLoopProgress, isActiveCard, isLoopCard } from "./running-group.js";
-import type { Card, LoopProgress, LoopUnit } from "./types.js";
+import {
+  hasLoopProgress,
+  hasRunningSession,
+  isActiveCard,
+  isLoopCard,
+} from "./running-group.js";
+import type { Card, LoopProgress, LoopUnit, Session } from "./types.js";
 
 const group = (over: Partial<Card> = {}): Card =>
   ({ source: "group", column: "in_progress", ...over }) as Card;
@@ -42,4 +47,20 @@ test("a loop card is a group or a ticket with a launch", () => {
   assert.equal(isLoopCard(group()), true);
   assert.equal(isLoopCard(launched()), true);
   assert.equal(isLoopCard(group({ source: "linear" })), false);
+});
+
+test("a store card whose active session runs on the stream runtime is running without tmux", () => {
+  const stream = (over: Partial<Card> = {}) =>
+    group({
+      activeSessionId: "s1",
+      sessions: [{ id: "s1", runtime: "stream" } as Session],
+      ...over,
+    });
+  assert.equal(hasRunningSession(stream()), true);
+  assert.equal(hasRunningSession(stream({ sessionLost: true })), false);
+  assert.equal(
+    hasRunningSession(stream({ provisioningStep: "worktrees" })),
+    false,
+  );
+  assert.equal(hasRunningSession(group()), false);
 });

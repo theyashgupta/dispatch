@@ -1,3 +1,4 @@
+import { hasLiveSession } from "../../../../shared/stream-session.js";
 import type { Card } from "../../../../shared/types.js";
 
 /**
@@ -8,7 +9,7 @@ import type { Card } from "../../../../shared/types.js";
  * older reason.
  */
 export function liveResumeFailure(card: Card): string | null {
-  if (!card.tmuxSession || card.sessionLost) return null;
+  if (!hasLiveSession(card)) return null;
   if (card.state !== "needs_input" || card.stateReason !== "resume_failed")
     return null;
   const copy = /^resume: (.+)/.exec(card.statusReason ?? "")?.[1]?.trim();

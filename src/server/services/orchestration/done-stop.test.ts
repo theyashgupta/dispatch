@@ -10,6 +10,7 @@ const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const { doneStopTools, stopDoneCard, stopDoneSession } =
   await import("./done-stop.js");
+const { streamTools } = await import("./cleanup.js");
 await store.load();
 after(() => env.cleanup());
 
@@ -278,4 +279,37 @@ void test("a card that leaves Done while its pids are read keeps its live sessio
     card.sessions!.find((s) => s.id === card.activeSessionId)!.state,
     "stopped",
   );
+});
+
+void test("stopDoneSession stops the process of a chat session with no tmux and marks it stopped", async () => {
+  reset();
+  const created = await store.createLocalCard(DEFAULT_BOARD_KEY, "chat", "");
+  const dir = path.join(env.root, "chat-ws");
+  fs.mkdirSync(dir, { recursive: true });
+  await store.completeStart(created.id, undefined, {
+    workspacePath: dir,
+    tmuxSession: undefined,
+    branch: "chat",
+  });
+  const sessionId = store.getCard(created.id)!.activeSessionId!;
+  await store.setSessionRuntime(created.id, sessionId, "stream");
+  await store.moveCardManual(created.id, "done");
+  const stopped: string[] = [];
+  const real = streamTools.stop;
+  streamTools.stop = (id) => {
+    stopped.push(id);
+    return Promise.resolve();
+  };
+  try {
+    await stopDoneSession(created.id);
+  } finally {
+    streamTools.stop = real;
+  }
+  assert.deepEqual(stopped, [sessionId]);
+  assert.ok(!calls.some((c) => c.startsWith("kill ")));
+  const session = store
+    .getCard(created.id)!
+    .sessions!.find((s) => s.id === sessionId)!;
+  assert.equal(session.state, "stopped");
+  assert.ok(fs.existsSync(dir));
 });

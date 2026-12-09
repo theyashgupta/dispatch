@@ -48,3 +48,14 @@ test("a lost session, a card with no tmux session, another state, another reason
     assert.equal(liveResumeFailure(card({ ...refused, ...variant })), null);
   }
 });
+
+test("a live stream card shows its resume failure, a lost one does not", () => {
+  const failed = {
+    sessionRuntime: "stream" as const,
+    state: "needs_input" as const,
+    stateReason: "resume_failed" as const,
+    statusReason: "resume: claude would not start",
+  };
+  assert.equal(liveResumeFailure(card(failed)), "claude would not start");
+  assert.equal(liveResumeFailure(card({ ...failed, sessionLost: true })), null);
+});

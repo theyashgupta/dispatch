@@ -1,5 +1,5 @@
 import {
-  hasLiveSession,
+  hasRunningSession,
   isLoopCard,
 } from "../../../../shared/running-group.js";
 import type { ActionRefusal } from "../../../../shared/memory-refusal.js";
@@ -51,7 +51,7 @@ export function frozenNote(card: Card): string | null {
 /** Which header button the detail panel shows: Resume for a paused card, Pause for a live loop card, else none. */
 export function pauseAction(card: Card): "pause" | "resume" | null {
   if (card.paused) return "resume";
-  return isLoopCard(card) && hasLiveSession(card) ? "pause" : null;
+  return isLoopCard(card) && hasRunningSession(card) ? "pause" : null;
 }
 
 /** Why Start another session is blocked: only a paused loop blocks it, a working session does not. */

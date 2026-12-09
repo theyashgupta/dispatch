@@ -12,6 +12,7 @@ import type { LoopProgress } from "../../../shared/types.js";
 isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const { resetCard } = await import("./reset.js");
+const { streamTools } = await import("./cleanup.js");
 
 async function tempRepo(): Promise<{ root: string; repo: string }> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "dispatch-reset-"));
@@ -143,4 +144,42 @@ void test("resetCard refuses an unknown card, a pristine card, and a card mid-sa
   }
   assert.deepEqual(await resetCard(plain.id), { ok: true });
   assert.equal(store.getCard(plain.id)?.column, "inbox");
+});
+
+void test("resetCard stops the process of a stream session", async () => {
+  await store.load();
+  const { root, repo } = await tempRepo();
+  const stopped: string[] = [];
+  const real = streamTools.stop;
+  streamTools.stop = (id) => {
+    stopped.push(id);
+    return Promise.resolve();
+  };
+  try {
+    const card = await store.createLocalCard(DEFAULT_BOARD_KEY, "chat", "");
+    const ws = path.join(root, "ws", card.identifier);
+    await store.setCardWorkspace(card.id, {
+      folder: path.join(root, "ws"),
+      repos: [{ path: repo, base: "main" }],
+    });
+    await worktreeAddNewBranch(
+      repo,
+      path.join(ws, "repo"),
+      card.identifier,
+      "main",
+    );
+    await store.completeStart(card.id, undefined, {
+      workspacePath: ws,
+      tmuxSession: undefined,
+      branch: card.identifier,
+    });
+    const sessionId = store.getCard(card.id)!.activeSessionId!;
+    await store.setSessionRuntime(card.id, sessionId, "stream");
+
+    assert.deepEqual(await resetCard(card.id), { ok: true });
+    assert.deepEqual(stopped, [sessionId]);
+  } finally {
+    streamTools.stop = real;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

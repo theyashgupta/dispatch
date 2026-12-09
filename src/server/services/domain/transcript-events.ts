@@ -191,7 +191,12 @@ function noticeText(text: string): string {
   return plain.length > NOTICE_MAX ? plain.slice(0, NOTICE_MAX) + "…" : plain;
 }
 
-/** Map one user text to its event body: a slash command, a notice or a plain message. */
+/**
+ * Map one user text to its event body: a slash command, a notice or a plain message.
+ *
+ * @remarks Claude Code writes a stop as a user entry "[Request interrupted by user]" (or "... for tool use]"),
+ * so it is shown as a notice, not as a message the person typed.
+ */
 function userTextBody(text: string): ChatEventBody {
   const trimmed = text.trimStart();
   if (/^<command-(name|message|args)>/.test(trimmed)) {
@@ -207,6 +212,8 @@ function userTextBody(text: string): ChatEventBody {
     /^<(local-command-[a-z]+|task-notification|system-reminder)>/.test(trimmed)
   )
     return { type: "notice", text: noticeText(trimmed) };
+  if (/^\[Request interrupted by user[^\]]*\]\s*$/.test(trimmed))
+    return { type: "notice", text: "Stopped by you" };
   return { type: "user", text: cap(text) };
 }
 

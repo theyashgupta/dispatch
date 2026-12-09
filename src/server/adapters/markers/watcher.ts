@@ -221,7 +221,11 @@ async function scanSession(
     const fails = (captureFailures.get(tmuxName) ?? 0) + 1;
     if (fails >= 3) {
       captureFailures.delete(tmuxName);
-      await store.markSessionLost(card.id, session.id);
+      if (session.runtime === "stream") {
+        await store.detachSessionTerminal(card.id, session.id);
+      } else {
+        await store.markSessionLost(card.id, session.id);
+      }
       return;
     }
     captureFailures.set(tmuxName, fails);

@@ -8,7 +8,7 @@ import {
 import { hasSession } from "../../adapters/tmux.js";
 import { ConflictError } from "../domain/errors.js";
 import { actionableCard } from "./card-target.js";
-import { killSessionProcesses } from "./cleanup.js";
+import { killSessionProcesses, streamTools } from "./cleanup.js";
 
 interface DoneStopDeps {
   find: typeof findWorktreeProcesses;
@@ -24,10 +24,12 @@ export const doneStopTools: DoneStopDeps = {
   has: (name) => hasSession(`=${name}`),
 };
 
-function withTmux(session: Session): session is Session & {
-  tmuxSession: string;
-} {
-  return session.tmuxSession != null;
+/** True for a session with a tmux pane or a stream session not yet stopped. */
+function live(session: Session): boolean {
+  return (
+    session.tmuxSession != null ||
+    (session.runtime === "stream" && session.state !== "stopped")
+  );
 }
 
 /**
@@ -40,7 +42,7 @@ function withTmux(session: Session): session is Session & {
 export async function stopDoneCard(cardId: string): Promise<void> {
   const first = store.getCard(cardId);
   if (first?.column !== "done") return;
-  const sessions = (first.sessions ?? []).filter(withTmux);
+  const sessions = (first.sessions ?? []).filter(live);
   const ordered = [
     ...sessions.filter((s) => s.id !== first.activeSessionId),
     ...sessions.filter((s) => s.id === first.activeSessionId),
@@ -50,7 +52,13 @@ export async function stopDoneCard(cardId: string): Promise<void> {
     try {
       const card = store.getCard(cardId);
       const session = card?.sessions?.find((s) => s.id === id);
-      if (card?.column !== "done" || !session?.tmuxSession) continue;
+      if (card?.column !== "done" || !session || !live(session)) continue;
+      if (session.tmuxSession == null) {
+        if (await store.markSessionStopped(cardId, id)) {
+          await streamTools.stop(id);
+        }
+        continue;
+      }
       const pids = await doneStopTools.find(
         session.workspacePath ?? "",
         session.tmuxSession,
@@ -59,6 +67,7 @@ export async function stopDoneCard(cardId: string): Promise<void> {
       if (!(await store.markSessionStopped(cardId, id, tmuxSession))) continue;
       await doneStopTools.kill(tmuxSession);
       await doneStopTools.terminate(pids);
+      if (session.runtime === "stream") await streamTools.stop(id);
     } catch (err) {
       failure ??= err instanceof Error ? err : new Error(String(err));
     }
@@ -77,7 +86,10 @@ export async function stopDoneSession(cardId: string): Promise<void> {
   if (card.column !== "done") {
     throw new ConflictError("only a Done card's session can be stopped");
   }
-  if (!card.tmuxSession) throw new ConflictError("card has no live session");
+  const active = card.sessions?.find((s) => s.id === card.activeSessionId);
+  if (!card.tmuxSession && !(active && live(active))) {
+    throw new ConflictError("card has no live session");
+  }
   await stopDoneCard(card.id);
 }
 
@@ -90,7 +102,7 @@ export async function stopDoneSession(cardId: string): Promise<void> {
 export async function stopDoneCardsOnUpgrade(): Promise<void> {
   if (store.getDoneStopApplied()) return;
   for (const card of store.listCards(ALL_BOARDS)) {
-    if (card.column !== "done" || !(card.sessions ?? []).some(withTmux)) {
+    if (card.column !== "done" || !(card.sessions ?? []).some(live)) {
       continue;
     }
     await stopDoneCard(card.id).catch((err: unknown) => {

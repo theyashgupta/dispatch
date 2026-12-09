@@ -2,7 +2,7 @@ import type { TranscriptPage } from "../../../../shared/transcript-events.js";
 import { http, httpError } from "@/lib/http";
 
 export type SendInputResult =
-  | { ok: true; result: "confirmed" | "unconfirmed" }
+  | { ok: true; result: "confirmed" | "unconfirmed" | "queued" }
   | { ok: false; status: number; error: string | null; reason: string | null };
 
 /** The base path of a card's session routes. */
@@ -50,14 +50,13 @@ export async function postSessionInput(
   text: string,
 ): Promise<SendInputResult> {
   try {
-    const result = await http<{ result: "confirmed" | "unconfirmed" }>(
-      `${sessionPath(cardId)}/input`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-      },
-    );
+    const result = await http<{
+      result: "confirmed" | "unconfirmed" | "queued";
+    }>(`${sessionPath(cardId)}/input`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
     if (result.ok) return { ok: true, result: result.data.result };
     const reason = (result.body as { reason?: unknown } | null)?.reason;
     return {

@@ -1,0 +1,74 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { isolateEnv } from "../../test-support/fixtures.js";
+import { installFakeTmux } from "../../test-support/fake-tmux.js";
+import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
+
+const env = isolateEnv();
+const fake = installFakeTmux(env);
+const { store } = await import("../../store/board.store.js");
+const { reconnectTerminal, resumeSession } =
+  await import("./resume-session.js");
+await store.load();
+after(() => env.cleanup());
+
+/** A card whose active session runs on the stream runtime, with a terminal fork when `fork` is given. */
+async function streamCard(title: string, fork?: string) {
+  const created = await store.createLocalCard(DEFAULT_BOARD_KEY, title, "");
+  await store.completeStart(created.id, undefined, {
+    workspacePath: env.root,
+    tmuxSession: fork,
+    branch: title,
+  });
+  const sessionId = store.getCard(created.id)!.activeSessionId!;
+  await store.setSessionRuntime(created.id, sessionId, "stream");
+  return { id: created.id, sessionId };
+}
+
+const tmuxCalls = () => {
+  const log = path.join(fake.state, "calls.log");
+  return fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "";
+};
+
+void test("resume of a lost stream session clears lost and stopped without starting anything", async () => {
+  const { id, sessionId } = await streamCard("lostchat");
+  await store.setSessionStateIfSession(id, sessionId, "stopped");
+  await store.markSessionLost(id, sessionId);
+  assert.equal(store.getCard(id)!.sessionLost, true);
+
+  await resumeSession(id);
+
+  const card = store.getCard(id)!;
+  const session = card.sessions!.find((s) => s.id === sessionId)!;
+  assert.equal(card.sessionLost, false);
+  assert.equal(session.tmuxSession, undefined);
+  assert.equal(card.tmuxSession, undefined);
+  assert.equal(session.state, "idle");
+  assert.equal(session.runtime, "stream");
+  assert.ok(!tmuxCalls().includes("new-session"));
+});
+
+void test("resume of a healthy stream session writes nothing", async () => {
+  const { id, sessionId } = await streamCard("healthychat");
+  await store.setSessionStateIfSession(id, sessionId, "working");
+  const before = JSON.stringify(store.getCard(id));
+  await resumeSession(id);
+  assert.equal(JSON.stringify(store.getCard(id)), before);
+});
+
+void test("reconnect of a stream session whose fork died detaches the fork and keeps the session live", async () => {
+  const { id, sessionId } = await streamCard("deadfork", "dsp-deadfork");
+  fs.writeFileSync(path.join(fake.state, "dead.dsp-deadfork"), "");
+
+  await reconnectTerminal(id);
+
+  const card = store.getCard(id)!;
+  assert.equal(card.tmuxSession, undefined);
+  assert.notEqual(card.sessionLost, true);
+  assert.equal(
+    card.sessions!.find((s) => s.id === sessionId)!.tmuxSession,
+    undefined,
+  );
+});

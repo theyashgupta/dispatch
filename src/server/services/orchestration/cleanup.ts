@@ -10,6 +10,7 @@ import {
 } from "../../adapters/git.js";
 import { worktreePath as buildWorktreePath } from "../domain/workspace-paths.js";
 import { continueSession } from "./pause-card.js";
+import { sendStream, stopStream, streamBusy } from "./stream-session.js";
 
 /**
  * Env-gated measurement instrumentation for the perf-cleanup harness (PERF-01), dead on every
@@ -21,6 +22,12 @@ import { continueSession } from "./pause-card.js";
  * `scripts/perf-subproc.mjs` already parses for that sibling harness.
  */
 const perfCleanup = process.env.DISPATCH_PERF_CLEANUP === "1";
+
+export const streamTools = {
+  stop: stopStream,
+  send: sendStream,
+  busy: streamBusy,
+};
 
 /**
  * Kill a session's ttyd, then its tmux session by exact name (`NEW-14` order).
@@ -223,6 +230,7 @@ export async function cleanupWorkspace(
 
   const killT0 = perfCleanup ? performance.now() : 0;
   await killSessionProcesses(session);
+  if (target?.runtime === "stream") await streamTools.stop(target.id);
   const killMs = perfCleanup ? performance.now() - killT0 : 0;
 
   let worktreeRemoveMs = 0;

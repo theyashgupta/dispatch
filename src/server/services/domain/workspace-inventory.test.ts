@@ -113,3 +113,16 @@ void test("absent optional fields default to null and empty", () => {
   assert.equal(row?.lost, false);
   assert.equal(row?.active, false);
 });
+
+void test("a stream session without tmux is live until it is stopped", () => {
+  const rows = (state: "idle" | "stopped") =>
+    buildWorktreeRows([
+      card("LOCAL-5", {
+        sessions: [
+          session("s1", { tmuxSession: undefined, runtime: "stream", state }),
+        ],
+      }),
+    ]);
+  assert.equal(rows("idle")[0]?.lost, false);
+  assert.equal(rows("stopped")[0]?.lost, true);
+});
