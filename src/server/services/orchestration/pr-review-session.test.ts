@@ -460,6 +460,11 @@ test("a decision moves a finding out of its other list, and the codes come from 
   now = (await svc.getReview(ID)).runs.at(-1);
   assert.deepEqual([now?.kept, now?.dismissed], [[], []]);
   await assert.rejects(decide(["nope"], "keep"), { code: "unknown-finding" });
+  await svc.dismissFinding(ID, run.id, "f2", true);
+  await svc.editFindingComment(ID, run.id, "f2", "Own text");
+  now = (await svc.getReview(ID)).runs.at(-1);
+  assert.deepEqual([now?.kept, now?.dismissed], [["f2"], []]);
+  await decide(["f2"], "none");
 
   const codes = await svc.findingCodes(ID, run.id);
   assert.equal(codes.headMatches, true);

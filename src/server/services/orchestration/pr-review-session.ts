@@ -911,7 +911,7 @@ export async function findingCodes(
   };
 }
 
-/** Store the user's own text of one finding's comment. */
+/** Store the user's own text of one finding's comment and keep the finding, in one write. */
 export function editFindingComment(
   id: string,
   runId: string,
@@ -921,6 +921,8 @@ export function editFindingComment(
   return updateRun(id, runId, (run) => {
     findingOf(run, findingId);
     run.edits = { ...run.edits, [findingId]: comment };
+    run.dismissed = run.dismissed.filter((d) => d !== findingId);
+    run.kept = [...(run.kept ?? []).filter((k) => k !== findingId), findingId];
   });
 }
 
