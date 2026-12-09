@@ -1,7 +1,6 @@
 import type {
   FindingDecision,
   FindingSeverity,
-  PostPreviewItem,
   ReviewFinding,
   ReviewPost,
   ReviewRun,
@@ -215,19 +214,4 @@ export function toggledDecision(
 /** True when the strip draws one numbered segment per finding, false for thin segments. */
 export function isWideStrip(count: number): boolean {
   return count <= WIDE_STRIP_MAX;
-}
-
-/**
- * The review body GitHub shows: the summary, then one bullet per finding whose line is not in the diff.
- *
- * @remarks It repeats `buildReviewPayload` of the server so the preview reads as the post.
- */
-export function reviewBodyText(
-  summary: string,
-  body: readonly Pick<PostPreviewItem, "file" | "line" | "comment">[],
-): string {
-  const bullets = body.map((f) => `- ${f.file}:${f.line}: ${f.comment}`);
-  return [summary.trim(), bullets.join("\n")]
-    .filter((part) => part !== "")
-    .join("\n\n");
 }

@@ -16,6 +16,7 @@ interface PrShortcutOptions {
   cursor: PrRow | undefined;
   onCursorChange: (key: string) => void;
   onSelect: (row: PrRow) => void;
+  ownsBody: boolean;
 }
 
 function rowElement(row: PrRow): HTMLElement | null {
@@ -62,7 +63,7 @@ function runsFor(options: PrShortcutOptions) {
  * @remarks
  * The options live in a ref written in a layout effect, so a press right after a render sees the
  * new rows. A row element that is not in the DOM or sits in an inert group counts as hidden, and
- * `scopeId` names the element focus must sit in, body included.
+ * `scopeId` names the element focus must sit in; the page body counts only while `ownsBody` is true.
  */
 export function usePrShortcuts(options: PrShortcutOptions): void {
   const optionsRef = useRef(options);
@@ -92,7 +93,7 @@ export function usePrShortcuts(options: PrShortcutOptions): void {
           menuOpen: false,
           inScope:
             target == null ||
-            target === document.body ||
+            (target === document.body && optionsRef.current.ownsBody) ||
             (scope?.contains(target) ?? false),
         },
       );

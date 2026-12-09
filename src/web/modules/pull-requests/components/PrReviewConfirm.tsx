@@ -22,7 +22,7 @@ import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { shortSha } from "@/modules/pull-requests/domain/pr-review";
-import { reviewBodyText } from "@/modules/pull-requests/domain/pr-review-pass";
+import { reviewBodyText } from "../../../../shared/pr-review-payload.js";
 import { PrSeverity } from "./PrSeverity";
 
 interface PrReviewConfirmProps {

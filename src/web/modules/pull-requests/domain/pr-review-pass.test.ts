@@ -16,7 +16,6 @@ import {
   currentFindingId,
   findingDecision,
   isWideStrip,
-  reviewBodyText,
   toggledDecision,
   withDecision,
   nextAfterDecision,
@@ -268,14 +267,4 @@ test("the pass keys map to their actions and stay out of text fields and modifie
   assert.equal(press("k", { tagName: "TEXTAREA" }), null);
   assert.equal(press("k", { metaKey: true }), null);
   assert.equal(press("x"), null);
-});
-
-test("the review body is the summary, then one bullet per finding not in the diff", () => {
-  const item = { file: "a.ts", line: 3, comment: "c" };
-  assert.equal(reviewBodyText("  Sum  ", [item]), "Sum\n\n- a.ts:3: c");
-  assert.equal(
-    reviewBodyText("", [item, { ...item, line: 4 }]),
-    "- a.ts:3: c\n- a.ts:4: c",
-  );
-  assert.equal(reviewBodyText(" ", []), "");
 });

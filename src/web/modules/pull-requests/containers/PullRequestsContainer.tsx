@@ -261,6 +261,7 @@ function PullRequestsPage({
     cursor: cursorRow,
     onCursorChange: setCursorKey,
     onSelect: handleSelect,
+    ownsBody: selectedRow === null,
   });
 
   const open = selectedRow !== null && !narrow;

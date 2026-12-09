@@ -3,7 +3,10 @@ import type {
   PostPreviewItem,
 } from "../../../shared/pr-review.js";
 import type { DiffHunk } from "../../../shared/transcript-events.js";
-import type { ReviewPayload } from "../../../shared/pr-review-payload.js";
+import {
+  reviewBodyText,
+  type ReviewPayload,
+} from "../../../shared/pr-review-payload.js";
 
 /** The hunks of a unified diff patch, without the "no newline" marker lines. */
 function patchHunks(patch: string): DiffHunk[] {
@@ -118,14 +121,10 @@ export function buildReviewPayload(
   split: { inline: PostPreviewItem[]; body: PostPreviewItem[] },
   summary?: string,
 ): ReviewPayload {
-  const bullets = split.body.map((f) => `- ${f.file}:${f.line}: ${f.comment}`);
-  const parts = [summary?.trim() ?? "", bullets.join("\n")].filter(
-    (part) => part !== "",
-  );
   return {
     commit_id: headSha,
     event: "COMMENT",
-    body: parts.join("\n\n"),
+    body: reviewBodyText(summary ?? "", split.body),
     comments: split.inline.map((f) => ({
       path: f.file,
       line: f.line,
