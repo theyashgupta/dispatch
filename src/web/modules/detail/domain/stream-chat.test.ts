@@ -7,6 +7,8 @@ import {
 } from "../../../../shared/stream-session.js";
 import {
   denyAnswer,
+  moveRefusalCopy,
+  moveToChatAvailable,
   queuedHint,
   questionAnswer,
   streamActionFailureCopy,
@@ -158,5 +160,67 @@ test("each refused stream action has copy", () => {
   assert.match(
     streamActionFailureCopy({ status: 500, error: null }),
     /didn't work/,
+  );
+});
+
+test("move to chat shows only for a live terminal session that is not a stream session and not paused", () => {
+  assert.equal(moveToChatAvailable(TMUX), true);
+  assert.equal(moveToChatAvailable({ ...TMUX, ...STREAM }), false);
+  assert.equal(moveToChatAvailable(STREAM), false);
+  assert.equal(moveToChatAvailable({}), false);
+  assert.equal(moveToChatAvailable({ ...TMUX, sessionLost: true }), false);
+  assert.equal(
+    moveToChatAvailable({
+      ...TMUX,
+      paused: { at: "t", reason: "usage-limit" } as never,
+    }),
+    false,
+  );
+  assert.equal(
+    moveToChatAvailable({
+      ...TMUX,
+      activeSessionId: "s1",
+      sessions: [{ id: "s1", runtime: "stream" } as never],
+    }),
+    false,
+  );
+});
+
+test("a move refusal maps each code to its own sentence", () => {
+  assert.equal(
+    moveRefusalCopy({ status: 0, error: null }),
+    "Couldn't reach Dispatch. Try again.",
+  );
+  assert.equal(
+    moveRefusalCopy({ status: 409, error: "move-turn-running" }),
+    "Claude is working. Move when this turn ends.",
+  );
+  assert.equal(
+    moveRefusalCopy({ status: 409, error: "move-hooks-off" }),
+    "Chat needs hooks. Turn them on in Settings.",
+  );
+  assert.equal(
+    moveRefusalCopy({ status: 409, error: "move-loop-card" }),
+    "Loop and group cards stay in the terminal.",
+  );
+  for (const code of [
+    "move-turn-unknown",
+    "move-no-conversation",
+    "move-review-session",
+    "move-not-terminal",
+    "move-card-busy",
+  ]) {
+    assert.notEqual(
+      moveRefusalCopy({ status: 409, error: code }),
+      "That didn't work. Try again.",
+    );
+  }
+  assert.equal(
+    moveRefusalCopy({ status: 409, error: "toString" }),
+    "That didn't work. Try again.",
+  );
+  assert.equal(
+    moveRefusalCopy({ status: 500, error: null }),
+    "That didn't work. Try again.",
   );
 });

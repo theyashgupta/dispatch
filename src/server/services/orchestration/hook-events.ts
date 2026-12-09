@@ -8,6 +8,7 @@ import { isTranscriptPath } from "../../adapters/transcript.js";
 import { CLAUDE_SESSION_ID } from "../../../shared/claude-session-id.js";
 import { getHooksRuntime } from "../infra/config-holder.js";
 import { PAUSE_TOOL_NAMES } from "../infra/hook-settings.js";
+import { runQueuedChatMove } from "./move-to-chat.js";
 import { runPendingMove } from "./session-account-apply.js";
 import { closeLoopOnDone } from "./supervisor-actions.js";
 import { forgetTurnState, recordTurnEvent } from "./session-turn.js";
@@ -344,6 +345,11 @@ export async function applyHookEvent(
     runPendingMove(cardId, sessionId).catch((err: unknown) => {
       console.warn(
         `[hooks] pending account move failed for card ${cardId}: ${(err as Error).message}`,
+      );
+    });
+    runQueuedChatMove(cardId, sessionId).catch((err: unknown) => {
+      console.warn(
+        `[hooks] queued chat move failed for card ${cardId}: ${(err as Error).message}`,
       );
     });
   }

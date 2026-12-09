@@ -12,6 +12,8 @@ import {
   UNCONFIRMED_NOTE,
 } from "@/modules/detail/domain/composer-state";
 import {
+  moveRefusalCopy,
+  moveToChatAvailable,
   queuedHint,
   streamActionFailureCopy,
   streamNotice,
@@ -21,7 +23,9 @@ import {
   SessionChat,
   type SessionChatStream,
 } from "@/modules/detail/components/SessionChat";
+import type { MoveToChatBarProps } from "@/modules/detail/components/MoveToChatBar";
 import {
+  useMoveToChatMutation,
   useRefreshStreamStatus,
   useStreamAnswerMutation,
   useStreamInterruptMutation,
@@ -71,6 +75,32 @@ export function SessionChatContainer({
     useState<SessionChatStream["answerError"]>(null);
   const [forkError, setForkError] = useState<string | null>(null);
   const action = terminalAction(card, status);
+  const moveToChat = useMoveToChatMutation();
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const [offerWhenIdle, setOfferWhenIdle] = useState(false);
+  const [moveQueued, setMoveQueued] = useState(false);
+  const move: MoveToChatBarProps | null = !moveToChatAvailable(card)
+    ? null
+    : {
+        pending: moveToChat.isPending,
+        error: moveError,
+        offerWhenIdle,
+        queued: moveQueued,
+        onMove: (whenIdle) => {
+          setMoveError(null);
+          void moveToChat
+            .mutateAsync({ cardId: card.id, whenIdle })
+            .then((result) => {
+              if (result.ok) {
+                setOfferWhenIdle(false);
+                setMoveQueued(result.queued);
+                return;
+              }
+              setOfferWhenIdle(result.error === "move-turn-running");
+              setMoveError(moveRefusalCopy(result));
+            });
+        },
+      };
 
   const pages = transcript.data?.pages;
   const events = useMemo(() => chatEvents(pages ?? []), [pages]);
@@ -159,6 +189,7 @@ export function SessionChatContainer({
       }}
       onOpenTerminal={onOpenTerminal}
       stream={stream}
+      move={move}
     />
   );
 }

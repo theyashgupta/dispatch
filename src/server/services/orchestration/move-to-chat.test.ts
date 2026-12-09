@@ -1,0 +1,252 @@
+import test, { after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
+import { installFakeTmux, BUSY_PANE } from "../../test-support/fake-tmux.js";
+import {
+  fakeStreamArgv,
+  writeFakeClaudeStream,
+} from "../../test-support/fake-claude-stream.js";
+import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
+import type { Card } from "../../../shared/types.js";
+import type { LaunchClaudeInput } from "./steps.js";
+
+const env = isolateEnv();
+const fake = installFakeTmux(env);
+const { store } = await import("../../store/board.store.js");
+const { setHooksRuntime } = await import("../infra/config-holder.js");
+const stream = await import("./stream-session.js");
+const { continueInTerminal, streamTerminalTools } =
+  await import("./stream-terminal.js");
+const {
+  chatMoveCandidates,
+  moveCardsToChat,
+  moveToChat,
+  runQueuedChatMove,
+  staticRefusal,
+} = await import("./move-to-chat.js");
+await store.load();
+const script = writeFakeClaudeStream(env.binDir);
+after(async () => {
+  await stream.stopAllStreams();
+  env.cleanup();
+});
+
+beforeEach(() => {
+  fake.reset();
+  setHooksRuntime({ capable: true, port: 1, statusChannel: "hooks" });
+});
+
+const tmuxCalls = () => {
+  const log = path.join(fake.state, "calls.log");
+  return fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n") : [];
+};
+
+/** A card whose active session runs Claude in tmux pane `dsp-<title>`. */
+async function terminalCard(title: string, claudeId: string | null = "conv") {
+  const created = await store.createLocalCard(DEFAULT_BOARD_KEY, title, "");
+  await store.completeStart(created.id, undefined, {
+    workspacePath: env.root,
+    tmuxSession: `dsp-${title}`,
+    branch: title,
+  });
+  const sessionId = store.getCard(created.id)!.activeSessionId!;
+  if (claudeId !== null) {
+    await store.setClaudeSessionId(
+      created.id,
+      sessionId,
+      `${claudeId}-${title}`,
+    );
+  }
+  return {
+    id: created.id,
+    sessionId,
+    card: () => store.getCard(created.id)!,
+    session: () =>
+      store.getCard(created.id)!.sessions!.find((s) => s.id === sessionId)!,
+  };
+}
+
+const pane = (title: string, text: string) =>
+  fs.writeFileSync(path.join(fake.state, `pane.dsp-${title}`), text);
+
+void test("a move flips the runtime, kills the pane without typing, and keeps transcript, cost, column and account", async () => {
+  const c = await terminalCard("move");
+  await store.setTranscriptPath(c.id, c.sessionId, "/tmp/t.jsonl");
+  await store.addSessionCost(c.id, c.sessionId, 2);
+  const before = { column: c.card().column, session: c.session() };
+
+  assert.equal(await moveToChat(c.id), "moved");
+
+  const after = c.session();
+  assert.equal(after.runtime, "stream");
+  assert.equal(after.tmuxSession, undefined);
+  assert.equal(c.card().tmuxSession, undefined);
+  assert.equal(after.state, "idle");
+  assert.notEqual(c.card().sessionLost, true);
+  assert.equal(c.card().column, before.column);
+  assert.equal(after.transcriptPath, "/tmp/t.jsonl");
+  assert.equal(after.cost, 2);
+  assert.equal(after.claudeAccountId, before.session.claudeAccountId);
+  assert.equal(after.claudeSessionId, "conv-move");
+  const calls = tmuxCalls();
+  assert.ok(
+    calls.some((l) => l.startsWith("kill-") && l.includes("=dsp-move")),
+  );
+  assert.ok(
+    !calls.some(
+      (l) => l.startsWith("send-keys") || l.startsWith("paste-buffer"),
+    ),
+  );
+});
+
+void test("the next message resumes the same conversation and adds only the new turn's cost", async () => {
+  const c = await terminalCard("resume");
+  await store.addSessionCost(c.id, c.sessionId, 1);
+  await moveToChat(c.id);
+  const dir = fs.mkdtempSync(path.join(env.root, "resume-"));
+  const scenario = path.join(dir, "scenario.json");
+  const log = path.join(dir, "log.jsonl");
+  fs.writeFileSync(
+    scenario,
+    JSON.stringify({ turns: [[{ type: "result", cost: 0.5 }]], startCost: 1 }),
+  );
+  const resumeIds: (string | undefined)[] = [];
+  stream.setStreamLauncher((_cardId, _sessionId, resumeId) => {
+    resumeIds.push(resumeId);
+    return Promise.resolve({
+      argv: fakeStreamArgv(script, resumeId ? ["--resume", resumeId] : []),
+      env: {
+        FAKE_CLAUDE_STREAM_SCENARIO: scenario,
+        FAKE_CLAUDE_STREAM_LOG: log,
+      },
+      cwd: dir,
+    });
+  });
+  await stream.sendStream(c.id, c.sessionId, "hello from chat");
+  await waitFor(
+    () => Promise.resolve(c.session().cost === 1.5),
+    5_000,
+    `cost, got ${String(c.session().cost)}`,
+  );
+  assert.deepEqual(resumeIds, ["conv-resume"]);
+  await stream.stopStream(c.sessionId);
+});
+
+void test("a moved session continues in the terminal with the same conversation", async () => {
+  const c = await terminalCard("back");
+  await moveToChat(c.id);
+  let launched: LaunchClaudeInput | undefined;
+  const saved = { ...streamTerminalTools };
+  Object.assign(streamTerminalTools, {
+    account: () =>
+      Promise.resolve({ id: "default", configDir: env.root, external: true }),
+    launch: (input: LaunchClaudeInput) => {
+      launched = input;
+      return Promise.resolve(true);
+    },
+    ensure: () => Promise.resolve(),
+  });
+  try {
+    await continueInTerminal(c.id);
+  } finally {
+    Object.assign(streamTerminalTools, saved);
+  }
+  assert.deepEqual(launched?.leadingArgs, ["--resume", "conv-back"]);
+  assert.equal(c.session().tmuxSession, "dsp-back");
+  assert.equal(c.session().runtime, "stream");
+});
+
+void test("a running turn is refused, and a queued move runs once the turn ends", async () => {
+  const c = await terminalCard("busy");
+  pane("busy", BUSY_PANE);
+  await assert.rejects(moveToChat(c.id), { message: "move-turn-running" });
+  assert.equal(await moveToChat(c.id, { whenIdle: true }), "queued");
+  assert.equal(c.session().runtime, undefined);
+
+  await runQueuedChatMove(c.id, c.sessionId);
+  assert.equal(c.session().runtime, undefined);
+
+  pane("busy", "> \n? for shortcuts\n");
+  await runQueuedChatMove(c.id, c.sessionId);
+  assert.equal(c.session().runtime, "stream");
+  assert.equal(c.session().tmuxSession, undefined);
+});
+
+void test("a pane that shows a dialog instead of the input prompt is refused", async () => {
+  const c = await terminalCard("dialog");
+  pane("dialog", "Do you want to proceed?\n❯ 1. Yes\n  2. No\n");
+  await assert.rejects(moveToChat(c.id), { message: "move-turn-unknown" });
+  assert.equal(c.session().runtime, undefined);
+  assert.equal(c.session().tmuxSession, "dsp-dialog");
+});
+
+void test("an unknown conversation id is refused", async () => {
+  const c = await terminalCard("noconv", null);
+  await assert.rejects(moveToChat(c.id), { message: "move-no-conversation" });
+  assert.equal(c.session().tmuxSession, "dsp-noconv");
+});
+
+void test("hooks off or on the pane channel is refused", async () => {
+  const c = await terminalCard("nohooks");
+  setHooksRuntime({ capable: true, port: 1, statusChannel: "pane" });
+  await assert.rejects(moveToChat(c.id), { message: "move-hooks-off" });
+  setHooksRuntime({ capable: false, port: 1, statusChannel: "hooks" });
+  await assert.rejects(moveToChat(c.id), { message: "move-hooks-off" });
+  assert.equal(c.session().runtime, undefined);
+});
+
+void test("loop cards, group cards and pull request review panes are refused", async () => {
+  const c = await terminalCard("loop");
+  const card = c.card();
+  assert.equal(staticRefusal({ ...card, source: "group" }), "move-loop-card");
+  assert.equal(
+    staticRefusal({ ...card, launch: {} } as unknown as Card),
+    "move-loop-card",
+  );
+  const review = await terminalCard("pr-acme-repo-1");
+  await assert.rejects(moveToChat(review.id), {
+    message: "move-review-session",
+  });
+});
+
+void test("a chat session or a card without a terminal is refused", async () => {
+  const c = await terminalCard("already");
+  await moveToChat(c.id);
+  await assert.rejects(moveToChat(c.id), { message: "move-not-terminal" });
+});
+
+void test("the board list holds only idle movable sessions, and a board move moves only the listed cards", async () => {
+  const idle = await terminalCard("listidle");
+  const busy = await terminalCard("listbusy");
+  const noconv = await terminalCard("listnoconv", null);
+  pane("listbusy", BUSY_PANE);
+  const listed = (await chatMoveCandidates(DEFAULT_BOARD_KEY)).map(
+    (s) => s.cardId,
+  );
+  assert.ok(listed.includes(idle.id));
+  assert.ok(!listed.includes(busy.id));
+  assert.ok(!listed.includes(noconv.id));
+
+  const result = await moveCardsToChat(DEFAULT_BOARD_KEY, [idle.id, busy.id]);
+  assert.deepEqual(result.moved, [idle.id]);
+  assert.deepEqual(result.refused, [
+    { cardId: busy.id, error: "move-turn-running" },
+  ]);
+  assert.equal(noconv.session().runtime, undefined);
+});
+
+void test("a failed pane kill leaves the terminal session as it was", async () => {
+  const c = await terminalCard("killfail");
+  const saved = streamTerminalTools.kill;
+  streamTerminalTools.kill = () => Promise.reject(new Error("kill failed"));
+  try {
+    await assert.rejects(moveToChat(c.id), /kill failed/);
+  } finally {
+    streamTerminalTools.kill = saved;
+  }
+  assert.equal(c.session().runtime, undefined);
+  assert.equal(c.session().tmuxSession, "dsp-killfail");
+  assert.equal(c.card().tmuxSession, "dsp-killfail");
+});

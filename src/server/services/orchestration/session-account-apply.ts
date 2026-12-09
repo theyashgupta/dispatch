@@ -29,6 +29,7 @@ import { ALL_BOARDS } from "../../../shared/board-key.js";
 import { CONTINUE_PROMPT } from "../domain/limit-surface.js";
 import { withCardLock } from "./card-lock.js";
 import { streamTools } from "./cleanup.js";
+import { sweepQueuedChatMoves } from "./move-to-chat.js";
 
 const PENDING_SWEEP_MS = 30_000;
 
@@ -480,7 +481,7 @@ export async function sweepPendingMoves(): Promise<void> {
 }
 
 /**
- * Start the 30 s sweep of queued moves and return a function that stops it.
+ * Start the 30 s sweep of queued account and chat moves and return a function that stops it.
  *
  * @remarks Each tick schedules the next after it finishes, so two sweeps never overlap. The timer
  * is unref'd so it never holds the process open.
@@ -498,6 +499,7 @@ export function startPendingMoveSweep(
   const tick = async (): Promise<void> => {
     try {
       await sweepPendingMoves();
+      await sweepQueuedChatMoves();
     } finally {
       schedule();
     }

@@ -89,3 +89,22 @@ export async function setStreamTerminal(
   );
   return result.ok ? { ok: true } : result;
 }
+
+type MoveToChatResult =
+  | { ok: true; queued: boolean }
+  | Extract<StreamActionResult, { ok: false }>;
+
+/** Move a live terminal session to chat: POST /api/sessions/:cardId/move-to-chat. */
+export async function postMoveToChat(
+  cardId: string,
+  whenIdle: boolean,
+): Promise<MoveToChatResult> {
+  const result = await streamAction<{ queued?: boolean } | null>(
+    `/api/sessions/${encodeURIComponent(cardId)}/move-to-chat`,
+    "POST",
+    { whenIdle },
+  );
+  return result.ok
+    ? { ok: true, queued: result.data?.queued === true }
+    : result;
+}

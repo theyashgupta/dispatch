@@ -9,20 +9,26 @@ import type { Board, BoardKey, BoardList } from "../../../../shared/types.js";
 import type { UpdateBoardInput } from "../../../../shared/board-create.js";
 import type { PolicyPayload } from "@/modules/boards/domain/policy-form";
 import { boardListKeys } from "@/queries/board-list-queries";
+import { boardSnapshotKeys } from "@/queries/board-snapshot-queries";
 import { orchestrationKey } from "@/queries/orchestration-summary-queries";
 import { workspaceFoldersKeys } from "@/queries/workspace-folders-queries";
 import {
   archiveBoard,
   getBoardDetail,
+  getChatMoves,
+  postChatMoves,
   restoreBoard,
   saveBoardPolicy,
   updateBoard,
   type BoardWriteResult,
+  type ChatMovesResult,
   type PolicySaveResult,
 } from "./boards-api.js";
 
 export const boardsKeys = {
   detail: (key: BoardKey) => [...boardListKeys.all, "detail", key] as const,
+  chatMoves: (key: BoardKey) =>
+    [...boardListKeys.all, "chat-moves", key] as const,
 };
 
 /**
@@ -140,4 +146,47 @@ export function savePolicyMutationOptions(
 /** Save the loop policy of the board. */
 export function useSavePolicyMutation(key: BoardKey) {
   return useMutation(savePolicyMutationOptions(useQueryClient(), key));
+}
+
+/**
+ * Build the query options for the idle terminal sessions of a board that can move to chat.
+ *
+ * @remarks Read fresh after each save, because the list changes as sessions start and finish.
+ */
+export function chatMovesQueryOptions(key: BoardKey) {
+  return queryOptions({
+    queryKey: boardsKeys.chatMoves(key),
+    queryFn: () => getChatMoves(key),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+/** Return a function that reads the movable sessions of a board fresh. */
+export function useFetchChatMoves() {
+  const queryClient = useQueryClient();
+  return (key: BoardKey) => queryClient.fetchQuery(chatMovesQueryOptions(key));
+}
+
+/** Build the mutation options that move sessions of a board to chat, then refresh its cards. */
+export function chatMovesMutationOptions(
+  queryClient: QueryClient,
+  key: BoardKey,
+) {
+  return {
+    mutationFn: (cardIds: string[]) => postChatMoves(key, cardIds),
+    onSuccess: async (result: ChatMovesResult) => {
+      if (result.ok) {
+        await queryClient.invalidateQueries({
+          queryKey: boardSnapshotKeys.board(key),
+        });
+      }
+    },
+  };
+}
+
+/** Move the listed sessions of the board to chat. */
+export function useChatMovesMutation(key: BoardKey) {
+  return useMutation(chatMovesMutationOptions(useQueryClient(), key));
 }
