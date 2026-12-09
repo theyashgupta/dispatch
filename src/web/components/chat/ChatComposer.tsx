@@ -1,0 +1,396 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowUp,
+  MessageSquare,
+  ShieldQuestion,
+  Square,
+  SquareTerminal,
+} from "lucide-react";
+import { SESSION_INPUT_MAX } from "../../../shared/orchestrator-limits.js";
+import {
+  SESSION_ATTACHMENT_MAX_BYTES,
+  type SessionAttachmentUpload,
+} from "../../../shared/session-attachments.js";
+import type { SessionTone } from "../../../shared/session-states.js";
+import { SessionLamp } from "@/components/badges/SessionLamp";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  admitAttachments,
+  hasSendableContent,
+  pasteTakesFiles,
+  toBase64,
+  unreadableRefusal,
+} from "../../../shared/composer-attachments.js";
+import {
+  draftRefusal,
+  type ComposerState,
+} from "../../../shared/composer-state.js";
+import type { TerminalAction } from "../../../shared/stream-chat.js";
+import {
+  ComposerAttachButton,
+  ComposerAttachmentStrip,
+  type ComposerAttachment,
+} from "./ComposerAttachments";
+import {
+  ComposerModelControl,
+  type ComposerModel,
+} from "./ComposerModelControl";
+
+export interface ComposerTerminal {
+  action: TerminalAction;
+  pending: boolean;
+  onAction: () => void;
+}
+
+interface ChatComposerProps {
+  state: ComposerState;
+  pending: boolean;
+  feedback: { text: string; error: boolean } | null;
+  onSend: (
+    text: string,
+    attachments: SessionAttachmentUpload[],
+  ) => Promise<boolean>;
+  onOpenTerminal: () => void;
+  status?: { label: string; tone: SessionTone } | null;
+  stop?: { pending: boolean; onStop: () => void } | null;
+  hint?: string | null;
+  terminal?: ComposerTerminal | null;
+  terminalError?: string | null;
+  model?: ComposerModel | null;
+}
+
+type Note = { text: string; error: boolean };
+
+export function ChatComposer({
+  state,
+  pending,
+  feedback,
+  onSend,
+  onOpenTerminal,
+  status = null,
+  stop = null,
+  hint = null,
+  terminal = null,
+  terminalError = null,
+  model = null,
+}: ChatComposerProps) {
+  const [draft, setDraft] = useState("");
+  const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
+  const [refusals, setRefusals] = useState<string[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const held = useRef<ComposerAttachment[]>([]);
+  const urls = useRef(new Set<string>());
+  const mounted = useRef(false);
+  const sending = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    const live = urls.current;
+    return () => {
+      mounted.current = false;
+      for (const url of live) URL.revokeObjectURL(url);
+      live.clear();
+    };
+  }, []);
+
+  const commit = (next: ComposerAttachment[]) => {
+    held.current = next;
+    setAttachments(next);
+  };
+
+  const drop = (ids: readonly string[]) => {
+    const gone = held.current.filter((a) => ids.includes(a.id));
+    for (const a of gone) {
+      if (a.url === null) continue;
+      URL.revokeObjectURL(a.url);
+      urls.current.delete(a.url);
+    }
+    commit(held.current.filter((a) => !ids.includes(a.id)));
+  };
+
+  const addFiles = async (files: File[]) => {
+    if (!state.enabled || files.length === 0) return;
+    const read = await Promise.all(
+      files.map(async (file) => {
+        if (file.size > SESSION_ATTACHMENT_MAX_BYTES) {
+          return {
+            file,
+            name: file.name,
+            size: file.size,
+            bytes: new Uint8Array(),
+          };
+        }
+        try {
+          return {
+            file,
+            name: file.name,
+            size: file.size,
+            bytes: new Uint8Array(await file.arrayBuffer()),
+          };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    if (!mounted.current) return;
+    const unreadable = files
+      .filter((_, i) => read[i] === null)
+      .map((f) => unreadableRefusal(f.name));
+    const { accepted, refusals: refused } = admitAttachments(
+      held.current,
+      read.filter((r) => r !== null),
+    );
+    const added = accepted.map((a): ComposerAttachment => {
+      const url = a.kind === "image" ? URL.createObjectURL(a.file) : null;
+      if (url !== null) urls.current.add(url);
+      return {
+        id: crypto.randomUUID(),
+        name: a.name,
+        size: a.size,
+        kind: a.kind,
+        bytes: a.bytes,
+        url,
+      };
+    });
+    commit([...held.current, ...added]);
+    setRefusals([...unreadable, ...refused]);
+  };
+
+  const refusal = draftRefusal(draft);
+  const canSend =
+    state.enabled &&
+    !pending &&
+    refusal === null &&
+    hasSendableContent(draft, attachments.length);
+  const send = () => {
+    if (!canSend || sending.current) return;
+    sending.current = true;
+    const typed = draft;
+    const text = typed.trim() === "" ? "" : typed;
+    const sent = attachments;
+    const uploads = sent.map((a) => ({
+      name: a.name,
+      data: toBase64(a.bytes),
+    }));
+    void onSend(text, uploads)
+      .then((ok) => {
+        if (!ok) return;
+        setDraft((current) => (current === typed ? "" : current));
+        drop(sent.map((a) => a.id));
+        setRefusals([]);
+      })
+      .finally(() => {
+        sending.current = false;
+      });
+  };
+
+  const notes: Note[] = [
+    ...(state.enabled
+      ? [
+          ...(refusal !== null ? [{ text: refusal, error: true }] : []),
+          ...refusals.map((text) => ({ text, error: true })),
+          ...(feedback !== null ? [feedback] : []),
+          ...(model?.note != null ? [model.note] : []),
+          ...(model?.disabledReason != null
+            ? [{ text: model.disabledReason, error: false }]
+            : []),
+        ]
+      : []),
+    ...(terminalError !== null ? [{ text: terminalError, error: true }] : []),
+  ];
+
+  return (
+    <div className="flex flex-col gap-(--space-sm)">
+      {!state.enabled &&
+        (state.permission ? (
+          <Alert>
+            <ShieldQuestion aria-hidden="true" />
+            <AlertTitle className="line-clamp-none tracking-normal">
+              {state.reason}
+            </AlertTitle>
+            <AlertDescription className="flex flex-col items-start gap-(--space-sm)">
+              <span>
+                Answer it in the terminal. Chat cannot answer prompts.
+              </span>
+              <Button variant="secondary" size="sm" onClick={onOpenTerminal}>
+                <SquareTerminal aria-hidden="true" />
+                Open in terminal
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <div className="text-sm text-muted-foreground">{state.reason}</div>
+        ))}
+      <div
+        data-dragging={dragging}
+        onDragOver={(e) => {
+          if (!state.enabled || !e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setDragging(false);
+          }
+        }}
+        onDrop={(e) => {
+          if (!e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          setDragging(false);
+          void addFiles(Array.from(e.dataTransfer.files));
+        }}
+        className="rounded-2xl border border-border bg-card has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-ring has-[textarea[aria-invalid=true]]:border-destructive data-[dragging=true]:outline-2 data-[dragging=true]:outline-offset-2 data-[dragging=true]:outline-ring data-[dragging=true]:outline-dashed"
+      >
+        <ComposerAttachmentStrip
+          attachments={attachments}
+          onRemove={(id) => drop([id])}
+        />
+        <Textarea
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) {
+              return;
+            }
+            e.preventDefault();
+            send();
+          }}
+          onPaste={(e) => {
+            const data = e.clipboardData;
+            const files = Array.from(data.files);
+            if (
+              !pasteTakesFiles(
+                Array.from(data.types),
+                data.getData("text/plain"),
+                files.length,
+              )
+            ) {
+              return;
+            }
+            e.preventDefault();
+            void addFiles(files);
+          }}
+          disabled={!state.enabled}
+          aria-label="Message Claude"
+          aria-invalid={refusal !== null}
+          placeholder={state.enabled ? "Reply to Claude" : undefined}
+          rows={1}
+          maxLength={SESSION_INPUT_MAX}
+          variant="bare"
+          className="max-h-52 min-h-12 resize-none px-(--space-lg) pt-3.5 pb-(--space-sm) text-base leading-relaxed md:text-base"
+        />
+        {notes.length > 0 && (
+          <div className="flex flex-col gap-(--space-xs) px-(--space-lg) pb-(--space-xs)">
+            {notes.map((note, i) => (
+              <div
+                key={i}
+                role={note.error ? "alert" : "status"}
+                className={
+                  note.error
+                    ? "text-xs text-destructive-text"
+                    : "text-xs text-muted-foreground"
+                }
+              >
+                {note.text}
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="flex min-w-0 items-center gap-(--space-xs) px-(--space-sm) pb-(--space-sm)">
+          <div className="flex min-w-0 flex-1 items-center gap-(--space-xs)">
+            <ComposerAttachButton
+              disabled={!state.enabled}
+              onPick={(files) => void addFiles(files)}
+            />
+            {model !== null && <ComposerModelControl model={model} />}
+            {status !== null && (
+              <span className="flex min-w-0 overflow-hidden px-(--space-xs)">
+                <SessionLamp
+                  label={status.label}
+                  tone={status.tone}
+                  pulse={status.tone === "neutral"}
+                />
+              </span>
+            )}
+            {hint !== null && (
+              <span
+                role="status"
+                title={hint}
+                className="min-w-0 truncate text-xs text-muted-foreground"
+              >
+                {hint}
+              </span>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-(--space-xs)">
+            {terminal !== null && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={terminal.pending}
+                onClick={terminal.onAction}
+                aria-label={
+                  terminal.action === "continue"
+                    ? "Continue in terminal"
+                    : "Back to chat"
+                }
+                title={
+                  terminal.action === "continue"
+                    ? "Continue in terminal"
+                    : "Back to chat"
+                }
+              >
+                {terminal.pending ? (
+                  <Spinner aria-hidden={true} />
+                ) : terminal.action === "continue" ? (
+                  <SquareTerminal aria-hidden="true" />
+                ) : (
+                  <MessageSquare aria-hidden="true" />
+                )}
+                <span className="hidden @xl/chat:inline">
+                  {terminal.action === "continue"
+                    ? "Continue in terminal"
+                    : "Back to chat"}
+                </span>
+              </Button>
+            )}
+            {stop !== null && (
+              <Button
+                variant="danger"
+                size="icon-md"
+                className="rounded-(--radius-pill)"
+                aria-label="Stop"
+                disabled={stop.pending}
+                onClick={stop.onStop}
+              >
+                {stop.pending ? (
+                  <Spinner aria-hidden={true} />
+                ) : (
+                  <Square aria-hidden={true} className="size-3 fill-current" />
+                )}
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              size="icon-md"
+              className="size-9 rounded-(--radius-pill) motion-safe:transition-all motion-safe:duration-(--motion-fast) motion-safe:hover:scale-105 motion-safe:active:scale-95"
+              aria-label="Send"
+              aria-busy={pending || undefined}
+              disabled={!canSend}
+              onClick={send}
+            >
+              {pending ? (
+                <Spinner aria-hidden={true} />
+              ) : (
+                <ArrowUp aria-hidden={true} />
+              )}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

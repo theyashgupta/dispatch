@@ -7,7 +7,7 @@ import {
   isStreamCard,
 } from "../../../../shared/stream-session.js";
 import type { Card } from "../../../../shared/types.js";
-import { chatStatus } from "./chat-view.js";
+import { chatStatus } from "../../../../shared/chat-view.js";
 import { doneSessionKind } from "./done-session.js";
 
 export type SessionFlowStageId = "item" | "agent" | "terminal" | "result";

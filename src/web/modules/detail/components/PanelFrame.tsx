@@ -9,7 +9,7 @@ import { SessionContinueButton } from "@/components/SessionContinueButton";
 import { SessionRestartButton } from "@/components/SessionRestartButton";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { PanelAlert } from "./PanelNotice";
+import { PanelAlert } from "../../../components/chat/PanelNotice";
 
 export function PanelEmptyState() {
   return (

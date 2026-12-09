@@ -157,8 +157,8 @@ src/web/modules/connections/components/StatusBadge.tsx	[overflow-wrap:anywhere]	
 src/web/modules/detail/components/LinearSection.tsx	[field-sizing:fixed]	CSS property with no Tailwind utility
 src/web/modules/detail/components/PanelFrame.tsx	flex-[0_1_auto]	flex shorthand
 src/web/modules/detail/components/PanelFrame.tsx	max-h-[40%]	viewport or container relative size
-src/web/modules/detail/components/PanelNotice.tsx	[word-break:break-word]	CSS property with no Tailwind utility
-src/web/modules/detail/components/PanelNotice.tsx	grid-cols-[--spacing(3)_1fr]	grid track template
+src/web/components/chat/PanelNotice.tsx	[word-break:break-word]	CSS property with no Tailwind utility
+src/web/components/chat/PanelNotice.tsx	grid-cols-[--spacing(3)_1fr]	grid track template
 src/web/modules/detail/components/PrList.tsx	size-[5px]	one-off pixel geometry without a token step
 src/web/modules/detail/components/ReferenceBlocks.tsx	[word-break:break-word]	CSS property with no Tailwind utility
 src/web/modules/flow/components/FlowDiagram.tsx	animate-[flow-pulse_var(--motion-flow-pulse)_var(--easing-enter)_infinite]	keyframe shorthand built from motion tokens
@@ -201,5 +201,5 @@ src/web/viewer/viewer.css	--font-body: 15px	viewer reading sizes ratified in the
 src/web/viewer/viewer.css	--font-label: 13px	viewer reading sizes ratified in the 112 UI spec
 src/web/viewer/viewer.css	--font-md-h1: 24px	viewer reading sizes ratified in the 112 UI spec
 src/web/viewer/viewer.css	--font-md-h2: 19px	viewer reading sizes ratified in the 112 UI spec
-src/web/modules/detail/components/ChatMessageList.tsx	[content-visibility:auto]	CSS property with no Tailwind utility
-src/web/modules/detail/components/ChatMessageList.tsx	[contain-intrinsic-size:auto_2.5rem]	CSS property with no Tailwind utility
+src/web/components/chat/ChatMessageList.tsx	[content-visibility:auto]	CSS property with no Tailwind utility
+src/web/components/chat/ChatMessageList.tsx	[contain-intrinsic-size:auto_2.5rem]	CSS property with no Tailwind utility

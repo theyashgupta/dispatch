@@ -2,7 +2,10 @@ import { RotateCw } from "lucide-react";
 import type { Card as CardModel } from "../../../../shared/types.js";
 import { Button } from "@/components/ui/button";
 import { terminalReady } from "@/modules/detail/domain/session-flow";
-import { PanelAlert, PanelMonoNotice } from "./PanelNotice";
+import {
+  PanelAlert,
+  PanelMonoNotice,
+} from "../../../components/chat/PanelNotice";
 
 interface TerminalRegionProps {
   card: CardModel;

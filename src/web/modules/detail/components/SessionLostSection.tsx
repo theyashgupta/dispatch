@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/hooks/use-resume-feedback";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Button } from "@/components/ui/button";
-import { PanelAlert } from "./PanelNotice";
+import { PanelAlert } from "../../../components/chat/PanelNotice";
 import { ResumeTargetLine } from "./ResumeTargetLine";
 import type { ResumeLine } from "../domain/resume-target";
 

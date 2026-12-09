@@ -82,10 +82,7 @@ import {
   RESUME_TARGET_ERROR,
   RESUME_TARGET_LOADING,
 } from "@/modules/detail/domain/resume-target";
-import {
-  PanelAlert,
-  PanelMutedNotice,
-} from "@/modules/detail/components/PanelNotice";
+import { PanelAlert, PanelMutedNotice } from "@/components/chat/PanelNotice";
 import { liveResumeFailure } from "@/modules/detail/domain/live-resume-failure";
 import {
   cleanupDateLine,
@@ -119,15 +116,15 @@ import {
   sessionFlowLamp,
   terminalReady,
 } from "@/modules/detail/domain/session-flow";
-import { chatEvents } from "@/modules/detail/domain/chat-merge";
-import { subagentSummary } from "@/modules/detail/domain/subagents";
-import { showsSessionTabs } from "@/modules/detail/domain/chat-view";
+import { chatEvents } from "../../../../shared/chat-merge.js";
+import { subagentSummary } from "../../../../shared/subagents.js";
+import { showsSessionTabs } from "../../../../shared/chat-view.js";
 import {
   compactChatChrome,
   panelExpanded,
   parseExpandedPreference,
 } from "@/modules/detail/domain/panel-layout";
-import { terminalTabDisabledReason } from "@/modules/detail/domain/stream-chat";
+import { terminalTabDisabledReason } from "../../../../shared/stream-chat.js";
 import { useFocusReturn } from "@/modules/detail/hooks/use-focus-return";
 import { usePanelHistory } from "@/modules/detail/hooks/use-panel-history";
 import {
@@ -138,7 +135,7 @@ import {
   useRunClaudeMutation,
   useSwitchSessionMutation,
 } from "@/modules/detail/queries/detail-queries";
-import { useTranscriptQuery } from "@/modules/detail/queries/transcript-queries";
+import { useTranscriptQuery } from "@/queries/transcript-queries";
 import { CardTimelineContainer } from "./CardTimelineContainer";
 import { canBeBlocked } from "../../../../shared/blocked-by.js";
 import { BlockedByFieldContainer } from "./BlockedByFieldContainer";

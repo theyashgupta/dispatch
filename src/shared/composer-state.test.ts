@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { KEYLESS_STATES, MODE_CHARACTERS } from "./session-input-rules.js";
+import {
+  composerState,
+  draftRefusal,
+  FINISHED_REASON,
+  KEYLESS_REASONS,
+  MODE_TEXT_REASON,
+  PAUSED_REASON,
+  REQUEST_OPEN_REASON,
+  sendFailureCopy,
+  TERMINAL_FORK_REASON,
+} from "./composer-state.js";
+
+const LIVE = { activeSessionId: "s1", tmuxSession: "dsp-a" } as const;
+const PAUSE = { at: "t", by: "user" as const, sessionId: "s1", pids: [] };
+
+test("a live working session enables the composer", () => {
+  assert.deepEqual(composerState({ ...LIVE, state: "working" }), {
+    enabled: true,
+  });
+  assert.deepEqual(composerState({ ...LIVE }), { enabled: true });
+});
+
+test("every keyless state disables the composer with its own reason", () => {
+  for (const state of KEYLESS_STATES) {
+    const result = composerState({ ...LIVE, state });
+    assert.equal(result.enabled, false, state);
+    if (result.enabled) continue;
+    assert.equal(result.reason, KEYLESS_REASONS[state], state);
+    assert.ok(result.reason.length > 0, state);
+    assert.equal(result.permission, state === "permission_prompt", state);
+  }
+});
+
+test("a paused card is refused before its state is read", () => {
+  const result = composerState({ ...LIVE, state: "working", paused: PAUSE });
+  assert.deepEqual(result, {
+    enabled: false,
+    reason: PAUSED_REASON,
+    permission: false,
+  });
+});
+
+test("no live session reads as finished, whatever state the card kept", () => {
+  for (const card of [
+    { activeSessionId: "s1", state: "permission_prompt" as const },
+    { ...LIVE, sessionLost: true },
+    { tmuxSession: "dsp-a" },
+    { activeSessionId: "s1", paused: PAUSE },
+  ]) {
+    assert.deepEqual(composerState(card), {
+      enabled: false,
+      reason: FINISHED_REASON,
+      permission: false,
+    });
+  }
+});
+
+test("a draft whose first non-space character is a mode character is refused", () => {
+  for (const ch of MODE_CHARACTERS) {
+    assert.equal(draftRefusal(`  ${ch}compact`), MODE_TEXT_REASON, ch);
+  }
+  assert.equal(draftRefusal("fix the test / then push"), null);
+  assert.equal(draftRefusal(""), null);
+});
+
+test("each send failure has copy, with the server reason when given", () => {
+  assert.equal(
+    sendFailureCopy({
+      status: 409,
+      error: "session-state-refused",
+      reason: "session is at permission_prompt",
+    }),
+    "Claude can't take input right now (session is at permission_prompt).",
+  );
+  assert.match(
+    sendFailureCopy({ status: 409, error: "session-busy", reason: null }),
+    /still being typed/,
+  );
+  assert.match(
+    sendFailureCopy({ status: 409, error: "no-live-session", reason: null }),
+    /no live terminal/,
+  );
+  assert.equal(
+    sendFailureCopy({ status: 400, error: "invalid-text", reason: "x" }),
+    "This text can't be sent (x).",
+  );
+  assert.equal(
+    sendFailureCopy({
+      status: 400,
+      error: "invalid-attachment",
+      reason: "type",
+    }),
+    "An attached file can't be sent (type).",
+  );
+  assert.match(
+    sendFailureCopy({ status: 0, error: null, reason: null }),
+    /Couldn't reach Dispatch/,
+  );
+  assert.match(
+    sendFailureCopy({ status: 500, error: "boom", reason: null }),
+    /Couldn't send the message/,
+  );
+});
+
+const STREAM = { activeSessionId: "s1", sessionRuntime: "stream" } as const;
+const REQUEST = {
+  id: "r1",
+  kind: "question" as const,
+  toolName: "AskUserQuestion",
+  summary: "",
+  input: "",
+  canAllowSession: false,
+  at: "t",
+};
+
+test("a live stream card with no tmux session takes input, also mid-turn", () => {
+  assert.deepEqual(composerState({ ...STREAM, state: "working" }), {
+    enabled: true,
+  });
+  assert.deepEqual(composerState({ ...STREAM }, { requests: [] }), {
+    enabled: true,
+  });
+});
+
+test("a stream card refuses input while a request is open, never with the terminal card", () => {
+  const refused = {
+    enabled: false,
+    reason: REQUEST_OPEN_REASON,
+    permission: false,
+  };
+  assert.deepEqual(
+    composerState({ ...STREAM, state: "working" }, { requests: [REQUEST] }),
+    refused,
+  );
+  for (const state of ["permission_prompt", "needs_input"] as const) {
+    assert.deepEqual(composerState({ ...STREAM, state }), refused, state);
+  }
+  assert.deepEqual(
+    composerState({ ...STREAM, state: "permission_prompt" }, { requests: [] }),
+    { enabled: true },
+  );
+  assert.deepEqual(
+    composerState({ ...STREAM, state: "needs_input" }, { requests: [] }),
+    { enabled: true },
+  );
+});
+
+test("a stream card is read-only while its terminal fork is open", () => {
+  assert.deepEqual(composerState({ ...STREAM, tmuxSession: "dsp-fork" }), {
+    enabled: false,
+    reason: TERMINAL_FORK_REASON,
+    permission: false,
+  });
+});
+
+test("a lost or paused stream card keeps the finished and paused reasons", () => {
+  assert.deepEqual(composerState({ ...STREAM, sessionLost: true }), {
+    enabled: false,
+    reason: FINISHED_REASON,
+    permission: false,
+  });
+  assert.deepEqual(composerState({ ...STREAM, paused: PAUSE }), {
+    enabled: false,
+    reason: PAUSED_REASON,
+    permission: false,
+  });
+});
