@@ -51,10 +51,17 @@ const components: Components = {
     </h1>
   ),
   h2: ({ children }) => (
-    <h2 className={cn(HEADING, "text-base text-foreground")}>{children}</h2>
+    <h2 className={cn(HEADING, "text-(length:--font-md-h2) text-foreground")}>
+      {children}
+    </h2>
   ),
   h3: ({ children }) => (
-    <h3 className={cn(HEADING, "text-base text-muted-foreground")}>
+    <h3
+      className={cn(
+        HEADING,
+        "text-(length:--font-md-h3) text-muted-foreground",
+      )}
+    >
       {children}
     </h3>
   ),
@@ -136,8 +143,8 @@ const components: Components = {
     <code
       className={
         typeof children === "string" && children.includes("\n")
-          ? "border-0 bg-transparent p-0 font-mono text-sm"
-          : "rounded-sm border border-border bg-card px-1 py-0.5 font-mono text-sm text-foreground"
+          ? "border-0 bg-transparent p-0 font-mono text-(length:--font-code)"
+          : "rounded-sm border border-border bg-card px-1 py-0.5 font-mono text-(length:--font-code) text-foreground"
       }
     >
       {children}

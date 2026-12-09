@@ -11,7 +11,6 @@ const SIGNAL_NAME = /^--(?:prio|col|status|src)-[a-z-]+$/;
 const SIGNAL_COUNT = 24;
 const INSTRUMENT = join(WEB_ROOT, "../../scripts/contrast-113.mjs");
 const THEME_NEUTRAL = [
-  "--destructive",
   "--destructive-button-fill",
   "--on-accent",
   "--on-danger",

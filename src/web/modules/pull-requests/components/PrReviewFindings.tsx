@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useState } from "react";
 import type { ReviewFinding, ReviewRun } from "../../../../shared/pr-review.js";
 import { ErrorAlert } from "@/components/ErrorAlert";
+import { FileTypeIcon } from "@/components/icons/FileTypeIcon";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";

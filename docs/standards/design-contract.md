@@ -237,6 +237,62 @@ The Pull Requests patch view (LOCAL-45) colors an added line with the text color
 (`--destructive-text`); hunk headers use `--text-muted` and context lines `--text`. No new token:
 a diff line means "added" or "removed", the same meaning those two chip tones already carry.
 
+**Record, 2026-12-09 (LOCAL-267).** The palette follows the default theme of T3 Code
+(github.com/pingdotgg/t3code, MIT; no T3 name, logo or brand color is used). T3 values are oklch,
+Tailwind steps and white at an alpha, so each one is resolved to a hex here, and an alpha white is
+premixed over the tier it sits on. T3 has fewer tiers than the ladder, so the role sets the tier:
+dark `--bg` is the T3 background and `--surface-column` the T3 card and sidebar. The light theme
+does not take the T3 zinc and white: Yash chose a warm paper ramp so no light screen is bright white.
+Its tiers keep the ladder order (bg, column, hover, card) and the brightest tier is `#fbfaf6`, so no
+light surface is pure white. This record supersedes the values in the table above and in the session
+status and source color tables below. `node scripts/contrast-113.mjs` passes both themes with no
+residual.
+
+| Role                        | Dark      | Light     | T3 source                                               |
+| --------------------------- | --------- | --------- | ------------------------------------------------------- |
+| `--bg`                      | `#000000` | `#efebe3` | background (dark), warm paper (light)                   |
+| `--surface-column`          | `#111111` | `#f5f2ec` | card and sidebar                                        |
+| `--surface-card`            | `#1a1a1a` | `#fbfaf6` | card with the 4% accent overlay                         |
+| `--surface-card-hover`      | `#1f1f1f` | `#f8f6f1` | message surface                                         |
+| `--surface-inset`           | `#0a0a0a` | `#efebe3` | neutral-950 (dark), the light `--bg`                    |
+| `--border`                  | `#262626` | `#e1dbcf` | white 8% (dark)                                         |
+| `--border-strong`           | `#333333` | `#cfc8ba` | white 11% (input, dark)                                 |
+| `--accent`                  | `#346bf1` | `#355d97` | primary, oklch hue 264; light is a slate blue for paper |
+| `--text`                    | `#f5f5f5` | `#1c1a17` | foreground, warm near black (light)                     |
+| `--text-muted`              | `#a1a1a1` | `#67625a` | muted foreground, 4.9:1 or more on every light tier     |
+| `--destructive`             | `#fb414a` | `#e7000b` | red-500 90% with white; red-600 for 3:1 on the paper bg |
+| `--destructive-text`        | `#ff6467` | `#c10007` | error foreground                                        |
+| `--destructive-button-fill` | `#c10007` | same      | red-700, white label 4.5:1                              |
+
+Semantic tokens take the T3 semantic steps: success emerald (`--status-ok` `#00d492`,
+`--status-stopped` and `--col-agent-done` `#00bc7d`), warning amber (`--status-stale` `#ffb900`,
+`--status-waiting` and `--col-needs-input` `#fe9a00`), error red (`--status-down`,
+`--status-errored`, `--prio-urgent` `#fb2c36`) and the accent for running and in progress. The
+light theme keeps the mix with black per token. The source, syntax and icon hues come from the
+`@pierre/trees` file icon palette (Apache-2.0), the icon set T3 Code uses: `--icon-<hue>` holds the
+13 hues in both themes, and `src/web/components/icons/file-icon.ts` maps a file type to one hue.
+`node scripts/contrast-113.mjs` measures each `--icon-<hue>` as a graphic on the five tiers at the 3:1
+floor; the light cyan, orange, teal, vermilion and yellow are darkened from the T3 values to pass.
+
+**Record, 2026-12-09 (LOCAL-267), navigation icons.** Each sidebar and bottom bar navigation icon
+takes its own `--icon-<hue>` (`NAV_HUE` in `src/web/modules/shell/components/NavIcon.tsx`), in both
+themes; the label keeps the text color and the active row draws the icon in `--accent-text`, as
+before. Yash asked for the color back. This supersedes proposal P-11 of the LOCAL-243 taste pass
+(`docs/design/taste-pass/proposals.md`, source icons in the muted text role).
+
+**Record, 2026-12-09 (LOCAL-267), type scale.** The type scale follows T3 Code, which runs on a
+16px root with the standard Tailwind rem steps. This record supersedes the 13, 12, 11 and 17 px
+values, the 14px heading cap, `--line-body` 1.45 and 1.6 and `--line-label` 1.4 named in this file.
+`--font-body` and `--font-label` are 14px (T3 `text-sm`, its message, tool row and chrome size),
+`--font-micro` is 12px (`text-xs`) with the new `--line-micro` 1.3333, `--font-heading` is 18px
+(`text-lg`), the markdown headings are 20, 18 and 16 px (`--font-md-h1` to `--font-md-h3`) and code
+is 13px (`--font-code`, T3 `DEFAULT_CODE_FONT_SIZE`). Scan text uses `--line-body` and
+`--line-label` 1.4286 (20px on 14px); a reading surface uses `--line-relaxed` 1.625 (T3
+`leading-relaxed`). The wordmark and page title keep 22px and 26px, the Dispatch identity. The chat
+geometry tokens (`--chat-*`, `--composer-*`, `--tool-*`, `--radius-surface`) hold the T3 chat
+column, bubble, composer and tool row values for the chat layout card; the parity table with each
+T3 source class is in the LOCAL-267 pull request.
+
 ## Session status colours
 
 Five tokens colour every session state in the session badge.
@@ -271,7 +327,7 @@ One color per source, ratified 2026-09-23 for the multi-source dispatcher (`docs
 | `--src-calendar` | #efb14a | amber                                                          | 6.53:1             | 6.53:1                        | 9.06:1                         |
 | `--src-agent`    | #4fd1c5 | teal                                                           | 6.64:1             | 6.63:1                        | 9.22:1                         |
 
-**Record, 2026-09-30 (G9 Unit 3, LOCAL-57).** The source badge no longer renders the token as text. `SourceBadge.tsx` draws an 18px tile that holds the 12px mark of the source (`src/web/components/badges/source-mark.ts`), and `SourceIcon.tsx` draws a 32px tile that holds the 16px mark. The mark takes the token as its colour. The tile takes a 16 percent tint of the token mixed over `transparent`, so the tint sits on the surface behind the tile and not on a fixed `--surface-card`. This record supersedes the words "renders the token as the badge text" and "The tint is fixed over `--surface-card`" above; the table above stays as the record of the text badge. A mark is a graphic, so its floor is 3:1. `scripts/contrast-113.mjs` measures each of the five source tokens as a mark on its own tint over the five background tiers (`--bg`, `--surface-column`, `--surface-card`, `--surface-card-hover`, `--surface-inset`): 25 pairs for each theme, 50 in all, none below the floor. The lowest pair is 4.54:1 in dark (`--src-linear` over `--surface-card-hover`) and 4.51:1 in light (`--src-github` over `--surface-inset`). The badge carries the name of the source as `aria-label` and `title`. The visible label is opt-in (the count chips of Today use it); with the label the tile is hidden from assistive technology and the label is the name. The label is text: it takes `--text-muted`, which the instrument measures against the 4.5:1 floor on each of the five tiers (lowest 4.95:1 in dark, 4.97:1 in light). `local` and `group` keep the neutral entry and draw an outlined tile (1px `--border`, no tint). A mark in the sidebar and on the Flow page has no tile: it takes the token as its colour on the ground of the row or of the node. The instrument measures each source token on the five plain tiers against the 4.5:1 floor (lowest 5.90:1 in dark, `--src-linear` over `--surface-card-hover`; 5.62:1 in light, `--src-github` over `--surface-inset`), which covers the sidebar row at rest (`--surface-column`), the hovered row (`--surface-card-hover`) and the Flow node (`--surface-card`). It holds no pair for the active row of the sidebar, a 16 percent tint of `--accent` over `--surface-column`.
+**Record, 2026-09-30 (G9 Unit 3, LOCAL-57).** The source badge no longer renders the token as text. `SourceBadge.tsx` draws an 18px tile that holds the 12px mark of the source (`src/web/components/badges/source-mark.ts`), and `SourceIcon.tsx` draws a 32px tile that holds the 16px mark. The mark takes the token as its colour. The tile takes a 16 percent tint of the token mixed over `transparent`, so the tint sits on the surface behind the tile and not on a fixed `--surface-card`. This record supersedes the words "renders the token as the badge text" and "The tint is fixed over `--surface-card`" above; the table above stays as the record of the text badge. A mark is a graphic, so its floor is 3:1. `scripts/contrast-113.mjs` measures each of the five source tokens as a mark on its own tint over the five background tiers (`--bg`, `--surface-column`, `--surface-card`, `--surface-card-hover`, `--surface-inset`): 25 pairs for each theme, 50 in all, none below the floor. The lowest pair is 4.54:1 in dark (`--src-linear` over `--surface-card-hover`) and 3.72:1 in light (`--src-meeting` over its tint on `--bg`, LOCAL-267 paper ramp). The badge carries the name of the source as `aria-label` and `title`. The visible label is opt-in (the count chips of Today use it); with the label the tile is hidden from assistive technology and the label is the name. The label is text: it takes `--text-muted`, which the instrument measures against the 4.5:1 floor on each of the five tiers (lowest 4.95:1 in dark, 5.09:1 in light). `local` and `group` keep the neutral entry and draw an outlined tile (1px `--border`, no tint). A mark on the Flow page has no tile: it takes the token as its colour on the ground of the node. A sidebar mark takes its `--icon-<hue>` (the LOCAL-267 navigation icons record). The instrument measures each source token on the five plain tiers against the 4.5:1 floor (lowest 5.90:1 in dark, `--src-linear` over `--surface-card-hover`; 4.55:1 in light, `--src-agent` over `--bg`), which covers the sidebar row at rest (`--surface-column`), the hovered row (`--surface-card-hover`) and the Flow node (`--surface-card`). It holds no pair for the active row of the sidebar, a 16 percent tint of `--accent` over `--surface-column`.
 
 | Token            | Dark, mark on its tint, lowest to highest over the five tiers | Light, mark on its tint, lowest to highest over the five tiers |
 | ---------------- | ------------------------------------------------------------- | -------------------------------------------------------------- |
