@@ -1,4 +1,9 @@
 import type {
+  SessionModelChoice,
+  SessionModelResult,
+  SessionModelState,
+} from "../../../../shared/session-model.js";
+import type {
   StreamAnswer,
   StreamStatus,
 } from "../../../../shared/stream-session.js";
@@ -88,6 +93,35 @@ export async function setStreamTerminal(
     open ? "POST" : "DELETE",
   );
   return result.ok ? { ok: true } : result;
+}
+
+function modelPath(cardId: string): string {
+  return `/api/sessions/${encodeURIComponent(cardId)}/model`;
+}
+
+/** The model, effort and options of a card's active session: GET /api/sessions/:cardId/model. */
+export async function getSessionModel(
+  cardId: string,
+): Promise<SessionModelState> {
+  const result = await http<SessionModelState>(modelPath(cardId));
+  if (!result.ok) throw httpError("getSessionModel", result);
+  return result.data;
+}
+
+/** Choose the model or effort of the next turn: POST /api/sessions/:cardId/model. */
+export async function postSessionModel(
+  cardId: string,
+  choice: SessionModelChoice,
+): Promise<
+  | { ok: true; result: SessionModelResult }
+  | Extract<StreamActionResult, { ok: false }>
+> {
+  const result = await streamAction<{ result: SessionModelResult }>(
+    modelPath(cardId),
+    "POST",
+    choice,
+  );
+  return result.ok ? { ok: true, result: result.data.result } : result;
 }
 
 type MoveToChatResult =

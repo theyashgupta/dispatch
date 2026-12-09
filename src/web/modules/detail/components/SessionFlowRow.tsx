@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import type { Card } from "../../../../shared/types.js";
-import { cn } from "@/lib/utils";
 import { SessionLamp } from "@/components/badges/SessionLamp";
 import { sessionFlowLamp } from "@/modules/detail/domain/session-flow";
 
@@ -8,7 +7,6 @@ interface SessionFlowRowProps {
   card: Card;
   switcher?: ReactNode;
   account?: ReactNode;
-  trailing?: ReactNode;
   children?: ReactNode;
 }
 
@@ -16,7 +14,6 @@ export function SessionFlowRow({
   card,
   switcher,
   account,
-  trailing,
   children,
 }: SessionFlowRowProps) {
   const lamp = sessionFlowLamp(card);
@@ -34,16 +31,10 @@ export function SessionFlowRow({
         {account}
       </div>
       {children != null && (
-        <div
-          className={cn(
-            "flex flex-wrap items-center justify-end gap-(--space-sm)",
-            trailing == null && "ml-auto",
-          )}
-        >
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-(--space-sm)">
           {children}
         </div>
       )}
-      {trailing}
     </div>
   );
 }

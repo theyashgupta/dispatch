@@ -71,7 +71,12 @@ async function runTurn(steps) {
 
 function onFrame(frame) {
   if (frame.type === "control_request") {
-    emit({ type: "control_response", response: { subtype: "success", request_id: frame.request_id, response: {} } });
+    const body = frame.request?.subtype === "initialize" && scenario.models ? { models: scenario.models } : {};
+    if (frame.request?.subtype === "set_model" && scenario.setModelError) {
+      emit({ type: "control_response", response: { subtype: "error", request_id: frame.request_id, error: scenario.setModelError } });
+    } else {
+      emit({ type: "control_response", response: { subtype: "success", request_id: frame.request_id, response: body } });
+    }
     if (frame.request?.subtype === "interrupt" && running) {
       for (const id of open.keys()) emit({ type: "control_cancel_request", request_id: id });
       interrupt?.();
@@ -95,10 +100,11 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 /**
  * Write a fake `claude -p` that speaks stream-json from a scripted scenario file.
  *
- * @remarks `FAKE_CLAUDE_STREAM_SCENARIO` names `{ sessionId?, startCost?, turns: Step[][] }`, where turn n
+ * @remarks `FAKE_CLAUDE_STREAM_SCENARIO` names `{ sessionId?, startCost?, models?, setModelError?, turns: Step[][] }`, where turn n
  * runs on the n-th user message written while no turn runs and a mid-turn message is dropped. Steps are
  * `text`, `ask`, `wait` (until interrupt), `rate_limit`, `result` (`cost` adds to the total, `error` and
- * `text` set `is_error` and the result text) and `crash`.
+ * `text` set `is_error` and the result text) and `crash`. `models` is the `initialize` response list, and
+ * `setModelError` makes `set_model` answer an error with that text.
  * `FAKE_CLAUDE_STREAM_LOG` gets the argv and every stdin line.
  */
 export function writeFakeClaudeStream(binDir: string): string {

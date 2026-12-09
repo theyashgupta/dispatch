@@ -19,7 +19,7 @@ import {
 
 const realFetch = globalThis.fetch;
 const calls: { url: string; init?: RequestInit }[] = [];
-const FORMAT = { unknownCount: 0, versions: [], testedVersion: "2.1.339" };
+const FORMAT = { unknownCount: 0, versions: [], testedVersion: "2.1.340" };
 
 function event(seq: number): ChatEvent {
   return { id: `e${seq}`, seq, type: "user", text: `m${seq}` };
@@ -328,6 +328,23 @@ test("postSessionInput posts the text and resolves the send result", async () =>
   assert.equal(calls[0]?.url, "/api/sessions/a%2Fb/input");
   assert.equal(calls[0]?.init?.method, "POST");
   assert.equal(calls[0]?.init?.body, JSON.stringify({ text: "hello" }));
+});
+
+test("postSessionInput sends the attachments with the text", async () => {
+  serve(() => [200, { result: "confirmed" }]);
+  const attachments = [{ name: "a.png", data: "iVBO" }];
+  assert.deepEqual(await postSessionInput("c1", "", attachments), {
+    ok: true,
+    result: "confirmed",
+  });
+  assert.equal(calls[0]?.init?.body, JSON.stringify({ text: "", attachments }));
+  serve(() => [400, { error: "invalid-attachment", reason: "type" }]);
+  assert.deepEqual(await postSessionInput("c1", "", attachments), {
+    ok: false,
+    status: 400,
+    error: "invalid-attachment",
+    reason: "type",
+  });
 });
 
 test("postSessionInput passes a queued result through", async () => {

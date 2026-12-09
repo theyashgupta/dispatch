@@ -5,11 +5,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type {
   ChatEvent,
   ChatEventBody,
+  ToolResult,
 } from "../../../../shared/transcript-events.js";
 import { groupChatEvents } from "../domain/chat-groups.js";
 import { ChatDiff } from "./ChatDiff.js";
 import { ChatEventRow } from "./ChatEventRow.js";
 import { ChatMessageList } from "./ChatMessageList.js";
+import { ChatSubagents } from "./ChatSubagentRow.js";
 import { ChatWorkGroup } from "./ChatWorkGroup.js";
 
 let seq = 0;
@@ -58,7 +60,10 @@ const EVERY_KIND: ChatEvent[] = [
   ev("q", { type: "unknown", entryType: "mystery" }),
 ];
 
-const render = (events: ChatEvent[]) =>
+const render = (
+  events: ChatEvent[],
+  extra: Partial<Parameters<typeof ChatMessageList>[0]> = {},
+) =>
   renderToStaticMarkup(
     createElement(ChatMessageList, {
       live: true,
@@ -66,6 +71,7 @@ const render = (events: ChatEvent[]) =>
       hasOlder: false,
       loadingOlder: false,
       onLoadOlder: () => {},
+      ...extra,
     }),
   );
 
@@ -84,7 +90,8 @@ test("the list folds the tool run into one group and tags every row with its ids
   assert.match(html, /Worked for 12s · \$0\.03/);
   assert.match(html, /Conversation compacted from 151k tokens/);
   assert.match(html, /Unrecognized transcript entry: mystery/);
-  assert.match(html, /@5xl\/chat:max-w-5xl/);
+  assert.match(html, /max-w-184/);
+  assert.match(html, /@5xl\/chat:max-w-6xl/);
   assert.doesNotMatch(html, /npm test<\/pre>/);
 });
 
@@ -138,6 +145,172 @@ test("the diff box has a file header with the path and the diff stat", () => {
   assert.match(html, />\+3</);
   assert.match(html, />-1</);
   assert.match(html, /Unified/);
+});
+
+const agentCall = (
+  id: string,
+  state: "running" | "done",
+  extra = {},
+): ChatEvent =>
+  ev(id, {
+    type: "tool",
+    name: "Agent",
+    summary: "Agent",
+    detail: {
+      kind: "task",
+      description: `Explore ${id}`,
+      prompt: "Look around",
+      agentType: "Explore",
+      agent: { id: `a-${id}`, state },
+    },
+    ...extra,
+  });
+
+test("a subagent renders as its own row with type, state and the live summary row", () => {
+  const html = render([
+    ev("u1", { type: "user", text: "go" }),
+    agentCall("k1", "running"),
+    {
+      ...ev("k1:s1", {
+        type: "tool",
+        name: "Bash",
+        summary: "ls",
+        detail: { kind: "bash", command: "ls" },
+      }),
+      parent: "k1",
+    },
+  ]);
+  assert.match(html, /data-event-ids="k1 k1:s1"/);
+  assert.match(html, /Explore k1/);
+  assert.match(html, />Explore</);
+  assert.match(html, />Working</);
+  assert.match(html, /1 subagent working/);
+  assert.doesNotMatch(html, />ls</);
+});
+
+test("consecutive subagents fold into one group with the state counts", () => {
+  const html = render([agentCall("k1", "running"), agentCall("k2", "done")]);
+  assert.match(html, /2 subagents/);
+  assert.match(html, /1 working · 1 done/);
+  assert.match(html, /2 subagents, 1 working/);
+});
+
+test("the working row shows only when a turn runs or a subagent works", () => {
+  const events = [ev("u1", { type: "user", text: "go" })];
+  assert.doesNotMatch(render(events), />Working</);
+  assert.match(render(events, { working: true }), />Working</);
+});
+
+test("an answered tool renders a resolved card, from the transcript or a local answer", () => {
+  const bash = (id: string, result?: ToolResult) =>
+    ev(id, {
+      type: "tool",
+      name: "Bash",
+      summary: `run ${id}`,
+      detail: { kind: "bash", command: "x" },
+      ...(result ? { result } : {}),
+    });
+  const denied = render([
+    bash("d1", {
+      text: "Not now",
+      isError: true,
+      truncated: false,
+      decision: "deny",
+    }),
+  ]);
+  assert.match(denied, /Denied/);
+  assert.match(denied, /Not now/);
+  const local = render([bash("l1")], {
+    localAnswers: { l1: { choice: "allow_session" } },
+  });
+  assert.match(local, /Allowed for this session/);
+  const question = render([
+    ev("q1", {
+      type: "tool",
+      name: "AskUserQuestion",
+      summary: "Question",
+      detail: {
+        kind: "question",
+        questions: [
+          { question: "Pick a color", options: ["Red"], multiSelect: false },
+        ],
+      },
+      result: {
+        text: 'Your questions have been answered: "Pick a color"="Red".',
+        isError: false,
+        truncated: false,
+      },
+    }),
+  ]);
+  assert.match(question, /Pick a color/);
+  assert.match(question, />Red</);
+  assert.match(question, /Answered/);
+});
+
+test("an open subagent shows its steps, its result and a step answered by its bare tool_use id", () => {
+  const [item] = groupChatEvents(
+    [
+      agentCall("k1", "done", {
+        result: { text: "**Found it**", isError: false, truncated: false },
+      }),
+      {
+        ...ev("a-k1:toolu_9", {
+          type: "tool",
+          name: "Bash",
+          summary: "rm -r build",
+          detail: { kind: "bash", command: "rm -r build" },
+        }),
+        parent: "k1",
+      },
+    ],
+    true,
+  );
+  if (item?.kind !== "subagents") return assert.fail("not a subagents item");
+  const html = renderToStaticMarkup(
+    createElement(ChatSubagents, {
+      item,
+      live: true,
+      openIds: new Set(["k1"]),
+      onOpenChange: () => {},
+      localAnswers: { toolu_9: { choice: "deny", message: "Too risky" } },
+    }),
+  );
+  assert.match(html, /rm -r build/);
+  assert.match(html, /Denied/);
+  assert.match(html, /Too risky/);
+  assert.match(html, /<strong>Found it<\/strong>/);
+  assert.match(html, />Done</);
+});
+
+test("the working row reads its turn timer from the newest user message", () => {
+  const html = render(
+    [
+      {
+        ...ev("u1", { type: "user", text: "go" }),
+        at: new Date().toISOString(),
+      },
+    ],
+    { working: true },
+  );
+  assert.match(html, /Working for/);
+  assert.match(html, /tabular-nums/);
+});
+
+test("a long user message folds behind Show more, a short one has no toggle", () => {
+  const long = renderToStaticMarkup(
+    createElement(ChatEventRow, {
+      event: ev("u1", { type: "user", text: "line\n".repeat(20) }),
+    }),
+  );
+  assert.match(long, /line-clamp-6/);
+  assert.match(long, /aria-expanded="false"/);
+  assert.match(long, />Show more</);
+  const short = renderToStaticMarkup(
+    createElement(ChatEventRow, {
+      event: ev("u2", { type: "user", text: "hi" }),
+    }),
+  );
+  assert.doesNotMatch(short, /Show more|line-clamp/);
 });
 
 void test("a file tool row shows the file type icon and another tool its hue", () => {

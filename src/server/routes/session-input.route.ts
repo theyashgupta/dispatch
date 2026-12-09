@@ -4,12 +4,15 @@ import {
   CARD_ID_MAX,
   SESSION_INPUT_MAX,
 } from "../../shared/orchestrator-limits.js";
+import { SESSION_ATTACHMENTS_MAX } from "../../shared/session-attachments.js";
 import { NotFoundError } from "../services/domain/errors.js";
 import { userSendInput } from "../services/orchestration/session-input.js";
 import { boardRepository } from "../store/board-repository.js";
 import { httpErrorHandler } from "./error-handler.js";
 import { parseOrThrow } from "./parse-input.js";
 import { unknownFieldError } from "./schema-primitives.js";
+
+const ATTACHMENT_NAME_INPUT_MAX = 255;
 
 export const sessionInputRouter = Router({ caseSensitive: true });
 
@@ -20,22 +23,40 @@ const sessionCardParamsSchema = z.object({
     .max(CARD_ID_MAX, "invalid-card-id"),
 });
 
-const inputBodySchema = z.strictObject(
+const attachmentSchema = z.strictObject(
   {
-    text: z
-      .string("invalid-text")
-      .min(1, "invalid-text")
-      .max(SESSION_INPUT_MAX, "invalid-text"),
+    name: z
+      .string("invalid-attachment")
+      .min(1, "invalid-attachment")
+      .max(ATTACHMENT_NAME_INPUT_MAX, "invalid-attachment"),
+    data: z.string("invalid-attachment"),
   },
-  { error: unknownFieldError("invalid-text") },
+  { error: "invalid-attachment" },
 );
+
+const inputBodySchema = z
+  .strictObject(
+    {
+      text: z.string("invalid-text").max(SESSION_INPUT_MAX, "invalid-text"),
+      attachments: z
+        .array(attachmentSchema, "invalid-attachment")
+        .max(SESSION_ATTACHMENTS_MAX, "invalid-attachment")
+        .optional(),
+    },
+    { error: unknownFieldError("invalid-text") },
+  )
+  .refine((b) => b.text !== "" || (b.attachments?.length ?? 0) > 0, {
+    message: "invalid-text",
+  });
 
 sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
   const { cardId } = parseOrThrow(sessionCardParamsSchema, req.params);
   const card = boardRepository.getCard(cardId);
   if (!card) throw new NotFoundError("unknown-card");
-  const { text } = parseOrThrow(inputBodySchema, req.body);
-  res.status(200).json({ result: await userSendInput(card, text) });
+  const { text, attachments } = parseOrThrow(inputBodySchema, req.body);
+  res
+    .status(200)
+    .json({ result: await userSendInput(card, text, attachments) });
 });
 
 sessionInputRouter.use(httpErrorHandler);

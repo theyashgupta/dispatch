@@ -7,6 +7,7 @@ import path from "node:path";
 import {
   isTranscriptPath,
   listConversations,
+  listSubagents,
   projectsDirOf,
   readTranscriptLines,
   readTranscriptTail,
@@ -186,6 +187,58 @@ void test("projectsDirOf encodes the working directory the way Claude Code does"
   assert.equal(
     projectsDirOf("/cfg", "/Users/a.b/c_d"),
     path.join("/cfg", "projects", "-Users-a-b-c-d"),
+  );
+});
+
+void test("listSubagents reads each agent meta file and skips bad names, big files and bad JSON", async () => {
+  const main = path.join(projectDir, "sub-session.jsonl");
+  const dir = path.join(projectDir, "sub-session", "subagents");
+  await fsp.mkdir(dir, { recursive: true });
+  const meta = (name: string, body: string) =>
+    fs.writeFileSync(path.join(dir, name), body);
+  meta(
+    "agent-a1.meta.json",
+    JSON.stringify({
+      agentType: "Explore",
+      description: "Find it",
+      toolUseId: "toolu_1",
+    }),
+  );
+  meta(
+    "agent-a2.meta.json",
+    JSON.stringify({ toolUseId: "toolu_2", finished: true }),
+  );
+  meta("agent-bad.id.meta.json", JSON.stringify({ toolUseId: "toolu_3" }));
+  meta(`agent-${"x".repeat(65)}.meta.json`, JSON.stringify({ toolUseId: "t" }));
+  meta("agent-broken.meta.json", "{not json");
+  meta("agent-notool.meta.json", JSON.stringify({ agentType: "Explore" }));
+  meta(
+    "agent-huge.meta.json",
+    JSON.stringify({ toolUseId: "toolu_4", pad: "p".repeat(70 * 1024) }),
+  );
+  meta("agent-a1.jsonl", "");
+  const found = (await listSubagents(main)).sort((a, b) =>
+    a.agentId.localeCompare(b.agentId),
+  );
+  assert.deepEqual(found, [
+    {
+      agentId: "a1",
+      toolUseId: "toolu_1",
+      agentType: "Explore",
+      description: "Find it",
+      finished: false,
+      path: path.join(dir, "agent-a1.jsonl"),
+    },
+    {
+      agentId: "a2",
+      toolUseId: "toolu_2",
+      finished: true,
+      path: path.join(dir, "agent-a2.jsonl"),
+    },
+  ]);
+  assert.deepEqual(
+    await listSubagents(path.join(projectDir, "none.jsonl")),
+    [],
   );
 });
 

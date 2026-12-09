@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   hasLiveSession,
   isStreamCard,
+  type StreamAnswer,
 } from "../../../../shared/stream-session.js";
 import type { Card as CardModel } from "../../../../shared/types.js";
 import { chatEvents } from "@/modules/detail/domain/chat-merge";
@@ -11,6 +12,16 @@ import {
   sendFailureCopy,
   UNCONFIRMED_NOTE,
 } from "@/modules/detail/domain/composer-state";
+import {
+  modelDisabledReason,
+  modelFailureCopy,
+  modelResultCopy,
+} from "@/modules/detail/domain/composer-model";
+import {
+  pickerProviders,
+  pickerSelection,
+  pickToChoice,
+} from "@/modules/detail/domain/model-picker";
 import {
   moveRefusalCopy,
   moveToChatAvailable,
@@ -23,10 +34,14 @@ import {
   SessionChat,
   type SessionChatStream,
 } from "@/modules/detail/components/SessionChat";
+import type { ComposerModel } from "@/modules/detail/components/ComposerModelControl";
 import type { MoveToChatBarProps } from "@/modules/detail/components/MoveToChatBar";
 import {
+  useRefreshSessionModel,
   useMoveToChatMutation,
   useRefreshStreamStatus,
+  useSessionModelMutation,
+  useSessionModelQuery,
   useStreamAnswerMutation,
   useStreamInterruptMutation,
   useStreamStatusQuery,
@@ -42,12 +57,16 @@ interface SessionChatContainerProps {
   card: CardModel;
   active: boolean;
   onOpenTerminal: () => void;
+  notice?: ReactNode;
+  notes?: ReactNode;
 }
 
 export function SessionChatContainer({
   card,
   active,
   onOpenTerminal,
+  notice = null,
+  notes = null,
 }: SessionChatContainerProps) {
   const sessionId = card.activeSessionId;
   const transcript = useTranscriptQuery(card.id, sessionId);
@@ -75,6 +94,22 @@ export function SessionChatContainer({
     useState<SessionChatStream["answerError"]>(null);
   const [forkError, setForkError] = useState<string | null>(null);
   const action = terminalAction(card, status);
+  const composer = composerState(card, status);
+
+  const modelState = useSessionModelQuery(card, active).data;
+  const refreshModel = useRefreshSessionModel();
+  const chooseModel = useSessionModelMutation();
+  const [modelNote, setModelNote] = useState<{
+    sessionId: string | undefined;
+    note: ComposerModel["note"];
+  }>({ sessionId, note: null });
+
+  const [answered, setAnswered] = useState<{
+    sessionId: string | undefined;
+    answers: Record<string, StreamAnswer>;
+  }>({ sessionId, answers: {} });
+  const localAnswers =
+    answered.sessionId === sessionId ? answered.answers : undefined;
   const moveToChat = useMoveToChatMutation();
   const [moveError, setMoveError] = useState<string | null>(null);
   const [offerWhenIdle, setOfferWhenIdle] = useState(false);
@@ -117,6 +152,10 @@ export function SessionChatContainer({
         answerError,
         onAnswer: (requestId, choice) => {
           setAnswerError(null);
+          const toolUseId = status?.requests.find(
+            (r) => r.id === requestId,
+          )?.toolUseId;
+          const answeredIn = sessionId;
           void answer
             .mutateAsync({ cardId: card.id, requestId, answer: choice })
             .then((result) => {
@@ -125,7 +164,16 @@ export function SessionChatContainer({
                   requestId,
                   text: streamActionFailureCopy(result),
                 });
+                return;
               }
+              if (toolUseId === undefined) return;
+              setAnswered((prev) => ({
+                sessionId: answeredIn,
+                answers: {
+                  ...(prev.sessionId === answeredIn ? prev.answers : {}),
+                  [toolUseId]: choice,
+                },
+              }));
             });
         },
         notice: streamNotice(card, status),
@@ -153,8 +201,43 @@ export function SessionChatContainer({
         },
       };
 
+  const model: ComposerModel | null =
+    modelState === undefined
+      ? null
+      : {
+          providers: pickerProviders(modelState),
+          selection: pickerSelection(modelState),
+          disabledReason: modelDisabledReason({
+            composer,
+            turnRunning: status?.turn === "running",
+            busy: modelState.busy,
+          }),
+          pending: chooseModel.isPending,
+          note: modelNote.sessionId === sessionId ? modelNote.note : null,
+          onOpen: () => {
+            void refreshModel(card.id);
+          },
+          onPick: (pick) => {
+            const choice = pickToChoice(pick, modelState);
+            if (choice === null) return;
+            const chosenIn = sessionId;
+            setModelNote({ sessionId: chosenIn, note: null });
+            void chooseModel
+              .mutateAsync({ cardId: card.id, choice })
+              .then((result) => {
+                setModelNote({
+                  sessionId: chosenIn,
+                  note: result.ok
+                    ? { text: modelResultCopy(result.result), error: false }
+                    : { text: modelFailureCopy(result), error: true },
+                });
+              });
+          },
+        };
+
   return (
     <SessionChat
+      sessionId={sessionId}
       load={
         sessionId === undefined || transcript.data !== undefined
           ? "success"
@@ -168,7 +251,7 @@ export function SessionChatContainer({
       loadingOlder={transcript.isFetchingNextPage}
       formatNote={newest === undefined ? null : formatNotice(newest.format)}
       status={chatStatus(card)}
-      composer={composerState(card, status)}
+      composer={composer}
       sendPending={send.isPending}
       sendFeedback={feedback}
       onLoadOlder={() => {
@@ -177,10 +260,15 @@ export function SessionChatContainer({
       onRetry={() => {
         void transcript.refetch();
       }}
-      onSend={async (text) => {
+      onSend={async (text, attachments) => {
         setFeedback(null);
-        const result = await send.mutateAsync({ cardId: card.id, text });
+        const result = await send.mutateAsync({
+          cardId: card.id,
+          text,
+          attachments,
+        });
         if (isStream) void refreshStream(card.id);
+        void refreshModel(card.id);
         if (!result.ok) {
           setFeedback({ text: sendFailureCopy(result), error: true });
           return false;
@@ -191,7 +279,12 @@ export function SessionChatContainer({
         return true;
       }}
       onOpenTerminal={onOpenTerminal}
+      notice={notice}
+      notes={notes}
       stream={stream}
+      model={model}
+      localAnswers={localAnswers}
+      working={isStream ? status?.turn === "running" : card.state === "working"}
       live={live}
       move={move}
     />

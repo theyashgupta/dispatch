@@ -116,6 +116,8 @@ export function sendFailureCopy(failure: SendFailure): string {
       return "This session has no live terminal.";
     case "invalid-text":
       return `This text can't be sent${why}.`;
+    case "invalid-attachment":
+      return `An attached file can't be sent${why}.`;
     default:
       return failure.status === 0
         ? "Couldn't reach Dispatch. Try again."

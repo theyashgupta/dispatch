@@ -3,13 +3,17 @@ import { afterEach, test } from "node:test";
 import { QueryClient } from "@tanstack/react-query";
 import type { StreamStatus } from "../../../../shared/stream-session.js";
 import {
+  getSessionModel,
   getStreamStatus,
+  postSessionModel,
   postMoveToChat,
   postStreamAnswer,
   postStreamInterrupt,
   setStreamTerminal,
 } from "./stream-api.js";
 import {
+  modelKeys,
+  sessionModelQueryOptions,
   STREAM_POLL_MS,
   streamKeys,
   streamStatusQueryOptions,
@@ -131,6 +135,77 @@ test("the terminal fork opens with POST and closes with DELETE", async () => {
     ],
   );
   assert.equal(calls[0]?.init?.body, undefined);
+});
+
+test("the model key carries the card and the session, apart from the stream key", () => {
+  assert.deepEqual(modelKeys.session("c1", "s1"), [
+    "detail",
+    "card",
+    "c1",
+    "model",
+    "s1",
+  ]);
+  assert.deepEqual(
+    modelKeys.session("c1", "s1").slice(0, 4),
+    modelKeys.card("c1"),
+  );
+  assert.notDeepEqual(modelKeys.card("c1"), streamKeys.card("c1"));
+});
+
+test("the model query polls only while the session is busy", () => {
+  const interval = sessionModelQueryOptions("c1", "s1").refetchInterval;
+  assert.equal(typeof interval, "function");
+  const at = (busy: boolean) =>
+    (interval as (q: unknown) => number | false)({
+      state: { data: { busy } },
+    });
+  assert.equal(at(true), STREAM_POLL_MS);
+  assert.equal(at(false), false);
+});
+
+test("the model query reads GET /api/sessions/:cardId/model", async () => {
+  const state = {
+    model: "opus",
+    effort: "high",
+    options: [],
+    source: "cli",
+    busy: false,
+  };
+  serve(200, state);
+  const client = new QueryClient();
+  assert.deepEqual(
+    await client.fetchQuery(sessionModelQueryOptions("a/b", "s1")),
+    state,
+  );
+  assert.equal(calls[0]?.url, "/api/sessions/a%2Fb/model");
+  serve(409, { error: "no-live-session" });
+  await assert.rejects(getSessionModel("c1"), /getSessionModel failed: 409/);
+});
+
+test("a model choice posts the body and reads the result", async () => {
+  serve(200, { result: "sent" });
+  assert.deepEqual(await postSessionModel("c1", { effort: "high" }), {
+    ok: true,
+    result: "sent",
+  });
+  assert.equal(calls[0]?.url, "/api/sessions/c1/model");
+  assert.equal(calls[0]?.init?.method, "POST");
+  assert.equal(calls[0]?.init?.body, JSON.stringify({ effort: "high" }));
+});
+
+test("a refused model choice resolves as typed data", async () => {
+  serve(409, { error: "turn-running" });
+  assert.deepEqual(await postSessionModel("c1", { model: "opus" }), {
+    ok: false,
+    status: 409,
+    error: "turn-running",
+  });
+  globalThis.fetch = () => Promise.reject(new TypeError("offline"));
+  assert.deepEqual(await postSessionModel("c1", { model: "opus" }), {
+    ok: false,
+    status: 0,
+    error: null,
+  });
 });
 
 test("move to chat posts whenIdle and reads 204 as moved and 202 as queued", async () => {

@@ -4,11 +4,17 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import type { StreamAnswer } from "../../../../shared/stream-session.js";
+import type { SessionModelChoice } from "../../../../shared/session-model.js";
+import {
+  hasLiveSession,
+  type StreamAnswer,
+} from "../../../../shared/stream-session.js";
 import type { Card } from "../../../../shared/types.js";
 import { streamPollEnabled } from "@/modules/detail/domain/stream-chat";
 import {
+  getSessionModel,
   getStreamStatus,
+  postSessionModel,
   postMoveToChat,
   postStreamAnswer,
   postStreamInterrupt,
@@ -17,11 +23,18 @@ import {
 import { useDocumentVisible } from "./transcript-queries.js";
 
 export const STREAM_POLL_MS = 1_500;
+export const MODEL_STALE_MS = 30_000;
 
 export const streamKeys = {
   card: (cardId: string) => ["detail", "card", cardId, "stream"] as const,
   status: (cardId: string, sessionId: string) =>
     ["detail", "card", cardId, "stream", sessionId] as const,
+};
+
+export const modelKeys = {
+  card: (cardId: string) => ["detail", "card", cardId, "model"] as const,
+  session: (cardId: string, sessionId: string) =>
+    ["detail", "card", cardId, "model", sessionId] as const,
 };
 
 /**
@@ -89,6 +102,56 @@ export function useStreamTerminalMutation() {
   return useMutation({
     mutationFn: ({ cardId, open }: { cardId: string; open: boolean }) =>
       setStreamTerminal(cardId, open),
+    onSettled: (_data, _error, vars) => invalidate(vars.cardId),
+  });
+}
+
+/**
+ * Build the query options for the model state of a card session.
+ *
+ * @remarks The key carries the session, so a session switch never shows another session's model. It
+ * polls only while the server reports a busy session, so the control unlocks when the turn ends.
+ */
+export function sessionModelQueryOptions(cardId: string, sessionId: string) {
+  return queryOptions({
+    queryKey: modelKeys.session(cardId, sessionId),
+    queryFn: () => getSessionModel(cardId),
+    staleTime: MODEL_STALE_MS,
+    refetchInterval: (query) =>
+      query.state.data?.busy === true ? STREAM_POLL_MS : false,
+    retry: false,
+  });
+}
+
+/** Read the model state of a card's live session while its chat is shown on a visible page. */
+export function useSessionModelQuery(
+  card: Pick<
+    Card,
+    "id" | "activeSessionId" | "tmuxSession" | "sessionRuntime" | "sessionLost"
+  >,
+  shown: boolean,
+) {
+  const visible = useDocumentVisible();
+  return useQuery({
+    ...sessionModelQueryOptions(card.id, card.activeSessionId ?? ""),
+    enabled:
+      card.activeSessionId != null && shown && visible && hasLiveSession(card),
+  });
+}
+
+/** Refetch every cached model state of the card. */
+export function useRefreshSessionModel() {
+  const queryClient = useQueryClient();
+  return (cardId: string) =>
+    queryClient.invalidateQueries({ queryKey: modelKeys.card(cardId) });
+}
+
+/** Choose the model or effort of a card session's next turn; a refusal resolves as typed data. */
+export function useSessionModelMutation() {
+  const invalidate = useRefreshSessionModel();
+  return useMutation({
+    mutationFn: (vars: { cardId: string; choice: SessionModelChoice }) =>
+      postSessionModel(vars.cardId, vars.choice),
     onSettled: (_data, _error, vars) => invalidate(vars.cardId),
   });
 }
