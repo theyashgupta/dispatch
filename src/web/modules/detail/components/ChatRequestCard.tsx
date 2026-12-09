@@ -1,4 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  ClipboardList,
+  MessageCircleQuestion,
+  ShieldQuestion,
+  type LucideIcon,
+} from "lucide-react";
 import {
   STREAM_DENY_MESSAGE_MAX,
   type StreamAnswer,
@@ -24,6 +30,12 @@ const TITLES: Record<StreamRequest["kind"], string> = {
   plan: "Claude proposes a plan",
 };
 
+const ICONS: Record<StreamRequest["kind"], LucideIcon> = {
+  permission: ShieldQuestion,
+  question: MessageCircleQuestion,
+  plan: ClipboardList,
+};
+
 interface ChatRequestCardProps {
   request: StreamRequest;
   pending: boolean;
@@ -39,9 +51,19 @@ export function ChatRequestCard({
 }: ChatRequestCardProps) {
   const [message, setMessage] = useState("");
   const [picks, setPicks] = useState<Record<string, string[]>>({});
+  const sent = useRef(false);
+  useEffect(() => {
+    if (!pending) sent.current = false;
+  }, [pending, error]);
+  const send = (choice: StreamAnswer) => {
+    if (sent.current) return;
+    sent.current = true;
+    onAnswer(choice);
+  };
   const questions = request.questions ?? [];
   const answer =
     request.kind === "question" ? questionAnswer(questions, picks) : null;
+  const Icon = ICONS[request.kind];
   const messageLabel =
     request.kind === "plan"
       ? "What to change in the plan (optional)"
@@ -49,20 +71,29 @@ export function ChatRequestCard({
   return (
     <section
       aria-label={TITLES[request.kind]}
-      className="flex flex-col gap-(--space-sm) rounded-md border border-(--col-needs-input) bg-card p-(--space-md)"
+      className="flex flex-col gap-(--space-sm) rounded-lg border border-(--col-needs-input) bg-card p-(--space-md)"
     >
-      <div className="flex min-w-0 flex-col gap-(--space-xs)">
-        <div className="text-sm font-semibold text-foreground">
-          {TITLES[request.kind]}
-        </div>
-        {request.kind === "permission" && (
-          <div className="text-sm wrap-anywhere text-foreground">
-            <span className="font-mono">{request.toolName}</span>
-            {request.summary !== "" && (
-              <span className="text-muted-foreground"> {request.summary}</span>
-            )}
+      <div className="flex min-w-0 items-start gap-(--space-sm)">
+        <Icon
+          aria-hidden="true"
+          className="mt-0.5 size-4 shrink-0 text-(--col-needs-input)"
+        />
+        <div className="flex min-w-0 flex-col gap-(--space-xs)">
+          <div className="text-sm font-semibold text-foreground">
+            {TITLES[request.kind]}
           </div>
-        )}
+          {request.kind === "permission" && (
+            <div className="text-sm wrap-anywhere text-foreground">
+              <span className="font-mono">{request.toolName}</span>
+              {request.summary !== "" && (
+                <span className="text-muted-foreground">
+                  {" "}
+                  {request.summary}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
       </div>
       {request.kind === "permission" && request.input !== "" && (
         <pre
@@ -155,7 +186,7 @@ export function ChatRequestCard({
               variant="primary"
               size="sm"
               disabled={pending}
-              onClick={() => onAnswer({ choice: "allow_once" })}
+              onClick={() => send({ choice: "allow_once" })}
             >
               Allow once
             </Button>
@@ -164,7 +195,7 @@ export function ChatRequestCard({
                 variant="secondary"
                 size="sm"
                 disabled={pending}
-                onClick={() => onAnswer({ choice: "allow_session" })}
+                onClick={() => send({ choice: "allow_session" })}
               >
                 Allow for this session
               </Button>
@@ -173,7 +204,7 @@ export function ChatRequestCard({
               variant="secondary"
               size="sm"
               disabled={pending}
-              onClick={() => onAnswer(denyAnswer(message))}
+              onClick={() => send(denyAnswer(message))}
             >
               Deny
             </Button>
@@ -191,7 +222,7 @@ export function ChatRequestCard({
               size="sm"
               disabled={pending || answer === null}
               onClick={() => {
-                if (answer !== null) onAnswer(answer);
+                if (answer !== null) send(answer);
               }}
             >
               Send answers
@@ -200,7 +231,7 @@ export function ChatRequestCard({
               variant="secondary"
               size="sm"
               disabled={pending}
-              onClick={() => onAnswer(denyAnswer(""))}
+              onClick={() => send(denyAnswer(""))}
             >
               Decline
             </Button>
@@ -212,7 +243,7 @@ export function ChatRequestCard({
               variant="primary"
               size="sm"
               disabled={pending}
-              onClick={() => onAnswer({ choice: "allow_once" })}
+              onClick={() => send({ choice: "allow_once" })}
             >
               Approve
             </Button>
@@ -220,7 +251,7 @@ export function ChatRequestCard({
               variant="secondary"
               size="sm"
               disabled={pending}
-              onClick={() => onAnswer(denyAnswer(message))}
+              onClick={() => send(denyAnswer(message))}
             >
               Keep planning
             </Button>

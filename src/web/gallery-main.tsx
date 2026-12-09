@@ -394,6 +394,13 @@ function Gallery() {
                 variant="surface"
                 placeholder="Surface variant"
               />
+              <div className="rounded-lg border border-border bg-card has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-ring">
+                <Textarea
+                  aria-label="Bare notes"
+                  variant="bare"
+                  placeholder="Bare variant, its card shows focus"
+                />
+              </div>
             </div>
           </Demo>
           <Demo title="Field">
