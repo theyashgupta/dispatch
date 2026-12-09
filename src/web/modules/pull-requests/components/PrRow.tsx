@@ -20,6 +20,7 @@ import type {
   NextStep,
   RowAction,
 } from "@/modules/pull-requests/domain/pr-list-rows";
+import { PrAddDel } from "./PrAddDel";
 import { PrAuthorAvatar } from "./PrAuthorAvatar";
 import { PrSeverity } from "./PrSeverity";
 
@@ -145,6 +146,14 @@ export function PrRow({
       meta={
         table ? (
           <>
+            <span className="flex w-24 justify-end">
+              {row.lines && (
+                <PrAddDel
+                  additions={row.lines.additions}
+                  deletions={row.lines.deletions}
+                />
+              )}
+            </span>
             <span className="flex w-44 min-w-0">{state}</span>
             <span className="w-16 text-right text-sm text-muted-foreground">
               {formatAge(row.createdAt, nowMs()).replace(/ ago$/, "")}

@@ -48,6 +48,8 @@ const OPEN_PRS_QUERY = `query($q: String!, $first: Int!) {
         headRefName
         baseRefName
         changedFiles
+        additions
+        deletions
         mergeable
         author { login avatarUrl }
         repository { nameWithOwner }
@@ -79,6 +81,8 @@ interface PrNode {
   headRefName?: string;
   baseRefName?: string;
   changedFiles?: number;
+  additions?: number;
+  deletions?: number;
   mergeable?: string;
   author?: { login?: string; avatarUrl?: string } | null;
   repository?: { nameWithOwner?: string };
@@ -178,6 +182,13 @@ export function mapOpenPrs(
           headRef: node.headRefName ?? "",
           baseRef: node.baseRefName ?? "",
           changedFiles: String(node.changedFiles ?? 0),
+          ...(typeof node.additions === "number" &&
+          typeof node.deletions === "number"
+            ? {
+                additions: String(node.additions),
+                deletions: String(node.deletions),
+              }
+            : {}),
           category: "open",
         },
       }),

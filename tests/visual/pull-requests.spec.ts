@@ -7,6 +7,8 @@ import type {
   SourceConnection,
 } from "../../src/shared/types.js";
 import type {
+  FindingCode,
+  FindingCodes,
   PostPreview,
   PrReviewSession,
   ReviewFinding,
@@ -64,6 +66,8 @@ const ITEMS: Item[] = [
       mergeable: "CONFLICTING",
       draft: "false",
       reviewRequestedFromMe: "true",
+      additions: "142",
+      deletions: "87",
     },
     "unread",
   ),
@@ -80,6 +84,8 @@ const ITEMS: Item[] = [
       mergeable: "MERGEABLE",
       draft: "false",
       reviewRequestedFromMe: "false",
+      additions: "310",
+      deletions: "12",
     },
     "read",
   ),
@@ -116,6 +122,27 @@ const ITEMS: Item[] = [
     "read",
   ),
 ];
+
+const THIRTY: Item[] = Array.from({ length: 30 }, (_, i) =>
+  prItem(
+    i % 3 === 0 ? "visual/web" : "visual/app",
+    100 + i,
+    `Visual pull request ${i + 1}`,
+    60 + i * 90,
+    {
+      author: ["octo", "mona", "hubot"][i % 3],
+      authorAvatar: i % 2 === 0 ? AVATAR_URL : "",
+      checks: ["pass", "fail", "pending", ""][i % 4],
+      reviewDecision: "",
+      mergeable: "MERGEABLE",
+      draft: i % 7 === 0 ? "true" : "false",
+      reviewRequestedFromMe: i % 4 === 0 ? "true" : "false",
+      additions: String(10 + i * 13),
+      deletions: String(i * 5),
+    },
+    i < 5 ? "unread" : "read",
+  ),
+);
 
 const CONNECTION: SourceConnection = {
   configured: true,
@@ -270,11 +297,16 @@ const RUNNING = reviewSession(
   }),
 );
 
+const EDITED_F3 =
+  "No test covers the 5 min cap. Add a case for attempt 20 that expects 300000 ms.";
+
 const FINISHED = reviewSession(
   reviewRun({
     startedAt: new Date(now - 600_000).toISOString(),
     finishedAt: new Date(now - 408_000).toISOString(),
     dismissed: ["f5"],
+    kept: ["f2", "f3"],
+    edits: { f3: EDITED_F3 },
   }),
 );
 
@@ -307,15 +339,44 @@ const PREVIEW: PostPreview = {
   headSha: DETAIL.headSha,
   headMatches: true,
   prOpen: true,
-  inline: FINDINGS.slice(0, 3).map((f) => ({
+  inline: FINDINGS.slice(1, 3).map((f) => ({
     findingId: f.id,
     file: f.file,
     line: f.line,
-    comment: f.comment,
+    comment: f.id === "f3" ? EDITED_F3 : f.comment,
     inDiff: true,
   })),
   body: [],
 };
+
+const hunkCode = (f: ReviewFinding): FindingCode => ({
+  kind: "hunk",
+  path: f.file,
+  line: f.line,
+  hunk: {
+    oldStart: f.line - 2,
+    newStart: f.line - 2,
+    lines: [
+      " export async function refresh() {",
+      "-  return fetchToken();",
+      "+  inflight ??= fetchToken();",
+      "+  return inflight;",
+      " }",
+    ],
+  },
+  truncated: false,
+});
+
+const codesOf = (session: PrReviewSession): FindingCodes => ({
+  headSha: DETAIL.headSha,
+  headMatches: session.latestHeadSha === DETAIL.headSha,
+  codes: Object.fromEntries(
+    (session.runs.at(-1)?.findings ?? []).map((f) => [
+      f.id,
+      f.id === "f4" ? { kind: "outside-diff" } : hunkCode(f),
+    ]),
+  ),
+});
 
 /**
  * Leave a routed request pending for the life of the page.
@@ -327,6 +388,7 @@ const holdOpen = () => undefined;
 const stubPullRequests = async (
   page: Page,
   session: PrReviewSession | null,
+  items: Item[],
 ) => {
   await page.route("**/api/**", (route) =>
     route.request().method() === "GET" ? route.fallback() : route.abort(),
@@ -344,7 +406,7 @@ const stubPullRequests = async (
           ...snapshot,
           enabledSources: ["github"],
           syncWarning: null,
-          items: ITEMS,
+          items,
         },
       });
     },
@@ -382,6 +444,13 @@ const stubPullRequests = async (
   await page.route("**/api/pr-reviews/visual__app__12/post-preview", (route) =>
     route.fulfill({ json: PREVIEW }),
   );
+  await page.route(
+    "**/api/pr-reviews/visual__app__12/runs/run-1/codes**",
+    (route) =>
+      session
+        ? route.fulfill({ json: codesOf(session) })
+        : route.fulfill({ status: 404, json: { error: "not-found" } }),
+  );
   await page.route("**/sessions/**", (route) =>
     route.fulfill({ contentType: "text/html", body: "<!doctype html>" }),
   );
@@ -392,19 +461,60 @@ const visible = (page: Page, role: "button" | "heading", name: string) =>
 
 const DETAIL_URL = `${seeded}/#/pull-requests/github%3Avisual%2Fapp%2312`;
 
+const LIST_URL = `${seeded}/#/pull-requests`;
+
+const finishedWith = (run: Partial<ReviewRun>) =>
+  reviewed({
+    dismissed: ["f5"],
+    kept: ["f2", "f3"],
+    edits: { f3: EDITED_F3 },
+    ...run,
+  });
+
+const openPost = async (page: Page) => {
+  await page
+    .getByRole("button", { name: "Post 2" })
+    .locator("visible=true")
+    .click();
+  await visible(page, "heading", "Your review of #12");
+};
+
 const screens: {
   name: string;
   url: string;
   session?: PrReviewSession;
+  items?: Item[];
+  wideOnly?: boolean;
   ready: (page: Page) => Promise<void>;
 }[] = [
   {
     name: "pull-requests-list",
-    url: `${seeded}/#/pull-requests`,
+    url: LIST_URL,
     ready: async (page) => {
       await expect(page.locator('[id^="pr-row-"]')).toHaveCount(4);
       if ((page.viewportSize()?.width ?? 0) >= 1024)
         await expect(page.getByText("Grouped by your next step")).toBeVisible();
+    },
+  },
+  {
+    name: "pull-requests-list-30",
+    url: LIST_URL,
+    items: THIRTY,
+    ready: async (page) => {
+      await expect(page.locator('[id^="pr-row-"]')).toHaveCount(30);
+    },
+  },
+  {
+    name: "pull-requests-list-decide",
+    url: LIST_URL,
+    session: FINISHED,
+    wideOnly: true,
+    ready: async (page) => {
+      await page.getByRole("button", { name: "Decide 4" }).click();
+      await expect(
+        page.getByLabel("Finding 1 of 5").locator("visible=true"),
+      ).toBeVisible();
+      await expect(page.getByRole("radio", { name: /^One/ })).toBeChecked();
     },
   },
   {
@@ -427,20 +537,60 @@ const screens: {
     },
   },
   {
+    name: "pull-requests-review-terminal-open",
+    url: DETAIL_URL,
+    session: RUNNING,
+    ready: async (page) => {
+      await page
+        .getByRole("button", { name: /^Terminal, / })
+        .locator("visible=true")
+        .click();
+      await visible(page, "button", "Stop session");
+      await visible(page, "button", "Close the terminal");
+    },
+  },
+  {
     name: "pull-requests-review-findings",
     url: DETAIL_URL,
     session: FINISHED,
     ready: async (page) => {
-      await expect(page.getByText("show all 5")).toBeVisible();
-      await visible(page, "button", "Review and post 3");
+      await expect(
+        page.getByLabel("Finding 1 of 5").locator("visible=true"),
+      ).toBeVisible();
+      await visible(page, "button", "Post 2");
+    },
+  },
+  {
+    name: "pull-requests-review-outside-diff",
+    url: DETAIL_URL,
+    session: finishedWith({ kept: ["f1", "f2", "f3"] }),
+    ready: async (page) => {
+      await expect(
+        page.getByLabel("Finding 4 of 5").locator("visible=true"),
+      ).toBeVisible();
+      await expect(
+        page.getByText("This line is not in the diff.", { exact: false }),
+      ).toBeVisible();
     },
   },
   {
     name: "pull-requests-review-findings-40",
     url: DETAIL_URL,
-    session: reviewed({ findings: FORTY }),
+    session: reviewed({ findings: FORTY, kept: ["g1", "g2"] }),
     ready: async (page) => {
-      await visible(page, "button", "Review and post 18");
+      await visible(page, "button", "Post 2");
+    },
+  },
+  {
+    name: "pull-requests-review-all-40",
+    url: DETAIL_URL,
+    session: reviewed({ findings: FORTY, kept: ["g1", "g2"] }),
+    ready: async (page) => {
+      await page
+        .getByRole("radio", { name: /^All/ })
+        .locator("visible=true")
+        .click();
+      await visible(page, "button", "Keep all 14 should fix findings");
     },
   },
   {
@@ -455,6 +605,19 @@ const screens: {
     },
   },
   {
+    name: "pull-requests-review-failed",
+    url: DETAIL_URL,
+    session: reviewed({
+      status: "failed",
+      findings: [],
+      error: "claude exited with code 1 before it wrote a finding.",
+    }),
+    ready: async (page) => {
+      await expect(page.getByText("Review failed at 0123456")).toBeVisible();
+      await visible(page, "button", "Run again");
+    },
+  },
+  {
     name: "pull-requests-review-no-findings",
     url: DETAIL_URL,
     session: reviewed({ findings: [] }),
@@ -463,29 +626,25 @@ const screens: {
     },
   },
   {
-    name: "pull-requests-review-terminal-open",
-    url: DETAIL_URL,
-    session: FINISHED,
-    ready: async (page) => {
-      await page
-        .getByRole("button", { name: /^Terminal, / })
-        .locator("visible=true")
-        .click();
-      await visible(page, "button", "Stop session");
-      await visible(page, "button", "Close the terminal");
-    },
-  },
-  {
     name: "pull-requests-review-confirm",
     url: DETAIL_URL,
     session: FINISHED,
     ready: async (page) => {
+      await openPost(page);
+      await visible(page, "button", "Confirm and post 2");
+    },
+  },
+  {
+    name: "pull-requests-review-post-failed",
+    url: DETAIL_URL,
+    session: FINISHED,
+    ready: async (page) => {
+      await openPost(page);
       await page
-        .getByRole("button", { name: "Review and post 3" })
+        .getByRole("button", { name: "Confirm and post 2" })
         .locator("visible=true")
         .click();
-      await visible(page, "heading", "Post one review on #12");
-      await visible(page, "button", "Confirm and post");
+      await visible(page, "button", "Try again");
     },
   },
 ];
@@ -497,12 +656,20 @@ for (const theme of ["dark", "light"] as const) {
 
       for (const screen of screens) {
         test(screen.name, async ({ page }) => {
+          test.skip(
+            screen.wideOnly === true && width < 1024,
+            "The list shows its row actions from 1024 px.",
+          );
           await page.clock.install({ time: now });
           await page.clock.setFixedTime(now);
           await page.addInitScript((value) => {
             localStorage.setItem("dsp.theme", value);
           }, theme);
-          await stubPullRequests(page, screen.session ?? null);
+          await stubPullRequests(
+            page,
+            screen.session ?? null,
+            screen.items ?? ITEMS,
+          );
           const accounts = page.waitForResponse("**/api/accounts");
           await page.goto(screen.url);
           await accounts;

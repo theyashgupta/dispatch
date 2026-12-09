@@ -121,6 +121,17 @@ test("the avatar guard empties every other URL", () => {
   assert.equal(rowWith({})?.authorAvatar, "");
 });
 
+test("line counts need both counts as whole numbers", () => {
+  assert.deepEqual(rowWith({ additions: "12", deletions: "0" })?.lines, {
+    additions: 12,
+    deletions: 0,
+  });
+  assert.equal(rowWith({})?.lines, undefined);
+  assert.equal(rowWith({ additions: "12" })?.lines, undefined);
+  assert.equal(rowWith({ additions: "", deletions: "4" })?.lines, undefined);
+  assert.equal(rowWith({ additions: "1.5", deletions: "4" })?.lines, undefined);
+});
+
 test("mergeable maps the GitHub value and falls back to unknown", () => {
   assert.equal(rowWith({ mergeable: "MERGEABLE" })?.mergeable, "mergeable");
   assert.equal(rowWith({ mergeable: "CONFLICTING" })?.mergeable, "conflicting");

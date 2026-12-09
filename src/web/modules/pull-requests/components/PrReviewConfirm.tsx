@@ -119,8 +119,8 @@ export function PrReviewConfirm({
   const ready = preview.headMatches && preview.prOpen && count > 0;
   const body = reviewBodyText(summary, preview.body);
   return (
-    <div className="grid gap-6 @3xl:grid-cols-[minmax(0,1fr)_22rem]">
-      <div className="flex min-w-0 flex-col gap-3">
+    <div className="flex flex-col gap-6 @3xl:flex-row @3xl:items-start">
+      <div className="flex min-w-0 flex-col gap-3 @3xl:flex-1">
         <h3 className="m-0 text-xl font-medium">Your review of #{number}</h3>
         {preview.inline.length > 0 && (
           <ItemList
@@ -188,7 +188,7 @@ export function PrReviewConfirm({
           ))}
         </section>
       </div>
-      <Card className="order-first gap-0 self-start py-0 shadow-none @3xl:sticky @3xl:top-4 @3xl:order-none">
+      <Card className="order-first gap-0 py-0 shadow-none @3xl:sticky @3xl:top-4 @3xl:order-none @3xl:w-88 @3xl:shrink-0">
         <h4 className="m-0 flex items-center gap-2 border-b border-border px-4 py-3 text-sm font-medium">
           <Send aria-hidden="true" className="size-4 text-(--accent-text)" />
           Post one review

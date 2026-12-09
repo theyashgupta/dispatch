@@ -28,6 +28,7 @@ export interface PrRow {
   time: string;
   unread: boolean;
   url: string;
+  lines?: { additions: number; deletions: number };
   itemId?: string;
   cardId?: string;
 }
@@ -54,6 +55,17 @@ const AVATAR_HOST_PREFIX = "https://avatars.githubusercontent.com/";
 
 function avatarOf(value: string | undefined): string {
   return value?.startsWith(AVATAR_HOST_PREFIX) ? value : "";
+}
+
+/** The added and deleted line counts of the item meta, or none when either is missing or not a count. */
+function linesOf(meta: Record<string, string>): Pick<PrRow, "lines"> {
+  const count = (value: string | undefined) =>
+    value !== undefined && /^\d+$/.test(value) ? Number(value) : null;
+  const additions = count(meta.additions);
+  const deletions = count(meta.deletions);
+  return additions === null || deletions === null
+    ? {}
+    : { lines: { additions, deletions } };
 }
 
 function mergeableOf(value: string | undefined): PrMergeableText {
@@ -186,6 +198,7 @@ export function buildPrRows(
       time: item.createdAt,
       unread: item.state === "unread",
       url: item.url ?? prUrl(owner, name, number),
+      ...linesOf(item.meta),
       itemId: item.id,
       ...(item.cardId ? { cardId: item.cardId } : {}),
     });

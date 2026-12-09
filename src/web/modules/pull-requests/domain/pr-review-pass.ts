@@ -164,8 +164,6 @@ export const PASS_SHORTCUTS = [
   { key: "p", label: "Post" },
 ] as const satisfies readonly ShortcutEntry[];
 
-export type PassShortcutKey = (typeof PASS_SHORTCUTS)[number]["key"];
-
 /** The finding the stage shows: the chosen one while it exists, else the first that waits, else the first. */
 export function currentFindingId(
   findings: readonly ReviewFinding[],

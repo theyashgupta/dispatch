@@ -39,6 +39,7 @@ import {
   REVIEW_MODELS,
   shortSha,
 } from "@/modules/pull-requests/domain/pr-review";
+import { PrAddDel } from "./PrAddDel";
 import { PrEmpty } from "./PrEmpty";
 
 interface PrReviewStartProps {
@@ -110,21 +111,6 @@ function BriefCard({
   );
 }
 
-function AddDel({
-  additions,
-  deletions,
-}: {
-  additions: number;
-  deletions: number;
-}) {
-  return (
-    <span className="shrink-0 font-mono text-xs font-normal tabular-nums">
-      <span className="text-(--status-ok)">+{additions}</span>{" "}
-      <span className="text-destructive-text">-{deletions}</span>
-    </span>
-  );
-}
-
 const LATER_STEPS = [
   {
     title: "You decide each finding",
@@ -169,8 +155,8 @@ export function PrReviewStart({
   ];
   return (
     <div className="@container p-2">
-      <div className="flex flex-col gap-6 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_22rem] @3xl:items-start @6xl:grid-cols-[minmax(0,1fr)_24rem]">
-        <div className="contents @3xl:flex @3xl:min-w-0 @3xl:flex-col @3xl:gap-4">
+      <div className="flex flex-col gap-6 @3xl:flex-row @3xl:items-start">
+        <div className="contents @3xl:flex @3xl:min-w-0 @3xl:flex-1 @3xl:flex-col @3xl:gap-4">
           <header className="order-1 flex min-w-0 flex-col gap-1.5">
             <h2 className="m-0 text-xl leading-7 font-medium wrap-anywhere">
               {title}
@@ -210,7 +196,7 @@ export function PrReviewStart({
                     />
                   }
                   meta={
-                    <AddDel
+                    <PrAddDel
                       additions={detail.additions}
                       deletions={detail.deletions}
                     />
@@ -229,7 +215,7 @@ export function PrReviewStart({
                         <span className="min-w-0 flex-1 truncate font-mono text-xs">
                           {file.filename}
                         </span>
-                        <AddDel
+                        <PrAddDel
                           additions={file.additions}
                           deletions={file.deletions}
                         />
@@ -309,7 +295,7 @@ export function PrReviewStart({
             )}
           </div>
         </div>
-        <div className="contents @3xl:flex @3xl:min-w-0 @3xl:flex-col @3xl:gap-4">
+        <div className="contents @3xl:flex @3xl:w-88 @3xl:shrink-0 @3xl:flex-col @3xl:gap-4 @6xl:w-96">
           <div className="order-2 flex min-w-0 flex-col gap-4">
             {playbooksError ? (
               <ErrorAlert>

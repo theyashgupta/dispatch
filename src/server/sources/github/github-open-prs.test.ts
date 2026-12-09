@@ -22,6 +22,8 @@ function node(number: number, overrides: Record<string, unknown> = {}) {
     headRefName: `feat/${number}`,
     baseRefName: "main",
     changedFiles: 3,
+    additions: 12,
+    deletions: 4,
     author: {
       login: "octo",
       avatarUrl: "https://avatars.githubusercontent.com/u/1?v=4",
@@ -102,6 +104,8 @@ test("mapOpenPrs maps every state field", () => {
         headRef: "feat/7",
         baseRef: "main",
         changedFiles: "3",
+        additions: "12",
+        deletions: "4",
         category: "open",
       },
     },
