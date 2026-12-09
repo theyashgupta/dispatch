@@ -28,7 +28,7 @@ Tokens, fonts and the radius scale stay. Every proposal that touches a value the
 - **P-10 Wordmark (contract).**
   - A: keep the tracked "DISPATCH" wordmark as the brand.
   - B: "Dispatch" in sentence case at the display size, no tracking.
-- **P-11 Muted source icons.** The six source icons in the sidebar take the muted text role instead of their brand colours, because the label already names the source and colour in navigation decides nothing. [E1]
+- **P-11 Muted source icons.** The six source icons in the sidebar take the muted text role instead of their brand colours, because the label already names the source and colour in navigation decides nothing. [E1] Superseded 2026-12-09 by LOCAL-267: each navigation icon takes its own icon hue.
   - A: muted in navigation, brand colour kept inside content (PR rows, inbox rows).
   - B: keep brand colours.
 - **P-12 One active row.** Only the current page row carries the accent tint; the board row shows the accent tint only on board routes and a plain text weight otherwise, because two active rows make the reader ask where they are. [E1]

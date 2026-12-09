@@ -37,7 +37,7 @@ export function NavRow({
   onNavigate,
 }: NavRowProps) {
   const tone = dot === undefined ? navRailDot(count, neutral) : dot;
-  const icon = <NavIcon page={page} />;
+  const icon = <NavIcon page={page} active={active} />;
   return (
     <SidebarMenuItem>
       <SidebarMenuButton

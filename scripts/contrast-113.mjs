@@ -259,7 +259,8 @@ function isNontextRole(name) {
     name === "--destructive" ||
     name.startsWith("--prio-") ||
     name.startsWith("--col-") ||
-    name.startsWith("--status-")
+    name.startsWith("--status-") ||
+    name.startsWith("--icon-")
   );
 }
 
