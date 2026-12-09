@@ -257,7 +257,7 @@ residual.
 | `--surface-inset`           | `#0a0a0a` | `#efebe3` | neutral-950 (dark), the light `--bg`                    |
 | `--border`                  | `#262626` | `#e1dbcf` | white 8% (dark)                                         |
 | `--border-strong`           | `#333333` | `#cfc8ba` | white 11% (input, dark)                                 |
-| `--accent`                  | `#346bf1` | `#1b4ed8` | primary, oklch hue 264                                  |
+| `--accent`                  | `#346bf1` | `#355d97` | primary, oklch hue 264; light is a slate blue for paper |
 | `--text`                    | `#f5f5f5` | `#1c1a17` | foreground, warm near black (light)                     |
 | `--text-muted`              | `#a1a1a1` | `#67625a` | muted foreground, 4.9:1 or more on every light tier     |
 | `--destructive`             | `#fb414a` | `#e7000b` | red-500 90% with white; red-600 for 3:1 on the paper bg |

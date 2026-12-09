@@ -260,7 +260,7 @@
   --surface-inset: #efebe3;
   --border: #e1dbcf;
   --border-strong: #cfc8ba;
-  --accent: #1b4ed8;
+  --accent: #355d97;
   --text: #1c1a17;
   --text-muted: #67625a;
   --accent-text: color-mix(in srgb, black 12%, var(--accent));
