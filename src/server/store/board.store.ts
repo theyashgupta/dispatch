@@ -2384,6 +2384,30 @@ class BoardStore extends EventEmitter {
   }
 
   /**
+   * Merge a model or effort choice into one session record, keyed by session id.
+   *
+   * @remarks Resolves false for an unknown card or session before the queue, like
+   * `setSessionStateIfSession`. A field the choice leaves out keeps its stored value.
+   */
+  setSessionModelChoice(
+    id: string,
+    sessionId: string,
+    choice: NonNullable<Session["modelChoice"]>,
+  ): Promise<boolean> {
+    const owns = () =>
+      this.cards.get(id)?.sessions?.find((s) => s.id === sessionId);
+    if (!owns()) return Promise.resolve(false);
+    let written = false;
+    return this.enqueue(() => {
+      const target = owns();
+      if (!target) return [];
+      target.modelChoice = { ...target.modelChoice, ...choice };
+      written = true;
+      return [];
+    }).then(() => written);
+  }
+
+  /**
    * Write the supervisor state onto one session record and stamp `stateSince`.
    *
    * @remarks Resolves false for an unknown card or session before the queue, like `setSessionMetersIfSession`. The reason is cleared when none is given, so an old reason never outlives its state. A stopped session with no tmux keeps its state, so a watcher sample in flight at the stop cannot overwrite it.

@@ -1,4 +1,4 @@
-export const CLAUDE_TRANSCRIPT_TESTED_VERSION = "2.1.339";
+export const CLAUDE_TRANSCRIPT_TESTED_VERSION = "2.1.340";
 
 export const TRANSCRIPT_PAGE_DEFAULT = 200;
 export const TRANSCRIPT_PAGE_MAX = 500;
@@ -35,16 +35,34 @@ export type ToolDetail =
     }
   | { kind: "search"; pattern: string; path?: string }
   | { kind: "fetch"; target: string }
-  | { kind: "task"; description: string; prompt: string; agentType?: string }
+  | {
+      kind: "task";
+      description: string;
+      prompt: string;
+      agentType?: string;
+      agent?: SubagentRun;
+    }
   | { kind: "todos"; todos: TodoItem[] }
   | { kind: "question"; questions: QuestionItem[] }
   | { kind: "plan"; plan: string }
   | { kind: "other"; input: string };
 
+export type SubagentState = "running" | "done" | "failed";
+
+export interface SubagentRun {
+  id: string;
+  state: SubagentState;
+  endedAt?: string;
+}
+
+export type UserDecision = "allow_once" | "allow_session" | "deny";
+
 export interface ToolResult {
   text: string;
   isError: boolean;
   truncated: boolean;
+  at?: string;
+  decision?: UserDecision;
 }
 
 export type ChatEventBody =
@@ -68,6 +86,7 @@ export type ChatEvent = ChatEventBody & {
   id: string;
   seq: number;
   at?: string;
+  parent?: string;
 };
 
 export interface TranscriptFormat {

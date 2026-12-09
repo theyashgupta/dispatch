@@ -44,6 +44,7 @@ async function streamCard(
   turns: unknown[][],
   fork = false,
   startCost = 0,
+  extra: Record<string, unknown> = {},
 ) {
   const card = await store.createLocalCard(SBX, title, "");
   await store.completeStart(card.id, undefined, {
@@ -57,7 +58,10 @@ async function streamCard(
   const dir = fs.mkdtempSync(path.join(env.root, `${title}-`));
   const scenarioFile = path.join(dir, "scenario.json");
   const log = path.join(dir, "log.jsonl");
-  fs.writeFileSync(scenarioFile, JSON.stringify({ turns, startCost }));
+  fs.writeFileSync(
+    scenarioFile,
+    JSON.stringify({ turns, startCost, ...extra }),
+  );
   const launch = (extra: string[] = []) => ({
     argv: fakeStreamArgv(script, extra),
     env: {
@@ -426,6 +430,188 @@ void test("a send while the session is being stopped is refused, not lost", asyn
   });
   await stopping;
   assert.equal(stream.streamBusy(s.sessionId), false);
+});
+
+const OPUS = {
+  value: "default",
+  resolvedModel: "claude-opus-5-5",
+  displayName: "Default",
+  supportedEffortLevels: ["low", "high"],
+};
+
+void test("the child's model list and model are kept, and a choice goes out as set_model and an /effort turn", async () => {
+  const s = await streamCard(
+    "model",
+    [[{ type: "text", text: "hi" }], [{ type: "wait" }], []],
+    false,
+    0,
+    {
+      models: [
+        OPUS,
+        { ...OPUS, value: "opus", displayName: "Opus 5.5" },
+        { value: "claude-sonnet-5-5", displayName: "Sonnet 5.5" },
+      ],
+    },
+  );
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "hello");
+  await s.state("idle");
+  assert.deepEqual(stream.streamModelState(s.sessionId), {
+    models: [
+      { value: "claude-opus-5-5", label: "Opus 5.5", efforts: ["low", "high"] },
+      { value: "claude-sonnet-5-5", label: "Sonnet 5.5", efforts: [] },
+    ],
+    model: "fake-model",
+    effort: null,
+  });
+  await stream.sendStream(s.cardId, s.sessionId, "long one");
+  await s.state("working");
+  await assert.rejects(
+    stream.setStreamModel(s.cardId, s.sessionId, {
+      model: "claude-sonnet-5-5",
+    }),
+    { name: "ConflictError", message: "turn-running" },
+  );
+  assert.equal(await stream.interruptStream(s.cardId, s.sessionId), true);
+  await waitFor(
+    () => Promise.resolve(s.status().turn === "idle"),
+    5_000,
+    "turn idle",
+  );
+  await stream.setStreamModel(s.cardId, s.sessionId, {
+    model: "claude-sonnet-5-5",
+    effort: "high",
+  });
+  assert.equal(s.status().turn, "running", "the /effort turn runs");
+  await s.state("idle");
+  const setModel = s.stdin().find((f) => f.request?.subtype === "set_model") as
+    | { request?: { model?: string } }
+    | undefined;
+  assert.equal(setModel?.request?.model, "claude-sonnet-5-5");
+  assert.deepEqual(s.stdin().at(-1)?.message, {
+    role: "user",
+    content: "/effort high",
+  });
+  assert.deepEqual(s.session().modelChoice, {
+    model: "claude-sonnet-5-5",
+    effort: "high",
+  });
+  assert.equal(
+    stream.streamModelState(s.sessionId)?.model,
+    "claude-sonnet-5-5",
+  );
+  assert.equal(stream.streamModelState(s.sessionId)?.effort, "high");
+  await stream.stopStream(s.sessionId);
+});
+
+void test("a refused set_model keeps the old model, sets a notice and persists no model", async () => {
+  const s = await streamCard(
+    "model-refused",
+    [[{ type: "text", text: "hi" }], []],
+    false,
+    0,
+    {
+      setModelError: "unknown model",
+    },
+  );
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "hello");
+  await s.state("idle");
+  await stream.setStreamModel(s.cardId, s.sessionId, {
+    model: "claude-sonnet-5-5",
+  });
+  assert.equal(stream.streamModelState(s.sessionId)?.model, "fake-model");
+  await waitFor(
+    () => Promise.resolve(s.status().notice !== null),
+    5_000,
+    "model notice",
+  );
+  assert.match(s.status().notice ?? "", /claude-sonnet-5-5.*unknown model/);
+  assert.equal(stream.streamModelState(s.sessionId)?.model, "fake-model");
+  assert.equal(s.session().modelChoice?.model, undefined);
+  await stream.stopStream(s.sessionId);
+});
+
+void test("the held queue refuses a message past 20 MiB of held content", async () => {
+  const s = await streamCard("held-bytes", [[{ type: "wait" }]]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "first");
+  await s.state("working");
+  const big = "x".repeat(11 * 1024 * 1024);
+  assert.equal(await stream.sendStream(s.cardId, s.sessionId, big), "queued");
+  await assert.rejects(stream.sendStream(s.cardId, s.sessionId, big), {
+    name: "ConflictError",
+    message: "queue-full",
+  });
+  assert.equal(s.status().queued, 1);
+  await stream.stopStream(s.sessionId);
+});
+
+void test("a choice with no child is persisted and seeds the next child's model and effort", async () => {
+  const s = await streamCard("model-cold", [[]]);
+  await stream.setStreamModel(s.cardId, s.sessionId, { effort: "low" });
+  await stream.setStreamModel(s.cardId, s.sessionId, { model: "claude-x" });
+  assert.deepEqual(s.session().modelChoice, {
+    effort: "low",
+    model: "claude-x",
+  });
+  assert.equal(stream.streamModelState(s.sessionId), undefined);
+  assert.equal(s.stdin().length, 0, "no child was started");
+  await assert.rejects(
+    stream.setStreamModel(s.cardId, "no-such", { effort: "low" }),
+    { name: "NotFoundError", message: "unknown-session" },
+  );
+  stream.setStreamLauncher(() => Promise.resolve(s.launch()));
+  await stream.sendStream(s.cardId, s.sessionId, "go");
+  assert.deepEqual(stream.streamModelState(s.sessionId), {
+    models: null,
+    model: "claude-x",
+    effort: "low",
+  });
+  await s.state("idle");
+  await stream.stopStream(s.sessionId);
+});
+
+void test("a content-block message is written as blocks and the held queue refuses past 10", async () => {
+  const s = await streamCard("blocks", [[{ type: "wait" }]]);
+  const content = [
+    { type: "text" as const, text: "see" },
+    {
+      type: "image" as const,
+      source: {
+        type: "base64" as const,
+        media_type: "image/png",
+        data: "iVBO",
+      },
+    },
+  ];
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "first");
+  await s.state("working");
+  for (let i = 0; i < 10; i++) {
+    assert.equal(
+      await stream.sendStream(s.cardId, s.sessionId, content),
+      "queued",
+    );
+  }
+  await assert.rejects(stream.sendStream(s.cardId, s.sessionId, "eleventh"), {
+    name: "ConflictError",
+    message: "queue-full",
+  });
+  assert.equal(s.status().queued, 10);
+  await stream.stopStream(s.sessionId);
+
+  const t = await streamCard("blocks-sent", [[], []]);
+  await stream.startStream(t.cardId, t.sessionId, t.launch(), "first");
+  await t.state("idle");
+  assert.equal(await stream.sendStream(t.cardId, t.sessionId, content), "sent");
+  await waitFor(
+    () =>
+      Promise.resolve(t.stdin().filter((f) => f.type === "user").length === 2),
+    5_000,
+    "second message written",
+  );
+  assert.deepEqual(t.stdin().filter((f) => f.type === "user")[1]?.message, {
+    role: "user",
+    content,
+  });
+  await stream.stopStream(t.sessionId);
 });
 
 void test("a failed turn shows Claude's reason as a notice", async () => {

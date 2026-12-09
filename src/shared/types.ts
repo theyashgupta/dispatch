@@ -644,6 +644,7 @@ export interface Session {
   stateSince?: string;
   transcriptPath?: string;
   runtime?: SessionRuntime;
+  modelChoice?: { model?: string; effort?: string };
 }
 
 export type SessionRuntime = "stream";

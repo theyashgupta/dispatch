@@ -5,6 +5,11 @@ import {
   type StreamRequest,
   type StreamRequestKind,
 } from "../../../shared/stream-session.js";
+import {
+  isSessionEffort,
+  MODEL_VALUE,
+  type SessionModelOption,
+} from "../../../shared/session-model.js";
 import type { QuestionItem } from "../../../shared/transcript-events.js";
 import type { SupervisorState } from "../../../shared/types.js";
 
@@ -14,6 +19,8 @@ const INPUT_MAX = 8 * 1024;
 const FIELD_MAX = 8 * 1024;
 const PLAN_MAX = 64 * 1024;
 const SUMMARY_MAX = 80;
+const MODELS_MAX = 32;
+const TOOL_USE_ID = /^[\w-]{1,128}$/;
 const NOTICE_TEXT_MAX = 500;
 const TRUNCATED = "\n[truncated]";
 const DEFAULT_DENY = "The user denied this request.";
@@ -36,9 +43,12 @@ export type StreamFrame =
       input: Json;
       suggestions: unknown[];
       description: string;
+      toolUseId: string;
     }
+  | { kind: "models"; models: SessionModelOption[] }
   | { kind: "unknown_request"; requestId: string; subtype: string }
   | { kind: "cancel"; requestId: string }
+  | { kind: "control_result"; requestId: string; error: string | null }
   | { kind: "rate_limit"; status: string }
   | {
       kind: "result";
@@ -48,6 +58,15 @@ export type StreamFrame =
       text: string;
     }
   | { kind: "other" };
+
+export type UserContentBlock =
+  | { type: "text"; text: string }
+  | {
+      type: "image";
+      source: { type: "base64"; media_type: string; data: string };
+    };
+
+export type UserContent = string | UserContentBlock[];
 
 export interface PendingRequest {
   view: StreamRequest;
@@ -78,9 +97,14 @@ function oneLine(text: string): string {
  * Parse one stdout line of the stream-json output; null when it is not a JSON object.
  *
  * @remarks Frames that carry no state (partials, hooks, status, assistant and user messages) map to
- * `other`, so a new CLI frame type can never break the reader.
+ * `other`, so a new CLI frame type can never break the reader. A control response becomes a
+ * `control_result` only for an id in `known`.
+ * @param known - The ids of Dispatch control requests that wait for an answer.
  */
-export function parseStreamLine(line: string): StreamFrame | null {
+export function parseStreamLine(
+  line: string,
+  known?: { has(id: string): boolean },
+): StreamFrame | null {
   let raw: unknown;
   try {
     raw = JSON.parse(line);
@@ -116,6 +140,24 @@ export function parseStreamLine(line: string): StreamFrame | null {
           ? request.permission_suggestions
           : [],
         description: str(request.description),
+        toolUseId: str(request.tool_use_id),
+      };
+    }
+    case "control_response": {
+      const response = isObject(raw.response) ? raw.response : {};
+      const body = isObject(response.response) ? response.response : {};
+      if (response.subtype === "success" && Array.isArray(body.models))
+        return { kind: "models", models: modelOptions(body.models) };
+      const requestId = str(response.request_id);
+      if (requestId === "" || known?.has(requestId) !== true)
+        return { kind: "other" };
+      return {
+        kind: "control_result",
+        requestId,
+        error:
+          response.subtype === "success"
+            ? null
+            : str(response.error).slice(0, NOTICE_TEXT_MAX) || "error",
       };
     }
     case "control_cancel_request":
@@ -141,6 +183,34 @@ export function parseStreamLine(line: string): StreamFrame | null {
   }
 }
 
+/**
+ * The model options of an `initialize` response, as the composer offers them.
+ *
+ * @remarks The `default` alias names a model that another entry lists again, so it is dropped, and
+ * the resolved id is the value because Settings and `--model` use full ids.
+ */
+function modelOptions(raw: unknown[]): SessionModelOption[] {
+  const out: SessionModelOption[] = [];
+  for (const entry of raw) {
+    if (!isObject(entry) || entry.value === "default") continue;
+    const value = str(entry.resolvedModel) || str(entry.value);
+    if (!MODEL_VALUE.test(value) || out.some((o) => o.value === value))
+      continue;
+    const levels = Array.isArray(entry.supportedEffortLevels)
+      ? entry.supportedEffortLevels
+      : [];
+    out.push({
+      value,
+      label: oneLine(str(entry.displayName)) || value,
+      efforts: levels.filter(
+        (l): l is string => typeof l === "string" && isSessionEffort(l),
+      ),
+    });
+    if (out.length === MODELS_MAX) break;
+  }
+  return out;
+}
+
 /** One stdin line: a control request of the given subtype (`initialize`, `interrupt`). */
 export function controlRequestLine(
   requestId: string,
@@ -155,12 +225,23 @@ export function controlRequestLine(
   );
 }
 
-/** One stdin line: a user message. */
-export function userMessageLine(text: string): string {
+/** One stdin line: a `set_model` control request. */
+export function setModelLine(requestId: string, model: string): string {
+  return (
+    JSON.stringify({
+      type: "control_request",
+      request_id: requestId,
+      request: { subtype: "set_model", model },
+    }) + "\n"
+  );
+}
+
+/** One stdin line: a user message, as plain text or as text and image blocks. */
+export function userMessageLine(content: UserContent): string {
   return (
     JSON.stringify({
       type: "user",
-      message: { role: "user", content: text },
+      message: { role: "user", content },
       parent_tool_use_id: null,
       session_id: "",
     }) + "\n"
@@ -258,7 +339,8 @@ export function toPendingRequest(
   frame: Extract<StreamFrame, { kind: "request" }>,
   at: string,
 ): PendingRequest {
-  const { requestId, toolName, input, suggestions, description } = frame;
+  const { requestId, toolName, input, suggestions, description, toolUseId } =
+    frame;
   const kind = kindOf(toolName);
   const questions = kind === "question" ? questionsOf(input) : undefined;
   const rules = kind === "permission" ? sessionRules(suggestions) : [];
@@ -274,6 +356,7 @@ export function toPendingRequest(
     ...(rules.length > 0
       ? { sessionRule: cap(ruleText(rules), FIELD_MAX) }
       : {}),
+    ...(TOOL_USE_ID.test(toolUseId) ? { toolUseId } : {}),
     at,
   };
   return { view, input, suggestions };

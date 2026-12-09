@@ -192,3 +192,35 @@ void test("a relaunch resumes the conversation on the account the session record
   assert.equal(second.env.CLAUDE_CONFIG_DIR, accountDir(moved));
   assert.ok(!second.argv.includes("--resume"));
 });
+
+void test("a relaunch passes the session's model choice instead of the configured model", async () => {
+  const ctx = await setup("stream", "auto");
+  await step("starting claude").run(ctx);
+  const sessionId = ctx.stream?.sessionId;
+  assert.ok(sessionId);
+  await store.completeStart(ctx.card.id, undefined, {
+    workspacePath: ctx.workspacePath,
+    branch: ctx.sessionName,
+    tmuxSession: undefined,
+  });
+  const before = await relaunchStream(ctx.card.id, sessionId, undefined);
+  assert.deepEqual(
+    before.argv.filter((a) => a === "--model" || a === "opus"),
+    ["--model", "opus"],
+  );
+  await store.setSessionModelChoice(ctx.card.id, sessionId, {
+    model: "claude-sonnet-5-5",
+  });
+  await store.setSessionModelChoice(ctx.card.id, sessionId, { effort: "high" });
+  const after = await relaunchStream(ctx.card.id, sessionId, "conv-2");
+  assert.ok(!after.argv.includes("opus"));
+  assert.deepEqual(after.argv.slice(1, 7), [
+    "--resume",
+    "conv-2",
+    "--model",
+    "claude-sonnet-5-5",
+    "--effort",
+    "high",
+  ]);
+  assert.equal(after.argv.filter((a) => a === "--model").length, 1);
+});

@@ -214,18 +214,41 @@ export interface TranscriptChunk {
   ino: number;
 }
 
+const LINE_MAX = 32 * 1024 * 1024;
+const SCAN_BYTES = 1024 * 1024;
+const META_MAX = 64 * 1024;
+const AGENT_ID = /^[\w-]{1,64}$/;
+
+/** The byte offset of the first newline at or after `from`, or null when the file has none yet. */
+async function nextNewline(
+  handle: fsp.FileHandle,
+  from: number,
+  size: number,
+): Promise<number | null> {
+  const buffer = Buffer.alloc(SCAN_BYTES);
+  for (let at = from; at < size;) {
+    const { bytesRead } = await handle.read(buffer, 0, SCAN_BYTES, at);
+    if (bytesRead === 0) return null;
+    const newline = buffer.subarray(0, bytesRead).indexOf(10);
+    if (newline >= 0) return at + newline;
+    at += bytesRead;
+  }
+  return null;
+}
+
 /**
  * Read the complete lines of a file from a byte offset, about `maxBytes` at a time.
  *
  * @remarks
  * The read stops after the last newline byte, so a line still being written stays for the next
- * read. A single line longer than `maxBytes` makes the read grow until it ends, so a refresh never
- * stalls on it. `starts` holds the byte offset of each line. Resolves null when the file cannot be read.
+ * read. A line longer than `maxBytes` makes the read grow until it ends, up to `lineMax`; a longer
+ * complete line is skipped with the offset moved past it, so the reader always makes progress.
  */
 export async function readTranscriptFrom(
   file: string,
   offset: number,
   maxBytes: number,
+  lineMax = LINE_MAX,
 ): Promise<TranscriptChunk | null> {
   let handle: fsp.FileHandle;
   try {
@@ -235,6 +258,7 @@ export async function readTranscriptFrom(
   }
   try {
     const { size, ino } = await handle.stat();
+    const none = { lines: [], starts: [], nextOffset: offset, size, ino };
     let length = Math.min(maxBytes, size - offset);
     while (length > 0) {
       const buffer = Buffer.alloc(length);
@@ -252,12 +276,67 @@ export async function readTranscriptFrom(
         return { lines, starts, nextOffset: offset + end + 1, size, ino };
       }
       if (offset + bytesRead >= size || bytesRead < length) break;
-      length = Math.min(length * 2, size - offset);
+      if (length >= lineMax) {
+        const newline = await nextNewline(handle, offset + length, size);
+        return newline === null ? none : { ...none, nextOffset: newline + 1 };
+      }
+      length = Math.min(length * 2, lineMax, size - offset);
     }
-    return { lines: [], starts: [], nextOffset: offset, size, ino };
+    return none;
   } catch {
     return null;
   } finally {
     await handle.close();
   }
+}
+
+export interface SubagentFile {
+  agentId: string;
+  toolUseId: string;
+  agentType?: string;
+  description?: string;
+  finished: boolean;
+  path: string;
+}
+
+/**
+ * List the subagents of a transcript from the `agent-<id>.meta.json` files next to their step files.
+ *
+ * @remarks
+ * Claude Code keeps them in `<transcript without .jsonl>/subagents/`. A meta file with a bad agent
+ * id, over 64 KiB, with bad JSON or without a `toolUseId` is skipped.
+ */
+export async function listSubagents(
+  transcriptPath: string,
+): Promise<SubagentFile[]> {
+  const dir = path.join(transcriptPath.replace(/\.jsonl$/, ""), "subagents");
+  const names = await fsp.readdir(dir).catch(() => [] as string[]);
+  const found = await Promise.all(
+    names.map(async (name): Promise<SubagentFile | undefined> => {
+      const agentId = /^agent-(.+)\.meta\.json$/.exec(name)?.[1];
+      if (agentId === undefined || !AGENT_ID.test(agentId)) return undefined;
+      try {
+        const file = path.join(dir, name);
+        if ((await fsp.stat(file)).size > META_MAX) return undefined;
+        const meta: unknown = JSON.parse(await fsp.readFile(file, "utf8"));
+        if (typeof meta !== "object" || meta === null) return undefined;
+        const { toolUseId, agentType, description, finished } = meta as Record<
+          string,
+          unknown
+        >;
+        if (typeof toolUseId !== "string" || toolUseId === "") return undefined;
+        return {
+          agentId,
+          toolUseId,
+          ...(typeof agentType === "string" ? { agentType } : {}),
+          ...(typeof description === "string" ? { description } : {}),
+          finished: finished === true,
+          path: path.join(dir, `agent-${agentId}.jsonl`),
+        };
+      } catch {
+        return undefined;
+      }
+    }),
+  );
+  return found.filter((entry) => entry !== undefined);
 }

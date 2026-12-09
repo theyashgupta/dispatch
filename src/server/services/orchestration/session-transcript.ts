@@ -6,7 +6,10 @@ import type {
   TranscriptDelta,
   TranscriptPage,
 } from "../../../shared/transcript-events.js";
-import { readTranscriptFrom } from "../../adapters/transcript.js";
+import {
+  listSubagents,
+  readTranscriptFrom,
+} from "../../adapters/transcript.js";
 import { boardRepository } from "../../store/board-repository.js";
 import {
   createTranscriptMapper,
@@ -26,9 +29,11 @@ export const transcriptLimits = {
   markEvery: 200,
   marksMax: 512,
   resultSlack: 200,
+  agentSteps: 500,
 };
 
 const CACHE_MAX = 8;
+const AGENTS_MAX = 64;
 
 export type TranscriptCursor = { generation: string; since: number };
 
@@ -42,6 +47,22 @@ interface Mark {
   state: MapperState;
 }
 
+type TaskEvent = Extract<ChatEvent, { type: "tool" }> & {
+  detail: { kind: "task" };
+};
+
+interface AgentReader {
+  toolUseId: string;
+  path: string;
+  offset: number;
+  ino: number | null;
+  mapper: TranscriptMapper;
+  drained: boolean;
+  steps: number;
+  dropped: WeakSet<ChatEvent>;
+  lastAt?: string;
+}
+
 interface Cache {
   path: string | null;
   sessionId: string | null;
@@ -52,6 +73,7 @@ interface Cache {
   marks: Mark[];
   ino: number | null;
   mapper: TranscriptMapper;
+  agents: Map<string, AgentReader>;
   events: ChatEvent[];
   revs: Map<string, number>;
   rev: number;
@@ -76,6 +98,7 @@ function fresh(path: string | null, sessionId: string | null, cwd: string) {
     marks: [] as Mark[],
     ino: null as number | null,
     mapper: createTranscriptMapper({ cwd }),
+    agents: new Map<string, AgentReader>(),
     events: [] as ChatEvent[],
     revs: new Map<string, number>(),
     rev: 0,
@@ -109,7 +132,7 @@ function cacheOf(cardId: string): Cache {
   return cache;
 }
 
-/** Read the new complete lines of the card's transcript into its cache, 4 MiB at a time. */
+/** Read the new lines of the card's transcript and of its subagents into its cache. */
 async function load(cache: Cache, card: Card): Promise<void> {
   const session = card.sessions?.find((s) => s.id === card.activeSessionId);
   const path = session ? await sessionTranscriptPath(card, session) : null;
@@ -118,6 +141,18 @@ async function load(cache: Cache, card: Card): Promise<void> {
   if (path !== cache.path || sessionId !== cache.sessionId)
     Object.assign(cache, fresh(path, sessionId, cwd));
   if (path === null) return;
+  await loadMain(cache, path, sessionId, cwd);
+  await loadAgents(cache, path);
+  trim(cache);
+}
+
+/** Read the new complete lines of the main transcript into the cache, 4 MiB at a time. */
+async function loadMain(
+  cache: Cache,
+  path: string,
+  sessionId: string | null,
+  cwd: string,
+): Promise<void> {
   for (;;) {
     const chunk = await readTranscriptFrom(
       path,
@@ -153,6 +188,183 @@ async function load(cache: Cache, card: Card): Promise<void> {
 }
 
 /**
+ * Read the steps of each subagent whose Task or Agent call is in the window, and update its run state.
+ *
+ * @remarks
+ * A reader is dropped when its call leaves the window, and at 64 readers a new agent is not followed.
+ * A reader whose meta file said finished before a read that reached the end has its whole file, so
+ * it is not read again.
+ */
+async function loadAgents(cache: Cache, path: string): Promise<void> {
+  const parents = new Map<string, TaskEvent>();
+  for (const event of cache.events) {
+    if (
+      event.type === "tool" &&
+      event.detail.kind === "task" &&
+      event.parent === undefined
+    )
+      parents.set(event.id, event as TaskEvent);
+  }
+  for (const [id, reader] of cache.agents)
+    if (!parents.has(reader.toolUseId)) cache.agents.delete(id);
+  if (parents.size === 0) return;
+  for (const agent of await listSubagents(path)) {
+    const parent = parents.get(agent.toolUseId);
+    if (!parent) continue;
+    let reader = cache.agents.get(agent.agentId);
+    if (!reader) {
+      if (cache.agents.size >= AGENTS_MAX) continue;
+      reader = {
+        toolUseId: agent.toolUseId,
+        path: agent.path,
+        ...freshReader(cache),
+        drained: false,
+      };
+      cache.agents.set(agent.agentId, reader);
+    }
+    if (!reader.drained) {
+      const atEnd = await readAgent(cache, agent.agentId, reader, parent);
+      reader.drained = agent.finished && atEnd;
+    }
+    settle(cache, parent, agent.agentId, reader, agent.finished);
+  }
+}
+
+/** The read position of a subagent reader at the start of its file. */
+function freshReader(cache: Cache) {
+  return {
+    offset: 0,
+    ino: null as number | null,
+    mapper: createTranscriptMapper({ cwd: cache.cwd, sidechain: true }),
+    steps: 0,
+    dropped: new WeakSet<ChatEvent>(),
+    lastAt: undefined as string | undefined,
+  };
+}
+
+/**
+ * Read one chunk of new lines of a subagent file into the cache as steps of its parent call.
+ *
+ * @remarks One chunk per load bounds the work a huge agent file adds before `trim`. A file that
+ * shrank or was replaced drops the agent's steps and raises `evictedRev`, so every client resets.
+ * @returns True when no complete line is left after the read.
+ */
+async function readAgent(
+  cache: Cache,
+  agentId: string,
+  reader: AgentReader,
+  parent: TaskEvent,
+): Promise<boolean> {
+  let chunk = await readTranscriptFrom(
+    reader.path,
+    reader.offset,
+    transcriptTiming.chunkBytes,
+  );
+  if (chunk === null) return false;
+  if (
+    chunk.size < reader.offset ||
+    (reader.ino !== null && chunk.ino !== reader.ino)
+  ) {
+    cache.events = cache.events.filter((e) => {
+      if (e.parent !== parent.id) return true;
+      cache.revs.delete(e.id);
+      return false;
+    });
+    cache.evictedRev = ++cache.rev;
+    Object.assign(reader, freshReader(cache));
+    chunk = await readTranscriptFrom(
+      reader.path,
+      0,
+      transcriptTiming.chunkBytes,
+    );
+    if (chunk === null) return false;
+  }
+  reader.ino = chunk.ino;
+  for (const line of chunk.lines) {
+    for (const event of reader.mapper.push(line))
+      addStep(cache, agentId, reader, parent, event);
+  }
+  const advanced = chunk.nextOffset > reader.offset;
+  reader.offset = chunk.nextOffset;
+  return !advanced || reader.offset >= chunk.size;
+}
+
+/**
+ * Put a subagent event in the cache right after its parent's other steps, with the parent's seq.
+ *
+ * @remarks The event object is the one the subagent mapper keeps, so a later result changes it in
+ * place; its id is prefixed only the first time. Past `agentSteps` the oldest step leaves the window,
+ * and a later result for it is ignored.
+ */
+function addStep(
+  cache: Cache,
+  agentId: string,
+  reader: AgentReader,
+  parent: TaskEvent,
+  event: ChatEvent,
+): void {
+  if (reader.dropped.has(event)) return;
+  if (event.parent === undefined) {
+    event.id = `${agentId}:${event.id}`;
+    event.parent = parent.id;
+  }
+  event.seq = parent.seq;
+  const at = event.type === "tool" ? (event.result?.at ?? event.at) : event.at;
+  if (at !== undefined) reader.lastAt = at;
+  if (!cache.revs.has(event.id)) {
+    let i = cache.events.length;
+    while (i > 0 && cache.events[i - 1].seq > event.seq) i--;
+    cache.events.splice(i, 0, event);
+    if (++reader.steps > transcriptLimits.agentSteps) {
+      const oldest = cache.events.findIndex((e) => e.parent === parent.id);
+      const [gone] = cache.events.splice(oldest, 1);
+      cache.revs.delete(gone.id);
+      reader.dropped.add(gone);
+      reader.steps--;
+    }
+  }
+  cache.revs.set(event.id, ++cache.rev);
+}
+
+/**
+ * Set the run state of a subagent on its parent call, and bump the parent's rev when it changed.
+ *
+ * @remarks An error result fails the run; a finished meta file or a result that is not a
+ * background launch ends it. `endedAt` is the time of its last step, else of the result.
+ */
+function settle(
+  cache: Cache,
+  parent: TaskEvent,
+  agentId: string,
+  reader: AgentReader,
+  finished: boolean,
+): void {
+  const current = parent.detail.agent;
+  const { result } = parent;
+  const state = result?.isError
+    ? "failed"
+    : finished || (result !== undefined && current?.state !== "running")
+      ? "done"
+      : "running";
+  const endedAt =
+    state === "running"
+      ? undefined
+      : (reader.lastAt ?? current?.endedAt ?? result?.at);
+  if (
+    current?.id === agentId &&
+    current.state === state &&
+    current.endedAt === endedAt
+  )
+    return;
+  parent.detail.agent = {
+    id: agentId,
+    state,
+    ...(endedAt === undefined ? {} : { endedAt }),
+  };
+  cache.revs.set(parent.id, ++cache.rev);
+}
+
+/**
  * Record a re-read point, dropping every other older mark once the list is full.
  *
  * @remarks Thinning keeps the first mark, so any seq stays reachable while the gap between marks grows.
@@ -163,18 +375,30 @@ function addMark(cache: Cache, mark: Mark): void {
     cache.marks = cache.marks.filter((_, i) => i % 2 === 0);
 }
 
-/** Drop the oldest events of a cache beyond the window cap. */
+/**
+ * Drop the oldest events of a cache beyond the window cap.
+ *
+ * @remarks The cut never splits a call from its subagent steps, so every event at or after `floor`
+ * stays in the cache. It also stops before the newest top level event, so the window keeps that event
+ * and its steps and is never empty.
+ */
 function trim(cache: Cache): void {
-  const over = cache.events.length - transcriptLimits.windowEvents;
+  let over = cache.events.length - transcriptLimits.windowEvents;
   if (over <= 0) return;
-  for (const event of cache.events.splice(0, over)) {
+  let newest = cache.events.length - 1;
+  while (newest >= 0 && cache.events[newest].parent !== undefined) newest--;
+  while (over < newest && cache.events[over].parent !== undefined) over++;
+  over = Math.min(over, newest);
+  if (over <= 0) return;
+  const evicted = cache.events.splice(0, over);
+  for (const event of evicted) {
     cache.evictedRev = Math.max(
       cache.evictedRev,
       cache.revs.get(event.id) ?? 0,
     );
     cache.revs.delete(event.id);
   }
-  cache.floor = cache.events[0]?.seq ?? cache.floor + over;
+  cache.floor = cache.events[0]?.seq ?? evicted[evicted.length - 1].seq + 1;
 }
 
 /**
@@ -256,7 +480,8 @@ function frameFor(
  *
  * @remarks
  * `found` is false, with no events, when the card has no active session or no transcript. A page
- * older than the cached window is re-read from the file.
+ * older than the cached window is re-read from the file, without subagent steps, and the rest comes
+ * from the cache.
  */
 export async function transcriptPage(
   card: Card,
@@ -269,10 +494,14 @@ export async function transcriptPage(
   const start = Math.max(0, end - opts.limit);
   const format = cache.mapper.format();
   const found = cache.path !== null;
-  const events =
-    start >= floor
-      ? cache.events.filter((e) => e.seq >= start && e.seq < end)
-      : await readOlder(cache, start, end);
+  const older =
+    start < floor ? await readOlder(cache, start, Math.min(end, floor)) : [];
+  const events = [
+    ...older,
+    ...cache.events.filter(
+      (e) => e.seq >= Math.max(start, floor) && e.seq < end,
+    ),
+  ];
   return {
     found,
     sessionId,

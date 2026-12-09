@@ -110,11 +110,14 @@ import {
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
 } from "../../shared/types.js";
+import { SESSION_ATTACHMENTS_TOTAL_BYTES } from "../../shared/session-attachments.js";
 
 const DEFAULT_PORT = 4700;
 const ATTACHMENT_BODY_LIMIT = Math.ceil(
   MAX_ATTACHMENTS * MAX_ATTACHMENT_BYTES * 1.4,
 );
+const SESSION_INPUT_BODY_LIMIT =
+  Math.ceil((SESSION_ATTACHMENTS_TOTAL_BYTES * 4) / 3) + 64 * 1024;
 
 /**
  * Absolute path to the built SPA, resolved relative to this module so it is
@@ -443,6 +446,10 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   app.post(
     ["/api/cards", "/api/cards/draft"],
     express.json({ limit: ATTACHMENT_BODY_LIMIT }),
+  );
+  app.post(
+    "/api/sessions/:cardId/input",
+    express.json({ limit: SESSION_INPUT_BODY_LIMIT }),
   );
   app.use(
     "/api",

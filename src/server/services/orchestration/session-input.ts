@@ -1,17 +1,43 @@
 import type { Card, Session } from "../../../shared/types.js";
 import {
+  SESSION_ATTACHMENT_MAX_BYTES,
+  SESSION_ATTACHMENT_NAME_MAX,
+  SESSION_ATTACHMENTS_MAX,
+  SESSION_ATTACHMENTS_TOTAL_BYTES,
+  sniffAttachment,
+  type SessionAttachmentUpload,
+  type SniffedType,
+} from "../../../shared/session-attachments.js";
+import {
   KEYLESS_STATES,
   MODE_CHARACTERS,
 } from "../../../shared/session-input-rules.js";
+import { saveUploads, UploadsRefusedError } from "../infra/session-uploads.js";
 import { ConflictError, ValidationError } from "../domain/errors.js";
+import type {
+  UserContent,
+  UserContentBlock,
+} from "../domain/stream-protocol.js";
 import {
   sendConfirmed,
   typedLine,
   type SendResult,
 } from "./supervisor-send.js";
+import { rootOf } from "./supervisor-record.js";
 import { sendStream, streamStatus } from "./stream-session.js";
 
 export type InputResult = SendResult | "queued";
+
+export type AttachmentRule = "count" | "encoding" | "size" | "total" | "type";
+
+interface Attachment {
+  name: string;
+  bytes: Buffer;
+  type: SniffedType;
+}
+
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+const MIB = 1024 * 1024;
 
 export const sessionTools: {
   send: typeof sendConfirmed;
@@ -98,7 +124,144 @@ function assertTypable(text: string): void {
   }
 }
 
+/** Throw the typed 400 for an attachment that breaks a rule, naming the file and the rule. */
+function refuseAttachment(
+  rule: AttachmentRule,
+  reason: string,
+  file?: string,
+): never {
+  throw new ValidationError("invalid-attachment", {
+    rule,
+    reason,
+    ...(file === undefined ? {} : { file }),
+  });
+}
+
+/**
+ * Decode and type the uploaded attachments, or throw `invalid-attachment` for the first broken rule.
+ *
+ * @remarks The base64 length is checked before decoding, so an oversize file is never decoded. The
+ * type comes from the bytes only; the name is never read for it.
+ */
+export function decodeAttachments(
+  uploads: SessionAttachmentUpload[],
+): Attachment[] {
+  if (uploads.length > SESSION_ATTACHMENTS_MAX) {
+    refuseAttachment(
+      "count",
+      `${String(uploads.length)} files is more than ${String(SESSION_ATTACHMENTS_MAX)}`,
+    );
+  }
+  const out: Attachment[] = [];
+  let total = 0;
+  for (const upload of uploads) {
+    const name = upload.name.slice(0, SESSION_ATTACHMENT_NAME_MAX);
+    const tooLarge = () =>
+      refuseAttachment(
+        "size",
+        `${name} is larger than ${String(SESSION_ATTACHMENT_MAX_BYTES / MIB)} MiB`,
+        name,
+      );
+    if (upload.data.length > Math.ceil(SESSION_ATTACHMENT_MAX_BYTES / 3) * 4)
+      tooLarge();
+    if (!BASE64.test(upload.data))
+      refuseAttachment("encoding", `${name} is not base64`, name);
+    const bytes = Buffer.from(upload.data, "base64");
+    if (bytes.length > SESSION_ATTACHMENT_MAX_BYTES) tooLarge();
+    total += bytes.length;
+    if (total > SESSION_ATTACHMENTS_TOTAL_BYTES) {
+      refuseAttachment(
+        "total",
+        `the files are larger than ${String(SESSION_ATTACHMENTS_TOTAL_BYTES / MIB)} MiB together`,
+        name,
+      );
+    }
+    const type = sniffAttachment(bytes);
+    if (type === null) {
+      refuseAttachment(
+        "type",
+        `${name} is not a PNG, JPEG, GIF, WebP, PDF or UTF-8 text file`,
+        name,
+      );
+    }
+    out.push({ name, bytes, type });
+  }
+  return out;
+}
+
+/** Save attachments into the session's uploads folder, as the typed 409 when it cannot. */
+async function saveAll(
+  card: Card,
+  session: Session,
+  files: Attachment[],
+): Promise<string[]> {
+  if (files.length === 0) return [];
+  try {
+    return await saveUploads(rootOf(card, session), files);
+  } catch (err) {
+    if (err instanceof UploadsRefusedError) {
+      throw new ConflictError("uploads-refused", { reason: err.message });
+    }
+    throw err;
+  }
+}
+
+/** The message text with the saved file paths named after it. */
+function withPaths(text: string, paths: string[], gap: string): string {
+  if (paths.length === 0) return text;
+  const files = `Attached files: ${paths.join(", ")}`;
+  return text === "" ? files : `${text}${gap}${files}`;
+}
+
+/**
+ * The stream message: images as image blocks, other files saved and named in the text.
+ *
+ * @remarks With no image the message stays a plain string, and an empty text block is never sent.
+ */
+async function streamContent(
+  card: Card,
+  session: Session,
+  text: string,
+  files: Attachment[],
+): Promise<UserContent> {
+  const images = files.filter((f) => f.type.kind === "image");
+  const paths = await saveAll(
+    card,
+    session,
+    files.filter((f) => f.type.kind !== "image"),
+  );
+  const body = withPaths(text.trim(), paths, "\n\n");
+  if (images.length === 0) return body;
+  const blocks: UserContentBlock[] = images.map((f) => ({
+    type: "image",
+    source: {
+      type: "base64",
+      media_type: f.type.mime,
+      data: f.bytes.toString("base64"),
+    },
+  }));
+  return body === "" ? blocks : [{ type: "text", text: body }, ...blocks];
+}
+
 const busyCards = new Set<string>();
+
+/**
+ * Run one input step on a card, refusing a second one while it runs.
+ *
+ * @remarks Replies and model changes share it, so their keys never interleave in one pane.
+ */
+export async function withCardBusy<T>(
+  cardId: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  if (busyCards.has(cardId)) throw new ConflictError("session-busy");
+  busyCards.add(cardId);
+  try {
+    return await run();
+  } finally {
+    busyCards.delete(cardId);
+  }
+}
 
 /**
  * Type one reply of the user into the card's running claude, or write it to its stream session.
@@ -111,20 +274,26 @@ const busyCards = new Set<string>();
 export async function userSendInput(
   card: Card,
   text: string,
+  uploads: SessionAttachmentUpload[] = [],
 ): Promise<InputResult> {
-  assertTypable(text);
-  if (busyCards.has(card.id)) throw new ConflictError("session-busy");
-  busyCards.add(card.id);
-  try {
+  const files = decodeAttachments(uploads);
+  if (files.length === 0 || typedLine(text) !== "") assertTypable(text);
+  return withCardBusy(card.id, async () => {
     const session = liveSession(card);
     if (session.runtime === "stream") {
       assertStreamAccepts(card, session);
-      const sent = await sessionTools.sendStream(card.id, session.id, text);
+      const content =
+        files.length === 0
+          ? text
+          : await streamContent(card, session, text, files);
+      const sent = await sessionTools.sendStream(card.id, session.id, content);
       return sent === "sent" ? "confirmed" : "queued";
     }
     assertKeysAllowed(card, session);
-    return await sessionTools.send(card, session, text, "user_input");
-  } finally {
-    busyCards.delete(card.id);
-  }
+    const line =
+      files.length === 0
+        ? text
+        : withPaths(typedLine(text), await saveAll(card, session, files), " ");
+    return await sessionTools.send(card, session, line, "user_input");
+  });
 }

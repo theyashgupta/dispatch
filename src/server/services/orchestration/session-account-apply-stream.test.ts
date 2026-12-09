@@ -39,7 +39,9 @@ streamTools.stop = (id) => {
   return Promise.resolve();
 };
 streamTools.send = (_cardId, id, text) => {
-  calls.push(`send ${id} ${text}`);
+  calls.push(
+    `send ${id} ${typeof text === "string" ? text : JSON.stringify(text)}`,
+  );
   return Promise.resolve("sent");
 };
 
