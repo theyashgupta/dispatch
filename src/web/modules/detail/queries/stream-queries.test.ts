@@ -4,6 +4,7 @@ import { QueryClient } from "@tanstack/react-query";
 import type { StreamStatus } from "../../../../shared/stream-session.js";
 import {
   getStreamStatus,
+  postMoveToChat,
   postStreamAnswer,
   postStreamInterrupt,
   setStreamTerminal,
@@ -130,4 +131,27 @@ test("the terminal fork opens with POST and closes with DELETE", async () => {
     ],
   );
   assert.equal(calls[0]?.init?.body, undefined);
+});
+
+test("move to chat posts whenIdle and reads 204 as moved and 202 as queued", async () => {
+  serve(204);
+  assert.deepEqual(await postMoveToChat("a/b", false), {
+    ok: true,
+    queued: false,
+  });
+  assert.equal(calls[0]?.url, "/api/sessions/a%2Fb/move-to-chat");
+  assert.equal(calls[0]?.init?.method, "POST");
+  assert.equal(calls[0]?.init?.body, JSON.stringify({ whenIdle: false }));
+  serve(202, { queued: true });
+  assert.deepEqual(await postMoveToChat("c1", true), {
+    ok: true,
+    queued: true,
+  });
+  assert.equal(calls[1]?.init?.body, JSON.stringify({ whenIdle: true }));
+  serve(409, { error: "move-turn-running" });
+  assert.deepEqual(await postMoveToChat("c1", false), {
+    ok: false,
+    status: 409,
+    error: "move-turn-running",
+  });
 });

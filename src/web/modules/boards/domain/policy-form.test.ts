@@ -25,6 +25,9 @@ import {
   USAGE_LIMIT_OPTIONS,
   validatePolicyForm,
   type PolicyFormValues,
+  chatMovedText,
+  chatMovePromptTitle,
+  runtimeTurnedStream,
 } from "./policy-form.js";
 
 const saved = policyFormValues(defaultBoardPolicy(DEFAULT_BOARD_KEY));
@@ -447,5 +450,27 @@ test("the session runtime defaults to Terminal and round-trips through the paylo
   assert.equal(
     policyRefusalText("invalid-sessionRuntime", null),
     "the session runtime has to be terminal or chat",
+  );
+});
+
+test("the runtime turns to chat only from terminal to stream", () => {
+  const tmux = { sessionRuntime: "tmux" } as const;
+  const stream = { sessionRuntime: "stream" } as const;
+  assert.equal(runtimeTurnedStream(tmux, stream), true);
+  assert.equal(runtimeTurnedStream(stream, stream), false);
+  assert.equal(runtimeTurnedStream(tmux, tmux), false);
+  assert.equal(runtimeTurnedStream(stream, tmux), false);
+});
+
+test("the chat move prompt title counts the sessions", () => {
+  assert.equal(chatMovePromptTitle(1), "Move 1 idle terminal session to chat");
+  assert.equal(chatMovePromptTitle(3), "Move 3 idle terminal sessions to chat");
+});
+
+test("the chat move toast adds the refused count only when one stayed", () => {
+  assert.equal(chatMovedText(2, 0), "Moved 2 to chat.");
+  assert.equal(
+    chatMovedText(1, 1),
+    "Moved 1 to chat. 1 stayed in the terminal.",
   );
 });
