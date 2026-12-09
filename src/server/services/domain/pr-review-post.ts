@@ -5,33 +5,6 @@ import type {
 import type { DiffHunk } from "../../../shared/transcript-events.js";
 import type { ReviewPayload } from "../../../shared/pr-review-payload.js";
 
-const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
-
-/**
- * The right side line numbers of a unified diff patch that GitHub accepts for an inline comment.
- *
- * @remarks Added and context lines count, removed lines do not. A file without a patch (binary or
- * too large) has no such line, so every finding on it goes to the review body.
- */
-export function rightSideLines(patch: string | undefined): Set<number> {
-  const lines = new Set<number>();
-  let right = 0;
-  let inHunk = false;
-  for (const text of (patch ?? "").split("\n")) {
-    const hunk = HUNK.exec(text);
-    if (hunk) {
-      right = Number(hunk[1]);
-      inHunk = true;
-      continue;
-    }
-    if (inHunk && (text.startsWith("+") || text.startsWith(" "))) {
-      lines.add(right);
-      right += 1;
-    }
-  }
-  return lines;
-}
-
 /** The hunks of a unified diff patch, without the "no newline" marker lines. */
 function patchHunks(patch: string): DiffHunk[] {
   const hunks: DiffHunk[] = [];
@@ -48,6 +21,24 @@ function patchHunks(patch: string): DiffHunk[] {
     }
   }
   return hunks;
+}
+
+/**
+ * The right side line numbers of a unified diff patch that GitHub accepts for an inline comment.
+ *
+ * @remarks Added and context lines count, removed lines do not. A file without a patch (binary or
+ * too large) has no such line, so every finding on it goes to the review body.
+ */
+export function rightSideLines(patch: string | undefined): Set<number> {
+  const lines = new Set<number>();
+  for (const hunk of patchHunks(patch ?? "")) {
+    const at = { old: hunk.oldStart, new: hunk.newStart };
+    for (const text of hunk.lines) {
+      if (!text.startsWith("-")) lines.add(at.new);
+      step(at, text);
+    }
+  }
+  return lines;
 }
 
 /** Advance the old and new line numbers past one diff line. */

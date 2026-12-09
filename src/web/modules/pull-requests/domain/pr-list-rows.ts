@@ -79,13 +79,14 @@ const NEXT_STEPS: readonly { step: NextStep; label: string }[] = [
 /**
  * The next step of a pull request and the one action its row shows.
  *
- * @remarks A run stopped at its spend cap reads as reviewing, since raising the cap continues it. Findings that are all dismissed or fixed read as done.
+ * @remarks A run stopped at its spend cap reads as reviewing, since raising the cap continues it. A run the person stopped with no finding reads as not reviewed. Findings that are all dismissed or fixed read as done.
  */
 export function nextStepOf(session: PrReviewSession | undefined): {
   step: NextStep;
   action: RowAction;
 } {
-  if (lastRun(session)?.status === "capped") {
+  const run = lastRun(session);
+  if (run?.status === "capped") {
     return {
       step: "reviewing",
       action: { kind: "raise-cap", label: "Raise cap" },
@@ -113,6 +114,12 @@ export function nextStepOf(session: PrReviewSession | undefined): {
     case "posted":
       return { step: "done", action: { kind: "open", label: "Open" } };
     case "findings":
+      if (run?.status === "stopped" && run.findings.length === 0) {
+        return {
+          step: "not-reviewed",
+          action: { kind: "run-again", label: "Run again" },
+        };
+      }
       return status.count === 0
         ? { step: "done", action: { kind: "open", label: "Open" } }
         : {

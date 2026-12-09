@@ -155,7 +155,11 @@ export function PrReviewContainer({
       }),
     );
     if (report(result) && result.ok) {
-      setConfirmId(crypto.randomUUID());
+      setConfirmId(
+        Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+          b.toString(16).padStart(2, "0"),
+        ).join(""),
+      );
       setConfirm(result.data);
     }
   }

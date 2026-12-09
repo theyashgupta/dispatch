@@ -135,7 +135,6 @@ export interface DecideFindingsRequest {
   decision: FindingDecision;
 }
 
-/** The code of one finding: a hunk of the pull request diff, outside the diff, or not known. */
 export type FindingCode =
   | {
       kind: "hunk";
@@ -155,7 +154,6 @@ export interface FindingCodes {
 
 export const REVIEW_TEXT_MAX = 4000;
 
-/** A confirm id the post step makes once, so a repeated request of one confirm posts once. */
 export const CONFIRM_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
 
 /**

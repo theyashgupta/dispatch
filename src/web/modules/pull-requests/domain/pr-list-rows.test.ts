@@ -90,6 +90,7 @@ test("rows group by their next step in a fixed order, each with one action", () 
     [5, session({ status: "done", findings: [f] }, { latestHeadSha: "h2" })],
     [6, session({ status: "done", findings: [f, { ...f, id: "f2" }] })],
     [7, session({ status: "done", findings: [f], dismissed: ["f1"] })],
+    [9, session({ status: "stopped" })],
     [
       8,
       session(
@@ -106,7 +107,7 @@ test("rows group by their next step in a fixed order, each with one action", () 
       ),
     ],
   ]);
-  const rows = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => row(n, "ana"));
+  const rows = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => row(n, "ana"));
   const sections = groupByNextStep(rows, (r) => sessions.get(r.number));
   assert.deepEqual(
     sections.map((s) => [
@@ -118,7 +119,7 @@ test("rows group by their next step in a fixed order, each with one action", () 
       ["Reviewing", ["2 Watch", "3 Raise cap"]],
       ["New commits since the review", ["5 Run again"]],
       ["Failed", ["4 Run again"]],
-      ["Not reviewed", ["1 Start review"]],
+      ["Not reviewed", ["1 Start review", "9 Run again"]],
       ["Done", ["7 Open", "8 Open"]],
     ],
   );

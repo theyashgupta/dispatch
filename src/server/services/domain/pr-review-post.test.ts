@@ -102,6 +102,17 @@ test("the hunk of a finding holds its line with the numbers of the cut", () => {
   assert.equal(findingHunk(PATCH, 10), null);
 });
 
+test("a line has a hunk exactly when it can post inline", () => {
+  const inline = rightSideLines(PATCH);
+  for (let line = 1; line <= 30; line += 1) {
+    assert.equal(
+      findingHunk(PATCH, line) !== null,
+      inline.has(line),
+      `${line}`,
+    );
+  }
+});
+
 test("a finding on a line, a file or a patch outside the diff has no hunk", () => {
   const files = [
     { filename: "src/a.ts", patch: PATCH },
