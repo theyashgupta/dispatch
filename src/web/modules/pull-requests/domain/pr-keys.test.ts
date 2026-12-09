@@ -6,7 +6,7 @@ import {
   resolveShortcut,
   type ShortcutEvent,
 } from "../../../../shared/shortcuts.js";
-import { PR_SHORTCUTS, nextCursorKey } from "./pr-keys.js";
+import { PR_SHORTCUTS, PR_START_SHORTCUTS, nextCursorKey } from "./pr-keys.js";
 
 const OPEN = { modalOpen: false, menuOpen: false, inScope: true };
 
@@ -105,4 +105,21 @@ test("nextCursorKey lands on the first key for k when nothing lies before a hidd
 
 test("nextCursorKey falls back to the first key for a cursor missing from the list", () => {
   assert.equal(nextCursorKey(KEYS, all, "zz", 1), "a");
+});
+
+test("the start screen binds r to Start review and nothing else", () => {
+  const bindings = bindShortcuts(PR_START_SHORTCUTS, { r: () => {} });
+  assert.equal(
+    resolveShortcut(press("r"), bindings, OPEN)?.label,
+    "Start review",
+  );
+  assert.equal(resolveShortcut(press("j"), bindings, OPEN), null);
+  assert.equal(
+    resolveShortcut(
+      press("r", { target: { tagName: "INPUT" } }),
+      bindings,
+      OPEN,
+    ),
+    null,
+  );
 });

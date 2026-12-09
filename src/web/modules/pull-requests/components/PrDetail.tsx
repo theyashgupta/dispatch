@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { ExternalLink } from "lucide-react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
 import { DetailHeader, DetailScroll } from "@/components/DetailPaneBody";
 import { LoadingButton } from "@/components/LoadingButton";
+import { Button } from "@/components/ui/button";
 import { SidePanel } from "@/components/ui/side-panel";
 import { PrDetailLoadError } from "./PrDetailLoadError";
 import { PrDetailLoading } from "./PrDetailLoading";
@@ -12,6 +13,7 @@ interface PrDetailProps {
   loading: boolean;
   loadError: string | null;
   retrying: boolean;
+  strip?: ReactNode;
   terminal?: {
     open: boolean;
     narrow: boolean;
@@ -30,13 +32,49 @@ export function PrDetail({
   loading,
   loadError,
   retrying,
+  strip,
   terminal,
   children,
   onBack,
   onOpenOnGithub,
   onRetry,
 }: PrDetailProps) {
-  const detail = (
+  const openOnGithub = (
+    <LoadingButton variant="secondary" size="sm" onClick={onOpenOnGithub}>
+      <ExternalLink aria-hidden="true" />
+      Open on GitHub
+    </LoadingButton>
+  );
+  const detail = strip ? (
+    <div
+      className="flex h-full min-h-0 min-w-0 flex-col"
+      data-testid="pr-detail"
+    >
+      <div className="flex flex-none flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-(--surface-column) px-4 py-2.5 md:px-6">
+        {onBack && (
+          <Button variant="ghost" size="sm" onClick={onBack}>
+            <ArrowLeft aria-hidden="true" />
+            Pull requests
+          </Button>
+        )}
+        {strip}
+        <span className="flex-1" />
+        {openOnGithub}
+      </div>
+      <DetailScroll>
+        {loadError ? (
+          <PrDetailLoadError
+            message={loadError}
+            retrying={retrying}
+            onRetry={onRetry}
+            onOpenOnGithub={onOpenOnGithub}
+          />
+        ) : (
+          children
+        )}
+      </DetailScroll>
+    </div>
+  ) : (
     <DetailScroll testId="pr-detail">
       <div className="flex items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -46,10 +84,7 @@ export function PrDetail({
             </span>
           </DetailHeader>
         </div>
-        <LoadingButton variant="secondary" size="sm" onClick={onOpenOnGithub}>
-          <ExternalLink aria-hidden="true" />
-          Open on GitHub
-        </LoadingButton>
+        {openOnGithub}
       </div>
       {loading && <PrDetailLoading />}
       {loadError && (

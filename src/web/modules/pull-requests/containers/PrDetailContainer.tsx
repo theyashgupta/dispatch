@@ -4,11 +4,19 @@ import {
   prReviewSessionId,
   prReviewTmuxName,
 } from "../../../../shared/pr-review.js";
+import { formatAge, nowMs } from "../../../../shared/format-age.js";
+import { bindShortcuts } from "../../../../shared/shortcuts.js";
 import { isWebUrl } from "../../../../shared/web-url.js";
+import { useShortcuts } from "@/components/ui/hooks/use-shortcuts";
 import { useSingleFlight } from "@/queries/single-flight";
 import { PrDetail } from "@/modules/pull-requests/components/PrDetail";
 import { PrReviewStart } from "@/modules/pull-requests/components/PrReviewStart";
-import { prHeaderLine } from "@/modules/pull-requests/domain/pr-detail-state";
+import { PrStepIcon } from "@/modules/pull-requests/components/PrRow";
+import {
+  briefingContext,
+  prHeaderLine,
+} from "@/modules/pull-requests/domain/pr-detail-state";
+import { PR_START_SHORTCUTS } from "@/modules/pull-requests/domain/pr-keys";
 import {
   prFailureText,
   reviewFailureText,
@@ -34,6 +42,7 @@ import { PrReviewContainer } from "./PrReviewContainer";
 interface PrDetailContainerProps {
   row: PrRow;
   login: string | null;
+  scopeId: string;
   onBack?: () => void;
   onNotice: (text: string) => void;
 }
@@ -41,6 +50,7 @@ interface PrDetailContainerProps {
 export function PrDetailContainer({
   row,
   login,
+  scopeId,
   onBack,
   onNotice,
 }: PrDetailContainerProps) {
@@ -79,19 +89,6 @@ export function PrDetailContainer({
     },
   };
 
-  const run = lastRun(session);
-  if (session && run && reviewScreen(session) !== "main") {
-    return (
-      <PrReviewContainer
-        key={run.id}
-        session={session}
-        run={run}
-        header={header}
-        onNotice={onNotice}
-      />
-    );
-  }
-
   const playbooks = picker.data?.valid ?? (picker.isError ? [] : null);
   const lastUsed = picker.data?.lastUsed;
   const playbook =
@@ -100,6 +97,17 @@ export function PrDetailContainer({
     playbooks?.[0]?.name ??
     "";
   const capUsd = parseCapUsd(capText);
+
+  const run = lastRun(session);
+  const reviewing =
+    session !== undefined &&
+    run !== undefined &&
+    reviewScreen(session) !== "main";
+  useShortcuts(bindShortcuts(PR_START_SHORTCUTS, { r: handleStart }), {
+    menuOpen: false,
+    scopeId,
+    enabled: !reviewing,
+  });
 
   function handleStart() {
     if (capUsd === null || playbook === "") return;
@@ -122,9 +130,36 @@ export function PrDetailContainer({
     );
   }
 
+  if (reviewing && session && run) {
+    return (
+      <PrReviewContainer
+        key={run.id}
+        session={session}
+        run={run}
+        header={header}
+        onNotice={onNotice}
+      />
+    );
+  }
+
   return (
-    <PrDetail {...header}>
+    <PrDetail
+      {...header}
+      strip={
+        <span className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+            <PrStepIcon step="not-reviewed" />
+            Not reviewed
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {briefingContext(row, mine, formatAge(row.createdAt, nowMs()))}
+          </span>
+        </span>
+      }
+    >
       <PrReviewStart
+        title={header.title}
+        headerLine={header.headerLine}
         detail={detail}
         mine={mine}
         playbooks={playbooks}

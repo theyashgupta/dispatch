@@ -1,5 +1,5 @@
 export interface PrEmptyState {
-  kind: "filtered" | "no-remote" | "no-rows";
+  kind: "filtered" | "error" | "no-remote" | "no-rows";
   title: string;
   description: string;
 }
@@ -9,11 +9,12 @@ export interface PrEmptyState {
  *
  * @remarks
  * The no-remote case shows only once the repository list is known and empty, so a list that is
- * still loading or failed reads as no rows. Rows that exist but fail the filters get the filtered case.
+ * still loading reads as no rows. A failed GitHub read with no row gets the error case and its message.
  */
 export function prEmptyState(input: {
   repos: readonly string[] | null;
   hasRows: boolean;
+  loadError?: string | null;
 }): PrEmptyState {
   if (input.hasRows) {
     return {
@@ -21,6 +22,13 @@ export function prEmptyState(input: {
       title: "No pull requests match",
       description:
         "Try other filters, or clear them to see every pull request.",
+    };
+  }
+  if (input.loadError) {
+    return {
+      kind: "error",
+      title: "Couldn't load pull requests",
+      description: input.loadError,
     };
   }
   if (input.repos?.length === 0) {

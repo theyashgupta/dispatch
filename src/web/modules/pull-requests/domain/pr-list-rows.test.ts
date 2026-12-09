@@ -5,44 +5,17 @@ import type {
   ReviewRun,
 } from "../../../../shared/pr-review.js";
 import type { PrRow } from "../../../../shared/pr-rows.js";
-import { groupByNextStep, groupPrRows, initialsOf } from "./pr-list-rows.js";
+import {
+  groupByNextStep,
+  initialsOf,
+  openSeverityCounts,
+  rowStateText,
+  searchPrRows,
+} from "./pr-list-rows.js";
 
 function row(number: number, author: string): PrRow {
   return { key: `k${number}`, number, author } as PrRow;
 }
-
-test("rows split into From colleagues and Yours by the connected login, order kept", () => {
-  const groups = groupPrRows(
-    [row(1, "ana"), row(2, "Octo"), row(3, "filipe"), row(4, "octo")],
-    "octo",
-  );
-  assert.deepEqual(
-    groups.map((g) => [g.label, g.rows.map((r) => r.number)]),
-    [
-      ["From colleagues", [1, 3]],
-      ["Yours", [2, 4]],
-    ],
-  );
-});
-
-test("an unknown login puts every row under From colleagues", () => {
-  const groups = groupPrRows([row(1, "ana"), row(2, "")], null);
-  assert.deepEqual(
-    groups.map((g) => g.key),
-    ["colleagues"],
-  );
-});
-
-test("an empty author is never yours", () => {
-  assert.deepEqual(
-    groupPrRows([row(1, "")], "").map((g) => g.key),
-    ["colleagues"],
-  );
-});
-
-test("no rows give no group", () => {
-  assert.deepEqual(groupPrRows([], "octo"), []);
-});
 
 test("initials are the first two characters uppercased, or a question mark", () => {
   assert.equal(initialsOf("mchen"), "MC");
@@ -136,5 +109,74 @@ test("thirty rows keep their order inside a section and an empty list has no sec
   assert.deepEqual(
     groupByNextStep([], () => undefined),
     [],
+  );
+});
+
+function titled(number: number, title: string): PrRow {
+  return { key: `k${number}`, number, title } as PrRow;
+}
+
+test("search matches the title without case, or the number with or without #", () => {
+  const rows = [titled(14, "Add pagination"), titled(5, "Fix dark mode 14")];
+  const numbers = (q: string) => searchPrRows(rows, q).map((r) => r.number);
+  assert.deepEqual(numbers("PAGINATION"), [14]);
+  assert.deepEqual(numbers("#14"), [14]);
+  assert.deepEqual(numbers("14"), [14, 5]);
+  assert.deepEqual(numbers("#5"), [5]);
+  assert.deepEqual(numbers("  "), [14, 5]);
+  assert.deepEqual(numbers("nothing"), []);
+});
+
+test("severity counts leave out fixed and dismissed findings, in severity order", () => {
+  const f = (id: string, severity: string, state?: string) =>
+    ({ id, severity, state }) as never;
+  const counts = openSeverityCounts(
+    session({
+      findings: [
+        f("a", "nit"),
+        f("b", "blocker"),
+        f("c", "blocker", "fixed"),
+        f("d", "should-fix"),
+        f("e", "should-fix"),
+      ],
+      dismissed: ["d"],
+    }),
+  );
+  assert.deepEqual(counts, [
+    { severity: "blocker", count: 1 },
+    { severity: "should-fix", count: 1 },
+    { severity: "nit", count: 1 },
+  ]);
+  assert.deepEqual(openSeverityCounts(undefined), []);
+});
+
+test("the row state matches the section of the row", () => {
+  const f = { id: "f1", severity: "nit" } as never;
+  assert.equal(rowStateText(undefined), "Not reviewed");
+  assert.equal(rowStateText(session({ status: "stopped" })), "Stopped");
+  assert.equal(rowStateText(session({ status: "running" })), "Reviewing");
+  assert.equal(
+    rowStateText(session({ status: "capped" })),
+    "Stopped at the cap",
+  );
+  assert.equal(rowStateText(session({ status: "failed" })), "Failed");
+  assert.equal(
+    rowStateText(session({ findings: [f] }, { latestHeadSha: "h2" })),
+    "New commits",
+  );
+  assert.equal(rowStateText(session({ findings: [f] })), "1 finding");
+  assert.equal(rowStateText(session({ findings: [] })), "No findings");
+  assert.equal(
+    rowStateText(
+      session(
+        { findings: [f] },
+        {
+          posts: [
+            { runId: "r1", inlineFindingIds: ["f1"], bodyFindingIds: [] },
+          ] as never,
+        },
+      ),
+    ),
+    "Posted 1",
   );
 });

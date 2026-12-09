@@ -1,27 +1,118 @@
+import {
+  CircleCheck,
+  CircleDashed,
+  CircleX,
+  GitCommitHorizontal,
+  LoaderCircle,
+  type LucideIcon,
+  RotateCcw,
+  TriangleAlert,
+} from "lucide-react";
+import type { FindingSeverity } from "../../../../shared/pr-review.js";
 import type { PrRow as PrRowData } from "../../../../shared/pr-rows.js";
-import type { PrReviewStatus } from "../../../../shared/pr-review.js";
 import { formatAge, nowMs } from "../../../../shared/format-age.js";
+import { withoutBubbling } from "@/components/without-bubbling";
 import { ListItemRow } from "@/components/ListItemRow";
+import { LoadingButton } from "@/components/LoadingButton";
 import { Badge } from "@/components/ui/badge";
-import { reviewStatusChip } from "@/modules/pull-requests/domain/pr-review";
+import { cn } from "@/lib/utils";
+import type {
+  NextStep,
+  RowAction,
+} from "@/modules/pull-requests/domain/pr-list-rows";
 import { PrAuthorAvatar } from "./PrAuthorAvatar";
+import { PrSeverity } from "./PrSeverity";
+
+const STEP_ICON: Record<NextStep, { icon: LucideIcon; className: string }> = {
+  decide: { icon: TriangleAlert, className: "text-(--status-stale)" },
+  reviewing: { icon: LoaderCircle, className: "text-(--accent-text)" },
+  "new-commits": {
+    icon: GitCommitHorizontal,
+    className: "text-(--status-stale)",
+  },
+  failed: { icon: CircleX, className: "text-destructive-text" },
+  "not-reviewed": { icon: CircleDashed, className: "text-muted-foreground" },
+  done: { icon: CircleCheck, className: "text-(--status-ok)" },
+};
+
+const ACTION_VARIANT: Record<
+  RowAction["kind"],
+  "primary" | "secondary" | "ghost"
+> = {
+  decide: "primary",
+  watch: "secondary",
+  "raise-cap": "secondary",
+  "run-again": "secondary",
+  start: "secondary",
+  open: "ghost",
+};
+
+export function PrStepIcon({
+  step,
+  className,
+}: {
+  step: NextStep;
+  className?: string;
+}) {
+  const { icon: Icon, className: tone } = STEP_ICON[step];
+  return (
+    <Icon
+      aria-hidden="true"
+      className={cn("size-4 shrink-0", tone, className)}
+    />
+  );
+}
 
 interface PrRowProps {
   row: PrRowData;
-  status: PrReviewStatus;
+  step: NextStep;
+  action: RowAction;
+  stateText: string;
+  severities: { severity: FindingSeverity; count: number }[];
+  layout: "table" | "pane";
   selected: boolean;
+  busy: boolean;
   onSelect: () => void;
+  onAction: () => void;
 }
 
-export function PrRow({ row, status, selected, onSelect }: PrRowProps) {
-  const detail = [
-    `${row.repo} #${row.number}`,
-    row.author,
-    formatAge(row.createdAt, nowMs()),
-  ]
-    .filter((part) => part !== "")
-    .join(" · ");
-  const chip = reviewStatusChip(status);
+export function PrRow({
+  row,
+  step,
+  action,
+  stateText,
+  severities,
+  layout,
+  selected,
+  busy,
+  onSelect,
+  onAction,
+}: PrRowProps) {
+  const table = layout === "table";
+  const state =
+    step === "decide" && severities.length > 0 ? (
+      <span className="inline-flex items-center gap-3 text-sm tabular-nums">
+        {severities.map(({ severity, count }) => (
+          <span key={severity} className="inline-flex items-center gap-1">
+            <PrSeverity severity={severity} iconOnly />
+            {count}
+          </span>
+        ))}
+      </span>
+    ) : (
+      <span className="inline-flex min-w-0 items-center gap-1.5 text-sm">
+        <PrStepIcon step={step} />
+        <span
+          className={cn(
+            "truncate",
+            STEP_ICON[step].className,
+            !table && step !== "new-commits" && "sr-only",
+          )}
+        >
+          {stateText}
+        </span>
+      </span>
+    );
 
   return (
     <ListItemRow
@@ -32,9 +123,50 @@ export function PrRow({ row, status, selected, onSelect }: PrRowProps) {
       leading={
         <PrAuthorAvatar author={row.author} authorAvatar={row.authorAvatar} />
       }
-      title={row.title}
-      detail={detail}
-      meta={<Badge tone={chip.tone}>{chip.label}</Badge>}
+      title={
+        <>
+          {row.title}
+          {table && row.reviewRequestedFromMe ? (
+            <Badge tone="accent" className="ml-2 align-middle font-normal">
+              Requested
+            </Badge>
+          ) : null}
+          {table && row.state === "Draft" ? (
+            <Badge tone="neutral" className="ml-2 align-middle font-normal">
+              Draft
+            </Badge>
+          ) : null}
+        </>
+      }
+      detail={[`${row.repo} #${row.number}`, table ? row.author : ""]
+        .filter((part) => part !== "")
+        .join(" · ")}
+      metaClassName={table ? "gap-4" : undefined}
+      meta={
+        table ? (
+          <>
+            <span className="flex w-44 min-w-0">{state}</span>
+            <span className="w-16 text-right text-sm text-muted-foreground">
+              {formatAge(row.createdAt, nowMs()).replace(/ ago$/, "")}
+            </span>
+            <span className="flex w-32 justify-end">
+              <LoadingButton
+                variant={ACTION_VARIANT[action.kind]}
+                size="sm"
+                loading={busy}
+                onClick={withoutBubbling(onAction)}
+              >
+                {action.kind === "run-again" && !busy ? (
+                  <RotateCcw aria-hidden="true" />
+                ) : null}
+                {action.label}
+              </LoadingButton>
+            </span>
+          </>
+        ) : (
+          state
+        )
+      }
     />
   );
 }

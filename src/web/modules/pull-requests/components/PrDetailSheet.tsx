@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 
 interface PrDetailSheetProps {
+  id: string;
   open: boolean;
   title: string;
   onClose: () => void;
@@ -9,6 +10,7 @@ interface PrDetailSheetProps {
 }
 
 export function PrDetailSheet({
+  id,
   open,
   title,
   onClose,
@@ -28,7 +30,9 @@ export function PrDetailSheet({
         className="w-full max-w-none gap-0 p-0 sm:max-w-none"
       >
         <SheetTitle className="sr-only">{title}</SheetTitle>
-        <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+        <div id={id} className="flex min-h-0 flex-1 flex-col">
+          {children}
+        </div>
       </SheetContent>
     </Sheet>
   );

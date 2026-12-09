@@ -403,8 +403,8 @@ const screens: {
     url: `${seeded}/#/pull-requests`,
     ready: async (page) => {
       await expect(page.locator('[id^="pr-row-"]')).toHaveCount(4);
-      if ((page.viewportSize()?.width ?? 0) >= 768)
-        await expect(page.getByText("Select a pull request")).toBeVisible();
+      if ((page.viewportSize()?.width ?? 0) >= 1024)
+        await expect(page.getByText("Grouped by your next step")).toBeVisible();
     },
   },
   {

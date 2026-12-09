@@ -42,3 +42,20 @@ export function checksSummary(checks: PrDetail["checks"]): {
     tone: fail > 0 ? "danger" : pending > 0 ? "warning" : "success",
   };
 }
+
+/**
+ * The line beside the review state on the strip, for example "Review requested from you, opened by mona 3h ago".
+ *
+ * @remarks The row does not know who asked for the review, so the line names the author, not the requester.
+ */
+export function briefingContext(
+  row: PrRow,
+  mine: boolean,
+  age: string,
+): string {
+  const by = mine || row.author === "" ? "" : ` by ${row.author}`;
+  const opened = `opened${by}${age === "" ? "" : ` ${age}`}`;
+  if (mine) return `Your pull request, ${opened}`;
+  if (row.reviewRequestedFromMe) return `Review requested from you, ${opened}`;
+  return `O${opened.slice(1)}`;
+}

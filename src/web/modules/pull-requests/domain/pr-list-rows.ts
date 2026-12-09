@@ -1,36 +1,12 @@
-import type { PrReviewSession } from "../../../../shared/pr-review.js";
+import {
+  FINDING_SEVERITIES,
+  type FindingSeverity,
+  type PrReviewSession,
+} from "../../../../shared/pr-review.js";
 import type { PrRow } from "../../../../shared/pr-rows.js";
-import { isMine, lastRun, prReviewStatus } from "./pr-review.js";
+import { lastRun, prReviewStatus } from "./pr-review.js";
 
-export interface PrGroup {
-  key: string;
-  label: string;
-  rows: PrRow[];
-}
-
-/**
- * Split the rows into "From colleagues" and "Yours", keeping the row order inside each group.
- *
- * @remarks A row is yours when its author is the connected GitHub login. A group with no row is left out.
- */
-export function groupPrRows(
-  rows: readonly PrRow[],
-  login: string | null,
-): PrGroup[] {
-  return [
-    {
-      key: "colleagues",
-      label: "From colleagues",
-      rows: rows.filter((row) => !isMine(row.author, login)),
-    },
-    {
-      key: "yours",
-      label: "Yours",
-      rows: rows.filter((row) => isMine(row.author, login)),
-    },
-  ].filter((group) => group.rows.length > 0);
-}
-
+/** The first two letters of an author, uppercased, for an avatar fallback; "?" when there is no author. */
 export function initialsOf(author: string): string {
   return author === "" ? "?" : author.slice(0, 2).toUpperCase();
 }
@@ -142,4 +118,64 @@ export function groupByNextStep(
       .filter((p) => p.step === step)
       .map(({ row, action }) => ({ row, action })),
   })).filter((section) => section.rows.length > 0);
+}
+
+/**
+ * Keep the rows whose title holds the query, or whose number it names.
+ *
+ * @remarks The match ignores case and a leading "#", so "#14" and "14" both find pull request 14. An empty query keeps every row.
+ */
+export function searchPrRows(rows: readonly PrRow[], query: string): PrRow[] {
+  const q = query.trim().toLowerCase();
+  if (q === "") return [...rows];
+  const number = /^#?(\d+)$/.exec(q)?.[1];
+  return rows.filter(
+    (row) =>
+      row.title.toLowerCase().includes(q) ||
+      (number !== undefined && String(row.number) === number),
+  );
+}
+
+/** Count the open findings of the last run by severity, leaving out fixed and dismissed ones. */
+export function openSeverityCounts(
+  session: PrReviewSession | undefined,
+): { severity: FindingSeverity; count: number }[] {
+  const run = lastRun(session);
+  const dismissed = new Set(run?.dismissed);
+  const open = (run?.findings ?? []).filter(
+    (f) => f.state !== "fixed" && !dismissed.has(f.id),
+  );
+  return FINDING_SEVERITIES.map((severity) => ({
+    severity,
+    count: open.filter((f) => f.severity === severity).length,
+  })).filter((c) => c.count > 0);
+}
+
+/**
+ * The review state a row shows, worded to match the section the row sits in.
+ *
+ * @remarks It follows `nextStepOf`, so a capped run reads as stopped at the cap under Reviewing and a stopped run with no finding reads as stopped under Not reviewed.
+ */
+export function rowStateText(session: PrReviewSession | undefined): string {
+  const { step } = nextStepOf(session);
+  const run = lastRun(session);
+  const status = prReviewStatus(session);
+  switch (step) {
+    case "decide":
+      return status.kind === "findings"
+        ? `${status.count} ${status.count === 1 ? "finding" : "findings"}`
+        : "Findings";
+    case "reviewing":
+      return run?.status === "capped" ? "Stopped at the cap" : "Reviewing";
+    case "new-commits":
+      return "New commits";
+    case "failed":
+      return "Failed";
+    case "not-reviewed":
+      return run ? "Stopped" : "Not reviewed";
+    case "done":
+      return status.kind === "posted"
+        ? `Posted ${status.count}`
+        : "No findings";
+  }
 }
