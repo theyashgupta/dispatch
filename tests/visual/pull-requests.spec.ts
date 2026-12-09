@@ -446,6 +446,7 @@ for (const theme of ["dark", "light"] as const) {
               mask: [
                 page.locator("iframe"),
                 page.getByRole("button", { name: /^Claude account/ }),
+                page.locator('[role="status"][aria-live="polite"]'),
               ],
             },
           );

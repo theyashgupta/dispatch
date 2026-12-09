@@ -6,20 +6,20 @@
 
 :root {
   /* Color — 60/30/10 dark theme, one accent + one semantic (destructive). */
-  --bg: #0b0c0e; /* Dominant (60%): app background, error screens */
-  --surface-column: #131417; /* Secondary (30%): column surface, slide-over */
-  --surface-card: #1a1b1f; /* Secondary (30%): elevated card surface */
-  --surface-card-hover: #202126; /* Card hover lift (no accent) */
-  --border: #26272b; /* Borders / dividers */
-  --accent: #5e6ad2; /* interactive/selected-state signal only: active view toggle, active inbox badge, drag-target highlight, needs-attention card border, resize-handle hover, active search result row; the full job list is docs/standards/design-contract.md ## Color roles, Accent row */
-  --destructive: #e5484d; /* Sync-failure / disconnected / config error: fills, stripes, borders, icon glyphs, status dots (non-text only) */
-  --destructive-text: #ea6d71; /* Destructive TEXT role only, split from --destructive (LUI-07): white 20% lighten, measured 4.5:1+ on all elevation/pressed tiers and the real Lost-chip tint */
-  --destructive-button-fill: #c03136; /* Danger Button fill only, split from --destructive (115 review WR-01): same 358deg hue darkened so the white label clears the 4.5:1 text floor at rest (5.62:1) and on the 12% black hover darken (6.83:1); guarded by contrast-113's derived pair set */
-  --text: #e8e9ea; /* Primary text: titles, headings, description body */
-  --text-muted: #8a8f98; /* Muted: identifiers, headers, counts, timestamps */
+  --bg: #000000; /* Dominant (60%): app background, error screens */
+  --surface-column: #111111; /* Secondary (30%): column surface, slide-over */
+  --surface-card: #1a1a1a; /* Secondary (30%): elevated card surface */
+  --surface-card-hover: #1f1f1f; /* Card hover lift (no accent) */
+  --border: #262626; /* Borders / dividers */
+  --accent: #346bf1; /* interactive/selected-state signal only: active view toggle, active inbox badge, drag-target highlight, needs-attention card border, resize-handle hover, active search result row; the full job list is docs/standards/design-contract.md ## Color roles, Accent row */
+  --destructive: #fb414a; /* Sync-failure / disconnected / config error: fills, stripes, borders, icon glyphs, status dots (non-text only) */
+  --destructive-text: #ff6467; /* Destructive TEXT role only, split from --destructive (LUI-07): the T3 Code error foreground, 4.5:1 or more on every tier and on the Lost-chip tint */
+  --destructive-button-fill: #c10007; /* Danger Button fill only, split from --destructive (115 review WR-01): red-700, so the white label clears the 4.5:1 text floor at rest and on the hover darken; guarded by contrast-113's derived pair set */
+  --text: #f5f5f5; /* Primary text: titles, headings, description body */
+  --text-muted: #a1a1a1; /* Muted: identifiers, headers, counts, timestamps */
   color-scheme: dark;
-  --surface-inset: #0e0f12; /* Recessed tier for inputs and pills, below the column tier */
-  --border-strong: #3a3c43; /* Stronger hairline for a control edge */
+  --surface-inset: #0a0a0a; /* Recessed tier for inputs and pills, below the column tier */
+  --border-strong: #333333; /* Stronger hairline for a control edge */
   --accent-soft: color-mix(
     in srgb,
     var(--accent) 16%,
@@ -58,11 +58,14 @@
   --inter-card-gap: 6px;
 
   /* Typography — 5 chrome sizes + 1 markdown heading cap, 3 weights. */
-  --font-body: 13px; /* card title, description body */
-  --font-label: 12px; /* identifier, column header, count, sidebar, badges */
-  --font-micro: 11px; /* card timestamps, column count chips, mono one-step-down */
-  --font-heading: 17px; /* panel title, modal heading */
-  --font-md-h1: 14px; /* description-heading cap — held at 14px; the panel title moved to 17px so the old "one step below 15px" relationship no longer holds, but no replacement value was rendered and checked, so this is deliberately not retuned */
+  --font-body: 14px; /* card title, description body; T3 Code text-sm, its message and tool row size */
+  --font-label: 14px; /* identifier, column header, count, sidebar, badges; T3 Code text-sm */
+  --font-micro: 12px; /* card timestamps, column count chips, mono one-step-down; T3 Code text-xs */
+  --font-heading: 18px; /* panel title, modal heading; T3 Code text-lg */
+  --font-md-h1: 20px; /* markdown h1, T3 Code chat-markdown h1 1.25rem */
+  --font-md-h2: 18px; /* markdown h2, T3 Code 1.125rem */
+  --font-md-h3: 16px; /* markdown h3, T3 Code 1rem */
+  --font-code: 13px; /* code blocks and tool output, T3 Code default code size */
   --font-display: 22px; /* wordmark, startup-error title */
   --font-page-title: 26px;
   --font-rail-headline: 18px;
@@ -72,8 +75,10 @@
   --weight-medium: 500; /* column headers, panel section labels, sidebar sync status text */
   --weight-semibold: 600;
 
-  --line-body: 1.45;
-  --line-label: 1.4;
+  --line-body: 1.4286; /* T3 Code text-sm, 20px on 14px */
+  --line-label: 1.4286; /* T3 Code text-sm, 20px on 14px */
+  --line-micro: 1.3333; /* T3 Code text-xs, 16px on 12px */
+  --line-relaxed: 1.625; /* T3 Code leading-relaxed, chat markdown and tool rows */
   --line-heading: 1.3;
   --line-display: 1.2;
 
@@ -102,30 +107,30 @@
   --shadow-column-edge: inset 0 1px 0 var(--edge-highlight);
 
   /* Priority signal palette (card stripe) */
-  --prio-urgent: #e5484d;
-  --prio-high: #ef8e3b;
-  --prio-medium: #d9b23c;
-  --prio-low: #6b7280;
+  --prio-urgent: #fb2c36;
+  --prio-high: #ff6900;
+  --prio-medium: #f0b100;
+  --prio-low: #71717b;
 
   /* Column-identity signal palette (header underline + count chip) */
-  --col-todo: #8a8f98;
-  --col-in-progress: #5e6ad2;
-  --col-needs-input: #ef8e3b;
-  --col-agent-done: #3fb950;
-  --col-in-review: #a371f7;
-  --col-parked: #b08968;
-  --col-done: #6b7280;
+  --col-todo: #a1a1a1;
+  --col-in-progress: #346bf1;
+  --col-needs-input: #fe9a00;
+  --col-agent-done: #00bc7d;
+  --col-in-review: #a684ff;
+  --col-parked: #a6a09b;
+  --col-done: #71717b;
 
   /* Status signal palette (sidebar sync status dot) */
-  --status-ok: #3fb950;
-  --status-stale: #ef8e3b;
-  --status-down: #e5484d;
+  --status-ok: #00d492;
+  --status-stale: #ffb900;
+  --status-down: #fb2c36;
   /* Session status palette */
-  --status-running: #5e6ad2;
-  --status-idle: #8a8f98;
-  --status-waiting: #ef8e3b;
-  --status-stopped: #3fb950;
-  --status-errored: #e5484d;
+  --status-running: #346bf1;
+  --status-idle: #a1a1a1;
+  --status-waiting: #fe9a00;
+  --status-stopped: #00bc7d;
+  --status-errored: #fb2c36;
   --ok-soft: color-mix(in srgb, var(--status-ok) 16%, transparent);
   --warn-soft: color-mix(in srgb, var(--status-stale) 16%, transparent);
   --danger-soft: color-mix(in srgb, var(--status-down) 16%, transparent);
@@ -133,23 +138,39 @@
   /* Source signal palette (SourceBadge text and tint), consumed only through
      SOURCE_ACCENT in src/web/components/badges/source-accent.ts (NEW-24); see
      docs/standards/design-contract.md ## Source colors for the contrast record. */
-  --src-github: #79c0ff;
-  --src-linear: #8b93ff;
-  --src-meeting: #c792ea;
-  --src-calendar: #efb14a;
-  --src-agent: #4fd1c5;
+  --src-github: #69b1ff;
+  --src-linear: #9d6afb;
+  --src-meeting: #d568ea;
+  --src-calendar: #ffa359;
+  --src-agent: #64d1db;
 
   /* Editor brand mark (the VS Code button in the detail panel header), the
      same value in both themes. */
   --editor-vscode: #007acc;
 
+  /* File, tool and source icon hues, from the @pierre/trees icon palette (Apache-2.0, see
+     THIRD_PARTY_NOTICES.md); file-icon.ts maps a file type to one hue. */
+  --icon-blue: #69b1ff;
+  --icon-cyan: #68cdf2;
+  --icon-gray: #adadb1;
+  --icon-green: #5ecc71;
+  --icon-indigo: #9d6afb;
+  --icon-mauve: #79697b;
+  --icon-orange: #ffa359;
+  --icon-pink: #ff678d;
+  --icon-purple: #d568ea;
+  --icon-red: #ff6762;
+  --icon-teal: #64d1db;
+  --icon-vermilion: #d5512f;
+  --icon-yellow: #ffd452;
+
   /* Syntax highlight palette for the markdown viewer (rehype-highlight hljs-* classes), built from the signal-palette hues. */
-  --hl-keyword: #a371f7;
-  --hl-string: #3fb950;
-  --hl-number: #d9b23c;
-  --hl-comment: #8a8f98;
-  --hl-title: #6ea8fe;
-  --hl-attr: #ef8e3b;
+  --hl-keyword: #d568ea;
+  --hl-string: #5ecc71;
+  --hl-number: #ffd452;
+  --hl-comment: #a1a1a1;
+  --hl-title: #69b1ff;
+  --hl-attr: #ffa359;
 
   /* Motion (v3.4), CSS-only transition/animation durations and easings, so the
      prefers-reduced-motion kill-switch above reaches every motion this phase
@@ -203,6 +224,25 @@
   --centre-pane-width: 420px;
   --board-gutter-lg: 24px; /* wider board gutter at >=1600px (large displays) */
   --orca-nav-width: 280px; /* settings sidebar fixed width and the docked panel offset; not resizable */
+
+  /* Chat geometry from T3 Code (apps/web/src/components/chat), for the chat
+     column, its rows and its composer. */
+  --chat-content-width: 46rem; /* --chat-content-max-width */
+  --chat-content-width-wide: 72rem; /* the comfortable width */
+  --chat-message-gap: 16px; /* pb-4 after a message */
+  --chat-row-gap: 8px; /* pb-2 after an assistant row without meta, an event or a fold */
+  --chat-grouped-gap: 4px; /* pb-1 inside a message group */
+  --chat-bubble-padding: 12px; /* user bubble p-3 */
+  --chat-bubble-max-width: 80%; /* user bubble max-w-[80%] */
+  --radius-surface: 16px; /* rounded-2xl: user bubble and composer */
+  --composer-padding-x: 16px; /* px-4 */
+  --composer-padding-top: 14px; /* pt-3.5 */
+  --composer-padding-bottom: 8px; /* pb-2 */
+  --composer-send-size: 36px; /* size-9 round send button */
+  --tool-row-min-height: 24px; /* WorkLog min-h-6 */
+  --tool-icon-slot: 24px; /* WorkLog w-6 icon slot */
+  --tool-detail-indent: 28px; /* WorkLog details ms-7 */
+  --tool-detail-max-height: 384px; /* WorkLog details max-h-96 */
 }
 
 /* Light theme. The html element carries data-theme with the resolved value;
@@ -213,44 +253,58 @@
    ## Contrast floor. */
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #eceef1;
-  --surface-column: #f4f5f7;
-  --surface-card: #ffffff;
-  --surface-card-hover: #f7f8fa;
-  --surface-inset: #e4e6ea;
-  --border: #d9dce1;
-  --border-strong: #b4b9c2;
-  --accent: #4f5bc9;
-  --text: #1a1b1f;
-  --text-muted: #5b616e;
+  --bg: #efebe3;
+  --surface-column: #f5f2ec;
+  --surface-card: #fbfaf6;
+  --surface-card-hover: #f8f6f1;
+  --surface-inset: #efebe3;
+  --border: #e1dbcf;
+  --border-strong: #cfc8ba;
+  --accent: #355d97;
+  --text: #1c1a17;
+  --text-muted: #67625a;
   --accent-text: color-mix(in srgb, black 12%, var(--accent));
-  --destructive-text: #ab2429;
-  --prio-high: color-mix(in srgb, #ef8e3b 78%, black);
-  --prio-medium: color-mix(in srgb, #d9b23c 72%, black);
-  --col-todo: color-mix(in srgb, #8a8f98 92%, black);
-  --col-needs-input: color-mix(in srgb, #ef8e3b 78%, black);
-  --col-agent-done: color-mix(in srgb, #3fb950 80%, black);
-  --col-in-review: color-mix(in srgb, #a371f7 94%, black);
-  --col-parked: color-mix(in srgb, #b08968 90%, black);
-  --status-ok: color-mix(in srgb, #3fb950 54%, black);
-  --status-stale: color-mix(in srgb, #ef8e3b 52%, black);
-  --status-idle: color-mix(in srgb, #8a8f98 92%, black);
-  --status-waiting: color-mix(in srgb, #ef8e3b 78%, black);
-  --status-stopped: color-mix(in srgb, #3fb950 80%, black);
-  --src-github: color-mix(in srgb, #79c0ff 48%, black);
-  --src-linear: color-mix(in srgb, #8b93ff 56%, black);
-  --src-meeting: color-mix(in srgb, #c792ea 52%, black);
-  --src-calendar: color-mix(in srgb, #efb14a 46%, black);
-  --src-agent: color-mix(in srgb, #4fd1c5 46%, black);
+  --destructive: #e7000b;
+  --destructive-text: #c10007;
+  --prio-high: color-mix(in srgb, #ff6900 89%, black);
+  --prio-medium: color-mix(in srgb, #f0b100 72%, black);
+  --col-todo: color-mix(in srgb, #a1a1a1 84%, black);
+  --col-needs-input: color-mix(in srgb, #fe9a00 76%, black);
+  --col-agent-done: color-mix(in srgb, #00bc7d 82%, black);
+  --col-in-review: color-mix(in srgb, #a684ff 88%, black);
+  --col-parked: color-mix(in srgb, #a6a09b 84%, black);
+  --status-ok: color-mix(in srgb, #00d492 51%, black);
+  --status-stale: color-mix(in srgb, #ffb900 48%, black);
+  --status-idle: color-mix(in srgb, #a1a1a1 84%, black);
+  --status-waiting: color-mix(in srgb, #fe9a00 76%, black);
+  --status-stopped: color-mix(in srgb, #00bc7d 82%, black);
+  --src-github: color-mix(in srgb, #69b1ff 61%, black);
+  --src-linear: color-mix(in srgb, #9d6afb 78%, black);
+  --src-meeting: color-mix(in srgb, #d568ea 71%, black);
+  --src-calendar: color-mix(in srgb, #ffa359 57%, black);
+  --src-agent: color-mix(in srgb, #64d1db 55%, black);
   --editor-vscode: #007acc;
+  --icon-blue: #1a84d2;
+  --icon-cyan: #188aab;
+  --icon-gray: #7f7f84;
+  --icon-green: #17923e;
+  --icon-indigo: #693acf;
+  --icon-mauve: #594c5b;
+  --icon-orange: #bf6a24;
+  --icon-pink: #d32a61;
+  --icon-purple: #a631be;
+  --icon-red: #d52c36;
+  --icon-teal: #148c95;
+  --icon-vermilion: #d5512f;
+  --icon-yellow: #9b7b0c;
 
   /* Syntax highlight colours, each 4.5:1 or more on every light surface tier. */
-  --hl-keyword: #7551b2;
-  --hl-string: #287633;
-  --hl-number: #7a6422;
-  --hl-comment: #63676d;
-  --hl-title: #44689d;
-  --hl-attr: #945825;
+  --hl-keyword: #9749a6;
+  --hl-string: #367642;
+  --hl-number: #7c6828;
+  --hl-comment: #67625a;
+  --hl-title: #416d99;
+  --hl-attr: #935e33;
   --scrim: rgba(15, 17, 21, 0.4);
   --edge-highlight: rgba(255, 255, 255, 0.7);
   --shadow-float: 0 6px 16px rgba(15, 17, 21, 0.16);
@@ -314,10 +368,10 @@ body {
 /* Scoping a custom property to a subtree cannot be expressed as an inline
    style object, so the detail-panel and modal body scroll regions opt into
    the looser reading rhythm through this class instead. --line-body only
-   applies to this class's own descendants, so scan surfaces keep 1.5. */
+   applies to this class's own descendants, so scan surfaces keep the root value. */
 .reading-surface {
   padding: var(--space-xl) var(--space-lg);
-  --line-body: 1.6;
+  --line-body: var(--line-relaxed);
 }
 
 *::-webkit-scrollbar {

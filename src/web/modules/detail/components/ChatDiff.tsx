@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { DiffHunk } from "../../../../shared/transcript-events.js";
 import { cn } from "@/lib/utils";
+import { FileTypeIcon } from "@/components/icons/FileTypeIcon";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   splitRows,
@@ -83,6 +84,7 @@ export function ChatDiff({
     <div className="flex min-w-0 flex-col gap-(--space-xs)">
       <div className="overflow-hidden rounded-md border border-border">
         <div className="flex min-w-0 items-center gap-(--space-sm) border-b border-border bg-muted px-(--space-sm) py-(--space-xs)">
+          <FileTypeIcon path={path} />
           <span className="min-w-0 flex-auto truncate font-mono text-xs text-foreground">
             {path}
           </span>
