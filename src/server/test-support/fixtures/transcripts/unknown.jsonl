@@ -1,0 +1,4 @@
+{"type":"brand-new-entry","secret":"BODY-MUST-NOT-LEAK","version":"9.9.9"}
+{"parentUuid":null,"isSidechain":false,"userType":"external","cwd":"/work/repo","sessionId":"00000000-0000-4000-8000-000000000000","version":"2.1.339","gitBranch":"main","uuid":"00000000-0000-4000-8000-000000000063","timestamp":"2026-12-01T10:01:08.000Z","type":"system","subtype":"brand_new_subtype","content":"BODY-MUST-NOT-LEAK"}
+{"parentUuid":null,"isSidechain":false,"userType":"external","cwd":"/work/repo","sessionId":"00000000-0000-4000-8000-000000000000","version":"2.1.339","gitBranch":"main","uuid":"00000000-0000-4000-8000-000000000064","timestamp":"2026-12-01T10:01:09.000Z","type":"assistant","message":{"model":"claude-test-model","id":"msg_fake0025","type":"message","role":"assistant","content":[{"type":"hologram","text":"BODY-MUST-NOT-LEAK"}],"stop_reason":null,"usage":{"input_tokens":1,"output_tokens":1}}}
+{"type":"user","message":

@@ -1,0 +1,225 @@
+import { useEffect, useSyncExternalStore } from "react";
+import {
+  hashKey,
+  infiniteQueryOptions,
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+  type InfiniteData,
+  type QueryClient,
+} from "@tanstack/react-query";
+import type {
+  TranscriptDelta,
+  TranscriptPage,
+} from "../../../../shared/transcript-events.js";
+import { mergeTranscriptDelta } from "@/modules/detail/domain/chat-merge";
+import {
+  getTranscriptPage,
+  postSessionInput,
+  transcriptStreamUrl,
+} from "./transcript-api.js";
+
+type TranscriptData = InfiniteData<TranscriptPage, number | undefined>;
+
+interface StreamSource {
+  addEventListener(type: string, listener: (event: MessageEvent) => void): void;
+  close(): void;
+}
+
+export const transcriptStreamTiming = { resetRetryMs: 5_000 };
+
+export const transcriptKeys = {
+  pages: (cardId: string, sessionId: string) =>
+    ["detail", "card", cardId, "transcript", sessionId] as const,
+};
+
+/**
+ * Build the infinite query options for a card session's transcript, newest page first.
+ *
+ * @remarks
+ * `pages[0]` is the newest page and each next page is older, so a refetch walks from the newest
+ * page through `getNextPageParam` and rebuilds every loaded page. The live stream keeps the cache
+ * current, so the data never goes stale on a timer.
+ */
+export function transcriptQueryOptions(cardId: string, sessionId: string) {
+  return infiniteQueryOptions({
+    queryKey: transcriptKeys.pages(cardId, sessionId),
+    queryFn: ({ pageParam }) => getTranscriptPage(cardId, pageParam),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (last: TranscriptPage) =>
+      last.hasOlder ? last.events[0]?.seq : undefined,
+    staleTime: Infinity,
+  });
+}
+
+/** Read the loaded transcript pages of a card's active session. */
+export function useTranscriptQuery(
+  cardId: string,
+  sessionId: string | undefined,
+) {
+  return useInfiniteQuery({
+    ...transcriptQueryOptions(cardId, sessionId ?? ""),
+    enabled: sessionId !== undefined,
+  });
+}
+
+export interface ConnectTranscriptStreamOptions {
+  cardId: string;
+  sessionId: string;
+  queryClient: QueryClient;
+  eventSource?: new (url: string) => StreamSource;
+}
+
+/**
+ * Open the transcript stream of a card session and merge every delta into the cached pages.
+ *
+ * @remarks
+ * The stream starts from the generation and rev of the cached newest page, read at open time. A
+ * `reset` frame or a delta of another generation closes it, refetches the pages and reopens from the
+ * new cursor, retrying every few seconds while that refetch fails. An `end` frame closes it for good. A page fetch that settles writes
+ * the pages it read at its start, dropping deltas merged meanwhile, so the stream then reopens from the
+ * restored rev and the server replays them.
+ */
+export function connectTranscriptStream(
+  options: ConnectTranscriptStreamOptions,
+): () => void {
+  const { cardId, sessionId, queryClient } = options;
+  const Source = options.eventSource ?? EventSource;
+  const key = transcriptKeys.pages(cardId, sessionId);
+  const hash = hashKey(key);
+  let source: StreamSource | null = null;
+  let disposed = false;
+  let missed = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+
+  const reset = () => {
+    missed = false;
+    source?.close();
+    source = null;
+    void queryClient
+      .invalidateQueries({ queryKey: key, exact: true })
+      .then(() => {
+        if (disposed) return;
+        if (queryClient.getQueryState(key)?.status !== "error") open();
+        else retry = setTimeout(reset, transcriptStreamTiming.resetRetryMs);
+      });
+  };
+
+  const onDelta = (event: MessageEvent) => {
+    const delta = JSON.parse(event.data as string) as TranscriptDelta;
+    if (queryClient.isFetching({ queryKey: key, exact: true }) > 0) {
+      missed = true;
+    }
+    let stale = false;
+    queryClient.setQueryData<TranscriptData>(key, (data) => {
+      if (data === undefined) return data;
+      const pages = mergeTranscriptDelta(data.pages, delta);
+      if (pages === null) {
+        stale = true;
+        return data;
+      }
+      return { ...data, pages };
+    });
+    if (stale) reset();
+  };
+
+  const open = () => {
+    const newest = queryClient.getQueryData<TranscriptData>(key)?.pages[0];
+    if (disposed || source !== null || newest === undefined) return;
+    const next = new Source(
+      transcriptStreamUrl(cardId, newest.generation, newest.rev),
+    );
+    source = next;
+    next.addEventListener("delta", (event) => {
+      if (source === next) onDelta(event);
+    });
+    next.addEventListener("reset", () => {
+      if (source === next) reset();
+    });
+    next.addEventListener("end", () => {
+      if (source !== next) return;
+      next.close();
+      source = null;
+    });
+  };
+
+  const unsubscribe = queryClient.getQueryCache().subscribe((cacheEvent) => {
+    if (
+      cacheEvent.type !== "updated" ||
+      cacheEvent.query.queryHash !== hash ||
+      (cacheEvent.action.type !== "success" &&
+        cacheEvent.action.type !== "error") ||
+      (cacheEvent.action.type === "success" && cacheEvent.action.manual)
+    ) {
+      return;
+    }
+    const replay = missed && cacheEvent.action.type === "success";
+    missed = false;
+    if (!replay || source === null) return;
+    source.close();
+    source = null;
+    open();
+  });
+
+  open();
+  return () => {
+    disposed = true;
+    clearTimeout(retry);
+    unsubscribe();
+    source?.close();
+    source = null;
+  };
+}
+
+/** Subscribe to document visibility changes. */
+function subscribeVisibility(onChange: () => void): () => void {
+  document.addEventListener("visibilitychange", onChange);
+  return () => document.removeEventListener("visibilitychange", onChange);
+}
+
+/** Whether the document is visible now. */
+function documentVisible(): boolean {
+  return document.visibilityState === "visible";
+}
+
+/**
+ * Keep a card session's cached transcript current while the chat is on screen.
+ *
+ * @remarks
+ * A live session streams only while the chat is shown, the first page is loaded and the document is
+ * visible, and reopening resumes from the cached rev. A session with no live tmux has no stream, so
+ * each time its chat comes on screen the pages refetch once, which picks up a tail written while the
+ * stream was closed.
+ */
+export function useTranscriptStream(
+  cardId: string,
+  sessionId: string | undefined,
+  shown: boolean,
+  live: boolean,
+  loaded: boolean,
+): void {
+  const queryClient = useQueryClient();
+  const visible = useSyncExternalStore(subscribeVisibility, documentVisible);
+  const onScreen = shown && loaded && visible;
+  const streaming = onScreen && live;
+  const refreshing = onScreen && !live;
+  useEffect(() => {
+    if (!streaming || sessionId === undefined) return;
+    return connectTranscriptStream({ cardId, sessionId, queryClient });
+  }, [streaming, cardId, sessionId, queryClient]);
+  useEffect(() => {
+    if (!refreshing || sessionId === undefined) return;
+    void queryClient.invalidateQueries({
+      queryKey: transcriptKeys.pages(cardId, sessionId),
+      exact: true,
+    });
+  }, [refreshing, cardId, sessionId, queryClient]);
+}
+
+/** Type one message into a card's running claude; a refusal resolves as typed data. */
+export function useSendInputMutation() {
+  return useMutation({
+    mutationFn: ({ cardId, text }: { cardId: string; text: string }) =>
+      postSessionInput(cardId, text),
+  });
+}

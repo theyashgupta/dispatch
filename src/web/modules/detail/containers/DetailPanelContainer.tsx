@@ -95,6 +95,10 @@ import {
 import { SessionSwitcher } from "@/modules/detail/components/SessionSwitcher";
 import { StartAnotherSessionButton } from "@/modules/detail/components/StartAnotherSessionButton";
 import { TerminalRegion } from "@/modules/detail/components/TerminalRegion";
+import {
+  SessionTabs,
+  type SessionTab,
+} from "@/modules/detail/components/SessionTabs";
 import { reviewHeader as buildReviewHeader } from "@/modules/detail/domain/review-header";
 import { heldPrItems } from "../../../../shared/pr-rows.js";
 import { groupCostLine } from "@/modules/detail/domain/group-cost-line";
@@ -103,6 +107,7 @@ import {
   isActiveSessionLost,
   terminalReady,
 } from "@/modules/detail/domain/session-flow";
+import { showsSessionTabs } from "@/modules/detail/domain/chat-view";
 import { useFocusReturn } from "@/modules/detail/hooks/use-focus-return";
 import { usePanelHistory } from "@/modules/detail/hooks/use-panel-history";
 import {
@@ -117,6 +122,7 @@ import { CardTimelineContainer } from "./CardTimelineContainer";
 import { canBeBlocked } from "../../../../shared/blocked-by.js";
 import { BlockedByFieldContainer } from "./BlockedByFieldContainer";
 import { LinearSectionContainer } from "./LinearSectionContainer";
+import { SessionChatContainer } from "./SessionChatContainer";
 
 export function DetailPanelContainer() {
   const { appStore } = useRouteContext({ from: "__root__" });
@@ -247,6 +253,7 @@ export function DetailPanelContainer() {
 
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [sessionTab, setSessionTab] = useState<SessionTab>("chat");
 
   const isCarousel = useMediaQuery(CAROUSEL_QUERY);
   const isNarrowViewport = useMediaQuery("(max-width: 520px)");
@@ -279,6 +286,7 @@ export function DetailPanelContainer() {
     if (card) {
       setDetailsExpanded(false);
       setFullscreen(false);
+      setSessionTab("chat");
     }
   }
 
@@ -383,6 +391,11 @@ export function DetailPanelContainer() {
 
   if (docked && fullscreen) {
     setFullscreen(false);
+  }
+
+  const showSessionTabs = c ? showsSessionTabs(c) : false;
+  if (!hasLiveSession && sessionTab === "terminal") {
+    setSessionTab("chat");
   }
 
   const accountActionable =
@@ -634,7 +647,10 @@ export function DetailPanelContainer() {
                         </PanelReference>
                       )
                     ) : (
-                      <PanelReference capped={false} grow={!c?.tmuxSession}>
+                      <PanelReference
+                        capped={showSessionTabs}
+                        grow={!showSessionTabs && !c?.tmuxSession}
+                      >
                         {referenceColumn}
                       </PanelReference>
                     )}
@@ -670,12 +686,42 @@ export function DetailPanelContainer() {
                       </div>
                     )}
 
-                    {hasLiveSession && c && (
+                    {!showSessionTabs && hasLiveSession && c && (
                       <TerminalRegion
                         card={c}
                         onReconnect={(id) => {
                           ensureTerminal(id).catch(console.error);
                         }}
+                      />
+                    )}
+
+                    {showSessionTabs && c && (
+                      <SessionTabs
+                        value={sessionTab}
+                        onValueChange={setSessionTab}
+                        terminalDisabledReason={
+                          hasLiveSession
+                            ? null
+                            : "Terminal closed: the session finished."
+                        }
+                        chat={
+                          <SessionChatContainer
+                            key={c.id}
+                            card={c}
+                            active={sessionTab === "chat"}
+                            onOpenTerminal={() => setSessionTab("terminal")}
+                          />
+                        }
+                        terminal={
+                          hasLiveSession && (
+                            <TerminalRegion
+                              card={c}
+                              onReconnect={(id) => {
+                                ensureTerminal(id).catch(console.error);
+                              }}
+                            />
+                          )
+                        }
                       />
                     )}
                   </>

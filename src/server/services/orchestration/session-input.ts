@@ -1,4 +1,8 @@
-import type { Card, Session, SupervisorState } from "../../../shared/types.js";
+import type { Card, Session } from "../../../shared/types.js";
+import {
+  KEYLESS_STATES,
+  MODE_CHARACTERS,
+} from "../../../shared/session-input-rules.js";
 import { ConflictError, ValidationError } from "../domain/errors.js";
 import {
   sendConfirmed,
@@ -9,16 +13,6 @@ import {
 export const sessionTools: { send: typeof sendConfirmed } = {
   send: sendConfirmed,
 };
-
-const KEYLESS_STATES: ReadonlySet<SupervisorState> = new Set([
-  "permission_prompt",
-  "usage_limit_dialog",
-  "usage_limit_wait",
-  "shell_prompt",
-  "paused",
-  "released",
-]);
-const MODE_CHARACTERS = new Set(["!", "/", "#", "&", "@"]);
 
 /** The card's active session with a tmux session, or the typed 409. */
 function liveSession(card: Card): Session {

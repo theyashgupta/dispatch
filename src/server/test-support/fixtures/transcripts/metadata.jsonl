@@ -1,0 +1,25 @@
+{"parentUuid":null,"isSidechain":false,"attachment":{"type":"hook_success","hookName":"SessionStart","content":""},"type":"attachment","uuid":"00000000-0000-4000-8000-000000000062","timestamp":"2026-12-01T10:01:02.000Z","cwd":"/work/repo","sessionId":"00000000-0000-4000-8000-000000000000","version":"2.1.339"}
+{"type":"file-history-snapshot","messageId":"fake-msg","snapshot":{"messageId":"fake-msg","trackedFileBackups":{},"timestamp":"2026-12-01T10:01:03.000Z"},"isSnapshotUpdate":false}
+{"type":"file-history-delta","messageId":"fake-msg","snapshotMessageId":"fake-msg","trackingPath":"src/a.ts","backup":{"backupFileName":null,"version":1},"timestamp":"2026-12-01T10:01:04.000Z"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-01T10:01:05.000Z","sessionId":"00000000-0000-4000-8000-000000000000","content":"queued"}
+{"type":"last-prompt","leafUuid":"fake-leaf","sessionId":"00000000-0000-4000-8000-000000000000"}
+{"type":"mode","mode":"normal","sessionId":"00000000-0000-4000-8000-000000000000"}
+{"type":"permission-mode","permissionMode":"default","sessionId":"00000000-0000-4000-8000-000000000000"}
+{"type":"session-owner","accountUuid":"fake-account","organizationUuid":"fake-org","via":"fake","sessionId":"00000000-0000-4000-8000-000000000000"}
+{"type":"atis-latch","atis":"fake","sessionId":"00000000-0000-4000-8000-000000000000"}
+{"type":"api-request-route","provider":"fake","credential":"FAKE-CREDENTIAL","sessionId":"00000000-0000-4000-8000-000000000000"}
+{"type":"api-request","sessionId":"00000000-0000-4000-8000-000000000000","id":"fake-request","timestamp":"2026-12-01T10:01:06.000Z","version":"2.1.339","params":{"model":"claude-test-model"}}
+{"type":"api-request-shape","sessionId":"00000000-0000-4000-8000-000000000000","shapeHash":"fake","timestamp":"2026-12-01T10:01:07.000Z","version":"2.1.339","shape":{"system":[],"tools":[]}}
+{"type":"api-request-blob","sessionId":"00000000-0000-4000-8000-000000000000","hash":"fake","message":{"role":"user","content":[{"type":"tool_use","id":"toolu_fake_blob","name":"Bash","input":{}},{"type":"tool_result","tool_use_id":"toolu_fake_blob","content":"x"}]}}
+{"type":"data-flow-records","v":1,"sessionId":"00000000-0000-4000-8000-000000000000","records":[],"snapshot":false}
+{"type":"ai-title","aiTitle":"Fix the test","sessionId":"00000000-0000-4000-8000-000000000000"}
+{"type":"custom-title","customTitle":"Fix","sessionId":"00000000-0000-4000-8000-000000000000"}
+{"type":"tools-used","tools":["Bash"],"sessionId":"00000000-0000-4000-8000-000000000000"}
+{"type":"pr-link","url":"https://example.com/pr/1","sessionId":"00000000-0000-4000-8000-000000000000"}
+{"type":"derived-from","sessionId":"00000000-0000-4000-8000-000000000000","from":"fake"}
+{"type":"summary","summary":"Fixed the test","leafUuid":"fake-leaf"}
+{"type":"tag","tag":"fake","sessionId":"00000000-0000-4000-8000-000000000000"}
+{"type":"agent-name","agentName":"fake","sessionId":"00000000-0000-4000-8000-000000000000"}
+{"type":"data-flow-incomplete","sessionId":"00000000-0000-4000-8000-000000000000"}
+{"type":"artifact-autoreact-ledger","sessionId":"00000000-0000-4000-8000-000000000000"}
+{"type":"continued-in","sessionId":"00000000-0000-4000-8000-000000000000"}

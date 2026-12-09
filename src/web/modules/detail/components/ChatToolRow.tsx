@@ -1,0 +1,213 @@
+import type { ReactNode } from "react";
+import type {
+  ChatEventBody,
+  ToolDetail,
+  ToolResult,
+} from "../../../../shared/transcript-events.js";
+import { cn } from "@/lib/utils";
+import { Markdown } from "@/components/markdown/Markdown";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ChatDiff } from "./ChatDiff";
+import { ChatDisclosure } from "./ChatDisclosure";
+
+type ToolEvent = Extract<ChatEventBody, { type: "tool" }>;
+
+const MONO =
+  "max-h-80 overflow-auto rounded-md border border-border bg-(--surface-inset) px-(--space-md) py-(--space-sm) font-mono text-xs leading-(--line-label) whitespace-pre-wrap wrap-anywhere";
+
+function Section({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-(--space-xs)">
+      <div className="text-xs font-medium text-muted-foreground">{label}</div>
+      {children}
+    </div>
+  );
+}
+
+function Output({ result }: { result: ToolResult | undefined }) {
+  if (result === undefined) {
+    return <div className="text-xs text-muted-foreground">No result yet.</div>;
+  }
+  return (
+    <Section label={result.isError ? "Error" : "Output"}>
+      <pre
+        className={cn(
+          MONO,
+          "m-0",
+          result.isError ? "text-destructive-text" : "text-foreground",
+        )}
+      >
+        {result.text === "" ? "(no output)" : result.text}
+      </pre>
+      {result.truncated && (
+        <div className="text-xs text-muted-foreground">
+          This output was shortened for display.
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function Detail({
+  detail,
+  result,
+}: {
+  detail: ToolDetail;
+  result?: ToolResult;
+}) {
+  switch (detail.kind) {
+    case "bash":
+      return (
+        <>
+          <Section label={detail.description ?? "Command"}>
+            <pre
+              className={cn(MONO, "m-0 text-foreground")}
+            >{`$ ${detail.command}`}</pre>
+          </Section>
+          <Output result={result} />
+        </>
+      );
+    case "read":
+      return (
+        <>
+          <div className="font-mono text-xs wrap-anywhere">{detail.path}</div>
+          <Output result={result} />
+        </>
+      );
+    case "edit":
+      return (
+        <>
+          <div className="flex flex-wrap items-center gap-(--space-sm) font-mono text-xs">
+            <span className="min-w-0 wrap-anywhere">{detail.path}</span>
+            <span className="text-(--status-ok)">{`+${detail.added}`}</span>
+            <span className="text-destructive-text">{`-${detail.removed}`}</span>
+          </div>
+          {detail.hunks.length > 0 && (
+            <ChatDiff hunks={detail.hunks} truncated={detail.truncated} />
+          )}
+          {result?.isError === true && <Output result={result} />}
+        </>
+      );
+    case "search":
+      return (
+        <>
+          <div className="font-mono text-xs wrap-anywhere">
+            {detail.path === undefined
+              ? detail.pattern
+              : `${detail.pattern} in ${detail.path}`}
+          </div>
+          <Output result={result} />
+        </>
+      );
+    case "fetch":
+      return (
+        <>
+          <div className="font-mono text-xs wrap-anywhere">{detail.target}</div>
+          <Output result={result} />
+        </>
+      );
+    case "task":
+      return (
+        <>
+          <Section
+            label={
+              detail.agentType === undefined
+                ? detail.description
+                : `${detail.description} (${detail.agentType})`
+            }
+          >
+            <div className={cn(MONO, "font-sans text-sm text-foreground")}>
+              {detail.prompt}
+            </div>
+          </Section>
+          {result === undefined || result.isError ? (
+            <Output result={result} />
+          ) : (
+            <Section label="Result">
+              <div className="min-w-0 text-sm wrap-anywhere">
+                <Markdown source={result.text} />
+              </div>
+            </Section>
+          )}
+        </>
+      );
+    case "todos":
+      return (
+        <ul className="m-0 flex list-none flex-col gap-(--space-xs) p-0">
+          {detail.todos.map((todo, i) => (
+            <li key={i} className="flex items-start gap-(--space-sm) text-sm">
+              <Checkbox
+                checked={todo.status === "completed"}
+                disabled
+                aria-label={todo.content}
+                className="mt-0.5 disabled:opacity-100"
+              />
+              <span
+                className={cn(
+                  "min-w-0 wrap-anywhere",
+                  todo.status === "completed" &&
+                    "text-muted-foreground line-through",
+                  todo.status === "in_progress" &&
+                    "font-medium text-foreground",
+                )}
+              >
+                {todo.content}
+              </span>
+            </li>
+          ))}
+        </ul>
+      );
+    case "question":
+      return (
+        <>
+          {detail.questions.map((q, i) => (
+            <Section
+              key={i}
+              label={
+                q.multiSelect ? "Question, several answers allowed" : "Question"
+              }
+            >
+              <div className="text-sm text-foreground">{q.question}</div>
+              <ul className="m-0 flex list-disc flex-col gap-0.5 pl-(--space-lg) text-sm text-muted-foreground">
+                {q.options.map((option, j) => (
+                  <li key={j}>{option}</li>
+                ))}
+              </ul>
+            </Section>
+          ))}
+          {result !== undefined && <Output result={result} />}
+        </>
+      );
+    case "plan":
+      return (
+        <div className="min-w-0 text-sm wrap-anywhere">
+          <Markdown source={detail.plan} />
+        </div>
+      );
+    case "other":
+      return (
+        <>
+          {detail.input !== "" && (
+            <Section label="Input">
+              <pre className={cn(MONO, "m-0 text-foreground")}>
+                {detail.input}
+              </pre>
+            </Section>
+          )}
+          <Output result={result} />
+        </>
+      );
+  }
+}
+
+export function ChatToolRow({ event }: { event: ToolEvent }) {
+  const failed = event.result?.isError === true;
+  return (
+    <ChatDisclosure
+      tone={failed ? "error" : "muted"}
+      label={event.summary === "" ? event.name : event.summary}
+    >
+      <Detail detail={event.detail} result={event.result} />
+    </ChatDisclosure>
+  );
+}

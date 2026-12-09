@@ -1,0 +1,147 @@
+import { Router, type Response } from "express";
+import { z } from "zod";
+import { CARD_ID_MAX } from "../../shared/orchestrator-limits.js";
+import {
+  TRANSCRIPT_PAGE_DEFAULT,
+  TRANSCRIPT_PAGE_MAX,
+} from "../../shared/transcript-events.js";
+import { NotFoundError } from "../services/domain/errors.js";
+import {
+  subscribeTranscript,
+  transcriptPage,
+  type TranscriptFrame,
+} from "../services/orchestration/session-transcript.js";
+import { boardRepository } from "../store/board-repository.js";
+import { httpErrorHandler } from "./error-handler.js";
+import { parseOrThrow } from "./parse-input.js";
+import { intText, unknownFieldError } from "./schema-primitives.js";
+
+export const sessionTranscriptRouter = Router({ caseSensitive: true });
+
+const KEEPALIVE_MS = 15_000;
+
+export const transcriptStreamLimits = { bufferBytes: 1024 * 1024 };
+
+const cardParamsSchema = z.object({
+  cardId: z
+    .string("invalid-card-id")
+    .min(1, "invalid-card-id")
+    .max(CARD_ID_MAX, "invalid-card-id"),
+});
+
+const pageQuerySchema = z.strictObject(
+  {
+    before: intText("invalid-before").optional(),
+    limit: intText("invalid-limit")
+      .refine((n) => n >= 1 && n <= TRANSCRIPT_PAGE_MAX, "invalid-limit")
+      .default(TRANSCRIPT_PAGE_DEFAULT),
+  },
+  { error: unknownFieldError("invalid-query") },
+);
+
+const generationSchema = z
+  .string("invalid-generation")
+  .regex(/^[\w-]{1,64}$/, "invalid-generation");
+
+const streamQuerySchema = z.strictObject(
+  {
+    generation: generationSchema,
+    since: intText("invalid-since").default(0),
+  },
+  { error: unknownFieldError("invalid-query") },
+);
+
+const lastEventIdSchema = z
+  .string("invalid-last-event-id")
+  .regex(/^[\w-]{1,64}:\d{1,15}$/, "invalid-last-event-id")
+  .transform((raw) => {
+    const at = raw.lastIndexOf(":");
+    return { generation: raw.slice(0, at), since: Number(raw.slice(at + 1)) };
+  });
+
+/** Write to a stream only while it is open, and report whether it is. */
+function safeWrite(res: Response, payload: string): boolean {
+  if (res.destroyed || res.writableEnded) return false;
+  res.write(payload);
+  return true;
+}
+
+/** Serialize a transcript frame as a named SSE event whose id is `<generation>:<rev>`. */
+function sseFrame(frame: TranscriptFrame): string {
+  if (frame.kind === "delta") {
+    const { generation, rev } = frame.delta;
+    return `id: ${generation}:${rev}\nevent: delta\ndata: ${JSON.stringify(frame.delta)}\n\n`;
+  }
+  if (frame.kind === "end") return "event: end\ndata: 1\n\n";
+  const { generation, rev } = frame;
+  return `id: ${generation}:${rev}\nevent: reset\ndata: ${JSON.stringify({ generation, rev })}\n\n`;
+}
+
+/**
+ * Write a frame to a stream and report whether the stream stays open.
+ *
+ * @remarks
+ * An end frame closes the stream. A client still holding more than `bufferBytes` unsent from earlier
+ * frames is dropped, and its EventSource reconnects with Last-Event-ID, which resyncs it from its cursor.
+ */
+function sendFrame(res: Response, frame: TranscriptFrame): boolean {
+  if (res.writableLength > transcriptStreamLimits.bufferBytes) {
+    res.destroy();
+    return false;
+  }
+  if (!safeWrite(res, sseFrame(frame))) return false;
+  if (frame.kind === "end") {
+    res.end();
+    return false;
+  }
+  return true;
+}
+
+sessionTranscriptRouter.get(
+  "/sessions/:cardId/transcript",
+  async (req, res) => {
+    const { cardId } = parseOrThrow(cardParamsSchema, req.params);
+    const card = boardRepository.getCard(cardId);
+    if (!card) throw new NotFoundError("unknown-card");
+    const { before, limit } = parseOrThrow(pageQuerySchema, req.query);
+    res.status(200).json(await transcriptPage(card, { before, limit }));
+  },
+);
+
+sessionTranscriptRouter.get(
+  "/sessions/:cardId/transcript/stream",
+  (req, res) => {
+    const { cardId } = parseOrThrow(cardParamsSchema, req.params);
+    if (!boardRepository.getCard(cardId))
+      throw new NotFoundError("unknown-card");
+    const header = req.get("last-event-id");
+    const cursor =
+      header === undefined
+        ? parseOrThrow(streamQuerySchema, req.query)
+        : parseOrThrow(lastEventIdSchema, header);
+
+    res.on("error", () => {});
+    res.status(200).set({
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+    res.flushHeaders();
+
+    let stop = (): void => {};
+    const close = (): void => {
+      clearInterval(keepAlive);
+      stop();
+    };
+    const keepAlive = setInterval(() => {
+      if (!safeWrite(res, "event: ping\ndata: 1\n\n")) close();
+    }, KEEPALIVE_MS);
+    stop = subscribeTranscript(cardId, cursor, (frame) => {
+      if (!sendFrame(res, frame)) close();
+    });
+    res.on("close", close);
+  },
+);
+
+sessionTranscriptRouter.use(httpErrorHandler);
