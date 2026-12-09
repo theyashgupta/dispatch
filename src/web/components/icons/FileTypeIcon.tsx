@@ -14,6 +14,7 @@ const HUE_CLASS: Record<IconHue, string> = {
   purple: "text-(--icon-purple)",
   red: "text-(--icon-red)",
   teal: "text-(--icon-teal)",
+  vermilion: "text-(--icon-vermilion)",
   yellow: "text-(--icon-yellow)",
 };
 

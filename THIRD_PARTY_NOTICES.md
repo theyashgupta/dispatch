@@ -46,7 +46,7 @@ SOFTWARE.
 
 Source: https://www.npmjs.com/package/@pierre/trees (version 1.1.1), the file icon set T3 Code uses. License: Apache-2.0.
 
-Used in Dispatch: `src/web/components/icons/file-icon.ts` and `FileTypeIcon.tsx` render the built-in "complete" icon sprite and the file name resolver of the package, unmodified. Changes: the per-type hue table is copied from the package stylesheet into `file-icon.ts`, and the hue values are moved into `src/web/styles/tokens.css` as `--icon-<hue>` tokens.
+Used in Dispatch: `src/web/components/icons/file-icon.ts` and `FileTypeIcon.tsx` use the built-in "complete" icon sprite and the file name resolver of the package. Changes: `file-icon.ts` splits the sprite into its symbols, removes the whitespace between tags and renders each symbol body inline; the per-type hue table is copied from the package stylesheet into `file-icon.ts`; the hue values are moved into `src/web/styles/tokens.css` as `--icon-<hue>` tokens.
 
 The package NOTICE:
 

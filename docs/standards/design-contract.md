@@ -270,6 +270,19 @@ light theme keeps the mix with black per token. The source, syntax and icon hues
 `@pierre/trees` file icon palette (Apache-2.0), the icon set T3 Code uses: `--icon-<hue>` holds the
 12 hues in both themes, and `src/web/components/icons/file-icon.ts` maps a file type to one hue.
 
+**Record, 2026-12-09 (LOCAL-267), type scale.** The type scale follows T3 Code, which runs on a
+16px root with the standard Tailwind rem steps. This record supersedes the 13, 12, 11 and 17 px
+values, the 14px heading cap, `--line-body` 1.45 and 1.6 and `--line-label` 1.4 named in this file.
+`--font-body` and `--font-label` are 14px (T3 `text-sm`, its message, tool row and chrome size),
+`--font-micro` is 12px (`text-xs`) with the new `--line-micro` 1.3333, `--font-heading` is 18px
+(`text-lg`), the markdown headings are 20, 18 and 16 px (`--font-md-h1` to `--font-md-h3`) and code
+is 13px (`--font-code`, T3 `DEFAULT_CODE_FONT_SIZE`). Scan text uses `--line-body` and
+`--line-label` 1.4286 (20px on 14px); a reading surface uses `--line-relaxed` 1.625 (T3
+`leading-relaxed`). The wordmark and page title keep 22px and 26px, the Dispatch identity. The chat
+geometry tokens (`--chat-*`, `--composer-*`, `--tool-*`, `--radius-surface`) hold the T3 chat
+column, bubble, composer and tool row values for the chat layout card; the parity table with each
+T3 source class is in the LOCAL-267 pull request.
+
 ## Session status colours
 
 Five tokens colour every session state in the session badge.

@@ -161,6 +161,7 @@
   --icon-purple: #d568ea;
   --icon-red: #ff6762;
   --icon-teal: #64d1db;
+  --icon-vermilion: #d5512f;
   --icon-yellow: #ffd452;
 
   /* Syntax highlight palette for the markdown viewer (rehype-highlight hljs-* classes), built from the signal-palette hues. */
@@ -267,16 +268,16 @@
   --prio-high: color-mix(in srgb, #ff6900 93%, black);
   --prio-medium: color-mix(in srgb, #f0b100 75%, black);
   --col-todo: color-mix(in srgb, #a1a1a1 87%, black);
-  --col-needs-input: color-mix(in srgb, #fe9a00 80%, black);
+  --col-needs-input: color-mix(in srgb, #fe9a00 79%, black);
   --col-agent-done: color-mix(in srgb, #00bc7d 85%, black);
   --col-in-review: color-mix(in srgb, #a684ff 92%, black);
   --col-parked: color-mix(in srgb, #a6a09b 87%, black);
   --status-ok: color-mix(in srgb, #00d492 54%, black);
   --status-stale: color-mix(in srgb, #ffb900 50%, black);
   --status-idle: color-mix(in srgb, #a1a1a1 87%, black);
-  --status-waiting: color-mix(in srgb, #fe9a00 80%, black);
+  --status-waiting: color-mix(in srgb, #fe9a00 79%, black);
   --status-stopped: color-mix(in srgb, #00bc7d 85%, black);
-  --src-github: color-mix(in srgb, #69b1ff 65%, black);
+  --src-github: color-mix(in srgb, #69b1ff 64%, black);
   --src-linear: color-mix(in srgb, #9d6afb 82%, black);
   --src-meeting: color-mix(in srgb, #d568ea 75%, black);
   --src-calendar: color-mix(in srgb, #ffa359 60%, black);
@@ -293,6 +294,7 @@
   --icon-purple: #a631be;
   --icon-red: #d52c36;
   --icon-teal: #17a5af;
+  --icon-vermilion: #ff8c5b;
   --icon-yellow: #d5a910;
 
   /* Syntax highlight colours, each 4.5:1 or more on every light surface tier. */
@@ -300,7 +302,7 @@
   --hl-string: #397c45;
   --hl-number: #826c2a;
   --hl-comment: #6f6f79;
-  --hl-title: #4473a6;
+  --hl-title: #43719f;
   --hl-attr: #996235;
   --scrim: rgba(15, 17, 21, 0.4);
   --edge-highlight: rgba(255, 255, 255, 0.7);
@@ -365,7 +367,7 @@ body {
 /* Scoping a custom property to a subtree cannot be expressed as an inline
    style object, so the detail-panel and modal body scroll regions opt into
    the looser reading rhythm through this class instead. --line-body only
-   applies to this class's own descendants, so scan surfaces keep 1.5. */
+   applies to this class's own descendants, so scan surfaces keep the root value. */
 .reading-surface {
   padding: var(--space-xl) var(--space-lg);
   --line-body: var(--line-relaxed);

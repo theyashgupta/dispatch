@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fileIcon } from "./file-icon.js";
+import { TOKEN_HUE, fileIcon } from "./file-icon.js";
 
 void test("a known extension resolves to its own symbol and hue", () => {
   const ts = fileIcon("src/web/app.ts");
@@ -45,4 +45,22 @@ void test("every hue has a token in both themes", () => {
     assert.ok(css.indexOf(name) < css.indexOf(':root[data-theme="light"]'));
     assert.ok(light.includes(name), name);
   }
+});
+
+void test("the hue table equals the per-type colors of the package stylesheet", () => {
+  const style = readFileSync(
+    new URL("style.js", import.meta.resolve("@pierre/trees")),
+    "utf8",
+  );
+  const expected = Object.fromEntries(
+    [
+      ...style.matchAll(
+        /--trees-file-icon-color-([a-z]+): var\(\s*--trees-file-icon-[a-z]+,\s*var\(--trees-icon-([a-z]+)\)/g,
+      ),
+    ]
+      .filter((m) => m[1] !== "default" && m[1] !== "text")
+      .map((m) => [m[1], m[2]]),
+  );
+  assert.ok(Object.keys(expected).length > 40);
+  assert.deepEqual(TOKEN_HUE, expected);
 });

@@ -15,6 +15,7 @@ export type IconHue =
   | "purple"
   | "red"
   | "teal"
+  | "vermilion"
   | "yellow";
 
 export interface FileIcon {
@@ -24,7 +25,7 @@ export interface FileIcon {
   body: string;
 }
 
-const TOKEN_HUE: Record<string, IconHue> = {
+export const TOKEN_HUE: Record<string, IconHue> = {
   astro: "purple",
   babel: "yellow",
   bash: "green",
@@ -39,6 +40,7 @@ const TOKEN_HUE: Record<string, IconHue> = {
   database: "purple",
   docker: "blue",
   eslint: "indigo",
+  git: "vermilion",
   go: "cyan",
   graphql: "pink",
   html: "orange",
@@ -48,6 +50,7 @@ const TOKEN_HUE: Record<string, IconHue> = {
   markdown: "green",
   mcp: "teal",
   npm: "red",
+  oxc: "cyan",
   postcss: "red",
   prettier: "teal",
   python: "blue",

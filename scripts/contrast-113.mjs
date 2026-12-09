@@ -247,7 +247,8 @@ function isTextRole(name) {
     name === "--accent-text" ||
     name === "--status-ok" ||
     name === "--status-stale" ||
-    name.startsWith("--src-")
+    name.startsWith("--src-") ||
+    name.startsWith("--hl-")
   );
 }
 
@@ -550,7 +551,8 @@ function checkPairs(tokensPath, extraBgs, violations, theme = "dark") {
   let residualCount = 0;
 
   for (const p of pairs) {
-    const measured = round2(contrastRatio(p.fgHex, p.bgHex));
+    const ratio = contrastRatio(p.fgHex, p.bgHex);
+    const measured = round2(ratio);
     const floor = p.role === "text" ? 4.5 : 3.0;
     const residual = findResidual(p.fg, p.bg);
     let verdict;
@@ -572,11 +574,11 @@ function checkPairs(tokensPath, extraBgs, violations, theme = "dark") {
         verdict = "RESIDUAL";
         residualCount++;
       }
-    } else if (measured >= floor) {
+    } else if (ratio >= floor) {
       verdict = "PASS";
     } else {
       violations.push(
-        `FAIL (${theme}): ${p.fg} on ${p.bg} (${p.role}) measured ${measured.toFixed(2)}, below the ${floor.toFixed(1)} floor`,
+        `FAIL (${theme}): ${p.fg} on ${p.bg} (${p.role}) measured ${ratio.toFixed(3)}, below the ${floor.toFixed(1)} floor`,
       );
       verdict = "FAIL";
       failCount++;

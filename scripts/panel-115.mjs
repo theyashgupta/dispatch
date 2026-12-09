@@ -2623,7 +2623,7 @@ async function checkRhythm(violations) {
         violations,
         bp,
         "h1 resolved fontSize (Task 2: UNCHANGED)",
-        "17px",
+        "18px",
         h1Style.fontSize,
       );
       assertRhythmExact(
