@@ -1,13 +1,10 @@
 import {
-  ChevronDown,
-  ChevronRight,
-  ExternalLink,
-  MessageCircleQuestion,
   ArrowLeft,
   ArrowUp,
-  Pause,
+  ChevronDown,
+  ExternalLink,
+  MessageCircleQuestion,
   Play,
-  Trash2,
   X,
 } from "lucide-react";
 import type {
@@ -21,15 +18,17 @@ import { TeamCycleText } from "@/components/badges/TeamCycleText";
 import { CursorMark } from "@/components/icons/brands/CursorMark";
 import { VsCodeMark } from "@/components/icons/brands/VsCodeMark";
 import { ExternalTextLink } from "@/components/ExternalTextLink";
-import { LoadingButton } from "@/components/LoadingButton";
 import { Button } from "@/components/ui/button";
 import { SidePanelExpandToggle } from "@/components/ui/side-panel";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { pauseAction } from "@/modules/detail/domain/pause-copy";
 import type { ReviewHeader } from "../domain/review-header";
 import { showStartButton } from "../domain/panel-actions";
+import { useNarrowerThan } from "../hooks/use-narrower-than";
 import { PanelMoreMenu } from "./PanelMoreMenu";
 import { ReviewPrBlock } from "./ReviewPrBlock";
+
+const TIGHT_HEADER_PX = 420;
 
 interface PanelHeaderProps {
   card: CardModel | null;
@@ -50,16 +49,13 @@ interface PanelHeaderProps {
   onUnwindRequest?: (id: string, to: UnwindDestination) => void;
   onResetRequest?: (id: string) => void;
   onSyncRequest?: (id: string) => void;
-  onPauseRequest?: (id: string) => void;
-  onResumePausedRequest?: (id: string) => void;
-  pausePending?: boolean;
   onAskRequest?: (card: CardModel) => void;
   reviewHeader?: ReviewHeader | null;
   costLine?: string | null;
 }
 
 export function PanelHeader({
-  card,
+  card: c,
   editors,
   chatFocus,
   detailsExpanded,
@@ -77,21 +73,18 @@ export function PanelHeader({
   onUnwindRequest,
   onResetRequest,
   onSyncRequest,
-  onPauseRequest,
-  onResumePausedRequest,
-  pausePending = false,
   onAskRequest,
   reviewHeader,
   costLine,
 }: PanelHeaderProps) {
-  const c = card;
-  const awaitingCleanup =
-    c?.column === "done" && (c.tmuxSession != null || c.workspacePath != null);
-  const pauseKind = c ? pauseAction(c) : null;
+  const [headerRef, tight] = useNarrowerThan<HTMLDivElement>(TIGHT_HEADER_PX);
+  const compact = narrowPanel || tight;
   const linearUrl =
     c != null && (c.source ?? "linear") === "linear" && isWebUrl(c.url)
       ? c.url
       : null;
+  const canCode = editors?.code === true && c?.workspacePath != null;
+  const canCursor = editors?.cursor === true && c?.workspacePath != null;
   const closeButton = !docked && (
     <Button
       variant="ghost"
@@ -106,49 +99,120 @@ export function PanelHeader({
       {takeover ? <ArrowLeft aria-hidden="true" /> : <X aria-hidden="true" />}
     </Button>
   );
+  const identifier =
+    c == null ? null : linearUrl != null ? (
+      <ExternalTextLink
+        href={linearUrl}
+        className="inline-flex shrink-0 items-center gap-(--space-xs) font-mono text-xs font-semibold whitespace-nowrap text-(--accent-text) no-underline hover:underline"
+      >
+        {c.identifier}
+        <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
+      </ExternalTextLink>
+    ) : (
+      <span className="shrink-0 font-mono text-xs font-semibold whitespace-nowrap text-muted-foreground">
+        {c.identifier}
+      </span>
+    );
+
   return (
-    <div className="flex flex-col gap-(--space-sm) border-b border-border px-(--space-lg) py-(--space-md)">
-      <div className="flex min-h-8 items-start gap-(--space-sm)">
+    <div className="@container/header flex flex-col gap-(--space-sm) border-b border-border px-(--space-lg) py-(--space-sm)">
+      <div
+        ref={headerRef}
+        className="flex min-h-9 min-w-0 items-center gap-(--space-sm)"
+      >
         {takeover && closeButton}
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-(--space-sm) gap-y-(--space-xs) self-center">
-          {c != null &&
-            (linearUrl != null ? (
-              <ExternalTextLink
-                href={linearUrl}
-                className="inline-flex shrink-0 items-center gap-(--space-xs) font-mono text-xs font-semibold text-(--accent-text) no-underline hover:underline"
-              >
-                {c.identifier}
-                <ExternalLink className="size-3" aria-hidden="true" />
-              </ExternalTextLink>
-            ) : (
-              <span className="shrink-0 font-mono text-xs font-semibold text-muted-foreground">
-                {c.identifier}
+        <div className="flex min-w-0 flex-1 items-center gap-(--space-sm)">
+          <div className="flex min-w-0 items-center gap-(--space-sm)">
+            {identifier}
+            {c?.linearState && (
+              <span className="flex max-w-28 shrink-0 [&>*]:max-w-full @max-2xl/header:[&>*]:bg-transparent @max-2xl/header:[&>*]:px-0.5 @max-2xl/header:[&>*>span]:sr-only">
+                <LinearStateChip card={c} />
               </span>
-            ))}
-          {c && (
-            <span className="flex shrink-0">
-              <LinearStateChip card={c} />
-            </span>
+            )}
+            <h1
+              title={c?.title}
+              className="m-0 min-w-0 truncate text-base font-medium text-foreground"
+            >
+              {c?.title}
+            </h1>
+          </div>
+          {chatFocus && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="-ml-(--space-xs) shrink-0 text-muted-foreground"
+              aria-expanded={detailsExpanded}
+              aria-label="Details"
+              title={detailsExpanded ? "Hide details" : "Show details"}
+              onClick={onToggleDetails}
+            >
+              <ChevronDown
+                aria-hidden="true"
+                className={cn(
+                  "motion-safe:transition-transform motion-safe:duration-(--motion-fast)",
+                  detailsExpanded && "rotate-180",
+                )}
+              />
+            </Button>
           )}
-          {c && <TeamCycleText card={c} />}
-          {costLine && (
-            <span className="flex-none text-xs text-muted-foreground">
-              {costLine}
+          {c && (
+            <span className="hidden min-w-0 items-center gap-(--space-sm) @2xl/header:flex">
+              <TeamCycleText card={c} />
+              {costLine && (
+                <span className="flex-none text-xs text-muted-foreground">
+                  {costLine}
+                </span>
+              )}
             </span>
           )}
         </div>
-        <div className="flex shrink-0 items-center">
-          {c && onAskRequest && (
+        <div className="flex shrink-0 items-center gap-(--space-xs)">
+          {c?.cleaningUp === true && (
+            <span
+              role="status"
+              className="inline-flex items-center gap-(--space-xs) px-(--space-xs) text-xs text-muted-foreground"
+            >
+              <Spinner aria-hidden="true" />
+              {!compact && "Cleaning up…"}
+              {compact && <span className="sr-only">Cleaning up…</span>}
+            </span>
+          )}
+          {c?.column === "inbox" && (
+            <Button
+              variant="primary"
+              size={compact ? "icon-md" : "md"}
+              onClick={() => onMove(c.id, "todo")}
+              aria-label="Promote to To Do"
+              title="Promote to To Do"
+            >
+              <ArrowUp aria-hidden="true" />
+              {compact ? null : fullscreen ? "Promote to To Do" : "Promote"}
+            </Button>
+          )}
+          {c && onStartRequest && showStartButton(c, true) && (
+            <Button
+              variant="primary"
+              size={compact ? "icon-md" : "md"}
+              disabled={c.provisioningStep != null}
+              aria-label="Start"
+              onClick={() => onStartRequest(c.id)}
+            >
+              <Play aria-hidden="true" />
+              {!compact && "Start"}
+            </Button>
+          )}
+          {!compact && c && onAskRequest && (
             <Button
               variant="ghost"
               size="icon-md"
               aria-label="Ask about this"
+              title="Ask about this"
               onClick={() => onAskRequest(c)}
             >
               <MessageCircleQuestion aria-hidden="true" />
             </Button>
           )}
-          {editors?.code && c?.workspacePath && (
+          {!compact && c && canCode && (
             <Button
               variant="ghost"
               size="icon-md"
@@ -158,7 +222,7 @@ export function PanelHeader({
               <VsCodeMark />
             </Button>
           )}
-          {editors?.cursor && c?.workspacePath && (
+          {!compact && c && canCursor && (
             <Button
               variant="ghost"
               size="icon-md"
@@ -167,6 +231,29 @@ export function PanelHeader({
             >
               <CursorMark />
             </Button>
+          )}
+          {c && (
+            <PanelMoreMenu
+              card={c}
+              onMove={onMove}
+              onUnwindRequest={onUnwindRequest}
+              onResetRequest={onResetRequest}
+              onSyncRequest={onSyncRequest}
+              onCleanupRequest={onCleanupRequest}
+              onAsk={
+                compact && onAskRequest ? () => onAskRequest(c) : undefined
+              }
+              onOpenCode={
+                compact && canCode
+                  ? () => onOpenEditor(c.id, "code")
+                  : undefined
+              }
+              onOpenCursor={
+                compact && canCursor
+                  ? () => onOpenEditor(c.id, "cursor")
+                  : undefined
+              }
+            />
           )}
           {chatFocus && !docked && !takeover && (
             <SidePanelExpandToggle
@@ -180,104 +267,9 @@ export function PanelHeader({
           {!takeover && closeButton}
         </div>
       </div>
-
-      <h1
-        title={c?.title}
-        className="m-0 line-clamp-2 text-lg font-semibold break-words text-foreground"
-      >
-        {c?.title}
-      </h1>
-
-      <div className="flex flex-wrap items-center gap-(--space-sm)">
-        {chatFocus && (
-          <Button
-            variant="secondary"
-            size="md"
-            aria-expanded={detailsExpanded}
-            onClick={onToggleDetails}
-          >
-            {detailsExpanded ? (
-              <ChevronDown aria-hidden="true" />
-            ) : (
-              <ChevronRight aria-hidden="true" />
-            )}
-            Details
-          </Button>
-        )}
-        {c && (
-          <PanelMoreMenu
-            card={c}
-            onMove={onMove}
-            onUnwindRequest={onUnwindRequest}
-            onResetRequest={onResetRequest}
-            onSyncRequest={onSyncRequest}
-          />
-        )}
-        {c && pauseKind === "pause" && (
-          <Button
-            variant="secondary"
-            size="md"
-            disabled={pausePending}
-            onClick={() => onPauseRequest?.(c.id)}
-            title="Stop Claude and its commands until you resume the loop"
-          >
-            <Pause aria-hidden="true" />
-            Pause
-          </Button>
-        )}
-        {c?.column === "inbox" && (
-          <Button
-            variant="primary"
-            size="md"
-            onClick={() => onMove(c.id, "todo")}
-            aria-label="Promote to To Do"
-            title="Promote to To Do"
-          >
-            <ArrowUp aria-hidden="true" />
-            {narrowPanel ? "Promote" : "Promote to To Do"}
-          </Button>
-        )}
-        {c && pauseKind === "resume" && (
-          <Button
-            variant="primary"
-            size="md"
-            disabled={pausePending}
-            onClick={() => onResumePausedRequest?.(c.id)}
-            title="Continue the paused loop"
-          >
-            <Play aria-hidden="true" />
-            Resume loop
-          </Button>
-        )}
-        {awaitingCleanup && c?.cleaningUp && (
-          <LoadingButton variant="secondary" loading title="Cleaning up…">
-            {narrowPanel ? "Clean up" : "Clean up now"}
-          </LoadingButton>
-        )}
-        {awaitingCleanup && !c?.cleaningUp && (
-          <Button
-            variant="secondary"
-            size="md"
-            onClick={() => c && onCleanupRequest?.(c.id)}
-            aria-label="Clean up now"
-          >
-            <Trash2 aria-hidden="true" />
-            {narrowPanel ? "Clean up" : "Clean up now"}
-          </Button>
-        )}
-        {c && onStartRequest && showStartButton(c, true) && (
-          <Button
-            variant="primary"
-            size="md"
-            disabled={c.provisioningStep != null}
-            onClick={() => onStartRequest(c.id)}
-          >
-            <Play aria-hidden="true" />
-            Start
-          </Button>
-        )}
-      </div>
-      {reviewHeader != null && <ReviewPrBlock {...reviewHeader} />}
+      {reviewHeader != null && (!chatFocus || detailsExpanded) && (
+        <ReviewPrBlock {...reviewHeader} />
+      )}
     </div>
   );
 }

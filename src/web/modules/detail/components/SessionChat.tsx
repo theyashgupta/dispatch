@@ -1,11 +1,11 @@
-import { MessageSquare, SquareTerminal } from "lucide-react";
+import type { ReactNode } from "react";
+import type { SessionAttachmentUpload } from "../../../../shared/session-attachments.js";
 import type { SessionTone } from "../../../../shared/session-states.js";
 import type {
   StreamAnswer,
   StreamRequest,
 } from "../../../../shared/stream-session.js";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
-import { SessionLamp } from "@/components/badges/SessionLamp";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -17,6 +17,7 @@ import { Spinner } from "@/components/ui/spinner";
 import type { ComposerState } from "@/modules/detail/domain/composer-state";
 import type { TerminalAction } from "@/modules/detail/domain/stream-chat";
 import { ChatComposer } from "./ChatComposer";
+import type { ComposerModel } from "./ComposerModelControl";
 import { ChatRequestCard } from "./ChatRequestCard";
 import { ChatMessageList } from "./ChatMessageList";
 import { MoveToChatBar, type MoveToChatBarProps } from "./MoveToChatBar";
@@ -37,6 +38,7 @@ export interface SessionChatStream {
 }
 
 interface SessionChatProps {
+  sessionId?: string;
   load: "pending" | "error" | "success";
   found: boolean;
   events: ChatEvent[];
@@ -49,14 +51,23 @@ interface SessionChatProps {
   sendFeedback: { text: string; error: boolean } | null;
   onLoadOlder: () => void;
   onRetry: () => void;
-  onSend: (text: string) => Promise<boolean>;
+  onSend: (
+    text: string,
+    attachments: SessionAttachmentUpload[],
+  ) => Promise<boolean>;
   onOpenTerminal: () => void;
   stream?: SessionChatStream | null;
+  model?: ComposerModel | null;
+  localAnswers?: Readonly<Record<string, StreamAnswer>>;
+  working?: boolean;
   live: boolean;
   move?: MoveToChatBarProps | null;
+  notice?: ReactNode;
+  notes?: ReactNode;
 }
 
 export function SessionChat({
+  sessionId,
   load,
   found,
   events,
@@ -72,8 +83,13 @@ export function SessionChat({
   onSend,
   onOpenTerminal,
   stream = null,
+  model = null,
+  localAnswers,
+  working = false,
   live,
   move = null,
+  notice = null,
+  notes = null,
 }: SessionChatProps) {
   return (
     <div className="@container/chat flex min-h-0 flex-auto flex-col">
@@ -107,49 +123,51 @@ export function SessionChat({
         </Empty>
       ) : (
         <ChatMessageList
+          key={sessionId}
           events={events}
           hasOlder={hasOlder}
           loadingOlder={loadingOlder}
           onLoadOlder={onLoadOlder}
           live={live}
+          localAnswers={localAnswers}
+          working={working}
         />
       )}
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-(--space-sm) px-(--space-lg) pt-(--space-sm) pb-(--space-md) @5xl/chat:max-w-5xl">
-        {stream === null ? (
-          status !== null && (
-            <div>
-              <SessionLamp
-                label={status.label}
-                tone={status.tone}
-                pulse={status.tone === "neutral"}
-              />
-            </div>
-          )
-        ) : (
-          <StreamFooter stream={stream} status={status} />
-        )}
+      <div className="mx-auto flex w-full max-w-184 flex-col gap-(--space-sm) px-(--space-lg) pt-(--space-sm) pb-(--space-md) @5xl/chat:max-w-6xl">
+        {stream !== null && <StreamRequests stream={stream} />}
         {move !== null && <MoveToChatBar {...move} />}
-        <ChatComposer
-          state={composer}
-          pending={sendPending}
-          feedback={sendFeedback}
-          onSend={onSend}
-          onOpenTerminal={onOpenTerminal}
-          stop={stream?.stop}
-          hint={stream?.hint}
-        />
+        {notes}
+        {notice}
+        {notice == null && (
+          <ChatComposer
+            key={sessionId}
+            state={composer}
+            pending={sendPending}
+            feedback={sendFeedback}
+            onSend={onSend}
+            onOpenTerminal={onOpenTerminal}
+            status={status}
+            stop={stream?.stop}
+            hint={stream?.hint}
+            terminal={
+              stream?.terminalAction == null
+                ? null
+                : {
+                    action: stream.terminalAction,
+                    pending: stream.terminalPending,
+                    onAction: stream.onTerminalAction,
+                  }
+            }
+            terminalError={stream?.terminalError}
+            model={model}
+          />
+        )}
       </div>
     </div>
   );
 }
 
-function StreamFooter({
-  stream,
-  status,
-}: {
-  stream: SessionChatStream;
-  status: { label: string; tone: SessionTone } | null;
-}) {
+function StreamRequests({ stream }: { stream: SessionChatStream }) {
   return (
     <>
       {stream.notice !== null && (
@@ -170,43 +188,6 @@ function StreamFooter({
               onAnswer={(answer) => stream.onAnswer(request.id, answer)}
             />
           ))}
-        </div>
-      )}
-      {(status !== null || stream.terminalAction !== null) && (
-        <div className="flex flex-wrap items-center justify-between gap-(--space-sm)">
-          {status !== null ? (
-            <SessionLamp
-              label={status.label}
-              tone={status.tone}
-              pulse={status.tone === "neutral"}
-            />
-          ) : (
-            <span />
-          )}
-          {stream.terminalAction !== null && (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={stream.terminalPending}
-              onClick={stream.onTerminalAction}
-            >
-              {stream.terminalPending ? (
-                <Spinner aria-hidden={true} />
-              ) : stream.terminalAction === "continue" ? (
-                <SquareTerminal aria-hidden="true" />
-              ) : (
-                <MessageSquare aria-hidden="true" />
-              )}
-              {stream.terminalAction === "continue"
-                ? "Continue in terminal"
-                : "Back to chat"}
-            </Button>
-          )}
-        </div>
-      )}
-      {stream.terminalError !== null && (
-        <div role="alert" className="text-sm text-destructive-text">
-          {stream.terminalError}
         </div>
       )}
     </>

@@ -7,6 +7,7 @@ import {
   DEFAULT_CLAUDE_ARGS,
   type Card,
   type Config,
+  type Session,
   type StartError,
 } from "../../../shared/types.js";
 import { isLoopCard } from "../../../shared/running-group.js";
@@ -66,7 +67,7 @@ import { worktreePath as buildWorktreePath } from "../domain/workspace-paths.js"
 import { boardWorkspace } from "../domain/board-workspace.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { reviewBranch } from "../../../shared/pr-rows.js";
-import { groupLaunchArgs } from "../domain/group-launch.js";
+import { groupLaunchArgs, modelChoiceArgs } from "../domain/group-launch.js";
 import {
   setStreamLauncher,
   startStream,
@@ -652,6 +653,7 @@ export async function launchClaude(input: LaunchClaudeInput): Promise<boolean> {
     hooks,
     card,
     input.launchIntent,
+    card?.sessions?.find((s) => s.id === sessionId)?.modelChoice,
   );
   if (created) {
     await newSession(tmuxSession, cwd, [], {
@@ -740,6 +742,7 @@ export async function buildLaunch(
   hooks: LaunchHooks,
   card?: Card,
   launchIntent?: NonNullable<Card["startIntent"]>,
+  modelChoice?: Session["modelChoice"],
 ): Promise<{ argv: string[]; env: Record<string, string> }> {
   const configured = parseClaudeArgs(
     getOrchestrationConfig()?.claudeArgs ?? DEFAULT_CLAUDE_ARGS,
@@ -759,10 +762,17 @@ export async function buildLaunch(
       : null,
     config: getCrossSessionInbound(),
   });
+  const args = modelChoiceArgs(
+    {
+      claudeArgs: policy?.claudeArgs ?? configured,
+      leadingArgs: [...(policy?.leadingArgs ?? []), ...leadingArgs],
+    },
+    modelChoice,
+  );
   return buildClaudeLaunch({
     claudePath: (await resolveBinaryPath("claude")) ?? "claude",
-    claudeArgs: policy?.claudeArgs ?? configured,
-    leadingArgs: [...(policy?.leadingArgs ?? []), ...leadingArgs],
+    claudeArgs: args.claudeArgs,
+    leadingArgs: args.leadingArgs,
     settingsPath: hookSettingsPath(inbound),
     hooks,
     configDir: account.configDir,
@@ -885,6 +895,7 @@ async function buildStreamLaunch(
   cwd: string,
   resumeId: string | undefined,
   launchIntent?: NonNullable<Card["startIntent"]>,
+  modelChoice?: Session["modelChoice"],
 ): Promise<StreamLaunch> {
   const launch = await buildLaunch(
     account,
@@ -892,6 +903,7 @@ async function buildStreamLaunch(
     hooks,
     store.getCard(cardId),
     launchIntent,
+    modelChoice,
   );
   const base = Object.fromEntries(
     Object.entries(process.env).filter(
@@ -931,7 +943,15 @@ export async function relaunchStream(
   let hooks = existingHooks({ ...card, hookToken: session.hookToken });
   if (hooks !== null) registerHookToken(hooks.token, cardId, sessionId);
   else hooks = await mintHooks(cardId, sessionId);
-  return buildStreamLaunch(cardId, account, hooks, cwd, resumeId);
+  return buildStreamLaunch(
+    cardId,
+    account,
+    hooks,
+    cwd,
+    resumeId,
+    undefined,
+    session.modelChoice,
+  );
 }
 
 setStreamLauncher(relaunchStream);

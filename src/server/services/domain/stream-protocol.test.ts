@@ -8,6 +8,7 @@ import {
   requestState,
   resultState,
   sessionRules,
+  setModelLine,
   toPendingRequest,
   turnCost,
   userMessageLine,
@@ -368,4 +369,133 @@ void test("turnCost is the delta of the cumulative total", () => {
   assert.equal(turnCost(0, 0.5), 0.5);
   assert.equal(turnCost(0.5, 0.75), 0.25);
   assert.equal(turnCost(0.75, 0.1), 0.1);
+});
+
+/** A success control response line that carries `body` as its response. */
+function controlResponse(body: Record<string, unknown>, subtype = "success") {
+  return JSON.stringify({
+    type: "control_response",
+    response: { subtype, request_id: "dispatch-1", response: body },
+  });
+}
+
+void test("the initialize response becomes the model list, without the default alias or duplicates", () => {
+  const all = ["low", "medium", "high", "xhigh", "max"];
+  const frame = parseStreamLine(
+    controlResponse({
+      commands: [],
+      models: [
+        {
+          value: "default",
+          resolvedModel: "claude-opus-5-5",
+          displayName: "Default (recommended)",
+          supportedEffortLevels: all,
+        },
+        {
+          value: "opus",
+          resolvedModel: "claude-opus-5-5",
+          displayName: "Opus 5.5",
+          supportedEffortLevels: [...all, "turbo", 3],
+        },
+        {
+          value: "opus-again",
+          resolvedModel: "claude-opus-5-5",
+          displayName: "Opus copy",
+        },
+        { value: "claude-fable-5-1", displayName: "Fable 5.1" },
+        { value: "bad value!", displayName: "Bad" },
+        { value: "x".repeat(65) },
+        "not an object",
+        { value: "plain" },
+      ],
+    }),
+  );
+  assert.deepEqual(frame, {
+    kind: "models",
+    models: [
+      { value: "claude-opus-5-5", label: "Opus 5.5", efforts: all },
+      { value: "claude-fable-5-1", label: "Fable 5.1", efforts: [] },
+      { value: "plain", label: "plain", efforts: [] },
+    ],
+  });
+});
+
+void test("the model list is capped at 32 and a response without models stays other", () => {
+  const models = Array.from({ length: 40 }, (_, i) => ({ value: `m-${i}` }));
+  const frame = parseStreamLine(controlResponse({ models }));
+  assert.equal(frame?.kind, "models");
+  assert.equal(frame.kind === "models" && frame.models.length, 32);
+  assert.deepEqual(parseStreamLine(controlResponse({ model: "m" })), {
+    kind: "other",
+  });
+  assert.deepEqual(parseStreamLine(controlResponse({ models }, "error")), {
+    kind: "other",
+  });
+});
+
+void test("a control response for a known request id is its result, success or error", () => {
+  const known = new Set(["dispatch-1"]);
+  assert.deepEqual(parseStreamLine(controlResponse({ model: "m" }), known), {
+    kind: "control_result",
+    requestId: "dispatch-1",
+    error: null,
+  });
+  const refused = JSON.stringify({
+    type: "control_response",
+    response: {
+      subtype: "error",
+      request_id: "dispatch-1",
+      error: "bad model",
+    },
+  });
+  assert.deepEqual(parseStreamLine(refused, known), {
+    kind: "control_result",
+    requestId: "dispatch-1",
+    error: "bad model",
+  });
+  assert.deepEqual(parseStreamLine(refused, new Set(["dispatch-2"])), {
+    kind: "other",
+  });
+  const models = [{ value: "m-1" }];
+  assert.equal(
+    parseStreamLine(controlResponse({ models }), known)?.kind,
+    "models",
+  );
+});
+
+void test("setModelLine and a content-block user message are one JSON line each", () => {
+  const parse = (line: string) => {
+    assert.ok(line.endsWith("\n") && !line.slice(0, -1).includes("\n"));
+    return JSON.parse(line) as Record<string, unknown>;
+  };
+  assert.deepEqual(parse(setModelLine("dispatch-7", "claude-sonnet-5-5")), {
+    type: "control_request",
+    request_id: "dispatch-7",
+    request: { subtype: "set_model", model: "claude-sonnet-5-5" },
+  });
+  const content = [
+    { type: "text" as const, text: "look" },
+    {
+      type: "image" as const,
+      source: {
+        type: "base64" as const,
+        media_type: "image/png",
+        data: "iVBO",
+      },
+    },
+  ];
+  assert.deepEqual(parse(userMessageLine(content)).message, {
+    role: "user",
+    content,
+  });
+});
+
+void test("a request keeps a well-formed tool_use_id and drops any other", () => {
+  const frame = requestFrame("Bash", { command: "ls" });
+  assert.ok(frame?.kind === "request");
+  assert.equal(toPendingRequest(frame, AT).view.toolUseId, "toolu_1");
+  for (const bad of ["", "has space", "x".repeat(129), "a/b"]) {
+    const view = toPendingRequest({ ...frame, toolUseId: bad }, AT).view;
+    assert.equal("toolUseId" in view, false, bad);
+  }
 });

@@ -3,6 +3,7 @@ import type {
   ChatEventBody,
   ToolDetail,
 } from "../../../../shared/transcript-events.js";
+import { isSubagentCall, subagentState, type TaskEvent } from "./subagents.js";
 
 type ToolChatEvent = Extract<ChatEvent, { type: "tool" }>;
 
@@ -20,6 +21,11 @@ export interface ChatWorkGroup {
   failedCount: number;
 }
 
+export interface SubagentCall {
+  event: TaskEvent;
+  steps: ChatItem[];
+}
+
 export type ChatItem =
   | {
       kind: "event";
@@ -28,7 +34,8 @@ export type ChatItem =
       event: ChatEvent;
       running: boolean;
     }
-  | ChatWorkGroup;
+  | ChatWorkGroup
+  | { kind: "subagents"; id: string; ids: string[]; calls: SubagentCall[] };
 
 type ToolAction = Exclude<ToolDetail["kind"], "todos" | "question" | "plan">;
 
@@ -169,19 +176,20 @@ function workGroup(events: WorkChatEvent[], trailing: boolean): ChatWorkGroup {
 }
 
 /**
- * The timeline items: each maximal run of tool and thinking events folds into one work group.
+ * The items of one flow of events: work runs fold into groups, runs of subagent calls into one item.
  *
- * @remarks
- * Adapted from T3 Code `apps/web/src/components/chat/TimelineWorkGroupRows.tsx` (work group rows), MIT.
- * Question, plan and todos tools break a run and show alone, and a run of one stays a plain row.
- * A tool with no result counts as running only in the last run of a live session, because a later event or a finished session means its result never came.
+ * @remarks A subagent call ends a work run, so its steps never fold into the parent's group. A tool
+ * with no result counts as running only in the last run of a live session, because a later event or
+ * a finished session means its result never came.
  */
-export function groupChatEvents(
+function flowItems(
   events: ChatEvent[],
   live: boolean,
+  children: ReadonlyMap<string, ChatEvent[]>,
 ): ChatItem[] {
   const items: ChatItem[] = [];
   let run: WorkChatEvent[] = [];
+  let calls: TaskEvent[] = [];
   const single = (event: ChatEvent, trailing: boolean): ChatItem => ({
     kind: "event",
     id: event.id,
@@ -193,9 +201,31 @@ export function groupChatEvents(
     if (run.length > 1) items.push(workGroup(run, live && trailing));
     else for (const event of run) items.push(single(event, trailing));
     run = [];
+    if (calls.length === 0) return;
+    const built = calls.map((event) => {
+      const own = children.get(event.id) ?? [];
+      const running = live && subagentState(event, live) === "running";
+      return { event, steps: flowItems(own, running, new Map()), own };
+    });
+    items.push({
+      kind: "subagents",
+      id: calls[0].id,
+      ids: built.flatMap(({ event, own }) => [
+        event.id,
+        ...own.map((e) => e.id),
+      ]),
+      calls: built.map(({ event, steps }) => ({ event, steps })),
+    });
+    calls = [];
   };
   events.forEach((event, i) => {
+    if (isSubagentCall(event)) {
+      if (run.length > 0) flush(false);
+      calls.push(event);
+      return;
+    }
     if (isWorkEvent(event)) {
+      if (calls.length > 0) flush(false);
       run.push(event);
       return;
     }
@@ -204,4 +234,30 @@ export function groupChatEvents(
   });
   flush(true);
   return items;
+}
+
+/**
+ * The timeline items: each maximal run of tool and thinking events folds into one work group.
+ *
+ * @remarks
+ * Adapted from T3 Code `apps/web/src/components/chat/TimelineWorkGroupRows.tsx` (work group rows), MIT.
+ * Question, plan and todos tools break a run and show alone, and a run of one stays a plain row.
+ * An event with a `parent` becomes a step of that subagent call; one whose call is not loaded stays hidden until Load earlier brings it.
+ */
+export function groupChatEvents(
+  events: ChatEvent[],
+  live: boolean,
+): ChatItem[] {
+  const top: ChatEvent[] = [];
+  const children = new Map<string, ChatEvent[]>();
+  for (const event of events) {
+    if (event.parent === undefined) {
+      top.push(event);
+      continue;
+    }
+    const list = children.get(event.parent);
+    if (list === undefined) children.set(event.parent, [event]);
+    else list.push(event);
+  }
+  return flowItems(top, live, children);
 }

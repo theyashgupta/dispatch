@@ -55,7 +55,7 @@ void test("user entries map to messages, commands and notices, and skip meta and
   assert.deepEqual(mapper.format(), {
     unknownCount: 0,
     versions: ["2.1.339"],
-    testedVersion: "2.1.339",
+    testedVersion: "2.1.340",
   });
 });
 
@@ -108,6 +108,7 @@ void test("Bash maps to a bash detail with the description as summary and attach
     text: "1 passing",
     isError: false,
     truncated: false,
+    at: "2026-12-01T10:00:14.000Z",
   });
   assert.equal(changed[1][0].id, "toolu_fake_bash");
 });
@@ -308,6 +309,7 @@ void test("a tool result with is_error marks the result as an error", () => {
     text: "Exit code 1",
     isError: true,
     truncated: false,
+    at: "2026-12-01T10:00:38.000Z",
   });
 });
 
@@ -381,6 +383,7 @@ void test("ExitPlanMode maps to a plan, a rejected plan is an error and the appr
     text: "User has approved your plan. You can now start coding. Start with updating your todo list if applicable",
     isError: false,
     truncated: false,
+    at: "2026-12-02T12:00:07.000Z",
   });
 });
 
@@ -396,8 +399,14 @@ void test("Task maps to a task detail, joins the text parts of its result and sk
     prompt:
       "Search the repo for where the HTTP retry limit is configured. Report the file and the line number. Do not change any file.",
     agentType: "general-purpose",
+    agent: {
+      id: "fakeagent01",
+      state: "done",
+      endedAt: "2026-12-02T13:00:07.000Z",
+    },
   });
   assert.deepEqual(event.result, {
+    at: "2026-12-02T13:00:07.000Z",
     text: "The retry limit is set in src/http.ts on line 12: RETRY_LIMIT = 3.\nagentId: fakeagent01 (for resuming to continue this agent's work if needed)",
     isError: false,
     truncated: false,
@@ -614,4 +623,120 @@ void test("long diff lines and long tool input fields are cut", () => {
   );
   assert.ok(grep.type === "tool" && grep.detail.kind === "search");
   assert.ok(grep.detail.pattern.length < 9000);
+});
+
+void test("a person's permission choice on a tool result becomes its decision and automatic ones give none", () => {
+  const { tools } = toolsOf("tool-decisions");
+  assert.deepEqual(
+    tools.map((t) => [t.id, t.result?.decision, t.result?.isError]),
+    [
+      ["toolu_fake_once", "allow_once", false],
+      ["toolu_fake_session", "allow_session", false],
+      ["toolu_fake_reject", "deny", true],
+      ["toolu_fake_config", undefined, false],
+      ["toolu_fake_hook", undefined, true],
+      ["toolu_fake_rule", undefined, false],
+    ],
+  );
+  assert.equal(tools[2].result?.text, "Use npm ci instead of npm install");
+  assert.equal(tools[0].result?.at, "2026-12-09T09:00:02.000Z");
+});
+
+void test("sidechain mode keeps a subagent's tool calls, results, thinking and text and drops its user prompt", () => {
+  const main = createTranscriptMapper({ cwd: "/work/repo" });
+  const side = createTranscriptMapper({ cwd: "/work/repo", sidechain: true });
+  const byId = new Map<string, ChatEvent>();
+  for (const line of fs
+    .readFileSync(new URL("subagent-steps.jsonl", DIR), "utf8")
+    .split("\n")) {
+    assert.deepEqual(main.push(line), []);
+    for (const event of side.push(line)) byId.set(event.id, event);
+  }
+  const events = [...byId.values()];
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ["thinking", "tool", "assistant"],
+  );
+  const grep = events[1];
+  assert.ok(grep.type === "tool");
+  assert.equal(grep.summary, 'Grep "loadConfig" in src');
+  assert.equal(
+    grep.result?.text,
+    "src/config.ts:4:export function loadConfig()",
+  );
+  assert.ok(!JSON.stringify(events).includes("Search the repo"));
+  assert.equal(side.format().unknownCount, 0);
+});
+
+/** Map a Task call and one result entry, and return the task detail. */
+function taskAfter(result: object) {
+  const mapper = createTranscriptMapper({ cwd: "/work/repo" });
+  mapper.push(
+    JSON.stringify({
+      type: "assistant",
+      uuid: "a1",
+      message: {
+        content: [
+          {
+            type: "tool_use",
+            id: "toolu_t",
+            name: "Agent",
+            input: { description: "Look", prompt: "Look around" },
+          },
+        ],
+      },
+    }),
+  );
+  const [event] = mapper.push(
+    JSON.stringify({ type: "user", uuid: "u1", timestamp: "T1", ...result }),
+  );
+  assert.ok(event?.type === "tool" && event.detail.kind === "task");
+  return event.detail;
+}
+
+void test("a Task result sets the subagent run from its status and error flag", () => {
+  const content = (isError: boolean) => ({
+    message: {
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_t",
+          content: "x",
+          is_error: isError,
+        },
+      ],
+    },
+  });
+  assert.deepEqual(
+    taskAfter({
+      ...content(false),
+      toolUseResult: { status: "async_launched", agentId: "ag1" },
+    }).agent,
+    { id: "ag1", state: "running" },
+  );
+  assert.deepEqual(
+    taskAfter({
+      ...content(false),
+      toolUseResult: { status: "completed", agentId: "ag2" },
+    }).agent,
+    { id: "ag2", state: "done", endedAt: "T1" },
+  );
+  assert.deepEqual(
+    taskAfter({
+      ...content(true),
+      toolUseResult: { status: "completed", agentId: "ag3" },
+    }).agent,
+    { id: "ag3", state: "failed", endedAt: "T1" },
+  );
+  assert.equal(
+    taskAfter({
+      ...content(false),
+      toolUseResult: { status: "completed", agentId: "../bad" },
+    }).agent,
+    undefined,
+  );
+  assert.equal(
+    taskAfter({ ...content(true), toolUseResult: "Error: no agent" }).agent,
+    undefined,
+  );
 });

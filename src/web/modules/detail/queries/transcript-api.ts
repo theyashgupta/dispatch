@@ -1,3 +1,4 @@
+import type { SessionAttachmentUpload } from "../../../../shared/session-attachments.js";
 import type { TranscriptPage } from "../../../../shared/transcript-events.js";
 import { http, httpError } from "@/lib/http";
 
@@ -39,15 +40,16 @@ export function transcriptStreamUrl(
 }
 
 /**
- * Type one message into a card's running claude: POST /api/sessions/:cardId/input.
+ * Send one message, with any attachments, to a card's running claude: POST /api/sessions/:cardId/input.
  *
  * @remarks
  * A refusal resolves as typed data with the server's `error` code and `reason`. `status` is 0
- * when the request never got an answer.
+ * when the request never got an answer. The body has no `attachments` key when none are sent.
  */
 export async function postSessionInput(
   cardId: string,
   text: string,
+  attachments: readonly SessionAttachmentUpload[] = [],
 ): Promise<SendInputResult> {
   try {
     const result = await http<{
@@ -55,7 +57,9 @@ export async function postSessionInput(
     }>(`${sessionPath(cardId)}/input`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify(
+        attachments.length === 0 ? { text } : { text, attachments },
+      ),
     });
     if (result.ok) return { ok: true, result: result.data.result };
     const reason = (result.body as { reason?: unknown } | null)?.reason;

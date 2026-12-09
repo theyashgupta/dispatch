@@ -1,0 +1,159 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import type { SessionModelChoice } from "../../../shared/session-model.js";
+import type { Card, Session } from "../../../shared/types.js";
+import { setBoardRepository } from "../../store/board-repository.js";
+import { fakeBoardRepository } from "../../test-support/fake-board-repository.js";
+import {
+  modelTools,
+  sessionModelState,
+  setSessionModel,
+} from "./session-model.js";
+
+const persisted: SessionModelChoice[] = [];
+setBoardRepository(
+  fakeBoardRepository({
+    setSessionModelChoice: (_id, _sid, choice) => {
+      persisted.push(choice as SessionModelChoice);
+      return Promise.resolve(true);
+    },
+  }),
+);
+
+const streamChoices: SessionModelChoice[] = [];
+modelTools.setStreamModel = (_c, _s, choice) => {
+  streamChoices.push(choice);
+  return Promise.resolve();
+};
+let busy = false;
+modelTools.streamBusy = () => busy;
+let live: ReturnType<typeof modelTools.streamModelState>;
+modelTools.streamModelState = () => live;
+
+const CLI = [
+  { value: "claude-haiku-5-5", label: "Haiku 5.5", efforts: ["low"] },
+];
+
+function card(session: Partial<Session>, extra: Partial<Card> = {}): Card {
+  return {
+    id: `C-${Math.random()}`,
+    activeSessionId: "s1",
+    sessions: [{ id: "s1", ...session }],
+    ...extra,
+  } as unknown as Card;
+}
+
+const terminal = (session: Partial<Session> = {}, extra: Partial<Card> = {}) =>
+  card({ tmuxSession: "dsp-C", state: "idle", ...session }, extra);
+const stream = (session: Partial<Session> = {}, extra: Partial<Card> = {}) =>
+  card({ runtime: "stream", ...session }, extra);
+
+async function refusedWith(promise: Promise<unknown>, code: string) {
+  await assert.rejects(promise, (err: { code?: string }) => err.code === code);
+}
+
+void test("the state reads the live child first, then the stored choice, then the meter", () => {
+  live = { models: CLI, model: "claude-haiku-5-5", effort: "low" };
+  assert.deepEqual(sessionModelState(stream()), {
+    model: "claude-haiku-5-5",
+    effort: "low",
+    options: CLI,
+    source: "cli",
+    busy: false,
+  });
+  live = { models: null, model: null, effort: null };
+  const cold = sessionModelState(
+    stream({ modelChoice: { model: "claude-opus-5-5" }, model: "meter" }),
+  );
+  assert.equal(cold.model, "claude-opus-5-5");
+  assert.equal(cold.source, "settings");
+  assert.ok(cold.options.length > 0);
+  live = undefined;
+  assert.equal(sessionModelState(terminal({ model: "meter" })).model, "meter");
+  assert.equal(sessionModelState(terminal({ state: "working" })).busy, true);
+  busy = true;
+  assert.equal(sessionModelState(stream()).busy, true);
+  busy = false;
+  assert.deepEqual(sessionModelState({ id: "C-none" } as Card).model, null);
+});
+
+void test("a stream session applies the choice through the stream", async () => {
+  streamChoices.length = 0;
+  live = { models: CLI, model: null, effort: null };
+  assert.equal(
+    await setSessionModel(stream(), {
+      model: "claude-haiku-5-5",
+      effort: "low",
+    }),
+    "applied",
+  );
+  assert.deepEqual(streamChoices, [
+    { model: "claude-haiku-5-5", effort: "low" },
+  ]);
+  await refusedWith(
+    setSessionModel(stream(), { model: "claude-opus-5-5" }),
+    "invalid-model",
+  );
+  await refusedWith(
+    setSessionModel(stream({}, { sessionLost: true }), { effort: "low" }),
+    "no-live-session",
+  );
+  await refusedWith(
+    setSessionModel(stream({}, { paused: {} as Card["paused"] }), {
+      effort: "low",
+    }),
+    "session-state-refused",
+  );
+  live = undefined;
+});
+
+void test("a terminal choice is stored for the next launch and answers saved", async () => {
+  for (const choice of [
+    { model: "claude-sonnet-5-5" },
+    { effort: "high" },
+    { model: "claude-sonnet-5-5", effort: "low" },
+  ] as SessionModelChoice[]) {
+    persisted.length = 0;
+    streamChoices.length = 0;
+    assert.equal(await setSessionModel(terminal(), choice), "saved");
+    assert.deepEqual(persisted, [choice]);
+    assert.deepEqual(streamChoices, []);
+  }
+  await refusedWith(
+    setSessionModel(terminal(), { model: "claude-not-listed" }),
+    "invalid-model",
+  );
+});
+
+void test("a terminal session is refused while working, in a keyless state, paused or without a pane", async () => {
+  persisted.length = 0;
+  await refusedWith(
+    setSessionModel(terminal({ state: "working" }), { effort: "low" }),
+    "turn-running",
+  );
+  for (const state of [
+    "permission_prompt",
+    "usage_limit_wait",
+    "shell_prompt",
+  ] as const) {
+    await refusedWith(
+      setSessionModel(terminal({ state }), { effort: "low" }),
+      "session-state-refused",
+    );
+  }
+  await refusedWith(
+    setSessionModel(terminal({}, { paused: {} as Card["paused"] }), {
+      effort: "low",
+    }),
+    "session-state-refused",
+  );
+  await refusedWith(
+    setSessionModel(card({}), { effort: "low" }),
+    "no-live-session",
+  );
+  await refusedWith(
+    setSessionModel({ id: "C-x" } as Card, { effort: "low" }),
+    "no-live-session",
+  );
+  assert.deepEqual(persisted, []);
+});

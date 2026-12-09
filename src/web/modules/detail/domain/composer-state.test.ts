@@ -90,6 +90,14 @@ test("each send failure has copy, with the server reason when given", () => {
     sendFailureCopy({ status: 400, error: "invalid-text", reason: "x" }),
     "This text can't be sent (x).",
   );
+  assert.equal(
+    sendFailureCopy({
+      status: 400,
+      error: "invalid-attachment",
+      reason: "type",
+    }),
+    "An attached file can't be sent (type).",
+  );
   assert.match(
     sendFailureCopy({ status: 0, error: null, reason: null }),
     /Couldn't reach Dispatch/,

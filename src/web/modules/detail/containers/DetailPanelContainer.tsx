@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   useLocation,
   useRouteContext,
@@ -6,6 +6,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { toast } from "sonner";
+import { Bot, Pause, Play, Snowflake } from "lucide-react";
 import { startRefusalText } from "../../../../shared/memory-refusal.js";
 import type {
   Card as CardModel,
@@ -52,6 +53,8 @@ import {
 } from "@/queries/cards-queries";
 import { useOrchestrationSummaryQuery } from "@/queries/orchestration-summary-queries";
 import { useSessionAccountMove } from "@/queries/session-account-queries";
+import { SessionLamp } from "@/components/badges/SessionLamp";
+import { Button } from "@/components/ui/button";
 import { SidePanel } from "@/components/ui/side-panel";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { useLocalStorage } from "@/components/ui/hooks/use-local-storage";
@@ -70,6 +73,7 @@ import {
 } from "@/modules/detail/components/PanelFrame";
 import {
   frozenNote,
+  pauseAction,
   pauseFailureCopy,
   pausedNote,
 } from "@/modules/detail/domain/pause-copy";
@@ -95,9 +99,11 @@ import { SessionFlowRow } from "@/modules/detail/components/SessionFlowRow";
 import { StopSessionButton } from "@/modules/detail/components/StopSessionButton";
 import {
   SessionLostSection,
+  SessionNotice,
   SessionResumeControls,
 } from "@/modules/detail/components/SessionLostSection";
 import { SessionSwitcher } from "@/modules/detail/components/SessionSwitcher";
+import { SessionToolsPopover } from "@/modules/detail/components/SessionToolsPopover";
 import { StartAnotherSessionButton } from "@/modules/detail/components/StartAnotherSessionButton";
 import { TerminalRegion } from "@/modules/detail/components/TerminalRegion";
 import {
@@ -110,10 +116,14 @@ import { groupCostLine } from "@/modules/detail/domain/group-cost-line";
 import {
   hasSessionFlow,
   isActiveSessionLost,
+  sessionFlowLamp,
   terminalReady,
 } from "@/modules/detail/domain/session-flow";
+import { chatEvents } from "@/modules/detail/domain/chat-merge";
+import { subagentSummary } from "@/modules/detail/domain/subagents";
 import { showsSessionTabs } from "@/modules/detail/domain/chat-view";
 import {
+  compactChatChrome,
   panelExpanded,
   parseExpandedPreference,
 } from "@/modules/detail/domain/panel-layout";
@@ -128,11 +138,17 @@ import {
   useRunClaudeMutation,
   useSwitchSessionMutation,
 } from "@/modules/detail/queries/detail-queries";
+import { useTranscriptQuery } from "@/modules/detail/queries/transcript-queries";
 import { CardTimelineContainer } from "./CardTimelineContainer";
 import { canBeBlocked } from "../../../../shared/blocked-by.js";
 import { BlockedByFieldContainer } from "./BlockedByFieldContainer";
 import { LinearSectionContainer } from "./LinearSectionContainer";
 import { SessionChatContainer } from "./SessionChatContainer";
+
+function tabLamp(card: CardModel) {
+  const { label, tone, pulse } = sessionFlowLamp(card);
+  return { label, tone, pulse, title: `Session: ${label.toLowerCase()}` };
+}
 
 export function DetailPanelContainer() {
   const { appStore } = useRouteContext({ from: "__root__" });
@@ -406,6 +422,21 @@ export function DetailPanelContainer() {
     docked,
     takeover,
   });
+  const compactChrome = compactChatChrome({
+    showSessionTabs,
+    ready: !hydrating && pinFetchError == null,
+  });
+  const transcriptPages = useTranscriptQuery(
+    c?.id ?? "",
+    showSessionTabs ? c?.activeSessionId : undefined,
+  ).data?.pages;
+  const subagents = useMemo(
+    () =>
+      transcriptPages === undefined
+        ? null
+        : subagentSummary(chatEvents(transcriptPages), hasLiveSession),
+    [transcriptPages, hasLiveSession],
+  );
 
   if (!chatFocus && detailsExpanded) {
     setDetailsExpanded(false);
@@ -476,9 +507,44 @@ export function DetailPanelContainer() {
     doneSession === "running" &&
     !hydrating &&
     pinFetchError == null;
+  const pauseKind = c != null ? pauseAction(c) : null;
+  const pausePending =
+    c != null &&
+    ((pause.isPending && pause.variables?.id === c.id) ||
+      (unpause.isPending && unpause.variables?.id === c.id));
+  const resumeLoopButton =
+    c == null || pauseKind !== "resume" ? null : (
+      <Button
+        variant="primary"
+        size="sm"
+        disabled={pausePending}
+        onClick={() => runPauseChange(unpause.mutateAsync({ id: c.id }))}
+        title="Continue the paused loop"
+      >
+        <Play aria-hidden="true" />
+        Resume loop
+      </Button>
+    );
+  const loopControl =
+    c == null || pauseKind == null ? null : pauseKind === "pause" ? (
+      <Button
+        variant="secondary"
+        size={narrowPanel ? "icon-sm" : "sm"}
+        disabled={pausePending}
+        onClick={() => runPauseChange(pause.mutateAsync({ id: c.id }))}
+        aria-label={narrowPanel ? "Pause" : undefined}
+        title="Stop Claude and its commands until you resume the loop"
+      >
+        <Pause aria-hidden="true" />
+        {!narrowPanel && "Pause"}
+      </Button>
+    ) : showSessionTabs ? null : (
+      resumeLoopButton
+    );
   const sessionControls =
-    showStartAnother || showRunClaude || showStop ? (
+    loopControl != null || showStartAnother || showRunClaude || showStop ? (
       <>
+        {loopControl}
         {showStartAnother && (
           <StartAnotherSessionButton
             card={c}
@@ -489,6 +555,7 @@ export function DetailPanelContainer() {
         {showRunClaude && (
           <RunClaudeButton
             card={c}
+            iconOnly={narrowPanel}
             onRunClaude={(id) => {
               void runClaude(id).catch(console.error);
             }}
@@ -512,7 +579,6 @@ export function DetailPanelContainer() {
         card={c}
         resume={(id) => resumeCard({ id })}
         stopped={doneSession === "stopped"}
-        cleanupLine={cleanupDateLine(c)}
         onRestart={(lost) => {
           if (lost.workspace) {
             startCard({
@@ -529,6 +595,93 @@ export function DetailPanelContainer() {
         }}
       />
     ) : null;
+
+  const lostNotice = (extra?: ReactNode) =>
+    activeSessionLost && c != null ? (
+      <SessionLostSection
+        canResume={Boolean(c.workspacePath)}
+        resumeLine={resumeLine}
+        stopped={doneSession === "stopped"}
+        cleanupLine={cleanupDateLine(c)}
+      >
+        {lostControls}
+        {extra}
+      </SessionLostSection>
+    ) : null;
+  const pausedNotice = note !== null && (
+    <div key="paused" data-testid="paused-note">
+      <SessionNotice
+        icon={Pause}
+        className="[&>svg]:text-(--status-idle)"
+        title="Paused"
+        action={resumeLoopButton}
+      >
+        {note}
+      </SessionNotice>
+    </div>
+  );
+  const stateNotes = [
+    frozen !== null && (
+      <div key="frozen" data-testid="frozen-note">
+        <SessionNotice
+          icon={Snowflake}
+          className="[&>svg]:text-(--status-waiting)"
+          title="Frozen"
+        >
+          {frozen}
+        </SessionNotice>
+      </div>
+    ),
+    liveFailure !== null && (
+      <div key="failure" data-testid="live-resume-failure">
+        <PanelAlert>{liveFailure}</PanelAlert>
+      </div>
+    ),
+  ].filter(Boolean);
+  const composerNotices = [pausedNotice, lostNotice()].filter(Boolean);
+  const subagentStatus =
+    subagents == null || subagents.label == null ? null : (
+      <span
+        role="status"
+        className="inline-flex shrink-0 items-center gap-(--space-xs) text-xs text-muted-foreground"
+      >
+        <Bot aria-hidden="true" className="size-3.5" />
+        {subagents.label}
+      </span>
+    );
+
+  const tabRowLamp =
+    c != null && !c.paused && sessionTab === "terminal" && hasSessionFlow(c) ? (
+      <SessionLamp {...tabLamp(c)} />
+    ) : null;
+  const toolCount = [
+    subagentStatus,
+    switcher,
+    accountGroup,
+    loopControl,
+    showStartAnother,
+    showRunClaude,
+    showStop,
+  ].filter(Boolean).length;
+  const sessionTools = (
+    <>
+      {subagentStatus}
+      {switcher}
+      {accountGroup}
+      {sessionControls}
+    </>
+  );
+  const sessionToolbar =
+    !fullscreen && toolCount > 2 ? (
+      <SessionToolsPopover label={tabRowLamp ?? "Session"}>
+        {sessionTools}
+      </SessionToolsPopover>
+    ) : (
+      <>
+        {tabRowLamp}
+        {sessionTools}
+      </>
+    );
 
   const referenceColumn = (
     <>
@@ -608,28 +761,28 @@ export function DetailPanelContainer() {
                 onUnwindRequest={onUnwindRequest}
                 onResetRequest={onResetRequest}
                 onSyncRequest={onSyncRequest}
-                onPauseRequest={(id) =>
-                  runPauseChange(pause.mutateAsync({ id }))
-                }
-                onResumePausedRequest={(id) =>
-                  runPauseChange(unpause.mutateAsync({ id }))
-                }
-                pausePending={
-                  c != null &&
-                  ((pause.isPending && pause.variables?.id === c.id) ||
-                    (unpause.isPending && unpause.variables?.id === c.id))
-                }
                 onAskRequest={onAskRequest}
                 reviewHeader={reviewHeader}
                 costLine={groupCostLine(c, summary.data?.groups ?? [])}
               />
 
-              {c != null && hasSessionFlow(c) ? (
+              {compactChrome ? null : activeSessionLost &&
+                !hydrating &&
+                pinFetchError == null ? (
+                <div className="border-b border-border px-(--space-lg) py-(--space-sm)">
+                  {lostNotice(
+                    <>
+                      {switcher}
+                      {accountGroup}
+                      {sessionControls}
+                    </>,
+                  )}
+                </div>
+              ) : c != null && hasSessionFlow(c) && c.startError == null ? (
                 <SessionFlowRow
                   card={c}
                   switcher={switcher}
                   account={accountGroup}
-                  trailing={lostControls}
                 >
                   {sessionControls}
                 </SessionFlowRow>
@@ -655,14 +808,6 @@ export function DetailPanelContainer() {
                   />
                 ) : (
                   <>
-                    {activeSessionLost && c != null && (
-                      <SessionLostSection
-                        canResume={Boolean(c.workspacePath)}
-                        resumeLine={resumeLine}
-                        stopped={doneSession === "stopped"}
-                      />
-                    )}
-
                     {chatFocus ? (
                       detailsExpanded && (
                         <PanelReference capped grow={false}>
@@ -675,7 +820,7 @@ export function DetailPanelContainer() {
                       </PanelReference>
                     )}
 
-                    {note !== null && (
+                    {!showSessionTabs && note !== null && (
                       <div
                         data-testid="paused-note"
                         className="mx-(--space-lg) mb-(--space-lg)"
@@ -686,7 +831,7 @@ export function DetailPanelContainer() {
                       </div>
                     )}
 
-                    {frozen !== null && (
+                    {!showSessionTabs && frozen !== null && (
                       <div
                         data-testid="frozen-note"
                         className="mx-(--space-lg) mb-(--space-lg)"
@@ -697,7 +842,7 @@ export function DetailPanelContainer() {
                       </div>
                     )}
 
-                    {liveFailure !== null && (
+                    {!showSessionTabs && liveFailure !== null && (
                       <div
                         data-testid="live-resume-failure"
                         className="mx-(--space-lg) mb-(--space-lg)"
@@ -720,22 +865,43 @@ export function DetailPanelContainer() {
                         value={sessionTab}
                         onValueChange={setSessionTab}
                         terminalDisabledReason={terminalTabDisabledReason(c)}
+                        toolbar={compactChrome ? sessionToolbar : null}
                         chat={
                           <SessionChatContainer
                             key={c.id}
                             card={c}
                             active={sessionTab === "chat"}
                             onOpenTerminal={() => setSessionTab("terminal")}
+                            notice={
+                              sessionTab === "chat" &&
+                              composerNotices.length > 0
+                                ? composerNotices
+                                : null
+                            }
+                            notes={
+                              sessionTab === "chat" && stateNotes.length > 0
+                                ? stateNotes
+                                : null
+                            }
                           />
                         }
                         terminal={
                           terminalOpen && (
-                            <TerminalRegion
-                              card={c}
-                              onReconnect={(id) => {
-                                ensureTerminal(id).catch(console.error);
-                              }}
-                            />
+                            <>
+                              <TerminalRegion
+                                card={c}
+                                onReconnect={(id) => {
+                                  ensureTerminal(id).catch(console.error);
+                                }}
+                              />
+                              {sessionTab === "terminal" &&
+                                (pausedNotice || stateNotes.length > 0) && (
+                                  <div className="flex flex-col gap-(--space-sm) px-(--space-lg) pb-(--space-md)">
+                                    {pausedNotice}
+                                    {stateNotes}
+                                  </div>
+                                )}
+                            </>
                           )
                         }
                       />

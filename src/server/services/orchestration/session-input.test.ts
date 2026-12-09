@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after } from "node:test";
 import type { Card, Session } from "../../../shared/types.js";
-import { sessionTools, userSendInput } from "./session-input.js";
+import { sessionTools, userSendInput, withCardBusy } from "./session-input.js";
 
 const sends: string[] = [];
 let hold: Promise<void> = Promise.resolve();
@@ -14,8 +18,12 @@ sessionTools.send = async (_card, _session, text, kind) => {
 const streamSends: string[] = [];
 let streamAnswer: "sent" | "queued" = "sent";
 let openRequests = 0;
+let streamContent: unknown = null;
 sessionTools.sendStream = (_cardId, sessionId, text) => {
-  streamSends.push(`${sessionId}:${text}`);
+  streamContent = text;
+  streamSends.push(
+    `${sessionId}:${typeof text === "string" ? text : "blocks"}`,
+  );
   return Promise.resolve(streamAnswer);
 };
 sessionTools.streamStatus = () =>
@@ -133,4 +141,162 @@ void test("a stream session at a request state with no open request takes the re
     "confirmed",
   );
   assert.deepEqual(streamSends, ["s1:x"]);
+});
+
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "input-")));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+const PNG = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  Buffer.alloc(8, 1),
+]);
+const PDF = Buffer.from("%PDF-1.7\n");
+const b64 = (bytes: Buffer) => bytes.toString("base64");
+const uploadsOf = (root: string) => {
+  const dir = path.join(root, ".dispatch-uploads");
+  return fs.existsSync(dir)
+    ? fs.readdirSync(dir).filter((n) => n !== ".gitignore")
+    : [];
+};
+
+/** A fresh workspace folder for one test. */
+function workspace(name: string): string {
+  const dir = path.join(tmp, name);
+  fs.mkdirSync(dir);
+  return dir;
+}
+
+void test("a terminal reply saves every attachment and names the paths on one line", async () => {
+  sends.length = 0;
+  const root = workspace("term");
+  const card = cardWith({ workspacePath: root });
+  const files = [
+    { name: "shot.png", data: b64(PNG) },
+    { name: "notes.txt", data: b64(Buffer.from("a\nb")) },
+  ];
+  assert.equal(await userSendInput(card, "", files), "confirmed");
+  assert.equal(uploadsOf(root).length, 2);
+  const dir = path.join(root, ".dispatch-uploads");
+  const line = sends[0]?.replace(/^user_input:/, "") ?? "";
+  assert.match(line, /^Attached files: /);
+  assert.ok(!line.includes("\n"));
+  for (const name of uploadsOf(root))
+    assert.ok(line.includes(path.join(dir, name)));
+  sends.length = 0;
+  await userSendInput(card, "look\nhere", files.slice(1));
+  assert.match(sends[0] ?? "", /^user_input:look here Attached files: \//);
+});
+
+void test("a stream reply sends images as blocks and names saved PDF and text files", async () => {
+  const root = workspace("stream");
+  const result = await userSendInput(
+    streamCard({ workspacePath: root }),
+    "check",
+    [
+      { name: "a.png", data: b64(PNG) },
+      { name: "spec.pdf", data: b64(PDF) },
+    ],
+  );
+  assert.equal(result, "confirmed");
+  assert.deepEqual(uploadsOf(root).length, 1);
+  const [saved] = uploadsOf(root);
+  assert.match(saved, /^[0-9a-f]{12}-spec\.pdf$/);
+  assert.deepEqual(streamContent, [
+    {
+      type: "text",
+      text: `check\n\nAttached files: ${path.join(root, ".dispatch-uploads", saved)}`,
+    },
+    {
+      type: "image",
+      source: { type: "base64", media_type: "image/png", data: b64(PNG) },
+    },
+  ]);
+  await userSendInput(streamCard({ workspacePath: root }), "  ", [
+    { name: "a.png", data: b64(PNG) },
+  ]);
+  assert.deepEqual(streamContent, [
+    {
+      type: "image",
+      source: { type: "base64", media_type: "image/png", data: b64(PNG) },
+    },
+  ]);
+});
+
+void test("each attachment rule refuses with invalid-attachment, its rule and the file, before any send or write", async () => {
+  sends.length = 0;
+  const root = workspace("refused");
+  const card = cardWith({ workspacePath: root });
+  const big = "A".repeat(Math.ceil((5 * 1024 * 1024) / 3) * 4 + 4);
+  const four = b64(Buffer.alloc(4 * 1024 * 1024, 0x61));
+  const cases: [unknown[], string, string | undefined][] = [
+    [
+      Array.from({ length: 6 }, () => ({ name: "a.txt", data: "YQ==" })),
+      "count",
+      undefined,
+    ],
+    [[{ name: "huge.txt", data: big }], "size", "huge.txt"],
+    [[{ name: "bad.txt", data: "not base64!" }], "encoding", "bad.txt"],
+    [
+      [
+        { name: "one.txt", data: four },
+        { name: "two.txt", data: four },
+        { name: "three.txt", data: four },
+      ],
+      "total",
+      "three.txt",
+    ],
+    [
+      [{ name: "evil.png", data: b64(Buffer.from([0, 1, 2, 3])) }],
+      "type",
+      "evil.png",
+    ],
+    [[{ name: "empty.txt", data: "" }], "type", "empty.txt"],
+  ];
+  for (const [files, rule, file] of cases) {
+    await assert.rejects(
+      userSendInput(card, "x", files as { name: string; data: string }[]),
+      (err: { code?: string; details?: Record<string, unknown> }) =>
+        err.code === "invalid-attachment" &&
+        err.details?.rule === rule &&
+        err.details.file === file &&
+        typeof err.details.reason === "string",
+    );
+  }
+  assert.deepEqual(sends, []);
+  assert.deepEqual(uploadsOf(root), []);
+});
+
+void test("text rules still hold with attachments, and a state refusal writes no file", async () => {
+  const root = workspace("rules");
+  const file = [{ name: "a.txt", data: "YQ==" }];
+  await refusedWith(
+    userSendInput(cardWith({ workspacePath: root }), "/model x", file),
+    "invalid-text",
+  );
+  await refusedWith(userSendInput(cardWith({}), ""), "invalid-text");
+  await refusedWith(
+    userSendInput(
+      cardWith({ workspacePath: root, state: "permission_prompt" }),
+      "x",
+      file,
+    ),
+    "session-state-refused",
+  );
+  assert.deepEqual(uploadsOf(root), []);
+  await refusedWith(userSendInput(cardWith({}), "x", file), "uploads-refused");
+});
+
+void test("withCardBusy refuses a second step on the same card while one runs", async () => {
+  let release = () => {};
+  const first = withCardBusy(
+    "C-busy",
+    () => new Promise<void>((r) => (release = r)),
+  );
+  await refusedWith(
+    withCardBusy("C-busy", () => Promise.resolve()),
+    "session-busy",
+  );
+  release();
+  await first;
+  assert.equal(await withCardBusy("C-busy", () => Promise.resolve(1)), 1);
 });

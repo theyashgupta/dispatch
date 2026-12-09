@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import type { Card } from "../../../shared/types.js";
+import type { ChatEvent } from "../../../shared/transcript-events.js";
 import type { TranscriptFrame } from "./session-transcript.js";
 
 const env = isolateEnv();
@@ -339,4 +340,330 @@ void test("the poller keeps following a stream session that has no tmux name, an
   await until(() => frames.some((f) => f.kind === "end"));
   assert.equal(transcriptPollerCount(), 0);
   stop();
+});
+
+const STEPS = fs
+  .readFileSync(new URL("subagent-steps.jsonl", FIXTURES), "utf8")
+  .split("\n")
+  .filter((l) => l !== "")
+  .map((l) => l + "\n");
+
+/** An Agent tool call line of the main transcript. */
+const agentCall = (id: string): string =>
+  line({
+    type: "assistant",
+    uuid: `a-${id}`,
+    timestamp: "2026-12-09T09:00:00.000Z",
+    message: {
+      content: [
+        {
+          type: "tool_use",
+          id,
+          name: "Agent",
+          input: { description: "Find the loader", prompt: "Look" },
+        },
+      ],
+    },
+  });
+
+/** A main transcript in the temp tree with a subagents folder, and writers for its agent files. */
+function withAgents(name: string, main: string) {
+  const file = path.join(env.root, `${name}.jsonl`);
+  const dir = path.join(env.root, name, "subagents");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, main);
+  return {
+    file,
+    meta: (agentId: string, meta: object) =>
+      fs.writeFileSync(
+        path.join(dir, `agent-${agentId}.meta.json`),
+        JSON.stringify(meta),
+      ),
+    steps: (agentId: string, lines: string[]) =>
+      fs.appendFileSync(
+        path.join(dir, `agent-${agentId}.jsonl`),
+        lines.join(""),
+      ),
+  };
+}
+
+/** The tool event with an id in a list of events. */
+function toolIn(events: ChatEvent[], id: string) {
+  const event = events.find((e) => e.id === id);
+  assert.ok(event?.type === "tool" && event.detail.kind === "task");
+  return event as typeof event & { detail: { kind: "task" } };
+}
+
+void test("a running subagent's steps arrive in deltas with the parent set, and its finished meta ends the run", async () => {
+  const t = withAgents("sub-live", agentCall("toolu_live"));
+  t.meta("live01", { agentType: "Explore", toolUseId: "toolu_live" });
+  t.steps("live01", STEPS.slice(0, 3));
+  const c = card("sub-live", t.file);
+  const page = await transcriptPage(c, { limit: 10 });
+  const parent = toolIn(page.events, "toolu_live");
+  assert.deepEqual(parent.detail.agent, { id: "live01", state: "running" });
+  assert.deepEqual(
+    page.events.map((e) => [e.id, e.type, e.parent, e.seq]),
+    [
+      ["toolu_live", "tool", undefined, parent.seq],
+      [
+        "live01:00000000-0000-4000-8000-000000000502:0",
+        "thinking",
+        "toolu_live",
+        parent.seq,
+      ],
+      ["live01:toolu_fake_sub_grep", "tool", "toolu_live", parent.seq],
+    ],
+  );
+  assert.equal(page.hasOlder, false);
+
+  t.steps("live01", STEPS.slice(3));
+  const steps = await transcriptDelta(c, page.generation, page.rev);
+  assert.ok(steps !== "reset");
+  assert.deepEqual(
+    steps.events.map((e) => [e.id, e.parent]),
+    [
+      ["live01:toolu_fake_sub_grep", "toolu_live"],
+      ["live01:00000000-0000-4000-8000-000000000505:0", "toolu_live"],
+    ],
+  );
+  const grep = steps.events[0];
+  assert.ok(grep.type === "tool" && grep.result?.text.includes("loadConfig"));
+
+  t.meta("live01", { toolUseId: "toolu_live", finished: true });
+  const done = await transcriptDelta(c, steps.generation, steps.rev);
+  assert.ok(done !== "reset");
+  assert.deepEqual(
+    done.events.map((e) => e.id),
+    ["toolu_live"],
+  );
+  assert.deepEqual(toolIn(done.events, "toolu_live").detail.agent, {
+    id: "live01",
+    state: "done",
+    endedAt: "2026-12-09T09:01:05.000Z",
+  });
+  const quiet = await transcriptDelta(c, done.generation, done.rev);
+  assert.ok(quiet !== "reset");
+  assert.deepEqual(quiet.events, []);
+});
+
+void test("a background agent runs after its launch result, then ends with its meta, and an error result fails it", async () => {
+  const result = (isError: boolean) =>
+    line({
+      type: "user",
+      uuid: "u-launch",
+      timestamp: "2026-12-09T09:00:01.000Z",
+      toolUseResult: { status: "async_launched", agentId: "bg01" },
+      message: {
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "toolu_bg",
+            content: "Launched",
+            is_error: isError,
+          },
+        ],
+      },
+    });
+  const t = withAgents("sub-bg", agentCall("toolu_bg") + result(false));
+  t.meta("bg01", { toolUseId: "toolu_bg" });
+  t.steps("bg01", STEPS.slice(0, 2));
+  const c = card("sub-bg", t.file);
+  const page = await transcriptPage(c, { limit: 10 });
+  assert.deepEqual(toolIn(page.events, "toolu_bg").detail.agent, {
+    id: "bg01",
+    state: "running",
+  });
+  t.meta("bg01", { toolUseId: "toolu_bg", finished: true });
+  const done = await transcriptDelta(c, page.generation, page.rev);
+  assert.ok(done !== "reset");
+  assert.deepEqual(toolIn(done.events, "toolu_bg").detail.agent, {
+    id: "bg01",
+    state: "done",
+    endedAt: "2026-12-09T09:01:02.000Z",
+  });
+
+  const f = withAgents("sub-fail", agentCall("toolu_bg") + result(true));
+  f.meta("bg01", { toolUseId: "toolu_bg" });
+  const failed = await transcriptPage(card("sub-fail", f.file), { limit: 10 });
+  assert.deepEqual(toolIn(failed.events, "toolu_bg").detail.agent, {
+    id: "bg01",
+    state: "failed",
+    endedAt: "2026-12-09T09:00:01.000Z",
+  });
+});
+
+void test("subagent steps count toward the window and leave it with their parent call", async () => {
+  const userLine = (uuid: string) =>
+    line({ type: "user", uuid, message: { content: uuid } });
+  const t = withAgents("sub-window", userLine("u-1") + agentCall("toolu_win"));
+  t.meta("win01", { toolUseId: "toolu_win" });
+  t.steps("win01", STEPS);
+  const saved = { ...transcriptLimits };
+  Object.assign(transcriptLimits, { windowEvents: 4 });
+  try {
+    const c = card("sub-window", t.file);
+    const page = await transcriptPage(c, { limit: 10 });
+    assert.deepEqual(
+      page.events.map((e) => e.parent ?? e.id),
+      ["u-1:0", "toolu_win", "toolu_win", "toolu_win", "toolu_win"],
+    );
+    assert.equal(await transcriptDelta(c, page.generation, 0), "reset");
+    const cached = await transcriptPage(c, { limit: 1 });
+    assert.deepEqual(cached.events, page.events.slice(1));
+    assert.equal(cached.hasOlder, true);
+
+    fs.appendFileSync(t.file, userLine("u-2"));
+    const next = await transcriptPage(c, { limit: 10 });
+    assert.deepEqual(
+      next.events.map((e) => [e.id, e.parent]),
+      [
+        ["u-1:0", undefined],
+        ["toolu_win", undefined],
+        ["u-2:0", undefined],
+      ],
+    );
+    const delta = await transcriptDelta(c, page.generation, page.rev);
+    assert.ok(delta !== "reset");
+    assert.deepEqual(
+      delta.events.map((e) => e.id),
+      ["u-2:0"],
+    );
+  } finally {
+    Object.assign(transcriptLimits, saved);
+  }
+});
+
+void test("an agent meta file with a bad agent id is ignored", async () => {
+  const t = withAgents("sub-bad", agentCall("toolu_bad"));
+  t.meta("bad.name", { toolUseId: "toolu_bad" });
+  t.steps("bad.name", STEPS);
+  const page = await transcriptPage(card("sub-bad", t.file), { limit: 10 });
+  assert.deepEqual(
+    page.events.map((e) => e.id),
+    ["toolu_bad"],
+  );
+  assert.equal(toolIn(page.events, "toolu_bad").detail.agent, undefined);
+});
+
+void test("a subagent keeps only its newest steps once it passes the step cap", async () => {
+  const t = withAgents("sub-cap", agentCall("toolu_cap"));
+  t.meta("cap01", { toolUseId: "toolu_cap" });
+  t.steps("cap01", STEPS);
+  const saved = { ...transcriptLimits };
+  Object.assign(transcriptLimits, { agentSteps: 2 });
+  try {
+    const page = await transcriptPage(card("sub-cap", t.file), { limit: 10 });
+    assert.deepEqual(
+      page.events.map((e) => e.id),
+      [
+        "toolu_cap",
+        "cap01:toolu_fake_sub_grep",
+        "cap01:00000000-0000-4000-8000-000000000505:0",
+      ],
+    );
+  } finally {
+    Object.assign(transcriptLimits, saved);
+  }
+});
+
+void test("the window never drops the newest top level call with its steps", async () => {
+  const t = withAgents("sub-keep", agentCall("toolu_keep"));
+  t.meta("keep01", { toolUseId: "toolu_keep" });
+  t.steps("keep01", STEPS);
+  const saved = { ...transcriptLimits };
+  Object.assign(transcriptLimits, { windowEvents: 2 });
+  try {
+    const page = await transcriptPage(card("sub-keep", t.file), { limit: 10 });
+    assert.deepEqual(
+      page.events.map((e) => e.parent ?? e.id),
+      ["toolu_keep", "toolu_keep", "toolu_keep", "toolu_keep"],
+    );
+  } finally {
+    Object.assign(transcriptLimits, saved);
+  }
+});
+
+void test("a finished agent whose steps file appears late is still read", async () => {
+  const t = withAgents("sub-late", agentCall("toolu_late"));
+  t.meta("late01", { toolUseId: "toolu_late", finished: true });
+  const c = card("sub-late", t.file);
+  const first = await transcriptPage(c, { limit: 10 });
+  assert.deepEqual(
+    first.events.map((e) => e.id),
+    ["toolu_late"],
+  );
+  t.steps("late01", STEPS);
+  const next = await transcriptPage(c, { limit: 10 });
+  assert.equal(next.events.filter((e) => e.parent === "toolu_late").length, 3);
+});
+
+void test("an agent file that shrinks or is replaced is read again from the start", async () => {
+  const t = withAgents("sub-swap", agentCall("toolu_swap"));
+  t.meta("swap01", { toolUseId: "toolu_swap" });
+  t.steps("swap01", STEPS);
+  const c = card("sub-swap", t.file);
+  const page = await transcriptPage(c, { limit: 10 });
+  assert.equal(page.events.length, 4);
+  const r = withAgents("sub-swap-ref", agentCall("toolu_swap"));
+  r.meta("swap01", { toolUseId: "toolu_swap" });
+  r.steps("swap01", STEPS.slice(0, 2));
+  const want = await transcriptPage(card("sub-swap-ref", r.file), {
+    limit: 10,
+  });
+  const agentFile = path.join(
+    env.root,
+    "sub-swap",
+    "subagents",
+    "agent-swap01.jsonl",
+  );
+  fs.writeFileSync(`${agentFile}.new`, STEPS.slice(0, 2).join(""));
+  fs.renameSync(`${agentFile}.new`, agentFile);
+  const swapped = await transcriptPage(c, { limit: 10 });
+  assert.deepEqual(
+    swapped.events.map((e) => [e.id, e.type]),
+    want.events.map((e) => [e.id, e.type]),
+  );
+  assert.equal(await transcriptDelta(c, page.generation, page.rev), "reset");
+});
+
+void test("one load reads at most one chunk of an agent file", async () => {
+  const t = withAgents("sub-budget", agentCall("toolu_budget"));
+  t.meta("budget01", { toolUseId: "toolu_budget", finished: true });
+  t.steps("budget01", STEPS);
+  const c = card("sub-budget", t.file);
+  transcriptTiming.chunkBytes = 1;
+  try {
+    const steps = async () =>
+      (await transcriptPage(c, { limit: 10 })).events.filter(
+        (e) => e.parent === "toolu_budget",
+      ).length;
+    const counts = [await steps()];
+    for (let i = 0; i < STEPS.length; i++) counts.push(await steps());
+    assert.ok(counts[0] < 3, `first load read ${String(counts[0])} steps`);
+    assert.equal(counts.at(-1), 3);
+  } finally {
+    transcriptTiming.chunkBytes = 4 * 1024 * 1024;
+  }
+});
+
+void test("steps that pass the cap within one load reach a subscriber as a delta, not a reset", async () => {
+  const t = withAgents("sub-cap-delta", agentCall("toolu_capd"));
+  t.meta("capd01", { toolUseId: "toolu_capd" });
+  t.steps("capd01", []);
+  const saved = { ...transcriptLimits };
+  Object.assign(transcriptLimits, { agentSteps: 1 });
+  try {
+    const c = card("sub-cap-delta", t.file);
+    const page = await transcriptPage(c, { limit: 10 });
+    t.steps("capd01", STEPS);
+    const delta = await transcriptDelta(c, page.generation, page.rev);
+    assert.ok(delta !== "reset");
+    assert.deepEqual(
+      delta.events.map((e) => e.id),
+      ["capd01:00000000-0000-4000-8000-000000000505:0"],
+    );
+  } finally {
+    Object.assign(transcriptLimits, saved);
+  }
 });

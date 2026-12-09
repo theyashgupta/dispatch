@@ -10,6 +10,9 @@ import {
   shortDuration,
   thinkingLabel,
   turnFooter,
+  foldedUserText,
+  foldsUserMessage,
+  workingSince,
 } from "./chat-view.js";
 
 test("the status line reads every supervisor state from SESSION_STATES", () => {
@@ -68,7 +71,7 @@ test("session tabs show for a session card and never for a PR review card", () =
 });
 
 test("the format notice names unknown entries and a version mismatch", () => {
-  const tested = "2.1.339";
+  const tested = "2.1.340";
   assert.equal(
     formatNotice({
       unknownCount: 0,
@@ -95,7 +98,7 @@ test("the format notice names unknown entries and a version mismatch", () => {
       versions: ["2.2.0"],
       testedVersion: tested,
     }),
-    "3 transcript entries were not recognized. Chat was tested with Claude Code 2.1.339; this session wrote 2.2.0.",
+    "3 transcript entries were not recognized. Chat was tested with Claude Code 2.1.340; this session wrote 2.2.0.",
   );
 });
 
@@ -127,4 +130,37 @@ test("a live stream card shows the tabs and reads its state, a lost one reads fi
     label: "Session finished",
     tone: "muted",
   });
+});
+
+test("workingSince reads the newest top level user message's time", () => {
+  assert.equal(
+    workingSince([
+      { id: "u1", seq: 1, type: "user", text: "a", at: "t1" },
+      { id: "u2", seq: 2, type: "user", text: "b", at: "t2" },
+      { id: "s", seq: 2, type: "user", text: "c", at: "t3", parent: "k" },
+      { id: "a", seq: 3, type: "assistant", text: "d" },
+    ]),
+    "t2",
+  );
+  assert.equal(
+    workingSince([{ id: "u", seq: 1, type: "user", text: "a" }]),
+    null,
+  );
+});
+
+test("a user message folds only at twice the folded height, by wrapped lines", () => {
+  assert.equal(foldsUserMessage("short"), false);
+  assert.equal(foldsUserMessage("x".repeat(80 * 11)), false);
+  assert.equal(foldsUserMessage("x".repeat(80 * 11 + 1)), true);
+  assert.equal(foldsUserMessage("a\n".repeat(11)), false);
+  assert.equal(foldsUserMessage("a\n".repeat(12)), true);
+  assert.equal(foldsUserMessage("word ".repeat(300)), true);
+});
+
+test("foldedUserText drops blank and whitespace only lines so the clamp ends on text", () => {
+  assert.equal(
+    foldedUserText("One.\n\nTwo.\n \t\n\nThree.\nFour.\n\n"),
+    "One.\nTwo.\nThree.\nFour.",
+  );
+  assert.equal(foldedUserText("\n\n  indented\n\nnext"), "  indented\nnext");
 });

@@ -6,8 +6,11 @@ import {
   type QuestionItem,
   type TodoItem,
   type TodoStatus,
+  type SubagentRun,
   type ToolDetail,
+  type ToolResult,
   type TranscriptFormat,
+  type UserDecision,
 } from "../../../shared/transcript-events.js";
 
 const TEXT_MAX = 64 * 1024;
@@ -21,6 +24,7 @@ const IDS_MAX = 20_000;
 const PENDING_TOOLS_MAX = 256;
 const DIFF_LINE_MAX = 2 * 1024;
 const TRUNCATED = "\n[truncated]";
+const AGENT_ID = /^[\w-]{1,64}$/;
 
 const METADATA_TYPES = new Set([
   "attachment",
@@ -185,6 +189,38 @@ function resultText(content: unknown): string {
     .join("\n");
 }
 
+/**
+ * The choice a person made on a tool call, from the `permissionDecision` of its result entry.
+ *
+ * @remarks Only `user_reject` and a `user_temporary` with a `grantScope` are a person's answer; a
+ * session rule hit is `user_temporary` without a `grantScope`, and like config, hook, classifier and
+ * mode decisions it is automatic and gives no decision.
+ */
+function userDecision(value: unknown): UserDecision | undefined {
+  if (!isObject(value)) return undefined;
+  if (value.source === "user_reject") return "deny";
+  if (value.source !== "user_temporary") return undefined;
+  if (value.grantScope === "session") return "allow_session";
+  return value.grantScope === "once" ? "allow_once" : undefined;
+}
+
+/** The subagent run a Task or Agent result reports, or undefined when it names no valid agent. */
+function subagentRun(
+  toolUseResult: unknown,
+  result: ToolResult,
+): SubagentRun | undefined {
+  if (!isObject(toolUseResult)) return undefined;
+  const id = str(toolUseResult.agentId);
+  if (!AGENT_ID.test(id)) return undefined;
+  if (toolUseResult.status === "async_launched")
+    return { id, state: "running" };
+  return {
+    id,
+    state: result.isError ? "failed" : "done",
+    ...(result.at === undefined ? {} : { endedAt: result.at }),
+  };
+}
+
 /** The text of a notice, with the wrapper tags removed and cut short. */
 function noticeText(text: string): string {
   const plain = text.replace(WRAPPER_TAGS, "").trim();
@@ -222,12 +258,15 @@ function userTextBody(text: string): ChatEventBody {
  *
  * @remarks
  * `push` returns the events a line added plus the tool events it changed in place, so a cache can
- * bump the revision of each. An unknown line carries only its type and subtype, never its body.
+ * bump the revision of each; an unknown line carries only its type and subtype, never its body.
  * `from` resumes at a `state()` taken before a line, so re-reading from that line repeats its seqs.
+ * `sidechain` keeps sidechain lines and drops user texts, because a subagent's first prompt repeats
+ * the prompt of the Task row.
  */
 export function createTranscriptMapper(opts: {
   cwd: string;
   from?: MapperState;
+  sidechain?: boolean;
 }): TranscriptMapper {
   const prefix = opts.cwd === "" ? null : opts.cwd.replace(/\/+$/, "") + "/";
   const ids = new Set<string>();
@@ -408,7 +447,9 @@ export function createTranscriptMapper(opts: {
   function attach(
     toolUseId: string,
     result: { text: string; isError: boolean },
+    at: unknown,
     toolUseResult?: unknown,
+    decision?: UserDecision,
   ): ChatEvent | null {
     const tool = tools.get(toolUseId);
     if (!tool) return null;
@@ -417,7 +458,15 @@ export function createTranscriptMapper(opts: {
       text: cap(result.text, RESULT_MAX),
       isError: result.isError,
       truncated: result.text.length > RESULT_MAX,
+      ...(typeof at === "string" ? { at } : {}),
+      ...(decision === undefined ? {} : { decision }),
     };
+    if (tool.detail.kind === "task") {
+      const agent = subagentRun(toolUseResult, tool.result);
+      if (agent) tool.detail.agent = agent;
+      else if (tool.detail.agent && result.isError)
+        tool.detail.agent = { ...tool.detail.agent, state: "failed" };
+    }
     const hunks = patchHunks(toolUseResult);
     if (hunks !== null && tool.detail.kind === "edit") {
       tool.detail = editDetail(tool.detail.path, hunks);
@@ -431,15 +480,20 @@ export function createTranscriptMapper(opts: {
     const at = entry.timestamp;
     const content = isObject(entry.message) ? entry.message.content : undefined;
     if (typeof content === "string") {
+      if (opts.sidechain) return [];
       const event = make(`${uuid}:0`, userTextBody(content), at);
       return event ? [event] : [];
     }
     if (!Array.isArray(content)) return unknown("user", at);
     const parts = content.filter(isObject);
     const results = parts.filter((p) => p.type === "tool_result").length;
+    const decision =
+      results === 1 ? userDecision(entry.permissionDecision) : undefined;
     const out: ChatEvent[] = [];
     parts.forEach((part, i) => {
       let event: ChatEvent | null = null;
+      if ((part.type === "text" || part.type === "image") && opts.sidechain)
+        return;
       if (part.type === "text")
         event = make(`${uuid}:${i}`, userTextBody(str(part.text)), at);
       else if (part.type === "image")
@@ -448,7 +502,9 @@ export function createTranscriptMapper(opts: {
         event = attach(
           str(part.tool_use_id),
           { text: resultText(part.content), isError: part.is_error === true },
+          at,
           results === 1 ? entry.toolUseResult : undefined,
+          decision,
         );
       else out.push(...unknown(`user:${str(part.type)}`, at));
       if (event) out.push(event);
@@ -492,10 +548,11 @@ export function createTranscriptMapper(opts: {
       } else if (type === "tool_use" || type === "server_tool_use")
         out.push(...toolEvent(part, type === "server_tool_use", at));
       else if (type.endsWith("_tool_result"))
-        event = attach(str(part.tool_use_id), {
-          text: "(result not shown)",
-          isError: false,
-        });
+        event = attach(
+          str(part.tool_use_id),
+          { text: "(result not shown)", isError: false },
+          at,
+        );
       else out.push(...unknown(`assistant:${type}`, at));
       if (event) out.push(event);
     });
@@ -564,7 +621,7 @@ export function createTranscriptMapper(opts: {
     if (type === "user" || type === "assistant") {
       if (
         entry.isMeta === true ||
-        entry.isSidechain === true ||
+        (entry.isSidechain === true && !opts.sidechain) ||
         entry.isCompactSummary === true
       )
         return [];

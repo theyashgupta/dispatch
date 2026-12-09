@@ -23,7 +23,7 @@ function card(extra: Partial<Card>): Card {
   };
 }
 
-const both = { unwind: true, reset: true };
+const both = { unwind: true, reset: true, cleanup: true };
 
 test("a started card with only Reset has one menu item", () => {
   assert.deepEqual(moreMenuItems(card({ tmuxSession: "t" }), both), ["reset"]);
@@ -42,8 +42,31 @@ test("a local card lists Sync and Reset in menu order", () => {
 
 test("a missing handler drops Reset and Unwind", () => {
   const started = card({ tmuxSession: "t", groupId: "g" });
-  assert.deepEqual(moreMenuItems(started, { unwind: false, reset: false }), []);
+  assert.deepEqual(
+    moreMenuItems(started, { unwind: false, reset: false, cleanup: false }),
+    [],
+  );
   assert.deepEqual(moreMenuItems(card({ groupId: "g" }), both), ["unwind"]);
+});
+
+test("a Done card that still holds a workspace lists Clean up now after the other items", () => {
+  const done = card({ column: "done", workspacePath: "/w" });
+  assert.deepEqual(
+    moreMenuItems({ ...done, source: "local", groupId: "g" }, both),
+    ["sync", "unwind", "cleanup"],
+  );
+  assert.equal(
+    moreMenuItems(done, { ...both, cleanup: false }).includes("cleanup"),
+    false,
+  );
+  assert.equal(
+    moreMenuItems(card({ column: "done" }), both).includes("cleanup"),
+    false,
+  );
+  assert.equal(
+    moreMenuItems(card({ workspacePath: "/w" }), both).includes("cleanup"),
+    false,
+  );
 });
 
 test("Start shows for a To Do card with a handler only", () => {

@@ -3,7 +3,10 @@ import {
   type SessionTone,
 } from "../../../../shared/session-states.js";
 import { hasLiveSession } from "../../../../shared/stream-session.js";
-import type { TranscriptFormat } from "../../../../shared/transcript-events.js";
+import type {
+  ChatEvent,
+  TranscriptFormat,
+} from "../../../../shared/transcript-events.js";
 import type { Card } from "../../../../shared/types.js";
 
 /**
@@ -102,4 +105,43 @@ export function compactionLabel(
   return preTokens === undefined
     ? how
     : `${how} from ${Math.round(preTokens / 1000)}k tokens`;
+}
+
+/** The time the running turn started: the newest top level user message's time, or null. */
+export function workingSince(events: readonly ChatEvent[]): string | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.parent === undefined && e.type === "user") return e.at ?? null;
+  }
+  return null;
+}
+
+/**
+ * The text a folded user message shows: blank and whitespace only lines removed.
+ *
+ * @remarks The line clamp counts a blank line as a line, so without this the fold can end on one and leave the ellipsis alone.
+ */
+export function foldedUserText(text: string): string {
+  return text
+    .trimEnd()
+    .replace(/^(?:[ \t]*\n)+/, "")
+    .replace(/\n(?:[ \t]*\n)+/g, "\n");
+}
+
+export const USER_FOLD_LINES = 6;
+const USER_LINE_CHARS = 80;
+
+/**
+ * Whether a user message folds to its first lines behind a Show more toggle.
+ *
+ * @remarks It estimates wrapped lines at 80 characters to a bubble line, and folds only at twice the
+ * folded height, as T3 Code does, so opening a fold always at least doubles what shows.
+ */
+export function foldsUserMessage(text: string): boolean {
+  let lines = 0;
+  for (const line of text.trimEnd().split("\n")) {
+    lines += Math.max(1, Math.ceil(line.length / USER_LINE_CHARS));
+    if (lines >= USER_FOLD_LINES * 2) return true;
+  }
+  return false;
 }

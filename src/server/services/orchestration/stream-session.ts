@@ -3,6 +3,10 @@ import {
   type StreamAnswer,
   type StreamStatus,
 } from "../../../shared/stream-session.js";
+import type {
+  SessionModelChoice,
+  SessionModelOption,
+} from "../../../shared/session-model.js";
 import type { Session, SupervisorState } from "../../../shared/types.js";
 import {
   spawnClaudeStream,
@@ -23,11 +27,13 @@ import {
   parseStreamLine,
   requestState,
   resultState,
+  setModelLine,
   toPendingRequest,
   turnCost,
   userMessageLine,
   type PendingRequest,
   type StreamFrame,
+  type UserContent,
 } from "../domain/stream-protocol.js";
 
 export interface StreamLaunch {
@@ -47,15 +53,27 @@ interface LiveStream {
   sessionId: string;
   proc: ClaudeStreamProcess;
   turn: "idle" | "running";
-  held: string[];
+  held: UserContent[];
+  modelRequests: Map<string, string>;
   requests: Map<string, PendingRequest>;
   interrupted: boolean;
   limited: boolean;
   stopping: boolean;
   lastTotalCost: number;
+  models: SessionModelOption[] | null;
+  model: string | null;
+  effort: string | null;
   current: string | null;
 }
 
+export interface StreamModelState {
+  models: SessionModelOption[] | null;
+  model: string | null;
+  effort: string | null;
+}
+
+const HELD_MAX = 10;
+const HELD_BYTES_MAX = 20 * 1024 * 1024;
 const STOP_DENY = "Dispatch stopped this session.";
 
 const streams = new Map<string, LiveStream>();
@@ -161,9 +179,18 @@ function endTurn(
  */
 function onLine(entry: LiveStream, line: string): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
-  const frame = parseStreamLine(line);
+  const frame = parseStreamLine(line, entry.modelRequests);
   if (frame === null) return;
   switch (frame.kind) {
+    case "control_result":
+      applyModelResult(entry, frame.requestId, frame.error);
+      break;
+    case "init":
+      if (frame.model !== null) entry.model = frame.model;
+      break;
+    case "models":
+      entry.models = frame.models.length > 0 ? frame.models : null;
+      break;
     case "request": {
       if (frame.requestId === "") {
         notices.set(
@@ -199,6 +226,32 @@ function onLine(entry: LiveStream, line: string): void {
       endTurn(entry, frame);
       break;
   }
+}
+
+/**
+ * Apply the CLI answer to a `set_model` request, keeping the old model with a notice on an error.
+ */
+function applyModelResult(
+  entry: LiveStream,
+  requestId: string,
+  error: string | null,
+): void {
+  const model = entry.modelRequests.get(requestId);
+  if (model === undefined) return;
+  entry.modelRequests.delete(requestId);
+  if (error !== null) {
+    notices.set(
+      entry.sessionId,
+      `Claude did not switch the model to ${model}: ${error}.`,
+    );
+    return;
+  }
+  entry.model = model;
+  void store
+    .setSessionModelChoice(entry.cardId, entry.sessionId, { model })
+    .catch((err: unknown) =>
+      console.warn(`[stream] model write failed: ${(err as Error).message}`),
+    );
 }
 
 /** The start of a message for a notice, on one line. */
@@ -250,6 +303,7 @@ function spawnLive(
   resumed = false,
 ): LiveStream {
   if (streams.has(sessionId)) throw new ConflictError("stream-running");
+  const session = findSession(cardId, sessionId);
   const entry: LiveStream = {
     cardId,
     sessionId,
@@ -260,11 +314,15 @@ function spawnLive(
     ),
     turn: "idle",
     held: [],
+    modelRequests: new Map(),
     requests: new Map(),
     interrupted: false,
     limited: false,
     stopping: false,
-    lastTotalCost: resumed ? (findSession(cardId, sessionId)?.cost ?? 0) : 0,
+    lastTotalCost: resumed ? (session?.cost ?? 0) : 0,
+    models: null,
+    model: session?.modelChoice?.model ?? null,
+    effort: session?.modelChoice?.effort ?? null,
     current: null,
   };
   void entry.proc.exited.then((exit) => onExit(entry, exit));
@@ -281,18 +339,42 @@ function spawnLive(
  *
  * @remarks The CLI runs a mid-turn message as its own turn after a text turn but folds it into a
  * tool turn, so Dispatch writes one message per turn to keep each `result` matched to one message.
+ * The hold is bounded by count and by summed text and image data length, because a held message can
+ * carry images.
  */
-function writeMessage(entry: LiveStream, text: string): "sent" | "queued" {
+function writeMessage(
+  entry: LiveStream,
+  content: UserContent,
+): "sent" | "queued" {
   if (entry.turn === "running") {
-    entry.held.push(text);
+    if (
+      entry.held.length >= HELD_MAX ||
+      [...entry.held, content].reduce((sum, c) => sum + contentSize(c), 0) >
+        HELD_BYTES_MAX
+    )
+      throw new ConflictError("queue-full");
+    entry.held.push(content);
     return "queued";
   }
   entry.turn = "running";
-  entry.current = text;
+  entry.current =
+    typeof content === "string"
+      ? content
+      : content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(" ");
   notices.delete(entry.sessionId);
   setState(entry, "working");
-  entry.proc.write(userMessageLine(text));
+  entry.proc.write(userMessageLine(content));
   return "sent";
+}
+
+/** The summed length of a message's text and base64 image data. */
+function contentSize(content: UserContent): number {
+  if (typeof content === "string") return content.length;
+  return content.reduce(
+    (sum, b) =>
+      sum + (b.type === "text" ? b.text.length : b.source.data.length),
+    0,
+  );
 }
 
 /** Run a synchronous step as a promise, so a typed error rejects instead of throwing. */
@@ -350,7 +432,7 @@ function assertSettled(cardId: string, sessionId: string): void {
 export async function sendStream(
   cardId: string,
   sessionId: string,
-  text: string,
+  content: UserContent,
 ): Promise<"sent" | "queued"> {
   const session = findSession(cardId, sessionId);
   if (!session) throw new NotFoundError("unknown-session");
@@ -360,7 +442,53 @@ export async function sendStream(
     streams.get(sessionId) ??
     (await ensureStream(cardId, sessionId, session.claudeSessionId));
   assertSettled(cardId, sessionId);
-  return writeMessage(entry, text);
+  return writeMessage(entry, content);
+}
+
+/**
+ * Persist a model or effort choice and apply it to the live child, if one runs.
+ *
+ * @remarks The CLI has no effort control request (`set_effort` is unsupported), so an effort
+ * change goes as its own `/effort` turn. A model sent as `set_model` is kept and persisted only when
+ * the CLI answers success. With no child the choice applies at the next spawn.
+ */
+export async function setStreamModel(
+  cardId: string,
+  sessionId: string,
+  choice: SessionModelChoice,
+): Promise<void> {
+  const session = findSession(cardId, sessionId);
+  if (!session) throw new NotFoundError("unknown-session");
+  assertSettled(cardId, sessionId);
+  if (streamBusy(sessionId) || launching.has(sessionId)) {
+    throw new ConflictError("turn-running");
+  }
+  const entry = streams.get(sessionId);
+  let persist = choice;
+  if (entry?.cardId === cardId) {
+    if (choice.model !== undefined && choice.model !== entry.model) {
+      const requestId = `dispatch-${++controlSeq}`;
+      entry.modelRequests.set(requestId, choice.model);
+      entry.proc.write(setModelLine(requestId, choice.model));
+      persist = choice.effort === undefined ? {} : { effort: choice.effort };
+    }
+    if (choice.effort !== undefined) {
+      writeMessage(entry, `/effort ${choice.effort}`);
+      entry.effort = choice.effort;
+    }
+  }
+  if (Object.keys(persist).length > 0)
+    await store.setSessionModelChoice(cardId, sessionId, persist);
+}
+
+/** The model list the live child reported and its current model and effort; undefined with no child. */
+export function streamModelState(
+  sessionId: string,
+): StreamModelState | undefined {
+  const entry = streams.get(sessionId);
+  return entry
+    ? { models: entry.models, model: entry.model, effort: entry.effort }
+    : undefined;
 }
 
 /**

@@ -1,0 +1,26 @@
+import type { ChatEvent } from "../../../../shared/transcript-events.js";
+
+/** The seq of the newest top level event, or null when there is none. */
+export function newestTopSeq(events: readonly ChatEvent[]): number | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (events[i].parent === undefined) return events[i].seq;
+  }
+  return null;
+}
+
+/**
+ * The count of top level user and assistant messages newer than the seq the reader left the bottom at.
+ *
+ * @remarks It counts by seq, not by list length, because Load earlier prepends events while the reader is away.
+ */
+export function newMessageCount(
+  events: readonly ChatEvent[],
+  sinceSeq: number,
+): number {
+  return events.filter(
+    (e) =>
+      e.parent === undefined &&
+      e.seq > sinceSeq &&
+      (e.type === "user" || e.type === "assistant"),
+  ).length;
+}

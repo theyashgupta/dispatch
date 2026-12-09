@@ -20,7 +20,7 @@ interface ChatDisclosureProps {
 }
 
 const ROW =
-  "group/row h-auto min-h-6 w-full justify-start gap-(--space-xs) rounded-sm px-0.5 py-0 text-left text-sm font-normal whitespace-normal";
+  "group/row h-auto min-h-6 w-full justify-start gap-1.5 rounded-sm px-0.5 py-0 text-left text-base font-normal whitespace-normal";
 
 function Line({
   icon,
@@ -30,7 +30,7 @@ function Line({
   return (
     <>
       <span
-        className="flex size-(--space-xl) shrink-0 items-center justify-center"
+        className="flex size-6 shrink-0 items-center justify-center"
         aria-hidden="true"
       >
         {icon}
@@ -76,7 +76,7 @@ export function ChatDisclosure({
       </CollapsibleTrigger>
       <CollapsibleContent
         className={cn(
-          "ms-(--space-xl) mt-(--space-xs) mb-(--space-sm) flex min-w-0 flex-col gap-(--space-sm)",
+          "ms-7 mt-(--space-sm) mb-(--space-sm) flex min-w-0 flex-col gap-(--space-sm) motion-safe:data-[state=closed]:animate-fade-out motion-safe:data-[state=open]:animate-fade-in [&[hidden]]:hidden",
           contentClassName,
         )}
       >

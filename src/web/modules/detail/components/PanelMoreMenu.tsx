@@ -1,10 +1,19 @@
-import { useEffect, useState } from "react";
-import { ArrowDown, ChevronDown, Ellipsis, Eraser, Upload } from "lucide-react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
+import {
+  ArrowDown,
+  Ellipsis,
+  Eraser,
+  MessageCircleQuestion,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import type {
   Card as CardModel,
   Column,
   UnwindDestination,
 } from "../../../../shared/types.js";
+import { CursorMark } from "@/components/icons/brands/CursorMark";
+import { VsCodeMark } from "@/components/icons/brands/VsCodeMark";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -25,6 +34,10 @@ interface PanelMoreMenuProps {
   onUnwindRequest?: (id: string, to: UnwindDestination) => void;
   onResetRequest?: (id: string) => void;
   onSyncRequest?: (id: string) => void;
+  onCleanupRequest?: (id: string) => void;
+  onAsk?: () => void;
+  onOpenCode?: () => void;
+  onOpenCursor?: () => void;
 }
 
 export function PanelMoreMenu({
@@ -33,6 +46,10 @@ export function PanelMoreMenu({
   onUnwindRequest,
   onResetRequest,
   onSyncRequest,
+  onCleanupRequest,
+  onAsk,
+  onOpenCode,
+  onOpenCursor,
 }: PanelMoreMenuProps) {
   const [open, setOpen] = useState(false);
 
@@ -51,109 +68,100 @@ export function PanelMoreMenu({
   const items = moreMenuItems(c, {
     unwind: onUnwindRequest != null,
     reset: onResetRequest != null,
+    cleanup: onCleanupRequest != null,
   });
-  const canMoveToInbox = items.includes("inbox");
-  const canSync = items.includes("sync");
-  const canUnwind = unwindIdentifier != null && onUnwindRequest != null;
-  const canReset = items.includes("reset") && onResetRequest != null;
-  if (items.length === 0) return null;
-
-  if (items.length === 1) {
-    const only = items[0];
-    if (only === "inbox") {
-      return (
-        <Button
-          variant="secondary"
-          size="md"
-          onClick={() => onMove(c.id, "inbox")}
-        >
-          <ArrowDown aria-hidden="true" />
-          Move to Inbox
-        </Button>
-      );
-    }
-    if (only === "sync") {
-      return (
-        <Button
-          variant="secondary"
-          size="md"
-          disabled={c.syncing === true}
-          onClick={() => onSyncRequest?.(c.id)}
-        >
-          <Upload aria-hidden="true" />
-          {c.syncing === true ? "Syncing…" : "Sync to Linear"}
-        </Button>
-      );
-    }
-    if (only === "reset" && canReset) {
-      return (
-        <Button
-          variant="ghost"
-          size="md"
-          className="text-destructive-text"
-          disabled={c.cleaningUp === true}
-          title={RESET_TITLE}
-          onClick={() => onResetRequest(c.id)}
-        >
-          <Eraser aria-hidden="true" />
-          Reset
-        </Button>
-      );
-    }
-  }
+  const tools: ReactNode[] = [
+    onAsk && (
+      <DropdownMenuItem key="ask" onSelect={onAsk}>
+        <MessageCircleQuestion aria-hidden="true" />
+        Ask about this
+      </DropdownMenuItem>
+    ),
+    onOpenCode && (
+      <DropdownMenuItem key="code" onSelect={onOpenCode}>
+        <VsCodeMark />
+        Open in VS Code
+      </DropdownMenuItem>
+    ),
+    onOpenCursor && (
+      <DropdownMenuItem key="cursor" onSelect={onOpenCursor}>
+        <CursorMark />
+        Open in Cursor
+      </DropdownMenuItem>
+    ),
+  ].filter(Boolean);
+  const card: ReactNode[] = [
+    items.includes("inbox") && (
+      <DropdownMenuItem key="inbox" onSelect={() => onMove(c.id, "inbox")}>
+        <ArrowDown aria-hidden="true" />
+        Move to Inbox
+      </DropdownMenuItem>
+    ),
+    items.includes("sync") && (
+      <DropdownMenuItem
+        key="sync"
+        disabled={c.syncing === true}
+        onSelect={() => onSyncRequest?.(c.id)}
+      >
+        <Upload aria-hidden="true" />
+        {c.syncing === true ? "Syncing…" : "Sync to Linear"}
+      </DropdownMenuItem>
+    ),
+    items.includes("unwind") && unwindIdentifier != null && onUnwindRequest && (
+      <UnwindMenuItem
+        key="unwind"
+        identifier={unwindIdentifier}
+        title={
+          c.source === "group"
+            ? "Take this group apart; members return to the board"
+            : "Take this ticket's group apart"
+        }
+        onSelect={(to) => onUnwindRequest(c.id, to)}
+      />
+    ),
+  ].filter(Boolean);
+  const destructive: ReactNode[] = [
+    items.includes("cleanup") && (
+      <DropdownMenuItem
+        key="cleanup"
+        variant="destructive"
+        disabled={c.cleaningUp === true}
+        onSelect={() => onCleanupRequest?.(c.id)}
+      >
+        <Trash2 aria-hidden="true" />
+        {c.cleaningUp === true ? "Cleaning up…" : "Clean up now"}
+      </DropdownMenuItem>
+    ),
+    items.includes("reset") && (
+      <DropdownMenuItem
+        key="reset"
+        variant="destructive"
+        disabled={c.cleaningUp === true}
+        title={RESET_TITLE}
+        onSelect={() => onResetRequest?.(c.id)}
+      >
+        <Eraser aria-hidden="true" />
+        Reset
+      </DropdownMenuItem>
+    ),
+  ].filter(Boolean);
+  const groups = [tools, card, destructive].filter((g) => g.length > 0);
+  if (groups.length === 0) return null;
 
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
+    <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <Button variant="secondary" size="md">
+        <Button variant="ghost" size="icon-md" aria-label="More" title="More">
           <Ellipsis aria-hidden="true" />
-          More
-          <ChevronDown aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-48">
-        {canMoveToInbox && (
-          <DropdownMenuItem onSelect={() => onMove(c.id, "inbox")}>
-            <ArrowDown aria-hidden="true" />
-            Move to Inbox
-          </DropdownMenuItem>
-        )}
-        {canSync && (
-          <DropdownMenuItem
-            disabled={c.syncing === true}
-            onSelect={() => onSyncRequest?.(c.id)}
-          >
-            <Upload aria-hidden="true" />
-            {c.syncing === true ? "Syncing…" : "Sync to Linear"}
-          </DropdownMenuItem>
-        )}
-        {canUnwind && (
-          <UnwindMenuItem
-            identifier={unwindIdentifier}
-            title={
-              c.source === "group"
-                ? "Take this group apart; members return to the board"
-                : "Take this ticket's group apart"
-            }
-            onSelect={(to) => onUnwindRequest(c.id, to)}
-          />
-        )}
-        {canReset && (
-          <>
-            {(canMoveToInbox || canSync || canUnwind) && (
-              <DropdownMenuSeparator />
-            )}
-            <DropdownMenuItem
-              variant="destructive"
-              disabled={c.cleaningUp === true}
-              title={RESET_TITLE}
-              onSelect={() => onResetRequest(c.id)}
-            >
-              <Eraser aria-hidden="true" />
-              Reset
-            </DropdownMenuItem>
-          </>
-        )}
+      <DropdownMenuContent align="end" className="min-w-48">
+        {groups.map((group, i) => (
+          <Fragment key={i}>
+            {i > 0 && <DropdownMenuSeparator />}
+            {group}
+          </Fragment>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );

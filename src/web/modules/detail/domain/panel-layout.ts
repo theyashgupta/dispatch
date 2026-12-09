@@ -18,3 +18,15 @@ export function panelExpanded(input: {
     input.preference && input.chatFocus && !input.docked && !input.takeover
   );
 }
+
+/**
+ * Whether the chat chrome folds into two rows: the identity line and the tab line with the session tools.
+ *
+ * @remarks Every size folds, the overlay panel included, so no panel stacks more than two rows above the conversation.
+ */
+export function compactChatChrome(input: {
+  showSessionTabs: boolean;
+  ready: boolean;
+}): boolean {
+  return input.showSessionTabs && input.ready;
+}

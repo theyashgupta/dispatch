@@ -190,6 +190,11 @@ export interface BoardRepository {
   ): Promise<void>;
   detachSessionTerminal(id: string, sessionId: string): Promise<void>;
   addSessionCost(id: string, sessionId: string, delta: number): Promise<void>;
+  setSessionModelChoice(
+    id: string,
+    sessionId: string,
+    choice: NonNullable<Session["modelChoice"]>,
+  ): Promise<boolean>;
   reviveStreamSession(id: string, sessionId: string): Promise<boolean>;
   setPendingAccount(
     id: string,

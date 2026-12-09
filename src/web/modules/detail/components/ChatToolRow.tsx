@@ -28,7 +28,7 @@ import { ChatDisclosure } from "./ChatDisclosure";
 
 type ToolEvent = Extract<ChatEventBody, { type: "tool" }>;
 
-const ICON: Record<ToolDetail["kind"], LucideIcon> = {
+export const TOOL_ICON: Record<ToolDetail["kind"], LucideIcon> = {
   bash: SquareTerminal,
   read: FileText,
   edit: FilePen,
@@ -41,7 +41,7 @@ const ICON: Record<ToolDetail["kind"], LucideIcon> = {
   other: Wrench,
 };
 
-const HUE: Record<ToolDetail["kind"], string> = {
+export const TOOL_HUE: Record<ToolDetail["kind"], string> = {
   bash: "text-(--icon-green)",
   read: "text-(--icon-blue)",
   edit: "text-(--icon-orange)",
@@ -56,18 +56,18 @@ const HUE: Record<ToolDetail["kind"], string> = {
 
 function ToolIcon({ detail, failed }: { detail: ToolDetail; failed: boolean }) {
   if (failed) {
-    const Icon = ICON[detail.kind];
-    return <Icon className="size-3.5" />;
+    const Icon = TOOL_ICON[detail.kind];
+    return <Icon className="size-4" />;
   }
   if (detail.kind === "read" || detail.kind === "edit") {
-    return <FileTypeIcon path={detail.path} />;
+    return <FileTypeIcon path={detail.path} className="size-4" />;
   }
-  const Icon = ICON[detail.kind];
-  return <Icon className={cn("size-3.5", HUE[detail.kind])} />;
+  const Icon = TOOL_ICON[detail.kind];
+  return <Icon className={cn("size-4", TOOL_HUE[detail.kind])} />;
 }
 
 const MONO =
-  "max-h-80 overflow-auto rounded-md border border-border bg-(--surface-inset) px-(--space-md) py-(--space-sm) font-mono text-xs leading-(--line-label) whitespace-pre-wrap wrap-anywhere";
+  "max-h-80 overflow-auto rounded-md border border-border bg-(--surface-inset) px-(--space-md) py-(--space-sm) font-mono text-sm leading-(--line-label) whitespace-pre-wrap wrap-anywhere";
 
 function Section({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -102,7 +102,7 @@ function Output({ result }: { result: ToolResult | undefined }) {
   );
 }
 
-function Detail({
+export function ChatToolDetail({
   detail,
   result,
 }: {
@@ -124,7 +124,7 @@ function Detail({
     case "read":
       return (
         <>
-          <div className="font-mono text-xs wrap-anywhere">{detail.path}</div>
+          <div className="font-mono text-sm wrap-anywhere">{detail.path}</div>
           <Output result={result} />
         </>
       );
@@ -140,7 +140,7 @@ function Detail({
               truncated={detail.truncated}
             />
           ) : (
-            <div className="flex items-center gap-(--space-sm) font-mono text-xs">
+            <div className="flex items-center gap-(--space-sm) font-mono text-sm">
               <span className="min-w-0 wrap-anywhere">{detail.path}</span>
               <ChatDiffStat added={detail.added} removed={detail.removed} />
             </div>
@@ -151,7 +151,7 @@ function Detail({
     case "search":
       return (
         <>
-          <div className="font-mono text-xs wrap-anywhere">
+          <div className="font-mono text-sm wrap-anywhere">
             {detail.path === undefined
               ? detail.pattern
               : `${detail.pattern} in ${detail.path}`}
@@ -162,7 +162,7 @@ function Detail({
     case "fetch":
       return (
         <>
-          <div className="font-mono text-xs wrap-anywhere">{detail.target}</div>
+          <div className="font-mono text-sm wrap-anywhere">{detail.target}</div>
           <Output result={result} />
         </>
       );
@@ -284,7 +284,7 @@ export function ChatToolRow({
         ) : undefined
       }
     >
-      <Detail detail={event.detail} result={event.result} />
+      <ChatToolDetail detail={event.detail} result={event.result} />
     </ChatDisclosure>
   );
 }

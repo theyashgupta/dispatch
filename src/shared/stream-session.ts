@@ -13,6 +13,7 @@ export interface StreamRequest {
   plan?: string;
   canAllowSession: boolean;
   sessionRule?: string;
+  toolUseId?: string;
   at: string;
 }
 
