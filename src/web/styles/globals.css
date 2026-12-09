@@ -132,6 +132,8 @@
   --shadow-glow-current: var(--glow-current);
   --animate-status-pulse: status-pulse var(--motion-status-pulse)
     var(--easing-standard) infinite;
+  --animate-fade-in: modal-fade-in var(--motion-base) var(--easing-enter);
+  --animate-fade-out: modal-fade-out var(--motion-fast) var(--easing-exit);
   --default-transition-duration: var(--motion-hover);
   --default-transition-timing-function: var(--easing-enter);
 }
@@ -139,6 +141,9 @@
 @layer components {
   .page-header-bare:not(:has(> :not(h1))) {
     display: none;
+  }
+  .chat-reading {
+    --line-body: 1.6;
   }
   .canvas-dots {
     background-image: radial-gradient(

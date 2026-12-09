@@ -1,4 +1,13 @@
-import { Play, RotateCw } from "lucide-react";
+import type { ReactNode } from "react";
+import {
+  CircleStop,
+  Play,
+  RotateCw,
+  Unplug,
+  type LucideIcon,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import type { Card as CardModel } from "../../../../shared/types.js";
 import {
   useResumeFeedback,
@@ -6,7 +15,7 @@ import {
 } from "@/components/ui/hooks/use-resume-feedback";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Button } from "@/components/ui/button";
-import { PanelAlert, PanelMutedNotice } from "./PanelNotice";
+import { PanelAlert } from "./PanelNotice";
 import { ResumeTargetLine } from "./ResumeTargetLine";
 import type { ResumeLine } from "../domain/resume-target";
 
@@ -15,7 +24,6 @@ interface SessionResumeControlsProps {
   resume: (id: string) => Promise<ResumeOutcome>;
   onRestart: (card: CardModel) => void;
   stopped?: boolean;
-  cleanupLine?: string | null;
 }
 
 export function SessionResumeControls({
@@ -23,7 +31,6 @@ export function SessionResumeControls({
   resume,
   onRestart,
   stopped = false,
-  cleanupLine,
 }: SessionResumeControlsProps) {
   const { resuming, resumeFailed, watchdogFired, failureCopy, onResume } =
     useResumeFeedback(card, resume);
@@ -42,11 +49,6 @@ export function SessionResumeControls({
       <div className="ml-auto flex items-center gap-(--space-sm)">
         {canResume ? (
           <>
-            {stopped && cleanupLine && (
-              <span className="text-xs text-muted-foreground">
-                {cleanupLine}
-              </span>
-            )}
             {resumeFailed && restartButton}
             <LoadingButton
               variant="primary"
@@ -77,34 +79,80 @@ export function SessionResumeControls({
   );
 }
 
+interface SessionNoticeProps {
+  icon: LucideIcon;
+  className: string;
+  title: string;
+  children: ReactNode;
+  action?: ReactNode;
+}
+
+export function SessionNotice({
+  icon: Icon,
+  className,
+  title,
+  children,
+  action,
+}: SessionNoticeProps) {
+  return (
+    <Alert
+      role="status"
+      aria-label={title}
+      className={cn("rounded-xl px-(--space-lg) py-(--space-md)", className)}
+    >
+      <Icon aria-hidden="true" />
+      <div className="col-start-2 flex min-w-0 flex-wrap items-center gap-x-(--space-md) gap-y-(--space-sm)">
+        <div className="flex min-w-48 flex-1 flex-col gap-(--space-xs)">
+          <AlertTitle className="line-clamp-none tracking-normal text-foreground">
+            {title}
+          </AlertTitle>
+          <AlertDescription className="gap-(--space-xs)">
+            {children}
+          </AlertDescription>
+        </div>
+        {action}
+      </div>
+    </Alert>
+  );
+}
+
 interface SessionLostSectionProps {
   canResume: boolean;
   resumeLine?: ResumeLine;
   stopped?: boolean;
+  cleanupLine?: string | null;
+  children?: ReactNode;
 }
 
 export function SessionLostSection({
   canResume,
   resumeLine,
   stopped = false,
+  cleanupLine,
+  children,
 }: SessionLostSectionProps) {
   return (
-    <div className="flex flex-col gap-(--space-xs) border-b border-border px-(--space-lg) py-(--space-md)">
-      {stopped ? (
-        <PanelMutedNotice label="Session stopped">
-          The workspace, branch and conversation are kept.
-        </PanelMutedNotice>
-      ) : (
-        <PanelAlert icon>Session lost</PanelAlert>
-      )}
-      <div className="text-sm font-normal text-muted-foreground">
+    <SessionNotice
+      icon={stopped ? CircleStop : Unplug}
+      className={
+        stopped
+          ? "[&>svg]:text-(--status-idle)"
+          : "[&>svg]:text-(--status-waiting)"
+      }
+      title={stopped ? "Session stopped" : "Session lost"}
+      action={children}
+    >
+      <span>
         {stopped
-          ? "Restart session reopens the same conversation in the same worktree"
+          ? "The workspace, branch and conversation are kept. Restart session reopens the same conversation in the same worktree."
           : canResume
-            ? "Resume reopens the same conversation in the same worktree"
+            ? "Resume reopens the same conversation in the same worktree."
             : "The workspace is no longer available. Restart begins a fresh session in the same branch."}
-      </div>
+      </span>
       {canResume && resumeLine && <ResumeTargetLine {...resumeLine} />}
-    </div>
+      {stopped && cleanupLine && (
+        <span className="text-xs text-muted-foreground">{cleanupLine}</span>
+      )}
+    </SessionNotice>
   );
 }

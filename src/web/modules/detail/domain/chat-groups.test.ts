@@ -207,3 +207,122 @@ test("a finished session shows no tool as running", () => {
   const [group] = groupChatEvents([bash("b7"), pending], false);
   assert.deepEqual(group?.kind === "group" && group.runningIds, []);
 });
+
+const agent = (
+  id: string,
+  state?: "running" | "done" | "failed",
+  extra: { at?: string } = {},
+): ChatEvent => ({
+  ...tool(id, {
+    kind: "task",
+    description: `do ${id}`,
+    prompt: "p",
+    ...(state ? { agent: { id: `a-${id}`, state } } : {}),
+  }),
+  ...extra,
+});
+const step = (id: string, parent: string, result?: ToolResult | null) => ({
+  ...tool(id, { kind: "bash", command: "ls" }, result),
+  parent,
+});
+
+test("subagent steps leave the top level flow and attach to their call", () => {
+  const items = groupChatEvents(
+    [
+      user("u1"),
+      bash("b1"),
+      agent("k1", "done"),
+      step("k1:s1", "k1"),
+      step("k1:s2", "k1"),
+      bash("b2"),
+      user("u2"),
+    ],
+    true,
+  );
+  assert.deepEqual(
+    items.map((item) => [item.kind, item.ids]),
+    [
+      ["event", ["u1"]],
+      ["event", ["b1"]],
+      ["subagents", ["k1", "k1:s1", "k1:s2"]],
+      ["event", ["b2"]],
+      ["event", ["u2"]],
+    ],
+  );
+  const sub = items[2];
+  assert.equal(sub?.kind, "subagents");
+  if (sub?.kind !== "subagents") return;
+  assert.deepEqual(
+    sub.calls[0]?.steps.map((s) => [s.kind, s.ids]),
+    [["group", ["k1:s1", "k1:s2"]]],
+  );
+});
+
+test("consecutive subagent calls form one item, each with its own steps", () => {
+  const items = groupChatEvents(
+    [
+      agent("k1", "running"),
+      agent("k2", "done"),
+      step("k2:s1", "k2"),
+      step("k1:s1", "k1", null),
+    ],
+    true,
+  );
+  assert.equal(items.length, 1);
+  const [sub] = items;
+  if (sub?.kind !== "subagents") return assert.fail("not a subagents item");
+  assert.deepEqual(
+    sub.calls.map((c) => [c.event.id, c.steps.map((s) => s.id)]),
+    [
+      ["k1", ["k1:s1"]],
+      ["k2", ["k2:s1"]],
+    ],
+  );
+  const [running] = sub.calls[0]?.steps ?? [];
+  assert.equal(running?.kind === "event" && running.running, true);
+});
+
+test("a step of a finished subagent is not running, and orphans stay hidden", () => {
+  const items = groupChatEvents(
+    [agent("k1", "done"), step("k1:s1", "k1", null), step("x:s1", "x")],
+    true,
+  );
+  assert.deepEqual(
+    items.map((item) => item.ids),
+    [["k1", "k1:s1"]],
+  );
+  const [sub] = items;
+  if (sub?.kind !== "subagents") return assert.fail("not a subagents item");
+  const [lone] = sub.calls[0]?.steps ?? [];
+  assert.equal(lone?.kind === "event" && lone.running, false);
+});
+
+test("a subagent's own Task call stays a work step, and answered tools stay in their run", () => {
+  const nested = {
+    ...tool("k1:t1", { kind: "task", description: "d", prompt: "p" }),
+    parent: "k1",
+  };
+  const items = groupChatEvents(
+    [
+      agent("k1", "done"),
+      nested,
+      bash("b1", {
+        text: "",
+        isError: false,
+        truncated: false,
+        decision: "allow_once",
+      }),
+      bash("b2"),
+      tool("q1", { kind: "question", questions: [] }),
+    ],
+    true,
+  );
+  assert.deepEqual(
+    items.map((item) => [item.kind, item.ids]),
+    [
+      ["subagents", ["k1", "k1:t1"]],
+      ["group", ["b1", "b2"]],
+      ["event", ["q1"]],
+    ],
+  );
+});

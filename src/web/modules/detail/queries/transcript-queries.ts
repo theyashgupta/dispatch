@@ -8,6 +8,7 @@ import {
   type InfiniteData,
   type QueryClient,
 } from "@tanstack/react-query";
+import type { SessionAttachmentUpload } from "../../../../shared/session-attachments.js";
 import type {
   TranscriptDelta,
   TranscriptPage,
@@ -221,10 +222,17 @@ export function useTranscriptStream(
   }, [refreshing, cardId, sessionId, queryClient]);
 }
 
-/** Type one message into a card's running claude; a refusal resolves as typed data. */
+/** Send one message, with any attachments, to a card's running claude; a refusal resolves as typed data. */
 export function useSendInputMutation() {
   return useMutation({
-    mutationFn: ({ cardId, text }: { cardId: string; text: string }) =>
-      postSessionInput(cardId, text),
+    mutationFn: ({
+      cardId,
+      text,
+      attachments,
+    }: {
+      cardId: string;
+      text: string;
+      attachments?: readonly SessionAttachmentUpload[];
+    }) => postSessionInput(cardId, text, attachments),
   });
 }

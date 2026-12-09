@@ -13,6 +13,7 @@ interface SessionTabsProps {
   terminalDisabledReason: string | null;
   chat: ReactNode;
   terminal: ReactNode;
+  toolbar?: ReactNode;
 }
 
 export function SessionTabs({
@@ -21,6 +22,7 @@ export function SessionTabs({
   terminalDisabledReason,
   chat,
   terminal,
+  toolbar = null,
 }: SessionTabsProps) {
   return (
     <Tabs
@@ -30,24 +32,27 @@ export function SessionTabs({
       }}
       className="flex min-h-0 flex-auto flex-col gap-0"
     >
-      <div className="flex flex-wrap items-center gap-x-(--space-sm) border-b border-border px-(--space-lg)">
-        <TabsList variant="line" aria-label="Session view">
+      <div className="flex min-w-0 items-center gap-x-(--space-sm) border-b border-border px-(--space-lg)">
+        <TabsList variant="line" aria-label="Session view" className="shrink-0">
           <TabsTrigger value="chat">
             <MessageSquare aria-hidden="true" />
             Chat
           </TabsTrigger>
-          <TabsTrigger
-            value="terminal"
-            disabled={terminalDisabledReason !== null}
-          >
-            <SquareTerminal aria-hidden="true" />
-            Terminal
-          </TabsTrigger>
-        </TabsList>
-        {terminalDisabledReason !== null && (
-          <span className="text-xs text-muted-foreground">
-            {terminalDisabledReason}
+          <span title={terminalDisabledReason ?? undefined} className="flex">
+            <TabsTrigger
+              value="terminal"
+              disabled={terminalDisabledReason !== null}
+              aria-description={terminalDisabledReason ?? undefined}
+            >
+              <SquareTerminal aria-hidden="true" />
+              Terminal
+            </TabsTrigger>
           </span>
+        </TabsList>
+        {toolbar !== null && (
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-(--space-sm) py-(--space-xs)">
+            {toolbar}
+          </div>
         )}
       </div>
       <div className="grid min-h-60 flex-auto grid-cols-1 grid-rows-1">
