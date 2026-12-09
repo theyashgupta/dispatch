@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 import type { BoardSnapshot, Item } from "../../../../shared/types.js";
 import {
@@ -20,6 +20,7 @@ import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { useLocalStorage } from "@/components/ui/hooks/use-local-storage";
 import { useItems } from "@/components/ui/hooks/use-items";
+import { cn } from "@/lib/utils";
 import { useBoardSnapshot } from "@/queries/board-snapshot-queries";
 import { setItemState } from "@/queries/item-actions-api";
 import { useSourceConnectionQuery } from "@/queries/source-connection-queries";
@@ -264,6 +265,13 @@ function PullRequestsPage({
 
   const open = selectedRow !== null && !narrow;
   const railShown = open && collapsed;
+
+  useEffect(() => {
+    if (selectedKey === null) return;
+    document
+      .getElementById(`pr-row-${selectedKey}`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [selectedKey, open]);
   const list = (
     <PrList
       id={LIST_ID}
@@ -344,9 +352,7 @@ function PullRequestsPage({
 
   return (
     <div id={PAGE_ID} className="flex min-h-0 min-w-0 flex-1">
-      {!open ? (
-        list
-      ) : railShown ? (
+      {railShown ? (
         <PrRail
           id={LIST_ID}
           rows={orderedRows}
@@ -356,7 +362,12 @@ function PullRequestsPage({
           onExpand={() => setCollapsed(false)}
         />
       ) : (
-        <div className="flex h-full min-h-0 w-85 flex-none flex-col border-r border-border">
+        <div
+          className={cn(
+            "flex h-full min-h-0 flex-col",
+            open ? "w-85 flex-none border-r border-border" : "min-w-0 flex-1",
+          )}
+        >
           {list}
         </div>
       )}

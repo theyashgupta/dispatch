@@ -62,16 +62,15 @@ export function PrDetail({
         {openOnGithub}
       </div>
       <DetailScroll>
-        {loadError ? (
+        {loadError && (
           <PrDetailLoadError
             message={loadError}
             retrying={retrying}
             onRetry={onRetry}
             onOpenOnGithub={onOpenOnGithub}
           />
-        ) : (
-          children
         )}
+        {children}
       </DetailScroll>
     </div>
   ) : (

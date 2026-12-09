@@ -161,6 +161,7 @@ export function PrDetailContainer({
         title={header.title}
         headerLine={header.headerLine}
         detail={detail}
+        loading={header.loading}
         mine={mine}
         playbooks={playbooks}
         playbooksError={picker.isError}
