@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { CircleCheck } from "lucide-react";
 import { cn } from "cn";
 import type { FindingSeverity } from "../../../../shared/pr-review.js";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,8 @@ import { PrSeverity } from "./PrSeverity";
 
 interface PrPassStripProps {
   segments: StripSegment[];
-  lead: ReactNode;
+  undecided: number;
+  lead?: ReactNode;
   tail: ReactNode;
   onJump?: (id: string) => void;
 }
@@ -114,6 +116,7 @@ function ThinSegment({
 
 export function PrPassStrip({
   segments,
+  undecided,
   lead,
   tail,
   onJump,
@@ -123,6 +126,12 @@ export function PrPassStrip({
   return (
     <div className="sticky top-0 z-1 -mx-4 flex items-center gap-4 border-b border-border bg-(--surface-column) px-4 py-2.5">
       {lead}
+      {undecided === 0 && (
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-(--status-ok)">
+          <CircleCheck aria-hidden="true" className="size-3.5" />
+          All {segments.length} decided
+        </span>
+      )}
       <nav
         aria-label="Findings"
         className={cn(

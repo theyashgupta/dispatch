@@ -18,6 +18,7 @@ import { PrDetail } from "@/modules/pull-requests/components/PrDetail";
 import { PrFindingCode } from "@/modules/pull-requests/components/PrFindingCode";
 import { PrFindingStage } from "@/modules/pull-requests/components/PrFindingStage";
 import { PrFindingTable } from "@/modules/pull-requests/components/PrFindingTable";
+import { PrPassStrip } from "@/modules/pull-requests/components/PrPassStrip";
 import { PrReviewConfirm } from "@/modules/pull-requests/components/PrReviewConfirm";
 import {
   type PassView,
@@ -163,7 +164,7 @@ export function PrReviewContainer({
       withDecision(state, [id], decision),
       from,
     );
-    if (next !== null) setChosenId(next);
+    setChosenId(next ?? from);
   }
 
   function decide(
@@ -346,6 +347,18 @@ export function PrReviewContainer({
   if (confirm) {
     return (
       <PrDetail {...header}>
+        {!phone && (
+          <PrPassStrip
+            segments={stripSegments(sorted, state, null)}
+            undecided={tally.undecided}
+            tail={
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {tally.kept} kept, {tally.dismissed} dismissed, {tally.edited}{" "}
+                edited
+              </span>
+            }
+          />
+        )}
         <div className="@container">
           <PrReviewConfirm
             number={session.number}

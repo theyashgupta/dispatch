@@ -73,7 +73,7 @@ export function PrFindingTable({
               key={group.severity}
               className="bg-(--surface-column) hover:bg-(--surface-column)"
             >
-              <TableCell colSpan={3}>
+              <TableCell colSpan={2}>
                 <span className="inline-flex items-center gap-2">
                   <PrSeverity severity={group.severity} />
                   <span className="text-muted-foreground tabular-nums">
@@ -81,6 +81,7 @@ export function PrFindingTable({
                   </span>
                 </span>
               </TableCell>
+              <TableCell className="hidden md:table-cell" />
               <TableCell>
                 <Button
                   size="sm"

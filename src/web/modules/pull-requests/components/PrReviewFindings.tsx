@@ -1,5 +1,12 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import { ArrowLeft, CircleCheck, Focus, List, Send } from "lucide-react";
+import {
+  ArrowLeft,
+  CircleCheck,
+  Focus,
+  List,
+  RotateCcw,
+  Send,
+} from "lucide-react";
 import { ErrorAlert } from "@/components/ErrorAlert";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -39,6 +46,8 @@ interface PrReviewFindingsProps {
   children: ReactNode;
 }
 
+const TYPING = "input, textarea, select, [contenteditable='true']";
+
 const BANNER: Partial<Record<ReviewStage["kind"], string>> = {
   failed: "Fix the cause, then run the review again.",
   "head-moved":
@@ -74,8 +83,16 @@ export function PrReviewFindings({
   const total = segments.length;
   const scopeRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    scopeRef.current?.focus({ preventScroll: true });
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !active.matches(TYPING)) {
+      scopeRef.current?.focus({ preventScroll: true });
+    }
   }, []);
+  useEffect(() => {
+    if (document.activeElement === document.body) {
+      scopeRef.current?.focus({ preventScroll: true });
+    }
+  });
   const post = (
     <LoadingButton
       variant="primary"
@@ -90,9 +107,9 @@ export function PrReviewFindings({
       {!phone && <Kbd aria-hidden="true">p</Kbd>}
     </LoadingButton>
   );
-  const again = (
+  const again = (variant: "primary" | "secondary") => (
     <LoadingButton
-      variant={stage.kind === "reviewed" ? "secondary" : "primary"}
+      variant={variant}
       size="sm"
       loading={runningAgain}
       onClick={onRunAgain}
@@ -150,6 +167,17 @@ export function PrReviewFindings({
                 #{number}
                 {view === "one" && position ? `, finding ${position}` : ""}
               </span>
+              {stage.kind !== "running" && (
+                <LoadingButton
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Run again"
+                  loading={runningAgain}
+                  onClick={onRunAgain}
+                >
+                  {!runningAgain && <RotateCcw aria-hidden="true" />}
+                </LoadingButton>
+              )}
               {post}
             </div>
             {switcher}
@@ -157,16 +185,12 @@ export function PrReviewFindings({
         ) : (
           <PrPassStrip
             segments={segments}
+            undecided={tally.undecided}
             lead={switcher}
             onJump={onJump}
             tail={
               <>
-                {tally.undecided === 0 ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-(--status-ok)">
-                    <CircleCheck aria-hidden="true" className="size-3.5" />
-                    All {total} decided
-                  </span>
-                ) : null}
+                {stage.kind !== "running" && again("secondary")}
                 <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
                   {tally.kept} kept
                 </span>
@@ -179,11 +203,12 @@ export function PrReviewFindings({
         <Alert>
           <AlertTitle>{stage.title}</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-            <span>{runError ?? note}</span>
-            {stage.kind !== "running" && again}
+            <span>{note}</span>
+            {stage.kind !== "running" && total === 0 && again("primary")}
           </AlertDescription>
         </Alert>
       )}
+      {runError && <ErrorAlert>{runError}</ErrorAlert>}
       {findingsError && (
         <ErrorAlert>
           The findings file is not valid: {findingsError}. The list shows the
@@ -202,7 +227,7 @@ export function PrReviewFindings({
             {costLine}
           </p>
           <p className="m-0 text-sm text-muted-foreground">Nothing to post.</p>
-          {again}
+          {again("secondary")}
         </div>
       ) : (
         children
