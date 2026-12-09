@@ -237,6 +237,39 @@ The Pull Requests patch view (LOCAL-45) colors an added line with the text color
 (`--destructive-text`); hunk headers use `--text-muted` and context lines `--text`. No new token:
 a diff line means "added" or "removed", the same meaning those two chip tones already carry.
 
+**Record, 2026-12-09 (LOCAL-267).** The palette follows the default theme of T3 Code
+(github.com/pingdotgg/t3code, MIT; no T3 name, logo or brand color is used). T3 values are oklch,
+Tailwind steps and white at an alpha, so each one is resolved to a hex here, and an alpha white is
+premixed over the tier it sits on. T3 has fewer tiers than the ladder, so the role sets the tier:
+dark `--bg` is the T3 background and `--surface-column` the T3 card and sidebar; light `--bg` is
+zinc-100, the column zinc-50, the hover tier zinc-25 and the card white, so the ladder keeps its
+order. This record supersedes the values in the table above and in the session status and source
+color tables below. `node scripts/contrast-113.mjs` passes both themes with no residual.
+
+| Role                        | Dark      | Light     | T3 source                                                 |
+| --------------------------- | --------- | --------- | --------------------------------------------------------- |
+| `--bg`                      | `#000000` | `#f4f4f5` | background (dark), accent (light)                         |
+| `--surface-column`          | `#111111` | `#fafafa` | card and sidebar                                          |
+| `--surface-card`            | `#1a1a1a` | `#ffffff` | card with the 4% accent overlay                           |
+| `--surface-card-hover`      | `#1f1f1f` | `#fcfcfc` | message surface (dark), background                        |
+| `--surface-inset`           | `#0a0a0a` | `#f4f4f5` | neutral-950, zinc-100                                     |
+| `--border`                  | `#262626` | `#e4e4e7` | white 8%, zinc-200                                        |
+| `--border-strong`           | `#333333` | `#d4d4d8` | white 11% (input), zinc-300                               |
+| `--accent`                  | `#346bf1` | `#1b4ed8` | primary, oklch hue 264                                    |
+| `--text`                    | `#f5f5f5` | `#18181b` | foreground                                                |
+| `--text-muted`              | `#a1a1a1` | `#6f6f79` | muted foreground, light darkened 2% for 4.5:1 on zinc-100 |
+| `--destructive`             | `#fb414a` | same      | red-500 90% with white                                    |
+| `--destructive-text`        | `#ff6467` | `#c10007` | error foreground                                          |
+| `--destructive-button-fill` | `#c10007` | same      | red-700, white label 4.5:1                                |
+
+Semantic tokens take the T3 semantic steps: success emerald (`--status-ok` `#00d492`,
+`--status-stopped` and `--col-agent-done` `#00bc7d`), warning amber (`--status-stale` `#ffb900`,
+`--status-waiting` and `--col-needs-input` `#fe9a00`), error red (`--status-down`,
+`--status-errored`, `--prio-urgent` `#fb2c36`) and the accent for running and in progress. The
+light theme keeps the mix with black per token. The source, syntax and icon hues come from the
+`@pierre/trees` file icon palette (Apache-2.0), the icon set T3 Code uses: `--icon-<hue>` holds the
+12 hues in both themes, and `src/web/components/icons/file-icon.ts` maps a file type to one hue.
+
 ## Session status colours
 
 Five tokens colour every session state in the session badge.

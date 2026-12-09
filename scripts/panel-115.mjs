@@ -2763,10 +2763,10 @@ function relLum([r, g, b]) {
  * (design-contract.md's `## Elevation` table). Used to build the "expected" side of every live
  * token-match assertion below; never re-derived from a live read. */
 const ELEVATION_TOKEN_HEX = {
-  "--bg": "#0b0c0e",
-  "--surface-column": "#131417",
-  "--surface-card": "#1a1b1f",
-  "--surface-card-hover": "#202126",
+  "--bg": "#000000",
+  "--surface-column": "#111111",
+  "--surface-card": "#1a1a1a",
+  "--surface-card-hover": "#1f1f1f",
 };
 
 /** Builds the same `"rgba(r, g, b, 1.000)"` shape `window.panel115NormalizeColor` produces for an

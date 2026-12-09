@@ -30,7 +30,8 @@
     "node": ">=22.22"
   },
   "files": [
-    "dist"
+    "dist",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "type": "module",
   "bin": {
@@ -100,6 +101,7 @@
   },
   "devDependencies": {
     "@dnd-kit/core": "6.3.1",
+    "@pierre/trees": "1.1.1",
     "@playwright/test": "1.63.0",
     "@tailwindcss/vite": "4.3.3",
     "@tanstack/react-query": "5.104.0",

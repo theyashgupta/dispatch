@@ -4,6 +4,7 @@ import {
   type ReviewRun,
 } from "../../../../shared/pr-review.js";
 import { ErrorAlert } from "@/components/ErrorAlert";
+import { FileTypeIcon } from "@/components/icons/FileTypeIcon";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -150,7 +151,8 @@ export function PrReviewFindings({
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               <div className="flex flex-wrap items-center gap-3 text-sm">
                 <PrSeverity severity={finding.severity} />
-                <span className="font-mono text-xs wrap-anywhere text-muted-foreground">
+                <span className="flex min-w-0 items-center gap-(--space-xs) font-mono text-xs wrap-anywhere text-muted-foreground">
+                  <FileTypeIcon path={finding.file} />
                   {where}
                 </span>
                 {finding.state && (
