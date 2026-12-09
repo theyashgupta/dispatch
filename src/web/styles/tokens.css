@@ -13,8 +13,8 @@
   --border: #262626; /* Borders / dividers */
   --accent: #346bf1; /* interactive/selected-state signal only: active view toggle, active inbox badge, drag-target highlight, needs-attention card border, resize-handle hover, active search result row; the full job list is docs/standards/design-contract.md ## Color roles, Accent row */
   --destructive: #fb414a; /* Sync-failure / disconnected / config error: fills, stripes, borders, icon glyphs, status dots (non-text only) */
-  --destructive-text: #ff6467; /* Destructive TEXT role only, split from --destructive (LUI-07): white 20% lighten, measured 4.5:1+ on all elevation/pressed tiers and the real Lost-chip tint */
-  --destructive-button-fill: #c10007; /* Danger Button fill only, split from --destructive (115 review WR-01): same 358deg hue darkened so the white label clears the 4.5:1 text floor at rest (5.62:1) and on the 12% black hover darken (6.83:1); guarded by contrast-113's derived pair set */
+  --destructive-text: #ff6467; /* Destructive TEXT role only, split from --destructive (LUI-07): the T3 Code error foreground, 4.5:1 or more on every tier and on the Lost-chip tint */
+  --destructive-button-fill: #c10007; /* Danger Button fill only, split from --destructive (115 review WR-01): red-700, so the white label clears the 4.5:1 text floor at rest and on the hover darken; guarded by contrast-113's derived pair set */
   --text: #f5f5f5; /* Primary text: titles, headings, description body */
   --text-muted: #a1a1a1; /* Muted: identifiers, headers, counts, timestamps */
   color-scheme: dark;
