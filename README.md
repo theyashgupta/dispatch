@@ -6,6 +6,10 @@
 
 Dispatch is a local kanban board for Claude Code. Each ticket gets its own git worktree and its own Claude session in tmux. The browser shows the real terminal of each session. Tickets come from Linear, GitHub, meetings and your calendar, or you write them yourself. Everything runs on your computer.
 
+https://github.com/user-attachments/assets/26a4e5ff-c6d2-4acd-9bdd-3fb0a86bdc3a
+
+<p align="center"><sub>The launch video: 42 seconds from a ticket on the board to a Claude session and a pull request review.</sub></p>
+
 Visit the [Dispatch website](https://dispatch.theyashgupta.me) for an overview, the docs and the changelog.
 
 <a id="getting-started"></a>
