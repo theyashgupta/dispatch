@@ -110,7 +110,7 @@
   --radius-xl: var(--radius-lg);
   --font-sans: var(--font-ui);
   --text-xs: var(--font-micro);
-  --text-xs--line-height: var(--line-label);
+  --text-xs--line-height: var(--line-micro);
   --text-sm: var(--font-label);
   --text-sm--line-height: var(--line-label);
   --text-base: var(--font-body);

@@ -58,11 +58,14 @@
   --inter-card-gap: 6px;
 
   /* Typography — 5 chrome sizes + 1 markdown heading cap, 3 weights. */
-  --font-body: 13px; /* card title, description body */
-  --font-label: 12px; /* identifier, column header, count, sidebar, badges */
-  --font-micro: 11px; /* card timestamps, column count chips, mono one-step-down */
-  --font-heading: 17px; /* panel title, modal heading */
-  --font-md-h1: 14px; /* description-heading cap — held at 14px; the panel title moved to 17px so the old "one step below 15px" relationship no longer holds, but no replacement value was rendered and checked, so this is deliberately not retuned */
+  --font-body: 14px; /* card title, description body; T3 Code text-sm, its message and tool row size */
+  --font-label: 14px; /* identifier, column header, count, sidebar, badges; T3 Code text-sm */
+  --font-micro: 12px; /* card timestamps, column count chips, mono one-step-down; T3 Code text-xs */
+  --font-heading: 18px; /* panel title, modal heading; T3 Code text-lg */
+  --font-md-h1: 20px; /* markdown h1, T3 Code chat-markdown h1 1.25rem */
+  --font-md-h2: 18px; /* markdown h2, T3 Code 1.125rem */
+  --font-md-h3: 16px; /* markdown h3, T3 Code 1rem */
+  --font-code: 13px; /* code blocks and tool output, T3 Code default code size */
   --font-display: 22px; /* wordmark, startup-error title */
   --font-page-title: 26px;
   --font-rail-headline: 18px;
@@ -72,8 +75,10 @@
   --weight-medium: 500; /* column headers, panel section labels, sidebar sync status text */
   --weight-semibold: 600;
 
-  --line-body: 1.45;
-  --line-label: 1.4;
+  --line-body: 1.4286; /* T3 Code text-sm, 20px on 14px */
+  --line-label: 1.4286; /* T3 Code text-sm, 20px on 14px */
+  --line-micro: 1.3333; /* T3 Code text-xs, 16px on 12px */
+  --line-relaxed: 1.625; /* T3 Code leading-relaxed, chat markdown and tool rows */
   --line-heading: 1.3;
   --line-display: 1.2;
 
@@ -218,6 +223,25 @@
   --centre-pane-width: 420px;
   --board-gutter-lg: 24px; /* wider board gutter at >=1600px (large displays) */
   --orca-nav-width: 280px; /* settings sidebar fixed width and the docked panel offset; not resizable */
+
+  /* Chat geometry from T3 Code (apps/web/src/components/chat), for the chat
+     column, its rows and its composer. */
+  --chat-content-width: 46rem; /* --chat-content-max-width */
+  --chat-content-width-wide: 72rem; /* the comfortable width */
+  --chat-message-gap: 16px; /* pb-4 after a message */
+  --chat-row-gap: 8px; /* pb-2 after an assistant row without meta, an event or a fold */
+  --chat-grouped-gap: 4px; /* pb-1 inside a message group */
+  --chat-bubble-padding: 12px; /* user bubble p-3 */
+  --chat-bubble-max-width: 80%; /* user bubble max-w-[80%] */
+  --radius-surface: 16px; /* rounded-2xl: user bubble and composer */
+  --composer-padding-x: 16px; /* px-4 */
+  --composer-padding-top: 14px; /* pt-3.5 */
+  --composer-padding-bottom: 8px; /* pb-2 */
+  --composer-send-size: 36px; /* size-9 round send button */
+  --tool-row-min-height: 24px; /* WorkLog min-h-6 */
+  --tool-icon-slot: 24px; /* WorkLog w-6 icon slot */
+  --tool-detail-indent: 28px; /* WorkLog details ms-7 */
+  --tool-detail-max-height: 384px; /* WorkLog details max-h-96 */
 }
 
 /* Light theme. The html element carries data-theme with the resolved value;
@@ -344,7 +368,7 @@ body {
    applies to this class's own descendants, so scan surfaces keep 1.5. */
 .reading-surface {
   padding: var(--space-xl) var(--space-lg);
-  --line-body: 1.6;
+  --line-body: var(--line-relaxed);
 }
 
 *::-webkit-scrollbar {

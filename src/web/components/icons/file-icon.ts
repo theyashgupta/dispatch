@@ -78,7 +78,10 @@ const SYMBOLS = new Map(
     ...getBuiltInSpriteSheet("complete").matchAll(
       /<symbol id="([^"]+)" viewBox="([^"]+)">([\s\S]*?)<\/symbol>/g,
     ),
-  ].map((m) => [m[1], { viewBox: m[2], body: m[3] }]),
+  ].map((m) => [
+    m[1],
+    { viewBox: m[2], body: m[3].replace(/>\s+</g, "><").trim() },
+  ]),
 );
 
 const resolver = createFileTreeIconResolver({ set: "complete" });
