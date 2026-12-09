@@ -11,6 +11,8 @@ import {
   archiveBoardMutationOptions,
   boardDetailQueryOptions,
   boardsKeys,
+  chatMovesMutationOptions,
+  chatMovesQueryOptions,
   restoreBoardMutationOptions,
   savePolicyMutationOptions,
   updateBoardMutationOptions,
@@ -328,4 +330,50 @@ test("a network failure on Save policy resolves as a refusal", async () => {
   globalThis.fetch = () => Promise.reject(new Error("offline"));
   const result = await savePolicy(newClient(), policy);
   assert.deepEqual(result, { ok: false, reason: "offline" });
+});
+
+test("chatMovesQueryOptions reads GET /api/boards/:key/chat-moves fresh", async () => {
+  const sessions = [{ cardId: "c1", title: "Fix login" }];
+  reply(200, { sessions });
+  const options = chatMovesQueryOptions(ACME);
+  assert.deepEqual(options.queryKey, ["boards", "chat-moves", "ACME"]);
+  assert.equal(options.staleTime, 0);
+  assert.deepEqual(await newClient().fetchQuery(options), sessions);
+  assert.equal(calls[0]?.url, "/api/boards/ACME/chat-moves");
+  reply(500, { error: "boom" });
+  await assert.rejects(newClient().fetchQuery(options), /getChatMoves/);
+});
+
+test("a chat move posts the card ids, then refreshes the board cards", async () => {
+  reply(200, { moved: ["c1"], refused: [{ cardId: "c2", error: "x" }] });
+  const client = newClient();
+  const invalidated: (readonly unknown[] | undefined)[] = [];
+  client.invalidateQueries = (filters) => {
+    invalidated.push(filters?.queryKey);
+    return Promise.resolve();
+  };
+  const options = chatMovesMutationOptions(client, ACME);
+  const result = await options.mutationFn(["c1", "c2"]);
+  assert.deepEqual(result, {
+    ok: true,
+    moved: ["c1"],
+    refused: [{ cardId: "c2", error: "x" }],
+  });
+  assert.equal(calls[0]?.url, "/api/boards/ACME/chat-moves");
+  assert.equal(calls[0]?.init?.method, "POST");
+  assert.equal(calls[0]?.init?.body, JSON.stringify({ cardIds: ["c1", "c2"] }));
+  await options.onSuccess(result);
+  assert.deepEqual(invalidated, [["board-snapshot", "ACME"]]);
+});
+
+test("a failed chat move resolves as data and leaves the cache alone", async () => {
+  reply(500, { error: "boom" });
+  const client = newClient();
+  client.invalidateQueries = () => assert.fail("must not invalidate");
+  const options = chatMovesMutationOptions(client, ACME);
+  const result = await options.mutationFn(["c1"]);
+  assert.deepEqual(result, { ok: false });
+  await options.onSuccess(result);
+  globalThis.fetch = () => Promise.reject(new TypeError("offline"));
+  assert.deepEqual(await options.mutationFn(["c1"]), { ok: false });
 });

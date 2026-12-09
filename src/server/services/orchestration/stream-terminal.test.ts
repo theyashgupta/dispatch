@@ -75,6 +75,7 @@ async function chatCard(title: string, claudeId?: string, fork?: string) {
 
 void test("continueInTerminal stops the chat, resumes the same conversation in tmux, and attaches it", async () => {
   const c = await chatCard("fork", "conv-1");
+  await store.setSessionStateIfSession(c.id, c.sessionId, "api_error");
   await continueInTerminal(c.id);
   assert.deepEqual(launched?.leadingArgs, ["--resume", "conv-1"]);
   assert.equal(launched?.tmuxSession, "dsp-fork");
@@ -85,6 +86,7 @@ void test("continueInTerminal stops the chat, resumes the same conversation in t
     "ensure dsp-fork",
   ]);
   assert.equal(c.session().tmuxSession, "dsp-fork");
+  assert.equal(c.session().state, "idle");
   assert.equal(store.getCard(c.id)!.statusReason ?? null, null);
   assert.equal(store.isStarting(c.id), false);
 });

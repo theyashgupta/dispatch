@@ -19,6 +19,7 @@ import type { TerminalAction } from "@/modules/detail/domain/stream-chat";
 import { ChatComposer } from "./ChatComposer";
 import { ChatRequestCard } from "./ChatRequestCard";
 import { ChatMessageList } from "./ChatMessageList";
+import { MoveToChatBar, type MoveToChatBarProps } from "./MoveToChatBar";
 import { PanelAlert, PanelMutedNotice } from "./PanelNotice";
 
 export interface SessionChatStream {
@@ -52,6 +53,7 @@ interface SessionChatProps {
   onOpenTerminal: () => void;
   stream?: SessionChatStream | null;
   live: boolean;
+  move?: MoveToChatBarProps | null;
 }
 
 export function SessionChat({
@@ -71,6 +73,7 @@ export function SessionChat({
   onOpenTerminal,
   stream = null,
   live,
+  move = null,
 }: SessionChatProps) {
   return (
     <div className="@container/chat flex min-h-0 flex-auto flex-col">
@@ -125,6 +128,7 @@ export function SessionChat({
         ) : (
           <StreamFooter stream={stream} status={status} />
         )}
+        {move !== null && <MoveToChatBar {...move} />}
         <ChatComposer
           state={composer}
           pending={sendPending}

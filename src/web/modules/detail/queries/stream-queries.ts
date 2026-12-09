@@ -9,6 +9,7 @@ import type { Card } from "../../../../shared/types.js";
 import { streamPollEnabled } from "@/modules/detail/domain/stream-chat";
 import {
   getStreamStatus,
+  postMoveToChat,
   postStreamAnswer,
   postStreamInterrupt,
   setStreamTerminal,
@@ -88,6 +89,16 @@ export function useStreamTerminalMutation() {
   return useMutation({
     mutationFn: ({ cardId, open }: { cardId: string; open: boolean }) =>
       setStreamTerminal(cardId, open),
+    onSettled: (_data, _error, vars) => invalidate(vars.cardId),
+  });
+}
+
+/** Move a live terminal session of a card to chat, now or when its running turn ends. */
+export function useMoveToChatMutation() {
+  const invalidate = useRefreshStreamStatus();
+  return useMutation({
+    mutationFn: ({ cardId, whenIdle }: { cardId: string; whenIdle: boolean }) =>
+      postMoveToChat(cardId, whenIdle),
     onSettled: (_data, _error, vars) => invalidate(vars.cardId),
   });
 }

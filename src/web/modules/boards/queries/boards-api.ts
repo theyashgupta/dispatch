@@ -105,3 +105,44 @@ export async function saveBoardPolicy(
     };
   }
 }
+
+export interface ChatMoveSession {
+  cardId: string;
+  title: string;
+}
+
+export type ChatMovesResult =
+  | { ok: true; moved: string[]; refused: { cardId: string; error: string }[] }
+  | { ok: false };
+
+/** List the idle terminal sessions of a board that can move to chat: GET /api/boards/:key/chat-moves. */
+export async function getChatMoves(key: BoardKey): Promise<ChatMoveSession[]> {
+  const result = await http<{ sessions: ChatMoveSession[] }>(
+    `/api/boards/${encodeURIComponent(key)}/chat-moves`,
+  );
+  if (!result.ok) throw httpError("getChatMoves", result);
+  return result.data.sessions;
+}
+
+/**
+ * Move the listed sessions of a board to chat: POST /api/boards/:key/chat-moves.
+ *
+ * @remarks A refusal and a network failure both resolve as `ok: false`, so the caller never has to catch.
+ */
+export async function postChatMoves(
+  key: BoardKey,
+  cardIds: string[],
+): Promise<ChatMovesResult> {
+  try {
+    const result = await http<{
+      moved: string[];
+      refused: { cardId: string; error: string }[];
+    }>(
+      `/api/boards/${encodeURIComponent(key)}/chat-moves`,
+      jsonInit("POST", { cardIds }),
+    );
+    return result.ok ? { ok: true, ...result.data } : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}

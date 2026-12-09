@@ -300,6 +300,7 @@ void test("a crash sets idle with a notice and the next send resumes lazily", as
   await waitFor(() => Promise.resolve(!s.status().alive), 5_000, "child gone");
   await s.state("idle");
   assert.match(s.status().notice ?? "", /code 3/);
+  assert.match(s.status().notice ?? "", /got no answer: "boom"/);
   const sends = await Promise.all([
     stream.sendStream(s.cardId, s.sessionId, "one"),
     stream.sendStream(s.cardId, s.sessionId, "two"),
@@ -425,4 +426,24 @@ void test("a send while the session is being stopped is refused, not lost", asyn
   });
   await stopping;
   assert.equal(stream.streamBusy(s.sessionId), false);
+});
+
+void test("a failed turn shows Claude's reason as a notice", async () => {
+  const s = await streamCard("autherr", [
+    [
+      {
+        type: "result",
+        subtype: "success",
+        error: true,
+        text: "Not logged in · Please run /login",
+      },
+    ],
+  ]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "hi");
+  await s.state("api_error");
+  assert.equal(
+    s.status().notice,
+    "Claude could not answer: Not logged in · Please run /login.",
+  );
+  await stream.stopStream(s.sessionId);
 });

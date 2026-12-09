@@ -122,3 +122,47 @@ export function streamActionFailureCopy(failure: {
   }
   return "That didn't work. Try again.";
 }
+
+/** Whether the chat offers Move to chat: a live terminal session that is not a stream session and not paused. */
+export function moveToChatAvailable(
+  card: StreamCard & Pick<Card, "sessions" | "activeSessionId">,
+): boolean {
+  return (
+    !isStreamCard(card) &&
+    hasLiveSession(card) &&
+    card.tmuxSession != null &&
+    card.paused == null
+  );
+}
+
+const MOVE_REFUSALS: Record<string, string> = {
+  "move-turn-running": "Claude is working. Move when this turn ends.",
+  "move-turn-unconfirmed":
+    "Dispatch has not seen Claude finish a turn since it started, so it cannot tell that Claude is idle. Choose Move when this turn ends, then give Claude a message in the terminal.",
+  "move-turn-unknown":
+    "Dispatch couldn't read the terminal, or it shows a dialog or usage limit. Check the terminal and try again.",
+  "move-no-conversation":
+    "Dispatch doesn't know this conversation yet. Try again in a moment.",
+  "move-hooks-off": "Chat needs hooks. Turn them on in Settings.",
+  "move-loop-card": "Loop and group cards stay in the terminal.",
+  "move-review-session": "Pull request review sessions stay in the terminal.",
+  "move-not-terminal": "This card has no live terminal session.",
+  "move-card-busy":
+    "A start, move or pause is in progress. Try again when it ends.",
+};
+
+/**
+ * The copy under Move to chat when the server refuses the move.
+ *
+ * @remarks It does not reuse `streamActionFailureCopy`, which reads every 409 as a busy turn.
+ */
+export function moveRefusalCopy(failure: {
+  status: number;
+  error: string | null;
+}): string {
+  if (failure.status === 0) return "Couldn't reach Dispatch. Try again.";
+  if (failure.error !== null && Object.hasOwn(MOVE_REFUSALS, failure.error)) {
+    return MOVE_REFUSALS[failure.error];
+  }
+  return "That didn't work. Try again.";
+}

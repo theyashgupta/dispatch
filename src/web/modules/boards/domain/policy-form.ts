@@ -314,3 +314,24 @@ export function policyRefusalText(
 export function policySaveFailedText(message: string): string {
   return `Save policy failed: ${message.replace(/\.+$/, "")}.`;
 }
+
+/** True when a save turns the board runtime to chat from anything else. */
+export function runtimeTurnedStream(
+  saved: Pick<PolicyFormValues, "sessionRuntime">,
+  next: Pick<PolicyFormValues, "sessionRuntime">,
+): boolean {
+  return saved.sessionRuntime !== "stream" && next.sessionRuntime === "stream";
+}
+
+/** The title of the prompt that offers to move idle terminal sessions to chat. */
+export function chatMovePromptTitle(count: number): string {
+  return count === 1
+    ? "Move 1 idle terminal session to chat"
+    : `Move ${count} idle terminal sessions to chat`;
+}
+
+/** The toast after a board move, for example "Moved 2 to chat. 1 stayed in the terminal.". */
+export function chatMovedText(moved: number, refused: number): string {
+  const base = `Moved ${moved} to chat.`;
+  return refused === 0 ? base : `${base} ${refused} stayed in the terminal.`;
+}

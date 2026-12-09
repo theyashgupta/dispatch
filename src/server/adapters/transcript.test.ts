@@ -8,6 +8,7 @@ import {
   isTranscriptPath,
   listConversations,
   projectsDirOf,
+  readTranscriptLines,
   readTranscriptTail,
   resolveTranscriptPath,
 } from "./transcript.js";
@@ -185,5 +186,22 @@ void test("projectsDirOf encodes the working directory the way Claude Code does"
   assert.equal(
     projectsDirOf("/cfg", "/Users/a.b/c_d"),
     path.join("/cfg", "projects", "-Users-a-b-c-d"),
+  );
+});
+
+void test("readTranscriptLines returns the tail lines and the write time, or null for a missing file", async () => {
+  const file = path.join(projectDir, "lines.jsonl");
+  fs.writeFileSync(file, '{"type":"user"}\n{"type":"assistant"}\n');
+  const at = new Date("2026-12-01T00:00:00Z");
+  fs.utimesSync(file, at, at);
+  const tail = await readTranscriptLines(file);
+  assert.deepEqual(tail?.lines.filter(Boolean), [
+    '{"type":"user"}',
+    '{"type":"assistant"}',
+  ]);
+  assert.equal(tail?.mtimeMs, at.getTime());
+  assert.equal(
+    await readTranscriptLines(path.join(projectDir, "none.jsonl")),
+    null,
   );
 });
