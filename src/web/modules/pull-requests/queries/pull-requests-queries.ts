@@ -6,11 +6,13 @@ import {
 } from "@tanstack/react-query";
 import {
   prReviewSessionId,
+  type DecideFindingsRequest,
   type PostReviewRequest,
   type PrReviewSession,
   type StartReviewRequest,
 } from "../../../../shared/pr-review.js";
 import {
+  getFindingCodes,
   getGithubRepos,
   getPrReview,
   getPullRequest,
@@ -38,6 +40,7 @@ export const prReviewKeys = {
   list: ["pr-reviews", "list"] as const,
   session: (id: string) => ["pr-reviews", "session", id] as const,
   terminal: (id: string) => ["pr-review-terminal", id] as const,
+  codes: (id: string, runId: string) => ["pr-review-codes", id, runId] as const,
   playbooks: (review: "colleague" | "own") =>
     ["pr-review-playbooks", review] as const,
 };
@@ -104,6 +107,24 @@ export function prReviewQueryOptions(id: string) {
 /** Read one review session; null when the pull request has no review yet. */
 export function usePrReviewQuery(id: string) {
   return useQuery(prReviewQueryOptions(id));
+}
+
+/**
+ * Build the query options that read the code of each finding of one run.
+ *
+ * @remarks The key sits outside `pr-reviews`, so a decision does not ask GitHub for the diff again.
+ */
+export function prReviewCodesQueryOptions(id: string, runId: string) {
+  return queryOptions({
+    queryKey: prReviewKeys.codes(id, runId),
+    queryFn: () => getFindingCodes(id, runId),
+    staleTime: 60_000,
+  });
+}
+
+/** Read the code of each finding of one run. */
+export function usePrReviewCodesQuery(id: string, runId: string) {
+  return useQuery(prReviewCodesQueryOptions(id, runId));
 }
 
 /**
@@ -209,6 +230,16 @@ export const prReviewActions = {
     path: findingPath(ref, "comment"),
     method: "PUT",
     body: { comment },
+  }),
+  decide: (
+    id: string,
+    runId: string,
+    req: DecideFindingsRequest,
+  ): PrReviewAction => ({
+    id,
+    path: `/${enc(id)}/runs/${enc(runId)}/decisions`,
+    method: "POST",
+    body: req,
   }),
   postPreview: (id: string, req: PostReviewRequest): PrReviewAction => ({
     id,

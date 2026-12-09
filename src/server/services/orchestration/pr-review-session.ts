@@ -9,6 +9,8 @@ import {
   prReviewSessionId,
   prReviewTmuxName,
   prReviewWorktreeName,
+  type DecideFindingsRequest,
+  type FindingCodes,
   type PostPreview,
   type PostReviewRequest,
   type PrReviewSession,
@@ -64,7 +66,11 @@ import { buildClaudeLaunch } from "../domain/claude-launch.js";
 import { groupLaunchArgs } from "../domain/group-launch.js";
 import { parseClaudeArgs } from "../domain/claude-args.js";
 import { parseFindingsFile } from "../domain/pr-review-findings.js";
-import { buildReviewPayload, splitFindings } from "../domain/pr-review-post.js";
+import {
+  buildReviewPayload,
+  findingCode,
+  splitFindings,
+} from "../domain/pr-review-post.js";
 import {
   ConflictError,
   NotFoundError,
@@ -840,6 +846,28 @@ export async function recheckFinding(
   );
 }
 
+/**
+ * Store one decision for each given finding of a run: keep, dismiss or none.
+ *
+ * @remarks One write moves each finding out of the kept and the dismissed list and into the list
+ * of its decision, so a finding is never kept and dismissed at once.
+ */
+export function decideFindings(
+  id: string,
+  runId: string,
+  req: DecideFindingsRequest,
+): Promise<PrReviewSession> {
+  return updateRun(id, runId, (run) => {
+    for (const findingId of req.findingIds) findingOf(run, findingId);
+    const ids = new Set(req.findingIds);
+    const kept = (run.kept ?? []).filter((k) => !ids.has(k));
+    const dismissed = run.dismissed.filter((d) => !ids.has(d));
+    run.kept = req.decision === "keep" ? [...kept, ...ids] : kept;
+    run.dismissed =
+      req.decision === "dismiss" ? [...dismissed, ...ids] : dismissed;
+  });
+}
+
 /** Mark one finding dismissed or not; a dismissed finding is never posted. */
 export function dismissFinding(
   id: string,
@@ -847,11 +875,40 @@ export function dismissFinding(
   findingId: string,
   dismissed: boolean,
 ): Promise<PrReviewSession> {
-  return updateRun(id, runId, (run) => {
-    findingOf(run, findingId);
-    const rest = run.dismissed.filter((d) => d !== findingId);
-    run.dismissed = dismissed ? [...rest, findingId] : rest;
+  return decideFindings(id, runId, {
+    findingIds: [findingId],
+    decision: dismissed ? "dismiss" : "none",
   });
+}
+
+/**
+ * The code of each finding of a run, cut from the pull request diff.
+ *
+ * @remarks GitHub serves the diff of the current head only, so after new commits every code is
+ * unknown rather than lines of another commit.
+ */
+export async function findingCodes(
+  id: string,
+  runId: string,
+): Promise<FindingCodes> {
+  const session = await getReview(id);
+  const run = findRun(session, runId);
+  const { owner, repo, number } = session;
+  const [pr, files] = await Promise.all([
+    prReviewTools.prState(owner, repo, number),
+    prReviewTools.prFiles(owner, repo, number),
+  ]);
+  const headMatches = pr.headSha === run.headSha;
+  return {
+    headSha: run.headSha,
+    headMatches,
+    codes: Object.fromEntries(
+      run.findings.map((f) => [
+        f.id,
+        headMatches ? findingCode(f, files) : { kind: "unknown" as const },
+      ]),
+    ),
+  };
 }
 
 /** Store the user's own text of one finding's comment. */
@@ -935,16 +992,35 @@ export async function previewPost(
   };
 }
 
+const confirming = new Map<string, Promise<ReviewPost>>();
+
 /**
  * Post the chosen findings of a run as one COMMENT review and save the post.
  *
- * @remarks The pull request is read again first, so a closed pull request or a head that moved
- * since the run refuses with 409 before anything reaches GitHub.
+ * @remarks A request with the confirm id of an earlier or running post answers that post, so a
+ * double click or a retry of one confirm posts once. A closed pull request or a moved head refuses
+ * with 409 before anything reaches GitHub.
  */
 export function postFindings(
   id: string,
   req: PostReviewRequest,
 ): Promise<ReviewPost> {
+  const { confirmId } = req;
+  if (!confirmId) return postOnce(id, req);
+  const key = `${id}:${confirmId}`;
+  const pending = confirming.get(key);
+  if (pending) return pending;
+  const result = getReview(id).then(
+    (session) =>
+      session.posts.find((p) => p.confirmId === confirmId) ?? postOnce(id, req),
+  );
+  confirming.set(key, result);
+  result.finally(() => confirming.delete(key)).catch(() => {});
+  return result;
+}
+
+/** Post to GitHub and save the post, refusing while another post of the session runs. */
+function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
   return once(
     `post:${id}`,
     "post-in-progress",
@@ -982,6 +1058,7 @@ export function postFindings(
         inlineFindingIds: preview.inline.map((f) => f.findingId),
         bodyFindingIds: preview.body.map((f) => f.findingId),
         body: payload.body,
+        ...(req.confirmId ? { confirmId: req.confirmId } : {}),
       };
       await writeReviewPost(id, post);
       return post;

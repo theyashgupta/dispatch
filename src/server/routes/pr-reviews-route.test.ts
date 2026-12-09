@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { after, test } from "node:test";
 import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
-import type { PrReviewSession } from "../../shared/pr-review.js";
+import type { FindingCodes, PrReviewSession } from "../../shared/pr-review.js";
 import { isolateEnv, waitFor } from "../test-support/fixtures.js";
 
 const env = isolateEnv();
@@ -263,16 +263,39 @@ test("findings routes: ask answers 204, dismiss and comment answer the session, 
   const moved = await call("POST", `/pr-reviews/${ID}/post`, {
     runId: run.id,
     findingIds: ["f1"],
+    confirmId: "confirm-r0",
   });
   assert.equal(moved.status, 409);
   assert.equal((moved.json as { error: string }).error, "head-moved");
   headSha = SHA;
-  const ok = await call("POST", `/pr-reviews/${ID}/post`, {
-    runId: run.id,
-    findingIds: ["f1"],
-  });
+  const body = { runId: run.id, findingIds: ["f1"], confirmId: "confirm-r1" };
+  assert.deepEqual(
+    await call("POST", `/pr-reviews/${ID}/post`, { ...body, confirmId: "x" }),
+    { status: 400, json: { error: "invalid review" } },
+  );
+  const ok = await call("POST", `/pr-reviews/${ID}/post`, body);
   assert.equal(ok.status, 200);
+  const again = await call("POST", `/pr-reviews/${ID}/post`, body);
+  assert.equal(again.status, 200);
   assert.equal(posts, 1);
+
+  const decisions = `/pr-reviews/${ID}/runs/${run.id}/decisions`;
+  for (const bad of [
+    {},
+    { findingIds: [], decision: "keep" },
+    { findingIds: ["f1"], decision: "approve" },
+    { findingIds: ["f1"], decision: "keep", extra: 1 },
+  ]) {
+    assert.equal((await call("POST", decisions, bad)).status, 400);
+  }
+  const kept = await call("POST", decisions, {
+    findingIds: ["f1"],
+    decision: "keep",
+  });
+  assert.deepEqual((kept.json as PrReviewSession).runs[0].kept, ["f1"]);
+  const codes = await call("GET", `/pr-reviews/${ID}/runs/${run.id}/codes`);
+  assert.equal(codes.status, 200);
+  assert.equal((codes.json as FindingCodes).headMatches, true);
 });
 
 test("a GitHub failure maps to its error kind and stop answers the stopped session", async () => {

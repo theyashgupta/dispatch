@@ -5,6 +5,7 @@ import {
   normalizeOrchestratorModel,
 } from "../../shared/orchestrator-models.js";
 import {
+  CONFIRM_ID_PATTERN,
   isPrNumber,
   isRepoPart,
   isRunId,
@@ -13,8 +14,10 @@ import {
 } from "../../shared/pr-review.js";
 import {
   askAboutFinding,
+  decideFindings,
   dismissFinding,
   editFindingComment,
+  findingCodes,
   getReview,
   listReviews,
   openTerminal,
@@ -82,6 +85,23 @@ const postSchema = z.strictObject(
   INVALID,
 );
 
+/** The post body: a preview body plus the confirm id the post step made once. */
+const postConfirmSchema = postSchema.extend({
+  confirmId: z.string(INVALID).regex(CONFIRM_ID_PATTERN, INVALID),
+});
+
+/** One decision for one or more findings of a run. */
+const decideSchema = z.strictObject(
+  {
+    findingIds: z
+      .array(findingIdSchema, INVALID)
+      .min(1, INVALID)
+      .max(200, INVALID),
+    decision: z.enum(["keep", "dismiss", "none"], INVALID),
+  },
+  INVALID,
+);
+
 const capBodySchema = z.strictObject({ capUsd: capSchema }, INVALID);
 
 const dismissSchema = z.strictObject(
@@ -107,7 +127,7 @@ function typed(err: unknown): never {
   throw err instanceof HttpError ? err : toHttpError(err);
 }
 
-/** Parse the params of a finding route, where the path always holds the run and the finding. */
+/** Parse the params of a run route; the path always holds the run, and the finding on a finding route. */
 function findingParams(params: unknown) {
   const p = parseOrThrow(paramsSchema, params);
   return { id: p.id, runId: p.runId ?? "", findingId: p.findingId ?? "" };
@@ -166,6 +186,20 @@ prReviewsRouter.post(
   },
 );
 
+prReviewsRouter.get("/pr-reviews/:id/runs/:runId/codes", async (req, res) => {
+  const { id, runId } = findingParams(req.params);
+  res.status(200).json(await findingCodes(id, runId).catch(typed));
+});
+
+prReviewsRouter.post(
+  "/pr-reviews/:id/runs/:runId/decisions",
+  async (req, res) => {
+    const { id, runId } = findingParams(req.params);
+    const body = parseOrThrow(decideSchema, req.body);
+    res.status(200).json(await decideFindings(id, runId, body).catch(typed));
+  },
+);
+
 prReviewsRouter.post(
   "/pr-reviews/:id/runs/:runId/findings/:findingId/dismiss",
   async (req, res) => {
@@ -198,7 +232,7 @@ prReviewsRouter.post("/pr-reviews/:id/post-preview", async (req, res) => {
 
 prReviewsRouter.post("/pr-reviews/:id/post", async (req, res) => {
   const { id } = parseOrThrow(paramsSchema, req.params);
-  const body = parseOrThrow(postSchema, req.body);
+  const body = parseOrThrow(postConfirmSchema, req.body);
   res.status(200).json(await postFindings(id, body).catch(typed));
 });
 

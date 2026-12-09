@@ -1,3 +1,5 @@
+import type { DiffHunk } from "./transcript-events.js";
+
 export const FINDING_SEVERITIES = ["blocker", "should-fix", "nit"] as const;
 
 export type FindingSeverity = (typeof FINDING_SEVERITIES)[number];
@@ -50,6 +52,7 @@ export interface ReviewRun {
   findings: ReviewFinding[];
   findingsError?: string;
   dismissed: string[];
+  kept?: string[];
   edits: Record<string, string>;
 }
 
@@ -62,6 +65,7 @@ export interface ReviewPost {
   inlineFindingIds: string[];
   bodyFindingIds: string[];
   body: string;
+  confirmId?: string;
 }
 
 export type ReviewSessionState = "starting" | "live" | "stopped";
@@ -121,9 +125,38 @@ export interface PostReviewRequest {
   runId: string;
   findingIds: string[];
   summary?: string;
+  confirmId?: string;
+}
+
+export type FindingDecision = "keep" | "dismiss" | "none";
+
+export interface DecideFindingsRequest {
+  findingIds: string[];
+  decision: FindingDecision;
+}
+
+/** The code of one finding: a hunk of the pull request diff, outside the diff, or not known. */
+export type FindingCode =
+  | {
+      kind: "hunk";
+      path: string;
+      line: number;
+      hunk: DiffHunk;
+      truncated: boolean;
+    }
+  | { kind: "outside-diff" }
+  | { kind: "unknown" };
+
+export interface FindingCodes {
+  headSha: string;
+  headMatches: boolean;
+  codes: Record<string, FindingCode>;
 }
 
 export const REVIEW_TEXT_MAX = 4000;
+
+/** A confirm id the post step makes once, so a repeated request of one confirm posts once. */
+export const CONFIRM_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
 
 /**
  * The lower case `<owner>-<repo>-<number>` part of a review's tmux and worktree names.

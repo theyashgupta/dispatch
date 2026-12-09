@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildReviewPayload,
+  findingCode,
+  findingHunk,
   rightSideLines,
   splitFindings,
 } from "./pr-review-post.js";
@@ -82,4 +84,35 @@ test("the payload is a COMMENT review with the summary and one bullet per body f
     comments: [{ path: "src/a.ts", line: 2, side: "RIGHT", body: "A" }],
   });
   assert.equal(buildReviewPayload("s", { inline: [], body: [] }).body, "");
+});
+
+test("the hunk of a finding holds its line with the numbers of the cut", () => {
+  assert.deepEqual(findingHunk(PATCH, 22), {
+    hunk: {
+      oldStart: 20,
+      newStart: 21,
+      lines: ["-old", "+new21", " ctx22"],
+    },
+    truncated: false,
+  });
+  assert.deepEqual(findingHunk(PATCH, 3, 1), {
+    hunk: { oldStart: 3, newStart: 2, lines: ["+new2", "+new3", " keep4"] },
+    truncated: true,
+  });
+  assert.equal(findingHunk(PATCH, 10), null);
+});
+
+test("a finding on a line, a file or a patch outside the diff has no hunk", () => {
+  const files = [
+    { filename: "src/a.ts", patch: PATCH },
+    { filename: "logo.png" },
+  ];
+  assert.equal(findingCode({ file: "src/a.ts", line: 21 }, files).kind, "hunk");
+  for (const finding of [
+    { file: "src/a.ts", line: 10 },
+    { file: "logo.png", line: 1 },
+    { file: "src/b.ts", line: 1 },
+  ]) {
+    assert.deepEqual(findingCode(finding, files), { kind: "outside-diff" });
+  }
 });

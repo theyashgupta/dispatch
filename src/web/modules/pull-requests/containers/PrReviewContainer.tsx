@@ -1,4 +1,4 @@
-import { type ComponentProps, useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { nowMs } from "../../../../shared/format-age.js";
 import type {
   PostPreview,
@@ -60,6 +60,8 @@ export function PrReviewContainer({
   const [selection, setSelection] = useState<string[] | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [confirm, setConfirm] = useState<PostPreview | null>(null);
+  const [confirmId, setConfirmId] = useState("");
+  const postingRef = useRef(false);
   const [summary, setSummary] = useState("");
   const [capText, setCapText] = useState(formatUsd(run.capUsd * 2));
   const [error, setError] = useState<string | null>(null);
@@ -152,18 +154,28 @@ export function PrReviewContainer({
         findingIds: selectedIds,
       }),
     );
-    if (report(result) && result.ok) setConfirm(result.data);
+    if (report(result) && result.ok) {
+      setConfirmId(crypto.randomUUID());
+      setConfirm(result.data);
+    }
   }
 
   async function confirmPost() {
+    if (postingRef.current) return;
+    postingRef.current = true;
     setError(null);
-    const result = await post.mutateAsync(
-      prReviewActions.post(session.id, {
-        runId: run.id,
-        findingIds: selectedIds,
-        ...(summary.trim() ? { summary: summary.trim() } : {}),
-      }),
-    );
+    const result = await post
+      .mutateAsync(
+        prReviewActions.post(session.id, {
+          runId: run.id,
+          findingIds: selectedIds,
+          confirmId,
+          ...(summary.trim() ? { summary: summary.trim() } : {}),
+        }),
+      )
+      .finally(() => {
+        postingRef.current = false;
+      });
     if (
       !report(
         result,

@@ -17,6 +17,7 @@ import {
   githubReposQueryOptions,
   prReviewActions,
   prReviewKeys,
+  prReviewCodesQueryOptions,
   prReviewQueryOptions,
   prReviewSessionMutationOptions,
   prReviewsQueryOptions,
@@ -147,6 +148,22 @@ test("getPrReview reads one session, a 404 is no session, another failure throws
   await assert.rejects(getPrReview("o__r__7"));
 });
 
+test("the codes query reads one run's codes under its own key and throws on a failure", async () => {
+  const options = prReviewCodesQueryOptions("o__r__7", "run 1");
+  assert.deepEqual(options.queryKey, ["pr-review-codes", "o__r__7", "run 1"]);
+  reply(200, { headSha: "a", headMatches: true, codes: {} });
+  assert.deepEqual(await newClient().fetchQuery(options), {
+    headSha: "a",
+    headMatches: true,
+    codes: {},
+  });
+  assert.equal(calls[0]?.url, "/api/pr-reviews/o__r__7/runs/run%201/codes");
+  reply(500, {});
+  await assert.rejects(
+    newClient().fetchQuery(prReviewCodesQueryOptions("o__r__7", "r2")),
+  );
+});
+
 test("getReviewPlaybooks asks the picker for one review case", async () => {
   reply(200, { valid: [], invalid: [], lastUsed: null });
   await getReviewPlaybooks("own");
@@ -208,6 +225,10 @@ test("each review action names the contract path, method and body", () => {
       prReviewActions.recheck(ref),
       prReviewActions.dismiss(ref, true),
       prReviewActions.comment(ref, "text"),
+      prReviewActions.decide("o__r__7", "run 1", {
+        findingIds: ["f1"],
+        decision: "keep",
+      }),
       prReviewActions.postPreview("o__r__7", post),
       prReviewActions.post("o__r__7", post),
     ].map((a) => [a.id, a.method, a.path, a.body]),
@@ -234,6 +255,12 @@ test("each review action names the contract path, method and body", () => {
         "PUT",
         "/o__r__7/runs/run%201/findings/f1/comment",
         { comment: "text" },
+      ],
+      [
+        "o__r__7",
+        "POST",
+        "/o__r__7/runs/run%201/decisions",
+        { findingIds: ["f1"], decision: "keep" },
       ],
       ["o__r__7", "POST", "/o__r__7/post-preview", post],
       ["o__r__7", "POST", "/o__r__7/post", post],

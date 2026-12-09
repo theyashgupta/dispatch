@@ -416,6 +416,56 @@ test("post sends one COMMENT review with the edited text, moves an out of diff f
   assert.equal((await svc.getReview(ID)).posts.length, 1);
 });
 
+test("one confirm posts once on a double click and on a retry after it finished", async () => {
+  const run = await lastRun();
+  const before = posted.length;
+  const req = { runId: run.id, findingIds: ["f1"], confirmId: "confirm-a1" };
+  const [first, second] = await Promise.all([
+    svc.postFindings(ID, req),
+    svc.postFindings(ID, req),
+  ]);
+  const retry = await svc.postFindings(ID, req);
+  assert.equal(posted.length, before + 1);
+  assert.equal(second.id, first.id);
+  assert.equal(retry.id, first.id);
+  await svc.postFindings(ID, { ...req, confirmId: "confirm-b2" });
+  assert.equal(posted.length, before + 2);
+});
+
+test("a decision moves a finding out of its other list, and the codes come from the diff", async () => {
+  const run = await lastRun();
+  const decide = (
+    findingIds: string[],
+    decision: "keep" | "dismiss" | "none",
+  ) => svc.decideFindings(ID, run.id, { findingIds, decision });
+  await decide(["f1", "f2"], "keep");
+  let now = (await svc.getReview(ID)).runs.at(-1);
+  assert.deepEqual([now?.kept, now?.dismissed], [["f1", "f2"], []]);
+  await svc.dismissFinding(ID, run.id, "f2", true);
+  now = (await svc.getReview(ID)).runs.at(-1);
+  assert.deepEqual([now?.kept, now?.dismissed], [["f1"], ["f2"]]);
+  await decide(["f1", "f2"], "none");
+  now = (await svc.getReview(ID)).runs.at(-1);
+  assert.deepEqual([now?.kept, now?.dismissed], [[], []]);
+  await assert.rejects(decide(["nope"], "keep"), { code: "unknown-finding" });
+
+  const codes = await svc.findingCodes(ID, run.id);
+  assert.equal(codes.headMatches, true);
+  assert.deepEqual(codes.codes.f1, {
+    kind: "hunk",
+    path: "src/a.ts",
+    line: 2,
+    hunk: { oldStart: 1, newStart: 1, lines: [" a", "+b", " c"] },
+    truncated: false,
+  });
+  assert.deepEqual(codes.codes.f2, { kind: "outside-diff" });
+  pr = { ...pr, headSha: NEW_SHA };
+  const moved = await svc.findingCodes(ID, run.id);
+  pr = { ...pr, headSha: SHA };
+  assert.equal(moved.headMatches, false);
+  assert.deepEqual(moved.codes.f1, { kind: "unknown" });
+});
+
 test("run again moves to the new head, opens a new run and names the previous findings", async () => {
   const previous = await lastRun();
   const session = await svc.runAgain(ID);
