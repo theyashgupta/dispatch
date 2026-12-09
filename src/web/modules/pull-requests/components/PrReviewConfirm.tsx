@@ -1,20 +1,36 @@
+import type { ReactNode } from "react";
+import {
+  Ban,
+  CircleCheck,
+  CircleX,
+  Eye,
+  MessageSquare,
+  Send,
+} from "lucide-react";
 import {
   REVIEW_TEXT_MAX,
   type PostPreview,
   type PostPreviewItem,
+  type ReviewFinding,
 } from "../../../../shared/pr-review.js";
 import { ErrorAlert } from "@/components/ErrorAlert";
 import { LoadingButton } from "@/components/LoadingButton";
+import { FileTypeIcon } from "@/components/icons/FileTypeIcon";
+import { Markdown } from "@/components/markdown/Markdown";
+import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { shortSha } from "@/modules/pull-requests/domain/pr-review";
+import { reviewBodyText } from "@/modules/pull-requests/domain/pr-review-pass";
+import { PrSeverity } from "./PrSeverity";
 
 interface PrReviewConfirmProps {
   number: number;
-  author: string;
   runHeadSha: string;
   preview: PostPreview;
+  findings: readonly ReviewFinding[];
+  edited: ReadonlySet<string>;
   summary: string;
   posting: boolean;
   error: string | null;
@@ -23,22 +39,75 @@ interface PrReviewConfirmProps {
   onBack: () => void;
 }
 
-function PreviewRow({ item }: { item: PostPreviewItem }) {
+function ItemList({
+  title,
+  note,
+  items,
+  findings,
+  edited,
+}: {
+  title: string;
+  note: string;
+  items: PostPreviewItem[];
+  findings: readonly ReviewFinding[];
+  edited: ReadonlySet<string>;
+}) {
   return (
-    <div className="flex flex-col gap-1 border-t border-border px-4 py-3 text-sm">
-      <span className="font-mono text-xs wrap-anywhere text-muted-foreground">
-        {item.file}:{item.line}
-      </span>
-      <span className="whitespace-pre-wrap">{item.comment}</span>
-    </div>
+    <Card className="gap-0 py-0 shadow-none">
+      <h4 className="m-0 flex gap-2 border-b border-border px-4 py-3 text-sm font-medium">
+        {title}
+        <span className="font-normal text-muted-foreground">{note}</span>
+      </h4>
+      {items.map((item) => {
+        const severity = findings.find(
+          (f) => f.id === item.findingId,
+        )?.severity;
+        return (
+          <div
+            key={item.findingId}
+            className="flex flex-col gap-1.5 border-b border-border px-4 py-3 text-sm last:border-b-0"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              {severity && <PrSeverity severity={severity} iconOnly />}
+              <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">
+                {item.file}:{item.line}
+              </span>
+              {edited.has(item.findingId) && (
+                <Badge tone="accent">Edited</Badge>
+              )}
+            </span>
+            <Markdown source={item.comment} />
+          </div>
+        );
+      })}
+    </Card>
+  );
+}
+
+function Check({ ok, children }: { ok: boolean; children: ReactNode }) {
+  return (
+    <span
+      className={`flex items-center gap-2 ${ok ? "" : "text-destructive-text"}`}
+    >
+      {ok ? (
+        <CircleCheck
+          aria-hidden="true"
+          className="size-3.5 text-(--status-ok)"
+        />
+      ) : (
+        <CircleX aria-hidden="true" className="size-3.5" />
+      )}
+      {children}
+    </span>
   );
 }
 
 export function PrReviewConfirm({
   number,
-  author,
   runHeadSha,
   preview,
+  findings,
+  edited,
   summary,
   posting,
   error,
@@ -46,97 +115,154 @@ export function PrReviewConfirm({
   onConfirm,
   onBack,
 }: PrReviewConfirmProps) {
-  const inline = preview.inline.length;
-  const ready = preview.headMatches && preview.prOpen;
+  const count = preview.inline.length + preview.body.length;
+  const ready = preview.headMatches && preview.prOpen && count > 0;
+  const body = reviewBodyText(summary, preview.body);
   return (
-    <div className="flex max-w-180 flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h3 className="m-0 text-base font-medium">
-          Post one review on #{number}
-        </h3>
-        <span className="text-sm text-muted-foreground">
-          Nothing is on GitHub yet. This sends one review with {inline} inline{" "}
-          {inline === 1 ? "comment" : "comments"} to {author}.
-        </span>
-      </div>
-      {error && <ErrorAlert>{error}</ErrorAlert>}
-      <Card className="gap-0 py-0 shadow-none">
-        <div className="flex flex-wrap justify-between gap-4 px-4 py-3 text-sm">
-          <span>
-            Review type <span className="font-mono text-xs">COMMENT</span>{" "}
-            <span className="text-muted-foreground">
-              · never approve, never request changes
-            </span>
-          </span>
-          {preview.headMatches ? (
-            <span className="font-mono text-xs text-(--status-ok)">
-              head {shortSha(runHeadSha)} matches GitHub
-            </span>
-          ) : (
-            <span className="font-mono text-xs text-destructive-text">
-              head moved to {shortSha(preview.headSha)} on GitHub
-            </span>
-          )}
-        </div>
-        {!preview.prOpen && (
-          <div className="border-t border-border px-4 py-3 text-sm text-destructive-text">
-            The pull request is not open on GitHub, so nothing can be posted.
-          </div>
+    <div className="grid gap-6 @3xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="flex min-w-0 flex-col gap-3">
+        <h3 className="m-0 text-xl font-medium">Your review of #{number}</h3>
+        {preview.inline.length > 0 && (
+          <ItemList
+            title="On lines"
+            note={String(preview.inline.length)}
+            items={preview.inline}
+            findings={findings}
+            edited={edited}
+          />
         )}
-        {preview.inline.map((item) => (
-          <PreviewRow key={item.findingId} item={item} />
-        ))}
-      </Card>
-      {preview.body.length > 0 && (
-        <section className="flex flex-col gap-2">
-          <h4 className="m-0 text-xs font-normal text-muted-foreground">
-            Not in the diff.{" "}
-            {preview.body.length === 1
-              ? "This finding is"
-              : "These findings are"}{" "}
-            on lines that the pull request does not change, so{" "}
-            {preview.body.length === 1 ? "it goes" : "they go"} in the review
-            body.
+        {preview.body.length > 0 && (
+          <ItemList
+            title="In the review body"
+            note={`${preview.body.length}, line not in the diff`}
+            items={preview.body}
+            findings={findings}
+            edited={edited}
+          />
+        )}
+        <section
+          aria-label="How the review shows on GitHub"
+          className="flex flex-col gap-3 pt-3"
+        >
+          <h4 className="m-0 flex items-center gap-2 text-sm font-medium">
+            <Eye aria-hidden="true" className="size-4 text-muted-foreground" />
+            How the review shows on GitHub
+            <span className="flex-1" />
+            <span className="text-xs font-normal text-muted-foreground">
+              Preview
+            </span>
           </h4>
-          <Card className="gap-0 py-0 shadow-none [&>*:first-child]:border-t-0">
-            {preview.body.map((item) => (
-              <PreviewRow key={item.findingId} item={item} />
-            ))}
+          <Card className="gap-0 py-0 shadow-none">
+            <div className="border-b border-border px-4 py-2.5 text-sm">
+              <span className="font-medium">You</span>{" "}
+              <span className="text-muted-foreground">
+                left a comment review
+              </span>
+            </div>
+            <div className="px-4 py-3 text-sm">
+              {body ? (
+                <Markdown source={body} />
+              ) : (
+                <span className="text-muted-foreground">
+                  No review body. Add a summary to write one.
+                </span>
+              )}
+            </div>
           </Card>
+          {preview.inline.map((item) => (
+            <Card key={item.findingId} className="gap-0 py-0 shadow-none">
+              <div className="flex min-w-0 items-center gap-2 border-b border-border bg-(--surface-inset) px-4 py-2 font-mono text-xs">
+                <FileTypeIcon path={item.file} />
+                <span className="min-w-0 truncate">
+                  {item.file}:{item.line}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 border-b border-border px-4 py-2.5 text-sm">
+                <span className="font-medium">You</span>
+                <Badge tone="neutral">Pending</Badge>
+              </div>
+              <div className="px-4 py-3 text-sm">
+                <Markdown source={item.comment} />
+              </div>
+            </Card>
+          ))}
         </section>
-      )}
-      <div className="flex flex-col gap-1">
-        <Label
-          htmlFor="pr-review-summary"
-          className="text-xs text-muted-foreground"
-        >
-          Review summary, optional
-        </Label>
-        <Textarea
-          id="pr-review-summary"
-          rows={2}
-          maxLength={REVIEW_TEXT_MAX}
-          value={summary}
-          onChange={(event) => onSummaryChange(event.target.value)}
-        />
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <LoadingButton
-          variant="primary"
-          loading={posting}
-          disabled={!ready}
-          onClick={onConfirm}
-        >
-          {error ? "Try again" : "Confirm and post"}
-        </LoadingButton>
-        <LoadingButton variant="secondary" disabled={posting} onClick={onBack}>
-          Back
-        </LoadingButton>
-        <span className="text-xs text-muted-foreground">
-          If the head moves before you confirm, the post stops and asks for a
-          new review.
-        </span>
-      </div>
+      <Card className="order-first gap-0 self-start py-0 shadow-none @3xl:sticky @3xl:top-4 @3xl:order-none">
+        <h4 className="m-0 flex items-center gap-2 border-b border-border px-4 py-3 text-sm font-medium">
+          <Send aria-hidden="true" className="size-4 text-(--accent-text)" />
+          Post one review
+        </h4>
+        <div className="flex flex-col gap-3 px-4 py-3">
+          <div className="flex flex-col gap-2 text-sm">
+            <span className="flex items-center gap-2">
+              <MessageSquare
+                aria-hidden="true"
+                className="size-3.5 text-muted-foreground"
+              />
+              Review type <span className="font-mono text-xs">COMMENT</span>
+            </span>
+            <span className="flex items-center gap-2 text-muted-foreground">
+              <Ban aria-hidden="true" className="size-3.5" />
+              Never approve, never request changes
+            </span>
+            <Check ok={preview.headMatches}>
+              {preview.headMatches ? (
+                <span>
+                  Head <span className="font-mono">{shortSha(runHeadSha)}</span>{" "}
+                  matches GitHub
+                </span>
+              ) : (
+                <span>
+                  Head moved to{" "}
+                  <span className="font-mono">{shortSha(preview.headSha)}</span>{" "}
+                  on GitHub. Run the review again.
+                </span>
+              )}
+            </Check>
+            <Check ok={preview.prOpen}>
+              {preview.prOpen
+                ? "The pull request is open"
+                : "The pull request is not open, so nothing can be posted"}
+            </Check>
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label
+              htmlFor="pr-review-summary"
+              className="text-xs text-muted-foreground"
+            >
+              Review summary, optional
+            </Label>
+            <Textarea
+              id="pr-review-summary"
+              rows={3}
+              maxLength={REVIEW_TEXT_MAX}
+              value={summary}
+              onChange={(event) => onSummaryChange(event.target.value)}
+            />
+          </div>
+          {error && <ErrorAlert>{error}</ErrorAlert>}
+          <LoadingButton
+            variant="primary"
+            loading={posting}
+            disabled={!ready}
+            onClick={onConfirm}
+          >
+            {error ? "Try again" : `Confirm and post ${count}`}
+          </LoadingButton>
+          <LoadingButton
+            variant="secondary"
+            disabled={posting}
+            onClick={onBack}
+          >
+            Back to the findings
+          </LoadingButton>
+          <p className="m-0 text-xs text-muted-foreground">
+            If the head moves before you confirm, the post stops and asks for a
+            new review.
+          </p>
+        </div>
+      </Card>
     </div>
   );
 }

@@ -2,14 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReviewFinding } from "../../../../shared/pr-review.js";
 import {
-  COLLAPSE_ABOVE_COUNT,
-  LONG_COMMENT_CHARS,
   groupBySeverity,
   bulkSkipIds,
-  findingKeyAction,
   groupSelection,
   nextFindingId,
-  startsCollapsed,
 } from "./pr-review-findings.js";
 
 function finding(
@@ -98,26 +94,6 @@ test("bulk select skips posted and fixed findings", () => {
   );
 });
 
-test("a long list starts collapsed", () => {
-  assert.equal(
-    startsCollapsed(finding("a", "nit"), COLLAPSE_ABOVE_COUNT),
-    false,
-  );
-  assert.equal(
-    startsCollapsed(finding("a", "nit"), COLLAPSE_ABOVE_COUNT + 1),
-    true,
-  );
-  assert.ok(forty.every((f) => startsCollapsed(f, forty.length)));
-});
-
-test("a long comment collapses only when other findings share the list", () => {
-  const long = finding("a", "blocker", "x".repeat(LONG_COMMENT_CHARS + 1));
-  const edge = finding("b", "blocker", "x".repeat(LONG_COMMENT_CHARS));
-  assert.equal(startsCollapsed(long, 2), true);
-  assert.equal(startsCollapsed(long, 1), false);
-  assert.equal(startsCollapsed(edge, 2), false);
-});
-
 test("j and k move over the ids and stop at the ends", () => {
   const ids = ["a", "b", "c"];
   assert.equal(nextFindingId(ids, null, 1), "a");
@@ -139,34 +115,4 @@ test("every one of 40 findings is reachable with j", () => {
     if (at !== null) seen.push(at);
   }
   assert.deepEqual(seen, ids);
-});
-
-test("finding keys map to their actions", () => {
-  const press = (key: string, over = {}) =>
-    findingKeyAction({
-      key,
-      modified: false,
-      editable: false,
-      onCard: true,
-      ...over,
-    });
-  assert.equal(press("j"), "next");
-  assert.equal(press("ArrowDown"), "next");
-  assert.equal(press("k"), "previous");
-  assert.equal(press("ArrowUp"), "previous");
-  assert.equal(press("x"), "select");
-  assert.equal(press("o"), "open");
-  assert.equal(press("Enter"), "open");
-  assert.equal(press("q"), null);
-});
-
-test("finding keys skip text fields, modifiers and Enter on a button", () => {
-  const base = { modified: false, editable: false, onCard: true };
-  assert.equal(findingKeyAction({ ...base, key: "j", editable: true }), null);
-  assert.equal(findingKeyAction({ ...base, key: "x", modified: true }), null);
-  assert.equal(
-    findingKeyAction({ ...base, key: "Enter", onCard: false }),
-    null,
-  );
-  assert.equal(findingKeyAction({ ...base, key: "o", onCard: false }), "open");
 });

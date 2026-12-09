@@ -8,7 +8,6 @@ import type {
 } from "../../../../shared/pr-review.js";
 import {
   anyRunActive,
-  defaultSelection,
   doneCostLine,
   formatElapsed,
   isMine,
@@ -187,21 +186,6 @@ test("the list polls only while a last run is active", () => {
     ]),
     true,
   );
-});
-
-test("blockers and should fix start checked; nits, dismissed, fixed and posted do not", () => {
-  const r = run({
-    findings: [
-      finding("b1", "blocker"),
-      finding("s1", "should-fix"),
-      finding("n1", "nit"),
-      finding("b2", "blocker"),
-      finding("s2", "should-fix", { state: "fixed" }),
-      finding("b3", "blocker"),
-    ],
-    dismissed: ["b2"],
-  });
-  assert.deepEqual(defaultSelection(r, [post("r1", [], ["b3"])]), ["b1", "s1"]);
 });
 
 test("findings sort blocker, should fix, nit and keep order inside", () => {

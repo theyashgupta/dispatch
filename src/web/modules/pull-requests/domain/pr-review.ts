@@ -215,28 +215,6 @@ export function sortBySeverity(
   );
 }
 
-/**
- * The finding ids checked when the findings screen opens.
- *
- * @remarks Blockers and should fix are checked; nits, dismissed, fixed and already posted findings are not.
- */
-export function defaultSelection(
-  run: ReviewRun,
-  posts: readonly ReviewPost[],
-): string[] {
-  const posted = postedIds(run, posts);
-  const dismissed = new Set(run.dismissed);
-  return run.findings
-    .filter(
-      (f) =>
-        f.severity !== "nit" &&
-        f.state !== "fixed" &&
-        !posted.has(f.id) &&
-        !dismissed.has(f.id),
-    )
-    .map((f) => f.id);
-}
-
 /** Format a duration as seconds, minutes and seconds, or hours and minutes. */
 export function formatElapsed(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));

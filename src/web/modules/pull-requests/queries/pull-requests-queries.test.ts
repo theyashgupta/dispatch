@@ -149,8 +149,18 @@ test("getPrReview reads one session, a 404 is no session, another failure throws
 });
 
 test("the codes query reads one run's codes under its own key and throws on a failure", async () => {
-  const options = prReviewCodesQueryOptions("o__r__7", "run 1");
-  assert.deepEqual(options.queryKey, ["pr-review-codes", "o__r__7", "run 1"]);
+  const options = prReviewCodesQueryOptions("o__r__7", "run 1", ["f1"], "h1");
+  assert.deepEqual(options.queryKey, [
+    "pr-review-codes",
+    "o__r__7",
+    "run 1",
+    "f1",
+    "h1",
+  ]);
+  assert.deepEqual(
+    options.queryKey.slice(0, 3),
+    prReviewKeys.codes("o__r__7", "run 1"),
+  );
   reply(200, { headSha: "a", headMatches: true, codes: {} });
   assert.deepEqual(await newClient().fetchQuery(options), {
     headSha: "a",
@@ -160,8 +170,30 @@ test("the codes query reads one run's codes under its own key and throws on a fa
   assert.equal(calls[0]?.url, "/api/pr-reviews/o__r__7/runs/run%201/codes");
   reply(500, {});
   await assert.rejects(
-    newClient().fetchQuery(prReviewCodesQueryOptions("o__r__7", "r2")),
+    newClient().fetchQuery(
+      prReviewCodesQueryOptions("o__r__7", "r2", ["f1"], "h1"),
+    ),
   );
+});
+
+test("a finding that arrives during the run, or a new head, reads the codes again", async () => {
+  const client = newClient();
+  reply(200, { headSha: "a", headMatches: true, codes: {} });
+  await client.fetchQuery(
+    prReviewCodesQueryOptions("o__r__7", "r1", ["f1"], "h1"),
+  );
+  await client.fetchQuery(
+    prReviewCodesQueryOptions("o__r__7", "r1", ["f1"], "h1"),
+  );
+  assert.equal(calls.length, 1);
+  await client.fetchQuery(
+    prReviewCodesQueryOptions("o__r__7", "r1", ["f1", "f2"], "h1"),
+  );
+  assert.equal(calls.length, 2);
+  await client.fetchQuery(
+    prReviewCodesQueryOptions("o__r__7", "r1", ["f1", "f2"], "h2"),
+  );
+  assert.equal(calls.length, 3);
 });
 
 test("getReviewPlaybooks asks the picker for one review case", async () => {

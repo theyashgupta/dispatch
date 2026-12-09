@@ -1,28 +1,37 @@
 import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { nowMs } from "../../../../shared/format-age.js";
 import type {
+  FindingDecision,
   PostPreview,
   PrReviewSession,
   ReviewRun,
 } from "../../../../shared/pr-review.js";
+import { bindShortcuts } from "../../../../shared/shortcuts.js";
 import type { ProviderResult } from "../../../../shared/types.js";
-import { CAROUSEL_QUERY } from "../../../../shared/media-queries.js";
+import {
+  CAROUSEL_QUERY,
+  NARROW_QUERY,
+} from "../../../../shared/media-queries.js";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
+import { useShortcuts } from "@/components/ui/hooks/use-shortcuts";
 import { PrDetail } from "@/modules/pull-requests/components/PrDetail";
+import { PrFindingCode } from "@/modules/pull-requests/components/PrFindingCode";
+import { PrFindingStage } from "@/modules/pull-requests/components/PrFindingStage";
+import { PrFindingTable } from "@/modules/pull-requests/components/PrFindingTable";
 import { PrReviewConfirm } from "@/modules/pull-requests/components/PrReviewConfirm";
-import { PrReviewFindings } from "@/modules/pull-requests/components/PrReviewFindings";
+import {
+  type PassView,
+  PrReviewFindings,
+} from "@/modules/pull-requests/components/PrReviewFindings";
 import { PrReviewRunning } from "@/modules/pull-requests/components/PrReviewRunning";
 import { PrReviewSessionPanel } from "@/modules/pull-requests/components/PrReviewSessionPanel";
 import { PrTerminalToggle } from "@/modules/pull-requests/components/PrTerminalToggle";
-import { useCommentSaver } from "@/modules/pull-requests/hooks/use-comment-saver";
 import { reviewFailureText } from "@/modules/pull-requests/domain/pr-error-copy";
 import {
-  defaultSelection,
   doneCostLine,
   formatUsd,
   isRunActive,
   parseCapUsd,
-  postedIds,
   reviewScreen,
   reviewStage,
   runningCostLine,
@@ -31,13 +40,28 @@ import {
   sortBySeverity,
   terminalSrc,
 } from "@/modules/pull-requests/domain/pr-review";
+import { nextFindingId } from "@/modules/pull-requests/domain/pr-review-findings";
+import {
+  PASS_SHORTCUTS,
+  currentFindingId,
+  findingDecision,
+  nextAfterDecision,
+  passState,
+  passTally,
+  stripSegments,
+  toggledDecision,
+  withDecision,
+} from "@/modules/pull-requests/domain/pr-review-pass";
 import {
   type PrReviewAction,
   prReviewActions,
   usePrReviewCallMutation,
+  usePrReviewCodesQuery,
   usePrReviewSessionMutation,
   usePrReviewTerminalQuery,
 } from "@/modules/pull-requests/queries/pull-requests-queries";
+
+const SCOPE_ID = "pr-review-pass";
 
 interface PrReviewContainerProps {
   session: PrReviewSession;
@@ -56,9 +80,11 @@ export function PrReviewContainer({
   const active = isRunActive(run);
   const [now, setNow] = useState(nowMs);
   const [skip, setSkip] = useState(false);
-  const [showAll, setShowAll] = useState(false);
-  const [selection, setSelection] = useState<string[] | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [view, setView] = useState<PassView>("one");
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [pending, setPending] = useState<Record<string, FindingDecision>>({});
   const [confirm, setConfirm] = useState<PostPreview | null>(null);
   const [confirmId, setConfirmId] = useState("");
   const postingRef = useRef(false);
@@ -67,10 +93,12 @@ export function PrReviewContainer({
   const [error, setError] = useState<string | null>(null);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const narrow = useMediaQuery(CAROUSEL_QUERY);
+  const phone = useMediaQuery(NARROW_QUERY);
 
   const stop = usePrReviewSessionMutation();
   const again = usePrReviewSessionMutation();
   const cap = usePrReviewSessionMutation();
+  const decideMutation = usePrReviewSessionMutation();
   const edit = usePrReviewSessionMutation();
   const call = usePrReviewCallMutation<null>();
   const preview = usePrReviewCallMutation<PostPreview>();
@@ -79,21 +107,18 @@ export function PrReviewContainer({
     session.id,
     session.state === "live" && terminalOpen,
   );
+  const codes = usePrReviewCodesQuery(
+    session.id,
+    run.id,
+    run.findings.map((f) => f.id),
+    session.latestHeadSha,
+  );
 
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(() => setNow(nowMs()), 1_000);
     return () => clearInterval(timer);
   }, [active]);
-
-  const saver = useCommentSaver((findingId, comment) =>
-    edit.mutateAsync(
-      prReviewActions.comment(
-        { id: session.id, runId: run.id, findingId },
-        comment,
-      ),
-    ),
-  );
 
   function report(result: ProviderResult<object>, done?: string): boolean {
     if (!result.ok) {
@@ -120,13 +145,109 @@ export function PrReviewContainer({
     runId: run.id,
     findingId,
   });
-  const dismissed = new Set(run.dismissed);
-  const findingIds = new Set(run.findings.map((f) => f.id));
-  const selectedIds = (
-    selection ?? defaultSelection(run, session.posts)
-  ).filter((id) => findingIds.has(id) && !dismissed.has(id));
   const sorted = sortBySeverity(run.findings);
+  const ids = sorted.map((f) => f.id);
+  const state = Object.entries(pending).reduce(
+    (acc, [id, decision]) => withDecision(acc, [id], decision),
+    passState(run, session.posts),
+  );
+  const tally = passTally(sorted, state);
+  const currentId = currentFindingId(sorted, state, chosenId);
+  const current = sorted.find((f) => f.id === currentId);
+  const stage = reviewStage(session, run);
   const capUsd = parseCapUsd(capText);
+
+  function moveAfter(id: string, decision: FindingDecision, from: string) {
+    const next = nextAfterDecision(
+      sorted,
+      withDecision(state, [id], decision),
+      from,
+    );
+    if (next !== null) setChosenId(next);
+  }
+
+  function decide(
+    findingIds: string[],
+    decision: FindingDecision,
+    from?: string,
+  ) {
+    if (findingIds.length === 0) return;
+    setError(null);
+    if (from !== undefined && decision !== "none") {
+      moveAfter(from, decision, from);
+    }
+    setPending((p) => ({
+      ...p,
+      ...Object.fromEntries(findingIds.map((id) => [id, decision])),
+    }));
+    void decideMutation
+      .mutateAsync(
+        prReviewActions.decide(session.id, run.id, { findingIds, decision }),
+      )
+      .then((result) => report(result))
+      .finally(() =>
+        setPending((p) =>
+          Object.fromEntries(
+            Object.entries(p).filter(([id]) => !findingIds.includes(id)),
+          ),
+        ),
+      );
+  }
+
+  function press(id: string, pressed: "keep" | "dismiss") {
+    decide([id], toggledDecision(findingDecision(id, state), pressed), id);
+  }
+
+  function startEdit(id: string) {
+    const finding = sorted.find((f) => f.id === id);
+    if (!finding || state.posted.has(id)) return;
+    setChosenId(id);
+    setView("one");
+    setEditing(id);
+    setDraft(run.edits[id] ?? finding.comment);
+  }
+
+  async function saveEdit() {
+    const finding = sorted.find((f) => f.id === editing);
+    if (!finding || draft.trim() === "" || edit.isPending) return;
+    if (draft === finding.comment && !(finding.id in run.edits)) {
+      setEditing(null);
+      decide([finding.id], "keep", finding.id);
+      return;
+    }
+    setError(null);
+    const result = await edit.mutateAsync(
+      prReviewActions.comment(ref(finding.id), draft),
+    );
+    if (!report(result)) return;
+    setEditing(null);
+    moveAfter(finding.id, "keep", finding.id);
+  }
+
+  function step(by: 1 | -1) {
+    const next = nextFindingId(ids, currentId, by);
+    if (next === null) return;
+    setEditing(null);
+    setChosenId(next);
+  }
+
+  function show(next: PassView) {
+    setEditing(null);
+    setView(next);
+  }
+
+  function open(id: string) {
+    setChosenId(id);
+    show("one");
+  }
+
+  function ask(id: string) {
+    send(
+      call,
+      prReviewActions.ask(ref(id)),
+      "The question starts in the review session terminal. Finish it there.",
+    );
+  }
 
   function runAgain() {
     send(
@@ -146,12 +267,14 @@ export function PrReviewContainer({
   }
 
   async function openConfirm() {
+    if (tally.toPost.length === 0 || editing !== null || preview.isPending) {
+      return;
+    }
     setError(null);
-    await saver.flush();
     const result = await preview.mutateAsync(
       prReviewActions.postPreview(session.id, {
         runId: run.id,
-        findingIds: selectedIds,
+        findingIds: tally.toPost,
       }),
     );
     if (report(result) && result.ok) {
@@ -165,14 +288,16 @@ export function PrReviewContainer({
   }
 
   async function confirmPost() {
-    if (postingRef.current) return;
+    if (postingRef.current || !confirm) return;
     postingRef.current = true;
     setError(null);
     const result = await post
       .mutateAsync(
         prReviewActions.post(session.id, {
           runId: run.id,
-          findingIds: selectedIds,
+          findingIds: [...confirm.inline, ...confirm.body].map(
+            (item) => item.findingId,
+          ),
           confirmId,
           ...(summary.trim() ? { summary: summary.trim() } : {}),
         }),
@@ -190,67 +315,88 @@ export function PrReviewContainer({
     }
     setConfirm(null);
     setSummary("");
-    setSelection(null);
   }
 
-  const status = sessionStatusText(session);
-  const tone = sessionStatusTone(session);
-  const terminal = {
-    open: terminalOpen,
-    narrow,
-    onClose: () => setTerminalOpen(false),
-    panel: (
-      <PrReviewSessionPanel
-        tmuxSession={session.tmuxSession}
-        status={status}
-        tone={tone}
-        number={session.number}
-        live={live}
-        terminalSrc={
-          terminalQuery.data && !terminalQuery.isFetching
-            ? terminalSrc(terminalQuery.data)
-            : null
-        }
-        onReconnect={() => void terminalQuery.refetch()}
-        terminalError={terminalQuery.error ? terminalQuery.error.message : null}
-        stopping={stop.isPending}
-        onStop={() => send(stop, prReviewActions.stop(session.id))}
-        onClose={() => setTerminalOpen(false)}
-      />
-    ),
-  };
-  const toggle = (
-    <PrTerminalToggle
-      label={status}
-      tone={tone}
-      open={terminalOpen}
-      onToggle={() => setTerminalOpen((value) => !value)}
-    />
+  const running = reviewScreen(session) === "running" && !skip;
+  const onStage = confirm === null && !running && editing === null;
+  const oneView = onStage && view === "one" && current !== undefined;
+  const decidable = oneView && !state.posted.has(current.id);
+  useShortcuts(
+    bindShortcuts(PASS_SHORTCUTS, {
+      ...(decidable && {
+        k: () => press(current.id, "keep"),
+        e: () => startEdit(current.id),
+        d: () => press(current.id, "dismiss"),
+      }),
+      ...(oneView && {
+        a: () => ask(current.id),
+        ArrowLeft: () => step(-1),
+        ArrowRight: () => step(1),
+      }),
+      ...(onStage &&
+        sorted.length > 0 && {
+          "1": () => show("one"),
+          "2": () => show("all"),
+          p: () => void openConfirm(),
+        }),
+    }),
+    { menuOpen: false, scopeId: SCOPE_ID, enabled: onStage },
   );
 
   if (confirm) {
     return (
-      <PrDetail {...header} terminal={terminal}>
-        <PrReviewConfirm
-          number={session.number}
-          author={session.author}
-          runHeadSha={run.headSha}
-          preview={confirm}
-          summary={summary}
-          posting={post.isPending}
-          error={error}
-          onSummaryChange={setSummary}
-          onConfirm={() => void confirmPost()}
-          onBack={() => {
-            setError(null);
-            setConfirm(null);
-          }}
-        />
+      <PrDetail {...header}>
+        <div className="@container">
+          <PrReviewConfirm
+            number={session.number}
+            runHeadSha={run.headSha}
+            preview={confirm}
+            findings={run.findings}
+            edited={new Set(Object.keys(run.edits))}
+            summary={summary}
+            posting={post.isPending}
+            error={error}
+            onSummaryChange={setSummary}
+            onConfirm={() => void confirmPost()}
+            onBack={() => {
+              setError(null);
+              setConfirm(null);
+            }}
+          />
+        </div>
       </PrDetail>
     );
   }
 
-  if (reviewScreen(session) === "running" && !skip) {
+  if (running) {
+    const status = sessionStatusText(session);
+    const tone = sessionStatusTone(session);
+    const terminal = {
+      open: terminalOpen,
+      narrow,
+      onClose: () => setTerminalOpen(false),
+      panel: (
+        <PrReviewSessionPanel
+          tmuxSession={session.tmuxSession}
+          status={status}
+          tone={tone}
+          number={session.number}
+          live={live}
+          terminalSrc={
+            terminalQuery.data && !terminalQuery.isFetching
+              ? terminalSrc(terminalQuery.data)
+              : null
+          }
+          onReconnect={() => void terminalQuery.refetch()}
+          terminalError={
+            terminalQuery.error ? terminalQuery.error.message : null
+          }
+          stopping={stop.isPending}
+          onStop={() => send(stop, prReviewActions.stop(session.id))}
+          onClose={() => setTerminalOpen(false)}
+        />
+      ),
+    };
     return (
       <PrDetail {...header} terminal={terminal}>
         <PrReviewRunning
@@ -269,67 +415,97 @@ export function PrReviewContainer({
               send(cap, prReviewActions.cap(session.id, capUsd));
           }}
           onSkip={() => setSkip(true)}
-          terminal={toggle}
+          terminal={
+            <PrTerminalToggle
+              label={status}
+              tone={tone}
+              open={terminalOpen}
+              onToggle={() => setTerminalOpen((value) => !value)}
+            />
+          }
         />
       </PrDetail>
     );
   }
 
+  const index = current ? ids.indexOf(current.id) : -1;
+  const phoneBar = phone && sorted.length > 0;
+  const code = current ? codes.data?.codes[current.id] : undefined;
   return (
-    <PrDetail {...header} terminal={terminal}>
+    <PrDetail {...header} onBack={phoneBar ? undefined : header.onBack}>
       <PrReviewFindings
-        run={run}
-        stage={reviewStage(session, run)}
-        terminal={toggle}
+        scopeId={SCOPE_ID}
+        number={session.number}
+        phone={phone}
+        view={view}
+        stage={stage}
         costLine={doneCostLine(run, now)}
-        findings={showAll ? sorted : sorted.filter((f) => !dismissed.has(f.id))}
-        hidden={sorted.filter((f) => dismissed.has(f.id))}
-        showAll={showAll}
-        selected={new Set(selectedIds)}
-        posted={postedIds(run, session.posts)}
-        dismissed={dismissed}
-        texts={{ ...run.edits, ...drafts }}
-        runningAgain={again.isPending}
-        previewing={preview.isPending}
+        runError={run.error}
+        findingsError={run.findingsError}
         error={error}
-        onToggleShowAll={() => setShowAll((value) => !value)}
-        onSelect={(id, on) =>
-          setSelection(
-            on ? [...selectedIds, id] : selectedIds.filter((x) => x !== id),
-          )
-        }
-        onSelectMany={(ids, on) =>
-          setSelection(
-            on
-              ? [...new Set([...selectedIds, ...ids])]
-              : selectedIds.filter((x) => !ids.includes(x)),
-          )
-        }
-        onTextChange={(id, text) => {
-          setDrafts((current) => ({ ...current, [id]: text }));
-          saver.schedule(id, text);
-        }}
-        onAsk={(id) => {
-          setTerminalOpen(true);
-          send(
-            call,
-            prReviewActions.ask(ref(id)),
-            "The question starts in the terminal prompt. Finish it there.",
-          );
-        }}
-        onRecheck={(id) =>
-          send(
-            call,
-            prReviewActions.recheck(ref(id)),
-            "Sent the recheck to the session.",
-          )
-        }
-        onDismiss={(id, value) =>
-          send(edit, prReviewActions.dismiss(ref(id), value))
-        }
+        segments={stripSegments(
+          sorted,
+          state,
+          view === "one" ? currentId : null,
+        )}
+        tally={tally}
+        position={index >= 0 ? `${index + 1} of ${sorted.length}` : null}
+        postBlocked={editing !== null}
+        previewing={preview.isPending}
+        runningAgain={again.isPending}
+        onBack={header.onBack}
+        onView={show}
+        onJump={open}
+        onPost={() => void openConfirm()}
         onRunAgain={runAgain}
-        onReview={() => void openConfirm()}
-      />
+      >
+        {view === "all" ? (
+          <PrFindingTable
+            findings={sorted}
+            state={state}
+            texts={run.edits}
+            onOpen={open}
+            onEdit={startEdit}
+            onDecide={(findingIds, decision) => decide(findingIds, decision)}
+          />
+        ) : current ? (
+          <PrFindingStage
+            finding={current}
+            decision={findingDecision(current.id, state)}
+            posted={state.posted.has(current.id)}
+            inBody={code?.kind === "outside-diff"}
+            text={run.edits[current.id] ?? current.comment}
+            code={
+              <PrFindingCode
+                file={current.file}
+                line={current.line}
+                code={code}
+              />
+            }
+            editing={editing === current.id}
+            draft={draft}
+            saving={edit.isPending}
+            index={index}
+            total={sorted.length}
+            onDraftChange={setDraft}
+            onEdit={() => startEdit(current.id)}
+            onSaveEdit={() => void saveEdit()}
+            onCancelEdit={() => setEditing(null)}
+            onKeep={() => press(current.id, "keep")}
+            onDismiss={() => press(current.id, "dismiss")}
+            onAsk={() => ask(current.id)}
+            onRecheck={() =>
+              send(
+                call,
+                prReviewActions.recheck(ref(current.id)),
+                "Sent the recheck to the session.",
+              )
+            }
+            onPrevious={() => step(-1)}
+            onNext={() => step(1)}
+          />
+        ) : null}
+      </PrReviewFindings>
     </PrDetail>
   );
 }

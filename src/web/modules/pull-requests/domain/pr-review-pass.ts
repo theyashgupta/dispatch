@@ -1,9 +1,12 @@
 import type {
+  FindingDecision,
   FindingSeverity,
+  PostPreviewItem,
   ReviewFinding,
   ReviewPost,
   ReviewRun,
 } from "../../../../shared/pr-review.js";
+import type { ShortcutEntry } from "../../../../shared/shortcuts.js";
 import { nextCursorKey } from "./pr-keys.js";
 import { postedIds } from "./pr-review.js";
 import {
@@ -146,4 +149,85 @@ export function bulkDecision(
     decision: group.severity === "nit" ? "dismiss" : "keep",
     ids: eligible.filter((id) => !state.kept.has(id)),
   };
+}
+
+export const WIDE_STRIP_MAX = 12;
+
+export const PASS_SHORTCUTS = [
+  { key: "k", label: "Keep" },
+  { key: "e", label: "Edit" },
+  { key: "d", label: "Dismiss" },
+  { key: "a", label: "Ask" },
+  { key: "ArrowLeft", label: "Previous finding" },
+  { key: "ArrowRight", label: "Next finding" },
+  { key: "1", label: "One finding" },
+  { key: "2", label: "All findings" },
+  { key: "p", label: "Post" },
+] as const satisfies readonly ShortcutEntry[];
+
+export type PassShortcutKey = (typeof PASS_SHORTCUTS)[number]["key"];
+
+/** The finding the stage shows: the chosen one while it exists, else the first that waits, else the first. */
+export function currentFindingId(
+  findings: readonly ReviewFinding[],
+  state: PassState,
+  chosen: string | null,
+): string | null {
+  if (chosen !== null && findings.some((f) => f.id === chosen)) return chosen;
+  return (
+    findings.find((f) => needsDecision(f, state))?.id ?? findings[0]?.id ?? null
+  );
+}
+
+/**
+ * The pass state with a decision applied to some findings, before the server answers.
+ *
+ * @remarks It mirrors the decisions route: keep and dismiss replace each other, and none clears both.
+ */
+export function withDecision(
+  state: PassState,
+  ids: readonly string[],
+  decision: FindingDecision,
+): PassState {
+  const kept = new Set(state.kept);
+  const dismissed = new Set(state.dismissed);
+  for (const id of ids) {
+    kept.delete(id);
+    dismissed.delete(id);
+    if (decision === "keep") kept.add(id);
+    if (decision === "dismiss") dismissed.add(id);
+  }
+  return { ...state, kept, dismissed };
+}
+
+/** The decision a Keep or Dismiss press sends: the same press again clears the decision. */
+export function toggledDecision(
+  current: PassDecision,
+  pressed: "keep" | "dismiss",
+): FindingDecision {
+  const on =
+    pressed === "keep"
+      ? current === "keep" || current === "edit"
+      : current === pressed;
+  return on ? "none" : pressed;
+}
+
+/** True when the strip draws one numbered segment per finding, false for thin segments. */
+export function isWideStrip(count: number): boolean {
+  return count <= WIDE_STRIP_MAX;
+}
+
+/**
+ * The review body GitHub shows: the summary, then one bullet per finding whose line is not in the diff.
+ *
+ * @remarks It repeats `buildReviewPayload` of the server so the preview reads as the post.
+ */
+export function reviewBodyText(
+  summary: string,
+  body: readonly Pick<PostPreviewItem, "file" | "line" | "comment">[],
+): string {
+  const bullets = body.map((f) => `- ${f.file}:${f.line}: ${f.comment}`);
+  return [summary.trim(), bullets.join("\n")]
+    .filter((part) => part !== "")
+    .join("\n\n");
 }

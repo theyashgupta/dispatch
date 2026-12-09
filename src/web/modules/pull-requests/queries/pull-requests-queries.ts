@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   queryOptions,
   useMutation,
   useQuery,
@@ -41,6 +42,13 @@ export const prReviewKeys = {
   session: (id: string) => ["pr-reviews", "session", id] as const,
   terminal: (id: string) => ["pr-review-terminal", id] as const,
   codes: (id: string, runId: string) => ["pr-review-codes", id, runId] as const,
+  runCodes: (
+    id: string,
+    runId: string,
+    findingIds: readonly string[],
+    headSha: string,
+  ) =>
+    [...prReviewKeys.codes(id, runId), findingIds.join(","), headSha] as const,
   playbooks: (review: "colleague" | "own") =>
     ["pr-review-playbooks", review] as const,
 };
@@ -112,13 +120,32 @@ export function usePrReviewQuery(id: string) {
 /**
  * Build the query options that read the code of each finding of one run.
  *
- * @remarks The key sits outside `pr-reviews`, so a decision does not ask GitHub for the diff again.
+ * @remarks The key sits outside `pr-reviews`, so a decision does not ask GitHub for the diff again. It holds the finding ids and the latest head, so a finding that arrives during the run, or a new commit, reads the codes again.
  */
-export function prReviewCodesQueryOptions(id: string, runId: string) {
+export function prReviewCodesQueryOptions(
+  id: string,
+  runId: string,
+  findingIds: readonly string[],
+  headSha: string,
+) {
   return queryOptions({
-    queryKey: prReviewKeys.codes(id, runId),
+    queryKey: prReviewKeys.runCodes(id, runId, findingIds, headSha),
     queryFn: () => getFindingCodes(id, runId),
     staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Read the code of each finding of one run, once the run has findings. */
+export function usePrReviewCodesQuery(
+  id: string,
+  runId: string,
+  findingIds: readonly string[],
+  headSha: string,
+) {
+  return useQuery({
+    ...prReviewCodesQueryOptions(id, runId, findingIds, headSha),
+    enabled: findingIds.length > 0,
   });
 }
 

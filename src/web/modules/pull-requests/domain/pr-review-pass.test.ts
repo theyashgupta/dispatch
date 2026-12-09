@@ -7,8 +7,18 @@ import type {
 } from "../../../../shared/pr-review.js";
 import { groupBySeverity } from "./pr-review-findings.js";
 import {
+  bindShortcuts,
+  resolveShortcut,
+} from "../../../../shared/shortcuts.js";
+import {
+  PASS_SHORTCUTS,
   bulkDecision,
+  currentFindingId,
   findingDecision,
+  isWideStrip,
+  reviewBodyText,
+  toggledDecision,
+  withDecision,
   nextAfterDecision,
   passState,
   passTally,
@@ -154,4 +164,118 @@ test("Keep all N acts on undecided findings only, and nits get Dismiss all", () 
     bulkDecision(blockers, state({ kept: ["a", "b", "c", "d"] })).ids,
     [],
   );
+});
+
+test("the stage shows the chosen finding, else the first that waits, else the first", () => {
+  const fs = [
+    finding("a", "blocker"),
+    finding("b", "nit"),
+    finding("c", "nit"),
+  ];
+  assert.equal(currentFindingId(fs, state({}), "c"), "c");
+  assert.equal(currentFindingId(fs, state({ kept: ["a"] }), null), "b");
+  assert.equal(currentFindingId(fs, state({ kept: ["a"] }), "gone"), "b");
+  assert.equal(
+    currentFindingId(fs, state({ kept: ["a", "b"], dismissed: ["c"] }), null),
+    "a",
+  );
+  assert.equal(currentFindingId([], state({}), "a"), null);
+});
+
+test("a decision before the server answers replaces the other one, and none clears both", () => {
+  const s = state({ kept: ["a"], dismissed: ["b"], edited: ["a"] });
+  const kept = withDecision(s, ["b"], "keep");
+  assert.deepEqual([...kept.kept].sort(), ["a", "b"]);
+  assert.deepEqual([...kept.dismissed], []);
+  const dropped = withDecision(s, ["a"], "dismiss");
+  assert.deepEqual([...dropped.kept], []);
+  assert.deepEqual([...dropped.dismissed].sort(), ["a", "b"]);
+  const cleared = withDecision(s, ["a", "b"], "none");
+  assert.equal(cleared.kept.size + cleared.dismissed.size, 0);
+  assert.equal(cleared.edited, s.edited);
+  assert.deepEqual([...s.kept], ["a"]);
+});
+
+test("the next finding after a decision skips the one just decided", () => {
+  const fs = [
+    finding("a", "blocker"),
+    finding("b", "nit"),
+    finding("c", "nit"),
+  ];
+  const s = withDecision(state({}), ["a"], "keep");
+  assert.equal(nextAfterDecision(fs, s, "a"), "b");
+  assert.equal(
+    nextAfterDecision(fs, withDecision(s, ["b", "c"], "dismiss"), "c"),
+    null,
+  );
+});
+
+test("the same press again clears a decision, and Keep on an edit clears it too", () => {
+  assert.equal(toggledDecision("none", "keep"), "keep");
+  assert.equal(toggledDecision("keep", "keep"), "none");
+  assert.equal(toggledDecision("edit", "keep"), "none");
+  assert.equal(toggledDecision("keep", "dismiss"), "dismiss");
+  assert.equal(toggledDecision("dismiss", "dismiss"), "none");
+  assert.equal(toggledDecision("dismiss", "keep"), "keep");
+});
+
+test("the strip numbers up to 12 findings and draws thin segments above", () => {
+  assert.equal(isWideStrip(1), true);
+  assert.equal(isWideStrip(12), true);
+  assert.equal(isWideStrip(13), false);
+  assert.equal(isWideStrip(40), false);
+});
+
+test("the pass keys map to their actions and stay out of text fields and modifiers", () => {
+  const hit: string[] = [];
+  const bindings = bindShortcuts(
+    PASS_SHORTCUTS,
+    Object.fromEntries(
+      PASS_SHORTCUTS.map((entry) => [entry.key, () => hit.push(entry.label)]),
+    ),
+  );
+  const press = (
+    key: string,
+    over: { tagName?: string; metaKey?: boolean } = {},
+  ) =>
+    resolveShortcut(
+      {
+        key,
+        metaKey: over.metaKey ?? false,
+        ctrlKey: false,
+        altKey: false,
+        target: { tagName: over.tagName ?? "DIV" },
+      },
+      bindings,
+      { modalOpen: false, menuOpen: false, inScope: true },
+    )?.label ?? null;
+  assert.deepEqual(
+    ["k", "e", "d", "a", "ArrowLeft", "ArrowRight", "1", "2", "p"].map((k) =>
+      press(k),
+    ),
+    [
+      "Keep",
+      "Edit",
+      "Dismiss",
+      "Ask",
+      "Previous finding",
+      "Next finding",
+      "One finding",
+      "All findings",
+      "Post",
+    ],
+  );
+  assert.equal(press("k", { tagName: "TEXTAREA" }), null);
+  assert.equal(press("k", { metaKey: true }), null);
+  assert.equal(press("x"), null);
+});
+
+test("the review body is the summary, then one bullet per finding not in the diff", () => {
+  const item = { file: "a.ts", line: 3, comment: "c" };
+  assert.equal(reviewBodyText("  Sum  ", [item]), "Sum\n\n- a.ts:3: c");
+  assert.equal(
+    reviewBodyText("", [item, { ...item, line: 4 }]),
+    "- a.ts:3: c\n- a.ts:4: c",
+  );
+  assert.equal(reviewBodyText(" ", []), "");
 });
