@@ -25,8 +25,34 @@ const NO =
   "w-10 shrink-0 pr-(--space-sm) text-right text-muted-foreground select-none";
 
 interface ChatDiffProps {
+  path: string;
+  added: number;
+  removed: number;
   hunks: DiffHunk[];
   truncated: boolean;
+}
+
+export function ChatDiffStat({
+  added,
+  removed,
+}: {
+  added: number;
+  removed: number;
+}) {
+  return (
+    <span
+      role="group"
+      aria-label={`${added} added, ${removed} removed`}
+      className="inline-flex shrink-0 items-center gap-(--space-xs) font-mono text-xs tabular-nums"
+    >
+      <span aria-hidden="true" className="text-(--status-ok)">
+        {`+${added}`}
+      </span>
+      <span aria-hidden="true" className="text-destructive-text">
+        {`-${removed}`}
+      </span>
+    </span>
+  );
 }
 
 function SplitCell({ cell }: { cell: DiffCell | null }) {
@@ -45,57 +71,70 @@ function SplitCell({ cell }: { cell: DiffCell | null }) {
   );
 }
 
-export function ChatDiff({ hunks, truncated }: ChatDiffProps) {
+export function ChatDiff({
+  path,
+  added,
+  removed,
+  hunks,
+  truncated,
+}: ChatDiffProps) {
   const [view, setView] = useState<"unified" | "split">("unified");
   return (
-    <div className="flex flex-col gap-(--space-xs)">
-      <ToggleGroup
-        type="single"
-        variant="segmented"
-        value={view}
-        onValueChange={(next) => {
-          if (next === "unified" || next === "split") setView(next);
-        }}
-        aria-label="Diff layout"
-        className="self-end"
-      >
-        <ToggleGroupItem value="unified" className="h-6 text-xs">
-          Unified
-        </ToggleGroupItem>
-        <ToggleGroupItem value="split" className="h-6 text-xs">
-          Split
-        </ToggleGroupItem>
-      </ToggleGroup>
-      <div className="overflow-x-auto rounded-md border border-border font-mono text-xs leading-(--line-label)">
-        {hunks.map((hunk, i) => (
-          <div
-            key={`${hunk.oldStart}:${hunk.newStart}:${i}`}
-            className="border-b border-border py-(--space-xs) last:border-b-0"
+    <div className="flex min-w-0 flex-col gap-(--space-xs)">
+      <div className="overflow-hidden rounded-md border border-border">
+        <div className="flex min-w-0 items-center gap-(--space-sm) border-b border-border bg-muted px-(--space-sm) py-(--space-xs)">
+          <span className="min-w-0 flex-auto truncate font-mono text-xs text-foreground">
+            {path}
+          </span>
+          <ChatDiffStat added={added} removed={removed} />
+          <ToggleGroup
+            type="single"
+            variant="segmented"
+            value={view}
+            onValueChange={(next) => {
+              if (next === "unified" || next === "split") setView(next);
+            }}
+            aria-label="Diff layout"
           >
-            {view === "unified"
-              ? unifiedRows(hunk).map((row, j) => (
-                  <div
-                    key={j}
-                    className={cn("flex min-w-0", LINE_TONE[row.kind])}
-                  >
-                    <span className={NO}>{row.oldNo ?? ""}</span>
-                    <span className={NO}>{row.newNo ?? ""}</span>
-                    <span className="w-3 shrink-0 text-muted-foreground select-none">
-                      {MARK[row.kind]}
-                    </span>
-                    <span className="min-w-0 wrap-anywhere whitespace-pre-wrap">
-                      {row.text}
-                    </span>
-                  </div>
-                ))
-              : splitRows(hunk).map((row, j) => (
-                  <div key={j} className="grid grid-cols-2 gap-px">
-                    <SplitCell cell={row.left} />
-                    <SplitCell cell={row.right} />
-                  </div>
-                ))}
-          </div>
-        ))}
+            <ToggleGroupItem value="unified" className="h-6 text-xs">
+              Unified
+            </ToggleGroupItem>
+            <ToggleGroupItem value="split" className="h-6 text-xs">
+              Split
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </div>
+        <div className="overflow-x-auto font-mono text-xs leading-(--line-label)">
+          {hunks.map((hunk, i) => (
+            <div
+              key={`${hunk.oldStart}:${hunk.newStart}:${i}`}
+              className="border-b border-border py-(--space-xs) last:border-b-0"
+            >
+              {view === "unified"
+                ? unifiedRows(hunk).map((row, j) => (
+                    <div
+                      key={j}
+                      className={cn("flex min-w-0", LINE_TONE[row.kind])}
+                    >
+                      <span className={NO}>{row.oldNo ?? ""}</span>
+                      <span className={NO}>{row.newNo ?? ""}</span>
+                      <span className="w-3 shrink-0 text-muted-foreground select-none">
+                        {MARK[row.kind]}
+                      </span>
+                      <span className="min-w-0 wrap-anywhere whitespace-pre-wrap">
+                        {row.text}
+                      </span>
+                    </div>
+                  ))
+                : splitRows(hunk).map((row, j) => (
+                    <div key={j} className="grid grid-cols-2 gap-px">
+                      <SplitCell cell={row.left} />
+                      <SplitCell cell={row.right} />
+                    </div>
+                  ))}
+            </div>
+          ))}
+        </div>
       </div>
       {truncated && (
         <div className="text-xs text-muted-foreground">

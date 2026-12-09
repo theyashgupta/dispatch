@@ -212,20 +212,23 @@ function ResizeHandle({
       onDoubleClick={onDoubleClick}
       onKeyDown={onKeyDown}
       className={cn(
-        "absolute top-0 left-0 z-3 h-full cursor-col-resize touch-none border-l-2 bg-transparent outline-none [transition:var(--resize-handle-transition)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid",
+        "group/handle absolute top-0 left-0 z-3 h-full cursor-col-resize touch-none border-l-2 bg-transparent outline-none [transition:var(--resize-handle-transition)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid",
         coarsePointer ? "w-(--space-xl)" : "w-2",
         resizing
           ? "border-l-(--accent)"
           : "border-l-transparent hover:border-l-(--hover-resize-handle)",
       )}
     >
-      {coarsePointer && (
-        <GripVertical
-          strokeWidth={2}
-          aria-hidden="true"
-          className="absolute top-1/2 left-1/2 size-3.5 [transform:translate(-50%,-50%)] text-muted-foreground"
-        />
-      )}
+      <GripVertical
+        strokeWidth={2}
+        aria-hidden="true"
+        className={cn(
+          "absolute top-1/2 left-1/2 size-3.5 [transform:translate(-50%,-50%)] text-muted-foreground",
+          !coarsePointer &&
+            !resizing &&
+            "opacity-0 [transition:var(--resize-handle-transition)] group-hover/handle:opacity-100 group-focus-visible/handle:opacity-100",
+        )}
+      />
     </div>
   );
 }

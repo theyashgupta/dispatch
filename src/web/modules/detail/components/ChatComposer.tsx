@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Send, ShieldQuestion, Square, SquareTerminal } from "lucide-react";
+import { ArrowUp, ShieldQuestion, Square, SquareTerminal } from "lucide-react";
 import { SESSION_INPUT_MAX } from "../../../../shared/orchestrator-limits.js";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -46,7 +46,7 @@ export function ChatComposer({
       ? { text: refusal, error: true }
       : feedback;
   return (
-    <div className="flex flex-col gap-(--space-sm) px-(--space-lg) py-(--space-md)">
+    <div className="flex flex-col gap-(--space-sm)">
       {!state.enabled &&
         (state.permission ? (
           <Alert>
@@ -67,7 +67,7 @@ export function ChatComposer({
         ) : (
           <div className="text-sm text-muted-foreground">{state.reason}</div>
         ))}
-      <div className="flex items-end gap-(--space-sm)">
+      <div className="rounded-lg border border-border bg-card has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-ring has-[textarea[aria-invalid=true]]:border-destructive">
         <Textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -84,57 +84,63 @@ export function ChatComposer({
           placeholder={state.enabled ? "Reply to Claude" : undefined}
           rows={1}
           maxLength={SESSION_INPUT_MAX}
-          variant="surface"
-          className="field-sizing-content max-h-50 min-h-9 min-w-0 flex-auto resize-none px-(--space-md) py-(--space-sm) text-base md:text-base"
+          variant="bare"
+          className="max-h-50 min-h-9 resize-none px-(--space-md) pt-(--space-sm) pb-0 text-base md:text-base"
         />
-        <Button
-          variant="primary"
-          size="md"
-          className="h-9"
-          disabled={!canSend}
-          onClick={send}
-        >
-          {pending ? (
-            <Spinner aria-hidden={true} />
-          ) : (
-            <Send aria-hidden={true} />
-          )}
-          Send
-        </Button>
-        {stop !== null && (
-          <Button
-            variant="secondary"
-            size="md"
-            className="h-9"
-            disabled={stop.pending}
-            onClick={stop.onStop}
-          >
-            {stop.pending ? (
-              <Spinner aria-hidden={true} />
-            ) : (
-              <Square aria-hidden={true} />
+        <div className="flex items-center justify-between gap-(--space-sm) py-(--space-sm) pr-(--space-sm) pl-(--space-md)">
+          <div className="flex min-w-0 flex-col gap-(--space-xs)">
+            {hint !== null && (
+              <div role="status" className="text-xs text-muted-foreground">
+                {hint}
+              </div>
             )}
-            Stop
-          </Button>
-        )}
+            {note !== null && (
+              <div
+                role={note.error ? "alert" : "status"}
+                className={
+                  note.error
+                    ? "text-xs text-destructive-text"
+                    : "text-xs text-muted-foreground"
+                }
+              >
+                {note.text}
+              </div>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-(--space-xs)">
+            {stop !== null && (
+              <Button
+                variant="ghost"
+                size="icon-md"
+                className="rounded-(--radius-pill)"
+                aria-label="Stop"
+                disabled={stop.pending}
+                onClick={stop.onStop}
+              >
+                {stop.pending ? (
+                  <Spinner aria-hidden={true} />
+                ) : (
+                  <Square aria-hidden={true} />
+                )}
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              size="icon-md"
+              className="rounded-(--radius-pill)"
+              aria-label="Send"
+              disabled={!canSend}
+              onClick={send}
+            >
+              {pending ? (
+                <Spinner aria-hidden={true} />
+              ) : (
+                <ArrowUp aria-hidden={true} />
+              )}
+            </Button>
+          </div>
+        </div>
       </div>
-      {hint !== null && (
-        <div role="status" className="text-sm text-muted-foreground">
-          {hint}
-        </div>
-      )}
-      {note !== null && (
-        <div
-          role={note.error ? "alert" : "status"}
-          className={
-            note.error
-              ? "text-sm text-destructive-text"
-              : "text-sm text-muted-foreground"
-          }
-        >
-          {note.text}
-        </div>
-      )}
     </div>
   );
 }

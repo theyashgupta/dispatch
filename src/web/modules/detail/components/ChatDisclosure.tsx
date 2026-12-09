@@ -10,16 +10,45 @@ import {
 
 interface ChatDisclosureProps {
   label: ReactNode;
+  icon?: ReactNode;
+  trailing?: ReactNode;
   tone?: "muted" | "error";
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  contentClassName?: string;
   children?: ReactNode;
 }
 
 const ROW =
-  "h-auto min-h-6 w-full justify-start gap-(--space-xs) rounded-sm px-(--space-xs) py-0.5 text-left text-sm font-normal whitespace-normal";
+  "group/row h-auto min-h-6 w-full justify-start gap-(--space-xs) rounded-sm px-0.5 py-0 text-left text-sm font-normal whitespace-normal";
+
+function Line({
+  icon,
+  label,
+  trailing,
+}: Pick<ChatDisclosureProps, "icon" | "label" | "trailing">) {
+  return (
+    <>
+      <span
+        className="flex size-(--space-xl) shrink-0 items-center justify-center"
+        aria-hidden="true"
+      >
+        {icon}
+      </span>
+      <span className="min-w-0 flex-auto truncate">{label}</span>
+      {trailing}
+    </>
+  );
+}
 
 export function ChatDisclosure({
   label,
+  icon,
+  trailing,
   tone = "muted",
+  open,
+  onOpenChange,
+  contentClassName,
   children,
 }: ChatDisclosureProps) {
   const toneClass =
@@ -27,30 +56,30 @@ export function ChatDisclosure({
   if (children == null) {
     return (
       <div className={cn(ROW, "flex items-center", toneClass)}>
-        <span className="size-3.5 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 truncate">{label}</span>
+        <Line icon={icon} label={label} trailing={trailing} />
       </div>
     );
   }
   return (
-    <Collapsible>
+    <Collapsible open={open} onOpenChange={onOpenChange}>
       <CollapsibleTrigger asChild>
         <Button
           variant="ghost"
-          className={cn(
-            ROW,
-            toneClass,
-            "hover:text-foreground has-[>svg]:px-(--space-xs) [&[data-state=open]>svg:first-child]:rotate-90",
-          )}
+          className={cn(ROW, toneClass, "hover:text-foreground")}
         >
+          <Line icon={icon} label={label} trailing={trailing} />
           <ChevronRight
-            className="size-3.5 transition-transform duration-(--motion-fast)"
+            className="size-3.5 shrink-0 opacity-0 transition duration-(--motion-fast) group-hover/row:opacity-100 group-focus-visible/row:opacity-100 group-data-[state=open]/row:rotate-90 group-data-[state=open]/row:opacity-100 pointer-coarse:opacity-100"
             aria-hidden="true"
           />
-          <span className="min-w-0 flex-auto truncate">{label}</span>
         </Button>
       </CollapsibleTrigger>
-      <CollapsibleContent className="mt-(--space-xs) ml-(--space-lg) flex min-w-0 flex-col gap-(--space-sm) border-l border-border pl-(--space-md)">
+      <CollapsibleContent
+        className={cn(
+          "ms-(--space-xl) mt-(--space-xs) mb-(--space-sm) flex min-w-0 flex-col gap-(--space-sm)",
+          contentClassName,
+        )}
+      >
         {children}
       </CollapsibleContent>
     </Collapsible>

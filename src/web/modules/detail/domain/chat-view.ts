@@ -85,7 +85,7 @@ export function turnFooter(
 ): string | null {
   const parts: string[] = [];
   if (durationMs !== undefined)
-    parts.push(`Turn took ${shortDuration(durationMs)}`);
+    parts.push(`Worked for ${shortDuration(durationMs)}`);
   if (costUsd !== undefined) parts.push(`$${costUsd.toFixed(2)}`);
   return parts.length === 0 ? null : parts.join(" · ");
 }
