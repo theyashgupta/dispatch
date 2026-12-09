@@ -1,0 +1,73 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnClaudeStream } from "./claude-stream.js";
+
+const ECHO = `process.stdin.setEncoding("utf8");
+process.stdout.write("first\\n");
+process.stdin.on("data", (d) => process.stdout.write("got:" + d));
+process.stdin.on("end", () => process.exit(0));`;
+
+void test("lines from stdout reach the handler and writes reach stdin", async () => {
+  const lines: string[] = [];
+  const child = spawnClaudeStream(
+    [process.execPath, "-e", ECHO],
+    { cwd: process.cwd(), env: {} },
+    (line) => {
+      lines.push(line);
+      if (line === "first") child.write("hello\n");
+      if (line === "got:hello") void child.stop();
+    },
+  );
+  await child.exited;
+  assert.deepEqual(lines, ["first", "got:hello"]);
+  child.write("after exit\n");
+});
+
+void test("stop escalates to SIGKILL for a child that ignores SIGTERM", async () => {
+  const child = spawnClaudeStream(
+    [
+      process.execPath,
+      "-e",
+      `process.on("SIGTERM", () => {}); console.log("ready"); setInterval(() => {}, 1000);`,
+    ],
+    { cwd: process.cwd(), env: {} },
+    (line) => {
+      if (line === "ready") void child.stop(200);
+    },
+  );
+  const exit = await child.exited;
+  assert.equal(exit.signal, "SIGKILL");
+});
+
+void test("a missing binary resolves the exit with the spawn error", async () => {
+  const child = spawnClaudeStream(
+    ["/nonexistent/claude-stream-binary"],
+    { cwd: process.cwd(), env: {} },
+    () => {},
+  );
+  const exit = await child.exited;
+  assert.equal(exit.code, null);
+  assert.match(exit.error ?? "", /ENOENT/);
+  child.write("ignored\n");
+  await child.stop(50);
+});
+
+void test("the child gets the launch env only, not the server env", async () => {
+  process.env.STREAM_SERVER_ONLY = "secret";
+  try {
+    const lines: string[] = [];
+    const child = spawnClaudeStream(
+      [
+        process.execPath,
+        "-e",
+        `console.log(JSON.stringify([process.env.STREAM_SERVER_ONLY ?? null, process.env.STREAM_LAUNCH ?? null]))`,
+      ],
+      { cwd: process.cwd(), env: { STREAM_LAUNCH: "yes" } },
+      (line) => lines.push(line),
+    );
+    await child.exited;
+    assert.deepEqual(lines, [JSON.stringify([null, "yes"])]);
+  } finally {
+    delete process.env.STREAM_SERVER_ONLY;
+  }
+});

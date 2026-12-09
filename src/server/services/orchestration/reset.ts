@@ -2,7 +2,11 @@ import path from "node:path";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { isResetEligible } from "../../../shared/reset-eligibility.js";
 import { branchDelete, branchExists } from "../../adapters/git.js";
-import { killSessionProcesses, removeWorkspaceFiles } from "./cleanup.js";
+import {
+  killSessionProcesses,
+  removeWorkspaceFiles,
+  streamTools,
+} from "./cleanup.js";
 
 export type ResetOutcome =
   | { ok: true }
@@ -47,6 +51,9 @@ export async function resetCard(cardId: string): Promise<ResetOutcome> {
   store.beginCleanup(cardId);
   try {
     const sessions = card.sessions?.length ? card.sessions : [card];
+    for (const s of card.sessions ?? []) {
+      if (s.runtime === "stream") await streamTools.stop(s.id);
+    }
     for (const s of sessions) await killSessionProcesses(s.tmuxSession);
 
     const workspaceFailures: string[] = [];

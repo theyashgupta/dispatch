@@ -1,3 +1,4 @@
+import { isStreamCard } from "../../../../shared/stream-session.js";
 import type { Card } from "../../../../shared/types.js";
 
 /**
@@ -8,7 +9,12 @@ import type { Card } from "../../../../shared/types.js";
 export function resetItems(
   card: Pick<
     Card,
-    "sessionCount" | "tmuxSession" | "sessionLost" | "workspacePath" | "branch"
+    | "sessionCount"
+    | "tmuxSession"
+    | "sessionRuntime"
+    | "sessionLost"
+    | "workspacePath"
+    | "branch"
   >,
 ): string[] {
   const sessionCount = card.sessionCount ?? 1;
@@ -19,7 +25,11 @@ export function resetItems(
     ];
   }
   const items: string[] = [];
-  if (card.tmuxSession != null || card.sessionLost === true) {
+  if (
+    card.tmuxSession != null ||
+    isStreamCard(card) ||
+    card.sessionLost === true
+  ) {
     items.push("The Claude session");
   }
   if (card.workspacePath != null) {

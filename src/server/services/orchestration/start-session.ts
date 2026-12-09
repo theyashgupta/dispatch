@@ -139,6 +139,9 @@ export async function completeStartAndPush(
  * sub-session therefore rebuilds THAT session's branch/workspace/tmux instead of silently
  * retargeting the primary's, which used to overwrite the sub-session's record with session 1's
  * fields.
+ * @remarks (LOCAL-264) A start on a card whose active session runs the stream runtime, not lost
+ * and not stopped, returns at once: that session has no tmux name to reattach to, and its process
+ * restarts on the next message, so a second process must not be spawned.
  * @see docs/ARCHITECTURE.md#orchestration-saga
  */
 export async function startSession(
@@ -192,6 +195,15 @@ export async function startSession(
       cardSessionsRoot(card, config) ?? "",
       sessionName,
     );
+
+    if (
+      reserved == null &&
+      activeRecord?.runtime === "stream" &&
+      card.sessionLost !== true &&
+      activeRecord.state !== "stopped"
+    ) {
+      return;
+    }
 
     if (reserved == null && (await hasSession(`=${session}`))) {
       if (card.hookToken && card.activeSessionId) {
@@ -283,7 +295,7 @@ export async function startSession(
       await completeStartAndPush(cardId, reserved?.sessionId, {
         workspacePath: ctx.workspacePath,
         branch: sessionName,
-        tmuxSession: session,
+        tmuxSession: ctx.stream ? undefined : session,
         claudeAccountId: ctx.claudeAccountId,
       });
       if (card.workspace?.folder) {

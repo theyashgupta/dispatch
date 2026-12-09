@@ -168,3 +168,25 @@ void test("a Done card whose active session is stopped reads terminal stopped, n
     { stage: "terminal", state: "stopped" },
   );
 });
+
+void test("a live stream card has no tmux session and still reads as live", () => {
+  const stream = {
+    activeSessionId: "s-1",
+    sessionRuntime: "stream" as const,
+    column: "in_progress" as const,
+  };
+  assert.equal(isActiveSessionLost(stream), false);
+  assert.deepEqual(sessionFlowStage(stream), {
+    stage: "terminal",
+    state: "working",
+  });
+  assert.equal(isActiveSessionLost({ ...stream, sessionLost: true }), true);
+  assert.deepEqual(sessionFlowStage({ ...stream, sessionLost: true }), {
+    stage: "terminal",
+    state: "lost",
+  });
+  assert.equal(
+    hasSessionFlow({ sessionRuntime: "stream", activeSessionId: "s-1" }),
+    true,
+  );
+});

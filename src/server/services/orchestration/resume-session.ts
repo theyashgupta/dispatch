@@ -4,6 +4,7 @@ import {
   type Card,
   DEFAULT_CLAUDE_ACCOUNT_ID,
   type ResumeTarget,
+  type Session,
 } from "../../../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { boardRepository as store } from "../../store/board-repository.js";
@@ -61,6 +62,19 @@ async function refuseMissingWorkspace(
   console.error(`[resume] refused for card ${cardId} (workspace missing)`);
 }
 
+function activeRuntime(card: Card): Session["runtime"] {
+  return card.sessions?.find((s) => s.id === card.activeSessionId)?.runtime;
+}
+
+/** Clear the lost and stopped marks of a stream session; the next message starts its process. */
+async function reviveStream(cardId: string, sessionId: string): Promise<void> {
+  await store.reviveStreamSession(cardId, sessionId);
+  setTimeout(
+    () => void store.setStatusReason(cardId, null),
+    REATTACH_STATUS_CLEAR_MS,
+  );
+}
+
 /** Relaunch a lost session in the background; the resume saga waits for memory when it is low. */
 export function beginResume(card: Card): void {
   void resumeSession(card.id);
@@ -79,6 +93,10 @@ export async function reconnectTerminal(cardId: string): Promise<void> {
   if (await hasSession(`=${card.tmuxSession}`)) {
     await widenNarrowWindow(card.tmuxSession);
     await ensureTerminal(cardId, card.activeSessionId, card.tmuxSession);
+    return;
+  }
+  if (activeRuntime(card) === "stream") {
+    await store.detachSessionTerminal(cardId, card.activeSessionId);
     return;
   }
   if (store.isCleaningUp(cardId)) return;
@@ -152,6 +170,22 @@ export async function resumeSession(cardId: string): Promise<void> {
     const session =
       "dsp-" + (active?.branch ?? path.basename(card.workspacePath));
     killTarget = session;
+
+    if (active?.runtime === "stream") {
+      killTarget = null;
+      if (
+        active.tmuxSession != null ||
+        (card.sessionLost !== true && active.state !== "stopped")
+      ) {
+        return;
+      }
+      if (!(await isFolder(card.workspacePath))) {
+        await refuseMissingWorkspace(cardId, sessionId, card.workspacePath);
+        return;
+      }
+      await reviveStream(cardId, sessionId);
+      return;
+    }
 
     if (await hasSession(`=${session}`)) {
       if (card.hookToken && card.activeSessionId) {

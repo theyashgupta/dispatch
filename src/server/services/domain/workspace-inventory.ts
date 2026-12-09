@@ -1,4 +1,5 @@
 import path from "node:path";
+import { sessionAlive } from "../../../shared/stream-session.js";
 import type { Card, WorktreeRow } from "../../../shared/types.js";
 
 /**
@@ -18,7 +19,7 @@ export function buildWorktreeRows(cards: readonly Card[]): WorktreeRow[] {
         column: card.column,
         sessionId: session.id,
         active: session.id === card.activeSessionId,
-        lost: session.tmuxSession == null,
+        lost: !sessionAlive(session),
         workspacePath: session.workspacePath,
         branch: session.branch ?? null,
         repos: (session.workspace?.repos ?? []).map((r) =>

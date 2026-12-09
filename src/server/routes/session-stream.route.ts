@@ -1,0 +1,113 @@
+import { Router } from "express";
+import { z } from "zod";
+import { CARD_ID_MAX } from "../../shared/orchestrator-limits.js";
+import {
+  STREAM_ANSWER_MAX,
+  STREAM_DENY_MESSAGE_MAX,
+} from "../../shared/stream-session.js";
+import type { Session } from "../../shared/types.js";
+import { ConflictError, NotFoundError } from "../services/domain/errors.js";
+import {
+  answerStream,
+  interruptStream,
+  streamStatus,
+} from "../services/orchestration/stream-session.js";
+import { boardRepository } from "../store/board-repository.js";
+import { httpErrorHandler } from "./error-handler.js";
+import { parseOrThrow } from "./parse-input.js";
+import { unknownFieldError } from "./schema-primitives.js";
+
+export const sessionStreamRouter = Router({ caseSensitive: true });
+
+const cardId = z
+  .string("invalid-card-id")
+  .min(1, "invalid-card-id")
+  .max(CARD_ID_MAX, "invalid-card-id");
+
+const cardParamsSchema = z.object({ cardId });
+
+const requestParamsSchema = z.object({
+  cardId,
+  requestId: z
+    .string("invalid-request-id")
+    .regex(/^[\w-]{1,128}$/, "invalid-request-id"),
+});
+
+const QUESTION_MAX = 10_000;
+
+const strict = { error: unknownFieldError("invalid-answer") };
+
+const answerSchema = z.discriminatedUnion(
+  "choice",
+  [
+    z.strictObject({ choice: z.enum(["allow_once", "allow_session"]) }, strict),
+    z.strictObject(
+      {
+        choice: z.literal("deny"),
+        message: z
+          .string("invalid-answer")
+          .max(STREAM_DENY_MESSAGE_MAX, "invalid-answer")
+          .optional(),
+      },
+      strict,
+    ),
+    z.strictObject(
+      {
+        choice: z.literal("answer"),
+        answers: z
+          .record(
+            z.string("invalid-answer").max(QUESTION_MAX, "invalid-answer"),
+            z
+              .string("invalid-answer")
+              .min(1, "invalid-answer")
+              .max(STREAM_ANSWER_MAX, "invalid-answer"),
+            "invalid-answer",
+          )
+          .refine((a) => Object.keys(a).length <= 16, "invalid-answer"),
+      },
+      strict,
+    ),
+  ],
+  { error: () => "invalid-answer" },
+);
+
+/** The card's active stream session, or the typed 404 or 409. */
+function streamSession(id: string): Session {
+  const card = boardRepository.getCard(id);
+  if (!card) throw new NotFoundError("unknown-card");
+  const session = card.sessions?.find((s) => s.id === card.activeSessionId);
+  if (session?.runtime !== "stream") {
+    throw new ConflictError("no-stream-session");
+  }
+  return session;
+}
+
+sessionStreamRouter.get("/sessions/:cardId/stream", (req, res) => {
+  const params = parseOrThrow(cardParamsSchema, req.params);
+  const session = streamSession(params.cardId);
+  res.status(200).json(streamStatus(params.cardId, session.id));
+});
+
+sessionStreamRouter.post(
+  "/sessions/:cardId/stream/requests/:requestId",
+  async (req, res) => {
+    const params = parseOrThrow(requestParamsSchema, req.params);
+    const session = streamSession(params.cardId);
+    const answer = parseOrThrow(answerSchema, req.body);
+    await answerStream(params.cardId, session.id, params.requestId, answer);
+    res.status(204).end();
+  },
+);
+
+sessionStreamRouter.post(
+  "/sessions/:cardId/stream/interrupt",
+  async (req, res) => {
+    const params = parseOrThrow(cardParamsSchema, req.params);
+    const session = streamSession(params.cardId);
+    res
+      .status(200)
+      .json({ interrupted: await interruptStream(params.cardId, session.id) });
+  },
+);
+
+sessionStreamRouter.use(httpErrorHandler);

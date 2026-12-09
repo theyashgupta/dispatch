@@ -1,5 +1,5 @@
 import { ALL_BOARDS, DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
-import { hasLiveSession } from "../../../shared/running-group.js";
+import { hasRunningSession } from "../../../shared/running-group.js";
 import type { Card } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { readMemory } from "../../adapters/memory-sampler.js";
@@ -118,7 +118,7 @@ export async function resumeLostAtBoot(
     if (
       failure === null &&
       after !== undefined &&
-      hasLiveSession(after) &&
+      hasRunningSession(after) &&
       !resumeFailed
     ) {
       say("resumed");

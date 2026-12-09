@@ -1,3 +1,4 @@
+import { hasLiveSession } from "../../../../shared/stream-session.js";
 import type { Card } from "../../../../shared/types.js";
 import { doneSessionKind } from "./done-session.js";
 
@@ -15,17 +16,22 @@ type SessionFlowCard = Pick<
   Card,
   | "column"
   | "tmuxSession"
+  | "sessionRuntime"
+  | "sessionLost"
   | "activeSessionId"
   | "sessionSummaries"
   | "provisioningStep"
   | "startError"
 >;
 
-/** Whether the card's active session has no tmux session left, the one lost test for the panel and the flow row. */
+/** Whether the card's active session is no longer live, the one lost test for the panel and the flow row. */
 export function isActiveSessionLost(
-  card: Pick<Card, "activeSessionId" | "tmuxSession">,
+  card: Pick<
+    Card,
+    "activeSessionId" | "tmuxSession" | "sessionRuntime" | "sessionLost"
+  >,
 ): boolean {
-  return card.activeSessionId != null && !card.tmuxSession;
+  return card.activeSessionId != null && !hasLiveSession(card);
 }
 
 /**
@@ -46,7 +52,7 @@ export function sessionFlowStage(card: SessionFlowCard): {
   if (isActiveSessionLost(card)) return { stage: "terminal", state: "lost" };
   switch (card.column) {
     case "in_progress":
-      return card.tmuxSession
+      return hasLiveSession(card)
         ? { stage: "terminal", state: "working" }
         : { stage: "item", state: "idle" };
     case "needs_input":
@@ -66,12 +72,17 @@ export function sessionFlowStage(card: SessionFlowCard): {
 export function hasSessionFlow(
   card: Pick<
     Card,
-    "activeSessionId" | "tmuxSession" | "provisioningStep" | "startError"
+    | "activeSessionId"
+    | "tmuxSession"
+    | "sessionRuntime"
+    | "sessionLost"
+    | "provisioningStep"
+    | "startError"
   >,
 ): boolean {
   return Boolean(
     card.activeSessionId ||
-    card.tmuxSession ||
+    hasLiveSession(card) ||
     card.provisioningStep ||
     card.startError,
   );

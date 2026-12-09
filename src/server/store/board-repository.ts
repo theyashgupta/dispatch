@@ -39,6 +39,7 @@ import type {
   TrackedRefresh,
   UnwindDestination,
   WorkflowState,
+  SessionRuntime,
 } from "../../shared/types.js";
 import type { PushSubscriptionRow } from "./board-db.js";
 import { store, type ReservedSession } from "./board.store.js";
@@ -182,6 +183,14 @@ export interface BoardRepository {
     accountId: string,
   ): Promise<void>;
   markAccountStale(id: string, sessionId: string): Promise<void>;
+  setSessionRuntime(
+    id: string,
+    sessionId: string,
+    runtime: SessionRuntime | undefined,
+  ): Promise<void>;
+  detachSessionTerminal(id: string, sessionId: string): Promise<void>;
+  addSessionCost(id: string, sessionId: string, delta: number): Promise<void>;
+  reviveStreamSession(id: string, sessionId: string): Promise<boolean>;
   setPendingAccount(
     id: string,
     sessionId: string,

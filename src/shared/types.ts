@@ -308,6 +308,7 @@ export interface Card {
   stateReason?: SupervisorStateReason;
   stateSince?: string;
   transcriptPath?: string;
+  sessionRuntime?: SessionRuntime;
   blockedBy?: string[];
   budgetWarning?: BudgetWarning;
   launch?: { playbook?: string; direction: string };
@@ -642,7 +643,10 @@ export interface Session {
   stateReason?: SupervisorStateReason;
   stateSince?: string;
   transcriptPath?: string;
+  runtime?: SessionRuntime;
 }
+
+export type SessionRuntime = "stream";
 
 export type ResumeTarget =
   | {
@@ -771,8 +775,8 @@ export interface SessionFields {
   workspacePath: string;
   /** Branch name used for the ticket's worktrees. */
   branch: string;
-  /** tmux session name hosting the claude REPL. */
-  tmuxSession: string;
+  /** tmux session name hosting the claude REPL; absent for a stream session. */
+  tmuxSession?: string;
   /** Port of the per-session ttyd instance (Phase 3). */
   ttydPort?: number;
   /** The Claude account the session launched on; absent means the home login. */
@@ -1717,6 +1721,7 @@ export interface BoardPolicy {
   crossSessionInbound: CrossSessionInbound | null;
   memoryFloorMb: number;
   swapCeilingMb: number;
+  sessionRuntime: "tmux" | "stream";
 }
 
 export interface Board {
@@ -1881,7 +1886,8 @@ export type SupervisorStateReason =
   | "budget"
   | "stop_session"
   | "supervisor_gave_up"
-  | "resume_failed";
+  | "resume_failed"
+  | "turn_lost";
 
 export interface OrchestrationEvent {
   id: number;

@@ -2,13 +2,20 @@ import {
   DEFAULT_CLAUDE_ACCOUNT_ID,
   type AccountApplyResult,
   type ApplyChoice,
+  type Card,
+  type Session,
   type SessionRef,
 } from "../../../shared/types.js";
 import { hasSession, sessionEnvHas } from "../../adapters/tmux.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { canonicalAccountId, readRegistry } from "./claude-accounts.js";
+import {
+  canonicalAccountId,
+  readRegistry,
+  resolveLaunchAccount,
+} from "./claude-accounts.js";
 import { planApply, type PlanSession } from "./session-account-plan.js";
 import {
+  accountLabel,
   moveSessionAccount,
   sendContinuePrompt,
   sessionOf,
@@ -19,6 +26,9 @@ import {
 import { liveTurnState } from "./session-turn.js";
 import { SHELL_SESSION_ENV } from "./steps.js";
 import { ALL_BOARDS } from "../../../shared/board-key.js";
+import { CONTINUE_PROMPT } from "../domain/limit-surface.js";
+import { withCardLock } from "./card-lock.js";
+import { streamTools } from "./cleanup.js";
 
 const PENDING_SWEEP_MS = 30_000;
 
@@ -57,6 +67,111 @@ async function planSessions(): Promise<PlanSession[]> {
         } satisfies PlanSession;
       }),
   );
+}
+
+/** True for a stream session with no terminal open; a terminal rides the tmux flow. */
+function isChatStream(session: Session | undefined): boolean {
+  return session?.runtime === "stream" && session.tmuxSession == null;
+}
+
+/**
+ * Move a stream session to another account: stop its process and record the new account.
+ *
+ * @remarks A running turn answers `busy` so it is queued, unless the session waits on a usage
+ * limit. A session at the limit gets the continue prompt after the lock is released, and that send
+ * starts the process again on the new account.
+ */
+async function moveStreamSession(
+  cardId: string,
+  sessionId: string,
+  accountId: string,
+  cause: MoveCause,
+): Promise<SessionMoveOutcome> {
+  let limited = false;
+  const outcome = await withCardLock(cardId, async () => {
+    const session = sessionOf(cardId, sessionId);
+    if (!session || !isChatStream(session)) return "no-session";
+    if (
+      canonicalAccountId(session.claudeAccountId) ===
+        canonicalAccountId(accountId) &&
+      session.claudeAccountStale !== true
+    ) {
+      return "same";
+    }
+    const account = await resolveLaunchAccount(accountId).catch(() => null);
+    if (account == null) return "account";
+    limited = session.state === "usage_limit_wait";
+    if (!limited && streamTools.busy(sessionId)) return "busy";
+    const from = await accountLabel(
+      session.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT_ID,
+    );
+    const to = await accountLabel(account.id);
+    await store.setSessionAccount(cardId, sessionId, account.id);
+    await streamTools.stop(sessionId);
+    await store.recordAccountEvent(
+      "account_moved",
+      `${from} to ${to}, ${cause}`,
+      cardId,
+    );
+    return "moved";
+  });
+  if (outcome === "moved" && limited) {
+    await streamTools.send(cardId, sessionId, CONTINUE_PROMPT);
+  }
+  return outcome;
+}
+
+/** Move one session on whichever runtime it runs. */
+function moveAnySession(
+  cardId: string,
+  accountId: string,
+  sessionId: string | undefined,
+  cause: MoveCause,
+  seen: MoveSeen = {},
+): Promise<SessionMoveOutcome> {
+  const id = sessionId ?? store.getCard(cardId)?.activeSessionId;
+  return id !== undefined && isChatStream(sessionOf(cardId, id))
+    ? moveStreamSession(cardId, id, accountId, cause)
+    : moveSessionAccount(cardId, accountId, sessionId, cause, seen);
+}
+
+/** Every stream session with no terminal open, on any board. */
+function chatStreamSessions(): { card: Card; session: Session }[] {
+  return store
+    .listCards(ALL_BOARDS)
+    .flatMap((card) =>
+      (card.sessions ?? [])
+        .filter((s) => isChatStream(s) && s.state !== "released")
+        .map((session) => ({ card, session })),
+    );
+}
+
+/**
+ * Send the continue prompt to every chat session waiting on a limit on `accountId`.
+ *
+ * @remarks The tmux path reads the pane; a stream session has no pane, so its state is the signal.
+ */
+export async function continueStreamsAtLimit(accountId: string): Promise<void> {
+  for (const { card, session } of chatStreamSessions()) {
+    if (
+      session.state === "usage_limit_wait" &&
+      canonicalAccountId(session.claudeAccountId) ===
+        canonicalAccountId(accountId)
+    ) {
+      await streamTools
+        .send(card.id, session.id, CONTINUE_PROMPT)
+        .catch((err: unknown) =>
+          console.warn(
+            `[accounts] stream continue failed: ${(err as Error).message}`,
+          ),
+        );
+    }
+  }
+}
+
+/** Every session a queued move can run on: the tmux ones and the chat stream ones. */
+function movableSessions(): { card: Card; session: Session }[] {
+  return [...store.sessionsWithTmux(ALL_BOARDS), ...chatStreamSessions()];
 }
 
 async function tryMove(
@@ -135,7 +250,7 @@ async function retargetPendingMoves(
   include: (ref: SessionRef) => boolean,
 ): Promise<SessionRef[]> {
   const retargeted: SessionRef[] = [];
-  for (const { card, session } of store.sessionsWithTmux(ALL_BOARDS)) {
+  for (const { card, session } of movableSessions()) {
     if (
       session.pendingClaudeAccountId !== fromId ||
       session.accountPinned === true ||
@@ -203,6 +318,34 @@ export async function applyAutomaticMove(
       skipFailed(result, ref, err);
     }
   }
+  for (const { card, session } of chatStreamSessions()) {
+    const ref = { cardId: card.id, sessionId: session.id };
+    if (
+      canonicalAccountId(session.claudeAccountId) !== fromId ||
+      !include(ref)
+    ) {
+      continue;
+    }
+    const pending = pendingOf(ref.cardId, ref.sessionId);
+    if (pending !== undefined && pending !== targetId) continue;
+    if (pinned(ref)) {
+      result.skipped.push({ ...ref, reason: "pinned" });
+      continue;
+    }
+    try {
+      const outcome = await moveStreamSession(
+        ref.cardId,
+        ref.sessionId,
+        targetId,
+        "automatic move",
+      );
+      if (outcome === "moved") result.moved.push(ref);
+      else if (outcome === "busy") plan.queue.push(ref);
+      else result.skipped.push({ ...ref, reason: outcome });
+    } catch (err) {
+      skipFailed(result, ref, err);
+    }
+  }
   for (const ref of plan.queue) {
     if (pinned(ref)) {
       result.skipped.push({ ...ref, reason: "pinned" });
@@ -257,7 +400,7 @@ export async function moveOrQueue(
   const targetId = sessionId ?? store.getCard(cardId)?.activeSessionId;
   const pending =
     targetId === undefined ? undefined : pendingOf(cardId, targetId);
-  const outcome = await moveSessionAccount(
+  const outcome = await moveAnySession(
     cardId,
     accountId,
     sessionId,
@@ -301,7 +444,7 @@ export async function runPendingMove(
     return;
   }
   const seen: MoveSeen = {};
-  const outcome = await moveSessionAccount(
+  const outcome = await moveAnySession(
     cardId,
     pending,
     sessionId,
@@ -326,7 +469,7 @@ function pendingOf(cardId: string, sessionId: string): string | undefined {
  * Run the queued move of every live session that has one.
  */
 export async function sweepPendingMoves(): Promise<void> {
-  for (const { card, session } of store.sessionsWithTmux(ALL_BOARDS)) {
+  for (const { card, session } of movableSessions()) {
     if (session.pendingClaudeAccountId === undefined) continue;
     await runPendingMove(card.id, session.id).catch((err: unknown) => {
       console.warn(

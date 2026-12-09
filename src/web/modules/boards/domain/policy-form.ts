@@ -26,6 +26,7 @@ export interface PolicyFormValues {
   crossSessionInbound: CrossSessionInbound | null;
   memoryFloorMb: string;
   swapCeilingMb: string;
+  sessionRuntime: BoardPolicy["sessionRuntime"];
 }
 
 export type PolicyFormErrors = Partial<
@@ -47,6 +48,14 @@ export const USAGE_LIMIT_OPTIONS: {
 }[] = [
   { value: "wait", label: "Wait for the reset" },
   { value: "stop", label: "Stop and ask me" },
+];
+
+export const SESSION_RUNTIME_OPTIONS: {
+  value: BoardPolicy["sessionRuntime"];
+  label: string;
+}[] = [
+  { value: "tmux", label: "Terminal" },
+  { value: "stream", label: "Chat (stream-json, preview)" },
 ];
 
 export const POLICY_ERRORS = {
@@ -136,6 +145,7 @@ export function policyFormValues(policy: BoardPolicy): PolicyFormValues {
     crossSessionInbound: policy.crossSessionInbound,
     memoryFloorMb: String(policy.memoryFloorMb),
     swapCeilingMb: String(policy.swapCeilingMb),
+    sessionRuntime: policy.sessionRuntime,
   };
 }
 
@@ -229,7 +239,7 @@ export function isPolicyDirty(
 }
 
 /**
- * Build the body of the policy save: the twelve policy fields and nothing else.
+ * Build the body of the policy save: the thirteen policy fields and nothing else.
  *
  * @remarks
  * The route uses a strict schema, so a retired key in the body is refused. `usageLimit` is `wait` or `stop`, so the body never holds a usage credits value.
@@ -248,6 +258,7 @@ export function policyPayload(values: PolicyFormValues): PolicyPayload {
     crossSessionInbound: values.crossSessionInbound,
     memoryFloorMb: Number(values.memoryFloorMb),
     swapCeilingMb: Number(values.swapCeilingMb),
+    sessionRuntime: values.sessionRuntime,
   };
 }
 
@@ -274,6 +285,7 @@ const POLICY_REFUSALS: Record<string, string> = {
   "invalid-groupPlaybook": "the group playbook name is not valid",
   "invalid-crossSessionInbound":
     "messages from other sessions has to be refuse, accept or hold",
+  "invalid-sessionRuntime": "the session runtime has to be terminal or chat",
   "invalid-policy": "the policy has a field that is not valid",
   "unknown-field": "the request has a field that is not allowed",
   "invalid-body": "the request is not valid",

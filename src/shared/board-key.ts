@@ -83,5 +83,6 @@ export function defaultBoardPolicy(key: BoardKey): BoardPolicy {
     crossSessionInbound: null,
     memoryFloorMb: 1024,
     swapCeilingMb: 8192,
+    sessionRuntime: "tmux",
   };
 }

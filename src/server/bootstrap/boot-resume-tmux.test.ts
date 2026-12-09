@@ -21,7 +21,7 @@ const { continueText } =
   await import("../services/orchestration/supervisor-record.js");
 const { typedLine } =
   await import("../services/orchestration/supervisor-send.js");
-const { hasLiveSession } = await import("../../shared/running-group.js");
+const { hasRunningSession } = await import("../../shared/running-group.js");
 const { setupSupervisedBoard, startSupervised, stopSupervisedTmux } =
   await import("../test-support/supervised-session.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
@@ -94,7 +94,7 @@ void test(
         ),
       );
       running.forEach((s, i) => {
-        assert.ok(hasLiveSession(s.card()), `${s.name} has a live session`);
+        assert.ok(hasRunningSession(s.card()), `${s.name} has a live session`);
         assert.ok(
           s.userTexts().includes(expected[i]),
           `${s.name} received the continue text`,

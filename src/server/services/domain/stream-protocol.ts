@@ -1,0 +1,355 @@
+import {
+  STREAM_ANSWER_MAX,
+  STREAM_DENY_MESSAGE_MAX,
+  type StreamAnswer,
+  type StreamRequest,
+  type StreamRequestKind,
+} from "../../../shared/stream-session.js";
+import type { QuestionItem } from "../../../shared/transcript-events.js";
+import type { SupervisorState } from "../../../shared/types.js";
+
+type Json = Record<string, unknown>;
+
+const INPUT_MAX = 8 * 1024;
+const FIELD_MAX = 8 * 1024;
+const PLAN_MAX = 64 * 1024;
+const SUMMARY_MAX = 80;
+const TRUNCATED = "\n[truncated]";
+const DEFAULT_DENY = "The user denied this request.";
+const SUMMARY_KEYS = [
+  "description",
+  "command",
+  "file_path",
+  "notebook_path",
+  "pattern",
+  "url",
+  "query",
+];
+
+export type StreamFrame =
+  | { kind: "init"; sessionId: string; model: string | null }
+  | {
+      kind: "request";
+      requestId: string;
+      toolName: string;
+      input: Json;
+      suggestions: unknown[];
+      description: string;
+    }
+  | { kind: "unknown_request"; requestId: string; subtype: string }
+  | { kind: "cancel"; requestId: string }
+  | { kind: "rate_limit"; status: string }
+  | {
+      kind: "result";
+      subtype: string;
+      isError: boolean;
+      totalCostUsd: number | null;
+    }
+  | { kind: "other" };
+
+export interface PendingRequest {
+  view: StreamRequest;
+  input: Json;
+  suggestions: unknown[];
+}
+
+const isObject = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const str = (value: unknown): string =>
+  typeof value === "string" ? value : "";
+
+/** Cut a text at `max` characters and mark the cut. */
+function cap(text: string, max: number): string {
+  return text.length > max ? text.slice(0, max) + TRUNCATED : text;
+}
+
+/** The first line of a text, trimmed and cut at the summary length. */
+function oneLine(text: string): string {
+  const line = text.trim().split("\n", 1)[0]?.trim() ?? "";
+  return line.length > SUMMARY_MAX
+    ? line.slice(0, SUMMARY_MAX - 1) + "…"
+    : line;
+}
+
+/**
+ * Parse one stdout line of the stream-json output; null when it is not a JSON object.
+ *
+ * @remarks Frames that carry no state (partials, hooks, status, assistant and user messages) map to
+ * `other`, so a new CLI frame type can never break the reader.
+ */
+export function parseStreamLine(line: string): StreamFrame | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (!isObject(raw)) return null;
+  switch (raw.type) {
+    case "system":
+      return raw.subtype === "init"
+        ? {
+            kind: "init",
+            sessionId: str(raw.session_id),
+            model: str(raw.model) || null,
+          }
+        : { kind: "other" };
+    case "control_request": {
+      const request = isObject(raw.request) ? raw.request : {};
+      const requestId = str(raw.request_id);
+      if (request.subtype !== "can_use_tool") {
+        return {
+          kind: "unknown_request",
+          requestId,
+          subtype: str(request.subtype),
+        };
+      }
+      return {
+        kind: "request",
+        requestId,
+        toolName: str(request.tool_name) || "tool",
+        input: isObject(request.input) ? request.input : {},
+        suggestions: Array.isArray(request.permission_suggestions)
+          ? request.permission_suggestions
+          : [],
+        description: str(request.description),
+      };
+    }
+    case "control_cancel_request":
+      return { kind: "cancel", requestId: str(raw.request_id) };
+    case "rate_limit_event": {
+      const info = isObject(raw.rate_limit_info) ? raw.rate_limit_info : {};
+      return { kind: "rate_limit", status: str(info.status) };
+    }
+    case "result":
+      return {
+        kind: "result",
+        subtype: str(raw.subtype),
+        isError: raw.is_error === true || raw.subtype !== "success",
+        totalCostUsd:
+          typeof raw.total_cost_usd === "number" &&
+          Number.isFinite(raw.total_cost_usd)
+            ? raw.total_cost_usd
+            : null,
+      };
+    default:
+      return { kind: "other" };
+  }
+}
+
+/** One stdin line: a control request of the given subtype (`initialize`, `interrupt`). */
+export function controlRequestLine(
+  requestId: string,
+  subtype: "initialize" | "interrupt",
+): string {
+  return (
+    JSON.stringify({
+      type: "control_request",
+      request_id: requestId,
+      request: { subtype },
+    }) + "\n"
+  );
+}
+
+/** One stdin line: a user message. */
+export function userMessageLine(text: string): string {
+  return (
+    JSON.stringify({
+      type: "user",
+      message: { role: "user", content: text },
+      parent_tool_use_id: null,
+      session_id: "",
+    }) + "\n"
+  );
+}
+
+/** One stdin line: an error answer to a control request this server does not handle. */
+export function controlErrorLine(requestId: string, error: string): string {
+  return (
+    JSON.stringify({
+      type: "control_response",
+      response: { subtype: "error", request_id: requestId, error },
+    }) + "\n"
+  );
+}
+
+/** One stdin line: a success answer to a control request. */
+function controlResponseLine(requestId: string, response: Json): string {
+  return (
+    JSON.stringify({
+      type: "control_response",
+      response: { subtype: "success", request_id: requestId, response },
+    }) + "\n"
+  );
+}
+
+/**
+ * The permission updates "Allow for this session" may send: allow rules only, scoped to the session.
+ *
+ * @remarks A probe showed a forwarded `setMode acceptEdits` suggestion flipped the whole session to
+ * auto-accept, so every other suggestion type is dropped.
+ */
+export function sessionRules(suggestions: unknown[]): Json[] {
+  return suggestions
+    .filter(
+      (s): s is Json =>
+        isObject(s) && s.type === "addRules" && s.behavior === "allow",
+    )
+    .map((s) => ({ ...s, destination: "session" }));
+}
+
+/** The rules "Allow for this session" grants, as `Tool(content)` text the user reads before choosing it. */
+function ruleText(rules: Json[]): string {
+  return rules
+    .flatMap((s): unknown[] => (Array.isArray(s.rules) ? s.rules : []))
+    .filter(isObject)
+    .map((r) =>
+      str(r.ruleContent)
+        ? `${str(r.toolName)}(${str(r.ruleContent)})`
+        : str(r.toolName),
+    )
+    .join(", ");
+}
+
+/** The request kind the browser renders for a tool. */
+function kindOf(toolName: string): StreamRequestKind {
+  if (toolName === "AskUserQuestion") return "question";
+  if (toolName === "ExitPlanMode") return "plan";
+  return "permission";
+}
+
+/** The questions of an AskUserQuestion input, with each text cut at the field cap. */
+function questionsOf(input: Json): QuestionItem[] {
+  return (Array.isArray(input.questions) ? input.questions : [])
+    .filter(isObject)
+    .map((q) => ({
+      question: cap(str(q.question), FIELD_MAX),
+      options: (Array.isArray(q.options) ? q.options : []).map((o) =>
+        cap(isObject(o) ? str(o.label) : str(o), FIELD_MAX),
+      ),
+      multiSelect: q.multiSelect === true,
+    }));
+}
+
+/** A one-line summary of a tool request. */
+function summaryOf(
+  kind: StreamRequestKind,
+  toolName: string,
+  input: Json,
+  description: string,
+  questions: QuestionItem[],
+): string {
+  if (kind === "plan") return "Plan ready for approval";
+  if (kind === "question")
+    return oneLine(`Question ${questions[0]?.question ?? ""}`);
+  const arg =
+    description ||
+    SUMMARY_KEYS.map((key) => str(input[key])).find((v) => v !== "") ||
+    "";
+  return oneLine(arg === "" ? toolName : `${toolName} ${arg}`);
+}
+
+/** Build the server-side record of a `can_use_tool` request, with the capped view the browser gets. */
+export function toPendingRequest(
+  frame: Extract<StreamFrame, { kind: "request" }>,
+  at: string,
+): PendingRequest {
+  const { requestId, toolName, input, suggestions, description } = frame;
+  const kind = kindOf(toolName);
+  const questions = kind === "question" ? questionsOf(input) : undefined;
+  const rules = kind === "permission" ? sessionRules(suggestions) : [];
+  const view: StreamRequest = {
+    id: requestId,
+    kind,
+    toolName,
+    summary: summaryOf(kind, toolName, input, description, questions ?? []),
+    input: cap(JSON.stringify(input), INPUT_MAX),
+    ...(questions ? { questions } : {}),
+    ...(kind === "plan" ? { plan: cap(str(input.plan), PLAN_MAX) } : {}),
+    canAllowSession: rules.length > 0,
+    ...(rules.length > 0
+      ? { sessionRule: cap(ruleText(rules), FIELD_MAX) }
+      : {}),
+    at,
+  };
+  return { view, input, suggestions };
+}
+
+/**
+ * Build the stdin answer to a pending request from the stored input; null when the choice does not fit the request.
+ *
+ * @remarks The tool input always comes from the stored request, never from the browser. Answers keep
+ * only keys that match a stored question text.
+ */
+export function answerLine(
+  pending: PendingRequest,
+  answer: StreamAnswer,
+): string | null {
+  const { view, input, suggestions } = pending;
+  switch (answer.choice) {
+    case "deny":
+      return controlResponseLine(view.id, {
+        behavior: "deny",
+        message:
+          answer.message?.trim().slice(0, STREAM_DENY_MESSAGE_MAX) ||
+          DEFAULT_DENY,
+      });
+    case "allow_once":
+      if (view.kind === "question") return null;
+      return controlResponseLine(view.id, {
+        behavior: "allow",
+        updatedInput: input,
+      });
+    case "allow_session":
+      if (!view.canAllowSession) return null;
+      return controlResponseLine(view.id, {
+        behavior: "allow",
+        updatedInput: input,
+        updatedPermissions: sessionRules(suggestions),
+      });
+    case "answer": {
+      if (view.kind !== "question") return null;
+      const known = new Set((view.questions ?? []).map((q) => q.question));
+      const answers = Object.fromEntries(
+        Object.entries(answer.answers)
+          .filter(([q]) => known.has(q))
+          .map(([q, a]) => [q, a.slice(0, STREAM_ANSWER_MAX)]),
+      );
+      if (Object.keys(answers).length === 0) return null;
+      return controlResponseLine(view.id, {
+        behavior: "allow",
+        updatedInput: { ...input, answers },
+      });
+    }
+  }
+}
+
+/** The session state an open request puts the session in. */
+export function requestState(kind: StreamRequestKind): SupervisorState {
+  return kind === "permission" ? "permission_prompt" : "needs_input";
+}
+
+/**
+ * The session state a `result` frame ends the turn in.
+ *
+ * @remarks A rate-limited result has not been probed, so the limit comes from a `rejected`
+ * `rate_limit_event` seen in the same turn, not from the result text.
+ */
+export function resultState(
+  result: Extract<StreamFrame, { kind: "result" }>,
+  turn: { interrupted: boolean; limited: boolean },
+): SupervisorState {
+  if (!result.isError || turn.interrupted) return "idle";
+  return turn.limited ? "usage_limit_wait" : "api_error";
+}
+
+/**
+ * The cost of the turn a `result` ends, from the cumulative `total_cost_usd`.
+ *
+ * @remarks A total below the last one comes from a process that did not carry the conversation's
+ * cost over, such as a resume on another account, so it counts whole.
+ */
+export function turnCost(lastTotal: number, total: number): number {
+  return total >= lastTotal ? total - lastTotal : total;
+}

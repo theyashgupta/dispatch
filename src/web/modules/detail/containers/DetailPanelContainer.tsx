@@ -33,6 +33,10 @@ import {
   type StartRequest,
 } from "../../../../shared/start-request.js";
 import { undoToastCopy } from "../../../../shared/undo-toast.js";
+import {
+  hasLiveSession as liveSessionOf,
+  isStreamCard,
+} from "../../../../shared/stream-session.js";
 import { useAccountsQuery } from "@/queries/accounts-queries";
 import { useActivityFeedQuery } from "@/queries/activity-queries";
 import { restoreArchived } from "@/queries/archive-api";
@@ -108,6 +112,7 @@ import {
   terminalReady,
 } from "@/modules/detail/domain/session-flow";
 import { showsSessionTabs } from "@/modules/detail/domain/chat-view";
+import { terminalTabDisabledReason } from "@/modules/detail/domain/stream-chat";
 import { useFocusReturn } from "@/modules/detail/hooks/use-focus-return";
 import { usePanelHistory } from "@/modules/detail/hooks/use-panel-history";
 import {
@@ -300,15 +305,16 @@ export function DetailPanelContainer() {
     return () => clearTimeout(t);
   }, [card]);
 
+  const stampable = card != null && (!!card.tmuxSession || isStreamCard(card));
   useEffect(() => {
-    if (!card?.id || !card.tmuxSession) return;
+    if (!card?.id || !stampable) return;
     const id = card.id;
     stampLastOpened(id);
     return () => {
       stampLastOpened(id);
       window.setTimeout(() => stampLastOpened(id), 5000);
     };
-  }, [card?.id, card?.tmuxSession]);
+  }, [card?.id, stampable]);
 
   const spawnedForRef = useRef<string | null>(null);
   useEffect(() => {
@@ -369,7 +375,8 @@ export function DetailPanelContainer() {
       ? null
       : buildReviewHeader(c, [...items, ...heldPrItems(board?.items ?? [])]);
 
-  const hasLiveSession = !!(c?.tmuxSession && !c.sessionLost);
+  const hasLiveSession = c != null && liveSessionOf(c);
+  const terminalOpen = !!(c?.tmuxSession && !c.sessionLost);
   const note = c != null ? pausedNote(c) : null;
   const frozen = c != null ? frozenNote(c) : null;
   const liveFailure = c != null ? liveResumeFailure(c) : null;
@@ -394,7 +401,13 @@ export function DetailPanelContainer() {
   }
 
   const showSessionTabs = c ? showsSessionTabs(c) : false;
-  if (!hasLiveSession && sessionTab === "terminal") {
+  const forkOpen = terminalOpen && c != null && isStreamCard(c);
+  const [prevForkOpen, setPrevForkOpen] = useState(forkOpen);
+  if (forkOpen !== prevForkOpen) {
+    setPrevForkOpen(forkOpen);
+    if (forkOpen) setSessionTab("terminal");
+  }
+  if (!terminalOpen && sessionTab === "terminal") {
     setSessionTab("chat");
   }
 
@@ -434,10 +447,11 @@ export function DetailPanelContainer() {
     ) : undefined;
   const hasSwitcher = c != null && (c.sessionSummaries?.length ?? 0) >= 2;
   const showRunClaude =
-    hasLiveSession &&
+    terminalOpen &&
     !hydrating &&
     pinFetchError == null &&
     c != null &&
+    !isStreamCard(c) &&
     terminalReady(c);
   const switcher = hasSwitcher ? (
     <SessionSwitcher
@@ -686,7 +700,7 @@ export function DetailPanelContainer() {
                       </div>
                     )}
 
-                    {!showSessionTabs && hasLiveSession && c && (
+                    {!showSessionTabs && terminalOpen && c && (
                       <TerminalRegion
                         card={c}
                         onReconnect={(id) => {
@@ -699,11 +713,7 @@ export function DetailPanelContainer() {
                       <SessionTabs
                         value={sessionTab}
                         onValueChange={setSessionTab}
-                        terminalDisabledReason={
-                          hasLiveSession
-                            ? null
-                            : "Terminal closed: the session finished."
-                        }
+                        terminalDisabledReason={terminalTabDisabledReason(c)}
                         chat={
                           <SessionChatContainer
                             key={c.id}
@@ -713,7 +723,7 @@ export function DetailPanelContainer() {
                           />
                         }
                         terminal={
-                          hasLiveSession && (
+                          terminalOpen && (
                             <TerminalRegion
                               card={c}
                               onReconnect={(id) => {

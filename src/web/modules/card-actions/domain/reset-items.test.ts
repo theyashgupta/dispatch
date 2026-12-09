@@ -27,3 +27,9 @@ test("a card with several sessions gets the two summary lines", () => {
     ["3 Claude sessions", "Each session's workspace folder and local branch"],
   );
 });
+
+test("a stream session with no tmux name still counts as a session", () => {
+  assert.deepEqual(resetItems({ sessionRuntime: "stream" }), [
+    "The Claude session",
+  ]);
+});

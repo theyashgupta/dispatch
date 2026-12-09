@@ -37,7 +37,14 @@ export async function ensureTerminal(
   try {
     if (!(await hasSession(`=${session}`))) {
       if (!store.isCleaningUp(cardId)) {
-        await store.markSessionLost(cardId, sessionId);
+        const runtime = store
+          .getCard(cardId)
+          ?.sessions?.find((s) => s.id === sessionId)?.runtime;
+        if (runtime === "stream") {
+          await store.detachSessionTerminal(cardId, sessionId);
+        } else {
+          await store.markSessionLost(cardId, sessionId);
+        }
       }
       return;
     }

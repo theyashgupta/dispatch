@@ -2,6 +2,11 @@ import {
   KEYLESS_STATES,
   MODE_CHARACTERS,
 } from "../../../../shared/session-input-rules.js";
+import {
+  hasLiveSession,
+  isStreamCard,
+  type StreamStatus,
+} from "../../../../shared/stream-session.js";
 import type { Card, SupervisorState } from "../../../../shared/types.js";
 
 export type ComposerState =
@@ -22,6 +27,8 @@ export const MODE_TEXT_REASON =
   "Slash commands and ! # & @ input work only in the Terminal tab";
 export const UNCONFIRMED_NOTE =
   "Sent, but Claude has not shown it yet. Check the Terminal tab.";
+export const REQUEST_OPEN_REASON = "Answer the request above";
+export const TERMINAL_FORK_REASON = "Continuing in terminal";
 
 const FALLBACK_REASON = "Claude can't take input in its current state.";
 
@@ -41,19 +48,45 @@ export const KEYLESS_REASONS: Partial<Record<SupervisorState, string>> = {
  *
  * @remarks
  * The order mirrors the server's input route: no live session first, because a finished card can
- * still carry its last supervisor state, then the pause, then the keyless states.
+ * still carry its last supervisor state, then the pause, then the keyless states. A stream card
+ * is refused only by an open request, and counts `permission_prompt` or `needs_input` as one until
+ * the first status poll, because the card update lands before the poll.
  */
 export function composerState(
   card: Pick<
     Card,
-    "state" | "paused" | "tmuxSession" | "activeSessionId" | "sessionLost"
+    | "state"
+    | "paused"
+    | "tmuxSession"
+    | "sessionRuntime"
+    | "activeSessionId"
+    | "sessionLost"
   >,
+  stream?: Pick<StreamStatus, "requests">,
 ): ComposerState {
-  if (card.activeSessionId == null || !card.tmuxSession || card.sessionLost) {
+  if (card.activeSessionId == null || !hasLiveSession(card)) {
     return { enabled: false, reason: FINISHED_REASON, permission: false };
   }
   if (card.paused != null) {
     return { enabled: false, reason: PAUSED_REASON, permission: false };
+  }
+  if (isStreamCard(card)) {
+    if (card.tmuxSession != null) {
+      return {
+        enabled: false,
+        reason: TERMINAL_FORK_REASON,
+        permission: false,
+      };
+    }
+    const waiting =
+      card.state === "permission_prompt" || card.state === "needs_input";
+    if (
+      (stream?.requests.length ?? 0) > 0 ||
+      (stream === undefined && waiting)
+    ) {
+      return { enabled: false, reason: REQUEST_OPEN_REASON, permission: false };
+    }
+    return { enabled: true };
   }
   if (card.state !== undefined && KEYLESS_STATES.has(card.state)) {
     return {

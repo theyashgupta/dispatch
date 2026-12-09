@@ -317,3 +317,26 @@ void test("the poller sends an end frame and stops when the session ends or the 
     assert.equal(transcriptPollerCount(), 0);
   }
 });
+
+void test("the poller keeps following a stream session that has no tmux name, and ends when it is lost", async () => {
+  const c = card("stream-live", copy("user"));
+  delete c.tmuxSession;
+  c.sessions![0].runtime = "stream";
+  const page = await transcriptPage(c, { limit: 50 });
+  const frames: TranscriptFrame[] = [];
+  const stop = subscribeTranscript(
+    c.id,
+    { generation: page.generation, since: page.rev },
+    (f) => frames.push(f),
+  );
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(transcriptPollerCount(), 1);
+  assert.equal(
+    frames.some((f) => f.kind === "end"),
+    false,
+  );
+  c.sessionLost = true;
+  await until(() => frames.some((f) => f.kind === "end"));
+  assert.equal(transcriptPollerCount(), 0);
+  stop();
+});

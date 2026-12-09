@@ -3,11 +3,13 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
+  DEFAULT_CLAUDE_ACCOUNT_ID,
   DEFAULT_CLAUDE_ARGS,
   type Card,
   type Config,
   type StartError,
 } from "../../../shared/types.js";
+import { isLoopCard } from "../../../shared/running-group.js";
 import { run, sleep } from "../../adapters/exec.js";
 import {
   branchExists,
@@ -64,6 +66,12 @@ import { boardWorkspace } from "../domain/board-workspace.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { reviewBranch } from "../../../shared/pr-rows.js";
 import { groupLaunchArgs } from "../domain/group-launch.js";
+import {
+  setStreamLauncher,
+  startStream,
+  stopStream,
+  type StreamLaunch,
+} from "./stream-session.js";
 
 /** Linear identifier shape (defense-in-depth; the route also validates before we reach here). */
 const IDENTIFIER_RE = /^[A-Za-z0-9]+-\d+$/;
@@ -169,6 +177,7 @@ export interface SagaContext {
   /** A new-session request's merged start intent; the card's stored intent is not written for it. */
   launchIntent?: NonNullable<Card["startIntent"]>;
   reviewRepo?: string;
+  stream?: { sessionId: string; launch: StreamLaunch };
 }
 
 type StartVariant = NonNullable<StartError["variant"]>;
@@ -811,12 +820,161 @@ export function setLaunchAccountOf(
   launchAccountOf = resolver;
 }
 
+export const streamTools: {
+  start: typeof startStream;
+  stop: typeof stopStream;
+} = { start: startStream, stop: stopStream };
+
+const STREAM_ARGS = [
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--verbose",
+  "--include-partial-messages",
+  "--permission-prompt-tool",
+  "stdio",
+];
+
+const SERVER_ONLY_ENV =
+  /^(NODE_ENV|TMUX|TMUX_PANE|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CONFIG_DIR|DISPATCH_.*)$/;
+
 /**
- * Saga Step 3: resolve the launch account, then delegate to {@link launchClaude}.
+ * True when a start on this card runs the stream runtime: the board asks for it and hooks are on.
+ *
+ * @remarks Loop and group cards stay on tmux, because the loop supervisor drives them through the pane.
+ */
+function streamRuntimeWanted(card: Card): boolean {
+  const hooks = getHooksRuntime();
+  return (
+    !isLoopCard(store.getCard(card.id) ?? card) &&
+    store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY)?.policy
+      .sessionRuntime === "stream" &&
+    hooks?.capable === true &&
+    hooks.statusChannel !== "pane"
+  );
+}
+
+/** Seed trust and the loop settings into a Dispatch-owned account dir, as the tmux launch does. */
+async function prepareAccountDir(
+  account: LaunchAccount,
+  cwd: string,
+): Promise<void> {
+  if (account.external === true) return;
+  await preSeedTrust(cwd, account.configDir);
+  await writeLoopSettings(account.configDir);
+}
+
+/**
+ * Build the argv, env and cwd of a stream child, resuming `resumeId` when given.
+ *
+ * @remarks The env is the whole child env, not a layer: the server env minus `NODE_ENV` and the
+ * server's own tmux, Claude and Dispatch variables, plus the launch env with the hook variables and
+ * the account `CLAUDE_CONFIG_DIR`. `PATH` stays the server's, which the service install captured
+ * from the user's shell.
+ */
+async function buildStreamLaunch(
+  cardId: string,
+  account: LaunchAccount,
+  hooks: LaunchHooks,
+  cwd: string,
+  resumeId: string | undefined,
+  launchIntent?: NonNullable<Card["startIntent"]>,
+): Promise<StreamLaunch> {
+  const launch = await buildLaunch(
+    account,
+    resumeId === undefined ? [] : ["--resume", resumeId],
+    hooks,
+    store.getCard(cardId),
+    launchIntent,
+  );
+  const base = Object.fromEntries(
+    Object.entries(process.env).filter(
+      (entry): entry is [string, string] =>
+        entry[1] !== undefined && !SERVER_ONLY_ENV.test(entry[0]),
+    ),
+  );
+  return {
+    argv: [...launch.argv, ...STREAM_ARGS],
+    env: { ...base, ...launch.env },
+    cwd,
+  };
+}
+
+/**
+ * Build the launch of a stream session that restarts after its process ended.
+ *
+ * @remarks The account is read from the session record now, so a failover relaunch lands on the
+ * account the move wrote. A kept hook token is registered again because boot only re-registers
+ * tokens of live tmux sessions, and a token a revive cleared is minted anew.
+ */
+export async function relaunchStream(
+  cardId: string,
+  sessionId: string,
+  resumeId: string | undefined,
+): Promise<StreamLaunch> {
+  const card = store.getCard(cardId);
+  const session = card?.sessions?.find((s) => s.id === sessionId);
+  const cwd = session?.workspacePath ?? card?.workspacePath;
+  if (!card || !session || !cwd) {
+    throw new Error(`no stream session ${sessionId} on card ${cardId}`);
+  }
+  const account = await resolveLaunchAccount(
+    session.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT_ID,
+  );
+  await prepareAccountDir(account, cwd);
+  let hooks = existingHooks({ ...card, hookToken: session.hookToken });
+  if (hooks !== null) registerHookToken(hooks.token, cardId, sessionId);
+  else hooks = await mintHooks(cardId, sessionId);
+  return buildStreamLaunch(cardId, account, hooks, cwd, resumeId);
+}
+
+setStreamLauncher(relaunchStream);
+
+/**
+ * Mark the start's session as a stream session and record its launch for the kickoff step.
+ *
+ * @remarks The process starts in the kickoff step, because `startStream` takes the kickoff as its
+ * first message.
+ */
+async function prepareStreamStart(
+  ctx: SagaContext,
+  account: LaunchAccount,
+): Promise<void> {
+  await prepareAccountDir(account, ctx.workspacePath);
+  const hooks = await mintHooks(ctx.card.id, ctx.sessionId);
+  const sessionId =
+    ctx.sessionId ?? store.getCard(ctx.card.id)?.activeSessionId;
+  if (hooks === null || sessionId === undefined) {
+    throw new StartStepError(
+      "starting claude",
+      "the hook channel the stream runtime needs could not be opened",
+      "generic",
+    );
+  }
+  await store.setSessionRuntime(ctx.card.id, sessionId, "stream");
+  ctx.stream = {
+    sessionId,
+    launch: await buildStreamLaunch(
+      ctx.card.id,
+      account,
+      hooks,
+      ctx.workspacePath,
+      undefined,
+      ctx.launchIntent,
+    ),
+  };
+}
+
+/**
+ * Saga Step 3: resolve the launch account, then delegate to {@link launchClaude}, or prepare a
+ * stream session when the board runs the stream runtime.
  *
  * @remarks A limited launch account gives way to the account the chain picks with the most headroom.
  * `undo` kills with the session-level exact-match target (`=<name>`, no colon); the
- * pane-level targets inside `launchClaude` carry the trailing colon (`NEW-13`).
+ * pane-level targets inside `launchClaude` carry the trailing colon (`NEW-13`). A tmux start on a
+ * session that last ran the stream runtime clears its runtime mark, so its input goes to the pane.
  */
 const startClaude: SagaStep = {
   name: "starting claude",
@@ -826,6 +984,18 @@ const startClaude: SagaStep = {
       await launchAccountOf(ctx.requestedAccountId ?? getActiveAccountId()),
     );
     ctx.claudeAccountId = account.id;
+    if (streamRuntimeWanted(ctx.card)) {
+      await prepareStreamStart(ctx, account);
+      return;
+    }
+    const current = store.getCard(ctx.card.id);
+    const targetId = ctx.sessionId ?? current?.activeSessionId;
+    if (
+      targetId !== undefined &&
+      current?.sessions?.find((s) => s.id === targetId)?.runtime === "stream"
+    ) {
+      await store.setSessionRuntime(ctx.card.id, targetId, undefined);
+    }
     await launchClaude({
       cardId: ctx.card.id,
       sessionId: ctx.sessionId,
@@ -843,33 +1013,52 @@ const startClaude: SagaStep = {
     });
   },
   async undo(ctx) {
+    if (ctx.stream) {
+      const { sessionId } = ctx.stream;
+      await streamTools.stop(sessionId).catch(() => {});
+      await store
+        .setSessionRuntime(ctx.card.id, sessionId, undefined)
+        .catch(() => {});
+    }
     if (ctx.tmuxSessionCreated) {
       await killSession(`=dsp-${ctx.sessionName}`).catch(() => {});
     }
   },
 };
 
+/** The kickoff prompt of a start. */
+function kickoffText(ctx: SagaContext): string {
+  const repoNames = (ctx.card.workspace?.repos ?? []).map((r) =>
+    path.basename(r.path),
+  );
+  const members = (ctx.card.memberIds ?? [])
+    .map((id) => store.getCard(id))
+    .filter((c): c is Card => c != null);
+  return buildKickoff(ctx.card, ctx.extraDirection, repoNames, {
+    reviewRepoName:
+      ctx.reviewRepo === undefined ? undefined : path.basename(ctx.reviewRepo),
+    restarted: ctx.restarted,
+    playbookBody: ctx.playbookBody,
+    members,
+    builtFromBranch: ctx.inheritBaseRef,
+  });
+}
+
 const sendKickoff: SagaStep = {
   name: "sending kickoff",
   statusText: "Sending kickoff…",
   async run(ctx) {
+    const kickoff = kickoffText(ctx);
+    if (ctx.stream) {
+      await streamTools.start(
+        ctx.card.id,
+        ctx.stream.sessionId,
+        ctx.stream.launch,
+        kickoff,
+      );
+      return;
+    }
     const session = "dsp-" + ctx.sessionName;
-    const repoNames = (ctx.card.workspace?.repos ?? []).map((r) =>
-      path.basename(r.path),
-    );
-    const members = (ctx.card.memberIds ?? [])
-      .map((id) => store.getCard(id))
-      .filter((c): c is Card => c != null);
-    const kickoff = buildKickoff(ctx.card, ctx.extraDirection, repoNames, {
-      reviewRepoName:
-        ctx.reviewRepo === undefined
-          ? undefined
-          : path.basename(ctx.reviewRepo),
-      restarted: ctx.restarted,
-      playbookBody: ctx.playbookBody,
-      members,
-      builtFromBranch: ctx.inheritBaseRef,
-    });
     const tmpFile = path.join(
       os.tmpdir(),
       `dsp-kickoff-${ctx.sessionName}-${Date.now()}.txt`,

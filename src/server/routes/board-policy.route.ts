@@ -54,6 +54,9 @@ const policyBodySchema = z
         .optional(),
       memoryFloorMb: whole("memoryFloorMb", 0, 65536).optional(),
       swapCeilingMb: whole("swapCeilingMb", 256, 65536).optional(),
+      sessionRuntime: z
+        .enum(["tmux", "stream"], "invalid-sessionRuntime")
+        .optional(),
     },
     { error: unknownFieldError("invalid-policy") },
   )

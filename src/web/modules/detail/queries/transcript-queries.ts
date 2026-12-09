@@ -182,6 +182,11 @@ function documentVisible(): boolean {
   return document.visibilityState === "visible";
 }
 
+/** Whether the document is visible, re-rendering on each visibility change. */
+export function useDocumentVisible(): boolean {
+  return useSyncExternalStore(subscribeVisibility, documentVisible);
+}
+
 /**
  * Keep a card session's cached transcript current while the chat is on screen.
  *
@@ -199,7 +204,7 @@ export function useTranscriptStream(
   loaded: boolean,
 ): void {
   const queryClient = useQueryClient();
-  const visible = useSyncExternalStore(subscribeVisibility, documentVisible);
+  const visible = useDocumentVisible();
   const onScreen = shown && loaded && visible;
   const streaming = onScreen && live;
   const refreshing = onScreen && !live;

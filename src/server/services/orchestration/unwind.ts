@@ -3,7 +3,7 @@ import type {
   ArchivedGroup,
   UnwindDestination,
 } from "../../../shared/types.js";
-import { killSessionProcesses } from "./cleanup.js";
+import { killSessionProcesses, streamTools } from "./cleanup.js";
 
 export type UnwindOutcome =
   | { ok: true; row: ArchivedGroup }
@@ -53,6 +53,9 @@ export async function unwindGroup(
     const names = (group.sessions ?? []).map((s) => s.tmuxSession);
     if (names.length === 0) names.push(group.tmuxSession);
     for (const name of names) await killSessionProcesses(name);
+    for (const s of group.sessions ?? []) {
+      if (s.runtime === "stream") await streamTools.stop(s.id);
+    }
     const result = await store.unwindGroup(group.id, destination);
     return result.ok
       ? result

@@ -15,7 +15,7 @@ import { BOARD_NAME_MAX } from "../../../shared/orchestrator-limits.js";
 import { buildAttentionQueue } from "../../../shared/attention-queue.js";
 import { loopView } from "../../../shared/loop-view.js";
 import {
-  hasLiveSession,
+  hasRunningSession,
   hasLoopProgress,
   isActiveCard,
 } from "../../../shared/running-group.js";
@@ -147,7 +147,7 @@ export function mapBoardUnavailable(err: unknown): unknown {
     : new BoardNotFoundError("unknown-board");
 }
 
-export const isLiveSessionCard = hasLiveSession;
+export const isLiveSessionCard = hasRunningSession;
 
 /** True for a card that is not Done and has a live session, a provisioning step or a start in flight. */
 export function isRunningCard(card: Card): boolean {
@@ -389,8 +389,8 @@ export function getBoard(key: BoardKey): Board {
 /**
  * Store a board policy and answer the board as the API shows it, or the typed 404 `unknown-board`.
  *
- * @remarks An omitted `groupPlaybook`, `crossSessionInbound`, `memoryFloorMb`, `swapCeilingMb` or
- * `budgetWarnPercent` keeps the stored value, and an explicit null clears the
+ * @remarks An omitted `groupPlaybook`, `crossSessionInbound`, `memoryFloorMb`, `swapCeilingMb`,
+ * `budgetWarnPercent` or `sessionRuntime` keeps the stored value, and an explicit null clears the
  * playbook or the inbound value.
  */
 export async function setBoardPolicy(
@@ -402,12 +402,14 @@ export async function setBoardPolicy(
     | "memoryFloorMb"
     | "swapCeilingMb"
     | "budgetWarnPercent"
+    | "sessionRuntime"
   > & {
     groupPlaybook?: string | null | undefined;
     crossSessionInbound?: CrossSessionInbound | null | undefined;
     memoryFloorMb?: number | undefined;
     swapCeilingMb?: number | undefined;
     budgetWarnPercent?: number | undefined;
+    sessionRuntime?: BoardPolicy["sessionRuntime"] | undefined;
   },
 ): Promise<Board> {
   const stored = store.getBoard(key)?.policy;
@@ -428,6 +430,10 @@ export async function setBoardPolicy(
       policy.memoryFloorMb ?? stored?.memoryFloorMb ?? defaults.memoryFloorMb,
     swapCeilingMb:
       policy.swapCeilingMb ?? stored?.swapCeilingMb ?? defaults.swapCeilingMb,
+    sessionRuntime:
+      policy.sessionRuntime ??
+      stored?.sessionRuntime ??
+      defaults.sessionRuntime,
     budgetWarnPercent:
       policy.budgetWarnPercent ??
       stored?.budgetWarnPercent ??

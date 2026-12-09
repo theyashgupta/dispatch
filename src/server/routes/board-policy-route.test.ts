@@ -60,6 +60,7 @@ const VALID: BoardPolicy = {
   crossSessionInbound: null,
   memoryFloorMb: 1024,
   swapCeilingMb: 8192,
+  sessionRuntime: "stream",
 };
 
 function stored(): BoardPolicy | undefined {

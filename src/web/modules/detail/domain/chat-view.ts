@@ -2,6 +2,7 @@ import {
   SESSION_STATES,
   type SessionTone,
 } from "../../../../shared/session-states.js";
+import { hasLiveSession } from "../../../../shared/stream-session.js";
 import type { TranscriptFormat } from "../../../../shared/transcript-events.js";
 import type { Card } from "../../../../shared/types.js";
 
@@ -13,20 +14,25 @@ import type { Card } from "../../../../shared/types.js";
 export function showsSessionTabs(
   card: Pick<
     Card,
-    "reviewPr" | "activeSessionId" | "tmuxSession" | "sessionLost"
+    | "reviewPr"
+    | "activeSessionId"
+    | "tmuxSession"
+    | "sessionRuntime"
+    | "sessionLost"
   >,
 ): boolean {
   if (card.reviewPr) return false;
-  return (
-    card.activeSessionId != null || (!!card.tmuxSession && !card.sessionLost)
-  );
+  return card.activeSessionId != null || hasLiveSession(card);
 }
 
 /** The label and tone of the chat status line, or null before the supervisor names a state. */
 export function chatStatus(
-  card: Pick<Card, "state" | "paused" | "tmuxSession" | "sessionLost">,
+  card: Pick<
+    Card,
+    "state" | "paused" | "tmuxSession" | "sessionRuntime" | "sessionLost"
+  >,
 ): { label: string; tone: SessionTone } | null {
-  if (!card.tmuxSession || card.sessionLost) {
+  if (!hasLiveSession(card)) {
     return { label: "Session finished", tone: "muted" };
   }
   if (card.paused != null) return SESSION_STATES.paused;

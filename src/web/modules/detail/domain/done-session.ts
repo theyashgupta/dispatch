@@ -1,9 +1,14 @@
+import { hasLiveSession } from "../../../../shared/stream-session.js";
 import type { ActionRefusal } from "../../../../shared/memory-refusal.js";
 import type { Card } from "../../../../shared/types.js";
 
 type DoneSessionCard = Pick<
   Card,
-  "column" | "tmuxSession" | "sessionSummaries"
+  | "column"
+  | "tmuxSession"
+  | "sessionRuntime"
+  | "sessionLost"
+  | "sessionSummaries"
 >;
 
 const NETWORK_COPY = "Couldn't reach the server. Try again.";
@@ -18,7 +23,7 @@ export function doneSessionKind(
   card: DoneSessionCard,
 ): "running" | "stopped" | null {
   if (card.column !== "done") return null;
-  if (card.tmuxSession) return "running";
+  if (hasLiveSession(card)) return "running";
   const active = card.sessionSummaries?.find((s) => s.active);
   return active?.state === "stopped" ? "stopped" : null;
 }
