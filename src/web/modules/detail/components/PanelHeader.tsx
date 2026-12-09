@@ -34,7 +34,7 @@ import { ReviewPrBlock } from "./ReviewPrBlock";
 interface PanelHeaderProps {
   card: CardModel | null;
   editors?: { code: boolean; cursor: boolean };
-  hasLiveSession: boolean;
+  chatFocus: boolean;
   detailsExpanded: boolean;
   onToggleDetails: () => void;
   fullscreen: boolean;
@@ -61,7 +61,7 @@ interface PanelHeaderProps {
 export function PanelHeader({
   card,
   editors,
-  hasLiveSession,
+  chatFocus,
   detailsExpanded,
   onToggleDetails,
   fullscreen,
@@ -168,7 +168,7 @@ export function PanelHeader({
               <CursorMark />
             </Button>
           )}
-          {hasLiveSession && !docked && !takeover && (
+          {chatFocus && !docked && !takeover && (
             <SidePanelExpandToggle
               size="icon-md"
               expanded={fullscreen}
@@ -189,7 +189,7 @@ export function PanelHeader({
       </h1>
 
       <div className="flex flex-wrap items-center gap-(--space-sm)">
-        {hasLiveSession && (
+        {chatFocus && (
           <Button
             variant="secondary"
             size="md"

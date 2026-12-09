@@ -1,0 +1,207 @@
+import type {
+  ChatEvent,
+  ChatEventBody,
+  ToolDetail,
+} from "../../../../shared/transcript-events.js";
+
+type ToolChatEvent = Extract<ChatEvent, { type: "tool" }>;
+
+export type WorkChatEvent =
+  | ToolChatEvent
+  | Extract<ChatEvent, { type: "thinking" }>;
+
+export interface ChatWorkGroup {
+  kind: "group";
+  id: string;
+  ids: string[];
+  events: WorkChatEvent[];
+  summary: string;
+  runningIds: string[];
+  failedCount: number;
+}
+
+export type ChatItem =
+  | {
+      kind: "event";
+      id: string;
+      ids: string[];
+      event: ChatEvent;
+      running: boolean;
+    }
+  | ChatWorkGroup;
+
+type ToolAction = Exclude<ToolDetail["kind"], "todos" | "question" | "plan">;
+
+const STANDALONE_KINDS: ReadonlySet<ToolDetail["kind"]> = new Set([
+  "question",
+  "plan",
+  "todos",
+]);
+
+/** Whether an event joins a work group run. */
+function isWorkEvent(event: ChatEvent): event is WorkChatEvent {
+  if (event.type === "thinking") return true;
+  return event.type === "tool" && !STANDALONE_KINDS.has(event.detail.kind);
+}
+
+/** The count word and its plural, such as "1 file" or "3 files". */
+function counted(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** The sentence case label of one action with its count. */
+function actionLabel(action: ToolAction, count: number): string {
+  switch (action) {
+    case "bash":
+      return `Ran ${counted(count, "command", "commands")}`;
+    case "read":
+      return `Read ${counted(count, "file", "files")}`;
+    case "edit":
+      return `Edited ${counted(count, "file", "files")}`;
+    case "search":
+      return `Searched ${counted(count, "time", "times")}`;
+    case "fetch":
+      return `Fetched ${counted(count, "page", "pages")}`;
+    case "task":
+      return `Ran ${counted(count, "agent", "agents")}`;
+    case "other":
+      return `Used ${counted(count, "tool", "tools")}`;
+  }
+}
+
+/** The rank of an action for the summary, lower first: changes before lookups before other tools. */
+function actionPriority(action: ToolAction): number {
+  if (action === "bash" || action === "edit" || action === "task") return 0;
+  return action === "other" ? 2 : 1;
+}
+
+/**
+ * The count shown for an action: distinct paths for read and edit, else the number of calls.
+ */
+function actionCount(action: ToolAction, tools: ToolChatEvent[]): number {
+  if (action !== "read" && action !== "edit") return tools.length;
+  return new Set(
+    tools.map((tool) => ("path" in tool.detail ? tool.detail.path : tool.id)),
+  ).size;
+}
+
+/**
+ * The summary line of a work group, such as "Ran 3 commands, edited 2 files, 1 other action".
+ *
+ * @remarks
+ * Adapted from T3 Code `packages/client-runtime/src/work-log/presentation.ts` (summarizeToolGroup), MIT.
+ * The two top ranked actions show in the order they first ran, and the rest fold into an other count.
+ */
+export function summarizeWorkGroup(events: WorkChatEvent[]): string {
+  const tools = events.filter(
+    (event): event is ToolChatEvent => event.type === "tool",
+  );
+  if (tools.length === 0) {
+    return events.length === 1 ? "Thought" : `Thought ${events.length} times`;
+  }
+  const byAction = new Map<ToolAction, ToolChatEvent[]>();
+  for (const tool of tools) {
+    const action = tool.detail.kind as ToolAction;
+    const list = byAction.get(action);
+    if (list === undefined) byAction.set(action, [tool]);
+    else list.push(tool);
+  }
+  const ranked = [...byAction].map(([action, list], index) => ({
+    action,
+    list,
+    index,
+  }));
+  const selected = ranked
+    .sort(
+      (a, b) =>
+        actionPriority(a.action) - actionPriority(b.action) ||
+        a.index - b.index,
+    )
+    .slice(0, 2)
+    .sort((a, b) => a.index - b.index);
+  const labels = selected.map(({ action, list }) =>
+    actionLabel(action, actionCount(action, list)),
+  );
+  const rest =
+    tools.length - selected.reduce((sum, { list }) => sum + list.length, 0);
+  if (rest > 0) labels.push(counted(rest, "other action", "other actions"));
+  return labels
+    .map((label, i) =>
+      i === 0 ? label : label.charAt(0).toLowerCase() + label.slice(1),
+    )
+    .join(", ");
+}
+
+/**
+ * The label of one tool row: its summary, or its name when the summary is empty.
+ *
+ * @remarks An edit summary ends in its `+n -m` counts, which the row already shows as a colored stat, so the label drops that exact suffix.
+ */
+export function toolRowLabel(
+  event: Extract<ChatEventBody, { type: "tool" }>,
+): string {
+  const label = event.summary === "" ? event.name : event.summary;
+  if (event.detail.kind !== "edit") return label;
+  const stat = ` +${event.detail.added} -${event.detail.removed}`;
+  return label.endsWith(stat) ? label.slice(0, -stat.length) : label;
+}
+
+function awaitingResult(event: ChatEvent): boolean {
+  return event.type === "tool" && event.result === undefined;
+}
+
+/** A work group item from a run of two or more work events. */
+function workGroup(events: WorkChatEvent[], trailing: boolean): ChatWorkGroup {
+  const ids = events.map((event) => event.id);
+  return {
+    kind: "group",
+    id: ids[0] ?? "",
+    ids,
+    events,
+    summary: summarizeWorkGroup(events),
+    runningIds: trailing
+      ? events.filter(awaitingResult).map((event) => event.id)
+      : [],
+    failedCount: events.filter(
+      (event) => event.type === "tool" && event.result?.isError === true,
+    ).length,
+  };
+}
+
+/**
+ * The timeline items: each maximal run of tool and thinking events folds into one work group.
+ *
+ * @remarks
+ * Adapted from T3 Code `apps/web/src/components/chat/TimelineWorkGroupRows.tsx` (work group rows), MIT.
+ * Question, plan and todos tools break a run and show alone, and a run of one stays a plain row.
+ * A tool with no result counts as running only in the last run of a live session, because a later event or a finished session means its result never came.
+ */
+export function groupChatEvents(
+  events: ChatEvent[],
+  live: boolean,
+): ChatItem[] {
+  const items: ChatItem[] = [];
+  let run: WorkChatEvent[] = [];
+  const single = (event: ChatEvent, trailing: boolean): ChatItem => ({
+    kind: "event",
+    id: event.id,
+    ids: [event.id],
+    event,
+    running: live && trailing && awaitingResult(event),
+  });
+  const flush = (trailing: boolean) => {
+    if (run.length > 1) items.push(workGroup(run, live && trailing));
+    else for (const event of run) items.push(single(event, trailing));
+    run = [];
+  };
+  events.forEach((event, i) => {
+    if (isWorkEvent(event)) {
+      run.push(event);
+      return;
+    }
+    flush(false);
+    items.push(single(event, i === events.length - 1));
+  });
+  flush(true);
+  return items;
+}

@@ -9,6 +9,7 @@ const textareaVariants = cva(
       variant: {
         default: "",
         surface: "border-border bg-card dark:bg-card",
+        bare: "rounded-none border-0 bg-transparent focus-visible:outline-hidden dark:bg-transparent",
       },
     },
     defaultVariants: { variant: "default" },

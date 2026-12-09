@@ -107,7 +107,7 @@ test("durations, thinking labels, turn footers and compaction labels", () => {
   assert.equal(thinkingLabel(undefined), "Thought");
   assert.equal(thinkingLabel(5_000), "Thought for 5s");
   assert.equal(turnFooter(undefined, undefined), null);
-  assert.equal(turnFooter(65_000, 0.4231), "Turn took 1m 5s · $0.42");
+  assert.equal(turnFooter(65_000, 0.4231), "Worked for 1m 5s · $0.42");
   assert.equal(turnFooter(undefined, 1), "$1.00");
   assert.equal(compactionLabel(undefined, undefined), "Conversation compacted");
   assert.equal(

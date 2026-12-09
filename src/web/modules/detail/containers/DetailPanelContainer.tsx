@@ -54,6 +54,7 @@ import { useOrchestrationSummaryQuery } from "@/queries/orchestration-summary-qu
 import { useSessionAccountMove } from "@/queries/session-account-queries";
 import { SidePanel } from "@/components/ui/side-panel";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
+import { useLocalStorage } from "@/components/ui/hooks/use-local-storage";
 import { useItems } from "@/components/ui/hooks/use-items";
 import { stampLastOpened } from "@/components/ui/hooks/use-last-opened";
 import { CAROUSEL_QUERY } from "../../../../shared/media-queries.js";
@@ -112,6 +113,10 @@ import {
   terminalReady,
 } from "@/modules/detail/domain/session-flow";
 import { showsSessionTabs } from "@/modules/detail/domain/chat-view";
+import {
+  panelExpanded,
+  parseExpandedPreference,
+} from "@/modules/detail/domain/panel-layout";
 import { terminalTabDisabledReason } from "@/modules/detail/domain/stream-chat";
 import { useFocusReturn } from "@/modules/detail/hooks/use-focus-return";
 import { usePanelHistory } from "@/modules/detail/hooks/use-panel-history";
@@ -257,7 +262,10 @@ export function DetailPanelContainer() {
   }, [cardId, cardBoard, router]);
 
   const [detailsExpanded, setDetailsExpanded] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
+  const [expandPreference, setExpandPreference] = useLocalStorage(
+    "dsp.panel.expanded",
+    parseExpandedPreference,
+  );
   const [sessionTab, setSessionTab] = useState<SessionTab>("chat");
 
   const isCarousel = useMediaQuery(CAROUSEL_QUERY);
@@ -290,7 +298,6 @@ export function DetailPanelContainer() {
     setPrevCardId(card?.id ?? null);
     if (card) {
       setDetailsExpanded(false);
-      setFullscreen(false);
       setSessionTab("chat");
     }
   }
@@ -391,16 +398,18 @@ export function DetailPanelContainer() {
           ? buildResumeLine(resumeTarget.data, resumeTarget.dataUpdatedAt)
           : { text: RESUME_TARGET_LOADING };
 
-  if (!hasLiveSession && (fullscreen || detailsExpanded)) {
-    setFullscreen(false);
+  const showSessionTabs = c ? showsSessionTabs(c) : false;
+  const chatFocus = hasLiveSession || showSessionTabs;
+  const fullscreen = panelExpanded({
+    preference: expandPreference,
+    chatFocus,
+    docked,
+    takeover,
+  });
+
+  if (!chatFocus && detailsExpanded) {
     setDetailsExpanded(false);
   }
-
-  if (docked && fullscreen) {
-    setFullscreen(false);
-  }
-
-  const showSessionTabs = c ? showsSessionTabs(c) : false;
   const forkOpen = terminalOpen && c != null && isStreamCard(c);
   const [prevForkOpen, setPrevForkOpen] = useState(forkOpen);
   if (forkOpen !== prevForkOpen) {
@@ -579,11 +588,11 @@ export function DetailPanelContainer() {
               <PanelHeader
                 card={c}
                 editors={editors}
-                hasLiveSession={hasLiveSession}
+                chatFocus={chatFocus}
                 detailsExpanded={detailsExpanded}
                 onToggleDetails={() => setDetailsExpanded((v) => !v)}
                 fullscreen={fullscreen}
-                onToggleFullscreen={() => setFullscreen((v) => !v)}
+                onToggleFullscreen={() => setExpandPreference(!fullscreen)}
                 onClose={requestClose}
                 docked={docked}
                 takeover={takeover}
@@ -654,17 +663,14 @@ export function DetailPanelContainer() {
                       />
                     )}
 
-                    {hasLiveSession ? (
+                    {chatFocus ? (
                       detailsExpanded && (
                         <PanelReference capped grow={false}>
                           {referenceColumn}
                         </PanelReference>
                       )
                     ) : (
-                      <PanelReference
-                        capped={showSessionTabs}
-                        grow={!showSessionTabs && !c?.tmuxSession}
-                      >
+                      <PanelReference capped={false} grow={!c?.tmuxSession}>
                         {referenceColumn}
                       </PanelReference>
                     )}
