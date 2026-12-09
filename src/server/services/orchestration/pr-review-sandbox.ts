@@ -82,20 +82,28 @@ async function makeRemovable(dir: string): Promise<void> {
  *
  * @remarks The session can write this dir, and the writes here follow links, so each launch
  * removes the whole dir first: a planted link at `.claude.json` or at a temp name of
- * `write-file-atomic` would aim the write at a home file. The `~/.claude` entries are readable too
- * because user settings name them, such as the status line.
+ * `write-file-atomic` would aim the write at a home file. A real `projects` folder is kept, since
+ * `--resume` reads the transcript there and Dispatch never writes in it. The `~/.claude` entries
+ * are readable too because user settings name them, such as the status line.
  */
 export async function prepareReviewConfig(input: {
   dir: string;
   sourceDir: string;
   worktree: string;
 }): Promise<string[]> {
+  const projects = path.join(input.dir, "projects");
+  const kept = `${input.dir}.projects`;
+  const keep = (await fsp.lstat(projects).catch(() => null))?.isDirectory();
+  await makeRemovable(kept);
+  await fsp.rm(kept, { recursive: true, force: true });
+  if (keep === true) await fsp.rename(projects, kept);
   await makeRemovable(input.dir);
   await fsp.rm(input.dir, { recursive: true, force: true });
   await fsp.mkdir(path.join(input.dir, "tmp"), {
     recursive: true,
     mode: 0o700,
   });
+  if (keep === true) await fsp.rename(kept, projects);
   const reads = new Set<string>();
   for (const name of CONFIG_ENTRIES) {
     for (const base of [input.sourceDir, CLAUDE_HOME_DIR]) {
