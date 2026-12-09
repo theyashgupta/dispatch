@@ -3,9 +3,11 @@ import { isPrReviewTmuxName } from "../../../shared/pr-review.js";
 import { isLoopCard } from "../../../shared/running-group.js";
 import type { BoardKey, Card, Session } from "../../../shared/types.js";
 import { capturePane, paneAtPrompt } from "../../adapters/tmux.js";
+import { readTranscriptLines } from "../../adapters/transcript.js";
 import { getHooksRuntime } from "../infra/config-holder.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { ConflictError } from "../domain/errors.js";
+import { transcriptTurnEnded } from "../domain/transcript-turn.js";
 import { resolveBoard } from "./boards.js";
 import { actionableCard } from "./card-target.js";
 import { withCardLock } from "./card-lock.js";
@@ -24,6 +26,8 @@ export type MoveRefusal =
   | "move-review-session"
   | "move-not-terminal"
   | "move-card-busy";
+
+const TRANSCRIPT_QUIET_MS = 15_000;
 
 const queued = new Map<string, { cardId: string; sessionId: string }>();
 
@@ -52,13 +56,28 @@ export function staticRefusal(card: Card): MoveRefusal | null {
   return null;
 }
 
+/** True when the session's transcript shows an ended turn and has been quiet long enough. */
+async function transcriptConfirmsIdle(
+  cardId: string,
+  sessionId: string,
+): Promise<boolean> {
+  const file = store
+    .getCard(cardId)
+    ?.sessions?.find((s) => s.id === sessionId)?.transcriptPath;
+  if (!file) return false;
+  const tail = await readTranscriptLines(file);
+  if (tail === null || Date.now() - tail.mtimeMs < TRANSCRIPT_QUIET_MS) {
+    return false;
+  }
+  return transcriptTurnEnded(tail.lines);
+}
+
 /**
  * Read whether the pane's Claude has ended its turn, with its input footer showing.
  *
- * @remarks A dialog or permission prompt can read idle by the turn state alone, and killing it would
- * leave an open tool call for `--resume`. When no hook has reported a turn yet, an idle-looking pane
- * is not trusted: the supervisor must have confirmed the session quiet. A pane back at the shell
- * has no Claude to stop.
+ * @remarks A pane is evidence of a running turn or a dialog, never of idle. When no hook has
+ * reported a turn since boot, the transcript must show an ended turn and stay unwritten for
+ * {@link TRANSCRIPT_QUIET_MS}. A pane back at the shell has no Claude to stop.
  */
 async function paneTurn(
   cardId: string,
@@ -72,10 +91,9 @@ async function paneTurn(
     if (turn === "busy") return "running";
     if (turn !== "idle" || !READY.test(footer(pane))) return "unknown";
     if (recordedTurnState(cardId, session.id) !== "unknown") return "idle";
-    const state = store
-      .getCard(cardId)
-      ?.sessions?.find((s) => s.id === session.id)?.state;
-    return state === "idle" || state === "needs_input" ? "idle" : "unconfirmed";
+    return (await transcriptConfirmsIdle(cardId, session.id))
+      ? "idle"
+      : "unconfirmed";
   } catch {
     return "unknown";
   }

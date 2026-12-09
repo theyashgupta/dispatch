@@ -253,16 +253,85 @@ void test("a failed pane kill leaves the terminal session as it was", async () =
   assert.equal(c.card().tmuxSession, "dsp-killfail");
 });
 
-void test("with no hook report yet, an idle-looking pane moves only once the supervisor confirmed it quiet", async () => {
-  const c = await terminalCard("silent");
-  forgetTurnState(c.id, c.sessionId);
-  await store.setSessionStateIfSession(c.id, c.sessionId, "working");
-  await assert.rejects(moveToChat(c.id), { message: "move-turn-unconfirmed" });
-  assert.equal(c.session().tmuxSession, "dsp-silent");
-  assert.equal(await moveToChat(c.id, { whenIdle: true }), "queued");
+/** Write a transcript for a session and age it by `ageMs`. */
+async function transcript(
+  c: { id: string; sessionId: string },
+  lines: unknown[],
+  ageMs = 60_000,
+) {
+  const dir = path.join(env.root, "projects", "move");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${c.sessionId}.jsonl`);
+  fs.writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const at = new Date(Date.now() - ageMs);
+  fs.utimesSync(file, at, at);
+  await store.setTranscriptPath(c.id, c.sessionId, file);
+}
 
-  await store.setSessionStateIfSession(c.id, c.sessionId, "idle");
+const ENDED = [
+  { type: "user", message: { role: "user", content: "go" } },
+  {
+    type: "assistant",
+    message: {
+      role: "assistant",
+      stop_reason: "end_turn",
+      content: [{ type: "text", text: "done" }],
+    },
+  },
+];
+
+void test("with no hook report since boot, an ended and quiet transcript lets the move through", async () => {
+  const c = await terminalCard("txended");
+  forgetTurnState(c.id, c.sessionId);
+  await transcript(c, ENDED);
   assert.equal(await moveToChat(c.id), "moved");
+});
+
+void test("with no hook report since boot, a tool_use without its result is refused", async () => {
+  const c = await terminalCard("txtool");
+  forgetTurnState(c.id, c.sessionId);
+  await transcript(c, [
+    ...ENDED,
+    {
+      type: "assistant",
+      message: {
+        role: "assistant",
+        stop_reason: "tool_use",
+        content: [{ type: "tool_use", id: "t1", name: "Bash" }],
+      },
+    },
+  ]);
+  await assert.rejects(moveToChat(c.id), { message: "move-turn-unconfirmed" });
+  assert.equal(await moveToChat(c.id, { whenIdle: true }), "queued");
+  assert.equal(c.session().tmuxSession, "dsp-txtool");
+});
+
+void test("with no hook report since boot, a transcript written inside the quiet period is refused", async () => {
+  const c = await terminalCard("txfresh");
+  forgetTurnState(c.id, c.sessionId);
+  await transcript(c, ENDED, 2_000);
+  await assert.rejects(moveToChat(c.id), { message: "move-turn-unconfirmed" });
+});
+
+void test("with no hook report since boot, a missing or unreadable transcript is refused", async () => {
+  const c = await terminalCard("txmissing");
+  forgetTurnState(c.id, c.sessionId);
+  await assert.rejects(moveToChat(c.id), { message: "move-turn-unconfirmed" });
+  await store.setTranscriptPath(
+    c.id,
+    c.sessionId,
+    path.join(env.root, "projects", "move", "gone.jsonl"),
+  );
+  await assert.rejects(moveToChat(c.id), { message: "move-turn-unconfirmed" });
+  assert.equal(c.session().tmuxSession, "dsp-txmissing");
+});
+
+void test("a hook report of a running turn wins over a transcript that says ended", async () => {
+  const c = await terminalCard("txhookbusy");
+  recordTurnEvent(c.id, c.sessionId, "UserPromptSubmit", undefined);
+  await transcript(c, ENDED);
+  await assert.rejects(moveToChat(c.id), { message: "move-turn-running" });
+  assert.equal(c.session().tmuxSession, "dsp-txhookbusy");
 });
 
 void test("a Stop hook lets the move through while the supervisor still guesses working", async () => {

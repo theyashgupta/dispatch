@@ -155,7 +155,7 @@ function parseEntry(line: string): ParsedEntry | null {
  */
 async function readTailLines(
   file: string,
-): Promise<{ size: number; lines: string[] } | null> {
+): Promise<{ size: number; mtimeMs: number; lines: string[] } | null> {
   let handle: fsp.FileHandle;
   try {
     handle = await fsp.open(file, "r");
@@ -163,18 +163,26 @@ async function readTailLines(
     return null;
   }
   try {
-    const { size } = await handle.stat();
+    const { size, mtimeMs } = await handle.stat();
     const from = Math.max(0, size - TAIL_BYTES);
     const buffer = Buffer.alloc(size - from);
     await handle.read(buffer, 0, buffer.length, from);
     const skip = from > 0 ? buffer.indexOf(10) + 1 : 0;
     const lines = buffer.subarray(skip).toString("utf8").split("\n");
-    return { size, lines };
+    return { size, mtimeMs, lines };
   } catch {
     return null;
   } finally {
     await handle.close();
   }
+}
+
+/** Read the last lines of a transcript and when it was last written, or null when unreadable. */
+export async function readTranscriptLines(
+  file: string,
+): Promise<{ mtimeMs: number; lines: string[] } | null> {
+  const tail = await readTailLines(file);
+  return tail === null ? null : { mtimeMs: tail.mtimeMs, lines: tail.lines };
 }
 
 /**

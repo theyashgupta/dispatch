@@ -33,7 +33,8 @@ function streamSession(card: Card): Session {
  * @remarks The terminal resumes the same conversation id, because the hooks write the terminal's id
  * onto the session and a fork id with no turns has no transcript to resume back in the chat. The
  * stream process is stopped before the launch and again once the terminal is attached, since a
- * message sent during the launch could start it again. A failed launch kills the partial session.
+ * message sent during the launch could start it again. A failed launch kills the partial session,
+ * and a clean one sets `idle` so a chat turn's error lamp does not stay on the terminal.
  */
 export async function continueInTerminal(cardId: string): Promise<void> {
   const card = actionableCard(cardId);
@@ -72,6 +73,7 @@ export async function continueInTerminal(cardId: string): Promise<void> {
     await store.resumeSession(cardId, { session: name }, session.id);
     await streamTools.stop(session.id);
     await store.setStatusReason(cardId, null);
+    await store.setSessionStateIfSession(cardId, session.id, "idle");
     await streamTerminalTools.ensure(cardId, session.id, name);
   } catch (err) {
     if (created) await streamTerminalTools.kill(name);
