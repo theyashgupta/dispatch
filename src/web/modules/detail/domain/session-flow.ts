@@ -1,5 +1,13 @@
-import { hasLiveSession } from "../../../../shared/stream-session.js";
+import {
+  SESSION_STATES,
+  type SessionTone,
+} from "../../../../shared/session-states.js";
+import {
+  hasLiveSession,
+  isStreamCard,
+} from "../../../../shared/stream-session.js";
 import type { Card } from "../../../../shared/types.js";
+import { chatStatus } from "./chat-view.js";
 import { doneSessionKind } from "./done-session.js";
 
 export type SessionFlowStageId = "item" | "agent" | "terminal" | "result";
@@ -66,6 +74,43 @@ export function sessionFlowStage(card: SessionFlowCard): {
     default:
       return { stage: "item", state: "idle" };
   }
+}
+
+const STAGE_TONE: Record<SessionFlowState, SessionTone> = {
+  idle: "muted",
+  working: "neutral",
+  waiting: "attention",
+  done: "success",
+  lost: "error",
+  stopped: "muted",
+  failed: "error",
+};
+
+/**
+ * The lamp of the session row: the flow stage and state, or for a chat card the chat status.
+ *
+ * @remarks A chat card reads its lamp from the same source as the chat footer, because the column
+ * lags the stream state, so a stopped turn would still read working.
+ */
+export function sessionFlowLamp(
+  card: SessionFlowCard &
+    Pick<Card, "state" | "paused" | "sessionRuntime" | "sessions">,
+): { prefix: string; label: string; tone: SessionTone; pulse: boolean } {
+  if (isStreamCard(card) && !card.startError && !card.provisioningStep) {
+    const status = chatStatus(card) ?? SESSION_STATES.idle;
+    return {
+      prefix: card.tmuxSession == null ? "chat" : "terminal",
+      ...status,
+      pulse: hasLiveSession(card) && card.state === "working",
+    };
+  }
+  const { stage, state } = sessionFlowStage(card);
+  return {
+    prefix: stage,
+    label: state,
+    tone: STAGE_TONE[state],
+    pulse: state === "working",
+  };
 }
 
 /** Whether the panel shows the session row: the card has a session or a start attempt. */
