@@ -53,6 +53,7 @@ interface LiveStream {
   limited: boolean;
   stopping: boolean;
   lastTotalCost: number;
+  current: string | null;
 }
 
 const STOP_DENY = "Dispatch stopped this session.";
@@ -137,7 +138,15 @@ function endTurn(
       entry.interrupted ? "the turn was stopped" : "the turn failed",
     );
   }
+  if (frame.isError && !entry.interrupted && !entry.limited) {
+    const earlier = notices.get(entry.sessionId);
+    notices.set(
+      entry.sessionId,
+      `Claude could not answer: ${frame.text || frame.subtype}.${earlier ? ` ${earlier}` : ""}`,
+    );
+  }
   entry.turn = "idle";
+  entry.current = null;
   entry.interrupted = false;
   entry.limited = false;
   if (next === undefined) setState(entry, state);
@@ -192,6 +201,12 @@ function onLine(entry: LiveStream, line: string): void {
   }
 }
 
+/** The start of a message for a notice, on one line. */
+function preview(text: string): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > 200 ? `${line.slice(0, 200)}...` : line;
+}
+
 /**
  * Drop a child that exited; an exit nobody asked for sets `idle` and a notice.
  *
@@ -211,9 +226,13 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
       ? ` ${String(entry.held.length)} queued message(s) were not sent.`
       : "";
   entry.held = [];
+  const unsent =
+    entry.current === null
+      ? ""
+      : ` Your last message got no answer: "${preview(entry.current)}".`;
   notices.set(
     entry.sessionId,
-    `Claude ${how}.${lost} Send a message to start it again.`,
+    `Claude ${how}.${unsent}${lost} Send a message to start it again.`,
   );
   setState(entry, "idle");
 }
@@ -246,6 +265,7 @@ function spawnLive(
     limited: false,
     stopping: false,
     lastTotalCost: resumed ? (findSession(cardId, sessionId)?.cost ?? 0) : 0,
+    current: null,
   };
   void entry.proc.exited.then((exit) => onExit(entry, exit));
   streams.set(sessionId, entry);
@@ -268,6 +288,7 @@ function writeMessage(entry: LiveStream, text: string): "sent" | "queued" {
     return "queued";
   }
   entry.turn = "running";
+  entry.current = text;
   notices.delete(entry.sessionId);
   setState(entry, "working");
   entry.proc.write(userMessageLine(text));

@@ -137,6 +137,8 @@ export function moveToChatAvailable(
 
 const MOVE_REFUSALS: Record<string, string> = {
   "move-turn-running": "Claude is working. Move when this turn ends.",
+  "move-turn-unconfirmed":
+    "Dispatch has not seen Claude finish a turn since it started, so it cannot tell that Claude is idle. Choose Move when this turn ends, then give Claude a message in the terminal.",
   "move-turn-unknown":
     "Dispatch couldn't read the terminal, or it shows a dialog or usage limit. Check the terminal and try again.",
   "move-no-conversation":

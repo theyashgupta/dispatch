@@ -49,7 +49,7 @@ async function runTurn(steps) {
       process.exit(step.code ?? 1);
     } else if (step.type === "result") {
       total += step.cost ?? 0;
-      emit({ type: "result", subtype: step.subtype ?? "success", is_error: step.subtype !== undefined && step.subtype !== "success", total_cost_usd: total, session_id: sessionId });
+      emit({ type: "result", subtype: step.subtype ?? "success", is_error: step.error === true || (step.subtype !== undefined && step.subtype !== "success"), ...(step.text ? { result: step.text } : {}), total_cost_usd: total, session_id: sessionId });
       ended = true;
       break;
     } else {
@@ -97,7 +97,8 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
  *
  * @remarks `FAKE_CLAUDE_STREAM_SCENARIO` names `{ sessionId?, startCost?, turns: Step[][] }`, where turn n
  * runs on the n-th user message written while no turn runs and a mid-turn message is dropped. Steps are
- * `text`, `ask`, `wait` (until interrupt), `rate_limit`, `result` (`cost` adds to the total) and `crash`.
+ * `text`, `ask`, `wait` (until interrupt), `rate_limit`, `result` (`cost` adds to the total, `error` and
+ * `text` set `is_error` and the result text) and `crash`.
  * `FAKE_CLAUDE_STREAM_LOG` gets the argv and every stdin line.
  */
 export function writeFakeClaudeStream(binDir: string): string {

@@ -132,7 +132,13 @@ void test("parseStreamLine maps the probed frame types", () => {
         total_cost_usd: 0.25,
       }),
     ),
-    { kind: "result", subtype: "success", isError: false, totalCostUsd: 0.25 },
+    {
+      kind: "result",
+      subtype: "success",
+      isError: false,
+      totalCostUsd: 0.25,
+      text: "",
+    },
   );
   assert.deepEqual(
     parseStreamLine(
@@ -143,7 +149,21 @@ void test("parseStreamLine maps the probed frame types", () => {
       subtype: "error_during_execution",
       isError: true,
       totalCostUsd: null,
+      text: "",
     },
+  );
+  assert.equal(
+    (
+      parseStreamLine(
+        JSON.stringify({
+          type: "result",
+          subtype: "success",
+          is_error: true,
+          result: "Not logged in · Please run /login",
+        }),
+      ) as { text?: string }
+    ).text,
+    "Not logged in · Please run /login",
   );
 });
 
@@ -320,12 +340,14 @@ void test("resultState maps success, interrupt, error and limit", () => {
     subtype: "success",
     isError: false,
     totalCostUsd: 1,
+    text: "",
   };
   const failed = {
     kind: "result" as const,
     subtype: "error_during_execution",
     isError: true,
     totalCostUsd: 1,
+    text: "",
   };
   const plain = { interrupted: false, limited: false };
   assert.equal(resultState(ok, plain), "idle");

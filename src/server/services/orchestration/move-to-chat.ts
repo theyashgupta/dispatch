@@ -10,12 +10,13 @@ import { resolveBoard } from "./boards.js";
 import { actionableCard } from "./card-target.js";
 import { withCardLock } from "./card-lock.js";
 import { footer } from "./session-account-move.js";
-import { turnStateOf } from "./session-turn.js";
+import { recordedTurnState, turnStateOf } from "./session-turn.js";
 import { READY } from "./steps.js";
 import { streamTerminalTools } from "./stream-terminal.js";
 
 export type MoveRefusal =
   | "move-turn-running"
+  | "move-turn-unconfirmed"
   | "move-turn-unknown"
   | "move-no-conversation"
   | "move-hooks-off"
@@ -54,21 +55,27 @@ export function staticRefusal(card: Card): MoveRefusal | null {
 /**
  * Read whether the pane's Claude has ended its turn, with its input footer showing.
  *
- * @remarks Same test as the account move: a dialog or permission prompt can read idle by the turn
- * state alone, and killing it would leave an open tool call for `--resume`. A pane back at the
- * shell has no Claude to stop.
+ * @remarks A dialog or permission prompt can read idle by the turn state alone, and killing it would
+ * leave an open tool call for `--resume`. When no hook has reported a turn yet, an idle-looking pane
+ * is not trusted: the supervisor must have confirmed the session quiet. A pane back at the shell
+ * has no Claude to stop.
  */
 async function paneTurn(
   cardId: string,
   session: Session,
-): Promise<"idle" | "running" | "unknown"> {
+): Promise<"idle" | "running" | "unconfirmed" | "unknown"> {
   const target = `=${session.tmuxSession ?? ""}:`;
   try {
     if (await paneAtPrompt(target)) return "idle";
     const pane = await capturePane(target);
     const turn = turnStateOf(cardId, session.id, pane);
     if (turn === "busy") return "running";
-    return turn === "idle" && READY.test(footer(pane)) ? "idle" : "unknown";
+    if (turn !== "idle" || !READY.test(footer(pane))) return "unknown";
+    if (recordedTurnState(cardId, session.id) !== "unknown") return "idle";
+    const state = store
+      .getCard(cardId)
+      ?.sessions?.find((s) => s.id === session.id)?.state;
+    return state === "idle" || state === "needs_input" ? "idle" : "unconfirmed";
   } catch {
     return "unknown";
   }
@@ -96,6 +103,7 @@ export async function moveToChat(
   const outcome = await withCardLock(cardId, async () => {
     const turn = await paneTurn(cardId, session);
     if (turn === "running") return "move-turn-running" as const;
+    if (turn === "unconfirmed") return "move-turn-unconfirmed" as const;
     if (turn === "unknown") return "move-turn-unknown" as const;
     await store.setSessionRuntime(cardId, session.id, "stream");
     try {
@@ -110,7 +118,10 @@ export async function moveToChat(
     return "moved" as const;
   });
   if (outcome === "moved") return outcome;
-  if (outcome === "move-turn-running" && opts.whenIdle === true) {
+  if (
+    (outcome === "move-turn-running" || outcome === "move-turn-unconfirmed") &&
+    opts.whenIdle === true
+  ) {
     queued.set(keyOf(cardId, session.id), { cardId, sessionId: session.id });
     return "queued";
   }
@@ -138,7 +149,11 @@ export async function runQueuedChatMove(
     await moveToChat(cardId);
   } catch (err) {
     const code = err instanceof ConflictError ? err.code : null;
-    if (code !== "move-turn-running" && code !== "move-card-busy") {
+    if (
+      code !== "move-turn-running" &&
+      code !== "move-turn-unconfirmed" &&
+      code !== "move-card-busy"
+    ) {
       queued.delete(key);
     }
   }

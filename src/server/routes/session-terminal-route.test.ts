@@ -15,6 +15,8 @@ const { streamTools } = await import("../services/orchestration/cleanup.js");
 const { streamTerminalTools } =
   await import("../services/orchestration/stream-terminal.js");
 const { setHooksRuntime } = await import("../services/infra/config-holder.js");
+const { recordTurnEvent } =
+  await import("../services/orchestration/session-turn.js");
 await store.load();
 setHooksRuntime({ capable: true, port: 1, statusChannel: "hooks" });
 
@@ -100,6 +102,7 @@ async function terminalCard(title: string) {
     branch: title,
   });
   const sessionId = store.getCard(created.id)!.activeSessionId!;
+  recordTurnEvent(created.id, sessionId, "Stop", undefined);
   await store.setClaudeSessionId(created.id, sessionId, `conv-${title}`);
   return created.id;
 }

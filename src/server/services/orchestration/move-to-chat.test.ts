@@ -26,6 +26,7 @@ const {
   runQueuedChatMove,
   staticRefusal,
 } = await import("./move-to-chat.js");
+const { forgetTurnState, recordTurnEvent } = await import("./session-turn.js");
 await store.load();
 const script = writeFakeClaudeStream(env.binDir);
 after(async () => {
@@ -52,6 +53,7 @@ async function terminalCard(title: string, claudeId: string | null = "conv") {
     branch: title,
   });
   const sessionId = store.getCard(created.id)!.activeSessionId!;
+  recordTurnEvent(created.id, sessionId, "Stop", undefined);
   if (claudeId !== null) {
     await store.setClaudeSessionId(
       created.id,
@@ -249,4 +251,22 @@ void test("a failed pane kill leaves the terminal session as it was", async () =
   assert.equal(c.session().runtime, undefined);
   assert.equal(c.session().tmuxSession, "dsp-killfail");
   assert.equal(c.card().tmuxSession, "dsp-killfail");
+});
+
+void test("with no hook report yet, an idle-looking pane moves only once the supervisor confirmed it quiet", async () => {
+  const c = await terminalCard("silent");
+  forgetTurnState(c.id, c.sessionId);
+  await store.setSessionStateIfSession(c.id, c.sessionId, "working");
+  await assert.rejects(moveToChat(c.id), { message: "move-turn-unconfirmed" });
+  assert.equal(c.session().tmuxSession, "dsp-silent");
+  assert.equal(await moveToChat(c.id, { whenIdle: true }), "queued");
+
+  await store.setSessionStateIfSession(c.id, c.sessionId, "idle");
+  assert.equal(await moveToChat(c.id), "moved");
+});
+
+void test("a Stop hook lets the move through while the supervisor still guesses working", async () => {
+  const c = await terminalCard("stopped");
+  await store.setSessionStateIfSession(c.id, c.sessionId, "working");
+  assert.equal(await moveToChat(c.id), "moved");
 });

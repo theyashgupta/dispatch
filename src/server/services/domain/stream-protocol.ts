@@ -14,6 +14,7 @@ const INPUT_MAX = 8 * 1024;
 const FIELD_MAX = 8 * 1024;
 const PLAN_MAX = 64 * 1024;
 const SUMMARY_MAX = 80;
+const NOTICE_TEXT_MAX = 500;
 const TRUNCATED = "\n[truncated]";
 const DEFAULT_DENY = "The user denied this request.";
 const SUMMARY_KEYS = [
@@ -44,6 +45,7 @@ export type StreamFrame =
       subtype: string;
       isError: boolean;
       totalCostUsd: number | null;
+      text: string;
     }
   | { kind: "other" };
 
@@ -132,6 +134,7 @@ export function parseStreamLine(line: string): StreamFrame | null {
           Number.isFinite(raw.total_cost_usd)
             ? raw.total_cost_usd
             : null,
+        text: str(raw.result).slice(0, NOTICE_TEXT_MAX),
       };
     default:
       return { kind: "other" };

@@ -96,7 +96,10 @@ export function SessionChatContainer({
                 setMoveQueued(result.queued);
                 return;
               }
-              setOfferWhenIdle(result.error === "move-turn-running");
+              setOfferWhenIdle(
+                result.error === "move-turn-running" ||
+                  result.error === "move-turn-unconfirmed",
+              );
               setMoveError(moveRefusalCopy(result));
             });
         },

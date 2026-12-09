@@ -195,6 +195,10 @@ test("a move refusal maps each code to its own sentence", () => {
     moveRefusalCopy({ status: 409, error: "move-turn-running" }),
     "Claude is working. Move when this turn ends.",
   );
+  assert.match(
+    moveRefusalCopy({ status: 409, error: "move-turn-unconfirmed" }),
+    /cannot tell that Claude is idle/,
+  );
   assert.equal(
     moveRefusalCopy({ status: 409, error: "move-hooks-off" }),
     "Chat needs hooks. Turn them on in Settings.",
