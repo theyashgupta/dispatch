@@ -30,7 +30,8 @@
     "node": ">=22.22"
   },
   "files": [
-    "dist"
+    "dist",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "type": "module",
   "bin": {
