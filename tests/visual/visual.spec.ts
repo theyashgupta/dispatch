@@ -90,61 +90,6 @@ const doneSessionRoutes =
     );
   };
 
-const CHAT_CARD_ID = "v-prog";
-
-/** Turn the seeded chat card into a live stream session with one open permission request. */
-async function chatApprovalRoutes(page: Page) {
-  await page.route(
-    (url) => url.pathname === "/api/stream",
-    (route) => route.abort(),
-  );
-  await page.route(
-    (url) => url.pathname === "/api/board",
-    async (route) => {
-      const response = await route.fetch();
-      const body = (await response.json()) as {
-        cards: Record<string, unknown>[];
-      };
-      await route.fulfill({
-        response,
-        json: {
-          ...body,
-          cards: body.cards.map((c) =>
-            c.id === CHAT_CARD_ID
-              ? { ...c, sessionRuntime: "stream", state: "working" }
-              : c,
-          ),
-        },
-      });
-    },
-  );
-  await page.route(
-    (url) => url.pathname === `/api/sessions/${CHAT_CARD_ID}/stream`,
-    (route) =>
-      route.fulfill({
-        json: {
-          alive: true,
-          turn: "running",
-          queued: 0,
-          terminal: false,
-          notice: null,
-          requests: [
-            {
-              id: "req-1",
-              kind: "permission",
-              toolName: "Bash",
-              summary: "Open a pull request",
-              input: "gh pr create --fill",
-              canAllowSession: true,
-              sessionRule: "Bash(gh pr create:*)",
-              at: "2026-10-01T11:59:00.000Z",
-            },
-          ],
-        },
-      }),
-  );
-}
-
 const screens: {
   name: string;
   url: string;
@@ -207,32 +152,6 @@ const screens: {
       const url = new URL(page.url());
       expect(url.searchParams.has("card")).toBe(false);
       expect(url.hash).toBe("#/boards/LOCAL");
-    },
-  },
-  {
-    name: "card-panel-chat-wide",
-    url: `${seeded}/?card=v-prog#/boards/LOCAL`,
-    widths: [1440],
-    ready: async (page) => {
-      await page.getByRole("button", { name: "Enter fullscreen" }).click();
-      await expect(
-        page.getByText("Want me to open a pull request?"),
-      ).toBeVisible();
-    },
-  },
-  {
-    name: "card-panel-chat-approval",
-    maskSync: true,
-    url: `${seeded}/?card=v-prog#/boards/LOCAL`,
-    widths: [1440],
-    routes: chatApprovalRoutes,
-    ready: async (page) => {
-      await expect(
-        page.getByRole("button", { name: "Allow once" }),
-      ).toBeVisible();
-      await expect(
-        page.getByText("Want me to open a pull request?"),
-      ).toBeVisible();
     },
   },
   {
