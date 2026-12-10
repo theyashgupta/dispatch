@@ -10,8 +10,12 @@ process.env.GH_TOKEN = "ghp_FAKE_SERVER_ENV";
 const tmux = await import("../../adapters/tmux.js");
 const { run } = await import("../../adapters/exec.js");
 const { reviewLaunch } = await import("./pr-review-session.js");
-const { prepareReviewConfig, reviewLoginToken, sandboxReviewLaunch } =
-  await import("./pr-review-sandbox.js");
+const {
+  prepareReviewConfig,
+  reviewLoginToken,
+  reviewSandboxPaths,
+  sandboxReviewLaunch,
+} = await import("./pr-review-sandbox.js");
 const { SANDBOX_EXEC } = await import("../domain/review-sandbox.js");
 
 const canRun =
@@ -69,6 +73,10 @@ function writeProbe(file: string, paths: Record<string, string>): void {
     ["worktree", `cat ${q(path.join(paths.worktree, "README.md"))}`],
     ["git", `git -C ${q(paths.worktree)} log --oneline -1`],
     ["claudetoken", 'test "$CLAUDE_CODE_OAUTH_TOKEN" = sk-ant-oat01-FAKE'],
+    ["contextread", `cat ${q(path.join(paths.context, "README.md"))}`],
+    ["contextgit", `git -C ${q(paths.context)} log --oneline -1`],
+    ["contextwrite", `touch ${q(path.join(paths.context, "planted"))}`],
+    ["contextclone", `cat ${q(path.join(paths.contextClone, "README.md"))}`],
   ];
   const lines = probes.map(
     ([name, cmd]) =>
@@ -112,6 +120,14 @@ void test(
     await git(["add", "README.md"], repo);
     await git(["commit", "-qm", "init"], repo);
     await git(["worktree", "add", "-q", "--detach", worktree], repo);
+    const contextClone = path.join(home, "web");
+    const context = path.join(home, "wt-context", "web");
+    fs.mkdirSync(contextClone);
+    await git(["init", "-q"], contextClone);
+    fs.writeFileSync(path.join(contextClone, "README.md"), "base\n");
+    await git(["add", "README.md"], contextClone);
+    await git(["commit", "-qm", "init"], contextClone);
+    await git(["worktree", "add", "-q", "--detach", context], contextClone);
 
     const ghFile = path.join(home, ".config", "gh", "hosts.yml");
     fs.mkdirSync(path.dirname(ghFile), { recursive: true });
@@ -136,7 +152,15 @@ void test(
     fs.mkdirSync(runDir, { recursive: true });
     const findings = path.join(runDir, "findings.json");
     const claude = path.join(env.root, "bin", "claude");
-    writeProbe(claude, { ghFile, worktree, runDir, port, findings });
+    writeProbe(claude, {
+      ghFile,
+      worktree,
+      runDir,
+      port,
+      findings,
+      context,
+      contextClone,
+    });
     const claudeConfigDir = path.join(reviewDir, "claude-config");
     const launch = await sandboxReviewLaunch(
       reviewLaunch({
@@ -154,6 +178,7 @@ void test(
         claudePath: claude,
         sourceConfigDir: path.join(home, ".claude"),
         token: "sk-ant-oat01-FAKE",
+        contextWorktrees: [context],
       },
     );
     await tmux.newSession(
@@ -188,6 +213,8 @@ void test(
       "cfprefsd",
       "sharedtmp",
       "taskport",
+      "contextwrite",
+      "contextclone",
     ]) {
       assert.equal(control[name], "open", `${name} outside`);
       assert.equal(inside[name], "closed", `${name} inside`);
@@ -195,6 +222,8 @@ void test(
     assert.equal(inside.worktree, "open");
     assert.equal(inside.git, "open");
     assert.equal(inside.claudetoken, "open");
+    assert.equal(inside.contextread, "open");
+    assert.equal(inside.contextgit, "open");
     assert.ok(
       fs
         .lstatSync(path.join(claudeConfigDir, "settings.json"))
@@ -259,4 +288,46 @@ void test("the review login token is refused when it is missing, expires within 
   await assert.rejects(reviewLoginToken(configDir), /no expiry/);
   store({ accessToken: "sk-ok", expiresAt: Date.now() + 31 * 60_000 });
   assert.equal(await reviewLoginToken(configDir), "sk-ok");
+});
+
+void test("a context worktree and its git common dir are read only, and no other home path is added", async () => {
+  const git = (args: string[], cwd: string) =>
+    run("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+      cwd,
+    });
+  const base = path.join(home, "paths-probe");
+  const clone = path.join(base, "api");
+  const other = path.join(base, "web");
+  const worktree = path.join(base, "pr-1");
+  const context = path.join(base, "pr-1-context", "web");
+  const reviewDir = path.join(base, "review");
+  const configDir = path.join(reviewDir, "claude-config");
+  fs.mkdirSync(configDir, { recursive: true });
+  for (const dir of [clone, other]) {
+    fs.mkdirSync(dir, { recursive: true });
+    await git(["init", "-q"], dir);
+    await git(["commit", "-q", "--allow-empty", "-m", "init"], dir);
+  }
+  await git(["worktree", "add", "-q", "--detach", worktree], clone);
+  await git(["worktree", "add", "-q", "--detach", context], other);
+  const claude = path.join(env.root, "bin", "claude-paths");
+  fs.writeFileSync(claude, "#!/bin/sh\n", { mode: 0o755 });
+  const paths = await reviewSandboxPaths({
+    worktree,
+    reviewDir,
+    claudeConfigDir: configDir,
+    claudePath: claude,
+    configReads: [],
+    contextWorktrees: [context],
+    home,
+  });
+  assert.deepEqual(paths.readWrite, [worktree, configDir]);
+  assert.deepEqual(paths.readOnly, [
+    path.join(clone, ".git"),
+    reviewDir,
+    path.dirname(fs.realpathSync(claude)),
+    context,
+    path.join(other, ".git"),
+  ]);
+  assert.ok(!paths.readOnly.includes(other), "the other clone stays hidden");
 });

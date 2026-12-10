@@ -233,6 +233,7 @@ export async function fetchPrState(
   headSha: string;
   author: string;
   mergeableState: string | null;
+  base: string;
 }> {
   const pull = (await (
     await githubRequest(token, `${repoPath(owner, repo)}/pulls/${number}`)
@@ -242,6 +243,7 @@ export async function fetchPrState(
     headSha: pull.head.sha,
     author: pull.user?.login ?? "",
     mergeableState: pull.mergeable_state ?? null,
+    base: pull.base.ref,
   };
 }
 

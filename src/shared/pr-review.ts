@@ -56,6 +56,9 @@ export interface ReviewRun {
   dismissed: string[];
   kept?: string[];
   edits: Record<string, string>;
+  baseRef?: string | null;
+  mergeBase?: string | null;
+  warnings?: string[];
 }
 
 export interface ReviewPost {
@@ -82,6 +85,7 @@ export interface PrReviewSession {
   isMine: boolean;
   repoPath: string;
   worktreePath: string;
+  extraWorktrees?: ReviewExtraWorktree[];
   tmuxSession?: string;
   runtime?: "tmux" | "stream";
   claudeSessionId?: string;
@@ -110,6 +114,30 @@ export interface StartReviewRequest {
   model: string;
   effort: string;
   capUsd: number;
+  clonePath?: string;
+  extraRepos?: ReviewExtraRepo[];
+}
+
+export interface ReviewExtraRepo {
+  path: string;
+  base: string;
+}
+
+export interface ReviewExtraWorktree {
+  repoPath: string;
+  worktreePath: string;
+  base: string;
+  baseRef: string | null;
+}
+
+export interface ReviewClone {
+  path: string;
+  boardKey: string;
+}
+
+export interface ReviewClones {
+  clones: ReviewClone[];
+  selected: string | null;
 }
 
 export interface PostPreviewItem {
@@ -234,4 +262,14 @@ export function isPostId(s: string): boolean {
 /** True for a pull request number a review accepts. */
 export function isPrNumber(n: number): boolean {
   return Number.isSafeInteger(n) && n > 0 && n <= 9_999_999_999;
+}
+
+/** A branch name from GitHub that is safe as a git argv value: no leading dash, no `..`, ref characters only. */
+export const BASE_BRANCH_PATTERN = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,255}$/;
+
+/** True for a pull request base branch name that a review fetches. */
+export function isBaseBranch(s: string): boolean {
+  return (
+    BASE_BRANCH_PATTERN.test(s) && !s.endsWith("/") && !s.endsWith(".lock")
+  );
 }

@@ -126,13 +126,19 @@ export async function prepareReviewConfig(input: {
   return [...reads];
 }
 
-/** Resolve the paths of the review sandbox profile; the sandbox matches real paths, not links. */
+/**
+ * Resolve the paths of the review sandbox profile; the sandbox matches real paths, not links.
+ *
+ * @remarks Each context worktree and its git common dir are read only, so the session reads the
+ * other repository at its base branch and changes nothing there.
+ */
 export async function reviewSandboxPaths(input: {
   worktree: string;
   reviewDir: string;
   claudeConfigDir: string;
   claudePath: string;
   configReads: string[];
+  contextWorktrees?: readonly string[];
   home?: string;
 }): Promise<ReviewSandboxPaths> {
   const worktree = await fsp.realpath(input.worktree);
@@ -140,6 +146,13 @@ export async function reviewSandboxPaths(input: {
   const commonDir = await gitCommonDir(worktree);
   if (commonDir === null) {
     throw new Error(`The review worktree ${worktree} is not a git checkout.`);
+  }
+  const contextReads: string[] = [];
+  for (const dir of input.contextWorktrees ?? []) {
+    const real = await fsp.realpath(dir);
+    contextReads.push(real);
+    const contextCommonDir = await gitCommonDir(real);
+    if (contextCommonDir !== null) contextReads.push(contextCommonDir);
   }
   return {
     home: await fsp.realpath(input.home ?? os.homedir()),
@@ -149,6 +162,7 @@ export async function reviewSandboxPaths(input: {
       reviewDir,
       path.dirname(await fsp.realpath(input.claudePath)),
       ...input.configReads,
+      ...contextReads,
     ],
     readWrite: [worktree, await fsp.realpath(input.claudeConfigDir)],
     runsDir: path.join(reviewDir, "runs"),
@@ -171,6 +185,7 @@ export async function sandboxReviewLaunch(
     claudePath: string;
     sourceConfigDir: string;
     token: string;
+    contextWorktrees?: readonly string[];
     home?: string;
   },
 ): Promise<{ argv: string[]; env: Record<string, string> }> {

@@ -71,16 +71,19 @@ export function StartContainer({
       open={open}
       onOpenChange={onOpenChange}
       onCancel={requestClose}
-      card={card}
-      newSession={newSession === true}
-      inherit={inherit}
-      onInheritChange={setInherit}
+      title={card.identifier}
       workspace={flow.workspace.view}
-      playbook={flow.playbook.view}
-      onEditPlaybooks={onEditPlaybooks}
-      extraDirection={extraDirection}
-      onExtraDirectionChange={setExtraDirection}
-      textareaRef={textareaRef}
+      ticket={{
+        card,
+        newSession: newSession === true,
+        inherit,
+        onInheritChange: setInherit,
+        playbook: flow.playbook.view,
+        onEditPlaybooks,
+        extraDirection,
+        onExtraDirectionChange: setExtraDirection,
+        textareaRef,
+      }}
       failure={flow.failure}
       pending={start.isPending}
       canStart={flow.canStart}

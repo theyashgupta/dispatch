@@ -16,6 +16,7 @@ after(() => env.cleanup());
 
 const SHA = "a".repeat(40);
 const NEW_SHA = "b".repeat(40);
+const BASE_SHA = "c".repeat(40);
 const ID = "acme__api__12";
 const root = path.join(env.root, "sessions");
 const playbooks = path.join(env.dispatchDir, "playbooks");
@@ -34,19 +35,36 @@ let pr = {
   state: "open" as "open" | "closed" | "merged",
   headSha: SHA,
   author: "mchen",
+  base: "main",
 };
 const sent: string[] = [];
+const gitCalls: string[] = [];
+let fetchBaseFails = false;
+let localRefs = new Set(["refs/remotes/origin/main", "refs/heads/main"]);
 const streamStops: string[] = [];
 const posted: ReviewPayload[] = [];
 const killed: string[] = [];
 const ttydKilled: string[] = [];
 const removed: string[] = [];
+const removedFrom: string[] = [];
+const removedExtras: string[] = [];
+const detached: string[] = [];
+let detachFails = false;
 const resolved: string[] = [];
 let launchInput: Parameters<typeof tools.launch>[0] | undefined;
 let live = true;
 let alive = true;
 let busy = false;
 const fakeLaunch = { argv: ["claude"], env: {}, cwd: "/" };
+const API_CLONE = {
+  path: "/repo/api",
+  boardKey: DEFAULT_BOARD_KEY,
+  workspaceRoot: root,
+};
+let clones: Record<
+  string,
+  { path: string; boardKey: string; workspaceRoot: string | null }[]
+> = { "acme/api": [API_CLONE] };
 
 Object.assign(tools, {
   prState: () => Promise.resolve(pr),
@@ -66,23 +84,65 @@ Object.assign(tools, {
     return Promise.resolve(true);
   },
   login: () => Promise.resolve("yash"),
-  matchBoardRepo: (repo: string) =>
-    Promise.resolve(
-      repo === "acme/api"
-        ? {
-            boardKey: DEFAULT_BOARD_KEY,
-            repoPath: "/repo/api",
-            repo: "acme/api",
-            workspaceRoot: root,
-          }
-        : null,
-    ),
+  findClones: (repo: string) =>
+    Promise.resolve(clones[repo.toLowerCase()] ?? []),
   waitForMemory: () => Promise.resolve({ ok: true }),
   assertSandboxAvailable: () => {},
-  prepareWorktree: () => Promise.resolve(SHA),
-  updateWorktree: () => Promise.resolve(NEW_SHA),
-  removeWorktree: (_r: string, worktreePath: string) => {
+  fetchBase: (_repo: string, base: string) => {
+    gitCalls.push(`fetch base ${base}`);
+    return fetchBaseFails
+      ? Promise.reject(new Error("fetch failed"))
+      : Promise.resolve();
+  },
+  boardRepos: () =>
+    Promise.resolve(
+      ["/repo/api", "/repo/web", "/repo/lib", "/other/web"].map((p) => ({
+        path: p,
+        boardKey: DEFAULT_BOARD_KEY,
+        workspaceRoot: root,
+      })),
+    ),
+  gitCommonDir: (dir: string) => Promise.resolve(`${dir}/.git`),
+  addContextWorktree: (repo: string, worktree: string, ref: string) => {
+    detached.push(`${repo} ${worktree} ${ref}`);
+    return detachFails
+      ? Promise.reject(new Error("worktree add failed"))
+      : Promise.resolve();
+  },
+  removeContextWorktrees: (session: {
+    extraWorktrees?: { worktreePath: string }[];
+  }) => {
+    removedExtras.push(
+      ...(session.extraWorktrees ?? []).map((e) => e.worktreePath),
+    );
+    return Promise.resolve();
+  },
+  revParseVerify: (_repo: string, ref: string) =>
+    Promise.resolve(localRefs.has(ref)),
+  mergeBase: (_dir: string, ref: string) => {
+    gitCalls.push(`merge-base ${ref}`);
+    return Promise.resolve(BASE_SHA);
+  },
+  prepareWorktree: () => {
+    gitCalls.push("fetch head");
+    return Promise.resolve(SHA);
+  },
+  updateWorktree: () => {
+    gitCalls.push("fetch head");
+    return Promise.resolve(NEW_SHA);
+  },
+  removeWorktree: ({
+    repoPath,
+    worktreePath,
+    extraWorktrees,
+  }: {
+    repoPath: string;
+    worktreePath: string;
+    extraWorktrees?: { worktreePath: string }[];
+  }) => {
     removed.push(worktreePath);
+    removedFrom.push(repoPath);
+    removedExtras.push(...(extraWorktrees ?? []).map((e) => e.worktreePath));
     return Promise.resolve();
   },
   launch: (input: Parameters<typeof tools.launch>[0]) => {
@@ -287,6 +347,7 @@ test("start refuses a repository that is not in the stored board repositories an
 });
 
 test("start makes no card, launches claude on the stream in the PR worktree and sends the kickoff", async () => {
+  gitCalls.length = 0;
   const session = await svc.startReview(start);
   assert.equal(session.state, "starting");
   assert.equal(session.runtime, "stream");
@@ -304,6 +365,7 @@ test("start makes no card, launches claude on the stream in the PR worktree and 
     effort: "high",
     resumeId: undefined,
     budgetUsd: 3,
+    contextDirs: [],
   });
   const run = await lastRun();
   assert.equal(run.status, "running");
@@ -315,17 +377,33 @@ test("start makes no card, launches claude on the stream in the PR worktree and 
     "1. Work only in this worktree.",
     "2. Never run git checkout, git switch, git stash or git reset in another directory.",
     "3. Never post to GitHub.",
+    "Base branch: main (ref origin/main)",
+    `Merge base: ${BASE_SHA}`,
+    `git diff ${BASE_SHA}..HEAD`,
   ]) {
     assert.ok(kickoff.includes(part), part);
   }
+  assert.deepEqual(gitCalls, [
+    "fetch base main",
+    "fetch head",
+    "merge-base refs/remotes/origin/main",
+  ]);
+  assert.deepEqual(
+    [run.baseRef, run.mergeBase, run.warnings],
+    ["origin/main", BASE_SHA, []],
+  );
   const context = JSON.parse(
     fs.readFileSync(
       path.join(path.dirname(run.findingsPath), "context.json"),
       "utf8",
     ),
-  ) as { reviewComments: unknown[]; isMine: boolean };
+  ) as Record<string, unknown>;
   assert.deepEqual(context.reviewComments, [{ author: "x", body: "old note" }]);
   assert.equal(context.isMine, false);
+  assert.deepEqual(
+    [context.base, context.baseRef, context.mergeBase, context.warnings],
+    ["main", "origin/main", BASE_SHA, []],
+  );
   await assert.rejects(svc.startReview(start), { code: "review-running" });
 });
 
@@ -580,7 +658,16 @@ test("run again moves to the new head, opens a new run and names the previous fi
   await assert.rejects(svc.runAgain(ID), { code: "turn-running" });
   busy = false;
   assert.equal((await svc.getReview(ID)).runs.length, 1);
+  gitCalls.length = 0;
+  pr = { ...pr, base: "release/2" };
+  localRefs.add("refs/remotes/origin/release/2");
   const session = await svc.runAgain(ID);
+  pr = { ...pr, base: "main" };
+  assert.deepEqual(gitCalls, [
+    "fetch base release/2",
+    "fetch head",
+    "merge-base refs/remotes/origin/release/2",
+  ]);
   const run = session.runs.at(-1)!;
   assert.notEqual(run.id, previous.id);
   assert.equal(run.previousRunId, previous.id);
@@ -591,6 +678,13 @@ test("run again moves to the new head, opens a new run and names the previous fi
   assert.ok(text.includes(`Previous head commit: ${SHA}`));
   assert.ok(text.includes(previous.findingsPath));
   assert.ok(text.includes(run.findingsPath));
+  assert.equal(
+    run.baseRef,
+    "origin/release/2",
+    "a retargeted PR moves the base",
+  );
+  assert.ok(text.includes("Base branch: release/2 (ref origin/release/2)"));
+  assert.ok(text.includes(`git diff ${BASE_SHA}..HEAD`));
   await assert.rejects(svc.runAgain(ID), { code: "run-in-progress" });
 });
 
@@ -865,4 +959,457 @@ test("stopReview closes the findings watch of its own session only", async () =>
   await new Promise((resolve) => setTimeout(resolve, 400));
   assert.deepEqual((await svc.getReview(ID)).runs.at(-1)!.findings, []);
   await svc.stopReview(ID2, "user");
+});
+
+test("a failed base fetch falls back to origin/<base>, then the local <base>, then no base, with a warning and no failed run", async () => {
+  const cases = [
+    {
+      number: 30,
+      refs: ["refs/remotes/origin/main", "refs/heads/main"],
+      baseRef: "origin/main",
+      warning:
+        "git fetch origin main failed, the review compares with the local origin/main.",
+    },
+    {
+      number: 31,
+      refs: ["refs/heads/main"],
+      baseRef: "main",
+      warning:
+        "git fetch origin main failed, the review compares with the local main.",
+    },
+    {
+      number: 32,
+      refs: [],
+      baseRef: null,
+      warning:
+        "git fetch origin main failed and no local main exists, so the review has no base to compare with.",
+    },
+  ];
+  fetchBaseFails = true;
+  const refs = localRefs;
+  try {
+    for (const c of cases) {
+      localRefs = new Set(c.refs);
+      gitCalls.length = 0;
+      const id = `acme__api__${c.number}`;
+      await svc.startReview({ ...start, number: c.number });
+      await waitFor(
+        async () => (await svc.getReview(id)).state === "live",
+        3000,
+        "live",
+      );
+      const run = (await svc.getReview(id)).runs.at(-1)!;
+      assert.equal(run.status, "running");
+      assert.equal(run.baseRef, c.baseRef);
+      assert.equal(run.mergeBase, c.baseRef === null ? null : BASE_SHA);
+      assert.deepEqual(run.warnings, [c.warning]);
+      assert.ok(sent.at(-1)?.includes(`Warning: ${c.warning}`));
+      if (c.baseRef === null) {
+        assert.ok(sent.at(-1)?.includes("Merge base: none"));
+        assert.ok(!sent.at(-1)?.includes("git diff"));
+      }
+      assert.equal(gitCalls[0], "fetch base main");
+      await svc.stopReview(id, "user");
+    }
+  } finally {
+    fetchBaseFails = false;
+    localRefs = refs;
+  }
+});
+
+test("a base branch name that is not safe never reaches git and leaves a warning", async () => {
+  const id = "acme__api__33";
+  pr = { ...pr, base: "--upload-pack=x" };
+  gitCalls.length = 0;
+  try {
+    await svc.startReview({ ...start, number: 33 });
+    await waitFor(
+      async () => (await svc.getReview(id)).state === "live",
+      3000,
+      "live",
+    );
+  } finally {
+    pr = { ...pr, base: "main" };
+  }
+  const run = (await svc.getReview(id)).runs.at(-1)!;
+  assert.deepEqual(gitCalls, ["fetch head"]);
+  assert.equal(run.baseRef, null);
+  assert.equal(run.mergeBase, null);
+  assert.equal(run.warnings?.length, 1);
+  assert.ok(sent.at(-1)?.includes("Base branch: unknown"));
+  await svc.stopReview(id, "user");
+});
+
+const OTHER_CLONE = {
+  path: "/elsewhere/api",
+  boardKey: "ACME",
+  workspaceRoot: path.join(env.root, "acme-sessions"),
+};
+
+test("the clone list selects the only clone, the kept clone of several, and none when several and none is kept", async () => {
+  assert.deepEqual(await svc.listClones("acme", "api"), {
+    clones: [{ path: "/repo/api", boardKey: DEFAULT_BOARD_KEY }],
+    selected: "/repo/api",
+  });
+  assert.deepEqual(await svc.listClones("acme", "web"), {
+    clones: [],
+    selected: null,
+  });
+  clones = { "acme/tool": [API_CLONE, OTHER_CLONE] };
+  try {
+    assert.equal((await svc.listClones("acme", "tool")).selected, null);
+    await assert.rejects(
+      svc.startReview({ ...start, repo: "tool", number: 40 }),
+      { code: "clone-choice-needed", status: 409 },
+    );
+    await assert.rejects(
+      svc.startReview({
+        ...start,
+        repo: "tool",
+        number: 40,
+        clonePath: "/not/a/clone",
+      }),
+      { code: "unknown-clone", status: 400 },
+    );
+    const session = await svc.startReview({
+      ...start,
+      repo: "tool",
+      number: 40,
+      clonePath: "/elsewhere/api/",
+    });
+    assert.equal(session.repoPath, "/elsewhere/api");
+    assert.equal(
+      (await svc.listClones("acme", "tool")).selected,
+      "/elsewhere/api",
+      "a valid start keeps the folder for the next start",
+    );
+    assert.equal(
+      session.worktreePath,
+      path.join(env.root, "acme-sessions", "pr-acme-tool-40"),
+    );
+    await waitFor(
+      async () => (await svc.getReview(session.id)).state === "live",
+      3000,
+      "live",
+    );
+    await svc.stopReview(session.id, "user");
+
+    removed.length = 0;
+    removedFrom.length = 0;
+    const moved = await svc.startReview({
+      ...start,
+      repo: "tool",
+      number: 40,
+      clonePath: "/repo/api",
+    });
+    assert.equal(moved.repoPath, "/repo/api");
+    assert.deepEqual(
+      removedFrom,
+      ["/elsewhere/api"],
+      "the old worktree goes from the old clone",
+    );
+    assert.deepEqual(removed, [
+      path.join(env.root, "acme-sessions", "pr-acme-tool-40"),
+    ]);
+    assert.equal((await svc.listClones("acme", "tool")).selected, "/repo/api");
+    await waitFor(
+      async () => (await svc.getReview(moved.id)).state === "live",
+      3000,
+      "live",
+    );
+    await svc.stopReview(moved.id, "user");
+  } finally {
+    clones = { "acme/api": [API_CLONE] };
+  }
+});
+
+test("start refuses a context repository that is not another repository of the clone's board, and a repeated folder name, and keeps no clone choice", async () => {
+  for (const [extraRepos, code] of [
+    [[{ path: "/elsewhere/web", base: "main" }], "unknown-extra-repo"],
+    [[{ path: "/repo/api", base: "main" }], "unknown-extra-repo"],
+    [[{ path: "/repo/web", base: "-x" }], "invalid-extra-base"],
+    [
+      [
+        { path: "/repo/web", base: "main" },
+        { path: "/other/web", base: "main" },
+      ],
+      "duplicate-extra-repo",
+    ],
+  ] as const) {
+    const kept = await store.readCloneChoices();
+    await assert.rejects(
+      svc.startReview({ ...start, number: 50, extraRepos: [...extraRepos] }),
+      { code, status: 400 },
+    );
+    assert.deepEqual(await store.readCloneChoices(), kept);
+  }
+  const commonDir = tools.gitCommonDir;
+  tools.gitCommonDir = (dir: string) =>
+    Promise.resolve(dir === "/repo/lib" ? null : `${dir}/.git`);
+  try {
+    await assert.rejects(
+      svc.startReview({
+        ...start,
+        number: 50,
+        extraRepos: [{ path: "/repo/lib", base: "main" }],
+      }),
+      { code: "unknown-extra-repo", status: 400 },
+    );
+  } finally {
+    tools.gitCommonDir = commonDir;
+  }
+  assert.equal(await store.readReviewSession("acme__api__50"), null);
+});
+
+test("start adds a detached context worktree per extra repository after the review worktree, lists it in the kickoff and the context file, and every removal takes it", async () => {
+  const id = "acme__api__51";
+  const contextDir = path.join(root, "pr-acme-api-51-context");
+  gitCalls.length = 0;
+  detached.length = 0;
+  localRefs.add("refs/remotes/origin/develop");
+  await svc.startReview({
+    ...start,
+    number: 51,
+    extraRepos: [
+      { path: "/repo/web", base: "develop" },
+      { path: "/repo/lib", base: "gone" },
+    ],
+  });
+  await waitFor(
+    async () => (await svc.getReview(id)).state === "live",
+    3000,
+    "live",
+  );
+  const session = await svc.getReview(id);
+  assert.deepEqual(launchInput?.contextDirs, [
+    path.join(contextDir, "web"),
+    path.join(contextDir, "lib"),
+  ]);
+  assert.deepEqual(session.extraWorktrees, [
+    {
+      repoPath: "/repo/web",
+      worktreePath: path.join(contextDir, "web"),
+      base: "develop",
+      baseRef: "origin/develop",
+    },
+    {
+      repoPath: "/repo/lib",
+      worktreePath: path.join(contextDir, "lib"),
+      base: "gone",
+      baseRef: null,
+    },
+  ]);
+  assert.deepEqual(gitCalls, [
+    "fetch base main",
+    "fetch head",
+    "merge-base refs/remotes/origin/main",
+    "fetch base develop",
+    "fetch base gone",
+  ]);
+  assert.deepEqual(detached, [
+    `/repo/web ${path.join(contextDir, "web")} refs/remotes/origin/develop`,
+    `/repo/lib ${path.join(contextDir, "lib")} HEAD`,
+  ]);
+  const run = session.runs.at(-1)!;
+  assert.deepEqual(run.warnings, [
+    "lib: git fetch origin gone gave no origin/gone and no local gone exists, so the review has no base to compare with.",
+    "lib: the context worktree shows its current HEAD.",
+  ]);
+  const kickoff = sent.at(-1)!;
+  for (const part of [
+    `- ${path.join(contextDir, "web")} (repository /repo/web, ref origin/develop)`,
+    `- ${path.join(contextDir, "lib")} (repository /repo/lib, ref its current HEAD)`,
+    "1. Work only in the review worktree. Only read the context worktrees, never change them.",
+  ]) {
+    assert.ok(kickoff.includes(part), part);
+  }
+  const context = JSON.parse(
+    fs.readFileSync(
+      path.join(path.dirname(run.findingsPath), "context.json"),
+      "utf8",
+    ),
+  ) as { contextWorktrees: unknown };
+  assert.deepEqual(context.contextWorktrees, session.extraWorktrees);
+
+  await svc.stopReview(id, "user");
+  removedExtras.length = 0;
+  await svc.startReview({ ...start, number: 51 });
+  assert.deepEqual(
+    removedExtras,
+    [path.join(contextDir, "web"), path.join(contextDir, "lib")],
+    "a new start removes the context worktrees of the stopped session",
+  );
+  await waitFor(
+    async () => (await svc.getReview(id)).state === "live",
+    3000,
+    "live",
+  );
+  assert.equal((await svc.getReview(id)).extraWorktrees, undefined);
+
+  await svc.stopReview(id, "user");
+  await svc.startReview({
+    ...start,
+    number: 51,
+    extraRepos: [{ path: "/repo/web", base: "develop" }],
+  });
+  await waitFor(
+    async () => (await svc.getReview(id)).state === "live",
+    3000,
+    "live",
+  );
+  removedExtras.length = 0;
+  removed.length = 0;
+  await svc.stopReview(id, "merged");
+  assert.deepEqual(removed, [path.join(root, "pr-acme-api-51")]);
+  assert.deepEqual(removedExtras, [path.join(contextDir, "web")]);
+
+  removedExtras.length = 0;
+  removed.length = 0;
+  fs.mkdirSync(path.join(contextDir, "web"), { recursive: true });
+  pr = { ...pr, state: "merged" };
+  try {
+    await svc.prReviewTick(true);
+  } finally {
+    pr = { ...pr, state: "open" };
+    fs.rmSync(contextDir, { recursive: true });
+  }
+  assert.ok(
+    removedExtras.includes(path.join(contextDir, "web")),
+    "the sweep removes a context worktree left after the review worktree is gone",
+  );
+});
+
+test("run again fetches the base of each context repository again and adds its worktree again at the new ref", async () => {
+  const id = "acme__api__53";
+  const web = path.join(root, "pr-acme-api-53-context", "web");
+  await svc.startReview({
+    ...start,
+    number: 53,
+    extraRepos: [{ path: "/repo/web", base: "develop" }],
+  });
+  await waitFor(
+    async () => (await svc.getReview(id)).state === "live",
+    3000,
+    "live",
+  );
+  const first = (await svc.getReview(id)).runs.at(-1)!;
+  fs.writeFileSync(first.findingsPath, findings({ headSha: first.headSha }));
+  await waitFor(
+    async () => (await svc.getReview(id)).runs.at(-1)!.status === "done",
+    3000,
+    "done",
+  );
+  const refs = localRefs;
+  localRefs = new Set(["refs/remotes/origin/main", "refs/heads/develop"]);
+  gitCalls.length = 0;
+  detached.length = 0;
+  removedExtras.length = 0;
+  let session: Awaited<ReturnType<typeof svc.runAgain>>;
+  try {
+    session = await svc.runAgain(id);
+  } finally {
+    localRefs = refs;
+  }
+  assert.deepEqual(removedExtras, [web]);
+  assert.ok(gitCalls.includes("fetch base develop"));
+  assert.deepEqual(detached, [`/repo/web ${web} refs/heads/develop`]);
+  assert.deepEqual(session.extraWorktrees, [
+    {
+      repoPath: "/repo/web",
+      worktreePath: web,
+      base: "develop",
+      baseRef: "develop",
+    },
+  ]);
+  assert.deepEqual(launchInput?.contextDirs, [web]);
+  await svc.stopReview(id, "user");
+});
+
+test("a context worktree that git cannot add is removed and left out with a warning, and the run starts", async () => {
+  const id = "acme__api__52";
+  detachFails = true;
+  removedExtras.length = 0;
+  try {
+    await svc.startReview({
+      ...start,
+      number: 52,
+      extraRepos: [{ path: "/repo/web", base: "main" }],
+    });
+    await waitFor(
+      async () => (await svc.getReview(id)).state === "live",
+      3000,
+      "live",
+    );
+  } finally {
+    detachFails = false;
+  }
+  const session = await svc.getReview(id);
+  const run = session.runs.at(-1)!;
+  assert.equal(run.status, "running");
+  assert.deepEqual(session.extraWorktrees, []);
+  assert.deepEqual(launchInput?.contextDirs, []);
+  assert.ok(
+    run.warnings?.includes(
+      "web: git could not add the context worktree, so the review runs without it.",
+    ),
+  );
+  assert.deepEqual(removedExtras, [
+    path.join(root, "pr-acme-api-52-context", "web"),
+  ]);
+  await svc.stopReview(id, "user");
+});
+
+test("a launch that a stop and a new start replaced ends without a kickoff and leaves the new session alone", async () => {
+  const id = "acme__api__54";
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const memory = tools.waitForMemory;
+  tools.waitForMemory = async () => {
+    tools.waitForMemory = memory;
+    await held;
+    return { ok: true };
+  };
+  await svc.startReview({
+    ...start,
+    number: 54,
+    extraRepos: [{ path: "/repo/web", base: "main" }],
+  });
+  await svc.stopReview(id, "user");
+  await svc.startReview({ ...start, number: 54 });
+  await waitFor(
+    async () => (await svc.getReview(id)).state === "live",
+    3000,
+    "new start live",
+  );
+  const kickoffs = sent.length;
+  detached.length = 0;
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const session = await svc.getReview(id);
+  assert.equal(session.state, "live");
+  assert.equal(session.extraWorktrees, undefined);
+  assert.equal(session.runs.at(-1)?.status, "running");
+  assert.equal(sent.length, kickoffs, "the replaced launch sends no kickoff");
+  assert.deepEqual(detached, []);
+  await svc.stopReview(id, "user");
+});
+
+test("the review launch adds each context worktree with --add-dir after the fixed flags", () => {
+  const launch = reviewLaunch({
+    claudePath: "/bin/claude",
+    claudeArgs: [],
+    model: "claude-opus-5-5",
+    effort: "high",
+    ghConfigDir: path.join(env.root, "gh-empty"),
+    addDirs: ["/ws/pr-1-context/web", "/ws/pr-1-context/lib"],
+  });
+  const mcp = launch.argv.indexOf("--strict-mcp-config");
+  assert.deepEqual(launch.argv.slice(mcp + 1), [
+    "--add-dir",
+    "/ws/pr-1-context/web",
+    "--add-dir",
+    "/ws/pr-1-context/lib",
+  ]);
 });

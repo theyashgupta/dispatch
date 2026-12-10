@@ -18,6 +18,7 @@ import {
   editFindingComment,
   findingCodes,
   getReview,
+  listClones,
   listReviews,
   postFindings,
   previewPost,
@@ -59,6 +60,18 @@ const findingIdSchema = z.string(INVALID).min(1, INVALID).max(200, INVALID);
 
 const capSchema = z.number(INVALID).positive(INVALID).max(1000, INVALID);
 
+const folderSchema = z
+  .string(INVALID)
+  .trim()
+  .min(1, INVALID)
+  .max(4096, INVALID);
+
+/** The repository of a clone list read. */
+const clonesQuerySchema = z.object(
+  { owner: repoPartSchema, repo: repoPartSchema },
+  INVALID,
+);
+
 /** The path params of a review route: the session, and the run and finding where the path has them. */
 const paramsSchema = z.object(
   {
@@ -69,7 +82,7 @@ const paramsSchema = z.object(
   INVALID,
 );
 
-/** The start body: the pull request, a review playbook name, the model, the effort and the cap. */
+/** The start body: the pull request, a review playbook name, the model, the effort, the cap, the clone and the context repositories. */
 const startSchema = z.strictObject(
   {
     owner: repoPartSchema,
@@ -82,6 +95,20 @@ const startSchema = z.strictObject(
       .transform(normalizeOrchestratorModel),
     effort: z.enum(["low", "medium", "high", "xhigh", "max"], INVALID),
     capUsd: capSchema,
+    clonePath: folderSchema.optional(),
+    extraRepos: z
+      .array(
+        z.strictObject(
+          {
+            path: folderSchema,
+            base: z.string(INVALID).min(1, INVALID).max(255, INVALID),
+          },
+          INVALID,
+        ),
+        INVALID,
+      )
+      .max(10, INVALID)
+      .optional(),
   },
   INVALID,
 );
@@ -154,6 +181,11 @@ function findingParams(params: unknown) {
 
 prReviewsRouter.get("/pr-reviews", async (_req, res) => {
   res.status(200).json(await listReviews());
+});
+
+prReviewsRouter.get("/pr-review-clones", async (req, res) => {
+  const { owner, repo } = parseOrThrow(clonesQuerySchema, req.query);
+  res.status(200).json(await listClones(owner, repo));
 });
 
 prReviewsRouter.get("/pr-reviews/:id", async (req, res) => {

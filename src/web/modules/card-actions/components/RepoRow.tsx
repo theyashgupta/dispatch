@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { DiscoveredRepo } from "../../../../shared/types.js";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -11,6 +12,7 @@ interface RepoRowProps {
   base: string;
   onToggle: () => void;
   onBaseChange: (base: string) => void;
+  pinnedLabel?: string;
 }
 
 export function RepoRow({
@@ -19,6 +21,7 @@ export function RepoRow({
   base,
   onToggle,
   onBaseChange,
+  pinnedLabel,
 }: RepoRowProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(base);
@@ -45,14 +48,22 @@ export function RepoRow({
     <div className="flex items-center gap-2">
       <Label className="min-w-0 flex-auto cursor-pointer gap-2 text-base leading-(--line-body) font-normal">
         <Checkbox
-          checked={checked}
+          checked={pinnedLabel !== undefined || checked}
+          disabled={pinnedLabel !== undefined}
           onCheckedChange={onToggle}
           className="cursor-pointer"
         />
         <span className="truncate">{repo.name}</span>
+        {pinnedLabel !== undefined && (
+          <Badge tone="accent">{pinnedLabel}</Badge>
+        )}
       </Label>
       <div className="ml-auto shrink-0">
-        {editing ? (
+        {pinnedLabel !== undefined ? (
+          <span className="px-2 font-mono text-sm text-muted-foreground">
+            {base}
+          </span>
+        ) : editing ? (
           <Input
             ref={(el) => {
               if (el && document.activeElement !== el) el.focus();

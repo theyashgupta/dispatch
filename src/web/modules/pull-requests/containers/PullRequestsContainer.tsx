@@ -54,7 +54,7 @@ import {
   usePrReviewsQuery,
 } from "@/modules/pull-requests/queries/pull-requests-queries";
 import { useSingleFlight } from "@/queries/single-flight";
-import { PrDetailContainer } from "./PrDetailContainer";
+import { PrDetailContainer, type StartDialogSlot } from "./PrDetailContainer";
 
 const LIST_ID = "pr-list";
 const PAGE_ID = "pr-page";
@@ -76,12 +76,15 @@ interface PullRequestsPageProps {
   reviews: PrReviewSession[];
   onMarkRead: (itemId: string) => void;
   onNotice: (text: string) => void;
+  renderStartDialog: StartDialogSlot;
 }
 
 export function PullRequestsContainer({
   selectedKey,
+  renderStartDialog,
 }: {
   selectedKey: string | null;
+  renderStartDialog: StartDialogSlot;
 }) {
   const { appStore } = useRouteContext({ from: "__root__" });
   const router = useRouter();
@@ -124,6 +127,7 @@ export function PullRequestsContainer({
       }
       onMarkRead={(id) => void setItemState(id, "read")}
       onNotice={appStore.notice}
+      renderStartDialog={renderStartDialog}
     />
   );
 }
@@ -150,6 +154,7 @@ function PullRequestsPage({
   onSelect,
   onMarkRead,
   onNotice,
+  renderStartDialog,
 }: PullRequestsPageProps) {
   const narrow = useMediaQuery(CAROUSEL_QUERY);
   const [filters, setFilters] = useState<PrFilters>(NO_PR_FILTERS);
@@ -241,6 +246,7 @@ function PullRequestsPage({
         pinned={!rows.includes(row)}
         onBack={narrow ? () => onSelect(null) : undefined}
         onNotice={onNotice}
+        renderStartDialog={renderStartDialog}
         onGone={(isGone) =>
           setGone((keys) => {
             if (keys.has(row.key) === isGone) return keys;

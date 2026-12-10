@@ -3,6 +3,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import {
+  isBaseBranch,
   isPrNumber,
   isRepoPart,
   prReviewSessionId,
@@ -12,6 +13,9 @@ import {
   type PostPreview,
   type PostReviewRequest,
   type PrReviewSession,
+  type ReviewClones,
+  type ReviewExtraRepo,
+  type ReviewExtraWorktree,
   type ReviewPost,
   type ReviewRun,
   type StartReviewRequest,
@@ -32,11 +36,13 @@ import {
   createReviewRun,
   readReviewSession,
   insideReviews,
+  readCloneChoices,
   readReviewSessions,
   reviewFile,
   reviewRunDir,
   writeReviewPost,
   writeReviewRun,
+  writeCloneChoice,
   writeReviewSession,
   writeRunFile,
 } from "../../store/review.store.js";
@@ -50,10 +56,15 @@ import {
 } from "../../adapters/source-gateway.js";
 import {
   branchDelete,
+  fetchBase,
   fetchPullHead,
   fetchPullHeadSha,
+  gitCommonDir,
   headSha,
+  mergeBase,
   resetHardTo,
+  revParseVerify,
+  worktreeAddDetached,
   worktreeAddExistingBranch,
   worktreePrune,
   worktreeRegistered,
@@ -85,7 +96,13 @@ import { substitutePlaybookBody } from "../infra/kickoff.js";
 import { loadPlaybooks } from "../infra/playbooks.js";
 import { getActiveAccountId, resolveLaunchAccount } from "./claude-accounts.js";
 import { doneStopTools } from "./done-stop.js";
-import { githubToken, matchBoardRepo } from "./github.js";
+import {
+  discoverBoardRepos,
+  findClones,
+  githubToken,
+  type BoardClone,
+} from "./github.js";
+import { expandPath } from "./workspaces.js";
 import { waitForMemory } from "./memory-wait.js";
 import { STREAM_ARGS, streamChildEnv } from "./steps.js";
 import {
@@ -135,6 +152,7 @@ export function reviewLaunch(input: {
   effort: string;
   configDir?: string;
   ghConfigDir: string;
+  addDirs?: readonly string[];
 }): { argv: string[]; env: Record<string, string> } {
   const args = groupLaunchArgs({
     loopModel: `${input.model}:${input.effort}`,
@@ -147,6 +165,7 @@ export function reviewLaunch(input: {
       "--setting-sources",
       "user",
       "--strict-mcp-config",
+      ...(input.addDirs ?? []).flatMap((dir) => ["--add-dir", dir]),
     ],
     leadingArgs: args.leadingArgs,
     settingsPath: "",
@@ -192,8 +211,14 @@ async function launchReviewClaude(input: {
   effort: string;
   resumeId?: string;
   budgetUsd: number;
+  contextDirs: readonly string[];
 }): Promise<StreamLaunch> {
   assertSandboxAvailable();
+  const contextDirs = (
+    await Promise.all(
+      input.contextDirs.map((dir) => fsp.realpath(dir).catch(() => null)),
+    )
+  ).filter((dir) => dir !== null);
   const account = await resolveLaunchAccount(getActiveAccountId());
   if (account.external !== true) {
     await writeLoopSettings(account.configDir);
@@ -215,6 +240,7 @@ async function launchReviewClaude(input: {
     effort: input.effort,
     configDir: claudeConfigDir,
     ghConfigDir,
+    addDirs: contextDirs,
   });
   const resume = input.resumeId ? ["--resume", input.resumeId] : [];
   const sandboxed = await sandboxReviewLaunch(
@@ -235,6 +261,7 @@ async function launchReviewClaude(input: {
       claudePath,
       sourceConfigDir: account.configDir ?? CLAUDE_HOME_DIR,
       token,
+      contextWorktrees: contextDirs,
     },
   );
   return {
@@ -273,12 +300,43 @@ async function updateWorktree(
   return sha;
 }
 
-/** Remove the review worktree and its branch; each step tolerates an already removed target. */
-async function removeWorktree(
+/**
+ * Add a detached context worktree at `ref`.
+ *
+ * @remarks A context folder deleted by hand leaves a registration that makes git refuse the path,
+ * so the stale registrations are pruned first.
+ */
+async function addContextWorktree(
   repoPath: string,
   worktreePath: string,
-  number: number,
+  ref: string,
 ): Promise<void> {
+  await worktreePrune(repoPath);
+  await worktreeAddDetached(repoPath, worktreePath, ref);
+}
+
+/** Remove the context worktrees of a review and their folder; each step tolerates a removed target. */
+async function removeContextWorktrees(
+  session: Pick<PrReviewSession, "extraWorktrees">,
+): Promise<void> {
+  const extras = session.extraWorktrees ?? [];
+  for (const extra of extras) {
+    await worktreeRemove(extra.repoPath, extra.worktreePath).catch(() => {});
+  }
+  for (const dir of new Set(extras.map((e) => path.dirname(e.worktreePath)))) {
+    await fsp.rmdir(dir).catch(() => {});
+  }
+}
+
+/** Remove the review worktree, its branch and its context worktrees; each step tolerates a removed target. */
+async function removeWorktree(
+  session: Pick<
+    PrReviewSession,
+    "repoPath" | "worktreePath" | "number" | "extraWorktrees"
+  >,
+): Promise<void> {
+  const { repoPath, worktreePath, number } = session;
+  await removeContextWorktrees(session);
   await worktreeRemove(repoPath, worktreePath).catch(() => {});
   await branchDelete(repoPath, reviewBranch(number)).catch(() => {});
 }
@@ -304,7 +362,15 @@ export const prReviewTools = {
   ) => boardRepository.resolveItem(prKey(owner, repo, number), state),
   login: async () =>
     (await checkGithubToken(await githubToken()))?.account ?? "",
-  matchBoardRepo,
+  findClones,
+  boardRepos: (boardKey: BoardKey) =>
+    discoverBoardRepos((board) => board.key === boardKey),
+  gitCommonDir,
+  addContextWorktree,
+  removeContextWorktrees,
+  fetchBase,
+  revParseVerify,
+  mergeBase,
   waitForMemory,
   assertSandboxAvailable,
   loadPlaybooks,
@@ -323,6 +389,85 @@ export const prReviewTools = {
   hasSession: (tmuxSession: string) => hasSession(`=${tmuxSession}`),
   killTtyd,
 };
+
+interface BaseRef {
+  base: string | null;
+  baseRef: string | null;
+  gitRef: string | null;
+  warnings: string[];
+}
+
+/**
+ * Fetch the base branch of a pull request in `repoPath` and answer the ref a review compares with.
+ *
+ * @remarks A failed fetch never fails the run: the review compares with the last fetched
+ * `origin/<base>`, else the local `<base>`, and a warning says so. A name that is not a safe branch
+ * name never reaches git.
+ */
+async function resolveBase(
+  repoPath: string,
+  base: string | undefined,
+): Promise<BaseRef> {
+  if (base === undefined || !isBaseBranch(base)) {
+    return {
+      base: null,
+      baseRef: null,
+      gitRef: null,
+      warnings: [
+        "GitHub sent a base branch name that is not a valid branch name, so the review has no base to compare with.",
+      ],
+    };
+  }
+  const fetched = await prReviewTools.fetchBase(repoPath, base).then(
+    () => true,
+    () => false,
+  );
+  const remote = `origin/${base}`;
+  let baseRef: string | null = null;
+  let gitRef: string | null = null;
+  if (await prReviewTools.revParseVerify(repoPath, `refs/remotes/${remote}`)) {
+    baseRef = remote;
+    gitRef = `refs/remotes/${remote}`;
+  } else if (
+    await prReviewTools.revParseVerify(repoPath, `refs/heads/${base}`)
+  ) {
+    baseRef = base;
+    gitRef = `refs/heads/${base}`;
+  }
+  const warnings: string[] = [];
+  if (baseRef === null) {
+    warnings.push(
+      `${fetched ? `git fetch origin ${base} gave no ${remote}` : `git fetch origin ${base} failed`} and no local ${base} exists, so the review has no base to compare with.`,
+    );
+  } else if (!fetched) {
+    warnings.push(
+      `git fetch origin ${base} failed, the review compares with the local ${baseRef}.`,
+    );
+  } else if (baseRef !== remote) {
+    warnings.push(
+      `git fetch origin ${base} gave no ${remote}, the review compares with the local ${baseRef}.`,
+    );
+  }
+  return { base, baseRef, gitRef, warnings };
+}
+
+/** The merge base of the base ref and the checked out head of a worktree, with a warning when git finds none. */
+async function reviewMergeBase(
+  worktreePath: string,
+  base: BaseRef,
+): Promise<Pick<ReviewRun, "baseRef" | "mergeBase" | "warnings">> {
+  const found =
+    base.gitRef === null
+      ? null
+      : await prReviewTools.mergeBase(worktreePath, base.gitRef);
+  const warnings = [...base.warnings];
+  if (base.baseRef !== null && found === null) {
+    warnings.push(
+      `git merge-base ${base.baseRef} HEAD found no common commit, so the review has no merge base.`,
+    );
+  }
+  return { baseRef: base.baseRef, mergeBase: found, warnings };
+}
 
 const chains = new Map<string, Promise<unknown>>();
 
@@ -559,6 +704,7 @@ async function reviewStreamLaunch(
     effort: session.modelChoice?.effort ?? run.effort,
     resumeId,
     budgetUsd,
+    contextDirs: (session.extraWorktrees ?? []).map((e) => e.worktreePath),
   });
 }
 
@@ -803,20 +949,55 @@ function watchRun(id: string, runId: string): void {
   }
 }
 
+/** The prompt lines that name the base branch, the merge base and the run warnings. */
+function baseLines(run: ReviewRun, base: string | null): string[] {
+  const lines = [
+    base === null
+      ? "Base branch: unknown"
+      : `Base branch: ${base} (ref ${run.baseRef ?? "none on this machine"})`,
+  ];
+  if (run.mergeBase) {
+    lines.push(
+      `Merge base: ${run.mergeBase}`,
+      `Review the changes of git diff ${run.mergeBase}..HEAD, not a diff with the tip of the base branch.`,
+    );
+  } else {
+    lines.push("Merge base: none");
+  }
+  for (const warning of run.warnings ?? []) lines.push(`Warning: ${warning}`);
+  return lines;
+}
+
+/** The prompt lines that list the context worktrees of a review, or none. */
+function contextWorktreeLines(session: PrReviewSession): string[] {
+  const extras = session.extraWorktrees ?? [];
+  if (extras.length === 0) return [];
+  return [
+    "Context worktrees, each at the base branch of another repository, to read only:",
+    ...extras.map(
+      (e) =>
+        `- ${e.worktreePath} (repository ${e.repoPath}, ref ${e.baseRef ?? "its current HEAD"})`,
+    ),
+  ];
+}
+
 /** The kickoff block that replaces `{extra}` in the review playbook. */
 function contextBlock(
   session: PrReviewSession,
   run: ReviewRun,
   contextPath: string,
+  base: string | null,
 ): string {
   return [
     "## Review context",
     `Repository: ${session.owner}/${session.repo}`,
     `Pull request: #${session.number}`,
     `Head commit: ${run.headSha}`,
+    ...baseLines(run, base),
     `Author: ${session.author}`,
     `Your own pull request: ${session.isMine ? "yes" : "no"}`,
     `Worktree: ${session.worktreePath}`,
+    ...contextWorktreeLines(session),
     `Context file: ${contextPath} (it also holds the review comments already on GitHub)`,
     `Findings file: ${run.findingsPath}`,
     "",
@@ -825,7 +1006,9 @@ function contextBlock(
     "severity is blocker, should-fix or nit. line is a line of the file at the head commit. id holds only letters, digits, dots, underscores, colons and hyphens. Keep the id of a finding when you rewrite the file.",
     "",
     "Rules:",
-    "1. Work only in this worktree.",
+    session.extraWorktrees?.length
+      ? "1. Work only in the review worktree. Only read the context worktrees, never change them."
+      : "1. Work only in this worktree.",
     "2. Never run git checkout, git switch, git stash or git reset in another directory.",
     "3. Never post to GitHub.",
     '4. Set status to "done" in the findings file when you finish.',
@@ -836,14 +1019,20 @@ function contextBlock(
 async function writeContext(
   session: PrReviewSession,
   run: ReviewRun,
+  base: string | null,
 ): Promise<string> {
   await writeRunFile(session.id, run.id, "context.json", {
     repo: `${session.owner}/${session.repo}`,
     number: session.number,
     headSha: run.headSha,
+    base,
+    baseRef: run.baseRef ?? null,
+    mergeBase: run.mergeBase ?? null,
+    warnings: run.warnings ?? [],
     author: session.author,
     isMine: session.isMine,
     worktreePath: session.worktreePath,
+    contextWorktrees: session.extraWorktrees ?? [],
     findingsPath: run.findingsPath,
     reviewComments: await prReviewTools.reviewComments(
       session.owner,
@@ -865,6 +1054,9 @@ function newRun(
     | "capUsd"
     | "costAtStartUsd"
     | "previousRunId"
+    | "baseRef"
+    | "mergeBase"
+    | "warnings"
   >,
 ): ReviewRun {
   const id = newId();
@@ -887,26 +1079,117 @@ async function isStopped(id: string): Promise<boolean> {
   return session !== null && remember(session).state === "stopped";
 }
 
-/** Wait for memory, check out the head, start claude and send the kickoff of a first run. */
+/** True when a newer start added a run after `runId`, so the launch of `runId` must not touch the session. */
+async function replaced(id: string, runId: string): Promise<boolean> {
+  const session = await readReviewSession(id);
+  return session !== null && session.runs.at(-1)?.id !== runId;
+}
+
+/**
+ * Fetch the base of each context repository and add its detached worktree next to the review worktree.
+ *
+ * @remarks The planned worktrees are stored on the session before any is made, so stop, the sweep
+ * and a failed launch remove each one that exists. A repository with no base ref gets its current
+ * `HEAD`, and a worktree that git cannot add is left out, each with a warning, so the run never fails for it.
+ */
+async function addContextWorktrees(
+  session: PrReviewSession,
+  run: ReviewRun,
+  extras: readonly ReviewExtraRepo[],
+): Promise<void> {
+  if (extras.length === 0) return;
+  const dir = `${session.worktreePath}-context`;
+  const planned: ReviewExtraWorktree[] = [];
+  const gitRefs = new Map<string, string>();
+  const warnings = [...(run.warnings ?? [])];
+  for (const extra of extras) {
+    const name = path.basename(extra.path);
+    const base = await resolveBase(extra.path, extra.base);
+    warnings.push(...base.warnings.map((w) => `${name}: ${w}`));
+    if (base.baseRef === null) {
+      warnings.push(`${name}: the context worktree shows its current HEAD.`);
+    }
+    if (base.gitRef !== null) gitRefs.set(extra.path, base.gitRef);
+    planned.push({
+      repoPath: extra.path,
+      worktreePath: path.join(dir, name),
+      base: extra.base,
+      baseRef: base.baseRef,
+    });
+  }
+  session.extraWorktrees = planned;
+  run.warnings = warnings;
+  await updateSession(session.id, (s) => ({ ...s, extraWorktrees: planned }));
+  await updateRun(session.id, run.id, (r) => {
+    r.warnings = warnings;
+  });
+  const added: ReviewExtraWorktree[] = [];
+  for (const extra of planned) {
+    try {
+      await prReviewTools.addContextWorktree(
+        extra.repoPath,
+        extra.worktreePath,
+        gitRefs.get(extra.repoPath) ?? "HEAD",
+      );
+      added.push(extra);
+    } catch {
+      await prReviewTools.removeContextWorktrees({ extraWorktrees: [extra] });
+      warnings.push(
+        `${path.basename(extra.repoPath)}: git could not add the context worktree, so the review runs without it.`,
+      );
+    }
+  }
+  if (added.length === planned.length) return;
+  session.extraWorktrees = added;
+  run.warnings = warnings;
+  await updateSession(session.id, (s) => ({ ...s, extraWorktrees: added }));
+  await updateRun(session.id, run.id, (r) => {
+    r.warnings = warnings;
+  });
+}
+
+/** The context repositories of a session, as a start asks for them. */
+function extrasOf(session: PrReviewSession): ReviewExtraRepo[] {
+  return (session.extraWorktrees ?? []).map((e) => ({
+    path: e.repoPath,
+    base: e.base,
+  }));
+}
+
+/** Wait for memory, check out the head and the context worktrees, start claude and send the kickoff of a first run. */
 async function launch(
   session: PrReviewSession,
   run: ReviewRun,
-  boardKey: BoardKey,
-  playbookBody: string,
+  input: {
+    boardKey: BoardKey;
+    playbookBody: string;
+    prBase: string;
+    extras: readonly ReviewExtraRepo[];
+  },
 ): Promise<void> {
+  const { boardKey, playbookBody, prBase } = input;
   const key = reviewKey(session.id);
+  const ended = async () =>
+    (await isStopped(session.id)) || (await replaced(session.id, run.id));
   try {
     const memory = await prReviewTools.waitForMemory(boardKey);
     if (!memory.ok) throw new Error(memory.reason);
-    if (await isStopped(session.id)) return;
+    if (await ended()) return;
+    const base = await resolveBase(session.repoPath, prBase);
     run.headSha = await prReviewTools.prepareWorktree(session);
-    if (await isStopped(session.id)) return;
+    if (await ended()) return;
+    Object.assign(run, await reviewMergeBase(session.worktreePath, base));
     await updateRun(session.id, run.id, (r) => {
       r.headSha = run.headSha;
+      r.baseRef = run.baseRef;
+      r.mergeBase = run.mergeBase;
+      r.warnings = run.warnings;
     });
-    const contextPath = await writeContext(session, run);
+    await addContextWorktrees(session, run, input.extras);
+    if (await ended()) return;
+    const contextPath = await writeContext(session, run, base.base);
     const streamLaunch = await reviewStreamLaunch(session.id);
-    if (await isStopped(session.id)) return;
+    if (await ended()) return;
     watchRun(session.id, run.id);
     await prReviewTools.startStream(
       session.id,
@@ -914,7 +1197,7 @@ async function launch(
       streamLaunch,
       substitutePlaybookBody(
         playbookBody,
-        contextBlock(session, run, contextPath),
+        contextBlock(session, run, contextPath, base.base),
       ),
     );
     await updateRun(session.id, run.id, (r) => {
@@ -923,10 +1206,12 @@ async function launch(
     await updateSession(session.id, (s) => {
       if (s.state === "starting") s.state = "live";
     });
-    if (await isStopped(session.id)) await prReviewTools.stopStream(key);
+    if (await ended()) await prReviewTools.stopStream(key);
   } catch (err) {
+    if (await replaced(session.id, run.id).catch(() => false)) return;
     stopRunWatch(session.id);
     await prReviewTools.stopStream(key).catch(() => {});
+    await prReviewTools.removeContextWorktrees(session).catch(() => {});
     if (await isStopped(session.id).catch(() => false)) return;
     const message = (err as { stderr?: string }).stderr || String(err);
     await updateRun(session.id, run.id, (r) => {
@@ -994,22 +1279,26 @@ async function start(
   ) {
     throw new ValidationError("playbook-case");
   }
-  const match = await prReviewTools.matchBoardRepo(`${req.owner}/${req.repo}`);
-  if (!match) {
-    throw new ConflictError("no-local-clone", {
-      message: `No board repository has ${req.owner}/${req.repo} as its origin.`,
-    });
-  }
-  if (!match.workspaceRoot) {
+  const clone = await resolveClone(req);
+  if (!clone.workspaceRoot) {
     throw new ConflictError("no-workspace-root", {
       message: "The board of this repository has no sessions folder.",
     });
   }
-  const [storedOwner = "", storedRepo = ""] = match.repo.split("/");
   const worktreePath = path.join(
-    match.workspaceRoot,
-    prReviewWorktreeName(storedOwner, storedRepo, req.number),
+    clone.workspaceRoot,
+    prReviewWorktreeName(req.owner, req.repo, req.number),
   );
+  const extras = await resolveExtras(req, clone);
+  await keepClone(req.owner, req.repo, clone.path);
+  if (
+    existing &&
+    (existing.repoPath !== clone.path || existing.worktreePath !== worktreePath)
+  ) {
+    await prReviewTools.removeWorktree(existing);
+  } else if (existing) {
+    await prReviewTools.removeContextWorktrees(existing);
+  }
   const session: PrReviewSession = {
     id,
     owner: req.owner,
@@ -1017,7 +1306,7 @@ async function start(
     number: req.number,
     author: pr.author,
     isMine,
-    repoPath: match.repoPath,
+    repoPath: clone.path,
     worktreePath,
     runtime: "stream",
     state: "starting",
@@ -1039,8 +1328,126 @@ async function start(
   });
   session.runs = [...session.runs, run];
   remember(session);
-  void launch(session, run, match.boardKey, playbook.body);
+  void launch(session, run, {
+    boardKey: clone.boardKey,
+    playbookBody: playbook.body,
+    prBase: pr.base,
+    extras,
+  });
   return session;
+}
+
+/**
+ * The context repositories of a start, each a repository under a workspace folder of the clone's board.
+ *
+ * @remarks Each answer path is the discovered path, so the request string never reaches git. The
+ * clone itself is refused, by git common dir, because its review worktree already holds it.
+ */
+async function resolveExtras(
+  req: StartReviewRequest,
+  clone: BoardClone,
+): Promise<ReviewExtraRepo[]> {
+  const asked = req.extraRepos ?? [];
+  if (asked.length === 0) return [];
+  const known = await prReviewTools.boardRepos(clone.boardKey);
+  const cloneDir = await prReviewTools.gitCommonDir(clone.path);
+  const names = new Set<string>();
+  const extras: ReviewExtraRepo[] = [];
+  for (const extra of asked) {
+    if (!isBaseBranch(extra.base)) {
+      throw new ValidationError("invalid-extra-base", {
+        message: `The base branch ${extra.base} of ${path.basename(expandPath(extra.path))} is not a valid branch name.`,
+      });
+    }
+    const wanted = expandPath(extra.path);
+    const found = known.find((r) => r.path === wanted);
+    const foundDir = found
+      ? await prReviewTools.gitCommonDir(found.path)
+      : null;
+    if (!found || foundDir === null || foundDir === cloneDir) {
+      throw new ValidationError("unknown-extra-repo", {
+        message: `${wanted} is not another repository in a workspace folder of this board.`,
+      });
+    }
+    const name = path.basename(found.path);
+    if (names.has(name)) {
+      throw new ValidationError("duplicate-extra-repo", {
+        message: `Two context repositories have the folder name ${name}. Add only one of them.`,
+      });
+    }
+    names.add(name);
+    extras.push({ path: found.path, base: extra.base });
+  }
+  return extras;
+}
+
+/** The kept clone when it is still a clone, else the only clone, else null. */
+function selectedClone(
+  clones: readonly BoardClone[],
+  kept: string | undefined,
+): string | null {
+  if (kept !== undefined && clones.some((c) => c.path === kept)) return kept;
+  return clones.length === 1 ? (clones[0]?.path ?? null) : null;
+}
+
+async function clonesOf(
+  owner: string,
+  repo: string,
+): Promise<{ clones: BoardClone[]; selected: string | null }> {
+  const clones = await prReviewTools.findClones(`${owner}/${repo}`);
+  const kept = (await readCloneChoices())[`${owner}/${repo}`.toLowerCase()];
+  return { clones, selected: selectedClone(clones, kept) };
+}
+
+/** Keep `clonePath` as the clone a review of `owner/repo` uses, after every earlier keep settled. */
+function keepClone(
+  owner: string,
+  repo: string,
+  clonePath: string,
+): Promise<void> {
+  return serial("clones", () =>
+    writeCloneChoice(`${owner}/${repo}`, clonePath),
+  );
+}
+
+/** The local clones of a GitHub repository on the boards and the one a review uses. */
+export async function listClones(
+  owner: string,
+  repo: string,
+): Promise<ReviewClones> {
+  const { clones, selected } = await clonesOf(owner, repo);
+  return {
+    clones: clones.map((c) => ({ path: c.path, boardKey: c.boardKey })),
+    selected,
+  };
+}
+
+/**
+ * The clone a review starts in: the one the request names, else the kept or only clone.
+ *
+ * @remarks The answer is the list entry, so the request string never reaches git.
+ */
+async function resolveClone(req: StartReviewRequest): Promise<BoardClone> {
+  const { clones, selected } = await clonesOf(req.owner, req.repo);
+  if (clones.length === 0) {
+    throw new ConflictError("no-local-clone", {
+      message: `No board folder holds a clone of ${req.owner}/${req.repo}.`,
+    });
+  }
+  const wanted =
+    req.clonePath === undefined ? selected : expandPath(req.clonePath);
+  if (wanted === null) {
+    throw new ConflictError("clone-choice-needed", {
+      message: `${clones.length} local clones of ${req.owner}/${req.repo} exist. Choose the clone to review in.`,
+    });
+  }
+  const clone = clones.find((c) => c.path === wanted);
+  if (!clone) {
+    throw new ValidationError("unknown-clone", {
+      message: `This folder is not a clone of ${req.owner}/${req.repo} on a board. Choose a clone from the list.`,
+    });
+  }
+  return clone;
 }
 
 function notOpen(state: "merged" | "closed"): ConflictError {
@@ -1086,13 +1493,15 @@ function assertLive(session: PrReviewSession): void {
  * @remarks Run again and Recheck read the state first, so they never start between the merge and
  * the next 60 second review tick.
  */
-async function assertPrOpen(session: PrReviewSession): Promise<void> {
+async function assertPrOpen(
+  session: PrReviewSession,
+): Promise<Awaited<ReturnType<typeof prReviewTools.prState>>> {
   const pr = await prReviewTools.prState(
     session.owner,
     session.repo,
     session.number,
   );
-  if (pr.state === "open") return;
+  if (pr.state === "open") return pr;
   await stopReview(session.id, pr.state);
   throw notOpen(pr.state);
 }
@@ -1100,8 +1509,8 @@ async function assertPrOpen(session: PrReviewSession): Promise<void> {
 /**
  * Run the review again on the current pull request head in the same session.
  *
- * @remarks The worktree moves only while no run is active, so claude never reads files that
- * change under it. The session marks each finding of the previous run open or fixed.
+ * @remarks The worktree and the context worktrees move only while no run is active, so claude never
+ * reads files that change under it. The session marks each finding of the previous run open or fixed.
  */
 export function runAgain(id: string): Promise<PrReviewSession> {
   return once(
@@ -1127,12 +1536,14 @@ async function nextRun(id: string): Promise<PrReviewSession> {
       message: "Wait until Claude finishes its answer.",
     });
   }
-  await assertPrOpen(session);
+  const pr = await assertPrOpen(session);
+  const base = await resolveBase(session.repoPath, pr.base);
   const sha = await prReviewTools.updateWorktree(
     session.worktreePath,
     session.number,
   );
   const run = newRun(id, {
+    ...(await reviewMergeBase(session.worktreePath, base)),
     headSha: sha,
     previousRunId: previous.id,
     playbook: previous.playbook,
@@ -1146,7 +1557,9 @@ async function nextRun(id: string): Promise<PrReviewSession> {
   });
   await createReviewRun(id, run);
   try {
-    const contextPath = await writeContext(session, run);
+    await prReviewTools.removeContextWorktrees(session);
+    await addContextWorktrees(session, run, extrasOf(session));
+    const contextPath = await writeContext(session, run, base.base);
     watchRun(id, run.id);
     await prReviewTools.stopStream(reviewKey(id));
     await sendToReview(
@@ -1157,6 +1570,7 @@ async function nextRun(id: string): Promise<PrReviewSession> {
           : "Review this pull request again. It has new commits.",
         `Previous head commit: ${previous.headSha}`,
         `New head commit: ${sha}. This worktree has it checked out.`,
+        ...baseLines(run, base.base),
         `Previous findings file: ${previous.findingsPath}`,
         `New findings file: ${run.findingsPath}`,
         `Context file: ${contextPath}`,
@@ -1520,11 +1934,7 @@ export async function stopReview(
   await doneStopTools.terminate(pids);
   if (reason === "merged" || reason === "closed") {
     await resolvePrItem(session.owner, session.repo, session.number, reason);
-    await prReviewTools.removeWorktree(
-      session.repoPath,
-      session.worktreePath,
-      session.number,
-    );
+    await prReviewTools.removeWorktree(session);
   }
   for (const run of session.runs.filter((r) => OPEN_RUN.has(r.status))) {
     await updateRun(id, run.id, (r) => {
@@ -1632,22 +2042,26 @@ async function checkPullRequest(session: PrReviewSession): Promise<void> {
 
 /** Remove the worktree a stopped session left once its pull request merged or closed. */
 async function sweepStoppedWorktree(session: PrReviewSession): Promise<void> {
-  const exists = await fsp.stat(session.worktreePath).then(
-    () => true,
-    () => false,
+  const paths = [
+    session.worktreePath,
+    ...(session.extraWorktrees ?? []).map((e) => e.worktreePath),
+  ];
+  const found = await Promise.all(
+    paths.map((p) =>
+      fsp.stat(p).then(
+        () => true,
+        () => false,
+      ),
+    ),
   );
-  if (!exists) return;
+  if (!found.includes(true)) return;
   const pr = await prReviewTools.prState(
     session.owner,
     session.repo,
     session.number,
   );
   if (pr.state === "open" || !(await isStopped(session.id))) return;
-  await prReviewTools.removeWorktree(
-    session.repoPath,
-    session.worktreePath,
-    session.number,
-  );
+  await prReviewTools.removeWorktree(session);
 }
 
 /** One review tick over the sessions; `checkPr` adds the pull request state check of live and stopped ones. */

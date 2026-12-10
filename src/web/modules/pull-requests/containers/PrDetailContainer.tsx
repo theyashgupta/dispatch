@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { PrRow } from "../../../../shared/pr-rows.js";
-import { prReviewSessionId } from "../../../../shared/pr-review.js";
+import {
+  prReviewSessionId,
+  type ReviewExtraRepo,
+} from "../../../../shared/pr-review.js";
 import { formatAge, nowMs } from "../../../../shared/format-age.js";
 import { bindShortcuts } from "../../../../shared/shortcuts.js";
 import { isWebUrl } from "../../../../shared/web-url.js";
@@ -36,9 +39,26 @@ import {
   usePrReviewQuery,
   usePrReviewSessionMutation,
   usePullRequestQuery,
+  useReviewClonesQuery,
   useReviewPlaybooksQuery,
 } from "@/modules/pull-requests/queries/pull-requests-queries";
 import { PrReviewContainer } from "./PrReviewContainer";
+
+export type StartDialogSlot = (props: {
+  title: string;
+  repository: string;
+  base: string;
+  clones: string[] | null;
+  kept: string | null;
+  pending: boolean;
+  error: string | null;
+  onFolderChange: () => Promise<unknown>;
+  onStart: (picked: {
+    clonePath: string;
+    extraRepos: ReviewExtraRepo[];
+  }) => void;
+  onClose: () => void;
+}) => ReactNode;
 
 interface PrDetailContainerProps {
   row: PrRow;
@@ -48,6 +68,7 @@ interface PrDetailContainerProps {
   onBack?: () => void;
   onNotice: (text: string) => void;
   onGone: (isGone: boolean) => void;
+  renderStartDialog: StartDialogSlot;
 }
 
 export function PrDetailContainer({
@@ -58,6 +79,7 @@ export function PrDetailContainer({
   onBack,
   onNotice,
   onGone,
+  renderStartDialog,
 }: PrDetailContainerProps) {
   const [playbookChoice, setPlaybookChoice] = useState<string | null>(null);
   const [model, setModel] = useState<string>(REVIEW_MODELS[0].id);
@@ -66,6 +88,7 @@ export function PrDetailContainer({
   const [error, setError] = useState<string | null>(null);
   const [mergeSha, setMergeSha] = useState<string | null>(null);
   const [mergeError, setMergeError] = useState<string | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const merge = useMergePullRequestMutation();
 
   const {
@@ -81,6 +104,12 @@ export function PrDetailContainer({
   const start = usePrReviewSessionMutation();
   const submitStart = useSingleFlight(start.mutate);
   const gone = prGone(detail, session);
+  const run = lastRun(session);
+  const reviewing =
+    session !== undefined &&
+    run !== undefined &&
+    reviewScreen(session) !== "main";
+  const clones = useReviewClonesQuery(row.owner, row.name, dialogOpen);
   const stoppedReason = session?.stoppedReason;
 
   useEffect(() => {
@@ -164,47 +193,104 @@ export function PrDetailContainer({
     "";
   const capUsd = parseCapUsd(capText);
 
-  const run = lastRun(session);
-  const reviewing =
-    session !== undefined &&
-    run !== undefined &&
-    reviewScreen(session) !== "main";
   useShortcuts(bindShortcuts(PR_START_SHORTCUTS, { r: handleStart }), {
     menuOpen: false,
     scopeId,
-    enabled: !reviewing && gone === null,
+    enabled: !reviewing && gone === null && !dialogOpen,
   });
 
   function handleStart() {
-    if (capUsd === null || playbook === "" || gone !== null) return;
+    if (capUsd === null || playbook === "" || gone !== null || !detail) return;
     setError(null);
+    setDialogOpen(true);
+  }
+
+  async function startPicked(picked: {
+    clonePath: string;
+    extraRepos: ReviewExtraRepo[];
+  }) {
+    const settings =
+      reviewing && run
+        ? {
+            playbook: run.playbook,
+            model: run.model,
+            effort: run.effort,
+            capUsd: run.capUsd,
+          }
+        : capUsd === null
+          ? null
+          : { playbook, model, effort, capUsd };
+    if (settings === null || start.isPending) return;
+    setError(null);
+    if (session && session.state !== "stopped") {
+      const stopped = await start.mutateAsync(prReviewActions.stop(session.id));
+      if (!stopped.ok) {
+        setError(reviewFailureText(stopped));
+        return;
+      }
+    }
     submitStart(
       prReviewActions.start({
         owner: row.owner,
         repo: row.name,
         number: row.number,
-        playbook,
-        model,
-        effort,
-        capUsd,
+        ...settings,
+        clonePath: picked.clonePath,
+        ...(picked.extraRepos.length === 0
+          ? {}
+          : { extraRepos: picked.extraRepos }),
       }),
       {
         onSuccess: (outcome) => {
-          if (!outcome.ok) setError(reviewFailureText(outcome));
+          if (outcome.ok) setDialogOpen(false);
+          else setError(reviewFailureText(outcome));
         },
       },
     );
   }
 
+  const dialog =
+    dialogOpen && detail
+      ? renderStartDialog({
+          title: `${row.repo}#${row.number}`,
+          repository: `${row.owner}/${row.name}`,
+          base: detail.base,
+          clones:
+            clones.data === undefined || clones.isFetching
+              ? null
+              : clones.data.clones.map((c) => c.path),
+          kept: clones.data?.selected ?? null,
+          pending: start.isPending,
+          error:
+            error ??
+            (clones.isError
+              ? `Couldn't read the local clones of ${row.owner}/${row.name}.`
+              : null),
+          onFolderChange: () => clones.refetch(),
+          onStart: (picked) => void startPicked(picked),
+          onClose: () => {
+            setDialogOpen(false);
+            setError(null);
+          },
+        })
+      : null;
+
   if (reviewing && session && run) {
     return (
-      <PrReviewContainer
-        key={run.id}
-        session={session}
-        run={run}
-        header={header}
-        onNotice={onNotice}
-      />
+      <>
+        <PrReviewContainer
+          key={run.id}
+          session={session}
+          run={run}
+          header={header}
+          onNotice={onNotice}
+          onChangeRepos={() => {
+            setError(null);
+            setDialogOpen(true);
+          }}
+        />
+        {dialog}
+      </>
     );
   }
 
@@ -243,13 +329,14 @@ export function PrDetailContainer({
           headSha: detail?.headSha ?? null,
         })}
         starting={start.isPending}
-        error={error}
+        error={dialogOpen ? null : error}
         onPlaybookChange={setPlaybookChoice}
         onModelChange={setModel}
         onEffortChange={setEffort}
         onCapTextChange={setCapText}
         onStart={handleStart}
       />
+      {dialog}
     </PrDetail>
   );
 }

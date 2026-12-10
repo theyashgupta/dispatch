@@ -1,4 +1,5 @@
 import { createLazyFileRoute } from "@tanstack/react-router";
+import { ReviewStartView } from "@/modules/card-actions";
 import { PullRequestsView } from "@/modules/pull-requests";
 
 export const Route = createLazyFileRoute("/pull-requests/{-$id}")({
@@ -7,5 +8,10 @@ export const Route = createLazyFileRoute("/pull-requests/{-$id}")({
 
 function PullRequestsRoute() {
   const { id } = Route.useParams();
-  return <PullRequestsView selectedKey={id ?? null} />;
+  return (
+    <PullRequestsView
+      selectedKey={id ?? null}
+      renderStartDialog={(props) => <ReviewStartView {...props} />}
+    />
+  );
 }

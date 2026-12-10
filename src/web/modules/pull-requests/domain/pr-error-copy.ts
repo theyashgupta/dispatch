@@ -31,6 +31,17 @@ export function prFailureText(
   return message ? `${base} GitHub said: ${message}` : base;
 }
 
+const REVIEW_ERROR_COPY: Record<string, string> = {
+  "clone-choice-needed":
+    "Several folders hold this repository. Select the workspace folder to review in.",
+  "no-local-clone":
+    "No workspace folder holds this repository. Select or add the folder that holds it.",
+  "unknown-clone":
+    "Dispatch no longer finds this repository in the workspace folder. Select the folder again.",
+  "unknown-extra-repo":
+    "A ticked repository is not in a workspace folder. Select the folder again.",
+};
+
 /**
  * Turn a failed review action into the sentence the page shows.
  *
@@ -42,5 +53,8 @@ export function reviewFailureText(failure: {
 }): string {
   if (failure.message) return failure.message;
   if (failure.error === "unreachable") return PR_ERROR_COPY.unreachable;
+  if (Object.hasOwn(REVIEW_ERROR_COPY, failure.error)) {
+    return REVIEW_ERROR_COPY[failure.error];
+  }
   return `The review action failed: ${failure.error}.`;
 }

@@ -6,6 +6,7 @@ import type {
   ReviewRun,
 } from "../../../../shared/pr-review.js";
 import {
+  getReviewClones,
   getGithubRepos,
   getPrReview,
   getPullRequest,
@@ -17,6 +18,7 @@ import {
 import { transcriptKeys } from "@/queries/transcript-queries";
 import {
   dropReviewChat,
+  reviewClonesQueryOptions,
   githubReposQueryOptions,
   prReviewActions,
   prReviewKeys,
@@ -399,6 +401,48 @@ test("syncGithub polls the GitHub source at most once in 15 s and swallows a ref
       ["/api/sources/github/poll", "POST"],
     ],
   );
+});
+
+test("getReviewClones reads the clone list of one repository and throws on a failure", async () => {
+  const body = {
+    clones: [{ path: "/w/app", boardKey: "LOCAL" }],
+    selected: null,
+  };
+  reply(200, body);
+  assert.deepEqual(await getReviewClones("acme corp", "app"), body);
+  assert.equal(
+    calls[0]?.url,
+    "/api/pr-review-clones?owner=acme%20corp&repo=app",
+  );
+  reply(500, {});
+  await assert.rejects(getReviewClones("o", "r"));
+});
+
+test("reviewClonesQueryOptions keys the clones per repository outside the review sessions", () => {
+  assert.deepEqual(reviewClonesQueryOptions("o", "r").queryKey, [
+    "pr-review-clones",
+    "o",
+    "r",
+  ]);
+  assert.notEqual(
+    reviewClonesQueryOptions("o", "r").queryKey[0],
+    prReviewKeys.all[0],
+  );
+});
+
+test("the start action carries the chosen clone and the extra repositories", () => {
+  const req = {
+    owner: "o",
+    repo: "r",
+    number: 7,
+    playbook: "p",
+    model: "m",
+    effort: "high",
+    capUsd: 3,
+    clonePath: "/w/app",
+    extraRepos: [{ path: "/w/api", base: "main" }],
+  };
+  assert.deepEqual(prReviewActions.start(req).body, req);
 });
 
 test("a start or a stop drops the cached review chat, other actions keep it", () => {

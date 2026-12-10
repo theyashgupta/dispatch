@@ -76,17 +76,26 @@ let releaseWorktree: (() => void) | undefined;
 
 Object.assign(svc.prReviewTools, {
   prState: () =>
-    Promise.resolve({ state: "open", headSha: SHA, author: "mchen" }),
+    Promise.resolve({
+      state: "open",
+      headSha: SHA,
+      author: "mchen",
+      base: "main",
+    }),
+  fetchBase: () => Promise.resolve(),
+  revParseVerify: () => Promise.resolve(true),
+  mergeBase: () => Promise.resolve(SHA),
   prFiles: () => Promise.resolve([]),
   reviewComments: () => Promise.resolve([]),
   login: () => Promise.resolve("yash"),
-  matchBoardRepo: () =>
-    Promise.resolve({
-      boardKey: DEFAULT_BOARD_KEY,
-      repoPath: "/repo",
-      repo: "acme/api",
-      workspaceRoot: path.join(env.root, "ws"),
-    }),
+  findClones: () =>
+    Promise.resolve([
+      {
+        path: "/repo",
+        boardKey: DEFAULT_BOARD_KEY,
+        workspaceRoot: path.join(env.root, "ws"),
+      },
+    ]),
   waitForMemory: () => Promise.resolve({ ok: true }),
   assertSandboxAvailable: () => {},
   prepareWorktree: () => Promise.resolve(SHA),
