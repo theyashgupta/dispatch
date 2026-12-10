@@ -83,3 +83,26 @@ test("sandboxArgv runs the launch argv under sandbox-exec with the inline profil
   assert.equal(argv[2], reviewSandboxProfile(PATHS));
   assert.deepEqual(argv.slice(3), ["env", "-u", "GH_TOKEN", "/bin/claude"]);
 });
+
+test("a context worktree in the read only paths is readable and never writable", () => {
+  const context = ["/Users/u/work/pr-12-context/web", "/Users/u/code/web/.git"];
+  const profile = reviewSandboxProfile({
+    ...PATHS,
+    readOnly: [...PATHS.readOnly, ...context],
+  });
+  const lines = profile.split("\n");
+  const read = lines.find((l) => l.startsWith("(allow file-read* (subpath"));
+  for (const dir of context) {
+    assert.ok(read?.includes(`(subpath "${dir}")`), dir);
+    assert.deepEqual(
+      lines.filter(
+        (l) =>
+          l.includes("file-write*") &&
+          l.includes(dir) &&
+          l.startsWith("(allow"),
+      ),
+      [],
+      dir,
+    );
+  }
+});

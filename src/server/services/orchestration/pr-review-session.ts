@@ -154,6 +154,7 @@ export function reviewLaunch(input: {
   effort: string;
   configDir?: string;
   ghConfigDir: string;
+  addDirs?: readonly string[];
 }): { argv: string[]; env: Record<string, string> } {
   const args = groupLaunchArgs({
     loopModel: `${input.model}:${input.effort}`,
@@ -166,6 +167,7 @@ export function reviewLaunch(input: {
       "--setting-sources",
       "user",
       "--strict-mcp-config",
+      ...(input.addDirs ?? []).flatMap((dir) => ["--add-dir", dir]),
     ],
     leadingArgs: args.leadingArgs,
     settingsPath: "",
@@ -211,8 +213,14 @@ async function launchReviewClaude(input: {
   effort: string;
   resumeId?: string;
   budgetUsd: number;
+  contextDirs: readonly string[];
 }): Promise<StreamLaunch> {
   assertSandboxAvailable();
+  const contextDirs = (
+    await Promise.all(
+      input.contextDirs.map((dir) => fsp.realpath(dir).catch(() => null)),
+    )
+  ).filter((dir) => dir !== null);
   const account = await resolveLaunchAccount(getActiveAccountId());
   if (account.external !== true) {
     await writeLoopSettings(account.configDir);
@@ -234,6 +242,7 @@ async function launchReviewClaude(input: {
     effort: input.effort,
     configDir: claudeConfigDir,
     ghConfigDir,
+    addDirs: contextDirs,
   });
   const resume = input.resumeId ? ["--resume", input.resumeId] : [];
   const sandboxed = await sandboxReviewLaunch(
@@ -254,6 +263,7 @@ async function launchReviewClaude(input: {
       claudePath,
       sourceConfigDir: account.configDir ?? CLAUDE_HOME_DIR,
       token,
+      contextWorktrees: contextDirs,
     },
   );
   return {
@@ -655,6 +665,7 @@ async function reviewStreamLaunch(
     effort: session.modelChoice?.effort ?? run.effort,
     resumeId,
     budgetUsd,
+    contextDirs: (session.extraWorktrees ?? []).map((e) => e.worktreePath),
   });
 }
 

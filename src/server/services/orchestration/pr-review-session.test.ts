@@ -364,6 +364,7 @@ test("start makes no card, launches claude on the stream in the PR worktree and 
     effort: "high",
     resumeId: undefined,
     budgetUsd: 3,
+    contextDirs: [],
   });
   const run = await lastRun();
   assert.equal(run.status, "running");
@@ -1227,6 +1228,10 @@ test("start adds a detached context worktree per extra repository after the revi
     "live",
   );
   const session = await svc.getReview(id);
+  assert.deepEqual(launchInput?.contextDirs, [
+    path.join(contextDir, "web"),
+    path.join(contextDir, "lib"),
+  ]);
   assert.deepEqual(session.extraWorktrees, [
     {
       repoPath: "/repo/web",
@@ -1342,5 +1347,23 @@ test("a context worktree that git cannot add fails the launch and removes the co
   assert.match(session.runs.at(-1)?.error ?? "", /worktree add failed/);
   assert.deepEqual(removedExtras, [
     path.join(root, "pr-acme-api-52-context", "web"),
+  ]);
+});
+
+test("the review launch adds each context worktree with --add-dir after the fixed flags", () => {
+  const launch = reviewLaunch({
+    claudePath: "/bin/claude",
+    claudeArgs: [],
+    model: "claude-opus-5-5",
+    effort: "high",
+    ghConfigDir: path.join(env.root, "gh-empty"),
+    addDirs: ["/ws/pr-1-context/web", "/ws/pr-1-context/lib"],
+  });
+  const mcp = launch.argv.indexOf("--strict-mcp-config");
+  assert.deepEqual(launch.argv.slice(mcp + 1), [
+    "--add-dir",
+    "/ws/pr-1-context/web",
+    "--add-dir",
+    "/ws/pr-1-context/lib",
   ]);
 });
