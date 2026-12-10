@@ -9,6 +9,7 @@ const PR_ERROR_COPY: Record<string, string> = {
   "sso-required":
     "GitHub needs you to authorize the token for this organization's SAML single sign-on.",
   "rate-limited": "GitHub's rate limit was reached. Try again in a minute.",
+  refused: "GitHub refused the request.",
   unreachable: "Couldn't reach GitHub. Check your connection and try again.",
 };
 

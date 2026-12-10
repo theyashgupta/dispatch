@@ -1,5 +1,6 @@
 import {
   FINDING_SEVERITIES,
+  REVIEW_CAP_MAX_USD,
   type FindingSeverity,
   type PrReviewSession,
   type PrReviewStatus,
@@ -39,9 +40,6 @@ export const REVIEW_EFFORTS = [
 ] as const;
 
 export const DEFAULT_CAP_TEXT = "$3.00";
-
-/** The largest spend cap `capSchema` in `pr-reviews.route.ts` accepts. */
-export const MAX_CAP_USD = 1000;
 
 export const REVIEW_GUIDE_URL =
   "https://github.com/theyashgupta/dispatch/blob/main/docs/review-playbook-guide.md";
@@ -278,7 +276,7 @@ export function doneCostLine(run: ReviewRun, now: number): string {
 }
 
 /**
- * Parse the spend cap field into dollars, or null when it is not a positive amount up to {@link MAX_CAP_USD}.
+ * Parse the spend cap field into dollars, or null when it is not a positive amount up to {@link REVIEW_CAP_MAX_USD}.
  *
  * @remarks A leading dollar sign and surrounding spaces are accepted, since the field shows "$3.00".
  */
@@ -286,7 +284,7 @@ export function parseCapUsd(text: string): number | null {
   const trimmed = text.trim().replace(/^\$/, "").trim();
   if (!/^\d+(\.\d+)?$/.test(trimmed)) return null;
   const value = Number(trimmed);
-  return value > 0 && value <= MAX_CAP_USD ? value : null;
+  return value > 0 && value <= REVIEW_CAP_MAX_USD ? value : null;
 }
 
 /** The status line of the Session aside. */
