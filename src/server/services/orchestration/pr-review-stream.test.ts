@@ -65,13 +65,14 @@ Object.assign(svc.prReviewTools, {
   prFiles: () => Promise.resolve([]),
   reviewComments: () => Promise.resolve([]),
   login: () => Promise.resolve("yash"),
-  matchBoardRepo: () =>
-    Promise.resolve({
-      boardKey: DEFAULT_BOARD_KEY,
-      repoPath: "/repo",
-      repo: "acme/api",
-      workspaceRoot: path.join(env.root, "ws"),
-    }),
+  findClones: () =>
+    Promise.resolve([
+      {
+        path: "/repo",
+        boardKey: DEFAULT_BOARD_KEY,
+        workspaceRoot: path.join(env.root, "ws"),
+      },
+    ]),
   waitForMemory: () => Promise.resolve({ ok: true }),
   assertSandboxAvailable: () => {},
   prepareWorktree: () => Promise.resolve(SHA),

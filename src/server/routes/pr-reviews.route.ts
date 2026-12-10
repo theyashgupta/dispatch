@@ -13,11 +13,13 @@ import {
   SESSION_ID_PATTERN,
 } from "../../shared/pr-review.js";
 import {
+  chooseClone,
   decideFindings,
   dismissFinding,
   editFindingComment,
   findingCodes,
   getReview,
+  listClones,
   listReviews,
   postFindings,
   previewPost,
@@ -59,6 +61,24 @@ const findingIdSchema = z.string(INVALID).min(1, INVALID).max(200, INVALID);
 
 const capSchema = z.number(INVALID).positive(INVALID).max(1000, INVALID);
 
+const folderSchema = z
+  .string(INVALID)
+  .trim()
+  .min(1, INVALID)
+  .max(4096, INVALID);
+
+/** The repository of a clone list read. */
+const clonesQuerySchema = z.object(
+  { owner: repoPartSchema, repo: repoPartSchema },
+  INVALID,
+);
+
+/** The clone choice body: the repository and the folder of its clone. */
+const connectCloneSchema = z.strictObject(
+  { owner: repoPartSchema, repo: repoPartSchema, path: folderSchema },
+  INVALID,
+);
+
 /** The path params of a review route: the session, and the run and finding where the path has them. */
 const paramsSchema = z.object(
   {
@@ -82,6 +102,7 @@ const startSchema = z.strictObject(
       .transform(normalizeOrchestratorModel),
     effort: z.enum(["low", "medium", "high", "xhigh", "max"], INVALID),
     capUsd: capSchema,
+    clonePath: folderSchema.optional(),
   },
   INVALID,
 );
@@ -154,6 +175,16 @@ function findingParams(params: unknown) {
 
 prReviewsRouter.get("/pr-reviews", async (_req, res) => {
   res.status(200).json(await listReviews());
+});
+
+prReviewsRouter.get("/pr-review-clones", async (req, res) => {
+  const { owner, repo } = parseOrThrow(clonesQuerySchema, req.query);
+  res.status(200).json(await listClones(owner, repo));
+});
+
+prReviewsRouter.put("/pr-review-clones", async (req, res) => {
+  const body = parseOrThrow(connectCloneSchema, req.body);
+  res.status(200).json(await chooseClone(body));
 });
 
 prReviewsRouter.get("/pr-reviews/:id", async (req, res) => {

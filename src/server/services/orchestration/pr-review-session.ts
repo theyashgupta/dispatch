@@ -8,15 +8,18 @@ import {
   isRepoPart,
   prReviewSessionId,
   prReviewWorktreeName,
+  type ConnectCloneRequest,
   type DecideFindingsRequest,
   type FindingCodes,
   type PostPreview,
   type PostReviewRequest,
   type PrReviewSession,
+  type ReviewClones,
   type ReviewPost,
   type ReviewRun,
   type StartReviewRequest,
 } from "../../../shared/pr-review.js";
+import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { prKey, reviewBranch } from "../../../shared/pr-rows.js";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
 import type {
@@ -33,11 +36,13 @@ import {
   createReviewRun,
   readReviewSession,
   insideReviews,
+  readCloneChoices,
   readReviewSessions,
   reviewFile,
   reviewRunDir,
   writeReviewPost,
   writeReviewRun,
+  writeCloneChoice,
   writeReviewSession,
   writeRunFile,
 } from "../../store/review.store.js";
@@ -89,7 +94,9 @@ import { substitutePlaybookBody } from "../infra/kickoff.js";
 import { loadPlaybooks } from "../infra/playbooks.js";
 import { getActiveAccountId, resolveLaunchAccount } from "./claude-accounts.js";
 import { doneStopTools } from "./done-stop.js";
-import { githubToken, matchBoardRepo } from "./github.js";
+import { findClones, githubToken, type BoardClone } from "./github.js";
+import { githubRepoAt } from "./github-repos.js";
+import { discoverRepos, expandPath, validateFolder } from "./workspaces.js";
 import { waitForMemory } from "./memory-wait.js";
 import { STREAM_ARGS, streamChildEnv } from "./steps.js";
 import {
@@ -278,10 +285,9 @@ async function updateWorktree(
 
 /** Remove the review worktree and its branch; each step tolerates an already removed target. */
 async function removeWorktree(
-  repoPath: string,
-  worktreePath: string,
-  number: number,
+  session: Pick<PrReviewSession, "repoPath" | "worktreePath" | "number">,
 ): Promise<void> {
+  const { repoPath, worktreePath, number } = session;
   await worktreeRemove(repoPath, worktreePath).catch(() => {});
   await branchDelete(repoPath, reviewBranch(number)).catch(() => {});
 }
@@ -303,7 +309,7 @@ export const prReviewTools = {
     boardRepository.resolveItem(prKey(owner, repo, number)),
   login: async () =>
     (await checkGithubToken(await githubToken()))?.account ?? "",
-  matchBoardRepo,
+  findClones,
   fetchBase,
   revParseVerify,
   mergeBase,
@@ -1087,22 +1093,22 @@ async function start(
   ) {
     throw new ValidationError("playbook-case");
   }
-  const match = await prReviewTools.matchBoardRepo(`${req.owner}/${req.repo}`);
-  if (!match) {
-    throw new ConflictError("no-local-clone", {
-      message: `No board repository has ${req.owner}/${req.repo} as its origin.`,
-    });
-  }
-  if (!match.workspaceRoot) {
+  const clone = await resolveClone(req);
+  if (!clone.workspaceRoot) {
     throw new ConflictError("no-workspace-root", {
       message: "The board of this repository has no sessions folder.",
     });
   }
-  const [storedOwner = "", storedRepo = ""] = match.repo.split("/");
   const worktreePath = path.join(
-    match.workspaceRoot,
-    prReviewWorktreeName(storedOwner, storedRepo, req.number),
+    clone.workspaceRoot,
+    prReviewWorktreeName(req.owner, req.repo, req.number),
   );
+  if (
+    existing &&
+    (existing.repoPath !== clone.path || existing.worktreePath !== worktreePath)
+  ) {
+    await prReviewTools.removeWorktree(existing);
+  }
   const session: PrReviewSession = {
     id,
     owner: req.owner,
@@ -1110,7 +1116,7 @@ async function start(
     number: req.number,
     author: pr.author,
     isMine,
-    repoPath: match.repoPath,
+    repoPath: clone.path,
     worktreePath,
     runtime: "stream",
     state: "starting",
@@ -1132,8 +1138,129 @@ async function start(
   });
   session.runs = [...session.runs, run];
   remember(session);
-  void launch(session, run, match.boardKey, playbook.body, pr.base);
+  void launch(session, run, clone.boardKey, playbook.body, pr.base);
   return session;
+}
+
+/** The kept clone when it is still a clone, else the only clone, else null. */
+function selectedClone(
+  clones: readonly BoardClone[],
+  kept: string | undefined,
+): string | null {
+  if (kept !== undefined && clones.some((c) => c.path === kept)) return kept;
+  return clones.length === 1 ? (clones[0]?.path ?? null) : null;
+}
+
+async function clonesOf(
+  owner: string,
+  repo: string,
+): Promise<{ clones: BoardClone[]; selected: string | null }> {
+  const clones = await prReviewTools.findClones(`${owner}/${repo}`);
+  const kept = (await readCloneChoices())[`${owner}/${repo}`.toLowerCase()];
+  return { clones, selected: selectedClone(clones, kept) };
+}
+
+/** Keep `clonePath` as the clone a review of `owner/repo` uses, after every earlier keep settled. */
+function keepClone(
+  owner: string,
+  repo: string,
+  clonePath: string,
+): Promise<void> {
+  return serial("clones", () =>
+    writeCloneChoice(`${owner}/${repo}`, clonePath),
+  );
+}
+
+/** The local clones of a GitHub repository on the boards and the one a review uses. */
+export async function listClones(
+  owner: string,
+  repo: string,
+): Promise<ReviewClones> {
+  const { clones, selected } = await clonesOf(owner, repo);
+  return {
+    clones: clones.map((c) => ({ path: c.path, boardKey: c.boardKey })),
+    selected,
+  };
+}
+
+/**
+ * Keep the clone a review of a repository uses; a folder that is not on a board yet is connected.
+ *
+ * @remarks Connect adds the folder to the default board workspace folders, as the folder picker
+ * does, so the clone gets a board and a sessions folder. Only a repository whose origin is this
+ * GitHub repository is accepted.
+ */
+export async function chooseClone(
+  req: ConnectCloneRequest,
+): Promise<ReviewClones> {
+  const folder = expandPath(req.path);
+  const clones = await prReviewTools.findClones(`${req.owner}/${req.repo}`);
+  const listed = clones.find((c) => c.path === folder)?.path;
+  await keepClone(
+    req.owner,
+    req.repo,
+    listed ?? (await connectClone(req.owner, req.repo, folder)),
+  );
+  return listClones(req.owner, req.repo);
+}
+
+/** Add a folder that holds a clone of `owner/repo` to the default board and answer the clone path. */
+async function connectClone(
+  owner: string,
+  repo: string,
+  folder: string,
+): Promise<string> {
+  if ((await validateFolder(folder)) !== "ok") {
+    throw new ValidationError("folder-missing", {
+      message: "This folder does not exist on this Mac.",
+    });
+  }
+  const repos = await discoverRepos(folder);
+  if (repos.length === 0) {
+    throw new ValidationError("not-a-repository", {
+      message: "This folder holds no git repository, in it or one level down.",
+    });
+  }
+  const wanted = `${owner}/${repo}`.toLowerCase();
+  for (const found of repos) {
+    if ((await githubRepoAt(found.path))?.toLowerCase() === wanted) {
+      await boardRepository.addWorkspaceFolder(DEFAULT_BOARD_KEY, folder);
+      return found.path;
+    }
+  }
+  throw new ValidationError("clone-not-this-repository", {
+    message: `No git repository in this folder has ${owner}/${repo} as its origin.`,
+  });
+}
+
+/**
+ * The clone a review starts in: the one the request names, else the kept or only clone.
+ *
+ * @remarks The answer is the list entry, so the request string never reaches git. The clone used
+ * becomes the kept choice.
+ */
+async function resolveClone(req: StartReviewRequest): Promise<BoardClone> {
+  const { clones, selected } = await clonesOf(req.owner, req.repo);
+  if (clones.length === 0) {
+    throw new ConflictError("no-local-clone", {
+      message: `No board folder holds a clone of ${req.owner}/${req.repo}.`,
+    });
+  }
+  const wanted =
+    req.clonePath === undefined ? selected : expandPath(req.clonePath);
+  if (wanted === null) {
+    throw new ConflictError("clone-choice-needed", {
+      message: `${clones.length} local clones of ${req.owner}/${req.repo} exist. Choose the clone to review in.`,
+    });
+  }
+  const clone = clones.find((c) => c.path === wanted);
+  if (!clone) {
+    throw new ValidationError("unknown-clone", {
+      message: `This folder is not a clone of ${req.owner}/${req.repo} on a board. Choose a clone from the list.`,
+    });
+  }
+  await keepClone(req.owner, req.repo, clone.path);
+  return clone;
 }
 
 function notOpen(state: "merged" | "closed"): ConflictError {
@@ -1614,11 +1741,7 @@ export async function stopReview(
   await doneStopTools.terminate(pids);
   if (reason === "merged" || reason === "closed") {
     await resolvePrItem(session.owner, session.repo, session.number);
-    await prReviewTools.removeWorktree(
-      session.repoPath,
-      session.worktreePath,
-      session.number,
-    );
+    await prReviewTools.removeWorktree(session);
   }
   for (const run of session.runs.filter((r) => OPEN_RUN.has(r.status))) {
     await updateRun(id, run.id, (r) => {
@@ -1737,11 +1860,7 @@ async function sweepStoppedWorktree(session: PrReviewSession): Promise<void> {
     session.number,
   );
   if (pr.state === "open" || !(await isStopped(session.id))) return;
-  await prReviewTools.removeWorktree(
-    session.repoPath,
-    session.worktreePath,
-    session.number,
-  );
+  await prReviewTools.removeWorktree(session);
 }
 
 /** One review tick over the sessions; `checkPr` adds the pull request state check of live and stopped ones. */

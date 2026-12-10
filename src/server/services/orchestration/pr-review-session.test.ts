@@ -5,12 +5,16 @@ import { after, beforeEach, test } from "node:test";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import type { ReviewPayload } from "../../../shared/pr-review-payload.js";
 import { MODEL_VALUE } from "../../../shared/session-model.js";
+import { fakeBoardRepository } from "../../test-support/fake-board-repository.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const svc = await import("./pr-review-session.js");
 const { doneStopTools } = await import("./done-stop.js");
 const store = await import("../../store/review.store.js");
+const { run: exec } = await import("../../adapters/exec.js");
+const { setBoardRepository } = await import("../../store/board-repository.js");
+const { store: boardStore } = await import("../../store/board.store.js");
 const { prReviewTools: tools, reviewLaunch } = svc;
 after(() => env.cleanup());
 
@@ -46,12 +50,22 @@ const posted: ReviewPayload[] = [];
 const killed: string[] = [];
 const ttydKilled: string[] = [];
 const removed: string[] = [];
+const removedFrom: string[] = [];
 const resolved: string[] = [];
 let launchInput: Parameters<typeof tools.launch>[0] | undefined;
 let live = true;
 let alive = true;
 let busy = false;
 const fakeLaunch = { argv: ["claude"], env: {}, cwd: "/" };
+const API_CLONE = {
+  path: "/repo/api",
+  boardKey: DEFAULT_BOARD_KEY,
+  workspaceRoot: root,
+};
+let clones: Record<
+  string,
+  { path: string; boardKey: string; workspaceRoot: string | null }[]
+> = { "acme/api": [API_CLONE] };
 
 Object.assign(tools, {
   prState: () => Promise.resolve(pr),
@@ -66,17 +80,8 @@ Object.assign(tools, {
     return Promise.resolve(true);
   },
   login: () => Promise.resolve("yash"),
-  matchBoardRepo: (repo: string) =>
-    Promise.resolve(
-      repo === "acme/api"
-        ? {
-            boardKey: DEFAULT_BOARD_KEY,
-            repoPath: "/repo/api",
-            repo: "acme/api",
-            workspaceRoot: root,
-          }
-        : null,
-    ),
+  findClones: (repo: string) =>
+    Promise.resolve(clones[repo.toLowerCase()] ?? []),
   waitForMemory: () => Promise.resolve({ ok: true }),
   assertSandboxAvailable: () => {},
   fetchBase: (_repo: string, base: string) => {
@@ -99,8 +104,15 @@ Object.assign(tools, {
     gitCalls.push("fetch head");
     return Promise.resolve(NEW_SHA);
   },
-  removeWorktree: (_r: string, worktreePath: string) => {
+  removeWorktree: ({
+    repoPath,
+    worktreePath,
+  }: {
+    repoPath: string;
+    worktreePath: string;
+  }) => {
     removed.push(worktreePath);
+    removedFrom.push(repoPath);
     return Promise.resolve();
   },
   launch: (input: Parameters<typeof tools.launch>[0]) => {
@@ -995,4 +1007,152 @@ test("a base branch name that is not safe never reaches git and leaves a warning
   assert.equal(run.warnings?.length, 1);
   assert.ok(sent.at(-1)?.includes("Base branch: unknown"));
   await svc.stopReview(id, "user");
+});
+
+const OTHER_CLONE = {
+  path: "/elsewhere/api",
+  boardKey: "ACME",
+  workspaceRoot: path.join(env.root, "acme-sessions"),
+};
+
+test("the clone list selects the only clone, the kept clone of several, and none when several and none is kept", async () => {
+  assert.deepEqual(await svc.listClones("acme", "api"), {
+    clones: [{ path: "/repo/api", boardKey: DEFAULT_BOARD_KEY }],
+    selected: "/repo/api",
+  });
+  assert.deepEqual(await svc.listClones("acme", "web"), {
+    clones: [],
+    selected: null,
+  });
+  clones = { "acme/tool": [API_CLONE, OTHER_CLONE] };
+  try {
+    assert.equal((await svc.listClones("acme", "tool")).selected, null);
+    await assert.rejects(
+      svc.startReview({ ...start, repo: "tool", number: 40 }),
+      { code: "clone-choice-needed", status: 409 },
+    );
+    await assert.rejects(
+      svc.startReview({
+        ...start,
+        repo: "tool",
+        number: 40,
+        clonePath: "/not/a/clone",
+      }),
+      { code: "unknown-clone", status: 400 },
+    );
+    const chosen = await svc.chooseClone({
+      owner: "Acme",
+      repo: "Tool",
+      path: "/elsewhere/api/",
+    });
+    assert.equal(chosen.selected, "/elsewhere/api");
+    assert.equal(
+      (await svc.listClones("acme", "tool")).selected,
+      "/elsewhere/api",
+    );
+    const session = await svc.startReview({
+      ...start,
+      repo: "tool",
+      number: 40,
+    });
+    assert.equal(session.repoPath, "/elsewhere/api");
+    assert.equal(
+      session.worktreePath,
+      path.join(env.root, "acme-sessions", "pr-acme-tool-40"),
+    );
+    await waitFor(
+      async () => (await svc.getReview(session.id)).state === "live",
+      3000,
+      "live",
+    );
+    await svc.stopReview(session.id, "user");
+
+    removed.length = 0;
+    removedFrom.length = 0;
+    const moved = await svc.startReview({
+      ...start,
+      repo: "tool",
+      number: 40,
+      clonePath: "/repo/api",
+    });
+    assert.equal(moved.repoPath, "/repo/api");
+    assert.deepEqual(
+      removedFrom,
+      ["/elsewhere/api"],
+      "the old worktree goes from the old clone",
+    );
+    assert.deepEqual(removed, [
+      path.join(env.root, "acme-sessions", "pr-acme-tool-40"),
+    ]);
+    assert.equal((await svc.listClones("acme", "tool")).selected, "/repo/api");
+    await waitFor(
+      async () => (await svc.getReview(moved.id)).state === "live",
+      3000,
+      "live",
+    );
+    await svc.stopReview(moved.id, "user");
+  } finally {
+    clones = { "acme/api": [API_CLONE] };
+  }
+});
+
+test("connect keeps a folder whose repository has this origin and adds it to the default board, and refuses any other folder", async () => {
+  const git = (cwd: string, ...args: string[]) =>
+    exec("git", args, { cwd }).then((r) => r.stdout.trim());
+  const parent = path.join(env.root, "connect");
+  const clone = path.join(parent, "api");
+  const other = path.join(env.root, "other-repo");
+  const empty = path.join(env.root, "empty-folder");
+  for (const dir of [clone, other, empty])
+    fs.mkdirSync(dir, { recursive: true });
+  await git(clone, "init", "-q");
+  await git(clone, "remote", "add", "origin", "git@github.com:acme/api.git");
+  await git(other, "init", "-q");
+  await git(
+    other,
+    "remote",
+    "add",
+    "origin",
+    "https://github.com/acme/web.git",
+  );
+  const added: [string, string][] = [];
+  setBoardRepository(
+    fakeBoardRepository({
+      addWorkspaceFolder: (board, folder) => {
+        added.push([board, folder]);
+        return Promise.resolve();
+      },
+    }),
+  );
+  const find = tools.findClones;
+  tools.findClones = (repo: string) =>
+    Promise.resolve(
+      repo === "acme/api" && added.length > 0
+        ? [API_CLONE, { ...API_CLONE, path: clone }]
+        : [API_CLONE],
+    );
+  try {
+    for (const [folder, code] of [
+      [other, "clone-not-this-repository"],
+      [empty, "not-a-repository"],
+      [path.join(env.root, "missing"), "folder-missing"],
+    ] as const) {
+      await assert.rejects(
+        svc.chooseClone({ owner: "acme", repo: "api", path: folder }),
+        { code, status: 400 },
+      );
+    }
+    assert.deepEqual(added, []);
+    const answer = await svc.chooseClone({
+      owner: "acme",
+      repo: "api",
+      path: parent,
+    });
+    assert.deepEqual(added, [[DEFAULT_BOARD_KEY, parent]]);
+    assert.equal(answer.selected, clone);
+    assert.equal(answer.clones.length, 2);
+  } finally {
+    tools.findClones = find;
+    setBoardRepository(boardStore);
+  }
 });
