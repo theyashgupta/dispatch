@@ -37,6 +37,8 @@ interface PrReviewFindingsProps {
   position: string | null;
   postBlocked: boolean;
   locked: boolean;
+  approvable: boolean;
+  approved: boolean;
   previewing: boolean;
   runningAgain: boolean;
   onBack?: (() => void) | undefined;
@@ -76,6 +78,8 @@ export function PrReviewFindings({
   position,
   postBlocked,
   locked,
+  approvable,
+  approved,
   previewing,
   runningAgain,
   onBack,
@@ -99,17 +103,24 @@ export function PrReviewFindings({
       scopeRef.current?.focus({ preventScroll: true });
     }
   });
+  const toPost = tally.toPost.length;
   const post = (
     <LoadingButton
       variant="primary"
       size="sm"
       loading={previewing}
-      disabled={tally.toPost.length === 0 || postBlocked || locked}
+      disabled={(toPost === 0 && !approvable) || postBlocked || locked}
       aria-keyshortcuts="p"
       onClick={onPost}
     >
       <Send aria-hidden="true" />
-      Post {tally.toPost.length}
+      {toPost > 0
+        ? `Post ${toPost}`
+        : approved
+          ? "Approved"
+          : approvable
+            ? "Post review"
+            : "Post 0"}
       {!phone && <Kbd aria-hidden="true">p</Kbd>}
     </LoadingButton>
   );
@@ -245,6 +256,7 @@ export function PrReviewFindings({
           <span className="flex flex-wrap justify-center gap-2">
             {chat}
             {again("secondary")}
+            {(approvable || approved) && post}
           </span>
         </div>
       ) : (

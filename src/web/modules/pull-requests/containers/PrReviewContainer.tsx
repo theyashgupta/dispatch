@@ -7,6 +7,7 @@ import type {
   PrReviewSession,
   ReviewRun,
 } from "../../../../shared/pr-review.js";
+import type { ReviewEvent } from "../../../../shared/pr-review-payload.js";
 import { bindShortcuts } from "../../../../shared/shortcuts.js";
 import type { ProviderResult } from "../../../../shared/types.js";
 import {
@@ -33,8 +34,10 @@ import { reviewFailureText } from "@/modules/pull-requests/domain/pr-error-copy"
 import {
   doneCostLine,
   formatUsd,
+  approveBlock,
   isRunActive,
   parseCapUsd,
+  runApproved,
   reviewScreen,
   reviewStage,
   runningCostLine,
@@ -94,6 +97,7 @@ export function PrReviewContainer({
   const [confirmId, setConfirmId] = useState("");
   const postingRef = useRef(false);
   const [summary, setSummary] = useState("");
+  const [event, setEvent] = useState<ReviewEvent>("COMMENT");
   const [capText, setCapText] = useState(formatUsd(run.capUsd * 2));
   const [error, setError] = useState<string | null>(null);
   const [capError, setCapError] = useState<string | null>(null);
@@ -165,6 +169,8 @@ export function PrReviewContainer({
     passState(run, session.posts),
   );
   const tally = passTally(sorted, state);
+  const approved = runApproved(session, run.id);
+  const approvable = !session.isMine && !approved;
   const currentId = currentFindingId(sorted, state, chosenId);
   const current = sorted.find((f) => f.id === currentId);
   const stage = reviewStage(session, run);
@@ -289,7 +295,11 @@ export function PrReviewContainer({
   }
 
   async function openConfirm() {
-    if (tally.toPost.length === 0 || editing !== null || preview.isPending) {
+    if (
+      (tally.toPost.length === 0 && !approvable) ||
+      editing !== null ||
+      preview.isPending
+    ) {
       return;
     }
     setError(null);
@@ -305,6 +315,7 @@ export function PrReviewContainer({
           b.toString(16).padStart(2, "0"),
         ).join(""),
       );
+      setEvent("COMMENT");
       setConfirm(result.data);
     }
   }
@@ -321,16 +332,20 @@ export function PrReviewContainer({
             (item) => item.findingId,
           ),
           confirmId,
+          event,
           ...(summary.trim() ? { summary: summary.trim() } : {}),
         }),
       )
       .finally(() => {
         postingRef.current = false;
       });
+    const where = `${session.owner}/${session.repo}#${session.number}`;
     if (
       !report(
         result,
-        `Posted one review on ${session.owner}/${session.repo}#${session.number}.`,
+        event === "APPROVE"
+          ? `Approved ${where}.`
+          : `Posted one review on ${where}.`,
       )
     ) {
       return;
@@ -388,7 +403,15 @@ export function PrReviewContainer({
             findings={run.findings}
             edited={new Set(Object.keys(run.edits))}
             summary={summary}
+            event={event}
+            approveBlocked={approveBlock({
+              mine: session.isMine,
+              approved,
+              prOpen: confirm.prOpen && !locked,
+              headMatches: confirm.headMatches,
+            })}
             posting={post.isPending}
+            onEventChange={setEvent}
             error={error}
             onSummaryChange={setSummary}
             onConfirm={() => void confirmPost()}
@@ -511,6 +534,8 @@ export function PrReviewContainer({
         position={index >= 0 ? `${index + 1} of ${sorted.length}` : null}
         postBlocked={editing !== null}
         locked={locked}
+        approvable={approvable}
+        approved={approved}
         previewing={preview.isPending}
         runningAgain={again.isPending}
         onBack={header.onBack}

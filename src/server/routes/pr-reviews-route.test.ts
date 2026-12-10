@@ -135,6 +135,15 @@ test("every input is validated before the service runs", async () => {
     assert.deepEqual(
       await call("POST", `/pr-reviews/${ID}/${route}`, {
         runId: "r",
+        findingIds: ["f1"],
+        event: "REQUEST_CHANGES",
+      }),
+      { status: 400, json: { error: "invalid review" } },
+      `${route} REQUEST_CHANGES`,
+    );
+    assert.deepEqual(
+      await call("POST", `/pr-reviews/${ID}/${route}`, {
+        runId: "r",
         findingIds: ["f1", "f1"],
       }),
       { status: 400, json: { error: "invalid review" } },

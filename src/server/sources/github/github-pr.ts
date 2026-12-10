@@ -296,7 +296,7 @@ export async function fetchReviewComments(
   ];
 }
 
-/** Post one COMMENT review and answer its web URL. */
+/** Post one review, COMMENT or APPROVE as the payload says, and answer its web URL. */
 export async function postReview(
   token: string,
   owner: string,

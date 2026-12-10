@@ -429,7 +429,7 @@ Mount prefix: `/api`.
 | POST   | `/api/pr-reviews/:id/runs/:runId/findings/:findingId/dismiss` | User | Dismiss or restore a finding.                          |
 | PUT    | `/api/pr-reviews/:id/runs/:runId/findings/:findingId/comment` | User | Store the edited comment text of a finding.            |
 | POST   | `/api/pr-reviews/:id/post-preview`                            | User | Show the inline and body split of a post.              |
-| POST   | `/api/pr-reviews/:id/post`                                    | User | Post one COMMENT review to GitHub.                     |
+| POST   | `/api/pr-reviews/:id/post`                                    | User | Post one COMMENT or APPROVE review to GitHub.          |
 
 ### `routes/profile.route.ts`
 

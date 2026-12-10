@@ -86,16 +86,20 @@ const startSchema = z.strictObject(
   INVALID,
 );
 
-/** The post and preview body: the run, the chosen findings and an optional summary. */
+/**
+ * The post and preview body: the run, the chosen findings, an optional summary and the review type.
+ *
+ * @remarks No finding is valid only for an approval; the service refuses an empty COMMENT.
+ */
 const postSchema = z.strictObject(
   {
     runId: runIdSchema,
     findingIds: z
       .array(findingIdSchema, INVALID)
-      .min(1, INVALID)
       .max(200, INVALID)
       .refine((ids) => new Set(ids).size === ids.length, INVALID),
     summary: z.string(INVALID).max(REVIEW_TEXT_MAX, INVALID).optional(),
+    event: z.enum(["COMMENT", "APPROVE"], INVALID).optional(),
   },
   INVALID,
 );

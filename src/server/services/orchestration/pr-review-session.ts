@@ -1359,7 +1359,7 @@ export async function previewPost(
 const confirming = new Map<string, Promise<ReviewPost>>();
 
 /**
- * Post the chosen findings of a run as one COMMENT review and save the post.
+ * Post the chosen findings of a run as one COMMENT or APPROVE review and save the post.
  *
  * @remarks A request with the confirm id of an earlier or running post answers that post, so a
  * double click or a retry of one confirm posts once. A closed pull request or a moved head refuses
@@ -1390,10 +1390,26 @@ function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
     "post-in-progress",
     "A post of this review is already in progress.",
     async () => {
+      const event = req.event ?? "COMMENT";
+      const current = await getReview(id);
+      const runPosts = current.posts.filter((p) => p.runId === req.runId);
+      if (event === "COMMENT" && req.findingIds.length === 0) {
+        throw new ValidationError("empty-review");
+      }
+      if (event === "APPROVE") {
+        if (current.isMine) {
+          throw new ConflictError("approve-own", {
+            message: "GitHub does not let you approve your own pull request.",
+          });
+        }
+        if (runPosts.some((p) => p.event === "APPROVE")) {
+          throw new ConflictError("already-approved", {
+            message: "This run already approved the pull request.",
+          });
+        }
+      }
       const posted = new Set(
-        (await getReview(id)).posts
-          .filter((p) => p.runId === req.runId)
-          .flatMap((p) => [...p.inlineFindingIds, ...p.bodyFindingIds]),
+        runPosts.flatMap((p) => [...p.inlineFindingIds, ...p.bodyFindingIds]),
       );
       if (req.findingIds.some((f) => posted.has(f))) {
         throw new ConflictError("already-posted", {
@@ -1415,8 +1431,17 @@ function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
             "The pull request has new commits since this run. Run the review again.",
         });
       }
-      const payload = buildReviewPayload(preview.headSha, preview, req.summary);
-      if (payload.comments.length === 0 && payload.body === "") {
+      const payload = buildReviewPayload(
+        preview.headSha,
+        preview,
+        req.summary,
+        event,
+      );
+      if (
+        event === "COMMENT" &&
+        payload.comments.length === 0 &&
+        payload.body === ""
+      ) {
         throw new ValidationError("empty-review");
       }
       const session = await getReview(id);
@@ -1435,6 +1460,7 @@ function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
         inlineFindingIds: preview.inline.map((f) => f.findingId),
         bodyFindingIds: preview.body.map((f) => f.findingId),
         body: payload.body,
+        event,
         ...(req.confirmId ? { confirmId: req.confirmId } : {}),
       };
       await writeReviewPost(id, post);

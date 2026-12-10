@@ -339,3 +339,27 @@ export function reviewChatCard(
     state: turn === "running" ? "working" : "idle",
   };
 }
+
+/** Say whether a run already posted an approval. */
+export function runApproved(session: PrReviewSession, runId: string): boolean {
+  return session.posts.some((p) => p.runId === runId && p.event === "APPROVE");
+}
+
+/**
+ * The reason GitHub would refuse an approval now, or null when the user can approve.
+ *
+ * @remarks The checks follow the server order, so the screen names the refusal the post would get.
+ */
+export function approveBlock(input: {
+  mine: boolean;
+  approved: boolean;
+  prOpen: boolean;
+  headMatches: boolean;
+}): string | null {
+  if (input.mine) return "You cannot approve your own pull request.";
+  if (input.approved) return "This run already approved the pull request.";
+  if (!input.prOpen) return "The pull request is not open.";
+  if (!input.headMatches)
+    return "The head moved since this run. Run the review again.";
+  return null;
+}

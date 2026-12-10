@@ -8,6 +8,8 @@ import type {
 } from "../../../../shared/pr-review.js";
 import {
   anyRunActive,
+  approveBlock,
+  runApproved,
   doneCostLine,
   formatElapsed,
   isMine,
@@ -397,4 +399,24 @@ test("the session tone follows the status line", () => {
     "warning",
   );
   assert.equal(sessionStatusTone(session([run()])), "warning");
+});
+
+test("approve is blocked with the reason the server would give, in its order", () => {
+  const ok = { mine: false, approved: false, prOpen: true, headMatches: true };
+  assert.equal(approveBlock(ok), null);
+  assert.match(approveBlock({ ...ok, mine: true, prOpen: false })!, /own/);
+  assert.match(approveBlock({ ...ok, approved: true })!, /already approved/);
+  assert.match(approveBlock({ ...ok, prOpen: false })!, /not open/);
+  assert.match(approveBlock({ ...ok, headMatches: false })!, /head moved/);
+});
+
+test("a run is approved only by an APPROVE post of that run", () => {
+  const session = {
+    posts: [
+      { runId: "r1", event: "COMMENT" },
+      { runId: "r2", event: "APPROVE" },
+    ] as ReviewPost[],
+  } as PrReviewSession;
+  assert.equal(runApproved(session, "r1"), false);
+  assert.equal(runApproved(session, "r2"), true);
 });

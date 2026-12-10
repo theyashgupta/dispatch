@@ -1,3 +1,4 @@
+import type { ReviewEvent } from "./pr-review-payload.js";
 import type { DiffHunk } from "./transcript-events.js";
 
 export const FINDING_SEVERITIES = ["blocker", "should-fix", "nit"] as const;
@@ -67,6 +68,7 @@ export interface ReviewPost {
   bodyFindingIds: string[];
   body: string;
   confirmId?: string;
+  event?: ReviewEvent;
 }
 
 export type ReviewSessionState = "starting" | "live" | "stopped";
@@ -129,6 +131,7 @@ export interface PostPreview {
 export interface PostReviewRequest {
   runId: string;
   findingIds: string[];
+  event?: ReviewEvent;
   summary?: string;
   confirmId?: string;
 }

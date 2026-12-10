@@ -5,6 +5,7 @@ import type {
 import type { DiffHunk } from "../../../shared/transcript-events.js";
 import {
   reviewBodyText,
+  type ReviewEvent,
   type ReviewPayload,
 } from "../../../shared/pr-review-payload.js";
 
@@ -120,10 +121,11 @@ export function buildReviewPayload(
   headSha: string,
   split: { inline: PostPreviewItem[]; body: PostPreviewItem[] },
   summary?: string,
+  event: ReviewEvent = "COMMENT",
 ): ReviewPayload {
   return {
     commit_id: headSha,
-    event: "COMMENT",
+    event,
     body: reviewBodyText(summary ?? "", split.body),
     comments: split.inline.map((f) => ({
       path: f.file,

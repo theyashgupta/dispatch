@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import {
   Ban,
+  BadgeCheck,
   CircleCheck,
   CircleX,
   Eye,
@@ -13,6 +14,7 @@ import {
   type PostPreviewItem,
   type ReviewFinding,
 } from "../../../../shared/pr-review.js";
+import type { ReviewEvent } from "../../../../shared/pr-review-payload.js";
 import { ErrorAlert } from "@/components/ErrorAlert";
 import { LoadingButton } from "@/components/LoadingButton";
 import { FileTypeIcon } from "@/components/icons/FileTypeIcon";
@@ -21,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { shortSha } from "@/modules/pull-requests/domain/pr-review";
 import { reviewBodyText } from "../../../../shared/pr-review-payload.js";
 import { PrSeverity } from "./PrSeverity";
@@ -32,8 +35,11 @@ interface PrReviewConfirmProps {
   findings: readonly ReviewFinding[];
   edited: ReadonlySet<string>;
   summary: string;
+  event: ReviewEvent;
+  approveBlocked: string | null;
   posting: boolean;
   error: string | null;
+  onEventChange: (event: ReviewEvent) => void;
   onSummaryChange: (text: string) => void;
   onConfirm: () => void;
   onBack: () => void;
@@ -109,14 +115,28 @@ export function PrReviewConfirm({
   findings,
   edited,
   summary,
+  event,
+  approveBlocked,
   posting,
   error,
+  onEventChange,
   onSummaryChange,
   onConfirm,
   onBack,
 }: PrReviewConfirmProps) {
   const count = preview.inline.length + preview.body.length;
-  const ready = preview.headMatches && preview.prOpen && count > 0;
+  const approve = event === "APPROVE";
+  const ready =
+    preview.headMatches &&
+    preview.prOpen &&
+    (approve ? approveBlocked === null : count > 0);
+  const confirmLabel = error
+    ? "Try again"
+    : !approve
+      ? `Confirm and post ${count}`
+      : count > 0
+        ? `Approve and post ${count}`
+        : "Approve";
   const body = reviewBodyText(summary, preview.body);
   return (
     <div className="flex flex-col gap-6 @3xl:flex-row @3xl:items-start">
@@ -156,7 +176,7 @@ export function PrReviewConfirm({
             <div className="border-b border-border px-4 py-2.5 text-sm">
               <span className="font-medium">You</span>{" "}
               <span className="text-muted-foreground">
-                left a comment review
+                {approve ? "approved these changes" : "left a comment review"}
               </span>
             </div>
             <div className="px-4 py-3 text-sm">
@@ -195,16 +215,34 @@ export function PrReviewConfirm({
         </h4>
         <div className="flex flex-col gap-3 px-4 py-3">
           <div className="flex flex-col gap-2 text-sm">
-            <span className="flex items-center gap-2">
-              <MessageSquare
-                aria-hidden="true"
-                className="size-3.5 text-muted-foreground"
-              />
-              Review type <span className="font-mono text-xs">COMMENT</span>
-            </span>
+            <ToggleGroup
+              type="single"
+              variant="segmented"
+              aria-label="Review type"
+              value={event}
+              className="w-full *:flex-1"
+              onValueChange={(value) => {
+                if (value === "COMMENT" || value === "APPROVE")
+                  onEventChange(value);
+              }}
+            >
+              <ToggleGroupItem value="COMMENT">
+                <MessageSquare aria-hidden="true" />
+                Comment
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="APPROVE"
+                disabled={approveBlocked !== null}
+              >
+                <BadgeCheck aria-hidden="true" />
+                Approve
+              </ToggleGroupItem>
+            </ToggleGroup>
             <span className="flex items-center gap-2 text-muted-foreground">
               <Ban aria-hidden="true" className="size-3.5" />
-              Never approve, never request changes
+              {approveBlocked
+                ? `Approve is off: ${approveBlocked}`
+                : "Never request changes"}
             </span>
             <Check ok={preview.headMatches}>
               {preview.headMatches ? (
@@ -248,7 +286,7 @@ export function PrReviewConfirm({
             disabled={!ready}
             onClick={onConfirm}
           >
-            {error ? "Try again" : `Confirm and post ${count}`}
+            {confirmLabel}
           </LoadingButton>
           <LoadingButton
             variant="secondary"

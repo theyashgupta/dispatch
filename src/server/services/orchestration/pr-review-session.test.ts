@@ -489,6 +489,54 @@ test("a retry of one confirm after its post finished posts nothing, and a new co
   assert.equal(posted.length, before);
 });
 
+test("approve posts an APPROVE review with no finding once per run, and refuses an empty COMMENT and your own pull request", async () => {
+  const run = await lastRun();
+  const before = posted.length;
+  await assert.rejects(
+    svc.postFindings(ID, {
+      runId: run.id,
+      findingIds: [],
+      confirmId: "c-empty",
+    }),
+    { code: "empty-review" },
+  );
+  const approval = await svc.postFindings(ID, {
+    runId: run.id,
+    findingIds: [],
+    event: "APPROVE",
+    confirmId: "c-approve",
+  });
+  assert.equal(approval.event, "APPROVE");
+  assert.deepEqual(posted.at(-1), {
+    commit_id: SHA,
+    event: "APPROVE",
+    body: "",
+    comments: [],
+  });
+  await assert.rejects(
+    svc.postFindings(ID, {
+      runId: run.id,
+      findingIds: [],
+      event: "APPROVE",
+      confirmId: "c-approve-2",
+    }),
+    { code: "already-approved" },
+  );
+  const session = await svc.getReview(ID);
+  await store.writeReviewSession({ ...session, isMine: true });
+  await assert.rejects(
+    svc.postFindings(ID, {
+      runId: run.id,
+      findingIds: [],
+      event: "APPROVE",
+      confirmId: "c-approve-3",
+    }),
+    { code: "approve-own" },
+  );
+  await store.writeReviewSession({ ...session, isMine: false });
+  assert.equal(posted.length, before + 1);
+});
+
 test("a decision moves a finding out of its other list, and the codes come from the diff", async () => {
   const run = await lastRun();
   const decide = (

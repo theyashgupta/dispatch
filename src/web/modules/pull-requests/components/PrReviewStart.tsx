@@ -119,7 +119,7 @@ const LATER_STEPS = [
   },
   {
     title: "Post one review",
-    body: "COMMENT only. Nothing goes to GitHub before you confirm.",
+    body: "Comment or Approve, never Request changes. Nothing goes to GitHub before you confirm.",
   },
 ];
 

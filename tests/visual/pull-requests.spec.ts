@@ -501,8 +501,19 @@ const stubPullRequests = async (
       },
     }),
   );
-  await page.route("**/api/pr-reviews/visual__app__12/post-preview", (route) =>
-    route.fulfill({ json: PREVIEW }),
+  await page.route(
+    "**/api/pr-reviews/visual__app__12/post-preview",
+    (route) => {
+      const { findingIds } = route.request().postDataJSON() as {
+        findingIds: string[];
+      };
+      return route.fulfill({
+        json:
+          findingIds.length === 0
+            ? { ...PREVIEW, inline: [], body: [] }
+            : PREVIEW,
+      });
+    },
   );
   await page.route(
     "**/api/pr-reviews/visual__app__12/runs/run-1/codes**",
@@ -845,6 +856,45 @@ const screens: {
         .locator("visible=true")
         .click();
       await visible(page, "button", "Try again");
+    },
+  },
+  {
+    name: "pull-requests-review-approve",
+    url: DETAIL_URL,
+    session: { ...FINISHED, isMine: false },
+    ready: async (page) => {
+      await openPost(page);
+      await page.getByRole("radio", { name: "Approve" }).click();
+      await visible(page, "button", "Approve and post 2");
+      await expect(page.getByText("approved these changes")).toBeVisible();
+    },
+  },
+  {
+    name: "pull-requests-review-approve-no-findings",
+    url: DETAIL_URL,
+    session: reviewed({ findings: [] }, { isMine: false }),
+    ready: async (page) => {
+      await page
+        .getByRole("button", { name: "Post review" })
+        .locator("visible=true")
+        .click();
+      await visible(page, "heading", "Your review of #12");
+      await page.getByRole("radio", { name: "Approve" }).click();
+      await visible(page, "button", "Approve");
+    },
+  },
+  {
+    name: "pull-requests-review-approve-off",
+    url: DETAIL_URL,
+    session: FINISHED,
+    ready: async (page) => {
+      await openPost(page);
+      await expect(page.getByRole("radio", { name: "Approve" })).toBeDisabled();
+      await expect(
+        page.getByText(
+          "Approve is off: You cannot approve your own pull request.",
+        ),
+      ).toBeVisible();
     },
   },
   {

@@ -5,9 +5,11 @@ export interface ReviewPayloadComment {
   body: string;
 }
 
+export type ReviewEvent = "COMMENT" | "APPROVE";
+
 export interface ReviewPayload {
   commit_id: string;
-  event: "COMMENT";
+  event: ReviewEvent;
   body: string;
   comments: ReviewPayloadComment[];
 }
