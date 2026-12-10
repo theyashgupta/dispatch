@@ -984,7 +984,10 @@ const screens: {
       await expect(page.getByText("Closed on GitHub")).toBeVisible();
       await expect(
         page.getByRole("button", { name: /^Start review/ }),
-      ).toBeDisabled();
+      ).toHaveCount(0);
+      await expect(
+        page.getByText("The pull request is no longer open on GitHub."),
+      ).toBeVisible();
       await expect(
         page.locator('[id="pr-row-github:visual/app#12"]'),
       ).toHaveCount(0);
