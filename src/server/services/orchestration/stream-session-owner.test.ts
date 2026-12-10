@@ -48,20 +48,23 @@ void test("a prefixed session uses its own port for records, cost, the claude id
         ? record
         : undefined,
     isStarting: () => false,
-    setState: async (_o, _s, state) => {
+    setState: (_o, _s, state) => {
       states.push(state);
+      return Promise.resolve();
     },
-    addCost: async (_o, _s, delta) => {
+    addCost: (_o, _s, delta) => {
       costs.push(delta);
       record.cost += delta;
+      return Promise.resolve();
     },
     setModelChoice: async () => {},
-    setClaudeSessionId: async (_o, _s, id) => {
+    setClaudeSessionId: (_o, _s, id) => {
       record = { ...record, claudeSessionId: id };
+      return Promise.resolve();
     },
-    launch: async (_o, _s, resumeId) => {
+    launch: (_o, _s, resumeId) => {
       resumes.push(resumeId);
-      return launch;
+      return Promise.resolve(launch);
     },
   });
   const idleAgain = (n: number) =>

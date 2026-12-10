@@ -897,7 +897,11 @@ for (const theme of ["dark", "light"] as const) {
   }
 }
 
-const BRIEFING_LAYOUTS = [
+const BRIEFING_LAYOUTS: {
+  name: string;
+  widths: number[];
+  storage: Record<string, string>;
+}[] = [
   { name: "open", widths: [1280, 1920], storage: {} },
   {
     name: "list-collapsed",
@@ -917,7 +921,7 @@ for (const layout of BRIEFING_LAYOUTS) {
       test.use({ colorScheme: "dark", viewport: { width, height: 900 } });
       const name = `pull-requests-detail-${layout.name}`;
       test(name, async ({ page }) => {
-        await page.addInitScript((items) => {
+        await page.addInitScript((items: Record<string, string>) => {
           for (const [key, value] of Object.entries(items)) {
             localStorage.setItem(key, value);
           }

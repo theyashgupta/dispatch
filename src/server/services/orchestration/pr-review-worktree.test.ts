@@ -64,7 +64,7 @@ test("chat uploads in a review worktree survive Run again's move to a new head a
   await git(author, "push", "-q", "origin", "main:refs/pull/9/head");
   assert.equal(await prReviewTools.updateWorktree(worktree, 9), head);
   assert.equal(await git(worktree, "rev-parse", "HEAD"), head);
-  assert.ok(fs.existsSync(upload!));
+  assert.ok(fs.existsSync(upload));
   assert.equal(await git(worktree, "status", "--porcelain"), "");
 
   await prReviewTools.removeWorktree(repo, worktree, 9);

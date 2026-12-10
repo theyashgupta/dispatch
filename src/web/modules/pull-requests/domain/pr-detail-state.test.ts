@@ -59,7 +59,7 @@ test("the strip line says whose pull request it is and how old", () => {
   );
   assert.equal(briefingContext(row, false, "2d ago"), "Opened by ana 2d ago");
   assert.equal(
-    briefingContext({ ...row, author: "" } as PrRow, false, ""),
+    briefingContext({ ...row, author: "" }, false, ""),
     "Opened",
   );
 });

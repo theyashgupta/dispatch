@@ -295,7 +295,7 @@ test("a chat over the cap after a finished run is refused with the cap sentence,
 
 test("a chat message is refused while Run again moves the worktree", async () => {
   await waitFor(
-    async () => !svc.prReviewTools.streamBusy(`review:${ID}`),
+    () => Promise.resolve(!svc.prReviewTools.streamBusy(`review:${ID}`)),
     5000,
     "turn ended",
   );
@@ -342,7 +342,7 @@ test("a review chat question is answered through the requests route, and Stop en
   );
   assert.equal(answered.status, 204);
   await waitFor(
-    async () => !svc.prReviewTools.streamBusy(`review:${ID}`),
+    () => Promise.resolve(!svc.prReviewTools.streamBusy(`review:${ID}`)),
     5000,
     "turn after the answer ended",
   );
@@ -377,7 +377,7 @@ test("a model chosen from the CLI list is applied to the live child and launches
   assert.equal(effort.status, 200);
   assert.equal(effort.json?.result, "applied");
   await waitFor(
-    async () => !svc.prReviewTools.streamBusy(`review:${ID}`),
+    () => Promise.resolve(!svc.prReviewTools.streamBusy(`review:${ID}`)),
     5000,
     "the effort turn ended",
   );
