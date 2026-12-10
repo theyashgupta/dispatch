@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { isolateEnv } from "../test-support/fixtures.js";
 import { fakeItem as item } from "../test-support/fake-source.js";
 import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
+import type { Card, PrInfo } from "../../shared/types.js";
 
 isolateEnv();
 const { store } = await import("./board.store.js");
@@ -434,15 +435,15 @@ test("resolveItem marks an open row done as a pull would, and the next pull that
   await store.upsertItems("res", [item("r1", { source: "res" })], {
     kind: "snapshot",
   });
-  assert.equal(await store.resolveItem("res:r1", "merged"), true);
+  assert.equal(await store.resolveItem("res:r1", "closed"), true);
   assert.equal(store.getItem("res:r1")?.state, "done");
-  assert.equal(store.getItem("res:r1")?.meta.prState, "merged");
+  assert.equal(store.getItem("res:r1")?.meta.prState, "closed");
   assert.equal(
-    await store.resolveItem("res:r1", "merged"),
+    await store.resolveItem("res:r1", "closed"),
     false,
     "a done row stays",
   );
-  assert.equal(await store.resolveItem("res:missing", "merged"), false);
+  assert.equal(await store.resolveItem("res:missing", "closed"), false);
   await store.upsertItems("res", [item("r1", { source: "res" })], {
     kind: "snapshot",
   });
@@ -470,14 +471,14 @@ test("an upsert fetched before resolveItem keeps the row done, one fetched after
     kind: "snapshot",
   });
   const before = Date.now() - 1000;
-  await store.resolveItem("late:l1", "merged");
+  await store.resolveItem("late:l1", "closed");
   await store.upsertItems(
     "late",
     [item("l1", { source: "late", title: "stale" })],
     { kind: "snapshot", fetchStartedAt: before },
   );
   assert.equal(store.getItem("late:l1")?.state, "done");
-  assert.equal(store.getItem("late:l1")?.meta.prState, "merged");
+  assert.equal(store.getItem("late:l1")?.meta.prState, "closed");
   assert.equal(store.getItem("late:l1")?.title, "Item l1");
   await store.upsertItems("late", [item("l1", { source: "late" })], {
     kind: "snapshot",
@@ -485,4 +486,40 @@ test("an upsert fetched before resolveItem keeps the row done, one fetched after
   });
   assert.equal(store.getItem("late:l1")?.state, "unread");
   assert.equal(store.getItem("late:l1")?.meta.prState, undefined);
+});
+
+test("a row resolved as merged stays done with its meta when a later pull lists it", async () => {
+  await store.upsertItems("fin", [item("m1", { source: "fin" })], {
+    kind: "snapshot",
+  });
+  await store.resolveItem("fin:m1", "merged");
+  await store.upsertItems(
+    "fin",
+    [item("m1", { source: "fin", title: "stale" })],
+    { kind: "snapshot", fetchStartedAt: Date.now() + 1000 },
+  );
+  const row = store.getItem("fin:m1");
+  assert.equal(row?.state, "done");
+  assert.equal(row?.meta.prState, "merged");
+  assert.equal(row?.title, "Item m1");
+});
+
+test("resolveItem sets the state on the open PR entry of a card", async () => {
+  await store.upsertItems("github", [item("pr-card", { source: "github" })], {
+    kind: "append",
+  });
+  const made = await store.promoteItem(DEFAULT_BOARD_KEY, "github:pr-card");
+  assert.ok(made);
+  const cards = (store as unknown as { cards: Map<string, Card> }).cards;
+  const card = cards.get(made.card.id);
+  assert.ok(card);
+  const url = "https://github.com/acme/api/pull/7";
+  card.prs = [{ url, number: 7, title: "Fix", state: "open" } as PrInfo];
+  assert.equal(await store.resolveItem("github:acme/api#7", "merged"), true);
+  assert.equal(cards.get(made.card.id)?.prs?.[0]?.state, "merged");
+  assert.equal(
+    await store.resolveItem("github:acme/api#7", "closed"),
+    false,
+    "a merged entry stays merged",
+  );
 });

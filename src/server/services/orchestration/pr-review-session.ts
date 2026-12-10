@@ -426,7 +426,8 @@ export function holdReviewLocks<T>(
   id: string,
   fn: () => Promise<T>,
 ): Promise<T> {
-  const message = "A review run of this pull request is starting. Try again.";
+  const message =
+    "Another review action on this pull request is running. Try again.";
   return once(`start:${id}`, "review-busy", message, () =>
     once(`run:${id}`, "review-busy", message, fn),
   );
@@ -642,7 +643,7 @@ async function sendToReview(
 ): Promise<void> {
   const key = reviewKey(session.id);
   if (session.runtime === "stream") {
-    await prReviewTools.sendStream(session.id, key, text);
+    await prReviewTools.sendStream(session.id, key, text, true);
     return;
   }
   const run = await leaveTmux(session);
@@ -650,6 +651,7 @@ async function sendToReview(
     session.id,
     key,
     `This review continues from an earlier session. Its findings are in ${run.findingsPath}. Read them first.\n\n${text}`,
+    true,
   );
 }
 

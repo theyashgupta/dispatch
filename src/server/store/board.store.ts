@@ -13,6 +13,7 @@ import {
   parseBoardKey,
 } from "../../shared/board-key.js";
 import { isOpenItem } from "../../shared/feed-items.js";
+import { parsePrKey, parsePrUrl } from "../../shared/pr-rows.js";
 import {
   applyItemUpserts,
   buildPromotedCard,
@@ -5156,11 +5157,12 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Record a merged or closed pull request as `meta.prState`, and mark an open item done.
+   * Record a merged or closed pull request as `meta.prState`, mark an open item done, and set the
+   * state on each card PR entry for it.
    *
    * @remarks The server calls it when it learns the state before the poller does. The resolve time
    * lets {@link upsertItems} drop a search result fetched before it, so a lagging index cannot
-   * revive the row; a later fetch that still lists the item brings it back.
+   * revive the row; a later fetch that still lists a closed item brings it back.
    */
   resolveItem(id: string, state: "merged" | "closed"): Promise<boolean> {
     let changed = false;
@@ -5170,6 +5172,7 @@ class BoardStore extends EventEmitter {
         if (now - at > RESOLVE_GUARD_MS) this.resolvedAt.delete(key);
       }
       this.resolvedAt.set(id, now);
+      if (this.closeCardPrs(id, state)) changed = true;
       const current = this.items.get(id);
       if (!current) return [];
       const next: Item = isOpenItem(current)
@@ -5181,6 +5184,33 @@ class BoardStore extends EventEmitter {
       this.stageItem(next);
       return [];
     }).then(() => changed);
+  }
+
+  /** Set the state of every open card or session PR entry for the pull request of a row key. */
+  private closeCardPrs(key: string, state: "merged" | "closed"): boolean {
+    const ref = parsePrKey(key);
+    if (!ref) return false;
+    let changed = false;
+    for (const card of this.cards.values()) {
+      for (const list of [
+        card.prs,
+        ...(card.sessions ?? []).map((s) => s.prs),
+      ]) {
+        for (const pr of list ?? []) {
+          const at = parsePrUrl(pr.url);
+          if (
+            pr.state === "open" &&
+            at?.owner === ref.owner &&
+            at.name === ref.name &&
+            at.number === ref.number
+          ) {
+            pr.state = state;
+            changed = true;
+          }
+        }
+      }
+    }
+    return changed;
   }
 
   /**

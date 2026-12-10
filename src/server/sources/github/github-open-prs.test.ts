@@ -258,6 +258,13 @@ test("fetch follows the GraphQL cursor across pages and keeps the pull complete"
   );
 });
 
+test("an issueCount that changes between GraphQL pages marks the pull truncated", async () => {
+  stubPages([page([node(1)], 3, "c1"), page([node(2), node(3)], 2, null)]);
+  const result = await openSource().fetch();
+  assert.equal(result.truncated, true);
+  assert.equal(result.items.length, 3);
+});
+
 test("fetch stops the GraphQL paging at 10 pages and marks the pull truncated", async () => {
   const bodies = stubPages([page([node(1)], 5000, "more")]);
   const result = await openSource().fetch();

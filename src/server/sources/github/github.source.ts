@@ -210,6 +210,19 @@ export function mergeSearchResults(
 }
 
 /**
+ * True when a failed page after the first keeps the pages read so far as a partial pull.
+ *
+ * @remarks A rate limit or a bad token still fails the poll, so the poller backs off or reports it.
+ */
+function keepsPages(page: number, err: unknown): boolean {
+  return (
+    page > 1 &&
+    !(err instanceof RateLimited) &&
+    !(err instanceof GitHubAuthError)
+  );
+}
+
+/**
  * Run one search category with the given token, page by page.
  *
  * @remarks GitHub search serves at most 1000 results, so `MAX_PAGES` pages of `PAGE_SIZE` reach
@@ -232,17 +245,24 @@ async function search(
       per_page: String(PAGE_SIZE),
       page: String(page),
     });
-    const res = await githubRequest(
-      token,
-      `/search/issues?${params.toString()}`,
-    );
-    const body = (await res.json()) as {
+    let res: Response;
+    let body: {
       total_count?: number;
       incomplete_results?: boolean;
       items?: RawSearchItem[];
     };
+    try {
+      res = await githubRequest(token, `/search/issues?${params.toString()}`);
+      body = (await res.json()) as typeof body;
+    } catch (err) {
+      if (!keepsPages(page, err)) throw err;
+      result.incomplete = true;
+      break;
+    }
     const items = body.items ?? [];
-    result.total = body.total_count ?? 0;
+    const total = body.total_count ?? 0;
+    if (page > 1 && total !== result.total) result.incomplete = true;
+    result.total = total;
     result.incomplete ||= body.incomplete_results === true;
     result.ssoPartial ||= (res.headers.get("x-github-sso") ?? "").startsWith(
       "partial-results",
@@ -282,13 +302,22 @@ async function searchOpenPrs(
   let issueCount = 0;
   let after: string | undefined;
   for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const res = await githubRequest(token, "/graphql", {
-      method: "POST",
-      body: openPrsRequest(repos, after),
-    });
-    const answer = (await res.json()) as OpenPrsAnswer;
+    let answer: OpenPrsAnswer;
+    try {
+      const res = await githubRequest(token, "/graphql", {
+        method: "POST",
+        body: openPrsRequest(repos, after),
+      });
+      answer = (await res.json()) as OpenPrsAnswer;
+    } catch (err) {
+      if (!keepsPages(page, err)) throw err;
+      errors.push({ message: `page ${String(page)} failed: ${String(err)}` });
+      break;
+    }
     errors.push(...(answer.errors ?? []));
     const found = answer.data?.search;
+    if (page > 1 && found && found.issueCount !== issueCount)
+      errors.push({ message: "the result count changed while paging" });
     issueCount = found?.issueCount ?? issueCount;
     nodes.push(...(found?.nodes ?? []));
     if (!found?.pageInfo?.hasNextPage || !found.pageInfo.endCursor) break;

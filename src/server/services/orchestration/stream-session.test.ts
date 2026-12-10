@@ -674,7 +674,7 @@ void test("a stop drops the held messages with a notice and keeps their text; a 
   assert.equal(s.status().unsent, "running one\n\nlater");
 });
 
-void test("a budget end drops the held messages for the spend cap, and a crash keeps the held text", async () => {
+void test("a budget end drops the held messages for the spend cap, the text stays until the person sends, and a crash keeps the held text", async () => {
   const ask = { type: "ask", tool: "Bash", input: { command: "ls" } };
   const s = await streamCard("budget-held", [
     [ask, { type: "result", subtype: "error_max_budget_usd", cost: 1 }],
@@ -698,6 +698,11 @@ void test("a budget end drops the held messages for the spend cap, and a crash k
   assert.equal(s.status().unsent, "held");
   await stream.stopStream(s.sessionId);
   assert.equal(s.status().unsent, "held", "a stop with nothing held keeps it");
+  await stream.sendStream(s.cardId, s.sessionId, "Continue", true);
+  assert.equal(s.status().unsent, "held", "a message Dispatch sends keeps it");
+  await stream.stopStream(s.sessionId);
+  await stream.sendStream(s.cardId, s.sessionId, "mine");
+  assert.equal(s.status().unsent, null, "a message the person sends clears it");
 
   const c = await streamCard("crash-held", [[ask, { type: "crash", code: 3 }]]);
   await stream.startStream(c.cardId, c.sessionId, c.launch(), "go");

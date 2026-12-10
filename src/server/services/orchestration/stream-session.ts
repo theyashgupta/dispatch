@@ -202,24 +202,21 @@ function settleRequests(entry: LiveStream): void {
   syncRequestState(entry);
 }
 
-/** The text blocks of a message. */
 function textParts(content: UserContent): string[] {
   return typeof content === "string"
     ? [content]
     : content.flatMap((b) => (b.type === "text" ? [b.text] : []));
 }
 
-/** Keep the text of dropped messages, so the chat can put it back in the composer. */
+/**
+ * Keep the text of dropped messages, so the chat can put it back in the composer.
+ *
+ * @remarks The text stays until the person sends a message, so a relaunch or a system message such
+ * as Continue does not clear it before the chat reads it.
+ */
 function keepUnsent(sessionId: string, dropped: UserContent[]): void {
   const text = dropped.flatMap(textParts).join("\n\n");
-  if (text === "") unsent.delete(sessionId);
-  else unsent.set(sessionId, text);
-}
-
-/** Clear the notice and the kept text of a session. */
-function clearNotice(sessionId: string): void {
-  notices.delete(sessionId);
-  unsent.delete(sessionId);
+  if (text !== "") unsent.set(sessionId, text);
 }
 
 /** Drop the held messages, with a notice that names how many. */
@@ -448,7 +445,7 @@ function spawnLive(
   };
   void entry.proc.exited.then((exit) => onExit(entry, exit));
   streams.set(sessionId, entry);
-  clearNotice(sessionId);
+  notices.delete(sessionId);
   entry.proc.write(
     controlRequestLine(`dispatch-${++controlSeq}`, "initialize"),
   );
@@ -466,6 +463,7 @@ function spawnLive(
 function writeMessage(
   entry: LiveStream,
   content: UserContent,
+  fromSystem = false,
 ): "sent" | "queued" {
   if (entry.turn === "running") {
     if (
@@ -479,7 +477,8 @@ function writeMessage(
   }
   entry.turn = "running";
   entry.current = textParts(content).join(" ");
-  clearNotice(entry.sessionId);
+  notices.delete(entry.sessionId);
+  if (!fromSystem) unsent.delete(entry.sessionId);
   setState(entry, "working");
   entry.proc.write(userMessageLine(content));
   return "sent";
@@ -553,11 +552,13 @@ function assertSettled(cardId: string, sessionId: string): void {
  * Send a user message, starting the child on the stored conversation when none runs.
  *
  * @remarks Refused while an open terminal holds the conversation, since two writers would split it.
+ * A message Dispatch writes passes `fromSystem`, which keeps the unsent text of the chat.
  */
 export async function sendStream(
   cardId: string,
   sessionId: string,
   content: UserContent,
+  fromSystem = false,
 ): Promise<"sent" | "queued"> {
   const session = findSession(cardId, sessionId);
   if (!session) throw new NotFoundError("unknown-session");
@@ -567,7 +568,7 @@ export async function sendStream(
     streams.get(sessionId) ??
     (await ensureStream(cardId, sessionId, session.claudeSessionId));
   assertSettled(cardId, sessionId);
-  return writeMessage(entry, content);
+  return writeMessage(entry, content, fromSystem);
 }
 
 /**

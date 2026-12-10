@@ -164,8 +164,7 @@ function PullRequestsPage({
   const again = usePrReviewSessionMutation();
   const runAgain = useSingleFlight(again.mutate);
   const allRows = useMemo(
-    () =>
-      listedPrRows(items, board.items ?? [], board.cards),
+    () => listedPrRows(items, board.items ?? [], board.cards),
     [items, board.items, board.cards],
   );
   const rows = useMemo(

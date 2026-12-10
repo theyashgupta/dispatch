@@ -151,11 +151,11 @@ test("a fetch that started before resolveItem keeps the row done, the next fetch
   startPollers([c.source]);
   await sleep(1);
   const first = c.pending[0];
-  await store.resolveItem("lateres:p", "merged");
+  await store.resolveItem("lateres:p", "closed");
   first.resolve({ issues: [], items: [late], truncated: false });
   await sleep(10);
   assert.equal(store.getItem("lateres:p")?.state, "done");
-  assert.equal(store.getItem("lateres:p")?.meta.prState, "merged");
+  assert.equal(store.getItem("lateres:p")?.meta.prState, "closed");
   await sleep(5);
   pollNow("lateres");
   await sleep(1);

@@ -145,6 +145,39 @@ test("a category over one page is read page by page into one complete pull", asy
   assert.equal(result.items.length, 150);
 });
 
+test("a later page that fails keeps the pages read and makes the pull truncated", async () => {
+  const first = Array.from({ length: 100 }, (_, i) => i + 1);
+  stubFetch((url) => {
+    const q = url.searchParams.get("q") ?? "";
+    if (!q.includes("review-requested"))
+      return jsonResponse(200, searchBody([]));
+    return url.searchParams.get("page") === "1"
+      ? jsonResponse(200, searchBody(first, 150))
+      : jsonResponse(502, {});
+  });
+  const result = await source().fetch();
+  assert.equal(result.truncated, true);
+  assert.equal(result.items.length, 100);
+});
+
+test("a total that changes between pages makes the pull truncated", async () => {
+  const pages: Record<string, number[]> = {
+    "1": Array.from({ length: 100 }, (_, i) => i + 1),
+    "2": Array.from({ length: 50 }, (_, i) => i + 101),
+  };
+  stubFetch((url) => {
+    const q = url.searchParams.get("q") ?? "";
+    if (!q.includes("review-requested"))
+      return jsonResponse(200, searchBody([]));
+    const page = url.searchParams.get("page") ?? "";
+    return jsonResponse(
+      200,
+      searchBody(pages[page] ?? [], page === "1" ? 151 : 150),
+    );
+  });
+  assert.equal((await source().fetch()).truncated, true);
+});
+
 test("an SSO partial-results header makes the pull truncated", async () => {
   stubFetch(() =>
     jsonResponse(200, searchBody([1]), {
