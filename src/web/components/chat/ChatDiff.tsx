@@ -9,6 +9,7 @@ import {
   type DiffCell,
   type DiffLineKind,
 } from "../../../shared/chat-diff.js";
+import { formatCount } from "../../../shared/format-count.js";
 
 const LINE_TONE: Record<DiffLineKind, string> = {
   context: "",
@@ -50,10 +51,10 @@ export function ChatDiffStat({
       className="inline-flex shrink-0 items-center gap-(--space-xs) font-mono text-xs tabular-nums"
     >
       <span aria-hidden="true" className="text-(--status-ok)">
-        {`+${added}`}
+        {`+${formatCount(added)}`}
       </span>
       <span aria-hidden="true" className="text-destructive-text">
-        {`-${removed}`}
+        {`-${formatCount(removed)}`}
       </span>
     </span>
   );

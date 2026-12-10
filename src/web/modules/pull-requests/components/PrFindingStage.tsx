@@ -98,8 +98,14 @@ export function PrFindingStage({
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <PrSeverity severity={finding.severity} />
-        <span className="min-w-0 flex-1 truncate font-mono text-sm text-muted-foreground">
-          {finding.file}:{finding.line}
+        <span
+          title={`${finding.file}:${finding.line}`}
+          className="flex min-w-0 flex-1 font-mono text-sm text-muted-foreground"
+        >
+          <span dir="rtl" className="min-w-0 truncate text-left">
+            <bdi dir="ltr">{finding.file}</bdi>
+          </span>
+          <span className="shrink-0">:{finding.line}</span>
         </span>
         {finding.state === "fixed" && <Badge tone="success">Fixed</Badge>}
         {posted && <Badge tone="neutral">Posted</Badge>}
