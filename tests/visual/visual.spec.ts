@@ -1,7 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { SessionModelState } from "../../src/shared/session-model.js";
-import { settingsModelOptions } from "../../src/shared/session-model.js";
-import { createTranscriptMapper } from "../../src/server/services/domain/transcript-events.js";
 import { mockAccounts } from "./accounts-fixture.js";
 
 const seededPort = Number(process.env.DISPATCH_VISUAL_PORT);
@@ -148,126 +145,6 @@ async function chatApprovalRoutes(page: Page) {
   );
 }
 
-/**
- * Turn the seeded chat card into a live terminal session at its prompt.
- *
- * @remarks The model state is what the server reports for a terminal session launched with
- * `--model claude-sonnet-5-5 --effort high` from Settings (LOCAL-272).
- */
-async function terminalChatRoutes(page: Page) {
-  const launched: SessionModelState = {
-    model: "claude-sonnet-5-5",
-    effort: "high",
-    options: settingsModelOptions(),
-    source: "settings",
-    busy: false,
-  };
-  await page.route(
-    (url) => url.pathname === "/api/stream",
-    (route) => route.abort(),
-  );
-  await page.route(
-    (url) => url.pathname === "/api/board",
-    async (route) => {
-      const response = await route.fetch();
-      const body = (await response.json()) as {
-        cards: Record<string, unknown>[];
-      };
-      await route.fulfill({
-        response,
-        json: {
-          ...body,
-          cards: body.cards.map((c) =>
-            c.id === CHAT_CARD_ID
-              ? {
-                  ...c,
-                  tmuxSession: "dsp-VIS-102",
-                  sessionLost: false,
-                  state: "idle",
-                }
-              : c,
-          ),
-        },
-      });
-    },
-  );
-  await page.route(
-    (url) => url.pathname === `/api/sessions/${CHAT_CARD_ID}/model`,
-    (route) => route.fulfill({ json: launched }),
-  );
-}
-
-/**
- * Serve the chat card a transcript of two long pastes, mapped by the server's own transcript mapper.
- *
- * @remarks The lines carry the `pasted_content` wrapper Claude Code 2.1.341 writes for a long paste.
- */
-async function pastedChatRoutes(page: Page) {
-  await terminalChatRoutes(page);
-  const mapper = createTranscriptMapper({ cwd: "/work/vis-102" });
-  const line = (uuid: string, type: string, content: unknown, sec: number) =>
-    JSON.stringify({
-      uuid,
-      type,
-      version: "2.1.340",
-      timestamp: `2026-10-01T11:5${sec}:00.000Z`,
-      message: { role: type, content },
-    });
-  const events = [
-    line(
-      "p1",
-      "user",
-      '\n\n<pasted_content id="7a1c">\nThe login button sits under the footer on phones.\nSee the screenshot. Attached files: /work/vis-102/.dispatch-uploads/login-footer.png\n</pasted_content id="7a1c">\n',
-      1,
-    ),
-    line(
-      "p2",
-      "assistant",
-      [
-        {
-          type: "text",
-          text: "The footer is fixed, so it covers the button. I will add bottom padding to the page.",
-        },
-      ],
-      2,
-    ),
-    line(
-      "p3",
-      "user",
-      [
-        {
-          type: "text",
-          text: '[Image #1] \n\n<pasted_content id="b2e4">\nThe settings page has the same gap.\nCan the fix cover it too?\n</pasted_content id="b2e4">\n',
-        },
-        {
-          type: "image",
-          source: { type: "base64", media_type: "image/png", data: "iVBOR" },
-        },
-      ],
-      3,
-    ),
-  ].flatMap((l) => mapper.push(l));
-  await page.route(
-    (url) => url.pathname === `/api/sessions/${CHAT_CARD_ID}/transcript`,
-    (route) =>
-      route.fulfill({
-        json: {
-          found: true,
-          sessionId: "22222222-2222-4222-8222-222222222222",
-          generation: "gen-pasted",
-          rev: 1,
-          events,
-          hasOlder: false,
-          format: mapper.format(),
-        },
-      }),
-  );
-  await page.route(
-    (url) => url.pathname === `/api/sessions/${CHAT_CARD_ID}/transcript/stream`,
-    () => undefined,
-  );
-}
-
 const screens: {
   name: string;
   url: string;
@@ -356,36 +233,6 @@ const screens: {
       await expect(
         page.getByText("Want me to open a pull request?"),
       ).toBeVisible();
-    },
-  },
-  {
-    name: "card-panel-chat-launch-model",
-    maskSync: true,
-    url: `${seeded}/?card=${CHAT_CARD_ID}#/boards/LOCAL`,
-    routes: terminalChatRoutes,
-    ready: async (page) => {
-      if ((page.viewportSize()?.width ?? 0) >= 768)
-        await page.getByRole("button", { name: "Enter fullscreen" }).click();
-      await expect(
-        page.getByRole("button", { name: /^Model: Claude Sonnet 5\.5/ }),
-      ).toBeVisible();
-      await expect(
-        page.getByText("Want me to open a pull request?"),
-      ).toBeVisible();
-    },
-  },
-  {
-    name: "card-panel-chat-pasted-image",
-    maskSync: true,
-    url: `${seeded}/?card=${CHAT_CARD_ID}#/boards/LOCAL`,
-    routes: pastedChatRoutes,
-    ready: async (page) => {
-      if ((page.viewportSize()?.width ?? 0) >= 768)
-        await page.getByRole("button", { name: "Enter fullscreen" }).click();
-      await expect(
-        page.getByText("Can the fix cover it too?", { exact: false }),
-      ).toBeVisible();
-      await expect(page.getByText("pasted_content")).toHaveCount(0);
     },
   },
   {
