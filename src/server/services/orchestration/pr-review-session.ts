@@ -391,6 +391,7 @@ export const prReviewTools = {
 interface BaseRef {
   base: string | null;
   baseRef: string | null;
+  gitRef: string | null;
   warnings: string[];
 }
 
@@ -409,6 +410,7 @@ async function resolveBase(
     return {
       base: null,
       baseRef: null,
+      gitRef: null,
       warnings: [
         "GitHub sent a base branch name that is not a valid branch name, so the review has no base to compare with.",
       ],
@@ -420,12 +422,15 @@ async function resolveBase(
   );
   const remote = `origin/${base}`;
   let baseRef: string | null = null;
+  let gitRef: string | null = null;
   if (await prReviewTools.revParseVerify(repoPath, `refs/remotes/${remote}`)) {
     baseRef = remote;
+    gitRef = `refs/remotes/${remote}`;
   } else if (
     await prReviewTools.revParseVerify(repoPath, `refs/heads/${base}`)
   ) {
     baseRef = base;
+    gitRef = `refs/heads/${base}`;
   }
   const warnings: string[] = [];
   if (baseRef === null) {
@@ -441,7 +446,7 @@ async function resolveBase(
       `git fetch origin ${base} gave no ${remote}, the review compares with the local ${baseRef}.`,
     );
   }
-  return { base, baseRef, warnings };
+  return { base, baseRef, gitRef, warnings };
 }
 
 /** The merge base of the base ref and the checked out head of a worktree, with a warning when git finds none. */
@@ -450,9 +455,9 @@ async function reviewMergeBase(
   base: BaseRef,
 ): Promise<Pick<ReviewRun, "baseRef" | "mergeBase" | "warnings">> {
   const found =
-    base.baseRef === null
+    base.gitRef === null
       ? null
-      : await prReviewTools.mergeBase(worktreePath, base.baseRef);
+      : await prReviewTools.mergeBase(worktreePath, base.gitRef);
   const warnings = [...base.warnings];
   if (base.baseRef !== null && found === null) {
     warnings.push(
@@ -1069,6 +1074,7 @@ async function addContextWorktrees(
   if (extras.length === 0) return;
   const dir = `${session.worktreePath}-context`;
   const planned: ReviewExtraWorktree[] = [];
+  const gitRefs = new Map<string, string>();
   const warnings = [...(run.warnings ?? [])];
   for (const extra of extras) {
     const name = path.basename(extra.path);
@@ -1077,6 +1083,7 @@ async function addContextWorktrees(
     if (base.baseRef === null) {
       warnings.push(`${name}: the context worktree shows its current HEAD.`);
     }
+    if (base.gitRef !== null) gitRefs.set(extra.path, base.gitRef);
     planned.push({
       repoPath: extra.path,
       worktreePath: path.join(dir, name),
@@ -1096,7 +1103,7 @@ async function addContextWorktrees(
       await prReviewTools.addContextWorktree(
         extra.repoPath,
         extra.worktreePath,
-        extra.baseRef ?? "HEAD",
+        gitRefs.get(extra.repoPath) ?? "HEAD",
       );
       added.push(extra);
     } catch {

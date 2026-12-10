@@ -386,7 +386,7 @@ test("start makes no card, launches claude on the stream in the PR worktree and 
   assert.deepEqual(gitCalls, [
     "fetch base main",
     "fetch head",
-    "merge-base origin/main",
+    "merge-base refs/remotes/origin/main",
   ]);
   assert.deepEqual(
     [run.baseRef, run.mergeBase, run.warnings],
@@ -666,7 +666,7 @@ test("run again moves to the new head, opens a new run and names the previous fi
   assert.deepEqual(gitCalls, [
     "fetch base release/2",
     "fetch head",
-    "merge-base origin/release/2",
+    "merge-base refs/remotes/origin/release/2",
   ]);
   const run = session.runs.at(-1)!;
   assert.notEqual(run.id, previous.id);
@@ -1360,12 +1360,12 @@ test("start adds a detached context worktree per extra repository after the revi
   assert.deepEqual(gitCalls, [
     "fetch base main",
     "fetch head",
-    "merge-base origin/main",
+    "merge-base refs/remotes/origin/main",
     "fetch base develop",
     "fetch base gone",
   ]);
   assert.deepEqual(detached, [
-    `/repo/web ${path.join(contextDir, "web")} origin/develop`,
+    `/repo/web ${path.join(contextDir, "web")} refs/remotes/origin/develop`,
     `/repo/lib ${path.join(contextDir, "lib")} HEAD`,
   ]);
   const run = session.runs.at(-1)!;
@@ -1470,7 +1470,7 @@ test("run again fetches the base of each context repository again and adds its w
   }
   assert.deepEqual(removedExtras, [web]);
   assert.ok(gitCalls.includes("fetch base develop"));
-  assert.deepEqual(detached, [`/repo/web ${web} develop`]);
+  assert.deepEqual(detached, [`/repo/web ${web} refs/heads/develop`]);
   assert.deepEqual(session.extraWorktrees, [
     {
       repoPath: "/repo/web",
