@@ -6,6 +6,7 @@ import {
   type ReviewFinding,
   type ReviewPost,
   type ReviewRun,
+  type StartReviewRequest,
 } from "../../../../shared/pr-review.js";
 import { ORCHESTRATOR_MODELS } from "../../../../shared/orchestrator-models.js";
 import type { Card } from "../../../../shared/types.js";
@@ -19,6 +20,7 @@ export interface ReviewStage {
     | "capped"
     | "waiting"
     | "failed"
+    | "stopped"
     | "head-moved"
     | "no-findings"
     | "posted"
@@ -37,6 +39,9 @@ export const REVIEW_EFFORTS = [
 ] as const;
 
 export const DEFAULT_CAP_TEXT = "$3.00";
+
+/** The largest spend cap `capSchema` in `pr-reviews.route.ts` accepts. */
+export const MAX_CAP_USD = 1000;
 
 export const REVIEW_GUIDE_URL =
   "https://github.com/theyashgupta/dispatch/blob/main/docs/review-playbook-guide.md";
@@ -191,13 +196,20 @@ export function reviewStage(
         kind: "head-moved",
         title: `Head moved to ${shortSha(session.latestHeadSha)} since the review`,
       };
-    case "posted":
+    case "posted": {
+      const comments = `${status.count} ${status.count === 1 ? "comment" : "comments"}`;
+      if (!runApproved(session, run.id))
+        return { kind: "posted", title: `Posted ${comments}` };
       return {
         kind: "posted",
-        title: `Posted ${status.count} ${status.count === 1 ? "comment" : "comments"}`,
+        title:
+          status.count === 0 ? "Approved" : `Approved and posted ${comments}`,
       };
+    }
     case "findings":
     case "not-reviewed":
+      if (run.status === "stopped")
+        return { kind: "stopped", title: `Review stopped at ${sha}` };
       return run.findings.length === 0
         ? { kind: "no-findings", title: `No findings at ${sha}` }
         : { kind: "reviewed", title: `Reviewed at ${sha}` };
@@ -266,7 +278,7 @@ export function doneCostLine(run: ReviewRun, now: number): string {
 }
 
 /**
- * Parse the spend cap field into dollars, or null when it is not a positive amount.
+ * Parse the spend cap field into dollars, or null when it is not a positive amount up to {@link MAX_CAP_USD}.
  *
  * @remarks A leading dollar sign and surrounding spaces are accepted, since the field shows "$3.00".
  */
@@ -274,7 +286,7 @@ export function parseCapUsd(text: string): number | null {
   const trimmed = text.trim().replace(/^\$/, "").trim();
   if (!/^\d+(\.\d+)?$/.test(trimmed)) return null;
   const value = Number(trimmed);
-  return value > 0 ? value : null;
+  return value > 0 && value <= MAX_CAP_USD ? value : null;
 }
 
 /** The status line of the Session aside. */
@@ -353,13 +365,38 @@ export function runApproved(session: PrReviewSession, runId: string): boolean {
 export function approveBlock(input: {
   mine: boolean;
   approved: boolean;
+  finished: boolean;
   prOpen: boolean;
   headMatches: boolean;
 }): string | null {
   if (input.mine) return "You cannot approve your own pull request.";
   if (input.approved) return "This run already approved the pull request.";
+  if (!input.finished)
+    return "The review did not finish. Run it again before you approve.";
   if (!input.prOpen) return "The pull request is not open.";
   if (!input.headMatches)
     return "The head moved since this run. Run the review again.";
   return null;
+}
+
+/**
+ * The start request Run again sends, or null when the live session can run again itself.
+ *
+ * @remarks The server refuses `run-again` with `session-not-live` once the session stopped, so a
+ * stopped session starts a new one with the settings of its last run.
+ */
+export function restartRequest(
+  session: PrReviewSession,
+): StartReviewRequest | null {
+  const run = lastRun(session);
+  if (session.state !== "stopped" || !run) return null;
+  return {
+    owner: session.owner,
+    repo: session.repo,
+    number: session.number,
+    playbook: run.playbook,
+    model: run.model,
+    effort: run.effort,
+    capUsd: run.capUsd,
+  };
 }

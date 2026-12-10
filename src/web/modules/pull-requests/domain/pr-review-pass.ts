@@ -90,7 +90,11 @@ export function stripSegments(
   }));
 }
 
-/** The counts of the strip and the finding ids the post sends, in the order given. */
+/**
+ * The counts of the strip and the finding ids the post sends, in the order given.
+ *
+ * @remarks A finding the session marked fixed is left out of the post even when kept, since the new commits fixed it.
+ */
 export function passTally(
   findings: readonly ReviewFinding[],
   state: PassState,
@@ -105,7 +109,11 @@ export function passTally(
     toPost: findings
       .filter((f, i) => {
         const d = decisions[i];
-        return (d === "keep" || d === "edit") && !state.posted.has(f.id);
+        return (
+          (d === "keep" || d === "edit") &&
+          !state.posted.has(f.id) &&
+          f.state !== "fixed"
+        );
       })
       .map((f) => f.id),
   };
@@ -149,6 +157,26 @@ export function bulkDecision(
     ids: eligible.filter((id) => !state.kept.has(id)),
   };
 }
+
+/**
+ * True when Post opens the confirm: something to post or an approval to give, and nothing in the way.
+ *
+ * @remarks The Post button and the `p` key both read it, so the key works exactly when the button does.
+ */
+export function canPost(input: {
+  toPost: number;
+  approvable: boolean;
+  blocked: boolean;
+  locked: boolean;
+}): boolean {
+  return (
+    (input.toPost > 0 || input.approvable) && !input.blocked && !input.locked
+  );
+}
+
+export const CONFIRM_SHORTCUTS = [
+  { key: "Escape", label: "Back to the findings" },
+] as const satisfies readonly ShortcutEntry[];
 
 export const WIDE_STRIP_MAX = 12;
 

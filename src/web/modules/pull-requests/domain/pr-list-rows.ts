@@ -6,9 +6,15 @@ import {
 import type { PrRow } from "../../../../shared/pr-rows.js";
 import { lastRun, prReviewStatus } from "./pr-review.js";
 
-/** The first two letters of an author, uppercased, for an avatar fallback; "?" when there is no author. */
+/**
+ * The first two letters of an author, uppercased, for an avatar fallback; "?" when there is no author.
+ *
+ * @remarks It splits by code point, so an emoji is never cut into a lone surrogate.
+ */
 export function initialsOf(author: string): string {
-  return author === "" ? "?" : author.slice(0, 2).toUpperCase();
+  return author === ""
+    ? "?"
+    : Array.from(author).slice(0, 2).join("").toUpperCase();
 }
 
 export type NextStep =
@@ -106,6 +112,22 @@ export function nextStepOf(session: PrReviewSession | undefined): {
             action: { kind: "decide", label: `Decide ${status.count}` },
           };
   }
+}
+
+const NO_SESSIONS: readonly PrReviewSession[] = [];
+
+/**
+ * The review sessions the list groups its rows by, or null while the first read is still pending.
+ *
+ * @remarks Grouping before the read lands paints every row as not reviewed and then moves it. A
+ * failed read groups every row as not reviewed, so the list still shows.
+ */
+export function listSessions(
+  status: "pending" | "error" | "success",
+  data: readonly PrReviewSession[] | undefined,
+): readonly PrReviewSession[] | null {
+  if (data !== undefined) return data;
+  return status === "pending" ? null : NO_SESSIONS;
 }
 
 /** Group the rows by their next step in a fixed section order, keeping the row order inside, and leave out empty sections. */

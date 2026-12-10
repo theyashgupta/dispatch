@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { QueryClient } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryObserver,
+  focusManager,
+} from "@tanstack/react-query";
 import type {
   PrReviewSession,
   ReviewRun,
@@ -397,4 +401,70 @@ test("syncGithub polls the GitHub source at most once in 15 s and swallows a ref
       ["/api/sources/github/poll", "POST"],
     ],
   );
+});
+
+test("BT-13: run again on a stopped session starts a new one with the last run's settings", () => {
+  const last = {
+    status: "failed",
+    playbook: "P",
+    model: "claude-opus-5-5",
+    effort: "high",
+    capUsd: 3,
+  } as ReviewRun;
+  const live = {
+    id: "o__r__7",
+    owner: "o",
+    repo: "r",
+    number: 7,
+    state: "live",
+    runs: [last],
+  } as unknown as PrReviewSession;
+  assert.deepEqual(
+    prReviewActions.again(live),
+    prReviewActions.runAgain(live.id),
+  );
+  assert.deepEqual(
+    prReviewActions.again({ ...live, state: "stopped" }),
+    prReviewActions.start({
+      owner: "o",
+      repo: "r",
+      number: 7,
+      playbook: "P",
+      model: "claude-opus-5-5",
+      effort: "high",
+      capUsd: 3,
+    }),
+  );
+});
+
+test("BT-ADV-04: the review session and list queries read again when the window gets focus", async () => {
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { staleTime: 30_000, refetchOnWindowFocus: false, retry: 0 },
+    },
+  });
+  client.mount();
+  let reads = 0;
+  const session = prReviewQueryOptions("o__r__7");
+  const list = prReviewsQueryOptions();
+  const observers = [
+    new QueryObserver(client, {
+      ...session,
+      queryFn: async () => (reads++, null),
+    }),
+    new QueryObserver(client, { ...list, queryFn: async () => (reads++, []) }),
+  ];
+  const stops = observers.map((o) => o.subscribe(() => {}));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(reads, 2);
+  const tenSecondsAgo = Date.now() - 10_000;
+  client.setQueryData(session.queryKey, null, { updatedAt: tenSecondsAgo });
+  client.setQueryData(list.queryKey, [], { updatedAt: tenSecondsAgo });
+  focusManager.setFocused(false);
+  focusManager.setFocused(true);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  focusManager.setFocused(undefined);
+  for (const stop of stops) stop();
+  client.unmount();
+  assert.equal(reads, 4);
 });

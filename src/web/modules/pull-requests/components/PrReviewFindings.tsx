@@ -14,9 +14,10 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ReviewStage } from "@/modules/pull-requests/domain/pr-review";
-import type {
-  PassTally,
-  StripSegment,
+import {
+  canPost,
+  type PassTally,
+  type StripSegment,
 } from "@/modules/pull-requests/domain/pr-review-pass";
 import { PrPassStrip } from "./PrPassStrip";
 
@@ -54,6 +55,8 @@ const TYPING = "input, textarea, select, [contenteditable='true']";
 
 const BANNER: Partial<Record<ReviewStage["kind"], string>> = {
   failed: "Fix the cause, then run the review again.",
+  stopped:
+    "The review was stopped before it finished. Run it again for a full review.",
   "head-moved":
     "The findings are from the old head. Run the review again to check the new commits.",
   capped: "The review stopped before it ended. These are the findings so far.",
@@ -109,7 +112,7 @@ export function PrReviewFindings({
       variant="primary"
       size="sm"
       loading={previewing}
-      disabled={(toPost === 0 && !approvable) || postBlocked || locked}
+      disabled={!canPost({ toPost, approvable, blocked: postBlocked, locked })}
       aria-keyshortcuts="p"
       onClick={onPost}
     >

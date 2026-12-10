@@ -1,4 +1,5 @@
 import { withSsoUrl } from "../../../../shared/connection-status.js";
+import type { SourceConnection } from "../../../../shared/types.js";
 
 const PR_ERROR_COPY: Record<string, string> = {
   rejected: "GitHub rejected the token. Reconnect GitHub in Settings.",
@@ -31,16 +32,59 @@ export function prFailureText(
   return message ? `${base} GitHub said: ${message}` : base;
 }
 
+const REVIEW_ERROR_COPY: Record<string, string> = {
+  "invalid review":
+    "Dispatch refused the request. Check the values and try again.",
+  "invalid-pull-request":
+    "Dispatch refused the request. Check the values and try again.",
+  "unknown-playbook": "This playbook is not available. Pick another one.",
+  "playbook-case":
+    "This playbook does not fit this pull request. Pick another one.",
+  "unknown-run":
+    "This review changed since the page loaded. Reload the page and try again.",
+  "unknown-finding":
+    "This review changed since the page loaded. Reload the page and try again.",
+  "dismissed-finding":
+    "A dismissed finding cannot be posted. Reload the page and try again.",
+  "empty-review": "Nothing to post. Keep a finding or choose Approve.",
+  "no-stream-session":
+    "This review runs in a terminal session. Run it again to continue in the chat.",
+  refused: "GitHub refused the request.",
+  "not-mergeable": "GitHub refused the merge.",
+};
+
 /**
  * Turn a failed review action into the sentence the page shows.
  *
  * @remarks The review routes answer a readable message (head moved, PR not open), so it wins over the code.
+ * A code without a message never shows raw: it maps to its sentence, else to a plain retry line.
  */
 export function reviewFailureText(failure: {
   error: string;
   message?: string;
 }): string {
   if (failure.message) return failure.message;
-  if (failure.error === "unreachable") return PR_ERROR_COPY.unreachable;
-  return `The review action failed: ${failure.error}.`;
+  if (Object.hasOwn(REVIEW_ERROR_COPY, failure.error))
+    return REVIEW_ERROR_COPY[failure.error];
+  if (Object.hasOwn(PR_ERROR_COPY, failure.error))
+    return PR_ERROR_COPY[failure.error];
+  return "The review action failed. Try again.";
+}
+
+/**
+ * The notice the list shows while GitHub is on for the board but its token does not work, or null.
+ *
+ * @remarks The board keeps its last rows when a GitHub poll fails, so without this the list reads
+ * as up to date. A connection that is still loading shows no notice.
+ */
+export function githubConnectionNotice(
+  enabled: boolean,
+  connection: SourceConnection | undefined,
+): string | null {
+  if (!enabled || connection === undefined || connection.connected) return null;
+  return prFailureText(
+    connection.error ?? "no-credential",
+    undefined,
+    connection.ssoUrl,
+  );
 }

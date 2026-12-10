@@ -47,8 +47,10 @@ import {
 } from "@/modules/pull-requests/domain/pr-review";
 import { nextFindingId } from "@/modules/pull-requests/domain/pr-review-findings";
 import {
+  CONFIRM_SHORTCUTS,
   PASS_SHORTCUTS,
   askDraft,
+  canPost,
   currentFindingId,
   findingDecision,
   nextAfterDecision,
@@ -68,6 +70,7 @@ import {
 import { PrReviewChatContainer } from "./PrReviewChatContainer";
 
 const SCOPE_ID = "pr-review-pass";
+const CONFIRM_SCOPE_ID = "pr-review-confirm";
 
 interface PrReviewContainerProps {
   session: PrReviewSession;
@@ -170,7 +173,14 @@ export function PrReviewContainer({
   );
   const tally = passTally(sorted, state);
   const approved = runApproved(session, run.id);
-  const approvable = !session.isMine && !approved;
+  const finished = run.status === "done";
+  const approvable = !session.isMine && !approved && finished;
+  const postable = canPost({
+    toPost: tally.toPost.length,
+    approvable,
+    blocked: editing !== null,
+    locked,
+  });
   const currentId = currentFindingId(sorted, state, chosenId);
   const current = sorted.find((f) => f.id === currentId);
   const stage = reviewStage(session, run);
@@ -278,30 +288,11 @@ export function PrReviewContainer({
   }
 
   function runAgain() {
-    send(
-      again,
-      live
-        ? prReviewActions.runAgain(session.id)
-        : prReviewActions.start({
-            owner: session.owner,
-            repo: session.repo,
-            number: session.number,
-            playbook: run.playbook,
-            model: run.model,
-            effort: run.effort,
-            capUsd: run.capUsd,
-          }),
-    );
+    send(again, prReviewActions.again(session));
   }
 
   async function openConfirm() {
-    if (
-      (tally.toPost.length === 0 && !approvable) ||
-      editing !== null ||
-      preview.isPending
-    ) {
-      return;
-    }
+    if (!postable || preview.isPending) return;
     setError(null);
     const result = await preview.mutateAsync(
       prReviewActions.postPreview(session.id, {
@@ -318,6 +309,11 @@ export function PrReviewContainer({
       setEvent("COMMENT");
       setConfirm(result.data);
     }
+  }
+
+  function closeConfirm() {
+    setError(null);
+    setConfirm(null);
   }
 
   async function confirmPost() {
@@ -374,11 +370,16 @@ export function PrReviewContainer({
         sorted.length > 0 && {
           "1": () => show("one"),
           "2": () => show("all"),
-          ...(!locked && { p: () => void openConfirm() }),
         }),
+      ...(onStage && postable && { p: () => void openConfirm() }),
     }),
     { menuOpen: false, scopeId: SCOPE_ID, enabled: onStage },
   );
+  useShortcuts(bindShortcuts(CONFIRM_SHORTCUTS, { Escape: closeConfirm }), {
+    menuOpen: false,
+    scopeId: CONFIRM_SCOPE_ID,
+    enabled: confirm !== null && !post.isPending,
+  });
 
   if (confirm) {
     return (
@@ -395,7 +396,7 @@ export function PrReviewContainer({
             }
           />
         )}
-        <div className="@container">
+        <div id={CONFIRM_SCOPE_ID} className="@container">
           <PrReviewConfirm
             number={session.number}
             runHeadSha={run.headSha}
@@ -407,6 +408,7 @@ export function PrReviewContainer({
             approveBlocked={approveBlock({
               mine: session.isMine,
               approved,
+              finished,
               prOpen: confirm.prOpen && !locked,
               headMatches: confirm.headMatches,
             })}
@@ -415,10 +417,7 @@ export function PrReviewContainer({
             error={error}
             onSummaryChange={setSummary}
             onConfirm={() => void confirmPost()}
-            onBack={() => {
-              setError(null);
-              setConfirm(null);
-            }}
+            onBack={closeConfirm}
           />
         </div>
       </PrDetail>

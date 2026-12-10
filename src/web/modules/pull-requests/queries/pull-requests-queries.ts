@@ -30,6 +30,7 @@ import {
   anyRunActive,
   pollsRun,
   lastRun,
+  restartRequest,
 } from "@/modules/pull-requests/domain/pr-review";
 
 const POLL_MS = 2_000;
@@ -112,11 +113,17 @@ export function useGithubReposQuery() {
   return useQuery(githubReposQueryOptions());
 }
 
-/** Build the query options that list the review sessions, polled every 2 s while a run is starting, running or waiting. */
+/**
+ * Build the query options that list the review sessions, polled every 2 s while a run is starting, running or waiting.
+ *
+ * @remarks A focus reads the list again once it is 2 s old, so a change made in another tab shows.
+ */
 export function prReviewsQueryOptions() {
   return queryOptions({
     queryKey: prReviewKeys.list,
     queryFn: listPrReviews,
+    staleTime: 2_000,
+    refetchOnWindowFocus: true,
     refetchInterval: (query) =>
       anyRunActive(query.state.data) ? POLL_MS : false,
   });
@@ -127,11 +134,17 @@ export function usePrReviewsQuery() {
   return useQuery(prReviewsQueryOptions());
 }
 
-/** Build the query options that read one review session, polled every 2 s while `pollsRun` holds for its last run. */
+/**
+ * Build the query options that read one review session, polled every 2 s while `pollsRun` holds for its last run.
+ *
+ * @remarks A focus reads the session again once it is 2 s old, so a decision made in another tab shows.
+ */
 export function prReviewQueryOptions(id: string) {
   return queryOptions({
     queryKey: prReviewKeys.session(id),
     queryFn: () => getPrReview(id),
+    staleTime: 2_000,
+    refetchOnWindowFocus: true,
     refetchInterval: (query) =>
       pollsRun(lastRun(query.state.data)) ? POLL_MS : false,
   });
@@ -225,6 +238,12 @@ export const prReviewActions = {
     path: `/${enc(id)}/run-again`,
     method: "POST",
   }),
+  again: (session: PrReviewSession): PrReviewAction => {
+    const restart = restartRequest(session);
+    return restart
+      ? prReviewActions.start(restart)
+      : prReviewActions.runAgain(session.id);
+  },
   stop: (id: string): PrReviewAction => ({
     id,
     path: `/${enc(id)}/stop`,

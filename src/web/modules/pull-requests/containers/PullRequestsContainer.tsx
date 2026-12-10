@@ -33,12 +33,14 @@ import { PrRail } from "@/modules/pull-requests/components/PrRail";
 import { PrFilterBar } from "@/modules/pull-requests/components/PrFilterBar";
 import { PrRow as PrRowView } from "@/modules/pull-requests/components/PrRow";
 import {
+  githubConnectionNotice,
   prFailureText,
   reviewFailureText,
 } from "@/modules/pull-requests/domain/pr-error-copy";
 import { prEmptyState } from "@/modules/pull-requests/domain/pr-list-copy";
 import {
   groupByNextStep,
+  listSessions,
   type NextStepRow,
   openSeverityCounts,
   pinnedRow,
@@ -61,8 +63,6 @@ const LIST_ID = "pr-list";
 const PAGE_ID = "pr-page";
 const SHEET_ID = "pr-sheet";
 
-const NO_REVIEWS: PrReviewSession[] = [];
-
 const parseCollapsed = (raw: unknown) => raw === true;
 
 interface PullRequestsPageProps {
@@ -73,8 +73,9 @@ interface PullRequestsPageProps {
   login: string | null;
   boardRepos: string[] | null;
   loadError: string | null;
+  connectionNotice: string | null;
   onRetry: () => void;
-  reviews: PrReviewSession[];
+  reviews: readonly PrReviewSession[];
   onMarkRead: (itemId: string) => void;
   onNotice: (text: string) => void;
 }
@@ -95,7 +96,13 @@ export function PullRequestsContainer({
   const connection = useSourceConnectionQuery("github");
   const repos = useGithubReposQuery();
   const reviews = usePrReviewsQuery();
-  if (board == null) return <PullRequestsLoading />;
+  const disconnected = connection.data?.connected === false;
+  const refetchConnection = connection.refetch;
+  useEffect(() => {
+    if (disconnected) void refetchConnection();
+  }, [board?.syncedAt, disconnected, refetchConnection]);
+  const sessions = listSessions(reviews.status, reviews.data);
+  if (board == null || sessions === null) return <PullRequestsLoading />;
   return (
     <PullRequestsPage
       board={board}
@@ -112,15 +119,22 @@ export function PullRequestsContainer({
             )
           : null
       }
-      onRetry={() => void repos.refetch()}
-      reviews={reviews.data ?? NO_REVIEWS}
+      connectionNotice={githubConnectionNotice(
+        board.enabledSources?.includes("github") === true,
+        connection.data,
+      )}
+      onRetry={() => {
+        void repos.refetch();
+        void connection.refetch();
+      }}
+      reviews={sessions}
       onSelect={(key) =>
         void router.navigate({
           href: pageLocation(
             { page: "pull-requests", id: key ?? undefined },
             boardKey,
           ),
-          replace: true,
+          replace: key === null,
         })
       }
       onMarkRead={(id) => void setItemState(id, "read")}
@@ -146,6 +160,7 @@ function PullRequestsPage({
   login,
   boardRepos,
   loadError,
+  connectionNotice,
   onRetry,
   reviews,
   onSelect,
@@ -263,21 +278,17 @@ function PullRequestsPage({
   }
 
   function handleAction({ row, action }: NextStepRow) {
-    if (action.kind !== "run-again") {
+    const session = sessionOf(row);
+    if (action.kind !== "run-again" || !session) {
       handleSelect(row);
       return;
     }
     setCursorKey(row.key);
-    runAgain(
-      prReviewActions.runAgain(
-        prReviewSessionId(row.owner, row.name, row.number),
-      ),
-      {
-        onSuccess: (outcome) => {
-          if (!outcome.ok) onNotice(reviewFailureText(outcome));
-        },
+    runAgain(prReviewActions.again(session), {
+      onSuccess: (outcome) => {
+        if (!outcome.ok) onNotice(reviewFailureText(outcome));
       },
-    );
+    });
   }
 
   usePrShortcuts({
@@ -306,11 +317,12 @@ function PullRequestsPage({
       total={orderedRows.length}
       connected={connected}
       partial={partial}
+      notice={rows.length > 0 ? connectionNotice : null}
       filtered={filtered}
       empty={prEmptyState({
         repos: boardRepos,
         hasRows: rows.length > 0,
-        loadError,
+        loadError: loadError ?? connectionNotice,
       })}
       toolbar={
         <PrFilterBar

@@ -114,17 +114,22 @@ export function PrFindingTable({
                     <span className="block truncate font-mono text-xs text-muted-foreground md:hidden">
                       {where}
                     </span>
-                    <Button
-                      variant="ghost"
-                      aria-label={`Open the finding at ${where}`}
-                      className="block h-auto w-full truncate px-0 text-left font-normal text-foreground hover:bg-transparent"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onOpen(finding.id);
-                      }}
-                    >
-                      {texts[finding.id] ?? finding.comment}
-                    </Button>
+                    <span className="flex min-w-0 items-center gap-2">
+                      {finding.state === "fixed" && (
+                        <Badge tone="success">Fixed</Badge>
+                      )}
+                      <Button
+                        variant="ghost"
+                        aria-label={`Open the finding at ${where}`}
+                        className="block h-auto min-w-0 flex-1 truncate px-0 text-left font-normal text-foreground hover:bg-transparent"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onOpen(finding.id);
+                        }}
+                      >
+                        {texts[finding.id] ?? finding.comment}
+                      </Button>
+                    </span>
                   </TableCell>
                   <TableCell>
                     {state.posted.has(finding.id) ? (

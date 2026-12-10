@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { prFailureText, reviewFailureText } from "./pr-error-copy.js";
+import {
+  githubConnectionNotice,
+  prFailureText,
+  reviewFailureText,
+} from "./pr-error-copy.js";
 
 const KNOWN: [string, string][] = [
   ["rejected", "GitHub rejected the token. Reconnect GitHub in Settings."],
@@ -55,6 +59,54 @@ test("a review failure shows the server message, else a sentence for its code", 
   );
   assert.equal(
     reviewFailureText({ error: "conflict" }),
-    "The review action failed: conflict.",
+    "The review action failed. Try again.",
+  );
+});
+
+test("BT-ADV-13: a review failure without a message never shows the raw code", () => {
+  assert.equal(
+    reviewFailureText({ error: "rate-limited" }),
+    prFailureText("rate-limited"),
+  );
+  assert.equal(
+    reviewFailureText({ error: "rejected" }),
+    prFailureText("rejected"),
+  );
+  assert.equal(
+    reviewFailureText({ error: "not-found" }),
+    prFailureText("not-found"),
+  );
+  for (const code of [
+    "invalid review",
+    "unknown-run",
+    "dismissed-finding",
+    "empty-review",
+    "constructor",
+  ]) {
+    assert.doesNotMatch(reviewFailureText({ error: code }), new RegExp(code));
+  }
+});
+
+test("BT-07: a rejected or missing GitHub token shows a notice while GitHub is on", () => {
+  assert.equal(
+    githubConnectionNotice(true, {
+      configured: true,
+      connected: false,
+      error: "rejected",
+    }),
+    prFailureText("rejected"),
+  );
+  assert.equal(
+    githubConnectionNotice(true, { configured: false, connected: false }),
+    prFailureText("no-credential"),
+  );
+  assert.equal(
+    githubConnectionNotice(true, { configured: true, connected: true }),
+    null,
+  );
+  assert.equal(githubConnectionNotice(true, undefined), null);
+  assert.equal(
+    githubConnectionNotice(false, { configured: true, connected: false }),
+    null,
   );
 });

@@ -24,6 +24,7 @@ import {
   sortBySeverity,
   startHelperText,
   reviewChatCard,
+  restartRequest,
 } from "./pr-review.js";
 import {
   hasLiveSession,
@@ -402,7 +403,13 @@ test("the session tone follows the status line", () => {
 });
 
 test("approve is blocked with the reason the server would give, in its order", () => {
-  const ok = { mine: false, approved: false, prOpen: true, headMatches: true };
+  const ok = {
+    mine: false,
+    approved: false,
+    finished: true,
+    prOpen: true,
+    headMatches: true,
+  };
   assert.equal(approveBlock(ok), null);
   assert.match(approveBlock({ ...ok, mine: true, prOpen: false })!, /own/);
   assert.match(approveBlock({ ...ok, approved: true })!, /already approved/);
@@ -419,4 +426,60 @@ test("a run is approved only by an APPROVE post of that run", () => {
   } as PrReviewSession;
   assert.equal(runApproved(session, "r1"), false);
   assert.equal(runApproved(session, "r2"), true);
+});
+
+test("BT-17: a stopped run that did not finish says so, not no findings", () => {
+  const r = run({ status: "stopped", headSha: "0123456789" });
+  assert.deepEqual(
+    reviewStage(session([r], { latestHeadSha: "0123456789" }), r),
+    { kind: "stopped", title: "Review stopped at 0123456" },
+  );
+});
+
+test("BT-17: approve is off with a reason while the run did not finish", () => {
+  const ok = {
+    mine: false,
+    approved: false,
+    finished: true,
+    prOpen: true,
+    headMatches: true,
+  };
+  assert.equal(approveBlock(ok), null);
+  assert.match(approveBlock({ ...ok, finished: false })!, /did not finish/);
+});
+
+test("BT-37: an approved run says it approved, with or without comments", () => {
+  const r = run({ findings: [finding("a", "blocker")] });
+  const approve = (inline: string[]): ReviewPost => ({
+    ...post("r1", inline, []),
+    event: "APPROVE",
+  });
+  assert.deepEqual(reviewStage(session([r], { posts: [approve([])] }), r), {
+    kind: "posted",
+    title: "Approved",
+  });
+  assert.equal(
+    reviewStage(session([r], { posts: [approve(["a"])] }), r).title,
+    "Approved and posted 1 comment",
+  );
+});
+
+test("BT-ADV-28: a cap over the server maximum of $1000 is refused", () => {
+  assert.equal(parseCapUsd("1000"), 1000);
+  assert.equal(parseCapUsd("1001"), null);
+  assert.equal(parseCapUsd("$1000.01"), null);
+});
+
+test("run again restarts only a stopped session, from its last run", () => {
+  const r = run({ status: "failed" });
+  assert.equal(restartRequest(session([r])), null);
+  assert.deepEqual(restartRequest(session([r], { state: "stopped" })), {
+    owner: "acme",
+    repo: "api",
+    number: 412,
+    playbook: r.playbook,
+    model: r.model,
+    effort: r.effort,
+    capUsd: r.capUsd,
+  });
 });

@@ -8,6 +8,7 @@ import type { PrRow } from "../../../../shared/pr-rows.js";
 import {
   groupByNextStep,
   initialsOf,
+  listSessions,
   openSeverityCounts,
   pinnedRow,
   rowStateText,
@@ -191,4 +192,20 @@ test("the selected row stays pinned after it leaves the list, until another key 
   assert.equal(pinnedRow([a], "k2", b), b, "kept after it left");
   assert.equal(pinnedRow([a], "k3", b), null);
   assert.equal(pinnedRow([a], null, b), null);
+});
+
+test("BT-ADV-23: initials split by code point, never a lone surrogate", () => {
+  assert.equal(initialsOf("j🚀x"), "J🚀");
+  assert.equal(initialsOf("🚀rocket"), "🚀R");
+});
+
+test("BT-08: the list waits for the first review read, and a failed read groups as not reviewed", () => {
+  const sessions: PrReviewSession[] = [];
+  assert.equal(listSessions("pending", undefined), null);
+  assert.equal(listSessions("success", sessions), sessions);
+  assert.deepEqual(listSessions("error", undefined), []);
+  assert.equal(
+    listSessions("error", undefined),
+    listSessions("error", undefined),
+  );
 });
