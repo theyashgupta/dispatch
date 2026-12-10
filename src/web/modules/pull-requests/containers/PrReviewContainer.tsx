@@ -97,10 +97,9 @@ export function PrReviewContainer({
   const [confirm, setConfirm] = useState<PostPreview | null>(null);
   const [confirmId, setConfirmId] = useState("");
   const postingRef = useRef(false);
-  const decideTokens = useRef({
-    last: 0,
-    owners: {} as Record<string, number>,
-  });
+  const decideTokens = useRef<{ last: number; owners: Record<string, number> }>(
+    { last: 0, owners: {} },
+  );
   const [summary, setSummary] = useState("");
   const [event, setEvent] = useState<ReviewEvent>("COMMENT");
   const [capText, setCapText] = useState(formatUsd(run.capUsd * 2));
