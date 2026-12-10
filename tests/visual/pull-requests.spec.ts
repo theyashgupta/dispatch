@@ -965,7 +965,9 @@ const screens: {
     session: { ...FINISHED, state: "stopped", stoppedReason: "merged" },
     detail: { ...DETAIL, state: "merged" },
     ready: async (page) => {
-      await expect(page.getByText("Merged on GitHub")).toBeVisible();
+      await expect(
+        page.getByText("Merged on GitHub", { exact: true }),
+      ).toBeVisible();
       await expect(
         page.getByRole("button", { name: /^Keep/ }).locator("visible=true"),
       ).toBeDisabled();
@@ -1097,7 +1099,9 @@ test.describe("dark 1440 merged while the review runs", () => {
       state: "merged",
     });
     await page.goto(DETAIL_URL);
-    await expect(page.getByText("Merged on GitHub")).toBeVisible();
+    await expect(
+      page.getByText("Merged on GitHub", { exact: true }),
+    ).toBeVisible();
     await visible(page, "button", "Cancel");
     await visible(page, "button", "Stop session");
     await expect(
