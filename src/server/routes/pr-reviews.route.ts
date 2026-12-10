@@ -6,6 +6,7 @@ import {
 } from "../../shared/orchestrator-models.js";
 import {
   CONFIRM_ID_PATTERN,
+  isBaseBranch,
   isPrNumber,
   isRepoPart,
   isRunId,
@@ -89,7 +90,7 @@ const paramsSchema = z.object(
   INVALID,
 );
 
-/** The start body: the pull request, a review playbook name, the model, the effort and the cap. */
+/** The start body: the pull request, a review playbook name, the model, the effort, the cap, the clone and the context repositories. */
 const startSchema = z.strictObject(
   {
     owner: repoPartSchema,
@@ -103,6 +104,19 @@ const startSchema = z.strictObject(
     effort: z.enum(["low", "medium", "high", "xhigh", "max"], INVALID),
     capUsd: capSchema,
     clonePath: folderSchema.optional(),
+    extraRepos: z
+      .array(
+        z.strictObject(
+          {
+            path: folderSchema,
+            base: z.string(INVALID).refine(isBaseBranch, INVALID),
+          },
+          INVALID,
+        ),
+        INVALID,
+      )
+      .max(10, INVALID)
+      .optional(),
   },
   INVALID,
 );

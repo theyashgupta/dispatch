@@ -51,6 +51,9 @@ const killed: string[] = [];
 const ttydKilled: string[] = [];
 const removed: string[] = [];
 const removedFrom: string[] = [];
+const removedExtras: string[] = [];
+const detached: string[] = [];
+let detachFails = false;
 const resolved: string[] = [];
 let launchInput: Parameters<typeof tools.launch>[0] | undefined;
 let live = true;
@@ -90,6 +93,29 @@ Object.assign(tools, {
       ? Promise.reject(new Error("fetch failed"))
       : Promise.resolve();
   },
+  boardRepos: () =>
+    Promise.resolve(
+      ["/repo/api", "/repo/web", "/repo/lib", "/other/web"].map((p) => ({
+        path: p,
+        boardKey: DEFAULT_BOARD_KEY,
+        workspaceRoot: root,
+      })),
+    ),
+  gitCommonDir: (dir: string) => Promise.resolve(`${dir}/.git`),
+  worktreeAddDetached: (repo: string, worktree: string, ref: string) => {
+    detached.push(`${repo} ${worktree} ${ref}`);
+    return detachFails
+      ? Promise.reject(new Error("worktree add failed"))
+      : Promise.resolve();
+  },
+  removeContextWorktrees: (session: {
+    extraWorktrees?: { worktreePath: string }[];
+  }) => {
+    removedExtras.push(
+      ...(session.extraWorktrees ?? []).map((e) => e.worktreePath),
+    );
+    return Promise.resolve();
+  },
   revParseVerify: (_repo: string, ref: string) =>
     Promise.resolve(localRefs.has(ref)),
   mergeBase: (_dir: string, ref: string) => {
@@ -107,12 +133,15 @@ Object.assign(tools, {
   removeWorktree: ({
     repoPath,
     worktreePath,
+    extraWorktrees,
   }: {
     repoPath: string;
     worktreePath: string;
+    extraWorktrees?: { worktreePath: string }[];
   }) => {
     removed.push(worktreePath);
     removedFrom.push(repoPath);
+    removedExtras.push(...(extraWorktrees ?? []).map((e) => e.worktreePath));
     return Promise.resolve();
   },
   launch: (input: Parameters<typeof tools.launch>[0]) => {
@@ -1155,4 +1184,163 @@ test("connect keeps a folder whose repository has this origin and adds it to the
     tools.findClones = find;
     setBoardRepository(boardStore);
   }
+});
+
+test("start refuses a context repository that is not another repository of the clone's board, and a repeated folder name", async () => {
+  for (const [extraRepos, code] of [
+    [[{ path: "/elsewhere/web", base: "main" }], "unknown-extra-repo"],
+    [[{ path: "/repo/api", base: "main" }], "unknown-extra-repo"],
+    [[{ path: "/repo/web", base: "-x" }], "invalid-extra-base"],
+    [
+      [
+        { path: "/repo/web", base: "main" },
+        { path: "/other/web", base: "main" },
+      ],
+      "duplicate-extra-repo",
+    ],
+  ] as const) {
+    await assert.rejects(
+      svc.startReview({ ...start, number: 50, extraRepos: [...extraRepos] }),
+      { code, status: 400 },
+    );
+  }
+  assert.equal(await store.readReviewSession("acme__api__50"), null);
+});
+
+test("start adds a detached context worktree per extra repository after the review worktree, lists it in the kickoff and the context file, and every removal takes it", async () => {
+  const id = "acme__api__51";
+  const contextDir = path.join(root, "pr-acme-api-51-context");
+  gitCalls.length = 0;
+  detached.length = 0;
+  localRefs.add("refs/remotes/origin/develop");
+  await svc.startReview({
+    ...start,
+    number: 51,
+    extraRepos: [
+      { path: "/repo/web", base: "develop" },
+      { path: "/repo/lib", base: "gone" },
+    ],
+  });
+  await waitFor(
+    async () => (await svc.getReview(id)).state === "live",
+    3000,
+    "live",
+  );
+  const session = await svc.getReview(id);
+  assert.deepEqual(session.extraWorktrees, [
+    {
+      repoPath: "/repo/web",
+      worktreePath: path.join(contextDir, "web"),
+      baseRef: "origin/develop",
+    },
+    {
+      repoPath: "/repo/lib",
+      worktreePath: path.join(contextDir, "lib"),
+      baseRef: null,
+    },
+  ]);
+  assert.deepEqual(gitCalls, [
+    "fetch base main",
+    "fetch head",
+    "merge-base origin/main",
+    "fetch base develop",
+    "fetch base gone",
+  ]);
+  assert.deepEqual(detached, [
+    `/repo/web ${path.join(contextDir, "web")} origin/develop`,
+    `/repo/lib ${path.join(contextDir, "lib")} HEAD`,
+  ]);
+  const run = session.runs.at(-1)!;
+  assert.deepEqual(run.warnings, [
+    "lib: git fetch origin gone gave no origin/gone and no local gone exists, so the review has no base to compare with.",
+    "lib: the context worktree shows its current HEAD.",
+  ]);
+  const kickoff = sent.at(-1)!;
+  for (const part of [
+    `- ${path.join(contextDir, "web")} (repository /repo/web, ref origin/develop)`,
+    `- ${path.join(contextDir, "lib")} (repository /repo/lib, ref its current HEAD)`,
+    "1. Work only in the review worktree. Only read the context worktrees, never change them.",
+  ]) {
+    assert.ok(kickoff.includes(part), part);
+  }
+  const context = JSON.parse(
+    fs.readFileSync(
+      path.join(path.dirname(run.findingsPath), "context.json"),
+      "utf8",
+    ),
+  ) as { contextWorktrees: unknown };
+  assert.deepEqual(context.contextWorktrees, session.extraWorktrees);
+
+  await svc.stopReview(id, "user");
+  removedExtras.length = 0;
+  await svc.startReview({ ...start, number: 51 });
+  assert.deepEqual(
+    removedExtras,
+    [path.join(contextDir, "web"), path.join(contextDir, "lib")],
+    "a new start removes the context worktrees of the stopped session",
+  );
+  await waitFor(
+    async () => (await svc.getReview(id)).state === "live",
+    3000,
+    "live",
+  );
+  assert.equal((await svc.getReview(id)).extraWorktrees, undefined);
+
+  await svc.stopReview(id, "user");
+  await svc.startReview({
+    ...start,
+    number: 51,
+    extraRepos: [{ path: "/repo/web", base: "develop" }],
+  });
+  await waitFor(
+    async () => (await svc.getReview(id)).state === "live",
+    3000,
+    "live",
+  );
+  removedExtras.length = 0;
+  removed.length = 0;
+  await svc.stopReview(id, "merged");
+  assert.deepEqual(removed, [path.join(root, "pr-acme-api-51")]);
+  assert.deepEqual(removedExtras, [path.join(contextDir, "web")]);
+
+  removedExtras.length = 0;
+  removed.length = 0;
+  fs.mkdirSync(path.join(contextDir, "web"), { recursive: true });
+  pr = { ...pr, state: "merged" };
+  try {
+    await svc.prReviewTick(true);
+  } finally {
+    pr = { ...pr, state: "open" };
+    fs.rmSync(contextDir, { recursive: true });
+  }
+  assert.ok(
+    removedExtras.includes(path.join(contextDir, "web")),
+    "the sweep removes a context worktree left after the review worktree is gone",
+  );
+});
+
+test("a context worktree that git cannot add fails the launch and removes the context worktrees", async () => {
+  const id = "acme__api__52";
+  detachFails = true;
+  removedExtras.length = 0;
+  try {
+    await svc.startReview({
+      ...start,
+      number: 52,
+      extraRepos: [{ path: "/repo/web", base: "main" }],
+    });
+    await waitFor(
+      async () => (await svc.getReview(id)).state === "stopped",
+      3000,
+      "stopped",
+    );
+  } finally {
+    detachFails = false;
+  }
+  const session = await svc.getReview(id);
+  assert.equal(session.runs.at(-1)?.status, "failed");
+  assert.match(session.runs.at(-1)?.error ?? "", /worktree add failed/);
+  assert.deepEqual(removedExtras, [
+    path.join(root, "pr-acme-api-52-context", "web"),
+  ]);
 });

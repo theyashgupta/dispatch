@@ -73,11 +73,21 @@ test("chat uploads in a review worktree survive Run again's move to a new head a
   assert.ok(fs.existsSync(upload));
   assert.equal(await git(worktree, "status", "--porcelain"), "");
 
+  const context = path.join(env.root, "ws", "pr-9-context", "lib");
+  await prReviewTools.worktreeAddDetached(repo, context, "origin/main");
+  assert.equal(
+    await git(context, "rev-parse", "HEAD"),
+    await git(repo, "rev-parse", "origin/main"),
+  );
+  assert.equal(await git(context, "branch", "--show-current"), "");
+
   await prReviewTools.removeWorktree({
     repoPath: repo,
     worktreePath: worktree,
     number: 9,
+    extraWorktrees: [{ repoPath: repo, worktreePath: context, baseRef: null }],
   });
   assert.equal(fs.existsSync(worktree), false);
+  assert.equal(fs.existsSync(path.dirname(context)), false);
   assert.equal(await git(repo, "branch", "--list", "review/pr-9"), "");
 });
