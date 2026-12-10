@@ -625,9 +625,7 @@ const openStartDialog = async (page: Page) => {
   await startButton(page).click();
   const dialog = page.getByRole("dialog", { name: "Start review" });
   await expect(dialog.getByRole("checkbox")).not.toHaveCount(0);
-  await dialog
-    .getByRole("heading")
-    .click({ trial: true });
+  await dialog.getByRole("heading").click({ trial: true });
   return dialog;
 };
 

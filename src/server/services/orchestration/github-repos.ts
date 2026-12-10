@@ -19,7 +19,8 @@ async function boardRepositoryPaths(): Promise<string[]> {
   for (const board of boards) {
     if (board.archived) continue;
     for (const folder of board.repositories) {
-      for (const repo of await discoverRepos(folder.path)) paths.push(repo.path);
+      for (const repo of await discoverRepos(folder.path))
+        paths.push(repo.path);
     }
   }
   return paths;
