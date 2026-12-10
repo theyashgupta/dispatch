@@ -8,7 +8,7 @@ export function PrReviewContext({ line }: { line: ReviewContextLine }) {
       <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground">
         <span className="flex min-w-0 items-center gap-1.5">
           <FolderGit2 aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="min-w-0 truncate" title={line.clonePath}>
+          <span className="min-w-0 break-all" title={line.clonePath}>
             {line.clonePath}
           </span>
         </span>

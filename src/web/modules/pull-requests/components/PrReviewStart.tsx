@@ -211,7 +211,7 @@ function CloneSection({
             className="size-3.5 shrink-0 text-muted-foreground"
           />
           <span
-            className="min-w-0 truncate font-mono text-xs"
+            className="min-w-0 font-mono text-xs break-all"
             title={selected.path}
           >
             {selected.path}

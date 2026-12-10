@@ -13,6 +13,7 @@ const svc = await import("./pr-review-session.js");
 const { doneStopTools } = await import("./done-stop.js");
 const store = await import("../../store/review.store.js");
 const { run: exec } = await import("../../adapters/exec.js");
+const { gitCommonDir } = await import("../../adapters/git.js");
 const { setBoardRepository } = await import("../../store/board-repository.js");
 const { store: boardStore } = await import("../../store/board.store.js");
 const { prReviewTools: tools, reviewLaunch } = svc;
@@ -1187,7 +1188,57 @@ test("connect keeps a folder whose repository has this origin and adds it to the
   }
 });
 
-test("start refuses a context repository that is not another repository of the clone's board, and a repeated folder name", async () => {
+test("connect maps a symlink or a worktree of a listed clone to that clone and adds no folder, and refuses a file", async () => {
+  const git = (cwd: string, ...args: string[]) =>
+    exec("git", args, { cwd }).then((r) => r.stdout.trim());
+  const listed = path.join(env.root, "listed", "api");
+  const link = path.join(env.root, "link-api");
+  const elsewhere = path.join(env.root, "elsewhere");
+  const file = path.join(env.root, "a-file.txt");
+  fs.mkdirSync(listed, { recursive: true });
+  fs.mkdirSync(elsewhere, { recursive: true });
+  fs.writeFileSync(file, "x");
+  await git(listed, "init", "-q");
+  await git(listed, "commit", "-q", "--allow-empty", "-m", "c");
+  await git(listed, "remote", "add", "origin", "git@github.com:acme/api.git");
+  fs.symlinkSync(listed, link);
+  await git(listed, "worktree", "add", "-q", path.join(elsewhere, "api-wt"));
+  const added: string[] = [];
+  setBoardRepository(
+    fakeBoardRepository({
+      addWorkspaceFolder: (_board, folder) => {
+        added.push(folder);
+        return Promise.resolve();
+      },
+    }),
+  );
+  const find = tools.findClones;
+  const commonDir = tools.gitCommonDir;
+  tools.findClones = () =>
+    Promise.resolve([API_CLONE, { ...API_CLONE, path: listed }]);
+  tools.gitCommonDir = gitCommonDir;
+  try {
+    for (const folder of [link, elsewhere]) {
+      const answer = await svc.chooseClone({
+        owner: "acme",
+        repo: "api",
+        path: folder,
+      });
+      assert.equal(answer.selected, listed);
+    }
+    assert.deepEqual(added, []);
+    await assert.rejects(
+      svc.chooseClone({ owner: "acme", repo: "api", path: file }),
+      { code: "not-a-folder", status: 400 },
+    );
+  } finally {
+    tools.findClones = find;
+    tools.gitCommonDir = commonDir;
+    setBoardRepository(boardStore);
+  }
+});
+
+test("start refuses a context repository that is not another repository of the clone's board, and a repeated folder name, and keeps no clone choice", async () => {
   for (const [extraRepos, code] of [
     [[{ path: "/elsewhere/web", base: "main" }], "unknown-extra-repo"],
     [[{ path: "/repo/api", base: "main" }], "unknown-extra-repo"],
@@ -1200,10 +1251,12 @@ test("start refuses a context repository that is not another repository of the c
       "duplicate-extra-repo",
     ],
   ] as const) {
+    const kept = await store.readCloneChoices();
     await assert.rejects(
       svc.startReview({ ...start, number: 50, extraRepos: [...extraRepos] }),
       { code, status: 400 },
     );
+    assert.deepEqual(await store.readCloneChoices(), kept);
   }
   assert.equal(await store.readReviewSession("acme__api__50"), null);
 });

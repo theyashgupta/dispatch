@@ -1229,6 +1229,7 @@ async function start(
     prReviewWorktreeName(req.owner, req.repo, req.number),
   );
   const extras = await resolveExtras(req, clone);
+  await keepClone(req.owner, req.repo, clone.path);
   if (
     existing &&
     (existing.repoPath !== clone.path || existing.worktreePath !== worktreePath)
@@ -1373,18 +1374,30 @@ export async function chooseClone(
   await keepClone(
     req.owner,
     req.repo,
-    listed ?? (await connectClone(req.owner, req.repo, folder)),
+    listed ?? (await connectClone(req.owner, req.repo, folder, clones)),
   );
   return listClones(req.owner, req.repo);
 }
 
-/** Add a folder that holds a clone of `owner/repo` to the default board and answer the clone path. */
+/**
+ * Add a folder that holds a clone of `owner/repo` to the default board and answer the listed clone path.
+ *
+ * @remarks A symlink or a worktree of a listed clone shares its git common dir, and the list keeps
+ * one entry per common dir, so the answer is that entry and no folder is added.
+ */
 async function connectClone(
   owner: string,
   repo: string,
   folder: string,
+  clones: readonly BoardClone[],
 ): Promise<string> {
-  if ((await validateFolder(folder)) !== "ok") {
+  const status = await validateFolder(folder);
+  if (status === "not-a-folder") {
+    throw new ValidationError("not-a-folder", {
+      message: "This path is a file. Choose the folder that holds the clone.",
+    });
+  }
+  if (status !== "ok") {
     throw new ValidationError("folder-missing", {
       message: "This folder does not exist on this Mac.",
     });
@@ -1397,21 +1410,39 @@ async function connectClone(
   }
   const wanted = `${owner}/${repo}`.toLowerCase();
   for (const found of repos) {
-    if ((await githubRepoAt(found.path))?.toLowerCase() === wanted) {
-      await boardRepository.addWorkspaceFolder(DEFAULT_BOARD_KEY, folder);
-      return found.path;
-    }
+    if ((await githubRepoAt(found.path))?.toLowerCase() !== wanted) continue;
+    const dir = await prReviewTools.gitCommonDir(found.path);
+    const listed = await listedWith(clones, dir);
+    if (listed !== undefined) return listed;
+    await boardRepository.addWorkspaceFolder(DEFAULT_BOARD_KEY, folder);
+    const added = await listedWith(
+      await prReviewTools.findClones(`${owner}/${repo}`),
+      dir,
+    );
+    return added ?? found.path;
   }
   throw new ValidationError("clone-not-this-repository", {
     message: `No git repository in this folder has ${owner}/${repo} as its origin.`,
   });
 }
 
+/** The path of the listed clone whose git common dir is `dir`. */
+async function listedWith(
+  clones: readonly BoardClone[],
+  dir: string | null,
+): Promise<string | undefined> {
+  if (dir === null) return undefined;
+  for (const clone of clones) {
+    if ((await prReviewTools.gitCommonDir(clone.path)) === dir)
+      return clone.path;
+  }
+  return undefined;
+}
+
 /**
  * The clone a review starts in: the one the request names, else the kept or only clone.
  *
- * @remarks The answer is the list entry, so the request string never reaches git. The clone used
- * becomes the kept choice.
+ * @remarks The answer is the list entry, so the request string never reaches git.
  */
 async function resolveClone(req: StartReviewRequest): Promise<BoardClone> {
   const { clones, selected } = await clonesOf(req.owner, req.repo);
@@ -1433,7 +1464,6 @@ async function resolveClone(req: StartReviewRequest): Promise<BoardClone> {
       message: `This folder is not a clone of ${req.owner}/${req.repo} on a board. Choose a clone from the list.`,
     });
   }
-  await keepClone(req.owner, req.repo, clone.path);
   return clone;
 }
 

@@ -329,11 +329,21 @@ const TWO_CLONES: ReviewClones = {
 
 const NO_CLONE: ReviewClones = { clones: [], selected: null };
 
+const LONG_CLONE: ReviewClones = {
+  clones: [
+    {
+      path: "/Users/visual/Documents/clients/very-long-client-name/projects/2026/backend-services-monorepo-with-a-long-name/app",
+      boardKey: "LOCAL",
+    },
+  ],
+  selected: null,
+};
+
 const REFUSED_PATH = "/Users/visual/work/other";
 
 const REFUSAL = {
   error: "clone-not-this-repository",
-  message: `${REFUSED_PATH} has origin visual/other, not visual/app.`,
+  message: "No git repository in this folder has visual/app as its origin.",
 };
 
 const WORKSPACE_REPOS = [
@@ -343,7 +353,7 @@ const WORKSPACE_REPOS = [
 ];
 
 const FETCH_WARNING =
-  "Couldn't fetch origin/main, so the review compares against the local main.";
+  "git fetch origin main failed, the review compares with the local main.";
 
 const RUNNING_WITH_BASE = reviewSession(
   reviewRun({
@@ -706,6 +716,19 @@ const screens: {
       ).toBeVisible();
       await expect(
         page.getByText(CLONE_PATH, { exact: true }).locator("visible=true"),
+      ).toBeVisible();
+      await expect(startButton(page)).toBeEnabled();
+    },
+  },
+  {
+    name: "pull-requests-detail-long-clone",
+    url: DETAIL_URL,
+    clones: LONG_CLONE,
+    ready: async (page) => {
+      await expect(
+        page
+          .getByText(LONG_CLONE.clones[0].path, { exact: true })
+          .locator("visible=true"),
       ).toBeVisible();
       await expect(startButton(page)).toBeEnabled();
     },
