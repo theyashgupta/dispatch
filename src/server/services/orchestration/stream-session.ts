@@ -222,13 +222,17 @@ function keepUnsent(sessionId: string, dropped: UserContent[]): void {
   unsent.set(sessionId, earlier ? `${earlier}\n\n${text}` : text);
 }
 
+/** Say how many queued messages were not sent, in the singular or the plural. */
+function unsentText(count: number): string {
+  return count === 1
+    ? "1 queued message was not sent"
+    : `${String(count)} queued messages were not sent`;
+}
+
 /** Drop the held messages, with a notice that names how many. */
 function dropHeld(entry: LiveStream, why: string): void {
   if (entry.held.length === 0) return;
-  notices.set(
-    entry.sessionId,
-    `${String(entry.held.length)} queued message(s) were not sent: ${why}.`,
-  );
+  notices.set(entry.sessionId, `${unsentText(entry.held.length)}: ${why}.`);
   keepUnsent(entry.sessionId, entry.held);
   entry.held = [];
 }
@@ -394,9 +398,7 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
       ? "could not start"
       : `exited (${exit.signal ?? `code ${String(exit.code)}`})`;
   const lost =
-    entry.held.length > 0
-      ? ` ${String(entry.held.length)} queued message(s) were not sent.`
-      : "";
+    entry.held.length > 0 ? ` ${unsentText(entry.held.length)}.` : "";
   keepUnsent(entry.sessionId, entry.held);
   entry.held = [];
   const unanswered =

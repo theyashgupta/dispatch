@@ -1004,7 +1004,7 @@ const screens: {
             requests: [],
             terminal: false,
             notice:
-              "Claude stopped at the spend cap. 1 queued message(s) were not sent: the spend cap was reached.",
+              "Claude stopped at the spend cap. 1 queued message was not sent: the spend cap was reached.",
             unsent: "Also check the retry test.",
           },
         }),
@@ -1017,7 +1017,7 @@ const screens: {
         page.getByRole("textbox", { name: "Message Claude" }),
       ).toHaveValue("Also check the retry test.");
       await expect(
-        page.getByText("1 queued message(s) were not sent", { exact: false }),
+        page.getByText("1 queued message was not sent", { exact: false }),
       ).toBeVisible();
     },
   },

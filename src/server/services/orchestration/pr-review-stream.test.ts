@@ -317,7 +317,7 @@ test("the turn-end cap check keeps the queued message that the clean turn end wr
   assert.equal(status.unsent, "check the tests too");
   assert.match(
     status.notice ?? "",
-    /1 queued message\(s\) were not sent: the spend cap was reached\./,
+    /1 queued message was not sent: the spend cap was reached\./,
   );
 });
 
