@@ -52,7 +52,7 @@ export type StartDialogSlot = (props: {
   kept: string | null;
   pending: boolean;
   error: string | null;
-  onFolderChange: () => void;
+  onFolderChange: () => Promise<unknown>;
   onStart: (picked: {
     clonePath: string;
     extraRepos: ReviewExtraRepo[];
@@ -205,11 +205,6 @@ export function PrDetailContainer({
     setDialogOpen(true);
   }
 
-  /**
-   * Start a review in the folder and with the repositories the dialog picked.
-   *
-   * @remarks A change from a finished review starts a new session with the settings of its last run, so a live session stops first.
-   */
   async function startPicked(picked: {
     clonePath: string;
     extraRepos: ReviewExtraRepo[];
@@ -271,7 +266,7 @@ export function PrDetailContainer({
             (clones.isError
               ? `Couldn't read the local clones of ${row.owner}/${row.name}.`
               : null),
-          onFolderChange: () => void clones.refetch(),
+          onFolderChange: () => clones.refetch(),
           onStart: (picked) => void startPicked(picked),
           onClose: () => {
             setDialogOpen(false);

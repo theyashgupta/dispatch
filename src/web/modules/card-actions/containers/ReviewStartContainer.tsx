@@ -14,7 +14,7 @@ interface ReviewStartContainerProps {
   kept: string | null;
   pending: boolean;
   error: string | null;
-  onFolderChange: () => void;
+  onFolderChange: () => Promise<unknown>;
   onStart: (picked: { clonePath: string; extraRepos: RepoChoice[] }) => void;
   onClose: () => void;
 }
@@ -42,7 +42,10 @@ export function ReviewStartContainer({
     { defaultChecked: false },
   );
   const { selectedFolder, folders, repos } = picker.view;
-  const pinned = pinnedRepoPath(repos, clones, kept);
+  const folderKey = `${selectedFolder ?? ""}\n${folders.length}`;
+  const [checkedKey, setCheckedKey] = useState<string | null>(null);
+  const freshClones = checkedKey === folderKey ? clones : null;
+  const pinned = pinnedRepoPath(repos, freshClones, kept);
   const canStart = pinned !== null && !pending;
 
   const onFolderChangeRef = useRef(onFolderChange);
@@ -50,8 +53,8 @@ export function ReviewStartContainer({
     onFolderChangeRef.current = onFolderChange;
   });
   useEffect(() => {
-    onFolderChangeRef.current();
-  }, [selectedFolder, folders.length]);
+    void onFolderChangeRef.current().then(() => setCheckedKey(folderKey));
+  }, [folderKey]);
   useEffect(() => {
     if (canStart && !touched) startRef.current?.focus();
   }, [canStart, touched]);
@@ -59,7 +62,7 @@ export function ReviewStartContainer({
   const noClone =
     selectedFolder !== null &&
     repos !== null &&
-    clones !== null &&
+    freshClones !== null &&
     pinned === null;
 
   return (
