@@ -54,6 +54,12 @@ test("chat uploads in a review worktree survive Run again's move to a new head a
     worktreePath: worktree,
     number: 9,
   });
+  await prReviewTools.fetchBase(repo, "main");
+  assert.equal(
+    await prReviewTools.mergeBase(worktree, "origin/main"),
+    await git(repo, "rev-parse", "origin/main"),
+  );
+  assert.equal(await prReviewTools.mergeBase(worktree, "-x"), null);
   const [upload] = await saveUploads(worktree, [
     { name: "shot.png", bytes: Buffer.from("png") },
   ]);

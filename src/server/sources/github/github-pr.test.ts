@@ -250,7 +250,7 @@ function fakeGithub(answer: (url: URL) => unknown): Seen[] {
   return seen;
 }
 
-test("fetchPrState reads open, closed and merged with the head and the author", async () => {
+test("fetchPrState reads open, closed and merged with the head, the author and the base branch", async () => {
   for (const [over, want] of [
     [{}, "open"],
     [{ state: "closed" }, "closed"],
@@ -262,6 +262,7 @@ test("fetchPrState reads open, closed and merged with the head and the author", 
       headSha: "a".repeat(40),
       author: "mchen",
       mergeableState: null,
+      base: "main",
     });
     mock.restoreAll();
   }

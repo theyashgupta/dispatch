@@ -28,7 +28,11 @@ let headSha = SHA;
 const sent: string[] = [];
 let posts = 0;
 Object.assign(prReviewTools, {
-  prState: () => Promise.resolve({ state: "open", headSha, author: "mchen" }),
+  prState: () =>
+    Promise.resolve({ state: "open", headSha, author: "mchen", base: "main" }),
+  fetchBase: () => Promise.resolve(),
+  revParseVerify: () => Promise.resolve(true),
+  mergeBase: () => Promise.resolve(SHA),
   prFiles: () =>
     Promise.resolve([{ filename: "a.ts", patch: "@@ -1 +1 @@\n+x" }]),
   reviewComments: () => Promise.resolve([]),

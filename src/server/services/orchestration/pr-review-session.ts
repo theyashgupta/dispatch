@@ -3,6 +3,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import {
+  isBaseBranch,
   isPrNumber,
   isRepoPart,
   prReviewSessionId,
@@ -50,10 +51,13 @@ import {
 } from "../../adapters/source-gateway.js";
 import {
   branchDelete,
+  fetchBase,
   fetchPullHead,
   fetchPullHeadSha,
   headSha,
+  mergeBase,
   resetHardTo,
+  revParseVerify,
   worktreeAddExistingBranch,
   worktreePrune,
   worktreeRegistered,
@@ -300,6 +304,9 @@ export const prReviewTools = {
   login: async () =>
     (await checkGithubToken(await githubToken()))?.account ?? "",
   matchBoardRepo,
+  fetchBase,
+  revParseVerify,
+  mergeBase,
   waitForMemory,
   assertSandboxAvailable,
   loadPlaybooks,
@@ -318,6 +325,80 @@ export const prReviewTools = {
   hasSession: (tmuxSession: string) => hasSession(`=${tmuxSession}`),
   killTtyd,
 };
+
+interface BaseRef {
+  base: string | null;
+  baseRef: string | null;
+  warnings: string[];
+}
+
+/**
+ * Fetch the base branch of a pull request in `repoPath` and answer the ref a review compares with.
+ *
+ * @remarks A failed fetch never fails the run: the review compares with the last fetched
+ * `origin/<base>`, else the local `<base>`, and a warning says so. A name that is not a safe branch
+ * name never reaches git.
+ */
+async function resolveBase(
+  repoPath: string,
+  base: string | undefined,
+): Promise<BaseRef> {
+  if (base === undefined || !isBaseBranch(base)) {
+    return {
+      base: null,
+      baseRef: null,
+      warnings: [
+        "GitHub sent a base branch name that is not a valid branch name, so the review has no base to compare with.",
+      ],
+    };
+  }
+  const fetched = await prReviewTools.fetchBase(repoPath, base).then(
+    () => true,
+    () => false,
+  );
+  const remote = `origin/${base}`;
+  let baseRef: string | null = null;
+  if (await prReviewTools.revParseVerify(repoPath, `refs/remotes/${remote}`)) {
+    baseRef = remote;
+  } else if (
+    await prReviewTools.revParseVerify(repoPath, `refs/heads/${base}`)
+  ) {
+    baseRef = base;
+  }
+  const warnings: string[] = [];
+  if (baseRef === null) {
+    warnings.push(
+      `${fetched ? `git fetch origin ${base} gave no ${remote}` : `git fetch origin ${base} failed`} and no local ${base} exists, so the review has no base to compare with.`,
+    );
+  } else if (!fetched) {
+    warnings.push(
+      `git fetch origin ${base} failed, the review compares with the local ${baseRef}.`,
+    );
+  } else if (baseRef !== remote) {
+    warnings.push(
+      `git fetch origin ${base} gave no ${remote}, the review compares with the local ${baseRef}.`,
+    );
+  }
+  return { base, baseRef, warnings };
+}
+
+/** The merge base of the base ref and the checked out head of a worktree, with a warning when git finds none. */
+async function reviewMergeBase(
+  worktreePath: string,
+  base: BaseRef,
+): Promise<Pick<ReviewRun, "baseRef" | "mergeBase" | "warnings">> {
+  const found =
+    base.baseRef === null
+      ? null
+      : await prReviewTools.mergeBase(worktreePath, base.baseRef);
+  const warnings = [...base.warnings];
+  if (base.baseRef !== null && found === null) {
+    warnings.push(
+      `git merge-base ${base.baseRef} HEAD found no common commit, so the review has no merge base.`,
+    );
+  }
+  return { baseRef: base.baseRef, mergeBase: found, warnings };
+}
 
 const chains = new Map<string, Promise<unknown>>();
 
@@ -780,17 +861,38 @@ function watchRun(id: string, runId: string): void {
   }
 }
 
+/** The prompt lines that name the base branch, the merge base and the run warnings. */
+function baseLines(run: ReviewRun, base: string | null): string[] {
+  const lines = [
+    base === null
+      ? "Base branch: unknown"
+      : `Base branch: ${base} (ref ${run.baseRef ?? "none on this machine"})`,
+  ];
+  if (run.mergeBase) {
+    lines.push(
+      `Merge base: ${run.mergeBase}`,
+      `Review the changes of git diff ${run.mergeBase}..HEAD, not a diff with the tip of the base branch.`,
+    );
+  } else {
+    lines.push("Merge base: none");
+  }
+  for (const warning of run.warnings ?? []) lines.push(`Warning: ${warning}`);
+  return lines;
+}
+
 /** The kickoff block that replaces `{extra}` in the review playbook. */
 function contextBlock(
   session: PrReviewSession,
   run: ReviewRun,
   contextPath: string,
+  base: string | null,
 ): string {
   return [
     "## Review context",
     `Repository: ${session.owner}/${session.repo}`,
     `Pull request: #${session.number}`,
     `Head commit: ${run.headSha}`,
+    ...baseLines(run, base),
     `Author: ${session.author}`,
     `Your own pull request: ${session.isMine ? "yes" : "no"}`,
     `Worktree: ${session.worktreePath}`,
@@ -813,11 +915,16 @@ function contextBlock(
 async function writeContext(
   session: PrReviewSession,
   run: ReviewRun,
+  base: string | null,
 ): Promise<string> {
   await writeRunFile(session.id, run.id, "context.json", {
     repo: `${session.owner}/${session.repo}`,
     number: session.number,
     headSha: run.headSha,
+    base,
+    baseRef: run.baseRef ?? null,
+    mergeBase: run.mergeBase ?? null,
+    warnings: run.warnings ?? [],
     author: session.author,
     isMine: session.isMine,
     worktreePath: session.worktreePath,
@@ -842,6 +949,9 @@ function newRun(
     | "capUsd"
     | "costAtStartUsd"
     | "previousRunId"
+    | "baseRef"
+    | "mergeBase"
+    | "warnings"
   >,
 ): ReviewRun {
   const id = newId();
@@ -870,18 +980,24 @@ async function launch(
   run: ReviewRun,
   boardKey: BoardKey,
   playbookBody: string,
+  prBase: string,
 ): Promise<void> {
   const key = reviewKey(session.id);
   try {
     const memory = await prReviewTools.waitForMemory(boardKey);
     if (!memory.ok) throw new Error(memory.reason);
     if (await isStopped(session.id)) return;
+    const base = await resolveBase(session.repoPath, prBase);
     run.headSha = await prReviewTools.prepareWorktree(session);
     if (await isStopped(session.id)) return;
+    Object.assign(run, await reviewMergeBase(session.worktreePath, base));
     await updateRun(session.id, run.id, (r) => {
       r.headSha = run.headSha;
+      r.baseRef = run.baseRef;
+      r.mergeBase = run.mergeBase;
+      r.warnings = run.warnings;
     });
-    const contextPath = await writeContext(session, run);
+    const contextPath = await writeContext(session, run, base.base);
     const streamLaunch = await reviewStreamLaunch(session.id);
     if (await isStopped(session.id)) return;
     watchRun(session.id, run.id);
@@ -891,7 +1007,7 @@ async function launch(
       streamLaunch,
       substitutePlaybookBody(
         playbookBody,
-        contextBlock(session, run, contextPath),
+        contextBlock(session, run, contextPath, base.base),
       ),
     );
     await updateRun(session.id, run.id, (r) => {
@@ -1016,7 +1132,7 @@ async function start(
   });
   session.runs = [...session.runs, run];
   remember(session);
-  void launch(session, run, match.boardKey, playbook.body);
+  void launch(session, run, match.boardKey, playbook.body, pr.base);
   return session;
 }
 
@@ -1062,13 +1178,15 @@ function assertLive(session: PrReviewSession): void {
  * @remarks Run again and Recheck read the state first, so they never start between the merge and
  * the next 60 second review tick.
  */
-async function assertPrOpen(session: PrReviewSession): Promise<void> {
+async function assertPrOpen(
+  session: PrReviewSession,
+): Promise<Awaited<ReturnType<typeof prReviewTools.prState>>> {
   const pr = await prReviewTools.prState(
     session.owner,
     session.repo,
     session.number,
   );
-  if (pr.state === "open") return;
+  if (pr.state === "open") return pr;
   await stopReview(session.id, pr.state);
   throw notOpen(pr.state);
 }
@@ -1103,12 +1221,14 @@ async function nextRun(id: string): Promise<PrReviewSession> {
       message: "Wait until Claude finishes its answer.",
     });
   }
-  await assertPrOpen(session);
+  const pr = await assertPrOpen(session);
+  const base = await resolveBase(session.repoPath, pr.base);
   const sha = await prReviewTools.updateWorktree(
     session.worktreePath,
     session.number,
   );
   const run = newRun(id, {
+    ...(await reviewMergeBase(session.worktreePath, base)),
     headSha: sha,
     previousRunId: previous.id,
     playbook: previous.playbook,
@@ -1122,7 +1242,7 @@ async function nextRun(id: string): Promise<PrReviewSession> {
   });
   await createReviewRun(id, run);
   try {
-    const contextPath = await writeContext(session, run);
+    const contextPath = await writeContext(session, run, base.base);
     watchRun(id, run.id);
     await prReviewTools.stopStream(reviewKey(id));
     await sendToReview(
@@ -1133,6 +1253,7 @@ async function nextRun(id: string): Promise<PrReviewSession> {
           : "Review this pull request again. It has new commits.",
         `Previous head commit: ${previous.headSha}`,
         `New head commit: ${sha}. This worktree has it checked out.`,
+        ...baseLines(run, base.base),
         `Previous findings file: ${previous.findingsPath}`,
         `New findings file: ${run.findingsPath}`,
         `Context file: ${contextPath}`,

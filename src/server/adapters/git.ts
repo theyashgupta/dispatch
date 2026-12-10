@@ -56,7 +56,7 @@ export async function worktreeStatus(
  * the caller catches and falls back to the local base with a recorded warning.
  */
 export async function fetchBase(repoPath: string, base: string): Promise<void> {
-  await run("git", ["fetch", "origin", base], {
+  await run("git", ["fetch", END_OF_OPTIONS, "origin", base], {
     cwd: repoPath,
     timeout: 60_000,
     killEscalationMs: 5_000,
@@ -127,6 +127,26 @@ export async function resetHardTo(
 ): Promise<void> {
   if (sha.startsWith("-")) throw new Error(`Invalid commit: ${sha}`);
   await run("git", ["reset", "--hard", sha], { cwd: worktreePath });
+}
+
+/**
+ * The merge base of `ref` and `HEAD` in `dir`, or null when git finds none or fails.
+ *
+ * @remarks `git merge-base` takes no `--`, so a ref that starts with `-` answers null instead.
+ */
+export async function mergeBase(
+  dir: string,
+  ref: string,
+): Promise<string | null> {
+  if (ref.startsWith("-")) return null;
+  try {
+    const { stdout } = await run("git", ["merge-base", ref, "HEAD"], {
+      cwd: dir,
+    });
+    return stdout.trim() || null;
+  } catch {
+    return null;
+  }
 }
 
 /** The commit `HEAD` names in `dir`. */
@@ -304,6 +324,19 @@ export async function worktreeAddExistingBranch(
   await run("git", ["worktree", "add", END_OF_OPTIONS, worktreePath, branch], {
     cwd: repoPath,
   });
+}
+
+/** Attach a worktree with a detached `HEAD` at `ref`: `git worktree add --detach <worktreePath> <ref>`. */
+export async function worktreeAddDetached(
+  repoPath: string,
+  worktreePath: string,
+  ref: string,
+): Promise<void> {
+  await run(
+    "git",
+    ["worktree", "add", "--detach", END_OF_OPTIONS, worktreePath, ref],
+    { cwd: repoPath },
+  );
 }
 
 /**

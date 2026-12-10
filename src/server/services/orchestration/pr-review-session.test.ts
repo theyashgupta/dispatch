@@ -16,6 +16,7 @@ after(() => env.cleanup());
 
 const SHA = "a".repeat(40);
 const NEW_SHA = "b".repeat(40);
+const BASE_SHA = "c".repeat(40);
 const ID = "acme__api__12";
 const root = path.join(env.root, "sessions");
 const playbooks = path.join(env.dispatchDir, "playbooks");
@@ -34,8 +35,12 @@ let pr = {
   state: "open" as "open" | "closed" | "merged",
   headSha: SHA,
   author: "mchen",
+  base: "main",
 };
 const sent: string[] = [];
+const gitCalls: string[] = [];
+let fetchBaseFails = false;
+let localRefs = new Set(["refs/remotes/origin/main", "refs/heads/main"]);
 const streamStops: string[] = [];
 const posted: ReviewPayload[] = [];
 const killed: string[] = [];
@@ -74,8 +79,26 @@ Object.assign(tools, {
     ),
   waitForMemory: () => Promise.resolve({ ok: true }),
   assertSandboxAvailable: () => {},
-  prepareWorktree: () => Promise.resolve(SHA),
-  updateWorktree: () => Promise.resolve(NEW_SHA),
+  fetchBase: (_repo: string, base: string) => {
+    gitCalls.push(`fetch base ${base}`);
+    return fetchBaseFails
+      ? Promise.reject(new Error("fetch failed"))
+      : Promise.resolve();
+  },
+  revParseVerify: (_repo: string, ref: string) =>
+    Promise.resolve(localRefs.has(ref)),
+  mergeBase: (_dir: string, ref: string) => {
+    gitCalls.push(`merge-base ${ref}`);
+    return Promise.resolve(BASE_SHA);
+  },
+  prepareWorktree: () => {
+    gitCalls.push("fetch head");
+    return Promise.resolve(SHA);
+  },
+  updateWorktree: () => {
+    gitCalls.push("fetch head");
+    return Promise.resolve(NEW_SHA);
+  },
   removeWorktree: (_r: string, worktreePath: string) => {
     removed.push(worktreePath);
     return Promise.resolve();
@@ -282,6 +305,7 @@ test("start refuses a repository that is not in the stored board repositories an
 });
 
 test("start makes no card, launches claude on the stream in the PR worktree and sends the kickoff", async () => {
+  gitCalls.length = 0;
   const session = await svc.startReview(start);
   assert.equal(session.state, "starting");
   assert.equal(session.runtime, "stream");
@@ -310,17 +334,33 @@ test("start makes no card, launches claude on the stream in the PR worktree and 
     "1. Work only in this worktree.",
     "2. Never run git checkout, git switch, git stash or git reset in another directory.",
     "3. Never post to GitHub.",
+    "Base branch: main (ref origin/main)",
+    `Merge base: ${BASE_SHA}`,
+    `git diff ${BASE_SHA}..HEAD`,
   ]) {
     assert.ok(kickoff.includes(part), part);
   }
+  assert.deepEqual(gitCalls, [
+    "fetch base main",
+    "fetch head",
+    "merge-base origin/main",
+  ]);
+  assert.deepEqual(
+    [run.baseRef, run.mergeBase, run.warnings],
+    ["origin/main", BASE_SHA, []],
+  );
   const context = JSON.parse(
     fs.readFileSync(
       path.join(path.dirname(run.findingsPath), "context.json"),
       "utf8",
     ),
-  ) as { reviewComments: unknown[]; isMine: boolean };
+  ) as Record<string, unknown>;
   assert.deepEqual(context.reviewComments, [{ author: "x", body: "old note" }]);
   assert.equal(context.isMine, false);
+  assert.deepEqual(
+    [context.base, context.baseRef, context.mergeBase, context.warnings],
+    ["main", "origin/main", BASE_SHA, []],
+  );
   await assert.rejects(svc.startReview(start), { code: "review-running" });
 });
 
@@ -575,7 +615,16 @@ test("run again moves to the new head, opens a new run and names the previous fi
   await assert.rejects(svc.runAgain(ID), { code: "turn-running" });
   busy = false;
   assert.equal((await svc.getReview(ID)).runs.length, 1);
+  gitCalls.length = 0;
+  pr = { ...pr, base: "release/2" };
+  localRefs.add("refs/remotes/origin/release/2");
   const session = await svc.runAgain(ID);
+  pr = { ...pr, base: "main" };
+  assert.deepEqual(gitCalls, [
+    "fetch base release/2",
+    "fetch head",
+    "merge-base origin/release/2",
+  ]);
   const run = session.runs.at(-1)!;
   assert.notEqual(run.id, previous.id);
   assert.equal(run.previousRunId, previous.id);
@@ -586,6 +635,13 @@ test("run again moves to the new head, opens a new run and names the previous fi
   assert.ok(text.includes(`Previous head commit: ${SHA}`));
   assert.ok(text.includes(previous.findingsPath));
   assert.ok(text.includes(run.findingsPath));
+  assert.equal(
+    run.baseRef,
+    "origin/release/2",
+    "a retargeted PR moves the base",
+  );
+  assert.ok(text.includes("Base branch: release/2 (ref origin/release/2)"));
+  assert.ok(text.includes(`git diff ${BASE_SHA}..HEAD`));
   await assert.rejects(svc.runAgain(ID), { code: "run-in-progress" });
 });
 
@@ -860,4 +916,83 @@ test("stopReview closes the findings watch of its own session only", async () =>
   await new Promise((resolve) => setTimeout(resolve, 400));
   assert.deepEqual((await svc.getReview(ID)).runs.at(-1)!.findings, []);
   await svc.stopReview(ID2, "user");
+});
+
+test("a failed base fetch falls back to origin/<base>, then the local <base>, then no base, with a warning and no failed run", async () => {
+  const cases = [
+    {
+      number: 30,
+      refs: ["refs/remotes/origin/main", "refs/heads/main"],
+      baseRef: "origin/main",
+      warning:
+        "git fetch origin main failed, the review compares with the local origin/main.",
+    },
+    {
+      number: 31,
+      refs: ["refs/heads/main"],
+      baseRef: "main",
+      warning:
+        "git fetch origin main failed, the review compares with the local main.",
+    },
+    {
+      number: 32,
+      refs: [],
+      baseRef: null,
+      warning:
+        "git fetch origin main failed and no local main exists, so the review has no base to compare with.",
+    },
+  ];
+  fetchBaseFails = true;
+  const refs = localRefs;
+  try {
+    for (const c of cases) {
+      localRefs = new Set(c.refs);
+      gitCalls.length = 0;
+      const id = `acme__api__${c.number}`;
+      await svc.startReview({ ...start, number: c.number });
+      await waitFor(
+        async () => (await svc.getReview(id)).state === "live",
+        3000,
+        "live",
+      );
+      const run = (await svc.getReview(id)).runs.at(-1)!;
+      assert.equal(run.status, "running");
+      assert.equal(run.baseRef, c.baseRef);
+      assert.equal(run.mergeBase, c.baseRef === null ? null : BASE_SHA);
+      assert.deepEqual(run.warnings, [c.warning]);
+      assert.ok(sent.at(-1)?.includes(`Warning: ${c.warning}`));
+      if (c.baseRef === null) {
+        assert.ok(sent.at(-1)?.includes("Merge base: none"));
+        assert.ok(!sent.at(-1)?.includes("git diff"));
+      }
+      assert.equal(gitCalls[0], "fetch base main");
+      await svc.stopReview(id, "user");
+    }
+  } finally {
+    fetchBaseFails = false;
+    localRefs = refs;
+  }
+});
+
+test("a base branch name that is not safe never reaches git and leaves a warning", async () => {
+  const id = "acme__api__33";
+  pr = { ...pr, base: "--upload-pack=x" };
+  gitCalls.length = 0;
+  try {
+    await svc.startReview({ ...start, number: 33 });
+    await waitFor(
+      async () => (await svc.getReview(id)).state === "live",
+      3000,
+      "live",
+    );
+  } finally {
+    pr = { ...pr, base: "main" };
+  }
+  const run = (await svc.getReview(id)).runs.at(-1)!;
+  assert.deepEqual(gitCalls, ["fetch head"]);
+  assert.equal(run.baseRef, null);
+  assert.equal(run.mergeBase, null);
+  assert.equal(run.warnings?.length, 1);
+  assert.ok(sent.at(-1)?.includes("Base branch: unknown"));
+  await svc.stopReview(id, "user");
 });
