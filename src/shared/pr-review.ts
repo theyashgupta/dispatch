@@ -140,12 +140,6 @@ export interface ReviewClones {
   selected: string | null;
 }
 
-export interface ConnectCloneRequest {
-  owner: string;
-  repo: string;
-  path: string;
-}
-
 export interface PostPreviewItem {
   findingId: string;
   file: string;

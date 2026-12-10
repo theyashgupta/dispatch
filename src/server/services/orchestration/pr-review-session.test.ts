@@ -5,17 +5,12 @@ import { after, beforeEach, test } from "node:test";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import type { ReviewPayload } from "../../../shared/pr-review-payload.js";
 import { MODEL_VALUE } from "../../../shared/session-model.js";
-import { fakeBoardRepository } from "../../test-support/fake-board-repository.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const svc = await import("./pr-review-session.js");
 const { doneStopTools } = await import("./done-stop.js");
 const store = await import("../../store/review.store.js");
-const { run: exec } = await import("../../adapters/exec.js");
-const { gitCommonDir } = await import("../../adapters/git.js");
-const { setBoardRepository } = await import("../../store/board-repository.js");
-const { store: boardStore } = await import("../../store/board.store.js");
 const { prReviewTools: tools, reviewLaunch } = svc;
 after(() => env.cleanup());
 
@@ -1071,22 +1066,18 @@ test("the clone list selects the only clone, the kept clone of several, and none
       }),
       { code: "unknown-clone", status: 400 },
     );
-    const chosen = await svc.chooseClone({
-      owner: "Acme",
-      repo: "Tool",
-      path: "/elsewhere/api/",
-    });
-    assert.equal(chosen.selected, "/elsewhere/api");
-    assert.equal(
-      (await svc.listClones("acme", "tool")).selected,
-      "/elsewhere/api",
-    );
     const session = await svc.startReview({
       ...start,
       repo: "tool",
       number: 40,
+      clonePath: "/elsewhere/api/",
     });
     assert.equal(session.repoPath, "/elsewhere/api");
+    assert.equal(
+      (await svc.listClones("acme", "tool")).selected,
+      "/elsewhere/api",
+      "a valid start keeps the folder for the next start",
+    );
     assert.equal(
       session.worktreePath,
       path.join(env.root, "acme-sessions", "pr-acme-tool-40"),
@@ -1124,160 +1115,6 @@ test("the clone list selects the only clone, the kept clone of several, and none
     await svc.stopReview(moved.id, "user");
   } finally {
     clones = { "acme/api": [API_CLONE] };
-  }
-});
-
-test("connect keeps a folder whose repository has this origin and adds it to the default board, and refuses any other folder", async () => {
-  const git = (cwd: string, ...args: string[]) =>
-    exec("git", args, { cwd }).then((r) => r.stdout.trim());
-  const parent = path.join(env.root, "connect");
-  const clone = path.join(parent, "api");
-  const other = path.join(env.root, "other-repo");
-  const empty = path.join(env.root, "empty-folder");
-  for (const dir of [clone, other, empty])
-    fs.mkdirSync(dir, { recursive: true });
-  await git(clone, "init", "-q");
-  await git(clone, "remote", "add", "origin", "git@github.com:acme/api.git");
-  await git(other, "init", "-q");
-  await git(
-    other,
-    "remote",
-    "add",
-    "origin",
-    "https://github.com/acme/web.git",
-  );
-  const added: [string, string][] = [];
-  setBoardRepository(
-    fakeBoardRepository({
-      addWorkspaceFolder: (board, folder) => {
-        added.push([board, folder]);
-        return Promise.resolve();
-      },
-    }),
-  );
-  const find = tools.findClones;
-  tools.findClones = (repo: string) =>
-    Promise.resolve(
-      repo === "acme/api" && added.length > 0
-        ? [API_CLONE, { ...API_CLONE, path: fs.realpathSync(clone) }]
-        : [API_CLONE],
-    );
-  try {
-    for (const [folder, code] of [
-      [other, "clone-not-this-repository"],
-      [empty, "not-a-repository"],
-      [path.join(env.root, "missing"), "folder-missing"],
-    ] as const) {
-      await assert.rejects(
-        svc.chooseClone({ owner: "acme", repo: "api", path: folder }),
-        { code, status: 400 },
-      );
-    }
-    assert.deepEqual(added, []);
-    const answer = await svc.chooseClone({
-      owner: "acme",
-      repo: "api",
-      path: parent,
-    });
-    assert.deepEqual(added, [[DEFAULT_BOARD_KEY, fs.realpathSync(parent)]]);
-    assert.equal(answer.selected, fs.realpathSync(clone));
-    assert.equal(answer.clones.length, 2);
-  } finally {
-    tools.findClones = find;
-    setBoardRepository(boardStore);
-  }
-});
-
-test("connect maps a symlink or a worktree of a listed clone to that clone and adds no folder, and refuses a file", async () => {
-  const git = (cwd: string, ...args: string[]) =>
-    exec("git", args, { cwd }).then((r) => r.stdout.trim());
-  const listed = path.join(env.root, "listed", "api");
-  const link = path.join(env.root, "link-api");
-  const elsewhere = path.join(env.root, "elsewhere");
-  const file = path.join(env.root, "a-file.txt");
-  fs.mkdirSync(listed, { recursive: true });
-  fs.mkdirSync(elsewhere, { recursive: true });
-  fs.writeFileSync(file, "x");
-  await git(listed, "init", "-q");
-  await git(listed, "commit", "-q", "--allow-empty", "-m", "c");
-  await git(listed, "remote", "add", "origin", "git@github.com:acme/api.git");
-  fs.symlinkSync(listed, link);
-  await git(listed, "worktree", "add", "-q", path.join(elsewhere, "api-wt"));
-  const added: string[] = [];
-  setBoardRepository(
-    fakeBoardRepository({
-      addWorkspaceFolder: (_board, folder) => {
-        added.push(folder);
-        return Promise.resolve();
-      },
-    }),
-  );
-  const find = tools.findClones;
-  const commonDir = tools.gitCommonDir;
-  tools.findClones = () =>
-    Promise.resolve([API_CLONE, { ...API_CLONE, path: listed }]);
-  tools.gitCommonDir = gitCommonDir;
-  try {
-    for (const folder of [link, elsewhere]) {
-      const answer = await svc.chooseClone({
-        owner: "acme",
-        repo: "api",
-        path: folder,
-      });
-      assert.equal(answer.selected, listed);
-    }
-    assert.deepEqual(added, []);
-    await assert.rejects(
-      svc.chooseClone({ owner: "acme", repo: "api", path: file }),
-      { code: "not-a-folder", status: 400 },
-    );
-  } finally {
-    tools.findClones = find;
-    tools.gitCommonDir = commonDir;
-    setBoardRepository(boardStore);
-  }
-});
-
-test("connect through a symlink to a repository that is not listed keeps the real path as folder and choice", async () => {
-  const git = (cwd: string, ...args: string[]) =>
-    exec("git", args, { cwd }).then((r) => r.stdout.trim());
-  const unlisted = path.join(env.root, "unlisted", "api");
-  const link = path.join(env.root, "link-unlisted");
-  fs.mkdirSync(unlisted, { recursive: true });
-  await git(unlisted, "init", "-q");
-  await git(unlisted, "commit", "-q", "--allow-empty", "-m", "c");
-  await git(unlisted, "remote", "add", "origin", "git@github.com:acme/api.git");
-  fs.symlinkSync(unlisted, link);
-  const real = fs.realpathSync(unlisted);
-  const added: string[] = [];
-  setBoardRepository(
-    fakeBoardRepository({
-      addWorkspaceFolder: (_board, folder) => {
-        added.push(folder);
-        return Promise.resolve();
-      },
-    }),
-  );
-  const find = tools.findClones;
-  const commonDir = tools.gitCommonDir;
-  tools.findClones = () =>
-    Promise.resolve([
-      API_CLONE,
-      ...added.map((folder) => ({ ...API_CLONE, path: folder })),
-    ]);
-  tools.gitCommonDir = gitCommonDir;
-  try {
-    const answer = await svc.chooseClone({
-      owner: "acme",
-      repo: "api",
-      path: link,
-    });
-    assert.deepEqual(added, [real]);
-    assert.equal(answer.selected, real);
-  } finally {
-    tools.findClones = find;
-    tools.gitCommonDir = commonDir;
-    setBoardRepository(boardStore);
   }
 });
 

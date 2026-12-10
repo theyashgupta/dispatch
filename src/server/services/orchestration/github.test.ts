@@ -94,3 +94,16 @@ test("the board repositories of a context pick are the repositories one level do
   );
   assert.deepEqual(await svc.prReviewTools.boardRepos("NOPE" as BoardKey), []);
 });
+
+test("a clone that is also on another board resolves to the default board, the board of the start dialog", async () => {
+  await store.createBoard({
+    key: "ACME" as BoardKey,
+    name: "Acme",
+    workspaceRoot: path.join(env.root, "acme-sessions"),
+    repositories: [{ path: clone, baseBranch: null, checkCommand: "" }],
+    linearTeamKeys: [],
+  });
+  assert.deepEqual(await findClones("acme/api"), [
+    { path: clone, boardKey: DEFAULT_BOARD_KEY, workspaceRoot: sessions },
+  ]);
+});

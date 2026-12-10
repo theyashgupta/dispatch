@@ -8,7 +8,6 @@ import {
   isRepoPart,
   prReviewSessionId,
   prReviewWorktreeName,
-  type ConnectCloneRequest,
   type DecideFindingsRequest,
   type FindingCodes,
   type PostPreview,
@@ -21,7 +20,6 @@ import {
   type ReviewRun,
   type StartReviewRequest,
 } from "../../../shared/pr-review.js";
-import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { prKey, reviewBranch } from "../../../shared/pr-rows.js";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
 import type {
@@ -104,8 +102,7 @@ import {
   githubToken,
   type BoardClone,
 } from "./github.js";
-import { githubRepoAt } from "./github-repos.js";
-import { discoverRepos, expandPath, validateFolder } from "./workspaces.js";
+import { expandPath } from "./workspaces.js";
 import { waitForMemory } from "./memory-wait.js";
 import { STREAM_ARGS, streamChildEnv } from "./steps.js";
 import {
@@ -1391,89 +1388,6 @@ export async function listClones(
     clones: clones.map((c) => ({ path: c.path, boardKey: c.boardKey })),
     selected,
   };
-}
-
-/**
- * Keep the clone a review of a repository uses; a folder that is not on a board yet is connected.
- *
- * @remarks Connect adds the folder to the default board workspace folders, as the folder picker
- * does, so the clone gets a board and a sessions folder. Only a repository whose origin is this
- * GitHub repository is accepted.
- */
-export async function chooseClone(
-  req: ConnectCloneRequest,
-): Promise<ReviewClones> {
-  const folder = expandPath(req.path);
-  const clones = await prReviewTools.findClones(`${req.owner}/${req.repo}`);
-  const listed = clones.find((c) => c.path === folder)?.path;
-  await keepClone(
-    req.owner,
-    req.repo,
-    listed ?? (await connectClone(req.owner, req.repo, folder, clones)),
-  );
-  return listClones(req.owner, req.repo);
-}
-
-/**
- * Add a folder that holds a clone of `owner/repo` to the default board and answer the listed clone path.
- *
- * @remarks A symlink or a worktree of a listed clone shares its git common dir, and the list keeps
- * one entry per common dir, so the answer is that entry and no folder is added. Any other folder is
- * kept by its real path, so a symlink never becomes a board folder or a clone choice.
- */
-async function connectClone(
-  owner: string,
-  repo: string,
-  folder: string,
-  clones: readonly BoardClone[],
-): Promise<string> {
-  const status = await validateFolder(folder);
-  if (status === "not-a-folder") {
-    throw new ValidationError("not-a-folder", {
-      message: "This path is a file. Choose the folder that holds the clone.",
-    });
-  }
-  if (status !== "ok") {
-    throw new ValidationError("folder-missing", {
-      message: "This folder does not exist on this Mac.",
-    });
-  }
-  const real = await fsp.realpath(folder);
-  const repos = await discoverRepos(real);
-  if (repos.length === 0) {
-    throw new ValidationError("not-a-repository", {
-      message: "This folder holds no git repository, in it or one level down.",
-    });
-  }
-  const wanted = `${owner}/${repo}`.toLowerCase();
-  for (const found of repos) {
-    if ((await githubRepoAt(found.path))?.toLowerCase() !== wanted) continue;
-    const dir = await prReviewTools.gitCommonDir(found.path);
-    const listed = await listedWith(clones, dir);
-    if (listed !== undefined) return listed;
-    await boardRepository.addWorkspaceFolder(DEFAULT_BOARD_KEY, real);
-    const added = await listedWith(
-      await prReviewTools.findClones(`${owner}/${repo}`),
-      dir,
-    );
-    return added ?? found.path;
-  }
-  throw new ValidationError("clone-not-this-repository", {
-    message: `No git repository in this folder has ${owner}/${repo} as its origin.`,
-  });
-}
-
-/** The path of the listed clone whose git common dir is `dir`. */
-async function listedWith(
-  clones: readonly BoardClone[],
-  dir: string | null,
-): Promise<string | undefined> {
-  if (dir === null) return undefined;
-  for (const clone of clones) {
-    if ((await prReviewTools.gitCommonDir(clone.path)) === dir)
-      return clone.path;
-  }
-  return undefined;
 }
 
 /**

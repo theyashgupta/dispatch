@@ -205,7 +205,7 @@ test("every input is validated before the service runs", async () => {
   assert.equal((await call("GET", "/pr-reviews")).json instanceof Array, true);
 });
 
-test("the clone routes validate the repository and the folder, answer the list and keep a listed clone", async () => {
+test("the clone route validates the repository and answers the list with the kept clone", async () => {
   for (const route of [
     "/pr-review-clones",
     "/pr-review-clones?owner=acme",
@@ -218,19 +218,6 @@ test("the clone routes validate the repository and the folder, answer the list a
       route,
     );
   }
-  for (const body of [
-    {},
-    { owner: "acme", repo: "api" },
-    { owner: "acme", repo: "api", path: "  " },
-    { owner: "../x", repo: "api", path: "/repo" },
-    { owner: "acme", repo: "api", path: "/repo", extra: 1 },
-  ]) {
-    assert.equal(
-      (await call("PUT", "/pr-review-clones", body)).status,
-      400,
-      JSON.stringify(body),
-    );
-  }
   assert.deepEqual(await call("GET", "/pr-review-clones?owner=acme&repo=api"), {
     status: 200,
     json: {
@@ -238,27 +225,6 @@ test("the clone routes validate the repository and the folder, answer the list a
       selected: "/repo",
     },
   });
-  assert.deepEqual(
-    await call("PUT", "/pr-review-clones", {
-      owner: "acme",
-      repo: "api",
-      path: "/repo",
-    }),
-    {
-      status: 200,
-      json: {
-        clones: [{ path: "/repo", boardKey: DEFAULT_BOARD_KEY }],
-        selected: "/repo",
-      },
-    },
-  );
-  const refused = await call("PUT", "/pr-review-clones", {
-    owner: "acme",
-    repo: "api",
-    path: path.join(env.root, "no-such-folder"),
-  });
-  assert.equal(refused.status, 400);
-  assert.equal((refused.json as { error: string }).error, "folder-missing");
 });
 
 test("an unknown session answers 404", async () => {

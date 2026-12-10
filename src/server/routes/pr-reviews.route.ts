@@ -13,7 +13,6 @@ import {
   SESSION_ID_PATTERN,
 } from "../../shared/pr-review.js";
 import {
-  chooseClone,
   decideFindings,
   dismissFinding,
   editFindingComment,
@@ -73,11 +72,6 @@ const clonesQuerySchema = z.object(
   INVALID,
 );
 
-/** The clone choice body: the repository and the folder of its clone. */
-const connectCloneSchema = z.strictObject(
-  { owner: repoPartSchema, repo: repoPartSchema, path: folderSchema },
-  INVALID,
-);
 
 /** The path params of a review route: the session, and the run and finding where the path has them. */
 const paramsSchema = z.object(
@@ -193,11 +187,6 @@ prReviewsRouter.get("/pr-reviews", async (_req, res) => {
 prReviewsRouter.get("/pr-review-clones", async (req, res) => {
   const { owner, repo } = parseOrThrow(clonesQuerySchema, req.query);
   res.status(200).json(await listClones(owner, repo));
-});
-
-prReviewsRouter.put("/pr-review-clones", async (req, res) => {
-  const body = parseOrThrow(connectCloneSchema, req.body);
-  res.status(200).json(await chooseClone(body));
 });
 
 prReviewsRouter.get("/pr-reviews/:id", async (req, res) => {
