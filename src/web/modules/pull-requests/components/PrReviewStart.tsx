@@ -195,6 +195,7 @@ function CloneSection({
         <WorkspaceAdd
           onAdd={onConnect}
           browser={browser}
+          submitLabel="Connect folder"
           hint={`Dispatch checks that the origin is ${repository} and adds the folder to the workspace folders.`}
         />
       </>

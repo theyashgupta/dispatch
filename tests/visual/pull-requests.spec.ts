@@ -756,7 +756,7 @@ const screens: {
         .locator("visible=true")
         .fill(REFUSED_PATH);
       await page
-        .getByRole("button", { name: "Add workspace" })
+        .getByRole("button", { name: "Connect folder" })
         .locator("visible=true")
         .click();
       await expect(
@@ -909,7 +909,9 @@ const screens: {
     url: DETAIL_URL,
     session: FINISHED_WITH_BASE,
     ready: async (page) => {
-      await expect(page.getByText("show all 5")).toBeVisible();
+      await expect(
+        page.getByLabel("Finding 1 of 5").locator("visible=true"),
+      ).toBeVisible();
       await expect(
         page.getByText(CLONE_PATH, { exact: true }).locator("visible=true"),
       ).toBeVisible();

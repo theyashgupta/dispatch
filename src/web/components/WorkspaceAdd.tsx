@@ -15,6 +15,7 @@ interface WorkspaceAddProps {
   onAdd: (path: string) => Promise<string | null>;
   hint?: ReactNode;
   fullWidthSubmit?: boolean;
+  submitLabel?: string;
   browser: BrowserProps;
 }
 
@@ -22,6 +23,7 @@ export function WorkspaceAdd({
   onAdd,
   hint,
   fullWidthSubmit,
+  submitLabel = "Add workspace",
   browser,
 }: WorkspaceAddProps) {
   const [value, setValue] = useState("");
@@ -95,7 +97,7 @@ export function WorkspaceAdd({
           onClick={() => void submitAdd()}
         >
           {submitting && <Spinner aria-hidden="true" />}
-          Add workspace
+          {submitLabel}
         </Button>
       </div>
 
