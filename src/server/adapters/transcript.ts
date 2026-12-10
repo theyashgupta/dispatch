@@ -140,9 +140,10 @@ export async function resolveTranscriptPath(input: {
 }): Promise<string | null> {
   if (input.stored !== undefined && (await isFile(input.stored)))
     return input.stored;
+  const cwd = await fsp.realpath(input.cwd).catch(() => input.cwd);
   const dir = under(
     path.join(input.configDir, "projects"),
-    projectsDirOf(input.configDir, input.cwd),
+    projectsDirOf(input.configDir, cwd),
   );
   if (dir === null) return null;
   const sid = input.claudeSessionId;

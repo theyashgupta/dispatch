@@ -131,6 +131,25 @@ void test("a cwd with an underscore and a space resolves to the folder with both
   );
 });
 
+void test("a cwd behind a symlink resolves to the folder of its real path, as Claude Code names it", async () => {
+  const real = fs.realpathSync(fs.mkdtempSync(path.join(root, "real-")));
+  const link = path.join(root, "linked");
+  fs.symlinkSync(real, link);
+  const dir = projectsDirOf(root, real);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "sid-link.jsonl");
+  fs.writeFileSync(file, user("a"));
+  assert.equal(
+    await resolveTranscriptPath({
+      configDir: root,
+      cwd: link,
+      claudeSessionId: "sid-link",
+      exact: true,
+    }),
+    file,
+  );
+});
+
 void test("a hook transcript path must be an absolute .jsonl under a projects folder", () => {
   assert.equal(isTranscriptPath("/h/.claude/projects/-w/abc.jsonl"), true);
   assert.equal(isTranscriptPath("h/.claude/projects/-w/abc.jsonl"), false);
