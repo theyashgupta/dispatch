@@ -185,11 +185,91 @@ test("an errors array without data maps no item and sets truncated", () => {
   assert.deepEqual(out, { items: [], truncated: true });
 });
 
-test("an issueCount above 100 sets truncated and keeps the items", () => {
-  const out = mapOpenPrs(answer([node(1)], 101), "me");
+test("an issueCount above the distinct PRs mapped sets truncated and keeps the items", () => {
+  const out = mapOpenPrs(answer([node(1)], 2), "me");
   assert.equal(out.truncated, true);
   assert.equal(out.items.length, 1);
-  assert.equal(mapOpenPrs(answer([node(1)], 100), "me").truncated, false);
+  assert.equal(mapOpenPrs(answer([node(1), node(1)], 2), "me").truncated, true);
+  assert.equal(mapOpenPrs(answer([node(1)], 1), "me").truncated, false);
+});
+
+function stubPages(pages: OpenPrsAnswer[]): { after: unknown }[] {
+  const bodies: { after: unknown }[] = [];
+  mock.method(globalThis, "fetch", (input: string, init?: RequestInit) => {
+    const url = new URL(input);
+    if (url.pathname === "/graphql") {
+      const { variables } = JSON.parse(init?.body as string) as {
+        variables: { after?: unknown };
+      };
+      bodies.push({ after: variables.after });
+      const body = pages[Math.min(bodies.length, pages.length) - 1];
+      return Promise.resolve(jsonResponse(body));
+    }
+    if (url.pathname === "/user") {
+      return Promise.resolve(jsonResponse({ login: "me" }));
+    }
+    return Promise.resolve(
+      jsonResponse({ total_count: 0, incomplete_results: false, items: [] }),
+    );
+  });
+  return bodies;
+}
+
+function openSource(): GitHubSource {
+  return new GitHubSource(
+    () => Promise.resolve({ token: TOKEN, via: "gh" }),
+    60_000,
+    () => Promise.resolve(["acme/api"]),
+  );
+}
+
+function page(
+  nodes: unknown[],
+  issueCount: number,
+  endCursor: string | null,
+): OpenPrsAnswer {
+  return {
+    data: {
+      search: {
+        issueCount,
+        pageInfo: { hasNextPage: endCursor !== null, endCursor },
+        nodes,
+      },
+    },
+  } as OpenPrsAnswer;
+}
+
+test("fetch follows the GraphQL cursor across pages and keeps the pull complete", async () => {
+  const bodies = stubPages([
+    page([node(1)], 3, "c1"),
+    page([node(2)], 3, "c2"),
+    page([node(3)], 3, null),
+  ]);
+  const result = await openSource().fetch();
+  assert.deepEqual(bodies, [
+    { after: undefined },
+    { after: "c1" },
+    { after: "c2" },
+  ]);
+  assert.equal(result.truncated, false);
+  assert.deepEqual(
+    result.items.map((i) => i.id),
+    ["github:acme/api#1", "github:acme/api#2", "github:acme/api#3"],
+  );
+});
+
+test("an issueCount that changes between GraphQL pages marks the pull truncated", async () => {
+  stubPages([page([node(1)], 3, "c1"), page([node(2), node(3)], 2, null)]);
+  const result = await openSource().fetch();
+  assert.equal(result.truncated, true);
+  assert.equal(result.items.length, 3);
+});
+
+test("fetch stops the GraphQL paging at 10 pages and marks the pull truncated", async () => {
+  const bodies = stubPages([page([node(1)], 5000, "more")]);
+  const result = await openSource().fetch();
+  assert.equal(bodies.length, 10);
+  assert.equal(result.truncated, true);
 });
 
 test("fetch posts one GraphQL search per poll and flags truncation", async () => {

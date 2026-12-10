@@ -8,6 +8,7 @@ import type { PrRow } from "../../../../shared/pr-rows.js";
 import {
   groupByNextStep,
   initialsOf,
+  nextStepOf,
   openSeverityCounts,
   pinnedRow,
   rowStateText,
@@ -162,6 +163,14 @@ test("the row state matches the section of the row", () => {
     "Stopped at the cap",
   );
   assert.equal(rowStateText(session({ status: "waiting" })), "Waiting for you");
+  assert.equal(
+    rowStateText(session({ status: "waiting", error: "Claude exited." })),
+    "Claude stopped",
+  );
+  assert.equal(
+    nextStepOf(session({ status: "waiting", error: "Claude exited." })).step,
+    "reviewing",
+  );
   assert.equal(rowStateText(session({ status: "failed" })), "Failed");
   assert.equal(
     rowStateText(session({ findings: [f] }, { latestHeadSha: "h2" })),

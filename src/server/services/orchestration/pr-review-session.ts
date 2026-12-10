@@ -89,6 +89,7 @@ import { githubToken, matchBoardRepo } from "./github.js";
 import { waitForMemory } from "./memory-wait.js";
 import { STREAM_ARGS, streamChildEnv } from "./steps.js";
 import {
+  CAP_REASON,
   setStreamOwner,
   startStream,
   sendStream,
@@ -295,8 +296,12 @@ export const prReviewTools = {
     number: number,
     payload: Parameters<typeof postReview>[4],
   ) => postReview(await githubToken(), owner, repo, number, payload),
-  resolvePrItem: (owner: string, repo: string, number: number) =>
-    boardRepository.resolveItem(prKey(owner, repo, number)),
+  resolvePrItem: (
+    owner: string,
+    repo: string,
+    number: number,
+    state: "merged" | "closed",
+  ) => boardRepository.resolveItem(prKey(owner, repo, number), state),
   login: async () =>
     (await checkGithubToken(await githubToken()))?.account ?? "",
   matchBoardRepo,
@@ -411,6 +416,23 @@ const OPEN_RUN = new Set<string>([...ACTIVE_RUN, "waiting"]);
 
 const inFlight = new Set<string>();
 
+/**
+ * Run `fn` while it holds the start and Run again locks of a review, so no run starts during it.
+ *
+ * @remarks `once` refuses a second caller instead of waiting, so a start, Run again, Recheck or chat
+ * send during `fn` answers 409, and this call answers 409 `review-busy` while one of them runs.
+ */
+export function holdReviewLocks<T>(
+  id: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const message =
+    "Another review action on this pull request is running. Try again.";
+  return once(`start:${id}`, "review-busy", message, () =>
+    once(`run:${id}`, "review-busy", message, fn),
+  );
+}
+
 /** Run `fn` unless the same action already runs for this key, which answers 409 `code`. */
 async function once<T>(
   key: string,
@@ -473,7 +495,7 @@ async function capReview(id: string): Promise<void> {
       if (OPEN_RUN.has(r.status)) r.status = "capped";
     });
   }
-  await prReviewTools.stopStream(reviewKey(id));
+  await prReviewTools.stopStream(reviewKey(id), CAP_REASON);
 }
 
 const TURN_END = new Set<SupervisorState>([
@@ -621,7 +643,7 @@ async function sendToReview(
 ): Promise<void> {
   const key = reviewKey(session.id);
   if (session.runtime === "stream") {
-    await prReviewTools.sendStream(session.id, key, text);
+    await prReviewTools.sendStream(session.id, key, text, true);
     return;
   }
   const run = await leaveTmux(session);
@@ -629,6 +651,7 @@ async function sendToReview(
     session.id,
     key,
     `This review continues from an earlier session. Its findings are in ${run.findingsPath}. Read them first.\n\n${text}`,
+    true,
   );
 }
 
@@ -959,7 +982,7 @@ async function start(
   prReviewTools.assertSandboxAvailable();
   const pr = await prReviewTools.prState(req.owner, req.repo, req.number);
   if (pr.state !== "open") {
-    await resolvePrItem(req.owner, req.repo, req.number);
+    await resolvePrItem(req.owner, req.repo, req.number, pr.state);
     throw notOpen(pr.state);
   }
   const login = await prReviewTools.login();
@@ -1036,9 +1059,10 @@ async function resolvePrItem(
   owner: string,
   repo: string,
   number: number,
+  state: "merged" | "closed",
 ): Promise<void> {
   await prReviewTools
-    .resolvePrItem(owner, repo, number)
+    .resolvePrItem(owner, repo, number, state)
     .catch((err: unknown) => {
       console.warn(
         `[pr-review] list row resolve failed for ${owner}/${repo}#${number}: ${(err as Error).message}`,
@@ -1420,9 +1444,12 @@ function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
       const preview = await previewPost(id, req);
       if (!preview.prOpen) {
         const session = await getReview(id);
-        if (session.state === "stopped") {
-          await resolvePrItem(session.owner, session.repo, session.number);
-        } else await assertPrOpen(session);
+        const { owner, repo, number } = session;
+        if (session.state !== "stopped") await assertPrOpen(session);
+        else {
+          const { state } = await prReviewTools.prState(owner, repo, number);
+          if (state !== "open") await resolvePrItem(owner, repo, number, state);
+        }
         throw new ConflictError("pr-not-open", {
           message: "The pull request is no longer open.",
         });
@@ -1492,7 +1519,7 @@ export async function stopReview(
   if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
   await doneStopTools.terminate(pids);
   if (reason === "merged" || reason === "closed") {
-    await resolvePrItem(session.owner, session.repo, session.number);
+    await resolvePrItem(session.owner, session.repo, session.number, reason);
     await prReviewTools.removeWorktree(
       session.repoPath,
       session.worktreePath,

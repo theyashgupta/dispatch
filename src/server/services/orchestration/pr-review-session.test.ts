@@ -56,8 +56,13 @@ Object.assign(tools, {
     posted.push(payload);
     return Promise.resolve({ url: "https://github.com/acme/api/pull/12#r1" });
   },
-  resolvePrItem: (owner: string, repo: string, number: number) => {
-    resolved.push(`${owner}/${repo}#${number}`);
+  resolvePrItem: (
+    owner: string,
+    repo: string,
+    number: number,
+    state: string,
+  ) => {
+    resolved.push(`${owner}/${repo}#${number} ${state}`);
     return Promise.resolve(true);
   },
   login: () => Promise.resolve("yash"),
@@ -238,7 +243,7 @@ test("start refuses an unknown playbook, the wrong case, a closed PR and a repo 
   pr = { ...pr, state: "closed" };
   resolved.length = 0;
   assert.equal(await code(svc.startReview(start)), "pr-not-open");
-  assert.deepEqual(resolved, ["acme/api#12"]);
+  assert.deepEqual(resolved, ["acme/api#12 closed"]);
   pr = { ...pr, state: "open" };
   assert.equal(await svc.listReviews().then((l) => l.length), 0);
 });
@@ -682,7 +687,7 @@ test("a merged PR stops the session, removes its worktree and resolves its list 
   assert.equal(session.runs.at(-1)?.status, "stopped");
   assert.ok(streamStops.includes(`review:${ID}`));
   assert.deepEqual(removed, [path.join(root, "pr-acme-api-12")]);
-  assert.deepEqual(resolved, ["acme/api#12"]);
+  assert.deepEqual(resolved, ["acme/api#12 merged"]);
   pr = { ...pr, state: "open" };
   await assert.rejects(svc.runAgain(ID), {
     code: "pr-not-open",
@@ -718,7 +723,7 @@ test("run again and recheck read the PR state first: a closed PR stops the sessi
   let session = await svc.getReview(ID);
   assert.equal(session.runs.length, runs, "no new run");
   assert.equal(session.stoppedReason, "closed");
-  assert.deepEqual(resolved, ["acme/api#12"]);
+  assert.deepEqual(resolved, ["acme/api#12 closed"]);
   pr = { ...pr, state: "open" };
 
   await liveAgain("running");
@@ -738,7 +743,7 @@ test("run again and recheck read the PR state first: a closed PR stops the sessi
     { code: "pr-not-open" },
   );
   assert.equal(posted.length, before, "nothing reached GitHub");
-  assert.deepEqual(resolved, ["acme/api#12"]);
+  assert.deepEqual(resolved, ["acme/api#12 merged"]);
   pr = { ...pr, state: "open" };
 
   await liveAgain("done");

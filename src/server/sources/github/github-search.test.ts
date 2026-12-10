@@ -109,13 +109,18 @@ test("the snippet is the trimmed body cut at 280 characters", () => {
   assert.equal(empty?.snippet, "");
 });
 
-test("a total over one page marks the pull partial", () => {
+test("a total above the distinct PRs collected marks the pull partial", () => {
   assert.equal(
-    mergeSearchResults([result(REVIEW, [pr(1)], { total: 101 })]).partial,
+    mergeSearchResults([result(REVIEW, [pr(1)], { total: 2 })]).partial,
     true,
   );
   assert.equal(
-    mergeSearchResults([result(REVIEW, [pr(1)], { total: 100 })]).partial,
+    mergeSearchResults([result(REVIEW, [pr(1), pr(1)], { total: 2 })]).partial,
+    true,
+    "a PR repeated across pages counts once",
+  );
+  assert.equal(
+    mergeSearchResults([result(REVIEW, [pr(1)], { total: 1 })]).partial,
     false,
   );
 });

@@ -35,7 +35,7 @@ import {
   pinFromBoard,
   selectedCardOf,
 } from "../../../../shared/pinned-card.js";
-import { buildPrRows } from "../../../../shared/pr-rows.js";
+import { listedPrRows } from "../../../../shared/pr-rows.js";
 import {
   pageLocation,
   routeFromMatch,
@@ -375,15 +375,14 @@ export function ShellContainer({
   const inboxCount = inboxWaitingCount(board.cards);
   const githubEnabled = board.enabledSources?.includes("github") === true;
   const prCount = githubEnabled
-    ? items.filter((item) => item.source === "github" && item.state !== "done")
-        .length
+    ? listedPrRows(items, board.items ?? [], board.cards).length
     : 0;
   const ticketsCount = board.cards.filter(isTicketCard).length;
   const pageCounts: Partial<Record<Page, number>> = {
     board: board.cards.length,
     inbox: inboxCount,
     tickets: ticketsCount,
-    "pull-requests": githubEnabled ? buildPrRows(items, board.cards).length : 0,
+    "pull-requests": prCount,
     meetings: meetingItems.length,
   };
   const HeaderView = headerViews[route.page];

@@ -6,7 +6,7 @@ import {
   issue,
   makeFakeSource,
 } from "../test-support/fake-source.js";
-import type { SourceIssue } from "../../shared/types.js";
+import type { Item, SourceIssue } from "../../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
 
 isolateEnv();
@@ -27,7 +27,11 @@ afterEach(() => stopPollers());
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface Deferred {
-  resolve: (v: { issues: SourceIssue[]; truncated: boolean }) => void;
+  resolve: (v: {
+    issues: SourceIssue[];
+    items?: Item[];
+    truncated: boolean;
+  }) => void;
   reject: (e: Error) => void;
 }
 
@@ -138,6 +142,27 @@ test("pollNow discards the stale in-flight result and keeps the fresh one", asyn
   c.settleAll([issue("fresh")]);
   await sleep(10);
   assert.deepEqual(cardsOf("stale"), ["fresh"]);
+});
+
+test("a fetch that started before resolveItem keeps the row done, the next fetch revives it", async () => {
+  const c = controllable("lateres", 1000);
+  const late = fakeItem("p", { source: "lateres" });
+  await store.upsertItems("lateres", [late], { kind: "snapshot" });
+  startPollers([c.source]);
+  await sleep(1);
+  const first = c.pending[0];
+  await store.resolveItem("lateres:p", "closed");
+  first.resolve({ issues: [], items: [late], truncated: false });
+  await sleep(10);
+  assert.equal(store.getItem("lateres:p")?.state, "done");
+  assert.equal(store.getItem("lateres:p")?.meta.prState, "closed");
+  await sleep(5);
+  pollNow("lateres");
+  await sleep(1);
+  c.pending[1].resolve({ issues: [], items: [late], truncated: false });
+  await sleep(10);
+  assert.equal(store.getItem("lateres:p")?.state, "unread");
+  assert.equal(store.getItem("lateres:p")?.meta.prState, undefined);
 });
 
 test("pollNow on one source leaves the other source's loop scheduled", async () => {
