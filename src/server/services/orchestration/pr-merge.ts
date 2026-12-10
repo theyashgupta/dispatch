@@ -33,7 +33,7 @@ function warn(err: unknown): void {
  * so an admin token never merges past the branch rules. The head check runs here and again on
  * GitHub through `sha`.
  */
-export async function squashMerge(
+async function mergeOnce(
   owner: string,
   repo: string,
   number: number,
@@ -65,4 +65,28 @@ export async function squashMerge(
   }
   await prMergeTools.resolveItem(owner, repo, number).catch(warn);
   prMergeTools.pollNow();
+}
+
+const merging = new Map<string, Promise<void>>();
+
+/**
+ * Squash merge a pull request once, however many requests ask for it at the same time.
+ *
+ * @remarks A second request for the same pull request while a merge runs joins that merge, so a
+ * double click or a second tab sends one merge to GitHub.
+ */
+export function squashMerge(
+  owner: string,
+  repo: string,
+  number: number,
+  sha: string,
+): Promise<void> {
+  const key = prKey(owner, repo, number);
+  const running = merging.get(key);
+  if (running) return running;
+  const next = mergeOnce(owner, repo, number, sha).finally(() =>
+    merging.delete(key),
+  );
+  merging.set(key, next);
+  return next;
 }

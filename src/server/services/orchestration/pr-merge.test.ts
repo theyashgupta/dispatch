@@ -92,3 +92,17 @@ test("a GitHub refusal reaches the caller and nothing is stopped or resolved", a
   await assert.rejects(squashMerge("acme", "api", 12, SHA), /Head branch/);
   assert.deepEqual(calls, []);
 });
+
+test("two merges of the same pull request at the same time send one merge to GitHub", async () => {
+  tools.merge = (_o: string, _r: string, n: number, sha: string) => {
+    calls.push(`merge ${n} ${sha}`);
+    return new Promise((resolve) => setTimeout(resolve, 20));
+  };
+  await Promise.all([
+    squashMerge("acme", "api", 12, SHA),
+    squashMerge("acme", "api", 12, SHA),
+  ]);
+  assert.equal(calls.filter((c) => c.startsWith("merge ")).length, 1);
+  await squashMerge("acme", "api", 12, SHA);
+  assert.equal(calls.filter((c) => c.startsWith("merge ")).length, 2);
+});

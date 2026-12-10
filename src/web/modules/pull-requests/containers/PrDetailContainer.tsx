@@ -80,6 +80,7 @@ export function PrDetailContainer({
   const picker = useReviewPlaybooksQuery(mine ? "own" : "colleague");
   const start = usePrReviewSessionMutation();
   const submitStart = useSingleFlight(start.mutate);
+  const submitMerge = useSingleFlight(merge.mutate);
   const gone = prGone(detail, session);
   const stoppedReason = session?.stoppedReason;
 
@@ -96,7 +97,7 @@ export function PrDetailContainer({
   function handleMerge() {
     if (mergeSha === null || merge.isPending) return;
     setMergeError(null);
-    merge.mutate(
+    submitMerge(
       {
         owner: row.owner,
         repo: row.name,
