@@ -11,12 +11,19 @@ import { RepoRow } from "./RepoRow";
 import { ModalFieldLabel } from "./ModalFieldLabel";
 import { isRepoChecked } from "@/modules/card-actions/domain/workspace-picker";
 
+export interface PinnedRepo {
+  path: string;
+  base: string;
+  label: string;
+}
+
 export interface WorkspacePickerModel {
   folders: string[];
   selectedFolder: string | null;
   noRepository: NoRepositoryModel | null;
   repos: DiscoveredRepo[] | null;
   defaultChecked: boolean;
+  pinned?: PinnedRepo | null;
   toggles: Record<string, boolean>;
   bases: Record<string, string>;
   browser: ComponentProps<typeof WorkspaceAdd>["browser"];
@@ -34,7 +41,7 @@ interface WorkspacePickerSectionProps {
 export function WorkspacePickerSection({
   workspace,
 }: WorkspacePickerSectionProps) {
-  const { selectedFolder, repos, toggles, bases } = workspace;
+  const { selectedFolder, repos, toggles, bases, pinned } = workspace;
   return (
     <div className="flex flex-none flex-col gap-4">
       {workspace.noRepository !== null ? (
@@ -71,7 +78,14 @@ export function WorkspacePickerSection({
                     repo.path,
                     workspace.defaultChecked,
                   )}
-                  base={bases[repo.path] ?? repo.base}
+                  base={
+                    pinned?.path === repo.path
+                      ? pinned.base
+                      : (bases[repo.path] ?? repo.base)
+                  }
+                  pinnedLabel={
+                    pinned?.path === repo.path ? pinned.label : undefined
+                  }
                   onToggle={() => workspace.onToggleRepo(repo.path)}
                   onBaseChange={(base) =>
                     workspace.onBaseChange(repo.path, base)

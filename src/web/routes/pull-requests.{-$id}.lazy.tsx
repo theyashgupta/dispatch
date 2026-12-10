@@ -1,5 +1,5 @@
 import { createLazyFileRoute } from "@tanstack/react-router";
-import { ReviewRepoPickerView } from "@/modules/card-actions";
+import { ReviewStartView } from "@/modules/card-actions";
 import { PullRequestsView } from "@/modules/pull-requests";
 
 export const Route = createLazyFileRoute("/pull-requests/{-$id}")({
@@ -11,7 +11,7 @@ function PullRequestsRoute() {
   return (
     <PullRequestsView
       selectedKey={id ?? null}
-      renderRepoPicker={(props) => <ReviewRepoPickerView {...props} />}
+      renderStartDialog={(props) => <ReviewStartView {...props} />}
     />
   );
 }

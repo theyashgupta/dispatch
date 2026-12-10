@@ -6,19 +6,16 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
-  type QueryClient,
 } from "@tanstack/react-query";
 import type { ProviderResult } from "../../../../shared/types.js";
 import {
   prReviewSessionId,
-  type ConnectCloneRequest,
   type DecideFindingsRequest,
   type PostReviewRequest,
   type PrReviewSession,
   type StartReviewRequest,
 } from "../../../../shared/pr-review.js";
 import {
-  connectReviewClone,
   getFindingCodes,
   getGithubRepos,
   getPrReview,
@@ -30,7 +27,6 @@ import {
   sendPrReview,
 } from "./pull-requests-api.js";
 import { pollSource } from "@/queries/source-poll-api";
-import { workspaceFoldersKeys } from "@/queries/workspace-folders-queries";
 import {
   anyRunActive,
   pollsRun,
@@ -217,34 +213,6 @@ export function useReviewClonesQuery(
   enabled: boolean,
 ) {
   return useQuery({ ...reviewClonesQueryOptions(owner, repo), enabled });
-}
-
-/**
- * Build the mutation options that keep or connect a local clone.
- *
- * @remarks An accepted answer replaces the cached clone list, and a connect also adds the folder to
- * the board's workspace folders, so the folder lists read again.
- */
-export function connectCloneMutationOptions(client: QueryClient) {
-  return {
-    mutationFn: (req: ConnectCloneRequest) => connectReviewClone(req),
-    onSuccess: async (
-      result: Awaited<ReturnType<typeof connectReviewClone>>,
-      req: ConnectCloneRequest,
-    ) => {
-      if (!result.ok) return;
-      client.setQueryData(
-        prReviewKeys.clones(req.owner, req.repo),
-        result.clones,
-      );
-      await client.invalidateQueries({ queryKey: workspaceFoldersKeys.all });
-    },
-  };
-}
-
-/** Keep or connect the local clone of a repository. */
-export function useConnectCloneMutation() {
-  return useMutation(connectCloneMutationOptions(useQueryClient()));
 }
 
 export interface PrReviewAction {

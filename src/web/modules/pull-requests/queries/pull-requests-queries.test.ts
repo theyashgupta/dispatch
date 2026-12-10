@@ -6,7 +6,6 @@ import type {
   ReviewRun,
 } from "../../../../shared/pr-review.js";
 import {
-  connectReviewClone,
   getReviewClones,
   getGithubRepos,
   getPrReview,
@@ -17,7 +16,6 @@ import {
   sendPrReview,
 } from "./pull-requests-api.js";
 import {
-  connectCloneMutationOptions,
   reviewClonesQueryOptions,
   githubReposQueryOptions,
   prReviewActions,
@@ -428,51 +426,6 @@ test("reviewClonesQueryOptions keys the clones per repository outside the review
     reviewClonesQueryOptions("o", "r").queryKey[0],
     prReviewKeys.all[0],
   );
-});
-
-test("connectReviewClone puts the path and carries the refusal message", async () => {
-  const body = {
-    clones: [{ path: "/w/app", boardKey: "LOCAL" }],
-    selected: "/w/app",
-  };
-  reply(200, body);
-  const req = { owner: "o", repo: "r", path: "/w/app" };
-  assert.deepEqual(await connectReviewClone(req), { ok: true, clones: body });
-  assert.equal(calls[0]?.url, "/api/pr-review-clones");
-  assert.equal(calls[0]?.init?.method, "PUT");
-  assert.deepEqual(JSON.parse(calls[0]?.init?.body as string), req);
-  reply(400, {
-    error: "clone-not-this-repository",
-    message: "/w/x has another origin.",
-  });
-  assert.deepEqual(await connectReviewClone(req), {
-    ok: false,
-    error: "clone-not-this-repository",
-    message: "/w/x has another origin.",
-  });
-  reject();
-  assert.deepEqual(await connectReviewClone(req), {
-    ok: false,
-    error: "unreachable",
-  });
-});
-
-test("an accepted connect replaces the cached clones and reads the workspace folders again, a refusal leaves both", async () => {
-  const client = newClient();
-  const folders = ["workspaces", "folders", "LOCAL"];
-  client.setQueryData(folders, { folders: [], lastUsed: null });
-  const options = connectCloneMutationOptions(client);
-  const req = { owner: "o", repo: "r", path: "/w/app" };
-  await options.onSuccess({ ok: false, error: "not-a-repository" }, req);
-  assert.equal(client.getQueryData(prReviewKeys.clones("o", "r")), undefined);
-  assert.equal(client.getQueryState(folders)?.isInvalidated, false);
-  const clones = {
-    clones: [{ path: "/w/app", boardKey: "LOCAL" }],
-    selected: "/w/app",
-  };
-  await options.onSuccess({ ok: true, clones }, req);
-  assert.deepEqual(client.getQueryData(prReviewKeys.clones("o", "r")), clones);
-  assert.equal(client.getQueryState(folders)?.isInvalidated, true);
 });
 
 test("the start action carries the chosen clone and the extra repositories", () => {

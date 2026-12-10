@@ -77,6 +77,7 @@ interface PrReviewContainerProps {
   run: ReviewRun;
   header: Omit<ComponentProps<typeof PrDetail>, "children" | "chat">;
   onNotice: (text: string) => void;
+  onChangeRepos: () => void;
 }
 
 export function PrReviewContainer({
@@ -84,6 +85,7 @@ export function PrReviewContainer({
   run,
   header,
   onNotice,
+  onChangeRepos,
 }: PrReviewContainerProps) {
   const gone = header.gone ?? null;
   const locked = gone !== null;
@@ -488,7 +490,12 @@ export function PrReviewContainer({
     />
   ) : null;
 
-  const context = <PrReviewContext line={reviewContextLine(session, run)} />;
+  const context = (
+    <PrReviewContext
+      line={reviewContextLine(session, run)}
+      onChange={running || active || locked ? undefined : onChangeRepos}
+    />
+  );
 
   if (running) {
     return (

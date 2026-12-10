@@ -62,26 +62,21 @@ test("a review failure shows the server message, else a sentence for its code", 
 test("a clone refusal without a message reads as its own sentence, a message still wins", () => {
   assert.equal(
     reviewFailureText({ error: "clone-choice-needed" }),
-    "Several folders on this Mac hold this repository. Choose the local clone to review in.",
+    "Several folders hold this repository. Select the workspace folder to review in.",
   );
   assert.equal(
     reviewFailureText({ error: "no-local-clone" }),
-    "No folder on this Mac holds this repository. Connect a local clone first.",
+    "No workspace folder holds this repository. Select or add the folder that holds it.",
   );
-  for (const code of [
-    "unknown-clone",
-    "unknown-extra-repo",
-    "clone-not-this-repository",
-    "not-a-repository",
-  ]) {
+  for (const code of ["unknown-clone", "unknown-extra-repo"]) {
     assert.doesNotMatch(reviewFailureText({ error: code }), /action failed/);
   }
   assert.equal(
     reviewFailureText({
-      error: "clone-not-this-repository",
-      message: "/w/x has origin acme/other.",
+      error: "unknown-extra-repo",
+      message: "/w/x is not another repository in a workspace folder.",
     }),
-    "/w/x has origin acme/other.",
+    "/w/x is not another repository in a workspace folder.",
   );
   assert.equal(
     reviewFailureText({ error: "constructor" }),

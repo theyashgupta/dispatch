@@ -3,7 +3,6 @@ import type {
   PrDetail,
 } from "../../../../shared/types.js";
 import type {
-  ConnectCloneRequest,
   FindingCodes,
   PrReviewSession,
   ReviewClones,
@@ -138,21 +137,4 @@ export async function getReviewClones(
   );
   if (!result.ok) throw httpError("getReviewClones", result);
   return result.data;
-}
-
-/**
- * Keep or connect the local clone of a repository: PUT /api/pr-review-clones.
- *
- * @remarks A refused folder (400 not this repository, not a repository) resolves a failure with the server message.
- */
-export async function connectReviewClone(
-  req: ConnectCloneRequest,
-): Promise<ProviderResult<{ clones: ReviewClones }>> {
-  const result = await providerFetch<ReviewClones>(CLONES, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(req),
-  });
-  if (!result?.ok) return providerFailure(result);
-  return { ok: true, clones: result.data };
 }

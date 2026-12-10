@@ -1,8 +1,15 @@
 import { FolderGit2, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import type { ReviewContextLine } from "@/modules/pull-requests/domain/pr-review";
 
-export function PrReviewContext({ line }: { line: ReviewContextLine }) {
+export function PrReviewContext({
+  line,
+  onChange,
+}: {
+  line: ReviewContextLine;
+  onChange?: () => void;
+}) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground">
@@ -17,6 +24,17 @@ export function PrReviewContext({ line }: { line: ReviewContextLine }) {
           <span className="min-w-0 truncate" title={line.extraPaths.join("\n")}>
             {line.extras}
           </span>
+        )}
+        {onChange && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="font-sans"
+            aria-label="Change the folder and repositories"
+            onClick={onChange}
+          >
+            Change
+          </Button>
         )}
       </p>
       {line.warnings.map((warning) => (

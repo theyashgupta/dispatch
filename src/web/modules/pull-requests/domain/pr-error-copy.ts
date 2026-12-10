@@ -33,16 +33,13 @@ export function prFailureText(
 
 const REVIEW_ERROR_COPY: Record<string, string> = {
   "clone-choice-needed":
-    "Several folders on this Mac hold this repository. Choose the local clone to review in.",
+    "Several folders hold this repository. Select the workspace folder to review in.",
   "no-local-clone":
-    "No folder on this Mac holds this repository. Connect a local clone first.",
+    "No workspace folder holds this repository. Select or add the folder that holds it.",
   "unknown-clone":
-    "Dispatch no longer lists this local clone. Choose the clone again.",
+    "Dispatch no longer finds this repository in the workspace folder. Select the folder again.",
   "unknown-extra-repo":
-    "An added repository is not in a workspace folder of this board. Pick the repositories again.",
-  "clone-not-this-repository":
-    "This folder holds a git repository with a different origin.",
-  "not-a-repository": "This folder is not a git repository.",
+    "A ticked repository is not in a workspace folder. Select the folder again.",
 };
 
 /**

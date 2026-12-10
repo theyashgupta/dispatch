@@ -1,17 +1,14 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { parseBoardKey } from "../../../../shared/board-key.js";
 import type { PrRow } from "../../../../shared/pr-rows.js";
 import {
   prReviewSessionId,
   type ReviewExtraRepo,
 } from "../../../../shared/pr-review.js";
-import type { BoardKey } from "../../../../shared/types.js";
 import { formatAge, nowMs } from "../../../../shared/format-age.js";
 import { bindShortcuts } from "../../../../shared/shortcuts.js";
 import { isWebUrl } from "../../../../shared/web-url.js";
 import { useShortcuts } from "@/components/ui/hooks/use-shortcuts";
 import { useSingleFlight } from "@/queries/single-flight";
-import { useFolderBrowser } from "@/queries/workspace-folders-queries";
 import { PrDetail } from "@/modules/pull-requests/components/PrDetail";
 import { PrMergeAction } from "@/modules/pull-requests/components/PrMergeAction";
 import { PrReviewStart } from "@/modules/pull-requests/components/PrReviewStart";
@@ -28,8 +25,6 @@ import {
   reviewFailureText,
 } from "@/modules/pull-requests/domain/pr-error-copy";
 import {
-  cloneChoice,
-  cloneStartBlock,
   DEFAULT_CAP_TEXT,
   isMine,
   lastRun,
@@ -40,7 +35,6 @@ import {
 } from "@/modules/pull-requests/domain/pr-review";
 import {
   prReviewActions,
-  useConnectCloneMutation,
   useMergePullRequestMutation,
   usePrReviewQuery,
   usePrReviewSessionMutation,
@@ -50,10 +44,20 @@ import {
 } from "@/modules/pull-requests/queries/pull-requests-queries";
 import { PrReviewContainer } from "./PrReviewContainer";
 
-export type RepoPickerSlot = (props: {
-  board: BoardKey;
-  clonePath: string;
-  onChange: (repos: ReviewExtraRepo[]) => void;
+export type StartDialogSlot = (props: {
+  title: string;
+  repository: string;
+  base: string;
+  clones: string[] | null;
+  kept: string | null;
+  pending: boolean;
+  error: string | null;
+  onFolderChange: () => void;
+  onStart: (picked: {
+    clonePath: string;
+    extraRepos: ReviewExtraRepo[];
+  }) => void;
+  onClose: () => void;
 }) => ReactNode;
 
 interface PrDetailContainerProps {
@@ -64,7 +68,7 @@ interface PrDetailContainerProps {
   onBack?: () => void;
   onNotice: (text: string) => void;
   onGone: (isGone: boolean) => void;
-  renderRepoPicker: RepoPickerSlot;
+  renderStartDialog: StartDialogSlot;
 }
 
 export function PrDetailContainer({
@@ -75,7 +79,7 @@ export function PrDetailContainer({
   onBack,
   onNotice,
   onGone,
-  renderRepoPicker,
+  renderStartDialog,
 }: PrDetailContainerProps) {
   const [playbookChoice, setPlaybookChoice] = useState<string | null>(null);
   const [model, setModel] = useState<string>(REVIEW_MODELS[0].id);
@@ -84,12 +88,8 @@ export function PrDetailContainer({
   const [error, setError] = useState<string | null>(null);
   const [mergeSha, setMergeSha] = useState<string | null>(null);
   const [mergeError, setMergeError] = useState<string | null>(null);
-  const [selectError, setSelectError] = useState<string | null>(null);
-  const [reposOpen, setReposOpen] = useState(false);
-  const [extraRepos, setExtraRepos] = useState<ReviewExtraRepo[]>([]);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const merge = useMergePullRequestMutation();
-  const connect = useConnectCloneMutation();
-  const browser = useFolderBrowser();
 
   const {
     data: result,
@@ -109,13 +109,7 @@ export function PrDetailContainer({
     session !== undefined &&
     run !== undefined &&
     reviewScreen(session) !== "main";
-  const clones = useReviewClonesQuery(row.owner, row.name, !reviewing);
-  const choice = cloneChoice(clones.data, clones.isError);
-  const cloneBlock = cloneStartBlock(choice);
-  const clonePath = choice.selected?.path;
-  const cloneBoard = choice.selected
-    ? parseBoardKey(choice.selected.boardKey)
-    : null;
+  const clones = useReviewClonesQuery(row.owner, row.name, dialogOpen);
   const stoppedReason = session?.stoppedReason;
 
   useEffect(() => {
@@ -202,63 +196,106 @@ export function PrDetailContainer({
   useShortcuts(bindShortcuts(PR_START_SHORTCUTS, { r: handleStart }), {
     menuOpen: false,
     scopeId,
-    enabled: !reviewing && gone === null,
+    enabled: !reviewing && gone === null && !dialogOpen,
   });
 
   function handleStart() {
-    if (
-      capUsd === null ||
-      playbook === "" ||
-      gone !== null ||
-      cloneBlock !== null
-    ) {
-      return;
-    }
+    if (capUsd === null || playbook === "" || gone !== null || !detail) return;
     setError(null);
+    setDialogOpen(true);
+  }
+
+  /**
+   * Start a review in the folder and with the repositories the dialog picked.
+   *
+   * @remarks A change from a finished review starts a new session with the settings of its last run, so a live session stops first.
+   */
+  async function startPicked(picked: {
+    clonePath: string;
+    extraRepos: ReviewExtraRepo[];
+  }) {
+    const settings =
+      reviewing && run
+        ? {
+            playbook: run.playbook,
+            model: run.model,
+            effort: run.effort,
+            capUsd: run.capUsd,
+          }
+        : capUsd === null
+          ? null
+          : { playbook, model, effort, capUsd };
+    if (settings === null || start.isPending) return;
+    setError(null);
+    if (session && session.state !== "stopped") {
+      const stopped = await start.mutateAsync(prReviewActions.stop(session.id));
+      if (!stopped.ok) {
+        setError(reviewFailureText(stopped));
+        return;
+      }
+    }
     submitStart(
       prReviewActions.start({
         owner: row.owner,
         repo: row.name,
         number: row.number,
-        playbook,
-        model,
-        effort,
-        capUsd,
-        ...(clonePath === undefined ? {} : { clonePath }),
-        ...(extraRepos.length === 0 ? {} : { extraRepos }),
+        ...settings,
+        clonePath: picked.clonePath,
+        ...(picked.extraRepos.length === 0
+          ? {}
+          : { extraRepos: picked.extraRepos }),
       }),
       {
         onSuccess: (outcome) => {
-          if (!outcome.ok) setError(reviewFailureText(outcome));
+          if (outcome.ok) setDialogOpen(false);
+          else setError(reviewFailureText(outcome));
         },
       },
     );
   }
 
-  async function connectClone(path: string): Promise<string | null> {
-    const result = await connect.mutateAsync({
-      owner: row.owner,
-      repo: row.name,
-      path,
-    });
-    return result.ok ? null : reviewFailureText(result);
-  }
-
-  function selectClone(path: string) {
-    setSelectError(null);
-    setExtraRepos([]);
-    void connectClone(path).then(setSelectError);
-  }
+  const dialog =
+    dialogOpen && detail
+      ? renderStartDialog({
+          title: `${row.repo}#${row.number}`,
+          repository: `${row.owner}/${row.name}`,
+          base: detail.base,
+          clones:
+            clones.data === undefined || clones.isFetching
+              ? null
+              : clones.data.clones.map((c) => c.path),
+          kept: clones.data?.selected ?? null,
+          pending: start.isPending,
+          error:
+            error ??
+            (clones.isError
+              ? `Couldn't read the local clones of ${row.owner}/${row.name}.`
+              : null),
+          onFolderChange: () => void clones.refetch(),
+          onStart: (picked) => void startPicked(picked),
+          onClose: () => {
+            setDialogOpen(false);
+            setError(null);
+          },
+        })
+      : null;
 
   if (reviewing && session && run) {
     return (
-      <PrReviewContainer
-        key={run.id}
-        session={session}
-        run={run}
-        header={header}
-        onNotice={onNotice}
-      />
+      <>
+        <PrReviewContainer
+          key={run.id}
+          session={session}
+          run={run}
+          header={header}
+          onNotice={onNotice}
+          onChangeRepos={() => {
+            setError(null);
+            setDialogOpen(true);
+          }}
+        />
+        {dialog}
+      </>
     );
   }
 
@@ -278,32 +315,6 @@ export function PrDetailContainer({
       }
     >
       <PrReviewStart
-        clone={{
-          choice,
-          repository: `${row.owner}/${row.name}`,
-          selecting: connect.isPending,
-          selectError,
-          browser,
-          reposOpen,
-          repoPicker:
-            clonePath !== undefined && cloneBoard !== null ? (
-              <div key={clonePath}>
-                {renderRepoPicker({
-                  board: cloneBoard,
-                  clonePath,
-                  onChange: setExtraRepos,
-                })}
-              </div>
-            ) : null,
-          onSelect: selectClone,
-          onConnect: connectClone,
-          onRetry: () => void clones.refetch(),
-          onReposOpenChange: (open) => {
-            setReposOpen(open);
-            if (!open) setExtraRepos([]);
-          },
-        }}
-        blocked={cloneBlock !== null}
         title={header.title}
         headerLine={header.headerLine}
         detail={detail}
@@ -317,22 +328,20 @@ export function PrDetailContainer({
         capText={capText}
         capValid={capUsd !== null}
         locked={gone !== null}
-        helper={
-          cloneBlock ??
-          startHelperText({
-            mine,
-            playbookSlug: playbooks?.find((p) => p.name === playbook)?.slug,
-            headSha: detail?.headSha ?? null,
-          })
-        }
+        helper={startHelperText({
+          mine,
+          playbookSlug: playbooks?.find((p) => p.name === playbook)?.slug,
+          headSha: detail?.headSha ?? null,
+        })}
         starting={start.isPending}
-        error={error}
+        error={dialogOpen ? null : error}
         onPlaybookChange={setPlaybookChoice}
         onModelChange={setModel}
         onEffortChange={setEffort}
         onCapTextChange={setCapText}
         onStart={handleStart}
       />
+      {dialog}
     </PrDetail>
   );
 }

@@ -7,8 +7,6 @@ import type {
   ReviewRun,
 } from "../../../../shared/pr-review.js";
 import {
-  cloneChoice,
-  cloneStartBlock,
   reviewContextLine,
   restartExtras,
   anyRunActive,
@@ -423,64 +421,6 @@ test("a run is approved only by an APPROVE post of that run", () => {
   } as PrReviewSession;
   assert.equal(runApproved(session, "r1"), false);
   assert.equal(runApproved(session, "r2"), true);
-});
-
-const clone = (path: string) => ({ path, boardKey: "LOCAL" });
-
-test("cloneChoice reads loading, failed and no clone", () => {
-  assert.equal(cloneChoice(undefined, false).kind, "loading");
-  assert.equal(cloneChoice(undefined, true).kind, "failed");
-  assert.deepEqual(cloneChoice({ clones: [], selected: null }, false), {
-    kind: "none",
-    clones: [],
-    selected: null,
-  });
-});
-
-test("cloneChoice selects a single clone even when the server kept no choice", () => {
-  const choice = cloneChoice(
-    { clones: [clone("/w/app")], selected: null },
-    false,
-  );
-  assert.equal(choice.kind, "one");
-  assert.equal(choice.selected?.path, "/w/app");
-});
-
-test("cloneChoice keeps the server choice among several, and drops a choice that left the list", () => {
-  const clones = [clone("/w/app"), clone("/x/app")];
-  assert.equal(
-    cloneChoice({ clones, selected: "/x/app" }, false).selected?.path,
-    "/x/app",
-  );
-  const stale = cloneChoice({ clones, selected: "/gone/app" }, false);
-  assert.equal(stale.kind, "several");
-  assert.equal(stale.selected, null);
-});
-
-test("cloneStartBlock blocks while loading, with no clone and with several unchosen clones only", () => {
-  const several = [clone("/w/app"), clone("/x/app")];
-  assert.notEqual(cloneStartBlock(cloneChoice(undefined, false)), null);
-  assert.equal(cloneStartBlock(cloneChoice(undefined, true)), null);
-  assert.notEqual(
-    cloneStartBlock(cloneChoice({ clones: [], selected: null }, false)),
-    null,
-  );
-  assert.notEqual(
-    cloneStartBlock(cloneChoice({ clones: several, selected: null }, false)),
-    null,
-  );
-  assert.equal(
-    cloneStartBlock(
-      cloneChoice({ clones: several, selected: "/w/app" }, false),
-    ),
-    null,
-  );
-  assert.equal(
-    cloneStartBlock(
-      cloneChoice({ clones: [clone("/w/app")], selected: null }, false),
-    ),
-    null,
-  );
 });
 
 test("reviewContextLine shows the base, the short merge base, extras and warnings", () => {

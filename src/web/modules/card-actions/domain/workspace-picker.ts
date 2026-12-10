@@ -44,3 +44,18 @@ export function chosenRepos(
     .filter((r) => isRepoChecked(toggles, r.path, defaultChecked))
     .map((r) => ({ path: r.path, base: bases[r.path] ?? r.base }));
 }
+
+/**
+ * The path of the repository in the folder that is a clone of the reviewed repository, or null.
+ *
+ * @remarks `clones` comes from the server, which matches each repository by its origin. When the folder holds two clones, the kept one wins, else the first.
+ */
+export function pinnedRepoPath(
+  repos: readonly DiscoveredRepo[] | null,
+  clones: readonly string[] | null,
+  kept: string | null,
+): string | null {
+  if (repos === null || clones === null) return null;
+  const matches = repos.filter((r) => clones.includes(r.path));
+  return matches.find((r) => r.path === kept)?.path ?? matches[0]?.path ?? null;
+}
