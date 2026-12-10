@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import type { ReviewFinding } from "../../../../shared/pr-review.js";
-import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { groupBySeverity } from "@/modules/pull-requests/domain/pr-review-findings";
 import { PrSeverity } from "./PrSeverity";
 
@@ -11,7 +10,6 @@ interface PrReviewStageProps {
   countText?: string | undefined;
   chat: ReactNode;
   actions?: ReactNode;
-  hint?: boolean;
   children?: ReactNode;
 }
 
@@ -22,7 +20,6 @@ export function PrReviewStage({
   countText,
   chat,
   actions,
-  hint = false,
   children,
 }: PrReviewStageProps) {
   const groups = groupBySeverity(findings);
@@ -59,25 +56,6 @@ export function PrReviewStage({
         </div>
       )}
       {children}
-      {hint && (
-        <p className="m-0 hidden flex-wrap items-center gap-4 text-xs text-muted-foreground md:flex">
-          <span className="inline-flex items-center gap-1">
-            <KbdGroup>
-              <Kbd>j</Kbd>
-              <Kbd>k</Kbd>
-            </KbdGroup>
-            move
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <Kbd>x</Kbd>
-            select
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <Kbd>o</Kbd>
-            open
-          </span>
-        </p>
-      )}
     </div>
   );
 }

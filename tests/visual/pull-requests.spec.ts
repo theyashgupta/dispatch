@@ -716,6 +716,49 @@ const screens: {
     },
   },
   {
+    name: "pull-requests-review-keys",
+    url: DETAIL_URL,
+    session: FINISHED,
+    ready: async (page) => {
+      await expect(
+        page.getByLabel("Finding 1 of 5").locator("visible=true"),
+      ).toBeVisible();
+      await page.keyboard.press("ArrowRight");
+      await expect(
+        page.getByLabel("Finding 2 of 5").locator("visible=true"),
+      ).toBeVisible();
+      await page.keyboard.press("2");
+      await expect(page.getByRole("radio", { name: /^All/ })).toBeChecked();
+      await page.keyboard.press("1");
+      await expect(
+        page.getByRole("radio", { name: /^(One|Finding)/ }),
+      ).toBeChecked();
+      await page.keyboard.press("ArrowLeft");
+      await expect(
+        page.getByLabel("Finding 1 of 5").locator("visible=true"),
+      ).toBeVisible();
+      await page
+        .getByRole("button", { name: /^Keep/ })
+        .locator("visible=true")
+        .focus();
+    },
+  },
+  {
+    name: "pull-requests-review-edit",
+    url: DETAIL_URL,
+    session: FINISHED,
+    ready: async (page) => {
+      await expect(
+        page.getByLabel("Finding 1 of 5").locator("visible=true"),
+      ).toBeVisible();
+      await page.keyboard.press("e");
+      await expect(
+        page.getByRole("textbox", { name: "Comment text" }),
+      ).toBeFocused();
+      await visible(page, "button", "Save and keep");
+    },
+  },
+  {
     name: "pull-requests-review-outside-diff",
     url: DETAIL_URL,
     session: finishedWith({ kept: ["f1", "f2", "f3"] }),
@@ -804,6 +847,33 @@ const screens: {
   },
 ];
 
+const shoot = async (
+  page: Page,
+  screen: (typeof screens)[number],
+  file: string,
+  theme: "dark" | "light",
+) => {
+  await page.clock.install({ time: now });
+  await page.clock.setFixedTime(now);
+  await page.addInitScript((value) => {
+    localStorage.setItem("dsp.theme", value);
+  }, theme);
+  await stubPullRequests(page, screen.session ?? null, screen.items ?? ITEMS);
+  const accounts = page.waitForResponse("**/api/accounts");
+  await page.goto(screen.url);
+  await accounts;
+  await expect(page.locator("div.z-9999")).toHaveCount(0);
+  await screen.ready(page);
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page).toHaveScreenshot(file, {
+    mask: [
+      page.locator("iframe"),
+      page.getByRole("button", { name: /^Claude account/ }),
+      page.locator('[role="status"][aria-live="polite"]'),
+    ],
+  });
+};
+
 for (const theme of ["dark", "light"] as const) {
   for (const width of [1440, 390]) {
     test.describe(`${theme} ${width}`, () => {
@@ -815,34 +885,50 @@ for (const theme of ["dark", "light"] as const) {
             screen.wideOnly === true && width < 1024,
             "The list shows its row actions from 1024 px.",
           );
-          await page.clock.install({ time: now });
-          await page.clock.setFixedTime(now);
-          await page.addInitScript((value) => {
-            localStorage.setItem("dsp.theme", value);
-          }, theme);
-          await stubPullRequests(
+          await shoot(
             page,
-            screen.session ?? null,
-            screen.items ?? ITEMS,
-          );
-          const accounts = page.waitForResponse("**/api/accounts");
-          await page.goto(screen.url);
-          await accounts;
-          await expect(page.locator("div.z-9999")).toHaveCount(0);
-          await screen.ready(page);
-          await page.evaluate(() => document.fonts.ready);
-          await expect(page).toHaveScreenshot(
+            screen,
             `${screen.name}-${theme}-${width}.png`,
-            {
-              mask: [
-                page.locator("iframe"),
-                page.getByRole("button", { name: /^Claude account/ }),
-                page.locator('[role="status"][aria-live="polite"]'),
-              ],
-            },
+            theme,
           );
         });
       }
+    });
+  }
+}
+
+const BRIEFING_LAYOUTS = [
+  { name: "open", widths: [1280, 1920], storage: {} },
+  {
+    name: "list-collapsed",
+    widths: [1280, 1440, 1920],
+    storage: { "dsp.pr.list.collapsed": "true" },
+  },
+  {
+    name: "sidebar-collapsed",
+    widths: [1280, 1440, 1920],
+    storage: { "dsp.nav": "collapsed" },
+  },
+];
+
+for (const layout of BRIEFING_LAYOUTS) {
+  for (const width of layout.widths) {
+    test.describe(`dark ${width} ${layout.name}`, () => {
+      test.use({ colorScheme: "dark", viewport: { width, height: 900 } });
+      const name = `pull-requests-detail-${layout.name}`;
+      test(name, async ({ page }) => {
+        await page.addInitScript((items) => {
+          for (const [key, value] of Object.entries(items)) {
+            localStorage.setItem(key, value);
+          }
+        }, layout.storage);
+        await shoot(
+          page,
+          screens.find((s) => s.name === "pull-requests-detail")!,
+          `${name}-dark-${width}.png`,
+          "dark",
+        );
+      });
     });
   }
 }

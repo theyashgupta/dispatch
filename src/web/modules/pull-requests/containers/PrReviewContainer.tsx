@@ -416,8 +416,8 @@ export function PrReviewContainer({
         void cap
           .mutateAsync(prReviewActions.cap(session.id, capUsd))
           .then((result) => {
-            report(result);
-            if (!result.ok) setCapError(reviewFailureText(result));
+            if (report(result)) setCapText(formatUsd(capUsd * 2));
+            else if (!result.ok) setCapError(reviewFailureText(result));
           });
       }}
     />
