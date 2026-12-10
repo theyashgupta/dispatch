@@ -72,15 +72,21 @@ export function PrMergeAction({
           onClose={onClose}
           onConfirm={onMerge}
         >
-          <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-            <dt className="text-muted-foreground">Into</dt>
-            <dd className="m-0 font-mono text-xs leading-5">{base}</dd>
-            <dt className="text-muted-foreground">From</dt>
-            <dd className="m-0 font-mono text-xs leading-5 wrap-anywhere">
-              {head} at {headSha.slice(0, 7)}
-            </dd>
-            <dt className="text-muted-foreground">Checks</dt>
-            <dd className="m-0">{checksText}</dd>
+          <dl className="m-0 flex flex-col gap-1 text-sm">
+            <div className="flex gap-3">
+              <dt className="w-14 shrink-0 text-muted-foreground">Into</dt>
+              <dd className="m-0 font-mono text-xs leading-5">{base}</dd>
+            </div>
+            <div className="flex gap-3">
+              <dt className="w-14 shrink-0 text-muted-foreground">From</dt>
+              <dd className="m-0 min-w-0 font-mono text-xs leading-5 wrap-anywhere">
+                {head} at {headSha.slice(0, 7)}
+              </dd>
+            </div>
+            <div className="flex gap-3">
+              <dt className="w-14 shrink-0 text-muted-foreground">Checks</dt>
+              <dd className="m-0">{checksText}</dd>
+            </div>
           </dl>
           {failing > 0 && (
             <Alert variant="destructive">
