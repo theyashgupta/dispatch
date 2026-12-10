@@ -79,7 +79,11 @@ export interface PrReviewSession {
   isMine: boolean;
   repoPath: string;
   worktreePath: string;
-  tmuxSession: string;
+  tmuxSession?: string;
+  runtime?: "tmux" | "stream";
+  claudeSessionId?: string;
+  modelChoice?: { model?: string; effort?: string };
+  cost?: number;
   state: ReviewSessionState;
   latestHeadSha: string;
   stoppedReason?: "user" | "merged" | "closed" | "lost";

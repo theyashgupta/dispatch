@@ -153,7 +153,6 @@ const ports = new Map<string, StreamOwnerPort>();
  *
  * @remarks The port is picked by session id, because `stopStream` and `streamBusy` get only the
  * session id. A card session id is a UUID with no colon, so it always maps to the card port.
- * @public The review session registers it; its specs call it now.
  */
 export function setStreamOwner(prefix: string, port: StreamOwnerPort): void {
   ports.set(prefix, port);

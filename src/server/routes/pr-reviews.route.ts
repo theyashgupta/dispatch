@@ -13,14 +13,12 @@ import {
   REVIEW_TEXT_MAX,
 } from "../../shared/pr-review.js";
 import {
-  askAboutFinding,
   decideFindings,
   dismissFinding,
   editFindingComment,
   findingCodes,
   getReview,
   listReviews,
-  openTerminal,
   postFindings,
   previewPost,
   recheckFinding,
@@ -162,20 +160,6 @@ prReviewsRouter.post("/pr-reviews/:id/cap", async (req, res) => {
   const { capUsd } = parseOrThrow(capBodySchema, req.body);
   res.status(200).json(await setCap(id, capUsd).catch(typed));
 });
-
-prReviewsRouter.post("/pr-reviews/:id/terminal", async (req, res) => {
-  const { id } = parseOrThrow(paramsSchema, req.params);
-  res.status(200).json(await openTerminal(id).catch(typed));
-});
-
-prReviewsRouter.post(
-  "/pr-reviews/:id/runs/:runId/findings/:findingId/ask",
-  async (req, res) => {
-    const { id, runId, findingId } = findingParams(req.params);
-    await askAboutFinding(id, runId, findingId).catch(typed);
-    res.status(204).end();
-  },
-);
 
 prReviewsRouter.post(
   "/pr-reviews/:id/runs/:runId/findings/:findingId/recheck",

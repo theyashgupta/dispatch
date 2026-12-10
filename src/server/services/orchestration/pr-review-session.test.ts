@@ -9,6 +9,7 @@ import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 const env = isolateEnv();
 const svc = await import("./pr-review-session.js");
 const { doneStopTools } = await import("./done-stop.js");
+const store = await import("../../store/review.store.js");
 const { prReviewTools: tools, reviewLaunch } = svc;
 after(() => env.cleanup());
 
@@ -33,14 +34,17 @@ let pr = {
   headSha: SHA,
   author: "mchen",
 };
-let pane = "";
-const pastes: { text: string; enter: boolean }[] = [];
+const sent: string[] = [];
+const streamStops: string[] = [];
 const posted: ReviewPayload[] = [];
 const killed: string[] = [];
 const ttydKilled: string[] = [];
 const removed: string[] = [];
 let launchInput: Parameters<typeof tools.launch>[0] | undefined;
 let live = true;
+let alive = true;
+let busy = false;
+const fakeLaunch = { argv: ["claude"], env: {}, cwd: "/" };
 
 Object.assign(tools, {
   prState: () => Promise.resolve(pr),
@@ -72,19 +76,23 @@ Object.assign(tools, {
   },
   launch: (input: Parameters<typeof tools.launch>[0]) => {
     launchInput = input;
+    return Promise.resolve(fakeLaunch);
+  },
+  startStream: (_o: string, _k: string, _l: unknown, text: string) => {
+    sent.push(text);
     return Promise.resolve();
   },
-  paste: (_t: string, text: string, enter: boolean) => {
-    pastes.push({ text, enter });
+  sendStream: (_o: string, _k: string, text: string) => {
+    sent.push(text);
+    return Promise.resolve("sent");
+  },
+  stopStream: (key: string) => {
+    streamStops.push(key);
     return Promise.resolve();
   },
-  capturePane: () => Promise.resolve(pane),
-  sendEscape: () => {
-    pastes.push({ text: "<Escape>", enter: false });
-    return Promise.resolve();
-  },
+  streamBusy: () => busy,
+  streamAlive: () => alive,
   hasSession: () => Promise.resolve(live),
-  ensureTtyd: () => Promise.resolve(7000),
   killTtyd: (tmux: string) => {
     ttydKilled.push(tmux);
   },
@@ -99,7 +107,7 @@ Object.assign(doneStopTools, {
 });
 
 beforeEach(() => {
-  pastes.length = 0;
+  sent.length = 0;
 });
 
 const start = {
@@ -247,27 +255,28 @@ test("start refuses a repository that is not in the stored board repositories an
   assert.equal(await svc.listReviews().then((l) => l.length), 0);
 });
 
-test("start makes no card, launches claude in the PR worktree and pastes the kickoff", async () => {
+test("start makes no card, launches claude on the stream in the PR worktree and sends the kickoff", async () => {
   const session = await svc.startReview(start);
   assert.equal(session.state, "starting");
-  assert.equal(session.tmuxSession, "dsp-pr-acme-api-12");
+  assert.equal(session.runtime, "stream");
+  assert.equal(session.tmuxSession, undefined);
   assert.equal(session.worktreePath, path.join(root, "pr-acme-api-12"));
   await waitFor(
     async () => (await svc.getReview(ID)).state === "live",
     3000,
     "live",
   );
-  assert.equal(launchInput?.cwd, path.join(root, "pr-acme-api-12"));
-  assert.equal(
-    launchInput?.ghConfigDir,
-    path.join(env.dispatchDir, "reviews", ID, "gh-config"),
-  );
-  assert.deepEqual(fs.readdirSync(launchInput.ghConfigDir), []);
+  assert.deepEqual(launchInput, {
+    reviewId: ID,
+    cwd: path.join(root, "pr-acme-api-12"),
+    model: "claude-opus-5-5",
+    effort: "high",
+    resumeId: undefined,
+  });
   const run = await lastRun();
   assert.equal(run.status, "running");
-  const kickoff = pastes.at(-1)!;
-  assert.equal(kickoff.enter, true);
-  assert.ok(kickoff.text.startsWith("Review it.\n\n## Review context\n"));
+  const kickoff = sent.at(-1)!;
+  assert.ok(kickoff.startsWith("Review it.\n\n## Review context\n"));
   for (const part of [
     `Head commit: ${SHA}`,
     `Findings file: ${run.findingsPath}`,
@@ -275,7 +284,7 @@ test("start makes no card, launches claude in the PR worktree and pastes the kic
     "2. Never run git checkout, git switch, git stash or git reset in another directory.",
     "3. Never post to GitHub.",
   ]) {
-    assert.ok(kickoff.text.includes(part), part);
+    assert.ok(kickoff.includes(part), part);
   }
   const context = JSON.parse(
     fs.readFileSync(
@@ -319,17 +328,14 @@ test("the findings watch never follows a findings file that the session made a l
   );
 });
 
-test("ask pastes without Enter and recheck sends with Enter", async () => {
+test("recheck sends its request to the chat", async () => {
   const run = await lastRun();
-  await svc.askAboutFinding(ID, run.id, "f1");
-  assert.deepEqual(pastes.at(-1), {
-    text: "About finding f1 at src/a.ts:2: ",
-    enter: false,
-  });
   await svc.recheckFinding(ID, run.id, "f2");
-  assert.equal(pastes.at(-1)?.enter, true);
-  assert.ok(pastes.at(-1)?.text.includes(`at head commit ${SHA}`));
-  await assert.rejects(svc.askAboutFinding(ID, run.id, "nope"), {
+  assert.ok(
+    sent.at(-1)?.startsWith("Read the code of finding f2 at src/a.ts:40"),
+  );
+  assert.ok(sent.at(-1)?.includes(`at head commit ${SHA}`));
+  await assert.rejects(svc.recheckFinding(ID, run.id, "nope"), {
     code: "unknown-finding",
   });
 });
@@ -485,6 +491,10 @@ test("a decision moves a finding out of its other list, and the codes come from 
 
 test("run again moves to the new head, opens a new run and names the previous findings", async () => {
   const previous = await lastRun();
+  busy = true;
+  await assert.rejects(svc.runAgain(ID), { code: "turn-running" });
+  busy = false;
+  assert.equal((await svc.getReview(ID)).runs.length, 1);
   const session = await svc.runAgain(ID);
   const run = session.runs.at(-1)!;
   assert.notEqual(run.id, previous.id);
@@ -492,52 +502,70 @@ test("run again moves to the new head, opens a new run and names the previous fi
   assert.equal(run.headSha, NEW_SHA);
   assert.equal(run.status, "running");
   assert.equal(session.runs.length, 2);
-  const text = pastes.at(-1)!.text;
+  const text = sent.at(-1)!;
   assert.ok(text.includes(`Previous head commit: ${SHA}`));
   assert.ok(text.includes(previous.findingsPath));
   assert.ok(text.includes(run.findingsPath));
   await assert.rejects(svc.runAgain(ID), { code: "run-in-progress" });
 });
 
-test("the tick stops the turn once at the cap and the cap route continues it", async () => {
-  pane = "Opus 5.5 · high  │  ██████████  10%  76k/200k\nPR  │  $3.50\n";
-  await svc.prReviewTick(false);
-  let run = await lastRun();
-  assert.equal(run.status, "capped");
-  assert.equal(run.costUsd, 3.5);
-  assert.deepEqual(pastes.at(-1), { text: "<Escape>", enter: false });
-  await svc.prReviewTick(false);
-  assert.equal(pastes.filter((p) => p.text === "<Escape>").length, 1);
-  await assert.rejects(svc.setCap(ID, 3.5), {
-    code: "cap-below-cost",
-    status: 400,
-  });
-  assert.equal((await lastRun()).status, "capped");
-  await svc.setCap(ID, 5);
-  run = await lastRun();
-  assert.equal(run.status, "running");
-  assert.equal(run.capUsd, 5);
-  assert.equal(pastes.at(-1)?.enter, true);
-});
-
-test("run again marks the new run failed when the paste fails", async () => {
-  const paste = tools.paste;
+test("run again marks the new run failed when the send fails", async () => {
+  const send = tools.sendStream;
   const done = await lastRun();
   fs.writeFileSync(done.findingsPath, findings({ headSha: NEW_SHA }));
   await waitFor(async () => (await lastRun()).status === "done", 3000, "done");
-  tools.paste = () => Promise.reject(new Error("tmux gone"));
-  await assert.rejects(svc.runAgain(ID), /tmux gone/);
-  tools.paste = paste;
+  tools.sendStream = () => Promise.reject(new Error("stream gone"));
+  await assert.rejects(svc.runAgain(ID), /stream gone/);
+  tools.sendStream = send;
   const failed = await lastRun();
   assert.equal(failed.status, "failed");
-  assert.match(failed.error ?? "", /tmux gone/);
+  assert.match(failed.error ?? "", /stream gone/);
   assert.equal((await svc.runAgain(ID)).runs.at(-1)?.status, "running");
 });
 
-test("the terminal path is the session's tmux name", async () => {
-  assert.deepEqual(await svc.openTerminal(ID), {
-    path: "/sessions/dsp-pr-acme-api-12/terminal",
+test("the tick fails a running run whose claude child is gone, so run again works", async () => {
+  alive = false;
+  await svc.prReviewTick(false);
+  alive = true;
+  const failed = await lastRun();
+  assert.equal(failed.status, "failed");
+  assert.match(failed.error ?? "", /Claude stopped before this run finished/);
+  assert.equal((await svc.getReview(ID)).state, "live");
+  assert.equal((await svc.runAgain(ID)).runs.at(-1)?.status, "running");
+});
+
+test("a review that runs in tmux moves to the chat on recheck and keeps its run cost", async () => {
+  const session = await svc.getReview(ID);
+  const run = session.runs.at(-1)!;
+  fs.writeFileSync(
+    run.findingsPath,
+    findings({ headSha: NEW_SHA, status: "running" }),
+  );
+  await waitFor(
+    async () => (await lastRun()).findings.length === 2,
+    3000,
+    "findings",
+  );
+  await store.writeReviewSession({
+    ...session,
+    runtime: undefined,
+    tmuxSession: "dsp-pr-acme-api-12",
   });
+  await store.writeReviewRun(ID, { ...(await lastRun()), costUsd: 1.5 });
+  await svc.recheckFinding(ID, run.id, "f1");
+  assert.ok(killed.includes("dsp-pr-acme-api-12"));
+  const moved = await svc.getReview(ID);
+  assert.equal(moved.runtime, "stream");
+  assert.equal(moved.tmuxSession, undefined);
+  assert.equal(moved.cost, 0);
+  assert.equal(moved.runs.at(-1)?.costAtStartUsd, -1.5);
+  const text = sent.at(-1)!;
+  assert.ok(
+    text.startsWith(
+      `This review continues from an earlier session. Its findings are in ${run.findingsPath}.`,
+    ),
+  );
+  assert.ok(text.includes("Read the code of finding f1"));
 });
 
 test("a merged PR stops the session and removes its worktree", async () => {
@@ -547,26 +575,39 @@ test("a merged PR stops the session and removes its worktree", async () => {
   assert.equal(session.state, "stopped");
   assert.equal(session.stoppedReason, "merged");
   assert.equal(session.runs.at(-1)?.status, "stopped");
-  assert.ok(killed.includes("dsp-pr-acme-api-12"));
-  assert.ok(ttydKilled.includes("dsp-pr-acme-api-12"));
+  assert.ok(streamStops.includes(`review:${ID}`));
   assert.deepEqual(removed, [path.join(root, "pr-acme-api-12")]);
   pr = { ...pr, state: "open" };
 });
 
-test("at boot a session whose tmux is gone becomes stopped with reason lost", async () => {
+test("at boot a live stream review keeps running and fails the run its turn lost", async () => {
   await svc.startReview(start);
   await waitFor(
     async () => (await svc.getReview(ID)).state === "live",
     3000,
     "live",
   );
+  alive = false;
+  await svc.resumeReviewsAtBoot();
+  alive = true;
+  const session = await svc.getReview(ID);
+  assert.equal(session.state, "live");
+  assert.equal(session.runs.at(-1)?.status, "failed");
+});
+
+test("at boot a tmux review whose tmux is gone becomes stopped with reason lost", async () => {
+  await store.writeReviewSession({
+    ...(await svc.getReview(ID)),
+    runtime: undefined,
+    tmuxSession: "dsp-pr-acme-api-12",
+  });
   live = false;
   await svc.resumeReviewsAtBoot();
+  live = true;
   const session = await svc.getReview(ID);
   assert.equal(session.state, "stopped");
   assert.equal(session.stoppedReason, "lost");
   assert.equal(ttydKilled.at(-1), "dsp-pr-acme-api-12");
-  assert.equal(session.runs.length, 5);
 });
 
 test("the PR check removes the worktree a stopped session left once the PR merged", async () => {
@@ -584,21 +625,19 @@ test("the PR check removes the worktree a stopped session left once the PR merge
   fs.rmSync(worktree, { recursive: true });
 });
 
-test("a stop during launch kills the new tmux session and pastes no kickoff", async () => {
-  live = true;
+test("a stop during the launch build starts no stream and sends no kickoff", async () => {
   const launchTool = tools.launch;
+  let built = false;
   tools.launch = async () => {
     await svc.stopReview(ID, "user");
+    built = true;
+    return fakeLaunch;
   };
-  const kills = killed.length;
   await svc.startReview(start);
-  await waitFor(
-    () => Promise.resolve(killed.length === kills + 3),
-    3000,
-    "kill after launch",
-  );
+  await waitFor(() => Promise.resolve(built), 3000, "launch built");
+  await new Promise((resolve) => setTimeout(resolve, 100));
   tools.launch = launchTool;
-  assert.deepEqual(pastes, []);
+  assert.deepEqual(sent, []);
   const session = await svc.getReview(ID);
   assert.equal(session.state, "stopped");
   assert.equal(session.stoppedReason, "user");

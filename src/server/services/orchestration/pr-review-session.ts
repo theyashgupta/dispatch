@@ -1,13 +1,11 @@
 import { constants as fsConstants, watch, type FSWatcher } from "node:fs";
 import fsp from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import {
   isPrNumber,
   isRepoPart,
   prReviewSessionId,
-  prReviewTmuxName,
   prReviewWorktreeName,
   type DecideFindingsRequest,
   type FindingCodes,
@@ -50,16 +48,9 @@ import {
   worktreeRegistered,
   worktreeRemove,
 } from "../../adapters/git.js";
-import {
-  capturePane,
-  hasSession,
-  loadBuffer,
-  newSession,
-  pasteBuffer,
-  sendKeys,
-} from "../../adapters/tmux.js";
-import { ensureTtyd, killTtyd } from "../../adapters/ttyd.js";
-import { sleep } from "../../adapters/exec.js";
+import { capturePane, hasSession, sendKeys } from "../../adapters/tmux.js";
+import { killTtyd } from "../../adapters/ttyd.js";
+import { resolveTranscriptPath } from "../../adapters/transcript.js";
 import { resolveBinaryPath } from "../../adapters/resolve-binary.js";
 import { parseStatusLine } from "../../adapters/markers/status-line.js";
 import { buildClaudeLaunch } from "../domain/claude-launch.js";
@@ -85,7 +76,18 @@ import { getActiveAccountId, resolveLaunchAccount } from "./claude-accounts.js";
 import { doneStopTools } from "./done-stop.js";
 import { githubToken, matchBoardRepo } from "./github.js";
 import { waitForMemory } from "./memory-wait.js";
-import { awaitReplReady } from "./steps.js";
+import { STREAM_ARGS, streamChildEnv } from "./steps.js";
+import {
+  setStreamOwner,
+  startStream,
+  sendStream,
+  stopStream,
+  streamBusy,
+  streamStatus,
+  type StreamLaunch,
+  type StreamOwnerPort,
+} from "./stream-session.js";
+import { setTranscriptOwner } from "./session-transcript.js";
 import {
   assertSandboxAvailable,
   reviewLoginToken,
@@ -157,24 +159,21 @@ export function reviewLaunch(input: {
 }
 
 /**
- * Start claude in a new tmux session for a review, with the launch of {@link reviewLaunch} inside
- * the macOS sandbox of {@link sandboxReviewLaunch}.
+ * Build the stream launch of a review: {@link reviewLaunch} with the stream flags, inside the
+ * macOS sandbox of {@link sandboxReviewLaunch}, with the whole child env.
  *
- * @remarks The pane runs the sandbox directly (under the pty shim when it is installed), so no
- * unsandboxed shell stays when claude exits.
- * The worktree is pre-trusted in the private config dir because the trust dialog would block the
- * launch. That is safe only because {@link reviewLaunch} loads user settings alone and no MCP
- * server, so the hooks of a PR's `.claude/settings.json` and the servers of its `.mcp.json` never run.
+ * @remarks The worktree is pre-trusted in the private config dir because the trust dialog would
+ * block the launch. That is safe only because {@link reviewLaunch} loads user settings alone and no
+ * MCP server, so the hooks of a PR's `.claude/settings.json` and the servers of its `.mcp.json`
+ * never run.
  */
 async function launchReviewClaude(input: {
-  tmuxSession: string;
+  reviewId: string;
   cwd: string;
   model: string;
   effort: string;
-  ghConfigDir: string;
-  claudeConfigDir: string;
-  reviewDir: string;
-}): Promise<void> {
+  resumeId?: string;
+}): Promise<StreamLaunch> {
   assertSandboxAvailable();
   const account = await resolveLaunchAccount(getActiveAccountId());
   if (account.external !== true) {
@@ -185,51 +184,36 @@ async function launchReviewClaude(input: {
   if (claudePath === null) {
     throw new Error("The claude binary is not on this machine.");
   }
-  const launch = await sandboxReviewLaunch(
-    reviewLaunch({
-      claudePath,
-      claudeArgs: parseClaudeArgs(
-        getOrchestrationConfig()?.claudeArgs ?? DEFAULT_CLAUDE_ARGS,
-      ),
-      model: input.model,
-      effort: input.effort,
-      configDir: input.claudeConfigDir,
-      ghConfigDir: input.ghConfigDir,
-    }),
+  const ghConfigDir = insideReviews(input.reviewId, "gh-config");
+  await fsp.mkdir(ghConfigDir, { recursive: true, mode: 0o700 });
+  const claudeConfigDir = insideReviews(input.reviewId, "claude-config");
+  const base = reviewLaunch({
+    claudePath,
+    claudeArgs: parseClaudeArgs(
+      getOrchestrationConfig()?.claudeArgs ?? DEFAULT_CLAUDE_ARGS,
+    ),
+    model: input.model,
+    effort: input.effort,
+    configDir: claudeConfigDir,
+    ghConfigDir,
+  });
+  const resume = input.resumeId ? ["--resume", input.resumeId] : [];
+  const sandboxed = await sandboxReviewLaunch(
+    { ...base, argv: [...base.argv, ...STREAM_ARGS, ...resume] },
     {
       worktree: input.cwd,
-      reviewDir: input.reviewDir,
-      claudeConfigDir: input.claudeConfigDir,
+      reviewDir: insideReviews(input.reviewId),
+      claudeConfigDir,
       claudePath,
       sourceConfigDir: account.configDir ?? CLAUDE_HOME_DIR,
       token,
     },
   );
-  await newSession(input.tmuxSession, input.cwd, launch.argv, launch.env);
-  await awaitReplReady(input.tmuxSession);
-}
-
-/** Paste text into the claude prompt of a review session, and submit it when `enter` is true. */
-async function pasteText(
-  tmuxSession: string,
-  text: string,
-  enter: boolean,
-): Promise<void> {
-  const file = path.join(
-    os.tmpdir(),
-    `dispatch-paste-${randomBytes(8).toString("hex")}.txt`,
-  );
-  await fsp.writeFile(file, text, { encoding: "utf8", mode: 0o600 });
-  try {
-    await loadBuffer(tmuxSession, file);
-    await pasteBuffer(tmuxSession, `=${tmuxSession}:`);
-    if (enter) {
-      await sleep(500);
-      await sendKeys(`=${tmuxSession}:`, ["Enter"]);
-    }
-  } finally {
-    await fsp.unlink(file).catch(() => {});
-  }
+  return {
+    argv: sandboxed.argv,
+    env: streamChildEnv(sandboxed.env),
+    cwd: input.cwd,
+  };
 }
 
 /**
@@ -294,11 +278,14 @@ export const prReviewTools = {
   updateWorktree,
   removeWorktree,
   launch: launchReviewClaude,
-  paste: pasteText,
+  startStream,
+  sendStream,
+  stopStream,
+  streamBusy,
+  streamAlive: (key: string) => streamStatus("", key).alive,
   capturePane: (tmuxSession: string) => capturePane(`=${tmuxSession}:`),
   sendEscape: (tmuxSession: string) => sendKeys(`=${tmuxSession}:`, ["Escape"]),
   hasSession: (tmuxSession: string) => hasSession(`=${tmuxSession}`),
-  ensureTtyd,
   killTtyd,
 };
 
@@ -314,28 +301,46 @@ function serial<T>(id: string, fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
+const known = new Map<string, PrReviewSession>();
+
+/**
+ * Keep the last read or written record of a session and answer it.
+ *
+ * @remarks The stream port reads records synchronously, and review records live in files, so the
+ * port answers from this map, which each read and write of a session refreshes.
+ */
+function remember(session: PrReviewSession): PrReviewSession {
+  known.set(session.id, session);
+  return session;
+}
+
 /** Read a review session or throw the typed 404. */
 export async function getReview(id: string): Promise<PrReviewSession> {
   const session = await readReviewSession(id);
   if (!session) throw new NotFoundError("not-found");
-  return session;
+  return remember(session);
 }
 
 /** Every review session. */
-export function listReviews(): Promise<PrReviewSession[]> {
-  return readReviewSessions();
+export async function listReviews(): Promise<PrReviewSession[]> {
+  return (await readReviewSessions()).map(remember);
 }
 
-/** Change the session record under the session lock and answer the session. */
+/**
+ * Change the session record under the session lock and answer the session.
+ *
+ * @remarks `change` edits the record in place or answers a new one; a field that the session
+ * projection invariant fences is written only through a new object.
+ */
 function updateSession(
   id: string,
-  change: (session: PrReviewSession) => void,
+  change: (session: PrReviewSession) => PrReviewSession | void,
 ): Promise<PrReviewSession> {
   return serial(id, async () => {
     const session = await getReview(id);
-    change(session);
-    await writeReviewSession(session);
-    return session;
+    const next = change(session) ?? session;
+    await writeReviewSession(next);
+    return remember(next);
   });
 }
 
@@ -368,7 +373,9 @@ function newId(): string {
   return `${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
 }
 
-const ACTIVE = new Set(["starting", "running"]);
+const ACTIVE_RUN = ["starting", "running"] as const;
+
+const ACTIVE = new Set<string>(ACTIVE_RUN);
 
 const inFlight = new Set<string>();
 
@@ -392,6 +399,138 @@ async function once<T>(
 async function paneCost(tmuxSession: string): Promise<number | null> {
   const pane = await prReviewTools.capturePane(tmuxSession).catch(() => "");
   return parseStatusLine(pane)?.cost ?? null;
+}
+
+/** The stream session id and transcript key of a review. */
+function reviewKey(id: string): string {
+  return `review:${id}`;
+}
+
+/**
+ * Add the cost of one turn to the session and set the run cost of the last run.
+ *
+ * @remarks A stream reports cost at turn end only, so the cap marks a running run `capped` when the
+ * turn that crossed it ends, not during that turn.
+ */
+async function addReviewCost(id: string, delta: number): Promise<void> {
+  const session = await updateSession(id, (s) => ({
+    ...s,
+    cost: (s.cost ?? 0) + delta,
+  }));
+  const run = lastRun(session);
+  if (!run) return;
+  await updateRun(id, run.id, (r) => {
+    r.costUsd = Math.max(0, (session.cost ?? 0) - r.costAtStartUsd);
+    if (r.status === "running" && r.costUsd >= r.capUsd) r.status = "capped";
+  });
+}
+
+/** Build the stream launch of a review on the model of its chat or of its last run. */
+async function reviewStreamLaunch(
+  id: string,
+  resumeId?: string,
+): Promise<StreamLaunch> {
+  const session = await getReview(id);
+  const run = lastRun(session);
+  if (!run) throw new NotFoundError("unknown-run");
+  return prReviewTools.launch({
+    reviewId: id,
+    cwd: session.worktreePath,
+    model: session.modelChoice?.model ?? run.model,
+    effort: session.modelChoice?.effort ?? run.effort,
+    resumeId,
+  });
+}
+
+const reviewStreamPort: StreamOwnerPort = {
+  find(id) {
+    const s = known.get(id);
+    if (s?.runtime !== "stream" || s.state === "stopped") return undefined;
+    return {
+      cost: s.cost,
+      modelChoice: s.modelChoice,
+      claudeSessionId: s.claudeSessionId,
+      terminal: false,
+      turnLost: false,
+    };
+  },
+  isStarting: (id) => known.get(id)?.state === "starting",
+  setState: () => Promise.resolve(),
+  addCost: (id, _key, delta) => addReviewCost(id, delta),
+  setModelChoice: (id, _key, choice) =>
+    updateSession(id, (s) => ({
+      ...s,
+      modelChoice: { ...s.modelChoice, ...choice },
+    })),
+  setClaudeSessionId: (id, _key, claudeSessionId) =>
+    updateSession(id, (s) => ({ ...s, claudeSessionId })),
+  launch: (id, _key, resumeId) => reviewStreamLaunch(id, resumeId),
+};
+
+setStreamOwner("review", reviewStreamPort);
+
+setTranscriptOwner("review", (key) => {
+  const id = key.slice("review:".length);
+  const session = known.get(id);
+  if (session?.runtime !== "stream") return undefined;
+  const root = insideReviews(id, "claude-config");
+  return {
+    live: session.state !== "stopped",
+    locate: async () => ({
+      path: await resolveTranscriptPath({
+        configDir: root,
+        cwd: session.worktreePath,
+        claudeSessionId: session.claudeSessionId,
+      }),
+      sessionId: session.claudeSessionId ?? null,
+      cwd: session.worktreePath,
+      root,
+    }),
+  };
+});
+
+/**
+ * Move a review that runs in tmux to the stream: its tmux session ends and the chat starts a new
+ * conversation.
+ *
+ * @remarks The tmux conversation has no stored claude id, so it cannot resume. The new stream cost
+ * starts at zero, so the last run's cost base becomes minus its cost so far, which keeps its count.
+ */
+async function leaveTmux(session: PrReviewSession): Promise<ReviewRun> {
+  await doneStopTools.kill(session.tmuxSession);
+  if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
+  const moved = await updateSession(session.id, (s) => ({
+    ...s,
+    tmuxSession: undefined,
+    runtime: "stream",
+    cost: 0,
+  }));
+  const run = lastRun(moved);
+  if (!run) throw new NotFoundError("unknown-run");
+  await updateRun(session.id, run.id, (r) => {
+    r.costAtStartUsd = -r.costUsd;
+  });
+  return run;
+}
+
+/**
+ * Send one message to the review's chat; a review that runs in tmux moves to the stream first.
+ */
+async function sendToReview(
+  session: PrReviewSession,
+  text: string,
+): Promise<void> {
+  const key = reviewKey(session.id);
+  if (session.runtime === "stream") {
+    await prReviewTools.sendStream(session.id, key, text);
+    return;
+  }
+  const run = await leaveTmux(session);
+  await prReviewTools.sendStream(
+    session.id,
+    key,
+    `This review continues from an earlier session. Its findings are in ${run.findingsPath}. Read them first.\n\n${text}`,
+  );
 }
 
 const watchers = new Map<
@@ -552,16 +691,18 @@ function newRun(
 
 /** True when the stored session is stopped, so a launch in flight ends without a kickoff. */
 async function isStopped(id: string): Promise<boolean> {
-  return (await readReviewSession(id))?.state === "stopped";
+  const session = await readReviewSession(id);
+  return session !== null && remember(session).state === "stopped";
 }
 
-/** Wait for memory, check out the head, start claude and paste the kickoff of a first run. */
+/** Wait for memory, check out the head, start claude and send the kickoff of a first run. */
 async function launch(
   session: PrReviewSession,
   run: ReviewRun,
   boardKey: BoardKey,
   playbookBody: string,
 ): Promise<void> {
+  const key = reviewKey(session.id);
   try {
     const memory = await prReviewTools.waitForMemory(boardKey);
     if (!memory.ok) throw new Error(memory.reason);
@@ -572,40 +713,28 @@ async function launch(
       r.headSha = run.headSha;
     });
     const contextPath = await writeContext(session, run);
-    const ghConfigDir = insideReviews(session.id, "gh-config");
-    await fsp.mkdir(ghConfigDir, { recursive: true, mode: 0o700 });
-    await doneStopTools.kill(session.tmuxSession);
-    await prReviewTools.launch({
-      tmuxSession: session.tmuxSession,
-      cwd: session.worktreePath,
-      model: run.model,
-      effort: run.effort,
-      ghConfigDir,
-      claudeConfigDir: insideReviews(session.id, "claude-config"),
-      reviewDir: insideReviews(session.id),
-    });
-    if (await isStopped(session.id)) {
-      await doneStopTools.kill(session.tmuxSession);
-      return;
-    }
-    await updateRun(session.id, run.id, (r) => {
-      if (r.status === "starting") r.status = "running";
-    });
+    const streamLaunch = await reviewStreamLaunch(session.id);
+    if (await isStopped(session.id)) return;
     watchRun(session.id, run.id);
-    await prReviewTools.paste(
-      session.tmuxSession,
+    await prReviewTools.startStream(
+      session.id,
+      key,
+      streamLaunch,
       substitutePlaybookBody(
         playbookBody,
         contextBlock(session, run, contextPath),
       ),
-      true,
     );
+    await updateRun(session.id, run.id, (r) => {
+      if (r.status === "starting") r.status = "running";
+    });
     await updateSession(session.id, (s) => {
       if (s.state === "starting") s.state = "live";
     });
+    if (await isStopped(session.id)) await prReviewTools.stopStream(key);
   } catch (err) {
     stopRunWatch(session.id);
-    await doneStopTools.kill(session.tmuxSession).catch(() => {});
+    await prReviewTools.stopStream(key).catch(() => {});
     if (await isStopped(session.id).catch(() => false)) return;
     const message = (err as { stderr?: string }).stderr || String(err);
     await updateRun(session.id, run.id, (r) => {
@@ -699,7 +828,7 @@ async function start(
     isMine,
     repoPath: match.repoPath,
     worktreePath,
-    tmuxSession: prReviewTmuxName(req.owner, req.repo, req.number),
+    runtime: "stream",
     state: "starting",
     latestHeadSha: pr.headSha,
     runs: existing?.runs ?? [],
@@ -718,6 +847,7 @@ async function start(
     await createReviewRun(id, run);
   });
   session.runs = [...session.runs, run];
+  remember(session);
   void launch(session, run, match.boardKey, playbook.body);
   return session;
 }
@@ -755,6 +885,11 @@ async function nextRun(id: string): Promise<PrReviewSession> {
       message: "Wait until the current run finishes.",
     });
   }
+  if (prReviewTools.streamBusy(reviewKey(id))) {
+    throw new ConflictError("turn-running", {
+      message: "Wait until Claude finishes its answer.",
+    });
+  }
   const sha = await prReviewTools.updateWorktree(
     session.worktreePath,
     session.number,
@@ -766,44 +901,39 @@ async function nextRun(id: string): Promise<PrReviewSession> {
     model: previous.model,
     effort: previous.effort,
     capUsd: previous.capUsd,
-    costAtStartUsd:
-      (await paneCost(session.tmuxSession)) ??
-      previous.costAtStartUsd + previous.costUsd,
+    costAtStartUsd: session.cost ?? 0,
   });
   await updateSession(id, (s) => {
     s.latestHeadSha = sha;
   });
   await createReviewRun(id, run);
   const contextPath = await writeContext(session, run);
-  await updateRun(id, run.id, (r) => {
-    r.status = "running";
-  });
   watchRun(id, run.id);
-  await prReviewTools
-    .paste(
-      session.tmuxSession,
-      [
-        sha === previous.headSha
-          ? "Review this pull request again."
-          : "Review this pull request again. It has new commits.",
-        `Previous head commit: ${previous.headSha}`,
-        `New head commit: ${sha}. This worktree has it checked out.`,
-        `Previous findings file: ${previous.findingsPath}`,
-        `New findings file: ${run.findingsPath}`,
-        `Context file: ${contextPath}`,
-        `Write the new findings file in the same format with headSha ${sha}. Keep the id of each previous finding and set its state to "open" when it still applies or "fixed" when the new commits fixed it. Add new findings with new ids.`,
-        'Set status to "done" in the new findings file when you finish.',
-      ].join("\n"),
-      true,
-    )
-    .catch(async (err: unknown) => {
-      await updateRun(id, run.id, (r) => {
-        r.status = "failed";
-        r.error = String(err).slice(0, 2000);
-        r.finishedAt = new Date().toISOString();
-      });
-      throw err;
+  await sendToReview(
+    session,
+    [
+      sha === previous.headSha
+        ? "Review this pull request again."
+        : "Review this pull request again. It has new commits.",
+      `Previous head commit: ${previous.headSha}`,
+      `New head commit: ${sha}. This worktree has it checked out.`,
+      `Previous findings file: ${previous.findingsPath}`,
+      `New findings file: ${run.findingsPath}`,
+      `Context file: ${contextPath}`,
+      `Write the new findings file in the same format with headSha ${sha}. Keep the id of each previous finding and set its state to "open" when it still applies or "fixed" when the new commits fixed it. Add new findings with new ids.`,
+      'Set status to "done" in the new findings file when you finish.',
+    ].join("\n"),
+  ).catch(async (err: unknown) => {
+    await updateRun(id, run.id, (r) => {
+      r.status = "failed";
+      r.error = String(err).slice(0, 2000);
+      r.finishedAt = new Date().toISOString();
     });
+    throw err;
+  });
+  await updateRun(id, run.id, (r) => {
+    if (r.status === "starting") r.status = "running";
+  });
   return getReview(id);
 }
 
@@ -811,22 +941,6 @@ function findingOf(run: ReviewRun, findingId: string) {
   const finding = run.findings.find((f) => f.id === findingId);
   if (!finding) throw new NotFoundError("unknown-finding");
   return finding;
-}
-
-/** Put a question about one finding into the claude prompt, for the user to finish and send. */
-export async function askAboutFinding(
-  id: string,
-  runId: string,
-  findingId: string,
-): Promise<void> {
-  const session = await getReview(id);
-  assertLive(session);
-  const finding = findingOf(findRun(session, runId), findingId);
-  await prReviewTools.paste(
-    session.tmuxSession,
-    `About finding ${finding.id} at ${finding.file}:${finding.line}: `,
-    false,
-  );
 }
 
 /** Ask the session to read the code of one finding again and keep, change or remove it. */
@@ -839,10 +953,9 @@ export async function recheckFinding(
   assertLive(session);
   const run = findRun(session, runId);
   const finding = findingOf(run, findingId);
-  await prReviewTools.paste(
-    session.tmuxSession,
+  await sendToReview(
+    session,
     `Read the code of finding ${finding.id} at ${finding.file}:${finding.line} again at head commit ${run.headSha}. Then keep, change or remove that finding in ${run.findingsPath}. Keep the other findings as they are.`,
-    true,
   );
 }
 
@@ -945,21 +1058,9 @@ export async function setCap(
     if (r.status === "capped") r.status = "running";
   });
   if (capped && session.state === "live") {
-    await prReviewTools.paste(
-      session.tmuxSession,
-      "Continue the review where you stopped.",
-      true,
-    );
+    await sendToReview(session, "Continue the review where you stopped.");
   }
   return updated;
-}
-
-/** Make sure a ttyd serves the session's terminal and answer its proxy path. */
-export async function openTerminal(id: string): Promise<{ path: string }> {
-  const session = await getReview(id);
-  assertLive(session);
-  await prReviewTools.ensureTtyd(session.tmuxSession, session.tmuxSession);
-  return { path: `/sessions/${session.tmuxSession}/terminal` };
 }
 
 /** Split the chosen findings of a run into inline and body against the current pull request. */
@@ -1080,12 +1181,13 @@ export async function stopReview(
 ): Promise<PrReviewSession> {
   const session = await getReview(id);
   stopRunWatch(id);
+  await prReviewTools.stopStream(reviewKey(id));
   const pids = await doneStopTools.find(
     session.worktreePath,
-    session.tmuxSession,
+    session.tmuxSession ?? "",
   );
   await doneStopTools.kill(session.tmuxSession);
-  prReviewTools.killTtyd(session.tmuxSession);
+  if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
   await doneStopTools.terminate(pids);
   if (reason === "merged" || reason === "closed") {
     await prReviewTools.removeWorktree(
@@ -1106,11 +1208,11 @@ export async function stopReview(
   });
 }
 
-/** Mark a session whose tmux session is gone as stopped with reason lost. */
+/** Mark a session whose tmux session is gone, or whose launch was cut short, as stopped with reason lost. */
 async function markLost(session: PrReviewSession): Promise<void> {
   stopRunWatch(session.id);
   await doneStopTools.kill(session.tmuxSession).catch(() => {});
-  prReviewTools.killTtyd(session.tmuxSession);
+  if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
   for (const run of session.runs.filter((r) => ACTIVE.has(r.status))) {
     await updateRun(session.id, run.id, (r) => {
       r.status = "stopped";
@@ -1123,29 +1225,52 @@ async function markLost(session: PrReviewSession): Promise<void> {
 }
 
 /**
+ * Fail the last run of a stream review when its claude child is gone, so Run again works.
+ *
+ * @remarks `statuses` is the run states to check: at boot no launch is in flight, so a `starting`
+ * run is lost too; the tick checks `running` only, because a send in flight keeps its run `starting`.
+ */
+async function failLostRun(
+  session: PrReviewSession,
+  statuses: readonly ReviewRun["status"][],
+): Promise<void> {
+  const run = lastRun(session);
+  if (!run || !statuses.includes(run.status)) return;
+  if (prReviewTools.streamAlive(reviewKey(session.id))) return;
+  await updateRun(session.id, run.id, (r) => {
+    if (!statuses.includes(r.status)) return;
+    r.status = "failed";
+    r.error = "Claude stopped before this run finished. Run the review again.";
+    r.finishedAt = new Date().toISOString();
+  });
+}
+
+/**
  * Settle the review sessions at boot: a lost tmux session or a launch cut short becomes stopped,
  * and a live one gets its findings watch back.
  */
 export async function resumeReviewsAtBoot(): Promise<void> {
-  for (const session of await readReviewSessions()) {
+  for (const session of await listReviews()) {
     if (session.state === "stopped") continue;
     const run = lastRun(session);
+    const stream = session.runtime === "stream";
     if (
       session.state === "starting" ||
-      !(await prReviewTools.hasSession(session.tmuxSession))
+      (!stream && !(await prReviewTools.hasSession(session.tmuxSession ?? "")))
     ) {
       await markLost(session);
     } else if (run) {
       watchRun(session.id, run.id);
       await readFindings(session.id, run.id);
+      if (stream) await failLostRun(await getReview(session.id), ACTIVE_RUN);
     }
   }
 }
 
-/** Read the run cost from the pane and stop the turn once at the cap. */
+/** Read the run cost from the pane of a tmux review and stop the turn once at the cap. */
 async function applyCap(session: PrReviewSession): Promise<void> {
   const run = lastRun(session);
-  if (run?.status !== "running") return;
+  if (run?.status !== "running" || !session.tmuxSession) return;
   const cost = await paneCost(session.tmuxSession);
   if (cost === null) return;
   const runCost = Math.max(0, cost - run.costAtStartUsd);
@@ -1197,7 +1322,7 @@ async function sweepStoppedWorktree(session: PrReviewSession): Promise<void> {
 
 /** One review tick over the sessions; `checkPr` adds the pull request state check of live and stopped ones. */
 export async function prReviewTick(checkPr: boolean): Promise<void> {
-  for (const session of await readReviewSessions()) {
+  for (const session of await listReviews()) {
     if (session.state === "stopped") {
       if (checkPr) {
         await sweepStoppedWorktree(session).catch((err: unknown) => {
@@ -1210,11 +1335,14 @@ export async function prReviewTick(checkPr: boolean): Promise<void> {
     }
     if (session.state !== "live") continue;
     try {
-      if (!(await prReviewTools.hasSession(session.tmuxSession))) {
+      if (session.runtime === "stream") {
+        await failLostRun(session, ["running"]);
+      } else if (await prReviewTools.hasSession(session.tmuxSession ?? "")) {
+        await applyCap(session);
+      } else {
         await markLost(session);
         continue;
       }
-      await applyCap(session);
       if (checkPr) await checkPullRequest(session);
     } catch (err) {
       console.warn(

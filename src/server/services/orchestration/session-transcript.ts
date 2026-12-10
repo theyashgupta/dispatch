@@ -108,7 +108,6 @@ const owners = new Map<string, (key: string) => TranscriptOwner | undefined>();
  *
  * @remarks A card id is a UUID with no colon, so a card key always reads the board. An owner that
  * sets `root` gets each file it opens checked to be under that folder.
- * @public The review session registers it; its specs call it now.
  */
 export function setTranscriptOwner(
   prefix: string,

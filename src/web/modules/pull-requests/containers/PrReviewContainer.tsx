@@ -390,7 +390,7 @@ export function PrReviewContainer({
       onClose: () => setTerminalOpen(false),
       panel: (
         <PrReviewSessionPanel
-          tmuxSession={session.tmuxSession}
+          tmuxSession={session.tmuxSession ?? ""}
           status={status}
           tone={tone}
           number={session.number}
