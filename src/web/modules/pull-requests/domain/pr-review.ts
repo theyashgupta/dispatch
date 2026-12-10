@@ -6,6 +6,7 @@ import {
   type ReviewFinding,
   type ReviewClone,
   type ReviewClones,
+  type ReviewExtraRepo,
   type ReviewPost,
   type ReviewRun,
 } from "../../../../shared/pr-review.js";
@@ -445,5 +446,16 @@ export function reviewContextLine(
         : `${names.length === 1 ? "1 more repository" : `${names.length} more repositories`}: ${names.join(", ")}`,
     extraPaths,
     warnings: run.warnings ?? [],
+  };
+}
+
+/** The context repositories that a new start of a stopped session asks for again, or none. */
+export function restartExtras(session: PrReviewSession): {
+  extraRepos?: ReviewExtraRepo[];
+} {
+  const extras = session.extraWorktrees ?? [];
+  if (extras.length === 0) return {};
+  return {
+    extraRepos: extras.map((e) => ({ path: e.repoPath, base: e.base })),
   };
 }

@@ -85,7 +85,9 @@ test("chat uploads in a review worktree survive Run again's move to a new head a
     repoPath: repo,
     worktreePath: worktree,
     number: 9,
-    extraWorktrees: [{ repoPath: repo, worktreePath: context, baseRef: null }],
+    extraWorktrees: [
+      { repoPath: repo, worktreePath: context, base: "main", baseRef: null },
+    ],
   });
   assert.equal(fs.existsSync(worktree), false);
   assert.equal(fs.existsSync(path.dirname(context)), false);

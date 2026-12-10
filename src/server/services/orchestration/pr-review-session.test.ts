@@ -1301,6 +1301,21 @@ test("start refuses a context repository that is not another repository of the c
     );
     assert.deepEqual(await store.readCloneChoices(), kept);
   }
+  const commonDir = tools.gitCommonDir;
+  tools.gitCommonDir = (dir: string) =>
+    Promise.resolve(dir === "/repo/lib" ? null : `${dir}/.git`);
+  try {
+    await assert.rejects(
+      svc.startReview({
+        ...start,
+        number: 50,
+        extraRepos: [{ path: "/repo/lib", base: "main" }],
+      }),
+      { code: "unknown-extra-repo", status: 400 },
+    );
+  } finally {
+    tools.gitCommonDir = commonDir;
+  }
   assert.equal(await store.readReviewSession("acme__api__50"), null);
 });
 
@@ -1332,11 +1347,13 @@ test("start adds a detached context worktree per extra repository after the revi
     {
       repoPath: "/repo/web",
       worktreePath: path.join(contextDir, "web"),
+      base: "develop",
       baseRef: "origin/develop",
     },
     {
       repoPath: "/repo/lib",
       worktreePath: path.join(contextDir, "lib"),
+      base: "gone",
       baseRef: null,
     },
   ]);
@@ -1420,7 +1437,53 @@ test("start adds a detached context worktree per extra repository after the revi
   );
 });
 
-test("a context worktree that git cannot add fails the launch and removes the context worktrees", async () => {
+test("run again fetches the base of each context repository again and adds its worktree again at the new ref", async () => {
+  const id = "acme__api__53";
+  const web = path.join(root, "pr-acme-api-53-context", "web");
+  await svc.startReview({
+    ...start,
+    number: 53,
+    extraRepos: [{ path: "/repo/web", base: "develop" }],
+  });
+  await waitFor(
+    async () => (await svc.getReview(id)).state === "live",
+    3000,
+    "live",
+  );
+  const first = (await svc.getReview(id)).runs.at(-1)!;
+  fs.writeFileSync(first.findingsPath, findings({ headSha: first.headSha }));
+  await waitFor(
+    async () => (await svc.getReview(id)).runs.at(-1)!.status === "done",
+    3000,
+    "done",
+  );
+  const refs = localRefs;
+  localRefs = new Set(["refs/remotes/origin/main", "refs/heads/develop"]);
+  gitCalls.length = 0;
+  detached.length = 0;
+  removedExtras.length = 0;
+  let session: Awaited<ReturnType<typeof svc.runAgain>>;
+  try {
+    session = await svc.runAgain(id);
+  } finally {
+    localRefs = refs;
+  }
+  assert.deepEqual(removedExtras, [web]);
+  assert.ok(gitCalls.includes("fetch base develop"));
+  assert.deepEqual(detached, [`/repo/web ${web} develop`]);
+  assert.deepEqual(session.extraWorktrees, [
+    {
+      repoPath: "/repo/web",
+      worktreePath: web,
+      base: "develop",
+      baseRef: "develop",
+    },
+  ]);
+  assert.deepEqual(launchInput?.contextDirs, [web]);
+  await svc.stopReview(id, "user");
+});
+
+test("a context worktree that git cannot add is removed and left out with a warning, and the run starts", async () => {
   const id = "acme__api__52";
   detachFails = true;
   removedExtras.length = 0;
@@ -1431,19 +1494,27 @@ test("a context worktree that git cannot add fails the launch and removes the co
       extraRepos: [{ path: "/repo/web", base: "main" }],
     });
     await waitFor(
-      async () => (await svc.getReview(id)).state === "stopped",
+      async () => (await svc.getReview(id)).state === "live",
       3000,
-      "stopped",
+      "live",
     );
   } finally {
     detachFails = false;
   }
   const session = await svc.getReview(id);
-  assert.equal(session.runs.at(-1)?.status, "failed");
-  assert.match(session.runs.at(-1)?.error ?? "", /worktree add failed/);
+  const run = session.runs.at(-1)!;
+  assert.equal(run.status, "running");
+  assert.deepEqual(session.extraWorktrees, []);
+  assert.deepEqual(launchInput?.contextDirs, []);
+  assert.ok(
+    run.warnings?.includes(
+      "web: git could not add the context worktree, so the review runs without it.",
+    ),
+  );
   assert.deepEqual(removedExtras, [
     path.join(root, "pr-acme-api-52-context", "web"),
   ]);
+  await svc.stopReview(id, "user");
 });
 
 test("the review launch adds each context worktree with --add-dir after the fixed flags", () => {

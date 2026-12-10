@@ -126,6 +126,7 @@ export interface ReviewExtraRepo {
 export interface ReviewExtraWorktree {
   repoPath: string;
   worktreePath: string;
+  base: string;
   baseRef: string | null;
 }
 

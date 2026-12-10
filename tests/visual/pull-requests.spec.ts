@@ -383,6 +383,7 @@ const FINISHED_WITH_BASE: PrReviewSession = {
     {
       repoPath: "/Users/visual/work/api",
       worktreePath: "/Users/visual/work/pr-visual-app-12-context/api",
+      base: "main",
       baseRef: "origin/main",
     },
   ],

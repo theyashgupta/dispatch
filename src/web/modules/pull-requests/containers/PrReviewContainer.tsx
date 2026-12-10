@@ -39,6 +39,7 @@ import {
   isRunActive,
   parseCapUsd,
   runApproved,
+  restartExtras,
   reviewContextLine,
   reviewScreen,
   reviewStage,
@@ -293,6 +294,7 @@ export function PrReviewContainer({
             effort: run.effort,
             capUsd: run.capUsd,
             clonePath: session.repoPath,
+            ...restartExtras(session),
           }),
     );
   }

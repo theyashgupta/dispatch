@@ -10,6 +10,7 @@ import {
   cloneChoice,
   cloneStartBlock,
   reviewContextLine,
+  restartExtras,
   anyRunActive,
   approveBlock,
   runApproved,
@@ -486,8 +487,18 @@ test("reviewContextLine shows the base, the short merge base, extras and warning
   const session = {
     repoPath: "/w/app",
     extraWorktrees: [
-      { repoPath: "/w/api", worktreePath: "/r/api", baseRef: "origin/main" },
-      { repoPath: "/w/web", worktreePath: "/r/web", baseRef: null },
+      {
+        repoPath: "/w/api",
+        worktreePath: "/r/api",
+        base: "main",
+        baseRef: "origin/main",
+      },
+      {
+        repoPath: "/w/web",
+        worktreePath: "/r/web",
+        base: "dev",
+        baseRef: null,
+      },
     ],
   } as unknown as PrReviewSession;
   const run = {
@@ -528,4 +539,30 @@ test("reviewContextLine reads a session from before the base fetch without crash
     ).extras,
     "1 more repository: api",
   );
+});
+
+test("restartExtras asks again for the context repositories of a stopped session, and for none when it had none", () => {
+  const session = {
+    extraWorktrees: [
+      {
+        repoPath: "/w/api",
+        worktreePath: "/r/api",
+        base: "main",
+        baseRef: "origin/main",
+      },
+      {
+        repoPath: "/w/web",
+        worktreePath: "/r/web",
+        base: "dev",
+        baseRef: null,
+      },
+    ],
+  } as unknown as PrReviewSession;
+  assert.deepEqual(restartExtras(session), {
+    extraRepos: [
+      { path: "/w/api", base: "main" },
+      { path: "/w/web", base: "dev" },
+    ],
+  });
+  assert.deepEqual(restartExtras({} as PrReviewSession), {});
 });

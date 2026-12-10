@@ -1059,7 +1059,7 @@ async function isStopped(id: string): Promise<boolean> {
  *
  * @remarks The planned worktrees are stored on the session before any is made, so stop, the sweep
  * and a failed launch remove each one that exists. A repository with no base ref gets its current
- * `HEAD`, with a warning.
+ * `HEAD`, and a worktree that git cannot add is left out, each with a warning, so the run never fails for it.
  */
 async function addContextWorktrees(
   session: PrReviewSession,
@@ -1080,6 +1080,7 @@ async function addContextWorktrees(
     planned.push({
       repoPath: extra.path,
       worktreePath: path.join(dir, name),
+      base: extra.base,
       baseRef: base.baseRef,
     });
   }
@@ -1089,13 +1090,37 @@ async function addContextWorktrees(
   await updateRun(session.id, run.id, (r) => {
     r.warnings = warnings;
   });
+  const added: ReviewExtraWorktree[] = [];
   for (const extra of planned) {
-    await prReviewTools.addContextWorktree(
-      extra.repoPath,
-      extra.worktreePath,
-      extra.baseRef ?? "HEAD",
-    );
+    try {
+      await prReviewTools.addContextWorktree(
+        extra.repoPath,
+        extra.worktreePath,
+        extra.baseRef ?? "HEAD",
+      );
+      added.push(extra);
+    } catch {
+      await prReviewTools.removeContextWorktrees({ extraWorktrees: [extra] });
+      warnings.push(
+        `${path.basename(extra.repoPath)}: git could not add the context worktree, so the review runs without it.`,
+      );
+    }
   }
+  if (added.length === planned.length) return;
+  session.extraWorktrees = added;
+  run.warnings = warnings;
+  await updateSession(session.id, (s) => ({ ...s, extraWorktrees: added }));
+  await updateRun(session.id, run.id, (r) => {
+    r.warnings = warnings;
+  });
+}
+
+/** The context repositories of a session, as a start asks for them. */
+function extrasOf(session: PrReviewSession): ReviewExtraRepo[] {
+  return (session.extraWorktrees ?? []).map((e) => ({
+    path: e.repoPath,
+    base: e.base,
+  }));
 }
 
 /** Wait for memory, check out the head and the context worktrees, start claude and send the kickoff of a first run. */
@@ -1300,7 +1325,10 @@ async function resolveExtras(
     }
     const wanted = expandPath(extra.path);
     const found = known.find((r) => r.path === wanted);
-    if (!found || (await prReviewTools.gitCommonDir(found.path)) === cloneDir) {
+    const foundDir = found
+      ? await prReviewTools.gitCommonDir(found.path)
+      : null;
+    if (!found || foundDir === null || foundDir === cloneDir) {
       throw new ValidationError("unknown-extra-repo", {
         message: `${wanted} is not another repository in a workspace folder of this board.`,
       });
@@ -1527,8 +1555,8 @@ async function assertPrOpen(
 /**
  * Run the review again on the current pull request head in the same session.
  *
- * @remarks The worktree moves only while no run is active, so claude never reads files that
- * change under it. The session marks each finding of the previous run open or fixed.
+ * @remarks The worktree and the context worktrees move only while no run is active, so claude never
+ * reads files that change under it. The session marks each finding of the previous run open or fixed.
  */
 export function runAgain(id: string): Promise<PrReviewSession> {
   return once(
@@ -1575,6 +1603,8 @@ async function nextRun(id: string): Promise<PrReviewSession> {
   });
   await createReviewRun(id, run);
   try {
+    await prReviewTools.removeContextWorktrees(session);
+    await addContextWorktrees(session, run, extrasOf(session));
     const contextPath = await writeContext(session, run, base.base);
     watchRun(id, run.id);
     await prReviewTools.stopStream(reviewKey(id));
