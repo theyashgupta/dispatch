@@ -1017,6 +1017,7 @@ const shoot = async (
     mask: [
       page.locator("iframe"),
       page.getByRole("button", { name: /^Claude account/ }),
+      page.locator("#usage-chip"),
       page.locator('[role="status"][aria-live="polite"]'),
     ],
   });
