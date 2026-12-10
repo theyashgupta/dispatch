@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { after, test } from "node:test";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
-import type { Config } from "../../../shared/types.js";
+import type { BoardKey, Config } from "../../../shared/types.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
@@ -87,5 +87,5 @@ test("the board repositories of a context pick are the repositories one level do
     (await svc.prReviewTools.boardRepos(DEFAULT_BOARD_KEY)).map((r) => r.path),
     [clone],
   );
-  assert.deepEqual(await svc.prReviewTools.boardRepos("NOPE"), []);
+  assert.deepEqual(await svc.prReviewTools.boardRepos("NOPE" as BoardKey), []);
 });
