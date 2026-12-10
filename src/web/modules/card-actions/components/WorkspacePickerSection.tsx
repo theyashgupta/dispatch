@@ -16,6 +16,7 @@ export interface WorkspacePickerModel {
   selectedFolder: string | null;
   noRepository: NoRepositoryModel | null;
   repos: DiscoveredRepo[] | null;
+  defaultChecked: boolean;
   toggles: Record<string, boolean>;
   bases: Record<string, string>;
   browser: ComponentProps<typeof WorkspaceAdd>["browser"];
@@ -65,7 +66,11 @@ export function WorkspacePickerSection({
                 <RepoRow
                   key={repo.path}
                   repo={repo}
-                  checked={isRepoChecked(toggles, repo.path)}
+                  checked={isRepoChecked(
+                    toggles,
+                    repo.path,
+                    workspace.defaultChecked,
+                  )}
                   base={bases[repo.path] ?? repo.base}
                   onToggle={() => workspace.onToggleRepo(repo.path)}
                   onBaseChange={(base) =>

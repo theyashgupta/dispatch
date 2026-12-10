@@ -55,7 +55,7 @@ import {
   usePrReviewsQuery,
 } from "@/modules/pull-requests/queries/pull-requests-queries";
 import { useSingleFlight } from "@/queries/single-flight";
-import { PrDetailContainer } from "./PrDetailContainer";
+import { PrDetailContainer, type RepoPickerSlot } from "./PrDetailContainer";
 
 const LIST_ID = "pr-list";
 const PAGE_ID = "pr-page";
@@ -77,12 +77,15 @@ interface PullRequestsPageProps {
   reviews: PrReviewSession[];
   onMarkRead: (itemId: string) => void;
   onNotice: (text: string) => void;
+  renderRepoPicker: RepoPickerSlot;
 }
 
 export function PullRequestsContainer({
   selectedKey,
+  renderRepoPicker,
 }: {
   selectedKey: string | null;
+  renderRepoPicker: RepoPickerSlot;
 }) {
   const { appStore } = useRouteContext({ from: "__root__" });
   const router = useRouter();
@@ -125,6 +128,7 @@ export function PullRequestsContainer({
       }
       onMarkRead={(id) => void setItemState(id, "read")}
       onNotice={appStore.notice}
+      renderRepoPicker={renderRepoPicker}
     />
   );
 }
@@ -151,6 +155,7 @@ function PullRequestsPage({
   onSelect,
   onMarkRead,
   onNotice,
+  renderRepoPicker,
 }: PullRequestsPageProps) {
   const narrow = useMediaQuery(CAROUSEL_QUERY);
   const [filters, setFilters] = useState<PrFilters>(NO_PR_FILTERS);
@@ -243,6 +248,7 @@ function PullRequestsPage({
         pinned={!rows.includes(row)}
         onBack={narrow ? () => onSelect(null) : undefined}
         onNotice={onNotice}
+        renderRepoPicker={renderRepoPicker}
         onGone={(isGone) =>
           setGone((keys) => {
             if (keys.has(row.key) === isGone) return keys;

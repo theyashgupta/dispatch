@@ -9,6 +9,7 @@ import type {
 import type {
   PostPreview,
   PrReviewSession,
+  ReviewClones,
   ReviewFinding,
   ReviewRun,
 } from "../../src/shared/pr-review.js";
@@ -278,6 +279,72 @@ const FINISHED = reviewSession(
   }),
 );
 
+const CLONE_PATH = "/Users/visual/work/app";
+
+const ONE_CLONE: ReviewClones = {
+  clones: [{ path: CLONE_PATH, boardKey: "LOCAL" }],
+  selected: null,
+};
+
+const TWO_CLONES: ReviewClones = {
+  clones: [
+    { path: CLONE_PATH, boardKey: "LOCAL" },
+    { path: "/Users/visual/forks/app", boardKey: "LOCAL" },
+  ],
+  selected: null,
+};
+
+const NO_CLONE: ReviewClones = { clones: [], selected: null };
+
+const REFUSED_PATH = "/Users/visual/work/other";
+
+const REFUSAL = {
+  error: "clone-not-this-repository",
+  message: `${REFUSED_PATH} has origin visual/other, not visual/app.`,
+};
+
+const WORKSPACE_REPOS = [
+  { path: CLONE_PATH, name: "app", base: "main" },
+  { path: "/Users/visual/work/api", name: "api", base: "main" },
+  { path: "/Users/visual/work/web", name: "web", base: "develop" },
+];
+
+const FETCH_WARNING =
+  "Couldn't fetch origin/main, so the review compares against the local main.";
+
+const RUNNING_WITH_BASE = reviewSession(
+  reviewRun({
+    status: "running",
+    startedAt: new Date(now - 102_000).toISOString(),
+    costUsd: 0.31,
+    findings: FINDINGS.slice(0, 2),
+    baseRef: "main",
+    mergeBase: "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432",
+    warnings: [FETCH_WARNING],
+  }),
+);
+
+const FINISHED_WITH_BASE: PrReviewSession = {
+  ...reviewSession(
+    reviewRun({
+      startedAt: new Date(now - 600_000).toISOString(),
+      finishedAt: new Date(now - 408_000).toISOString(),
+      dismissed: ["f5"],
+      baseRef: "origin/main",
+      mergeBase: "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432",
+      warnings: [],
+    }),
+  ),
+  repoPath: CLONE_PATH,
+  extraWorktrees: [
+    {
+      repoPath: "/Users/visual/work/api",
+      worktreePath: "/Users/visual/work/pr-visual-app-12-context/api",
+      baseRef: "origin/main",
+    },
+  ],
+};
+
 const PREVIEW: PostPreview = {
   headSha: DETAIL.headSha,
   headMatches: true,
@@ -295,6 +362,7 @@ const PREVIEW: PostPreview = {
 const stubPullRequests = async (
   page: Page,
   session: PrReviewSession | null,
+  clones: ReviewClones,
 ) => {
   await page.route("**/api/**", (route) =>
     route.request().method() === "GET" ? route.fallback() : route.abort(),
@@ -356,6 +424,24 @@ const stubPullRequests = async (
   await page.route("**/sessions/**", (route) =>
     route.fulfill({ contentType: "text/html", body: "<!doctype html>" }),
   );
+  await page.route(
+    (url) => url.pathname === "/api/pr-review-clones",
+    (route) =>
+      route.request().method() === "PUT"
+        ? route.fulfill({ status: 400, json: REFUSAL })
+        : route.fulfill({ json: clones }),
+  );
+  await page.route(
+    (url) => url.pathname.startsWith("/api/workspace-folders"),
+    (route) =>
+      route.request().method() !== "GET"
+        ? route.abort()
+        : route.fulfill({
+            json: new URL(route.request().url()).pathname.endsWith("/discover")
+              ? { repos: WORKSPACE_REPOS }
+              : { folders: ["/Users/visual/work"], lastUsed: null },
+          }),
+  );
 };
 
 const visible = (page: Page, role: "button" | "heading", name: string) =>
@@ -363,10 +449,14 @@ const visible = (page: Page, role: "button" | "heading", name: string) =>
 
 const DETAIL_URL = `${seeded}/#/pull-requests/github%3Avisual%2Fapp%2312`;
 
+const startButton = (page: Page) =>
+  page.getByRole("button", { name: "Start review" }).locator("visible=true");
+
 const screens: {
   name: string;
   url: string;
   session?: PrReviewSession;
+  clones?: ReviewClones;
   ready: (page: Page) => Promise<void>;
 }[] = [
   {
@@ -386,6 +476,80 @@ const screens: {
       await expect(
         page.getByText("2 review comments already on the pull request"),
       ).toBeVisible();
+      await expect(
+        page.getByText(CLONE_PATH, { exact: true }).locator("visible=true"),
+      ).toBeVisible();
+      await expect(startButton(page)).toBeEnabled();
+    },
+  },
+  {
+    name: "pull-requests-detail-clones",
+    url: DETAIL_URL,
+    clones: TWO_CLONES,
+    ready: async (page) => {
+      await expect(
+        page
+          .getByRole("combobox", { name: "Local clone" })
+          .locator("visible=true"),
+      ).toHaveText("Choose a local clone");
+      await expect(
+        page
+          .getByText("Choose the local clone to review in.")
+          .locator("visible=true"),
+      ).toBeVisible();
+      await expect(startButton(page)).toBeDisabled();
+    },
+  },
+  {
+    name: "pull-requests-detail-no-clone",
+    url: DETAIL_URL,
+    clones: NO_CLONE,
+    ready: async (page) => {
+      await expect(
+        page
+          .getByText("No local clone", { exact: true })
+          .locator("visible=true"),
+      ).toBeVisible();
+      await expect(
+        page
+          .getByRole("textbox", { name: "Workspace folder path" })
+          .locator("visible=true"),
+      ).toBeVisible();
+      await expect(startButton(page)).toBeDisabled();
+    },
+  },
+  {
+    name: "pull-requests-detail-connect-refused",
+    url: DETAIL_URL,
+    clones: NO_CLONE,
+    ready: async (page) => {
+      await page
+        .getByRole("textbox", { name: "Workspace folder path" })
+        .locator("visible=true")
+        .fill(REFUSED_PATH);
+      await page
+        .getByRole("button", { name: "Add workspace" })
+        .locator("visible=true")
+        .click();
+      await expect(
+        page.getByText(REFUSAL.message).locator("visible=true"),
+      ).toBeVisible();
+      await expect(startButton(page)).toBeDisabled();
+    },
+  },
+  {
+    name: "pull-requests-detail-repositories",
+    url: DETAIL_URL,
+    ready: async (page) => {
+      await page
+        .getByRole("button", { name: "Add repositories" })
+        .locator("visible=true")
+        .click();
+      const ticks = page.getByRole("checkbox").locator("visible=true");
+      await expect(ticks).toHaveCount(2);
+      for (const tick of await ticks.all())
+        await expect(tick).not.toBeChecked();
+      await visible(page, "button", "Edit base branch for web");
     },
   },
   {
@@ -398,12 +562,42 @@ const screens: {
     },
   },
   {
+    name: "pull-requests-review-running-base",
+    url: DETAIL_URL,
+    session: RUNNING_WITH_BASE,
+    ready: async (page) => {
+      await expect(page.getByText("Findings · 2 so far")).toBeVisible();
+      await expect(
+        page.getByText("base main, merge base 9f8e7d6").locator("visible=true"),
+      ).toBeVisible();
+      await expect(
+        page.getByText(FETCH_WARNING).locator("visible=true"),
+      ).toBeVisible();
+    },
+  },
+  {
     name: "pull-requests-review-findings",
     url: DETAIL_URL,
     session: FINISHED,
     ready: async (page) => {
       await expect(page.getByText("show all 5")).toBeVisible();
       await visible(page, "button", "Review and post 3");
+    },
+  },
+  {
+    name: "pull-requests-review-findings-base",
+    url: DETAIL_URL,
+    session: FINISHED_WITH_BASE,
+    ready: async (page) => {
+      await expect(page.getByText("show all 5")).toBeVisible();
+      await expect(
+        page.getByText(CLONE_PATH, { exact: true }).locator("visible=true"),
+      ).toBeVisible();
+      await expect(
+        page
+          .getByText("1 more repository: api", { exact: true })
+          .locator("visible=true"),
+      ).toBeVisible();
     },
   },
   {
@@ -433,7 +627,11 @@ for (const theme of ["dark", "light"] as const) {
           await page.addInitScript((value) => {
             localStorage.setItem("dsp.theme", value);
           }, theme);
-          await stubPullRequests(page, screen.session ?? null);
+          await stubPullRequests(
+            page,
+            screen.session ?? null,
+            screen.clones ?? ONE_CLONE,
+          );
           const accounts = page.waitForResponse("**/api/accounts");
           await page.goto(screen.url);
           await accounts;

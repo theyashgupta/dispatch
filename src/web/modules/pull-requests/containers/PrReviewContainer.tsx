@@ -26,6 +26,7 @@ import {
   type PassView,
   PrReviewFindings,
 } from "@/modules/pull-requests/components/PrReviewFindings";
+import { PrReviewContext } from "@/modules/pull-requests/components/PrReviewContext";
 import { PrReviewRunning } from "@/modules/pull-requests/components/PrReviewRunning";
 import { PrChatToggle } from "@/modules/pull-requests/components/PrChatToggle";
 import { PrRaiseCap } from "@/modules/pull-requests/components/PrRaiseCap";
@@ -38,6 +39,7 @@ import {
   isRunActive,
   parseCapUsd,
   runApproved,
+  reviewContextLine,
   reviewScreen,
   reviewStage,
   runningCostLine,
@@ -290,6 +292,7 @@ export function PrReviewContainer({
             model: run.model,
             effort: run.effort,
             capUsd: run.capUsd,
+            clonePath: session.repoPath,
           }),
     );
   }
@@ -483,11 +486,14 @@ export function PrReviewContainer({
     />
   ) : null;
 
+  const context = <PrReviewContext line={reviewContextLine(session, run)} />;
+
   if (running) {
     return (
       <PrDetail {...header} chat={chat}>
         <PrReviewRunning
           run={run}
+          context={context}
           costLine={runningCostLine(run, now)}
           live={live}
           locked={locked}
@@ -524,6 +530,7 @@ export function PrReviewContainer({
         view={view}
         stage={stage}
         costLine={doneCostLine(run, now)}
+        context={context}
         runError={run.error}
         findingsError={run.findingsError}
         error={error}

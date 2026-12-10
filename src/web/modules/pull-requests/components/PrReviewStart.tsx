@@ -1,11 +1,13 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import {
   BookOpen,
   Check,
   Clock,
   FileText,
+  FolderGit2,
   ListChecks,
   MessageSquare,
+  Plus,
   X,
 } from "lucide-react";
 import type {
@@ -17,7 +19,16 @@ import { ErrorAlert } from "@/components/ErrorAlert";
 import { ExternalTextLink } from "@/components/ExternalTextLink";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Markdown } from "@/components/markdown/Markdown";
+import { WorkspaceAdd } from "@/components/WorkspaceAdd";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import {
@@ -34,6 +45,7 @@ import {
   type PrTone,
 } from "@/modules/pull-requests/domain/pr-detail-state";
 import {
+  type CloneChoice,
   REVIEW_EFFORTS,
   REVIEW_GUIDE_URL,
   REVIEW_MODELS,
@@ -42,7 +54,23 @@ import {
 import { ChatDiffStat } from "@/components/chat/ChatDiff";
 import { PrEmpty } from "./PrEmpty";
 
+interface CloneSectionProps {
+  choice: CloneChoice;
+  repository: string;
+  selecting: boolean;
+  selectError: string | null;
+  browser: ComponentProps<typeof WorkspaceAdd>["browser"];
+  reposOpen: boolean;
+  repoPicker: ReactNode;
+  onSelect: (path: string) => void;
+  onConnect: (path: string) => Promise<string | null>;
+  onRetry: () => void;
+  onReposOpenChange: (open: boolean) => void;
+}
+
 interface PrReviewStartProps {
+  clone: CloneSectionProps;
+  blocked: boolean;
   title: string;
   headerLine: string;
   detail: PrDetail | null;
@@ -123,7 +151,142 @@ const LATER_STEPS = [
   },
 ];
 
+function CloneSection({
+  choice,
+  repository,
+  selecting,
+  selectError,
+  browser,
+  reposOpen,
+  repoPicker,
+  onSelect,
+  onConnect,
+  onRetry,
+  onReposOpenChange,
+}: CloneSectionProps) {
+  if (choice.kind === "loading") return <Skeleton className="h-8 w-full" />;
+  if (choice.kind === "failed") {
+    return (
+      <>
+        <ErrorAlert>Couldn't read the local clones of {repository}.</ErrorAlert>
+        <Button className="self-start" onClick={onRetry}>
+          Try again
+        </Button>
+      </>
+    );
+  }
+  if (choice.kind === "none") {
+    return (
+      <>
+        <Empty className="gap-3 p-2 md:p-2">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <FolderGit2 aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle className="text-base font-semibold">
+              No local clone
+            </EmptyTitle>
+            <EmptyDescription>
+              No folder on this Mac has <code>{repository}</code> cloned.
+              Connect the folder that holds it to start the review.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+        <WorkspaceAdd
+          onAdd={onConnect}
+          browser={browser}
+          hint={`Dispatch checks that the origin is ${repository} and adds the folder to the workspace folders.`}
+        />
+      </>
+    );
+  }
+  const selected = choice.selected;
+  return (
+    <>
+      {choice.kind === "one" && selected ? (
+        <span className="flex min-w-0 items-center gap-2">
+          <FolderGit2
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-muted-foreground"
+          />
+          <span
+            className="min-w-0 truncate font-mono text-xs"
+            title={selected.path}
+          >
+            {selected.path}
+          </span>
+        </span>
+      ) : (
+        <>
+          <p className="m-0 text-sm text-muted-foreground">
+            {choice.clones.length} folders hold {repository}. Choose the one to
+            review in; Dispatch keeps the choice.
+          </p>
+          <Select
+            value={selected?.path ?? ""}
+            disabled={selecting}
+            onValueChange={onSelect}
+          >
+            <SelectTrigger
+              id="pr-review-clone"
+              aria-label="Local clone"
+              className="w-full min-w-0 font-mono text-xs"
+            >
+              <FolderGit2 aria-hidden="true" />
+              <SelectValue placeholder="Choose a local clone" />
+            </SelectTrigger>
+            <SelectContent>
+              {choice.clones.map((c) => (
+                <SelectItem
+                  key={c.path}
+                  value={c.path}
+                  className="font-mono text-xs"
+                >
+                  {c.path}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {selectError && <ErrorAlert>{selectError}</ErrorAlert>}
+        </>
+      )}
+      {repoPicker !== null &&
+        (reposOpen ? (
+          <div className="flex flex-col gap-3 border-t border-border pt-3">
+            <div className="flex items-center gap-2">
+              <span className="flex-1 text-sm font-medium">
+                Other repositories
+              </span>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Remove the other repositories"
+                onClick={() => onReposOpenChange(false)}
+              >
+                <X aria-hidden="true" />
+              </Button>
+            </div>
+            {repoPicker}
+          </div>
+        ) : (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="self-start"
+            aria-expanded={false}
+            onClick={() => onReposOpenChange(true)}
+          >
+            <Plus aria-hidden="true" />
+            Add repositories
+          </Button>
+        ))}
+    </>
+  );
+}
+
 export function PrReviewStart({
+  clone,
+  blocked,
   title,
   headerLine,
   detail,
@@ -299,6 +462,17 @@ export function PrReviewStart({
         </div>
         <div className="contents @3xl:flex @3xl:w-88 @3xl:shrink-0 @3xl:flex-col @3xl:gap-4 @6xl:w-96">
           <div className="order-2 flex min-w-0 flex-col gap-4">
+            <BriefCard
+              title="Local clone"
+              icon={
+                <FolderGit2
+                  aria-hidden="true"
+                  className="size-4 text-muted-foreground"
+                />
+              }
+            >
+              <CloneSection {...clone} />
+            </BriefCard>
             {playbooksError ? (
               <ErrorAlert>
                 Couldn't read the review playbooks. Reload the page to try
@@ -384,7 +558,7 @@ export function PrReviewStart({
                   variant="primary"
                   className="h-10 w-full"
                   loading={starting}
-                  disabled={!capValid || playbook === "" || locked}
+                  disabled={!capValid || playbook === "" || locked || blocked}
                   onClick={onStart}
                 >
                   Start review

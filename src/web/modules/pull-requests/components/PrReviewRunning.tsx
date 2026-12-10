@@ -14,6 +14,7 @@ import { PrSeverity } from "./PrSeverity";
 
 interface PrReviewRunningProps {
   run: ReviewRun;
+  context: ReactNode;
   costLine: string;
   chat: ReactNode;
   live: boolean;
@@ -29,6 +30,7 @@ interface PrReviewRunningProps {
 
 export function PrReviewRunning({
   run,
+  context,
   costLine,
   chat,
   live,
@@ -88,6 +90,7 @@ export function PrReviewRunning({
           </p>
         )}
       </PrReviewStage>
+      {context}
       {error && <ErrorAlert>{error}</ErrorAlert>}
       <div className="flex flex-col gap-6">
         {groupBySeverity(run.findings).map((group) => (

@@ -31,6 +31,20 @@ export function prFailureText(
   return message ? `${base} GitHub said: ${message}` : base;
 }
 
+const REVIEW_ERROR_COPY: Record<string, string> = {
+  "clone-choice-needed":
+    "Several folders on this Mac hold this repository. Choose the local clone to review in.",
+  "no-local-clone":
+    "No folder on this Mac holds this repository. Connect a local clone first.",
+  "unknown-clone":
+    "Dispatch no longer lists this local clone. Choose the clone again.",
+  "unknown-extra-repo":
+    "An added repository is not in a workspace folder of this board. Pick the repositories again.",
+  "clone-not-this-repository":
+    "This folder holds a git repository with a different origin.",
+  "not-a-repository": "This folder is not a git repository.",
+};
+
 /**
  * Turn a failed review action into the sentence the page shows.
  *
@@ -42,5 +56,8 @@ export function reviewFailureText(failure: {
 }): string {
   if (failure.message) return failure.message;
   if (failure.error === "unreachable") return PR_ERROR_COPY.unreachable;
+  if (Object.hasOwn(REVIEW_ERROR_COPY, failure.error)) {
+    return REVIEW_ERROR_COPY[failure.error];
+  }
   return `The review action failed: ${failure.error}.`;
 }

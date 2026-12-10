@@ -1,11 +1,17 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
+import { parseBoardKey } from "../../../../shared/board-key.js";
 import type { PrRow } from "../../../../shared/pr-rows.js";
-import { prReviewSessionId } from "../../../../shared/pr-review.js";
+import {
+  prReviewSessionId,
+  type ReviewExtraRepo,
+} from "../../../../shared/pr-review.js";
+import type { BoardKey } from "../../../../shared/types.js";
 import { formatAge, nowMs } from "../../../../shared/format-age.js";
 import { bindShortcuts } from "../../../../shared/shortcuts.js";
 import { isWebUrl } from "../../../../shared/web-url.js";
 import { useShortcuts } from "@/components/ui/hooks/use-shortcuts";
 import { useSingleFlight } from "@/queries/single-flight";
+import { useFolderBrowser } from "@/queries/workspace-folders-queries";
 import { PrDetail } from "@/modules/pull-requests/components/PrDetail";
 import { PrMergeAction } from "@/modules/pull-requests/components/PrMergeAction";
 import { PrReviewStart } from "@/modules/pull-requests/components/PrReviewStart";
@@ -22,6 +28,8 @@ import {
   reviewFailureText,
 } from "@/modules/pull-requests/domain/pr-error-copy";
 import {
+  cloneChoice,
+  cloneStartBlock,
   DEFAULT_CAP_TEXT,
   isMine,
   lastRun,
@@ -32,13 +40,21 @@ import {
 } from "@/modules/pull-requests/domain/pr-review";
 import {
   prReviewActions,
+  useConnectCloneMutation,
   useMergePullRequestMutation,
   usePrReviewQuery,
   usePrReviewSessionMutation,
   usePullRequestQuery,
+  useReviewClonesQuery,
   useReviewPlaybooksQuery,
 } from "@/modules/pull-requests/queries/pull-requests-queries";
 import { PrReviewContainer } from "./PrReviewContainer";
+
+export type RepoPickerSlot = (props: {
+  board: BoardKey;
+  clonePath: string;
+  onChange: (repos: ReviewExtraRepo[]) => void;
+}) => ReactNode;
 
 interface PrDetailContainerProps {
   row: PrRow;
@@ -48,6 +64,7 @@ interface PrDetailContainerProps {
   onBack?: () => void;
   onNotice: (text: string) => void;
   onGone: (isGone: boolean) => void;
+  renderRepoPicker: RepoPickerSlot;
 }
 
 export function PrDetailContainer({
@@ -58,6 +75,7 @@ export function PrDetailContainer({
   onBack,
   onNotice,
   onGone,
+  renderRepoPicker,
 }: PrDetailContainerProps) {
   const [playbookChoice, setPlaybookChoice] = useState<string | null>(null);
   const [model, setModel] = useState<string>(REVIEW_MODELS[0].id);
@@ -66,7 +84,12 @@ export function PrDetailContainer({
   const [error, setError] = useState<string | null>(null);
   const [mergeSha, setMergeSha] = useState<string | null>(null);
   const [mergeError, setMergeError] = useState<string | null>(null);
+  const [selectError, setSelectError] = useState<string | null>(null);
+  const [reposOpen, setReposOpen] = useState(false);
+  const [extraRepos, setExtraRepos] = useState<ReviewExtraRepo[]>([]);
   const merge = useMergePullRequestMutation();
+  const connect = useConnectCloneMutation();
+  const browser = useFolderBrowser();
 
   const {
     data: result,
@@ -81,6 +104,18 @@ export function PrDetailContainer({
   const start = usePrReviewSessionMutation();
   const submitStart = useSingleFlight(start.mutate);
   const gone = prGone(detail, session);
+  const run = lastRun(session);
+  const reviewing =
+    session !== undefined &&
+    run !== undefined &&
+    reviewScreen(session) !== "main";
+  const clones = useReviewClonesQuery(row.owner, row.name, !reviewing);
+  const choice = cloneChoice(clones.data, clones.isError);
+  const cloneBlock = cloneStartBlock(choice);
+  const clonePath = choice.selected?.path;
+  const cloneBoard = choice.selected
+    ? parseBoardKey(choice.selected.boardKey)
+    : null;
   const stoppedReason = session?.stoppedReason;
 
   useEffect(() => {
@@ -164,11 +199,6 @@ export function PrDetailContainer({
     "";
   const capUsd = parseCapUsd(capText);
 
-  const run = lastRun(session);
-  const reviewing =
-    session !== undefined &&
-    run !== undefined &&
-    reviewScreen(session) !== "main";
   useShortcuts(bindShortcuts(PR_START_SHORTCUTS, { r: handleStart }), {
     menuOpen: false,
     scopeId,
@@ -176,7 +206,14 @@ export function PrDetailContainer({
   });
 
   function handleStart() {
-    if (capUsd === null || playbook === "" || gone !== null) return;
+    if (
+      capUsd === null ||
+      playbook === "" ||
+      gone !== null ||
+      cloneBlock !== null
+    ) {
+      return;
+    }
     setError(null);
     submitStart(
       prReviewActions.start({
@@ -187,6 +224,8 @@ export function PrDetailContainer({
         model,
         effort,
         capUsd,
+        ...(clonePath === undefined ? {} : { clonePath }),
+        ...(extraRepos.length === 0 ? {} : { extraRepos }),
       }),
       {
         onSuccess: (outcome) => {
@@ -194,6 +233,21 @@ export function PrDetailContainer({
         },
       },
     );
+  }
+
+  async function connectClone(path: string): Promise<string | null> {
+    const result = await connect.mutateAsync({
+      owner: row.owner,
+      repo: row.name,
+      path,
+    });
+    return result.ok ? null : reviewFailureText(result);
+  }
+
+  function selectClone(path: string) {
+    setSelectError(null);
+    setExtraRepos([]);
+    void connectClone(path).then(setSelectError);
   }
 
   if (reviewing && session && run) {
@@ -224,6 +278,32 @@ export function PrDetailContainer({
       }
     >
       <PrReviewStart
+        clone={{
+          choice,
+          repository: `${row.owner}/${row.name}`,
+          selecting: connect.isPending,
+          selectError,
+          browser,
+          reposOpen,
+          repoPicker:
+            clonePath !== undefined && cloneBoard !== null ? (
+              <div key={clonePath}>
+                {renderRepoPicker({
+                  board: cloneBoard,
+                  clonePath,
+                  onChange: setExtraRepos,
+                })}
+              </div>
+            ) : null,
+          onSelect: selectClone,
+          onConnect: connectClone,
+          onRetry: () => void clones.refetch(),
+          onReposOpenChange: (open) => {
+            setReposOpen(open);
+            if (!open) setExtraRepos([]);
+          },
+        }}
+        blocked={cloneBlock !== null}
         title={header.title}
         headerLine={header.headerLine}
         detail={detail}
@@ -237,11 +317,14 @@ export function PrDetailContainer({
         capText={capText}
         capValid={capUsd !== null}
         locked={gone !== null}
-        helper={startHelperText({
-          mine,
-          playbookSlug: playbooks?.find((p) => p.name === playbook)?.slug,
-          headSha: detail?.headSha ?? null,
-        })}
+        helper={
+          cloneBlock ??
+          startHelperText({
+            mine,
+            playbookSlug: playbooks?.find((p) => p.name === playbook)?.slug,
+            headSha: detail?.headSha ?? null,
+          })
+        }
         starting={start.isPending}
         error={error}
         onPlaybookChange={setPlaybookChoice}

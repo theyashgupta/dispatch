@@ -58,3 +58,33 @@ test("a review failure shows the server message, else a sentence for its code", 
     "The review action failed: conflict.",
   );
 });
+
+test("a clone refusal without a message reads as its own sentence, a message still wins", () => {
+  assert.equal(
+    reviewFailureText({ error: "clone-choice-needed" }),
+    "Several folders on this Mac hold this repository. Choose the local clone to review in.",
+  );
+  assert.equal(
+    reviewFailureText({ error: "no-local-clone" }),
+    "No folder on this Mac holds this repository. Connect a local clone first.",
+  );
+  for (const code of [
+    "unknown-clone",
+    "unknown-extra-repo",
+    "clone-not-this-repository",
+    "not-a-repository",
+  ]) {
+    assert.doesNotMatch(reviewFailureText({ error: code }), /action failed/);
+  }
+  assert.equal(
+    reviewFailureText({
+      error: "clone-not-this-repository",
+      message: "/w/x has origin acme/other.",
+    }),
+    "/w/x has origin acme/other.",
+  );
+  assert.equal(
+    reviewFailureText({ error: "constructor" }),
+    "The review action failed: constructor.",
+  );
+});

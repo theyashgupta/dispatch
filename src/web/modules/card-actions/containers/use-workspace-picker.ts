@@ -41,7 +41,7 @@ export interface WorkspacePicker {
  * Own the workspace choice of a start dialog: the selected folder, its repos and the ticked repos with their base branch.
  *
  * @remarks
- * The ticks and base overrides belong to the folder they were made in, so picking a folder, even the same one, starts them again and reads its repos again. `onInteraction` runs on every change the user makes, so a stale failure clears. With `startWithout`, a board with no repository selects its own folder, so a start can go out with zero repos.
+ * The ticks and base overrides belong to the folder they were made in, so picking a folder, even the same one, starts them again and reads its repos again. `onInteraction` runs on every change the user makes, so a stale failure clears. With `startWithout`, a board with no repository selects its own folder, so a start can go out with zero repos; `options` starts every tick off and hides one repo path, as the extra repositories of a review need.
  */
 export function useWorkspacePicker(
   board: BoardKey,
@@ -52,7 +52,9 @@ export function useWorkspacePicker(
     run: () => void;
   },
   preferredFolder: string | null = null,
+  options: { defaultChecked?: boolean; exclude?: string | null } = {},
 ): WorkspacePicker {
+  const defaultChecked = options.defaultChecked ?? true;
   const foldersQuery = useWorkspaceFoldersQuery(board);
   const addMutation = useAddWorkspaceFolderMutation(board);
   const removeMutation = useRemoveWorkspaceFolderMutation(board);
@@ -81,7 +83,7 @@ export function useWorkspacePicker(
     selectedFolder,
     selectedFolder !== null && selectedFolder === seededFolder,
   );
-  const repos =
+  const found =
     selectedFolder === null || discover.isFetching
       ? null
       : discover.isError
@@ -89,6 +91,7 @@ export function useWorkspacePicker(
           ? []
           : null
         : (discover.data?.repos ?? null);
+  const repos = found?.filter((repo) => repo.path !== options.exclude) ?? null;
   useEffect(() => {
     if (foldersQuery.error !== null) console.error(foldersQuery.error);
   }, [foldersQuery.error]);
@@ -134,7 +137,7 @@ export function useWorkspacePicker(
     if (created !== undefined) startSelection(created);
   };
 
-  const chosen = chosenRepos(repos, own.toggles, own.bases);
+  const chosen = chosenRepos(repos, own.toggles, own.bases, defaultChecked);
   const folder = noRepositoryBoard ? (boardFolder ?? null) : selectedFolder;
   const startNow = noRepositoryBoard
     ? startWithout?.({ folder, chosen })
@@ -159,6 +162,7 @@ export function useWorkspacePicker(
             },
           },
     repos,
+    defaultChecked,
     toggles: own.toggles,
     bases: own.bases,
     browser,
@@ -170,7 +174,10 @@ export function useWorkspacePicker(
       onInteraction();
       setSelection({
         folder: selectedFolder,
-        toggles: { ...own.toggles, [path]: !isRepoChecked(own.toggles, path) },
+        toggles: {
+          ...own.toggles,
+          [path]: !isRepoChecked(own.toggles, path, defaultChecked),
+        },
         bases: own.bases,
       });
     },

@@ -72,3 +72,11 @@ test("the chosen repos skip unticked ones and take the base override", () => {
 test("the chosen repos of an undiscovered folder are empty", () => {
   assert.deepEqual(chosenRepos(null, {}, {}), []);
 });
+
+test("with ticks off by default only the repos the user ticks are chosen", () => {
+  assert.equal(isRepoChecked({}, "/w/a", false), false);
+  assert.equal(isRepoChecked({ "/w/a": true }, "/w/a", false), true);
+  assert.deepEqual(chosenRepos(repos, { "/w/b": true }, {}, false), [
+    { path: "/w/b", base: "develop" },
+  ]);
+});

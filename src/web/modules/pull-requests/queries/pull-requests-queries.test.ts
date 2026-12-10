@@ -6,6 +6,8 @@ import type {
   ReviewRun,
 } from "../../../../shared/pr-review.js";
 import {
+  connectReviewClone,
+  getReviewClones,
   getGithubRepos,
   getPrReview,
   getPullRequest,
@@ -15,6 +17,8 @@ import {
   sendPrReview,
 } from "./pull-requests-api.js";
 import {
+  connectCloneMutationOptions,
+  reviewClonesQueryOptions,
   githubReposQueryOptions,
   prReviewActions,
   prReviewKeys,
@@ -397,4 +401,91 @@ test("syncGithub polls the GitHub source at most once in 15 s and swallows a ref
       ["/api/sources/github/poll", "POST"],
     ],
   );
+});
+
+test("getReviewClones reads the clone list of one repository and throws on a failure", async () => {
+  const body = {
+    clones: [{ path: "/w/app", boardKey: "LOCAL" }],
+    selected: null,
+  };
+  reply(200, body);
+  assert.deepEqual(await getReviewClones("acme corp", "app"), body);
+  assert.equal(
+    calls[0]?.url,
+    "/api/pr-review-clones?owner=acme%20corp&repo=app",
+  );
+  reply(500, {});
+  await assert.rejects(getReviewClones("o", "r"));
+});
+
+test("reviewClonesQueryOptions keys the clones per repository outside the review sessions", () => {
+  assert.deepEqual(reviewClonesQueryOptions("o", "r").queryKey, [
+    "pr-review-clones",
+    "o",
+    "r",
+  ]);
+  assert.notEqual(
+    reviewClonesQueryOptions("o", "r").queryKey[0],
+    prReviewKeys.all[0],
+  );
+});
+
+test("connectReviewClone puts the path and carries the refusal message", async () => {
+  const body = {
+    clones: [{ path: "/w/app", boardKey: "LOCAL" }],
+    selected: "/w/app",
+  };
+  reply(200, body);
+  const req = { owner: "o", repo: "r", path: "/w/app" };
+  assert.deepEqual(await connectReviewClone(req), { ok: true, clones: body });
+  assert.equal(calls[0]?.url, "/api/pr-review-clones");
+  assert.equal(calls[0]?.init?.method, "PUT");
+  assert.deepEqual(JSON.parse(calls[0]?.init?.body as string), req);
+  reply(400, {
+    error: "clone-not-this-repository",
+    message: "/w/x has another origin.",
+  });
+  assert.deepEqual(await connectReviewClone(req), {
+    ok: false,
+    error: "clone-not-this-repository",
+    message: "/w/x has another origin.",
+  });
+  reject();
+  assert.deepEqual(await connectReviewClone(req), {
+    ok: false,
+    error: "unreachable",
+  });
+});
+
+test("an accepted connect replaces the cached clones and reads the workspace folders again, a refusal leaves both", async () => {
+  const client = newClient();
+  const folders = ["workspaces", "folders", "LOCAL"];
+  client.setQueryData(folders, { folders: [], lastUsed: null });
+  const options = connectCloneMutationOptions(client);
+  const req = { owner: "o", repo: "r", path: "/w/app" };
+  await options.onSuccess({ ok: false, error: "not-a-repository" }, req);
+  assert.equal(client.getQueryData(prReviewKeys.clones("o", "r")), undefined);
+  assert.equal(client.getQueryState(folders)?.isInvalidated, false);
+  const clones = {
+    clones: [{ path: "/w/app", boardKey: "LOCAL" }],
+    selected: "/w/app",
+  };
+  await options.onSuccess({ ok: true, clones }, req);
+  assert.deepEqual(client.getQueryData(prReviewKeys.clones("o", "r")), clones);
+  assert.equal(client.getQueryState(folders)?.isInvalidated, true);
+});
+
+test("the start action carries the chosen clone and the extra repositories", () => {
+  const req = {
+    owner: "o",
+    repo: "r",
+    number: 7,
+    playbook: "p",
+    model: "m",
+    effort: "high",
+    capUsd: 3,
+    clonePath: "/w/app",
+    extraRepos: [{ path: "/w/api", base: "main" }],
+  };
+  assert.deepEqual(prReviewActions.start(req).body, req);
 });

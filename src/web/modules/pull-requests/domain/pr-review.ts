@@ -4,6 +4,8 @@ import {
   type PrReviewSession,
   type PrReviewStatus,
   type ReviewFinding,
+  type ReviewClone,
+  type ReviewClones,
   type ReviewPost,
   type ReviewRun,
 } from "../../../../shared/pr-review.js";
@@ -362,4 +364,86 @@ export function approveBlock(input: {
   if (!input.headMatches)
     return "The head moved since this run. Run the review again.";
   return null;
+}
+
+export interface CloneChoice {
+  kind: "loading" | "failed" | "none" | "one" | "several";
+  clones: ReviewClone[];
+  selected: ReviewClone | null;
+}
+
+/**
+ * Pick the local clone state the briefing shows and the clone a start sends.
+ *
+ * @remarks A single clone is the selection even when the server kept no choice, and a kept path
+ * that is no longer in the list counts as no choice.
+ */
+export function cloneChoice(
+  data: ReviewClones | undefined,
+  failed: boolean,
+): CloneChoice {
+  if (data === undefined) {
+    return { kind: failed ? "failed" : "loading", clones: [], selected: null };
+  }
+  const { clones } = data;
+  if (clones.length === 0) return { kind: "none", clones, selected: null };
+  if (clones.length === 1) return { kind: "one", clones, selected: clones[0] };
+  return {
+    kind: "several",
+    clones,
+    selected: clones.find((c) => c.path === data.selected) ?? null,
+  };
+}
+
+/**
+ * The reason the clone state blocks a start, or null when a start can go out.
+ *
+ * @remarks A failed clone list does not block: the server picks the clone and refuses with its own message.
+ */
+export function cloneStartBlock(choice: CloneChoice): string | null {
+  if (choice.kind === "loading")
+    return "Reading the local clones of this repository.";
+  if (choice.kind === "none")
+    return "Connect a local clone of this repository to start.";
+  if (choice.kind === "several" && choice.selected === null) {
+    return "Choose the local clone to review in.";
+  }
+  return null;
+}
+
+export interface ReviewContextLine {
+  clonePath: string;
+  base: string | null;
+  extras: string | null;
+  extraPaths: string[];
+  warnings: string[];
+}
+
+/**
+ * The clone, base, extra repositories and warnings line of a running or finished review.
+ *
+ * @remarks A session from before the base fetch has no base, extras or warnings, so each reads as absent.
+ */
+export function reviewContextLine(
+  session: PrReviewSession,
+  run: ReviewRun,
+): ReviewContextLine {
+  const base = [
+    run.baseRef ? `base ${run.baseRef}` : null,
+    run.mergeBase ? `merge base ${shortSha(run.mergeBase)}` : null,
+  ]
+    .filter((part) => part !== null)
+    .join(", ");
+  const extraPaths = (session.extraWorktrees ?? []).map((w) => w.repoPath);
+  const names = extraPaths.map((path) => path.split("/").at(-1) ?? path);
+  return {
+    clonePath: session.repoPath,
+    base: base === "" ? null : base,
+    extras:
+      names.length === 0
+        ? null
+        : `${names.length === 1 ? "1 more repository" : `${names.length} more repositories`}: ${names.join(", ")}`,
+    extraPaths,
+    warnings: run.warnings ?? [],
+  };
 }

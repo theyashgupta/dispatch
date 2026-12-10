@@ -3,8 +3,10 @@ import type {
   PrDetail,
 } from "../../../../shared/types.js";
 import type {
+  ConnectCloneRequest,
   FindingCodes,
   PrReviewSession,
+  ReviewClones,
 } from "../../../../shared/pr-review.js";
 import { http, httpError } from "@/lib/http";
 import {
@@ -14,6 +16,8 @@ import {
 } from "@/queries/provider-api";
 
 const REVIEWS = "/api/pr-reviews";
+
+const CLONES = "/api/pr-review-clones";
 
 function prPath(owner: string, repo: string, number: number): string {
   return `/api/github/pr/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${number}`;
@@ -122,4 +126,33 @@ export async function sendPrReview<T>(
   });
   if (!result?.ok) return providerFailure(result);
   return { ok: true, data: result.data };
+}
+
+/** List the local clones of a repository and the kept choice: GET /api/pr-review-clones?owner=&repo=. Throws on any non-2xx. */
+export async function getReviewClones(
+  owner: string,
+  repo: string,
+): Promise<ReviewClones> {
+  const result = await http<ReviewClones>(
+    `${CLONES}?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}`,
+  );
+  if (!result.ok) throw httpError("getReviewClones", result);
+  return result.data;
+}
+
+/**
+ * Keep or connect the local clone of a repository: PUT /api/pr-review-clones.
+ *
+ * @remarks A refused folder (400 not this repository, not a repository) resolves a failure with the server message.
+ */
+export async function connectReviewClone(
+  req: ConnectCloneRequest,
+): Promise<ProviderResult<{ clones: ReviewClones }>> {
+  const result = await providerFetch<ReviewClones>(CLONES, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
+  });
+  if (!result?.ok) return providerFailure(result);
+  return { ok: true, clones: result.data };
 }

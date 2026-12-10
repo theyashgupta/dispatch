@@ -6,26 +6,31 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
 import type { ProviderResult } from "../../../../shared/types.js";
 import {
   prReviewSessionId,
+  type ConnectCloneRequest,
   type DecideFindingsRequest,
   type PostReviewRequest,
   type PrReviewSession,
   type StartReviewRequest,
 } from "../../../../shared/pr-review.js";
 import {
+  connectReviewClone,
   getFindingCodes,
   getGithubRepos,
   getPrReview,
   getPullRequest,
+  getReviewClones,
   getReviewPlaybooks,
   listPrReviews,
   mergePullRequest,
   sendPrReview,
 } from "./pull-requests-api.js";
 import { pollSource } from "@/queries/source-poll-api";
+import { workspaceFoldersKeys } from "@/queries/workspace-folders-queries";
 import {
   anyRunActive,
   pollsRun,
@@ -59,6 +64,9 @@ export const prReviewKeys = {
     [...prReviewKeys.codes(id, runId), findingIds.join(","), headSha] as const,
   playbooks: (review: "colleague" | "own") =>
     ["pr-review-playbooks", review] as const,
+  allClones: ["pr-review-clones"] as const,
+  clones: (owner: string, repo: string) =>
+    [...prReviewKeys.allClones, owner, repo] as const,
 };
 
 /**
@@ -194,6 +202,51 @@ export function useReviewPlaybooksQuery(review: "colleague" | "own") {
   return useQuery(reviewPlaybooksQueryOptions(review));
 }
 
+/** Build the query options that list the local clones of a repository and the kept choice. */
+export function reviewClonesQueryOptions(owner: string, repo: string) {
+  return queryOptions({
+    queryKey: prReviewKeys.clones(owner, repo),
+    queryFn: () => getReviewClones(owner, repo),
+  });
+}
+
+/** Read the local clones of a repository and the kept choice, idle while `enabled` is false. */
+export function useReviewClonesQuery(
+  owner: string,
+  repo: string,
+  enabled: boolean,
+) {
+  return useQuery({ ...reviewClonesQueryOptions(owner, repo), enabled });
+}
+
+/**
+ * Build the mutation options that keep or connect a local clone.
+ *
+ * @remarks An accepted answer replaces the cached clone list, and a connect also adds the folder to
+ * the board's workspace folders, so the folder lists read again.
+ */
+export function connectCloneMutationOptions(client: QueryClient) {
+  return {
+    mutationFn: (req: ConnectCloneRequest) => connectReviewClone(req),
+    onSuccess: async (
+      result: Awaited<ReturnType<typeof connectReviewClone>>,
+      req: ConnectCloneRequest,
+    ) => {
+      if (!result.ok) return;
+      client.setQueryData(
+        prReviewKeys.clones(req.owner, req.repo),
+        result.clones,
+      );
+      await client.invalidateQueries({ queryKey: workspaceFoldersKeys.all });
+    },
+  };
+}
+
+/** Keep or connect the local clone of a repository. */
+export function useConnectCloneMutation() {
+  return useMutation(connectCloneMutationOptions(useQueryClient()));
+}
+
 export interface PrReviewAction {
   id: string;
   path: string;
@@ -303,17 +356,29 @@ export function useGithubSyncOnFocus(enabled: boolean) {
   }, [enabled]);
 }
 
+const CLONE_REFUSALS = new Set([
+  "no-local-clone",
+  "clone-choice-needed",
+  "unknown-clone",
+  "unknown-extra-repo",
+]);
+
 /**
  * Sync after a review action, and on `pr-not-open` read the session and the detail again at once.
  *
  * @remarks The server stops the session when it refuses with `pr-not-open`, and the session query
- * polls only while a run is active, so without this the screen keeps a live session.
+ * polls only while a run is active, so without this the screen keeps a live session. A clone
+ * refusal reads the clone list again, because a folder changed since the briefing read it.
  */
 async function afterReviewAction(
   client: ReturnType<typeof useQueryClient>,
   result: ProviderResult<object> | undefined,
 ): Promise<void> {
   syncGithub();
+  if (result?.ok === false && CLONE_REFUSALS.has(result.error)) {
+    await client.invalidateQueries({ queryKey: prReviewKeys.allClones });
+    return;
+  }
   if (result?.ok !== false || result.error !== "pr-not-open") return;
   await Promise.all([
     client.invalidateQueries({ queryKey: prReviewKeys.all }),

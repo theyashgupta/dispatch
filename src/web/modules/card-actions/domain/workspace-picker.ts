@@ -24,12 +24,13 @@ export function resolveFolder(
     : (folders[0] ?? null);
 }
 
-/** Tell whether a repo is ticked: every discovered repo starts ticked. */
+/** Tell whether a repo is ticked: an untouched repo takes `defaultChecked`, which is on for a start. */
 export function isRepoChecked(
   toggles: Readonly<Record<string, boolean>>,
   path: string,
+  defaultChecked = true,
 ): boolean {
-  return toggles[path] ?? true;
+  return toggles[path] ?? defaultChecked;
 }
 
 /** Return the ticked repos with their base branch, in discovery order. */
@@ -37,8 +38,9 @@ export function chosenRepos(
   repos: readonly DiscoveredRepo[] | null,
   toggles: Readonly<Record<string, boolean>>,
   bases: Readonly<Record<string, string>>,
+  defaultChecked = true,
 ): RepoChoice[] {
   return (repos ?? [])
-    .filter((r) => isRepoChecked(toggles, r.path))
+    .filter((r) => isRepoChecked(toggles, r.path, defaultChecked))
     .map((r) => ({ path: r.path, base: bases[r.path] ?? r.base }));
 }
