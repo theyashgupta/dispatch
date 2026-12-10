@@ -48,6 +48,14 @@ const SCENARIOS = [
   { startCost: 3.4, turns: [[{ type: "result", cost: 0.25 }]] },
   { startCost: 3.65, turns: [[{ type: "result", cost: 0.25 }]] },
   { turns: [[{ type: "result", cost: 3.5 }]] },
+  {
+    turns: [
+      [
+        { type: "text", text: "reviewing" },
+        { type: "crash", code: 1 },
+      ],
+    ],
+  },
 ];
 const launches: { resumeId?: string; budgetUsd: number }[] = [];
 
@@ -243,4 +251,28 @@ test("the turn-end check caps a run whose turn ended over the cap without a budg
   );
   assert.equal((await run()).costUsd, 3.5);
   assert.deepEqual(launches[4], { resumeId: undefined, budgetUsd: 3 });
+});
+
+test("a child that crashes in a turn fails the run with an error instead of leaving it waiting", async () => {
+  const id = "acme__api__14";
+  await svc.startReview({
+    owner: "acme",
+    repo: "api",
+    number: 14,
+    playbook: "Colleague review",
+    model: "claude-opus-5-5",
+    effort: "high",
+    capUsd: 3,
+  });
+  const run = async () => (await svc.getReview(id)).runs.at(-1)!;
+  await waitFor(
+    async () => !["starting", "running"].includes((await run()).status),
+    5000,
+    "run settled after the crash",
+  );
+  await new Promise((r) => setTimeout(r, 200));
+  const settled = await run();
+  assert.equal(settled.status, "failed");
+  assert.match(settled.error ?? "", /Run the review again/);
+  assert.equal(svc.prReviewTools.streamAlive(`review:${id}`), false);
 });

@@ -510,6 +510,28 @@ async function reviewTurnState(
   });
 }
 
+const LOST_RUN_ERROR =
+  "Claude stopped before this run finished. Run the review again.";
+
+/**
+ * Fail the last run when its claude child exits in the middle of a turn, after one last findings read.
+ *
+ * @remarks The exit also reports `idle`, which {@link reviewTurnState} reads as a turn end and may
+ * already have made the run `waiting`, so a `waiting` run fails too when the exit found it active.
+ */
+async function failExitedRun(id: string): Promise<void> {
+  const session = known.get(id);
+  const run = session && lastRun(session);
+  if (!run || !ACTIVE.has(run.status)) return;
+  await readFindings(id, run.id);
+  await updateRun(id, run.id, (r) => {
+    if (!OPEN_RUN.has(r.status)) return;
+    r.status = "failed";
+    r.error = LOST_RUN_ERROR;
+    r.finishedAt = new Date().toISOString();
+  });
+}
+
 /**
  * Build the stream launch of a review on the model of its chat or of its last run.
  *
@@ -563,6 +585,7 @@ const reviewStreamPort: StreamOwnerPort = {
   setClaudeSessionId: (id, _key, claudeSessionId) =>
     updateSession(id, (s) => ({ ...s, claudeSessionId })),
   budgetEnded: (id) => capReview(id),
+  exited: (id) => failExitedRun(id),
   launch: (id, _key, resumeId) => reviewStreamLaunch(id, resumeId),
 };
 
@@ -1543,7 +1566,7 @@ async function failLostRun(
   await updateRun(session.id, run.id, (r) => {
     if (!statuses.includes(r.status)) return;
     r.status = "failed";
-    r.error = "Claude stopped before this run finished. Run the review again.";
+    r.error = LOST_RUN_ERROR;
     r.finishedAt = new Date().toISOString();
   });
 }
