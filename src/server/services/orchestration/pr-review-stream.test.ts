@@ -47,6 +47,7 @@ const SCENARIOS = [
   { startCost: 2.9, turns: [[{ type: "result", cost: 0.5 }]] },
   { startCost: 3.4, turns: [[{ type: "result", cost: 0.25 }]] },
   { startCost: 3.65, turns: [[{ type: "result", cost: 0.25 }]] },
+  { turns: [[{ type: "result", cost: 3.5 }]] },
 ];
 const launches: { resumeId?: string; budgetUsd: number }[] = [];
 
@@ -216,4 +217,30 @@ test("a send after the child is gone resumes the stored conversation, and stop e
   await assert.rejects(stream.sendStream(ID, KEY, "hello"), {
     code: "unknown-session",
   });
+});
+
+test("the turn-end check caps a run whose turn ended over the cap without a budget stop", async () => {
+  const id = "acme__api__13";
+  await svc.startReview({
+    owner: "acme",
+    repo: "api",
+    number: 13,
+    playbook: "Colleague review",
+    model: "claude-opus-5-5",
+    effort: "high",
+    capUsd: 3,
+  });
+  const run = async () => (await svc.getReview(id)).runs.at(-1)!;
+  await waitFor(
+    async () => (await run()).status === "capped",
+    5000,
+    "capped at turn end",
+  );
+  await waitFor(
+    () => Promise.resolve(!svc.prReviewTools.streamAlive(`review:${id}`)),
+    5000,
+    "child stopped",
+  );
+  assert.equal((await run()).costUsd, 3.5);
+  assert.deepEqual(launches[4], { resumeId: undefined, budgetUsd: 3 });
 });
