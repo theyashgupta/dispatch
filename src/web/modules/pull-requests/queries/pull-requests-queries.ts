@@ -36,6 +36,8 @@ const POLL_MS = 2_000;
 
 const MERGE_CHECK_MS = 5_000;
 
+const MERGE_CHECK_READS = 12;
+
 export const pullRequestsKeys = {
   all: ["pull-requests"] as const,
   repos: ["pull-requests", "repos"] as const,
@@ -59,7 +61,12 @@ export const prReviewKeys = {
     ["pr-review-playbooks", review] as const,
 };
 
-/** Build the query options that read one pull request detail, refetched on mount once the data is 2 s old. */
+/**
+ * Build the query options that read one pull request detail, refetched on mount once the data is 2 s old.
+ *
+ * @remarks While GitHub still computes the mergeable state, the detail reads again every 5 s, for
+ * about a minute at most, so a state GitHub never settles does not poll for as long as the tab is open.
+ */
 export function pullRequestQueryOptions(
   owner: string,
   repo: string,
@@ -74,7 +81,10 @@ export function pullRequestQueryOptions(
       const data = query.state.data;
       const merge = data?.ok ? data.detail.merge : undefined;
       const state = merge?.mergeableState;
-      return merge && (state === null || state === "unknown")
+      const checking = state === null || state === "unknown";
+      return merge &&
+        checking &&
+        query.state.dataUpdateCount < MERGE_CHECK_READS
         ? MERGE_CHECK_MS
         : false;
     },

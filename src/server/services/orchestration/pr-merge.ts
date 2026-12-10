@@ -54,9 +54,12 @@ export async function squashMerge(
   const reason = mergeBlockReason(pr.mergeableState);
   if (reason) throw new ConflictError("merge-blocked", { message: reason });
   await prMergeTools.merge(owner, repo, number, sha);
-  const session = await prMergeTools.session(
-    prReviewSessionId(owner, repo, number),
-  );
+  const session = await prMergeTools
+    .session(prReviewSessionId(owner, repo, number))
+    .catch((err: unknown) => {
+      warn(err);
+      return null;
+    });
   if (session && session.state !== "stopped") {
     await prMergeTools.stopReview(session.id, "merged").catch(warn);
   }

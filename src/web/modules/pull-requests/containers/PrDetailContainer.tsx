@@ -47,7 +47,7 @@ interface PrDetailContainerProps {
   pinned: boolean;
   onBack?: () => void;
   onNotice: (text: string) => void;
-  onGone: () => void;
+  onGone: (isGone: boolean) => void;
 }
 
 export function PrDetailContainer({
@@ -64,7 +64,7 @@ export function PrDetailContainer({
   const [effort, setEffort] = useState("high");
   const [capText, setCapText] = useState(DEFAULT_CAP_TEXT);
   const [error, setError] = useState<string | null>(null);
-  const [mergeOpen, setMergeOpen] = useState(false);
+  const [mergeSha, setMergeSha] = useState<string | null>(null);
   const [mergeError, setMergeError] = useState<string | null>(null);
   const merge = useMergePullRequestMutation();
 
@@ -84,7 +84,7 @@ export function PrDetailContainer({
   const stoppedReason = session?.stoppedReason;
 
   useEffect(() => {
-    if (gone !== null) onGone();
+    onGone(gone !== null);
   }, [gone, onGone]);
 
   useEffect(() => {
@@ -94,19 +94,19 @@ export function PrDetailContainer({
   }, [pinned, stoppedReason, refetch]);
 
   function handleMerge() {
-    if (!detail || merge.isPending) return;
+    if (mergeSha === null || merge.isPending) return;
     setMergeError(null);
     merge.mutate(
       {
         owner: row.owner,
         repo: row.name,
         number: row.number,
-        sha: detail.headSha,
+        sha: mergeSha,
       },
       {
         onSuccess: (outcome) => {
           if (outcome.ok) {
-            setMergeOpen(false);
+            setMergeSha(null);
             onNotice(`Merged ${row.repo}#${row.number} on GitHub.`);
           } else setMergeError(reviewFailureText(outcome));
         },
@@ -124,14 +124,14 @@ export function PrDetailContainer({
         head={detail.head}
         checksText={checksSummary(detail.checks).text}
         failing={detail.checks.filter((c) => c.state === "fail").length}
-        open={mergeOpen}
+        open={mergeSha !== null}
         merging={merge.isPending}
         error={mergeError}
         onOpen={() => {
           setMergeError(null);
-          setMergeOpen(true);
+          setMergeSha(detail.headSha);
         }}
-        onClose={() => setMergeOpen(false)}
+        onClose={() => setMergeSha(null)}
         onMerge={handleMerge}
       />
     ) : undefined;

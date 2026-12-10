@@ -17,6 +17,7 @@ interface PrReviewRunningProps {
   costLine: string;
   chat: ReactNode;
   live: boolean;
+  locked: boolean;
   stopping: boolean;
   raiseCap: ReactNode;
   runningAgain: boolean;
@@ -31,6 +32,7 @@ export function PrReviewRunning({
   costLine,
   chat,
   live,
+  locked,
   stopping,
   raiseCap,
   runningAgain,
@@ -39,8 +41,8 @@ export function PrReviewRunning({
   onRunAgain,
   onSkip,
 }: PrReviewRunningProps) {
-  const capped = run.status === "capped" && live;
-  const waiting = run.status === "waiting" && live;
+  const capped = run.status === "capped" && live && !locked;
+  const waiting = run.status === "waiting" && live && !locked;
   return (
     <>
       <PrReviewStage

@@ -422,14 +422,7 @@ test("post sends one COMMENT review with the edited text, moves an out of diff f
       code: "head-moved",
     },
   );
-  pr = { ...pr, headSha: SHA, state: "closed" };
-  await assert.rejects(
-    svc.postFindings(ID, { runId: run.id, findingIds: ["f1"] }),
-    {
-      code: "pr-not-open",
-    },
-  );
-  pr = { ...pr, state: "open" };
+  pr = { ...pr, headSha: SHA };
   assert.equal(posted.length, 0);
   const post = await svc.postFindings(ID, {
     runId: run.id,
@@ -746,6 +739,18 @@ test("run again and recheck read the PR state first: a closed PR stops the sessi
   );
   assert.equal(posted.length, before, "nothing reached GitHub");
   assert.deepEqual(resolved, ["acme/api#12"]);
+  pr = { ...pr, state: "open" };
+
+  await liveAgain("done");
+  pr = { ...pr, state: "closed" };
+  await assert.rejects(
+    svc.postFindings(ID, { runId: (await lastRun()).id, findingIds: ["f1"] }),
+    { code: "pr-not-open" },
+  );
+  session = await svc.getReview(ID);
+  assert.equal(session.state, "stopped", "a post refusal stops the spend");
+  assert.equal(session.stoppedReason, "closed");
+  assert.equal(posted.length, before, "nothing reached GitHub");
   pr = { ...pr, state: "open" };
 });
 

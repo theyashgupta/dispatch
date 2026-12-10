@@ -84,7 +84,7 @@ export function PrReviewContainer({
 }: PrReviewContainerProps) {
   const gone = header.gone ?? null;
   const locked = gone !== null;
-  const live = session.state !== "stopped" && !locked;
+  const live = session.state !== "stopped";
   const active = isRunActive(run);
   const [now, setNow] = useState(nowMs);
   const [skip, setSkip] = useState(false);
@@ -489,6 +489,7 @@ export function PrReviewContainer({
           run={run}
           costLine={runningCostLine(run, now)}
           live={live}
+          locked={locked}
           stopping={stop.isPending}
           raiseCap={raiseCap("Raise cap and continue", false)}
           runningAgain={again.isPending}

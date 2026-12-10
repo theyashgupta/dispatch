@@ -85,6 +85,28 @@ test("pullRequestsKeys has the documented shape", () => {
   ]);
 });
 
+test("pullRequestQueryOptions reads again every 5 s while GitHub checks the merge, for 12 reads at most", () => {
+  const interval = pullRequestQueryOptions("o", "r", 7).refetchInterval as (
+    query: unknown,
+  ) => number | false;
+  const read = (mergeableState: string | null, dataUpdateCount: number) =>
+    interval({
+      state: {
+        dataUpdateCount,
+        data: {
+          ok: true,
+          detail: {
+            merge: { mergeableState, canMerge: true, squashAllowed: true },
+          },
+        },
+      },
+    });
+  assert.equal(read(null, 1), 5_000);
+  assert.equal(read("unknown", 11), 5_000);
+  assert.equal(read("unknown", 12), false);
+  assert.equal(read("clean", 1), false);
+});
+
 test("pullRequestQueryOptions keys on the pull request and requests its detail", async () => {
   const options = pullRequestQueryOptions("o w", "r", 7);
   assert.deepEqual(options.queryKey, ["pull-requests", "o w", "r", 7]);

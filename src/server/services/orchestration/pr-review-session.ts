@@ -1420,7 +1420,9 @@ function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
       const preview = await previewPost(id, req);
       if (!preview.prOpen) {
         const session = await getReview(id);
-        await resolvePrItem(session.owner, session.repo, session.number);
+        if (session.state === "stopped") {
+          await resolvePrItem(session.owner, session.repo, session.number);
+        } else await assertPrOpen(session);
         throw new ConflictError("pr-not-open", {
           message: "The pull request is no longer open.",
         });

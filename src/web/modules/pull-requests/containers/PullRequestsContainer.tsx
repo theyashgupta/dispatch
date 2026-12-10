@@ -236,10 +236,14 @@ function PullRequestsPage({
         pinned={!rows.includes(row)}
         onBack={narrow ? () => onSelect(null) : undefined}
         onNotice={onNotice}
-        onGone={() =>
-          setGone((keys) =>
-            keys.has(row.key) ? keys : new Set([...keys, row.key]),
-          )
+        onGone={(isGone) =>
+          setGone((keys) => {
+            if (keys.has(row.key) === isGone) return keys;
+            const next = new Set(keys);
+            if (isGone) next.add(row.key);
+            else next.delete(row.key);
+            return next;
+          })
         }
       />
     );
