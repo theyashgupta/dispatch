@@ -235,11 +235,14 @@ function noticeText(text: string): string {
  *
  * @remarks Claude Code writes a stop as a user entry "[Request interrupted by user]" (or "... for tool use]"),
  * so it is shown as a notice, not as a message the person typed. A long paste arrives wrapped in a
- * `pasted_content` tag, which is removed so the pasted text and any attached file path show.
+ * `pasted_content` tag, which is removed so the pasted text and any attached file path show; a
+ * message that is only a paste stays a message, whatever the pasted text starts with.
  */
 function userTextBody(raw: string): ChatEventBody {
   const unwrapped = raw.replace(PASTED, "$2");
   const text = unwrapped === raw ? raw : unwrapped.trim();
+  if (text !== raw && /^\s*<pasted_content[ >]/.test(raw))
+    return { type: "user", text: cap(text) };
   const trimmed = text.trimStart();
   if (/^<command-(name|message|args)>/.test(trimmed)) {
     const name = /<command-name>([\s\S]*?)<\/command-name>/.exec(trimmed)?.[1];

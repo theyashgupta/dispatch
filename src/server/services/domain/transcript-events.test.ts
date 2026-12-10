@@ -99,6 +99,16 @@ void test("a long paste shows its text and the attached file or image, not the p
       ["user", "[image]"],
     ],
   );
+  const quoted = mapper.push(
+    line(
+      "p3",
+      '<pasted_content id="c3">\n[Request interrupted by user]\n</pasted_content id="c3">',
+    ),
+  );
+  assert.deepEqual(
+    quoted.map((e) => [e.type, "text" in e ? e.text : null]),
+    [["user", "[Request interrupted by user]"]],
+  );
 });
 
 void test("assistant text and thinking keep the text and the thinking duration", () => {
