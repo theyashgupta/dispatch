@@ -5,27 +5,45 @@ import {
   normalizeOrchestratorModel,
 } from "../../shared/orchestrator-models.js";
 import {
+  CONFIRM_ID_PATTERN,
   isPrNumber,
   isRepoPart,
   isRunId,
-  isSessionId,
   REVIEW_TEXT_MAX,
+  SESSION_ID_PATTERN,
 } from "../../shared/pr-review.js";
 import {
-  askAboutFinding,
+  decideFindings,
   dismissFinding,
   editFindingComment,
+  findingCodes,
   getReview,
   listReviews,
-  openTerminal,
   postFindings,
   previewPost,
   recheckFinding,
+  reviewChatKey,
+  reviewModelState,
   runAgain,
+  sendReviewInput,
   setCap,
+  setReviewModel,
   startReview,
   stopReview,
 } from "../services/orchestration/pr-review-session.js";
+import {
+  answerStream,
+  interruptStream,
+  streamStatus,
+} from "../services/orchestration/stream-session.js";
+import { transcriptPage } from "../services/orchestration/session-transcript.js";
+import { inputBodySchema } from "./session-input.route.js";
+import { choiceBodySchema } from "./session-model.route.js";
+import { answerSchema, requestIdSchema } from "./session-stream.route.js";
+import {
+  pageQuerySchema,
+  serveTranscriptStream,
+} from "./session-transcript.route.js";
 import { HttpError } from "../services/domain/errors.js";
 import { httpErrorHandler } from "./error-handler.js";
 import { toHttpError } from "./github.route.js";
@@ -44,7 +62,7 @@ const capSchema = z.number(INVALID).positive(INVALID).max(1000, INVALID);
 /** The path params of a review route: the session, and the run and finding where the path has them. */
 const paramsSchema = z.object(
   {
-    id: z.string(INVALID).refine(isSessionId, INVALID),
+    id: z.string(INVALID).regex(SESSION_ID_PATTERN, INVALID),
     runId: runIdSchema.optional(),
     findingId: findingIdSchema.optional(),
   },
@@ -68,16 +86,37 @@ const startSchema = z.strictObject(
   INVALID,
 );
 
-/** The post and preview body: the run, the chosen findings and an optional summary. */
+/**
+ * The post and preview body: the run, the chosen findings, an optional summary and the review type.
+ *
+ * @remarks No finding is valid only for an approval; the service refuses an empty COMMENT.
+ */
 const postSchema = z.strictObject(
   {
     runId: runIdSchema,
     findingIds: z
       .array(findingIdSchema, INVALID)
-      .min(1, INVALID)
       .max(200, INVALID)
       .refine((ids) => new Set(ids).size === ids.length, INVALID),
     summary: z.string(INVALID).max(REVIEW_TEXT_MAX, INVALID).optional(),
+    event: z.enum(["COMMENT", "APPROVE"], INVALID).optional(),
+  },
+  INVALID,
+);
+
+/** The post body: a preview body plus the confirm id the post step made once. */
+const postConfirmSchema = postSchema.extend({
+  confirmId: z.string(INVALID).regex(CONFIRM_ID_PATTERN, INVALID),
+});
+
+/** One decision for one or more findings of a run. */
+const decideSchema = z.strictObject(
+  {
+    findingIds: z
+      .array(findingIdSchema, INVALID)
+      .min(1, INVALID)
+      .max(200, INVALID),
+    decision: z.enum(["keep", "dismiss", "none"], INVALID),
   },
   INVALID,
 );
@@ -107,7 +146,7 @@ function typed(err: unknown): never {
   throw err instanceof HttpError ? err : toHttpError(err);
 }
 
-/** Parse the params of a finding route, where the path always holds the run and the finding. */
+/** Parse the params of a run route; the path always holds the run, and the finding on a finding route. */
 function findingParams(params: unknown) {
   const p = parseOrThrow(paramsSchema, params);
   return { id: p.id, runId: p.runId ?? "", findingId: p.findingId ?? "" };
@@ -143,26 +182,26 @@ prReviewsRouter.post("/pr-reviews/:id/cap", async (req, res) => {
   res.status(200).json(await setCap(id, capUsd).catch(typed));
 });
 
-prReviewsRouter.post("/pr-reviews/:id/terminal", async (req, res) => {
-  const { id } = parseOrThrow(paramsSchema, req.params);
-  res.status(200).json(await openTerminal(id).catch(typed));
-});
-
-prReviewsRouter.post(
-  "/pr-reviews/:id/runs/:runId/findings/:findingId/ask",
-  async (req, res) => {
-    const { id, runId, findingId } = findingParams(req.params);
-    await askAboutFinding(id, runId, findingId).catch(typed);
-    res.status(204).end();
-  },
-);
-
 prReviewsRouter.post(
   "/pr-reviews/:id/runs/:runId/findings/:findingId/recheck",
   async (req, res) => {
     const { id, runId, findingId } = findingParams(req.params);
     await recheckFinding(id, runId, findingId).catch(typed);
     res.status(204).end();
+  },
+);
+
+prReviewsRouter.get("/pr-reviews/:id/runs/:runId/codes", async (req, res) => {
+  const { id, runId } = findingParams(req.params);
+  res.status(200).json(await findingCodes(id, runId).catch(typed));
+});
+
+prReviewsRouter.post(
+  "/pr-reviews/:id/runs/:runId/decisions",
+  async (req, res) => {
+    const { id, runId } = findingParams(req.params);
+    const body = parseOrThrow(decideSchema, req.body);
+    res.status(200).json(await decideFindings(id, runId, body).catch(typed));
   },
 );
 
@@ -198,8 +237,67 @@ prReviewsRouter.post("/pr-reviews/:id/post-preview", async (req, res) => {
 
 prReviewsRouter.post("/pr-reviews/:id/post", async (req, res) => {
   const { id } = parseOrThrow(paramsSchema, req.params);
-  const body = parseOrThrow(postSchema, req.body);
+  const body = parseOrThrow(postConfirmSchema, req.body);
   res.status(200).json(await postFindings(id, body).catch(typed));
+});
+
+/** The review id of a review chat route. */
+function reviewId(params: unknown): string {
+  return parseOrThrow(paramsSchema, params).id;
+}
+
+prReviewsRouter.get("/pr-reviews/:id/stream", async (req, res) => {
+  const id = reviewId(req.params);
+  res.status(200).json(streamStatus(id, await reviewChatKey(id)));
+});
+
+prReviewsRouter.post(
+  "/pr-reviews/:id/stream/requests/:requestId",
+  async (req, res) => {
+    const id = reviewId(req.params);
+    const requestId = parseOrThrow(
+      requestIdSchema,
+      (req.params as { requestId?: unknown }).requestId,
+    );
+    const key = await reviewChatKey(id);
+    const answer = parseOrThrow(answerSchema, req.body);
+    await answerStream(id, key, requestId, answer);
+    res.status(204).end();
+  },
+);
+
+prReviewsRouter.post("/pr-reviews/:id/stream/interrupt", async (req, res) => {
+  const id = reviewId(req.params);
+  const key = await reviewChatKey(id);
+  res.status(200).json({ interrupted: await interruptStream(id, key) });
+});
+
+prReviewsRouter.post("/pr-reviews/:id/input", async (req, res) => {
+  const id = reviewId(req.params);
+  const { text, attachments } = parseOrThrow(inputBodySchema, req.body);
+  res
+    .status(200)
+    .json({ result: await sendReviewInput(id, text, attachments ?? []) });
+});
+
+prReviewsRouter.get("/pr-reviews/:id/model", async (req, res) => {
+  res.status(200).json(await reviewModelState(reviewId(req.params)));
+});
+
+prReviewsRouter.post("/pr-reviews/:id/model", async (req, res) => {
+  const id = reviewId(req.params);
+  const choice = parseOrThrow(choiceBodySchema, req.body);
+  res.status(200).json({ result: await setReviewModel(id, choice) });
+});
+
+prReviewsRouter.get("/pr-reviews/:id/transcript", async (req, res) => {
+  const key = await reviewChatKey(reviewId(req.params));
+  const { before, limit } = parseOrThrow(pageQuerySchema, req.query);
+  res.status(200).json(await transcriptPage(key, { before, limit }));
+});
+
+prReviewsRouter.get("/pr-reviews/:id/transcript/stream", async (req, res) => {
+  serveTranscriptStream(req, res, await reviewChatKey(reviewId(req.params)));
 });
 
 prReviewsRouter.use(httpErrorHandler);

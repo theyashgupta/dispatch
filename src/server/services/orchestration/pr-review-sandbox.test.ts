@@ -221,6 +221,29 @@ void test("a relaunch rebuilds claude-config and never writes through a link or 
   assert.equal(fs.existsSync(path.join(dir, "locked")), false);
 });
 
+void test("a relaunch keeps a real projects folder for --resume and drops a planted projects link", async () => {
+  const dir = path.join(home, "resume-config");
+  const transcript = path.join(dir, "projects", "-wt", "s1.jsonl");
+  fs.mkdirSync(path.dirname(transcript), { recursive: true });
+  fs.writeFileSync(transcript, "{}\n");
+  const input = {
+    dir,
+    sourceDir: path.join(home, ".claude"),
+    worktree: path.join(home, "wt"),
+  };
+  await prepareReviewConfig(input);
+  assert.equal(fs.readFileSync(transcript, "utf8"), "{}\n");
+  assert.equal(fs.existsSync(`${dir}.projects`), false);
+
+  const elsewhere = path.join(home, "elsewhere");
+  fs.mkdirSync(elsewhere, { recursive: true });
+  fs.rmSync(path.join(dir, "projects"), { recursive: true });
+  fs.symlinkSync(elsewhere, path.join(dir, "projects"));
+  await prepareReviewConfig(input);
+  assert.equal(fs.existsSync(path.join(dir, "projects")), false);
+  assert.ok(fs.existsSync(elsewhere));
+});
+
 void test("the review login token is refused when it is missing, expires within 30 minutes or has no expiry", async () => {
   const configDir = path.join(home, "account-a");
   fs.mkdirSync(configDir, { recursive: true });

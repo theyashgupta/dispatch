@@ -5,23 +5,23 @@ import {
   type StreamAnswer,
 } from "../../../../shared/stream-session.js";
 import type { Card as CardModel } from "../../../../shared/types.js";
-import { chatEvents } from "@/modules/detail/domain/chat-merge";
-import { chatStatus, formatNotice } from "@/modules/detail/domain/chat-view";
+import { chatEvents } from "../../../../shared/chat-merge.js";
+import { chatStatus, formatNotice } from "../../../../shared/chat-view.js";
 import {
   composerState,
   sendFailureCopy,
   UNCONFIRMED_NOTE,
-} from "@/modules/detail/domain/composer-state";
+} from "../../../../shared/composer-state.js";
 import {
   modelDisabledReason,
   modelFailureCopy,
   modelResultCopy,
-} from "@/modules/detail/domain/composer-model";
+} from "../../../../shared/composer-model.js";
 import {
   pickerProviders,
   pickerSelection,
   pickToChoice,
-} from "@/modules/detail/domain/model-picker";
+} from "../../../../shared/model-picker.js";
 import {
   moveRefusalCopy,
   moveToChatAvailable,
@@ -29,13 +29,13 @@ import {
   streamActionFailureCopy,
   streamNotice,
   terminalAction,
-} from "@/modules/detail/domain/stream-chat";
+} from "../../../../shared/stream-chat.js";
 import {
   SessionChat,
   type SessionChatStream,
-} from "@/modules/detail/components/SessionChat";
-import type { ComposerModel } from "@/modules/detail/components/ComposerModelControl";
-import type { MoveToChatBarProps } from "@/modules/detail/components/MoveToChatBar";
+} from "@/components/chat/SessionChat";
+import type { ComposerModel } from "@/components/chat/ComposerModelControl";
+import type { MoveToChatBarProps } from "@/components/chat/MoveToChatBar";
 import {
   useRefreshSessionModel,
   useMoveToChatMutation,
@@ -46,12 +46,12 @@ import {
   useStreamInterruptMutation,
   useStreamStatusQuery,
   useStreamTerminalMutation,
-} from "@/modules/detail/queries/stream-queries";
+} from "@/queries/stream-queries";
 import {
   useSendInputMutation,
   useTranscriptQuery,
   useTranscriptStream,
-} from "@/modules/detail/queries/transcript-queries";
+} from "@/queries/transcript-queries";
 
 interface SessionChatContainerProps {
   card: CardModel;

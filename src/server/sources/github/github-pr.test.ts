@@ -10,6 +10,7 @@ import {
   fetchReviewComments,
   postReview,
   mapPrDetail,
+  mergePr,
   mergeChecks,
   PATCH_MAX,
   type RawPull,
@@ -157,7 +158,9 @@ test("fetchPrDetail reads the PR, its files and the checks on the head commit", 
           }
         : url.pathname.endsWith("/status")
           ? { statuses: [{ context: "deploy", state: "success" }] }
-          : pull;
+          : url.pathname === "/repos/acme/api"
+            ? { allow_squash_merge: true, permissions: { push: true } }
+            : { ...pull, mergeable_state: "unstable" };
     return Promise.resolve(
       new Response(JSON.stringify(body), {
         status: 200,
@@ -172,7 +175,13 @@ test("fetchPrDetail reads the PR, its files and the checks on the head commit", 
     "/repos/acme/api/pulls/12/files?per_page=50",
     `/repos/acme/api/commits/${sha}/check-runs?per_page=100`,
     `/repos/acme/api/commits/${sha}/status?per_page=100`,
+    "/repos/acme/api",
   ]);
+  assert.deepEqual(detail.merge, {
+    mergeableState: "unstable",
+    canMerge: true,
+    squashAllowed: true,
+  });
   assert.deepEqual(
     detail.checks.map((c) => [c.name, c.state]),
     [
@@ -252,6 +261,7 @@ test("fetchPrState reads open, closed and merged with the head and the author", 
       state: want,
       headSha: "a".repeat(40),
       author: "mchen",
+      mergeableState: null,
     });
     mock.restoreAll();
   }
@@ -311,4 +321,37 @@ test("the detail carries the review comment count", () => {
     7,
   );
   assert.equal(mapPrDetail(pull, [], []).reviewCommentCount, 0);
+});
+
+test("the merge info needs an open pull request and a repository read, and reads write access", () => {
+  const read = { permissions: { push: false, maintain: false, admin: false } };
+  assert.equal(mapPrDetail(pull, [], []).merge, undefined);
+  assert.equal(
+    mapPrDetail({ ...pull, state: "closed" }, [], [], false, read).merge,
+    undefined,
+  );
+  assert.deepEqual(mapPrDetail(pull, [], [], false, read).merge, {
+    mergeableState: null,
+    canMerge: false,
+    squashAllowed: true,
+  });
+  assert.equal(
+    mapPrDetail(pull, [], [], false, {
+      allow_squash_merge: false,
+      permissions: { maintain: true },
+    }).merge?.squashAllowed,
+    false,
+  );
+});
+
+test("mergePr sends one squash merge with the confirmed head", async () => {
+  const seen = fakeGithub(() => ({ merged: true }));
+  await mergePr("t", "acme", "api", 12, "b".repeat(40));
+  assert.deepEqual(seen, [
+    {
+      path: "/repos/acme/api/pulls/12/merge",
+      method: "PUT",
+      body: { merge_method: "squash", sha: "b".repeat(40) },
+    },
+  ]);
 });

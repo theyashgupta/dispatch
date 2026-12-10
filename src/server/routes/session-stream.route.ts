@@ -26,18 +26,17 @@ const cardId = z
 
 const cardParamsSchema = z.object({ cardId });
 
-const requestParamsSchema = z.object({
-  cardId,
-  requestId: z
-    .string("invalid-request-id")
-    .regex(/^[\w-]{1,128}$/, "invalid-request-id"),
-});
+export const requestIdSchema = z
+  .string("invalid-request-id")
+  .regex(/^[\w-]{1,128}$/, "invalid-request-id");
+
+const requestParamsSchema = z.object({ cardId, requestId: requestIdSchema });
 
 const QUESTION_MAX = 10_000;
 
 const strict = { error: unknownFieldError("invalid-answer") };
 
-const answerSchema = z.discriminatedUnion(
+export const answerSchema = z.discriminatedUnion(
   "choice",
   [
     z.strictObject({ choice: z.enum(["allow_once", "allow_session"]) }, strict),

@@ -8,9 +8,23 @@ import {
   type ReviewRun,
 } from "../../../../shared/pr-review.js";
 import { ORCHESTRATOR_MODELS } from "../../../../shared/orchestrator-models.js";
+import type { Card } from "../../../../shared/types.js";
 import type { PrTone } from "./pr-detail-state.js";
 
 export type ReviewScreen = "main" | "running" | "findings";
+
+export interface ReviewStage {
+  kind:
+    | "running"
+    | "capped"
+    | "waiting"
+    | "failed"
+    | "head-moved"
+    | "no-findings"
+    | "posted"
+    | "reviewed";
+  title: string;
+}
 
 export const REVIEW_MODELS = ORCHESTRATOR_MODELS.filter(
   (m) => m.id === "claude-opus-5-5" || m.id === "claude-sonnet-5-5",
@@ -33,12 +47,6 @@ export const SEVERITY_LABEL: Record<FindingSeverity, string> = {
   nit: "Nit",
 };
 
-const SEVERITY_NOUN: Record<FindingSeverity, [string, string]> = {
-  blocker: ["blocker", "blockers"],
-  "should-fix": ["should fix", "should fix"],
-  nit: ["nit", "nits"],
-};
-
 /** The latest run of a session, or undefined when it has none. */
 export function lastRun(
   session: PrReviewSession | null | undefined,
@@ -51,11 +59,21 @@ export function isRunActive(run: ReviewRun | undefined): boolean {
   return run?.status === "starting" || run?.status === "running";
 }
 
-/** True when a session list holds a run that is starting or running, so the list keeps polling. */
+/**
+ * True when the screen must poll a run: it is starting, running or waiting.
+ *
+ * @remarks
+ * A chat message turns a waiting run back to running on the server, and only a poll shows it.
+ */
+export function pollsRun(run: ReviewRun | undefined): boolean {
+  return isRunActive(run) || run?.status === "waiting";
+}
+
+/** True when a session list holds a run that `pollsRun` keeps polling. */
 export function anyRunActive(
   sessions: readonly PrReviewSession[] | null | undefined,
 ): boolean {
-  return sessions?.some((s) => isRunActive(lastRun(s))) ?? false;
+  return sessions?.some((s) => pollsRun(lastRun(s))) ?? false;
 }
 
 /** The first 7 characters of a commit sha. */
@@ -139,17 +157,66 @@ export function reviewStatusChip(status: PrReviewStatus): {
   }
 }
 
+/** The title of a run that is active, stopped at its spend cap, or waiting for the person. */
+export function runningTitle(run: ReviewRun): string {
+  if (run.status === "capped")
+    return `Stopped at the ${formatUsd(run.capUsd)} spend cap`;
+  if (run.status === "waiting")
+    return `Waiting for you at ${shortSha(run.headSha)}`;
+  return `Reviewing at ${shortSha(run.headSha)}`;
+}
+
+/**
+ * Name the stage of a review and its title for the sticky summary bar.
+ *
+ * @remarks
+ * The stage follows `prReviewStatus` so the bar matches the row chip, except that a capped run
+ * reads as capped first, since the chip has no capped kind.
+ */
+export function reviewStage(
+  session: PrReviewSession,
+  run: ReviewRun,
+): ReviewStage {
+  if (run.status === "capped" || run.status === "waiting")
+    return { kind: run.status, title: runningTitle(run) };
+  const sha = shortSha(run.headSha);
+  const status = prReviewStatus(session);
+  switch (status.kind) {
+    case "running":
+      return { kind: "running", title: runningTitle(run) };
+    case "failed":
+      return { kind: "failed", title: `Review failed at ${sha}` };
+    case "new-commits":
+      return {
+        kind: "head-moved",
+        title: `Head moved to ${shortSha(session.latestHeadSha)} since the review`,
+      };
+    case "posted":
+      return {
+        kind: "posted",
+        title: `Posted ${status.count} ${status.count === 1 ? "comment" : "comments"}`,
+      };
+    case "findings":
+    case "not-reviewed":
+      return run.findings.length === 0
+        ? { kind: "no-findings", title: `No findings at ${sha}` }
+        : { kind: "reviewed", title: `Reviewed at ${sha}` };
+  }
+}
+
 /**
  * Pick the screen of the detail pane for a review session.
  *
- * @remarks A capped run stays on the running screen, so the user can raise the cap there.
+ * @remarks A capped or waiting run stays on the running screen, so the user can raise the cap or
+ * answer there.
  */
 export function reviewScreen(
   session: PrReviewSession | null | undefined,
 ): ReviewScreen {
   const run = lastRun(session);
   if (!run) return "main";
-  if (isRunActive(run) || run.status === "capped") return "running";
+  if (isRunActive(run) || run.status === "capped" || run.status === "waiting")
+    return "running";
   return "findings";
 }
 
@@ -162,58 +229,6 @@ export function sortBySeverity(
       FINDING_SEVERITIES.indexOf(a.severity) -
       FINDING_SEVERITIES.indexOf(b.severity),
   );
-}
-
-/**
- * The finding ids checked when the findings screen opens.
- *
- * @remarks Blockers and should fix are checked; nits, dismissed, fixed and already posted findings are not.
- */
-export function defaultSelection(
-  run: ReviewRun,
-  posts: readonly ReviewPost[],
-): string[] {
-  const posted = postedIds(run, posts);
-  const dismissed = new Set(run.dismissed);
-  return run.findings
-    .filter(
-      (f) =>
-        f.severity !== "nit" &&
-        f.state !== "fixed" &&
-        !posted.has(f.id) &&
-        !dismissed.has(f.id),
-    )
-    .map((f) => f.id);
-}
-
-function severityCount(severity: FindingSeverity, count: number): string {
-  return `${count} ${SEVERITY_NOUN[severity][count === 1 ? 0 : 1]}`;
-}
-
-/** The severity counts of the findings label, for example "1 blocker, 2 should fix, 2 nits". */
-export function findingsCountLabel(findings: readonly ReviewFinding[]): string {
-  const parts = FINDING_SEVERITIES.map((severity) => ({
-    severity,
-    count: findings.filter((f) => f.severity === severity).length,
-  }))
-    .filter((p) => p.count > 0)
-    .map((p) => severityCount(p.severity, p.count));
-  return parts.length === 0 ? "none yet" : parts.join(", ");
-}
-
-/** The sentence that names the hidden findings, for example "One nit is hidden". */
-export function hiddenLabel(hidden: readonly ReviewFinding[]): string {
-  const severities = new Set(hidden.map((f) => f.severity));
-  const [only] = severities;
-  const noun =
-    severities.size === 1 && only !== undefined
-      ? SEVERITY_NOUN[only][hidden.length === 1 ? 0 : 1]
-      : hidden.length === 1
-        ? "finding"
-        : "findings";
-  return hidden.length === 1
-    ? `One ${noun} is hidden`
-    : `${hidden.length} ${noun} are hidden`;
 }
 
 /** Format a duration as seconds, minutes and seconds, or hours and minutes. */
@@ -272,11 +287,19 @@ export function sessionStatusText(session: PrReviewSession): string {
   return "Idle, waits for you";
 }
 
+/** The tone of the session dot, matching the status line of {@link sessionStatusText}. */
+export function sessionStatusTone(session: PrReviewSession): PrTone {
+  if (session.state === "stopped") return "neutral";
+  if (session.state === "starting") return "accent";
+  const run = lastRun(session);
+  if (isRunActive(run)) return "accent";
+  return "warning";
+}
+
 /** The helper line under the start row of the main screen. */
 export function startHelperText(input: {
   mine: boolean;
   playbookSlug: string | undefined;
-  tmuxName: string;
   headSha: string | null;
 }): string {
   const who = input.mine
@@ -286,10 +309,57 @@ export function startHelperText(input: {
     ? ` File: ~/.dispatch/playbooks/${input.playbookSlug}.md.`
     : "";
   const head = input.headSha ? ` of head ${shortSha(input.headSha)}` : "";
-  return `${who}${file} Start opens a tmux Claude Code session, ${input.tmuxName}, in its own worktree${head}. No card and no board.`;
+  return `${who}${file} Start opens a Claude Code chat in its own worktree${head}. The review stops after the Claude response that passes the spend cap. No card and no board.`;
 }
 
-/** Turn a terminal path from the server into the iframe source a card terminal uses. */
-export function terminalSrc(path: string): string {
-  return path.endsWith("/") ? path : `${path}/`;
+/**
+ * The card fields the shared chat helpers read, for the chat of a review session.
+ *
+ * @remarks The chat helpers take a card, so a review passes this projection instead of a review copy of each helper.
+ */
+export function reviewChatCard(
+  session: Pick<PrReviewSession, "id" | "state">,
+  turn: "idle" | "running" | undefined,
+): Pick<
+  Card,
+  | "id"
+  | "state"
+  | "tmuxSession"
+  | "sessionRuntime"
+  | "activeSessionId"
+  | "sessionLost"
+  | "stateReason"
+  | "paused"
+> {
+  return {
+    id: session.id,
+    activeSessionId: `review:${session.id}`,
+    sessionRuntime: "stream",
+    sessionLost: session.state === "stopped",
+    state: turn === "running" ? "working" : "idle",
+  };
+}
+
+/** Say whether a run already posted an approval. */
+export function runApproved(session: PrReviewSession, runId: string): boolean {
+  return session.posts.some((p) => p.runId === runId && p.event === "APPROVE");
+}
+
+/**
+ * The reason GitHub would refuse an approval now, or null when the user can approve.
+ *
+ * @remarks The checks follow the server order, so the screen names the refusal the post would get.
+ */
+export function approveBlock(input: {
+  mine: boolean;
+  approved: boolean;
+  prOpen: boolean;
+  headMatches: boolean;
+}): string | null {
+  if (input.mine) return "You cannot approve your own pull request.";
+  if (input.approved) return "This run already approved the pull request.";
+  if (!input.prOpen) return "The pull request is not open.";
+  if (!input.headMatches)
+    return "The head moved since this run. Run the review again.";
+  return null;
 }

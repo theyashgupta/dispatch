@@ -7,7 +7,7 @@ import type {
   SessionModelChoice,
   SessionModelOption,
 } from "../../../shared/session-model.js";
-import type { Session, SupervisorState } from "../../../shared/types.js";
+import type { SupervisorState } from "../../../shared/types.js";
 import {
   spawnClaudeStream,
   type ClaudeStreamProcess,
@@ -48,9 +48,41 @@ export type StreamLauncher = (
   resumeId: string | undefined,
 ) => Promise<StreamLaunch>;
 
+export interface StreamRecord {
+  cost?: number | null;
+  modelChoice?: { model?: string; effort?: string };
+  claudeSessionId?: string;
+  terminal: boolean;
+  turnLost: boolean;
+}
+
+export interface StreamOwnerPort {
+  find(ownerId: string, sessionId: string): StreamRecord | undefined;
+  isStarting(ownerId: string): boolean;
+  setState(
+    ownerId: string,
+    sessionId: string,
+    state: SupervisorState,
+  ): Promise<unknown>;
+  addCost(ownerId: string, sessionId: string, delta: number): Promise<unknown>;
+  setModelChoice(
+    ownerId: string,
+    sessionId: string,
+    choice: SessionModelChoice,
+  ): Promise<unknown>;
+  setClaudeSessionId?(
+    ownerId: string,
+    sessionId: string,
+    claudeSessionId: string,
+  ): Promise<unknown>;
+  budgetEnded?(ownerId: string, sessionId: string): Promise<unknown>;
+  launch: StreamLauncher;
+}
+
 interface LiveStream {
   cardId: string;
   sessionId: string;
+  port: StreamOwnerPort;
   proc: ClaudeStreamProcess;
   turn: "idle" | "running";
   held: UserContent[];
@@ -75,6 +107,7 @@ export interface StreamModelState {
 const HELD_MAX = 10;
 const HELD_BYTES_MAX = 20 * 1024 * 1024;
 const STOP_DENY = "Dispatch stopped this session.";
+const BUDGET_END = "error_max_budget_usd";
 
 const streams = new Map<string, LiveStream>();
 const launching = new Map<string, Promise<LiveStream>>();
@@ -84,23 +117,73 @@ let shuttingDown = false;
 let launcher: StreamLauncher | null = null;
 let controlSeq = 0;
 
-/** Register the launch builder `sendStream` uses to start a session's process lazily. */
+/** Register the launch builder `sendStream` uses to start a card session's process lazily. */
 export function setStreamLauncher(fn: StreamLauncher): void {
   launcher = fn;
 }
 
-/** Write a session state in frame order; a failed write is logged, never thrown. */
-function setState(entry: LiveStream, state: SupervisorState): void {
-  void store
-    .setSessionStateIfSession(entry.cardId, entry.sessionId, state)
-    .catch((err: unknown) =>
-      console.warn(`[stream] state write failed: ${(err as Error).message}`),
+const cardPort: StreamOwnerPort = {
+  find(cardId, sessionId) {
+    const s = store.getCard(cardId)?.sessions?.find((x) => x.id === sessionId);
+    return (
+      s && {
+        cost: s.cost,
+        modelChoice: s.modelChoice,
+        claudeSessionId: s.claudeSessionId,
+        terminal: s.tmuxSession != null,
+        turnLost: s.stateReason === "turn_lost",
+      }
     );
+  },
+  isStarting: (cardId) => store.isStarting(cardId),
+  setState: (cardId, sessionId, state) =>
+    store.setSessionStateIfSession(cardId, sessionId, state),
+  addCost: (cardId, sessionId, delta) =>
+    store.addSessionCost(cardId, sessionId, delta),
+  setModelChoice: (cardId, sessionId, choice) =>
+    store.setSessionModelChoice(cardId, sessionId, choice),
+  launch(cardId, sessionId, resumeId) {
+    if (launcher === null) throw new InternalError("stream-launcher-missing");
+    return launcher(cardId, sessionId, resumeId);
+  },
+};
+
+const ports = new Map<string, StreamOwnerPort>();
+
+/**
+ * Register the records and launcher of the sessions whose id starts with `<prefix>:`.
+ *
+ * @remarks The port is picked by session id, because `stopStream` and `streamBusy` get only the
+ * session id. A card session id is a UUID with no colon, so it always maps to the card port.
+ */
+export function setStreamOwner(prefix: string, port: StreamOwnerPort): void {
+  ports.set(prefix, port);
 }
 
-/** The session record, or undefined for an unknown card or session. */
-function findSession(cardId: string, sessionId: string): Session | undefined {
-  return store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId);
+/** The port of a session id: the one its prefix names, else the card port. */
+function portOf(sessionId: string): StreamOwnerPort {
+  const colon = sessionId.indexOf(":");
+  return (colon > 0 && ports.get(sessionId.slice(0, colon))) || cardPort;
+}
+
+/** Log a failed record write; a write never throws into the frame loop. */
+function logWrite(what: string, write: Promise<unknown>): void {
+  void write.catch((err: unknown) =>
+    console.warn(`[stream] ${what} write failed: ${(err as Error).message}`),
+  );
+}
+
+/** Write a session state in frame order; a failed write is logged, never thrown. */
+function setState(entry: LiveStream, state: SupervisorState): void {
+  logWrite("state", entry.port.setState(entry.cardId, entry.sessionId, state));
+}
+
+/** The session record, or undefined for an unknown owner or session. */
+function findSession(
+  cardId: string,
+  sessionId: string,
+): StreamRecord | undefined {
+  return portOf(sessionId).find(cardId, sessionId);
 }
 
 /** Set the state that the open requests, or a running turn without any, call for. */
@@ -141,11 +224,7 @@ function endTurn(
   if (frame.totalCostUsd !== null) {
     const delta = turnCost(entry.lastTotalCost, frame.totalCostUsd);
     entry.lastTotalCost = frame.totalCostUsd;
-    void store
-      .addSessionCost(entry.cardId, entry.sessionId, delta)
-      .catch((err: unknown) =>
-        console.warn(`[stream] cost write failed: ${(err as Error).message}`),
-      );
+    logWrite("cost", entry.port.addCost(entry.cardId, entry.sessionId, delta));
   }
   const state = resultState(frame, entry);
   const next =
@@ -156,12 +235,16 @@ function endTurn(
       entry.interrupted ? "the turn was stopped" : "the turn failed",
     );
   }
+  const budget = frame.subtype === BUDGET_END;
   if (frame.isError && !entry.interrupted && !entry.limited) {
     const earlier = notices.get(entry.sessionId);
     notices.set(
       entry.sessionId,
-      `Claude could not answer: ${frame.text || frame.subtype}.${earlier ? ` ${earlier}` : ""}`,
+      `${budget ? "Claude stopped at the spend cap." : `Claude could not answer: ${frame.text || frame.subtype}.`}${earlier ? ` ${earlier}` : ""}`,
     );
+  }
+  if (budget && entry.port.budgetEnded) {
+    logWrite("budget", entry.port.budgetEnded(entry.cardId, entry.sessionId));
   }
   entry.turn = "idle";
   entry.current = null;
@@ -187,6 +270,16 @@ function onLine(entry: LiveStream, line: string): void {
       break;
     case "init":
       if (frame.model !== null) entry.model = frame.model;
+      if (frame.sessionId !== "" && entry.port.setClaudeSessionId) {
+        logWrite(
+          "session id",
+          entry.port.setClaudeSessionId(
+            entry.cardId,
+            entry.sessionId,
+            frame.sessionId,
+          ),
+        );
+      }
       break;
     case "models":
       entry.models = frame.models.length > 0 ? frame.models : null;
@@ -247,11 +340,10 @@ function applyModelResult(
     return;
   }
   entry.model = model;
-  void store
-    .setSessionModelChoice(entry.cardId, entry.sessionId, { model })
-    .catch((err: unknown) =>
-      console.warn(`[stream] model write failed: ${(err as Error).message}`),
-    );
+  logWrite(
+    "model",
+    entry.port.setModelChoice(entry.cardId, entry.sessionId, { model }),
+  );
 }
 
 /** The start of a message for a notice, on one line. */
@@ -307,6 +399,7 @@ function spawnLive(
   const entry: LiveStream = {
     cardId,
     sessionId,
+    port: portOf(sessionId),
     proc: spawnClaudeStream(
       launch.argv,
       { cwd: launch.cwd, env: launch.env },
@@ -403,8 +496,11 @@ function ensureStream(
   let pending = launching.get(sessionId);
   if (!pending) {
     pending = (async () => {
-      if (launcher === null) throw new InternalError("stream-launcher-missing");
-      const launch = await launcher(cardId, sessionId, resumeId);
+      const launch = await portOf(sessionId).launch(
+        cardId,
+        sessionId,
+        resumeId,
+      );
       return spawnLive(cardId, sessionId, launch, resumeId !== undefined);
     })().finally(() => launching.delete(sessionId));
     launching.set(sessionId, pending);
@@ -419,7 +515,11 @@ function ensureStream(
  * otherwise kill the child right after the message was written and reported sent.
  */
 function assertSettled(cardId: string, sessionId: string): void {
-  if (shuttingDown || stoppingIds.has(sessionId) || store.isStarting(cardId)) {
+  if (
+    shuttingDown ||
+    stoppingIds.has(sessionId) ||
+    portOf(sessionId).isStarting(cardId)
+  ) {
     throw new ConflictError("session-busy");
   }
 }
@@ -436,7 +536,7 @@ export async function sendStream(
 ): Promise<"sent" | "queued"> {
   const session = findSession(cardId, sessionId);
   if (!session) throw new NotFoundError("unknown-session");
-  if (session.tmuxSession != null) throw new ConflictError("terminal-open");
+  if (session.terminal) throw new ConflictError("terminal-open");
   assertSettled(cardId, sessionId);
   const entry =
     streams.get(sessionId) ??
@@ -478,7 +578,7 @@ export async function setStreamModel(
     }
   }
   if (Object.keys(persist).length > 0)
-    await store.setSessionModelChoice(cardId, sessionId, persist);
+    await portOf(sessionId).setModelChoice(cardId, sessionId, persist);
 }
 
 /** The model list the live child reported and its current model and effort; undefined with no child. */
@@ -543,11 +643,15 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
     turn: entry?.turn ?? "idle",
     queued: entry?.held.length ?? 0,
     requests: entry ? [...entry.requests.values()].map((p) => p.view) : [],
-    terminal: session?.tmuxSession != null,
+    terminal: session?.terminal ?? false,
     notice:
-      notices.get(sessionId) ??
-      (session?.stateReason === "turn_lost" ? TURN_LOST_NOTICE : null),
+      notices.get(sessionId) ?? (session?.turnLost ? TURN_LOST_NOTICE : null),
   };
+}
+
+/** True while the child of a session is being started. */
+export function streamLaunching(sessionId: string): boolean {
+  return launching.has(sessionId);
 }
 
 /** True while a turn runs or a request is open. */

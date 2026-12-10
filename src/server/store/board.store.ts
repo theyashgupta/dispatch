@@ -12,6 +12,7 @@ import {
   isReservedBoardKey,
   parseBoardKey,
 } from "../../shared/board-key.js";
+import { isOpenItem } from "../../shared/feed-items.js";
 import {
   applyItemUpserts,
   buildPromotedCard,
@@ -5141,6 +5142,23 @@ class BoardStore extends EventEmitter {
       );
       return [];
     }).then(() => outcome);
+  }
+
+  /**
+   * Mark one open item done as a source pull would, so the next pull that lists it brings it back.
+   *
+   * @remarks The server calls it when it learns a pull request merged or closed before the poller
+   * does, for example while the poller backs off or the search index lags.
+   */
+  resolveItem(id: string): Promise<boolean> {
+    let resolved = false;
+    return this.enqueue(() => {
+      const current = this.items.get(id);
+      if (!current || !isOpenItem(current)) return [];
+      resolved = true;
+      this.stageItem({ ...withState(current, "done"), autoResolved: true });
+      return [];
+    }).then(() => resolved);
   }
 
   /**

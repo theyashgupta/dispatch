@@ -39,3 +39,19 @@ test("filters that hide every row get the filtered case", () => {
   assert.deepEqual(prEmptyState({ repos: [], hasRows: true }), expected);
   assert.deepEqual(prEmptyState({ repos: null, hasRows: true }), expected);
 });
+
+test("a failed GitHub read with no rows shows the error, rows still win", () => {
+  assert.deepEqual(
+    prEmptyState({ repos: null, hasRows: false, loadError: "GitHub is down." }),
+    {
+      kind: "error",
+      title: "Couldn't load pull requests",
+      description: "GitHub is down.",
+    },
+  );
+  assert.equal(
+    prEmptyState({ repos: null, hasRows: true, loadError: "GitHub is down." })
+      .kind,
+    "filtered",
+  );
+});

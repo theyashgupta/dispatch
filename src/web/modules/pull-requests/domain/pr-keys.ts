@@ -6,6 +6,10 @@ export const PR_SHORTCUTS = [
   { key: "Enter", label: "Open" },
 ] as const satisfies readonly ShortcutEntry[];
 
+export const PR_START_SHORTCUTS = [
+  { key: "r", label: "Start review" },
+] as const satisfies readonly ShortcutEntry[];
+
 /**
  * Pick the row key a j or k press moves the cursor to.
  *

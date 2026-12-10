@@ -31,6 +31,27 @@ const isFile = (file: string) =>
     () => false,
   );
 
+/**
+ * True when the real path of `file` is `root` or under it; false when either is missing.
+ *
+ * @remarks Both sides are resolved, because a link anywhere in the path can lead out of the root and
+ * macOS reports `/tmp` as `/private/tmp`.
+ */
+export async function isInsideRoot(
+  file: string,
+  root: string,
+): Promise<boolean> {
+  try {
+    const [real, base] = await Promise.all([
+      fsp.realpath(file),
+      fsp.realpath(root),
+    ]);
+    return real === base || real.startsWith(base + path.sep);
+  } catch {
+    return false;
+  }
+}
+
 /** The most recently modified `.jsonl` file in a folder, or null when there is none. */
 export async function newestJsonl(dir: string): Promise<string | null> {
   const names = await fsp.readdir(dir).catch(() => []);
@@ -93,6 +114,17 @@ export async function listConversations(
 }
 
 /**
+ * `file` resolved, or null when it is not under `base`.
+ *
+ * @remarks Synchronous and lexical, so CodeQL reads it as a path sanitizer; `isInsideRoot` checks
+ * real paths but reads the disk, which CodeQL does not accept.
+ */
+function under(base: string, file: string): string | null {
+  const resolved = path.resolve(file);
+  return resolved.startsWith(path.resolve(base) + path.sep) ? resolved : null;
+}
+
+/**
  * Find the transcript file of one session: the stored hook path, else the file named by the
  * Claude session id in the project folder of `cwd`, else the newest `.jsonl` in that folder.
  */
@@ -104,11 +136,15 @@ export async function resolveTranscriptPath(input: {
 }): Promise<string | null> {
   if (input.stored !== undefined && (await isFile(input.stored)))
     return input.stored;
-  const dir = projectsDirOf(input.configDir, input.cwd);
+  const dir = under(
+    path.join(input.configDir, "projects"),
+    projectsDirOf(input.configDir, input.cwd),
+  );
+  if (dir === null) return null;
   const sid = input.claudeSessionId;
   if (sid !== undefined && SESSION_ID.test(sid)) {
-    const named = path.join(dir, `${sid}.jsonl`);
-    if (await isFile(named)) return named;
+    const named = under(dir, path.join(dir, `${sid}.jsonl`));
+    if (named !== null && (await isFile(named))) return named;
   }
   return newestJsonl(dir);
 }
@@ -304,10 +340,11 @@ export interface SubagentFile {
  *
  * @remarks
  * Claude Code keeps them in `<transcript without .jsonl>/subagents/`. A meta file with a bad agent
- * id, over 64 KiB, with bad JSON or without a `toolUseId` is skipped.
+ * id, over 64 KiB, with bad JSON, without a `toolUseId` or, with `root`, outside it is skipped.
  */
 export async function listSubagents(
   transcriptPath: string,
+  root?: string,
 ): Promise<SubagentFile[]> {
   const dir = path.join(transcriptPath.replace(/\.jsonl$/, ""), "subagents");
   const names = await fsp.readdir(dir).catch(() => [] as string[]);
@@ -317,6 +354,8 @@ export async function listSubagents(
       if (agentId === undefined || !AGENT_ID.test(agentId)) return undefined;
       try {
         const file = path.join(dir, name);
+        if (root !== undefined && !(await isInsideRoot(file, root)))
+          return undefined;
         if ((await fsp.stat(file)).size > META_MAX) return undefined;
         const meta: unknown = JSON.parse(await fsp.readFile(file, "utf8"));
         if (typeof meta !== "object" || meta === null) return undefined;

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import {
   AlertDialog,
@@ -20,6 +20,7 @@ interface ConfirmDialogProps {
   description: string;
   descriptionClassName?: string;
   error?: string | null;
+  children?: ReactNode;
   cancelLabel: string;
   confirmLabel: string;
   confirmVariant?: "primary" | "danger";
@@ -35,6 +36,7 @@ export function ConfirmDialog({
   description,
   descriptionClassName,
   error,
+  children,
   cancelLabel,
   confirmLabel,
   confirmVariant = "primary",
@@ -76,6 +78,7 @@ export function ConfirmDialog({
             {description}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {children}
         {error && <ErrorAlert>{error}</ErrorAlert>}
         <AlertDialogFooter>
           <AlertDialogCancel ref={cancelRef} variant="secondary" size="md">

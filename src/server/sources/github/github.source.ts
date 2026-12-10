@@ -125,7 +125,7 @@ export async function githubRequest(
     throw new RateLimited();
   }
   let message: string | undefined;
-  if ([405, 409, 422].includes(res.status)) {
+  if ([403, 405, 409, 422].includes(res.status)) {
     const body = (await res.json().catch(() => null)) as {
       message?: unknown;
     } | null;

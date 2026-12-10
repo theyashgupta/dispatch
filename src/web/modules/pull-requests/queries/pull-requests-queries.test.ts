@@ -11,19 +11,21 @@ import {
   getPullRequest,
   getReviewPlaybooks,
   listPrReviews,
+  mergePullRequest,
   sendPrReview,
 } from "./pull-requests-api.js";
 import {
   githubReposQueryOptions,
   prReviewActions,
   prReviewKeys,
+  prReviewCodesQueryOptions,
   prReviewQueryOptions,
   prReviewSessionMutationOptions,
   prReviewsQueryOptions,
-  prReviewTerminalQueryOptions,
   pullRequestQueryOptions,
   pullRequestsKeys,
   reviewPlaybooksQueryOptions,
+  syncGithub,
 } from "./pull-requests-queries.js";
 
 const realFetch = globalThis.fetch;
@@ -84,6 +86,28 @@ test("pullRequestsKeys has the documented shape", () => {
   ]);
 });
 
+test("pullRequestQueryOptions reads again every 5 s while GitHub checks the merge, for 12 reads at most", () => {
+  const interval = pullRequestQueryOptions("o", "r", 7).refetchInterval as (
+    query: unknown,
+  ) => number | false;
+  const read = (mergeableState: string | null, dataUpdateCount: number) =>
+    interval({
+      state: {
+        dataUpdateCount,
+        data: {
+          ok: true,
+          detail: {
+            merge: { mergeableState, canMerge: true, squashAllowed: true },
+          },
+        },
+      },
+    });
+  assert.equal(read(null, 1), 5_000);
+  assert.equal(read("unknown", 11), 5_000);
+  assert.equal(read("unknown", 12), false);
+  assert.equal(read("clean", 1), false);
+});
+
 test("pullRequestQueryOptions keys on the pull request and requests its detail", async () => {
   const options = pullRequestQueryOptions("o w", "r", 7);
   assert.deepEqual(options.queryKey, ["pull-requests", "o w", "r", 7]);
@@ -93,6 +117,24 @@ test("pullRequestQueryOptions keys on the pull request and requests its detail",
     detail: { title: "T" },
   });
   assert.equal(calls[0]?.url, "/api/github/pr/o%20w/r/7");
+});
+
+test("mergePullRequest posts the head the user confirmed and carries GitHub's refusal", async () => {
+  reply(200, {});
+  assert.deepEqual(await mergePullRequest("o", "r", 7, "a".repeat(40)), {
+    ok: true,
+  });
+  assert.equal(calls[0]?.url, "/api/github/pr/o/r/7/merge");
+  assert.equal(calls[0]?.init?.method, "POST");
+  assert.deepEqual(JSON.parse(calls[0]?.init?.body as string), {
+    sha: "a".repeat(40),
+  });
+  reply(409, { error: "merge-refused", message: "Head branch was modified." });
+  assert.deepEqual(await mergePullRequest("o", "r", 7, "a".repeat(40)), {
+    ok: false,
+    error: "merge-refused",
+    message: "Head branch was modified.",
+  });
 });
 
 test("getPullRequest carries the error, message and sso url of a failure body", async () => {
@@ -145,6 +187,54 @@ test("getPrReview reads one session, a 404 is no session, another failure throws
   assert.equal(await getPrReview("o__r__7"), null);
   reply(500, {});
   await assert.rejects(getPrReview("o__r__7"));
+});
+
+test("the codes query reads one run's codes under its own key and throws on a failure", async () => {
+  const options = prReviewCodesQueryOptions("o__r__7", "run 1", ["f1"], "h1");
+  assert.deepEqual(options.queryKey, [
+    "pr-review-codes",
+    "o__r__7",
+    "run 1",
+    "f1",
+    "h1",
+  ]);
+  assert.deepEqual(
+    options.queryKey.slice(0, 3),
+    prReviewKeys.codes("o__r__7", "run 1"),
+  );
+  reply(200, { headSha: "a", headMatches: true, codes: {} });
+  assert.deepEqual(await newClient().fetchQuery(options), {
+    headSha: "a",
+    headMatches: true,
+    codes: {},
+  });
+  assert.equal(calls[0]?.url, "/api/pr-reviews/o__r__7/runs/run%201/codes");
+  reply(500, {});
+  await assert.rejects(
+    newClient().fetchQuery(
+      prReviewCodesQueryOptions("o__r__7", "r2", ["f1"], "h1"),
+    ),
+  );
+});
+
+test("a finding that arrives during the run, or a new head, reads the codes again", async () => {
+  const client = newClient();
+  reply(200, { headSha: "a", headMatches: true, codes: {} });
+  await client.fetchQuery(
+    prReviewCodesQueryOptions("o__r__7", "r1", ["f1"], "h1"),
+  );
+  await client.fetchQuery(
+    prReviewCodesQueryOptions("o__r__7", "r1", ["f1"], "h1"),
+  );
+  assert.equal(calls.length, 1);
+  await client.fetchQuery(
+    prReviewCodesQueryOptions("o__r__7", "r1", ["f1", "f2"], "h1"),
+  );
+  assert.equal(calls.length, 2);
+  await client.fetchQuery(
+    prReviewCodesQueryOptions("o__r__7", "r1", ["f1", "f2"], "h2"),
+  );
+  assert.equal(calls.length, 3);
 });
 
 test("getReviewPlaybooks asks the picker for one review case", async () => {
@@ -204,10 +294,13 @@ test("each review action names the contract path, method and body", () => {
       prReviewActions.runAgain("o__r__7"),
       prReviewActions.stop("o__r__7"),
       prReviewActions.cap("o__r__7", 5),
-      prReviewActions.ask(ref),
       prReviewActions.recheck(ref),
       prReviewActions.dismiss(ref, true),
       prReviewActions.comment(ref, "text"),
+      prReviewActions.decide("o__r__7", "run 1", {
+        findingIds: ["f1"],
+        decision: "keep",
+      }),
       prReviewActions.postPreview("o__r__7", post),
       prReviewActions.post("o__r__7", post),
     ].map((a) => [a.id, a.method, a.path, a.body]),
@@ -216,7 +309,6 @@ test("each review action names the contract path, method and body", () => {
       ["o__r__7", "POST", "/o__r__7/run-again", undefined],
       ["o__r__7", "POST", "/o__r__7/stop", undefined],
       ["o__r__7", "POST", "/o__r__7/cap", { capUsd: 5 }],
-      ["o__r__7", "POST", "/o__r__7/runs/run%201/findings/f1/ask", undefined],
       [
         "o__r__7",
         "POST",
@@ -235,6 +327,12 @@ test("each review action names the contract path, method and body", () => {
         "/o__r__7/runs/run%201/findings/f1/comment",
         { comment: "text" },
       ],
+      [
+        "o__r__7",
+        "POST",
+        "/o__r__7/runs/run%201/decisions",
+        { findingIds: ["f1"], decision: "keep" },
+      ],
       ["o__r__7", "POST", "/o__r__7/post-preview", post],
       ["o__r__7", "POST", "/o__r__7/post", post],
     ],
@@ -252,7 +350,7 @@ test("the session mutation sends the action to the API", async () => {
   assert.equal(calls[0]?.url, "/api/pr-reviews/o__r__7/cap");
 });
 
-test("the session query polls every 2 s only while its last run is starting or running", () => {
+test("the session query polls every 2 s only while its last run is starting, running or waiting", () => {
   const interval = intervalOf(prReviewQueryOptions("o__r__7"));
   assert.deepEqual(prReviewQueryOptions("o__r__7").queryKey, [
     "pr-reviews",
@@ -264,6 +362,7 @@ test("the session query polls every 2 s only while its last run is starting or r
   assert.equal(interval({ state: { data: sessionWith(null) } }), false);
   assert.equal(interval({ state: { data: sessionWith("starting") } }), 2_000);
   assert.equal(interval({ state: { data: sessionWith("running") } }), 2_000);
+  assert.equal(interval({ state: { data: sessionWith("waiting") } }), 2_000);
   assert.equal(interval({ state: { data: sessionWith("capped") } }), false);
   assert.equal(interval({ state: { data: sessionWith("done") } }), false);
 });
@@ -284,26 +383,18 @@ test("the review keys sit under one root so a refetch of all reaches list and se
   assert.deepEqual(prReviewKeys.session("x").slice(0, 1), prReviewKeys.all);
 });
 
-test("the terminal query posts the terminal route and resolves its path", async () => {
-  reply(200, { path: "/sessions/dsp-pr-r-7/terminal" });
-  assert.equal(
-    await newClient().fetchQuery(prReviewTerminalQueryOptions("o__r__7")),
-    "/sessions/dsp-pr-r-7/terminal",
-  );
-  assert.equal(calls[0]?.url, "/api/pr-reviews/o__r__7/terminal");
-  assert.equal(calls[0]?.init?.method, "POST");
-});
-
-test("the terminal query asks again on every mount so a dead ttyd is started again", () => {
-  const options = prReviewTerminalQueryOptions("o__r__7");
-  assert.equal(options.staleTime, 0);
-  assert.equal(options.refetchOnMount, "always");
-});
-
-test("the terminal query fails with the server message", async () => {
-  reply(409, { error: "conflict", message: "The session stopped." });
-  await assert.rejects(
-    newClient().fetchQuery(prReviewTerminalQueryOptions("o__r__7")),
-    /The session stopped\./,
+test("syncGithub polls the GitHub source at most once in 15 s and swallows a refusal", async () => {
+  reply(409, { error: "disabled" });
+  const t = 1_000_000_000;
+  assert.equal(syncGithub(t), true);
+  assert.equal(syncGithub(t + 14_999), false);
+  assert.equal(syncGithub(t + 15_000), true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(
+    calls.map((c) => [c.url, c.init?.method]),
+    [
+      ["/api/sources/github/poll", "POST"],
+      ["/api/sources/github/poll", "POST"],
+    ],
   );
 });

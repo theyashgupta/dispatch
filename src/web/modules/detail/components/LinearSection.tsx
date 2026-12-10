@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { moveErrorCopy } from "@/modules/detail/domain/move-error-copy";
-import { PanelAlert } from "./PanelNotice";
+import { PanelAlert } from "../../../components/chat/PanelNotice";
 import { PanelDisclosure } from "./PanelDisclosure";
 import { PanelSectionHeading } from "./PanelSectionHeading";
 

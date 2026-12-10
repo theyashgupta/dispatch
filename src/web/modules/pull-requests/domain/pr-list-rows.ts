@@ -1,35 +1,203 @@
+import {
+  FINDING_SEVERITIES,
+  type FindingSeverity,
+  type PrReviewSession,
+} from "../../../../shared/pr-review.js";
 import type { PrRow } from "../../../../shared/pr-rows.js";
-import { isMine } from "./pr-review.js";
+import { lastRun, prReviewStatus } from "./pr-review.js";
 
-export interface PrGroup {
-  key: string;
+/** The first two letters of an author, uppercased, for an avatar fallback; "?" when there is no author. */
+export function initialsOf(author: string): string {
+  return author === "" ? "?" : author.slice(0, 2).toUpperCase();
+}
+
+export type NextStep =
+  | "decide"
+  | "reviewing"
+  | "new-commits"
+  | "failed"
+  | "not-reviewed"
+  | "done";
+
+export type RowActionKind =
+  | "decide"
+  | "watch"
+  | "raise-cap"
+  | "run-again"
+  | "start"
+  | "open";
+
+export interface RowAction {
+  kind: RowActionKind;
   label: string;
-  rows: PrRow[];
+}
+
+export interface NextStepRow {
+  row: PrRow;
+  action: RowAction;
+}
+
+export interface NextStepSection {
+  step: NextStep;
+  label: string;
+  rows: NextStepRow[];
+}
+
+const NEXT_STEPS: readonly { step: NextStep; label: string }[] = [
+  { step: "decide", label: "Decide and post" },
+  { step: "reviewing", label: "Reviewing" },
+  { step: "new-commits", label: "New commits since the review" },
+  { step: "failed", label: "Failed" },
+  { step: "not-reviewed", label: "Not reviewed" },
+  { step: "done", label: "Done" },
+];
+
+/**
+ * The next step of a pull request and the one action its row shows.
+ *
+ * @remarks A run stopped at its spend cap, or waiting for an answer, reads as reviewing, since the review continues from there. A run the person stopped with no finding reads as not reviewed. Findings that are all dismissed or fixed read as done.
+ */
+export function nextStepOf(session: PrReviewSession | undefined): {
+  step: NextStep;
+  action: RowAction;
+} {
+  const run = lastRun(session);
+  if (run?.status === "capped") {
+    return {
+      step: "reviewing",
+      action: { kind: "raise-cap", label: "Raise cap" },
+    };
+  }
+  if (run?.status === "waiting") {
+    return { step: "reviewing", action: { kind: "open", label: "Continue" } };
+  }
+  const status = prReviewStatus(session);
+  switch (status.kind) {
+    case "not-reviewed":
+      return {
+        step: "not-reviewed",
+        action: { kind: "start", label: "Start review" },
+      };
+    case "running":
+      return { step: "reviewing", action: { kind: "watch", label: "Watch" } };
+    case "failed":
+      return {
+        step: "failed",
+        action: { kind: "run-again", label: "Run again" },
+      };
+    case "new-commits":
+      return {
+        step: "new-commits",
+        action: { kind: "run-again", label: "Run again" },
+      };
+    case "posted":
+      return { step: "done", action: { kind: "open", label: "Open" } };
+    case "findings":
+      if (run?.status === "stopped" && run.findings.length === 0) {
+        return {
+          step: "not-reviewed",
+          action: { kind: "run-again", label: "Run again" },
+        };
+      }
+      return status.count === 0
+        ? { step: "done", action: { kind: "open", label: "Open" } }
+        : {
+            step: "decide",
+            action: { kind: "decide", label: `Decide ${status.count}` },
+          };
+  }
+}
+
+/** Group the rows by their next step in a fixed section order, keeping the row order inside, and leave out empty sections. */
+export function groupByNextStep(
+  rows: readonly PrRow[],
+  sessionOf: (row: PrRow) => PrReviewSession | undefined,
+): NextStepSection[] {
+  const placed = rows.map((row) => ({ row, ...nextStepOf(sessionOf(row)) }));
+  return NEXT_STEPS.map(({ step, label }) => ({
+    step,
+    label,
+    rows: placed
+      .filter((p) => p.step === step)
+      .map(({ row, action }) => ({ row, action })),
+  })).filter((section) => section.rows.length > 0);
 }
 
 /**
- * Split the rows into "From colleagues" and "Yours", keeping the row order inside each group.
+ * Keep the rows whose title holds the query, or whose number it names.
  *
- * @remarks A row is yours when its author is the connected GitHub login. A group with no row is left out.
+ * @remarks The match ignores case and a leading "#", so "#14" and "14" both find pull request 14. An empty query keeps every row.
  */
-export function groupPrRows(
-  rows: readonly PrRow[],
-  login: string | null,
-): PrGroup[] {
-  return [
-    {
-      key: "colleagues",
-      label: "From colleagues",
-      rows: rows.filter((row) => !isMine(row.author, login)),
-    },
-    {
-      key: "yours",
-      label: "Yours",
-      rows: rows.filter((row) => isMine(row.author, login)),
-    },
-  ].filter((group) => group.rows.length > 0);
+export function searchPrRows(rows: readonly PrRow[], query: string): PrRow[] {
+  const q = query.trim().toLowerCase();
+  if (q === "") return [...rows];
+  const number = /^#?(\d+)$/.exec(q)?.[1];
+  return rows.filter(
+    (row) =>
+      row.title.toLowerCase().includes(q) ||
+      (number !== undefined && String(row.number) === number),
+  );
 }
 
-export function initialsOf(author: string): string {
-  return author === "" ? "?" : author.slice(0, 2).toUpperCase();
+/** Count the open findings of the last run by severity, leaving out fixed and dismissed ones. */
+export function openSeverityCounts(
+  session: PrReviewSession | undefined,
+): { severity: FindingSeverity; count: number }[] {
+  const run = lastRun(session);
+  const dismissed = new Set(run?.dismissed);
+  const open = (run?.findings ?? []).filter(
+    (f) => f.state !== "fixed" && !dismissed.has(f.id),
+  );
+  return FINDING_SEVERITIES.map((severity) => ({
+    severity,
+    count: open.filter((f) => f.severity === severity).length,
+  })).filter((c) => c.count > 0);
+}
+
+/**
+ * The review state a row shows, worded to match the section the row sits in.
+ *
+ * @remarks It follows `nextStepOf`, so a capped run reads as stopped at the cap under Reviewing and a stopped run with no finding reads as stopped under Not reviewed.
+ */
+export function rowStateText(session: PrReviewSession | undefined): string {
+  const { step } = nextStepOf(session);
+  const run = lastRun(session);
+  const status = prReviewStatus(session);
+  switch (step) {
+    case "decide":
+      return status.kind === "findings"
+        ? `${status.count} ${status.count === 1 ? "finding" : "findings"}`
+        : "Findings";
+    case "reviewing":
+      if (run?.status === "capped") return "Stopped at the cap";
+      return run?.status === "waiting" ? "Waiting for you" : "Reviewing";
+    case "new-commits":
+      return "New commits";
+    case "failed":
+      return "Failed";
+    case "not-reviewed":
+      return run ? "Stopped" : "Not reviewed";
+    case "done":
+      return status.kind === "posted"
+        ? `Posted ${status.count}`
+        : "No findings";
+  }
+}
+
+/**
+ * Find the selected row, or keep the last one shown while its key stays selected.
+ *
+ * @remarks A merged or closed pull request leaves the list, but the user may still be reading
+ * it, so its detail stays open until the user picks another row.
+ */
+export function pinnedRow(
+  rows: readonly PrRow[],
+  selectedKey: string | null,
+  last: PrRow | null,
+): PrRow | null {
+  if (selectedKey === null) return null;
+  return (
+    rows.find((row) => row.key === selectedKey) ??
+    (last?.key === selectedKey ? last : null)
+  );
 }

@@ -1,30 +1,42 @@
+import { useEffect } from "react";
 import {
+  focusManager,
+  keepPreviousData,
   queryOptions,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import type { ProviderResult } from "../../../../shared/types.js";
 import {
   prReviewSessionId,
+  type DecideFindingsRequest,
   type PostReviewRequest,
   type PrReviewSession,
   type StartReviewRequest,
 } from "../../../../shared/pr-review.js";
 import {
+  getFindingCodes,
   getGithubRepos,
   getPrReview,
   getPullRequest,
   getReviewPlaybooks,
   listPrReviews,
+  mergePullRequest,
   sendPrReview,
 } from "./pull-requests-api.js";
+import { pollSource } from "@/queries/source-poll-api";
 import {
   anyRunActive,
-  isRunActive,
+  pollsRun,
   lastRun,
 } from "@/modules/pull-requests/domain/pr-review";
 
 const POLL_MS = 2_000;
+
+const MERGE_CHECK_MS = 5_000;
+
+const MERGE_CHECK_READS = 12;
 
 export const pullRequestsKeys = {
   all: ["pull-requests"] as const,
@@ -37,12 +49,24 @@ export const prReviewKeys = {
   all: ["pr-reviews"] as const,
   list: ["pr-reviews", "list"] as const,
   session: (id: string) => ["pr-reviews", "session", id] as const,
-  terminal: (id: string) => ["pr-review-terminal", id] as const,
+  codes: (id: string, runId: string) => ["pr-review-codes", id, runId] as const,
+  runCodes: (
+    id: string,
+    runId: string,
+    findingIds: readonly string[],
+    headSha: string,
+  ) =>
+    [...prReviewKeys.codes(id, runId), findingIds.join(","), headSha] as const,
   playbooks: (review: "colleague" | "own") =>
     ["pr-review-playbooks", review] as const,
 };
 
-/** Build the query options that read one pull request detail, refetched on mount once the data is 2 s old. */
+/**
+ * Build the query options that read one pull request detail, refetched on mount once the data is 2 s old.
+ *
+ * @remarks While GitHub still computes the mergeable state, the detail reads again every 5 s, for
+ * about a minute at most, so a state GitHub never settles does not poll for as long as the tab is open.
+ */
 export function pullRequestQueryOptions(
   owner: string,
   repo: string,
@@ -52,6 +76,18 @@ export function pullRequestQueryOptions(
     queryKey: pullRequestsKeys.detail(owner, repo, number),
     queryFn: () => getPullRequest(owner, repo, number),
     staleTime: 2_000,
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      const merge = data?.ok ? data.detail.merge : undefined;
+      const state = merge?.mergeableState;
+      const checking = state === null || state === "unknown";
+      return merge &&
+        checking &&
+        query.state.dataUpdateCount < MERGE_CHECK_READS
+        ? MERGE_CHECK_MS
+        : false;
+    },
   });
 }
 
@@ -76,7 +112,7 @@ export function useGithubReposQuery() {
   return useQuery(githubReposQueryOptions());
 }
 
-/** Build the query options that list the review sessions, polled every 2 s while a run is active. */
+/** Build the query options that list the review sessions, polled every 2 s while a run is starting, running or waiting. */
 export function prReviewsQueryOptions() {
   return queryOptions({
     queryKey: prReviewKeys.list,
@@ -91,13 +127,13 @@ export function usePrReviewsQuery() {
   return useQuery(prReviewsQueryOptions());
 }
 
-/** Build the query options that read one review session, polled every 2 s while its last run is starting or running. */
+/** Build the query options that read one review session, polled every 2 s while `pollsRun` holds for its last run. */
 export function prReviewQueryOptions(id: string) {
   return queryOptions({
     queryKey: prReviewKeys.session(id),
     queryFn: () => getPrReview(id),
     refetchInterval: (query) =>
-      isRunActive(lastRun(query.state.data)) ? POLL_MS : false,
+      pollsRun(lastRun(query.state.data)) ? POLL_MS : false,
   });
 }
 
@@ -107,30 +143,42 @@ export function usePrReviewQuery(id: string) {
 }
 
 /**
- * Build the query options that ensure the ttyd of a review session and read its terminal path.
+ * Build the query options that read the code of each finding of one run.
  *
- * @remarks Every mount asks again, because the server starts a new ttyd when the old one is gone.
+ * @remarks The key sits outside `pr-reviews`, so a decision does not ask GitHub for the diff again. It holds the finding ids and the latest head, so a finding that arrives during the run, or a new commit, reads the codes again.
  */
-export function prReviewTerminalQueryOptions(id: string) {
+export function prReviewCodesQueryOptions(
+  id: string,
+  runId: string,
+  findingIds: readonly string[],
+  headSha: string,
+) {
   return queryOptions({
-    queryKey: prReviewKeys.terminal(id),
-    queryFn: async () => {
-      const result = await sendPrReview<{ path: string }>(
-        `/${encodeURIComponent(id)}/terminal`,
-        "POST",
-      );
-      if (!result.ok) throw new Error(result.message ?? result.error);
-      return result.data.path;
-    },
-    staleTime: 0,
-    refetchOnMount: "always",
-    refetchOnWindowFocus: false,
+    queryKey: prReviewKeys.runCodes(id, runId, findingIds, headSha),
+    queryFn: () => getFindingCodes(id, runId),
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
   });
 }
 
-/** Read the terminal path of a review session once `enabled` is true. */
-export function usePrReviewTerminalQuery(id: string, enabled: boolean) {
-  return useQuery({ ...prReviewTerminalQueryOptions(id), enabled });
+/** Read the code of each finding of one run, once the run has findings. */
+export function usePrReviewCodesQuery(
+  id: string,
+  runId: string,
+  findingIds: readonly string[],
+  headSha: string,
+) {
+  return useQuery({
+    ...prReviewCodesQueryOptions(id, runId, findingIds, headSha),
+    enabled: findingIds.length > 0,
+  });
+}
+
+/** Refetch one review session now, such as after a chat message turns its waiting run to running. */
+export function useRefreshPrReview() {
+  const client = useQueryClient();
+  return (id: string) =>
+    client.invalidateQueries({ queryKey: prReviewKeys.session(id) });
 }
 
 /** Build the query options that read the review playbooks for a colleague's or an own pull request. */
@@ -188,11 +236,6 @@ export const prReviewActions = {
     method: "POST",
     body: { capUsd },
   }),
-  ask: (ref: FindingRef): PrReviewAction => ({
-    id: ref.id,
-    path: findingPath(ref, "ask"),
-    method: "POST",
-  }),
   recheck: (ref: FindingRef): PrReviewAction => ({
     id: ref.id,
     path: findingPath(ref, "recheck"),
@@ -210,6 +253,16 @@ export const prReviewActions = {
     method: "PUT",
     body: { comment },
   }),
+  decide: (
+    id: string,
+    runId: string,
+    req: DecideFindingsRequest,
+  ): PrReviewAction => ({
+    id,
+    path: `/${enc(id)}/runs/${enc(runId)}/decisions`,
+    method: "POST",
+    body: req,
+  }),
   postPreview: (id: string, req: PostReviewRequest): PrReviewAction => ({
     id,
     path: `/${enc(id)}/post-preview`,
@@ -224,6 +277,50 @@ export const prReviewActions = {
   }),
 };
 
+const SYNC_MS = 15_000;
+let lastSync = Number.NEGATIVE_INFINITY;
+
+/**
+ * Ask the server to poll GitHub now, at most once in 15 s, so a merged or closed pull request leaves the list.
+ *
+ * @remarks Each poll is one GitHub search, so a pass of Keep presses must not push the poller
+ * into its rate limit backoff. A refused poll only waits for the next scheduled one.
+ */
+export function syncGithub(now = Date.now()): boolean {
+  if (now - lastSync < SYNC_MS) return false;
+  lastSync = now;
+  void pollSource("github").catch(() => {});
+  return true;
+}
+
+/** Sync GitHub each time the window gets focus back. */
+export function useGithubSyncOnFocus(enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return;
+    return focusManager.subscribe((focused) => {
+      if (focused) syncGithub();
+    });
+  }, [enabled]);
+}
+
+/**
+ * Sync after a review action, and on `pr-not-open` read the session and the detail again at once.
+ *
+ * @remarks The server stops the session when it refuses with `pr-not-open`, and the session query
+ * polls only while a run is active, so without this the screen keeps a live session.
+ */
+async function afterReviewAction(
+  client: ReturnType<typeof useQueryClient>,
+  result: ProviderResult<object> | undefined,
+): Promise<void> {
+  syncGithub();
+  if (result?.ok !== false || result.error !== "pr-not-open") return;
+  await Promise.all([
+    client.invalidateQueries({ queryKey: prReviewKeys.all }),
+    client.invalidateQueries({ queryKey: pullRequestsKeys.all }),
+  ]);
+}
+
 export const prReviewSessionMutationOptions = {
   mutationFn: (action: PrReviewAction) =>
     sendPrReview<PrReviewSession>(action.path, action.method, action.body),
@@ -233,8 +330,7 @@ export const prReviewSessionMutationOptions = {
  * Run a review action that answers the session, write it into the cache, then refetch the list.
  *
  * @remarks Start, run again, stop, cap, dismiss and comment answer the session, so the detail pane
- * shows the new state without waiting for the next poll. A stopped session drops its terminal
- * path, so a restart asks the server for a new ttyd.
+ * shows the new state without waiting for the next poll.
  */
 export function usePrReviewSessionMutation() {
   const client = useQueryClient();
@@ -243,15 +339,13 @@ export function usePrReviewSessionMutation() {
     onSuccess: async (result, action) => {
       if (!result.ok) return;
       client.setQueryData(prReviewKeys.session(action.id), result.data);
-      if (result.data.state === "stopped") {
-        client.removeQueries({ queryKey: prReviewKeys.terminal(action.id) });
-      }
       await client.invalidateQueries({ queryKey: prReviewKeys.list });
     },
+    onSettled: (result) => afterReviewAction(client, result),
   });
 }
 
-/** Run a review action that answers no session (ask, recheck, post preview, post), then refetch the reviews. */
+/** Run a review action that answers no session (recheck, post preview, post), then refetch the reviews. */
 export function usePrReviewCallMutation<T>() {
   const client = useQueryClient();
   return useMutation({
@@ -260,6 +354,29 @@ export function usePrReviewCallMutation<T>() {
     onSuccess: async (result) => {
       if (result.ok)
         await client.invalidateQueries({ queryKey: prReviewKeys.all });
+    },
+    onSettled: (result) => afterReviewAction(client, result),
+  });
+}
+
+export interface MergeTarget {
+  owner: string;
+  repo: string;
+  number: number;
+  sha: string;
+}
+
+/** Squash merge a pull request, then read the detail and the reviews again so the merged state shows. */
+export function useMergePullRequestMutation() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (t: MergeTarget) =>
+      mergePullRequest(t.owner, t.repo, t.number, t.sha),
+    onSettled: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: pullRequestsKeys.all }),
+        client.invalidateQueries({ queryKey: prReviewKeys.all }),
+      ]);
     },
   });
 }

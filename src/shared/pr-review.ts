@@ -1,3 +1,6 @@
+import type { ReviewEvent } from "./pr-review-payload.js";
+import type { DiffHunk } from "./transcript-events.js";
+
 export const FINDING_SEVERITIES = ["blocker", "should-fix", "nit"] as const;
 
 export type FindingSeverity = (typeof FINDING_SEVERITIES)[number];
@@ -29,6 +32,7 @@ export type ReviewRunStatus =
   | "running"
   | "done"
   | "capped"
+  | "waiting"
   | "failed"
   | "stopped";
 
@@ -50,6 +54,7 @@ export interface ReviewRun {
   findings: ReviewFinding[];
   findingsError?: string;
   dismissed: string[];
+  kept?: string[];
   edits: Record<string, string>;
 }
 
@@ -62,6 +67,8 @@ export interface ReviewPost {
   inlineFindingIds: string[];
   bodyFindingIds: string[];
   body: string;
+  confirmId?: string;
+  event?: ReviewEvent;
 }
 
 export type ReviewSessionState = "starting" | "live" | "stopped";
@@ -75,7 +82,11 @@ export interface PrReviewSession {
   isMine: boolean;
   repoPath: string;
   worktreePath: string;
-  tmuxSession: string;
+  tmuxSession?: string;
+  runtime?: "tmux" | "stream";
+  claudeSessionId?: string;
+  modelChoice?: { model?: string; effort?: string };
+  cost?: number;
   state: ReviewSessionState;
   latestHeadSha: string;
   stoppedReason?: "user" | "merged" | "closed" | "lost";
@@ -120,10 +131,38 @@ export interface PostPreview {
 export interface PostReviewRequest {
   runId: string;
   findingIds: string[];
+  event?: ReviewEvent;
   summary?: string;
+  confirmId?: string;
+}
+
+export type FindingDecision = "keep" | "dismiss" | "none";
+
+export interface DecideFindingsRequest {
+  findingIds: string[];
+  decision: FindingDecision;
+}
+
+export type FindingCode =
+  | {
+      kind: "hunk";
+      path: string;
+      line: number;
+      hunk: DiffHunk;
+      truncated: boolean;
+    }
+  | { kind: "outside-diff" }
+  | { kind: "unknown" };
+
+export interface FindingCodes {
+  headSha: string;
+  headMatches: boolean;
+  codes: Record<string, FindingCode>;
 }
 
 export const REVIEW_TEXT_MAX = 4000;
+
+export const CONFIRM_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
 
 /**
  * The lower case `<owner>-<repo>-<number>` part of a review's tmux and worktree names.
@@ -139,15 +178,6 @@ function prReviewSlug(owner: string, repo: string, number: number): string {
 /** True for the tmux session name of a pull request review, which no card owns. */
 export function isPrReviewTmuxName(name: string): boolean {
   return name.startsWith("dsp-pr-");
-}
-
-/** The tmux session name of a pull request review. */
-export function prReviewTmuxName(
-  owner: string,
-  repo: string,
-  number: number,
-): string {
-  return `dsp-pr-${prReviewSlug(owner, repo, number)}`;
 }
 
 /** The folder name of a pull request review worktree. */

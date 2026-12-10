@@ -7,10 +7,12 @@ import type {
   TranscriptPage,
 } from "../../../shared/transcript-events.js";
 import {
+  isInsideRoot,
   listSubagents,
   readTranscriptFrom,
 } from "../../adapters/transcript.js";
 import { boardRepository } from "../../store/board-repository.js";
+import { ConflictError } from "../domain/errors.js";
 import {
   createTranscriptMapper,
   type MapperState,
@@ -65,6 +67,7 @@ interface AgentReader {
 
 interface Cache {
   path: string | null;
+  root: string | null;
   sessionId: string | null;
   cwd: string;
   offset: number;
@@ -85,6 +88,79 @@ interface Cache {
 }
 
 const caches = new Map<string, Cache>();
+
+export interface TranscriptLocation {
+  path: string | null;
+  sessionId: string | null;
+  cwd: string;
+  root?: string;
+}
+
+export interface TranscriptOwner {
+  live: boolean;
+  locate(): Promise<TranscriptLocation>;
+}
+
+const owners = new Map<string, (key: string) => TranscriptOwner | undefined>();
+
+/**
+ * Register how a transcript key that starts with `<prefix>:` finds its file and whether it is live.
+ *
+ * @remarks A card id is a UUID with no colon, so a card key always reads the board. An owner that
+ * sets `root` gets each file it opens checked to be under that folder.
+ */
+export function setTranscriptOwner(
+  prefix: string,
+  resolve: (key: string) => TranscriptOwner | undefined,
+): void {
+  owners.set(prefix, resolve);
+}
+
+/** The transcript owner of a card: the file of its active session. */
+function cardOwner(card: Card): TranscriptOwner {
+  return {
+    live: hasLiveSession(card),
+    async locate() {
+      const session = card.sessions?.find((s) => s.id === card.activeSessionId);
+      return {
+        path: session ? await sessionTranscriptPath(card, session) : null,
+        sessionId: session?.id ?? null,
+        cwd: session ? rootOf(card, session) : "",
+      };
+    },
+  };
+}
+
+/**
+ * The owner of a transcript key, or undefined when its card or review is gone.
+ *
+ * @remarks The key comes from a request, so the registered prefixes are matched one by one and
+ * never used to index the owner map with a name from the key.
+ */
+function ownerOf(key: string): TranscriptOwner | undefined {
+  for (const [prefix, resolve] of owners) {
+    if (key.startsWith(`${prefix}:`)) return resolve(key);
+  }
+  if (key.includes(":")) return undefined;
+  const card = boardRepository.getCard(key);
+  return card && cardOwner(card);
+}
+
+/** The cache key and owner of a card, or of a key a registered owner resolves. */
+function target(owner: Card | string): [string, TranscriptOwner | undefined] {
+  return typeof owner === "string"
+    ? [owner, ownerOf(owner)]
+    : [owner.id, cardOwner(owner)];
+}
+
+/** Refuse a file of a rooted owner whose real path is outside the root. */
+async function assertInside(cache: Cache, file: string): Promise<void> {
+  if (cache.root !== null && !(await isInsideRoot(file, cache.root))) {
+    throw new ConflictError("transcript-outside-root", {
+      message: "The transcript file is outside the session's folder.",
+    });
+  }
+}
 
 /** The empty file state of a cache pointed at a file and session, with a new generation. */
 function fresh(path: string | null, sessionId: string | null, cwd: string) {
@@ -118,6 +194,7 @@ function cacheOf(cardId: string): Cache {
   else {
     cache = {
       ...fresh(null, null, ""),
+      root: null,
       refreshing: null,
       listeners: new Set(),
       poll: null,
@@ -132,15 +209,19 @@ function cacheOf(cardId: string): Cache {
   return cache;
 }
 
-/** Read the new lines of the card's transcript and of its subagents into its cache. */
-async function load(cache: Cache, card: Card): Promise<void> {
-  const session = card.sessions?.find((s) => s.id === card.activeSessionId);
-  const path = session ? await sessionTranscriptPath(card, session) : null;
-  const sessionId = session?.id ?? null;
-  const cwd = session ? rootOf(card, session) : "";
+/** Read the new lines of the owner's transcript and of its subagents into its cache. */
+async function load(
+  cache: Cache,
+  owner: TranscriptOwner | undefined,
+): Promise<void> {
+  const { path, sessionId, cwd, root } = owner
+    ? await owner.locate()
+    : { path: null, sessionId: null, cwd: "", root: undefined };
   if (path !== cache.path || sessionId !== cache.sessionId)
     Object.assign(cache, fresh(path, sessionId, cwd));
+  cache.root = root ?? null;
   if (path === null) return;
+  await assertInside(cache, path);
   await loadMain(cache, path, sessionId, cwd);
   await loadAgents(cache, path);
   trim(cache);
@@ -208,7 +289,7 @@ async function loadAgents(cache: Cache, path: string): Promise<void> {
   for (const [id, reader] of cache.agents)
     if (!parents.has(reader.toolUseId)) cache.agents.delete(id);
   if (parents.size === 0) return;
-  for (const agent of await listSubagents(path)) {
+  for (const agent of await listSubagents(path, cache.root ?? undefined)) {
     const parent = parents.get(agent.toolUseId);
     if (!parent) continue;
     let reader = cache.agents.get(agent.agentId);
@@ -255,6 +336,8 @@ async function readAgent(
   reader: AgentReader,
   parent: TaskEvent,
 ): Promise<boolean> {
+  if (cache.root !== null && !(await isInsideRoot(reader.path, cache.root)))
+    return true;
   let chunk = await readTranscriptFrom(
     reader.path,
     reader.offset,
@@ -416,6 +499,7 @@ async function readOlder(
   const { path, ino, offset: limit } = cache;
   const mark = [...cache.marks].reverse().find((m) => m.state.seq <= start);
   if (path === null || mark === undefined) return [];
+  await assertInside(cache, path);
   const mapper = createTranscriptMapper({ cwd: cache.cwd, from: mark.state });
   const stop = end + transcriptLimits.resultSlack;
   const found = new Map<string, ChatEvent>();
@@ -440,10 +524,13 @@ async function readOlder(
   return [...found.values()].sort((a, b) => a.seq - b.seq);
 }
 
-/** Bring a card's cache up to date, sharing one read between concurrent callers. */
-async function refresh(card: Card): Promise<Cache> {
-  const cache = cacheOf(card.id);
-  cache.refreshing ??= load(cache, card).finally(() => {
+/** Bring a cache up to date, sharing one read between concurrent callers. */
+async function refresh(
+  key: string,
+  owner: TranscriptOwner | undefined,
+): Promise<Cache> {
+  const cache = cacheOf(key);
+  cache.refreshing ??= load(cache, owner).finally(() => {
     cache.refreshing = null;
   });
   await cache.refreshing;
@@ -484,10 +571,10 @@ function frameFor(
  * from the cache.
  */
 export async function transcriptPage(
-  card: Card,
+  owner: Card | string,
   opts: { before?: number; limit: number },
 ): Promise<TranscriptPage> {
-  const cache = await refresh(card);
+  const cache = await refresh(...target(owner));
   const { generation, rev, sessionId, floor } = cache;
   const next = cache.mapper.state().seq;
   const end = Math.min(opts.before ?? next, next);
@@ -519,11 +606,11 @@ export async function transcriptPage(
  * @public The session transcript specs are the callers.
  */
 export async function transcriptDelta(
-  card: Card,
+  owner: Card | string,
   generation: string,
   since: number,
 ): Promise<TranscriptDelta | "reset"> {
-  const cache = await refresh(card);
+  const cache = await refresh(...target(owner));
   const frame = frameFor(cache, { generation, since });
   if (frame?.kind === "reset") return "reset";
   return (
@@ -542,24 +629,24 @@ export async function transcriptDelta(
  * @remarks When the card is gone or its session no longer runs, the listeners get a last delta and an end frame, and the poller stops.
  */
 async function tick(cardId: string, cache: Cache, poll: object): Promise<void> {
-  const card = boardRepository.getCard(cardId);
-  if (card) {
+  const owner = ownerOf(cardId);
+  if (owner) {
     try {
-      await refresh(card);
+      await refresh(cardId, owner);
     } catch {}
   }
   if (cache.poll !== poll) return;
-  const live = card !== undefined && hasLiveSession(card);
+  const live = owner?.live === true;
   for (const listener of cache.listeners) {
     try {
-      if (card) listener();
+      if (owner) listener();
       if (!live) listener(true);
     } catch {}
   }
   if (!live) {
     cache.poll = null;
     cache.listeners.clear();
-    if (!card) caches.delete(cardId);
+    if (!owner) caches.delete(cardId);
     return;
   }
   cache.timer = setTimeout(
@@ -601,9 +688,9 @@ export function subscribeTranscript(
     cache.poll = poll;
     void tick(cardId, cache, poll);
   } else {
-    const card = boardRepository.getCard(cardId);
-    if (card)
-      refresh(card).then(
+    const owner = ownerOf(cardId);
+    if (owner)
+      refresh(cardId, owner).then(
         () => cache.listeners.has(listener) && listener(),
         () => {},
       );

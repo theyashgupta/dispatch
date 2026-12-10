@@ -21,7 +21,7 @@ const cardParamsSchema = z.object({
     .max(CARD_ID_MAX, "invalid-card-id"),
 });
 
-const choiceBodySchema = z
+export const choiceBodySchema = z
   .strictObject(
     {
       model: z

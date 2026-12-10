@@ -861,7 +861,7 @@ export const streamTools: {
   stop: typeof stopStream;
 } = { start: startStream, stop: stopStream };
 
-const STREAM_ARGS = [
+export const STREAM_ARGS = [
   "-p",
   "--input-format",
   "stream-json",
@@ -875,6 +875,23 @@ const STREAM_ARGS = [
 
 const SERVER_ONLY_ENV =
   /^(NODE_ENV|TMUX|TMUX_PANE|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CONFIG_DIR|DISPATCH_.*)$/;
+
+/**
+ * The whole env of a stream child: the server env minus its own variables, plus the launch env.
+ *
+ * @remarks `PATH` stays the server's, which the service install captured from the user's shell.
+ */
+export function streamChildEnv(
+  launchEnv: Record<string, string>,
+): Record<string, string> {
+  const base = Object.fromEntries(
+    Object.entries(process.env).filter(
+      (entry): entry is [string, string] =>
+        entry[1] !== undefined && !SERVER_ONLY_ENV.test(entry[0]),
+    ),
+  );
+  return { ...base, ...launchEnv };
+}
 
 /**
  * True when a start on this card runs the stream runtime: the board asks for it and hooks are on.
@@ -927,15 +944,9 @@ async function buildStreamLaunch(
     launchIntent,
     modelChoice,
   );
-  const base = Object.fromEntries(
-    Object.entries(process.env).filter(
-      (entry): entry is [string, string] =>
-        entry[1] !== undefined && !SERVER_ONLY_ENV.test(entry[0]),
-    ),
-  );
   return {
     argv: [...launch.argv, ...STREAM_ARGS],
-    env: { ...base, ...launch.env },
+    env: streamChildEnv(launch.env),
     cwd,
   };
 }

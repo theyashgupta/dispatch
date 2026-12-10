@@ -1,228 +1,267 @@
+import { type ReactNode, useEffect, useRef } from "react";
 import {
-  REVIEW_TEXT_MAX,
-  type ReviewFinding,
-  type ReviewRun,
-} from "../../../../shared/pr-review.js";
+  ArrowLeft,
+  CircleCheck,
+  Focus,
+  List,
+  RotateCcw,
+  Send,
+} from "lucide-react";
 import { ErrorAlert } from "@/components/ErrorAlert";
-import { FileTypeIcon } from "@/components/icons/FileTypeIcon";
 import { LoadingButton } from "@/components/LoadingButton";
-import { Badge } from "@/components/ui/badge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  findingsCountLabel,
-  hiddenLabel,
-  shortSha,
-} from "@/modules/pull-requests/domain/pr-review";
-import { PrSeverity } from "./PrSeverity";
+import { Kbd } from "@/components/ui/kbd";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import type { ReviewStage } from "@/modules/pull-requests/domain/pr-review";
+import type {
+  PassTally,
+  StripSegment,
+} from "@/modules/pull-requests/domain/pr-review-pass";
+import { PrPassStrip } from "./PrPassStrip";
+
+export type PassView = "one" | "all";
 
 interface PrReviewFindingsProps {
-  run: ReviewRun;
-  latestHeadSha: string;
+  scopeId: string;
+  number: number;
+  phone: boolean;
+  view: PassView;
+  stage: ReviewStage;
   costLine: string;
-  findings: ReviewFinding[];
-  hidden: ReviewFinding[];
-  showAll: boolean;
-  selected: ReadonlySet<string>;
-  posted: ReadonlySet<string>;
-  dismissed: ReadonlySet<string>;
-  texts: Record<string, string>;
-  runningAgain: boolean;
-  previewing: boolean;
+  runError: string | undefined;
+  findingsError: string | undefined;
   error: string | null;
-  onToggleShowAll: () => void;
-  onSelect: (id: string, selected: boolean) => void;
-  onTextChange: (id: string, text: string) => void;
-  onAsk: (id: string) => void;
-  onRecheck: (id: string) => void;
-  onDismiss: (id: string, dismissed: boolean) => void;
+  segments: StripSegment[];
+  tally: PassTally;
+  position: string | null;
+  postBlocked: boolean;
+  locked: boolean;
+  approvable: boolean;
+  approved: boolean;
+  previewing: boolean;
+  runningAgain: boolean;
+  onBack?: (() => void) | undefined;
+  onView: (view: PassView) => void;
+  onJump: (id: string) => void;
+  onPost: () => void;
   onRunAgain: () => void;
-  onReview: () => void;
+  chat?: ReactNode;
+  children: ReactNode;
 }
 
+const TYPING = "input, textarea, select, [contenteditable='true']";
+
+const BANNER: Partial<Record<ReviewStage["kind"], string>> = {
+  failed: "Fix the cause, then run the review again.",
+  "head-moved":
+    "The findings are from the old head. Run the review again to check the new commits.",
+  capped: "The review stopped before it ended. These are the findings so far.",
+  waiting:
+    "The review stopped before it finished. These are the findings so far.",
+  running: "Findings arrive here as the review runs.",
+  posted: "Findings you keep now go in a new review.",
+};
+
 export function PrReviewFindings({
-  run,
-  latestHeadSha,
+  scopeId,
+  number,
+  phone,
+  view,
+  stage,
   costLine,
-  findings,
-  hidden,
-  showAll,
-  selected,
-  posted,
-  dismissed,
-  texts,
-  runningAgain,
-  previewing,
+  runError,
+  findingsError,
   error,
-  onToggleShowAll,
-  onSelect,
-  onTextChange,
-  onAsk,
-  onRecheck,
-  onDismiss,
+  segments,
+  tally,
+  position,
+  postBlocked,
+  locked,
+  approvable,
+  approved,
+  previewing,
+  runningAgain,
+  onBack,
+  onView,
+  onJump,
+  onPost,
   onRunAgain,
-  onReview,
+  chat = null,
+  children,
 }: PrReviewFindingsProps) {
-  const total = run.findings.length;
-  const count = selected.size;
-  const sha = (
-    <span className="font-mono text-xs">{shortSha(run.headSha)}</span>
+  const total = segments.length;
+  const scopeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !active.matches(TYPING)) {
+      scopeRef.current?.focus({ preventScroll: true });
+    }
+  }, []);
+  useEffect(() => {
+    if (document.activeElement === document.body) {
+      scopeRef.current?.focus({ preventScroll: true });
+    }
+  });
+  const toPost = tally.toPost.length;
+  const post = (
+    <LoadingButton
+      variant="primary"
+      size="sm"
+      loading={previewing}
+      disabled={(toPost === 0 && !approvable) || postBlocked || locked}
+      aria-keyshortcuts="p"
+      onClick={onPost}
+    >
+      <Send aria-hidden="true" />
+      {toPost > 0
+        ? `Post ${toPost}`
+        : approved
+          ? "Approved"
+          : approvable
+            ? "Post review"
+            : "Post 0"}
+      {!phone && <Kbd aria-hidden="true">p</Kbd>}
+    </LoadingButton>
   );
+  const again = (variant: "primary" | "secondary") => (
+    <LoadingButton
+      variant={variant}
+      size="sm"
+      loading={runningAgain}
+      disabled={locked}
+      onClick={onRunAgain}
+    >
+      Run again
+    </LoadingButton>
+  );
+  const switcher = (
+    <ToggleGroup
+      type="single"
+      variant="segmented"
+      aria-label="View"
+      value={view}
+      className={phone ? "w-full *:flex-1" : undefined}
+      onValueChange={(value) => {
+        if (value === "one" || value === "all") onView(value);
+      }}
+    >
+      <ToggleGroupItem value="one" aria-keyshortcuts="1">
+        <Focus aria-hidden="true" />
+        {phone ? "Finding" : "One"}
+        {!phone && <Kbd aria-hidden="true">1</Kbd>}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="all" aria-keyshortcuts="2">
+        <List aria-hidden="true" />
+        All {phone ? total : null}
+        {!phone && <Kbd aria-hidden="true">2</Kbd>}
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+  const note = BANNER[stage.kind];
+
   return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-1 text-sm">
-          {run.status === "failed" ? (
-            <span>Review failed at {sha}</span>
-          ) : latestHeadSha === run.headSha ? (
-            <span>Reviewed at {sha}, head has not moved</span>
-          ) : (
-            <span>
-              Reviewed at {sha}, head moved to{" "}
-              <span className="font-mono text-xs">
-                {shortSha(latestHeadSha)}
+    <div
+      ref={scopeRef}
+      id={scopeId}
+      tabIndex={-1}
+      className="@container flex min-w-0 flex-col gap-4 outline-none"
+    >
+      {total > 0 &&
+        (phone ? (
+          <div className="sticky top-0 z-1 -mx-4 flex flex-col gap-2 border-b border-border bg-(--surface-column) px-4 py-2">
+            <div className="flex min-w-0 items-center gap-2">
+              {onBack && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Back to the list"
+                  onClick={onBack}
+                >
+                  <ArrowLeft aria-hidden="true" />
+                </Button>
+              )}
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                #{number}
+                {view === "one" && position ? `, finding ${position}` : ""}
               </span>
-              . Run again to review the new commits.
-            </span>
-          )}
-          <span className="font-mono text-xs text-muted-foreground">
-            {costLine}
-          </span>
-        </div>
-        <LoadingButton
-          variant="secondary"
-          loading={runningAgain}
-          onClick={onRunAgain}
-        >
-          Run again
-        </LoadingButton>
-      </div>
-      {run.error && <ErrorAlert>{run.error}</ErrorAlert>}
-      {run.findingsError && (
+              {stage.kind !== "running" && (
+                <LoadingButton
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Run again"
+                  loading={runningAgain}
+                  disabled={locked}
+                  onClick={onRunAgain}
+                >
+                  {!runningAgain && <RotateCcw aria-hidden="true" />}
+                </LoadingButton>
+              )}
+              {chat}
+              {post}
+            </div>
+            {switcher}
+          </div>
+        ) : (
+          <PrPassStrip
+            segments={segments}
+            undecided={tally.undecided}
+            lead={switcher}
+            onJump={onJump}
+            tail={
+              <>
+                {chat}
+                {stage.kind !== "running" && again("secondary")}
+                <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                  {tally.kept} kept
+                </span>
+                {post}
+              </>
+            }
+          />
+        ))}
+      {note && (
+        <Alert>
+          <AlertTitle>{stage.title}</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span>{note}</span>
+            {total === 0 && (
+              <span className="flex flex-wrap gap-2">
+                {chat}
+                {stage.kind !== "running" && again("primary")}
+              </span>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+      {runError && <ErrorAlert>{runError}</ErrorAlert>}
+      {findingsError && (
         <ErrorAlert>
-          The findings file is not valid: {run.findingsError}. The list shows
-          the last valid findings.
+          The findings file is not valid: {findingsError}. The list shows the
+          last valid findings.
         </ErrorAlert>
       )}
-      <div className="text-xs text-muted-foreground">
-        Findings · {findingsCountLabel(run.findings)}
-        {hidden.length > 0 && !showAll && (
-          <>
-            . {hiddenLabel(hidden)}:{" "}
-            <Button
-              variant="link"
-              className="text-xs"
-              onClick={onToggleShowAll}
-            >
-              show all {total}
-            </Button>
-          </>
-        )}
-        {showAll && dismissed.size > 0 && (
-          <>
-            .{" "}
-            <Button
-              variant="link"
-              className="text-xs"
-              onClick={onToggleShowAll}
-            >
-              Hide dismissed
-            </Button>
-          </>
-        )}
-      </div>
-      {findings.map((finding) => {
-        const isDismissed = dismissed.has(finding.id);
-        const where = `${finding.file}:${finding.line}`;
-        return (
-          <Card
-            key={finding.id}
-            className="flex-row items-start gap-3 px-4 py-3 shadow-none"
-          >
-            <Checkbox
-              className="mt-1"
-              checked={selected.has(finding.id)}
-              disabled={isDismissed}
-              aria-label={`Post finding at ${where}`}
-              onCheckedChange={(value) => onSelect(finding.id, value === true)}
-            />
-            <div className="flex min-w-0 flex-1 flex-col gap-2">
-              <div className="flex flex-wrap items-center gap-3 text-sm">
-                <PrSeverity severity={finding.severity} />
-                <span className="flex min-w-0 items-center gap-(--space-xs) font-mono text-xs wrap-anywhere text-muted-foreground">
-                  <FileTypeIcon path={finding.file} />
-                  {where}
-                </span>
-                {finding.state && (
-                  <Badge
-                    tone={finding.state === "fixed" ? "success" : "neutral"}
-                  >
-                    {finding.state === "fixed" ? "Fixed" : "Open"}
-                  </Badge>
-                )}
-                {posted.has(finding.id) && <Badge tone="neutral">Posted</Badge>}
-                {isDismissed && <Badge tone="neutral">Dismissed</Badge>}
-              </div>
-              <Textarea
-                aria-label="Comment text"
-                rows={2}
-                maxLength={REVIEW_TEXT_MAX}
-                value={texts[finding.id] ?? finding.comment}
-                onChange={(event) =>
-                  onTextChange(finding.id, event.target.value)
-                }
-              />
-              <div className="flex flex-wrap justify-between gap-3">
-                <span className="text-xs text-muted-foreground">
-                  Why: {finding.reason}
-                </span>
-                <span className="flex gap-3">
-                  <Button
-                    variant="link"
-                    className="text-xs"
-                    onClick={() => onAsk(finding.id)}
-                  >
-                    Ask
-                  </Button>
-                  <Button
-                    variant="link"
-                    className="text-xs"
-                    onClick={() => onRecheck(finding.id)}
-                  >
-                    Recheck
-                  </Button>
-                  <Button
-                    variant="link"
-                    className="text-xs"
-                    onClick={() => onDismiss(finding.id, !isDismissed)}
-                  >
-                    {isDismissed ? "Restore" : "Dismiss"}
-                  </Button>
-                </span>
-              </div>
-            </div>
-          </Card>
-        );
-      })}
       {error && <ErrorAlert>{error}</ErrorAlert>}
-      <div className="sticky bottom-0 z-1 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background py-3 text-sm">
-        <span>
-          {count} of {total} selected{" "}
-          <span className="text-muted-foreground">
-            · {count} inline {count === 1 ? "comment" : "comments"}
+      {stage.kind === "no-findings" ? (
+        <div className="flex flex-col items-center gap-2 px-4 py-12 text-center">
+          <CircleCheck
+            aria-hidden="true"
+            className="size-6 text-(--status-ok)"
+          />
+          <h3 className="m-0 text-base font-medium">{stage.title}</h3>
+          <p className="m-0 font-mono text-xs text-muted-foreground">
+            {costLine}
+          </p>
+          <p className="m-0 text-sm text-muted-foreground">Nothing to post.</p>
+          <span className="flex flex-wrap justify-center gap-2">
+            {chat}
+            {again("secondary")}
+            {(approvable || approved) && post}
           </span>
-        </span>
-        <LoadingButton
-          variant="primary"
-          loading={previewing}
-          disabled={count === 0}
-          onClick={onReview}
-        >
-          Review and post {count}
-        </LoadingButton>
-      </div>
-    </>
+        </div>
+      ) : (
+        children
+      )}
+    </div>
   );
 }

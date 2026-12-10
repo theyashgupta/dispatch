@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { z } from "zod";
 import {
   GitHubAuthError,
   GitHubRequestError,
@@ -6,6 +7,7 @@ import {
   SourceRateLimited,
 } from "../adapters/source-gateway.js";
 import { githubReposReader } from "../services/orchestration/github-repos.js";
+import { squashMerge } from "../services/orchestration/pr-merge.js";
 import {
   getPullRequest,
   GithubNotConnected,
@@ -72,6 +74,28 @@ githubRouter.get("/github/pr/:owner/:repo/:number", async (req, res) => {
   } catch (err) {
     throw toHttpError(err);
   }
+});
+
+const mergeSchema = z.strictObject(
+  { sha: z.string("invalid merge").regex(/^[0-9a-f]{40}$/, "invalid merge") },
+  "invalid merge",
+);
+
+githubRouter.post("/github/pr/:owner/:repo/:number/merge", async (req, res) => {
+  const pr = parseOrThrow(targetSchema, req.params);
+  const { sha } = parseOrThrow(mergeSchema, req.body);
+  try {
+    await squashMerge(pr.owner, pr.repo, pr.number, sha);
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    if (err instanceof GitHubRequestError && err.providerMessage) {
+      throw new ConflictError("merge-refused", {
+        message: err.providerMessage,
+      });
+    }
+    throw toHttpError(err);
+  }
+  res.status(200).json({ merged: true });
 });
 
 githubRouter.use(httpErrorHandler);

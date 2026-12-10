@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 import type { BoardSnapshot, Item } from "../../../../shared/types.js";
 import {
@@ -15,12 +15,12 @@ import {
   type PrReviewSession,
 } from "../../../../shared/pr-review.js";
 import { pageLocation } from "../../../../shared/route.js";
-import { DetailScroll } from "@/components/DetailPaneBody";
-import { SplitPane } from "@/components/SplitPane";
 import { CAROUSEL_QUERY } from "../../../../shared/media-queries.js";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
+import { useLocalStorage } from "@/components/ui/hooks/use-local-storage";
 import { useItems } from "@/components/ui/hooks/use-items";
+import { cn } from "@/lib/utils";
 import { useBoardSnapshot } from "@/queries/board-snapshot-queries";
 import { setItemState } from "@/queries/item-actions-api";
 import { useSourceConnectionQuery } from "@/queries/source-connection-queries";
@@ -28,21 +28,42 @@ import { PrList } from "@/modules/pull-requests/components/PrList";
 import { PrDetailSheet } from "@/modules/pull-requests/components/PrDetailSheet";
 import { PrListScroll } from "@/modules/pull-requests/components/PrListScroll";
 import { PrListSkeleton } from "@/modules/pull-requests/components/PrListSkeleton";
-import { PrNoSelection } from "@/modules/pull-requests/components/PrNoSelection";
+import { PrPartialAlert } from "@/modules/pull-requests/components/PrPartialAlert";
+import { PrRail } from "@/modules/pull-requests/components/PrRail";
+import { PrFilterBar } from "@/modules/pull-requests/components/PrFilterBar";
 import { PrRow as PrRowView } from "@/modules/pull-requests/components/PrRow";
+import {
+  prFailureText,
+  reviewFailureText,
+} from "@/modules/pull-requests/domain/pr-error-copy";
 import { prEmptyState } from "@/modules/pull-requests/domain/pr-list-copy";
-import { groupPrRows } from "@/modules/pull-requests/domain/pr-list-rows";
+import {
+  groupByNextStep,
+  type NextStepRow,
+  openSeverityCounts,
+  pinnedRow,
+  rowStateText,
+  searchPrRows,
+} from "@/modules/pull-requests/domain/pr-list-rows";
 import { prReviewStatus } from "@/modules/pull-requests/domain/pr-review";
 import { usePrShortcuts } from "@/modules/pull-requests/hooks/use-pr-shortcuts";
 import {
+  prReviewActions,
   useGithubReposQuery,
+  usePrReviewSessionMutation,
+  useGithubSyncOnFocus,
   usePrReviewsQuery,
 } from "@/modules/pull-requests/queries/pull-requests-queries";
+import { useSingleFlight } from "@/queries/single-flight";
 import { PrDetailContainer } from "./PrDetailContainer";
 
-const SCOPE_ID = "pr-list";
+const LIST_ID = "pr-list";
+const PAGE_ID = "pr-page";
+const SHEET_ID = "pr-sheet";
 
 const NO_REVIEWS: PrReviewSession[] = [];
+
+const parseCollapsed = (raw: unknown) => raw === true;
 
 interface PullRequestsPageProps {
   board: BoardSnapshot;
@@ -51,6 +72,8 @@ interface PullRequestsPageProps {
   onSelect: (key: string | null) => void;
   login: string | null;
   boardRepos: string[] | null;
+  loadError: string | null;
+  onRetry: () => void;
   reviews: PrReviewSession[];
   onMarkRead: (itemId: string) => void;
   onNotice: (text: string) => void;
@@ -80,6 +103,16 @@ export function PullRequestsContainer({
       selectedKey={selectedKey}
       login={connection.data?.account ?? null}
       boardRepos={repos.data?.ok ? repos.data.repos : null}
+      loadError={
+        repos.data && !repos.data.ok
+          ? prFailureText(
+              repos.data.error,
+              repos.data.message,
+              repos.data.ssoUrl,
+            )
+          : null
+      }
+      onRetry={() => void repos.refetch()}
       reviews={reviews.data ?? NO_REVIEWS}
       onSelect={(key) =>
         void router.navigate({
@@ -97,17 +130,12 @@ export function PullRequestsContainer({
 }
 
 function PullRequestsLoading() {
-  const narrow = useMediaQuery(CAROUSEL_QUERY);
   return (
-    <SplitPane
-      only={narrow ? "list" : undefined}
-      list={
-        <PrListScroll>
-          <PrListSkeleton />
-        </PrListScroll>
-      }
-      detail={<PrNoSelection />}
-    />
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <PrListScroll>
+        <PrListSkeleton />
+      </PrListScroll>
+    </div>
   );
 }
 
@@ -117,6 +145,8 @@ function PullRequestsPage({
   selectedKey,
   login,
   boardRepos,
+  loadError,
+  onRetry,
   reviews,
   onSelect,
   onMarkRead,
@@ -124,33 +154,77 @@ function PullRequestsPage({
 }: PullRequestsPageProps) {
   const narrow = useMediaQuery(CAROUSEL_QUERY);
   const [filters, setFilters] = useState<PrFilters>(NO_PR_FILTERS);
+  const [search, setSearch] = useState("");
   const [lastSelectedRow, setLastSelectedRow] = useState<PrRow | null>(null);
   const [cursorKey, setCursorKey] = useState<string | null>(null);
-  const rows = useMemo(
+  const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
+  const [collapsed, setCollapsed] = useLocalStorage(
+    "dsp.pr.list.collapsed",
+    parseCollapsed,
+  );
+  const again = usePrReviewSessionMutation();
+  const runAgain = useSingleFlight(again.mutate);
+  const allRows = useMemo(
     () =>
       buildPrRows([...items, ...heldPrItems(board.items ?? [])], board.cards),
     [items, board.items, board.cards],
   );
-  const visibleRows = useMemo(
-    () => filterPrRows(rows, filters, login),
-    [rows, filters, login],
+  const rows = useMemo(
+    () => allRows.filter((row) => !gone.has(row.key)),
+    [allRows, gone],
   );
-  const groups = useMemo(
-    () => groupPrRows(visibleRows, login),
-    [visibleRows, login],
-  );
-  const orderedRows = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
+  useEffect(() => {
+    const present = new Set(allRows.map((row) => row.key));
+    setGone((keys) => {
+      const kept = [...keys].filter((key) => present.has(key));
+      return kept.length === keys.size ? keys : new Set(kept);
+    });
+  }, [allRows]);
   const sessions = useMemo(
     () => new Map(reviews.map((session) => [session.id, session])),
     [reviews],
+  );
+  const sessionOf = (row: PrRow) =>
+    sessions.get(prReviewSessionId(row.owner, row.name, row.number));
+  const counts = useMemo(() => {
+    const count = (mine: boolean, reviewRequested: boolean) =>
+      searchPrRows(
+        filterPrRows(rows, { ...filters, mine, reviewRequested }, login),
+        search,
+      ).length;
+    return {
+      all: count(false, false),
+      requested: count(false, true),
+      mine: count(true, false),
+    };
+  }, [rows, filters, login, search]);
+  const sections = useMemo(
+    () =>
+      groupByNextStep(
+        searchPrRows(filterPrRows(rows, filters, login), search),
+        (row) =>
+          sessions.get(prReviewSessionId(row.owner, row.name, row.number)),
+      ),
+    [rows, filters, login, search, sessions],
+  );
+  const orderedRows = useMemo(
+    () => sections.flatMap((s) => s.rows.map((entry) => entry.row)),
+    [sections],
   );
   const cursorRow = orderedRows.find((row) => row.key === cursorKey);
   const authors = useMemo(() => prFilterOptions(rows, "author"), [rows]);
   const repoOptions = useMemo(() => prFilterOptions(rows, "repo"), [rows]);
   const connected = board.enabledSources?.includes("github") === true;
+  useGithubSyncOnFocus(connected);
   const partial = board.syncWarning?.startsWith("github ") === true;
+  const filtered =
+    search.trim() !== "" ||
+    filters.mine ||
+    filters.reviewRequested ||
+    filters.author !== "" ||
+    filters.repo !== "";
   const selectedRow = connected
-    ? (rows.find((row) => row.key === selectedKey) ?? null)
+    ? pinnedRow(allRows, selectedKey, lastSelectedRow)
     : null;
 
   if (selectedRow !== null && selectedRow !== lastSelectedRow) {
@@ -158,21 +232,26 @@ function PullRequestsPage({
   }
   const sheetRow = selectedRow ?? lastSelectedRow;
 
-  function renderDetail(row: PrRow | null) {
-    if (row === null) {
-      return connected ? (
-        <PrNoSelection />
-      ) : (
-        <DetailScroll>{null}</DetailScroll>
-      );
-    }
+  function renderDetail(row: PrRow | null, scopeId: string) {
+    if (row === null) return null;
     return (
       <PrDetailContainer
         key={row.key}
         row={row}
         login={login}
+        scopeId={scopeId}
+        pinned={!rows.includes(row)}
         onBack={narrow ? () => onSelect(null) : undefined}
         onNotice={onNotice}
+        onGone={(isGone) =>
+          setGone((keys) => {
+            if (keys.has(row.key) === isGone) return keys;
+            const next = new Set(keys);
+            if (isGone) next.add(row.key);
+            else next.delete(row.key);
+            return next;
+          })
+        }
       />
     );
   }
@@ -183,63 +262,147 @@ function PullRequestsPage({
     if (row.unread && row.itemId) onMarkRead(row.itemId);
   }
 
+  function handleAction({ row, action }: NextStepRow) {
+    if (action.kind !== "run-again") {
+      handleSelect(row);
+      return;
+    }
+    setCursorKey(row.key);
+    runAgain(
+      prReviewActions.runAgain(
+        prReviewSessionId(row.owner, row.name, row.number),
+      ),
+      {
+        onSuccess: (outcome) => {
+          if (!outcome.ok) onNotice(reviewFailureText(outcome));
+        },
+      },
+    );
+  }
+
   usePrShortcuts({
-    scopeId: SCOPE_ID,
+    scopeId: LIST_ID,
     rows: orderedRows,
     cursor: cursorRow,
     onCursorChange: setCursorKey,
     onSelect: handleSelect,
+    ownsBody: selectedRow === null,
   });
 
-  return (
-    <>
-      <SplitPane
-        only={narrow ? "list" : undefined}
-        list={
-          <PrList
-            id={SCOPE_ID}
-            groups={groups}
-            rows={orderedRows}
-            connected={connected}
-            partial={partial}
-            empty={prEmptyState({
-              repos: boardRepos,
-              hasRows: rows.length > 0,
-            })}
-            filters={filters}
-            authors={authors}
-            repos={repoOptions}
-            renderRow={(row) => (
-              <PrRowView
-                key={row.key}
-                row={row}
-                status={prReviewStatus(
-                  sessions.get(
-                    prReviewSessionId(row.owner, row.name, row.number),
-                  ),
-                )}
-                selected={row.key === selectedKey}
-                onSelect={() => handleSelect(row)}
-              />
-            )}
-            onFiltersChange={setFilters}
-            onClearFilters={() => setFilters(NO_PR_FILTERS)}
-            onOpenSettings={() => {
-              window.location.hash = `#${pageLocation({ page: "settings" }, board.boardKey)}`;
-            }}
+  const open = selectedRow !== null && !narrow;
+  const railShown = open && collapsed;
+
+  useEffect(() => {
+    if (selectedKey === null) return;
+    document
+      .getElementById(`pr-row-${selectedKey}`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [selectedKey, open]);
+  const list = (
+    <PrList
+      id={LIST_ID}
+      layout={open || narrow ? "pane" : "table"}
+      sections={sections}
+      total={orderedRows.length}
+      connected={connected}
+      partial={partial}
+      filtered={filtered}
+      empty={prEmptyState({
+        repos: boardRepos,
+        hasRows: rows.length > 0,
+        loadError,
+      })}
+      toolbar={
+        <PrFilterBar
+          filters={filters}
+          search={search}
+          counts={counts}
+          authors={authors}
+          repos={repoOptions}
+          onChange={setFilters}
+          onSearchChange={setSearch}
+        />
+      }
+      renderRow={(entry, section) => {
+        const session = sessionOf(entry.row);
+        const id = prReviewSessionId(
+          entry.row.owner,
+          entry.row.name,
+          entry.row.number,
+        );
+        return (
+          <PrRowView
+            key={entry.row.key}
+            row={entry.row}
+            step={section.step}
+            action={entry.action}
+            stateText={rowStateText(session)}
+            severities={openSeverityCounts(session)}
+            layout={open || narrow ? "pane" : "table"}
+            selected={entry.row.key === selectedKey}
+            busy={again.isPending && again.variables.id === id}
+            onSelect={() => handleSelect(entry.row)}
+            onAction={() => handleAction(entry)}
           />
-        }
-        detail={narrow ? null : renderDetail(selectedRow)}
-      />
-      {narrow && (
+        );
+      }}
+      onClearFilters={() => {
+        setFilters(NO_PR_FILTERS);
+        setSearch("");
+      }}
+      onRetry={onRetry}
+      onCollapse={open ? () => setCollapsed(true) : undefined}
+      onOpenSettings={() => {
+        window.location.hash = `#${pageLocation({ page: "settings" }, board.boardKey)}`;
+      }}
+    />
+  );
+
+  if (narrow) {
+    return (
+      <>
+        <div id={PAGE_ID} className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {list}
+        </div>
         <PrDetailSheet
+          id={SHEET_ID}
           open={selectedRow !== null}
           title={sheetRow?.title ?? ""}
           onClose={() => onSelect(null)}
         >
-          {renderDetail(sheetRow)}
+          {renderDetail(sheetRow, SHEET_ID)}
         </PrDetailSheet>
+      </>
+    );
+  }
+
+  return (
+    <div id={PAGE_ID} className="flex min-h-0 min-w-0 flex-1">
+      {railShown ? (
+        <PrRail
+          id={LIST_ID}
+          rows={orderedRows}
+          selectedKey={selectedKey}
+          statusOf={(row) => prReviewStatus(sessionOf(row))}
+          onSelect={handleSelect}
+          onExpand={() => setCollapsed(false)}
+        />
+      ) : (
+        <div
+          className={cn(
+            "flex h-full min-h-0 flex-col",
+            open ? "w-85 flex-none border-r border-border" : "min-w-0 flex-1",
+          )}
+        >
+          {list}
+        </div>
       )}
-    </>
+      {open ? (
+        <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+          {railShown && partial ? <PrPartialAlert /> : null}
+          {renderDetail(selectedRow, PAGE_ID)}
+        </div>
+      ) : null}
+    </div>
   );
 }

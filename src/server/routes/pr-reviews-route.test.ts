@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { after, test } from "node:test";
 import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
-import type { PrReviewSession } from "../../shared/pr-review.js";
+import type { FindingCodes, PrReviewSession } from "../../shared/pr-review.js";
 import { isolateEnv, waitFor } from "../test-support/fixtures.js";
 
 const env = isolateEnv();
@@ -25,7 +25,7 @@ fs.writeFileSync(
   "---\nname: Colleague review\nreview: both\n---\n{extra}",
 );
 let headSha = SHA;
-const pastes: string[] = [];
+const sent: string[] = [];
 let posts = 0;
 Object.assign(prReviewTools, {
   prState: () => Promise.resolve({ state: "open", headSha, author: "mchen" }),
@@ -47,14 +47,15 @@ Object.assign(prReviewTools, {
   waitForMemory: () => Promise.resolve({ ok: true }),
   assertSandboxAvailable: () => {},
   prepareWorktree: () => Promise.resolve(SHA),
-  launch: () => Promise.resolve(),
-  paste: (_t: string, text: string) => {
-    pastes.push(text);
-    return Promise.resolve();
+  launch: () => Promise.resolve({ argv: ["claude"], env: {}, cwd: "/" }),
+  startStream: () => Promise.resolve(),
+  sendStream: (_o: string, _k: string, text: string) => {
+    sent.push(text);
+    return Promise.resolve("sent");
   },
-  capturePane: () => Promise.resolve(""),
-  hasSession: () => Promise.resolve(true),
-  ensureTtyd: () => Promise.resolve(7000),
+  stopStream: () => Promise.resolve(),
+  streamBusy: () => false,
+  streamAlive: () => true,
 });
 Object.assign(doneStopTools, {
   find: () => Promise.resolve([]),
@@ -134,6 +135,15 @@ test("every input is validated before the service runs", async () => {
     assert.deepEqual(
       await call("POST", `/pr-reviews/${ID}/${route}`, {
         runId: "r",
+        findingIds: ["f1"],
+        event: "REQUEST_CHANGES",
+      }),
+      { status: 400, json: { error: "invalid review" } },
+      `${route} REQUEST_CHANGES`,
+    );
+    assert.deepEqual(
+      await call("POST", `/pr-reviews/${ID}/${route}`, {
+        runId: "r",
         findingIds: ["f1", "f1"],
       }),
       { status: 400, json: { error: "invalid review" } },
@@ -153,7 +163,7 @@ test("every input is validated before the service runs", async () => {
       (
         await call(
           "POST",
-          `/pr-reviews/${ID}/runs/${encodeURIComponent(runId)}/findings/f1/ask`,
+          `/pr-reviews/${ID}/runs/${encodeURIComponent(runId)}/findings/f1/recheck`,
         )
       ).status,
       400,
@@ -206,12 +216,9 @@ test("start answers 201, then the session answers the API contract", async () =>
     list.map((s) => s.id),
     [ID],
   );
-  assert.deepEqual((await call("POST", `/pr-reviews/${ID}/terminal`)).json, {
-    path: "/sessions/dsp-pr-acme-api-12/terminal",
-  });
 });
 
-test("findings routes: ask answers 204, dismiss and comment answer the session, post answers 409 when the head moved", async () => {
+test("findings routes: recheck answers 204, dismiss and comment answer the session, post answers 409 when the head moved", async () => {
   const session = (await call("GET", `/pr-reviews/${ID}`))
     .json as PrReviewSession;
   const run = session.runs[0];
@@ -241,8 +248,11 @@ test("findings routes: ask answers 204, dismiss and comment answer the session, 
     "findings",
   );
   const finding = `/pr-reviews/${ID}/runs/${run.id}/findings/f1`;
-  assert.equal((await call("POST", `${finding}/ask`)).status, 204);
-  assert.equal(pastes.at(-1), "About finding f1 at a.ts:1: ");
+  assert.equal((await call("POST", `${finding}/recheck`)).status, 204);
+  assert.match(
+    sent.at(-1) ?? "",
+    /^Read the code of finding f1 at a\.ts:1 again/,
+  );
   const dismissed = await call("POST", `${finding}/dismiss`, {
     dismissed: true,
   });
@@ -263,16 +273,39 @@ test("findings routes: ask answers 204, dismiss and comment answer the session, 
   const moved = await call("POST", `/pr-reviews/${ID}/post`, {
     runId: run.id,
     findingIds: ["f1"],
+    confirmId: "confirm-r0",
   });
   assert.equal(moved.status, 409);
   assert.equal((moved.json as { error: string }).error, "head-moved");
   headSha = SHA;
-  const ok = await call("POST", `/pr-reviews/${ID}/post`, {
-    runId: run.id,
-    findingIds: ["f1"],
-  });
+  const body = { runId: run.id, findingIds: ["f1"], confirmId: "confirm-r1" };
+  assert.deepEqual(
+    await call("POST", `/pr-reviews/${ID}/post`, { ...body, confirmId: "x" }),
+    { status: 400, json: { error: "invalid review" } },
+  );
+  const ok = await call("POST", `/pr-reviews/${ID}/post`, body);
   assert.equal(ok.status, 200);
+  const again = await call("POST", `/pr-reviews/${ID}/post`, body);
+  assert.equal(again.status, 200);
   assert.equal(posts, 1);
+
+  const decisions = `/pr-reviews/${ID}/runs/${run.id}/decisions`;
+  for (const bad of [
+    {},
+    { findingIds: [], decision: "keep" },
+    { findingIds: ["f1"], decision: "approve" },
+    { findingIds: ["f1"], decision: "keep", extra: 1 },
+  ]) {
+    assert.equal((await call("POST", decisions, bad)).status, 400);
+  }
+  const kept = await call("POST", decisions, {
+    findingIds: ["f1"],
+    decision: "keep",
+  });
+  assert.deepEqual((kept.json as PrReviewSession).runs[0].kept, ["f1"]);
+  const codes = await call("GET", `/pr-reviews/${ID}/runs/${run.id}/codes`);
+  assert.equal(codes.status, 200);
+  assert.equal((codes.json as FindingCodes).headMatches, true);
 });
 
 test("a GitHub failure maps to its error kind and stop answers the stopped session", async () => {

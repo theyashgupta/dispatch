@@ -1,101 +1,149 @@
 import type { ReactNode } from "react";
-import type {
-  PrFilters,
-  PrRow as PrRowData,
-} from "../../../../shared/pr-rows.js";
-import { ConnectSourceEmpty } from "@/components/ConnectSourceEmpty";
-import { ListGroup } from "@/components/ListGroup";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  CircleAlert,
+  GitBranch,
+  GitPullRequest,
+  List,
+  PanelLeftClose,
+  SearchX,
+  Unplug,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ItemGroup } from "@/components/ui/item";
+import { cn } from "@/lib/utils";
 import type { PrEmptyState } from "@/modules/pull-requests/domain/pr-list-copy";
-import type { PrGroup } from "@/modules/pull-requests/domain/pr-list-rows";
+import type {
+  NextStepRow,
+  NextStepSection,
+} from "@/modules/pull-requests/domain/pr-list-rows";
 import { PrEmpty } from "./PrEmpty";
-import { PrFilterBar } from "./PrFilterBar";
+import { PrPartialAlert } from "./PrPartialAlert";
 import { PrListScroll } from "./PrListScroll";
+import { PrStepIcon } from "./PrRow";
 
 interface PrListProps {
   id: string;
-  groups: PrGroup[];
-  rows: readonly PrRowData[];
+  layout: "table" | "pane";
+  sections: NextStepSection[];
+  total: number;
   connected: boolean;
   partial: boolean;
+  filtered: boolean;
   empty: PrEmptyState;
-  filters: PrFilters;
-  authors: string[];
-  repos: string[];
-  renderRow: (row: PrRowData) => ReactNode;
-  onFiltersChange: (filters: PrFilters) => void;
+  toolbar: ReactNode;
+  renderRow: (entry: NextStepRow, section: NextStepSection) => ReactNode;
   onClearFilters: () => void;
   onOpenSettings: () => void;
+  onRetry: () => void;
+  onCollapse?: () => void;
 }
+
+const EMPTY_ICON: Record<PrEmptyState["kind"], ReactNode> = {
+  filtered: <SearchX aria-hidden="true" />,
+  error: <CircleAlert aria-hidden="true" />,
+  "no-remote": <GitBranch aria-hidden="true" />,
+  "no-rows": <GitPullRequest aria-hidden="true" />,
+};
 
 export function PrList({
   id,
-  groups,
-  rows,
+  layout,
+  sections,
+  total,
   connected,
   partial,
+  filtered,
   empty,
-  filters,
-  authors,
-  repos,
+  toolbar,
   renderRow,
-  onFiltersChange,
   onClearFilters,
   onOpenSettings,
+  onRetry,
+  onCollapse,
 }: PrListProps) {
+  const pane = layout === "pane";
   return (
-    <div id={id} className="flex min-h-0 flex-1 flex-col">
-      {connected ? (
-        <PrFilterBar
-          filters={filters}
-          authors={authors}
-          repos={repos}
-          onChange={onFiltersChange}
-        />
+    <div id={id} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {pane && onCollapse ? (
+        <div className="flex h-12 flex-none items-center gap-2 border-b border-border px-4">
+          <List aria-hidden="true" className="size-4 text-muted-foreground" />
+          <h2 className="m-0 text-sm font-medium">Pull requests</h2>
+          <span className="text-sm text-muted-foreground tabular-nums">
+            {total}
+          </span>
+          <span className="flex-1" />
+          {filtered ? (
+            <Button variant="ghost" size="sm" onClick={onClearFilters}>
+              Clear filters
+            </Button>
+          ) : null}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Hide the pull request list"
+            onClick={onCollapse}
+          >
+            <PanelLeftClose aria-hidden="true" />
+          </Button>
+        </div>
+      ) : connected ? (
+        toolbar
       ) : null}
-      {partial && (
-        <Alert variant="muted" role="status" className="px-4 py-2">
-          <AlertDescription className="font-semibold">
-            Some pull requests may be missing: GitHub returned more than 100
-            results in a search, or an organization needs SAML single sign-on.
-          </AlertDescription>
-        </Alert>
-      )}
+      {partial && <PrPartialAlert />}
       <PrListScroll>
         {!connected ? (
-          <ConnectSourceEmpty
-            testId="pr-connect"
-            description="GitHub is not connected. Connect it in Settings and the pull requests that wait on you land here."
-            onOpenSettings={onOpenSettings}
-          />
-        ) : rows.length === 0 ? (
           <PrEmpty
+            icon={<Unplug aria-hidden="true" />}
+            title="GitHub is not connected"
+            description="Connect it in Settings and the pull requests that wait on you land here."
+            actions={
+              <Button variant="primary" onClick={onOpenSettings}>
+                Open Settings
+              </Button>
+            }
+          />
+        ) : sections.length === 0 ? (
+          <PrEmpty
+            icon={EMPTY_ICON[empty.kind]}
             title={empty.title}
             description={empty.description}
             actions={
               empty.kind === "filtered" ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={onClearFilters}
-                >
+                <Button variant="secondary" onClick={onClearFilters}>
                   Clear filters
+                </Button>
+              ) : empty.kind === "error" ? (
+                <Button variant="secondary" onClick={onRetry}>
+                  Retry
                 </Button>
               ) : undefined
             }
           />
         ) : (
           <div data-testid="pr-table">
-            {groups.map((group) => (
-              <ListGroup
-                key={group.key}
-                title={group.label}
-                count={group.rows.length}
-                testId="pr-group"
+            {sections.map((section) => (
+              <section
+                key={section.step}
+                aria-labelledby={`pr-step-${section.step}`}
+                data-testid="pr-group"
               >
-                {group.rows.map(renderRow)}
-              </ListGroup>
+                <h3
+                  id={`pr-step-${section.step}`}
+                  className={cn(
+                    "sticky top-0 z-10 m-0 flex items-center gap-2 border-b border-border bg-(--surface-column) font-medium",
+                    pane ? "h-8 px-4 text-xs" : "h-10 px-4 text-sm md:px-6",
+                  )}
+                >
+                  <PrStepIcon step={section.step} />
+                  {section.label}
+                  <span className="font-normal text-muted-foreground tabular-nums">
+                    {section.rows.length}
+                  </span>
+                </h3>
+                <ItemGroup>
+                  {section.rows.map((entry) => renderRow(entry, section))}
+                </ItemGroup>
+              </section>
             ))}
           </div>
         )}

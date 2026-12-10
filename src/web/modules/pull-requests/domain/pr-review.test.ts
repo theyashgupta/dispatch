@@ -8,22 +8,28 @@ import type {
 } from "../../../../shared/pr-review.js";
 import {
   anyRunActive,
-  defaultSelection,
+  approveBlock,
+  runApproved,
   doneCostLine,
-  findingsCountLabel,
   formatElapsed,
-  hiddenLabel,
   isMine,
   parseCapUsd,
   prReviewStatus,
   reviewScreen,
+  reviewStage,
   reviewStatusChip,
   runningCostLine,
   sessionStatusText,
+  sessionStatusTone,
   sortBySeverity,
   startHelperText,
-  terminalSrc,
+  reviewChatCard,
 } from "./pr-review.js";
+import {
+  hasLiveSession,
+  isStreamCard,
+} from "../../../../shared/stream-session.js";
+import { composerState } from "../../../../shared/composer-state.js";
 
 function finding(
   id: string,
@@ -173,11 +179,12 @@ test("the screen is main without a run, running while active or capped, else fin
   assert.equal(reviewScreen(session([])), "main");
   assert.equal(reviewScreen(session([run({ status: "starting" })])), "running");
   assert.equal(reviewScreen(session([run({ status: "capped" })])), "running");
+  assert.equal(reviewScreen(session([run({ status: "waiting" })])), "running");
   assert.equal(reviewScreen(session([run({ status: "failed" })])), "findings");
   assert.equal(reviewScreen(session([run({ status: "stopped" })])), "findings");
 });
 
-test("the list polls only while a last run is active", () => {
+test("the list polls only while a last run is active or waiting", () => {
   assert.equal(anyRunActive(undefined), false);
   assert.equal(anyRunActive([session([run()])]), false);
   assert.equal(
@@ -187,21 +194,8 @@ test("the list polls only while a last run is active", () => {
     ]),
     true,
   );
-});
-
-test("blockers and should fix start checked; nits, dismissed, fixed and posted do not", () => {
-  const r = run({
-    findings: [
-      finding("b1", "blocker"),
-      finding("s1", "should-fix"),
-      finding("n1", "nit"),
-      finding("b2", "blocker"),
-      finding("s2", "should-fix", { state: "fixed" }),
-      finding("b3", "blocker"),
-    ],
-    dismissed: ["b2"],
-  });
-  assert.deepEqual(defaultSelection(r, [post("r1", [], ["b3"])]), ["b1", "s1"]);
+  assert.equal(anyRunActive([session([run({ status: "waiting" })])]), true);
+  assert.equal(anyRunActive([session([run({ status: "capped" })])]), false);
 });
 
 test("findings sort blocker, should fix, nit and keep order inside", () => {
@@ -213,29 +207,6 @@ test("findings sort blocker, should fix, nit and keep order inside", () => {
       finding("s2", "should-fix"),
     ]).map((f) => f.id),
     ["b", "s1", "s2", "n"],
-  );
-});
-
-test("the count label matches the mock wording", () => {
-  assert.equal(
-    findingsCountLabel([
-      finding("a", "blocker"),
-      finding("b", "should-fix"),
-      finding("c", "should-fix"),
-      finding("d", "nit"),
-      finding("e", "nit"),
-    ]),
-    "1 blocker, 2 should fix, 2 nits",
-  );
-  assert.equal(findingsCountLabel([]), "none yet");
-  assert.equal(hiddenLabel([finding("d", "nit")]), "One nit is hidden");
-  assert.equal(
-    hiddenLabel([finding("a", "blocker"), finding("b", "blocker")]),
-    "2 blockers are hidden",
-  );
-  assert.equal(
-    hiddenLabel([finding("a", "blocker"), finding("b", "nit")]),
-    "2 findings are hidden",
   );
 });
 
@@ -288,24 +259,22 @@ test("the session status reads stopped, starting, working, capped or idle", () =
   assert.equal(sessionStatusText(session([run()])), "Idle, waits for you");
 });
 
-test("the start helper names the case, file, tmux session and head", () => {
+test("the start helper names the case, file, head and what the spend cap does", () => {
   assert.equal(
     startHelperText({
       mine: false,
       playbookSlug: "review-pull-request",
-      tmuxName: "dsp-pr-yash-dispatch-412",
       headSha: "a1b2c3d4e5",
     }),
-    "For a colleague's pull request. File: ~/.dispatch/playbooks/review-pull-request.md. Start opens a tmux Claude Code session, dsp-pr-yash-dispatch-412, in its own worktree of head a1b2c3d. No card and no board.",
+    "For a colleague's pull request. File: ~/.dispatch/playbooks/review-pull-request.md. Start opens a Claude Code chat in its own worktree of head a1b2c3d. The review stops after the Claude response that passes the spend cap. No card and no board.",
   );
   assert.equal(
     startHelperText({
       mine: true,
       playbookSlug: undefined,
-      tmuxName: "dsp-pr-o-x-1",
       headSha: null,
     }),
-    "For your own pull request. Start opens a tmux Claude Code session, dsp-pr-o-x-1, in its own worktree. No card and no board.",
+    "For your own pull request. Start opens a Claude Code chat in its own worktree. The review stops after the Claude response that passes the spend cap. No card and no board.",
   );
 });
 
@@ -316,10 +285,138 @@ test("a pull request is mine only for a matching non-empty login", () => {
   assert.equal(isMine("octo", null), false);
 });
 
-test("the terminal source ends with a slash like a card terminal", () => {
-  assert.equal(
-    terminalSrc("/sessions/dsp-pr-a-1/terminal"),
-    "/sessions/dsp-pr-a-1/terminal/",
+test("a review chat reads as a stream card on the review session, finished once the review stops", () => {
+  const live = reviewChatCard({ id: "o__r__7", state: "live" }, "running");
+  assert.deepEqual(live, {
+    id: "o__r__7",
+    activeSessionId: "review:o__r__7",
+    sessionRuntime: "stream",
+    sessionLost: false,
+    state: "working",
+  });
+  assert.equal(isStreamCard(live), true);
+  assert.equal(hasLiveSession(live), true);
+  assert.deepEqual(composerState(live, { requests: [] }), { enabled: true });
+  const stopped = reviewChatCard(
+    { id: "o__r__7", state: "stopped" },
+    undefined,
   );
-  assert.equal(terminalSrc("/sessions/x/terminal/"), "/sessions/x/terminal/");
+  assert.equal(stopped.state, "idle");
+  assert.equal(hasLiveSession(stopped), false);
+  assert.equal(composerState(stopped, { requests: [] }).enabled, false);
+});
+
+test("a capped run is capped before any other status", () => {
+  assert.deepEqual(
+    reviewStage(
+      session([run({ status: "capped" })], { latestHeadSha: "ffff" }),
+      run({ status: "capped" }),
+    ),
+    { kind: "capped", title: "Stopped at the $3.00 spend cap" },
+  );
+});
+
+test("a run whose turn ended before the findings were done is waiting before any other status", () => {
+  const waiting = run({ status: "waiting" });
+  assert.deepEqual(
+    reviewStage(session([waiting], { latestHeadSha: "ffff" }), waiting),
+    {
+      kind: "waiting",
+      title: `Waiting for you at ${waiting.headSha.slice(0, 7)}`,
+    },
+  );
+});
+
+test("an active run is reviewing at its head", () => {
+  const r = run({ status: "running", headSha: "0123456789" });
+  assert.deepEqual(reviewStage(session([r]), r), {
+    kind: "running",
+    title: "Reviewing at 0123456",
+  });
+});
+
+test("a failed run names its head", () => {
+  const r = run({ status: "failed", headSha: "0123456789" });
+  assert.deepEqual(reviewStage(session([r]), r), {
+    kind: "failed",
+    title: "Review failed at 0123456",
+  });
+});
+
+test("a head that moved since the run names the new head", () => {
+  const r = run({ findings: [finding("a", "blocker")] });
+  assert.deepEqual(
+    reviewStage(session([r], { latestHeadSha: "89abcdef01" }), r),
+    { kind: "head-moved", title: "Head moved to 89abcde since the review" },
+  );
+});
+
+test("a run without findings has nothing to post", () => {
+  const r = run({ headSha: "0123456789" });
+  assert.deepEqual(
+    reviewStage(session([r], { latestHeadSha: "0123456789" }), r),
+    { kind: "no-findings", title: "No findings at 0123456" },
+  );
+});
+
+test("a run whose findings are all dismissed is still reviewed", () => {
+  const r = run({ findings: [finding("a", "nit")], dismissed: ["a"] });
+  assert.deepEqual(reviewStage(session([r]), r), {
+    kind: "reviewed",
+    title: "Reviewed at a1b2c3d",
+  });
+});
+
+test("a posted run counts the posted comments", () => {
+  const r = run({ findings: [finding("a", "blocker"), finding("b", "nit")] });
+  assert.deepEqual(
+    reviewStage(session([r], { posts: [post("r1", ["a", "b"], ["c"])] }), r),
+    { kind: "posted", title: "Posted 3 comments" },
+  );
+  assert.deepEqual(
+    reviewStage(session([r], { posts: [post("r1", ["a"], [])] }), r).title,
+    "Posted 1 comment",
+  );
+});
+
+test("a reviewed run names its head", () => {
+  const r = run({ findings: [finding("a", "blocker")] });
+  assert.deepEqual(reviewStage(session([r]), r), {
+    kind: "reviewed",
+    title: "Reviewed at a1b2c3d",
+  });
+});
+
+test("the session tone follows the status line", () => {
+  assert.equal(sessionStatusTone(session([], { state: "stopped" })), "neutral");
+  assert.equal(sessionStatusTone(session([], { state: "starting" })), "accent");
+  assert.equal(
+    sessionStatusTone(session([run({ status: "running" })])),
+    "accent",
+  );
+  assert.equal(
+    sessionStatusTone(session([run({ status: "capped" })])),
+    "warning",
+  );
+  assert.equal(sessionStatusTone(session([run()])), "warning");
+});
+
+test("approve is blocked with the reason the server would give, in its order", () => {
+  const ok = { mine: false, approved: false, prOpen: true, headMatches: true };
+  assert.equal(approveBlock(ok), null);
+  assert.match(approveBlock({ ...ok, mine: true, prOpen: false })!, /own/);
+  assert.match(approveBlock({ ...ok, approved: true })!, /already approved/);
+  assert.match(approveBlock({ ...ok, prOpen: false })!, /not open/);
+  assert.match(approveBlock({ ...ok, headMatches: false })!, /head moved/);
+});
+
+test("a run is approved only by an APPROVE post of that run", () => {
+  const session = {
+    posts: [
+      { runId: "r1", event: "COMMENT" },
+      { runId: "r2", event: "APPROVE" },
+    ] as ReviewPost[],
+  } as PrReviewSession;
+  assert.equal(runApproved(session, "r1"), false);
+  assert.equal(runApproved(session, "r2"), true);
 });

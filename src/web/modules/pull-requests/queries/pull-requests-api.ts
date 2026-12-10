@@ -2,7 +2,10 @@ import type {
   PlaybookPickerResponse,
   PrDetail,
 } from "../../../../shared/types.js";
-import type { PrReviewSession } from "../../../../shared/pr-review.js";
+import type {
+  FindingCodes,
+  PrReviewSession,
+} from "../../../../shared/pr-review.js";
 import { http, httpError } from "@/lib/http";
 import {
   providerFailure,
@@ -25,6 +28,25 @@ export async function getPullRequest(
   const result = await providerFetch<PrDetail>(prPath(owner, repo, number));
   if (!result?.ok) return providerFailure(result);
   return { ok: true, detail: result.data };
+}
+
+/** Squash merge one pull request at the confirmed head: POST /api/github/pr/:owner/:repo/:number/merge. */
+export async function mergePullRequest(
+  owner: string,
+  repo: string,
+  number: number,
+  sha: string,
+): Promise<ProviderResult<object>> {
+  const result = await providerFetch<unknown>(
+    `${prPath(owner, repo, number)}/merge`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sha }),
+    },
+  );
+  if (!result?.ok) return providerFailure(result);
+  return { ok: true };
 }
 
 export async function getGithubRepos(): Promise<
@@ -54,6 +76,18 @@ export async function getPrReview(id: string): Promise<PrReviewSession | null> {
   if (result.ok) return result.data;
   if (result.status === 404) return null;
   throw httpError("getPrReview", result);
+}
+
+/** Read the code of each finding of one run: GET /api/pr-reviews/:id/runs/:runId/codes. Throws on any non-2xx. */
+export async function getFindingCodes(
+  id: string,
+  runId: string,
+): Promise<FindingCodes> {
+  const result = await http<FindingCodes>(
+    `${REVIEWS}/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/codes`,
+  );
+  if (!result.ok) throw httpError("getFindingCodes", result);
+  return result.data;
 }
 
 /** Read the review playbooks for a colleague's or an own pull request: GET /api/playbooks/picker?review=. */

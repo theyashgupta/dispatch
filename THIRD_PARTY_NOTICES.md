@@ -8,16 +8,16 @@ Source: https://github.com/pingdotgg/t3code (commit 00b469ab). License: MIT. The
 
 Adapted in Dispatch:
 
-| Dispatch file                                                                                  | T3 Code source                                                                                                                                                  |
-| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/web/modules/detail/domain/chat-groups.ts` (`summarizeWorkGroup`, `groupChatEvents`)       | `packages/client-runtime/src/work-log/presentation.ts` (`summarizeToolGroup`, `toolGroupActionLabel`), `apps/web/src/components/chat/TimelineWorkGroupRows.tsx` |
-| `src/web/modules/detail/components/ChatWorkGroup.tsx`, `ChatDisclosure.tsx`, `ChatToolRow.tsx` | `apps/web/src/components/chat/WorkLog.tsx`, `TimelineWorkGroupRows.tsx`, `TimelineWorkEntryRow.tsx`                                                             |
-| `src/web/modules/detail/components/ChatDiff.tsx` (`ChatDiffStat`)                              | `apps/web/src/components/chat/DiffStatLabel.tsx`                                                                                                                |
-| `src/web/modules/detail/components/ChatEventRow.tsx`, `ChatMessageList.tsx`                    | `apps/web/src/components/chat/TimelineUserMessageRow.tsx`, `TimelineAssistantRows.tsx`, `MessagesTimeline.tsx`                                                  |
-| `src/web/modules/detail/components/ChatComposer.tsx`, `SessionChat.tsx`                        | `apps/web/src/components/chat/ComposerSurface.tsx`, `ChatComposer.tsx`, `ComposerPrimaryActions.tsx`                                                            |
-| `src/web/modules/detail/components/ChatRequestCard.tsx`                                        | `apps/web/src/components/chat/TimelinePendingApprovalRow.tsx`, `ComposerPendingApprovalActions.tsx`                                                             |
-| `src/web/styles/tokens.css` (the dark and light palette)                                       | `apps/web/src/index.css` (`:root` and its dark variant)                                                                                                         |
-| `src/web/components/icons/brands/ClaudeMark.tsx` (the Claude provider mark)                    | `apps/web/src/components/Icons.tsx` (`ClaudeAI`)                                                                                                                |
+| Dispatch file                                                                        | T3 Code source                                                                                                                                                  |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/shared/chat-groups.ts` (`summarizeWorkGroup`, `groupChatEvents`)                | `packages/client-runtime/src/work-log/presentation.ts` (`summarizeToolGroup`, `toolGroupActionLabel`), `apps/web/src/components/chat/TimelineWorkGroupRows.tsx` |
+| `src/web/components/chat/ChatWorkGroup.tsx`, `ChatDisclosure.tsx`, `ChatToolRow.tsx` | `apps/web/src/components/chat/WorkLog.tsx`, `TimelineWorkGroupRows.tsx`, `TimelineWorkEntryRow.tsx`                                                             |
+| `src/web/components/chat/ChatDiff.tsx` (`ChatDiffStat`)                              | `apps/web/src/components/chat/DiffStatLabel.tsx`                                                                                                                |
+| `src/web/components/chat/ChatEventRow.tsx`, `ChatMessageList.tsx`                    | `apps/web/src/components/chat/TimelineUserMessageRow.tsx`, `TimelineAssistantRows.tsx`, `MessagesTimeline.tsx`                                                  |
+| `src/web/components/chat/ChatComposer.tsx`, `SessionChat.tsx`                        | `apps/web/src/components/chat/ComposerSurface.tsx`, `ChatComposer.tsx`, `ComposerPrimaryActions.tsx`                                                            |
+| `src/web/components/chat/ChatRequestCard.tsx`                                        | `apps/web/src/components/chat/TimelinePendingApprovalRow.tsx`, `ComposerPendingApprovalActions.tsx`                                                             |
+| `src/web/styles/tokens.css` (the dark and light palette)                             | `apps/web/src/index.css` (`:root` and its dark variant)                                                                                                         |
+| `src/web/components/icons/brands/ClaudeMark.tsx` (the Claude provider mark)          | `apps/web/src/components/Icons.tsx` (`ClaudeAI`)                                                                                                                |
 
 ```
 MIT License

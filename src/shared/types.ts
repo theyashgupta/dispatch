@@ -1,3 +1,4 @@
+import type { PrMergeInfo } from "./pr-merge.js";
 import type { LimitSource, UsageThresholds } from "./usage-thresholds.js";
 
 /**
@@ -1268,6 +1269,7 @@ export interface PrDetail {
   checksTruncated: boolean;
   checks: PrCheck[];
   reviewCommentCount: number;
+  merge?: PrMergeInfo;
 }
 
 /** Contents of ~/.dispatch/config.json. */

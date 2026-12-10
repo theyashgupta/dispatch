@@ -1,0 +1,485 @@
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
+import type {
+  ChatEvent,
+  TranscriptPage,
+} from "../../shared/transcript-events.js";
+import {
+  getTranscriptPage,
+  postSessionInput,
+  transcriptStreamUrl,
+} from "./transcript-api.js";
+import {
+  connectTranscriptStream,
+  transcriptKeys,
+  transcriptQueryOptions,
+  transcriptStreamTiming,
+} from "./transcript-queries.js";
+
+const realFetch = globalThis.fetch;
+const calls: { url: string; init?: RequestInit }[] = [];
+const FORMAT = { unknownCount: 0, versions: [], testedVersion: "2.1.340" };
+
+function event(seq: number): ChatEvent {
+  return { id: `e${seq}`, seq, type: "user", text: `m${seq}` };
+}
+
+function page(
+  seqs: number[],
+  hasOlder: boolean,
+  generation = "g1",
+  rev = 4,
+): TranscriptPage {
+  return {
+    found: true,
+    sessionId: "claude-1",
+    generation,
+    rev,
+    events: seqs.map(event),
+    hasOlder,
+    format: FORMAT,
+  };
+}
+
+function serve(route: (url: string) => [number, unknown]): void {
+  globalThis.fetch = (url: string | URL | Request, init?: RequestInit) => {
+    const href =
+      typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+    calls.push({ url: href, init });
+    const [status, body] = route(href);
+    return Promise.resolve(new Response(JSON.stringify(body), { status }));
+  };
+}
+
+async function until(done: () => boolean): Promise<void> {
+  for (let i = 0; i < 500 && !done(); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.ok(done());
+}
+
+function newClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: { queries: { gcTime: Infinity, retry: false } },
+  });
+}
+
+class FakeSource {
+  static all: FakeSource[] = [];
+  listeners = new Map<string, (event: MessageEvent) => void>();
+  closed = false;
+  constructor(public url: string) {
+    FakeSource.all.push(this);
+  }
+  addEventListener(type: string, listener: (event: MessageEvent) => void) {
+    this.listeners.set(type, listener);
+  }
+  close() {
+    this.closed = true;
+  }
+  emit(type: string, data: unknown) {
+    this.listeners.get(type)?.({ data: JSON.stringify(data) } as MessageEvent);
+  }
+}
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+  calls.length = 0;
+  FakeSource.all = [];
+});
+
+test("the transcript key carries the card and the active session", () => {
+  assert.deepEqual(transcriptKeys.pages("c1", "s1"), [
+    "detail",
+    "card",
+    "c1",
+    "transcript",
+    "s1",
+  ]);
+  assert.notDeepEqual(
+    transcriptQueryOptions("c1", "s1").queryKey,
+    transcriptQueryOptions("c1", "s2").queryKey,
+  );
+});
+
+test("older pages load with before set to the oldest loaded seq", async () => {
+  serve((url) =>
+    url.includes("before=10")
+      ? [200, page([5, 9], false)]
+      : [200, page([10, 11], true)],
+  );
+  const client = newClient();
+  const observer = new InfiniteQueryObserver(
+    client,
+    transcriptQueryOptions("a/b", "s1"),
+  );
+  const unsubscribe = observer.subscribe(() => {});
+  await client.fetchInfiniteQuery(transcriptQueryOptions("a/b", "s1"));
+  assert.equal(calls[0]?.url, "/api/sessions/a%2Fb/transcript");
+  const result = await observer.fetchNextPage();
+  assert.equal(calls[1]?.url, "/api/sessions/a%2Fb/transcript?before=10");
+  assert.equal(result.hasNextPage, false);
+  assert.deepEqual(
+    result.data?.pages.map((p) => p.events[0]?.seq),
+    [10, 5],
+  );
+  unsubscribe();
+});
+
+test("a refetch rebuilds every loaded page from the newest one", async () => {
+  serve((url) =>
+    url.includes("before=10")
+      ? [200, page([5, 9], false)]
+      : [200, page([10, 11], true)],
+  );
+  const client = newClient();
+  const options = transcriptQueryOptions("c1", "s1");
+  const observer = new InfiniteQueryObserver(client, options);
+  const unsubscribe = observer.subscribe(() => {});
+  await client.fetchInfiniteQuery(options);
+  await observer.fetchNextPage();
+  calls.length = 0;
+  await client.invalidateQueries({ queryKey: options.queryKey });
+  assert.deepEqual(
+    calls.map((c) => c.url),
+    ["/api/sessions/c1/transcript", "/api/sessions/c1/transcript?before=10"],
+  );
+  unsubscribe();
+});
+
+test("getTranscriptPage throws on a failure status", async () => {
+  serve(() => [404, { error: "unknown-card" }]);
+  await assert.rejects(
+    getTranscriptPage("c1"),
+    /getTranscriptPage failed: 404/,
+  );
+});
+
+test("the stream opens from the cached cursor and merges deltas", () => {
+  const client = newClient();
+  const key = transcriptKeys.pages("c1", "s1");
+  client.setQueryData(key, {
+    pages: [page([1, 2], false, "g 1", 7)],
+    pageParams: [undefined],
+  });
+  const dispose = connectTranscriptStream({
+    cardId: "c1",
+    sessionId: "s1",
+    queryClient: client,
+    eventSource: FakeSource,
+  });
+  const source = FakeSource.all[0];
+  assert.equal(source?.url, transcriptStreamUrl("c1", "g 1", 7));
+  assert.equal(
+    source?.url,
+    "/api/sessions/c1/transcript/stream?generation=g%201&since=7",
+  );
+  source.emit("delta", {
+    generation: "g 1",
+    rev: 8,
+    events: [event(3)],
+    format: FORMAT,
+  });
+  const data = client.getQueryData<{ pages: TranscriptPage[] }>(key);
+  assert.deepEqual(
+    data?.pages[0].events.map((e) => e.seq),
+    [1, 2, 3],
+  );
+  assert.equal(data?.pages[0].rev, 8);
+  dispose();
+  assert.equal(source.closed, true);
+});
+
+test("a reset frame refetches and reopens from the new generation", async () => {
+  serve(() => [200, page([1], false, "g2", 1)]);
+  const client = newClient();
+  const options = transcriptQueryOptions("c1", "s1");
+  client.setQueryData(options.queryKey, {
+    pages: [page([1], false, "g1", 3)],
+    pageParams: [undefined],
+  });
+  const observer = new InfiniteQueryObserver(client, options);
+  const unsubscribe = observer.subscribe(() => {});
+  const dispose = connectTranscriptStream({
+    cardId: "c1",
+    sessionId: "s1",
+    queryClient: client,
+    eventSource: FakeSource,
+  });
+  FakeSource.all[0].emit("reset", {});
+  assert.equal(FakeSource.all[0].closed, true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await client.getQueryCache().find({ queryKey: options.queryKey })?.promise;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(FakeSource.all.length, 2);
+  assert.match(FakeSource.all[1].url, /generation=g2&since=1$/);
+  dispose();
+  unsubscribe();
+});
+
+test("a reset whose refetch fails retries and reopens once the refetch succeeds", async () => {
+  let fail = true;
+  serve(() =>
+    fail ? [500, { error: "boom" }] : [200, page([1], false, "g2", 1)],
+  );
+  transcriptStreamTiming.resetRetryMs = 20;
+  const client = newClient();
+  const options = transcriptQueryOptions("c1", "s1");
+  client.setQueryData(options.queryKey, {
+    pages: [page([1], false, "g1", 3)],
+    pageParams: [undefined],
+  });
+  const observer = new InfiniteQueryObserver(client, options);
+  const unsubscribe = observer.subscribe(() => {});
+  const dispose = connectTranscriptStream({
+    cardId: "c1",
+    sessionId: "s1",
+    queryClient: client,
+    eventSource: FakeSource,
+  });
+  try {
+    FakeSource.all[0].emit("reset", {});
+    await until(
+      () => client.getQueryState(options.queryKey)?.status === "error",
+    );
+    assert.equal(FakeSource.all.length, 1);
+    fail = false;
+    await until(() => FakeSource.all.length === 2);
+    assert.match(FakeSource.all[1].url, /generation=g2&since=1$/);
+  } finally {
+    transcriptStreamTiming.resetRetryMs = 5_000;
+    dispose();
+    unsubscribe();
+  }
+});
+
+test("a delta of another generation is treated as a reset", async () => {
+  serve(() => [500, {}]);
+  const client = newClient();
+  const options = transcriptQueryOptions("c1", "s1");
+  client.setQueryData(options.queryKey, {
+    pages: [page([1], false, "g1", 3)],
+    pageParams: [undefined],
+  });
+  const observer = new InfiniteQueryObserver(client, options);
+  const unsubscribe = observer.subscribe(() => {});
+  const dispose = connectTranscriptStream({
+    cardId: "c1",
+    sessionId: "s1",
+    queryClient: client,
+    eventSource: FakeSource,
+  });
+  FakeSource.all[0].emit("delta", {
+    generation: "g9",
+    rev: 1,
+    events: [event(5)],
+    format: FORMAT,
+  });
+  assert.equal(FakeSource.all[0].closed, true);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(calls.length, 1);
+  assert.equal(
+    FakeSource.all.length,
+    1,
+    "a failed refetch leaves the stream closed",
+  );
+  dispose();
+  unsubscribe();
+});
+
+test("an end frame closes the stream without reopening it", async () => {
+  const client = newClient();
+  const options = transcriptQueryOptions("c1", "s1");
+  client.setQueryData(options.queryKey, {
+    pages: [page([1], false, "g1", 3)],
+    pageParams: [undefined],
+  });
+  const dispose = connectTranscriptStream({
+    cardId: "c1",
+    sessionId: "s1",
+    queryClient: client,
+    eventSource: FakeSource,
+  });
+  FakeSource.all[0].emit("end", 1);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(FakeSource.all[0].closed, true);
+  assert.equal(FakeSource.all.length, 1);
+  dispose();
+});
+
+test("no stream opens before the first page is cached", () => {
+  const dispose = connectTranscriptStream({
+    cardId: "c1",
+    sessionId: "s1",
+    queryClient: newClient(),
+    eventSource: FakeSource,
+  });
+  assert.equal(FakeSource.all.length, 0);
+  dispose();
+});
+
+test("postSessionInput posts the text and resolves the send result", async () => {
+  serve(() => [200, { result: "unconfirmed" }]);
+  assert.deepEqual(await postSessionInput("a/b", "hello"), {
+    ok: true,
+    result: "unconfirmed",
+  });
+  assert.equal(calls[0]?.url, "/api/sessions/a%2Fb/input");
+  assert.equal(calls[0]?.init?.method, "POST");
+  assert.equal(calls[0]?.init?.body, JSON.stringify({ text: "hello" }));
+});
+
+test("postSessionInput sends the attachments with the text", async () => {
+  serve(() => [200, { result: "confirmed" }]);
+  const attachments = [{ name: "a.png", data: "iVBO" }];
+  assert.deepEqual(await postSessionInput("c1", "", attachments), {
+    ok: true,
+    result: "confirmed",
+  });
+  assert.equal(calls[0]?.init?.body, JSON.stringify({ text: "", attachments }));
+  serve(() => [400, { error: "invalid-attachment", reason: "type" }]);
+  assert.deepEqual(await postSessionInput("c1", "", attachments), {
+    ok: false,
+    status: 400,
+    error: "invalid-attachment",
+    reason: "type",
+  });
+});
+
+test("postSessionInput passes a queued result through", async () => {
+  serve(() => [200, { result: "queued" }]);
+  assert.deepEqual(await postSessionInput("c1", "next"), {
+    ok: true,
+    result: "queued",
+  });
+});
+
+test("postSessionInput resolves a refusal as typed data", async () => {
+  serve(() => [
+    409,
+    { error: "session-state-refused", reason: "session is paused" },
+  ]);
+  assert.deepEqual(await postSessionInput("c1", "x"), {
+    ok: false,
+    status: 409,
+    error: "session-state-refused",
+    reason: "session is paused",
+  });
+  serve(() => [409, { error: "session-busy" }]);
+  assert.deepEqual(await postSessionInput("c1", "x"), {
+    ok: false,
+    status: 409,
+    error: "session-busy",
+    reason: null,
+  });
+  globalThis.fetch = () => Promise.reject(new TypeError("offline"));
+  assert.deepEqual(await postSessionInput("c1", "x"), {
+    ok: false,
+    status: 0,
+    error: null,
+    reason: null,
+  });
+});
+
+test("a delta merged during a page fetch is replayed by reopening from the restored rev", async () => {
+  let release: (response: Response) => void = () => {};
+  globalThis.fetch = (url: string | URL | Request) => {
+    calls.push({
+      url: url instanceof Request ? url.url : url.toString(),
+    });
+    return new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+  };
+  const client = newClient();
+  const options = transcriptQueryOptions("c1", "s1");
+  client.setQueryData(options.queryKey, {
+    pages: [page([10, 11], true, "g1", 3)],
+    pageParams: [undefined],
+  });
+  const observer = new InfiniteQueryObserver(client, options);
+  const unsubscribe = observer.subscribe(() => {});
+  const dispose = connectTranscriptStream({
+    cardId: "c1",
+    sessionId: "s1",
+    queryClient: client,
+    eventSource: FakeSource,
+  });
+  const older = observer.fetchNextPage();
+  FakeSource.all[0].emit("delta", {
+    generation: "g1",
+    rev: 4,
+    events: [event(12)],
+    format: FORMAT,
+  });
+  release(new Response(JSON.stringify(page([5, 9], false, "g1", 4))));
+  const result = await older;
+  assert.deepEqual(
+    result.data?.pages[0].events.map((e) => e.seq),
+    [10, 11],
+    "the settled fetch wrote the pages it read at its start",
+  );
+  assert.equal(FakeSource.all[0].closed, true);
+  assert.equal(FakeSource.all.length, 2);
+  assert.match(FakeSource.all[1].url, /generation=g1&since=3$/);
+  dispose();
+  unsubscribe();
+});
+
+test("a delta with no fetch in flight keeps the stream open", () => {
+  const client = newClient();
+  const options = transcriptQueryOptions("c1", "s1");
+  client.setQueryData(options.queryKey, {
+    pages: [page([1], false, "g1", 3)],
+    pageParams: [undefined],
+  });
+  const dispose = connectTranscriptStream({
+    cardId: "c1",
+    sessionId: "s1",
+    queryClient: client,
+    eventSource: FakeSource,
+  });
+  FakeSource.all[0].emit("delta", {
+    generation: "g1",
+    rev: 4,
+    events: [event(2)],
+    format: FORMAT,
+  });
+  assert.equal(FakeSource.all.length, 1);
+  assert.equal(FakeSource.all[0].closed, false);
+  dispose();
+});
+
+test("a review chat reads its transcript, streams and sends under /api/pr-reviews, keyed outside pr-reviews", async () => {
+  const owner = { reviewId: "acme__api__12" };
+  assert.deepEqual(transcriptKeys.pages(owner, "review:acme__api__12"), [
+    "pr-review-chat",
+    "acme__api__12",
+    "transcript",
+    "review:acme__api__12",
+  ]);
+  assert.equal(
+    transcriptStreamUrl(owner, "g1", 4),
+    "/api/pr-reviews/acme__api__12/transcript/stream?generation=g1&since=4",
+  );
+  serve(() => [200, page([1], false)]);
+  await getTranscriptPage(owner, 7);
+  assert.equal(
+    calls[0]?.url,
+    "/api/pr-reviews/acme__api__12/transcript?before=7",
+  );
+
+  serve(() => [
+    409,
+    { error: "cap-reached", message: "This run reached its $3.00 spend cap." },
+  ]);
+  assert.deepEqual(await postSessionInput(owner, "x"), {
+    ok: false,
+    status: 409,
+    error: "cap-reached",
+    reason: null,
+    message: "This run reached its $3.00 spend cap.",
+  });
+  assert.equal(calls[1]?.url, "/api/pr-reviews/acme__api__12/input");
+});

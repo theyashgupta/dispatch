@@ -4,7 +4,11 @@ import type { Card as CardModel } from "../../../../shared/types.js";
 import { MemberRow } from "@/components/MemberRow";
 import { Markdown } from "@/components/markdown/Markdown";
 import { Button } from "@/components/ui/button";
-import { PanelAlert, PanelMonoNotice, PanelMutedNotice } from "./PanelNotice";
+import {
+  PanelAlert,
+  PanelMonoNotice,
+  PanelMutedNotice,
+} from "../../../components/chat/PanelNotice";
 import { PanelSectionHeading } from "./PanelSectionHeading";
 import { PrList } from "./PrList";
 import { showStartRetry } from "../domain/panel-actions";

@@ -43,32 +43,70 @@ function onStream(session: Session): boolean {
  */
 export function sessionModelState(card: Card): SessionModelState {
   const session = activeSession(card);
-  const live =
-    session && onStream(session)
-      ? modelTools.streamModelState(session.id)
-      : undefined;
-  const busy =
-    session === undefined
-      ? false
-      : onStream(session)
-        ? modelTools.streamBusy(session.id)
-        : session.state === "working";
-  return {
+  const stored = {
     model:
-      live?.model ??
       session?.modelChoice?.model ??
       session?.launchModel?.model ??
       session?.model ??
       null,
     effort:
-      live?.effort ??
-      session?.modelChoice?.effort ??
-      session?.launchModel?.effort ??
-      null,
+      session?.modelChoice?.effort ?? session?.launchModel?.effort ?? null,
+  };
+  if (session && onStream(session)) {
+    return streamSessionModelState(session.id, stored);
+  }
+  return {
+    ...stored,
+    options: settingsModelOptions(),
+    source: "settings",
+    busy: session?.state === "working",
+  };
+}
+
+/**
+ * The model state of a stream session: what its live child reported, else the stored choice.
+ *
+ * @remarks The options are the list the live child reported, else the Settings list.
+ */
+export function streamSessionModelState(
+  sessionId: string,
+  stored: Pick<SessionModelState, "model" | "effort">,
+): SessionModelState {
+  const live = modelTools.streamModelState(sessionId);
+  return {
+    model: live?.model ?? stored.model,
+    effort: live?.effort ?? stored.effort,
     options: live?.models ?? settingsModelOptions(),
     source: live?.models ? "cli" : "settings",
-    busy,
+    busy: modelTools.streamBusy(sessionId),
   };
+}
+
+/** Throw `invalid-model` when the choice names a model the state does not offer. */
+function assertOffered(
+  state: SessionModelState,
+  choice: SessionModelChoice,
+): void {
+  if (
+    choice.model !== undefined &&
+    !state.options.some((o) => o.value === choice.model)
+  ) {
+    throw new ValidationError("invalid-model");
+  }
+}
+
+/** Apply a choice to a stream session that a card does not own, such as a review chat. */
+export async function setOwnerStreamModel(
+  ownerId: string,
+  sessionId: string,
+  state: SessionModelState,
+  choice: SessionModelChoice,
+): Promise<SessionModelResult> {
+  assertOffered(state, choice);
+  return withCardBusy(ownerId, async () => {
+    await modelTools.setStreamModel(ownerId, sessionId, choice);
+    return "applied" as const;
+  });
 }
 
 /** Throw the typed 409 when a terminal session must not take a choice now. */
@@ -109,12 +147,7 @@ export async function setSessionModel(
 ): Promise<SessionModelResult> {
   const session = activeSession(card);
   if (!session) throw new ConflictError("no-live-session");
-  if (
-    choice.model !== undefined &&
-    !sessionModelState(card).options.some((o) => o.value === choice.model)
-  ) {
-    throw new ValidationError("invalid-model");
-  }
+  assertOffered(sessionModelState(card), choice);
   if (card.paused) {
     throw new ConflictError("session-state-refused", {
       reason: "session is paused",

@@ -1,0 +1,274 @@
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import { QueryClient } from "@tanstack/react-query";
+import type { StreamStatus } from "../../shared/stream-session.js";
+import {
+  getSessionModel,
+  getStreamStatus,
+  postSessionModel,
+  postMoveToChat,
+  postStreamAnswer,
+  postStreamInterrupt,
+  setStreamTerminal,
+} from "./stream-api.js";
+import {
+  modelKeys,
+  sessionModelQueryOptions,
+  STREAM_POLL_MS,
+  streamKeys,
+  streamStatusQueryOptions,
+} from "./stream-queries.js";
+
+const realFetch = globalThis.fetch;
+const calls: { url: string; init?: RequestInit }[] = [];
+
+const STATUS: StreamStatus = {
+  alive: true,
+  turn: "running",
+  queued: 1,
+  requests: [],
+  terminal: false,
+  notice: null,
+};
+
+function serve(status: number, body?: unknown): void {
+  globalThis.fetch = (url: string | URL | Request, init?: RequestInit) => {
+    const href =
+      typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+    calls.push({ url: href, init });
+    return Promise.resolve(
+      new Response(body === undefined ? null : JSON.stringify(body), {
+        status,
+      }),
+    );
+  };
+}
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+  calls.length = 0;
+});
+
+test("the status key carries the card and the session, under the card's stream prefix", () => {
+  assert.deepEqual(streamKeys.status("c1", "s1"), [
+    "detail",
+    "card",
+    "c1",
+    "stream",
+    "s1",
+  ]);
+  assert.deepEqual(
+    streamKeys.status("c1", "s1").slice(0, 4),
+    streamKeys.card("c1"),
+  );
+  const options = streamStatusQueryOptions("c1", "s1");
+  assert.equal(options.refetchInterval, STREAM_POLL_MS);
+  assert.equal(STREAM_POLL_MS, 1_500);
+});
+
+test("the status query reads GET /api/sessions/:cardId/stream", async () => {
+  serve(200, STATUS);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  assert.deepEqual(
+    await client.fetchQuery(streamStatusQueryOptions("a/b", "s1")),
+    STATUS,
+  );
+  assert.equal(calls[0]?.url, "/api/sessions/a%2Fb/stream");
+  serve(404, { error: "no-live-session" });
+  await assert.rejects(getStreamStatus("c1"), /getStreamStatus failed: 404/);
+});
+
+test("an answer posts the body to the request path and resolves 204 as ok", async () => {
+  serve(204);
+  assert.deepEqual(
+    await postStreamAnswer("c1", "r/1", { choice: "deny", message: "no" }),
+    { ok: true },
+  );
+  assert.equal(calls[0]?.url, "/api/sessions/c1/stream/requests/r%2F1");
+  assert.equal(calls[0]?.init?.method, "POST");
+  assert.equal(
+    calls[0]?.init?.body,
+    JSON.stringify({ choice: "deny", message: "no" }),
+  );
+});
+
+test("a refused or unreachable action resolves as typed data", async () => {
+  serve(404, { error: "unknown-request" });
+  assert.deepEqual(
+    await postStreamAnswer("c1", "r1", { choice: "allow_once" }),
+    { ok: false, status: 404, error: "unknown-request" },
+  );
+  globalThis.fetch = () => Promise.reject(new TypeError("offline"));
+  assert.deepEqual(await setStreamTerminal("c1", true), {
+    ok: false,
+    status: 0,
+    error: null,
+  });
+});
+
+test("interrupt reads the interrupted flag", async () => {
+  serve(200, { interrupted: true });
+  assert.deepEqual(await postStreamInterrupt("c1"), {
+    ok: true,
+    interrupted: true,
+  });
+  assert.equal(calls[0]?.url, "/api/sessions/c1/stream/interrupt");
+  assert.equal(calls[0]?.init?.method, "POST");
+  serve(200, { interrupted: false });
+  assert.deepEqual(await postStreamInterrupt("c1"), {
+    ok: true,
+    interrupted: false,
+  });
+});
+
+test("the terminal fork opens with POST and closes with DELETE", async () => {
+  serve(204);
+  assert.deepEqual(await setStreamTerminal("c1", true), { ok: true });
+  assert.deepEqual(await setStreamTerminal("c1", false), { ok: true });
+  assert.deepEqual(
+    calls.map((c) => [c.url, c.init?.method]),
+    [
+      ["/api/sessions/c1/stream/terminal", "POST"],
+      ["/api/sessions/c1/stream/terminal", "DELETE"],
+    ],
+  );
+  assert.equal(calls[0]?.init?.body, undefined);
+});
+
+test("the model key carries the card and the session, apart from the stream key", () => {
+  assert.deepEqual(modelKeys.session("c1", "s1"), [
+    "detail",
+    "card",
+    "c1",
+    "model",
+    "s1",
+  ]);
+  assert.deepEqual(
+    modelKeys.session("c1", "s1").slice(0, 4),
+    modelKeys.card("c1"),
+  );
+  assert.notDeepEqual(modelKeys.card("c1"), streamKeys.card("c1"));
+});
+
+test("the model query polls only while the session is busy", () => {
+  const interval = sessionModelQueryOptions("c1", "s1").refetchInterval;
+  assert.equal(typeof interval, "function");
+  const at = (busy: boolean) =>
+    (interval as (q: unknown) => number | false)({
+      state: { data: { busy } },
+    });
+  assert.equal(at(true), STREAM_POLL_MS);
+  assert.equal(at(false), false);
+});
+
+test("the model query reads GET /api/sessions/:cardId/model", async () => {
+  const state = {
+    model: "opus",
+    effort: "high",
+    options: [],
+    source: "cli",
+    busy: false,
+  };
+  serve(200, state);
+  const client = new QueryClient();
+  assert.deepEqual(
+    await client.fetchQuery(sessionModelQueryOptions("a/b", "s1")),
+    state,
+  );
+  assert.equal(calls[0]?.url, "/api/sessions/a%2Fb/model");
+  serve(409, { error: "no-live-session" });
+  await assert.rejects(getSessionModel("c1"), /getSessionModel failed: 409/);
+});
+
+test("a model choice posts the body and reads the result", async () => {
+  serve(200, { result: "sent" });
+  assert.deepEqual(await postSessionModel("c1", { effort: "high" }), {
+    ok: true,
+    result: "sent",
+  });
+  assert.equal(calls[0]?.url, "/api/sessions/c1/model");
+  assert.equal(calls[0]?.init?.method, "POST");
+  assert.equal(calls[0]?.init?.body, JSON.stringify({ effort: "high" }));
+});
+
+test("a refused model choice resolves as typed data", async () => {
+  serve(409, { error: "turn-running" });
+  assert.deepEqual(await postSessionModel("c1", { model: "opus" }), {
+    ok: false,
+    status: 409,
+    error: "turn-running",
+  });
+  globalThis.fetch = () => Promise.reject(new TypeError("offline"));
+  assert.deepEqual(await postSessionModel("c1", { model: "opus" }), {
+    ok: false,
+    status: 0,
+    error: null,
+  });
+});
+
+test("move to chat posts whenIdle and reads 204 as moved and 202 as queued", async () => {
+  serve(204);
+  assert.deepEqual(await postMoveToChat("a/b", false), {
+    ok: true,
+    queued: false,
+  });
+  assert.equal(calls[0]?.url, "/api/sessions/a%2Fb/move-to-chat");
+  assert.equal(calls[0]?.init?.method, "POST");
+  assert.equal(calls[0]?.init?.body, JSON.stringify({ whenIdle: false }));
+  serve(202, { queued: true });
+  assert.deepEqual(await postMoveToChat("c1", true), {
+    ok: true,
+    queued: true,
+  });
+  assert.equal(calls[1]?.init?.body, JSON.stringify({ whenIdle: true }));
+  serve(409, { error: "move-turn-running" });
+  assert.deepEqual(await postMoveToChat("c1", false), {
+    ok: false,
+    status: 409,
+    error: "move-turn-running",
+  });
+});
+
+test("a review chat polls its status and reads its model under /api/pr-reviews, keyed outside pr-reviews", async () => {
+  const owner = { reviewId: "acme__api__12" };
+  assert.deepEqual(streamKeys.status(owner, "review:acme__api__12"), [
+    "pr-review-chat",
+    "acme__api__12",
+    "stream",
+    "review:acme__api__12",
+  ]);
+  assert.deepEqual(modelKeys.card(owner), [
+    "pr-review-chat",
+    "acme__api__12",
+    "model",
+  ]);
+  serve(200, STATUS);
+  await getStreamStatus(owner);
+  assert.equal(calls[0]?.url, "/api/pr-reviews/acme__api__12/stream");
+  serve(200, { interrupted: true });
+  assert.deepEqual(await postStreamInterrupt(owner), {
+    ok: true,
+    interrupted: true,
+  });
+  assert.equal(calls[1]?.url, "/api/pr-reviews/acme__api__12/stream/interrupt");
+  serve(204);
+  await postStreamAnswer(owner, "req-1", { choice: "allow_once" });
+  assert.equal(
+    calls[2]?.url,
+    "/api/pr-reviews/acme__api__12/stream/requests/req-1",
+  );
+  serve(200, { result: "applied" });
+  await postSessionModel(owner, { effort: "low" });
+  assert.equal(calls[3]?.url, "/api/pr-reviews/acme__api__12/model");
+  serve(200, {
+    model: null,
+    effort: null,
+    options: [],
+    source: "settings",
+    busy: false,
+  });
+  await getSessionModel(owner);
+  assert.equal(calls[4]?.url, "/api/pr-reviews/acme__api__12/model");
+});

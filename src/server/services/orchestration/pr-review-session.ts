@@ -1,14 +1,14 @@
 import { constants as fsConstants, watch, type FSWatcher } from "node:fs";
 import fsp from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import {
   isPrNumber,
   isRepoPart,
   prReviewSessionId,
-  prReviewTmuxName,
   prReviewWorktreeName,
+  type DecideFindingsRequest,
+  type FindingCodes,
   type PostPreview,
   type PostReviewRequest,
   type PrReviewSession,
@@ -16,8 +16,18 @@ import {
   type ReviewRun,
   type StartReviewRequest,
 } from "../../../shared/pr-review.js";
-import { reviewBranch } from "../../../shared/pr-rows.js";
-import { DEFAULT_CLAUDE_ARGS, type BoardKey } from "../../../shared/types.js";
+import { prKey, reviewBranch } from "../../../shared/pr-rows.js";
+import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
+import type {
+  SessionModelChoice,
+  SessionModelResult,
+  SessionModelState,
+} from "../../../shared/session-model.js";
+import {
+  DEFAULT_CLAUDE_ARGS,
+  type BoardKey,
+  type SupervisorState,
+} from "../../../shared/types.js";
 import {
   createReviewRun,
   readReviewSession,
@@ -30,6 +40,7 @@ import {
   writeReviewSession,
   writeRunFile,
 } from "../../store/review.store.js";
+import { boardRepository } from "../../store/board-repository.js";
 import {
   checkGithubToken,
   fetchPrFiles,
@@ -48,23 +59,20 @@ import {
   worktreeRegistered,
   worktreeRemove,
 } from "../../adapters/git.js";
-import {
-  capturePane,
-  hasSession,
-  loadBuffer,
-  newSession,
-  pasteBuffer,
-  sendKeys,
-} from "../../adapters/tmux.js";
-import { ensureTtyd, killTtyd } from "../../adapters/ttyd.js";
-import { sleep } from "../../adapters/exec.js";
+import { capturePane, hasSession, sendKeys } from "../../adapters/tmux.js";
+import { killTtyd } from "../../adapters/ttyd.js";
+import { resolveTranscriptPath } from "../../adapters/transcript.js";
 import { resolveBinaryPath } from "../../adapters/resolve-binary.js";
 import { parseStatusLine } from "../../adapters/markers/status-line.js";
 import { buildClaudeLaunch } from "../domain/claude-launch.js";
 import { groupLaunchArgs } from "../domain/group-launch.js";
 import { parseClaudeArgs } from "../domain/claude-args.js";
 import { parseFindingsFile } from "../domain/pr-review-findings.js";
-import { buildReviewPayload, splitFindings } from "../domain/pr-review-post.js";
+import {
+  buildReviewPayload,
+  findingCode,
+  splitFindings,
+} from "../domain/pr-review-post.js";
 import {
   ConflictError,
   NotFoundError,
@@ -79,7 +87,24 @@ import { getActiveAccountId, resolveLaunchAccount } from "./claude-accounts.js";
 import { doneStopTools } from "./done-stop.js";
 import { githubToken, matchBoardRepo } from "./github.js";
 import { waitForMemory } from "./memory-wait.js";
-import { awaitReplReady } from "./steps.js";
+import { STREAM_ARGS, streamChildEnv } from "./steps.js";
+import {
+  setStreamOwner,
+  startStream,
+  sendStream,
+  stopStream,
+  streamBusy,
+  streamLaunching,
+  streamStatus,
+  type StreamLaunch,
+  type StreamOwnerPort,
+} from "./stream-session.js";
+import { setTranscriptOwner } from "./session-transcript.js";
+import { streamSendInput, type InputResult } from "./session-input.js";
+import {
+  setOwnerStreamModel,
+  streamSessionModelState,
+} from "./session-model.js";
 import {
   assertSandboxAvailable,
   reviewLoginToken,
@@ -151,24 +176,22 @@ export function reviewLaunch(input: {
 }
 
 /**
- * Start claude in a new tmux session for a review, with the launch of {@link reviewLaunch} inside
- * the macOS sandbox of {@link sandboxReviewLaunch}.
+ * Build the stream launch of a review: {@link reviewLaunch} with the stream flags, inside the
+ * macOS sandbox of {@link sandboxReviewLaunch}, with the whole child env.
  *
- * @remarks The pane runs the sandbox directly (under the pty shim when it is installed), so no
- * unsandboxed shell stays when claude exits.
- * The worktree is pre-trusted in the private config dir because the trust dialog would block the
- * launch. That is safe only because {@link reviewLaunch} loads user settings alone and no MCP
- * server, so the hooks of a PR's `.claude/settings.json` and the servers of its `.mcp.json` never run.
+ * @remarks The worktree is pre-trusted in the private config dir because the trust dialog would
+ * block the launch. That is safe only because {@link reviewLaunch} loads user settings alone and no
+ * MCP server, so the hooks of a PR's `.claude/settings.json` and the servers of its `.mcp.json`
+ * never run.
  */
 async function launchReviewClaude(input: {
-  tmuxSession: string;
+  reviewId: string;
   cwd: string;
   model: string;
   effort: string;
-  ghConfigDir: string;
-  claudeConfigDir: string;
-  reviewDir: string;
-}): Promise<void> {
+  resumeId?: string;
+  budgetUsd: number;
+}): Promise<StreamLaunch> {
   assertSandboxAvailable();
   const account = await resolveLaunchAccount(getActiveAccountId());
   if (account.external !== true) {
@@ -179,51 +202,45 @@ async function launchReviewClaude(input: {
   if (claudePath === null) {
     throw new Error("The claude binary is not on this machine.");
   }
-  const launch = await sandboxReviewLaunch(
-    reviewLaunch({
-      claudePath,
-      claudeArgs: parseClaudeArgs(
-        getOrchestrationConfig()?.claudeArgs ?? DEFAULT_CLAUDE_ARGS,
-      ),
-      model: input.model,
-      effort: input.effort,
-      configDir: input.claudeConfigDir,
-      ghConfigDir: input.ghConfigDir,
-    }),
+  const ghConfigDir = insideReviews(input.reviewId, "gh-config");
+  await fsp.mkdir(ghConfigDir, { recursive: true, mode: 0o700 });
+  const claudeConfigDir = insideReviews(input.reviewId, "claude-config");
+  const base = reviewLaunch({
+    claudePath,
+    claudeArgs: parseClaudeArgs(
+      getOrchestrationConfig()?.claudeArgs ?? DEFAULT_CLAUDE_ARGS,
+    ),
+    model: input.model,
+    effort: input.effort,
+    configDir: claudeConfigDir,
+    ghConfigDir,
+  });
+  const resume = input.resumeId ? ["--resume", input.resumeId] : [];
+  const sandboxed = await sandboxReviewLaunch(
+    {
+      ...base,
+      argv: [
+        ...base.argv,
+        ...STREAM_ARGS,
+        ...resume,
+        "--max-budget-usd",
+        String(input.budgetUsd),
+      ],
+    },
     {
       worktree: input.cwd,
-      reviewDir: input.reviewDir,
-      claudeConfigDir: input.claudeConfigDir,
+      reviewDir: insideReviews(input.reviewId),
+      claudeConfigDir,
       claudePath,
       sourceConfigDir: account.configDir ?? CLAUDE_HOME_DIR,
       token,
     },
   );
-  await newSession(input.tmuxSession, input.cwd, launch.argv, launch.env);
-  await awaitReplReady(input.tmuxSession);
-}
-
-/** Paste text into the claude prompt of a review session, and submit it when `enter` is true. */
-async function pasteText(
-  tmuxSession: string,
-  text: string,
-  enter: boolean,
-): Promise<void> {
-  const file = path.join(
-    os.tmpdir(),
-    `dispatch-paste-${randomBytes(8).toString("hex")}.txt`,
-  );
-  await fsp.writeFile(file, text, { encoding: "utf8", mode: 0o600 });
-  try {
-    await loadBuffer(tmuxSession, file);
-    await pasteBuffer(tmuxSession, `=${tmuxSession}:`);
-    if (enter) {
-      await sleep(500);
-      await sendKeys(`=${tmuxSession}:`, ["Enter"]);
-    }
-  } finally {
-    await fsp.unlink(file).catch(() => {});
-  }
+  return {
+    argv: sandboxed.argv,
+    env: streamChildEnv(sandboxed.env),
+    cwd: input.cwd,
+  };
 }
 
 /**
@@ -278,6 +295,8 @@ export const prReviewTools = {
     number: number,
     payload: Parameters<typeof postReview>[4],
   ) => postReview(await githubToken(), owner, repo, number, payload),
+  resolvePrItem: (owner: string, repo: string, number: number) =>
+    boardRepository.resolveItem(prKey(owner, repo, number)),
   login: async () =>
     (await checkGithubToken(await githubToken()))?.account ?? "",
   matchBoardRepo,
@@ -288,11 +307,15 @@ export const prReviewTools = {
   updateWorktree,
   removeWorktree,
   launch: launchReviewClaude,
-  paste: pasteText,
+  startStream,
+  sendStream,
+  stopStream,
+  streamBusy,
+  streamAlive: (key: string) =>
+    streamStatus("", key).alive || streamLaunching(key),
   capturePane: (tmuxSession: string) => capturePane(`=${tmuxSession}:`),
   sendEscape: (tmuxSession: string) => sendKeys(`=${tmuxSession}:`, ["Escape"]),
   hasSession: (tmuxSession: string) => hasSession(`=${tmuxSession}`),
-  ensureTtyd,
   killTtyd,
 };
 
@@ -308,28 +331,46 @@ function serial<T>(id: string, fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
+const known = new Map<string, PrReviewSession>();
+
+/**
+ * Keep the last read or written record of a session and answer it.
+ *
+ * @remarks The stream port reads records synchronously, and review records live in files, so the
+ * port answers from this map, which each read and write of a session refreshes.
+ */
+function remember(session: PrReviewSession): PrReviewSession {
+  known.set(session.id, session);
+  return session;
+}
+
 /** Read a review session or throw the typed 404. */
 export async function getReview(id: string): Promise<PrReviewSession> {
   const session = await readReviewSession(id);
   if (!session) throw new NotFoundError("not-found");
-  return session;
+  return remember(session);
 }
 
 /** Every review session. */
-export function listReviews(): Promise<PrReviewSession[]> {
-  return readReviewSessions();
+export async function listReviews(): Promise<PrReviewSession[]> {
+  return (await readReviewSessions()).map(remember);
 }
 
-/** Change the session record under the session lock and answer the session. */
+/**
+ * Change the session record under the session lock and answer the session.
+ *
+ * @remarks `change` edits the record in place or answers a new one; a field that the session
+ * projection invariant fences is written only through a new object.
+ */
 function updateSession(
   id: string,
-  change: (session: PrReviewSession) => void,
+  change: (session: PrReviewSession) => PrReviewSession | void,
 ): Promise<PrReviewSession> {
   return serial(id, async () => {
     const session = await getReview(id);
-    change(session);
-    await writeReviewSession(session);
-    return session;
+    const next = change(session) ?? session;
+    await writeReviewSession(next);
+    return remember(next);
   });
 }
 
@@ -362,7 +403,11 @@ function newId(): string {
   return `${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
 }
 
-const ACTIVE = new Set(["starting", "running"]);
+const ACTIVE_RUN = ["starting", "running"] as const;
+
+const ACTIVE = new Set<string>(ACTIVE_RUN);
+
+const OPEN_RUN = new Set<string>([...ACTIVE_RUN, "waiting"]);
 
 const inFlight = new Set<string>();
 
@@ -386,6 +431,273 @@ async function once<T>(
 async function paneCost(tmuxSession: string): Promise<number | null> {
   const pane = await prReviewTools.capturePane(tmuxSession).catch(() => "");
   return parseStatusLine(pane)?.cost ?? null;
+}
+
+/** The stream session id and transcript key of a review. */
+function reviewKey(id: string): string {
+  return `review:${id}`;
+}
+
+/**
+ * Add the cost of one turn to the session and set the run cost of the last run.
+ *
+ * @remarks This is the second cap control: the CLI budget of {@link reviewStreamLaunch} stops a turn
+ * inside it, and this check caps a run whose turn ended at or over the cap without that stop.
+ */
+async function addReviewCost(id: string, delta: number): Promise<void> {
+  const session = await updateSession(id, (s) => ({
+    ...s,
+    cost: (s.cost ?? 0) + delta,
+  }));
+  const run = lastRun(session);
+  if (!run) return;
+  let over = false;
+  await updateRun(id, run.id, (r) => {
+    r.costUsd = Math.max(0, (session.cost ?? 0) - r.costAtStartUsd);
+    over = r.costUsd >= r.capUsd;
+  });
+  if (over) await capReview(id);
+}
+
+/**
+ * Mark the last run `capped` when it is still open, then stop the child.
+ *
+ * @remarks The child is stopped because its CLI budget is spent, and a later message would still
+ * get one paid response. The next send relaunches with `--resume`, and the launch refuses a run
+ * with no cap left.
+ */
+async function capReview(id: string): Promise<void> {
+  const run = lastRun(known.get(id) ?? (await getReview(id)));
+  if (run) {
+    await updateRun(id, run.id, (r) => {
+      if (OPEN_RUN.has(r.status)) r.status = "capped";
+    });
+  }
+  await prReviewTools.stopStream(reviewKey(id));
+}
+
+const TURN_END = new Set<SupervisorState>([
+  "idle",
+  "api_error",
+  "usage_limit_wait",
+]);
+
+/**
+ * Keep the last run's status in step with the chat turn.
+ *
+ * @remarks A turn that ends while the findings file is not done leaves the run `waiting`, so the
+ * person can answer in the chat or run the review again. A turn that starts makes a waiting run, or
+ * a capped run after a raise, `running` again.
+ */
+async function reviewTurnState(
+  id: string,
+  state: SupervisorState,
+): Promise<void> {
+  const session = known.get(id);
+  const run = session && lastRun(session);
+  if (!run) return;
+  if (state === "working") {
+    if (run.status !== "waiting" && run.status !== "capped") return;
+    await updateRun(id, run.id, (r) => {
+      if (r.status === "waiting" || r.status === "capped") r.status = "running";
+    });
+    return;
+  }
+  if (!ACTIVE.has(run.status) || !TURN_END.has(state)) return;
+  await readFindings(id, run.id);
+  await updateRun(id, run.id, (r) => {
+    if (ACTIVE.has(r.status)) r.status = "waiting";
+  });
+}
+
+/**
+ * Build the stream launch of a review on the model of its chat or of its last run.
+ *
+ * @remarks The CLI budget is what is left of the last run's cap, because the CLI counts the spend of
+ * one process and a process can start in the middle of a run. A capped run gets no process even with
+ * cap left by Dispatch's count, since the CLI's own count stopped it.
+ */
+async function reviewStreamLaunch(
+  id: string,
+  resumeId?: string,
+): Promise<StreamLaunch> {
+  const session = await getReview(id);
+  const run = lastRun(session);
+  if (!run) throw new NotFoundError("unknown-run");
+  const budgetUsd = run.capUsd - run.costUsd;
+  if (run.status === "capped" || budgetUsd <= 0) {
+    throw new ConflictError("cap-reached", {
+      message: `This run reached its $${run.capUsd.toFixed(2)} spend cap. Raise the cap or run the review again.`,
+    });
+  }
+  return prReviewTools.launch({
+    reviewId: id,
+    cwd: session.worktreePath,
+    model: session.modelChoice?.model ?? run.model,
+    effort: session.modelChoice?.effort ?? run.effort,
+    resumeId,
+    budgetUsd,
+  });
+}
+
+const reviewStreamPort: StreamOwnerPort = {
+  find(id) {
+    const s = known.get(id);
+    if (s?.runtime !== "stream" || s.state === "stopped") return undefined;
+    return {
+      cost: s.cost,
+      modelChoice: s.modelChoice,
+      claudeSessionId: s.claudeSessionId,
+      terminal: false,
+      turnLost: false,
+    };
+  },
+  isStarting: (id) => known.get(id)?.state === "starting",
+  setState: (id, _key, state) => reviewTurnState(id, state),
+  addCost: (id, _key, delta) => addReviewCost(id, delta),
+  setModelChoice: (id, _key, choice) =>
+    updateSession(id, (s) => ({
+      ...s,
+      modelChoice: { ...s.modelChoice, ...choice },
+    })),
+  setClaudeSessionId: (id, _key, claudeSessionId) =>
+    updateSession(id, (s) => ({ ...s, claudeSessionId })),
+  budgetEnded: (id) => capReview(id),
+  launch: (id, _key, resumeId) => reviewStreamLaunch(id, resumeId),
+};
+
+setStreamOwner("review", reviewStreamPort);
+
+setTranscriptOwner("review", (key) => {
+  const id = key.slice("review:".length);
+  const session = known.get(id);
+  if (session?.runtime !== "stream") return undefined;
+  const root = insideReviews(session.id, "claude-config");
+  return {
+    live: session.state !== "stopped",
+    locate: async () => ({
+      path: await resolveTranscriptPath({
+        configDir: root,
+        cwd: session.worktreePath,
+        claudeSessionId: session.claudeSessionId,
+      }),
+      sessionId: session.claudeSessionId ?? null,
+      cwd: session.worktreePath,
+      root,
+    }),
+  };
+});
+
+/**
+ * Move a review that runs in tmux to the stream: its tmux session ends and the chat starts a new
+ * conversation.
+ *
+ * @remarks The tmux conversation has no stored claude id, so it cannot resume. The new stream cost
+ * starts at zero, so the last run's cost base becomes minus its cost so far, which keeps its count.
+ */
+async function leaveTmux(session: PrReviewSession): Promise<ReviewRun> {
+  await doneStopTools.kill(session.tmuxSession);
+  if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
+  const moved = await updateSession(session.id, (s) => ({
+    ...s,
+    tmuxSession: undefined,
+    runtime: "stream",
+    cost: 0,
+  }));
+  const run = lastRun(moved);
+  if (!run) throw new NotFoundError("unknown-run");
+  await updateRun(session.id, run.id, (r) => {
+    r.costAtStartUsd = -r.costUsd;
+  });
+  return run;
+}
+
+/**
+ * Send one message to the review's chat; a review that runs in tmux moves to the stream first.
+ */
+async function sendToReview(
+  session: PrReviewSession,
+  text: string,
+): Promise<void> {
+  const key = reviewKey(session.id);
+  if (session.runtime === "stream") {
+    await prReviewTools.sendStream(session.id, key, text);
+    return;
+  }
+  const run = await leaveTmux(session);
+  await prReviewTools.sendStream(
+    session.id,
+    key,
+    `This review continues from an earlier session. Its findings are in ${run.findingsPath}. Read them first.\n\n${text}`,
+  );
+}
+
+/** A review whose session runs on the stream, or the typed 409 `no-stream-session`. */
+async function streamReview(id: string): Promise<PrReviewSession> {
+  const session = await getReview(id);
+  if (session.runtime !== "stream") {
+    throw new ConflictError("no-stream-session");
+  }
+  return session;
+}
+
+/** The stream session id and transcript key of a review whose session runs on the stream. */
+export async function reviewChatKey(id: string): Promise<string> {
+  await streamReview(id);
+  return reviewKey(id);
+}
+
+/**
+ * Send one chat message of the person to the review, with its attachments saved in the worktree.
+ *
+ * @remarks It holds the Run again lock, so a message never starts a child while Run again moves the
+ * worktree, and the new run still starts its child with the full cap.
+ */
+export function sendReviewInput(
+  id: string,
+  text: string,
+  uploads: SessionAttachmentUpload[],
+): Promise<InputResult> {
+  return once(
+    `run:${id}`,
+    "run-in-progress",
+    "Wait until the new run starts.",
+    async () => {
+      const session = await streamReview(id);
+      const key = reviewKey(id);
+      return streamSendInput(
+        { ownerId: id, sessionId: key, root: session.worktreePath },
+        text,
+        uploads,
+        () => {
+          if (streamStatus(id, key).requests.length > 0) {
+            throw new ConflictError("session-state-refused", {
+              reason: "Claude asked a question; answer it first",
+            });
+          }
+        },
+      );
+    },
+  );
+}
+
+/** The model state the review chat composer shows: the live child, the chat choice, else the last run. */
+export async function reviewModelState(id: string): Promise<SessionModelState> {
+  const session = await streamReview(id);
+  const run = lastRun(session);
+  return streamSessionModelState(reviewKey(id), {
+    model: session.modelChoice?.model ?? run?.model ?? null,
+    effort: session.modelChoice?.effort ?? run?.effort ?? null,
+  });
+}
+
+/** Apply a model or effort choice to the review chat, or keep it for the next launch. */
+export async function setReviewModel(
+  id: string,
+  choice: SessionModelChoice,
+): Promise<SessionModelResult> {
+  const state = await reviewModelState(id);
+  return setOwnerStreamModel(id, reviewKey(id), state, choice);
 }
 
 const watchers = new Map<
@@ -440,7 +752,9 @@ async function readFindings(id: string, runId: string): Promise<void> {
     delete run.findingsError;
     if (
       parsed.file.status === "done" &&
-      (run.status === "running" || run.status === "capped")
+      (run.status === "running" ||
+        run.status === "capped" ||
+        run.status === "waiting")
     ) {
       run.status = "done";
       run.finishedAt = new Date().toISOString();
@@ -546,16 +860,18 @@ function newRun(
 
 /** True when the stored session is stopped, so a launch in flight ends without a kickoff. */
 async function isStopped(id: string): Promise<boolean> {
-  return (await readReviewSession(id))?.state === "stopped";
+  const session = await readReviewSession(id);
+  return session !== null && remember(session).state === "stopped";
 }
 
-/** Wait for memory, check out the head, start claude and paste the kickoff of a first run. */
+/** Wait for memory, check out the head, start claude and send the kickoff of a first run. */
 async function launch(
   session: PrReviewSession,
   run: ReviewRun,
   boardKey: BoardKey,
   playbookBody: string,
 ): Promise<void> {
+  const key = reviewKey(session.id);
   try {
     const memory = await prReviewTools.waitForMemory(boardKey);
     if (!memory.ok) throw new Error(memory.reason);
@@ -566,40 +882,28 @@ async function launch(
       r.headSha = run.headSha;
     });
     const contextPath = await writeContext(session, run);
-    const ghConfigDir = insideReviews(session.id, "gh-config");
-    await fsp.mkdir(ghConfigDir, { recursive: true, mode: 0o700 });
-    await doneStopTools.kill(session.tmuxSession);
-    await prReviewTools.launch({
-      tmuxSession: session.tmuxSession,
-      cwd: session.worktreePath,
-      model: run.model,
-      effort: run.effort,
-      ghConfigDir,
-      claudeConfigDir: insideReviews(session.id, "claude-config"),
-      reviewDir: insideReviews(session.id),
-    });
-    if (await isStopped(session.id)) {
-      await doneStopTools.kill(session.tmuxSession);
-      return;
-    }
-    await updateRun(session.id, run.id, (r) => {
-      if (r.status === "starting") r.status = "running";
-    });
+    const streamLaunch = await reviewStreamLaunch(session.id);
+    if (await isStopped(session.id)) return;
     watchRun(session.id, run.id);
-    await prReviewTools.paste(
-      session.tmuxSession,
+    await prReviewTools.startStream(
+      session.id,
+      key,
+      streamLaunch,
       substitutePlaybookBody(
         playbookBody,
         contextBlock(session, run, contextPath),
       ),
-      true,
     );
+    await updateRun(session.id, run.id, (r) => {
+      if (r.status === "starting") r.status = "running";
+    });
     await updateSession(session.id, (s) => {
       if (s.state === "starting") s.state = "live";
     });
+    if (await isStopped(session.id)) await prReviewTools.stopStream(key);
   } catch (err) {
     stopRunWatch(session.id);
-    await doneStopTools.kill(session.tmuxSession).catch(() => {});
+    await prReviewTools.stopStream(key).catch(() => {});
     if (await isStopped(session.id).catch(() => false)) return;
     const message = (err as { stderr?: string }).stderr || String(err);
     await updateRun(session.id, run.id, (r) => {
@@ -655,9 +959,8 @@ async function start(
   prReviewTools.assertSandboxAvailable();
   const pr = await prReviewTools.prState(req.owner, req.repo, req.number);
   if (pr.state !== "open") {
-    throw new ConflictError("pr-not-open", {
-      message: `The pull request is ${pr.state}.`,
-    });
+    await resolvePrItem(req.owner, req.repo, req.number);
+    throw notOpen(pr.state);
   }
   const login = await prReviewTools.login();
   const isMine =
@@ -693,7 +996,7 @@ async function start(
     isMine,
     repoPath: match.repoPath,
     worktreePath,
-    tmuxSession: prReviewTmuxName(req.owner, req.repo, req.number),
+    runtime: "stream",
     state: "starting",
     latestHeadSha: pr.headSha,
     runs: existing?.runs ?? [],
@@ -712,16 +1015,62 @@ async function start(
     await createReviewRun(id, run);
   });
   session.runs = [...session.runs, run];
+  remember(session);
   void launch(session, run, match.boardKey, playbook.body);
   return session;
 }
 
+function notOpen(state: "merged" | "closed"): ConflictError {
+  return new ConflictError("pr-not-open", {
+    message: `The pull request is ${state}.`,
+  });
+}
+
+/**
+ * Mark the list row of a pull request done once the server learns it is not open.
+ *
+ * @remarks The poller would do it too, but it removes nothing on a truncated pull or during its
+ * rate limit backoff. A failed write only logs, so it never hides the refusal that called it.
+ */
+async function resolvePrItem(
+  owner: string,
+  repo: string,
+  number: number,
+): Promise<void> {
+  await prReviewTools
+    .resolvePrItem(owner, repo, number)
+    .catch((err: unknown) => {
+      console.warn(
+        `[pr-review] list row resolve failed for ${owner}/${repo}#${number}: ${(err as Error).message}`,
+      );
+    });
+}
+
 function assertLive(session: PrReviewSession): void {
+  const reason = session.stoppedReason;
+  if (reason === "merged" || reason === "closed") throw notOpen(reason);
   if (session.state !== "live") {
     throw new ConflictError("session-not-live", {
       message: "The review session is not running.",
     });
   }
+}
+
+/**
+ * Refuse with `pr-not-open` and stop the session when its pull request merged or closed.
+ *
+ * @remarks Run again and Recheck read the state first, so they never start between the merge and
+ * the next 60 second review tick.
+ */
+async function assertPrOpen(session: PrReviewSession): Promise<void> {
+  const pr = await prReviewTools.prState(
+    session.owner,
+    session.repo,
+    session.number,
+  );
+  if (pr.state === "open") return;
+  await stopReview(session.id, pr.state);
+  throw notOpen(pr.state);
 }
 
 /**
@@ -749,6 +1098,12 @@ async function nextRun(id: string): Promise<PrReviewSession> {
       message: "Wait until the current run finishes.",
     });
   }
+  if (prReviewTools.streamBusy(reviewKey(id))) {
+    throw new ConflictError("turn-running", {
+      message: "Wait until Claude finishes its answer.",
+    });
+  }
+  await assertPrOpen(session);
   const sha = await prReviewTools.updateWorktree(
     session.worktreePath,
     session.number,
@@ -760,22 +1115,18 @@ async function nextRun(id: string): Promise<PrReviewSession> {
     model: previous.model,
     effort: previous.effort,
     capUsd: previous.capUsd,
-    costAtStartUsd:
-      (await paneCost(session.tmuxSession)) ??
-      previous.costAtStartUsd + previous.costUsd,
+    costAtStartUsd: session.cost ?? 0,
   });
   await updateSession(id, (s) => {
     s.latestHeadSha = sha;
   });
   await createReviewRun(id, run);
-  const contextPath = await writeContext(session, run);
-  await updateRun(id, run.id, (r) => {
-    r.status = "running";
-  });
-  watchRun(id, run.id);
-  await prReviewTools
-    .paste(
-      session.tmuxSession,
+  try {
+    const contextPath = await writeContext(session, run);
+    watchRun(id, run.id);
+    await prReviewTools.stopStream(reviewKey(id));
+    await sendToReview(
+      session,
       [
         sha === previous.headSha
           ? "Review this pull request again."
@@ -788,16 +1139,18 @@ async function nextRun(id: string): Promise<PrReviewSession> {
         `Write the new findings file in the same format with headSha ${sha}. Keep the id of each previous finding and set its state to "open" when it still applies or "fixed" when the new commits fixed it. Add new findings with new ids.`,
         'Set status to "done" in the new findings file when you finish.',
       ].join("\n"),
-      true,
-    )
-    .catch(async (err: unknown) => {
-      await updateRun(id, run.id, (r) => {
-        r.status = "failed";
-        r.error = String(err).slice(0, 2000);
-        r.finishedAt = new Date().toISOString();
-      });
-      throw err;
+    );
+  } catch (err: unknown) {
+    await updateRun(id, run.id, (r) => {
+      r.status = "failed";
+      r.error = String(err).slice(0, 2000);
+      r.finishedAt = new Date().toISOString();
     });
+    throw err;
+  }
+  await updateRun(id, run.id, (r) => {
+    if (r.status === "starting") r.status = "running";
+  });
   return getReview(id);
 }
 
@@ -807,37 +1160,59 @@ function findingOf(run: ReviewRun, findingId: string) {
   return finding;
 }
 
-/** Put a question about one finding into the claude prompt, for the user to finish and send. */
-export async function askAboutFinding(
+/**
+ * Ask the session to read the code of one finding of the last run again and keep, change or remove it.
+ *
+ * @remarks It holds the `run:` lock of Run again, so the worktree never moves under the recheck.
+ */
+export function recheckFinding(
   id: string,
   runId: string,
   findingId: string,
 ): Promise<void> {
-  const session = await getReview(id);
-  assertLive(session);
-  const finding = findingOf(findRun(session, runId), findingId);
-  await prReviewTools.paste(
-    session.tmuxSession,
-    `About finding ${finding.id} at ${finding.file}:${finding.line}: `,
-    false,
+  return once(
+    `run:${id}`,
+    "run-in-progress",
+    "Wait until the new run starts.",
+    async () => {
+      const session = await getReview(id);
+      assertLive(session);
+      const run = findRun(session, runId);
+      if (lastRun(session)?.id !== run.id) {
+        throw new ConflictError("stale-run", {
+          message: "A newer run of this review exists. Recheck its findings.",
+        });
+      }
+      const finding = findingOf(run, findingId);
+      await assertPrOpen(session);
+      await sendToReview(
+        session,
+        `Read the code of finding ${finding.id} at ${finding.file}:${finding.line} again at head commit ${run.headSha}. Then keep, change or remove that finding in ${run.findingsPath}. Keep the other findings as they are.`,
+      );
+    },
   );
 }
 
-/** Ask the session to read the code of one finding again and keep, change or remove it. */
-export async function recheckFinding(
+/**
+ * Store one decision for each given finding of a run: keep, dismiss or none.
+ *
+ * @remarks One write moves each finding out of the kept and the dismissed list and into the list
+ * of its decision, so a finding is never kept and dismissed at once.
+ */
+export function decideFindings(
   id: string,
   runId: string,
-  findingId: string,
-): Promise<void> {
-  const session = await getReview(id);
-  assertLive(session);
-  const run = findRun(session, runId);
-  const finding = findingOf(run, findingId);
-  await prReviewTools.paste(
-    session.tmuxSession,
-    `Read the code of finding ${finding.id} at ${finding.file}:${finding.line} again at head commit ${run.headSha}. Then keep, change or remove that finding in ${run.findingsPath}. Keep the other findings as they are.`,
-    true,
-  );
+  req: DecideFindingsRequest,
+): Promise<PrReviewSession> {
+  return updateRun(id, runId, (run) => {
+    for (const findingId of req.findingIds) findingOf(run, findingId);
+    const ids = new Set(req.findingIds);
+    const kept = (run.kept ?? []).filter((k) => !ids.has(k));
+    const dismissed = run.dismissed.filter((d) => !ids.has(d));
+    run.kept = req.decision === "keep" ? [...kept, ...ids] : kept;
+    run.dismissed =
+      req.decision === "dismiss" ? [...dismissed, ...ids] : dismissed;
+  });
 }
 
 /** Mark one finding dismissed or not; a dismissed finding is never posted. */
@@ -847,14 +1222,43 @@ export function dismissFinding(
   findingId: string,
   dismissed: boolean,
 ): Promise<PrReviewSession> {
-  return updateRun(id, runId, (run) => {
-    findingOf(run, findingId);
-    const rest = run.dismissed.filter((d) => d !== findingId);
-    run.dismissed = dismissed ? [...rest, findingId] : rest;
+  return decideFindings(id, runId, {
+    findingIds: [findingId],
+    decision: dismissed ? "dismiss" : "none",
   });
 }
 
-/** Store the user's own text of one finding's comment. */
+/**
+ * The code of each finding of a run, cut from the pull request diff.
+ *
+ * @remarks GitHub serves the diff of the current head only, so after new commits every code is
+ * unknown rather than lines of another commit.
+ */
+export async function findingCodes(
+  id: string,
+  runId: string,
+): Promise<FindingCodes> {
+  const session = await getReview(id);
+  const run = findRun(session, runId);
+  const { owner, repo, number } = session;
+  const [pr, files] = await Promise.all([
+    prReviewTools.prState(owner, repo, number),
+    prReviewTools.prFiles(owner, repo, number),
+  ]);
+  const headMatches = pr.headSha === run.headSha;
+  return {
+    headSha: run.headSha,
+    headMatches,
+    codes: Object.fromEntries(
+      run.findings.map((f) => [
+        f.id,
+        headMatches ? findingCode(f, files) : { kind: "unknown" as const },
+      ]),
+    ),
+  };
+}
+
+/** Store the user's own text of one finding's comment and keep the finding, in one write. */
 export function editFindingComment(
   id: string,
   runId: string,
@@ -864,43 +1268,60 @@ export function editFindingComment(
   return updateRun(id, runId, (run) => {
     findingOf(run, findingId);
     run.edits = { ...run.edits, [findingId]: comment };
+    run.dismissed = run.dismissed.filter((d) => d !== findingId);
+    run.kept = [...(run.kept ?? []).filter((k) => k !== findingId), findingId];
   });
 }
 
-/** Raise the spend cap of the current run, and continue it when the cap stopped it. */
-export async function setCap(
-  id: string,
-  capUsd: number,
-): Promise<PrReviewSession> {
+/**
+ * Raise the spend cap of the current run, and continue it when the cap stopped it.
+ *
+ * @remarks The CLI budget is fixed when a process starts, so the live child stops and the next send
+ * resumes the conversation with the new amount. It holds the `run:` lock, so Run again or a chat
+ * send never runs between its checks and the stop.
+ */
+export function setCap(id: string, capUsd: number): Promise<PrReviewSession> {
+  return once(
+    `run:${id}`,
+    "run-in-progress",
+    "Wait until the new run starts.",
+    () => raiseCap(id, capUsd),
+  );
+}
+
+async function raiseCap(id: string, capUsd: number): Promise<PrReviewSession> {
   const session = await getReview(id);
   const run = lastRun(session);
   if (!run) throw new NotFoundError("unknown-run");
-  const capped = run.status === "capped";
-  if (capped && capUsd <= run.costUsd) {
+  if (capUsd <= run.costUsd) {
     throw new ValidationError("cap-below-cost", {
       message: `Set a cap above the run cost of $${run.costUsd.toFixed(2)}.`,
     });
   }
-  const updated = await updateRun(id, run.id, (r) => {
+  const key = reviewKey(id);
+  if (prReviewTools.streamBusy(key)) {
+    throw new ConflictError("turn-running", {
+      message: "Wait until Claude finishes its answer.",
+    });
+  }
+  await updateRun(id, run.id, (r) => {
     r.capUsd = capUsd;
-    if (r.status === "capped") r.status = "running";
   });
-  if (capped && session.state === "live") {
-    await prReviewTools.paste(
-      session.tmuxSession,
-      "Continue the review where you stopped.",
-      true,
+  await prReviewTools.stopStream(key);
+  if (run.status === "capped" && session.state === "live") {
+    await updateRun(id, run.id, (r) => {
+      if (r.status === "capped") r.status = "running";
+    });
+    await sendToReview(session, "Continue the review where you stopped.").catch(
+      async (err: unknown) => {
+        await updateRun(id, run.id, (r) => {
+          if (r.status === "running") r.status = "capped";
+        });
+        throw err;
+      },
     );
   }
-  return updated;
-}
-
-/** Make sure a ttyd serves the session's terminal and answer its proxy path. */
-export async function openTerminal(id: string): Promise<{ path: string }> {
-  const session = await getReview(id);
-  assertLive(session);
-  await prReviewTools.ensureTtyd(session.tmuxSession, session.tmuxSession);
-  return { path: `/sessions/${session.tmuxSession}/terminal` };
+  return getReview(id);
 }
 
 /** Split the chosen findings of a run into inline and body against the current pull request. */
@@ -935,23 +1356,73 @@ export async function previewPost(
   };
 }
 
+const confirming = new Map<string, Promise<ReviewPost>>();
+
 /**
- * Post the chosen findings of a run as one COMMENT review and save the post.
+ * Post the chosen findings of a run as one COMMENT or APPROVE review and save the post.
  *
- * @remarks The pull request is read again first, so a closed pull request or a head that moved
- * since the run refuses with 409 before anything reaches GitHub.
+ * @remarks A request with the confirm id of an earlier or running post answers that post, so a
+ * double click or a retry of one confirm posts once. A closed pull request or a moved head refuses
+ * with 409 before anything reaches GitHub.
  */
 export function postFindings(
   id: string,
   req: PostReviewRequest,
 ): Promise<ReviewPost> {
+  const { confirmId } = req;
+  if (!confirmId) return postOnce(id, req);
+  const key = `${id}:${confirmId}`;
+  const pending = confirming.get(key);
+  if (pending) return pending;
+  const result = getReview(id).then(
+    (session) =>
+      session.posts.find((p) => p.confirmId === confirmId) ?? postOnce(id, req),
+  );
+  confirming.set(key, result);
+  result.finally(() => confirming.delete(key)).catch(() => {});
+  return result;
+}
+
+/** Post to GitHub and save the post, refusing while another post of the session runs. */
+function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
   return once(
     `post:${id}`,
     "post-in-progress",
     "A post of this review is already in progress.",
     async () => {
+      const event = req.event ?? "COMMENT";
+      const current = await getReview(id);
+      const runPosts = current.posts.filter((p) => p.runId === req.runId);
+      if (event === "COMMENT" && req.findingIds.length === 0) {
+        throw new ValidationError("empty-review");
+      }
+      if (event === "APPROVE") {
+        if (current.isMine) {
+          throw new ConflictError("approve-own", {
+            message: "GitHub does not let you approve your own pull request.",
+          });
+        }
+        if (runPosts.some((p) => p.event === "APPROVE")) {
+          throw new ConflictError("already-approved", {
+            message: "This run already approved the pull request.",
+          });
+        }
+      }
+      const posted = new Set(
+        runPosts.flatMap((p) => [...p.inlineFindingIds, ...p.bodyFindingIds]),
+      );
+      if (req.findingIds.some((f) => posted.has(f))) {
+        throw new ConflictError("already-posted", {
+          message:
+            "Some of these findings are already on GitHub. Reload the review and post the rest.",
+        });
+      }
       const preview = await previewPost(id, req);
       if (!preview.prOpen) {
+        const session = await getReview(id);
+        if (session.state === "stopped") {
+          await resolvePrItem(session.owner, session.repo, session.number);
+        } else await assertPrOpen(session);
         throw new ConflictError("pr-not-open", {
           message: "The pull request is no longer open.",
         });
@@ -962,8 +1433,17 @@ export function postFindings(
             "The pull request has new commits since this run. Run the review again.",
         });
       }
-      const payload = buildReviewPayload(preview.headSha, preview, req.summary);
-      if (payload.comments.length === 0 && payload.body === "") {
+      const payload = buildReviewPayload(
+        preview.headSha,
+        preview,
+        req.summary,
+        event,
+      );
+      if (
+        event === "COMMENT" &&
+        payload.comments.length === 0 &&
+        payload.body === ""
+      ) {
         throw new ValidationError("empty-review");
       }
       const session = await getReview(id);
@@ -982,6 +1462,8 @@ export function postFindings(
         inlineFindingIds: preview.inline.map((f) => f.findingId),
         bodyFindingIds: preview.body.map((f) => f.findingId),
         body: payload.body,
+        event,
+        ...(req.confirmId ? { confirmId: req.confirmId } : {}),
       };
       await writeReviewPost(id, post);
       return post;
@@ -1001,21 +1483,23 @@ export async function stopReview(
 ): Promise<PrReviewSession> {
   const session = await getReview(id);
   stopRunWatch(id);
+  await prReviewTools.stopStream(reviewKey(id));
   const pids = await doneStopTools.find(
     session.worktreePath,
-    session.tmuxSession,
+    session.tmuxSession ?? "",
   );
   await doneStopTools.kill(session.tmuxSession);
-  prReviewTools.killTtyd(session.tmuxSession);
+  if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
   await doneStopTools.terminate(pids);
   if (reason === "merged" || reason === "closed") {
+    await resolvePrItem(session.owner, session.repo, session.number);
     await prReviewTools.removeWorktree(
       session.repoPath,
       session.worktreePath,
       session.number,
     );
   }
-  for (const run of session.runs.filter((r) => ACTIVE.has(r.status))) {
+  for (const run of session.runs.filter((r) => OPEN_RUN.has(r.status))) {
     await updateRun(id, run.id, (r) => {
       r.status = "stopped";
       r.finishedAt = new Date().toISOString();
@@ -1027,12 +1511,12 @@ export async function stopReview(
   });
 }
 
-/** Mark a session whose tmux session is gone as stopped with reason lost. */
+/** Mark a session whose tmux session is gone, or whose launch was cut short, as stopped with reason lost. */
 async function markLost(session: PrReviewSession): Promise<void> {
   stopRunWatch(session.id);
   await doneStopTools.kill(session.tmuxSession).catch(() => {});
-  prReviewTools.killTtyd(session.tmuxSession);
-  for (const run of session.runs.filter((r) => ACTIVE.has(r.status))) {
+  if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
+  for (const run of session.runs.filter((r) => OPEN_RUN.has(r.status))) {
     await updateRun(session.id, run.id, (r) => {
       r.status = "stopped";
     });
@@ -1044,29 +1528,52 @@ async function markLost(session: PrReviewSession): Promise<void> {
 }
 
 /**
+ * Fail the last run of a stream review when its claude child is gone, so Run again works.
+ *
+ * @remarks `statuses` is the run states to check: at boot no launch is in flight, so a `starting`
+ * run is lost too; the tick checks `running` only, because a send in flight keeps its run `starting`.
+ */
+async function failLostRun(
+  session: PrReviewSession,
+  statuses: readonly ReviewRun["status"][],
+): Promise<void> {
+  const run = lastRun(session);
+  if (!run || !statuses.includes(run.status)) return;
+  if (prReviewTools.streamAlive(reviewKey(session.id))) return;
+  await updateRun(session.id, run.id, (r) => {
+    if (!statuses.includes(r.status)) return;
+    r.status = "failed";
+    r.error = "Claude stopped before this run finished. Run the review again.";
+    r.finishedAt = new Date().toISOString();
+  });
+}
+
+/**
  * Settle the review sessions at boot: a lost tmux session or a launch cut short becomes stopped,
  * and a live one gets its findings watch back.
  */
 export async function resumeReviewsAtBoot(): Promise<void> {
-  for (const session of await readReviewSessions()) {
+  for (const session of await listReviews()) {
     if (session.state === "stopped") continue;
     const run = lastRun(session);
+    const stream = session.runtime === "stream";
     if (
       session.state === "starting" ||
-      !(await prReviewTools.hasSession(session.tmuxSession))
+      (!stream && !(await prReviewTools.hasSession(session.tmuxSession ?? "")))
     ) {
       await markLost(session);
     } else if (run) {
       watchRun(session.id, run.id);
       await readFindings(session.id, run.id);
+      if (stream) await failLostRun(await getReview(session.id), ACTIVE_RUN);
     }
   }
 }
 
-/** Read the run cost from the pane and stop the turn once at the cap. */
+/** Read the run cost from the pane of a tmux review and stop the turn once at the cap. */
 async function applyCap(session: PrReviewSession): Promise<void> {
   const run = lastRun(session);
-  if (run?.status !== "running") return;
+  if (run?.status !== "running" || !session.tmuxSession) return;
   const cost = await paneCost(session.tmuxSession);
   if (cost === null) return;
   const runCost = Math.max(0, cost - run.costAtStartUsd);
@@ -1118,7 +1625,7 @@ async function sweepStoppedWorktree(session: PrReviewSession): Promise<void> {
 
 /** One review tick over the sessions; `checkPr` adds the pull request state check of live and stopped ones. */
 export async function prReviewTick(checkPr: boolean): Promise<void> {
-  for (const session of await readReviewSessions()) {
+  for (const session of await listReviews()) {
     if (session.state === "stopped") {
       if (checkPr) {
         await sweepStoppedWorktree(session).catch((err: unknown) => {
@@ -1131,11 +1638,14 @@ export async function prReviewTick(checkPr: boolean): Promise<void> {
     }
     if (session.state !== "live") continue;
     try {
-      if (!(await prReviewTools.hasSession(session.tmuxSession))) {
+      if (session.runtime === "stream") {
+        await failLostRun(session, ["running"]);
+      } else if (await prReviewTools.hasSession(session.tmuxSession ?? "")) {
+        await applyCap(session);
+      } else {
         await markLost(session);
         continue;
       }
-      await applyCap(session);
       if (checkPr) await checkPullRequest(session);
     } catch (err) {
       console.warn(
