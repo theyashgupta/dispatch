@@ -392,18 +392,20 @@ export function PrReviewStart({
                     {CAP_RANGE_TEXT}
                   </p>
                 )}
-                <LoadingButton
-                  variant="primary"
-                  className="h-10 w-full"
-                  loading={starting}
-                  disabled={!capValid || playbook === "" || locked}
-                  onClick={onStart}
-                >
-                  Start review
-                  <Kbd className="hidden border border-current/40 bg-transparent text-inherit md:inline-flex">
-                    r
-                  </Kbd>
-                </LoadingButton>
+                {!locked && (
+                  <LoadingButton
+                    variant="primary"
+                    className="h-10 w-full"
+                    loading={starting}
+                    disabled={!capValid || playbook === ""}
+                    onClick={onStart}
+                  >
+                    Start review
+                    <Kbd className="hidden border border-current/40 bg-transparent text-inherit md:inline-flex">
+                      r
+                    </Kbd>
+                  </LoadingButton>
+                )}
                 <p className="m-0 text-xs text-muted-foreground">{helper}</p>
                 {error && <ErrorAlert>{error}</ErrorAlert>}
               </BriefCard>
