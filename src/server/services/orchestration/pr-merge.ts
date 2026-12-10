@@ -67,13 +67,14 @@ async function mergeHeld(
   prMergeTools.pollNow();
 }
 
-const merging = new Map<string, Promise<void>>();
+const merging = new Map<string, { sha: string; promise: Promise<void> }>();
 
 /**
  * Squash merge a pull request once, however many requests ask for it at the same time.
  *
- * @remarks A second request for the same pull request while a merge runs joins that merge, so a
- * double click or a second tab sends one merge to GitHub.
+ * @remarks A second request for the same pull request and head while a merge runs joins that merge,
+ * so a double click or a second tab sends one merge to GitHub. A request for another head gets the
+ * review lock refusal instead.
  */
 export function squashMerge(
   owner: string,
@@ -83,10 +84,13 @@ export function squashMerge(
 ): Promise<void> {
   const key = prKey(owner, repo, number);
   const running = merging.get(key);
-  if (running) return running;
-  const next = holdReviewLocks(prReviewSessionId(owner, repo, number), () =>
-    mergeHeld(owner, repo, number, sha),
-  ).finally(() => merging.delete(key));
-  merging.set(key, next);
-  return next;
+  if (running?.sha === sha) return running.promise;
+  const promise: Promise<void> = holdReviewLocks(
+    prReviewSessionId(owner, repo, number),
+    () => mergeHeld(owner, repo, number, sha),
+  ).finally(() => {
+    if (merging.get(key)?.promise === promise) merging.delete(key);
+  });
+  if (!running) merging.set(key, { sha, promise });
+  return promise;
 }

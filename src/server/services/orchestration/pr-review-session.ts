@@ -521,7 +521,6 @@ async function reviewTurnState(
   const run = session && lastRun(session);
   if (!run) return;
   if (state === "working") {
-    if (run.status !== "waiting" && run.status !== "capped") return;
     await updateRun(id, run.id, (r) => {
       if (r.status === "waiting" || r.status === "capped") r.status = "running";
     });
@@ -537,7 +536,9 @@ async function reviewTurnState(
   if (!TURN_END.has(state)) return;
   await readFindings(id, run.id);
   await updateRun(id, run.id, (r) => {
-    if (ACTIVE.has(r.status)) r.status = "waiting";
+    if (ACTIVE.has(r.status) && !prReviewTools.streamBusy(reviewKey(id))) {
+      r.status = "waiting";
+    }
   });
 }
 
@@ -545,18 +546,17 @@ const LOST_RUN_ERROR =
   "Claude stopped before this run finished. Run the review again.";
 
 /**
- * Fail the last run when its claude child exits in the middle of a turn, after one last findings read.
+ * Fail the last run when its claude child exits in a turn or on an open request, after one last findings read.
  *
- * @remarks The exit also reports `idle`, which {@link reviewTurnState} reads as a turn end and may
- * already have made the run `waiting`, so a `waiting` run fails too when the exit found it active.
- * A run that waits on an open question or permission request fails too, since the request died
- * with the child; a run that waits between turns stays, because a send resumes it.
+ * @remarks A run that waits between turns stays, because a send resumes it. The exit also reports
+ * `idle`, which {@link reviewTurnState} may already have made `waiting`, so `midTurn` decides and not
+ * the run status.
  */
-async function failExitedRun(id: string, asking: boolean): Promise<void> {
+async function failExitedRun(id: string, midTurn: boolean): Promise<void> {
+  if (!midTurn) return;
   const session = known.get(id);
   const run = session && lastRun(session);
-  if (!run || !(ACTIVE.has(run.status) || (asking && run.status === "waiting")))
-    return;
+  if (!run || !OPEN_RUN.has(run.status)) return;
   await readFindings(id, run.id);
   await updateRun(id, run.id, (r) => {
     if (!OPEN_RUN.has(r.status)) return;
@@ -596,7 +596,7 @@ async function reviewStreamLaunch(
   });
 }
 
-const reviewStreamPort: StreamOwnerPort = {
+export const reviewStreamPort: StreamOwnerPort = {
   find(id) {
     const s = known.get(id);
     if (s?.runtime !== "stream" || s.state === "stopped") return undefined;
@@ -619,7 +619,7 @@ const reviewStreamPort: StreamOwnerPort = {
   setClaudeSessionId: (id, _key, claudeSessionId) =>
     updateSession(id, (s) => ({ ...s, claudeSessionId })),
   budgetEnded: (id) => capReview(id),
-  exited: (id, _key, asking) => failExitedRun(id, asking),
+  exited: (id, _key, midTurn) => failExitedRun(id, midTurn),
   launch: (id, _key, resumeId) => reviewStreamLaunch(id, resumeId),
 };
 
@@ -1541,15 +1541,49 @@ function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
   );
 }
 
+type StopReason = NonNullable<PrReviewSession["stoppedReason"]>;
+
+const PR_ENDED = new Set<StopReason>(["merged", "closed"]);
+
+const stopping = new Map<
+  string,
+  { reason: StopReason; promise: Promise<PrReviewSession> }
+>();
+
+/**
+ * Stop a review session once, however many callers ask for it at the same time.
+ *
+ * @remarks A second stop joins the stop that runs, except that a merged or closed stop runs after a
+ * user or lost stop, so the session records why the pull request ended and its worktree goes.
+ */
+export function stopReview(
+  id: string,
+  reason: StopReason,
+): Promise<PrReviewSession> {
+  const running = stopping.get(id);
+  if (running && (PR_ENDED.has(running.reason) || !PR_ENDED.has(reason))) {
+    return running.promise;
+  }
+  const promise: Promise<PrReviewSession> = (
+    running?.promise.catch(() => {}) ?? Promise.resolve()
+  )
+    .then(() => stopHeld(id, reason))
+    .finally(() => {
+      if (stopping.get(id)?.promise === promise) stopping.delete(id);
+    });
+  stopping.set(id, { reason, promise });
+  return promise;
+}
+
 /**
  * Stop a review session: its processes end and its runs stop.
  *
  * @remarks The worktree stays for a user stop so the next start reuses it; it is removed only when
  * the pull request merged or closed.
  */
-export async function stopReview(
+async function stopHeld(
   id: string,
-  reason: NonNullable<PrReviewSession["stoppedReason"]>,
+  reason: StopReason,
 ): Promise<PrReviewSession> {
   const session = await getReview(id);
   stopRunWatch(id);
@@ -1571,6 +1605,7 @@ export async function stopReview(
   }
   for (const run of session.runs.filter((r) => OPEN_RUN.has(r.status))) {
     await updateRun(id, run.id, (r) => {
+      if (!OPEN_RUN.has(r.status)) return;
       r.status = "stopped";
       r.finishedAt = new Date().toISOString();
     });
@@ -1588,7 +1623,7 @@ async function markLost(session: PrReviewSession): Promise<void> {
   if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
   for (const run of session.runs.filter((r) => OPEN_RUN.has(r.status))) {
     await updateRun(session.id, run.id, (r) => {
-      r.status = "stopped";
+      if (OPEN_RUN.has(r.status)) r.status = "stopped";
     });
   }
   await updateSession(session.id, (s) => {

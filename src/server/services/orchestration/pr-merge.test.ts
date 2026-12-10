@@ -174,3 +174,17 @@ test("two merges of the same pull request at the same time send one merge to Git
   await squashMerge("acme", "api", 12, SHA);
   assert.equal(calls.filter((c) => c.startsWith("merge ")).length, 2);
 });
+
+test("a merge at another head while a merge runs is refused as busy and sends nothing", async () => {
+  const other = "b".repeat(40);
+  const first = squashMerge("acme", "api", 12, SHA);
+  await assert.rejects(squashMerge("acme", "api", 12, other), {
+    code: "review-busy",
+  });
+  await first;
+  assert.deepEqual(
+    calls.filter((c) => c.startsWith("merge ")),
+    [`merge 12 ${SHA}`],
+  );
+  assert.equal(await squashMerge("acme", "api", 12, SHA), undefined);
+});

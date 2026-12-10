@@ -458,6 +458,41 @@ test("a snapshot source's items follow the auto-done rule through the real polle
   assert.deepEqual(resolvedBy, ["isnap"]);
 });
 
+test("a resolve listener that throws does not stop the next listener or the cursor write", async () => {
+  const resolvedBy: string[] = [];
+  onItemsResolved((id) => {
+    if (id === "ithrow") throw new Error("listener broke");
+  });
+  onItemsResolved((id) => resolvedBy.push(id));
+  let call = 0;
+  const polledAt = "2026-12-11T00:00:00.000Z";
+  const src = makeFakeSource({
+    id: "ithrow",
+    pollIntervalMs: 10,
+    fetch: () => {
+      call += 1;
+      return Promise.resolve({
+        issues: [],
+        items:
+          call === 1
+            ? [
+                fakeItem("a", { source: "ithrow" }),
+                fakeItem("b", { source: "ithrow" }),
+              ]
+            : [fakeItem("a", { source: "ithrow" })],
+        cursors: { T1: { polledAt } },
+        truncated: false,
+      });
+    },
+  });
+  startPollers([src]);
+  await sleep(60);
+  stopPollers();
+  assert.ok(call >= 2, `polled ${call} times`);
+  assert.ok(resolvedBy.includes("ithrow"));
+  assert.deepEqual(store.getSourceCursors("ithrow"), { T1: { polledAt } });
+});
+
 test("an append source's items are never auto-done through the poller", async () => {
   let call = 0;
   const src = makeFakeSource({

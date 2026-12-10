@@ -79,7 +79,7 @@ export interface StreamOwnerPort {
   exited?(
     ownerId: string,
     sessionId: string,
-    asking: boolean,
+    midTurn: boolean,
   ): Promise<unknown>;
   launch: StreamLauncher;
 }
@@ -395,7 +395,7 @@ function preview(text: string): string {
  */
 function onExit(entry: LiveStream, exit: StreamExit): void {
   if (streams.get(entry.sessionId) === entry) streams.delete(entry.sessionId);
-  const asking = entry.requests.size > 0;
+  const midTurn = entry.turn === "running" || entry.requests.size > 0;
   entry.requests.clear();
   if (entry.stopping) return;
   const how =
@@ -415,7 +415,7 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
     `Claude ${how}.${unanswered}${lost} Send a message to start it again.`,
   );
   if (entry.port.exited) {
-    logWrite("exit", entry.port.exited(entry.cardId, entry.sessionId, asking));
+    logWrite("exit", entry.port.exited(entry.cardId, entry.sessionId, midTurn));
   }
   setState(entry, "idle");
 }

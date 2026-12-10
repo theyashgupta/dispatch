@@ -939,3 +939,81 @@ test("stopReview closes the findings watch of its own session only", async () =>
   assert.deepEqual((await svc.getReview(ID)).runs.at(-1)!.findings, []);
   await svc.stopReview(ID2, "user");
 });
+
+const startLive = async (number: number) => {
+  const id = `acme__api__${number}`;
+  await svc.startReview({ ...start, number });
+  await waitFor(
+    async () => (await svc.getReview(id)).runs.at(-1)?.status === "running",
+    3000,
+    "running",
+  );
+  return id;
+};
+
+test("a stop keeps a run that finished while the stop ran", async () => {
+  const id = await startLive(14);
+  const find = doneStopTools.find;
+  doneStopTools.find = async () => {
+    const run = (await svc.getReview(id)).runs.at(-1)!;
+    await store.writeReviewRun(id, { ...run, status: "done" });
+    return [];
+  };
+  try {
+    await svc.stopReview(id, "user");
+  } finally {
+    doneStopTools.find = find;
+  }
+  const session = await svc.getReview(id);
+  assert.equal(session.state, "stopped");
+  assert.equal(session.runs.at(-1)?.status, "done");
+});
+
+test("stops of one review at the same time stop once, and a merged or closed stop after a user stop records why", async () => {
+  const id = await startLive(15);
+  const stops = streamStops.length;
+  const [merged, user] = await Promise.all([
+    svc.stopReview(id, "merged"),
+    svc.stopReview(id, "user"),
+  ]);
+  assert.equal(merged.stoppedReason, "merged");
+  assert.equal(user.stoppedReason, "merged");
+  assert.equal(streamStops.length - stops, 1);
+
+  await startLive(15);
+  removed.length = 0;
+  await Promise.all([
+    svc.stopReview(id, "user"),
+    svc.stopReview(id, "closed"),
+  ]);
+  assert.equal((await svc.getReview(id)).stoppedReason, "closed");
+  assert.equal(removed.length, 1);
+});
+
+test("a turn end does not make the run waiting when a new turn started during its findings read", async () => {
+  const id = await startLive(16);
+  const key = `review:${id}`;
+  const port = svc.reviewStreamPort;
+  const status = async () => (await svc.getReview(id)).runs.at(-1)?.status;
+  const end = port.setState(id, key, "idle");
+  busy = true;
+  await Promise.all([end, port.setState(id, key, "working")]);
+  busy = false;
+  assert.equal(await status(), "running");
+  await port.setState(id, key, "idle");
+  assert.equal(await status(), "waiting");
+  await port.setState(id, key, "working");
+  assert.equal(await status(), "running");
+  await svc.stopReview(id, "user");
+});
+
+test("an exit after a clean turn end keeps the run, and an exit in a turn fails it", async () => {
+  const id = await startLive(17);
+  const key = `review:${id}`;
+  const status = async () => (await svc.getReview(id)).runs.at(-1)?.status;
+  await svc.reviewStreamPort.exited!(id, key, false);
+  assert.equal(await status(), "running");
+  await svc.reviewStreamPort.exited!(id, key, true);
+  assert.equal(await status(), "failed");
+  await svc.stopReview(id, "user");
+});

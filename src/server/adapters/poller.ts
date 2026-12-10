@@ -31,7 +31,7 @@ const resolveListeners: ((sourceId: string) => void)[] = [];
 /**
  * Register a listener that runs after a poll marks rows of a source done because the source dropped them.
  *
- * @remarks A listener must not throw; it is called outside any try block.
+ * @remarks A listener that throws is logged and skipped, so the poll still stores its cursors.
  */
 export function onItemsResolved(listener: (sourceId: string) => void): void {
   resolveListeners.push(listener);
@@ -121,7 +121,17 @@ async function pollOnce(loop: Loop): Promise<void> {
         partial: truncated,
         fetchStartedAt,
       });
-      if (resolved > 0) for (const fn of resolveListeners) fn(source.id);
+      if (resolved > 0) {
+        for (const fn of resolveListeners) {
+          try {
+            fn(source.id);
+          } catch (err) {
+            console.warn(
+              `[poller] ${source.id} resolve listener failed: ${(err as Error).message}`,
+            );
+          }
+        }
+      }
     }
     if (cursors !== undefined) await store.setSourceCursors(source.id, cursors);
     if (gen !== loop.generation) return;
