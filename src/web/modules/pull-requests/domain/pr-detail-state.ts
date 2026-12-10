@@ -69,7 +69,7 @@ export function briefingContext(
  */
 export function prGone(
   detail: PrDetail | null,
-  session: PrReviewSession | undefined,
+  session: PrReviewSession | null | undefined,
 ): "merged" | "closed" | null {
   if (detail) return detail.state === "open" ? null : detail.state;
   const reason = session?.stoppedReason;

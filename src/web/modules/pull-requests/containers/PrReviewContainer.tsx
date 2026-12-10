@@ -79,7 +79,9 @@ export function PrReviewContainer({
   header,
   onNotice,
 }: PrReviewContainerProps) {
-  const live = session.state !== "stopped";
+  const gone = header.gone ?? null;
+  const locked = gone !== null;
+  const live = session.state !== "stopped" && !locked;
   const active = isRunActive(run);
   const [now, setNow] = useState(nowMs);
   const [skip, setSkip] = useState(false);
@@ -340,7 +342,7 @@ export function PrReviewContainer({
   const running = reviewScreen(session) === "running" && !skip;
   const onStage = confirm === null && !running && editing === null;
   const oneView = onStage && view === "one" && current !== undefined;
-  const decidable = oneView && !state.posted.has(current.id);
+  const decidable = oneView && !state.posted.has(current.id) && !locked;
   useShortcuts(
     bindShortcuts(PASS_SHORTCUTS, {
       ...(decidable && {
@@ -349,7 +351,7 @@ export function PrReviewContainer({
         d: () => press(current.id, "dismiss"),
       }),
       ...(oneView && {
-        a: () => ask(current.id),
+        ...(!locked && { a: () => ask(current.id) }),
         ArrowLeft: () => step(-1),
         ArrowRight: () => step(1),
       }),
@@ -357,7 +359,7 @@ export function PrReviewContainer({
         sorted.length > 0 && {
           "1": () => show("one"),
           "2": () => show("all"),
-          p: () => void openConfirm(),
+          ...(!locked && { p: () => void openConfirm() }),
         }),
     }),
     { menuOpen: false, scopeId: SCOPE_ID, enabled: onStage },
@@ -382,7 +384,7 @@ export function PrReviewContainer({
           <PrReviewConfirm
             number={session.number}
             runHeadSha={run.headSha}
-            preview={confirm}
+            preview={locked ? { ...confirm, prOpen: false } : confirm}
             findings={run.findings}
             edited={new Set(Object.keys(run.edits))}
             summary={summary}
@@ -404,7 +406,7 @@ export function PrReviewContainer({
   const raiseCap = (label: string, inChat: boolean) => (
     <PrRaiseCap
       capText={capText}
-      capValid={capUsd !== null && capUsd > run.capUsd}
+      capValid={capUsd !== null && capUsd > run.capUsd && !locked}
       raising={cap.isPending}
       label={label}
       error={inChat ? capError : null}
@@ -508,6 +510,7 @@ export function PrReviewContainer({
         tally={tally}
         position={index >= 0 ? `${index + 1} of ${sorted.length}` : null}
         postBlocked={editing !== null}
+        locked={locked}
         previewing={preview.isPending}
         runningAgain={again.isPending}
         onBack={header.onBack}
@@ -522,6 +525,7 @@ export function PrReviewContainer({
             findings={sorted}
             state={state}
             texts={run.edits}
+            locked={locked}
             onOpen={open}
             onEdit={startEdit}
             onDecide={(findingIds, decision) => decide(findingIds, decision)}
@@ -531,6 +535,7 @@ export function PrReviewContainer({
             finding={current}
             decision={findingDecision(current.id, state)}
             posted={state.posted.has(current.id)}
+            locked={locked}
             inBody={code?.kind === "outside-diff"}
             text={run.edits[current.id] ?? current.comment}
             code={

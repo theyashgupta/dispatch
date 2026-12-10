@@ -413,6 +413,7 @@ const stubPullRequests = async (
   page: Page,
   session: PrReviewSession | null,
   items: Item[],
+  detail: PrDetail = DETAIL,
 ) => {
   await page.route("**/api/**", (route) =>
     route.request().method() === "GET" ? route.fallback() : route.abort(),
@@ -445,7 +446,7 @@ const stubPullRequests = async (
     route.fulfill({ json: { repos: ["visual/app", "visual/web"] } }),
   );
   await page.route("**/api/github/pr/visual/app/12", (route) =>
-    route.fulfill({ json: DETAIL }),
+    route.fulfill({ json: detail }),
   );
   await page.route(
     (url) => url.pathname === "/api/playbooks/picker",
@@ -543,6 +544,7 @@ const screens: {
   url: string;
   session?: PrReviewSession;
   items?: Item[];
+  detail?: PrDetail;
   wideOnly?: boolean;
   ready: (page: Page) => Promise<void>;
 }[] = [
@@ -845,6 +847,35 @@ const screens: {
       await visible(page, "button", "Try again");
     },
   },
+  {
+    name: "pull-requests-review-merged",
+    url: DETAIL_URL,
+    session: { ...FINISHED, state: "stopped", stoppedReason: "merged" },
+    detail: { ...DETAIL, state: "merged" },
+    ready: async (page) => {
+      await expect(page.getByText("Merged on GitHub")).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: /^Keep/ }).locator("visible=true"),
+      ).toBeDisabled();
+      await expect(
+        page.locator('[id="pr-row-github:visual/app#12"]'),
+      ).toHaveCount(0);
+    },
+  },
+  {
+    name: "pull-requests-detail-closed",
+    url: DETAIL_URL,
+    detail: { ...DETAIL, state: "closed" },
+    ready: async (page) => {
+      await expect(page.getByText("Closed on GitHub")).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: /^Start review/ }),
+      ).toBeDisabled();
+      await expect(
+        page.locator('[id="pr-row-github:visual/app#12"]'),
+      ).toHaveCount(0);
+    },
+  },
 ];
 
 const shoot = async (
@@ -858,7 +889,12 @@ const shoot = async (
   await page.addInitScript((value) => {
     localStorage.setItem("dsp.theme", value);
   }, theme);
-  await stubPullRequests(page, screen.session ?? null, screen.items ?? ITEMS);
+  await stubPullRequests(
+    page,
+    screen.session ?? null,
+    screen.items ?? ITEMS,
+    screen.detail,
+  );
   const accounts = page.waitForResponse("**/api/accounts");
   await page.goto(screen.url);
   await accounts;

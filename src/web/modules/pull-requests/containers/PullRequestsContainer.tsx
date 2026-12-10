@@ -41,6 +41,7 @@ import {
   groupByNextStep,
   type NextStepRow,
   openSeverityCounts,
+  pinnedRow,
   rowStateText,
   searchPrRows,
 } from "@/modules/pull-requests/domain/pr-list-rows";
@@ -50,6 +51,7 @@ import {
   prReviewActions,
   useGithubReposQuery,
   usePrReviewSessionMutation,
+  useGithubSyncOnFocus,
   usePrReviewsQuery,
 } from "@/modules/pull-requests/queries/pull-requests-queries";
 import { useSingleFlight } from "@/queries/single-flight";
@@ -155,16 +157,21 @@ function PullRequestsPage({
   const [search, setSearch] = useState("");
   const [lastSelectedRow, setLastSelectedRow] = useState<PrRow | null>(null);
   const [cursorKey, setCursorKey] = useState<string | null>(null);
+  const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
   const [collapsed, setCollapsed] = useLocalStorage(
     "dsp.pr.list.collapsed",
     parseCollapsed,
   );
   const again = usePrReviewSessionMutation();
   const runAgain = useSingleFlight(again.mutate);
-  const rows = useMemo(
+  const allRows = useMemo(
     () =>
       buildPrRows([...items, ...heldPrItems(board.items ?? [])], board.cards),
     [items, board.items, board.cards],
+  );
+  const rows = useMemo(
+    () => allRows.filter((row) => !gone.has(row.key)),
+    [allRows, gone],
   );
   const sessions = useMemo(
     () => new Map(reviews.map((session) => [session.id, session])),
@@ -201,6 +208,7 @@ function PullRequestsPage({
   const authors = useMemo(() => prFilterOptions(rows, "author"), [rows]);
   const repoOptions = useMemo(() => prFilterOptions(rows, "repo"), [rows]);
   const connected = board.enabledSources?.includes("github") === true;
+  useGithubSyncOnFocus(connected);
   const partial = board.syncWarning?.startsWith("github ") === true;
   const filtered =
     search.trim() !== "" ||
@@ -209,7 +217,7 @@ function PullRequestsPage({
     filters.author !== "" ||
     filters.repo !== "";
   const selectedRow = connected
-    ? (rows.find((row) => row.key === selectedKey) ?? null)
+    ? pinnedRow(allRows, selectedKey, lastSelectedRow)
     : null;
 
   if (selectedRow !== null && selectedRow !== lastSelectedRow) {
@@ -225,8 +233,14 @@ function PullRequestsPage({
         row={row}
         login={login}
         scopeId={scopeId}
+        pinned={!rows.includes(row)}
         onBack={narrow ? () => onSelect(null) : undefined}
         onNotice={onNotice}
+        onGone={() =>
+          setGone((keys) =>
+            keys.has(row.key) ? keys : new Set([...keys, row.key]),
+          )
+        }
       />
     );
   }

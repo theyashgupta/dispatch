@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ArrowLeft, CircleX, ExternalLink, GitMerge } from "lucide-react";
 import { DetailHeader, DetailScroll } from "@/components/DetailPaneBody";
 import { LoadingButton } from "@/components/LoadingButton";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { SidePanel } from "@/components/ui/side-panel";
 import { PrDetailLoadError } from "./PrDetailLoadError";
@@ -13,6 +14,7 @@ interface PrDetailProps {
   loading: boolean;
   loadError: string | null;
   retrying: boolean;
+  gone?: "merged" | "closed" | null;
   strip?: ReactNode;
   chat?: {
     open: boolean;
@@ -32,6 +34,7 @@ export function PrDetail({
   loading,
   loadError,
   retrying,
+  gone = null,
   strip,
   chat,
   children,
@@ -44,6 +47,21 @@ export function PrDetail({
       <ExternalLink aria-hidden="true" />
       Open on GitHub
     </LoadingButton>
+  );
+  const goneAlert = gone && (
+    <Alert role="status" data-testid="pr-gone">
+      {gone === "merged" ? (
+        <GitMerge aria-hidden="true" />
+      ) : (
+        <CircleX aria-hidden="true" />
+      )}
+      <AlertTitle>
+        {gone === "merged" ? "Merged on GitHub" : "Closed on GitHub"}
+      </AlertTitle>
+      <AlertDescription>
+        Nothing can be posted to this pull request.
+      </AlertDescription>
+    </Alert>
   );
   const detail = strip ? (
     <div
@@ -62,6 +80,7 @@ export function PrDetail({
         {openOnGithub}
       </div>
       <DetailScroll>
+        {goneAlert}
         {loadError && (
           <PrDetailLoadError
             message={loadError}
@@ -85,6 +104,7 @@ export function PrDetail({
         </div>
         {openOnGithub}
       </div>
+      {goneAlert}
       {loading && <PrDetailLoading />}
       {loadError && (
         <PrDetailLoadError

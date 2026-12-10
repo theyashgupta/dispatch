@@ -27,6 +27,7 @@ interface PrFindingTableProps {
   findings: readonly ReviewFinding[];
   state: PassState;
   texts: Record<string, string>;
+  locked: boolean;
   onOpen: (id: string) => void;
   onEdit: (id: string) => void;
   onDecide: (ids: string[], decision: FindingDecision) => void;
@@ -42,6 +43,7 @@ export function PrFindingTable({
   findings,
   state,
   texts,
+  locked,
   onOpen,
   onEdit,
   onDecide,
@@ -85,7 +87,7 @@ export function PrFindingTable({
               <TableCell>
                 <Button
                   size="sm"
-                  disabled={bulk.ids.length === 0}
+                  disabled={bulk.ids.length === 0 || locked}
                   aria-label={`${verb} all ${bulk.ids.length} ${SEVERITY_LABEL[group.severity].toLowerCase()} findings`}
                   onClick={() => onDecide(bulk.ids, bulk.decision)}
                 >
@@ -131,6 +133,7 @@ export function PrFindingTable({
                       <ToggleGroup
                         type="single"
                         variant="segmented"
+                        disabled={locked}
                         aria-label={`Decision for ${where}`}
                         value={decision === "none" ? "" : decision}
                         onClick={(event) => event.stopPropagation()}

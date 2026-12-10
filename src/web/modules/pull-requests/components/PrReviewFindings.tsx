@@ -36,6 +36,7 @@ interface PrReviewFindingsProps {
   tally: PassTally;
   position: string | null;
   postBlocked: boolean;
+  locked: boolean;
   previewing: boolean;
   runningAgain: boolean;
   onBack?: (() => void) | undefined;
@@ -74,6 +75,7 @@ export function PrReviewFindings({
   tally,
   position,
   postBlocked,
+  locked,
   previewing,
   runningAgain,
   onBack,
@@ -102,7 +104,7 @@ export function PrReviewFindings({
       variant="primary"
       size="sm"
       loading={previewing}
-      disabled={tally.toPost.length === 0 || postBlocked}
+      disabled={tally.toPost.length === 0 || postBlocked || locked}
       aria-keyshortcuts="p"
       onClick={onPost}
     >
@@ -116,6 +118,7 @@ export function PrReviewFindings({
       variant={variant}
       size="sm"
       loading={runningAgain}
+      disabled={locked}
       onClick={onRunAgain}
     >
       Run again
@@ -177,6 +180,7 @@ export function PrReviewFindings({
                   size="icon-sm"
                   aria-label="Run again"
                   loading={runningAgain}
+                  disabled={locked}
                   onClick={onRunAgain}
                 >
                   {!runningAgain && <RotateCcw aria-hidden="true" />}

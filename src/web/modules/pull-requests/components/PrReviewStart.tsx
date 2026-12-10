@@ -55,6 +55,7 @@ interface PrReviewStartProps {
   effort: string;
   capText: string;
   capValid: boolean;
+  locked: boolean;
   helper: string;
   starting: boolean;
   error: string | null;
@@ -135,6 +136,7 @@ export function PrReviewStart({
   effort,
   capText,
   capValid,
+  locked,
   helper,
   starting,
   error,
@@ -382,7 +384,7 @@ export function PrReviewStart({
                   variant="primary"
                   className="h-10 w-full"
                   loading={starting}
-                  disabled={!capValid || playbook === ""}
+                  disabled={!capValid || playbook === "" || locked}
                   onClick={onStart}
                 >
                   Start review

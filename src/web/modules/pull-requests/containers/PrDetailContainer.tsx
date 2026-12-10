@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { PrRow } from "../../../../shared/pr-rows.js";
 import { prReviewSessionId } from "../../../../shared/pr-review.js";
 import { formatAge, nowMs } from "../../../../shared/format-age.js";
@@ -11,6 +11,7 @@ import { PrReviewStart } from "@/modules/pull-requests/components/PrReviewStart"
 import { PrStepIcon } from "@/modules/pull-requests/components/PrRow";
 import {
   briefingContext,
+  prGone,
   prHeaderLine,
 } from "@/modules/pull-requests/domain/pr-detail-state";
 import { PR_START_SHORTCUTS } from "@/modules/pull-requests/domain/pr-keys";
@@ -40,16 +41,20 @@ interface PrDetailContainerProps {
   row: PrRow;
   login: string | null;
   scopeId: string;
+  pinned: boolean;
   onBack?: () => void;
   onNotice: (text: string) => void;
+  onGone: () => void;
 }
 
 export function PrDetailContainer({
   row,
   login,
   scopeId,
+  pinned,
   onBack,
   onNotice,
+  onGone,
 }: PrDetailContainerProps) {
   const [playbookChoice, setPlaybookChoice] = useState<string | null>(null);
   const [model, setModel] = useState<string>(REVIEW_MODELS[0].id);
@@ -69,6 +74,18 @@ export function PrDetailContainer({
   const picker = useReviewPlaybooksQuery(mine ? "own" : "colleague");
   const start = usePrReviewSessionMutation();
   const submitStart = useSingleFlight(start.mutate);
+  const gone = prGone(detail, session);
+  const stoppedReason = session?.stoppedReason;
+
+  useEffect(() => {
+    if (gone !== null) onGone();
+  }, [gone, onGone]);
+
+  useEffect(() => {
+    if (pinned || stoppedReason === "merged" || stoppedReason === "closed") {
+      void refetch();
+    }
+  }, [pinned, stoppedReason, refetch]);
 
   const header = {
     title: row.title,
@@ -79,6 +96,7 @@ export function PrDetailContainer({
         ? prFailureText(result.error, result.message, result.ssoUrl)
         : null,
     retrying: isFetching,
+    gone,
     onBack,
     onRetry: () => void refetch(),
     onOpenOnGithub: () => {
@@ -103,11 +121,11 @@ export function PrDetailContainer({
   useShortcuts(bindShortcuts(PR_START_SHORTCUTS, { r: handleStart }), {
     menuOpen: false,
     scopeId,
-    enabled: !reviewing,
+    enabled: !reviewing && gone === null,
   });
 
   function handleStart() {
-    if (capUsd === null || playbook === "") return;
+    if (capUsd === null || playbook === "" || gone !== null) return;
     setError(null);
     submitStart(
       prReviewActions.start({
@@ -167,6 +185,7 @@ export function PrDetailContainer({
         effort={effort}
         capText={capText}
         capValid={capUsd !== null}
+        locked={gone !== null}
         helper={startHelperText({
           mine,
           playbookSlug: playbooks?.find((p) => p.name === playbook)?.slug,

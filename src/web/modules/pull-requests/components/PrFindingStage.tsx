@@ -27,6 +27,7 @@ interface PrFindingStageProps {
   finding: ReviewFinding;
   decision: PassDecision;
   posted: boolean;
+  locked: boolean;
   inBody: boolean;
   text: string;
   code: ReactNode;
@@ -68,6 +69,7 @@ export function PrFindingStage({
   finding,
   decision,
   posted,
+  locked,
   inBody,
   text,
   code,
@@ -178,7 +180,7 @@ export function PrFindingStage({
           variant={kept ? "primary" : "secondary"}
           aria-pressed={kept}
           aria-keyshortcuts="k"
-          disabled={posted}
+          disabled={posted || locked}
           onClick={onKeep}
         >
           <Check aria-hidden="true" />
@@ -187,7 +189,7 @@ export function PrFindingStage({
         </Button>
         <Button
           aria-keyshortcuts="e"
-          disabled={posted || editing}
+          disabled={posted || editing || locked}
           onClick={onEdit}
         >
           <Pencil aria-hidden="true" />
@@ -197,19 +199,24 @@ export function PrFindingStage({
         <Button
           aria-pressed={decision === "dismiss"}
           aria-keyshortcuts="d"
-          disabled={posted}
+          disabled={posted || locked}
           onClick={onDismiss}
         >
           <Ban aria-hidden="true" />
           Dismiss
           <Hint>d</Hint>
         </Button>
-        <Button variant="ghost" aria-keyshortcuts="a" onClick={onAsk}>
+        <Button
+          variant="ghost"
+          aria-keyshortcuts="a"
+          disabled={locked}
+          onClick={onAsk}
+        >
           <MessageCircleQuestion aria-hidden="true" />
           Ask
           <Hint>a</Hint>
         </Button>
-        <Button variant="ghost" onClick={onRecheck}>
+        <Button variant="ghost" disabled={locked} onClick={onRecheck}>
           <RefreshCw aria-hidden="true" />
           Recheck
         </Button>
