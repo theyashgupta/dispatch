@@ -56,6 +56,7 @@ import {
   nextAfterDecision,
   passState,
   passTally,
+  settlePending,
   stripSegments,
   toggledDecision,
   withDecision,
@@ -99,6 +100,9 @@ export function PrReviewContainer({
   const [confirm, setConfirm] = useState<PostPreview | null>(null);
   const [confirmId, setConfirmId] = useState("");
   const postingRef = useRef(false);
+  const decideTokens = useRef<{ last: number; owners: Record<string, number> }>(
+    { last: 0, owners: {} },
+  );
   const [summary, setSummary] = useState("");
   const [event, setEvent] = useState<ReviewEvent>("COMMENT");
   const [capText, setCapText] = useState(formatUsd(run.capUsd * 2));
@@ -205,6 +209,9 @@ export function PrReviewContainer({
     if (from !== undefined && decision !== "none") {
       moveAfter(from, decision, from);
     }
+    const tokens = decideTokens.current;
+    const token = ++tokens.last;
+    for (const id of findingIds) tokens.owners[id] = token;
     setPending((p) => ({
       ...p,
       ...Object.fromEntries(findingIds.map((id) => [id, decision])),
@@ -214,13 +221,7 @@ export function PrReviewContainer({
         prReviewActions.decide(session.id, run.id, { findingIds, decision }),
       )
       .then((result) => report(result))
-      .finally(() =>
-        setPending((p) =>
-          Object.fromEntries(
-            Object.entries(p).filter(([id]) => !findingIds.includes(id)),
-          ),
-        ),
-      );
+      .finally(() => setPending((p) => settlePending(p, tokens.owners, token)));
   }
 
   function press(id: string, pressed: "keep" | "dismiss") {
@@ -537,6 +538,18 @@ export function PrReviewContainer({
         locked={locked}
         approvable={approvable}
         approved={approved}
+        approveBlocked={approveBlock({
+          mine: session.isMine,
+          approved,
+          finished,
+          prOpen: true,
+          headMatches: true,
+        })}
+        raiseCap={
+          stage.kind === "capped" && live && !locked
+            ? raiseCap("Raise cap and continue", false)
+            : undefined
+        }
         previewing={preview.isPending}
         runningAgain={again.isPending}
         onBack={header.onBack}
@@ -585,12 +598,16 @@ export function PrReviewContainer({
             onDismiss={() => press(current.id, "dismiss")}
             onAsk={() => ask(current.id)}
             onRecheck={() => {
-              if (session.runtime === "stream") setChatOpen(true);
-              send(
-                call,
-                prReviewActions.recheck(ref(current.id)),
-                "Sent the recheck to the session.",
-              );
+              setError(null);
+              void call
+                .mutateAsync(prReviewActions.recheck(ref(current.id)))
+                .then((result) => {
+                  if (
+                    report(result, "Sent the recheck to the session.") &&
+                    session.runtime === "stream"
+                  )
+                    setChatOpen(true);
+                });
             }}
             onPrevious={() => step(-1)}
             onNext={() => step(1)}

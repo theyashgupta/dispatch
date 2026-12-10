@@ -65,6 +65,15 @@ const SCENARIOS = [
   {
     turns: [
       [
+        { type: "ask", tool: "Bash", input: { command: "ls" } },
+        { type: "result", cost: 3.5 },
+      ],
+      [{ type: "wait" }],
+    ],
+  },
+  {
+    turns: [
+      [
         { type: "text", text: "reviewing" },
         { type: "crash", code: 1 },
       ],
@@ -269,12 +278,55 @@ test("the turn-end check caps a run whose turn ended over the cap without a budg
   assert.deepEqual(launches[4], { resumeId: undefined, budgetUsd: 3 });
 });
 
-test("a child that crashes in a turn fails the run with an error instead of leaving it waiting", async () => {
+test("the turn-end cap check keeps the queued message that the clean turn end wrote, with a notice", async () => {
   const id = "acme__api__14";
+  const key = `review:${id}`;
   await svc.startReview({
     owner: "acme",
     repo: "api",
     number: 14,
+    playbook: "Colleague review",
+    model: "claude-opus-5-5",
+    effort: "high",
+    capUsd: 3,
+  });
+  await waitFor(
+    async () =>
+      (await svc.getReview(id)).state === "live" &&
+      stream.streamStatus(id, key).requests.length === 1,
+    5000,
+    "live with an open request",
+  );
+  assert.equal(
+    await stream.sendStream(id, key, "check the tests too"),
+    "queued",
+  );
+  const [request] = stream.streamStatus(id, key).requests;
+  await stream.answerStream(id, key, request.id, { choice: "allow_once" });
+  await waitFor(
+    async () => (await svc.getReview(id)).runs.at(-1)!.status === "capped",
+    5000,
+    "capped at turn end",
+  );
+  await waitFor(
+    () => Promise.resolve(!svc.prReviewTools.streamAlive(key)),
+    5000,
+    "child stopped",
+  );
+  const status = stream.streamStatus(id, key);
+  assert.equal(status.unsent, "check the tests too");
+  assert.match(
+    status.notice ?? "",
+    /1 queued message\(s\) were not sent: the spend cap was reached\./,
+  );
+});
+
+test("a child that crashes in a turn fails the run with an error instead of leaving it waiting", async () => {
+  const id = "acme__api__17";
+  await svc.startReview({
+    owner: "acme",
+    repo: "api",
+    number: 17,
     playbook: "Colleague review",
     model: "claude-opus-5-5",
     effort: "high",
@@ -306,8 +358,8 @@ test("a question from Claude makes the run waiting, the answer makes it running,
     });
   const runOf = async (id: string) => (await svc.getReview(id)).runs.at(-1)!;
 
-  const answered = "acme__api__15";
-  await start(15);
+  const answered = "acme__api__18";
+  await start(18);
   await waitFor(
     async () => (await runOf(answered)).status === "waiting",
     5000,
@@ -329,8 +381,8 @@ test("a question from Claude makes the run waiting, the answer makes it running,
   );
   await svc.stopReview(answered, "user");
 
-  const stopped = "acme__api__16";
-  await start(16);
+  const stopped = "acme__api__19";
+  await start(19);
   await waitFor(
     async () => (await runOf(stopped)).status === "waiting",
     5000,

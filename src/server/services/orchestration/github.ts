@@ -1,5 +1,7 @@
+import { prKey } from "../../../shared/pr-rows.js";
 import type { BoardKey, PrDetail } from "../../../shared/types.js";
 import { fetchGithubPr } from "../../adapters/source-gateway.js";
+import { boardRepository } from "../../store/board-repository.js";
 import { getOrchestrationConfig } from "../infra/config-holder.js";
 import { listBoards } from "./boards.js";
 import { githubRepoAt } from "./github-repos.js";
@@ -27,13 +29,40 @@ export async function githubToken(): Promise<string> {
   return credential.token;
 }
 
-/** Read one pull request's detail with the current GitHub credential. */
+export const githubDetailTools = {
+  token: githubToken,
+  fetchPr: fetchGithubPr,
+  resolveItem: (id: string, state: "merged" | "closed") =>
+    boardRepository.resolveItem(id, state),
+};
+
+/**
+ * Read one pull request's detail with the current GitHub credential.
+ *
+ * @remarks A merged or closed answer also resolves the list row, so the counts and a row a card
+ * holds learn a merge made on GitHub before the poller does. A failed write only logs.
+ */
 export async function getPullRequest(
   owner: string,
   repo: string,
   number: number,
 ): Promise<PrDetail> {
-  return fetchGithubPr(await githubToken(), owner, repo, number);
+  const detail = await githubDetailTools.fetchPr(
+    await githubDetailTools.token(),
+    owner,
+    repo,
+    number,
+  );
+  if (detail.state !== "open") {
+    await githubDetailTools
+      .resolveItem(prKey(owner, repo, number), detail.state)
+      .catch((err: unknown) => {
+        console.warn(
+          `[github] resolve after detail read: ${(err as Error).message}`,
+        );
+      });
+  }
+  return detail;
 }
 
 /**

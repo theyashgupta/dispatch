@@ -253,3 +253,19 @@ export function askDraft(
 ): string {
   return `About finding ${finding.id} at ${finding.file}:${String(finding.line)}: `;
 }
+
+/**
+ * Drop the pending decisions that the settled call with this token still owns.
+ *
+ * @remarks A newer decide on an id takes over that id, so the older call settling later does not
+ * clear the newer pending decision and make the buttons flicker.
+ */
+export function settlePending<T>(
+  pending: Readonly<Record<string, T>>,
+  owners: Readonly<Record<string, number>>,
+  token: number,
+): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(pending).filter(([id]) => owners[id] !== token),
+  );
+}

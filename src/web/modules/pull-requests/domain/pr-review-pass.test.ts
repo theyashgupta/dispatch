@@ -23,6 +23,7 @@ import {
   nextAfterDecision,
   passState,
   passTally,
+  settlePending,
   stripSegments,
   type PassState,
 } from "./pr-review-pass.js";
@@ -291,4 +292,12 @@ test("BT-ADV-17: Post opens with nothing to post when the run can be approved, a
   assert.equal(canPost({ ...ok, approvable: false, toPost: 1 }), true);
   assert.equal(canPost({ ...ok, blocked: true }), false);
   assert.equal(canPost({ ...ok, locked: true }), false);
+});
+
+test("a settled decide clears only the ids that no newer decide took over", () => {
+  const pending = { f1: "dismiss", f2: "keep" } as const;
+  const owners = { f1: 2, f2: 1 };
+  assert.deepEqual(settlePending(pending, owners, 1), { f1: "dismiss" });
+  assert.deepEqual(settlePending(pending, owners, 2), { f2: "keep" });
+  assert.deepEqual(settlePending(pending, owners, 3), pending);
 });

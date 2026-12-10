@@ -192,7 +192,8 @@ export function rowStateText(session: PrReviewSession | undefined): string {
         : "Findings";
     case "reviewing":
       if (run?.status === "capped") return "Stopped at the cap";
-      return run?.status === "waiting" ? "Waiting for you" : "Reviewing";
+      if (run?.status !== "waiting") return "Reviewing";
+      return run.error ? "Claude stopped" : "Waiting for you";
     case "new-commits":
       return "New commits";
     case "failed":

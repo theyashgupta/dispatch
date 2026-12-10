@@ -93,6 +93,7 @@ async function pollOnce(loop: Loop): Promise<void> {
   const gen = loop.generation;
   const source = loop.source;
   try {
+    const fetchStartedAt = Date.now();
     const { issues, items, truncated, cursors } = await source.fetch({
       cursors: store.getSourceCursors(source.id),
     });
@@ -118,6 +119,7 @@ async function pollOnce(loop: Loop): Promise<void> {
       const { resolved } = await store.upsertItems(source.id, items, {
         kind: source.kind,
         partial: truncated,
+        fetchStartedAt,
       });
       if (resolved > 0) for (const fn of resolveListeners) fn(source.id);
     }

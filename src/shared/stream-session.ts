@@ -24,6 +24,7 @@ export interface StreamStatus {
   requests: StreamRequest[];
   terminal: boolean;
   notice: string | null;
+  unsent: string | null;
 }
 
 export type StreamAnswer =
