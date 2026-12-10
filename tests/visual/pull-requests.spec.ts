@@ -319,14 +319,6 @@ const ONE_CLONE: ReviewClones = {
   selected: null,
 };
 
-const TWO_CLONES: ReviewClones = {
-  clones: [
-    { path: CLONE_PATH, boardKey: "LOCAL" },
-    { path: "/Users/visual/forks/app", boardKey: "LOCAL" },
-  ],
-  selected: null,
-};
-
 const NO_CLONE: ReviewClones = { clones: [], selected: null };
 
 const LONG_CLONE: ReviewClones = {
@@ -337,13 +329,6 @@ const LONG_CLONE: ReviewClones = {
     },
   ],
   selected: null,
-};
-
-const REFUSED_PATH = "/Users/visual/work/other";
-
-const REFUSAL = {
-  error: "clone-not-this-repository",
-  message: "No git repository in this folder has visual/app as its origin.",
 };
 
 const WORKSPACE_REPOS = [
@@ -500,10 +485,7 @@ const stubPullRequests = async (
   await page.route((url) => url.pathname === "/api/stream", holdOpen);
   await page.route(
     (url) => url.pathname === "/api/pr-review-clones",
-    (route) =>
-      route.request().method() === "PUT"
-        ? route.fulfill({ status: 400, json: REFUSAL })
-        : route.fulfill({ json: clones }),
+    (route) => route.fulfill({ json: clones }),
   );
   await page.route(
     (url) => url.pathname.startsWith("/api/workspace-folders"),
@@ -639,6 +621,16 @@ const visible = (page: Page, role: "button" | "heading", name: string) =>
 const startButton = (page: Page) =>
   page.getByRole("button", { name: "Start review" }).locator("visible=true");
 
+const openStartDialog = async (page: Page) => {
+  await startButton(page).click();
+  const dialog = page.getByRole("dialog", { name: "Start review" });
+  await expect(dialog.getByRole("checkbox")).not.toHaveCount(0);
+  await dialog
+    .getByRole("heading")
+    .click({ trial: true });
+  return dialog;
+};
+
 const DETAIL_URL = `${seeded}/#/pull-requests/github%3Avisual%2Fapp%2312`;
 
 const LIST_URL = `${seeded}/#/pull-requests`;
@@ -715,93 +707,50 @@ const screens: {
       await expect(
         page.getByText("2 review comments already on the pull request"),
       ).toBeVisible();
-      await expect(
-        page.getByText(CLONE_PATH, { exact: true }).locator("visible=true"),
-      ).toBeVisible();
       await expect(startButton(page)).toBeEnabled();
     },
   },
   {
-    name: "pull-requests-detail-long-clone",
+    name: "pull-requests-detail-dialog",
     url: DETAIL_URL,
-    clones: LONG_CLONE,
     ready: async (page) => {
+      const dialog = await openStartDialog(page);
+      await expect(dialog.getByText("This pull request")).toBeVisible();
+      await expect(dialog.getByRole("checkbox")).toHaveCount(3);
+      await expect(dialog.getByRole("checkbox").first()).toBeChecked();
+      await expect(dialog.getByRole("checkbox").first()).toBeDisabled();
       await expect(
-        page
-          .getByText(LONG_CLONE.clones[0].path, { exact: true })
-          .locator("visible=true"),
-      ).toBeVisible();
-      await expect(startButton(page)).toBeEnabled();
+        dialog.getByRole("button", { name: "Start", exact: true }),
+      ).toBeFocused();
     },
   },
   {
-    name: "pull-requests-detail-clones",
+    name: "pull-requests-detail-dialog-context",
     url: DETAIL_URL,
-    clones: TWO_CLONES,
     ready: async (page) => {
-      await expect(
-        page
-          .getByRole("combobox", { name: "Local clone" })
-          .locator("visible=true"),
-      ).toHaveText("Choose a local clone");
-      await expect(
-        page
-          .getByText("Choose the local clone to review in.")
-          .locator("visible=true"),
-      ).toBeVisible();
-      await expect(startButton(page)).toBeDisabled();
+      const dialog = await openStartDialog(page);
+      await expect(dialog.getByText("This pull request")).toBeVisible();
+      const web = dialog.getByRole("checkbox").nth(2);
+      await web.click();
+      await expect(web).toBeChecked();
+      await expect(dialog.getByRole("checkbox").nth(1)).not.toBeChecked();
     },
   },
   {
-    name: "pull-requests-detail-no-clone",
+    name: "pull-requests-detail-dialog-no-match",
     url: DETAIL_URL,
     clones: NO_CLONE,
     ready: async (page) => {
+      const dialog = await openStartDialog(page);
       await expect(
-        page
-          .getByText("No local clone", { exact: true })
-          .locator("visible=true"),
+        dialog.getByText(
+          "No repository in this folder has visual/app as its origin.",
+          { exact: false },
+        ),
       ).toBeVisible();
       await expect(
-        page
-          .getByRole("textbox", { name: "Workspace folder path" })
-          .locator("visible=true"),
-      ).toBeVisible();
-      await expect(startButton(page)).toBeDisabled();
-    },
-  },
-  {
-    name: "pull-requests-detail-connect-refused",
-    url: DETAIL_URL,
-    clones: NO_CLONE,
-    ready: async (page) => {
-      await page
-        .getByRole("textbox", { name: "Workspace folder path" })
-        .locator("visible=true")
-        .fill(REFUSED_PATH);
-      await page
-        .getByRole("button", { name: "Connect folder" })
-        .locator("visible=true")
-        .click();
-      await expect(
-        page.getByText(REFUSAL.message).locator("visible=true"),
-      ).toBeVisible();
-      await expect(startButton(page)).toBeDisabled();
-    },
-  },
-  {
-    name: "pull-requests-detail-repositories",
-    url: DETAIL_URL,
-    ready: async (page) => {
-      await page
-        .getByRole("button", { name: "Add repositories" })
-        .locator("visible=true")
-        .click();
-      const ticks = page.getByRole("checkbox").locator("visible=true");
-      await expect(ticks).toHaveCount(2);
-      for (const tick of await ticks.all())
-        await expect(tick).not.toBeChecked();
-      await visible(page, "button", "Edit base branch for web");
+        dialog.getByRole("button", { name: "Start", exact: true }),
+      ).toBeDisabled();
     },
   },
   {
@@ -1282,10 +1231,7 @@ for (const theme of ["dark", "light"] as const) {
   }
 }
 
-const NARROW_SCREENS = [
-  "pull-requests-detail-long-clone",
-  "pull-requests-review-running-long-clone",
-];
+const NARROW_SCREENS = ["pull-requests-review-running-long-clone"];
 
 for (const theme of ["dark", "light"] as const) {
   for (const width of [375, 320]) {
