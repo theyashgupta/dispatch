@@ -572,7 +572,7 @@ setTranscriptOwner("review", (key) => {
   const id = key.slice("review:".length);
   const session = known.get(id);
   if (session?.runtime !== "stream") return undefined;
-  const root = insideReviews(id, "claude-config");
+  const root = insideReviews(session.id, "claude-config");
   return {
     live: session.state !== "stopped",
     locate: async () => ({

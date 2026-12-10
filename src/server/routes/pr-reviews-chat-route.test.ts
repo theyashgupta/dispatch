@@ -438,3 +438,16 @@ test("a review chat route refuses a review that runs in tmux, and an unknown rev
     404,
   );
 });
+
+test("a review chat route refuses an id with dot segments or a path separator before any file read", async () => {
+  for (const id of [
+    "..%2F..%2Fetc",
+    "..__api__12",
+    "acme__..__12",
+    "acme%2F..__api__12",
+    "acme__api__12%2F..",
+  ]) {
+    const res = await call("GET", `/pr-reviews/${id}/transcript`);
+    assert.equal(res.status, 400, id);
+  }
+});

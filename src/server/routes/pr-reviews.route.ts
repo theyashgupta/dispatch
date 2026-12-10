@@ -9,8 +9,8 @@ import {
   isPrNumber,
   isRepoPart,
   isRunId,
-  isSessionId,
   REVIEW_TEXT_MAX,
+  SESSION_ID_PATTERN,
 } from "../../shared/pr-review.js";
 import {
   decideFindings,
@@ -62,7 +62,7 @@ const capSchema = z.number(INVALID).positive(INVALID).max(1000, INVALID);
 /** The path params of a review route: the session, and the run and finding where the path has them. */
 const paramsSchema = z.object(
   {
-    id: z.string(INVALID).refine(isSessionId, INVALID),
+    id: z.string(INVALID).regex(SESSION_ID_PATTERN, INVALID),
     runId: runIdSchema.optional(),
     findingId: findingIdSchema.optional(),
   },

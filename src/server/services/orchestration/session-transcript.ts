@@ -131,11 +131,17 @@ function cardOwner(card: Card): TranscriptOwner {
   };
 }
 
-/** The owner of a transcript key, or undefined when its card or review is gone. */
+/**
+ * The owner of a transcript key, or undefined when its card or review is gone.
+ *
+ * @remarks The key comes from a request, so the registered prefixes are matched one by one and
+ * never used to index the owner map with a name from the key.
+ */
 function ownerOf(key: string): TranscriptOwner | undefined {
-  const colon = key.indexOf(":");
-  const resolve = colon > 0 ? owners.get(key.slice(0, colon)) : undefined;
-  if (resolve) return resolve(key);
+  for (const [prefix, resolve] of owners) {
+    if (key.startsWith(`${prefix}:`)) return resolve(key);
+  }
+  if (key.includes(":")) return undefined;
   const card = boardRepository.getCard(key);
   return card && cardOwner(card);
 }
