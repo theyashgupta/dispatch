@@ -471,9 +471,12 @@ test("BT-ADV-04: the review session and list queries read again when the window 
   const observers = [
     new QueryObserver(client, {
       ...session,
-      queryFn: async () => (reads++, null),
+      queryFn: () => Promise.resolve((reads++, null)),
     }),
-    new QueryObserver(client, { ...list, queryFn: async () => (reads++, []) }),
+    new QueryObserver(client, {
+      ...list,
+      queryFn: () => Promise.resolve((reads++, [])),
+    }),
   ];
   const stops = observers.map((o) => o.subscribe(() => {}));
   await new Promise((resolve) => setTimeout(resolve, 10));
