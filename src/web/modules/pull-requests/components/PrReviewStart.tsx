@@ -34,6 +34,7 @@ import {
   type PrTone,
 } from "@/modules/pull-requests/domain/pr-detail-state";
 import {
+  CAP_RANGE_TEXT,
   REVIEW_EFFORTS,
   REVIEW_GUIDE_URL,
   REVIEW_MODELS,
@@ -376,10 +377,21 @@ export function PrReviewStart({
                     aria-label="Spend cap"
                     value={capText}
                     aria-invalid={!capValid || undefined}
+                    aria-describedby={
+                      capValid ? undefined : "pr-review-cap-reason"
+                    }
                     className="w-20 font-mono"
                     onChange={(event) => onCapTextChange(event.target.value)}
                   />
                 </div>
+                {!capValid && (
+                  <p
+                    id="pr-review-cap-reason"
+                    className="m-0 text-xs text-destructive-text"
+                  >
+                    {CAP_RANGE_TEXT}
+                  </p>
+                )}
                 <LoadingButton
                   variant="primary"
                   className="h-10 w-full"

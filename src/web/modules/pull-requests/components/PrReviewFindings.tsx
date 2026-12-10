@@ -69,6 +69,12 @@ const BANNER: Partial<Record<ReviewStage["kind"], string>> = {
   posted: "Findings you keep now go in a new review.",
 };
 
+const RERUN_KINDS = new Set<ReviewStage["kind"]>([
+  "failed",
+  "stopped",
+  "head-moved",
+]);
+
 export function PrReviewFindings({
   scopeId,
   number,
@@ -138,17 +144,17 @@ export function PrReviewFindings({
       Approve is off: {approveBlocked}
     </span>
   );
-  const again = (variant: "primary" | "secondary") => (
-    <LoadingButton
-      variant={variant}
-      size="sm"
-      loading={runningAgain}
-      disabled={locked}
-      onClick={onRunAgain}
-    >
-      Run again
-    </LoadingButton>
-  );
+  const again = (variant: "primary" | "secondary") =>
+    !locked && (
+      <LoadingButton
+        variant={variant}
+        size="sm"
+        loading={runningAgain}
+        onClick={onRunAgain}
+      >
+        Run again
+      </LoadingButton>
+    );
   const switcher = (
     <ToggleGroup
       type="single"
@@ -172,7 +178,10 @@ export function PrReviewFindings({
       </ToggleGroupItem>
     </ToggleGroup>
   );
-  const note = BANNER[stage.kind];
+  const note =
+    locked && RERUN_KINDS.has(stage.kind)
+      ? "The pull request is no longer open on GitHub."
+      : BANNER[stage.kind];
 
   return (
     <div
@@ -199,13 +208,12 @@ export function PrReviewFindings({
                 #{number}
                 {view === "one" && position ? `, finding ${position}` : ""}
               </span>
-              {stage.kind !== "running" && (
+              {stage.kind !== "running" && !locked && (
                 <LoadingButton
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Run again"
                   loading={runningAgain}
-                  disabled={locked}
                   onClick={onRunAgain}
                 >
                   {!runningAgain && <RotateCcw aria-hidden="true" />}

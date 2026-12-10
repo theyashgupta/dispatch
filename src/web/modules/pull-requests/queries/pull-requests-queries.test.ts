@@ -22,6 +22,7 @@ import { transcriptKeys } from "@/queries/transcript-queries";
 import {
   dropReviewChat,
   githubReposQueryOptions,
+  pollAfterRecheck,
   prReviewActions,
   prReviewKeys,
   prReviewCodesQueryOptions,
@@ -371,6 +372,24 @@ test("the session query polls every 2 s only while its last run is starting, run
   assert.equal(interval({ state: { data: sessionWith("waiting") } }), 2_000);
   assert.equal(interval({ state: { data: sessionWith("capped") } }), false);
   assert.equal(interval({ state: { data: sessionWith("done") } }), false);
+});
+
+test("BT-34: a recheck keeps the finished session polled for 60 s so the fixed finding shows", () => {
+  assert.equal(
+    prReviewActions.recheck({ id: "o__r__9", runId: "r", findingId: "f1" })
+      .pollsAfter,
+    true,
+  );
+  assert.equal(
+    prReviewActions.post("o__r__9", { runId: "r", findingIds: [] }).pollsAfter,
+    undefined,
+  );
+  const done = { state: { data: sessionWith("done") } };
+  pollAfterRecheck("o__r__9");
+  assert.equal(intervalOf(prReviewQueryOptions("o__r__9"))(done), 2_000);
+  assert.equal(intervalOf(prReviewQueryOptions("o__r__10"))(done), false);
+  pollAfterRecheck("o__r__11", Date.now() - 61_000);
+  assert.equal(intervalOf(prReviewQueryOptions("o__r__11"))(done), false);
 });
 
 test("the list query polls while any session has an active run", () => {

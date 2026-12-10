@@ -9,6 +9,8 @@ import type {
 import {
   anyRunActive,
   approveBlock,
+  CAP_RANGE_TEXT,
+  commentProblem,
   runApproved,
   doneCostLine,
   formatElapsed,
@@ -428,6 +430,37 @@ test("approve is blocked with the reason the server would give, in its order", (
   assert.match(approveBlock({ ...ok, approved: true })!, /already approved/);
   assert.match(approveBlock({ ...ok, prOpen: false })!, /not open/);
   assert.match(approveBlock({ ...ok, headMatches: false })!, /head moved/);
+});
+
+test("BT-ADV-08: a merged or closed pull request never asks to run the review again", () => {
+  assert.equal(
+    approveBlock({
+      mine: false,
+      approved: false,
+      finished: false,
+      prOpen: false,
+      headMatches: false,
+    }),
+    "The pull request is not open.",
+  );
+});
+
+test("BT-ADV-28: the cap reason is the server's range sentence", () => {
+  assert.equal(
+    CAP_RANGE_TEXT,
+    "The spend cap must be more than $0 and at most $1000.",
+  );
+});
+
+test("BT-ADV-30: a comment edit names why it cannot be saved, in the server's order", () => {
+  assert.equal(commentProblem("Fine."), null);
+  assert.equal(commentProblem("   "), "The comment is empty.");
+  assert.equal(commentProblem(" ​ "), "The comment is empty.");
+  assert.equal(commentProblem(` ${"a".repeat(4000)} `), null);
+  assert.equal(
+    commentProblem("a".repeat(4001)),
+    "A comment can have at most 4000 characters.",
+  );
 });
 
 test("a run is approved only by an APPROVE post of that run", () => {

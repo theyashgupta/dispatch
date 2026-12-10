@@ -1,6 +1,7 @@
 import {
   FINDING_SEVERITIES,
   REVIEW_CAP_MAX_USD,
+  REVIEW_TEXT_MAX,
   type FindingSeverity,
   type PrReviewSession,
   type PrReviewStatus,
@@ -293,6 +294,21 @@ export function parseCapUsd(text: string): number | null {
   return value > 0 && value <= REVIEW_CAP_MAX_USD ? value : null;
 }
 
+export const CAP_RANGE_TEXT = `The spend cap must be more than $0 and at most $${String(REVIEW_CAP_MAX_USD)}.`;
+
+/**
+ * The reason the server would refuse a finding comment, or null when it can be saved.
+ *
+ * @remarks It mirrors the server check, so a zero-width-only comment also reads as empty.
+ */
+export function commentProblem(draft: string): string | null {
+  const text = draft.trim();
+  if (/^[\s\p{Cf}]*$/u.test(text)) return "The comment is empty.";
+  return text.length > REVIEW_TEXT_MAX
+    ? `A comment can have at most ${String(REVIEW_TEXT_MAX)} characters.`
+    : null;
+}
+
 /** The status line of the Session aside. */
 export function sessionStatusText(session: PrReviewSession): string {
   if (session.state === "stopped") return "Stopped";
@@ -366,6 +382,7 @@ export function runApproved(session: PrReviewSession, runId: string): boolean {
  * The reason GitHub would refuse an approval now, or null when the user can approve.
  *
  * @remarks The checks follow the server order, so the screen names the refusal the post would get.
+ * A pull request that is not open wins over an unfinished run, since no new run can start.
  */
 export function approveBlock(input: {
   mine: boolean;
@@ -376,9 +393,9 @@ export function approveBlock(input: {
 }): string | null {
   if (input.mine) return "You cannot approve your own pull request.";
   if (input.approved) return "This run already approved the pull request.";
+  if (!input.prOpen) return "The pull request is not open.";
   if (!input.finished)
     return "The review did not finish. Run it again before you approve.";
-  if (!input.prOpen) return "The pull request is not open.";
   if (!input.headMatches)
     return "The head moved since this run. Run the review again.";
   return null;

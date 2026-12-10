@@ -64,6 +64,30 @@ test("a review failure shows the server message, else a sentence for its code", 
   );
 });
 
+test("BT-ADV-10: a GitHub refusal names the refusal before GitHub's message", () => {
+  assert.equal(
+    reviewFailureText({
+      error: "refused",
+      message: "Resource not accessible by integration",
+    }),
+    "GitHub refused the request. GitHub said: Resource not accessible by integration",
+  );
+  assert.equal(
+    reviewFailureText({
+      error: "not-mergeable",
+      message: "Base branch was modified.",
+    }),
+    "GitHub refused the merge. GitHub said: Base branch was modified.",
+  );
+  assert.equal(
+    reviewFailureText({
+      error: "invalid review",
+      message: "The comment is empty.",
+    }),
+    "The comment is empty.",
+  );
+});
+
 test("BT-ADV-13: a review failure without a message never shows the raw code", () => {
   assert.equal(
     reviewFailureText({ error: "rate-limited" }),

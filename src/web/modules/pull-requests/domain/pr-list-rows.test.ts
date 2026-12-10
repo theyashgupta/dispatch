@@ -203,6 +203,23 @@ test("the selected row stays pinned after it leaves the list, until another key 
   assert.equal(pinnedRow([a], null, b), null);
 });
 
+test("BT-52: a pull request link with no list row opens a row built from its key", () => {
+  const key = "github:o/r#176";
+  const built = pinnedRow([], key, null);
+  assert.equal(built?.key, key);
+  assert.deepEqual(
+    [built?.owner, built?.name, built?.repo, built?.number],
+    ["o", "r", "o/r", 176],
+  );
+  assert.equal(built?.url, "https://github.com/o/r/pull/176");
+  assert.equal(
+    pinnedRow([], key, built),
+    built,
+    "the same row on the next render",
+  );
+  assert.equal(pinnedRow([], "github:./r#1", null), null);
+});
+
 test("BT-ADV-23: initials split by code point, never a lone surrogate", () => {
   assert.equal(initialsOf("j🚀x"), "J🚀");
   assert.equal(initialsOf("🚀rocket"), "🚀R");

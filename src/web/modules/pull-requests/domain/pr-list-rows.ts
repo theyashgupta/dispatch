@@ -3,7 +3,7 @@ import {
   type FindingSeverity,
   type PrReviewSession,
 } from "../../../../shared/pr-review.js";
-import type { PrRow } from "../../../../shared/pr-rows.js";
+import { parsePrKey, prUrl, type PrRow } from "../../../../shared/pr-rows.js";
 import { lastRun, prReviewStatus } from "./pr-review.js";
 
 /**
@@ -211,7 +211,8 @@ export function rowStateText(session: PrReviewSession | undefined): string {
  * Find the selected row, or keep the last one shown while its key stays selected.
  *
  * @remarks A merged or closed pull request leaves the list, but the user may still be reading
- * it, so its detail stays open until the user picks another row.
+ * it, so its detail stays open until the user picks another row. A link to a pull request with no
+ * row gets a row built from its key, so the detail reads its state from GitHub.
  */
 export function pinnedRow(
   rows: readonly PrRow[],
@@ -219,8 +220,28 @@ export function pinnedRow(
   last: PrRow | null,
 ): PrRow | null {
   if (selectedKey === null) return null;
-  return (
+  const found =
     rows.find((row) => row.key === selectedKey) ??
-    (last?.key === selectedKey ? last : null)
-  );
+    (last?.key === selectedKey ? last : null);
+  const pr = found ? null : parsePrKey(selectedKey);
+  if (pr === null) return found;
+  const repo = `${pr.owner}/${pr.name}`;
+  return {
+    key: selectedKey,
+    owner: pr.owner,
+    name: pr.name,
+    repo,
+    number: pr.number,
+    title: `${repo}#${String(pr.number)}`,
+    author: "",
+    authorAvatar: "",
+    state: "Open",
+    checks: "",
+    mergeable: "unknown",
+    createdAt: "",
+    reviewRequestedFromMe: false,
+    time: "",
+    unread: false,
+    url: prUrl(pr.owner, pr.name, pr.number),
+  };
 }

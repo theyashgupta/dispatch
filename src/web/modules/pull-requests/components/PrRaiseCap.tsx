@@ -2,6 +2,10 @@ import { useId } from "react";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  CAP_RANGE_TEXT,
+  parseCapUsd,
+} from "@/modules/pull-requests/domain/pr-review";
 
 interface PrRaiseCapProps {
   capText: string;
@@ -23,6 +27,8 @@ export function PrRaiseCap({
   onRaiseCap,
 }: PrRaiseCapProps) {
   const id = useId();
+  const reason =
+    error ?? (parseCapUsd(capText) === null ? CAP_RANGE_TEXT : null);
   return (
     <>
       <div className="flex items-center gap-2">
@@ -45,12 +51,12 @@ export function PrRaiseCap({
       >
         {label}
       </LoadingButton>
-      {error !== null && (
+      {reason !== null && (
         <p
           role="alert"
           className="m-0 basis-full text-xs text-destructive-text"
         >
-          {error}
+          {reason}
         </p>
       )}
     </>

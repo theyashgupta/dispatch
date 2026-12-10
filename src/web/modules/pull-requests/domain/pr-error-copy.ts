@@ -58,12 +58,17 @@ const REVIEW_ERROR_COPY: Record<string, string> = {
  * Turn a failed review action into the sentence the page shows.
  *
  * @remarks The review routes answer a readable message (head moved, PR not open), so it wins over the code.
- * A code without a message never shows raw: it maps to its sentence, else to a plain retry line.
+ * A GitHub refusal carries GitHub's own words, so its sentence comes first. A code without a message
+ * never shows raw: it maps to its sentence, else to a plain retry line.
  */
 export function reviewFailureText(failure: {
   error: string;
   message?: string;
 }): string {
+  const github =
+    failure.error === "refused" || failure.error === "not-mergeable";
+  if (failure.message && github)
+    return `${REVIEW_ERROR_COPY[failure.error]} GitHub said: ${failure.message}`;
   if (failure.message) return failure.message;
   if (Object.hasOwn(REVIEW_ERROR_COPY, failure.error))
     return REVIEW_ERROR_COPY[failure.error];

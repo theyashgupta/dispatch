@@ -97,6 +97,14 @@ export function PrFindingTable({
             </TableRow>,
             ...group.findings.map((finding) => {
               const where = `${finding.file}:${finding.line}`;
+              const location = (
+                <span className="flex min-w-0 font-mono text-xs text-muted-foreground">
+                  <span dir="rtl" className="min-w-0 truncate text-left">
+                    <bdi dir="ltr">{finding.file}</bdi>
+                  </span>
+                  <span className="shrink-0">:{finding.line}</span>
+                </span>
+              );
               const decision = findingDecision(finding.id, state);
               return (
                 <TableRow
@@ -107,12 +115,12 @@ export function PrFindingTable({
                   <TableCell>
                     <PrSeverity severity={finding.severity} iconOnly />
                   </TableCell>
-                  <TableCell className="hidden truncate font-mono text-xs text-muted-foreground md:table-cell">
-                    {where}
+                  <TableCell title={where} className="hidden md:table-cell">
+                    {location}
                   </TableCell>
                   <TableCell>
-                    <span className="block truncate font-mono text-xs text-muted-foreground md:hidden">
-                      {where}
+                    <span title={where} className="block md:hidden">
+                      {location}
                     </span>
                     <span className="flex min-w-0 items-center gap-2">
                       {finding.state === "fixed" && (

@@ -542,7 +542,7 @@ export function PrReviewContainer({
           mine: session.isMine,
           approved,
           finished,
-          prOpen: true,
+          prOpen: !locked,
           headMatches: true,
         })}
         raiseCap={

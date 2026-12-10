@@ -139,7 +139,7 @@ export function PrDetailContainer({
     ) : undefined;
 
   const header = {
-    title: row.title,
+    title: detail?.title ?? row.title,
     headerLine: prHeaderLine(row, detail),
     loading: result === undefined,
     loadError:
