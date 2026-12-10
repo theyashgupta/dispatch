@@ -163,6 +163,22 @@ test("the row state matches the section of the row", () => {
     rowStateText(session({ status: "capped" })),
     "Stopped at the cap",
   );
+  assert.deepEqual(
+    nextStepOf(session({ status: "capped" }, { state: "stopped" })),
+    {
+      step: "not-reviewed",
+      action: { kind: "run-again", label: "Run again" },
+    },
+  );
+  assert.equal(
+    rowStateText(session({ status: "capped" }, { state: "stopped" })),
+    "Stopped",
+  );
+  assert.equal(
+    nextStepOf(session({ status: "capped", findings: [f] }, { state: "stopped" }))
+      .step,
+    "decide",
+  );
   assert.equal(rowStateText(session({ status: "waiting" })), "Waiting for you");
   assert.equal(
     rowStateText(session({ status: "waiting", error: "Claude exited." })),

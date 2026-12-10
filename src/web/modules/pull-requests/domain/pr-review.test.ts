@@ -281,6 +281,15 @@ test("the start helper names the case, file, head and what the spend cap does", 
     }),
     "For your own pull request. Start opens a Claude Code chat in its own worktree. The review stops after the Claude response that passes the spend cap. No card and no board.",
   );
+  assert.equal(
+    startHelperText({
+      mine: false,
+      playbookSlug: "review-pull-request",
+      headSha: "a1b2c3d4e5",
+      closed: true,
+    }),
+    "The pull request is no longer open on GitHub.",
+  );
 });
 
 test("a pull request is mine only for a matching non-empty login", () => {

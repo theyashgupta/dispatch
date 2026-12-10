@@ -61,14 +61,14 @@ const NEXT_STEPS: readonly { step: NextStep; label: string }[] = [
 /**
  * The next step of a pull request and the one action its row shows.
  *
- * @remarks A run stopped at its spend cap, or waiting for an answer, reads as reviewing, since the review continues from there. A run the person stopped with no finding reads as not reviewed. Findings that are all dismissed or fixed read as done.
+ * @remarks A run stopped at its spend cap, or waiting for an answer, reads as reviewing, since the review continues from there. A run the person stopped with no finding, also one at its cap, reads as not reviewed, because a stopped session does not continue on a raise. Findings that are all dismissed or fixed read as done.
  */
 export function nextStepOf(session: PrReviewSession | undefined): {
   step: NextStep;
   action: RowAction;
 } {
   const run = lastRun(session);
-  if (run?.status === "capped") {
+  if (run?.status === "capped" && session?.state !== "stopped") {
     return {
       step: "reviewing",
       action: { kind: "raise-cap", label: "Raise cap" },
@@ -99,7 +99,10 @@ export function nextStepOf(session: PrReviewSession | undefined): {
     case "posted":
       return { step: "done", action: { kind: "open", label: "Open" } };
     case "findings":
-      if (run?.status === "stopped" && run.findings.length === 0) {
+      if (
+        (run?.status === "stopped" || run?.status === "capped") &&
+        run.findings.length === 0
+      ) {
         return {
           step: "not-reviewed",
           action: { kind: "run-again", label: "Run again" },

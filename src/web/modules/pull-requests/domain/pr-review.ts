@@ -353,7 +353,9 @@ export function startHelperText(input: {
   mine: boolean;
   playbookSlug: string | undefined;
   headSha: string | null;
+  closed?: boolean;
 }): string {
+  if (input.closed) return "The pull request is no longer open on GitHub.";
   const who = input.mine
     ? "For your own pull request."
     : "For a colleague's pull request.";

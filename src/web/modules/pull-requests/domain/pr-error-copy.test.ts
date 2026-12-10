@@ -81,6 +81,13 @@ test("BT-ADV-10: a GitHub refusal names the refusal before GitHub's message", ()
   );
   assert.equal(
     reviewFailureText({
+      error: "merge-refused",
+      message: "Resource not accessible by integration",
+    }),
+    "GitHub refused the merge. GitHub said: Resource not accessible by integration",
+  );
+  assert.equal(
+    reviewFailureText({
       error: "invalid review",
       message: "The comment is empty.",
     }),

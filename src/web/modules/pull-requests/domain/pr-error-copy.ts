@@ -52,7 +52,10 @@ const REVIEW_ERROR_COPY: Record<string, string> = {
     "This review runs in a terminal session. Run it again to continue in the chat.",
   refused: "GitHub refused the request.",
   "not-mergeable": "GitHub refused the merge.",
+  "merge-refused": "GitHub refused the merge.",
 };
+
+const GITHUB_REFUSALS = new Set(["refused", "not-mergeable", "merge-refused"]);
 
 /**
  * Turn a failed review action into the sentence the page shows.
@@ -65,9 +68,7 @@ export function reviewFailureText(failure: {
   error: string;
   message?: string;
 }): string {
-  const github =
-    failure.error === "refused" || failure.error === "not-mergeable";
-  if (failure.message && github)
+  if (failure.message && GITHUB_REFUSALS.has(failure.error))
     return `${REVIEW_ERROR_COPY[failure.error]} GitHub said: ${failure.message}`;
   if (failure.message) return failure.message;
   if (Object.hasOwn(REVIEW_ERROR_COPY, failure.error))

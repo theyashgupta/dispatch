@@ -242,6 +242,7 @@ export function PrDetailContainer({
           mine,
           playbookSlug: playbooks?.find((p) => p.name === playbook)?.slug,
           headSha: detail?.headSha ?? null,
+          closed: gone !== null,
         })}
         starting={start.isPending}
         error={error}
