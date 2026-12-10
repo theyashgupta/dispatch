@@ -37,7 +37,7 @@ import {
   interruptStream,
   streamStatus,
 } from "../services/orchestration/stream-session.js";
-import { transcriptPage } from "../services/orchestration/session-transcript.js";
+import { ownedTranscriptPage } from "../services/orchestration/session-transcript.js";
 import { inputBodySchema } from "./session-input.route.js";
 import { choiceBodySchema } from "./session-model.route.js";
 import { answerSchema, requestIdSchema } from "./session-stream.route.js";
@@ -317,7 +317,7 @@ prReviewsRouter.post("/pr-reviews/:id/model", async (req, res) => {
 prReviewsRouter.get("/pr-reviews/:id/transcript", async (req, res) => {
   const key = await reviewChatKey(reviewId(req.params));
   const { before, limit } = parseOrThrow(pageQuerySchema, req.query);
-  res.status(200).json(await transcriptPage(key, { before, limit }));
+  res.status(200).json(await ownedTranscriptPage(key, { before, limit }));
 });
 
 prReviewsRouter.get("/pr-reviews/:id/transcript/stream", async (req, res) => {

@@ -10,7 +10,7 @@ const { fakeStreamArgv, writeFakeClaudeStream } =
   await import("../../test-support/fake-claude-stream.js");
 const svc = await import("./pr-review-session.js");
 const stream = await import("./stream-session.js");
-const { transcriptPage } = await import("./session-transcript.js");
+const { ownedTranscriptPage } = await import("./session-transcript.js");
 const { doneStopTools } = await import("./done-stop.js");
 const { insideReviews } = await import("../../store/review.store.js");
 
@@ -230,13 +230,28 @@ test("the review transcript reads the file under the review's claude config only
   );
   fs.mkdirSync(dir, { recursive: true });
   fs.copyFileSync(FIXTURE, path.join(dir, `${CLAUDE_SID}.jsonl`));
-  const page = await transcriptPage(KEY, { limit: 50 });
+  const page = await ownedTranscriptPage(KEY, { limit: 50 });
   assert.equal(page.found, true);
   assert.ok(page.events.length > 0);
   assert.equal(
-    (await transcriptPage("review:acme__api__99", { limit: 5 })).found,
+    (await ownedTranscriptPage("review:acme__api__99", { limit: 5 })).found,
     false,
   );
+});
+
+test("a review key that names a folder outside the reviews root finds no transcript", async () => {
+  const outside = path.join(env.root, "outside");
+  const dir = path.join(outside, "projects", "-w");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(FIXTURE, path.join(dir, `${CLAUDE_SID}.jsonl`));
+  for (const key of [
+    `review:${outside}`,
+    `review:../../outside`,
+    `review:${ID}/../../outside`,
+  ]) {
+    const page = await ownedTranscriptPage(key, { limit: 5 });
+    assert.equal(page.found, false, key);
+  }
 });
 
 test("a send after the child is gone resumes the stored conversation, and stop ends it", async () => {
@@ -422,7 +437,10 @@ test("BT-273-03: a new review conversation never shows an older conversation fil
   );
   fs.mkdirSync(dir, { recursive: true });
   fs.copyFileSync(FIXTURE, path.join(dir, `${CLAUDE_SID}.jsonl`));
-  assert.equal((await transcriptPage(key, { limit: 50 })).events.length, 0);
+  assert.equal(
+    (await ownedTranscriptPage(key, { limit: 50 })).events.length,
+    0,
+  );
 
   await waitFor(
     async () =>
@@ -431,10 +449,13 @@ test("BT-273-03: a new review conversation never shows an older conversation fil
     5000,
     "live with the new conversation id",
   );
-  assert.equal((await transcriptPage(key, { limit: 50 })).events.length, 0);
+  assert.equal(
+    (await ownedTranscriptPage(key, { limit: 50 })).events.length,
+    0,
+  );
 
   fs.copyFileSync(FIXTURE, path.join(dir, `${NEW_SID}.jsonl`));
-  assert.ok((await transcriptPage(key, { limit: 50 })).events.length > 0);
+  assert.ok((await ownedTranscriptPage(key, { limit: 50 })).events.length > 0);
   await svc.stopReview(id, "user");
 });
 
