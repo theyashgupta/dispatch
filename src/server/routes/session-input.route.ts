@@ -34,7 +34,7 @@ const attachmentSchema = z.strictObject(
   { error: "invalid-attachment" },
 );
 
-const inputBodySchema = z
+export const inputBodySchema = z
   .strictObject(
     {
       text: z.string("invalid-text").max(SESSION_INPUT_MAX, "invalid-text"),

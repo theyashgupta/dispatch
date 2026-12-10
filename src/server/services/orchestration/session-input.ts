@@ -189,15 +189,11 @@ export function decodeAttachments(
   return out;
 }
 
-/** Save attachments into the session's uploads folder, as the typed 409 when it cannot. */
-async function saveAll(
-  card: Card,
-  session: Session,
-  files: Attachment[],
-): Promise<string[]> {
+/** Save attachments into the uploads folder under `root`, as the typed 409 when it cannot. */
+async function saveAll(root: string, files: Attachment[]): Promise<string[]> {
   if (files.length === 0) return [];
   try {
-    return await saveUploads(rootOf(card, session), files);
+    return await saveUploads(root, files);
   } catch (err) {
     if (err instanceof UploadsRefusedError) {
       throw new ConflictError("uploads-refused", { reason: err.message });
@@ -219,15 +215,13 @@ function withPaths(text: string, paths: string[], gap: string): string {
  * @remarks With no image the message stays a plain string, and an empty text block is never sent.
  */
 async function streamContent(
-  card: Card,
-  session: Session,
+  root: string,
   text: string,
   files: Attachment[],
 ): Promise<UserContent> {
   const images = files.filter((f) => f.type.kind === "image");
   const paths = await saveAll(
-    card,
-    session,
+    root,
     files.filter((f) => f.type.kind !== "image"),
   );
   const body = withPaths(text.trim(), paths, "\n\n");
@@ -263,6 +257,56 @@ export async function withCardBusy<T>(
   }
 }
 
+/** Decode the uploads and check the text, before any lock is taken. */
+function checkedInput(
+  text: string,
+  uploads: SessionAttachmentUpload[],
+): Attachment[] {
+  const files = decodeAttachments(uploads);
+  if (files.length === 0 || typedLine(text) !== "") assertTypable(text);
+  return files;
+}
+
+export interface StreamInputTarget {
+  ownerId: string;
+  sessionId: string;
+  root: string;
+}
+
+/** Write one reply to a stream session: `confirmed` when written now, `queued` while a turn runs. */
+async function sendStreamInput(
+  target: StreamInputTarget,
+  text: string,
+  files: Attachment[],
+): Promise<InputResult> {
+  const content =
+    files.length === 0 ? text : await streamContent(target.root, text, files);
+  const sent = await sessionTools.sendStream(
+    target.ownerId,
+    target.sessionId,
+    content,
+  );
+  return sent === "sent" ? "confirmed" : "queued";
+}
+
+/**
+ * Write one reply of the user to a stream session that a card does not own, such as a review chat.
+ *
+ * @remarks `accepts` runs under the owner's busy lock and throws when the owner cannot take a message now.
+ */
+export async function streamSendInput(
+  target: StreamInputTarget,
+  text: string,
+  uploads: SessionAttachmentUpload[],
+  accepts: () => void,
+): Promise<InputResult> {
+  const files = checkedInput(text, uploads);
+  return withCardBusy(target.ownerId, async () => {
+    accepts();
+    return sendStreamInput(target, text, files);
+  });
+}
+
 /**
  * Type one reply of the user into the card's running claude, or write it to its stream session.
  *
@@ -276,24 +320,30 @@ export async function userSendInput(
   text: string,
   uploads: SessionAttachmentUpload[] = [],
 ): Promise<InputResult> {
-  const files = decodeAttachments(uploads);
-  if (files.length === 0 || typedLine(text) !== "") assertTypable(text);
+  const files = checkedInput(text, uploads);
   return withCardBusy(card.id, async () => {
     const session = liveSession(card);
     if (session.runtime === "stream") {
       assertStreamAccepts(card, session);
-      const content =
-        files.length === 0
-          ? text
-          : await streamContent(card, session, text, files);
-      const sent = await sessionTools.sendStream(card.id, session.id, content);
-      return sent === "sent" ? "confirmed" : "queued";
+      return sendStreamInput(
+        {
+          ownerId: card.id,
+          sessionId: session.id,
+          root: rootOf(card, session),
+        },
+        text,
+        files,
+      );
     }
     assertKeysAllowed(card, session);
     const line =
       files.length === 0
         ? text
-        : withPaths(typedLine(text), await saveAll(card, session, files), " ");
+        : withPaths(
+            typedLine(text),
+            await saveAll(rootOf(card, session), files),
+            " ",
+          );
     return await sessionTools.send(card, session, line, "user_input");
   });
 }

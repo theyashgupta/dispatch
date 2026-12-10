@@ -1,4 +1,4 @@
-import { Router, type Response } from "express";
+import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { CARD_ID_MAX } from "../../shared/orchestrator-limits.js";
 import {
@@ -29,7 +29,7 @@ const cardParamsSchema = z.object({
     .max(CARD_ID_MAX, "invalid-card-id"),
 });
 
-const pageQuerySchema = z.strictObject(
+export const pageQuerySchema = z.strictObject(
   {
     before: intText("invalid-before").optional(),
     limit: intText("invalid-limit")
@@ -108,39 +108,51 @@ sessionTranscriptRouter.get(
   },
 );
 
+/**
+ * Stream the transcript of the session under `key` as SSE, from the cursor of the query or the
+ * Last-Event-ID header.
+ */
+export function serveTranscriptStream(
+  req: Request,
+  res: Response,
+  key: string,
+): void {
+  const header = req.get("last-event-id");
+  const cursor =
+    header === undefined
+      ? parseOrThrow(streamQuerySchema, req.query)
+      : parseOrThrow(lastEventIdSchema, header);
+
+  res.on("error", () => {});
+  res.status(200).set({
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
+  });
+  res.flushHeaders();
+
+  let stop = (): void => {};
+  const close = (): void => {
+    clearInterval(keepAlive);
+    stop();
+  };
+  const keepAlive = setInterval(() => {
+    if (!safeWrite(res, "event: ping\ndata: 1\n\n")) close();
+  }, KEEPALIVE_MS);
+  stop = subscribeTranscript(key, cursor, (frame) => {
+    if (!sendFrame(res, frame)) close();
+  });
+  res.on("close", close);
+}
+
 sessionTranscriptRouter.get(
   "/sessions/:cardId/transcript/stream",
   (req, res) => {
     const { cardId } = parseOrThrow(cardParamsSchema, req.params);
     if (!boardRepository.getCard(cardId))
       throw new NotFoundError("unknown-card");
-    const header = req.get("last-event-id");
-    const cursor =
-      header === undefined
-        ? parseOrThrow(streamQuerySchema, req.query)
-        : parseOrThrow(lastEventIdSchema, header);
-
-    res.on("error", () => {});
-    res.status(200).set({
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache",
-      Connection: "keep-alive",
-      "X-Accel-Buffering": "no",
-    });
-    res.flushHeaders();
-
-    let stop = (): void => {};
-    const close = (): void => {
-      clearInterval(keepAlive);
-      stop();
-    };
-    const keepAlive = setInterval(() => {
-      if (!safeWrite(res, "event: ping\ndata: 1\n\n")) close();
-    }, KEEPALIVE_MS);
-    stop = subscribeTranscript(cardId, cursor, (frame) => {
-      if (!sendFrame(res, frame)) close();
-    });
-    res.on("close", close);
+    serveTranscriptStream(req, res, cardId);
   },
 );
 

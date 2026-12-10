@@ -17,6 +17,12 @@ import {
   type StartReviewRequest,
 } from "../../../shared/pr-review.js";
 import { reviewBranch } from "../../../shared/pr-rows.js";
+import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
+import type {
+  SessionModelChoice,
+  SessionModelResult,
+  SessionModelState,
+} from "../../../shared/session-model.js";
 import {
   DEFAULT_CLAUDE_ARGS,
   type BoardKey,
@@ -93,6 +99,11 @@ import {
   type StreamOwnerPort,
 } from "./stream-session.js";
 import { setTranscriptOwner } from "./session-transcript.js";
+import { streamSendInput, type InputResult } from "./session-input.js";
+import {
+  setOwnerStreamModel,
+  streamSessionModelState,
+} from "./session-model.js";
 import {
   assertSandboxAvailable,
   reviewLoginToken,
@@ -616,6 +627,74 @@ async function sendToReview(
     key,
     `This review continues from an earlier session. Its findings are in ${run.findingsPath}. Read them first.\n\n${text}`,
   );
+}
+
+/** A review whose session runs on the stream, or the typed 409 `no-stream-session`. */
+async function streamReview(id: string): Promise<PrReviewSession> {
+  const session = await getReview(id);
+  if (session.runtime !== "stream") {
+    throw new ConflictError("no-stream-session");
+  }
+  return session;
+}
+
+/** The stream session id and transcript key of a review whose session runs on the stream. */
+export async function reviewChatKey(id: string): Promise<string> {
+  await streamReview(id);
+  return reviewKey(id);
+}
+
+/**
+ * Send one chat message of the person to the review, with its attachments saved in the worktree.
+ *
+ * @remarks It holds the Run again lock, so a message never starts a child while Run again moves the
+ * worktree, and the new run still starts its child with the full cap.
+ */
+export function sendReviewInput(
+  id: string,
+  text: string,
+  uploads: SessionAttachmentUpload[],
+): Promise<InputResult> {
+  return once(
+    `run:${id}`,
+    "run-in-progress",
+    "Wait until the new run starts.",
+    async () => {
+      const session = await streamReview(id);
+      const key = reviewKey(id);
+      return streamSendInput(
+        { ownerId: id, sessionId: key, root: session.worktreePath },
+        text,
+        uploads,
+        () => {
+          if (streamStatus(id, key).requests.length > 0) {
+            throw new ConflictError("session-state-refused", {
+              reason: "Claude asked a question; answer it first",
+            });
+          }
+        },
+      );
+    },
+  );
+}
+
+/** The model state the review chat composer shows: the live child, the chat choice, else the last run. */
+export async function reviewModelState(id: string): Promise<SessionModelState> {
+  const session = await streamReview(id);
+  const run = lastRun(session);
+  return streamSessionModelState(reviewKey(id), {
+    model: session.modelChoice?.model ?? run?.model ?? null,
+    effort: session.modelChoice?.effort ?? run?.effort ?? null,
+  });
+}
+
+/** Apply a model or effort choice to the review chat, or keep it for the next launch. */
+export async function setReviewModel(
+  id: string,
+  choice: SessionModelChoice,
+): Promise<SessionModelResult> {
+  const state = await reviewModelState(id);
+  return setOwnerStreamModel(id, reviewKey(id), state, choice);
 }
 
 const watchers = new Map<

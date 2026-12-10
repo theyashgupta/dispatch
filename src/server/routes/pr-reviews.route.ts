@@ -22,11 +22,28 @@ import {
   postFindings,
   previewPost,
   recheckFinding,
+  reviewChatKey,
+  reviewModelState,
   runAgain,
+  sendReviewInput,
   setCap,
+  setReviewModel,
   startReview,
   stopReview,
 } from "../services/orchestration/pr-review-session.js";
+import {
+  answerStream,
+  interruptStream,
+  streamStatus,
+} from "../services/orchestration/stream-session.js";
+import { transcriptPage } from "../services/orchestration/session-transcript.js";
+import { inputBodySchema } from "./session-input.route.js";
+import { choiceBodySchema } from "./session-model.route.js";
+import { answerSchema, requestIdSchema } from "./session-stream.route.js";
+import {
+  pageQuerySchema,
+  serveTranscriptStream,
+} from "./session-transcript.route.js";
 import { HttpError } from "../services/domain/errors.js";
 import { httpErrorHandler } from "./error-handler.js";
 import { toHttpError } from "./github.route.js";
@@ -218,6 +235,65 @@ prReviewsRouter.post("/pr-reviews/:id/post", async (req, res) => {
   const { id } = parseOrThrow(paramsSchema, req.params);
   const body = parseOrThrow(postConfirmSchema, req.body);
   res.status(200).json(await postFindings(id, body).catch(typed));
+});
+
+/** The review id of a review chat route. */
+function reviewId(params: unknown): string {
+  return parseOrThrow(paramsSchema, params).id;
+}
+
+prReviewsRouter.get("/pr-reviews/:id/stream", async (req, res) => {
+  const id = reviewId(req.params);
+  res.status(200).json(streamStatus(id, await reviewChatKey(id)));
+});
+
+prReviewsRouter.post(
+  "/pr-reviews/:id/stream/requests/:requestId",
+  async (req, res) => {
+    const id = reviewId(req.params);
+    const requestId = parseOrThrow(
+      requestIdSchema,
+      (req.params as { requestId?: unknown }).requestId,
+    );
+    const key = await reviewChatKey(id);
+    const answer = parseOrThrow(answerSchema, req.body);
+    await answerStream(id, key, requestId, answer);
+    res.status(204).end();
+  },
+);
+
+prReviewsRouter.post("/pr-reviews/:id/stream/interrupt", async (req, res) => {
+  const id = reviewId(req.params);
+  const key = await reviewChatKey(id);
+  res.status(200).json({ interrupted: await interruptStream(id, key) });
+});
+
+prReviewsRouter.post("/pr-reviews/:id/input", async (req, res) => {
+  const id = reviewId(req.params);
+  const { text, attachments } = parseOrThrow(inputBodySchema, req.body);
+  res
+    .status(200)
+    .json({ result: await sendReviewInput(id, text, attachments ?? []) });
+});
+
+prReviewsRouter.get("/pr-reviews/:id/model", async (req, res) => {
+  res.status(200).json(await reviewModelState(reviewId(req.params)));
+});
+
+prReviewsRouter.post("/pr-reviews/:id/model", async (req, res) => {
+  const id = reviewId(req.params);
+  const choice = parseOrThrow(choiceBodySchema, req.body);
+  res.status(200).json({ result: await setReviewModel(id, choice) });
+});
+
+prReviewsRouter.get("/pr-reviews/:id/transcript", async (req, res) => {
+  const key = await reviewChatKey(reviewId(req.params));
+  const { before, limit } = parseOrThrow(pageQuerySchema, req.query);
+  res.status(200).json(await transcriptPage(key, { before, limit }));
+});
+
+prReviewsRouter.get("/pr-reviews/:id/transcript/stream", async (req, res) => {
+  serveTranscriptStream(req, res, await reviewChatKey(reviewId(req.params)));
 });
 
 prReviewsRouter.use(httpErrorHandler);
