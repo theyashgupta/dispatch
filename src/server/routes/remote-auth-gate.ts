@@ -158,12 +158,28 @@ function codeEntryPageHtml(errorMessage?: string): string {
 <title>Dispatch: Enter access code</title>
 <style>
   :root {
-    --bg: #0b0c0e;
-    --text: #e8e9ea;
-    --text-muted: #8a8f98;
-    --accent: #5e6ad2;
-    --border: #26272b;
+    color-scheme: dark;
+    --bg: #000000;
+    --surface-column: #111111;
+    --border-strong: #333333;
+    --text: #f5f5f5;
+    --text-muted: #a1a1a1;
+    --accent: #346bf1;
+    --on-accent: #ffffff;
+    --destructive-text: #ff6467;
     --font-ui: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      color-scheme: light;
+      --bg: #efebe3;
+      --surface-column: #f5f2ec;
+      --border-strong: #cfc8ba;
+      --text: #1c1a17;
+      --text-muted: #67625a;
+      --accent: #355d97;
+      --destructive-text: #c10007;
+    }
   }
   * { box-sizing: border-box; }
   html, body {
@@ -214,8 +230,8 @@ function codeEntryPageHtml(errorMessage?: string): string {
     width: 100%;
     min-height: 44px;
     padding: 0 12px;
-    background: #131417;
-    border: 1px solid var(--border);
+    background: var(--surface-column);
+    border: 1px solid var(--border-strong);
     border-radius: 6px;
     color: var(--text);
     font-family: var(--font-ui);
@@ -231,7 +247,7 @@ function codeEntryPageHtml(errorMessage?: string): string {
     border: none;
     border-radius: 6px;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     font-family: var(--font-ui);
     font-size: 15px;
     font-weight: 600;
@@ -240,7 +256,7 @@ function codeEntryPageHtml(errorMessage?: string): string {
   .error {
     margin: 0;
     min-height: 16px;
-    color: #e5484d;
+    color: var(--destructive-text);
     font-size: 13px;
     text-align: center;
   }
