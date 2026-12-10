@@ -102,9 +102,47 @@ test("fetch runs the three is:pr queries in order with the GitHub headers", asyn
   );
 });
 
-test("a category over 100 results makes the pull truncated", async () => {
-  stubFetch(() => jsonResponse(200, searchBody([1], 150)));
+test("a category that still has results after 10 pages makes the pull truncated", async () => {
+  const hundred = Array.from({ length: 100 }, (_, i) => i + 1);
+  const seen = stubFetch(() => jsonResponse(200, searchBody(hundred, 1500)));
   assert.equal((await source().fetch()).truncated, true);
+  assert.equal(seen.length, 30);
+});
+
+test("a page that comes back short of the total makes the pull truncated", async () => {
+  stubFetch((url) =>
+    jsonResponse(
+      200,
+      searchBody(url.searchParams.get("page") === "1" ? [1] : [], 150),
+    ),
+  );
+  assert.equal((await source().fetch()).truncated, true);
+});
+
+test("a category over one page is read page by page into one complete pull", async () => {
+  const pages: Record<string, number[]> = {
+    "1": Array.from({ length: 100 }, (_, i) => i + 1),
+    "2": Array.from({ length: 50 }, (_, i) => i + 101),
+  };
+  const seen = stubFetch((url) => {
+    const q = url.searchParams.get("q") ?? "";
+    if (!q.includes("review-requested")) {
+      return jsonResponse(200, searchBody([]));
+    }
+    return jsonResponse(
+      200,
+      searchBody(pages[url.searchParams.get("page") ?? ""] ?? [], 150),
+    );
+  });
+  const result = await source().fetch();
+  assert.deepEqual(
+    seen
+      .filter((s) => s.url.includes("review-requested"))
+      .map((s) => new URL(s.url).searchParams.get("page")),
+    ["1", "2"],
+  );
+  assert.equal(result.truncated, false);
+  assert.equal(result.items.length, 150);
 });
 
 test("an SSO partial-results header makes the pull truncated", async () => {

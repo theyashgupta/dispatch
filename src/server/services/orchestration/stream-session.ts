@@ -108,10 +108,12 @@ const HELD_MAX = 10;
 const HELD_BYTES_MAX = 20 * 1024 * 1024;
 const STOP_DENY = "Dispatch stopped this session.";
 const BUDGET_END = "error_max_budget_usd";
+export const CAP_REASON = "the spend cap was reached";
 
 const streams = new Map<string, LiveStream>();
 const launching = new Map<string, Promise<LiveStream>>();
 const notices = new Map<string, string>();
+const unsent = new Map<string, string>();
 const stoppingIds = new Set<string>();
 let shuttingDown = false;
 let launcher: StreamLauncher | null = null;
@@ -200,6 +202,26 @@ function settleRequests(entry: LiveStream): void {
   syncRequestState(entry);
 }
 
+/** The text blocks of a message. */
+function textParts(content: UserContent): string[] {
+  return typeof content === "string"
+    ? [content]
+    : content.flatMap((b) => (b.type === "text" ? [b.text] : []));
+}
+
+/** Keep the text of dropped messages, so the chat can put it back in the composer. */
+function keepUnsent(sessionId: string, dropped: UserContent[]): void {
+  const text = dropped.flatMap(textParts).join("\n\n");
+  if (text === "") unsent.delete(sessionId);
+  else unsent.set(sessionId, text);
+}
+
+/** Clear the notice and the kept text of a session. */
+function clearNotice(sessionId: string): void {
+  notices.delete(sessionId);
+  unsent.delete(sessionId);
+}
+
 /** Drop the held messages, with a notice that names how many. */
 function dropHeld(entry: LiveStream, why: string): void {
   if (entry.held.length === 0) return;
@@ -207,6 +229,7 @@ function dropHeld(entry: LiveStream, why: string): void {
     entry.sessionId,
     `${String(entry.held.length)} queued message(s) were not sent: ${why}.`,
   );
+  keepUnsent(entry.sessionId, entry.held);
   entry.held = [];
 }
 
@@ -229,13 +252,17 @@ function endTurn(
   const state = resultState(frame, entry);
   const next =
     state === "idle" && !entry.interrupted ? entry.held.shift() : undefined;
+  const budget = frame.subtype === BUDGET_END;
   if (next === undefined) {
     dropHeld(
       entry,
-      entry.interrupted ? "the turn was stopped" : "the turn failed",
+      entry.interrupted
+        ? "the turn was stopped"
+        : budget
+          ? CAP_REASON
+          : "the turn failed",
     );
   }
-  const budget = frame.subtype === BUDGET_END;
   if (frame.isError && !entry.interrupted && !entry.limited) {
     const earlier = notices.get(entry.sessionId);
     notices.set(
@@ -370,14 +397,15 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
     entry.held.length > 0
       ? ` ${String(entry.held.length)} queued message(s) were not sent.`
       : "";
+  keepUnsent(entry.sessionId, entry.held);
   entry.held = [];
-  const unsent =
+  const unanswered =
     entry.current === null
       ? ""
       : ` Your last message got no answer: "${preview(entry.current)}".`;
   notices.set(
     entry.sessionId,
-    `Claude ${how}.${unsent}${lost} Send a message to start it again.`,
+    `Claude ${how}.${unanswered}${lost} Send a message to start it again.`,
   );
   setState(entry, "idle");
 }
@@ -420,7 +448,7 @@ function spawnLive(
   };
   void entry.proc.exited.then((exit) => onExit(entry, exit));
   streams.set(sessionId, entry);
-  notices.delete(sessionId);
+  clearNotice(sessionId);
   entry.proc.write(
     controlRequestLine(`dispatch-${++controlSeq}`, "initialize"),
   );
@@ -450,11 +478,8 @@ function writeMessage(
     return "queued";
   }
   entry.turn = "running";
-  entry.current =
-    typeof content === "string"
-      ? content
-      : content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(" ");
-  notices.delete(entry.sessionId);
+  entry.current = textParts(content).join(" ");
+  clearNotice(entry.sessionId);
   setState(entry, "working");
   entry.proc.write(userMessageLine(content));
   return "sent";
@@ -646,6 +671,7 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
     terminal: session?.terminal ?? false,
     notice:
       notices.get(sessionId) ?? (session?.turnLost ? TURN_LOST_NOTICE : null),
+    unsent: unsent.get(sessionId) ?? null,
   };
 }
 
@@ -664,8 +690,16 @@ export function streamBusy(sessionId: string): boolean {
   );
 }
 
-/** Deny open requests, end stdin, then SIGTERM and SIGKILL; resolves once the child exited. */
-export async function stopStream(sessionId: string): Promise<void> {
+/**
+ * Deny open requests, end stdin, then SIGTERM and SIGKILL; resolves once the child exited.
+ *
+ * @remarks A stop with a reason also drops the message the turn runs on, because the caller stops
+ * the child before Claude answers it, as the spend cap does right after a held message was written.
+ */
+export async function stopStream(
+  sessionId: string,
+  why?: string,
+): Promise<void> {
   stoppingIds.add(sessionId);
   try {
     const entry =
@@ -673,7 +707,11 @@ export async function stopStream(sessionId: string): Promise<void> {
       (await launching.get(sessionId)?.catch(() => undefined));
     if (!entry) return;
     entry.stopping = true;
-    entry.held = [];
+    if (why !== undefined && entry.current !== null) {
+      entry.held.unshift(entry.current);
+      entry.current = null;
+    }
+    dropHeld(entry, why ?? "the session stopped");
     for (const pending of entry.requests.values()) {
       const line = answerLine(pending, { choice: "deny", message: STOP_DENY });
       if (line !== null) entry.proc.write(line);

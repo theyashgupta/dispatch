@@ -32,9 +32,10 @@ export function githubItem(input: {
   };
 }
 
-const OPEN_PRS_QUERY = `query($q: String!, $first: Int!) {
-  search(query: $q, type: ISSUE, first: $first) {
+const OPEN_PRS_QUERY = `query($q: String!, $first: Int!, $after: String) {
+  search(query: $q, type: ISSUE, first: $first, after: $after) {
     issueCount
+    pageInfo { hasNextPage endCursor }
     nodes {
       ... on PullRequest {
         number
@@ -66,7 +67,7 @@ const OPEN_PRS_QUERY = `query($q: String!, $first: Int!) {
 
 export interface OpenPrsRequest {
   query: string;
-  variables: { q: string; first: number };
+  variables: { q: string; first: number; after?: string };
 }
 
 interface PrNode {
@@ -96,17 +97,27 @@ interface PrNode {
   };
 }
 
-export interface OpenPrsAnswer {
-  errors?: unknown[];
-  data?: { search?: { issueCount?: number; nodes?: (PrNode | null)[] } };
+export interface OpenPrsSearch {
+  issueCount?: number;
+  pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
+  nodes?: (PrNode | null)[];
 }
 
-export function openPrsRequest(repos: readonly string[]): OpenPrsRequest {
+export interface OpenPrsAnswer {
+  errors?: unknown[];
+  data?: { search?: OpenPrsSearch };
+}
+
+export function openPrsRequest(
+  repos: readonly string[],
+  after?: string,
+): OpenPrsRequest {
   return {
     query: OPEN_PRS_QUERY,
     variables: {
       q: `is:open is:pr ${repos.map((r) => `repo:${r}`).join(" ")} sort:updated-desc`,
       first: OPEN_PRS_PAGE,
+      ...(after !== undefined ? { after } : {}),
     },
   };
 }
@@ -129,10 +140,10 @@ function checksOf(state: string | undefined): string {
 /**
  * Map a GraphQL search answer to `pr_open` items and say whether the list is incomplete.
  *
- * @remarks An `errors` array or more than one page of results sets truncated, so a partial answer
- * never resolves items it did not see. With `errors`, the nodes GitHub still returned are mapped
- * and the error messages (never the token or the body) are logged, because one repository the
- * token cannot search must not blank the others silently.
+ * @remarks An `errors` array or fewer distinct PRs than `issueCount` sets truncated, so a partial
+ * answer never resolves items it did not see. With `errors`, the nodes GitHub still returned are
+ * mapped and the error messages (never the token or the body) are logged, because one repository
+ * the token cannot search must not blank the others silently.
  */
 export function mapOpenPrs(
   answer: OpenPrsAnswer,
@@ -196,6 +207,8 @@ export function mapOpenPrs(
   }
   return {
     items,
-    truncated: errors.length > 0 || (search?.issueCount ?? 0) > OPEN_PRS_PAGE,
+    truncated:
+      errors.length > 0 ||
+      new Set(items.map((i) => i.id)).size < (search?.issueCount ?? 0),
   };
 }

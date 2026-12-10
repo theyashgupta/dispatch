@@ -151,8 +151,8 @@ export function heldPrItems(items: readonly Item[]): Item[] {
  * @remarks A session PR that GitHub also returned merges into the item's row and sets its card,
  * so a PR never shows twice. A done item shows unless it has no holding card or `cards` holds that
  * card as done, so a card on another board keeps its row, and a review card whose item is gone
- * keeps a row of its own. Merged and closed session PRs are left out, and a URL that is not a
- * github.com pull request is skipped.
+ * keeps a row of its own. Merged and closed session PRs and items, by `meta.prState`, are left out
+ * with no card row for that key, and a URL that is not a github.com pull request is skipped.
  */
 export function buildPrRows(
   items: readonly Item[],
@@ -162,8 +162,13 @@ export function buildPrRows(
   const doneCards = new Set(
     cards.filter((card) => card.column === "done").map((card) => card.id),
   );
+  const gone = new Set<string>();
   for (const item of items) {
     if (item.source !== "github") continue;
+    if (item.meta.prState === "merged" || item.meta.prState === "closed") {
+      gone.add(item.id);
+      continue;
+    }
     if (
       item.state === "done" &&
       (item.cardId === undefined || doneCards.has(item.cardId))
@@ -208,7 +213,7 @@ export function buildPrRows(
     if (review && card.column !== "done") {
       const [owner = "", name = ""] = review.repo.split("/");
       const key = prKey(owner, name, review.number);
-      if (owner && name && !rows.has(key)) {
+      if (owner && name && !rows.has(key) && !gone.has(key)) {
         rows.set(key, {
           key,
           owner,
@@ -237,6 +242,7 @@ export function buildPrRows(
       const parsed = parsePrUrl(pr.url);
       if (!parsed) continue;
       const key = prKey(parsed.owner, parsed.name, parsed.number);
+      if (gone.has(key)) continue;
       const existing = rows.get(key);
       if (existing) {
         rows.set(key, { ...existing, cardId: card.id });
@@ -298,4 +304,18 @@ export function filterPrRows(
       (filters.author === "" || row.author === filters.author) &&
       (filters.repo === "" || row.repo === filters.repo),
   );
+}
+
+/**
+ * The rows the Pull requests page lists: the open items plus the done items a card holds.
+ *
+ * @remarks The sidebar and top bar counts call this too, so a count never includes a row the list
+ * leaves out.
+ */
+export function listedPrRows(
+  items: readonly Item[],
+  boardItems: readonly Item[],
+  cards: readonly Card[],
+): PrRow[] {
+  return buildPrRows([...items, ...heldPrItems(boardItems)], cards);
 }

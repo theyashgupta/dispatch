@@ -103,6 +103,8 @@ export const BOARD_PATH = path.join(DISPATCH_DATA_DIR, "board.json");
 /** Milliseconds in a day, for resolving `cleanupDelayMs` from a day count (`LIFE-02`). */
 const MS_PER_DAY = 86_400_000;
 
+const RESOLVE_GUARD_MS = 10 * 60_000;
+
 /**
  * To Do ordering. Promotion recency is the PRIMARY tier BY DESIGN: any card carrying
  * `promotedAt` sorts before every non-promoted card, newest-promoted first — the locked
@@ -589,6 +591,7 @@ class BoardStore extends EventEmitter {
   private sourceCursors: Record<string, SourceCursor> = {};
   private doneStopApplied = false;
   private readonly items = new Map<string, Item>();
+  private readonly resolvedAt = new Map<string, number>();
   private readonly boards = new Map<string, Board>();
   private pendingItemUpserts: Item[] = [];
   /**
@@ -5077,13 +5080,14 @@ class BoardStore extends EventEmitter {
   /**
    * Apply one source poll's items under the single-writer queue.
    *
-   * @remarks The pure rule lives in {@link applyItemUpserts}; this method only stages the changed
-   * rows for the same transaction as the cards and returns the counts.
+   * @remarks The pure rule lives in {@link applyItemUpserts}; this method stages the changed rows
+   * for the same transaction as the cards and returns the counts. It drops an incoming id that
+   * {@link resolveItem} marked at or after `fetchStartedAt`.
    */
   upsertItems(
     source: string,
     incoming: readonly Item[],
-    opts: { kind: SourceKind; partial?: boolean },
+    opts: { kind: SourceKind; partial?: boolean; fetchStartedAt?: number },
   ): Promise<{ inserted: number; updated: number; resolved: number }> {
     const foreign = incoming.find(
       (i) => i.source !== source || !i.id.startsWith(`${source}:`),
@@ -5097,7 +5101,14 @@ class BoardStore extends EventEmitter {
     }
     let counts = { inserted: 0, updated: 0, resolved: 0 };
     return this.enqueue(() => {
-      const result = applyItemUpserts(this.items, incoming, {
+      const { fetchStartedAt } = opts;
+      const fresh =
+        fetchStartedAt === undefined
+          ? incoming
+          : incoming.filter(
+              (i) => (this.resolvedAt.get(i.id) ?? -Infinity) < fetchStartedAt,
+            );
+      const result = applyItemUpserts(this.items, fresh, {
         source,
         kind: opts.kind,
         partial: opts.partial ?? false,
@@ -5145,20 +5156,31 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Mark one open item done as a source pull would, so the next pull that lists it brings it back.
+   * Record a merged or closed pull request as `meta.prState`, and mark an open item done.
    *
-   * @remarks The server calls it when it learns a pull request merged or closed before the poller
-   * does, for example while the poller backs off or the search index lags.
+   * @remarks The server calls it when it learns the state before the poller does. The resolve time
+   * lets {@link upsertItems} drop a search result fetched before it, so a lagging index cannot
+   * revive the row; a later fetch that still lists the item brings it back.
    */
-  resolveItem(id: string): Promise<boolean> {
-    let resolved = false;
+  resolveItem(id: string, state: "merged" | "closed"): Promise<boolean> {
+    let changed = false;
     return this.enqueue(() => {
+      const now = Date.now();
+      for (const [key, at] of this.resolvedAt) {
+        if (now - at > RESOLVE_GUARD_MS) this.resolvedAt.delete(key);
+      }
+      this.resolvedAt.set(id, now);
       const current = this.items.get(id);
-      if (!current || !isOpenItem(current)) return [];
-      resolved = true;
-      this.stageItem({ ...withState(current, "done"), autoResolved: true });
+      if (!current) return [];
+      const next: Item = isOpenItem(current)
+        ? { ...withState(current, "done"), autoResolved: true }
+        : { ...current };
+      next.meta = { ...current.meta, prState: state };
+      if (JSON.stringify(next) === JSON.stringify(current)) return [];
+      changed = true;
+      this.stageItem(next);
       return [];
-    }).then(() => resolved);
+    }).then(() => changed);
   }
 
   /**

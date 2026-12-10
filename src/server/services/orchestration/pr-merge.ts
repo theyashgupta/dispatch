@@ -7,7 +7,7 @@ import { boardRepository } from "../../store/board-repository.js";
 import { readReviewSession } from "../../store/review.store.js";
 import { ConflictError } from "../domain/errors.js";
 import { githubToken } from "./github.js";
-import { stopReview } from "./pr-review-session.js";
+import { holdReviewLocks, stopReview } from "./pr-review-session.js";
 
 export const prMergeTools = {
   prState: async (owner: string, repo: string, number: number) =>
@@ -17,7 +17,7 @@ export const prMergeTools = {
   session: readReviewSession,
   stopReview,
   resolveItem: (owner: string, repo: string, number: number) =>
-    boardRepository.resolveItem(prKey(owner, repo, number)),
+    boardRepository.resolveItem(prKey(owner, repo, number), "merged"),
   pollNow: () => pollNow("github"),
 };
 
@@ -33,7 +33,18 @@ function warn(err: unknown): void {
  * so an admin token never merges past the branch rules. The head check runs here and again on
  * GitHub through `sha`.
  */
-export async function squashMerge(
+export function squashMerge(
+  owner: string,
+  repo: string,
+  number: number,
+  sha: string,
+): Promise<void> {
+  return holdReviewLocks(prReviewSessionId(owner, repo, number), () =>
+    mergeHeld(owner, repo, number, sha),
+  );
+}
+
+async function mergeHeld(
   owner: string,
   repo: string,
   number: number,

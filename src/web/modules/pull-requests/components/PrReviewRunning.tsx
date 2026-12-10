@@ -83,11 +83,15 @@ export function PrReviewRunning({
         )}
         {waiting && (
           <p className="m-0 text-sm text-muted-foreground">
-            The review stopped before it finished. Answer in the chat to
-            continue, or run the review again.
+            {run.error
+              ? "Claude stopped before the review finished. Run the review again to continue."
+              : "The review stopped before it finished. Answer in the chat to continue, or run the review again."}
           </p>
         )}
       </PrReviewStage>
+      {run.status === "waiting" && run.error && (
+        <ErrorAlert>{run.error}</ErrorAlert>
+      )}
       {error && <ErrorAlert>{error}</ErrorAlert>}
       <div className="flex flex-col gap-6">
         {groupBySeverity(run.findings).map((group) => (

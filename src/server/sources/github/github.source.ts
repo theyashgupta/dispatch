@@ -11,6 +11,7 @@ import {
   mapOpenPrs,
   openPrsRequest,
   type OpenPrsAnswer,
+  type OpenPrsSearch,
 } from "./github-open-prs.js";
 
 export const GITHUB_API_URL =
@@ -19,6 +20,8 @@ export const GITHUB_API_URL =
 const GITHUB_TIMEOUT_MS = 30_000;
 
 const PAGE_SIZE = 100;
+
+const MAX_PAGES = 10;
 
 export const SEARCH_CATEGORIES = [
   {
@@ -145,9 +148,9 @@ function repoOf(repositoryUrl: string): { owner: string; name: string } | null {
  *
  * @remarks Results arrive in category order and a PR an earlier category returned is not repeated,
  * so a review request that also mentions the user stays a review. The pull is partial when any
- * category has more than one page, reports incomplete results, or hides SSO-protected orgs; a
- * partial pull must never resolve items it did not see. An open-PR item with the same id as a
- * `@me` item keeps the `@me` type, category and priority and only adds its state fields.
+ * category collected fewer PRs than its total, reports incomplete results, or hides SSO-protected
+ * orgs; a partial pull must never resolve items it did not see. An open-PR item with the same id
+ * as a `@me` item keeps the `@me` type, category and priority and only adds its state fields.
  */
 export function mergeSearchResults(
   results: readonly SearchResult[],
@@ -197,35 +200,57 @@ export function mergeSearchResults(
     }
   }
   const partial = results.some(
-    (r) => r.total > PAGE_SIZE || r.incomplete || r.ssoPartial,
+    (r) =>
+      new Set(r.items.map((i) => `${i.repository_url}#${i.number}`)).size <
+        r.total ||
+      r.incomplete ||
+      r.ssoPartial,
   );
   return { items, partial };
 }
 
-/** Run one search category with the given token. */
+/**
+ * Run one search category with the given token, page by page.
+ *
+ * @remarks GitHub search serves at most 1000 results, so `MAX_PAGES` pages of `PAGE_SIZE` reach
+ * that cap.
+ */
 async function search(
   token: string,
   category: Category,
 ): Promise<SearchResult> {
-  const params = new URLSearchParams({
-    q: category.query,
-    per_page: String(PAGE_SIZE),
-  });
-  const res = await githubRequest(token, `/search/issues?${params.toString()}`);
-  const body = (await res.json()) as {
-    total_count?: number;
-    incomplete_results?: boolean;
-    items?: RawSearchItem[];
-  };
-  return {
+  const result: SearchResult = {
     category,
-    total: body.total_count ?? 0,
-    incomplete: body.incomplete_results === true,
-    ssoPartial: (res.headers.get("x-github-sso") ?? "").startsWith(
-      "partial-results",
-    ),
-    items: body.items ?? [],
+    total: 0,
+    incomplete: false,
+    ssoPartial: false,
+    items: [],
   };
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const params = new URLSearchParams({
+      q: category.query,
+      per_page: String(PAGE_SIZE),
+      page: String(page),
+    });
+    const res = await githubRequest(
+      token,
+      `/search/issues?${params.toString()}`,
+    );
+    const body = (await res.json()) as {
+      total_count?: number;
+      incomplete_results?: boolean;
+      items?: RawSearchItem[];
+    };
+    const items = body.items ?? [];
+    result.total = body.total_count ?? 0;
+    result.incomplete ||= body.incomplete_results === true;
+    result.ssoPartial ||= (res.headers.get("x-github-sso") ?? "").startsWith(
+      "partial-results",
+    );
+    result.items.push(...items);
+    if (items.length === 0 || result.items.length >= result.total) break;
+  }
+  return result;
 }
 
 /**
@@ -252,11 +277,24 @@ async function searchOpenPrs(
   repos: readonly string[],
 ): Promise<{ items: Item[]; truncated: boolean }> {
   const login = (await fetchGithubLogin(token))?.account ?? "";
-  const res = await githubRequest(token, "/graphql", {
-    method: "POST",
-    body: openPrsRequest(repos),
-  });
-  return mapOpenPrs((await res.json()) as OpenPrsAnswer, login);
+  const errors: unknown[] = [];
+  const nodes: NonNullable<OpenPrsSearch["nodes"]> = [];
+  let issueCount = 0;
+  let after: string | undefined;
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const res = await githubRequest(token, "/graphql", {
+      method: "POST",
+      body: openPrsRequest(repos, after),
+    });
+    const answer = (await res.json()) as OpenPrsAnswer;
+    errors.push(...(answer.errors ?? []));
+    const found = answer.data?.search;
+    issueCount = found?.issueCount ?? issueCount;
+    nodes.push(...(found?.nodes ?? []));
+    if (!found?.pageInfo?.hasNextPage || !found.pageInfo.endCursor) break;
+    after = found.pageInfo.endCursor;
+  }
+  return mapOpenPrs({ errors, data: { search: { issueCount, nodes } } }, login);
 }
 
 export class GitHubSource implements TicketSource {

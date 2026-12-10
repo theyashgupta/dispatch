@@ -126,6 +126,7 @@ void test("a turn runs to idle and stdin starts with initialize", async () => {
     requests: [],
     terminal: false,
     notice: null,
+    unsent: null,
   });
   assert.equal(stream.streamBusy(s.sessionId), false);
   await stream.stopStream(s.sessionId);
@@ -632,4 +633,84 @@ void test("a failed turn shows Claude's reason as a notice", async () => {
     "Claude could not answer: Not logged in · Please run /login.",
   );
   await stream.stopStream(s.sessionId);
+});
+
+void test("a stop drops the held messages with a notice and keeps their text; a stop with a reason drops the running message too", async () => {
+  const s = await streamCard("stop-held", [
+    [{ type: "wait" }],
+    [{ type: "wait" }],
+  ]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "first");
+  await s.state("working");
+  const blocks = [
+    { type: "text" as const, text: "see" },
+    {
+      type: "image" as const,
+      source: {
+        type: "base64" as const,
+        media_type: "image/png",
+        data: "iVBO",
+      },
+    },
+  ];
+  await stream.sendStream(s.cardId, s.sessionId, blocks);
+  await stream.sendStream(s.cardId, s.sessionId, "two");
+  await stream.stopStream(s.sessionId);
+  assert.equal(
+    s.status().notice,
+    "2 queued message(s) were not sent: the session stopped.",
+  );
+  assert.equal(s.status().unsent, "see\n\ntwo");
+
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "running one");
+  assert.equal(s.status().notice, null);
+  assert.equal(s.status().unsent, null);
+  await stream.sendStream(s.cardId, s.sessionId, "later");
+  await stream.stopStream(s.sessionId, "the spend cap was reached");
+  assert.equal(
+    s.status().notice,
+    "2 queued message(s) were not sent: the spend cap was reached.",
+  );
+  assert.equal(s.status().unsent, "running one\n\nlater");
+});
+
+void test("a budget end drops the held messages for the spend cap, and a crash keeps the held text", async () => {
+  const ask = { type: "ask", tool: "Bash", input: { command: "ls" } };
+  const s = await streamCard("budget-held", [
+    [ask, { type: "result", subtype: "error_max_budget_usd", cost: 1 }],
+  ]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+  await s.state("permission_prompt");
+  await stream.sendStream(s.cardId, s.sessionId, "held");
+  const [request] = s.status().requests;
+  await stream.answerStream(s.cardId, s.sessionId, request.id, {
+    choice: "allow_once",
+  });
+  await waitFor(
+    () => Promise.resolve(s.status().turn === "idle"),
+    5_000,
+    "turn idle",
+  );
+  assert.equal(
+    s.status().notice,
+    "Claude stopped at the spend cap. 1 queued message(s) were not sent: the spend cap was reached.",
+  );
+  assert.equal(s.status().unsent, "held");
+  await stream.stopStream(s.sessionId);
+  assert.equal(s.status().unsent, "held", "a stop with nothing held keeps it");
+
+  const c = await streamCard("crash-held", [[ask, { type: "crash", code: 3 }]]);
+  await stream.startStream(c.cardId, c.sessionId, c.launch(), "go");
+  await c.state("permission_prompt");
+  await stream.sendStream(c.cardId, c.sessionId, "kept");
+  const [open] = c.status().requests;
+  await stream.answerStream(c.cardId, c.sessionId, open.id, {
+    choice: "allow_once",
+  });
+  await waitFor(() => Promise.resolve(!c.status().alive), 5_000, "child gone");
+  assert.match(
+    c.status().notice ?? "",
+    /code 3.*1 queued message\(s\) were not sent/,
+  );
+  assert.equal(c.status().unsent, "kept");
 });

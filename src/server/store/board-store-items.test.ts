@@ -434,12 +434,55 @@ test("resolveItem marks an open row done as a pull would, and the next pull that
   await store.upsertItems("res", [item("r1", { source: "res" })], {
     kind: "snapshot",
   });
-  assert.equal(await store.resolveItem("res:r1"), true);
+  assert.equal(await store.resolveItem("res:r1", "merged"), true);
   assert.equal(store.getItem("res:r1")?.state, "done");
-  assert.equal(await store.resolveItem("res:r1"), false, "a done row stays");
-  assert.equal(await store.resolveItem("res:missing"), false);
+  assert.equal(store.getItem("res:r1")?.meta.prState, "merged");
+  assert.equal(
+    await store.resolveItem("res:r1", "merged"),
+    false,
+    "a done row stays",
+  );
+  assert.equal(await store.resolveItem("res:missing", "merged"), false);
   await store.upsertItems("res", [item("r1", { source: "res" })], {
     kind: "snapshot",
   });
   assert.equal(store.getItem("res:r1")?.state, "unread");
+  assert.equal(store.getItem("res:r1")?.meta.prState, undefined);
+});
+
+test("resolveItem sets prState on a done item a card holds and keeps it done", async () => {
+  await store.upsertItems("held", [item("h1", { source: "held" })], {
+    kind: "snapshot",
+  });
+  await store.promoteItem(DEFAULT_BOARD_KEY, "held:h1");
+  const cardId = store.getItem("held:h1")?.cardId;
+  assert.ok(cardId);
+  assert.equal(await store.resolveItem("held:h1", "closed"), true);
+  const held = store.getItem("held:h1");
+  assert.equal(held?.state, "done");
+  assert.equal(held?.cardId, cardId);
+  assert.equal(held?.autoResolved, undefined);
+  assert.equal(held?.meta.prState, "closed");
+});
+
+test("an upsert fetched before resolveItem keeps the row done, one fetched after revives it", async () => {
+  await store.upsertItems("late", [item("l1", { source: "late" })], {
+    kind: "snapshot",
+  });
+  const before = Date.now() - 1000;
+  await store.resolveItem("late:l1", "merged");
+  await store.upsertItems(
+    "late",
+    [item("l1", { source: "late", title: "stale" })],
+    { kind: "snapshot", fetchStartedAt: before },
+  );
+  assert.equal(store.getItem("late:l1")?.state, "done");
+  assert.equal(store.getItem("late:l1")?.meta.prState, "merged");
+  assert.equal(store.getItem("late:l1")?.title, "Item l1");
+  await store.upsertItems("late", [item("l1", { source: "late" })], {
+    kind: "snapshot",
+    fetchStartedAt: Date.now() + 1000,
+  });
+  assert.equal(store.getItem("late:l1")?.state, "unread");
+  assert.equal(store.getItem("late:l1")?.meta.prState, undefined);
 });

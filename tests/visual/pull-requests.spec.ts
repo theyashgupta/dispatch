@@ -990,6 +990,125 @@ const screens: {
       ).toHaveCount(0);
     },
   },
+  {
+    name: "pull-requests-review-chat-starting",
+    url: DETAIL_URL,
+    session: {
+      ...reviewSession(reviewRun({ status: "starting", findings: [] })),
+      state: "starting",
+    },
+    ready: async (page) => {
+      const toggle = page
+        .getByRole("button", { name: /^Chat, / })
+        .locator("visible=true");
+      if ((await toggle.getAttribute("aria-expanded")) !== "true")
+        await toggle.click();
+      await expect(
+        page.getByText("Loading conversation").locator("visible=true"),
+      ).toBeVisible();
+      await expect(page.getByText("I am checking the cap now.")).toHaveCount(0);
+    },
+  },
+  {
+    name: "pull-requests-review-capped-skip",
+    url: DETAIL_URL,
+    session: reviewed({
+      status: "capped",
+      costUsd: 3.02,
+      findings: FINDINGS.slice(0, 2),
+    }),
+    ready: async (page) => {
+      await page
+        .getByRole("button", { name: "Skip to the finished review" })
+        .click();
+      await expect(
+        page.getByText("The review stopped before it ended."),
+      ).toBeVisible();
+      await visible(page, "button", "Raise cap and continue");
+    },
+  },
+  {
+    name: "pull-requests-review-recheck-refused",
+    url: DETAIL_URL,
+    session: FINISHED,
+    ready: async (page) => {
+      await page.route(
+        "**/api/pr-reviews/visual__app__12/runs/run-1/findings/*/recheck",
+        (route) =>
+          route.fulfill({
+            status: 409,
+            json: {
+              error: "session-busy",
+              message: "Claude is still answering. Recheck when it is done.",
+            },
+          }),
+      );
+      await page
+        .getByRole("button", { name: "Recheck" })
+        .locator("visible=true")
+        .click();
+      await expect(
+        page.getByText("Claude is still answering. Recheck when it is done."),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: /^Chat, / }).locator("visible=true"),
+      ).toHaveAttribute("aria-expanded", "false");
+    },
+  },
+  {
+    name: "pull-requests-review-recheck-sent",
+    url: DETAIL_URL,
+    session: FINISHED,
+    ready: async (page) => {
+      await page.route(
+        "**/api/pr-reviews/visual__app__12/runs/run-1/findings/*/recheck",
+        (route) =>
+          route.fulfill({ contentType: "application/json", body: "{}" }),
+      );
+      await page
+        .getByRole("button", { name: "Recheck" })
+        .locator("visible=true")
+        .click();
+      await expect(
+        page.getByText("I am checking the cap now.").locator("visible=true"),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: "pull-requests-review-approve-reason",
+    url: DETAIL_URL,
+    session: finishedWith({ kept: [], edits: {} }),
+    ready: async (page) => {
+      await expect(
+        page.getByLabel("Finding 1 of 5").locator("visible=true"),
+      ).toBeVisible();
+      await expect(
+        page
+          .getByText(
+            "Approve is off: You cannot approve your own pull request.",
+          )
+          .locator("visible=true"),
+      ).toBeVisible();
+      await visible(page, "button", "Post 0");
+    },
+  },
+  {
+    name: "pull-requests-review-crashed",
+    url: DETAIL_URL,
+    session: reviewed({
+      status: "waiting",
+      findings: FINDINGS.slice(0, 2),
+      error: "claude exited with code 1.",
+    }),
+    ready: async (page) => {
+      await expect(page.getByText("Claude stopped at 0123456")).toBeVisible();
+      await expect(
+        page.getByText("Claude stopped before the review finished."),
+      ).toBeVisible();
+      await expect(page.getByText("Waiting for you")).toHaveCount(0);
+      await visible(page, "button", "Run again");
+    },
+  },
 ];
 
 const shoot = async (

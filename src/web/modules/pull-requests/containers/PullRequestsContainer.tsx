@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 import type { BoardSnapshot, Item } from "../../../../shared/types.js";
 import {
-  buildPrRows,
-  heldPrItems,
+  listedPrRows,
   filterPrRows,
   NO_PR_FILTERS,
   prFilterOptions,
@@ -166,7 +165,7 @@ function PullRequestsPage({
   const runAgain = useSingleFlight(again.mutate);
   const allRows = useMemo(
     () =>
-      buildPrRows([...items, ...heldPrItems(board.items ?? [])], board.cards),
+      listedPrRows(items, board.items ?? [], board.cards),
     [items, board.items, board.cards],
   );
   const rows = useMemo(

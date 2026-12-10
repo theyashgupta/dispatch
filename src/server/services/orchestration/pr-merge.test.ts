@@ -4,6 +4,7 @@ import { isolateEnv } from "../../test-support/fixtures.js";
 
 isolateEnv();
 const { prMergeTools: tools, squashMerge } = await import("./pr-merge.js");
+const review = await import("./pr-review-session.js");
 
 const SHA = "a".repeat(40);
 let pr = {
@@ -84,6 +85,73 @@ test("the server refuses before GitHub when the pull request is blocked, dirty, 
     await assert.rejects(squashMerge("acme", "api", 12, SHA), { code });
   }
   assert.deepEqual(calls, [], "the GitHub fake would accept, nothing was sent");
+});
+
+const START = {
+  owner: "acme",
+  repo: "api",
+  number: 12,
+  playbook: "Colleague review",
+  model: "claude-opus-5-5",
+  effort: "high",
+  capUsd: 3,
+};
+
+test("a review start, Run again, Recheck or chat send during a merge is refused", async () => {
+  let release = () => {};
+  const merge = tools.merge;
+  tools.merge = (_o: string, _r: string, n: number, sha: string) => {
+    calls.push(`merge ${n} ${sha}`);
+    return new Promise<void>((resolve) => {
+      release = resolve;
+    });
+  };
+  const merging = squashMerge("acme", "api", 12, SHA);
+  await new Promise((resolve) => setImmediate(resolve));
+  await assert.rejects(review.startReview(START), { code: "review-running" });
+  await assert.rejects(review.runAgain("acme__api__12"), {
+    code: "run-in-progress",
+  });
+  await assert.rejects(review.recheckFinding("acme__api__12", "r1", "f1"), {
+    code: "run-in-progress",
+  });
+  await assert.rejects(review.sendReviewInput("acme__api__12", "hi", []), {
+    code: "run-in-progress",
+  });
+  release();
+  await merging;
+  tools.merge = merge;
+  assert.deepEqual(calls, [`merge 12 ${SHA}`, "resolve acme/api#12", "poll"]);
+});
+
+test("a merge during a review start is refused before GitHub, and a merge after it runs", async () => {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const load = review.prReviewTools.loadPlaybooks;
+  review.prReviewTools.loadPlaybooks = () => gate.then(() => []);
+  const starting = review.startReview(START).catch(() => null);
+  await assert.rejects(squashMerge("acme", "api", 12, SHA), {
+    code: "review-busy",
+  });
+  assert.deepEqual(calls, []);
+  release();
+  await starting;
+  review.prReviewTools.loadPlaybooks = load;
+  await squashMerge("acme", "api", 12, SHA);
+  assert.deepEqual(calls, [`merge 12 ${SHA}`, "resolve acme/api#12", "poll"]);
+});
+
+test("a merge during Run again is refused before GitHub, and the lock is free after it", async () => {
+  const again = review.runAgain("acme__api__12").catch(() => null);
+  await assert.rejects(squashMerge("acme", "api", 12, SHA), {
+    code: "review-busy",
+  });
+  assert.deepEqual(calls, []);
+  await again;
+  await squashMerge("acme", "api", 12, SHA);
+  assert.deepEqual(calls, [`merge 12 ${SHA}`, "resolve acme/api#12", "poll"]);
 });
 
 test("a GitHub refusal reaches the caller and nothing is stopped or resolved", async () => {
