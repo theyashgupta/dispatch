@@ -4,6 +4,7 @@ import path from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import type { ReviewPayload } from "../../../shared/pr-review-payload.js";
+import { MODEL_VALUE } from "../../../shared/session-model.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
@@ -191,6 +192,24 @@ test("the review launch carries no GitHub credential, points gh at an empty fold
     "--strict-mcp-config",
   ]);
   assert.ok(!launch.argv.includes("--mcp-config"));
+});
+
+test("a model id the CLI listed for the chat reaches the next review launch whole", () => {
+  const launch = reviewLaunch({
+    claudePath: "/bin/claude",
+    claudeArgs: [],
+    model: "claude-sonnet-5-5[1m]",
+    effort: "low",
+    ghConfigDir: path.join(env.root, "gh-empty"),
+  });
+  const claude = launch.argv.indexOf("/bin/claude");
+  assert.deepEqual(launch.argv.slice(claude + 1, claude + 5), [
+    "--model",
+    "claude-sonnet-5-5[1m]",
+    "--effort",
+    "low",
+  ]);
+  assert.ok(!MODEL_VALUE.test("claude-opus-5-5:high"));
 });
 
 test("start refuses an unknown playbook, the wrong case, a closed PR and a repo with no clone", async () => {

@@ -45,8 +45,33 @@ const SCENARIOS = [
     ],
   },
   { startCost: 3.5, turns: [[{ type: "result", cost: 0.5 }]] },
+  {
+    models: [
+      {
+        value: "claude-opus-5-5",
+        displayName: "Opus",
+        supportedEffortLevels: ["low", "high"],
+      },
+      {
+        value: "claude-sonnet-5-5[1m]",
+        displayName: "Sonnet 1M",
+        supportedEffortLevels: ["low", "high"],
+      },
+    ],
+    turns: [
+      [{ type: "result", cost: 0.1 }],
+      [
+        { type: "ask", tool: "Bash", input: { command: "ls" } },
+        { type: "result", cost: 0.1 },
+      ],
+      [{ type: "wait" }],
+      [],
+    ],
+  },
+  { turns: [[{ type: "result", cost: 0.1 }]] },
 ];
 const launches: { resumeId?: string; budgetUsd: number }[] = [];
+const launchModels: { model: string; effort: string }[] = [];
 let releaseWorktree: (() => void) | undefined;
 
 Object.assign(svc.prReviewTools, {
@@ -71,13 +96,19 @@ Object.assign(svc.prReviewTools, {
         resolve(SHA);
       };
     }),
-  launch: (input: { resumeId?: string; budgetUsd: number }) => {
+  launch: (input: {
+    resumeId?: string;
+    budgetUsd: number;
+    model: string;
+    effort: string;
+  }) => {
     const scenario = path.join(cwd, `scenario-${launches.length}.json`);
     fs.writeFileSync(
       scenario,
       JSON.stringify({ sessionId: CLAUDE_SID, ...SCENARIOS[launches.length] }),
     );
     launches.push({ resumeId: input.resumeId, budgetUsd: input.budgetUsd });
+    launchModels.push({ model: input.model, effort: input.effort });
     return Promise.resolve({
       argv: fakeStreamArgv(script),
       env: {
@@ -281,6 +312,104 @@ test("a chat message is refused while Run again moves the worktree", async () =>
   assert.equal(refused.json?.error, "run-in-progress");
   releaseWorktree?.();
   await again;
+});
+
+test("a review chat question is answered through the requests route, and Stop ends the turn so the run waits", async () => {
+  await waitFor(
+    async () => (await lastRun()).status === "waiting",
+    5000,
+    "Run again kickoff ended",
+  );
+  const asked = await call("POST", `/pr-reviews/${ID}/input`, {
+    text: "List the files.",
+  });
+  assert.equal(asked.json?.result, "confirmed");
+  let requestId = "";
+  await waitFor(
+    async () => {
+      const status = await call("GET", `/pr-reviews/${ID}/stream`);
+      const requests = status.json?.requests as { id: string }[];
+      requestId = requests[0]?.id ?? "";
+      return requestId !== "";
+    },
+    5000,
+    "Claude asks to run a tool",
+  );
+  const answered = await call(
+    "POST",
+    `/pr-reviews/${ID}/stream/requests/${requestId}`,
+    { choice: "allow_once" },
+  );
+  assert.equal(answered.status, 204);
+  await waitFor(
+    async () => !svc.prReviewTools.streamBusy(`review:${ID}`),
+    5000,
+    "turn after the answer ended",
+  );
+
+  assert.equal(
+    (await call("POST", `/pr-reviews/${ID}/stream/interrupt`)).json
+      ?.interrupted,
+    false,
+  );
+  await call("POST", `/pr-reviews/${ID}/input`, { text: "Keep going." });
+  await waitFor(
+    async () => (await lastRun()).status === "running",
+    5000,
+    "the chat turn set the run running",
+  );
+  const stopped = await call("POST", `/pr-reviews/${ID}/stream/interrupt`);
+  assert.equal(stopped.status, 200);
+  assert.equal(stopped.json?.interrupted, true);
+  await waitFor(
+    async () => (await lastRun()).status === "waiting",
+    5000,
+    "the stopped run waits",
+  );
+});
+
+test("a model chosen from the CLI list is applied to the live child and launches the next process", async () => {
+  const state = await call("GET", `/pr-reviews/${ID}/model`);
+  assert.equal(state.json?.source, "cli");
+  const effort = await call("POST", `/pr-reviews/${ID}/model`, {
+    effort: "low",
+  });
+  assert.equal(effort.status, 200);
+  assert.equal(effort.json?.result, "applied");
+  await waitFor(
+    async () => !svc.prReviewTools.streamBusy(`review:${ID}`),
+    5000,
+    "the effort turn ended",
+  );
+  const model = await call("POST", `/pr-reviews/${ID}/model`, {
+    model: "claude-sonnet-5-5[1m]",
+  });
+  assert.equal(model.json?.result, "applied");
+  await waitFor(
+    async () =>
+      (await svc.getReview(ID)).modelChoice?.model === "claude-sonnet-5-5[1m]",
+    3000,
+    "the CLI accepted the model",
+  );
+  assert.equal(
+    (
+      await call("POST", `/pr-reviews/${ID}/model`, {
+        model: "claude-haiku-9",
+      })
+    ).status,
+    400,
+  );
+
+  await stream.stopStream(`review:${ID}`);
+  const sent = await call("POST", `/pr-reviews/${ID}/input`, {
+    text: "Go on.",
+  });
+  assert.equal(sent.json?.result, "confirmed");
+  assert.deepEqual(launchModels.at(-1), {
+    model: "claude-sonnet-5-5[1m]",
+    effort: "low",
+  });
+  assert.equal(launches.at(-1)?.resumeId, CLAUDE_SID);
 });
 
 test("a review chat route refuses a review that runs in tmux, and an unknown review", async () => {
