@@ -1073,31 +1073,33 @@ async function nextRun(id: string): Promise<PrReviewSession> {
     s.latestHeadSha = sha;
   });
   await createReviewRun(id, run);
-  const contextPath = await writeContext(session, run);
-  watchRun(id, run.id);
-  await prReviewTools.stopStream(reviewKey(id));
-  await sendToReview(
-    session,
-    [
-      sha === previous.headSha
-        ? "Review this pull request again."
-        : "Review this pull request again. It has new commits.",
-      `Previous head commit: ${previous.headSha}`,
-      `New head commit: ${sha}. This worktree has it checked out.`,
-      `Previous findings file: ${previous.findingsPath}`,
-      `New findings file: ${run.findingsPath}`,
-      `Context file: ${contextPath}`,
-      `Write the new findings file in the same format with headSha ${sha}. Keep the id of each previous finding and set its state to "open" when it still applies or "fixed" when the new commits fixed it. Add new findings with new ids.`,
-      'Set status to "done" in the new findings file when you finish.',
-    ].join("\n"),
-  ).catch(async (err: unknown) => {
+  try {
+    const contextPath = await writeContext(session, run);
+    watchRun(id, run.id);
+    await prReviewTools.stopStream(reviewKey(id));
+    await sendToReview(
+      session,
+      [
+        sha === previous.headSha
+          ? "Review this pull request again."
+          : "Review this pull request again. It has new commits.",
+        `Previous head commit: ${previous.headSha}`,
+        `New head commit: ${sha}. This worktree has it checked out.`,
+        `Previous findings file: ${previous.findingsPath}`,
+        `New findings file: ${run.findingsPath}`,
+        `Context file: ${contextPath}`,
+        `Write the new findings file in the same format with headSha ${sha}. Keep the id of each previous finding and set its state to "open" when it still applies or "fixed" when the new commits fixed it. Add new findings with new ids.`,
+        'Set status to "done" in the new findings file when you finish.',
+      ].join("\n"),
+    );
+  } catch (err: unknown) {
     await updateRun(id, run.id, (r) => {
       r.status = "failed";
       r.error = String(err).slice(0, 2000);
       r.finishedAt = new Date().toISOString();
     });
     throw err;
-  });
+  }
   await updateRun(id, run.id, (r) => {
     if (r.status === "starting") r.status = "running";
   });
@@ -1110,19 +1112,35 @@ function findingOf(run: ReviewRun, findingId: string) {
   return finding;
 }
 
-/** Ask the session to read the code of one finding again and keep, change or remove it. */
-export async function recheckFinding(
+/**
+ * Ask the session to read the code of one finding of the last run again and keep, change or remove it.
+ *
+ * @remarks It holds the `run:` lock of Run again, so the worktree never moves under the recheck.
+ */
+export function recheckFinding(
   id: string,
   runId: string,
   findingId: string,
 ): Promise<void> {
-  const session = await getReview(id);
-  assertLive(session);
-  const run = findRun(session, runId);
-  const finding = findingOf(run, findingId);
-  await sendToReview(
-    session,
-    `Read the code of finding ${finding.id} at ${finding.file}:${finding.line} again at head commit ${run.headSha}. Then keep, change or remove that finding in ${run.findingsPath}. Keep the other findings as they are.`,
+  return once(
+    `run:${id}`,
+    "run-in-progress",
+    "Wait until the new run starts.",
+    async () => {
+      const session = await getReview(id);
+      assertLive(session);
+      const run = findRun(session, runId);
+      if (lastRun(session)?.id !== run.id) {
+        throw new ConflictError("stale-run", {
+          message: "A newer run of this review exists. Recheck its findings.",
+        });
+      }
+      const finding = findingOf(run, findingId);
+      await sendToReview(
+        session,
+        `Read the code of finding ${finding.id} at ${finding.file}:${finding.line} again at head commit ${run.headSha}. Then keep, change or remove that finding in ${run.findingsPath}. Keep the other findings as they are.`,
+      );
+    },
   );
 }
 
@@ -1210,12 +1228,19 @@ export function editFindingComment(
  * Raise the spend cap of the current run, and continue it when the cap stopped it.
  *
  * @remarks The CLI budget is fixed when a process starts, so the live child stops and the next send
- * resumes the conversation with the new amount. A raise during a turn is refused for that reason.
+ * resumes the conversation with the new amount. It holds the `run:` lock, so Run again or a chat
+ * send never runs between its checks and the stop.
  */
-export async function setCap(
-  id: string,
-  capUsd: number,
-): Promise<PrReviewSession> {
+export function setCap(id: string, capUsd: number): Promise<PrReviewSession> {
+  return once(
+    `run:${id}`,
+    "run-in-progress",
+    "Wait until the new run starts.",
+    () => raiseCap(id, capUsd),
+  );
+}
+
+async function raiseCap(id: string, capUsd: number): Promise<PrReviewSession> {
   const session = await getReview(id);
   const run = lastRun(session);
   if (!run) throw new NotFoundError("unknown-run");

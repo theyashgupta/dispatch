@@ -543,6 +543,30 @@ test("run again marks the new run failed when the send fails", async () => {
   assert.equal((await svc.runAgain(ID)).runs.at(-1)?.status, "running");
 });
 
+test("run again marks the new run failed when GitHub refuses the review comments read", async () => {
+  const comments = tools.reviewComments;
+  const done = await lastRun();
+  fs.writeFileSync(done.findingsPath, findings({ headSha: NEW_SHA }));
+  await waitFor(async () => (await lastRun()).status === "done", 3000, "done");
+  tools.reviewComments = () => Promise.reject(new Error("github 502"));
+  await assert.rejects(svc.runAgain(ID), /github 502/);
+  tools.reviewComments = comments;
+  const failed = await lastRun();
+  assert.equal(failed.status, "failed");
+  assert.match(failed.error ?? "", /github 502/);
+  assert.equal((await svc.runAgain(ID)).runs.at(-1)?.status, "running");
+});
+
+test("raise cap and recheck wait for the run lock of Run again", async () => {
+  const run = await lastRun();
+  const again = svc.runAgain(ID).catch(() => null);
+  const cap = svc.setCap(ID, 50);
+  const recheck = svc.recheckFinding(ID, run.id, "f1");
+  await assert.rejects(cap, { code: "run-in-progress" });
+  await assert.rejects(recheck, { code: "run-in-progress" });
+  await again;
+});
+
 test("the tick fails a running run whose claude child is gone, so run again works", async () => {
   alive = false;
   await svc.prReviewTick(false);
