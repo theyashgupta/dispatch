@@ -20,7 +20,7 @@ import type {
   NextStep,
   RowAction,
 } from "@/modules/pull-requests/domain/pr-list-rows";
-import { PrAddDel } from "./PrAddDel";
+import { ChatDiffStat } from "@/components/chat/ChatDiff";
 import { PrAuthorAvatar } from "./PrAuthorAvatar";
 import { PrSeverity } from "./PrSeverity";
 
@@ -148,9 +148,9 @@ export function PrRow({
           <>
             <span className="flex w-24 justify-end">
               {row.lines && (
-                <PrAddDel
-                  additions={row.lines.additions}
-                  deletions={row.lines.deletions}
+                <ChatDiffStat
+                  added={row.lines.additions}
+                  removed={row.lines.deletions}
                 />
               )}
             </span>

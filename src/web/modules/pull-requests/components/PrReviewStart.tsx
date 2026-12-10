@@ -39,7 +39,7 @@ import {
   REVIEW_MODELS,
   shortSha,
 } from "@/modules/pull-requests/domain/pr-review";
-import { PrAddDel } from "./PrAddDel";
+import { ChatDiffStat } from "@/components/chat/ChatDiff";
 import { PrEmpty } from "./PrEmpty";
 
 interface PrReviewStartProps {
@@ -196,9 +196,9 @@ export function PrReviewStart({
                     />
                   }
                   meta={
-                    <PrAddDel
-                      additions={detail.additions}
-                      deletions={detail.deletions}
+                    <ChatDiffStat
+                      added={detail.additions}
+                      removed={detail.deletions}
                     />
                   }
                 >
@@ -215,9 +215,9 @@ export function PrReviewStart({
                         <span className="min-w-0 flex-1 truncate font-mono text-xs">
                           {file.filename}
                         </span>
-                        <PrAddDel
-                          additions={file.additions}
-                          deletions={file.deletions}
+                        <ChatDiffStat
+                          added={file.additions}
+                          removed={file.deletions}
                         />
                       </li>
                     ))}
