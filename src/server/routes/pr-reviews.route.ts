@@ -9,6 +9,7 @@ import {
   isPrNumber,
   isRepoPart,
   isRunId,
+  REVIEW_CAP_MAX_USD,
   REVIEW_TEXT_MAX,
   SESSION_ID_PATTERN,
 } from "../../shared/pr-review.js";
@@ -44,7 +45,7 @@ import {
   pageQuerySchema,
   serveTranscriptStream,
 } from "./session-transcript.route.js";
-import { HttpError } from "../services/domain/errors.js";
+import { HttpError, ValidationError } from "../services/domain/errors.js";
 import { httpErrorHandler } from "./error-handler.js";
 import { toHttpError } from "./github.route.js";
 import { parseOrThrow } from "./parse-input.js";
@@ -57,7 +58,12 @@ const runIdSchema = z.string(INVALID).refine(isRunId, INVALID);
 
 const findingIdSchema = z.string(INVALID).min(1, INVALID).max(200, INVALID);
 
-const capSchema = z.number(INVALID).positive(INVALID).max(1000, INVALID);
+const CAP_RANGE = `The spend cap must be more than $0 and at most $${String(REVIEW_CAP_MAX_USD)}.`;
+
+const capSchema = z
+  .number(CAP_RANGE)
+  .positive(CAP_RANGE)
+  .max(REVIEW_CAP_MAX_USD, CAP_RANGE);
 
 /** The path params of a review route: the session, and the run and finding where the path has them. */
 const paramsSchema = z.object(
@@ -133,13 +139,31 @@ const commentSchema = z.strictObject(
     comment: z
       .string(INVALID)
       .trim()
-      .min(1, INVALID)
-      .max(REVIEW_TEXT_MAX, INVALID),
+      .refine((text) => !/^[\s\p{Cf}]*$/u.test(text), "The comment is empty.")
+      .max(
+        REVIEW_TEXT_MAX,
+        `A comment can have at most ${String(REVIEW_TEXT_MAX)} characters.`,
+      ),
   },
   INVALID,
 );
 
 export const prReviewsRouter = Router();
+
+/**
+ * Parse a review body like `parseOrThrow`, but keep the code `invalid review` and answer a rule's text as `message`.
+ *
+ * @remarks The page shows `message` as is, so a refusal names the rule instead of the bare code.
+ */
+function parseReviewBody<T>(schema: z.ZodType<T>, input: unknown): T {
+  const result = schema.safeParse(input);
+  if (result.success) return result.data;
+  const message = result.error.issues[0]?.message;
+  throw new ValidationError(
+    INVALID,
+    message && message !== INVALID ? { message } : undefined,
+  );
+}
 
 /** Rethrow a service failure as a typed HTTP error; a GitHub failure maps as on the detail route. */
 function typed(err: unknown): never {
@@ -162,7 +186,7 @@ prReviewsRouter.get("/pr-reviews/:id", async (req, res) => {
 });
 
 prReviewsRouter.post("/pr-reviews", async (req, res) => {
-  const body = parseOrThrow(startSchema, req.body);
+  const body = parseReviewBody(startSchema, req.body);
   res.status(201).json(await startReview(body).catch(typed));
 });
 
@@ -178,7 +202,7 @@ prReviewsRouter.post("/pr-reviews/:id/stop", async (req, res) => {
 
 prReviewsRouter.post("/pr-reviews/:id/cap", async (req, res) => {
   const { id } = parseOrThrow(paramsSchema, req.params);
-  const { capUsd } = parseOrThrow(capBodySchema, req.body);
+  const { capUsd } = parseReviewBody(capBodySchema, req.body);
   res.status(200).json(await setCap(id, capUsd).catch(typed));
 });
 
@@ -220,7 +244,7 @@ prReviewsRouter.put(
   "/pr-reviews/:id/runs/:runId/findings/:findingId/comment",
   async (req, res) => {
     const { id, runId, findingId } = findingParams(req.params);
-    const { comment } = parseOrThrow(commentSchema, req.body);
+    const { comment } = parseReviewBody(commentSchema, req.body);
     res
       .status(200)
       .json(

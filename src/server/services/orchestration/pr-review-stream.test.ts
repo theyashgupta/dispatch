@@ -35,6 +35,20 @@ fs.writeFileSync(
   "---\nname: Colleague review\nreview: both\n---\nReview it.\n\n{extra}",
 );
 const cwd = fs.mkdtempSync(path.join(env.root, "child-"));
+const QUESTION = {
+  type: "ask",
+  tool: "AskUserQuestion",
+  input: {
+    questions: [
+      {
+        question: "Review the tests too?",
+        header: "Scope",
+        options: [{ label: "Yes" }, { label: "No" }],
+        multiSelect: false,
+      },
+    ],
+  },
+};
 const SCENARIOS = [
   {
     turns: [
@@ -56,6 +70,8 @@ const SCENARIOS = [
       ],
     ],
   },
+  { turns: [[QUESTION, { type: "wait" }]] },
+  { turns: [[QUESTION]] },
 ];
 const launches: { resumeId?: string; budgetUsd: number }[] = [];
 
@@ -275,4 +291,55 @@ test("a child that crashes in a turn fails the run with an error instead of leav
   assert.equal(settled.status, "failed");
   assert.match(settled.error ?? "", /Run the review again/);
   assert.equal(svc.prReviewTools.streamAlive(`review:${id}`), false);
+});
+
+test("a question from Claude makes the run waiting, the answer makes it running, and a stop drops the question", async () => {
+  const start = (number: number) =>
+    svc.startReview({
+      owner: "acme",
+      repo: "api",
+      number,
+      playbook: "Colleague review",
+      model: "claude-opus-5-5",
+      effort: "high",
+      capUsd: 3,
+    });
+  const runOf = async (id: string) => (await svc.getReview(id)).runs.at(-1)!;
+
+  const answered = "acme__api__15";
+  await start(15);
+  await waitFor(
+    async () => (await runOf(answered)).status === "waiting",
+    5000,
+    "waiting on the question",
+  );
+  const [request] = stream.streamStatus(
+    answered,
+    `review:${answered}`,
+  ).requests;
+  assert.equal(request?.kind, "question");
+  await stream.answerStream(answered, `review:${answered}`, request.id, {
+    choice: "answer",
+    answers: { "Review the tests too?": "Yes" },
+  });
+  await waitFor(
+    async () => (await runOf(answered)).status === "running",
+    5000,
+    "running after the answer",
+  );
+  await svc.stopReview(answered, "user");
+
+  const stopped = "acme__api__16";
+  await start(16);
+  await waitFor(
+    async () => (await runOf(stopped)).status === "waiting",
+    5000,
+    "waiting on the question",
+  );
+  await svc.stopReview(stopped, "user");
+  assert.equal((await runOf(stopped)).status, "stopped");
+  assert.deepEqual(
+    stream.streamStatus(stopped, `review:${stopped}`).requests,
+    [],
+  );
 });

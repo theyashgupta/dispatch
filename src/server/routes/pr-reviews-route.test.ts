@@ -13,7 +13,8 @@ const { prReviewTools } =
   await import("../services/orchestration/pr-review-session.js");
 const { doneStopTools } =
   await import("../services/orchestration/done-stop.js");
-const { GitHubAuthError } = await import("../adapters/source-gateway.js");
+const { GitHubAuthError, GitHubRequestError } =
+  await import("../adapters/source-gateway.js");
 const { assertSandboxAvailable } =
   await import("../services/orchestration/pr-review-sandbox.js");
 
@@ -283,6 +284,25 @@ test("findings routes: recheck answers 204, dismiss and comment answer the sessi
     await call("POST", `/pr-reviews/${ID}/post`, { ...body, confirmId: "x" }),
     { status: 400, json: { error: "invalid review" } },
   );
+  const postReview = prReviewTools.postReview;
+  prReviewTools.postReview = () =>
+    Promise.reject(
+      new GitHubRequestError(403, "Resource not accessible by integration"),
+    );
+  assert.deepEqual(
+    await call("POST", `/pr-reviews/${ID}/post`, {
+      ...body,
+      confirmId: "confirm-r403",
+    }),
+    {
+      status: 403,
+      json: {
+        error: "refused",
+        message: "Resource not accessible by integration",
+      },
+    },
+  );
+  prReviewTools.postReview = postReview;
   const ok = await call("POST", `/pr-reviews/${ID}/post`, body);
   assert.equal(ok.status, 200);
   const again = await call("POST", `/pr-reviews/${ID}/post`, body);
@@ -329,4 +349,44 @@ test("a GitHub failure maps to its error kind and stop answers the stopped sessi
   const stopped = await call("POST", `/pr-reviews/${ID}/stop`);
   assert.equal((stopped.json as PrReviewSession).state, "stopped");
   assert.equal((stopped.json as PrReviewSession).stoppedReason, "user");
+});
+
+test("a blank or over-long comment and a cap out of range are refused with the rule they break", async () => {
+  const comment = `/pr-reviews/${ID}/runs/mihx1a2b-0a1b2c/findings/f1/comment`;
+  for (const blank of ["​", " ​ ", "⁠﻿ "]) {
+    assert.deepEqual(
+      await call("PUT", comment, { comment: blank }),
+      {
+        status: 400,
+        json: { error: "invalid review", message: "The comment is empty." },
+      },
+      JSON.stringify(blank),
+    );
+  }
+  assert.deepEqual(await call("PUT", comment, { comment: "y".repeat(20000) }), {
+    status: 400,
+    json: {
+      error: "invalid review",
+      message: "A comment can have at most 4000 characters.",
+    },
+  });
+  const range = {
+    status: 400,
+    json: {
+      error: "invalid review",
+      message: "The spend cap must be more than $0 and at most $1000.",
+    },
+  };
+  for (const capUsd of [0, -1, 1001, 1e9, "abc", null]) {
+    assert.deepEqual(
+      await call("POST", `/pr-reviews/${ID}/cap`, { capUsd }),
+      range,
+      `cap ${String(capUsd)}`,
+    );
+    assert.deepEqual(
+      await call("POST", "/pr-reviews", { ...start, number: 99, capUsd }),
+      range,
+      `start ${String(capUsd)}`,
+    );
+  }
 });

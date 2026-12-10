@@ -111,6 +111,30 @@ void test("a long paste shows its text and the attached file or image, not the p
   );
 });
 
+void test("an empty paste adds no empty user message", () => {
+  const mapper = createTranscriptMapper({ cwd: "/work/repo" });
+  const line = (uuid: string, content: unknown) =>
+    JSON.stringify({
+      uuid,
+      type: "user",
+      timestamp: "2026-12-01T10:00:01.000Z",
+      message: { role: "user", content },
+    });
+  const events = [
+    ...mapper.push(line("e1", '<pasted_content id="e1">\n</pasted_content>')),
+    ...mapper.push(
+      line("e2", [
+        { type: "text", text: '<pasted_content id="e2">\n\n</pasted_content>' },
+        { type: "text", text: "after" },
+      ]),
+    ),
+  ];
+  assert.deepEqual(
+    events.map((e) => [e.type, "text" in e ? e.text : null]),
+    [["user", "after"]],
+  );
+});
+
 void test("assistant text and thinking keep the text and the thinking duration", () => {
   assert.deepEqual(
     mapFixture("assistant-text").events.map((e) => [

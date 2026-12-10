@@ -162,6 +162,8 @@ export interface FindingCodes {
 
 export const REVIEW_TEXT_MAX = 4000;
 
+export const REVIEW_CAP_MAX_USD = 1000;
+
 export const CONFIRM_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
 
 /**

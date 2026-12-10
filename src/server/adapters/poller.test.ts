@@ -13,6 +13,7 @@ isolateEnv();
 const { store } = await import("../store/board.store.js");
 const { buildRegistry } = await import("../sources/registry.js");
 const {
+  onItemsResolved,
   pollNow,
   pollerDiagnostics,
   startEnabledPollers,
@@ -399,7 +400,9 @@ function itemsOf(source: string): [string, string][] {
     .sort();
 }
 
-test("a snapshot source's items follow the auto-done rule through the real poller", async () => {
+test("a snapshot source's items follow the auto-done rule through the real poller and tell the resolve listener", async () => {
+  const resolvedBy: string[] = [];
+  onItemsResolved((id) => resolvedBy.push(id));
   let call = 0;
   const src = makeFakeSource({
     id: "isnap",
@@ -427,6 +430,7 @@ test("a snapshot source's items follow the auto-done rule through the real polle
     ["isnap:a", "unread"],
     ["isnap:b", "done"],
   ]);
+  assert.deepEqual(resolvedBy, ["isnap"]);
 });
 
 test("an append source's items are never auto-done through the poller", async () => {

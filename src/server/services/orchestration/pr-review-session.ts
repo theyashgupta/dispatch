@@ -482,12 +482,14 @@ const TURN_END = new Set<SupervisorState>([
   "usage_limit_wait",
 ]);
 
+const ASKING = new Set<SupervisorState>(["needs_input", "permission_prompt"]);
+
 /**
  * Keep the last run's status in step with the chat turn.
  *
- * @remarks A turn that ends while the findings file is not done leaves the run `waiting`, so the
- * person can answer in the chat or run the review again. A turn that starts makes a waiting run, or
- * a capped run after a raise, `running` again.
+ * @remarks A turn that ends while the findings file is not done, or a question or permission request
+ * from Claude, leaves the run `waiting`, so the person can answer in the chat or run the review again.
+ * A turn that starts or an answered request makes a waiting run, or a capped run after a raise, `running` again.
  */
 async function reviewTurnState(
   id: string,
@@ -503,7 +505,14 @@ async function reviewTurnState(
     });
     return;
   }
-  if (!ACTIVE.has(run.status) || !TURN_END.has(state)) return;
+  if (!ACTIVE.has(run.status)) return;
+  if (ASKING.has(state)) {
+    await updateRun(id, run.id, (r) => {
+      if (ACTIVE.has(r.status)) r.status = "waiting";
+    });
+    return;
+  }
+  if (!TURN_END.has(state)) return;
   await readFindings(id, run.id);
   await updateRun(id, run.id, (r) => {
     if (ACTIVE.has(r.status)) r.status = "waiting";
@@ -1372,7 +1381,7 @@ export async function previewPost(
   const pr = await prReviewTools.prState(owner, repo, number);
   const files = await prReviewTools.prFiles(owner, repo, number);
   return {
-    headSha: run.headSha,
+    headSha: pr.headSha,
     headMatches: pr.headSha === run.headSha,
     prOpen: pr.state === "open",
     ...splitFindings(chosen, files),
@@ -1420,6 +1429,13 @@ function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
         throw new ValidationError("empty-review");
       }
       if (event === "APPROVE") {
+        const run = findRun(current, req.runId);
+        if (run.status !== "done" || lastRun(current) !== run) {
+          throw new ConflictError("run-not-finished", {
+            message:
+              "The review did not finish. Run it again before you approve.",
+          });
+        }
         if (current.isMine) {
           throw new ConflictError("approve-own", {
             message: "GitHub does not let you approve your own pull request.",
@@ -1626,7 +1642,12 @@ async function checkPullRequest(session: PrReviewSession): Promise<void> {
   }
 }
 
-/** Remove the worktree a stopped session left once its pull request merged or closed. */
+/**
+ * Remove the worktree a stopped session left once its pull request merged or closed, else store its new head.
+ *
+ * @remarks The head is stored so the list row of a stopped session leaves Decide and post after new
+ * commits. It reuses this read, so a stopped session with no worktree costs no GitHub call.
+ */
 async function sweepStoppedWorktree(session: PrReviewSession): Promise<void> {
   const exists = await fsp.stat(session.worktreePath).then(
     () => true,
@@ -1638,12 +1659,51 @@ async function sweepStoppedWorktree(session: PrReviewSession): Promise<void> {
     session.repo,
     session.number,
   );
-  if (pr.state === "open" || !(await isStopped(session.id))) return;
+  if (!(await isStopped(session.id))) return;
+  if (pr.state === "open") {
+    if (pr.headSha === session.latestHeadSha) return;
+    await updateSession(session.id, (s) => {
+      s.latestHeadSha = pr.headSha;
+    });
+    return;
+  }
   await prReviewTools.removeWorktree(
     session.repoPath,
     session.worktreePath,
     session.number,
   );
+}
+
+/**
+ * Check the pull request of every live review now, so a merge or close stops its run at once.
+ *
+ * @remarks The poller calls it when a GitHub pull drops a row. A dropped row can also mean the review
+ * request was removed, so each session reads its pull request state before it stops.
+ */
+export async function checkLiveReviews(): Promise<void> {
+  for (const session of await listReviews()) {
+    if (session.state !== "live") continue;
+    await checkPullRequest(session).catch((err: unknown) => {
+      console.warn(
+        `[pr-review] PR check failed for ${session.id}: ${(err as Error).message}`,
+      );
+    });
+  }
+}
+
+/** Stop the live review of a pull request when a GitHub read found it merged or closed. */
+export async function settleReviewOnPrState(
+  owner: string,
+  repo: string,
+  number: number,
+  state: "open" | "merged" | "closed",
+): Promise<void> {
+  if (state === "open") return;
+  const session = await readReviewSession(
+    prReviewSessionId(owner, repo, number),
+  );
+  if (session?.state !== "live") return;
+  await stopReview(session.id, state);
 }
 
 /** One review tick over the sessions; `checkPr` adds the pull request state check of live and stopped ones. */

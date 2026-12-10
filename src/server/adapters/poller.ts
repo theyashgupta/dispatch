@@ -26,6 +26,17 @@ interface Loop {
 
 const loops = new Map<string, Loop>();
 
+const resolveListeners: ((sourceId: string) => void)[] = [];
+
+/**
+ * Register a listener that runs after a poll marks rows of a source done because the source dropped them.
+ *
+ * @remarks A listener must not throw; it is called outside any try block.
+ */
+export function onItemsResolved(listener: (sourceId: string) => void): void {
+  resolveListeners.push(listener);
+}
+
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
 function baseInterval(source: TicketSource): number {
@@ -104,10 +115,11 @@ async function pollOnce(loop: Loop): Promise<void> {
       });
     }
     if (items !== undefined) {
-      await store.upsertItems(source.id, items, {
+      const { resolved } = await store.upsertItems(source.id, items, {
         kind: source.kind,
         partial: truncated,
       });
+      if (resolved > 0) for (const fn of resolveListeners) fn(source.id);
     }
     if (cursors !== undefined) await store.setSourceCursors(source.id, cursors);
     if (gen !== loop.generation) return;

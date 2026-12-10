@@ -482,6 +482,32 @@ test("a retry of one confirm after its post finished posts nothing, and a new co
   assert.equal(posted.length, before);
 });
 
+test("approve is refused on a run that did not finish", async () => {
+  const run = await lastRun();
+  const before = posted.length;
+  for (const status of ["running", "waiting", "capped", "failed"] as const) {
+    await store.writeReviewRun(ID, { ...run, status });
+    await assert.rejects(
+      svc.postFindings(ID, {
+        runId: run.id,
+        findingIds: [],
+        event: "APPROVE",
+        confirmId: `c-unfinished-${status}`,
+      }),
+      {
+        code: "run-not-finished",
+        details: {
+          message:
+            "The review did not finish. Run it again before you approve.",
+        },
+      },
+      status,
+    );
+  }
+  await store.writeReviewRun(ID, run);
+  assert.equal(posted.length, before);
+});
+
 test("approve posts an APPROVE review with no finding once per run, and refuses an empty COMMENT and your own pull request", async () => {
   const run = await lastRun();
   const before = posted.length;
@@ -567,6 +593,19 @@ test("a decision moves a finding out of its other list, and the codes come from 
   pr = { ...pr, headSha: SHA };
   assert.equal(moved.headMatches, false);
   assert.deepEqual(moved.codes.f1, { kind: "unknown" });
+});
+
+test("the post preview on a moved head names the GitHub head, not the run head", async () => {
+  const run = await lastRun();
+  pr = { ...pr, headSha: NEW_SHA };
+  const preview = await svc
+    .previewPost(ID, { runId: run.id, findingIds: ["f1"] })
+    .finally(() => {
+      pr = { ...pr, headSha: SHA };
+    });
+  assert.equal(run.headSha, SHA);
+  assert.equal(preview.headMatches, false);
+  assert.equal(preview.headSha, NEW_SHA);
 });
 
 test("run again moves to the new head, opens a new run and names the previous findings", async () => {
@@ -797,6 +836,40 @@ test("the PR check removes the worktree a stopped session left once the PR merge
   assert.deepEqual(removed, [worktree]);
   pr = { ...pr, state: "open" };
   fs.rmSync(worktree, { recursive: true });
+});
+
+test("the PR check stores a new head on a stopped session, so its row leaves Decide and post", async () => {
+  const worktree = path.join(root, "pr-acme-api-12");
+  const moved = "c".repeat(40);
+  fs.mkdirSync(worktree, { recursive: true });
+  pr = { ...pr, headSha: moved };
+  await svc.prReviewTick(true);
+  pr = { ...pr, headSha: SHA };
+  fs.rmSync(worktree, { recursive: true });
+  const session = await svc.getReview(ID);
+  assert.equal(session.state, "stopped");
+  assert.equal(session.latestHeadSha, moved);
+});
+
+test("a live review stops at once with the reason when the server learns its PR closed or merged", async () => {
+  await liveAgain("running");
+  pr = { ...pr, state: "closed" };
+  await svc.checkLiveReviews();
+  let session = await svc.getReview(ID);
+  assert.equal(session.state, "stopped");
+  assert.equal(session.stoppedReason, "closed");
+  assert.equal(session.runs.at(-1)?.status, "stopped");
+  pr = { ...pr, state: "open" };
+
+  await liveAgain("running");
+  await svc.settleReviewOnPrState("acme", "api", 12, "open");
+  assert.equal((await svc.getReview(ID)).state, "live");
+  await svc.settleReviewOnPrState("acme", "api", 12, "merged");
+  session = await svc.getReview(ID);
+  assert.equal(session.stoppedReason, "merged");
+  await svc.settleReviewOnPrState("acme", "api", 12, "closed");
+  assert.equal((await svc.getReview(ID)).stoppedReason, "merged");
+  await svc.settleReviewOnPrState("acme", "api", 999, "closed");
 });
 
 test("a stop during the launch build starts no stream and sends no kickoff", async () => {

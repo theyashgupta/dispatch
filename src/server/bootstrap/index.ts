@@ -50,7 +50,7 @@ import {
 import { unregisterHookToken } from "../services/orchestration/hook-tokens.js";
 import { reapActivityThrottle } from "../services/orchestration/hook-events.js";
 import { seedPlaybooks } from "../services/infra/playbooks.js";
-import { startEnabledPollers } from "../adapters/poller.js";
+import { onItemsResolved, startEnabledPollers } from "../adapters/poller.js";
 import {
   startGranolaRound,
   stopGranolaRound,
@@ -91,6 +91,7 @@ import {
   stopDoneCardsOnUpgrade,
 } from "../services/orchestration/done-stop.js";
 import {
+  checkLiveReviews,
   resumeReviewsAtBoot,
   startPrReviewTick,
 } from "../services/orchestration/pr-review-session.js";
@@ -525,6 +526,12 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   startUsagePollLoop();
   pauseEmitter.on("resumed", (cardId: string) => void probeResume(cardId));
   startMemoryGovernor();
+  onItemsResolved((sourceId) => {
+    if (sourceId !== "github") return;
+    checkLiveReviews().catch((err: unknown) => {
+      console.warn(`[pr-review] PR check failed: ${(err as Error).message}`);
+    });
+  });
   void resumeReviewsAtBoot()
     .catch((err: unknown) => {
       console.warn(`[pr-review] boot settle failed: ${(err as Error).message}`);
