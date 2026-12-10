@@ -302,6 +302,21 @@ async function updateWorktree(
   return sha;
 }
 
+/**
+ * Add a detached context worktree at `ref`.
+ *
+ * @remarks A context folder deleted by hand leaves a registration that makes git refuse the path,
+ * so the stale registrations are pruned first.
+ */
+async function addContextWorktree(
+  repoPath: string,
+  worktreePath: string,
+  ref: string,
+): Promise<void> {
+  await worktreePrune(repoPath);
+  await worktreeAddDetached(repoPath, worktreePath, ref);
+}
+
 /** Remove the context worktrees of a review and their folder; each step tolerates a removed target. */
 async function removeContextWorktrees(
   session: Pick<PrReviewSession, "extraWorktrees">,
@@ -349,7 +364,7 @@ export const prReviewTools = {
   boardRepos: (boardKey: BoardKey) =>
     discoverBoardRepos((board) => board.key === boardKey),
   gitCommonDir,
-  worktreeAddDetached,
+  addContextWorktree,
   removeContextWorktrees,
   fetchBase,
   revParseVerify,
@@ -1075,7 +1090,7 @@ async function addContextWorktrees(
     r.warnings = warnings;
   });
   for (const extra of planned) {
-    await prReviewTools.worktreeAddDetached(
+    await prReviewTools.addContextWorktree(
       extra.repoPath,
       extra.worktreePath,
       extra.baseRef ?? "HEAD",

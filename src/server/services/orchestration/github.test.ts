@@ -4,7 +4,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import type { Config } from "../../../shared/types.js";
-import { isolateEnv } from "../../test-support/fixtures.js";
+import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const { run } = await import("../../adapters/exec.js");
@@ -75,4 +75,17 @@ test("start on the default board with only the config sessions folder does not r
   });
   assert.equal(session.repoPath, clone);
   assert.equal(session.worktreePath, path.join(sessions, "pr-acme-api-5"));
+  await waitFor(
+    async () => (await svc.getReview(session.id)).state === "stopped",
+    3000,
+    "launch settled",
+  );
+});
+
+test("the board repositories of a context pick are the repositories one level down in the board folders", async () => {
+  assert.deepEqual(
+    (await svc.prReviewTools.boardRepos(DEFAULT_BOARD_KEY)).map((r) => r.path),
+    [clone],
+  );
+  assert.deepEqual(await svc.prReviewTools.boardRepos("NOPE"), []);
 });

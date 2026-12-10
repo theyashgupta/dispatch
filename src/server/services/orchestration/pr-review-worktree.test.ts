@@ -74,7 +74,7 @@ test("chat uploads in a review worktree survive Run again's move to a new head a
   assert.equal(await git(worktree, "status", "--porcelain"), "");
 
   const context = path.join(env.root, "ws", "pr-9-context", "lib");
-  await prReviewTools.worktreeAddDetached(repo, context, "origin/main");
+  await prReviewTools.addContextWorktree(repo, context, "origin/main");
   assert.equal(
     await git(context, "rev-parse", "HEAD"),
     await git(repo, "rev-parse", "origin/main"),

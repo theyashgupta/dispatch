@@ -102,7 +102,7 @@ Object.assign(tools, {
       })),
     ),
   gitCommonDir: (dir: string) => Promise.resolve(`${dir}/.git`),
-  worktreeAddDetached: (repo: string, worktree: string, ref: string) => {
+  addContextWorktree: (repo: string, worktree: string, ref: string) => {
     detached.push(`${repo} ${worktree} ${ref}`);
     return detachFails
       ? Promise.reject(new Error("worktree add failed"))
