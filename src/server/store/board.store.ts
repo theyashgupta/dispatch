@@ -5200,8 +5200,8 @@ class BoardStore extends EventEmitter {
           const at = parsePrUrl(pr.url);
           if (
             pr.state === "open" &&
-            at?.owner === ref.owner &&
-            at.name === ref.name &&
+            at?.owner.toLowerCase() === ref.owner.toLowerCase() &&
+            at.name.toLowerCase() === ref.name.toLowerCase() &&
             at.number === ref.number
           ) {
             pr.state = state;

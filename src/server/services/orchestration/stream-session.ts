@@ -216,7 +216,9 @@ function textParts(content: UserContent): string[] {
  */
 function keepUnsent(sessionId: string, dropped: UserContent[]): void {
   const text = dropped.flatMap(textParts).join("\n\n");
-  if (text !== "") unsent.set(sessionId, text);
+  if (text === "") return;
+  const earlier = unsent.get(sessionId);
+  unsent.set(sessionId, earlier ? `${earlier}\n\n${text}` : text);
 }
 
 /** Drop the held messages, with a notice that names how many. */
@@ -463,7 +465,6 @@ function spawnLive(
 function writeMessage(
   entry: LiveStream,
   content: UserContent,
-  fromSystem = false,
 ): "sent" | "queued" {
   if (entry.turn === "running") {
     if (
@@ -478,7 +479,6 @@ function writeMessage(
   entry.turn = "running";
   entry.current = textParts(content).join(" ");
   notices.delete(entry.sessionId);
-  if (!fromSystem) unsent.delete(entry.sessionId);
   setState(entry, "working");
   entry.proc.write(userMessageLine(content));
   return "sent";
@@ -568,7 +568,9 @@ export async function sendStream(
     streams.get(sessionId) ??
     (await ensureStream(cardId, sessionId, session.claudeSessionId));
   assertSettled(cardId, sessionId);
-  return writeMessage(entry, content, fromSystem);
+  const outcome = writeMessage(entry, content);
+  if (!fromSystem) unsent.delete(sessionId);
+  return outcome;
 }
 
 /**
