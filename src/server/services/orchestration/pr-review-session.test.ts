@@ -1354,6 +1354,43 @@ test("a context worktree that git cannot add is removed and left out with a warn
   await svc.stopReview(id, "user");
 });
 
+test("a launch that a stop and a new start replaced ends without a kickoff and leaves the new session alone", async () => {
+  const id = "acme__api__54";
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const memory = tools.waitForMemory;
+  tools.waitForMemory = async () => {
+    tools.waitForMemory = memory;
+    await held;
+    return { ok: true };
+  };
+  await svc.startReview({
+    ...start,
+    number: 54,
+    extraRepos: [{ path: "/repo/web", base: "main" }],
+  });
+  await svc.stopReview(id, "user");
+  await svc.startReview({ ...start, number: 54 });
+  await waitFor(
+    async () => (await svc.getReview(id)).state === "live",
+    3000,
+    "new start live",
+  );
+  const kickoffs = sent.length;
+  detached.length = 0;
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const session = await svc.getReview(id);
+  assert.equal(session.state, "live");
+  assert.equal(session.extraWorktrees, undefined);
+  assert.equal(session.runs.at(-1)?.status, "running");
+  assert.equal(sent.length, kickoffs, "the replaced launch sends no kickoff");
+  assert.deepEqual(detached, []);
+  await svc.stopReview(id, "user");
+});
+
 test("the review launch adds each context worktree with --add-dir after the fixed flags", () => {
   const launch = reviewLaunch({
     claudePath: "/bin/claude",

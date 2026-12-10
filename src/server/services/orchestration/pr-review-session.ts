@@ -1056,6 +1056,12 @@ async function isStopped(id: string): Promise<boolean> {
   return session !== null && remember(session).state === "stopped";
 }
 
+/** True when a newer start added a run after `runId`, so the launch of `runId` must not touch the session. */
+async function replaced(id: string, runId: string): Promise<boolean> {
+  const session = await readReviewSession(id);
+  return session !== null && session.runs.at(-1)?.id !== runId;
+}
+
 /**
  * Fetch the base of each context repository and add its detached worktree next to the review worktree.
  *
@@ -1140,13 +1146,15 @@ async function launch(
 ): Promise<void> {
   const { boardKey, playbookBody, prBase } = input;
   const key = reviewKey(session.id);
+  const ended = async () =>
+    (await isStopped(session.id)) || (await replaced(session.id, run.id));
   try {
     const memory = await prReviewTools.waitForMemory(boardKey);
     if (!memory.ok) throw new Error(memory.reason);
-    if (await isStopped(session.id)) return;
+    if (await ended()) return;
     const base = await resolveBase(session.repoPath, prBase);
     run.headSha = await prReviewTools.prepareWorktree(session);
-    if (await isStopped(session.id)) return;
+    if (await ended()) return;
     Object.assign(run, await reviewMergeBase(session.worktreePath, base));
     await updateRun(session.id, run.id, (r) => {
       r.headSha = run.headSha;
@@ -1155,10 +1163,10 @@ async function launch(
       r.warnings = run.warnings;
     });
     await addContextWorktrees(session, run, input.extras);
-    if (await isStopped(session.id)) return;
+    if (await ended()) return;
     const contextPath = await writeContext(session, run, base.base);
     const streamLaunch = await reviewStreamLaunch(session.id);
-    if (await isStopped(session.id)) return;
+    if (await ended()) return;
     watchRun(session.id, run.id);
     await prReviewTools.startStream(
       session.id,
@@ -1175,8 +1183,9 @@ async function launch(
     await updateSession(session.id, (s) => {
       if (s.state === "starting") s.state = "live";
     });
-    if (await isStopped(session.id)) await prReviewTools.stopStream(key);
+    if (await ended()) await prReviewTools.stopStream(key);
   } catch (err) {
+    if (await replaced(session.id, run.id).catch(() => false)) return;
     stopRunWatch(session.id);
     await prReviewTools.stopStream(key).catch(() => {});
     await prReviewTools.removeContextWorktrees(session).catch(() => {});
