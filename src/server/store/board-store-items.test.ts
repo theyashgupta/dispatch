@@ -429,3 +429,17 @@ test("the snapshot sends a held done GitHub item only while its card exists and 
   assert.ok(!ids.includes("github:h-done"));
   assert.ok(!ids.includes("github:h-gone"));
 });
+
+test("resolveItem marks an open row done as a pull would, and the next pull that lists it brings it back", async () => {
+  await store.upsertItems("res", [item("r1", { source: "res" })], {
+    kind: "snapshot",
+  });
+  assert.equal(await store.resolveItem("res:r1"), true);
+  assert.equal(store.getItem("res:r1")?.state, "done");
+  assert.equal(await store.resolveItem("res:r1"), false, "a done row stays");
+  assert.equal(await store.resolveItem("res:missing"), false);
+  await store.upsertItems("res", [item("r1", { source: "res" })], {
+    kind: "snapshot",
+  });
+  assert.equal(store.getItem("res:r1")?.state, "unread");
+});

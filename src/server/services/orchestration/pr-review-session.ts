@@ -16,7 +16,7 @@ import {
   type ReviewRun,
   type StartReviewRequest,
 } from "../../../shared/pr-review.js";
-import { reviewBranch } from "../../../shared/pr-rows.js";
+import { prKey, reviewBranch } from "../../../shared/pr-rows.js";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
 import type {
   SessionModelChoice,
@@ -40,6 +40,7 @@ import {
   writeReviewSession,
   writeRunFile,
 } from "../../store/review.store.js";
+import { boardRepository } from "../../store/board-repository.js";
 import {
   checkGithubToken,
   fetchPrFiles,
@@ -294,6 +295,8 @@ export const prReviewTools = {
     number: number,
     payload: Parameters<typeof postReview>[4],
   ) => postReview(await githubToken(), owner, repo, number, payload),
+  resolvePrItem: (owner: string, repo: string, number: number) =>
+    boardRepository.resolveItem(prKey(owner, repo, number)),
   login: async () =>
     (await checkGithubToken(await githubToken()))?.account ?? "",
   matchBoardRepo,
@@ -956,9 +959,8 @@ async function start(
   prReviewTools.assertSandboxAvailable();
   const pr = await prReviewTools.prState(req.owner, req.repo, req.number);
   if (pr.state !== "open") {
-    throw new ConflictError("pr-not-open", {
-      message: `The pull request is ${pr.state}.`,
-    });
+    await resolvePrItem(req.owner, req.repo, req.number);
+    throw notOpen(pr.state);
   }
   const login = await prReviewTools.login();
   const isMine =
@@ -1018,12 +1020,57 @@ async function start(
   return session;
 }
 
+function notOpen(state: "merged" | "closed"): ConflictError {
+  return new ConflictError("pr-not-open", {
+    message: `The pull request is ${state}.`,
+  });
+}
+
+/**
+ * Mark the list row of a pull request done once the server learns it is not open.
+ *
+ * @remarks The poller would do it too, but it removes nothing on a truncated pull or during its
+ * rate limit backoff. A failed write only logs, so it never hides the refusal that called it.
+ */
+async function resolvePrItem(
+  owner: string,
+  repo: string,
+  number: number,
+): Promise<void> {
+  await prReviewTools
+    .resolvePrItem(owner, repo, number)
+    .catch((err: unknown) => {
+      console.warn(
+        `[pr-review] list row resolve failed for ${owner}/${repo}#${number}: ${(err as Error).message}`,
+      );
+    });
+}
+
 function assertLive(session: PrReviewSession): void {
+  const reason = session.stoppedReason;
+  if (reason === "merged" || reason === "closed") throw notOpen(reason);
   if (session.state !== "live") {
     throw new ConflictError("session-not-live", {
       message: "The review session is not running.",
     });
   }
+}
+
+/**
+ * Refuse with `pr-not-open` and stop the session when its pull request merged or closed.
+ *
+ * @remarks Run again and Recheck read the state first, so they never start between the merge and
+ * the next 60 second review tick.
+ */
+async function assertPrOpen(session: PrReviewSession): Promise<void> {
+  const pr = await prReviewTools.prState(
+    session.owner,
+    session.repo,
+    session.number,
+  );
+  if (pr.state === "open") return;
+  await stopReview(session.id, pr.state);
+  throw notOpen(pr.state);
 }
 
 /**
@@ -1056,6 +1103,7 @@ async function nextRun(id: string): Promise<PrReviewSession> {
       message: "Wait until Claude finishes its answer.",
     });
   }
+  await assertPrOpen(session);
   const sha = await prReviewTools.updateWorktree(
     session.worktreePath,
     session.number,
@@ -1136,6 +1184,7 @@ export function recheckFinding(
         });
       }
       const finding = findingOf(run, findingId);
+      await assertPrOpen(session);
       await sendToReview(
         session,
         `Read the code of finding ${finding.id} at ${finding.file}:${finding.line} again at head commit ${run.headSha}. Then keep, change or remove that finding in ${run.findingsPath}. Keep the other findings as they are.`,
@@ -1354,6 +1403,8 @@ function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
       }
       const preview = await previewPost(id, req);
       if (!preview.prOpen) {
+        const session = await getReview(id);
+        await resolvePrItem(session.owner, session.repo, session.number);
         throw new ConflictError("pr-not-open", {
           message: "The pull request is no longer open.",
         });
@@ -1413,6 +1464,7 @@ export async function stopReview(
   if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
   await doneStopTools.terminate(pids);
   if (reason === "merged" || reason === "closed") {
+    await resolvePrItem(session.owner, session.repo, session.number);
     await prReviewTools.removeWorktree(
       session.repoPath,
       session.worktreePath,

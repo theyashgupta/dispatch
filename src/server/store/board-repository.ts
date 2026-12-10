@@ -419,6 +419,7 @@ export interface BoardRepository {
     id: string,
     state: SettableItemState,
   ): Promise<"ok" | "unknown" | "promoted">;
+  resolveItem(id: string): Promise<boolean>;
   snoozeItem(
     id: string,
     untilIso: string,

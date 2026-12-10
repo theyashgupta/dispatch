@@ -41,6 +41,7 @@ const posted: ReviewPayload[] = [];
 const killed: string[] = [];
 const ttydKilled: string[] = [];
 const removed: string[] = [];
+const resolved: string[] = [];
 let launchInput: Parameters<typeof tools.launch>[0] | undefined;
 let live = true;
 let alive = true;
@@ -54,6 +55,10 @@ Object.assign(tools, {
   postReview: (_o: string, _r: string, _n: number, payload: ReviewPayload) => {
     posted.push(payload);
     return Promise.resolve({ url: "https://github.com/acme/api/pull/12#r1" });
+  },
+  resolvePrItem: (owner: string, repo: string, number: number) => {
+    resolved.push(`${owner}/${repo}#${number}`);
+    return Promise.resolve(true);
   },
   login: () => Promise.resolve("yash"),
   matchBoardRepo: (repo: string) =>
@@ -231,7 +236,9 @@ test("start refuses an unknown playbook, the wrong case, a closed PR and a repo 
     "no-local-clone",
   );
   pr = { ...pr, state: "closed" };
+  resolved.length = 0;
   assert.equal(await code(svc.startReview(start)), "pr-not-open");
+  assert.deepEqual(resolved, ["acme/api#12"]);
   pr = { ...pr, state: "open" };
   assert.equal(await svc.listReviews().then((l) => l.length), 0);
 });
@@ -624,8 +631,9 @@ test("a review that runs in tmux moves to the chat on recheck and keeps its run 
   assert.ok(text.includes("Read the code of finding f1"));
 });
 
-test("a merged PR stops the session and removes its worktree", async () => {
+test("a merged PR stops the session, removes its worktree and resolves its list row", async () => {
   pr = { ...pr, state: "merged" };
+  resolved.length = 0;
   await svc.prReviewTick(true);
   const session = await svc.getReview(ID);
   assert.equal(session.state, "stopped");
@@ -633,6 +641,63 @@ test("a merged PR stops the session and removes its worktree", async () => {
   assert.equal(session.runs.at(-1)?.status, "stopped");
   assert.ok(streamStops.includes(`review:${ID}`));
   assert.deepEqual(removed, [path.join(root, "pr-acme-api-12")]);
+  assert.deepEqual(resolved, ["acme/api#12"]);
+  pr = { ...pr, state: "open" };
+  await assert.rejects(svc.runAgain(ID), {
+    code: "pr-not-open",
+    details: { message: "The pull request is merged." },
+  });
+  await assert.rejects(svc.recheckFinding(ID, session.runs.at(-1)!.id, "f1"), {
+    code: "pr-not-open",
+  });
+});
+
+const liveAgain = async (status: string) => {
+  await svc.startReview(start);
+  await waitFor(
+    async () => (await svc.getReview(ID)).state === "live",
+    3000,
+    "live",
+  );
+  fs.writeFileSync((await lastRun()).findingsPath, findings({ status }));
+  await waitFor(
+    async () => (await lastRun()).findings.length === 2,
+    3000,
+    "findings",
+  );
+};
+
+test("run again and recheck read the PR state first: a closed PR stops the session, refuses with pr-not-open and resolves its list row", async () => {
+  await liveAgain("done");
+  await waitFor(async () => (await lastRun()).status === "done", 3000, "done");
+  pr = { ...pr, state: "closed" };
+  resolved.length = 0;
+  const runs = (await svc.getReview(ID)).runs.length;
+  await assert.rejects(svc.runAgain(ID), { code: "pr-not-open" });
+  let session = await svc.getReview(ID);
+  assert.equal(session.runs.length, runs, "no new run");
+  assert.equal(session.stoppedReason, "closed");
+  assert.deepEqual(resolved, ["acme/api#12"]);
+  pr = { ...pr, state: "open" };
+
+  await liveAgain("running");
+  const count = sent.length;
+  pr = { ...pr, state: "merged" };
+  await assert.rejects(svc.recheckFinding(ID, (await lastRun()).id, "f1"), {
+    code: "pr-not-open",
+  });
+  session = await svc.getReview(ID);
+  assert.equal(session.stoppedReason, "merged");
+  assert.equal(sent.length, count, "nothing reached the chat");
+
+  resolved.length = 0;
+  const before = posted.length;
+  await assert.rejects(
+    svc.postFindings(ID, { runId: (await lastRun()).id, findingIds: ["f1"] }),
+    { code: "pr-not-open" },
+  );
+  assert.equal(posted.length, before, "nothing reached GitHub");
+  assert.deepEqual(resolved, ["acme/api#12"]);
   pr = { ...pr, state: "open" };
 });
 
