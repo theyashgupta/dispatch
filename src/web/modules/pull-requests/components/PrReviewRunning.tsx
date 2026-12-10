@@ -23,10 +23,12 @@ interface PrReviewRunningProps {
   capText: string;
   capValid: boolean;
   raising: boolean;
+  runningAgain: boolean;
   error: string | null;
   onCancel: () => void;
   onCapTextChange: (text: string) => void;
   onRaiseCap: () => void;
+  onRunAgain: () => void;
   onSkip: () => void;
 }
 
@@ -39,13 +41,16 @@ export function PrReviewRunning({
   capText,
   capValid,
   raising,
+  runningAgain,
   error,
   onCancel,
   onCapTextChange,
   onRaiseCap,
+  onRunAgain,
   onSkip,
 }: PrReviewRunningProps) {
   const capped = run.status === "capped" && live;
+  const waiting = run.status === "waiting" && live;
   return (
     <>
       <PrReviewStage
@@ -91,6 +96,15 @@ export function PrReviewRunning({
                   </LoadingButton>
                 </>
               )}
+              {waiting && (
+                <LoadingButton
+                  variant="primary"
+                  loading={runningAgain}
+                  onClick={onRunAgain}
+                >
+                  Run again
+                </LoadingButton>
+              )}
             </>
           )
         }
@@ -99,6 +113,12 @@ export function PrReviewRunning({
           <p className="m-0 text-sm text-muted-foreground">
             The session is kept. Raise the cap to let the review continue, or
             cancel it.
+          </p>
+        )}
+        {waiting && (
+          <p className="m-0 text-sm text-muted-foreground">
+            Claude ended its answer before the review finished. Answer it in the
+            chat to continue, or run the review again.
           </p>
         )}
       </PrReviewStage>

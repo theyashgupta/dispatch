@@ -53,6 +53,8 @@ const BANNER: Partial<Record<ReviewStage["kind"], string>> = {
   "head-moved":
     "The findings are from the old head. Run the review again to check the new commits.",
   capped: "The review stopped before it ended. These are the findings so far.",
+  waiting:
+    "Claude ended its answer before the review finished. These are the findings so far.",
   running: "Findings arrive here as the review runs.",
   posted: "Findings you keep now go in a new review.",
 };

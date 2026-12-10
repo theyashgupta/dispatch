@@ -75,6 +75,7 @@ export interface StreamOwnerPort {
     sessionId: string,
     claudeSessionId: string,
   ): Promise<unknown>;
+  budgetEnded?(ownerId: string, sessionId: string): Promise<unknown>;
   launch: StreamLauncher;
 }
 
@@ -106,6 +107,7 @@ export interface StreamModelState {
 const HELD_MAX = 10;
 const HELD_BYTES_MAX = 20 * 1024 * 1024;
 const STOP_DENY = "Dispatch stopped this session.";
+const BUDGET_END = "error_max_budget_usd";
 
 const streams = new Map<string, LiveStream>();
 const launching = new Map<string, Promise<LiveStream>>();
@@ -233,12 +235,16 @@ function endTurn(
       entry.interrupted ? "the turn was stopped" : "the turn failed",
     );
   }
+  const budget = frame.subtype === BUDGET_END;
   if (frame.isError && !entry.interrupted && !entry.limited) {
     const earlier = notices.get(entry.sessionId);
     notices.set(
       entry.sessionId,
-      `Claude could not answer: ${frame.text || frame.subtype}.${earlier ? ` ${earlier}` : ""}`,
+      `${budget ? "Claude stopped at the spend cap." : `Claude could not answer: ${frame.text || frame.subtype}.`}${earlier ? ` ${earlier}` : ""}`,
     );
+  }
+  if (budget && entry.port.budgetEnded) {
+    logWrite("budget", entry.port.budgetEnded(entry.cardId, entry.sessionId));
   }
   entry.turn = "idle";
   entry.current = null;
@@ -641,6 +647,11 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
     notice:
       notices.get(sessionId) ?? (session?.turnLost ? TURN_LOST_NOTICE : null),
   };
+}
+
+/** True while the child of a session is being started. */
+export function streamLaunching(sessionId: string): boolean {
+  return launching.has(sessionId);
 }
 
 /** True while a turn runs or a request is open. */

@@ -16,6 +16,7 @@ export interface ReviewStage {
   kind:
     | "running"
     | "capped"
+    | "waiting"
     | "failed"
     | "head-moved"
     | "no-findings"
@@ -145,11 +146,13 @@ export function reviewStatusChip(status: PrReviewStatus): {
   }
 }
 
-/** The title of a run that is active or stopped at its spend cap. */
+/** The title of a run that is active, stopped at its spend cap, or waiting for the person. */
 export function runningTitle(run: ReviewRun): string {
-  return run.status === "capped"
-    ? `Stopped at the ${formatUsd(run.capUsd)} spend cap`
-    : `Reviewing at ${shortSha(run.headSha)}`;
+  if (run.status === "capped")
+    return `Stopped at the ${formatUsd(run.capUsd)} spend cap`;
+  if (run.status === "waiting")
+    return `Waiting for you at ${shortSha(run.headSha)}`;
+  return `Reviewing at ${shortSha(run.headSha)}`;
 }
 
 /**
@@ -163,8 +166,8 @@ export function reviewStage(
   session: PrReviewSession,
   run: ReviewRun,
 ): ReviewStage {
-  if (run.status === "capped")
-    return { kind: "capped", title: runningTitle(run) };
+  if (run.status === "capped" || run.status === "waiting")
+    return { kind: run.status, title: runningTitle(run) };
   const sha = shortSha(run.headSha);
   const status = prReviewStatus(session);
   switch (status.kind) {
@@ -193,14 +196,16 @@ export function reviewStage(
 /**
  * Pick the screen of the detail pane for a review session.
  *
- * @remarks A capped run stays on the running screen, so the user can raise the cap there.
+ * @remarks A capped or waiting run stays on the running screen, so the user can raise the cap or
+ * answer there.
  */
 export function reviewScreen(
   session: PrReviewSession | null | undefined,
 ): ReviewScreen {
   const run = lastRun(session);
   if (!run) return "main";
-  if (isRunActive(run) || run.status === "capped") return "running";
+  if (isRunActive(run) || run.status === "capped" || run.status === "waiting")
+    return "running";
   return "findings";
 }
 
@@ -284,7 +289,6 @@ export function sessionStatusTone(session: PrReviewSession): PrTone {
 export function startHelperText(input: {
   mine: boolean;
   playbookSlug: string | undefined;
-  tmuxName: string;
   headSha: string | null;
 }): string {
   const who = input.mine
@@ -294,7 +298,7 @@ export function startHelperText(input: {
     ? ` File: ~/.dispatch/playbooks/${input.playbookSlug}.md.`
     : "";
   const head = input.headSha ? ` of head ${shortSha(input.headSha)}` : "";
-  return `${who}${file} Start opens a tmux Claude Code session, ${input.tmuxName}, in its own worktree${head}. No card and no board.`;
+  return `${who}${file} Start opens a Claude Code chat in its own worktree${head}. The review stops after the Claude response that passes the spend cap. No card and no board.`;
 }
 
 /** Turn a terminal path from the server into the iframe source a card terminal uses. */

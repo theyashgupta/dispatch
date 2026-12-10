@@ -420,6 +420,7 @@ export function PrReviewContainer({
           capText={capText}
           capValid={capUsd !== null && capUsd > run.capUsd}
           raising={cap.isPending}
+          runningAgain={again.isPending}
           error={error}
           onCancel={() => send(stop, prReviewActions.stop(session.id))}
           onCapTextChange={setCapText}
@@ -427,6 +428,7 @@ export function PrReviewContainer({
             if (capUsd !== null)
               send(cap, prReviewActions.cap(session.id, capUsd));
           }}
+          onRunAgain={runAgain}
           onSkip={() => setSkip(true)}
           terminal={
             <PrTerminalToggle

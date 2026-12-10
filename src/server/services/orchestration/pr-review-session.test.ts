@@ -272,6 +272,7 @@ test("start makes no card, launches claude on the stream in the PR worktree and 
     model: "claude-opus-5-5",
     effort: "high",
     resumeId: undefined,
+    budgetUsd: 3,
   });
   const run = await lastRun();
   assert.equal(run.status, "running");

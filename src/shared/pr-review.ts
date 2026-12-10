@@ -31,6 +31,7 @@ export type ReviewRunStatus =
   | "running"
   | "done"
   | "capped"
+  | "waiting"
   | "failed"
   | "stopped";
 
@@ -174,15 +175,6 @@ function prReviewSlug(owner: string, repo: string, number: number): string {
 /** True for the tmux session name of a pull request review, which no card owns. */
 export function isPrReviewTmuxName(name: string): boolean {
   return name.startsWith("dsp-pr-");
-}
-
-/** The tmux session name of a pull request review. */
-export function prReviewTmuxName(
-  owner: string,
-  repo: string,
-  number: number,
-): string {
-  return `dsp-pr-${prReviewSlug(owner, repo, number)}`;
 }
 
 /** The folder name of a pull request review worktree. */

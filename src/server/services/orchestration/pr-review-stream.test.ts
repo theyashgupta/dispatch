@@ -35,22 +35,20 @@ fs.writeFileSync(
   "---\nname: Colleague review\nreview: both\n---\nReview it.\n\n{extra}",
 );
 const cwd = fs.mkdtempSync(path.join(env.root, "child-"));
-const scenario = path.join(cwd, "scenario.json");
-fs.writeFileSync(
-  scenario,
-  JSON.stringify({
-    sessionId: CLAUDE_SID,
+const SCENARIOS = [
+  {
     turns: [
       [
         { type: "text", text: "reviewing" },
-        { type: "result", cost: 4 },
+        { type: "result", subtype: "error_max_budget_usd", cost: 2.9 },
       ],
-      [{ type: "result", cost: 0.5 }],
-      [{ type: "result", cost: 0.5 }],
     ],
-  }),
-);
-const resumes: (string | undefined)[] = [];
+  },
+  { startCost: 2.9, turns: [[{ type: "result", cost: 0.5 }]] },
+  { startCost: 3.4, turns: [[{ type: "result", cost: 0.25 }]] },
+  { startCost: 3.65, turns: [[{ type: "result", cost: 0.25 }]] },
+];
+const launches: { resumeId?: string; budgetUsd: number }[] = [];
 
 Object.assign(svc.prReviewTools, {
   prState: () =>
@@ -68,8 +66,17 @@ Object.assign(svc.prReviewTools, {
   waitForMemory: () => Promise.resolve({ ok: true }),
   assertSandboxAvailable: () => {},
   prepareWorktree: () => Promise.resolve(SHA),
-  launch: (input: { resumeId?: string }) => {
-    resumes.push(input.resumeId);
+  updateWorktree: () => Promise.resolve(SHA),
+  launch: (input: { resumeId?: string; budgetUsd: number }) => {
+    const scenario = path.join(cwd, `scenario-${launches.length}.json`);
+    fs.writeFileSync(
+      scenario,
+      JSON.stringify({
+        sessionId: CLAUDE_SID,
+        ...SCENARIOS[launches.length],
+      }),
+    );
+    launches.push({ resumeId: input.resumeId, budgetUsd: input.budgetUsd });
     return Promise.resolve({
       argv: fakeStreamArgv(script),
       env: { ...process.env, FAKE_CLAUDE_STREAM_SCENARIO: scenario },
@@ -85,7 +92,29 @@ Object.assign(doneStopTools, {
 
 const lastRun = async () => (await svc.getReview(ID)).runs.at(-1)!;
 
-test("a review runs on the stream: the claude id is stored, the turn cost caps the run, and the cap continues it", async () => {
+/** Write the findings file of a run with the given status. */
+function writeFindings(file: string, status: "running" | "done"): void {
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      version: 1,
+      headSha: SHA,
+      status,
+      findings: [
+        {
+          id: "f1",
+          file: "a.ts",
+          line: 1,
+          severity: "nit",
+          comment: "c",
+          reason: "r",
+        },
+      ],
+    }),
+  );
+}
+
+test("the CLI budget stops the review inside a turn, the run is capped, and a raise resumes the same conversation", async () => {
   await svc.startReview({
     owner: "acme",
     repo: "api",
@@ -98,25 +127,57 @@ test("a review runs on the stream: the claude id is stored, the turn cost caps t
   await waitFor(
     async () => (await lastRun()).status === "capped",
     5000,
-    "capped at turn end",
+    "capped by the budget",
+  );
+  await waitFor(
+    () => Promise.resolve(!svc.prReviewTools.streamAlive(KEY)),
+    5000,
+    "child stopped",
   );
   const session = await svc.getReview(ID);
   assert.equal(session.state, "live");
   assert.equal(session.claudeSessionId, CLAUDE_SID);
-  assert.equal(session.cost, 4);
-  assert.equal((await lastRun()).costUsd, 4);
-  assert.equal(svc.prReviewTools.streamAlive(KEY), true);
+  assert.equal(session.cost, 2.9);
+  assert.equal((await lastRun()).costUsd, 2.9);
+  assert.deepEqual(launches, [{ resumeId: undefined, budgetUsd: 3 }]);
+
+  await assert.rejects(stream.sendStream(ID, KEY, "one more question"), {
+    code: "cap-reached",
+  });
+  assert.equal(launches.length, 1);
 
   await svc.setCap(ID, 6);
   await waitFor(
-    async () => (await svc.getReview(ID)).cost === 4.5,
+    async () => (await lastRun()).status === "waiting",
     5000,
-    "continued turn",
+    "continued turn ended",
   );
   const run = await lastRun();
-  assert.equal(run.status, "running");
-  assert.equal(run.costUsd, 4.5);
-  assert.deepEqual(resumes, [undefined]);
+  assert.equal(run.costUsd, 3.4);
+  assert.equal(launches[1]?.resumeId, CLAUDE_SID);
+  assert.ok(Math.abs((launches[1]?.budgetUsd ?? 0) - 3.1) < 1e-9);
+});
+
+test("a waiting run finishes when its findings file says done, and Run again resumes with the full cap", async () => {
+  const waiting = await lastRun();
+  writeFindings(waiting.findingsPath, "done");
+  await waitFor(
+    async () => (await lastRun()).status === "done",
+    3000,
+    "waiting run done",
+  );
+  assert.equal(svc.prReviewTools.streamAlive(KEY), true);
+
+  await svc.runAgain(ID);
+  await waitFor(
+    async () => (await lastRun()).status === "waiting",
+    5000,
+    "second run turn ended",
+  );
+  const run = await lastRun();
+  assert.notEqual(run.id, waiting.id);
+  assert.equal(run.costUsd, 0.25);
+  assert.deepEqual(launches[2], { resumeId: CLAUDE_SID, budgetUsd: 6 });
 });
 
 test("the review transcript reads the file under the review's claude config only", async () => {
@@ -141,31 +202,14 @@ test("a send after the child is gone resumes the stored conversation, and stop e
   await stream.stopStream(KEY);
   assert.equal(svc.prReviewTools.streamAlive(KEY), false);
   const run = await lastRun();
-  fs.writeFileSync(
-    run.findingsPath,
-    JSON.stringify({
-      version: 1,
-      headSha: SHA,
-      status: "running",
-      findings: [
-        {
-          id: "f1",
-          file: "a.ts",
-          line: 1,
-          severity: "nit",
-          comment: "c",
-          reason: "r",
-        },
-      ],
-    }),
-  );
+  writeFindings(run.findingsPath, "running");
   await waitFor(
     async () => (await lastRun()).findings.length === 1,
     3000,
     "findings",
   );
   await svc.recheckFinding(ID, run.id, "f1");
-  assert.deepEqual(resumes, [undefined, CLAUDE_SID]);
+  assert.equal(launches[3]?.resumeId, CLAUDE_SID);
   assert.equal(svc.prReviewTools.streamAlive(KEY), true);
   await svc.stopReview(ID, "user");
   assert.equal(svc.prReviewTools.streamAlive(KEY), false);

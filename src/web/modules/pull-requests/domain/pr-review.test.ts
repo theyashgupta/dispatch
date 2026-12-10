@@ -172,6 +172,7 @@ test("the screen is main without a run, running while active or capped, else fin
   assert.equal(reviewScreen(session([])), "main");
   assert.equal(reviewScreen(session([run({ status: "starting" })])), "running");
   assert.equal(reviewScreen(session([run({ status: "capped" })])), "running");
+  assert.equal(reviewScreen(session([run({ status: "waiting" })])), "running");
   assert.equal(reviewScreen(session([run({ status: "failed" })])), "findings");
   assert.equal(reviewScreen(session([run({ status: "stopped" })])), "findings");
 });
@@ -249,24 +250,22 @@ test("the session status reads stopped, starting, working, capped or idle", () =
   assert.equal(sessionStatusText(session([run()])), "Idle, waits for you");
 });
 
-test("the start helper names the case, file, tmux session and head", () => {
+test("the start helper names the case, file, head and what the spend cap does", () => {
   assert.equal(
     startHelperText({
       mine: false,
       playbookSlug: "review-pull-request",
-      tmuxName: "dsp-pr-yash-dispatch-412",
       headSha: "a1b2c3d4e5",
     }),
-    "For a colleague's pull request. File: ~/.dispatch/playbooks/review-pull-request.md. Start opens a tmux Claude Code session, dsp-pr-yash-dispatch-412, in its own worktree of head a1b2c3d. No card and no board.",
+    "For a colleague's pull request. File: ~/.dispatch/playbooks/review-pull-request.md. Start opens a Claude Code chat in its own worktree of head a1b2c3d. The review stops after the Claude response that passes the spend cap. No card and no board.",
   );
   assert.equal(
     startHelperText({
       mine: true,
       playbookSlug: undefined,
-      tmuxName: "dsp-pr-o-x-1",
       headSha: null,
     }),
-    "For your own pull request. Start opens a tmux Claude Code session, dsp-pr-o-x-1, in its own worktree. No card and no board.",
+    "For your own pull request. Start opens a Claude Code chat in its own worktree. The review stops after the Claude response that passes the spend cap. No card and no board.",
   );
 });
 
@@ -292,6 +291,17 @@ test("a capped run is capped before any other status", () => {
       run({ status: "capped" }),
     ),
     { kind: "capped", title: "Stopped at the $3.00 spend cap" },
+  );
+});
+
+test("a run whose turn ended before the findings were done is waiting before any other status", () => {
+  const waiting = run({ status: "waiting" });
+  assert.deepEqual(
+    reviewStage(session([waiting], { latestHeadSha: "ffff" }), waiting),
+    {
+      kind: "waiting",
+      title: `Waiting for you at ${waiting.headSha.slice(0, 7)}`,
+    },
   );
 });
 

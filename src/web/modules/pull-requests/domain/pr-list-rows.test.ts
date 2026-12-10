@@ -64,6 +64,7 @@ test("rows group by their next step in a fixed order, each with one action", () 
     [6, session({ status: "done", findings: [f, { ...f, id: "f2" }] })],
     [7, session({ status: "done", findings: [f], dismissed: ["f1"] })],
     [9, session({ status: "stopped" })],
+    [10, session({ status: "waiting" })],
     [
       8,
       session(
@@ -80,7 +81,7 @@ test("rows group by their next step in a fixed order, each with one action", () 
       ),
     ],
   ]);
-  const rows = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => row(n, "ana"));
+  const rows = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => row(n, "ana"));
   const sections = groupByNextStep(rows, (r) => sessions.get(r.number));
   assert.deepEqual(
     sections.map((s) => [
@@ -89,7 +90,7 @@ test("rows group by their next step in a fixed order, each with one action", () 
     ]),
     [
       ["Decide and post", ["6 Decide 2"]],
-      ["Reviewing", ["2 Watch", "3 Raise cap"]],
+      ["Reviewing", ["2 Watch", "3 Raise cap", "10 Continue"]],
       ["New commits since the review", ["5 Run again"]],
       ["Failed", ["4 Run again"]],
       ["Not reviewed", ["1 Start review", "9 Run again"]],
@@ -159,6 +160,7 @@ test("the row state matches the section of the row", () => {
     rowStateText(session({ status: "capped" })),
     "Stopped at the cap",
   );
+  assert.equal(rowStateText(session({ status: "waiting" })), "Waiting for you");
   assert.equal(rowStateText(session({ status: "failed" })), "Failed");
   assert.equal(
     rowStateText(session({ findings: [f] }, { latestHeadSha: "h2" })),

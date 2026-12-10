@@ -17,7 +17,11 @@ import {
   type StartReviewRequest,
 } from "../../../shared/pr-review.js";
 import { reviewBranch } from "../../../shared/pr-rows.js";
-import { DEFAULT_CLAUDE_ARGS, type BoardKey } from "../../../shared/types.js";
+import {
+  DEFAULT_CLAUDE_ARGS,
+  type BoardKey,
+  type SupervisorState,
+} from "../../../shared/types.js";
 import {
   createReviewRun,
   readReviewSession,
@@ -83,6 +87,7 @@ import {
   sendStream,
   stopStream,
   streamBusy,
+  streamLaunching,
   streamStatus,
   type StreamLaunch,
   type StreamOwnerPort,
@@ -173,6 +178,7 @@ async function launchReviewClaude(input: {
   model: string;
   effort: string;
   resumeId?: string;
+  budgetUsd: number;
 }): Promise<StreamLaunch> {
   assertSandboxAvailable();
   const account = await resolveLaunchAccount(getActiveAccountId());
@@ -199,7 +205,16 @@ async function launchReviewClaude(input: {
   });
   const resume = input.resumeId ? ["--resume", input.resumeId] : [];
   const sandboxed = await sandboxReviewLaunch(
-    { ...base, argv: [...base.argv, ...STREAM_ARGS, ...resume] },
+    {
+      ...base,
+      argv: [
+        ...base.argv,
+        ...STREAM_ARGS,
+        ...resume,
+        "--max-budget-usd",
+        String(input.budgetUsd),
+      ],
+    },
     {
       worktree: input.cwd,
       reviewDir: insideReviews(input.reviewId),
@@ -282,7 +297,8 @@ export const prReviewTools = {
   sendStream,
   stopStream,
   streamBusy,
-  streamAlive: (key: string) => streamStatus("", key).alive,
+  streamAlive: (key: string) =>
+    streamStatus("", key).alive || streamLaunching(key),
   capturePane: (tmuxSession: string) => capturePane(`=${tmuxSession}:`),
   sendEscape: (tmuxSession: string) => sendKeys(`=${tmuxSession}:`, ["Escape"]),
   hasSession: (tmuxSession: string) => hasSession(`=${tmuxSession}`),
@@ -377,6 +393,8 @@ const ACTIVE_RUN = ["starting", "running"] as const;
 
 const ACTIVE = new Set<string>(ACTIVE_RUN);
 
+const OPEN_RUN = new Set<string>([...ACTIVE_RUN, "waiting"]);
+
 const inFlight = new Set<string>();
 
 /** Run `fn` unless the same action already runs for this key, which answers 409 `code`. */
@@ -409,8 +427,8 @@ function reviewKey(id: string): string {
 /**
  * Add the cost of one turn to the session and set the run cost of the last run.
  *
- * @remarks A stream reports cost at turn end only, so the cap marks a running run `capped` when the
- * turn that crossed it ends, not during that turn.
+ * @remarks This is the second cap control: the CLI budget of {@link reviewStreamLaunch} stops a turn
+ * inside it, and this check caps a run whose turn ended at or over the cap without that stop.
  */
 async function addReviewCost(id: string, delta: number): Promise<void> {
   const session = await updateSession(id, (s) => ({
@@ -419,13 +437,72 @@ async function addReviewCost(id: string, delta: number): Promise<void> {
   }));
   const run = lastRun(session);
   if (!run) return;
+  let over = false;
   await updateRun(id, run.id, (r) => {
     r.costUsd = Math.max(0, (session.cost ?? 0) - r.costAtStartUsd);
-    if (r.status === "running" && r.costUsd >= r.capUsd) r.status = "capped";
+    over = r.costUsd >= r.capUsd;
+  });
+  if (over) await capReview(id);
+}
+
+/**
+ * Mark the last run `capped` when it is still open, then stop the child.
+ *
+ * @remarks The child is stopped because its CLI budget is spent, and a later message would still
+ * get one paid response. The next send relaunches with `--resume`, and the launch refuses a run
+ * with no cap left.
+ */
+async function capReview(id: string): Promise<void> {
+  const run = lastRun(known.get(id) ?? (await getReview(id)));
+  if (run) {
+    await updateRun(id, run.id, (r) => {
+      if (OPEN_RUN.has(r.status)) r.status = "capped";
+    });
+  }
+  await prReviewTools.stopStream(reviewKey(id));
+}
+
+const TURN_END = new Set<SupervisorState>([
+  "idle",
+  "api_error",
+  "usage_limit_wait",
+]);
+
+/**
+ * Keep the last run's status in step with the chat turn.
+ *
+ * @remarks A turn that ends while the findings file is not done leaves the run `waiting`, so the
+ * person can answer in the chat or run the review again. A turn that starts makes a waiting run, or
+ * a capped run after a raise, `running` again.
+ */
+async function reviewTurnState(
+  id: string,
+  state: SupervisorState,
+): Promise<void> {
+  const session = known.get(id);
+  const run = session && lastRun(session);
+  if (!run) return;
+  if (state === "working") {
+    if (run.status !== "waiting" && run.status !== "capped") return;
+    await updateRun(id, run.id, (r) => {
+      if (r.status === "waiting" || r.status === "capped") r.status = "running";
+    });
+    return;
+  }
+  if (!ACTIVE.has(run.status) || !TURN_END.has(state)) return;
+  await readFindings(id, run.id);
+  await updateRun(id, run.id, (r) => {
+    if (ACTIVE.has(r.status)) r.status = "waiting";
   });
 }
 
-/** Build the stream launch of a review on the model of its chat or of its last run. */
+/**
+ * Build the stream launch of a review on the model of its chat or of its last run.
+ *
+ * @remarks The CLI budget is what is left of the last run's cap, because the CLI counts the spend of
+ * one process and a process can start in the middle of a run. A capped run gets no process even with
+ * cap left by Dispatch's count, since the CLI's own count stopped it.
+ */
 async function reviewStreamLaunch(
   id: string,
   resumeId?: string,
@@ -433,12 +510,19 @@ async function reviewStreamLaunch(
   const session = await getReview(id);
   const run = lastRun(session);
   if (!run) throw new NotFoundError("unknown-run");
+  const budgetUsd = run.capUsd - run.costUsd;
+  if (run.status === "capped" || budgetUsd <= 0) {
+    throw new ConflictError("cap-reached", {
+      message: `This run reached its $${run.capUsd.toFixed(2)} spend cap. Raise the cap or run the review again.`,
+    });
+  }
   return prReviewTools.launch({
     reviewId: id,
     cwd: session.worktreePath,
     model: session.modelChoice?.model ?? run.model,
     effort: session.modelChoice?.effort ?? run.effort,
     resumeId,
+    budgetUsd,
   });
 }
 
@@ -455,7 +539,7 @@ const reviewStreamPort: StreamOwnerPort = {
     };
   },
   isStarting: (id) => known.get(id)?.state === "starting",
-  setState: () => Promise.resolve(),
+  setState: (id, _key, state) => reviewTurnState(id, state),
   addCost: (id, _key, delta) => addReviewCost(id, delta),
   setModelChoice: (id, _key, choice) =>
     updateSession(id, (s) => ({
@@ -464,6 +548,7 @@ const reviewStreamPort: StreamOwnerPort = {
     })),
   setClaudeSessionId: (id, _key, claudeSessionId) =>
     updateSession(id, (s) => ({ ...s, claudeSessionId })),
+  budgetEnded: (id) => capReview(id),
   launch: (id, _key, resumeId) => reviewStreamLaunch(id, resumeId),
 };
 
@@ -585,7 +670,9 @@ async function readFindings(id: string, runId: string): Promise<void> {
     delete run.findingsError;
     if (
       parsed.file.status === "done" &&
-      (run.status === "running" || run.status === "capped")
+      (run.status === "running" ||
+        run.status === "capped" ||
+        run.status === "waiting")
     ) {
       run.status = "done";
       run.finishedAt = new Date().toISOString();
@@ -909,6 +996,7 @@ async function nextRun(id: string): Promise<PrReviewSession> {
   await createReviewRun(id, run);
   const contextPath = await writeContext(session, run);
   watchRun(id, run.id);
+  await prReviewTools.stopStream(reviewKey(id));
   await sendToReview(
     session,
     [
@@ -1039,7 +1127,12 @@ export function editFindingComment(
   });
 }
 
-/** Raise the spend cap of the current run, and continue it when the cap stopped it. */
+/**
+ * Raise the spend cap of the current run, and continue it when the cap stopped it.
+ *
+ * @remarks The CLI budget is fixed when a process starts, so the live child stops and the next send
+ * resumes the conversation with the new amount. A raise during a turn is refused for that reason.
+ */
 export async function setCap(
   id: string,
   capUsd: number,
@@ -1047,20 +1140,35 @@ export async function setCap(
   const session = await getReview(id);
   const run = lastRun(session);
   if (!run) throw new NotFoundError("unknown-run");
-  const capped = run.status === "capped";
-  if (capped && capUsd <= run.costUsd) {
+  if (capUsd <= run.costUsd) {
     throw new ValidationError("cap-below-cost", {
       message: `Set a cap above the run cost of $${run.costUsd.toFixed(2)}.`,
     });
   }
-  const updated = await updateRun(id, run.id, (r) => {
-    r.capUsd = capUsd;
-    if (r.status === "capped") r.status = "running";
-  });
-  if (capped && session.state === "live") {
-    await sendToReview(session, "Continue the review where you stopped.");
+  const key = reviewKey(id);
+  if (prReviewTools.streamBusy(key)) {
+    throw new ConflictError("turn-running", {
+      message: "Wait until Claude finishes its answer.",
+    });
   }
-  return updated;
+  await updateRun(id, run.id, (r) => {
+    r.capUsd = capUsd;
+  });
+  await prReviewTools.stopStream(key);
+  if (run.status === "capped" && session.state === "live") {
+    await updateRun(id, run.id, (r) => {
+      if (r.status === "capped") r.status = "running";
+    });
+    await sendToReview(session, "Continue the review where you stopped.").catch(
+      async (err: unknown) => {
+        await updateRun(id, run.id, (r) => {
+          if (r.status === "running") r.status = "capped";
+        });
+        throw err;
+      },
+    );
+  }
+  return getReview(id);
 }
 
 /** Split the chosen findings of a run into inline and body against the current pull request. */
@@ -1196,7 +1304,7 @@ export async function stopReview(
       session.number,
     );
   }
-  for (const run of session.runs.filter((r) => ACTIVE.has(r.status))) {
+  for (const run of session.runs.filter((r) => OPEN_RUN.has(r.status))) {
     await updateRun(id, run.id, (r) => {
       r.status = "stopped";
       r.finishedAt = new Date().toISOString();
@@ -1213,7 +1321,7 @@ async function markLost(session: PrReviewSession): Promise<void> {
   stopRunWatch(session.id);
   await doneStopTools.kill(session.tmuxSession).catch(() => {});
   if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
-  for (const run of session.runs.filter((r) => ACTIVE.has(r.status))) {
+  for (const run of session.runs.filter((r) => OPEN_RUN.has(r.status))) {
     await updateRun(session.id, run.id, (r) => {
       r.status = "stopped";
     });

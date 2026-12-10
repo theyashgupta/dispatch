@@ -1,9 +1,6 @@
 import { useState } from "react";
 import type { PrRow } from "../../../../shared/pr-rows.js";
-import {
-  prReviewSessionId,
-  prReviewTmuxName,
-} from "../../../../shared/pr-review.js";
+import { prReviewSessionId } from "../../../../shared/pr-review.js";
 import { formatAge, nowMs } from "../../../../shared/format-age.js";
 import { bindShortcuts } from "../../../../shared/shortcuts.js";
 import { isWebUrl } from "../../../../shared/web-url.js";
@@ -173,7 +170,6 @@ export function PrDetailContainer({
         helper={startHelperText({
           mine,
           playbookSlug: playbooks?.find((p) => p.name === playbook)?.slug,
-          tmuxName: prReviewTmuxName(row.owner, row.name, row.number),
           headSha: detail?.headSha ?? null,
         })}
         starting={start.isPending}
