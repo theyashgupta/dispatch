@@ -26,6 +26,7 @@ import {
   type PassView,
   PrReviewFindings,
 } from "@/modules/pull-requests/components/PrReviewFindings";
+import { PrReviewContext } from "@/modules/pull-requests/components/PrReviewContext";
 import { PrReviewRunning } from "@/modules/pull-requests/components/PrReviewRunning";
 import { PrChatToggle } from "@/modules/pull-requests/components/PrChatToggle";
 import { PrRaiseCap } from "@/modules/pull-requests/components/PrRaiseCap";
@@ -39,6 +40,7 @@ import {
   isRunActive,
   parseCapUsd,
   runApproved,
+  reviewContextLine,
   reviewScreen,
   reviewStage,
   runningCostLine,
@@ -80,6 +82,7 @@ interface PrReviewContainerProps {
   run: ReviewRun;
   header: Omit<ComponentProps<typeof PrDetail>, "children" | "chat">;
   onNotice: (text: string) => void;
+  onChangeRepos: () => void;
 }
 
 export function PrReviewContainer({
@@ -87,6 +90,7 @@ export function PrReviewContainer({
   run,
   header,
   onNotice,
+  onChangeRepos,
 }: PrReviewContainerProps) {
   const gone = header.gone ?? null;
   const locked = gone !== null;
@@ -488,11 +492,19 @@ export function PrReviewContainer({
     />
   ) : null;
 
+  const context = (
+    <PrReviewContext
+      line={reviewContextLine(session, run)}
+      onChange={running || active || locked ? undefined : onChangeRepos}
+    />
+  );
+
   if (running) {
     return (
       <PrDetail {...header} chat={chat}>
         <PrReviewRunning
           run={run}
+          context={context}
           costLine={runningCostLine(run, now)}
           live={live}
           locked={locked}
@@ -529,6 +541,7 @@ export function PrReviewContainer({
         view={view}
         stage={stage}
         costLine={doneCostLine(run, now)}
+        context={context}
         runError={run.error}
         findingsError={run.findingsError}
         error={error}

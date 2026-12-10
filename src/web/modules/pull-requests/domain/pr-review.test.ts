@@ -7,6 +7,8 @@ import type {
   ReviewRun,
 } from "../../../../shared/pr-review.js";
 import {
+  reviewContextLine,
+  restartExtras,
   anyRunActive,
   approveBlock,
   CAP_RANGE_TEXT,
@@ -557,5 +559,90 @@ test("run again restarts only a stopped session, from its last run", () => {
     model: r.model,
     effort: r.effort,
     capUsd: r.capUsd,
+    clonePath: "/r",
   });
+});
+
+test("reviewContextLine shows the base, the short merge base, extras and warnings", () => {
+  const session = {
+    repoPath: "/w/app",
+    extraWorktrees: [
+      {
+        repoPath: "/w/api",
+        worktreePath: "/r/api",
+        base: "main",
+        baseRef: "origin/main",
+      },
+      {
+        repoPath: "/w/web",
+        worktreePath: "/r/web",
+        base: "dev",
+        baseRef: null,
+      },
+    ],
+  } as unknown as PrReviewSession;
+  const run = {
+    baseRef: "origin/main",
+    mergeBase: "0123456789abcdef",
+    warnings: ["Couldn't fetch main."],
+  } as unknown as ReviewRun;
+  assert.deepEqual(reviewContextLine(session, run), {
+    clonePath: "/w/app",
+    base: "base origin/main, merge base 0123456",
+    extras: "2 more repositories: api, web",
+    extraPaths: ["/w/api", "/w/web"],
+    warnings: ["Couldn't fetch main."],
+  });
+});
+
+test("reviewContextLine reads a session from before the base fetch without crashing", () => {
+  const line = reviewContextLine(
+    { repoPath: "/w/app" } as unknown as PrReviewSession,
+    {} as unknown as ReviewRun,
+  );
+  assert.deepEqual(line, {
+    clonePath: "/w/app",
+    base: null,
+    extras: null,
+    extraPaths: [],
+    warnings: [],
+  });
+  assert.equal(
+    reviewContextLine(
+      {
+        repoPath: "/w/app",
+        extraWorktrees: [
+          { repoPath: "/w/api", worktreePath: "/r", baseRef: null },
+        ],
+      } as unknown as PrReviewSession,
+      { mergeBase: "abcdef0123" } as unknown as ReviewRun,
+    ).extras,
+    "1 more repository: api",
+  );
+});
+
+test("restartExtras asks again for the context repositories of a stopped session, and for none when it had none", () => {
+  const session = {
+    extraWorktrees: [
+      {
+        repoPath: "/w/api",
+        worktreePath: "/r/api",
+        base: "main",
+        baseRef: "origin/main",
+      },
+      {
+        repoPath: "/w/web",
+        worktreePath: "/r/web",
+        base: "dev",
+        baseRef: null,
+      },
+    ],
+  } as unknown as PrReviewSession;
+  assert.deepEqual(restartExtras(session), {
+    extraRepos: [
+      { path: "/w/api", base: "main" },
+      { path: "/w/web", base: "dev" },
+    ],
+  });
+  assert.deepEqual(restartExtras({} as PrReviewSession), {});
 });

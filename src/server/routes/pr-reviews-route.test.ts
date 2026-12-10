@@ -29,7 +29,11 @@ let headSha = SHA;
 const sent: string[] = [];
 let posts = 0;
 Object.assign(prReviewTools, {
-  prState: () => Promise.resolve({ state: "open", headSha, author: "mchen" }),
+  prState: () =>
+    Promise.resolve({ state: "open", headSha, author: "mchen", base: "main" }),
+  fetchBase: () => Promise.resolve(),
+  revParseVerify: () => Promise.resolve(true),
+  mergeBase: () => Promise.resolve(SHA),
   prFiles: () =>
     Promise.resolve([{ filename: "a.ts", patch: "@@ -1 +1 @@\n+x" }]),
   reviewComments: () => Promise.resolve([]),
@@ -38,13 +42,14 @@ Object.assign(prReviewTools, {
     return Promise.resolve({ url: "https://github.com/r" });
   },
   login: () => Promise.resolve("yash"),
-  matchBoardRepo: () =>
-    Promise.resolve({
-      boardKey: DEFAULT_BOARD_KEY,
-      repoPath: "/repo",
-      repo: "acme/api",
-      workspaceRoot: path.join(env.root, "ws"),
-    }),
+  findClones: () =>
+    Promise.resolve([
+      {
+        path: "/repo",
+        boardKey: DEFAULT_BOARD_KEY,
+        workspaceRoot: path.join(env.root, "ws"),
+      },
+    ]),
   waitForMemory: () => Promise.resolve({ ok: true }),
   assertSandboxAvailable: () => {},
   prepareWorktree: () => Promise.resolve(SHA),
@@ -111,9 +116,32 @@ test("every input is validated before the service runs", async () => {
     { ...start, effort: "huge" },
     { ...start, capUsd: -1 },
     { ...start, extra: 1 },
+    { ...start, clonePath: "" },
+    { ...start, clonePath: 1 },
+    { ...start, extraRepos: [{ path: "/repo/web" }] },
+    { ...start, extraRepos: [{ path: "/repo/web", base: "" }] },
+    { ...start, extraRepos: [{ path: "", base: "main" }] },
+    {
+      ...start,
+      extraRepos: Array.from({ length: 11 }, () => ({
+        path: "/repo/web",
+        base: "main",
+      })),
+    },
   ]) {
     const res = await call("POST", "/pr-reviews", body);
     assert.equal(res.status, 400, JSON.stringify(body));
+  }
+  for (const base of ["-x", "a..b"]) {
+    const res = await call("POST", "/pr-reviews", {
+      ...start,
+      extraRepos: [{ path: "/repo/web", base }],
+    });
+    assert.equal(res.status, 400, base);
+    assert.deepEqual(res.json, {
+      error: "invalid-extra-base",
+      message: `The base branch ${base} of web is not a valid branch name.`,
+    });
   }
   assert.deepEqual(await call("GET", "/pr-reviews/nope"), {
     status: 400,
@@ -176,6 +204,28 @@ test("every input is validated before the service runs", async () => {
     400,
   );
   assert.equal((await call("GET", "/pr-reviews")).json instanceof Array, true);
+});
+
+test("the clone route validates the repository and answers the list with the kept clone", async () => {
+  for (const route of [
+    "/pr-review-clones",
+    "/pr-review-clones?owner=acme",
+    "/pr-review-clones?owner=..&repo=api",
+    "/pr-review-clones?owner=acme&repo=a%2Fb",
+  ]) {
+    assert.deepEqual(
+      await call("GET", route),
+      { status: 400, json: { error: "invalid review" } },
+      route,
+    );
+  }
+  assert.deepEqual(await call("GET", "/pr-review-clones?owner=acme&repo=api"), {
+    status: 200,
+    json: {
+      clones: [{ path: "/repo", boardKey: DEFAULT_BOARD_KEY }],
+      selected: "/repo",
+    },
+  });
 });
 
 test("an unknown session answers 404", async () => {

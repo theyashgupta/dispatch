@@ -6,6 +6,7 @@ import {
   type PrReviewSession,
   type PrReviewStatus,
   type ReviewFinding,
+  type ReviewExtraRepo,
   type ReviewPost,
   type ReviewRun,
   type StartReviewRequest,
@@ -441,5 +442,55 @@ export function restartRequest(
     model: run.model,
     effort: run.effort,
     capUsd: run.capUsd,
+    clonePath: session.repoPath,
+    ...restartExtras(session),
+  };
+}
+
+export interface ReviewContextLine {
+  clonePath: string;
+  base: string | null;
+  extras: string | null;
+  extraPaths: string[];
+  warnings: string[];
+}
+
+/**
+ * The clone, base, extra repositories and warnings line of a running or finished review.
+ *
+ * @remarks A session from before the base fetch has no base, extras or warnings, so each reads as absent.
+ */
+export function reviewContextLine(
+  session: PrReviewSession,
+  run: ReviewRun,
+): ReviewContextLine {
+  const base = [
+    run.baseRef ? `base ${run.baseRef}` : null,
+    run.mergeBase ? `merge base ${shortSha(run.mergeBase)}` : null,
+  ]
+    .filter((part) => part !== null)
+    .join(", ");
+  const extraPaths = (session.extraWorktrees ?? []).map((w) => w.repoPath);
+  const names = extraPaths.map((path) => path.split("/").at(-1) ?? path);
+  return {
+    clonePath: session.repoPath,
+    base: base === "" ? null : base,
+    extras:
+      names.length === 0
+        ? null
+        : `${names.length === 1 ? "1 more repository" : `${names.length} more repositories`}: ${names.join(", ")}`,
+    extraPaths,
+    warnings: run.warnings ?? [],
+  };
+}
+
+/** The context repositories that a new start of a stopped session asks for again, or none. */
+export function restartExtras(session: PrReviewSession): {
+  extraRepos?: ReviewExtraRepo[];
+} {
+  const extras = session.extraWorktrees ?? [];
+  if (extras.length === 0) return {};
+  return {
+    extraRepos: extras.map((e) => ({ path: e.repoPath, base: e.base })),
   };
 }

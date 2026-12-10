@@ -31,6 +31,7 @@ interface PrReviewFindingsProps {
   view: PassView;
   stage: ReviewStage;
   costLine: string;
+  context: ReactNode;
   runError: string | undefined;
   findingsError: string | undefined;
   error: string | null;
@@ -82,6 +83,7 @@ export function PrReviewFindings({
   view,
   stage,
   costLine,
+  context,
   runError,
   findingsError,
   error,
@@ -259,6 +261,7 @@ export function PrReviewFindings({
           </AlertDescription>
         </Alert>
       )}
+      {context}
       {runError && <ErrorAlert>{runError}</ErrorAlert>}
       {findingsError && (
         <ErrorAlert>

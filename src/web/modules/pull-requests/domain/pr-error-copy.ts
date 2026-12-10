@@ -53,6 +53,14 @@ const REVIEW_ERROR_COPY: Record<string, string> = {
   refused: "GitHub refused the request.",
   "not-mergeable": "GitHub refused the merge.",
   "merge-refused": "GitHub refused the merge.",
+  "clone-choice-needed":
+    "Several folders hold this repository. Select the workspace folder to review in.",
+  "no-local-clone":
+    "No workspace folder holds this repository. Select or add the folder that holds it.",
+  "unknown-clone":
+    "Dispatch no longer finds this repository in the workspace folder. Select the folder again.",
+  "unknown-extra-repo":
+    "A ticked repository is not in a workspace folder. Select the folder again.",
 };
 
 const GITHUB_REFUSALS = new Set(["refused", "not-mergeable", "merge-refused"]);

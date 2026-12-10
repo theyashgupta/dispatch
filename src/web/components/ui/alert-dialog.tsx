@@ -33,7 +33,7 @@ const alertDialogOverlayVariants = cva("fixed inset-0 bg-scrim", {
       default:
         "data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 z-50",
       modal:
-        "z-20 data-[state=closed]:animate-[modal-fade-out_var(--motion-panel-close)_var(--easing-exit)_forwards] data-[state=open]:animate-[modal-fade-in_var(--motion-panel-open)_var(--easing-enter)_both]",
+        "z-50 data-[state=closed]:animate-[modal-fade-out_var(--motion-panel-close)_var(--easing-exit)_forwards] data-[state=open]:animate-[modal-fade-in_var(--motion-panel-open)_var(--easing-enter)_both]",
     },
   },
   defaultVariants: { frame: "default" },
@@ -52,7 +52,7 @@ const alertDialogContentVariants = cva("group/alert-dialog-content", {
 });
 
 const alertDialogLayerClass =
-  "pointer-events-none fixed inset-0 z-21 flex items-center justify-center p-4 has-[>[data-slot=alert-dialog-content][data-state=closed]]:animate-[modal-layer-hold_var(--motion-panel-close)_linear]";
+  "pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4 has-[>[data-slot=alert-dialog-content][data-state=closed]]:animate-[modal-layer-hold_var(--motion-panel-close)_linear]";
 
 function AlertDialogOverlay({
   className,

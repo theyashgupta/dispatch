@@ -191,3 +191,22 @@ export async function writeRunFile(
 ): Promise<void> {
   await writeJson(reviewFile(sessionId, runId, name), value);
 }
+
+const CLONES_FILE = path.join(ROOT, "clones.json");
+
+/** The kept clone path of each GitHub repository, keyed by lower case `owner/repo`. */
+export async function readCloneChoices(): Promise<Record<string, string>> {
+  return (await readJson<Record<string, string>>(CLONES_FILE)) ?? {};
+}
+
+/** Keep `clonePath` as the clone of the GitHub repository `repo`. */
+export async function writeCloneChoice(
+  repo: string,
+  clonePath: string,
+): Promise<void> {
+  const choices = await readCloneChoices();
+  await writeJson(CLONES_FILE, {
+    ...choices,
+    [repo.toLowerCase()]: clonePath,
+  });
+}

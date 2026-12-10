@@ -54,6 +54,12 @@ test("chat uploads in a review worktree survive Run again's move to a new head a
     worktreePath: worktree,
     number: 9,
   });
+  await prReviewTools.fetchBase(repo, "main");
+  assert.equal(
+    await prReviewTools.mergeBase(worktree, "origin/main"),
+    await git(repo, "rev-parse", "origin/main"),
+  );
+  assert.equal(await prReviewTools.mergeBase(worktree, "-x"), null);
   const [upload] = await saveUploads(worktree, [
     { name: "shot.png", bytes: Buffer.from("png") },
   ]);
@@ -67,7 +73,23 @@ test("chat uploads in a review worktree survive Run again's move to a new head a
   assert.ok(fs.existsSync(upload));
   assert.equal(await git(worktree, "status", "--porcelain"), "");
 
-  await prReviewTools.removeWorktree(repo, worktree, 9);
+  const context = path.join(env.root, "ws", "pr-9-context", "lib");
+  await prReviewTools.addContextWorktree(repo, context, "origin/main");
+  assert.equal(
+    await git(context, "rev-parse", "HEAD"),
+    await git(repo, "rev-parse", "origin/main"),
+  );
+  assert.equal(await git(context, "branch", "--show-current"), "");
+
+  await prReviewTools.removeWorktree({
+    repoPath: repo,
+    worktreePath: worktree,
+    number: 9,
+    extraWorktrees: [
+      { repoPath: repo, worktreePath: context, base: "main", baseRef: null },
+    ],
+  });
   assert.equal(fs.existsSync(worktree), false);
+  assert.equal(fs.existsSync(path.dirname(context)), false);
   assert.equal(await git(repo, "branch", "--list", "review/pr-9"), "");
 });

@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { Card } from "../../../../shared/types.js";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -18,20 +18,28 @@ import {
 } from "./WorkspacePickerSection";
 import type { StartFailure } from "@/modules/card-actions/domain/start-copy";
 
-interface StartDialogProps {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onCancel: () => void;
+export interface TicketStartFields {
   card: Card;
   newSession: boolean;
   inherit: boolean;
   onInheritChange: (inherit: boolean) => void;
-  workspace: WorkspacePickerModel;
   playbook: PlaybookPickerModel;
   onEditPlaybooks: () => void;
   extraDirection: string;
   onExtraDirectionChange: (value: string) => void;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
+}
+
+interface StartDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCancel: () => void;
+  title: string;
+  ariaLabel?: string;
+  workspace: WorkspacePickerModel;
+  ticket?: TicketStartFields;
+  notice?: ReactNode;
+  startRef?: RefObject<HTMLButtonElement | null>;
   failure: StartFailure | null;
   pending: boolean;
   canStart: boolean;
@@ -42,16 +50,12 @@ export function StartDialog({
   open,
   onOpenChange,
   onCancel,
-  card,
-  newSession,
-  inherit,
-  onInheritChange,
+  title,
+  ariaLabel = "Start session",
   workspace,
-  playbook,
-  onEditPlaybooks,
-  extraDirection,
-  onExtraDirectionChange,
-  textareaRef,
+  ticket,
+  notice,
+  startRef,
   failure,
   pending,
   canStart,
@@ -62,37 +66,43 @@ export function StartDialog({
       open={open}
       onOpenChange={onOpenChange}
       onCancel={onCancel}
-      title={card.identifier}
-      ariaLabel="Start session"
+      title={title}
+      ariaLabel={ariaLabel}
       className="max-h-[80vh]"
       onOpenAutoFocus={(event) => {
         event.preventDefault();
-        textareaRef.current?.focus();
+        (ticket?.textareaRef ?? startRef)?.current?.focus();
       }}
     >
       <ModalBody>
         <WorkspacePickerSection workspace={workspace} />
-        {newSession && (
+        {notice}
+        {ticket?.newSession && (
           <InheritToggleSection
-            card={card}
-            inherit={inherit}
-            onChange={onInheritChange}
+            card={ticket.card}
+            inherit={ticket.inherit}
+            onChange={ticket.onInheritChange}
           />
         )}
-        <PlaybookPickerSection
-          playbook={playbook}
-          onEditPlaybooks={onEditPlaybooks}
-        />
-        <StartPromptField
-          textareaRef={textareaRef}
-          value={extraDirection}
-          onChange={onExtraDirectionChange}
-          placeholder="Optional direction for Claude. Press Start to launch"
-        />
+        {ticket && (
+          <>
+            <PlaybookPickerSection
+              playbook={ticket.playbook}
+              onEditPlaybooks={ticket.onEditPlaybooks}
+            />
+            <StartPromptField
+              textareaRef={ticket.textareaRef}
+              value={ticket.extraDirection}
+              onChange={ticket.onExtraDirectionChange}
+              placeholder="Optional direction for Claude. Press Start to launch"
+            />
+          </>
+        )}
         {failure !== null && <StartFailureNotice failure={failure} />}
       </ModalBody>
       <ModalActions>
         <Button
+          ref={startRef}
           variant="primary"
           size="md"
           className="px-4"
