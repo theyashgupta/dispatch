@@ -32,6 +32,19 @@ setTranscriptOwner("review", (key) => {
       };
 });
 
+void test("a key whose prefix is no registered owner, or an object method name, finds no transcript", async () => {
+  for (const key of [
+    "constructor:x",
+    "toString:x",
+    "__proto__:x",
+    "hasOwnProperty:x",
+    "unknown:x",
+  ]) {
+    const page = await transcriptPage(key, { limit: 50 });
+    assert.equal(page.found, false, key);
+  }
+});
+
 void test("a rooted owner reads a transcript file under its root", async () => {
   const dir = path.join(root, "projects", "-w");
   fs.mkdirSync(dir, { recursive: true });
