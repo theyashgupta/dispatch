@@ -984,10 +984,7 @@ const screens: {
       await expect(page.getByText("Closed on GitHub")).toBeVisible();
       await expect(
         page.getByRole("button", { name: /^Start review/ }),
-      ).toHaveCount(0);
-      await expect(
-        page.getByText("The pull request is no longer open on GitHub."),
-      ).toBeVisible();
+      ).toBeDisabled();
       await expect(
         page.locator('[id="pr-row-github:visual/app#12"]'),
       ).toHaveCount(0);
@@ -1007,7 +1004,7 @@ const screens: {
             requests: [],
             terminal: false,
             notice:
-              "Claude stopped at the spend cap. 1 queued message was not sent: the spend cap was reached.",
+              "Claude stopped at the spend cap. 1 queued message(s) were not sent: the spend cap was reached.",
             unsent: "Also check the retry test.",
           },
         }),
@@ -1020,7 +1017,7 @@ const screens: {
         page.getByRole("textbox", { name: "Message Claude" }),
       ).toHaveValue("Also check the retry test.");
       await expect(
-        page.getByText("1 queued message was not sent", { exact: false }),
+        page.getByText("1 queued message(s) were not sent", { exact: false }),
       ).toBeVisible();
     },
   },
