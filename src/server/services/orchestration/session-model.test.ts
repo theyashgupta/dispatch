@@ -77,6 +77,21 @@ void test("the state reads the live child first, then the stored choice, then th
   assert.deepEqual(sessionModelState({ id: "C-none" } as Card).model, null);
 });
 
+void test("a terminal session shows the model and effort it was launched with", () => {
+  live = undefined;
+  const launched = { model: "claude-sonnet-5-5", effort: "high" };
+  const state = sessionModelState(
+    terminal({ launchModel: launched, model: "Sonnet 5.5" }),
+  );
+  assert.equal(state.model, "claude-sonnet-5-5");
+  assert.equal(state.effort, "high");
+  const chosen = sessionModelState(
+    terminal({ launchModel: launched, modelChoice: { effort: "low" } }),
+  );
+  assert.equal(chosen.model, "claude-sonnet-5-5");
+  assert.equal(chosen.effort, "low");
+});
+
 void test("a stream session applies the choice through the stream", async () => {
   streamChoices.length = 0;
   live = { models: CLI, model: null, effort: null };

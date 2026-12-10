@@ -36,6 +36,26 @@ export function groupLaunchArgs(input: {
 }
 
 /**
+ * The model and effort a claude argv launches with, from its last `--model` and `--effort` flags.
+ *
+ * @remarks A flag left out means the account default, which Dispatch cannot read, so it stays out.
+ */
+export function launchModelOf(argv: string[]): {
+  model?: string;
+  effort?: string;
+} {
+  const found: { model?: string; effort?: string } = {};
+  argv.forEach((arg, i) => {
+    const [name, inline] = arg.split(/=(.*)/s, 2);
+    const value = arg.includes("=") ? inline : argv[i + 1];
+    if (!value || value.startsWith("-")) return;
+    if (name === "--model") found.model = value;
+    if (name === "--effort") found.effort = value;
+  });
+  return found;
+}
+
+/**
  * Apply a session's composer model choice to launch arguments.
  *
  * @remarks Only the flag the choice sets leaves both lists, so a model-only choice keeps the
