@@ -218,14 +218,25 @@ function assertMirrorsTokens(
 void test("the pages that cannot load tokens.css repeat its values", () => {
   const login = readCss("../server/routes/remote-auth-gate.ts");
   const lightLogin = login.slice(login.indexOf("prefers-color-scheme: light"));
-  assertMirrorsTokens("remote login", blockOf(login, ":root"), rootBlock);
-  assertMirrorsTokens("remote login light", blockOf(lightLogin, ":root"), [
+  const darkVars = blockOf(login, ":root");
+  const lightVars = blockOf(lightLogin, ":root");
+  assertMirrorsTokens("remote login", darkVars, rootBlock);
+  assertMirrorsTokens("remote login light", lightVars, [
     ...rootBlock,
     ...lightBlock,
   ]);
+  const themed = new Set(lightBlock.map(([name]) => name));
+  assert.deepEqual(
+    new Set(declarations(lightVars).map(([name]) => name)),
+    new Set(
+      declarations(darkVars)
+        .map(([name]) => name)
+        .filter((name) => themed.has(name)),
+    ),
+  );
   assert.doesNotMatch(
     login.replace(/:root \{[^}]*\}/g, ""),
-    /#[0-9a-fA-F]{3,8}\b/,
+    /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|:\s*(?:white|black)\b/,
   );
 
   const terminal = readCss("terminal.html");

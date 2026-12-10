@@ -14,6 +14,13 @@ for (const theme of ["dark", "light"] as const) {
       ).toBeVisible();
       await page.locator("input[name=code]").blur();
       await expect(page).toHaveScreenshot(`remote-login-${theme}-${width}.png`);
+
+      await page.getByRole("button", { name: "Continue" }).click();
+      await expect(page.getByRole("alert")).toBeVisible();
+      await page.locator("input[name=code]").blur();
+      await expect(page).toHaveScreenshot(
+        `remote-login-error-${theme}-${width}.png`,
+      );
     });
   }
 }
