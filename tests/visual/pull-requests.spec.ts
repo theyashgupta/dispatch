@@ -522,6 +522,15 @@ const stubPullRequests = async (
         ? route.fulfill({ json: codesOf(session) })
         : route.fulfill({ status: 404, json: { error: "not-found" } }),
   );
+  await page.route("**/api/github/pr/visual/app/12/merge", (route) =>
+    route.fulfill({
+      status: 409,
+      json: {
+        error: "merge-refused",
+        message: 'Required status check "build" is failing.',
+      },
+    }),
+  );
   await page.route("**/sessions/**", (route) =>
     route.fulfill({ contentType: "text/html", body: "<!doctype html>" }),
   );
@@ -894,6 +903,59 @@ const screens: {
         page.getByText(
           "Approve is off: You cannot approve your own pull request.",
         ),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: "pull-requests-merge-confirm",
+    url: DETAIL_URL,
+    detail: {
+      ...DETAIL,
+      merge: {
+        mergeableState: "unstable",
+        canMerge: true,
+        squashAllowed: true,
+      },
+    },
+    ready: async (page) => {
+      await page.getByRole("button", { name: "Squash and merge" }).click();
+      await expect(page.getByRole("alertdialog")).toBeVisible();
+      await expect(
+        page.getByText("1 check is failing.", { exact: false }),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: "pull-requests-merge-blocked",
+    url: DETAIL_URL,
+    detail: {
+      ...DETAIL,
+      merge: { mergeableState: "blocked", canMerge: true, squashAllowed: true },
+    },
+    ready: async (page) => {
+      await expect(
+        page.getByRole("button", { name: "Squash and merge" }),
+      ).toBeDisabled();
+      await expect(page.getByTestId("pr-merge-reason")).toHaveText(
+        "GitHub blocks the merge: a required review or a required check is missing.",
+      );
+    },
+  },
+  {
+    name: "pull-requests-merge-refused",
+    url: DETAIL_URL,
+    detail: {
+      ...DETAIL,
+      merge: { mergeableState: "clean", canMerge: true, squashAllowed: true },
+    },
+    ready: async (page) => {
+      await page.getByRole("button", { name: "Squash and merge" }).click();
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Squash and merge" })
+        .click();
+      await expect(
+        page.getByText('Required status check "build" is failing.'),
       ).toBeVisible();
     },
   },

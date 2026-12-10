@@ -15,6 +15,7 @@ interface PrDetailProps {
   loadError: string | null;
   retrying: boolean;
   gone?: "merged" | "closed" | null;
+  merge?: ReactNode;
   strip?: ReactNode;
   chat?: {
     open: boolean;
@@ -35,6 +36,7 @@ export function PrDetail({
   loadError,
   retrying,
   gone = null,
+  merge,
   strip,
   chat,
   children,
@@ -77,6 +79,7 @@ export function PrDetail({
         )}
         {strip}
         <span className="flex-1" />
+        {merge}
         {openOnGithub}
       </div>
       <DetailScroll>
@@ -102,6 +105,7 @@ export function PrDetail({
             </span>
           </DetailHeader>
         </div>
+        {merge}
         {openOnGithub}
       </div>
       {goneAlert}

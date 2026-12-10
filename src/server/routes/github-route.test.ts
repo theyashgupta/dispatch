@@ -257,3 +257,42 @@ test("no route writes the token to the console", async () => {
   await call("GET", "/github/pr/acme/api/12");
   assert.ok(lines.every((line) => !line.includes(GH_TOKEN)));
 });
+
+test("merge squashes at the sent head on a clean pull request, refuses a blocked one before GitHub and passes GitHub's refusal", async () => {
+  const merge = "/github/pr/acme/api/12/merge";
+  assert.equal((await call("POST", merge, { sha: "x" })).status, 400);
+  assert.equal((await call("POST", merge, {})).status, 400);
+  assert.equal(calls.length, 0);
+
+  let state = "clean";
+  let mergeAnswer = json(200, { merged: true });
+  answer = (c) =>
+    c.method === "PUT"
+      ? mergeAnswer
+      : json(200, { ...pull, mergeable_state: state });
+  const ok = await call("POST", merge, { sha: SHA });
+  assert.equal(ok.status, 200, ok.text);
+  assert.deepEqual(
+    calls.filter((c) => c.method === "PUT").map((c) => [c.path, c.body]),
+    [["/repos/acme/api/pulls/12/merge", { merge_method: "squash", sha: SHA }]],
+  );
+
+  calls = [];
+  state = "blocked";
+  const blocked = await call("POST", merge, { sha: SHA });
+  assert.equal(blocked.status, 409);
+  assert.equal(
+    (JSON.parse(blocked.text) as { error: string }).error,
+    "merge-blocked",
+  );
+  assert.equal(calls.filter((c) => c.method === "PUT").length, 0);
+
+  state = "clean";
+  mergeAnswer = json(405, { message: "Required status check is failing." });
+  const refused = await call("POST", merge, { sha: SHA });
+  assert.equal(refused.status, 409);
+  assert.deepEqual(JSON.parse(refused.text), {
+    error: "merge-refused",
+    message: "Required status check is failing.",
+  });
+});

@@ -30,6 +30,25 @@ export async function getPullRequest(
   return { ok: true, detail: result.data };
 }
 
+/** Squash merge one pull request at the confirmed head: POST /api/github/pr/:owner/:repo/:number/merge. */
+export async function mergePullRequest(
+  owner: string,
+  repo: string,
+  number: number,
+  sha: string,
+): Promise<ProviderResult<object>> {
+  const result = await providerFetch<unknown>(
+    `${prPath(owner, repo, number)}/merge`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sha }),
+    },
+  );
+  if (!result?.ok) return providerFailure(result);
+  return { ok: true };
+}
+
 export async function getGithubRepos(): Promise<
   ProviderResult<{ repos: string[] }>
 > {

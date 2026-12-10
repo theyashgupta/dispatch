@@ -7,10 +7,12 @@ import { isWebUrl } from "../../../../shared/web-url.js";
 import { useShortcuts } from "@/components/ui/hooks/use-shortcuts";
 import { useSingleFlight } from "@/queries/single-flight";
 import { PrDetail } from "@/modules/pull-requests/components/PrDetail";
+import { PrMergeAction } from "@/modules/pull-requests/components/PrMergeAction";
 import { PrReviewStart } from "@/modules/pull-requests/components/PrReviewStart";
 import { PrStepIcon } from "@/modules/pull-requests/components/PrRow";
 import {
   briefingContext,
+  checksSummary,
   prGone,
   prHeaderLine,
 } from "@/modules/pull-requests/domain/pr-detail-state";
@@ -30,6 +32,7 @@ import {
 } from "@/modules/pull-requests/domain/pr-review";
 import {
   prReviewActions,
+  useMergePullRequestMutation,
   usePrReviewQuery,
   usePrReviewSessionMutation,
   usePullRequestQuery,
@@ -61,6 +64,9 @@ export function PrDetailContainer({
   const [effort, setEffort] = useState("high");
   const [capText, setCapText] = useState(DEFAULT_CAP_TEXT);
   const [error, setError] = useState<string | null>(null);
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [mergeError, setMergeError] = useState<string | null>(null);
+  const merge = useMergePullRequestMutation();
 
   const {
     data: result,
@@ -87,6 +93,49 @@ export function PrDetailContainer({
     }
   }, [pinned, stoppedReason, refetch]);
 
+  function handleMerge() {
+    if (!detail || merge.isPending) return;
+    setMergeError(null);
+    merge.mutate(
+      {
+        owner: row.owner,
+        repo: row.name,
+        number: row.number,
+        sha: detail.headSha,
+      },
+      {
+        onSuccess: (outcome) => {
+          if (outcome.ok) {
+            setMergeOpen(false);
+            onNotice(`Merged ${row.repo}#${row.number} on GitHub.`);
+          } else setMergeError(reviewFailureText(outcome));
+        },
+      },
+    );
+  }
+
+  const mergeAction =
+    detail?.merge && gone === null ? (
+      <PrMergeAction
+        info={detail.merge}
+        title={detail.title}
+        number={row.number}
+        base={detail.base}
+        head={detail.head}
+        checksText={checksSummary(detail.checks).text}
+        failing={detail.checks.filter((c) => c.state === "fail").length}
+        open={mergeOpen}
+        merging={merge.isPending}
+        error={mergeError}
+        onOpen={() => {
+          setMergeError(null);
+          setMergeOpen(true);
+        }}
+        onClose={() => setMergeOpen(false)}
+        onMerge={handleMerge}
+      />
+    ) : undefined;
+
   const header = {
     title: row.title,
     headerLine: prHeaderLine(row, detail),
@@ -97,6 +146,7 @@ export function PrDetailContainer({
         : null,
     retrying: isFetching,
     gone,
+    merge: mergeAction,
     onBack,
     onRetry: () => void refetch(),
     onOpenOnGithub: () => {

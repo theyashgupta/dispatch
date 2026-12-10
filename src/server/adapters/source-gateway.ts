@@ -16,6 +16,7 @@ export {
   fetchPrFiles,
   fetchPrState,
   fetchReviewComments,
+  mergePr,
   postReview,
   type ExistingReviewComment,
   type PrState,

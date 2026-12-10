@@ -27,6 +27,12 @@ export interface RawPull {
   deletions?: number;
   changed_files?: number;
   review_comments?: number;
+  mergeable_state?: string | null;
+}
+
+export interface RawRepo {
+  allow_squash_merge?: boolean;
+  permissions?: { admin?: boolean; maintain?: boolean; push?: boolean };
 }
 
 export interface RawFile {
@@ -119,7 +125,10 @@ export function mapPrDetail(
   files: readonly RawFile[],
   checks: PrCheck[],
   checksTruncated = false,
+  repoInfo?: RawRepo,
 ): PrDetail {
+  const state = stateOf(pull);
+  const perms = repoInfo?.permissions;
   const mapped: PrFile[] = files.slice(0, FILES_MAX).map((f) => {
     const patch = f.patch;
     return {
@@ -135,7 +144,7 @@ export function mapPrDetail(
     title: pull.title,
     url: pull.html_url,
     author: pull.user?.login ?? "",
-    state: stateOf(pull),
+    state,
     draft: pull.draft === true,
     body: pull.body ?? "",
     base: pull.base.ref,
@@ -150,6 +159,18 @@ export function mapPrDetail(
     checks,
     checksTruncated,
     reviewCommentCount: pull.review_comments ?? 0,
+    ...(repoInfo && state === "open"
+      ? {
+          merge: {
+            mergeableState: pull.mergeable_state ?? null,
+            canMerge:
+              perms?.push === true ||
+              perms?.maintain === true ||
+              perms?.admin === true,
+            squashAllowed: repoInfo.allow_squash_merge !== false,
+          },
+        }
+      : {}),
   };
 }
 
@@ -158,7 +179,7 @@ const CHECKS_MAX = 100;
 const repoPath = (owner: string, repo: string) =>
   `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
 
-/** Read a pull request with its first 50 files and every check on its head commit. */
+/** Read a pull request with its first 50 files, every check on its head commit and the merge info. */
 export async function fetchPrDetail(
   token: string,
   owner: string,
@@ -188,6 +209,7 @@ export async function fetchPrDetail(
       `${base}/commits/${sha}/status?per_page=${CHECKS_MAX}`,
     )
   ).json()) as { total_count?: number; statuses?: RawStatus[] };
+  const repoInfo = (await (await githubRequest(token, base)).json()) as RawRepo;
   const runList = runs.check_runs ?? [];
   const statusList = status.statuses ?? [];
   return mapPrDetail(
@@ -196,6 +218,7 @@ export async function fetchPrDetail(
     mergeChecks(runList, statusList),
     (runs.total_count ?? 0) > runList.length ||
       (status.total_count ?? 0) > statusList.length,
+    repoInfo,
   );
 }
 
@@ -205,7 +228,12 @@ export async function fetchPrState(
   owner: string,
   repo: string,
   number: number,
-): Promise<{ state: PrState; headSha: string; author: string }> {
+): Promise<{
+  state: PrState;
+  headSha: string;
+  author: string;
+  mergeableState: string | null;
+}> {
   const pull = (await (
     await githubRequest(token, `${repoPath(owner, repo)}/pulls/${number}`)
   ).json()) as RawPull;
@@ -213,6 +241,7 @@ export async function fetchPrState(
     state: stateOf(pull),
     headSha: pull.head.sha,
     author: pull.user?.login ?? "",
+    mergeableState: pull.mergeable_state ?? null,
   };
 }
 
@@ -311,4 +340,23 @@ export async function postReview(
   );
   const body = (await res.json()) as { html_url?: string };
   return { url: body.html_url ?? "" };
+}
+
+/**
+ * Squash merge a pull request at the head the user confirmed.
+ *
+ * @remarks GitHub refuses with 409 when the head is no longer `sha`, so a push after the confirm
+ * never merges unseen commits.
+ */
+export async function mergePr(
+  token: string,
+  owner: string,
+  repo: string,
+  number: number,
+  sha: string,
+): Promise<void> {
+  await githubRequest(token, `${repoPath(owner, repo)}/pulls/${number}/merge`, {
+    method: "PUT",
+    body: { merge_method: "squash", sha },
+  });
 }

@@ -22,6 +22,7 @@ import {
   getPullRequest,
   getReviewPlaybooks,
   listPrReviews,
+  mergePullRequest,
   sendPrReview,
 } from "./pull-requests-api.js";
 import { pollSource } from "@/queries/source-poll-api";
@@ -32,6 +33,8 @@ import {
 } from "@/modules/pull-requests/domain/pr-review";
 
 const POLL_MS = 2_000;
+
+const MERGE_CHECK_MS = 5_000;
 
 export const pullRequestsKeys = {
   all: ["pull-requests"] as const,
@@ -67,6 +70,14 @@ export function pullRequestQueryOptions(
     queryFn: () => getPullRequest(owner, repo, number),
     staleTime: 2_000,
     refetchOnWindowFocus: true,
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      const merge = data?.ok ? data.detail.merge : undefined;
+      const state = merge?.mergeableState;
+      return merge && (state === null || state === "unknown")
+        ? MERGE_CHECK_MS
+        : false;
+    },
   });
 }
 
@@ -335,5 +346,27 @@ export function usePrReviewCallMutation<T>() {
         await client.invalidateQueries({ queryKey: prReviewKeys.all });
     },
     onSettled: (result) => afterReviewAction(client, result),
+  });
+}
+
+export interface MergeTarget {
+  owner: string;
+  repo: string;
+  number: number;
+  sha: string;
+}
+
+/** Squash merge a pull request, then read the detail and the reviews again so the merged state shows. */
+export function useMergePullRequestMutation() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (t: MergeTarget) =>
+      mergePullRequest(t.owner, t.repo, t.number, t.sha),
+    onSettled: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: pullRequestsKeys.all }),
+        client.invalidateQueries({ queryKey: prReviewKeys.all }),
+      ]);
+    },
   });
 }
