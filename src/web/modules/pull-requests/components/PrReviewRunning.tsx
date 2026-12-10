@@ -120,7 +120,7 @@ export function PrReviewRunning({
       </div>
       <p className="m-0 text-xs text-muted-foreground">
         You can select and post when the review is done.{" "}
-        <Button variant="link" className="text-xs" onClick={onSkip}>
+        <Button variant="link" className="min-h-6 text-xs" onClick={onSkip}>
           Skip to the finished review
         </Button>
       </p>

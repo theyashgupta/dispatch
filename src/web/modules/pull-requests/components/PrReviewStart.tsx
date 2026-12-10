@@ -267,7 +267,7 @@ export function PrReviewStart({
                           {check.url ? (
                             <ExternalTextLink
                               href={check.url}
-                              className="truncate"
+                              className="block truncate py-0.5"
                             >
                               {check.name}
                             </ExternalTextLink>

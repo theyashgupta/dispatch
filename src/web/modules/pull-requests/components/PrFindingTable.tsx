@@ -121,7 +121,7 @@ export function PrFindingTable({
                       <Button
                         variant="ghost"
                         aria-label={`Open the finding at ${where}`}
-                        className="block h-auto min-w-0 flex-1 truncate px-0 text-left font-normal text-foreground hover:bg-transparent"
+                        className="block h-auto min-h-6 min-w-0 flex-1 truncate px-0 text-left font-normal text-foreground hover:bg-transparent"
                         onClick={(event) => {
                           event.stopPropagation();
                           onOpen(finding.id);
