@@ -114,6 +114,17 @@ export async function listConversations(
 }
 
 /**
+ * `file` resolved, or null when it is not under `base`.
+ *
+ * @remarks Synchronous and lexical, so CodeQL reads it as a path sanitizer; `isInsideRoot` checks
+ * real paths but reads the disk, which CodeQL does not accept.
+ */
+function under(base: string, file: string): string | null {
+  const resolved = path.resolve(file);
+  return resolved.startsWith(path.resolve(base) + path.sep) ? resolved : null;
+}
+
+/**
  * Find the transcript file of one session: the stored hook path, else the file named by the
  * Claude session id in the project folder of `cwd`, else the newest `.jsonl` in that folder.
  */
@@ -125,11 +136,15 @@ export async function resolveTranscriptPath(input: {
 }): Promise<string | null> {
   if (input.stored !== undefined && (await isFile(input.stored)))
     return input.stored;
-  const dir = projectsDirOf(input.configDir, input.cwd);
+  const dir = under(
+    path.join(input.configDir, "projects"),
+    projectsDirOf(input.configDir, input.cwd),
+  );
+  if (dir === null) return null;
   const sid = input.claudeSessionId;
   if (sid !== undefined && SESSION_ID.test(sid)) {
-    const named = path.join(dir, `${sid}.jsonl`);
-    if (await isFile(named)) return named;
+    const named = under(dir, path.join(dir, `${sid}.jsonl`));
+    if (named !== null && (await isFile(named))) return named;
   }
   return newestJsonl(dir);
 }
