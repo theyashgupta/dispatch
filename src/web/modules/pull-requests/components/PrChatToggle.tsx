@@ -25,6 +25,7 @@ interface PrChatToggleProps {
   label: string;
   tone: PrTone;
   open: boolean;
+  compact?: boolean;
   onToggle: () => void;
 }
 
@@ -32,6 +33,7 @@ export function PrChatToggle({
   label,
   tone,
   open,
+  compact = false,
   onToggle,
 }: PrChatToggleProps) {
   return (
@@ -43,9 +45,9 @@ export function PrChatToggle({
       onClick={onToggle}
     >
       <MessageSquare aria-hidden="true" />
-      Chat
+      {!compact && "Chat"}
       <PrStatusDot tone={tone} />
-      <span className="text-muted-foreground">{label}</span>
+      {!compact && <span className="text-muted-foreground">{label}</span>}
     </Button>
   );
 }

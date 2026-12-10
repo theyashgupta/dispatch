@@ -420,6 +420,7 @@ export function PrReviewContainer({
       label={sessionStatusText(session)}
       tone={sessionStatusTone(session)}
       open={chatOpen}
+      compact={phone}
       onToggle={() => setChatOpen((value) => !value)}
     />
   ) : null;

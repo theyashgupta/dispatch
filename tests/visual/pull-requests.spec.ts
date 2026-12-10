@@ -490,6 +490,16 @@ const stubPullRequests = async (
     route.fulfill({ json: REVIEW_TRANSCRIPT }),
   );
   await page.route(`${chat}/transcript/stream**`, holdOpen);
+  await page.route(`${chat}/input`, (route) =>
+    route.fulfill({
+      status: 409,
+      json: {
+        error: "cap-reached",
+        message:
+          "This run reached its $3.00 spend cap. Raise the cap or run the review again.",
+      },
+    }),
+  );
   await page.route("**/api/pr-reviews/visual__app__12/post-preview", (route) =>
     route.fulfill({ json: PREVIEW }),
   );
@@ -603,6 +613,25 @@ const screens: {
           .locator("visible=true"),
       ).toBeVisible();
       await visible(page, "button", "Close the chat");
+    },
+  },
+  {
+    name: "pull-requests-review-chat-cap",
+    url: DETAIL_URL,
+    session: FINISHED,
+    ready: async (page) => {
+      await page
+        .getByRole("button", { name: /^Chat, / })
+        .locator("visible=true")
+        .click();
+      const box = page.getByRole("textbox", { name: "Message Claude" });
+      await box.fill("Is the cap on line 38 still needed?");
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(
+        page.getByText("This run reached its $3.00 spend cap."),
+      ).toBeVisible();
+      await visible(page, "button", "Raise cap");
+      await expect(box).toHaveValue("Is the cap on line 38 still needed?");
     },
   },
   {

@@ -401,6 +401,9 @@ test("a model chosen from the CLI list is applied to the live child and launches
   );
 
   await stream.stopStream(`review:${ID}`);
+  const stored = await call("GET", `/pr-reviews/${ID}/model`);
+  assert.equal(stored.json?.model, "claude-sonnet-5-5[1m]");
+  assert.equal(stored.json?.effort, "low");
   const sent = await call("POST", `/pr-reviews/${ID}/input`, {
     text: "Go on.",
   });
