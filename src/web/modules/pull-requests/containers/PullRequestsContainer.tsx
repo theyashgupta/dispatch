@@ -173,6 +173,13 @@ function PullRequestsPage({
     () => allRows.filter((row) => !gone.has(row.key)),
     [allRows, gone],
   );
+  useEffect(() => {
+    const present = new Set(allRows.map((row) => row.key));
+    setGone((keys) => {
+      const kept = [...keys].filter((key) => present.has(key));
+      return kept.length === keys.size ? keys : new Set(kept);
+    });
+  }, [allRows]);
   const sessions = useMemo(
     () => new Map(reviews.map((session) => [session.id, session])),
     [reviews],

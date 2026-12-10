@@ -54,6 +54,7 @@ interface PrReviewChatContainerProps {
   shown: boolean;
   raiseCap: ReactNode;
   preset: { text: string } | null;
+  gone: "merged" | "closed" | null;
 }
 
 export function PrReviewChatContainer({
@@ -62,6 +63,7 @@ export function PrReviewChatContainer({
   shown,
   raiseCap,
   preset,
+  gone,
 }: PrReviewChatContainerProps) {
   const owner = useMemo(() => ({ reviewId: session.id }), [session.id]);
   const sessionId = `review:${session.id}`;
@@ -95,7 +97,13 @@ export function PrReviewChatContainer({
     useState<SessionChatStream["answerError"]>(null);
   const [answers, setAnswers] = useState<Record<string, StreamAnswer>>({});
   const [modelNote, setModelNote] = useState<ComposerModel["note"]>(null);
-  const composer = composerState(card, status);
+  const composer = gone
+    ? {
+        enabled: false,
+        reason: `The pull request is ${gone} on GitHub.`,
+        permission: false,
+      }
+    : composerState(card, status);
   const lastTurn = useRef(status?.turn);
   useEffect(() => {
     if (lastTurn.current === "running" && status?.turn !== "running") {

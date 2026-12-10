@@ -135,7 +135,8 @@ export function PrFindingStage({
                   onCancelEdit();
                 } else if (
                   event.key === "Enter" &&
-                  (event.metaKey || event.ctrlKey)
+                  (event.metaKey || event.ctrlKey) &&
+                  !locked
                 ) {
                   event.preventDefault();
                   onSaveEdit();
@@ -147,7 +148,7 @@ export function PrFindingStage({
                 variant="primary"
                 size="sm"
                 loading={saving}
-                disabled={draft.trim() === ""}
+                disabled={draft.trim() === "" || locked}
                 aria-keyshortcuts="Meta+Enter"
                 onClick={onSaveEdit}
               >

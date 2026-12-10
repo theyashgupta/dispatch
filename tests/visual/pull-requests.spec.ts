@@ -1085,3 +1085,26 @@ for (const layout of BRIEFING_LAYOUTS) {
     });
   }
 }
+
+test.describe("dark 1440 merged while the review runs", () => {
+  test.use({ colorScheme: "dark", viewport: { width: 1440, height: 900 } });
+  test("the review stays cancellable and its chat sends nothing", async ({
+    page,
+  }) => {
+    await page.clock.install({ time: now });
+    await stubPullRequests(page, RUNNING, ITEMS, {
+      ...DETAIL,
+      state: "merged",
+    });
+    await page.goto(DETAIL_URL);
+    await expect(page.getByText("Merged on GitHub")).toBeVisible();
+    await visible(page, "button", "Cancel");
+    await visible(page, "button", "Stop session");
+    await expect(
+      page.getByText("The pull request is merged on GitHub."),
+    ).toBeVisible();
+    await expect(
+      page.locator('[id="pr-row-github:visual/app#12"]'),
+    ).toHaveCount(0);
+  });
+});

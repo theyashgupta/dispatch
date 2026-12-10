@@ -84,8 +84,8 @@ export function PrDetailContainer({
   const stoppedReason = session?.stoppedReason;
 
   useEffect(() => {
-    onGone(gone !== null);
-  }, [gone, onGone]);
+    if (detail) onGone(detail.state !== "open");
+  }, [detail, onGone]);
 
   useEffect(() => {
     if (pinned || stoppedReason === "merged" || stoppedReason === "closed") {
@@ -122,6 +122,7 @@ export function PrDetailContainer({
         number={row.number}
         base={detail.base}
         head={detail.head}
+        headSha={mergeSha ?? detail.headSha}
         checksText={checksSummary(detail.checks).text}
         failing={detail.checks.filter((c) => c.state === "fail").length}
         open={mergeSha !== null}

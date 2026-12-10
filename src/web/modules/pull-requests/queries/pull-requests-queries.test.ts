@@ -11,6 +11,7 @@ import {
   getPullRequest,
   getReviewPlaybooks,
   listPrReviews,
+  mergePullRequest,
   sendPrReview,
 } from "./pull-requests-api.js";
 import {
@@ -116,6 +117,24 @@ test("pullRequestQueryOptions keys on the pull request and requests its detail",
     detail: { title: "T" },
   });
   assert.equal(calls[0]?.url, "/api/github/pr/o%20w/r/7");
+});
+
+test("mergePullRequest posts the head the user confirmed and carries GitHub's refusal", async () => {
+  reply(200, {});
+  assert.deepEqual(await mergePullRequest("o", "r", 7, "a".repeat(40)), {
+    ok: true,
+  });
+  assert.equal(calls[0]?.url, "/api/github/pr/o/r/7/merge");
+  assert.equal(calls[0]?.init?.method, "POST");
+  assert.deepEqual(JSON.parse(String(calls[0]?.init?.body)), {
+    sha: "a".repeat(40),
+  });
+  reply(409, { error: "merge-refused", message: "Head branch was modified." });
+  assert.deepEqual(await mergePullRequest("o", "r", 7, "a".repeat(40)), {
+    ok: false,
+    error: "merge-refused",
+    message: "Head branch was modified.",
+  });
 });
 
 test("getPullRequest carries the error, message and sso url of a failure body", async () => {

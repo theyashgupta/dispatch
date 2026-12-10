@@ -467,6 +467,7 @@ export function PrReviewContainer({
               shown={chatOpen}
               raiseCap={raiseCap("Raise cap", true)}
               preset={askPreset}
+              gone={gone}
             />
           </PrReviewSessionPanel>
         ),
