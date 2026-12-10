@@ -190,10 +190,10 @@ src/web/modules/workspaces/components/WorkspaceSection.tsx	grid-rows-[0fr]	grid 
 src/web/modules/workspaces/components/WorkspaceSection.tsx	grid-rows-[1fr]	grid track template
 src/web/modules/workspaces/components/WorkspaceSection.tsx	transition-[grid-template-rows,visibility]	transition property list, no value
 src/web/styles/globals.css	font-size: max(16px, 1em)	iOS focus-zoom floor for coarse pointers, 16px is the platform threshold
-src/web/terminal.html	#0b0c0e	standalone xterm page, loads no tokens.css
-src/web/terminal.html	#111111	standalone xterm page, loads no tokens.css
-src/web/terminal.html	#2a2c30	standalone xterm page, loads no tokens.css
-src/web/terminal.html	#e8e9ea	standalone xterm page, loads no tokens.css
+src/web/terminal.html	#111111	dark tokens.css values, the terminal is not themed and loads no tokens.css
+src/web/terminal.html	#000000	dark tokens.css values, the terminal is not themed and loads no tokens.css
+src/web/terminal.html	#262626	dark tokens.css values, the terminal is not themed and loads no tokens.css
+src/web/terminal.html	#f5f5f5	dark tokens.css values, the terminal is not themed and loads no tokens.css
 src/web/terminal.html	160ms	standalone xterm page, loads no tokens.css
 src/web/terminal.html	font-size: 12px	standalone xterm page, loads no tokens.css
 src/web/terminal.html	font-size: 16px	standalone xterm page, loads no tokens.css

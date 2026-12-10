@@ -8,10 +8,16 @@
     />
     <title>Dispatch Terminal</title>
     <style>
+      :root {
+        --surface-column: #111111;
+        --bg: #000000;
+        --border: #262626;
+        --text: #f5f5f5;
+      }
       html,
       body {
-        background: #111111;
-        color: #e8e9ea;
+        background: var(--surface-column);
+        color: var(--text);
         margin: 0;
         width: 100%;
         height: 100%;
@@ -45,8 +51,8 @@
           z-index: 10;
           padding: 4px;
           border-radius: 999px;
-          background: #0b0c0e;
-          border: 1px solid #2a2c30;
+          background: var(--bg);
+          border: 1px solid var(--border);
           opacity: 0;
           pointer-events: none;
           transition: opacity 160ms ease;
@@ -64,7 +70,7 @@
           border: none;
           border-radius: 999px;
           background: transparent;
-          color: #e8e9ea;
+          color: var(--text);
           font-size: 16px;
           line-height: 1;
         }
@@ -72,7 +78,7 @@
           min-width: 3.5em;
           text-align: center;
           font-size: 12px;
-          color: #e8e9ea;
+          color: var(--text);
         }
       }
     </style>
