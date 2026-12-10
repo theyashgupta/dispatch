@@ -24,6 +24,7 @@ import {
   pullRequestQueryOptions,
   pullRequestsKeys,
   reviewPlaybooksQueryOptions,
+  syncGithub,
 } from "./pull-requests-queries.js";
 
 const realFetch = globalThis.fetch;
@@ -339,4 +340,20 @@ test("the list query polls while any session has an active run", () => {
 test("the review keys sit under one root so a refetch of all reaches list and session", () => {
   assert.deepEqual(prReviewKeys.list.slice(0, 1), prReviewKeys.all);
   assert.deepEqual(prReviewKeys.session("x").slice(0, 1), prReviewKeys.all);
+});
+
+test("syncGithub polls the GitHub source at most once in 15 s and swallows a refusal", async () => {
+  reply(409, { error: "disabled" });
+  const t = 1_000_000_000;
+  assert.equal(syncGithub(t), true);
+  assert.equal(syncGithub(t + 14_999), false);
+  assert.equal(syncGithub(t + 15_000), true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(
+    calls.map((c) => [c.url, c.init?.method]),
+    [
+      ["/api/sources/github/poll", "POST"],
+      ["/api/sources/github/poll", "POST"],
+    ],
+  );
 });

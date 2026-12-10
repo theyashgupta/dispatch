@@ -1,5 +1,6 @@
 import type { PrDetail } from "../../../../shared/types.js";
 import type { PrRow } from "../../../../shared/pr-rows.js";
+import type { PrReviewSession } from "../../../../shared/pr-review.js";
 
 export type PrTone = "neutral" | "accent" | "danger" | "warning" | "success";
 
@@ -58,4 +59,19 @@ export function briefingContext(
   if (mine) return `Your pull request, ${opened}`;
   if (row.reviewRequestedFromMe) return `Review requested from you, ${opened}`;
   return `O${opened.slice(1)}`;
+}
+
+/**
+ * Say whether the pull request merged or closed on GitHub, or null while it is open.
+ *
+ * @remarks The loaded detail wins over the session: a reopened pull request keeps the
+ * `stoppedReason` of its old session, and must take a new review.
+ */
+export function prGone(
+  detail: PrDetail | null,
+  session: PrReviewSession | undefined,
+): "merged" | "closed" | null {
+  if (detail) return detail.state === "open" ? null : detail.state;
+  const reason = session?.stoppedReason;
+  return reason === "merged" || reason === "closed" ? reason : null;
 }

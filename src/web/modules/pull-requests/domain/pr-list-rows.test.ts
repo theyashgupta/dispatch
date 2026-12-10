@@ -9,6 +9,7 @@ import {
   groupByNextStep,
   initialsOf,
   openSeverityCounts,
+  pinnedRow,
   rowStateText,
   searchPrRows,
 } from "./pr-list-rows.js";
@@ -181,4 +182,13 @@ test("the row state matches the section of the row", () => {
     ),
     "Posted 1",
   );
+});
+
+test("the selected row stays pinned after it leaves the list, until another key is selected", () => {
+  const a = row(1, "ana");
+  const b = row(2, "bo");
+  assert.equal(pinnedRow([a, b], "k2", null), b);
+  assert.equal(pinnedRow([a], "k2", b), b, "kept after it left");
+  assert.equal(pinnedRow([a], "k3", b), null);
+  assert.equal(pinnedRow([a], null, b), null);
 });

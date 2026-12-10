@@ -183,3 +183,21 @@ export function rowStateText(session: PrReviewSession | undefined): string {
         : "No findings";
   }
 }
+
+/**
+ * Find the selected row, or keep the last one shown while its key stays selected.
+ *
+ * @remarks A merged or closed pull request leaves the list, but the user may still be reading
+ * it, so its detail stays open until the user picks another row.
+ */
+export function pinnedRow(
+  rows: readonly PrRow[],
+  selectedKey: string | null,
+  last: PrRow | null,
+): PrRow | null {
+  if (selectedKey === null) return null;
+  return (
+    rows.find((row) => row.key === selectedKey) ??
+    (last?.key === selectedKey ? last : null)
+  );
+}

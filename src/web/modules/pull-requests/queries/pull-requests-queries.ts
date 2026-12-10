@@ -1,10 +1,13 @@
+import { useEffect } from "react";
 import {
+  focusManager,
   keepPreviousData,
   queryOptions,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import type { ProviderResult } from "../../../../shared/types.js";
 import {
   prReviewSessionId,
   type DecideFindingsRequest,
@@ -21,6 +24,7 @@ import {
   listPrReviews,
   sendPrReview,
 } from "./pull-requests-api.js";
+import { pollSource } from "@/queries/source-poll-api";
 import {
   anyRunActive,
   pollsRun,
@@ -62,6 +66,7 @@ export function pullRequestQueryOptions(
     queryKey: pullRequestsKeys.detail(owner, repo, number),
     queryFn: () => getPullRequest(owner, repo, number),
     staleTime: 2_000,
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -251,6 +256,50 @@ export const prReviewActions = {
   }),
 };
 
+const SYNC_MS = 15_000;
+let lastSync = Number.NEGATIVE_INFINITY;
+
+/**
+ * Ask the server to poll GitHub now, at most once in 15 s, so a merged or closed pull request leaves the list.
+ *
+ * @remarks Each poll is one GitHub search, so a pass of Keep presses must not push the poller
+ * into its rate limit backoff. A refused poll only waits for the next scheduled one.
+ */
+export function syncGithub(now = Date.now()): boolean {
+  if (now - lastSync < SYNC_MS) return false;
+  lastSync = now;
+  void pollSource("github").catch(() => {});
+  return true;
+}
+
+/** Sync GitHub each time the window gets focus back. */
+export function useGithubSyncOnFocus(enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return;
+    return focusManager.subscribe((focused) => {
+      if (focused) syncGithub();
+    });
+  }, [enabled]);
+}
+
+/**
+ * Sync after a review action, and on `pr-not-open` read the session and the detail again at once.
+ *
+ * @remarks The server stops the session when it refuses with `pr-not-open`, and the session query
+ * polls only while a run is active, so without this the screen keeps a live session.
+ */
+async function afterReviewAction(
+  client: ReturnType<typeof useQueryClient>,
+  result: ProviderResult<object> | undefined,
+): Promise<void> {
+  syncGithub();
+  if (result?.ok !== false || result.error !== "pr-not-open") return;
+  await Promise.all([
+    client.invalidateQueries({ queryKey: prReviewKeys.all }),
+    client.invalidateQueries({ queryKey: pullRequestsKeys.all }),
+  ]);
+}
+
 export const prReviewSessionMutationOptions = {
   mutationFn: (action: PrReviewAction) =>
     sendPrReview<PrReviewSession>(action.path, action.method, action.body),
@@ -271,6 +320,7 @@ export function usePrReviewSessionMutation() {
       client.setQueryData(prReviewKeys.session(action.id), result.data);
       await client.invalidateQueries({ queryKey: prReviewKeys.list });
     },
+    onSettled: (result) => afterReviewAction(client, result),
   });
 }
 
@@ -284,5 +334,6 @@ export function usePrReviewCallMutation<T>() {
       if (result.ok)
         await client.invalidateQueries({ queryKey: prReviewKeys.all });
     },
+    onSettled: (result) => afterReviewAction(client, result),
   });
 }

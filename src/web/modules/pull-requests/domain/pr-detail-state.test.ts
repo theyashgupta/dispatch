@@ -5,8 +5,10 @@ import type { PrRow } from "../../../../shared/pr-rows.js";
 import {
   briefingContext,
   checksSummary,
+  prGone,
   prHeaderLine,
 } from "./pr-detail-state.js";
+import type { PrReviewSession } from "../../../../shared/pr-review.js";
 
 const row = { repo: "acme/api", number: 12, author: "ana" } as PrRow;
 
@@ -59,4 +61,20 @@ test("the strip line says whose pull request it is and how old", () => {
   );
   assert.equal(briefingContext(row, false, "2d ago"), "Opened by ana 2d ago");
   assert.equal(briefingContext({ ...row, author: "" }, false, ""), "Opened");
+});
+
+test("the loaded detail says merged or closed; the session counts only before the detail loads", () => {
+  const detail = (state: PrDetail["state"]) => ({ state }) as PrDetail;
+  const stopped = (stoppedReason: PrReviewSession["stoppedReason"]) =>
+    ({ stoppedReason }) as PrReviewSession;
+  assert.equal(prGone(detail("merged"), undefined), "merged");
+  assert.equal(prGone(detail("closed"), stopped("user")), "closed");
+  assert.equal(
+    prGone(detail("open"), stopped("closed")),
+    null,
+    "a reopened pull request is open again",
+  );
+  assert.equal(prGone(null, stopped("merged")), "merged");
+  assert.equal(prGone(null, stopped("lost")), null);
+  assert.equal(prGone(null, undefined), null);
 });
