@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type {
   PrReviewSession,
   ReviewRun,
@@ -96,6 +96,13 @@ export function PrReviewChatContainer({
   const [answers, setAnswers] = useState<Record<string, StreamAnswer>>({});
   const [modelNote, setModelNote] = useState<ComposerModel["note"]>(null);
   const composer = composerState(card, status);
+  const lastTurn = useRef(status?.turn);
+  useEffect(() => {
+    if (lastTurn.current === "running" && status?.turn !== "running") {
+      void refreshReview(session.id);
+    }
+    lastTurn.current = status?.turn;
+  }, [status?.turn, refreshReview, session.id]);
 
   const pages = transcript.data?.pages;
   const events = useMemo(() => chatEvents(pages ?? []), [pages]);

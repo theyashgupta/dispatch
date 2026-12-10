@@ -221,7 +221,7 @@ export function PrReviewContainer({
   async function saveEdit() {
     const finding = sorted.find((f) => f.id === editing);
     if (!finding || draft.trim() === "" || edit.isPending) return;
-    if (draft === finding.comment && !(finding.id in run.edits)) {
+    if (draft.trim() === finding.comment.trim() && !(finding.id in run.edits)) {
       setEditing(null);
       decide([finding.id], "keep", finding.id);
       return;
@@ -553,13 +553,14 @@ export function PrReviewContainer({
             onKeep={() => press(current.id, "keep")}
             onDismiss={() => press(current.id, "dismiss")}
             onAsk={() => ask(current.id)}
-            onRecheck={() =>
+            onRecheck={() => {
+              if (session.runtime === "stream") setChatOpen(true);
               send(
                 call,
                 prReviewActions.recheck(ref(current.id)),
                 "Sent the recheck to the session.",
-              )
-            }
+              );
+            }}
             onPrevious={() => step(-1)}
             onNext={() => step(1)}
           />

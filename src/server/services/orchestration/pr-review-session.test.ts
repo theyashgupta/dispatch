@@ -445,7 +445,11 @@ test("post sends one COMMENT review with the edited text, moves an out of diff f
 test("one confirm posts once on a double click", async () => {
   const run = await lastRun();
   const before = posted.length;
-  const req = { runId: run.id, findingIds: ["f1"], confirmId: "confirm-a1" };
+  const req = {
+    runId: run.id,
+    findingIds: ["constructor"],
+    confirmId: "confirm-a1",
+  };
   const [first, second] = await Promise.allSettled([
     svc.postFindings(ID, req),
     svc.postFindings(ID, req),
@@ -458,16 +462,24 @@ test("one confirm posts once on a double click", async () => {
   );
 });
 
-test("a retry of one confirm after its post finished posts nothing, a new confirm posts", async () => {
+test("a retry of one confirm after its post finished posts nothing, and a new confirm of a posted finding is refused", async () => {
   const run = await lastRun();
   const before = posted.length;
-  const req = { runId: run.id, findingIds: ["f1"], confirmId: "confirm-c3" };
-  const first = await svc.postFindings(ID, req);
+  const req = {
+    runId: run.id,
+    findingIds: ["constructor"],
+    confirmId: "confirm-a1",
+  };
+  const first = (await svc.getReview(ID)).posts.find(
+    (p) => p.confirmId === "confirm-a1",
+  );
   const retry = await svc.postFindings(ID, req);
-  assert.equal(posted.length, before + 1);
-  assert.equal(retry.id, first.id);
-  await svc.postFindings(ID, { ...req, confirmId: "confirm-d4" });
-  assert.equal(posted.length, before + 2);
+  assert.equal(retry.id, first?.id);
+  await assert.rejects(
+    svc.postFindings(ID, { ...req, confirmId: "confirm-d4" }),
+    { code: "already-posted" },
+  );
+  assert.equal(posted.length, before);
 });
 
 test("a decision moves a finding out of its other list, and the codes come from the diff", async () => {

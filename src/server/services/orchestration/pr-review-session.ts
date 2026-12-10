@@ -1341,6 +1341,17 @@ function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
     "post-in-progress",
     "A post of this review is already in progress.",
     async () => {
+      const posted = new Set(
+        (await getReview(id)).posts
+          .filter((p) => p.runId === req.runId)
+          .flatMap((p) => [...p.inlineFindingIds, ...p.bodyFindingIds]),
+      );
+      if (req.findingIds.some((f) => posted.has(f))) {
+        throw new ConflictError("already-posted", {
+          message:
+            "Some of these findings are already on GitHub. Reload the review and post the rest.",
+        });
+      }
       const preview = await previewPost(id, req);
       if (!preview.prOpen) {
         throw new ConflictError("pr-not-open", {

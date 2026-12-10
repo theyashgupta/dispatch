@@ -11,3 +11,10 @@ test("the review body is the summary, then one bullet per finding not in the dif
   );
   assert.equal(reviewBodyText(" ", []), "");
 });
+
+test("a multi-line comment stays inside its bullet", () => {
+  assert.equal(
+    reviewBodyText("", [{ file: "a.ts", line: 3, comment: "one\ntwo\n" }]),
+    "- a.ts:3: one\n  two",
+  );
+});
