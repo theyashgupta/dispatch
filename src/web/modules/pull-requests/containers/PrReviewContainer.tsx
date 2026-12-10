@@ -252,6 +252,11 @@ export function PrReviewContainer({
     show("one");
   }
 
+  function closeChat() {
+    setChatOpen(false);
+    setAskPreset(null);
+  }
+
   function ask(id: string) {
     setChosenId(id);
     const finding = run.findings.find((f) => f.id === id);
@@ -421,7 +426,7 @@ export function PrReviewContainer({
     ? {
         open: chatOpen,
         narrow,
-        onClose: () => setChatOpen(false),
+        onClose: closeChat,
         panel: (
           <PrReviewSessionPanel
             status={sessionStatusText(session)}
@@ -429,7 +434,7 @@ export function PrReviewContainer({
             live={live}
             stopping={stop.isPending}
             onStop={() => send(stop, prReviewActions.stop(session.id))}
-            onClose={() => setChatOpen(false)}
+            onClose={closeChat}
           >
             <PrReviewChatContainer
               session={session}
@@ -447,8 +452,8 @@ export function PrReviewContainer({
       label={sessionStatusText(session)}
       tone={sessionStatusTone(session)}
       open={chatOpen}
-      compact={phone}
-      onToggle={() => setChatOpen((value) => !value)}
+      compact={phone || chatOpen}
+      onToggle={() => (chatOpen ? closeChat() : setChatOpen(true))}
     />
   ) : null;
 

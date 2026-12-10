@@ -556,6 +556,14 @@ const screens: {
     },
   },
   {
+    name: "pull-requests-list-empty",
+    url: LIST_URL,
+    items: [],
+    ready: async (page) => {
+      await expect(page.getByText("No open pull requests")).toBeVisible();
+    },
+  },
+  {
     name: "pull-requests-list-30",
     url: LIST_URL,
     items: THIRTY,
@@ -624,10 +632,7 @@ const screens: {
       await expect(
         page.getByLabel("Finding 1 of 5").locator("visible=true"),
       ).toBeVisible();
-      await page
-        .getByRole("button", { name: /^Ask/ })
-        .locator("visible=true")
-        .click();
+      await page.keyboard.press("a");
       await expect(
         page.getByRole("textbox", { name: "Message Claude" }),
       ).toHaveValue(/^About finding f\d at \S+:\d+: $/);
@@ -653,6 +658,27 @@ const screens: {
       ).toBeVisible();
       await visible(page, "button", "Raise cap");
       await expect(box).toHaveValue("Is the cap on line 38 still needed?");
+    },
+  },
+  {
+    name: "pull-requests-review-chat-cap-refused",
+    url: DETAIL_URL,
+    session: FINISHED,
+    ready: async (page) => {
+      await page
+        .getByRole("button", { name: /^Chat, / })
+        .locator("visible=true")
+        .click();
+      const box = page.getByRole("textbox", { name: "Message Claude" });
+      await box.fill("Is the cap on line 38 still needed?");
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      const chatPanel = page.getByRole("complementary", {
+        name: "Review chat",
+      });
+      await chatPanel
+        .getByRole("button", { name: "Raise cap", exact: true })
+        .click();
+      await expect(chatPanel.getByRole("alert").last()).toBeVisible();
     },
   },
   {

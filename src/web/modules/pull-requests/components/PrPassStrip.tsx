@@ -135,8 +135,8 @@ export function PrPassStrip({
       <nav
         aria-label="Findings"
         className={cn(
-          "flex min-w-24 flex-1 items-center overflow-x-auto",
-          wide ? "gap-1" : "gap-0.5",
+          "flex items-center overflow-x-auto",
+          wide ? "max-w-full flex-none gap-1" : "min-w-24 flex-1 gap-0.5",
         )}
       >
         {segments.map((segment, index) => (

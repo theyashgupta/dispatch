@@ -29,7 +29,7 @@ export function PrFindingCode({
     return (
       <section aria-label={`Code at ${file}:${line}`}>
         <ChatDiff
-          path={`${code.path}:${code.line}`}
+          path={code.path}
           {...diffStat([code.hunk])}
           hunks={[code.hunk]}
           truncated={code.truncated}
