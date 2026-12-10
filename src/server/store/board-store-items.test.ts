@@ -523,3 +523,18 @@ test("resolveItem sets the state on the open PR entry of a card", async () => {
     "a merged entry stays merged",
   );
 });
+
+test("a repeated resolveItem with nothing left to change does not write the board", async () => {
+  await store.upsertItems("rep", [item("r1", { source: "rep" })], {
+    kind: "append",
+  });
+  await store.resolveItem("rep:r1", "merged");
+  let writes = 0;
+  const count = () => {
+    writes += 1;
+  };
+  store.on("change", count);
+  assert.equal(await store.resolveItem("rep:r1", "merged"), false);
+  store.off("change", count);
+  assert.equal(writes, 0);
+});

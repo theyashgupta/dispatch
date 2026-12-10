@@ -5165,6 +5165,14 @@ class BoardStore extends EventEmitter {
    * revive the row; a later fetch that still lists a closed item brings it back.
    */
   resolveItem(id: string, state: "merged" | "closed"): Promise<boolean> {
+    const known = this.items.get(id);
+    if (
+      known?.meta.prState === state &&
+      !isOpenItem(known) &&
+      !this.closeCardPrs(id, state, true)
+    ) {
+      return Promise.resolve(false);
+    }
     let changed = false;
     return this.enqueue(() => {
       const now = Date.now();
@@ -5186,8 +5194,17 @@ class BoardStore extends EventEmitter {
     }).then(() => changed);
   }
 
-  /** Set the state of every open card or session PR entry for the pull request of a row key. */
-  private closeCardPrs(key: string, state: "merged" | "closed"): boolean {
+  /**
+   * Set the state of every open card or session PR entry for the pull request of a row key.
+   *
+   * @remarks With `dryRun` it only answers whether an entry would change, so a repeated detail read
+   * of a merged pull request does not save and broadcast the board each time.
+   */
+  private closeCardPrs(
+    key: string,
+    state: "merged" | "closed",
+    dryRun = false,
+  ): boolean {
     const ref = parsePrKey(key);
     if (!ref) return false;
     let changed = false;
@@ -5204,6 +5221,7 @@ class BoardStore extends EventEmitter {
             at.name.toLowerCase() === ref.name.toLowerCase() &&
             at.number === ref.number
           ) {
+            if (dryRun) return true;
             pr.state = state;
             changed = true;
           }

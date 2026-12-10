@@ -991,6 +991,37 @@ const screens: {
     },
   },
   {
+    name: "pull-requests-review-chat-unsent",
+    url: DETAIL_URL,
+    session: FINISHED,
+    ready: async (page) => {
+      await page.route("**/api/pr-reviews/visual__app__12/stream", (route) =>
+        route.fulfill({
+          json: {
+            alive: false,
+            turn: "idle",
+            queued: 0,
+            requests: [],
+            terminal: false,
+            notice:
+              "Claude stopped at the spend cap. 1 queued message(s) were not sent: the spend cap was reached.",
+            unsent: "Also check the retry test.",
+          },
+        }),
+      );
+      await page
+        .getByRole("button", { name: /^Chat, / })
+        .locator("visible=true")
+        .click();
+      await expect(
+        page.getByRole("textbox", { name: "Message Claude" }),
+      ).toHaveValue("Also check the retry test.");
+      await expect(
+        page.getByText("1 queued message(s) were not sent", { exact: false }),
+      ).toBeVisible();
+    },
+  },
+  {
     name: "pull-requests-review-chat-starting",
     url: DETAIL_URL,
     session: {
