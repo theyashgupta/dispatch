@@ -666,7 +666,11 @@ void test("a stop drops the held messages with a notice and keeps their text; a 
   assert.equal(s.status().notice, null);
   assert.equal(s.status().unsent, "see\n\ntwo", "a new start keeps it");
   await stream.sendStream(s.cardId, s.sessionId, "later");
-  assert.equal(s.status().unsent, null, "a queued send by the person clears it");
+  assert.equal(
+    s.status().unsent,
+    null,
+    "a queued send by the person clears it",
+  );
   await stream.stopStream(s.sessionId, "the spend cap was reached");
   assert.equal(
     s.status().notice,
