@@ -60,6 +60,7 @@ interface ChatComposerProps {
   terminal?: ComposerTerminal | null;
   terminalError?: string | null;
   model?: ComposerModel | null;
+  preset?: { text: string } | null;
 }
 
 type Note = { text: string; error: boolean };
@@ -76,8 +77,27 @@ export function ChatComposer({
   terminal = null,
   terminalError = null,
   model = null,
+  preset = null,
 }: ChatComposerProps) {
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(preset?.text ?? "");
+  const [shownPreset, setShownPreset] = useState(preset);
+  const box = useRef<HTMLTextAreaElement>(null);
+  if (preset !== shownPreset) {
+    setShownPreset(preset);
+    if (
+      preset !== null &&
+      (draft.trim() === "" || draft === shownPreset?.text)
+    ) {
+      setDraft(preset.text);
+    }
+  }
+
+  useEffect(() => {
+    const el = box.current;
+    if (preset === null || el === null) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, [preset]);
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const [refusals, setRefusals] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -251,6 +271,7 @@ export function ChatComposer({
           onRemove={(id) => drop([id])}
         />
         <Textarea
+          ref={box}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {

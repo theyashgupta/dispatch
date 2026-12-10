@@ -182,7 +182,7 @@ test("the screen is main without a run, running while active or capped, else fin
   assert.equal(reviewScreen(session([run({ status: "stopped" })])), "findings");
 });
 
-test("the list polls only while a last run is active", () => {
+test("the list polls only while a last run is active or waiting", () => {
   assert.equal(anyRunActive(undefined), false);
   assert.equal(anyRunActive([session([run()])]), false);
   assert.equal(
@@ -192,6 +192,8 @@ test("the list polls only while a last run is active", () => {
     ]),
     true,
   );
+  assert.equal(anyRunActive([session([run({ status: "waiting" })])]), true);
+  assert.equal(anyRunActive([session([run({ status: "capped" })])]), false);
 });
 
 test("findings sort blocker, should fix, nit and keep order inside", () => {

@@ -53,6 +53,7 @@ interface PrReviewChatContainerProps {
   run: ReviewRun;
   shown: boolean;
   raiseCap: ReactNode;
+  preset: { text: string } | null;
 }
 
 export function PrReviewChatContainer({
@@ -60,6 +61,7 @@ export function PrReviewChatContainer({
   run,
   shown,
   raiseCap,
+  preset,
 }: PrReviewChatContainerProps) {
   const owner = useMemo(() => ({ reviewId: session.id }), [session.id]);
   const sessionId = `review:${session.id}`;
@@ -228,6 +230,7 @@ export function PrReviewChatContainer({
       localAnswers={answers}
       working={status?.turn === "running"}
       live={live}
+      preset={preset}
     />
   );
 }

@@ -213,3 +213,15 @@ export function toggledDecision(
 export function isWideStrip(count: number): boolean {
   return count <= WIDE_STRIP_MAX;
 }
+
+/**
+ * The chat draft that Ask puts in the composer for one finding.
+ *
+ * @remarks
+ * It names the finding id so the answer in the chat links back to the finding.
+ */
+export function askDraft(
+  finding: Pick<ReviewFinding, "id" | "file" | "line">,
+): string {
+  return `About finding ${finding.id} at ${finding.file}:${String(finding.line)}: `;
+}

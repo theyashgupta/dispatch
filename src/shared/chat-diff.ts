@@ -98,3 +98,19 @@ export function splitRows(hunk: DiffHunk): SplitRow[] {
   flush();
   return rows;
 }
+
+/** The added and removed line counts of hunks, for the stat beside a diff header. */
+export function diffStat(hunks: readonly DiffHunk[]): {
+  added: number;
+  removed: number;
+} {
+  let added = 0;
+  let removed = 0;
+  for (const hunk of hunks) {
+    for (const row of unifiedRows(hunk)) {
+      if (row.kind === "added") added++;
+      else if (row.kind === "removed") removed++;
+    }
+  }
+  return { added, removed };
+}

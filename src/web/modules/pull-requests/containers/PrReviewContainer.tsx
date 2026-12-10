@@ -1,6 +1,7 @@
 import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { nowMs } from "../../../../shared/format-age.js";
 import type {
+  FindingCode,
   FindingDecision,
   PostPreview,
   PrReviewSession,
@@ -44,6 +45,7 @@ import {
 import { nextFindingId } from "@/modules/pull-requests/domain/pr-review-findings";
 import {
   PASS_SHORTCUTS,
+  askDraft,
   currentFindingId,
   findingDecision,
   nextAfterDecision,
@@ -92,9 +94,21 @@ export function PrReviewContainer({
   const [summary, setSummary] = useState("");
   const [capText, setCapText] = useState(formatUsd(run.capUsd * 2));
   const [error, setError] = useState<string | null>(null);
+  const [capError, setCapError] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
+  const [askPreset, setAskPreset] = useState<{ text: string } | null>(null);
   const narrow = useMediaQuery(CAROUSEL_QUERY);
   const phone = useMediaQuery(NARROW_QUERY);
+  const [chatShownFor, setChatShownFor] = useState<string | null>(null);
+  if (
+    !narrow &&
+    session.runtime === "stream" &&
+    reviewScreen(session) === "running" &&
+    chatShownFor !== run.id
+  ) {
+    setChatShownFor(run.id);
+    setChatOpen(true);
+  }
 
   const stop = usePrReviewSessionMutation();
   const again = usePrReviewSessionMutation();
@@ -240,8 +254,11 @@ export function PrReviewContainer({
 
   function ask(id: string) {
     setChosenId(id);
-    if (session.runtime === "stream") setChatOpen(true);
-    else
+    const finding = run.findings.find((f) => f.id === id);
+    if (session.runtime === "stream" && finding) {
+      setAskPreset({ text: askDraft(finding) });
+      setChatOpen(true);
+    } else
       onNotice(
         "This review runs in a terminal session from before the update. Run it again to continue in the chat.",
       );
@@ -379,15 +396,24 @@ export function PrReviewContainer({
   }
 
   const onStream = session.runtime === "stream";
-  const raiseCap = (label: string) => (
+  const raiseCap = (label: string, inChat: boolean) => (
     <PrRaiseCap
       capText={capText}
       capValid={capUsd !== null && capUsd > run.capUsd}
       raising={cap.isPending}
       label={label}
+      error={inChat ? capError : null}
       onCapTextChange={setCapText}
       onRaiseCap={() => {
-        if (capUsd !== null) send(cap, prReviewActions.cap(session.id, capUsd));
+        if (capUsd === null) return;
+        setError(null);
+        setCapError(null);
+        void cap
+          .mutateAsync(prReviewActions.cap(session.id, capUsd))
+          .then((result) => {
+            report(result);
+            if (!result.ok) setCapError(reviewFailureText(result));
+          });
       }}
     />
   );
@@ -409,7 +435,8 @@ export function PrReviewContainer({
               session={session}
               run={run}
               shown={chatOpen}
-              raiseCap={raiseCap("Raise cap")}
+              raiseCap={raiseCap("Raise cap", true)}
+              preset={askPreset}
             />
           </PrReviewSessionPanel>
         ),
@@ -433,7 +460,7 @@ export function PrReviewContainer({
           costLine={runningCostLine(run, now)}
           live={live}
           stopping={stop.isPending}
-          raiseCap={raiseCap("Raise cap and continue")}
+          raiseCap={raiseCap("Raise cap and continue", false)}
           runningAgain={again.isPending}
           error={error}
           onCancel={() => send(stop, prReviewActions.stop(session.id))}
@@ -447,7 +474,11 @@ export function PrReviewContainer({
 
   const index = current ? ids.indexOf(current.id) : -1;
   const phoneBar = phone && sorted.length > 0;
-  const code = current ? codes.data?.codes[current.id] : undefined;
+  const code: FindingCode | undefined =
+    current && codes.data
+      ? (codes.data.codes[current.id] ??
+        (codes.isPlaceholderData ? undefined : { kind: "unknown" }))
+      : undefined;
   return (
     <PrDetail
       {...header}
@@ -502,6 +533,7 @@ export function PrReviewContainer({
                 file={current.file}
                 line={current.line}
                 code={code}
+                failed={code === undefined && codes.isError}
               />
             }
             editing={editing === current.id}

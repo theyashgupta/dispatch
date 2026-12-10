@@ -8,6 +8,7 @@ interface PrRaiseCapProps {
   capValid: boolean;
   raising: boolean;
   label: string;
+  error?: string | null;
   onCapTextChange: (text: string) => void;
   onRaiseCap: () => void;
 }
@@ -17,6 +18,7 @@ export function PrRaiseCap({
   capValid,
   raising,
   label,
+  error = null,
   onCapTextChange,
   onRaiseCap,
 }: PrRaiseCapProps) {
@@ -43,6 +45,14 @@ export function PrRaiseCap({
       >
         {label}
       </LoadingButton>
+      {error !== null && (
+        <p
+          role="alert"
+          className="m-0 basis-full text-xs text-destructive-text"
+        >
+          {error}
+        </p>
+      )}
     </>
   );
 }

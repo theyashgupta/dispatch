@@ -23,7 +23,7 @@ import {
 } from "./pull-requests-api.js";
 import {
   anyRunActive,
-  isRunActive,
+  pollsRun,
   lastRun,
 } from "@/modules/pull-requests/domain/pr-review";
 
@@ -86,7 +86,7 @@ export function useGithubReposQuery() {
   return useQuery(githubReposQueryOptions());
 }
 
-/** Build the query options that list the review sessions, polled every 2 s while a run is active. */
+/** Build the query options that list the review sessions, polled every 2 s while a run is starting, running or waiting. */
 export function prReviewsQueryOptions() {
   return queryOptions({
     queryKey: prReviewKeys.list,
@@ -101,19 +101,13 @@ export function usePrReviewsQuery() {
   return useQuery(prReviewsQueryOptions());
 }
 
-/**
- * Build the query options that read one review session, polled every 2 s while its last run is starting, running or waiting.
- *
- * @remarks A chat message turns a waiting run back to running on the server, so a waiting run keeps polling.
- */
+/** Build the query options that read one review session, polled every 2 s while `pollsRun` holds for its last run. */
 export function prReviewQueryOptions(id: string) {
   return queryOptions({
     queryKey: prReviewKeys.session(id),
     queryFn: () => getPrReview(id),
-    refetchInterval: (query) => {
-      const run = lastRun(query.state.data);
-      return isRunActive(run) || run?.status === "waiting" ? POLL_MS : false;
-    },
+    refetchInterval: (query) =>
+      pollsRun(lastRun(query.state.data)) ? POLL_MS : false,
   });
 }
 

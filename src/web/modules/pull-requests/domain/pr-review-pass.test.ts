@@ -11,6 +11,7 @@ import {
   resolveShortcut,
 } from "../../../../shared/shortcuts.js";
 import {
+  askDraft,
   PASS_SHORTCUTS,
   bulkDecision,
   currentFindingId,
@@ -267,4 +268,11 @@ test("the pass keys map to their actions and stay out of text fields and modifie
   assert.equal(press("k", { tagName: "TEXTAREA" }), null);
   assert.equal(press("k", { metaKey: true }), null);
   assert.equal(press("x"), null);
+});
+
+test("askDraft names the finding id, file and line", () => {
+  assert.equal(
+    askDraft({ id: "f2", file: "src/a.ts", line: 41 }),
+    "About finding f2 at src/a.ts:41: ",
+  );
 });

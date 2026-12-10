@@ -64,6 +64,7 @@ interface SessionChatProps {
   move?: MoveToChatBarProps | null;
   notice?: ReactNode;
   notes?: ReactNode;
+  preset?: { text: string } | null;
 }
 
 export function SessionChat({
@@ -90,6 +91,7 @@ export function SessionChat({
   move = null,
   notice = null,
   notes = null,
+  preset = null,
 }: SessionChatProps) {
   return (
     <div className="@container/chat flex min-h-0 flex-auto flex-col">
@@ -160,6 +162,7 @@ export function SessionChat({
             }
             terminalError={stream?.terminalError}
             model={model}
+            preset={preset}
           />
         )}
       </div>

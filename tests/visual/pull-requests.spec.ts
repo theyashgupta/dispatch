@@ -600,10 +600,11 @@ const screens: {
     url: DETAIL_URL,
     session: RUNNING,
     ready: async (page) => {
-      await page
+      const toggle = page
         .getByRole("button", { name: /^Chat, / })
-        .locator("visible=true")
-        .click();
+        .locator("visible=true");
+      if ((await toggle.getAttribute("aria-expanded")) !== "true")
+        await toggle.click();
       await expect(
         page.getByText("I am checking the cap now.").locator("visible=true"),
       ).toBeVisible();
@@ -613,6 +614,26 @@ const screens: {
           .locator("visible=true"),
       ).toBeVisible();
       await visible(page, "button", "Close the chat");
+    },
+  },
+  {
+    name: "pull-requests-review-ask",
+    url: DETAIL_URL,
+    session: FINISHED,
+    ready: async (page) => {
+      await expect(
+        page.getByLabel("Finding 1 of 5").locator("visible=true"),
+      ).toBeVisible();
+      await page
+        .getByRole("button", { name: /^Ask/ })
+        .locator("visible=true")
+        .click();
+      await expect(
+        page.getByRole("textbox", { name: "Message Claude" }),
+      ).toHaveValue(/^About finding f\d at \S+:\d+: $/);
+      await expect(
+        page.getByRole("textbox", { name: "Message Claude" }),
+      ).toBeFocused();
     },
   },
   {

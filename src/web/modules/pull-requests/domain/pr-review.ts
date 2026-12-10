@@ -59,11 +59,21 @@ export function isRunActive(run: ReviewRun | undefined): boolean {
   return run?.status === "starting" || run?.status === "running";
 }
 
-/** True when a session list holds a run that is starting or running, so the list keeps polling. */
+/**
+ * True when the screen must poll a run: it is starting, running or waiting.
+ *
+ * @remarks
+ * A chat message turns a waiting run back to running on the server, and only a poll shows it.
+ */
+export function pollsRun(run: ReviewRun | undefined): boolean {
+  return isRunActive(run) || run?.status === "waiting";
+}
+
+/** True when a session list holds a run that `pollsRun` keeps polling. */
 export function anyRunActive(
   sessions: readonly PrReviewSession[] | null | undefined,
 ): boolean {
-  return sessions?.some((s) => isRunActive(lastRun(s))) ?? false;
+  return sessions?.some((s) => pollsRun(lastRun(s))) ?? false;
 }
 
 /** The first 7 characters of a commit sha. */

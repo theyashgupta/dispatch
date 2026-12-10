@@ -57,7 +57,11 @@ const CHIP: Record<
 };
 
 function Hint({ children }: { children: ReactNode }) {
-  return <Kbd aria-hidden="true">{children}</Kbd>;
+  return (
+    <Kbd aria-hidden="true" className="hidden md:inline-flex">
+      {children}
+    </Kbd>
+  );
 }
 
 export function PrFindingStage({

@@ -124,7 +124,7 @@ export function PrPassStrip({
   const wide = isWideStrip(segments.length);
   const Segment = wide ? WideSegment : ThinSegment;
   return (
-    <div className="sticky top-0 z-1 -mx-4 flex items-center gap-4 border-b border-border bg-(--surface-column) px-4 py-2.5">
+    <div className="sticky top-0 z-1 -mx-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-(--surface-column) px-4 py-2.5">
       {lead}
       {undecided === 0 && (
         <span className="inline-flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-(--status-ok)">
@@ -135,7 +135,7 @@ export function PrPassStrip({
       <nav
         aria-label="Findings"
         className={cn(
-          "flex min-w-0 flex-1 items-center overflow-x-auto",
+          "flex min-w-24 flex-1 items-center overflow-x-auto",
           wide ? "gap-1" : "gap-0.5",
         )}
       >
@@ -148,7 +148,9 @@ export function PrPassStrip({
           />
         ))}
       </nav>
-      <div className="flex shrink-0 items-center gap-3">{tail}</div>
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-2">
+        {tail}
+      </div>
     </div>
   );
 }

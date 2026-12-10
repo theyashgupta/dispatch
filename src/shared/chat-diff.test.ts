@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { splitRows, unifiedRows } from "./chat-diff.js";
+import { diffStat, splitRows, unifiedRows } from "./chat-diff.js";
 
 const hunk = {
   oldStart: 10,
@@ -64,5 +64,19 @@ test("a hunk built from tool input with both starts at 0 carries no line numbers
       [null, null],
       [null, null],
     ],
+  );
+});
+
+test("diffStat counts added and removed lines and skips markers", () => {
+  assert.deepEqual(
+    diffStat([
+      { oldStart: 1, newStart: 1, lines: [" a", "-b", "+c", "+d"] },
+      {
+        oldStart: 9,
+        newStart: 10,
+        lines: ["-e", "\\ No newline at end of file"],
+      },
+    ]),
+    { added: 2, removed: 2 },
   );
 });

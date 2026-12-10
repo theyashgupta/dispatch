@@ -386,7 +386,7 @@ export function PrReviewStart({
                   onClick={onStart}
                 >
                   Start review
-                  <Kbd className="border border-current/40 bg-transparent text-inherit">
+                  <Kbd className="hidden border border-current/40 bg-transparent text-inherit md:inline-flex">
                     r
                   </Kbd>
                 </LoadingButton>

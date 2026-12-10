@@ -31,7 +31,10 @@ interface ChatDiffProps {
   removed: number;
   hunks: DiffHunk[];
   truncated: boolean;
+  target?: number;
 }
+
+const TARGET = "border-l-2 border-primary font-semibold";
 
 export function ChatDiffStat({
   added,
@@ -56,12 +59,20 @@ export function ChatDiffStat({
   );
 }
 
-function SplitCell({ cell }: { cell: DiffCell | null }) {
+function SplitCell({
+  cell,
+  target = false,
+}: {
+  cell: DiffCell | null;
+  target?: boolean;
+}) {
   return (
     <div
+      data-target={target || undefined}
       className={cn(
         "flex min-w-0",
         cell == null ? "bg-muted" : LINE_TONE[cell.kind],
+        target && TARGET,
       )}
     >
       <span className={NO}>{cell?.no ?? ""}</span>
@@ -78,6 +89,7 @@ export function ChatDiff({
   removed,
   hunks,
   truncated,
+  target,
 }: ChatDiffProps) {
   const [view, setView] = useState<"unified" | "split">("unified");
   return (
@@ -116,7 +128,17 @@ export function ChatDiff({
                 ? unifiedRows(hunk).map((row, j) => (
                     <div
                       key={j}
-                      className={cn("flex min-w-0", LINE_TONE[row.kind])}
+                      data-target={
+                        (row.kind !== "removed" && row.newNo === target) ||
+                        undefined
+                      }
+                      className={cn(
+                        "flex min-w-0",
+                        LINE_TONE[row.kind],
+                        row.kind !== "removed" &&
+                          row.newNo === target &&
+                          TARGET,
+                      )}
                     >
                       <span className={NO}>{row.oldNo ?? ""}</span>
                       <span className={NO}>{row.newNo ?? ""}</span>
@@ -131,7 +153,10 @@ export function ChatDiff({
                 : splitRows(hunk).map((row, j) => (
                     <div key={j} className="grid grid-cols-2 gap-px">
                       <SplitCell cell={row.left} />
-                      <SplitCell cell={row.right} />
+                      <SplitCell
+                        cell={row.right}
+                        target={row.right !== null && row.right.no === target}
+                      />
                     </div>
                   ))}
             </div>
