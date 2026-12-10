@@ -5,6 +5,7 @@ import type { Card, Item, PrInfo } from "./types.js";
 import {
   buildPrRows,
   heldPrItems,
+  listedPrRows,
   filterPrRows,
   NO_PR_FILTERS,
   parsePrKey,
@@ -449,4 +450,46 @@ test("prUrl and reviewBranch build the URL and the local branch of a pull reques
     number: 12,
   });
   assert.equal(reviewBranch(12), "review/pr-12");
+});
+
+test("an item merged or closed on GitHub has no row, and no card adds it back", () => {
+  const reviewPr = {
+    repo: "acme/api",
+    number: 9,
+    url: "https://github.com/acme/api/pull/9",
+    head: "feature",
+    base: "main",
+  };
+  const reviewCard = { ...card("LOCAL-9", []), reviewPr };
+  const sessionCard = card("LOCAL-10", [
+    pr("https://github.com/acme/api/pull/10"),
+  ]);
+  for (const prState of ["merged", "closed"]) {
+    const rows = buildPrRows(
+      [
+        item(9, "acme/api", { state: "done", cardId: "LOCAL-9" }, { prState }),
+        item(10, "acme/api", {}, { prState }),
+        item(11),
+      ],
+      [reviewCard, sessionCard],
+    );
+    assert.deepEqual(
+      rows.map((row) => row.key),
+      ["github:acme/api#11"],
+    );
+  }
+});
+
+test("listedPrRows adds the held items and drops a held item that merged", () => {
+  const open = item(1, "acme/api");
+  const held = item(2, "acme/api", { state: "done", cardId: "LOCAL-2" });
+  const merged = item(3, "acme/api", { state: "done", cardId: "LOCAL-3" });
+  merged.meta = { ...merged.meta, prState: "merged" };
+  const cards = [card("LOCAL-2", []), card("LOCAL-3", [])];
+  assert.deepEqual(
+    listedPrRows([open], [open, held, merged], cards)
+      .map((row) => row.number)
+      .sort(),
+    [1, 2],
+  );
 });

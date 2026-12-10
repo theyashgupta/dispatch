@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { after, afterEach, test } from "node:test";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
-import type { BoardKey, Config } from "../../../shared/types.js";
+import type { BoardKey, Config, PrDetail } from "../../../shared/types.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const { run } = await import("../../adapters/exec.js");
 const { store } = await import("../../store/board.store.js");
 const { setOrchestrationConfig } = await import("../infra/config-holder.js");
-const { findClones } = await import("./github.js");
+const { findClones, getPullRequest, githubDetailTools } =
+  await import("./github.js");
 const { createGithubReposReader } = await import("./github-repos.js");
 const svc = await import("./pr-review-session.js");
 
@@ -106,4 +107,47 @@ test("a clone that is also on another board resolves to the default board, the b
   assert.deepEqual(await findClones("acme/api"), [
     { path: clone, boardKey: DEFAULT_BOARD_KEY, workspaceRoot: sessions },
   ]);
+});
+
+const real = { ...githubDetailTools };
+const resolved: [string, string][] = [];
+
+afterEach(() => {
+  Object.assign(githubDetailTools, real);
+  resolved.length = 0;
+});
+
+function fake(state: PrDetail["state"], fail = false): void {
+  githubDetailTools.token = () => Promise.resolve("token");
+  githubDetailTools.fetchPr = () =>
+    Promise.resolve({ state } as unknown as PrDetail);
+  githubDetailTools.resolveItem = (id, to) => {
+    resolved.push([id, to]);
+    return fail
+      ? Promise.reject(new Error("disk full"))
+      : Promise.resolve(true);
+  };
+}
+
+test("a merged or closed detail resolves the row of the pull request once", async () => {
+  fake("merged");
+  await getPullRequest("acme", "api", 7);
+  fake("closed");
+  await getPullRequest("acme", "api", 8);
+  assert.deepEqual(resolved, [
+    ["github:acme/api#7", "merged"],
+    ["github:acme/api#8", "closed"],
+  ]);
+});
+
+test("an open detail resolves nothing", async () => {
+  fake("open");
+  await getPullRequest("acme", "api", 7);
+  assert.deepEqual(resolved, []);
+});
+
+test("a failed resolve still answers the detail", async () => {
+  fake("merged", true);
+  const detail = await getPullRequest("acme", "api", 7);
+  assert.equal(detail.state, "merged");
 });

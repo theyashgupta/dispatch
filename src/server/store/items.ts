@@ -56,7 +56,7 @@ export function withState(item: Item, state: SettableItemState): Item {
  *
  * @remarks An existing row keeps state, snoozedUntil and cardId. A snapshot pull is the source's
  * whole truth, so it replaces meta and revives a row it had auto-resolved; an append pull merges meta.
- * A complete snapshot pull marks the source's missing rows done, except dismissed rows; an append or partial pull never does.
+ * A complete snapshot pull marks the source's missing rows done, except dismissed rows; an append or partial pull never does. A row Dispatch knows merged is final, so a lagging search that lists it changes nothing.
  */
 export function applyItemUpserts(
   existing: ReadonlyMap<string, Item>,
@@ -68,6 +68,7 @@ export function applyItemUpserts(
   const latest = new Map(incoming.map((i) => [i.id, i]));
   for (const next of latest.values()) {
     const prior = existing.get(next.id);
+    if (prior?.meta.prState === "merged") continue;
     if (!prior) {
       const fresh: Item = { ...next };
       delete fresh.cardId;

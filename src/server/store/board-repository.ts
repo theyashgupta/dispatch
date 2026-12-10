@@ -417,14 +417,14 @@ export interface BoardRepository {
   upsertItems(
     source: string,
     incoming: readonly Item[],
-    opts: { kind: SourceKind; partial?: boolean },
+    opts: { kind: SourceKind; partial?: boolean; fetchStartedAt?: number },
   ): Promise<{ inserted: number; updated: number; resolved: number }>;
   getItem(id: string): Item | undefined;
   setItemState(
     id: string,
     state: SettableItemState,
   ): Promise<"ok" | "unknown" | "promoted">;
-  resolveItem(id: string): Promise<boolean>;
+  resolveItem(id: string, state: "merged" | "closed"): Promise<boolean>;
   snoozeItem(
     id: string,
     untilIso: string,

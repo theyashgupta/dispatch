@@ -22,6 +22,7 @@ import {
   nextAfterDecision,
   passState,
   passTally,
+  settlePending,
   stripSegments,
   type PassState,
 } from "./pr-review-pass.js";
@@ -275,4 +276,12 @@ test("askDraft names the finding id, file and line", () => {
     askDraft({ id: "f2", file: "src/a.ts", line: 41 }),
     "About finding f2 at src/a.ts:41: ",
   );
+});
+
+test("a settled decide clears only the ids that no newer decide took over", () => {
+  const pending = { f1: "dismiss", f2: "keep" } as const;
+  const owners = { f1: 2, f2: 1 };
+  assert.deepEqual(settlePending(pending, owners, 1), { f1: "dismiss" });
+  assert.deepEqual(settlePending(pending, owners, 2), { f2: "keep" });
+  assert.deepEqual(settlePending(pending, owners, 3), pending);
 });

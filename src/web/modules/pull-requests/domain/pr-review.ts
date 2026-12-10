@@ -158,10 +158,16 @@ export function reviewStatusChip(status: PrReviewStatus): {
   }
 }
 
-/** The title of a run that is active, stopped at its spend cap, or waiting for the person. */
+/**
+ * The title of a run that is active, stopped at its spend cap, or waiting for the person.
+ *
+ * @remarks A waiting run with an error is one where Claude crashed, so it does not read as waiting for the person.
+ */
 export function runningTitle(run: ReviewRun): string {
   if (run.status === "capped")
     return `Stopped at the ${formatUsd(run.capUsd)} spend cap`;
+  if (run.status === "waiting" && run.error)
+    return `Claude stopped at ${shortSha(run.headSha)}`;
   if (run.status === "waiting")
     return `Waiting for you at ${shortSha(run.headSha)}`;
   return `Reviewing at ${shortSha(run.headSha)}`;
@@ -285,6 +291,7 @@ export function sessionStatusText(session: PrReviewSession): string {
   const run = lastRun(session);
   if (isRunActive(run)) return "Working";
   if (run?.status === "capped") return "Stopped at the spend cap";
+  if (run?.status === "waiting" && run.error) return "Claude stopped";
   return "Idle, waits for you";
 }
 

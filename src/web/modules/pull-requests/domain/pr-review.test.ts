@@ -21,6 +21,7 @@ import {
   reviewStage,
   reviewStatusChip,
   runningCostLine,
+  runningTitle,
   sessionStatusText,
   sessionStatusTone,
   sortBySeverity,
@@ -327,6 +328,18 @@ test("a run whose turn ended before the findings were done is waiting before any
       title: `Waiting for you at ${waiting.headSha.slice(0, 7)}`,
     },
   );
+});
+
+test("a waiting run with an error says Claude stopped, not waiting, and is not failed", () => {
+  const crashed = run({ status: "waiting", error: "Claude exited." });
+  assert.deepEqual(reviewStage(session([crashed]), crashed), {
+    kind: "waiting",
+    title: `Claude stopped at ${crashed.headSha.slice(0, 7)}`,
+  });
+  assert.equal(runningTitle(crashed), "Claude stopped at a1b2c3d");
+  assert.equal(sessionStatusText(session([crashed])), "Claude stopped");
+  assert.equal(reviewScreen(session([crashed])), "running");
+  assert.equal(prReviewStatus(session([crashed])).kind, "findings");
 });
 
 test("an active run is reviewing at its head", () => {

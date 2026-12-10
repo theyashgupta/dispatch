@@ -6,6 +6,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
 import type { ProviderResult } from "../../../../shared/types.js";
 import {
@@ -27,6 +28,7 @@ import {
   sendPrReview,
 } from "./pull-requests-api.js";
 import { pollSource } from "@/queries/source-poll-api";
+import { chatOwnerKey } from "@/queries/transcript-queries";
 import {
   anyRunActive,
   pollsRun,
@@ -220,6 +222,7 @@ export interface PrReviewAction {
   path: string;
   method: "POST" | "PUT";
   body?: unknown;
+  freshChat?: boolean;
 }
 
 export interface FindingRef {
@@ -240,6 +243,7 @@ export const prReviewActions = {
     path: "",
     method: "POST",
     body: req,
+    freshChat: true,
   }),
   runAgain: (id: string): PrReviewAction => ({
     id,
@@ -250,6 +254,7 @@ export const prReviewActions = {
     id,
     path: `/${enc(id)}/stop`,
     method: "POST",
+    freshChat: true,
   }),
   cap: (id: string, capUsd: number): PrReviewAction => ({
     id,
@@ -354,6 +359,23 @@ async function afterReviewAction(
   ]);
 }
 
+/**
+ * Drop the cached chat of a review after a start or a stop.
+ *
+ * @remarks A new session reuses the transcript key and the transcript never goes stale, so without
+ * this the chat shows the conversation of the stopped session. The stream status stays, since a
+ * stopped session no longer polls it and it holds the unsent text.
+ */
+export function dropReviewChat(
+  client: QueryClient,
+  action: PrReviewAction,
+): void {
+  if (action.freshChat)
+    client.removeQueries({
+      queryKey: [...chatOwnerKey({ reviewId: action.id }), "transcript"],
+    });
+}
+
 export const prReviewSessionMutationOptions = {
   mutationFn: (action: PrReviewAction) =>
     sendPrReview<PrReviewSession>(action.path, action.method, action.body),
@@ -371,6 +393,7 @@ export function usePrReviewSessionMutation() {
     ...prReviewSessionMutationOptions,
     onSuccess: async (result, action) => {
       if (!result.ok) return;
+      dropReviewChat(client, action);
       client.setQueryData(prReviewKeys.session(action.id), result.data);
       await client.invalidateQueries({ queryKey: prReviewKeys.list });
     },

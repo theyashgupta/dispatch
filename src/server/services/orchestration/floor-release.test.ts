@@ -378,6 +378,7 @@ void test("releaseFinished stops an idle stream child on a finished card and kee
     requests: [],
     terminal: false,
     notice: null,
+    unsent: null,
   });
   floorReleaseTools.streamBusy = (id) => id === "s-busy-s";
   floorReleaseTools.stopStream = (id) => {

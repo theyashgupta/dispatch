@@ -15,7 +15,9 @@ import {
   mergePullRequest,
   sendPrReview,
 } from "./pull-requests-api.js";
+import { transcriptKeys } from "@/queries/transcript-queries";
 import {
+  dropReviewChat,
   reviewClonesQueryOptions,
   githubReposQueryOptions,
   prReviewActions,
@@ -441,4 +443,38 @@ test("the start action carries the chosen clone and the extra repositories", () 
     extraRepos: [{ path: "/w/api", base: "main" }],
   };
   assert.deepEqual(prReviewActions.start(req).body, req);
+});
+
+test("a start or a stop drops the cached review chat, other actions keep it", () => {
+  const client = newClient();
+  const key = transcriptKeys.pages({ reviewId: "o__r__7" }, "review:o__r__7");
+  const other = transcriptKeys.pages({ reviewId: "o__r__8" }, "review:o__r__8");
+  const seed = () => {
+    client.setQueryData(key, { pages: [], pageParams: [] });
+    client.setQueryData(other, { pages: [], pageParams: [] });
+  };
+  seed();
+  dropReviewChat(client, prReviewActions.runAgain("o__r__7"));
+  dropReviewChat(client, prReviewActions.cap("o__r__7", 5));
+  assert.notEqual(client.getQueryData(key), undefined);
+  const status = ["pr-review-chat", "o__r__7", "stream", "review:o__r__7"];
+  client.setQueryData(status, { unsent: "Check the retry" });
+  dropReviewChat(client, prReviewActions.stop("o__r__7"));
+  assert.equal(client.getQueryData(key), undefined);
+  assert.notEqual(client.getQueryData(other), undefined);
+  assert.deepEqual(client.getQueryData(status), { unsent: "Check the retry" });
+  seed();
+  dropReviewChat(
+    client,
+    prReviewActions.start({
+      owner: "o",
+      repo: "r",
+      number: 7,
+      playbook: "p",
+      model: "m",
+      effort: "high",
+      capUsd: 3,
+    }),
+  );
+  assert.equal(client.getQueryData(key), undefined);
 });

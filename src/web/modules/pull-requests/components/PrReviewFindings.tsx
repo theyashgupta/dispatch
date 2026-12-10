@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import {
   ArrowLeft,
+  Ban,
   CircleCheck,
   Focus,
   List,
@@ -40,6 +41,8 @@ interface PrReviewFindingsProps {
   locked: boolean;
   approvable: boolean;
   approved: boolean;
+  approveBlocked: string | null;
+  raiseCap?: ReactNode;
   previewing: boolean;
   runningAgain: boolean;
   onBack?: (() => void) | undefined;
@@ -82,6 +85,8 @@ export function PrReviewFindings({
   locked,
   approvable,
   approved,
+  approveBlocked,
+  raiseCap = null,
   previewing,
   runningAgain,
   onBack,
@@ -125,6 +130,12 @@ export function PrReviewFindings({
             : "Post 0"}
       {!phone && <Kbd aria-hidden="true">p</Kbd>}
     </LoadingButton>
+  );
+  const approveNote = approveBlocked && toPost === 0 && (
+    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <Ban aria-hidden="true" className="size-3.5 shrink-0" />
+      Approve is off: {approveBlocked}
+    </span>
   );
   const again = (variant: "primary" | "secondary") => (
     <LoadingButton
@@ -203,6 +214,7 @@ export function PrReviewFindings({
               {post}
             </div>
             {switcher}
+            {approveNote}
           </div>
         ) : (
           <PrPassStrip
@@ -217,6 +229,7 @@ export function PrReviewFindings({
                 <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
                   {tally.kept} kept
                 </span>
+                {approveNote}
                 {post}
               </>
             }
@@ -227,10 +240,11 @@ export function PrReviewFindings({
           <AlertTitle>{stage.title}</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
             <span>{note}</span>
-            {total === 0 && (
-              <span className="flex flex-wrap gap-2">
-                {chat}
-                {stage.kind !== "running" && again("primary")}
+            {(total === 0 || raiseCap) && (
+              <span className="flex flex-wrap items-center gap-2">
+                {raiseCap}
+                {total === 0 && chat}
+                {total === 0 && stage.kind !== "running" && again("primary")}
               </span>
             )}
           </AlertDescription>
@@ -261,6 +275,7 @@ export function PrReviewFindings({
             {again("secondary")}
             {(approvable || approved) && post}
           </span>
+          {approveNote}
         </div>
       ) : (
         children

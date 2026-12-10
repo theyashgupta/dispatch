@@ -70,12 +70,19 @@ export function PrReviewChatContainer({
   const base = reviewChatCard(session, undefined);
   const status = useStreamStatusQuery(base, shown, owner).data;
   const card = reviewChatCard(session, status?.turn);
+  const unsent = status?.unsent ?? null;
+  const unsentPreset = useMemo(
+    () => (unsent ? { text: unsent } : null),
+    [unsent],
+  );
   const live = session.state !== "stopped";
+  const starting = session.state === "starting";
+  const readId = starting ? undefined : sessionId;
 
-  const transcript = useTranscriptQuery(owner, sessionId);
+  const transcript = useTranscriptQuery(owner, readId);
   useTranscriptStream(
     owner,
-    sessionId,
+    readId,
     shown,
     live,
     transcript.data !== undefined,
@@ -193,11 +200,13 @@ export function PrReviewChatContainer({
     <SessionChat
       sessionId={sessionId}
       load={
-        transcript.data !== undefined
-          ? "success"
-          : transcript.isError
-            ? "error"
-            : "pending"
+        starting
+          ? "pending"
+          : transcript.data !== undefined
+            ? "success"
+            : transcript.isError
+              ? "error"
+              : "pending"
       }
       found={newest?.found ?? false}
       events={events}
@@ -245,7 +254,7 @@ export function PrReviewChatContainer({
       localAnswers={answers}
       working={status?.turn === "running"}
       live={live}
-      preset={preset}
+      preset={preset ?? unsentPreset}
     />
   );
 }

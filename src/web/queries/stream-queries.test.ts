@@ -29,6 +29,7 @@ const STATUS: StreamStatus = {
   requests: [],
   terminal: false,
   notice: null,
+  unsent: null,
 };
 
 function serve(status: number, body?: unknown): void {
