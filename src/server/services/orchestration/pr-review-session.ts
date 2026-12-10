@@ -1383,7 +1383,8 @@ export async function chooseClone(
  * Add a folder that holds a clone of `owner/repo` to the default board and answer the listed clone path.
  *
  * @remarks A symlink or a worktree of a listed clone shares its git common dir, and the list keeps
- * one entry per common dir, so the answer is that entry and no folder is added.
+ * one entry per common dir, so the answer is that entry and no folder is added. Any other folder is
+ * kept by its real path, so a symlink never becomes a board folder or a clone choice.
  */
 async function connectClone(
   owner: string,
@@ -1402,7 +1403,8 @@ async function connectClone(
       message: "This folder does not exist on this Mac.",
     });
   }
-  const repos = await discoverRepos(folder);
+  const real = await fsp.realpath(folder);
+  const repos = await discoverRepos(real);
   if (repos.length === 0) {
     throw new ValidationError("not-a-repository", {
       message: "This folder holds no git repository, in it or one level down.",
@@ -1414,7 +1416,7 @@ async function connectClone(
     const dir = await prReviewTools.gitCommonDir(found.path);
     const listed = await listedWith(clones, dir);
     if (listed !== undefined) return listed;
-    await boardRepository.addWorkspaceFolder(DEFAULT_BOARD_KEY, folder);
+    await boardRepository.addWorkspaceFolder(DEFAULT_BOARD_KEY, real);
     const added = await listedWith(
       await prReviewTools.findClones(`${owner}/${repo}`),
       dir,

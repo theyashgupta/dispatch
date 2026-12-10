@@ -1159,7 +1159,7 @@ test("connect keeps a folder whose repository has this origin and adds it to the
   tools.findClones = (repo: string) =>
     Promise.resolve(
       repo === "acme/api" && added.length > 0
-        ? [API_CLONE, { ...API_CLONE, path: clone }]
+        ? [API_CLONE, { ...API_CLONE, path: fs.realpathSync(clone) }]
         : [API_CLONE],
     );
   try {
@@ -1179,8 +1179,8 @@ test("connect keeps a folder whose repository has this origin and adds it to the
       repo: "api",
       path: parent,
     });
-    assert.deepEqual(added, [[DEFAULT_BOARD_KEY, parent]]);
-    assert.equal(answer.selected, clone);
+    assert.deepEqual(added, [[DEFAULT_BOARD_KEY, fs.realpathSync(parent)]]);
+    assert.equal(answer.selected, fs.realpathSync(clone));
     assert.equal(answer.clones.length, 2);
   } finally {
     tools.findClones = find;
@@ -1231,6 +1231,49 @@ test("connect maps a symlink or a worktree of a listed clone to that clone and a
       svc.chooseClone({ owner: "acme", repo: "api", path: file }),
       { code: "not-a-folder", status: 400 },
     );
+  } finally {
+    tools.findClones = find;
+    tools.gitCommonDir = commonDir;
+    setBoardRepository(boardStore);
+  }
+});
+
+test("connect through a symlink to a repository that is not listed keeps the real path as folder and choice", async () => {
+  const git = (cwd: string, ...args: string[]) =>
+    exec("git", args, { cwd }).then((r) => r.stdout.trim());
+  const unlisted = path.join(env.root, "unlisted", "api");
+  const link = path.join(env.root, "link-unlisted");
+  fs.mkdirSync(unlisted, { recursive: true });
+  await git(unlisted, "init", "-q");
+  await git(unlisted, "commit", "-q", "--allow-empty", "-m", "c");
+  await git(unlisted, "remote", "add", "origin", "git@github.com:acme/api.git");
+  fs.symlinkSync(unlisted, link);
+  const real = fs.realpathSync(unlisted);
+  const added: string[] = [];
+  setBoardRepository(
+    fakeBoardRepository({
+      addWorkspaceFolder: (_board, folder) => {
+        added.push(folder);
+        return Promise.resolve();
+      },
+    }),
+  );
+  const find = tools.findClones;
+  const commonDir = tools.gitCommonDir;
+  tools.findClones = () =>
+    Promise.resolve([
+      API_CLONE,
+      ...added.map((folder) => ({ ...API_CLONE, path: folder })),
+    ]);
+  tools.gitCommonDir = gitCommonDir;
+  try {
+    const answer = await svc.chooseClone({
+      owner: "acme",
+      repo: "api",
+      path: link,
+    });
+    assert.deepEqual(added, [real]);
+    assert.equal(answer.selected, real);
   } finally {
     tools.findClones = find;
     tools.gitCommonDir = commonDir;
