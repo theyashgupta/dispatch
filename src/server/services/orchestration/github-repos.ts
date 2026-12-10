@@ -2,16 +2,27 @@ import { originUrl } from "../../adapters/git.js";
 import { repoOfRemote } from "../domain/ship-checks.js";
 import { createTtlCache } from "../infra/ttl-cache.js";
 import { listBoards } from "./boards.js";
+import { discoverRepos } from "./workspaces.js";
 
 const GITHUB_REPOS_TTL_MS = 10 * 60_000;
 
 const CACHE_KEY = "repos";
 
+/**
+ * The repositories under the workspace folders of the open boards.
+ *
+ * @remarks On the default board a workspace folder is a parent folder, so each folder is swept at depth 1, the same as the clone lookup.
+ */
 async function boardRepositoryPaths(): Promise<string[]> {
   const { boards } = await listBoards(() => Promise.resolve(null));
-  return boards
-    .filter((board) => !board.archived)
-    .flatMap((board) => board.repositories.map((r) => r.path));
+  const paths: string[] = [];
+  for (const board of boards) {
+    if (board.archived) continue;
+    for (const folder of board.repositories) {
+      for (const repo of await discoverRepos(folder.path)) paths.push(repo.path);
+    }
+  }
+  return paths;
 }
 
 /** The `owner/name` of the GitHub repository behind the `origin` of `repoPath`, or null. */

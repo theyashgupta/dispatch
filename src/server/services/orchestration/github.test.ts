@@ -11,6 +11,7 @@ const { run } = await import("../../adapters/exec.js");
 const { store } = await import("../../store/board.store.js");
 const { setOrchestrationConfig } = await import("../infra/config-holder.js");
 const { findClones } = await import("./github.js");
+const { createGithubReposReader } = await import("./github-repos.js");
 const svc = await import("./pr-review-session.js");
 
 await store.load();
@@ -44,6 +45,10 @@ test("a clone one level down in a default board folder is found once, with the c
     { path: clone, boardKey: DEFAULT_BOARD_KEY, workspaceRoot: sessions },
   ]);
   assert.deepEqual(await findClones("acme/web"), []);
+});
+
+test("the pull request list reads a repository one level down in a default board folder", async () => {
+  assert.deepEqual(await createGithubReposReader()(), ["Acme/API"]);
 });
 
 test("start on the default board with only the config sessions folder does not refuse with no-workspace-root", async () => {
