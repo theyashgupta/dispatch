@@ -126,7 +126,7 @@ test("mergePullRequest posts the head the user confirmed and carries GitHub's re
   });
   assert.equal(calls[0]?.url, "/api/github/pr/o/r/7/merge");
   assert.equal(calls[0]?.init?.method, "POST");
-  assert.deepEqual(JSON.parse(String(calls[0]?.init?.body)), {
+  assert.deepEqual(JSON.parse(calls[0]?.init?.body as string), {
     sha: "a".repeat(40),
   });
   reply(409, { error: "merge-refused", message: "Head branch was modified." });
