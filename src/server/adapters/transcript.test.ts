@@ -96,6 +96,27 @@ void test("the fallback order is the stored path, then the session id file, then
   );
 });
 
+void test("a lookup folder that is not under the projects folder is refused before a disk read", async () => {
+  fs.writeFileSync(path.join(root, "projects", "stray.jsonl"), user("x"));
+  const stat = mock.method(fsp, "stat");
+  const readdir = mock.method(fsp, "readdir");
+  try {
+    assert.equal(
+      await resolveTranscriptPath({
+        configDir: root,
+        cwd: "",
+        claudeSessionId: "stray",
+      }),
+      null,
+    );
+    assert.equal(stat.mock.callCount(), 0);
+    assert.equal(readdir.mock.callCount(), 0);
+  } finally {
+    stat.mock.restore();
+    readdir.mock.restore();
+  }
+});
+
 void test("a cwd with an underscore and a space resolves to the folder with both replaced by a dash", async () => {
   const dir = path.join(root, "projects", "-Users-some-one-my-repo-v2");
   fs.mkdirSync(dir, { recursive: true });
