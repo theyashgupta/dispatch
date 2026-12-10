@@ -827,6 +827,19 @@ const screens: {
     },
   },
   {
+    name: "pull-requests-review-running-long-clone",
+    url: DETAIL_URL,
+    session: { ...RUNNING_WITH_BASE, repoPath: LONG_CLONE.clones[0].path },
+    ready: async (page) => {
+      await expect(page.getByText("Findings · 2 so far")).toBeVisible();
+      await expect(
+        page
+          .getByText(LONG_CLONE.clones[0].path, { exact: true })
+          .locator("visible=true"),
+      ).toBeVisible();
+    },
+  },
+  {
     name: "pull-requests-review-chat-open",
     url: DETAIL_URL,
     session: RUNNING,
@@ -1260,6 +1273,30 @@ for (const theme of ["dark", "light"] as const) {
             page,
             screen,
             `${screen.name}-${theme}-${width}.png`,
+            theme,
+          );
+        });
+      }
+    });
+  }
+}
+
+const NARROW_SCREENS = [
+  "pull-requests-detail-long-clone",
+  "pull-requests-review-running-long-clone",
+];
+
+for (const theme of ["dark", "light"] as const) {
+  for (const width of [375, 320]) {
+    test.describe(`${theme} ${width} narrow`, () => {
+      test.use({ colorScheme: theme, viewport: { width, height: 900 } });
+
+      for (const name of NARROW_SCREENS) {
+        test(name, async ({ page }) => {
+          await shoot(
+            page,
+            screens.find((s) => s.name === name)!,
+            `${name}-${theme}-${width}.png`,
             theme,
           );
         });
