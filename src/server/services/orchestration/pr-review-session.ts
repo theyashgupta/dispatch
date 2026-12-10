@@ -1327,7 +1327,7 @@ async function resolveExtras(
   for (const extra of asked) {
     if (!isBaseBranch(extra.base)) {
       throw new ValidationError("invalid-extra-base", {
-        message: `${extra.base} is not a valid branch name.`,
+        message: `The base branch ${extra.base} of ${path.basename(expandPath(extra.path))} is not a valid branch name.`,
       });
     }
     const wanted = expandPath(extra.path);

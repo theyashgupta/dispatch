@@ -6,7 +6,6 @@ import {
 } from "../../shared/orchestrator-models.js";
 import {
   CONFIRM_ID_PATTERN,
-  isBaseBranch,
   isPrNumber,
   isRepoPart,
   isRunId,
@@ -109,7 +108,7 @@ const startSchema = z.strictObject(
         z.strictObject(
           {
             path: folderSchema,
-            base: z.string(INVALID).refine(isBaseBranch, INVALID),
+            base: z.string(INVALID).min(1, INVALID).max(255, INVALID),
           },
           INVALID,
         ),

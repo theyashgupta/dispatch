@@ -118,8 +118,7 @@ test("every input is validated before the service runs", async () => {
     { ...start, clonePath: "" },
     { ...start, clonePath: 1 },
     { ...start, extraRepos: [{ path: "/repo/web" }] },
-    { ...start, extraRepos: [{ path: "/repo/web", base: "-x" }] },
-    { ...start, extraRepos: [{ path: "/repo/web", base: "a..b" }] },
+    { ...start, extraRepos: [{ path: "/repo/web", base: "" }] },
     { ...start, extraRepos: [{ path: "", base: "main" }] },
     {
       ...start,
@@ -131,6 +130,17 @@ test("every input is validated before the service runs", async () => {
   ]) {
     const res = await call("POST", "/pr-reviews", body);
     assert.equal(res.status, 400, JSON.stringify(body));
+  }
+  for (const base of ["-x", "a..b"]) {
+    const res = await call("POST", "/pr-reviews", {
+      ...start,
+      extraRepos: [{ path: "/repo/web", base }],
+    });
+    assert.equal(res.status, 400, base);
+    assert.deepEqual(res.json, {
+      error: "invalid-extra-base",
+      message: `The base branch ${base} of web is not a valid branch name.`,
+    });
   }
   assert.deepEqual(await call("GET", "/pr-reviews/nope"), {
     status: 400,
