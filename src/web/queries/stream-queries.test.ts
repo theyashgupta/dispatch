@@ -230,3 +230,45 @@ test("move to chat posts whenIdle and reads 204 as moved and 202 as queued", asy
     error: "move-turn-running",
   });
 });
+
+test("a review chat polls its status and reads its model under /api/pr-reviews, keyed outside pr-reviews", async () => {
+  const owner = { reviewId: "acme__api__12" };
+  assert.deepEqual(streamKeys.status(owner, "review:acme__api__12"), [
+    "pr-review-chat",
+    "acme__api__12",
+    "stream",
+    "review:acme__api__12",
+  ]);
+  assert.deepEqual(modelKeys.card(owner), [
+    "pr-review-chat",
+    "acme__api__12",
+    "model",
+  ]);
+  serve(200, STATUS);
+  await getStreamStatus(owner);
+  assert.equal(calls[0]?.url, "/api/pr-reviews/acme__api__12/stream");
+  serve(200, { interrupted: true });
+  assert.deepEqual(await postStreamInterrupt(owner), {
+    ok: true,
+    interrupted: true,
+  });
+  assert.equal(calls[1]?.url, "/api/pr-reviews/acme__api__12/stream/interrupt");
+  serve(204);
+  await postStreamAnswer(owner, "req-1", { choice: "allow_once" });
+  assert.equal(
+    calls[2]?.url,
+    "/api/pr-reviews/acme__api__12/stream/requests/req-1",
+  );
+  serve(200, { result: "applied" });
+  await postSessionModel(owner, { effort: "low" });
+  assert.equal(calls[3]?.url, "/api/pr-reviews/acme__api__12/model");
+  serve(200, {
+    model: null,
+    effort: null,
+    options: [],
+    source: "settings",
+    busy: false,
+  });
+  await getSessionModel(owner);
+  assert.equal(calls[4]?.url, "/api/pr-reviews/acme__api__12/model");
+});

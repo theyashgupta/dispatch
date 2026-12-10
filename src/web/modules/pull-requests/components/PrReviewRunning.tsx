@@ -4,8 +4,6 @@ import { ErrorAlert } from "@/components/ErrorAlert";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   SEVERITY_LABEL,
   runningTitle,
@@ -17,17 +15,13 @@ import { PrSeverity } from "./PrSeverity";
 interface PrReviewRunningProps {
   run: ReviewRun;
   costLine: string;
-  terminal: ReactNode;
+  chat: ReactNode;
   live: boolean;
   stopping: boolean;
-  capText: string;
-  capValid: boolean;
-  raising: boolean;
+  raiseCap: ReactNode;
   runningAgain: boolean;
   error: string | null;
   onCancel: () => void;
-  onCapTextChange: (text: string) => void;
-  onRaiseCap: () => void;
   onRunAgain: () => void;
   onSkip: () => void;
 }
@@ -35,17 +29,13 @@ interface PrReviewRunningProps {
 export function PrReviewRunning({
   run,
   costLine,
-  terminal,
+  chat,
   live,
   stopping,
-  capText,
-  capValid,
-  raising,
+  raiseCap,
   runningAgain,
   error,
   onCancel,
-  onCapTextChange,
-  onRaiseCap,
   onRunAgain,
   onSkip,
 }: PrReviewRunningProps) {
@@ -58,7 +48,7 @@ export function PrReviewRunning({
         costLine={`${costLine} · ${run.playbook}`}
         findings={run.findings}
         countText={`Findings · ${run.findings.length} so far`}
-        terminal={terminal}
+        chat={chat}
         actions={
           live && (
             <>
@@ -69,33 +59,7 @@ export function PrReviewRunning({
               >
                 Cancel
               </LoadingButton>
-              {capped && (
-                <>
-                  <div className="flex items-center gap-2">
-                    <Label
-                      htmlFor="pr-review-raise-cap"
-                      className="text-xs text-muted-foreground"
-                    >
-                      New cap
-                    </Label>
-                    <Input
-                      id="pr-review-raise-cap"
-                      value={capText}
-                      aria-invalid={!capValid || undefined}
-                      className="w-24 font-mono"
-                      onChange={(event) => onCapTextChange(event.target.value)}
-                    />
-                  </div>
-                  <LoadingButton
-                    variant="primary"
-                    loading={raising}
-                    disabled={!capValid}
-                    onClick={onRaiseCap}
-                  >
-                    Raise cap and continue
-                  </LoadingButton>
-                </>
-              )}
+              {capped && raiseCap}
               {waiting && (
                 <LoadingButton
                   variant="primary"

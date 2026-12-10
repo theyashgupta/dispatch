@@ -18,6 +18,7 @@ import {
   getTranscriptPage,
   postSessionInput,
   transcriptStreamUrl,
+  type ChatOwner,
 } from "./transcript-api.js";
 
 type TranscriptData = InfiniteData<TranscriptPage, number | undefined>;
@@ -29,9 +30,20 @@ interface StreamSource {
 
 export const transcriptStreamTiming = { resetRetryMs: 5_000 };
 
+/**
+ * The key prefix of a chat owner: under the card detail for a card, under its own root for a review.
+ *
+ * @remarks A review chat key sits outside `pr-reviews`, so a review poll or action never refetches the transcript.
+ */
+export function chatOwnerKey(owner: ChatOwner) {
+  return typeof owner === "string"
+    ? (["detail", "card", owner] as const)
+    : (["pr-review-chat", owner.reviewId] as const);
+}
+
 export const transcriptKeys = {
-  pages: (cardId: string, sessionId: string) =>
-    ["detail", "card", cardId, "transcript", sessionId] as const,
+  pages: (owner: ChatOwner, sessionId: string) =>
+    [...chatOwnerKey(owner), "transcript", sessionId] as const,
 };
 
 /**
@@ -42,10 +54,10 @@ export const transcriptKeys = {
  * page through `getNextPageParam` and rebuilds every loaded page. The live stream keeps the cache
  * current, so the data never goes stale on a timer.
  */
-export function transcriptQueryOptions(cardId: string, sessionId: string) {
+export function transcriptQueryOptions(owner: ChatOwner, sessionId: string) {
   return infiniteQueryOptions({
-    queryKey: transcriptKeys.pages(cardId, sessionId),
-    queryFn: ({ pageParam }) => getTranscriptPage(cardId, pageParam),
+    queryKey: transcriptKeys.pages(owner, sessionId),
+    queryFn: ({ pageParam }) => getTranscriptPage(owner, pageParam),
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (last: TranscriptPage) =>
       last.hasOlder ? last.events[0]?.seq : undefined,
@@ -55,17 +67,17 @@ export function transcriptQueryOptions(cardId: string, sessionId: string) {
 
 /** Read the loaded transcript pages of a card's active session. */
 export function useTranscriptQuery(
-  cardId: string,
+  owner: ChatOwner,
   sessionId: string | undefined,
 ) {
   return useInfiniteQuery({
-    ...transcriptQueryOptions(cardId, sessionId ?? ""),
+    ...transcriptQueryOptions(owner, sessionId ?? ""),
     enabled: sessionId !== undefined,
   });
 }
 
 export interface ConnectTranscriptStreamOptions {
-  cardId: string;
+  cardId: ChatOwner;
   sessionId: string;
   queryClient: QueryClient;
   eventSource?: new (url: string) => StreamSource;
@@ -189,16 +201,16 @@ export function useDocumentVisible(): boolean {
 }
 
 /**
- * Keep a card session's cached transcript current while the chat is on screen.
+ * Keep a chat owner's cached transcript current while the chat is on screen.
  *
  * @remarks
  * A live session streams only while the chat is shown, the first page is loaded and the document is
  * visible, and reopening resumes from the cached rev. A session with no live tmux has no stream, so
  * each time its chat comes on screen the pages refetch once, which picks up a tail written while the
- * stream was closed.
+ * stream was closed. A review owner object must keep its identity across renders, or the stream reopens.
  */
 export function useTranscriptStream(
-  cardId: string,
+  owner: ChatOwner,
   sessionId: string | undefined,
   shown: boolean,
   live: boolean,
@@ -211,15 +223,15 @@ export function useTranscriptStream(
   const refreshing = onScreen && !live;
   useEffect(() => {
     if (!streaming || sessionId === undefined) return;
-    return connectTranscriptStream({ cardId, sessionId, queryClient });
-  }, [streaming, cardId, sessionId, queryClient]);
+    return connectTranscriptStream({ cardId: owner, sessionId, queryClient });
+  }, [streaming, owner, sessionId, queryClient]);
   useEffect(() => {
     if (!refreshing || sessionId === undefined) return;
     void queryClient.invalidateQueries({
-      queryKey: transcriptKeys.pages(cardId, sessionId),
+      queryKey: transcriptKeys.pages(owner, sessionId),
       exact: true,
     });
-  }, [refreshing, cardId, sessionId, queryClient]);
+  }, [refreshing, owner, sessionId, queryClient]);
 }
 
 /** Send one message, with any attachments, to a card's running claude; a refusal resolves as typed data. */
@@ -230,7 +242,7 @@ export function useSendInputMutation() {
       text,
       attachments,
     }: {
-      cardId: string;
+      cardId: ChatOwner;
       text: string;
       attachments?: readonly SessionAttachmentUpload[];
     }) => postSessionInput(cardId, text, attachments),

@@ -9,7 +9,7 @@ interface PrReviewStageProps {
   costLine: string;
   findings: readonly ReviewFinding[];
   countText?: string | undefined;
-  terminal: ReactNode;
+  chat: ReactNode;
   actions?: ReactNode;
   hint?: boolean;
   children?: ReactNode;
@@ -20,7 +20,7 @@ export function PrReviewStage({
   costLine,
   findings,
   countText,
-  terminal,
+  chat,
   actions,
   hint = false,
   children,
@@ -35,7 +35,7 @@ export function PrReviewStage({
             {costLine}
           </span>
         </div>
-        {terminal}
+        {chat}
       </div>
       {(groups.length > 0 || countText || actions) && (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">

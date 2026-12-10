@@ -43,6 +43,7 @@ interface PrReviewFindingsProps {
   onJump: (id: string) => void;
   onPost: () => void;
   onRunAgain: () => void;
+  chat?: ReactNode;
   children: ReactNode;
 }
 
@@ -80,6 +81,7 @@ export function PrReviewFindings({
   onJump,
   onPost,
   onRunAgain,
+  chat = null,
   children,
 }: PrReviewFindingsProps) {
   const total = segments.length;
@@ -180,6 +182,7 @@ export function PrReviewFindings({
                   {!runningAgain && <RotateCcw aria-hidden="true" />}
                 </LoadingButton>
               )}
+              {chat}
               {post}
             </div>
             {switcher}
@@ -192,6 +195,7 @@ export function PrReviewFindings({
             onJump={onJump}
             tail={
               <>
+                {chat}
                 {stage.kind !== "running" && again("secondary")}
                 <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
                   {tally.kept} kept
@@ -206,7 +210,12 @@ export function PrReviewFindings({
           <AlertTitle>{stage.title}</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
             <span>{note}</span>
-            {stage.kind !== "running" && total === 0 && again("primary")}
+            {total === 0 && (
+              <span className="flex flex-wrap gap-2">
+                {chat}
+                {stage.kind !== "running" && again("primary")}
+              </span>
+            )}
           </AlertDescription>
         </Alert>
       )}
@@ -229,7 +238,10 @@ export function PrReviewFindings({
             {costLine}
           </p>
           <p className="m-0 text-sm text-muted-foreground">Nothing to post.</p>
-          {again("secondary")}
+          <span className="flex flex-wrap justify-center gap-2">
+            {chat}
+            {again("secondary")}
+          </span>
         </div>
       ) : (
         children

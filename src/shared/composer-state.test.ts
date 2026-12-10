@@ -95,6 +95,19 @@ test("each send failure has copy, with the server reason when given", () => {
     }),
     "An attached file can't be sent (type).",
   );
+  assert.equal(
+    sendFailureCopy({
+      status: 409,
+      error: "cap-reached",
+      reason: null,
+      message: "This run reached its $3.00 spend cap.",
+    }),
+    "This run reached its $3.00 spend cap.",
+  );
+  assert.match(
+    sendFailureCopy({ status: 409, error: "run-in-progress", reason: null }),
+    /still starting/,
+  );
   assert.match(
     sendFailureCopy({ status: 0, error: null, reason: null }),
     /Couldn't reach Dispatch/,

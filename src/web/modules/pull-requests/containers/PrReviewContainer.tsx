@@ -25,8 +25,9 @@ import {
   PrReviewFindings,
 } from "@/modules/pull-requests/components/PrReviewFindings";
 import { PrReviewRunning } from "@/modules/pull-requests/components/PrReviewRunning";
+import { PrChatToggle } from "@/modules/pull-requests/components/PrChatToggle";
+import { PrRaiseCap } from "@/modules/pull-requests/components/PrRaiseCap";
 import { PrReviewSessionPanel } from "@/modules/pull-requests/components/PrReviewSessionPanel";
-import { PrTerminalToggle } from "@/modules/pull-requests/components/PrTerminalToggle";
 import { reviewFailureText } from "@/modules/pull-requests/domain/pr-error-copy";
 import {
   doneCostLine,
@@ -39,7 +40,6 @@ import {
   sessionStatusText,
   sessionStatusTone,
   sortBySeverity,
-  terminalSrc,
 } from "@/modules/pull-requests/domain/pr-review";
 import { nextFindingId } from "@/modules/pull-requests/domain/pr-review-findings";
 import {
@@ -59,15 +59,15 @@ import {
   usePrReviewCallMutation,
   usePrReviewCodesQuery,
   usePrReviewSessionMutation,
-  usePrReviewTerminalQuery,
 } from "@/modules/pull-requests/queries/pull-requests-queries";
+import { PrReviewChatContainer } from "./PrReviewChatContainer";
 
 const SCOPE_ID = "pr-review-pass";
 
 interface PrReviewContainerProps {
   session: PrReviewSession;
   run: ReviewRun;
-  header: Omit<ComponentProps<typeof PrDetail>, "children" | "terminal">;
+  header: Omit<ComponentProps<typeof PrDetail>, "children" | "chat">;
   onNotice: (text: string) => void;
 }
 
@@ -92,7 +92,7 @@ export function PrReviewContainer({
   const [summary, setSummary] = useState("");
   const [capText, setCapText] = useState(formatUsd(run.capUsd * 2));
   const [error, setError] = useState<string | null>(null);
-  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const narrow = useMediaQuery(CAROUSEL_QUERY);
   const phone = useMediaQuery(NARROW_QUERY);
 
@@ -104,10 +104,6 @@ export function PrReviewContainer({
   const call = usePrReviewCallMutation<null>();
   const preview = usePrReviewCallMutation<PostPreview>();
   const post = usePrReviewCallMutation<unknown>();
-  const terminalQuery = usePrReviewTerminalQuery(
-    session.id,
-    session.state === "live" && terminalOpen,
-  );
   const codes = usePrReviewCodesQuery(
     session.id,
     run.id,
@@ -243,11 +239,12 @@ export function PrReviewContainer({
   }
 
   function ask(id: string) {
-    send(
-      call,
-      prReviewActions.ask(ref(id)),
-      "The question starts in the review session terminal. Finish it there.",
-    );
+    setChosenId(id);
+    if (session.runtime === "stream") setChatOpen(true);
+    else
+      onNotice(
+        "This review runs in a terminal session from before the update. Run it again to continue in the chat.",
+      );
   }
 
   function runAgain() {
@@ -381,63 +378,67 @@ export function PrReviewContainer({
     );
   }
 
+  const onStream = session.runtime === "stream";
+  const raiseCap = (label: string) => (
+    <PrRaiseCap
+      capText={capText}
+      capValid={capUsd !== null && capUsd > run.capUsd}
+      raising={cap.isPending}
+      label={label}
+      onCapTextChange={setCapText}
+      onRaiseCap={() => {
+        if (capUsd !== null) send(cap, prReviewActions.cap(session.id, capUsd));
+      }}
+    />
+  );
+  const chat = onStream
+    ? {
+        open: chatOpen,
+        narrow,
+        onClose: () => setChatOpen(false),
+        panel: (
+          <PrReviewSessionPanel
+            status={sessionStatusText(session)}
+            tone={sessionStatusTone(session)}
+            live={live}
+            stopping={stop.isPending}
+            onStop={() => send(stop, prReviewActions.stop(session.id))}
+            onClose={() => setChatOpen(false)}
+          >
+            <PrReviewChatContainer
+              session={session}
+              run={run}
+              shown={chatOpen}
+              raiseCap={raiseCap("Raise cap")}
+            />
+          </PrReviewSessionPanel>
+        ),
+      }
+    : undefined;
+  const chatToggle = onStream ? (
+    <PrChatToggle
+      label={sessionStatusText(session)}
+      tone={sessionStatusTone(session)}
+      open={chatOpen}
+      onToggle={() => setChatOpen((value) => !value)}
+    />
+  ) : null;
+
   if (running) {
-    const status = sessionStatusText(session);
-    const tone = sessionStatusTone(session);
-    const terminal = {
-      open: terminalOpen,
-      narrow,
-      onClose: () => setTerminalOpen(false),
-      panel: (
-        <PrReviewSessionPanel
-          tmuxSession={session.tmuxSession ?? ""}
-          status={status}
-          tone={tone}
-          number={session.number}
-          live={live}
-          terminalSrc={
-            terminalQuery.data && !terminalQuery.isFetching
-              ? terminalSrc(terminalQuery.data)
-              : null
-          }
-          onReconnect={() => void terminalQuery.refetch()}
-          terminalError={
-            terminalQuery.error ? terminalQuery.error.message : null
-          }
-          stopping={stop.isPending}
-          onStop={() => send(stop, prReviewActions.stop(session.id))}
-          onClose={() => setTerminalOpen(false)}
-        />
-      ),
-    };
     return (
-      <PrDetail {...header} terminal={terminal}>
+      <PrDetail {...header} chat={chat}>
         <PrReviewRunning
           run={run}
           costLine={runningCostLine(run, now)}
           live={live}
           stopping={stop.isPending}
-          capText={capText}
-          capValid={capUsd !== null && capUsd > run.capUsd}
-          raising={cap.isPending}
+          raiseCap={raiseCap("Raise cap and continue")}
           runningAgain={again.isPending}
           error={error}
           onCancel={() => send(stop, prReviewActions.stop(session.id))}
-          onCapTextChange={setCapText}
-          onRaiseCap={() => {
-            if (capUsd !== null)
-              send(cap, prReviewActions.cap(session.id, capUsd));
-          }}
           onRunAgain={runAgain}
           onSkip={() => setSkip(true)}
-          terminal={
-            <PrTerminalToggle
-              label={status}
-              tone={tone}
-              open={terminalOpen}
-              onToggle={() => setTerminalOpen((value) => !value)}
-            />
-          }
+          chat={chatToggle}
         />
       </PrDetail>
     );
@@ -447,7 +448,11 @@ export function PrReviewContainer({
   const phoneBar = phone && sorted.length > 0;
   const code = current ? codes.data?.codes[current.id] : undefined;
   return (
-    <PrDetail {...header} onBack={phoneBar ? undefined : header.onBack}>
+    <PrDetail
+      {...header}
+      chat={chat}
+      onBack={phoneBar ? undefined : header.onBack}
+    >
       <PrReviewFindings
         scopeId={SCOPE_ID}
         number={session.number}
@@ -473,6 +478,7 @@ export function PrReviewContainer({
         onJump={open}
         onPost={() => void openConfirm()}
         onRunAgain={runAgain}
+        chat={chatToggle}
       >
         {view === "all" ? (
           <PrFindingTable

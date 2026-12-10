@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/tooltip";
 import { reviewStatusChip } from "@/modules/pull-requests/domain/pr-review";
 import { PrAuthorAvatar } from "./PrAuthorAvatar";
-import { PrStatusDot } from "./PrTerminalToggle";
+import { PrStatusDot } from "./PrChatToggle";
 
 interface PrRailProps {
   id: string;

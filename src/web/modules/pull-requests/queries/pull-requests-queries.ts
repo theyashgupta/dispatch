@@ -40,7 +40,6 @@ export const prReviewKeys = {
   all: ["pr-reviews"] as const,
   list: ["pr-reviews", "list"] as const,
   session: (id: string) => ["pr-reviews", "session", id] as const,
-  terminal: (id: string) => ["pr-review-terminal", id] as const,
   codes: (id: string, runId: string) => ["pr-review-codes", id, runId] as const,
   runCodes: (
     id: string,
@@ -102,13 +101,19 @@ export function usePrReviewsQuery() {
   return useQuery(prReviewsQueryOptions());
 }
 
-/** Build the query options that read one review session, polled every 2 s while its last run is starting or running. */
+/**
+ * Build the query options that read one review session, polled every 2 s while its last run is starting, running or waiting.
+ *
+ * @remarks A chat message turns a waiting run back to running on the server, so a waiting run keeps polling.
+ */
 export function prReviewQueryOptions(id: string) {
   return queryOptions({
     queryKey: prReviewKeys.session(id),
     queryFn: () => getPrReview(id),
-    refetchInterval: (query) =>
-      isRunActive(lastRun(query.state.data)) ? POLL_MS : false,
+    refetchInterval: (query) => {
+      const run = lastRun(query.state.data);
+      return isRunActive(run) || run?.status === "waiting" ? POLL_MS : false;
+    },
   });
 }
 
@@ -149,31 +154,11 @@ export function usePrReviewCodesQuery(
   });
 }
 
-/**
- * Build the query options that ensure the ttyd of a review session and read its terminal path.
- *
- * @remarks Every mount asks again, because the server starts a new ttyd when the old one is gone.
- */
-export function prReviewTerminalQueryOptions(id: string) {
-  return queryOptions({
-    queryKey: prReviewKeys.terminal(id),
-    queryFn: async () => {
-      const result = await sendPrReview<{ path: string }>(
-        `/${encodeURIComponent(id)}/terminal`,
-        "POST",
-      );
-      if (!result.ok) throw new Error(result.message ?? result.error);
-      return result.data.path;
-    },
-    staleTime: 0,
-    refetchOnMount: "always",
-    refetchOnWindowFocus: false,
-  });
-}
-
-/** Read the terminal path of a review session once `enabled` is true. */
-export function usePrReviewTerminalQuery(id: string, enabled: boolean) {
-  return useQuery({ ...prReviewTerminalQueryOptions(id), enabled });
+/** Refetch one review session now, such as after a chat message turns its waiting run to running. */
+export function useRefreshPrReview() {
+  const client = useQueryClient();
+  return (id: string) =>
+    client.invalidateQueries({ queryKey: prReviewKeys.session(id) });
 }
 
 /** Build the query options that read the review playbooks for a colleague's or an own pull request. */
@@ -231,11 +216,6 @@ export const prReviewActions = {
     method: "POST",
     body: { capUsd },
   }),
-  ask: (ref: FindingRef): PrReviewAction => ({
-    id: ref.id,
-    path: findingPath(ref, "ask"),
-    method: "POST",
-  }),
   recheck: (ref: FindingRef): PrReviewAction => ({
     id: ref.id,
     path: findingPath(ref, "recheck"),
@@ -286,8 +266,7 @@ export const prReviewSessionMutationOptions = {
  * Run a review action that answers the session, write it into the cache, then refetch the list.
  *
  * @remarks Start, run again, stop, cap, dismiss and comment answer the session, so the detail pane
- * shows the new state without waiting for the next poll. A stopped session drops its terminal
- * path, so a restart asks the server for a new ttyd.
+ * shows the new state without waiting for the next poll.
  */
 export function usePrReviewSessionMutation() {
   const client = useQueryClient();
@@ -296,15 +275,12 @@ export function usePrReviewSessionMutation() {
     onSuccess: async (result, action) => {
       if (!result.ok) return;
       client.setQueryData(prReviewKeys.session(action.id), result.data);
-      if (result.data.state === "stopped") {
-        client.removeQueries({ queryKey: prReviewKeys.terminal(action.id) });
-      }
       await client.invalidateQueries({ queryKey: prReviewKeys.list });
     },
   });
 }
 
-/** Run a review action that answers no session (ask, recheck, post preview, post), then refetch the reviews. */
+/** Run a review action that answers no session (recheck, post preview, post), then refetch the reviews. */
 export function usePrReviewCallMutation<T>() {
   const client = useQueryClient();
   return useMutation({

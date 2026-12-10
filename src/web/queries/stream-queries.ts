@@ -20,21 +20,22 @@ import {
   postStreamInterrupt,
   setStreamTerminal,
 } from "./stream-api.js";
-import { useDocumentVisible } from "./transcript-queries.js";
+import type { ChatOwner } from "./transcript-api.js";
+import { chatOwnerKey, useDocumentVisible } from "./transcript-queries.js";
 
 export const STREAM_POLL_MS = 1_500;
 export const MODEL_STALE_MS = 30_000;
 
 export const streamKeys = {
-  card: (cardId: string) => ["detail", "card", cardId, "stream"] as const,
-  status: (cardId: string, sessionId: string) =>
-    ["detail", "card", cardId, "stream", sessionId] as const,
+  card: (owner: ChatOwner) => [...chatOwnerKey(owner), "stream"] as const,
+  status: (owner: ChatOwner, sessionId: string) =>
+    [...chatOwnerKey(owner), "stream", sessionId] as const,
 };
 
 export const modelKeys = {
-  card: (cardId: string) => ["detail", "card", cardId, "model"] as const,
-  session: (cardId: string, sessionId: string) =>
-    ["detail", "card", cardId, "model", sessionId] as const,
+  card: (owner: ChatOwner) => [...chatOwnerKey(owner), "model"] as const,
+  session: (owner: ChatOwner, sessionId: string) =>
+    [...chatOwnerKey(owner), "model", sessionId] as const,
 };
 
 /**
@@ -42,10 +43,10 @@ export const modelKeys = {
  *
  * @remarks The key carries the session, so a session switch never shows another session's requests.
  */
-export function streamStatusQueryOptions(cardId: string, sessionId: string) {
+export function streamStatusQueryOptions(owner: ChatOwner, sessionId: string) {
   return queryOptions({
-    queryKey: streamKeys.status(cardId, sessionId),
-    queryFn: () => getStreamStatus(cardId),
+    queryKey: streamKeys.status(owner, sessionId),
+    queryFn: () => getStreamStatus(owner),
     refetchInterval: STREAM_POLL_MS,
     staleTime: 0,
   });
@@ -58,10 +59,11 @@ export function useStreamStatusQuery(
     "id" | "activeSessionId" | "tmuxSession" | "sessionRuntime" | "sessionLost"
   >,
   shown: boolean,
+  owner: ChatOwner = card.id,
 ) {
   const visible = useDocumentVisible();
   return useQuery({
-    ...streamStatusQueryOptions(card.id, card.activeSessionId ?? ""),
+    ...streamStatusQueryOptions(owner, card.activeSessionId ?? ""),
     enabled:
       card.activeSessionId != null && streamPollEnabled(card, shown, visible),
   });
@@ -70,8 +72,8 @@ export function useStreamStatusQuery(
 /** Refetch every cached stream status of the card after an action changed it. */
 export function useRefreshStreamStatus() {
   const queryClient = useQueryClient();
-  return (cardId: string) =>
-    queryClient.invalidateQueries({ queryKey: streamKeys.card(cardId) });
+  return (owner: ChatOwner) =>
+    queryClient.invalidateQueries({ queryKey: streamKeys.card(owner) });
 }
 
 /** Answer one open request; a refusal resolves as typed data. */
@@ -79,7 +81,7 @@ export function useStreamAnswerMutation() {
   const invalidate = useRefreshStreamStatus();
   return useMutation({
     mutationFn: (vars: {
-      cardId: string;
+      cardId: ChatOwner;
       requestId: string;
       answer: StreamAnswer;
     }) => postStreamAnswer(vars.cardId, vars.requestId, vars.answer),
@@ -91,7 +93,8 @@ export function useStreamAnswerMutation() {
 export function useStreamInterruptMutation() {
   const invalidate = useRefreshStreamStatus();
   return useMutation({
-    mutationFn: ({ cardId }: { cardId: string }) => postStreamInterrupt(cardId),
+    mutationFn: ({ cardId }: { cardId: ChatOwner }) =>
+      postStreamInterrupt(cardId),
     onSettled: (_data, _error, vars) => invalidate(vars.cardId),
   });
 }
@@ -112,10 +115,10 @@ export function useStreamTerminalMutation() {
  * @remarks The key carries the session, so a session switch never shows another session's model. It
  * polls only while the server reports a busy session, so the control unlocks when the turn ends.
  */
-export function sessionModelQueryOptions(cardId: string, sessionId: string) {
+export function sessionModelQueryOptions(owner: ChatOwner, sessionId: string) {
   return queryOptions({
-    queryKey: modelKeys.session(cardId, sessionId),
-    queryFn: () => getSessionModel(cardId),
+    queryKey: modelKeys.session(owner, sessionId),
+    queryFn: () => getSessionModel(owner),
     staleTime: MODEL_STALE_MS,
     refetchInterval: (query) =>
       query.state.data?.busy === true ? STREAM_POLL_MS : false,
@@ -130,10 +133,11 @@ export function useSessionModelQuery(
     "id" | "activeSessionId" | "tmuxSession" | "sessionRuntime" | "sessionLost"
   >,
   shown: boolean,
+  owner: ChatOwner = card.id,
 ) {
   const visible = useDocumentVisible();
   return useQuery({
-    ...sessionModelQueryOptions(card.id, card.activeSessionId ?? ""),
+    ...sessionModelQueryOptions(owner, card.activeSessionId ?? ""),
     enabled:
       card.activeSessionId != null && shown && visible && hasLiveSession(card),
   });
@@ -142,15 +146,15 @@ export function useSessionModelQuery(
 /** Refetch every cached model state of the card. */
 export function useRefreshSessionModel() {
   const queryClient = useQueryClient();
-  return (cardId: string) =>
-    queryClient.invalidateQueries({ queryKey: modelKeys.card(cardId) });
+  return (owner: ChatOwner) =>
+    queryClient.invalidateQueries({ queryKey: modelKeys.card(owner) });
 }
 
 /** Choose the model or effort of a card session's next turn; a refusal resolves as typed data. */
 export function useSessionModelMutation() {
   const invalidate = useRefreshSessionModel();
   return useMutation({
-    mutationFn: (vars: { cardId: string; choice: SessionModelChoice }) =>
+    mutationFn: (vars: { cardId: ChatOwner; choice: SessionModelChoice }) =>
       postSessionModel(vars.cardId, vars.choice),
     onSettled: (_data, _error, vars) => invalidate(vars.cardId),
   });

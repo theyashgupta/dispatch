@@ -8,19 +8,20 @@ import type {
   StreamStatus,
 } from "../../shared/stream-session.js";
 import { http, httpError } from "@/lib/http";
+import { sessionPath, type ChatOwner } from "./transcript-api.js";
 
 export type StreamActionResult =
   | { ok: true }
   | { ok: false; status: number; error: string | null };
 
-/** The base path of a card's stream routes. */
-function streamPath(cardId: string): string {
-  return `/api/sessions/${encodeURIComponent(cardId)}/stream`;
+/** The base path of a chat owner's stream routes. */
+function streamPath(owner: ChatOwner): string {
+  return `${sessionPath(owner)}/stream`;
 }
 
-/** The stream status of a card's active session: GET /api/sessions/:cardId/stream. */
-export async function getStreamStatus(cardId: string): Promise<StreamStatus> {
-  const result = await http<StreamStatus>(streamPath(cardId));
+/** The stream status of a chat owner: GET <owner path>/stream. */
+export async function getStreamStatus(owner: ChatOwner): Promise<StreamStatus> {
+  const result = await http<StreamStatus>(streamPath(owner));
   if (!result.ok) throw httpError("getStreamStatus", result);
   return result.data;
 }
@@ -53,29 +54,29 @@ async function streamAction<T>(
   }
 }
 
-/** Answer one open request: POST /api/sessions/:cardId/stream/requests/:requestId. */
+/** Answer one open request: POST <owner path>/stream/requests/:requestId. */
 export async function postStreamAnswer(
-  cardId: string,
+  owner: ChatOwner,
   requestId: string,
   answer: StreamAnswer,
 ): Promise<StreamActionResult> {
   const result = await streamAction(
-    `${streamPath(cardId)}/requests/${encodeURIComponent(requestId)}`,
+    `${streamPath(owner)}/requests/${encodeURIComponent(requestId)}`,
     "POST",
     answer,
   );
   return result.ok ? { ok: true } : result;
 }
 
-/** Stop the running turn: POST /api/sessions/:cardId/stream/interrupt. */
+/** Stop the running turn: POST <owner path>/stream/interrupt. */
 export async function postStreamInterrupt(
-  cardId: string,
+  owner: ChatOwner,
 ): Promise<
   | { ok: true; interrupted: boolean }
   | Extract<StreamActionResult, { ok: false }>
 > {
   const result = await streamAction<{ interrupted: boolean } | null>(
-    `${streamPath(cardId)}/interrupt`,
+    `${streamPath(owner)}/interrupt`,
     "POST",
   );
   return result.ok
@@ -95,29 +96,29 @@ export async function setStreamTerminal(
   return result.ok ? { ok: true } : result;
 }
 
-function modelPath(cardId: string): string {
-  return `/api/sessions/${encodeURIComponent(cardId)}/model`;
+function modelPath(owner: ChatOwner): string {
+  return `${sessionPath(owner)}/model`;
 }
 
-/** The model, effort and options of a card's active session: GET /api/sessions/:cardId/model. */
+/** The model, effort and options of a chat owner's session: GET <owner path>/model. */
 export async function getSessionModel(
-  cardId: string,
+  owner: ChatOwner,
 ): Promise<SessionModelState> {
-  const result = await http<SessionModelState>(modelPath(cardId));
+  const result = await http<SessionModelState>(modelPath(owner));
   if (!result.ok) throw httpError("getSessionModel", result);
   return result.data;
 }
 
-/** Choose the model or effort of the next turn: POST /api/sessions/:cardId/model. */
+/** Choose the model or effort of the next turn: POST <owner path>/model. */
 export async function postSessionModel(
-  cardId: string,
+  owner: ChatOwner,
   choice: SessionModelChoice,
 ): Promise<
   | { ok: true; result: SessionModelResult }
   | Extract<StreamActionResult, { ok: false }>
 > {
   const result = await streamAction<{ result: SessionModelResult }>(
-    modelPath(cardId),
+    modelPath(owner),
     "POST",
     choice,
   );

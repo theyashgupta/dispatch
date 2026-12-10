@@ -8,6 +8,7 @@ import {
   type ReviewRun,
 } from "../../../../shared/pr-review.js";
 import { ORCHESTRATOR_MODELS } from "../../../../shared/orchestrator-models.js";
+import type { Card } from "../../../../shared/types.js";
 import type { PrTone } from "./pr-detail-state.js";
 
 export type ReviewScreen = "main" | "running" | "findings";
@@ -301,7 +302,30 @@ export function startHelperText(input: {
   return `${who}${file} Start opens a Claude Code chat in its own worktree${head}. The review stops after the Claude response that passes the spend cap. No card and no board.`;
 }
 
-/** Turn a terminal path from the server into the iframe source a card terminal uses. */
-export function terminalSrc(path: string): string {
-  return path.endsWith("/") ? path : `${path}/`;
+/**
+ * The card fields the shared chat helpers read, for the chat of a review session.
+ *
+ * @remarks The chat helpers take a card, so a review passes this projection instead of a review copy of each helper.
+ */
+export function reviewChatCard(
+  session: Pick<PrReviewSession, "id" | "state">,
+  turn: "idle" | "running" | undefined,
+): Pick<
+  Card,
+  | "id"
+  | "state"
+  | "tmuxSession"
+  | "sessionRuntime"
+  | "activeSessionId"
+  | "sessionLost"
+  | "stateReason"
+  | "paused"
+> {
+  return {
+    id: session.id,
+    activeSessionId: `review:${session.id}`,
+    sessionRuntime: "stream",
+    sessionLost: session.state === "stopped",
+    state: turn === "running" ? "working" : "idle",
+  };
 }

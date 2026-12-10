@@ -149,7 +149,7 @@ export function PrReviewStart({
   const steps = [
     {
       title: "Claude reviews",
-      body: `In its own worktree${head}, as a Claude Code session you can open in the terminal.`,
+      body: `In its own worktree${head}, as a Claude Code chat you can open beside the findings.`,
     },
     ...LATER_STEPS,
   ];

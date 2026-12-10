@@ -21,7 +21,6 @@ import {
   prReviewQueryOptions,
   prReviewSessionMutationOptions,
   prReviewsQueryOptions,
-  prReviewTerminalQueryOptions,
   pullRequestQueryOptions,
   pullRequestsKeys,
   reviewPlaybooksQueryOptions,
@@ -253,7 +252,6 @@ test("each review action names the contract path, method and body", () => {
       prReviewActions.runAgain("o__r__7"),
       prReviewActions.stop("o__r__7"),
       prReviewActions.cap("o__r__7", 5),
-      prReviewActions.ask(ref),
       prReviewActions.recheck(ref),
       prReviewActions.dismiss(ref, true),
       prReviewActions.comment(ref, "text"),
@@ -269,7 +267,6 @@ test("each review action names the contract path, method and body", () => {
       ["o__r__7", "POST", "/o__r__7/run-again", undefined],
       ["o__r__7", "POST", "/o__r__7/stop", undefined],
       ["o__r__7", "POST", "/o__r__7/cap", { capUsd: 5 }],
-      ["o__r__7", "POST", "/o__r__7/runs/run%201/findings/f1/ask", undefined],
       [
         "o__r__7",
         "POST",
@@ -311,7 +308,7 @@ test("the session mutation sends the action to the API", async () => {
   assert.equal(calls[0]?.url, "/api/pr-reviews/o__r__7/cap");
 });
 
-test("the session query polls every 2 s only while its last run is starting or running", () => {
+test("the session query polls every 2 s only while its last run is starting, running or waiting", () => {
   const interval = intervalOf(prReviewQueryOptions("o__r__7"));
   assert.deepEqual(prReviewQueryOptions("o__r__7").queryKey, [
     "pr-reviews",
@@ -323,6 +320,7 @@ test("the session query polls every 2 s only while its last run is starting or r
   assert.equal(interval({ state: { data: sessionWith(null) } }), false);
   assert.equal(interval({ state: { data: sessionWith("starting") } }), 2_000);
   assert.equal(interval({ state: { data: sessionWith("running") } }), 2_000);
+  assert.equal(interval({ state: { data: sessionWith("waiting") } }), 2_000);
   assert.equal(interval({ state: { data: sessionWith("capped") } }), false);
   assert.equal(interval({ state: { data: sessionWith("done") } }), false);
 });
@@ -341,28 +339,4 @@ test("the list query polls while any session has an active run", () => {
 test("the review keys sit under one root so a refetch of all reaches list and session", () => {
   assert.deepEqual(prReviewKeys.list.slice(0, 1), prReviewKeys.all);
   assert.deepEqual(prReviewKeys.session("x").slice(0, 1), prReviewKeys.all);
-});
-
-test("the terminal query posts the terminal route and resolves its path", async () => {
-  reply(200, { path: "/sessions/dsp-pr-r-7/terminal" });
-  assert.equal(
-    await newClient().fetchQuery(prReviewTerminalQueryOptions("o__r__7")),
-    "/sessions/dsp-pr-r-7/terminal",
-  );
-  assert.equal(calls[0]?.url, "/api/pr-reviews/o__r__7/terminal");
-  assert.equal(calls[0]?.init?.method, "POST");
-});
-
-test("the terminal query asks again on every mount so a dead ttyd is started again", () => {
-  const options = prReviewTerminalQueryOptions("o__r__7");
-  assert.equal(options.staleTime, 0);
-  assert.equal(options.refetchOnMount, "always");
-});
-
-test("the terminal query fails with the server message", async () => {
-  reply(409, { error: "conflict", message: "The session stopped." });
-  await assert.rejects(
-    newClient().fetchQuery(prReviewTerminalQueryOptions("o__r__7")),
-    /The session stopped\./,
-  );
 });

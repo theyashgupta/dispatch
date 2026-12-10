@@ -55,7 +55,7 @@ interface SessionChatProps {
     text: string,
     attachments: SessionAttachmentUpload[],
   ) => Promise<boolean>;
-  onOpenTerminal: () => void;
+  onOpenTerminal?: () => void;
   stream?: SessionChatStream | null;
   model?: ComposerModel | null;
   localAnswers?: Readonly<Record<string, StreamAnswer>>;

@@ -14,6 +14,7 @@ import type {
   ReviewFinding,
   ReviewRun,
 } from "../../src/shared/pr-review.js";
+import type { TranscriptPage } from "../../src/shared/transcript-events.js";
 
 const seeded = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -281,7 +282,7 @@ const reviewSession = (run: ReviewRun): PrReviewSession => ({
   isMine: true,
   repoPath: "/tmp/app",
   worktreePath: "/tmp/app-review",
-  tmuxSession: "dsp-pr-visual-app-12",
+  runtime: "stream",
   state: "live",
   latestHeadSha: DETAIL.headSha,
   runs: [run],
@@ -334,6 +335,29 @@ const reviewed = (
   ),
   ...over,
 });
+
+const REVIEW_TRANSCRIPT: TranscriptPage = {
+  found: true,
+  sessionId: "33333333-3333-4333-8333-333333333333",
+  generation: "g1",
+  rev: 2,
+  hasOlder: false,
+  format: { unknownCount: 0, versions: [], testedVersion: "2.1.341" },
+  events: [
+    {
+      id: "e1",
+      seq: 1,
+      type: "user",
+      text: "Review pull request visual/app#12 with the playbook Review a pull request.",
+    },
+    {
+      id: "e2",
+      seq: 2,
+      type: "assistant",
+      text: "The retry delay in src/auth/refresh.ts can overflow. I am checking the cap now.",
+    },
+  ],
+};
 
 const PREVIEW: PostPreview = {
   headSha: DETAIL.headSha,
@@ -436,11 +460,36 @@ const stubPullRequests = async (
       ? route.fulfill({ json: session })
       : route.fulfill({ status: 404, json: { error: "not-found" } }),
   );
-  await page.route("**/api/pr-reviews/visual__app__12/terminal", (route) =>
+  const chat = "**/api/pr-reviews/visual__app__12";
+  await page.route(`${chat}/stream`, (route) =>
     route.fulfill({
-      json: { path: "/sessions/dsp-pr-visual-app-12/terminal" },
+      json: {
+        alive: true,
+        turn: session?.runs.at(-1)?.status === "running" ? "running" : "idle",
+        queued: 0,
+        requests: [],
+        terminal: false,
+        notice: null,
+      },
     }),
   );
+  await page.route(`${chat}/model`, (route) =>
+    route.fulfill({
+      json: {
+        model: "claude-opus-5-5",
+        effort: "high",
+        options: [
+          { value: "claude-opus-5-5", label: "Opus 5.5", efforts: ["high"] },
+        ],
+        source: "settings",
+        busy: false,
+      },
+    }),
+  );
+  await page.route(`${chat}/transcript`, (route) =>
+    route.fulfill({ json: REVIEW_TRANSCRIPT }),
+  );
+  await page.route(`${chat}/transcript/stream**`, holdOpen);
   await page.route("**/api/pr-reviews/visual__app__12/post-preview", (route) =>
     route.fulfill({ json: PREVIEW }),
   );
@@ -533,20 +582,50 @@ const screens: {
     session: RUNNING,
     ready: async (page) => {
       await expect(page.getByText("Findings · 2 so far")).toBeVisible();
-      await visible(page, "button", "Terminal, Working");
+      await visible(page, "button", "Chat, Working");
     },
   },
   {
-    name: "pull-requests-review-terminal-open",
+    name: "pull-requests-review-chat-open",
     url: DETAIL_URL,
     session: RUNNING,
     ready: async (page) => {
       await page
-        .getByRole("button", { name: /^Terminal, / })
+        .getByRole("button", { name: /^Chat, / })
         .locator("visible=true")
         .click();
-      await visible(page, "button", "Stop session");
-      await visible(page, "button", "Close the terminal");
+      await expect(
+        page.getByText("I am checking the cap now.").locator("visible=true"),
+      ).toBeVisible();
+      await expect(
+        page
+          .getByRole("button", { name: "Stop", exact: true })
+          .locator("visible=true"),
+      ).toBeVisible();
+      await visible(page, "button", "Close the chat");
+    },
+  },
+  {
+    name: "pull-requests-review-waiting",
+    url: DETAIL_URL,
+    session: reviewed({ status: "waiting", findings: FINDINGS.slice(0, 2) }),
+    ready: async (page) => {
+      await expect(
+        page.getByText("Answer in the chat to continue"),
+      ).toBeVisible();
+      await visible(page, "button", "Run again");
+    },
+  },
+  {
+    name: "pull-requests-review-capped",
+    url: DETAIL_URL,
+    session: reviewed({
+      status: "capped",
+      costUsd: 3.02,
+      findings: FINDINGS.slice(0, 2),
+    }),
+    ready: async (page) => {
+      await visible(page, "button", "Raise cap and continue");
     },
   },
   {

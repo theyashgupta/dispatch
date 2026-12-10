@@ -14,7 +14,7 @@ interface PrDetailProps {
   loadError: string | null;
   retrying: boolean;
   strip?: ReactNode;
-  terminal?: {
+  chat?: {
     open: boolean;
     narrow: boolean;
     onClose: () => void;
@@ -33,7 +33,7 @@ export function PrDetail({
   loadError,
   retrying,
   strip,
-  terminal,
+  chat,
   children,
   onBack,
   onOpenOnGithub,
@@ -98,19 +98,19 @@ export function PrDetail({
     </DetailScroll>
   );
 
-  if (!terminal) return detail;
+  if (!chat) return detail;
 
   return (
     <SidePanel
       placement="inline"
-      title="Review terminal"
-      handleLabel="Resize terminal"
-      storageKey="dsp.pr.terminal.width"
-      open={terminal.open}
-      expanded={terminal.narrow}
-      onClose={terminal.onClose}
+      title="Review chat"
+      handleLabel="Resize chat"
+      storageKey="dsp.pr.chat.width"
+      open={chat.open}
+      expanded={chat.narrow}
+      onClose={chat.onClose}
       main={<div className="flex h-full min-h-0 flex-col">{detail}</div>}
-      panel={terminal.panel}
+      panel={chat.panel}
     />
   );
 }

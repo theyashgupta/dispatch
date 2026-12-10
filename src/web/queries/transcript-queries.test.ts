@@ -450,3 +450,36 @@ test("a delta with no fetch in flight keeps the stream open", () => {
   assert.equal(FakeSource.all[0].closed, false);
   dispose();
 });
+
+test("a review chat reads its transcript, streams and sends under /api/pr-reviews, keyed outside pr-reviews", async () => {
+  const owner = { reviewId: "acme__api__12" };
+  assert.deepEqual(transcriptKeys.pages(owner, "review:acme__api__12"), [
+    "pr-review-chat",
+    "acme__api__12",
+    "transcript",
+    "review:acme__api__12",
+  ]);
+  assert.equal(
+    transcriptStreamUrl(owner, "g1", 4),
+    "/api/pr-reviews/acme__api__12/transcript/stream?generation=g1&since=4",
+  );
+  serve(() => [200, page([1], false)]);
+  await getTranscriptPage(owner, 7);
+  assert.equal(
+    calls[0]?.url,
+    "/api/pr-reviews/acme__api__12/transcript?before=7",
+  );
+
+  serve(() => [
+    409,
+    { error: "cap-reached", message: "This run reached its $3.00 spend cap." },
+  ]);
+  assert.deepEqual(await postSessionInput(owner, "x"), {
+    ok: false,
+    status: 409,
+    error: "cap-reached",
+    reason: null,
+    message: "This run reached its $3.00 spend cap.",
+  });
+  assert.equal(calls[1]?.url, "/api/pr-reviews/acme__api__12/input");
+});

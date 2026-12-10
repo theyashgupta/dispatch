@@ -21,8 +21,13 @@ import {
   sessionStatusTone,
   sortBySeverity,
   startHelperText,
-  terminalSrc,
+  reviewChatCard,
 } from "./pr-review.js";
+import {
+  hasLiveSession,
+  isStreamCard,
+} from "../../../../shared/stream-session.js";
+import { composerState } from "../../../../shared/composer-state.js";
 
 function finding(
   id: string,
@@ -276,12 +281,25 @@ test("a pull request is mine only for a matching non-empty login", () => {
   assert.equal(isMine("octo", null), false);
 });
 
-test("the terminal source ends with a slash like a card terminal", () => {
-  assert.equal(
-    terminalSrc("/sessions/dsp-pr-a-1/terminal"),
-    "/sessions/dsp-pr-a-1/terminal/",
+test("a review chat reads as a stream card on the review session, finished once the review stops", () => {
+  const live = reviewChatCard({ id: "o__r__7", state: "live" }, "running");
+  assert.deepEqual(live, {
+    id: "o__r__7",
+    activeSessionId: "review:o__r__7",
+    sessionRuntime: "stream",
+    sessionLost: false,
+    state: "working",
+  });
+  assert.equal(isStreamCard(live), true);
+  assert.equal(hasLiveSession(live), true);
+  assert.deepEqual(composerState(live, { requests: [] }), { enabled: true });
+  const stopped = reviewChatCard(
+    { id: "o__r__7", state: "stopped" },
+    undefined,
   );
-  assert.equal(terminalSrc("/sessions/x/terminal/"), "/sessions/x/terminal/");
+  assert.equal(stopped.state, "idle");
+  assert.equal(hasLiveSession(stopped), false);
+  assert.equal(composerState(stopped, { requests: [] }).enabled, false);
 });
 
 test("a capped run is capped before any other status", () => {

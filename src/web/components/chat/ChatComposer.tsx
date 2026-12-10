@@ -53,7 +53,7 @@ interface ChatComposerProps {
     text: string,
     attachments: SessionAttachmentUpload[],
   ) => Promise<boolean>;
-  onOpenTerminal: () => void;
+  onOpenTerminal?: () => void;
   status?: { label: string; tone: SessionTone } | null;
   stop?: { pending: boolean; onStop: () => void } | null;
   hint?: string | null;
@@ -215,10 +215,12 @@ export function ChatComposer({
               <span>
                 Answer it in the terminal. Chat cannot answer prompts.
               </span>
-              <Button variant="secondary" size="sm" onClick={onOpenTerminal}>
-                <SquareTerminal aria-hidden="true" />
-                Open in terminal
-              </Button>
+              {onOpenTerminal && (
+                <Button variant="secondary" size="sm" onClick={onOpenTerminal}>
+                  <SquareTerminal aria-hidden="true" />
+                  Open in terminal
+                </Button>
+              )}
             </AlertDescription>
           </Alert>
         ) : (

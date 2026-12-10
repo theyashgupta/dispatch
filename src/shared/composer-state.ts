@@ -14,6 +14,7 @@ export type SendFailure = {
   status: number;
   error: string | null;
   reason: string | null;
+  message?: string;
 };
 
 export const FINISHED_REASON =
@@ -115,6 +116,12 @@ export function sendFailureCopy(failure: SendFailure): string {
       return `This text can't be sent${why}.`;
     case "invalid-attachment":
       return `An attached file can't be sent${why}.`;
+    case "cap-reached":
+      return (
+        failure.message ?? "This run reached its spend cap. Raise the cap."
+      );
+    case "run-in-progress":
+      return "Dispatch is still starting the last message or a new run. Try again in a moment.";
     default:
       return failure.status === 0
         ? "Couldn't reach Dispatch. Try again."

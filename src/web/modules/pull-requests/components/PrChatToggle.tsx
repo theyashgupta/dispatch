@@ -1,4 +1,4 @@
-import { SquareTerminal } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { PrTone } from "@/modules/pull-requests/domain/pr-detail-state";
@@ -21,29 +21,29 @@ export function PrStatusDot({ tone }: { tone: PrTone }) {
   );
 }
 
-interface PrTerminalToggleProps {
+interface PrChatToggleProps {
   label: string;
   tone: PrTone;
   open: boolean;
   onToggle: () => void;
 }
 
-export function PrTerminalToggle({
+export function PrChatToggle({
   label,
   tone,
   open,
   onToggle,
-}: PrTerminalToggleProps) {
+}: PrChatToggleProps) {
   return (
     <Button
       variant="secondary"
       size="sm"
       aria-expanded={open}
-      aria-label={`Terminal, ${label}`}
+      aria-label={`Chat, ${label}`}
       onClick={onToggle}
     >
-      <SquareTerminal aria-hidden="true" />
-      Terminal
+      <MessageSquare aria-hidden="true" />
+      Chat
       <PrStatusDot tone={tone} />
       <span className="text-muted-foreground">{label}</span>
     </Button>
