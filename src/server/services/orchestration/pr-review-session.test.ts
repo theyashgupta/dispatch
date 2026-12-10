@@ -982,10 +982,7 @@ test("stops of one review at the same time stop once, and a merged or closed sto
 
   await startLive(15);
   removed.length = 0;
-  await Promise.all([
-    svc.stopReview(id, "user"),
-    svc.stopReview(id, "closed"),
-  ]);
+  await Promise.all([svc.stopReview(id, "user"), svc.stopReview(id, "closed")]);
   assert.equal((await svc.getReview(id)).stoppedReason, "closed");
   assert.equal(removed.length, 1);
 });

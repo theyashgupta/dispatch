@@ -175,8 +175,9 @@ test("the row state matches the section of the row", () => {
     "Stopped",
   );
   assert.equal(
-    nextStepOf(session({ status: "capped", findings: [f] }, { state: "stopped" }))
-      .step,
+    nextStepOf(
+      session({ status: "capped", findings: [f] }, { state: "stopped" }),
+    ).step,
     "decide",
   );
   assert.equal(rowStateText(session({ status: "waiting" })), "Waiting for you");
@@ -220,14 +221,14 @@ test("the selected row stays pinned after it leaves the list, until another key 
 });
 
 test("BT-52: a pull request link with no list row opens a row built from its key", () => {
-  const key = "github:o/r#176";
+  const key = "github:o/r#76";
   const built = pinnedRow([], key, null);
   assert.equal(built?.key, key);
   assert.deepEqual(
     [built?.owner, built?.name, built?.repo, built?.number],
-    ["o", "r", "o/r", 176],
+    ["o", "r", "o/r", 76],
   );
-  assert.equal(built?.url, "https://github.com/o/r/pull/176");
+  assert.equal(built?.url, "https://github.com/o/r/pull/76");
   assert.equal(
     pinnedRow([], key, built),
     built,
