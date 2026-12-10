@@ -10,6 +10,7 @@ import {
   anyRunActive,
   approveBlock,
   CAP_RANGE_TEXT,
+  capRefusal,
   commentProblem,
   runApproved,
   doneCostLine,
@@ -514,6 +515,26 @@ test("BT-ADV-28: a cap over the server maximum of $1000 is refused", () => {
   assert.equal(parseCapUsd("1000"), 1000);
   assert.equal(parseCapUsd("1001"), null);
   assert.equal(parseCapUsd("$1000.01"), null);
+});
+
+test("BT-273-02: a refused cap raise names one reason", () => {
+  const capped = run({ capUsd: 3, costUsd: 3.5 });
+  assert.equal(capRefusal("0", capped), CAP_RANGE_TEXT);
+  assert.equal(capRefusal("1001", capped), CAP_RANGE_TEXT);
+  assert.equal(
+    capRefusal("3.2", capped),
+    "Set a cap above the run cost of $3.50.",
+  );
+  const spent = run({ capUsd: 3, costUsd: 1 });
+  assert.equal(
+    capRefusal("2", spent),
+    "The new cap must be more than the current cap of $3.00.",
+  );
+  assert.equal(
+    capRefusal("3", spent),
+    "The new cap must be more than the current cap of $3.00.",
+  );
+  assert.equal(capRefusal("$8", capped), null);
 });
 
 test("run again restarts only a stopped session, from its last run", () => {

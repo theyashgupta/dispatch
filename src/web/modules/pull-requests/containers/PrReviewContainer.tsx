@@ -32,6 +32,7 @@ import { PrRaiseCap } from "@/modules/pull-requests/components/PrRaiseCap";
 import { PrReviewSessionPanel } from "@/modules/pull-requests/components/PrReviewSessionPanel";
 import { reviewFailureText } from "@/modules/pull-requests/domain/pr-error-copy";
 import {
+  capRefusal,
   doneCostLine,
   formatUsd,
   approveBlock,
@@ -68,6 +69,7 @@ import {
   usePrReviewCodesQuery,
   usePrReviewSessionMutation,
 } from "@/modules/pull-requests/queries/pull-requests-queries";
+import { useSingleFlight } from "@/queries/single-flight";
 import { PrReviewChatContainer } from "./PrReviewChatContainer";
 
 const SCOPE_ID = "pr-review-pass";
@@ -129,6 +131,7 @@ export function PrReviewContainer({
   const decideMutation = usePrReviewSessionMutation();
   const edit = usePrReviewSessionMutation();
   const call = usePrReviewCallMutation<null>();
+  const recheck = useSingleFlight(call.mutate);
   const preview = usePrReviewCallMutation<PostPreview>();
   const post = usePrReviewCallMutation<unknown>();
   const codes = usePrReviewCodesQuery(
@@ -189,6 +192,7 @@ export function PrReviewContainer({
   const current = sorted.find((f) => f.id === currentId);
   const stage = reviewStage(session, run);
   const capUsd = parseCapUsd(capText);
+  const capProblem = capRefusal(capText, run);
 
   function moveAfter(id: string, decision: FindingDecision, from: string) {
     const next = nextAfterDecision(
@@ -429,7 +433,8 @@ export function PrReviewContainer({
   const raiseCap = (label: string, inChat: boolean) => (
     <PrRaiseCap
       capText={capText}
-      capValid={capUsd !== null && capUsd > run.capUsd && !locked}
+      capValid={capProblem === null && !locked}
+      refusal={cap.isPending ? null : capProblem}
       raising={cap.isPending}
       label={label}
       error={inChat ? capError : null}
@@ -599,15 +604,15 @@ export function PrReviewContainer({
             onAsk={() => ask(current.id)}
             onRecheck={() => {
               setError(null);
-              void call
-                .mutateAsync(prReviewActions.recheck(ref(current.id)))
-                .then((result) => {
+              recheck(prReviewActions.recheck(ref(current.id)), {
+                onSuccess: (result) => {
                   if (
                     report(result, "Sent the recheck to the session.") &&
                     session.runtime === "stream"
                   )
                     setChatOpen(true);
-                });
+                },
+              });
             }}
             onPrevious={() => step(-1)}
             onNext={() => step(1)}

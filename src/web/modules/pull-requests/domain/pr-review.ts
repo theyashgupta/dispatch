@@ -297,6 +297,25 @@ export function parseCapUsd(text: string): number | null {
 export const CAP_RANGE_TEXT = `The spend cap must be more than $0 and at most $${String(REVIEW_CAP_MAX_USD)}.`;
 
 /**
+ * The reason a new spend cap for a run is refused, or null when the raise can be sent.
+ *
+ * @remarks The run cost is checked before the current cap, because a capped run can cost more than
+ * its cap and the server refuses any cap at or below the cost.
+ */
+export function capRefusal(
+  text: string,
+  run: Pick<ReviewRun, "capUsd" | "costUsd">,
+): string | null {
+  const value = parseCapUsd(text);
+  if (value === null) return CAP_RANGE_TEXT;
+  if (value <= run.costUsd)
+    return `Set a cap above the run cost of ${formatUsd(run.costUsd)}.`;
+  if (value <= run.capUsd)
+    return `The new cap must be more than the current cap of ${formatUsd(run.capUsd)}.`;
+  return null;
+}
+
+/**
  * The reason the server would refuse a finding comment, or null when it can be saved.
  *
  * @remarks It mirrors the server check, so a zero-width-only comment also reads as empty.

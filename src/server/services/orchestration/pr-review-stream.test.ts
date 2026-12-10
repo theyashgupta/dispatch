@@ -24,6 +24,7 @@ const SHA = "a".repeat(40);
 const ID = "acme__api__12";
 const KEY = `review:${ID}`;
 const CLAUDE_SID = "22222222-2222-4222-8222-222222222222";
+const NEW_SID = "33333333-3333-4333-8333-333333333333";
 const FIXTURE = path.resolve(
   import.meta.dirname,
   "../../test-support/fixtures/transcripts/full-session.jsonl",
@@ -81,6 +82,8 @@ const SCENARIOS = [
   },
   { turns: [[QUESTION, { type: "wait" }]] },
   { turns: [[QUESTION]] },
+  { sessionId: NEW_SID, turns: [[QUESTION]] },
+  { turns: [[QUESTION]] },
 ];
 const launches: { resumeId?: string; budgetUsd: number }[] = [];
 
@@ -113,7 +116,11 @@ Object.assign(svc.prReviewTools, {
     launches.push({ resumeId: input.resumeId, budgetUsd: input.budgetUsd });
     return Promise.resolve({
       argv: fakeStreamArgv(script),
-      env: { ...process.env, FAKE_CLAUDE_STREAM_SCENARIO: scenario },
+      env: {
+        ...process.env,
+        FAKE_CLAUDE_STREAM_SCENARIO: scenario,
+        FAKE_CLAUDE_STREAM_LOG: `${scenario}.log`,
+      },
       cwd,
     });
   },
@@ -394,4 +401,71 @@ test("a question from Claude makes the run waiting, the answer makes it running,
     stream.streamStatus(stopped, `review:${stopped}`).requests,
     [],
   );
+});
+
+test("BT-273-03: a new review conversation never shows an older conversation file of the same folder", async () => {
+  const id = "acme__api__20";
+  const key = `review:${id}`;
+  const started = await svc.startReview({
+    owner: "acme",
+    repo: "api",
+    number: 20,
+    playbook: "Colleague review",
+    model: "claude-opus-5-5",
+    effort: "high",
+    capUsd: 3,
+  });
+  const dir = path.join(
+    insideReviews(id, "claude-config"),
+    "projects",
+    started.worktreePath.replace(/[^a-zA-Z0-9]/g, "-"),
+  );
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(FIXTURE, path.join(dir, `${CLAUDE_SID}.jsonl`));
+  assert.equal((await transcriptPage(key, { limit: 50 })).events.length, 0);
+
+  await waitFor(
+    async () =>
+      (await svc.getReview(id)).claudeSessionId === NEW_SID &&
+      stream.streamStatus(id, key).requests.length === 1,
+    5000,
+    "live with the new conversation id",
+  );
+  assert.equal((await transcriptPage(key, { limit: 50 })).events.length, 0);
+
+  fs.copyFileSync(FIXTURE, path.join(dir, `${NEW_SID}.jsonl`));
+  assert.ok((await transcriptPage(key, { limit: 50 })).events.length > 0);
+  await svc.stopReview(id, "user");
+});
+
+test("BT-273-05: a child that dies while a question is open fails the waiting run", async () => {
+  const id = "acme__api__21";
+  const log = path.join(cwd, `scenario-${launches.length}.json.log`);
+  await svc.startReview({
+    owner: "acme",
+    repo: "api",
+    number: 21,
+    playbook: "Colleague review",
+    model: "claude-opus-5-5",
+    effort: "high",
+    capUsd: 3,
+  });
+  const run = async () => (await svc.getReview(id)).runs.at(-1)!;
+  await waitFor(
+    async () =>
+      (await run()).status === "waiting" &&
+      stream.streamStatus(id, `review:${id}`).requests.length === 1,
+    5000,
+    "waiting on the question",
+  );
+  const { pid } = JSON.parse(fs.readFileSync(log, "utf8").split("\n")[0]) as {
+    pid: number;
+  };
+  process.kill(pid, "SIGKILL");
+  await waitFor(
+    async () => (await run()).status === "failed",
+    5000,
+    "run failed after the exit",
+  );
+  assert.match((await run()).error ?? "", /Run the review again/);
 });

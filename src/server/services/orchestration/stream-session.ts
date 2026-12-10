@@ -76,7 +76,11 @@ export interface StreamOwnerPort {
     claudeSessionId: string,
   ): Promise<unknown>;
   budgetEnded?(ownerId: string, sessionId: string): Promise<unknown>;
-  exited?(ownerId: string, sessionId: string): Promise<unknown>;
+  exited?(
+    ownerId: string,
+    sessionId: string,
+    asking: boolean,
+  ): Promise<unknown>;
   launch: StreamLauncher;
 }
 
@@ -391,6 +395,7 @@ function preview(text: string): string {
  */
 function onExit(entry: LiveStream, exit: StreamExit): void {
   if (streams.get(entry.sessionId) === entry) streams.delete(entry.sessionId);
+  const asking = entry.requests.size > 0;
   entry.requests.clear();
   if (entry.stopping) return;
   const how =
@@ -410,7 +415,7 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
     `Claude ${how}.${unanswered}${lost} Send a message to start it again.`,
   );
   if (entry.port.exited) {
-    logWrite("exit", entry.port.exited(entry.cardId, entry.sessionId));
+    logWrite("exit", entry.port.exited(entry.cardId, entry.sessionId, asking));
   }
   setState(entry, "idle");
 }

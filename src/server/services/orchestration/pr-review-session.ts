@@ -549,11 +549,14 @@ const LOST_RUN_ERROR =
  *
  * @remarks The exit also reports `idle`, which {@link reviewTurnState} reads as a turn end and may
  * already have made the run `waiting`, so a `waiting` run fails too when the exit found it active.
+ * A run that waits on an open question or permission request fails too, since the request died
+ * with the child; a run that waits between turns stays, because a send resumes it.
  */
-async function failExitedRun(id: string): Promise<void> {
+async function failExitedRun(id: string, asking: boolean): Promise<void> {
   const session = known.get(id);
   const run = session && lastRun(session);
-  if (!run || !ACTIVE.has(run.status)) return;
+  if (!run || !(ACTIVE.has(run.status) || (asking && run.status === "waiting")))
+    return;
   await readFindings(id, run.id);
   await updateRun(id, run.id, (r) => {
     if (!OPEN_RUN.has(r.status)) return;
@@ -616,7 +619,7 @@ const reviewStreamPort: StreamOwnerPort = {
   setClaudeSessionId: (id, _key, claudeSessionId) =>
     updateSession(id, (s) => ({ ...s, claudeSessionId })),
   budgetEnded: (id) => capReview(id),
-  exited: (id) => failExitedRun(id),
+  exited: (id, _key, asking) => failExitedRun(id, asking),
   launch: (id, _key, resumeId) => reviewStreamLaunch(id, resumeId),
 };
 
@@ -634,6 +637,7 @@ setTranscriptOwner("review", (key) => {
         configDir: root,
         cwd: session.worktreePath,
         claudeSessionId: session.claudeSessionId,
+        exact: true,
       }),
       sessionId: session.claudeSessionId ?? null,
       cwd: session.worktreePath,
