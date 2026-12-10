@@ -157,6 +157,7 @@ export interface SagaContext {
   /** The Claude account the REPL launched on, set by the start-claude step for `completeStart`. */
   claudeAccountId?: string;
   hookSilent?: boolean;
+  launchArgv?: string[];
   /**
    * True when this saga run is a RESTART of a previously-lost session (card.sessionLost). Threads
    * into the kickoff so the agent is told to `git status` first; also the condition under which an
@@ -622,6 +623,7 @@ export interface LaunchClaudeInput {
   account: LaunchAccount;
   onCreated?: () => void;
   onHookSilent?: () => void;
+  onLaunched?: (argv: string[]) => void;
   launchIntent?: NonNullable<Card["startIntent"]>;
 }
 
@@ -668,6 +670,7 @@ export async function launchClaude(input: LaunchClaudeInput): Promise<boolean> {
   }
   await awaitShellPrompt(tmuxSession);
   await typeLaunchLine(tmuxSession, launch.argv);
+  input.onLaunched?.(launch.argv);
   await recordLaunchModel(
     cardId,
     sessionId ?? card?.activeSessionId,
@@ -1052,6 +1055,9 @@ const startClaude: SagaStep = {
       },
       onHookSilent: () => {
         ctx.hookSilent = true;
+      },
+      onLaunched: (argv) => {
+        ctx.launchArgv = argv;
       },
     });
   },

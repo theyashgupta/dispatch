@@ -30,6 +30,7 @@ import {
   steps,
   StartStepError,
   cardSessionsRoot,
+  recordLaunchModel,
   type SagaContext,
   type SagaStep,
 } from "./steps.js";
@@ -298,6 +299,13 @@ export async function startSession(
         tmuxSession: ctx.stream ? undefined : session,
         claudeAccountId: ctx.claudeAccountId,
       });
+      if (ctx.launchArgv) {
+        await recordLaunchModel(
+          cardId,
+          reserved?.sessionId ?? store.getCard(cardId)?.activeSessionId,
+          ctx.launchArgv,
+        );
+      }
       if (card.workspace?.folder) {
         await store.setLastUsedFolder(
           card.boardKey ?? DEFAULT_BOARD_KEY,
