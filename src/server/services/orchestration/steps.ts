@@ -67,7 +67,11 @@ import { worktreePath as buildWorktreePath } from "../domain/workspace-paths.js"
 import { boardWorkspace } from "../domain/board-workspace.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { reviewBranch } from "../../../shared/pr-rows.js";
-import { groupLaunchArgs, modelChoiceArgs } from "../domain/group-launch.js";
+import {
+  groupLaunchArgs,
+  launchModelOf,
+  modelChoiceArgs,
+} from "../domain/group-launch.js";
 import {
   setStreamLauncher,
   startStream,
@@ -664,8 +668,23 @@ export async function launchClaude(input: LaunchClaudeInput): Promise<boolean> {
   }
   await awaitShellPrompt(tmuxSession);
   await typeLaunchLine(tmuxSession, launch.argv);
+  await recordLaunchModel(
+    cardId,
+    sessionId ?? card?.activeSessionId,
+    launch.argv,
+  );
   await awaitReplReady(tmuxSession);
   return created;
+}
+
+/** Record on the session the model and effort a typed launch line starts claude with. */
+export async function recordLaunchModel(
+  cardId: string,
+  sessionId: string | undefined,
+  argv: string[],
+): Promise<void> {
+  if (sessionId === undefined) return;
+  await store.setSessionLaunchModel(cardId, sessionId, launchModelOf(argv));
 }
 
 /**

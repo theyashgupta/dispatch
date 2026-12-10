@@ -9,13 +9,15 @@ import {
   writeFakeRepl,
 } from "../../test-support/fixtures.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
+import type { Config } from "../../../shared/types.js";
 
 const env = await isolateTmuxEnv();
 const tmux = await import("../../adapters/tmux.js");
 const { store } = await import("../../store/board.store.js");
 const { launchClaude } = await import("./steps.js");
 const { runClaude } = await import("./run-claude.js");
-const { setHooksRuntime } = await import("../infra/config-holder.js");
+const { setHooksRuntime, setOrchestrationConfig } =
+  await import("../infra/config-holder.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 
 void test(
@@ -148,6 +150,30 @@ void test(
           "--dangerously-skip-permissions",
         ],
         "the click after a refused resume reopens the previous conversation",
+      );
+      const launched = () =>
+        store
+          .getCard(card.id)
+          ?.sessions?.find(
+            (s) => s.id === store.getCard(card.id)?.activeSessionId,
+          )?.launchModel;
+      assert.deepEqual(launched(), {}, "no flag: the account default");
+
+      await exitClaude();
+      setOrchestrationConfig({
+        linearApiKey: "",
+        claudeArgs: "--model claude-sonnet-5-5 --effort high",
+      });
+      try {
+        assert.equal(await runClaude(card.id), "launched");
+        await typed();
+      } finally {
+        setOrchestrationConfig(null as unknown as Config);
+      }
+      assert.deepEqual(
+        launched(),
+        { model: "claude-sonnet-5-5", effort: "high" },
+        "the Settings model and effort are recorded at launch",
       );
 
       await exitClaude();

@@ -645,6 +645,7 @@ export interface Session {
   transcriptPath?: string;
   runtime?: SessionRuntime;
   modelChoice?: { model?: string; effort?: string };
+  launchModel?: { model?: string; effort?: string };
 }
 
 export type SessionRuntime = "stream";

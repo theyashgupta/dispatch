@@ -37,7 +37,9 @@ function onStream(session: Session): boolean {
 /**
  * The model state the composer shows for the card's active session.
  *
- * @remarks The options are the list the live stream child reported, else the Settings list.
+ * @remarks The options are the list the live stream child reported, else the Settings list. A
+ * terminal session falls back to the flags it launched with, read before the status-line meter,
+ * whose value is a display name and not a model id.
  */
 export function sessionModelState(card: Card): SessionModelState {
   const session = activeSession(card);
@@ -52,8 +54,17 @@ export function sessionModelState(card: Card): SessionModelState {
         ? modelTools.streamBusy(session.id)
         : session.state === "working";
   return {
-    model: live?.model ?? session?.modelChoice?.model ?? session?.model ?? null,
-    effort: live?.effort ?? session?.modelChoice?.effort ?? null,
+    model:
+      live?.model ??
+      session?.modelChoice?.model ??
+      session?.launchModel?.model ??
+      session?.model ??
+      null,
+    effort:
+      live?.effort ??
+      session?.modelChoice?.effort ??
+      session?.launchModel?.effort ??
+      null,
     options: live?.models ?? settingsModelOptions(),
     source: live?.models ? "cli" : "settings",
     busy,

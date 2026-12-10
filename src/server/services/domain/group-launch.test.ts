@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { groupLaunchArgs, modelChoiceArgs } from "./group-launch.js";
+import {
+  groupLaunchArgs,
+  launchModelOf,
+  modelChoiceArgs,
+} from "./group-launch.js";
 
 void test("a null loop model leaves the configured arguments and adds nothing", () => {
   const claudeArgs = ["--model", "sonnet", "--verbose"];
@@ -78,4 +82,23 @@ void test("a model choice replaces only the flags it sets, in Settings and in th
   ]);
   assert.equal(modelChoiceArgs(args, undefined), args);
   assert.equal(modelChoiceArgs(args, {}), args);
+});
+
+void test("the launch model reads the last --model and --effort in both flag forms", () => {
+  assert.deepEqual(
+    launchModelOf([
+      "claude",
+      "--model",
+      "claude-opus-5-5",
+      "--verbose",
+      "--model=claude-sonnet-5-5",
+      "--effort",
+      "max",
+    ]),
+    { model: "claude-sonnet-5-5", effort: "max" },
+  );
+  assert.deepEqual(launchModelOf(["claude", "--effort=low"]), {
+    effort: "low",
+  });
+  assert.deepEqual(launchModelOf(["claude", "--model"]), {});
 });

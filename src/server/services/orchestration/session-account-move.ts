@@ -40,6 +40,7 @@ import {
   SHELL_SESSION_ENV,
   StartStepError,
   typeAccountEnvLine,
+  recordLaunchModel,
   typeLaunchLine,
 } from "./steps.js";
 
@@ -334,6 +335,7 @@ export async function moveSessionAccount(
       card,
     );
     await typeLaunchLine(tmuxSession, argv);
+    await recordLaunchModel(card.id, session.id, argv);
     const live = sessionOf(card.id, session.id);
     if (live?.state === "released") {
       await store.setSessionStateIfSession(card.id, live.id, "working");

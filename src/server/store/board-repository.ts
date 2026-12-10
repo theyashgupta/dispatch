@@ -195,6 +195,11 @@ export interface BoardRepository {
     sessionId: string,
     choice: NonNullable<Session["modelChoice"]>,
   ): Promise<boolean>;
+  setSessionLaunchModel(
+    id: string,
+    sessionId: string,
+    launched: NonNullable<Session["launchModel"]>,
+  ): Promise<boolean>;
   reviveStreamSession(id: string, sessionId: string): Promise<boolean>;
   setPendingAccount(
     id: string,

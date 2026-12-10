@@ -17,6 +17,7 @@ import {
   RESUME_MISSING,
   SHELL_SESSION_ENV,
   StartStepError,
+  recordLaunchModel,
   typeLaunchLine,
 } from "./steps.js";
 
@@ -85,6 +86,7 @@ async function relaunch(
     card,
   );
   await typeLaunchLine(tmuxSession, argv);
+  await recordLaunchModel(card.id, card.activeSessionId, argv);
   void awaitReplReady(tmuxSession).catch(async (err: unknown) => {
     if (
       attempted !== undefined &&
