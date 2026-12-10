@@ -67,7 +67,11 @@ import { worktreePath as buildWorktreePath } from "../domain/workspace-paths.js"
 import { boardWorkspace } from "../domain/board-workspace.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { reviewBranch } from "../../../shared/pr-rows.js";
-import { groupLaunchArgs, modelChoiceArgs } from "../domain/group-launch.js";
+import {
+  groupLaunchArgs,
+  launchModelOf,
+  modelChoiceArgs,
+} from "../domain/group-launch.js";
 import {
   setStreamLauncher,
   startStream,
@@ -153,6 +157,7 @@ export interface SagaContext {
   /** The Claude account the REPL launched on, set by the start-claude step for `completeStart`. */
   claudeAccountId?: string;
   hookSilent?: boolean;
+  launchArgv?: string[];
   /**
    * True when this saga run is a RESTART of a previously-lost session (card.sessionLost). Threads
    * into the kickoff so the agent is told to `git status` first; also the condition under which an
@@ -618,6 +623,7 @@ export interface LaunchClaudeInput {
   account: LaunchAccount;
   onCreated?: () => void;
   onHookSilent?: () => void;
+  onLaunched?: (argv: string[]) => void;
   launchIntent?: NonNullable<Card["startIntent"]>;
 }
 
@@ -664,8 +670,24 @@ export async function launchClaude(input: LaunchClaudeInput): Promise<boolean> {
   }
   await awaitShellPrompt(tmuxSession);
   await typeLaunchLine(tmuxSession, launch.argv);
+  input.onLaunched?.(launch.argv);
+  await recordLaunchModel(
+    cardId,
+    sessionId ?? card?.activeSessionId,
+    launch.argv,
+  );
   await awaitReplReady(tmuxSession);
   return created;
+}
+
+/** Record on the session the model and effort a typed launch line starts claude with. */
+export async function recordLaunchModel(
+  cardId: string,
+  sessionId: string | undefined,
+  argv: string[],
+): Promise<void> {
+  if (sessionId === undefined) return;
+  await store.setSessionLaunchModel(cardId, sessionId, launchModelOf(argv));
 }
 
 /**
@@ -1044,6 +1066,9 @@ const startClaude: SagaStep = {
       },
       onHookSilent: () => {
         ctx.hookSilent = true;
+      },
+      onLaunched: (argv) => {
+        ctx.launchArgv = argv;
       },
     });
   },

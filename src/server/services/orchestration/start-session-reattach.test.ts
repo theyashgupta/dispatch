@@ -12,6 +12,7 @@ const tmux = await import("../../adapters/tmux.js");
 const { store } = await import("../../store/board.store.js");
 const { startSession } = await import("./start-session.js");
 const { steps } = await import("./steps.js");
+const { setOrchestrationConfig } = await import("../infra/config-holder.js");
 const { isGuardedLaunch, resolveCrossSessionInbound } =
   await import("../domain/cross-session-inbound.js");
 
@@ -123,11 +124,21 @@ void test(
       folder: reposRoot,
       repos: [{ path: repo, base: "main" }],
     });
+    setOrchestrationConfig({
+      linearApiKey: "",
+      claudeArgs: "--model claude-sonnet-5-5 --effort high",
+    });
     try {
       await startSession(group.id, "", {
         workspaceRoot: localRoot,
       } as Config);
       const started = store.getCard(group.id);
+      assert.deepEqual(
+        started?.sessions?.find((s) => s.id === started.activeSessionId)
+          ?.launchModel,
+        { model: "claude-sonnet-5-5", effort: "high" },
+        "a first start records the launch model on the session completeStart creates",
+      );
       const workspacePath = path.join(acmeRoot, group.identifier);
       assert.equal(started?.workspacePath, workspacePath);
       assert.equal(started?.column, "in_progress");
@@ -142,6 +153,7 @@ void test(
       );
       assert.equal(fs.existsSync(localRoot), false);
     } finally {
+      setOrchestrationConfig(null as unknown as Config);
       await env.killServer();
       fs.rmSync(reposRoot, { recursive: true, force: true });
     }

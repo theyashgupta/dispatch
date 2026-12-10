@@ -59,6 +59,58 @@ void test("user entries map to messages, commands and notices, and skip meta and
   });
 });
 
+void test("a long paste shows its text and the attached file or image, not the pasted_content tag", () => {
+  const mapper = createTranscriptMapper({ cwd: "/work/repo" });
+  const line = (uuid: string, content: unknown) =>
+    JSON.stringify({
+      uuid,
+      type: "user",
+      timestamp: "2026-12-01T10:00:01.000Z",
+      message: { role: "user", content },
+    });
+  const events = [
+    ...mapper.push(
+      line(
+        "p1",
+        '\n\n<pasted_content id="3154">\nLine one.\nLine two. Attached files: /work/repo/.dispatch-uploads/shot.png\n</pasted_content id="3154">\n',
+      ),
+    ),
+    ...mapper.push(
+      line("p2", [
+        {
+          type: "text",
+          text: '[Image #1] \n\n<pasted_content id="ba22">\nWhy is this red?\n</pasted_content id="ba22">\n',
+        },
+        {
+          type: "image",
+          source: { type: "base64", media_type: "image/png", data: "iVBOR" },
+        },
+      ]),
+    ),
+  ];
+  assert.deepEqual(
+    events.map((e) => [e.type, "text" in e ? e.text : null]),
+    [
+      [
+        "user",
+        "Line one.\nLine two. Attached files: /work/repo/.dispatch-uploads/shot.png",
+      ],
+      ["user", "[Image #1] \n\nWhy is this red?"],
+      ["user", "[image]"],
+    ],
+  );
+  const quoted = mapper.push(
+    line(
+      "p3",
+      '<pasted_content id="c3">\n[Request interrupted by user]\n</pasted_content id="c3">',
+    ),
+  );
+  assert.deepEqual(
+    quoted.map((e) => [e.type, "text" in e ? e.text : null]),
+    [["user", "[Request interrupted by user]"]],
+  );
+});
+
 void test("assistant text and thinking keep the text and the thinking duration", () => {
   assert.deepEqual(
     mapFixture("assistant-text").events.map((e) => [

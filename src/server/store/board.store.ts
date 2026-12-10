@@ -2409,6 +2409,29 @@ class BoardStore extends EventEmitter {
   }
 
   /**
+   * Replace the model and effort one session record launched with, keyed by session id.
+   *
+   * @remarks Each launch replaces the whole value, so a flag a later launch drops does not stay.
+   */
+  setSessionLaunchModel(
+    id: string,
+    sessionId: string,
+    launched: NonNullable<Session["launchModel"]>,
+  ): Promise<boolean> {
+    const owns = () =>
+      this.cards.get(id)?.sessions?.find((s) => s.id === sessionId);
+    if (!owns()) return Promise.resolve(false);
+    let written = false;
+    return this.enqueue(() => {
+      const target = owns();
+      if (!target) return [];
+      target.launchModel = launched;
+      written = true;
+      return [];
+    }).then(() => written);
+  }
+
+  /**
    * Write the supervisor state onto one session record and stamp `stateSince`.
    *
    * @remarks Resolves false for an unknown card or session before the queue, like `setSessionMetersIfSession`. The reason is cleared when none is given, so an old reason never outlives its state. A stopped session with no tmux keeps its state, so a watcher sample in flight at the stop cannot overwrite it.

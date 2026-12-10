@@ -48,3 +48,38 @@ void test("a model choice merges onto the session record and survives a reload",
     want,
   );
 });
+
+void test("a launch model replaces the stored one and survives a reload", async () => {
+  const card = await store.createLocalCard(DEFAULT_BOARD_KEY, "launch", "");
+  await store.completeStart(card.id, undefined, {
+    workspacePath: "/tmp/ws-launch",
+    tmuxSession: "dsp-launch",
+    branch: "launch",
+  });
+  const sessionId = store.getCard(card.id)!.activeSessionId!;
+  await store.setSessionLaunchModel(card.id, sessionId, {
+    model: "claude-x",
+    effort: "high",
+  });
+  assert.equal(
+    await store.setSessionLaunchModel(card.id, sessionId, {
+      model: "claude-y",
+    }),
+    true,
+  );
+  assert.equal(
+    await store.setSessionLaunchModel(card.id, "no-such", {}),
+    false,
+  );
+  const fresh = (
+    (await import(
+      `./board.store.js?reload=${Date.now()}`
+    )) as typeof import("./board.store.js")
+  ).store;
+  await fresh.load();
+  assert.deepEqual(
+    fresh.getCard(card.id)?.sessions?.find((s) => s.id === sessionId)
+      ?.launchModel,
+    { model: "claude-y" },
+  );
+});
