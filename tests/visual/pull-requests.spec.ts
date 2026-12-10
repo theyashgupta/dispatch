@@ -11,7 +11,6 @@ import type {
   FindingCodes,
   PostPreview,
   PrReviewSession,
-  ReviewClones,
   ReviewFinding,
   ReviewRun,
 } from "../../src/shared/pr-review.js";
@@ -312,68 +311,6 @@ const FINISHED = reviewSession(
   }),
 );
 
-const CLONE_PATH = "/Users/visual/work/app";
-
-const ONE_CLONE: ReviewClones = {
-  clones: [{ path: CLONE_PATH, boardKey: "LOCAL" }],
-  selected: null,
-};
-
-const NO_CLONE: ReviewClones = { clones: [], selected: null };
-
-const LONG_CLONE: ReviewClones = {
-  clones: [
-    {
-      path: "/Users/visual/Documents/clients/very-long-client-name/projects/2026/backend-services-monorepo-with-a-long-name/app",
-      boardKey: "LOCAL",
-    },
-  ],
-  selected: null,
-};
-
-const WORKSPACE_REPOS = [
-  { path: CLONE_PATH, name: "app", base: "main" },
-  { path: "/Users/visual/work/api", name: "api", base: "main" },
-  { path: "/Users/visual/work/web", name: "web", base: "develop" },
-];
-
-const FETCH_WARNING =
-  "git fetch origin main failed, the review compares with the local main.";
-
-const RUNNING_WITH_BASE = reviewSession(
-  reviewRun({
-    status: "running",
-    startedAt: new Date(now - 102_000).toISOString(),
-    costUsd: 0.31,
-    findings: FINDINGS.slice(0, 2),
-    baseRef: "main",
-    mergeBase: "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432",
-    warnings: [FETCH_WARNING],
-  }),
-);
-
-const FINISHED_WITH_BASE: PrReviewSession = {
-  ...reviewSession(
-    reviewRun({
-      startedAt: new Date(now - 600_000).toISOString(),
-      finishedAt: new Date(now - 408_000).toISOString(),
-      dismissed: ["f5"],
-      baseRef: "origin/main",
-      mergeBase: "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432",
-      warnings: [],
-    }),
-  ),
-  repoPath: CLONE_PATH,
-  extraWorktrees: [
-    {
-      repoPath: "/Users/visual/work/api",
-      worktreePath: "/Users/visual/work/pr-visual-app-12-context/api",
-      base: "main",
-      baseRef: "origin/main",
-    },
-  ],
-};
-
 const FORTY: ReviewFinding[] = Array.from({ length: 40 }, (_, i) =>
   finding(
     `g${i + 1}`,
@@ -477,27 +414,11 @@ const stubPullRequests = async (
   session: PrReviewSession | null,
   items: Item[],
   detail: PrDetail = DETAIL,
-  clones: ReviewClones = ONE_CLONE,
 ) => {
   await page.route("**/api/**", (route) =>
     route.request().method() === "GET" ? route.fallback() : route.abort(),
   );
   await page.route((url) => url.pathname === "/api/stream", holdOpen);
-  await page.route(
-    (url) => url.pathname === "/api/pr-review-clones",
-    (route) => route.fulfill({ json: clones }),
-  );
-  await page.route(
-    (url) => url.pathname.startsWith("/api/workspace-folders"),
-    (route) =>
-      route.request().method() !== "GET"
-        ? route.abort()
-        : route.fulfill({
-            json: new URL(route.request().url()).pathname.endsWith("/discover")
-              ? { repos: WORKSPACE_REPOS }
-              : { folders: ["/Users/visual/work"], lastUsed: null },
-          }),
-  );
   await page.route(
     (url) => url.pathname === "/api/board",
     async (route) => {
@@ -618,17 +539,6 @@ const stubPullRequests = async (
 const visible = (page: Page, role: "button" | "heading", name: string) =>
   expect(page.getByRole(role, { name }).locator("visible=true")).toBeVisible();
 
-const startButton = (page: Page) =>
-  page.getByRole("button", { name: "Start review" }).locator("visible=true");
-
-const openStartDialog = async (page: Page) => {
-  await startButton(page).click();
-  const dialog = page.getByRole("dialog", { name: "Start review" });
-  await expect(dialog.getByRole("checkbox")).not.toHaveCount(0);
-  await dialog.getByRole("heading").click({ trial: true });
-  return dialog;
-};
-
 const DETAIL_URL = `${seeded}/#/pull-requests/github%3Avisual%2Fapp%2312`;
 
 const LIST_URL = `${seeded}/#/pull-requests`;
@@ -655,7 +565,6 @@ const screens: {
   session?: PrReviewSession;
   items?: Item[];
   detail?: PrDetail;
-  clones?: ReviewClones;
   wideOnly?: boolean;
   ready: (page: Page) => Promise<void>;
 }[] = [
@@ -705,50 +614,6 @@ const screens: {
       await expect(
         page.getByText("2 review comments already on the pull request"),
       ).toBeVisible();
-      await expect(startButton(page)).toBeEnabled();
-    },
-  },
-  {
-    name: "pull-requests-detail-dialog",
-    url: DETAIL_URL,
-    ready: async (page) => {
-      const dialog = await openStartDialog(page);
-      await expect(dialog.getByText("This pull request")).toBeVisible();
-      await expect(dialog.getByRole("checkbox")).toHaveCount(3);
-      await expect(dialog.getByRole("checkbox").first()).toBeChecked();
-      await expect(dialog.getByRole("checkbox").first()).toBeDisabled();
-      await expect(
-        dialog.getByRole("button", { name: "Start", exact: true }),
-      ).toBeFocused();
-    },
-  },
-  {
-    name: "pull-requests-detail-dialog-context",
-    url: DETAIL_URL,
-    ready: async (page) => {
-      const dialog = await openStartDialog(page);
-      await expect(dialog.getByText("This pull request")).toBeVisible();
-      const web = dialog.getByRole("checkbox").nth(2);
-      await web.click();
-      await expect(web).toBeChecked();
-      await expect(dialog.getByRole("checkbox").nth(1)).not.toBeChecked();
-    },
-  },
-  {
-    name: "pull-requests-detail-dialog-no-match",
-    url: DETAIL_URL,
-    clones: NO_CLONE,
-    ready: async (page) => {
-      const dialog = await openStartDialog(page);
-      await expect(
-        dialog.getByText(
-          "No repository in this folder has visual/app as its origin.",
-          { exact: false },
-        ),
-      ).toBeVisible();
-      await expect(
-        dialog.getByRole("button", { name: "Start", exact: true }),
-      ).toBeDisabled();
     },
   },
   {
@@ -758,33 +623,6 @@ const screens: {
     ready: async (page) => {
       await expect(page.getByText("Findings · 2 so far")).toBeVisible();
       await visible(page, "button", "Chat, Working");
-    },
-  },
-  {
-    name: "pull-requests-review-running-base",
-    url: DETAIL_URL,
-    session: RUNNING_WITH_BASE,
-    ready: async (page) => {
-      await expect(page.getByText("Findings · 2 so far")).toBeVisible();
-      await expect(
-        page.getByText("base main, merge base 9f8e7d6").locator("visible=true"),
-      ).toBeVisible();
-      await expect(
-        page.getByText(FETCH_WARNING).locator("visible=true"),
-      ).toBeVisible();
-    },
-  },
-  {
-    name: "pull-requests-review-running-long-clone",
-    url: DETAIL_URL,
-    session: { ...RUNNING_WITH_BASE, repoPath: LONG_CLONE.clones[0].path },
-    ready: async (page) => {
-      await expect(page.getByText("Findings · 2 so far")).toBeVisible();
-      await expect(
-        page
-          .getByText(LONG_CLONE.clones[0].path, { exact: true })
-          .locator("visible=true"),
-      ).toBeVisible();
     },
   },
   {
@@ -886,24 +724,6 @@ const screens: {
     }),
     ready: async (page) => {
       await visible(page, "button", "Raise cap and continue");
-    },
-  },
-  {
-    name: "pull-requests-review-findings-base",
-    url: DETAIL_URL,
-    session: FINISHED_WITH_BASE,
-    ready: async (page) => {
-      await expect(
-        page.getByLabel("Finding 1 of 5").locator("visible=true"),
-      ).toBeVisible();
-      await expect(
-        page.getByText(CLONE_PATH, { exact: true }).locator("visible=true"),
-      ).toBeVisible();
-      await expect(
-        page
-          .getByText("1 more repository: api", { exact: true })
-          .locator("visible=true"),
-      ).toBeVisible();
     },
   },
   {
@@ -1338,7 +1158,6 @@ const shoot = async (
     screen.session ?? null,
     screen.items ?? ITEMS,
     screen.detail,
-    screen.clones,
   );
   const accounts = page.waitForResponse("**/api/accounts");
   await page.goto(screen.url);
@@ -1371,27 +1190,6 @@ for (const theme of ["dark", "light"] as const) {
             page,
             screen,
             `${screen.name}-${theme}-${width}.png`,
-            theme,
-          );
-        });
-      }
-    });
-  }
-}
-
-const NARROW_SCREENS = ["pull-requests-review-running-long-clone"];
-
-for (const theme of ["dark", "light"] as const) {
-  for (const width of [375, 320]) {
-    test.describe(`${theme} ${width} narrow`, () => {
-      test.use({ colorScheme: theme, viewport: { width, height: 900 } });
-
-      for (const name of NARROW_SCREENS) {
-        test(name, async ({ page }) => {
-          await shoot(
-            page,
-            screens.find((s) => s.name === name)!,
-            `${name}-${theme}-${width}.png`,
             theme,
           );
         });
