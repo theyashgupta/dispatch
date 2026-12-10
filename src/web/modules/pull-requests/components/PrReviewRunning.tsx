@@ -117,8 +117,8 @@ export function PrReviewRunning({
         )}
         {waiting && (
           <p className="m-0 text-sm text-muted-foreground">
-            Claude ended its answer before the review finished. Answer it in the
-            chat to continue, or run the review again.
+            The review stopped before it finished. Answer in the chat to
+            continue, or run the review again.
           </p>
         )}
       </PrReviewStage>
