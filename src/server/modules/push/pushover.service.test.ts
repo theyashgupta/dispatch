@@ -9,7 +9,7 @@ import { isolateEnv } from "../../test-support/fixtures.js";
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const { envVaultPresence } = await import("../../services/infra/vault.js");
-const { PUSHOVER_NAMES } = await import("./pushover.model.js");
+const { PUSHOVER_NAMES } = await import("./utils/pushover.js");
 const { checkPushover, startPushoverWatch } =
   await import("./pushover.service.js");
 await store.load();

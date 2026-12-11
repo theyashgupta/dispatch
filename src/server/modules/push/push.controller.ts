@@ -6,7 +6,10 @@ import {
   InternalError,
   ValidationError,
 } from "../../services/domain/errors.js";
-import type { subscribeSchema, unsubscribeSchema } from "./dto/push.dto.js";
+import type {
+  subscribeSchema,
+  unsubscribeSchema,
+} from "./dto/push.request.dto.js";
 import { readPublicKey, subscribe, unsubscribe } from "./push.service.js";
 
 /**

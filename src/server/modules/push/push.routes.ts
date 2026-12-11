@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { httpErrorHandler } from "../../routes/error-handler.js";
 import { parseOrThrow } from "../../routes/parse-input.js";
-import { subscribeSchema, unsubscribeSchema } from "./dto/push.dto.js";
+import { subscribeSchema, unsubscribeSchema } from "./dto/push.request.dto.js";
 import {
   getPublicKey,
   postSubscribe,

@@ -15,7 +15,7 @@ import {
   listSubscriptions,
   removeSubscription,
   type PushSubscriptionRow,
-} from "./push.repository.js";
+} from "./data/push.repository.js";
 
 /**
  * Signs RFC 8292 VAPID JWTs and encrypts RFC 8291 aes128gcm payloads to fan a needs-input
