@@ -15,6 +15,7 @@ import {
 import type { ComponentType } from "react";
 import type { Page } from "../../../../shared/route.js";
 import { sourceMark } from "@/components/badges";
+import { GranolaIcon } from "@/components/icons/brands/GranolaMark";
 
 export const NAV_ICON: Record<Page, ComponentType<{ size?: number }>> = {
   today: Sun,
@@ -27,7 +28,7 @@ export const NAV_ICON: Record<Page, ComponentType<{ size?: number }>> = {
   vault: KeyRound,
   archive: Archive,
   "pull-requests": sourceMark("github"),
-  meetings: sourceMark("meeting"),
+  meetings: GranolaIcon,
   calendar: sourceMark("calendar"),
   workspaces: HardDrive,
   flow: Workflow,
@@ -40,7 +41,18 @@ interface NavIconProps {
   page: Page;
 }
 
+export const NAV_MARK_TONE: Partial<Record<Page, string>> = {
+  tickets: "text-(--mark-linear)",
+  "pull-requests": "text-(--mark-github)",
+};
+
 export function NavIcon({ page }: NavIconProps) {
   const Icon = NAV_ICON[page];
-  return <Icon size={16} />;
+  const tone = NAV_MARK_TONE[page];
+  if (tone === undefined) return <Icon size={16} />;
+  return (
+    <span className={`inline-flex shrink-0 ${tone}`}>
+      <Icon size={16} />
+    </span>
+  );
 }
