@@ -1,6 +1,6 @@
 ---
-name: scaffold-backend-slice
-description: Use for /scaffold-backend-slice <module> <resources>. Creates a backend feature module in src/server/modules/<module>/ with a controller that defines the routes, a service, request and response dto files, an index.ts in each folder and colocated node:test files.
+name: scaffold-backend-module
+description: Use for /scaffold-backend-module <module> <resources>. Creates a backend feature module in src/server/modules/<module>/ with a controller that defines the routes, a service, request and response dto files, an index.ts in each folder and colocated node:test files.
 ---
 
 # Scaffold a backend module
