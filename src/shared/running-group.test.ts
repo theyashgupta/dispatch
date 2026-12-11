@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  hasAnyRunningSession,
   hasLoopProgress,
   hasRunningSession,
   isActiveCard,
@@ -10,6 +11,35 @@ import type { Card, LoopProgress, LoopUnit, Session } from "./types.js";
 
 const group = (over: Partial<Card> = {}): Card =>
   ({ source: "group", column: "in_progress", ...over }) as Card;
+
+test("a card runs a session when its active session or another live session record runs", () => {
+  const sessions = [
+    { id: "a", createdAt: "", updatedAt: "" },
+    { id: "b", createdAt: "", updatedAt: "", tmuxSession: "dsp-1-2" },
+  ] as Session[];
+  assert.equal(hasAnyRunningSession(group({ tmuxSession: "dsp-1" })), true);
+  assert.equal(
+    hasAnyRunningSession(group({ sessions, activeSessionId: "a" })),
+    true,
+  );
+  assert.equal(
+    hasAnyRunningSession(
+      group({ sessions: [sessions[0]], activeSessionId: "a" }),
+    ),
+    false,
+  );
+  assert.equal(
+    hasAnyRunningSession(
+      group({
+        sessions,
+        activeSessionId: "b",
+        tmuxSession: "dsp-1-2",
+        sessionLost: true,
+      }),
+    ),
+    false,
+  );
+});
 
 test("loop progress counts only with at least one unit", () => {
   const loop = (units: LoopUnit[]) => ({ units }) as LoopProgress;

@@ -94,6 +94,12 @@ export function describeEvent(
       return event.reason?.startsWith(LINEAR_PUSH_FAILED_PREFIX)
         ? event.reason.slice(LINEAR_PUSH_FAILED_PREFIX.length)
         : `Linear state set to ${event.reason ?? "a new state"}`;
+    case "card_board_moved":
+      return event.reason
+        ? `moved from board ${event.source ?? "another board"}, was ${event.reason}`
+        : `moved from board ${event.source ?? "another board"}`;
+    case "board_deleted":
+      return event.reason ? `board ${event.reason} deleted` : "board deleted";
     case "account_moved":
       return event.reason
         ? `Claude account moved: ${event.reason}`

@@ -21,6 +21,7 @@ import {
   useBoardCountsQuery,
   useBoardListQuery,
 } from "@/queries/board-list-queries";
+import { BoardDeleteContainer } from "./BoardDeleteContainer";
 import { BoardFormContainer } from "./BoardFormContainer";
 
 export function BoardsContainer() {
@@ -31,6 +32,7 @@ export function BoardsContainer() {
   const archive = useArchiveBoardMutation();
   const restore = useRestoreBoardMutation();
   const [archiveTarget, setArchiveTarget] = useState<Board | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Board | null>(null);
   const [restoringKeys, setRestoringKeys] = useState<ReadonlySet<BoardKey>>(
     new Set(),
   );
@@ -100,7 +102,19 @@ export function BoardsContainer() {
         boards={boards.filter((board) => board.archived)}
         restoringKeys={restoringKeys}
         onRestore={(board) => void runRestore(board)}
+        onDelete={setDeleteTarget}
       />
+      {deleteTarget !== null && (
+        <BoardDeleteContainer
+          key={deleteTarget.key}
+          board={deleteTarget}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={(key) => {
+            setDeleteTarget(null);
+            if (search.board === key) nav.leaveBoard();
+          }}
+        />
+      )}
       {search.dialog === "new" && (
         <BoardFormContainer
           boards={boards}

@@ -4,6 +4,9 @@ import { DEFAULT_BOARD_KEY } from "../../../../shared/board-key.js";
 import type { Card } from "../../../../shared/types.js";
 import {
   moreMenuItems,
+  moveBoardBlock,
+  moveBoardTargets,
+  movedFromText,
   showStartButton,
   showStartRetry,
 } from "./panel-actions.js";
@@ -91,4 +94,91 @@ test("Retry shows for a start error until provisioning begins", () => {
     false,
   );
   assert.equal(showStartRetry({}), false);
+});
+
+test("Move to board follows Unwind for a local card when another board is open", () => {
+  assert.deepEqual(
+    moreMenuItems(card({ source: "local", groupId: "g" }), {
+      ...both,
+      moveBoard: true,
+    }),
+    ["sync", "unwind", "board"],
+  );
+});
+
+test("Move to board is hidden for a Linear ticket and when no board is open", () => {
+  assert.deepEqual(moreMenuItems(card({}), { ...both, moveBoard: true }), []);
+  assert.deepEqual(
+    moreMenuItems(card({ source: "linear" }), { ...both, moveBoard: true }),
+    [],
+  );
+  assert.deepEqual(
+    moreMenuItems(card({ source: "local" }), { ...both, moveBoard: false }),
+    ["sync"],
+  );
+});
+
+test("moveBoardBlock names the reason a card cannot move", () => {
+  assert.equal(
+    moveBoardBlock({}),
+    "A Linear ticket stays on the board of its team.",
+  );
+  assert.equal(moveBoardBlock({ source: "group" }), "Unwind the group first.");
+  assert.equal(
+    moveBoardBlock({ source: "local", groupId: "g" }),
+    "Unwind the group first.",
+  );
+  assert.equal(
+    moveBoardBlock({ source: "local", provisioningStep: "worktree" }),
+    "Wait until the session has started.",
+  );
+  assert.equal(
+    moveBoardBlock({ source: "local", blockedBy: ["c2"] }),
+    "Remove the blocked-by links first.",
+  );
+  assert.equal(moveBoardBlock({ source: "local", blockedBy: [] }), null);
+});
+
+test("moveBoardTargets keeps the open boards other than the current one", () => {
+  const boards = [
+    { key: "LOCAL", archived: false },
+    { key: "ACME", archived: false },
+    { key: "OLD", archived: true },
+  ];
+  assert.deepEqual(
+    moveBoardTargets(boards, "LOCAL").map((b) => b.key),
+    ["ACME"],
+  );
+  assert.deepEqual(moveBoardTargets([boards[0]], "LOCAL"), []);
+});
+
+test("movedFromText lists every former id, oldest first", () => {
+  assert.equal(movedFromText({ identifier: "QA-1" }), null);
+  assert.equal(
+    movedFromText({ identifier: "QA-1", formerIdentifiers: [] }),
+    null,
+  );
+  assert.equal(
+    movedFromText({
+      identifier: "QA-1",
+      formerIdentifiers: ["LOCAL-3", "ACME-1"],
+    }),
+    "Moved from LOCAL-3, ACME-1.",
+  );
+});
+
+test("movedFromText names the kept session folder only when it has an old name", () => {
+  const moved = { identifier: "QA-1", formerIdentifiers: ["LOCAL-3"] };
+  assert.equal(
+    movedFromText({ ...moved, workspacePath: "/ws/local/LOCAL-3-2/" }),
+    "Moved from LOCAL-3. The session, folder and branch keep the name LOCAL-3-2.",
+  );
+  assert.equal(
+    movedFromText({ ...moved, workspacePath: "/ws/qa/QA-1-2" }),
+    "Moved from LOCAL-3.",
+  );
+  assert.equal(
+    movedFromText({ ...moved, workspacePath: "/ws/qa/QA-1" }),
+    "Moved from LOCAL-3.",
+  );
 });

@@ -1,4 +1,9 @@
-import type { Board, BoardKey } from "../../../../shared/types.js";
+import type {
+  Board,
+  BoardDeletePreview,
+  BoardDeleteResult,
+  BoardKey,
+} from "../../../../shared/types.js";
 import {
   policyRefusalText,
   type PolicyPayload,
@@ -8,7 +13,10 @@ import type {
   UpdateBoardInput,
 } from "../../../../shared/board-create.js";
 import { http, httpError } from "@/lib/http";
-import { boardRequest } from "@/queries/board-create-api";
+import {
+  boardRequest,
+  type BoardRequestResult,
+} from "@/queries/board-create-api";
 
 export type BoardWriteResult =
   | { ok: true; board: Board }
@@ -67,6 +75,32 @@ export async function restoreBoard(key: BoardKey): Promise<BoardWriteResult> {
   return send(`/api/boards/${encodeURIComponent(key)}/restore`, {
     method: "POST",
   });
+}
+
+/** Read what deleting a board removes: GET /api/boards/:key/delete-preview. */
+export async function getBoardDeletePreview(
+  key: BoardKey,
+): Promise<BoardDeletePreview> {
+  const result = await http<{ preview: BoardDeletePreview }>(
+    `/api/boards/${encodeURIComponent(key)}/delete-preview`,
+  );
+  if (!result.ok) throw httpError("getBoardDeletePreview", result);
+  return result.data.preview;
+}
+
+/**
+ * Delete an archived board with its cards: DELETE /api/boards/:key.
+ *
+ * @remarks A refusal and a network failure resolve as `ok: false` with the server copy in `error`.
+ */
+export async function deleteBoard(
+  key: BoardKey,
+  deleteWorkspaceFolders: boolean,
+): Promise<BoardRequestResult<{ result: BoardDeleteResult }>> {
+  return boardRequest<{ result: BoardDeleteResult }>(
+    `/api/boards/${encodeURIComponent(key)}`,
+    jsonInit("DELETE", { deleteWorkspaceFolders }),
+  );
 }
 
 export type PolicySaveResult =

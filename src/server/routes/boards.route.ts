@@ -13,7 +13,12 @@ import {
 } from "../services/orchestration/boards.js";
 import { orchestrationSummary } from "../services/orchestration/orchestration-summary.js";
 import {
+  boardDeletePreview,
+  deleteBoard,
+} from "../services/orchestration/board-delete.js";
+import {
   createBoardBodySchema,
+  deleteBoardBodySchema,
   parseBoardKeyParam,
   orchestrationEventsQuerySchema,
   patchBoardBodySchema,
@@ -83,6 +88,17 @@ boardsRouter.post("/boards/:key/restore", async (req, res) => {
   res
     .status(200)
     .json({ board: await restoreBoard(parseBoardKeyParam(req.params.key)) });
+});
+
+boardsRouter.get("/boards/:key/delete-preview", async (req, res) => {
+  const key = parseBoardKeyParam(req.params.key);
+  res.status(200).json({ preview: await boardDeletePreview(key) });
+});
+
+boardsRouter.delete("/boards/:key", async (req, res) => {
+  const key = parseBoardKeyParam(req.params.key);
+  const opts = parseOrThrow(deleteBoardBodySchema, req.body);
+  res.status(200).json({ result: await deleteBoard(key, opts) });
 });
 
 boardsRouter.use(httpErrorHandler);

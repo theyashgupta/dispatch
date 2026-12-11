@@ -1,9 +1,19 @@
-import { hasLiveSession } from "./stream-session.js";
+import { hasLiveSession, sessionAlive } from "./stream-session.js";
 import type { Card, LoopProgress } from "./types.js";
 
 /** True for a card with a tmux or stream session that is neither starting nor lost. */
 export function hasRunningSession(card: Card): boolean {
   return card.provisioningStep == null && hasLiveSession(card);
+}
+
+/** True for a card whose active session runs, or that holds another session record that is still alive. */
+export function hasAnyRunningSession(card: Card): boolean {
+  return (
+    hasRunningSession(card) ||
+    (card.sessions ?? []).some(
+      (s) => s.id !== card.activeSessionId && sessionAlive(s),
+    )
+  );
 }
 
 /** True for a card that is not Done and has a live session or a provisioning step. */

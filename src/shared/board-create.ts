@@ -27,6 +27,7 @@ export interface BoardRefusal {
   field?: string;
   path?: string;
   detail?: string;
+  folders?: string[];
 }
 
 /** The success line for a created board, shown in a toast. */

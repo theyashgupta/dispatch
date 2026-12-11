@@ -15,15 +15,17 @@ import { useReturnFocus } from "@/components/ui/hooks/use-return-focus";
 
 interface ConfirmDialogProps {
   label: string;
+  contentClassName?: string;
   title: string;
   titleClassName?: string;
   description: string;
   descriptionClassName?: string;
-  error?: string | null;
+  error?: ReactNode;
   children?: ReactNode;
   cancelLabel: string;
   confirmLabel: string;
   confirmVariant?: "primary" | "danger";
+  confirmDisabled?: boolean;
   pending: boolean;
   onClose: () => void;
   onConfirm: () => void;
@@ -31,6 +33,7 @@ interface ConfirmDialogProps {
 
 export function ConfirmDialog({
   label,
+  contentClassName,
   title,
   titleClassName,
   description,
@@ -40,6 +43,7 @@ export function ConfirmDialog({
   cancelLabel,
   confirmLabel,
   confirmVariant = "primary",
+  confirmDisabled = false,
   pending,
   onClose,
   onConfirm,
@@ -67,6 +71,7 @@ export function ConfirmDialog({
     >
       <AlertDialogContent
         onCloseAutoFocus={returnFocus}
+        className={contentClassName}
         aria-label={label}
         aria-labelledby={undefined}
       >
@@ -87,6 +92,7 @@ export function ConfirmDialog({
           <LoadingButton
             variant={confirmVariant}
             loading={pending}
+            disabled={confirmDisabled}
             onClick={() => {
               cancelRef.current?.focus();
               onConfirm();

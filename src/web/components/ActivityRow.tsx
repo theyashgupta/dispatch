@@ -44,6 +44,8 @@ const EVENT_GLYPH: Record<EventType, LucideIcon> = {
   session_reset: RotateCcw,
   item_promoted: FilePlus,
   linear_state_pushed: Upload,
+  card_board_moved: ArrowRightLeft,
+  board_deleted: Trash2,
 };
 
 const EVENT_TINT: Record<EventType, string> = {
@@ -69,6 +71,8 @@ const EVENT_TINT: Record<EventType, string> = {
   session_reset: "text-muted-foreground",
   item_promoted: "text-muted-foreground",
   linear_state_pushed: "text-muted-foreground",
+  card_board_moved: "text-muted-foreground",
+  board_deleted: "text-muted-foreground",
 };
 
 const GLYPH_LOOKUP: Partial<Record<string, LucideIcon>> = EVENT_GLYPH;

@@ -7,6 +7,7 @@ import {
 import { boardRepository as store } from "../../store/board-repository.js";
 import { ConflictError, UpstreamError } from "../domain/errors.js";
 import { actionableCard } from "./card-target.js";
+import { assertBoardNotDeleting } from "./boards.js";
 import { killSessionProcesses, streamTools } from "./cleanup.js";
 import { resolveLaunchAccount } from "./claude-accounts.js";
 import { launchClaude, StartStepError } from "./steps.js";
@@ -51,6 +52,7 @@ export async function continueInTerminal(cardId: string): Promise<void> {
   if (store.isStarting(cardId)) {
     throw new ConflictError("a start is in flight for this card");
   }
+  assertBoardNotDeleting(card.boardKey);
   store.beginStart(cardId);
   const name = "dsp-" + (session.branch ?? path.basename(card.workspacePath));
   let created = false;

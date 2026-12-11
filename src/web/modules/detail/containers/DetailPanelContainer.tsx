@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Bot, Pause, Play, Snowflake } from "lucide-react";
 import { startRefusalText } from "../../../../shared/memory-refusal.js";
 import type {
+  BoardKey,
   Card as CardModel,
   UnwindDestination,
 } from "../../../../shared/types.js";
@@ -40,6 +41,7 @@ import {
 } from "../../../../shared/stream-session.js";
 import { useAccountsQuery } from "@/queries/accounts-queries";
 import { useActivityFeedQuery } from "@/queries/activity-queries";
+import { useBoardListQuery } from "@/queries/board-list-queries";
 import { restoreArchived } from "@/queries/archive-api";
 import { useBoardSnapshot } from "@/queries/board-snapshot-queries";
 import { getCard, unwindGroup, type ResumeResult } from "@/queries/cards-api";
@@ -125,11 +127,13 @@ import {
   parseExpandedPreference,
 } from "@/modules/detail/domain/panel-layout";
 import { terminalTabDisabledReason } from "../../../../shared/stream-chat.js";
+import { moveBoardTargets } from "@/modules/detail/domain/panel-actions";
 import { useFocusReturn } from "@/modules/detail/hooks/use-focus-return";
 import { usePanelHistory } from "@/modules/detail/hooks/use-panel-history";
 import {
   useCleanupCardMutation,
   useEnsureTerminalMutation,
+  useMoveCardToBoardMutation,
   useOpenEditorMutation,
   usePanelMoveCardMutation,
   useRunClaudeMutation,
@@ -305,6 +309,8 @@ export function DetailPanelContainer() {
     });
   };
   const accountMove = useSessionAccountMove();
+  const { data: boardList } = useBoardListQuery();
+  const moveToBoard = useMoveCardToBoardMutation();
 
   const [prevCardId, setPrevCardId] = useState<string | null>(card?.id ?? null);
   if ((card?.id ?? null) !== prevCardId) {
@@ -381,6 +387,37 @@ export function DetailPanelContainer() {
       { cardId: c.id, accountId, sessionId: c.activeSessionId },
       movedText,
     );
+  };
+
+  const moveBoards =
+    c == null
+      ? []
+      : moveBoardTargets(
+          boardList?.boards ?? [],
+          c.boardKey ?? DEFAULT_BOARD_KEY,
+        );
+  const onMoveBoard = (id: string, target: BoardKey) => {
+    const from = c?.boardKey ?? DEFAULT_BOARD_KEY;
+    const name = moveBoards.find((b) => b.key === target)?.name ?? target;
+    void moveToBoard
+      .mutateAsync({ id, from, board: target })
+      .then((result) => {
+        if (!result.ok) {
+          toast.error(result.error);
+          return;
+        }
+        const moved = result.data.card;
+        appStore.selectCard(moved.id, {
+          card: moved,
+          kind: "hydrated",
+          members: [],
+        });
+        toast.success(`Moved to ${name} as ${moved.identifier}.`);
+      })
+      .catch((err: unknown) => {
+        console.error("moveCardToBoard failed", err);
+        toast.error("Could not move this card. Try again.");
+      });
   };
 
   const showStartAnother =
@@ -759,6 +796,8 @@ export function DetailPanelContainer() {
                 onResetRequest={onResetRequest}
                 onSyncRequest={onSyncRequest}
                 onAskRequest={onAskRequest}
+                moveBoards={moveBoards}
+                onMoveBoard={hydrating ? undefined : onMoveBoard}
                 reviewHeader={reviewHeader}
                 costLine={groupCostLine(c, summary.data?.groups ?? [])}
               />

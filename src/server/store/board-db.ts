@@ -102,6 +102,10 @@ export interface ItemWrites {
   upserts: Item[];
 }
 
+export type HistoryWrite =
+  | { kind: "move-card"; cardId: string; boardKey: BoardKey }
+  | { kind: "delete-board"; boardKey: BoardKey };
+
 /**
  * The store-facing surface of the SQLite persistence layer — the only place
  * node:sqlite is touched. `persist` writes the FULL card set (including each
@@ -120,6 +124,7 @@ export interface BoardDb {
     events: Omit<ActivityEvent | AccountActivityEvent, "id">[],
     itemWrites?: ItemWrites,
     boards?: Board[],
+    historyWrites?: HistoryWrite[],
   ): number[];
   importParsed(parsed: Partial<BoardSnapshot>): void;
   listEvents(
@@ -989,6 +994,38 @@ export function openBoardDb(): BoardDb {
        last_used_folder = excluded.last_used_folder, policy = excluded.policy,
        archived = excluded.archived`,
   );
+  const moveCardEvents = db.prepare(
+    `UPDATE events SET board_key = ? WHERE card_id = ?`,
+  );
+  const moveCardOrchestrationEvents = db.prepare(
+    `UPDATE orchestration_events SET board_key = ? WHERE card_id = ?`,
+  );
+  const moveCardArchive = db.prepare(
+    `UPDATE archive SET board_key = ?, data = json_set(data, '$.boardKey', ?) WHERE id = ?`,
+  );
+  const deleteBoardRow = db.prepare(`DELETE FROM boards WHERE key = ?`);
+  const deleteBoardEvents = db.prepare(
+    `DELETE FROM events WHERE board_key = ?`,
+  );
+  const deleteBoardOrchestrationEvents = db.prepare(
+    `DELETE FROM orchestration_events WHERE board_key = ?`,
+  );
+  const deleteBoardArchive = db.prepare(
+    `DELETE FROM archive WHERE board_key = ? OR json_extract(data, '$.boardKey') = ?`,
+  );
+
+  function applyHistoryWrite(write: HistoryWrite): void {
+    if (write.kind === "move-card") {
+      moveCardEvents.run(write.boardKey, write.cardId);
+      moveCardOrchestrationEvents.run(write.boardKey, write.cardId);
+      moveCardArchive.run(write.boardKey, write.boardKey, write.cardId);
+      return;
+    }
+    deleteBoardRow.run(write.boardKey);
+    deleteBoardEvents.run(write.boardKey);
+    deleteBoardOrchestrationEvents.run(write.boardKey);
+    deleteBoardArchive.run(write.boardKey, write.boardKey);
+  }
 
   function persistTxn(
     cards: Card[],
@@ -996,8 +1033,10 @@ export function openBoardDb(): BoardDb {
     events: Omit<ActivityEvent | AccountActivityEvent, "id">[],
     itemWrites?: ItemWrites,
     boards: Board[] = [],
+    historyWrites: HistoryWrite[] = [],
   ): number[] {
     return withTxn(db, () => {
+      for (const write of historyWrites) applyHistoryWrite(write);
       for (const board of boards) {
         upsertBoard.run({
           key: board.key,
@@ -1089,8 +1128,8 @@ export function openBoardDb(): BoardDb {
         archived: row.archived === 1,
       }));
     },
-    persist(cards, meta, events, itemWrites, boards) {
-      return persistTxn(cards, meta, events, itemWrites, boards);
+    persist(cards, meta, events, itemWrites, boards, historyWrites) {
+      return persistTxn(cards, meta, events, itemWrites, boards, historyWrites);
     },
     importParsed(parsed) {
       const cards = Array.isArray(parsed.cards) ? parsed.cards : [];

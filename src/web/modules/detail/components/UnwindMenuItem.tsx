@@ -33,6 +33,7 @@ export function UnwindMenuItem({
       <DropdownMenuPortal>
         <DropdownMenuSubContent
           aria-label={`Unwind ${identifier}, send members to`}
+          aria-labelledby={undefined}
           className="w-60 rounded-(--radius-lg) px-0 py-1 shadow-(--shadow-float)"
         >
           {ROWS.map((row) => (

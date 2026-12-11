@@ -1,10 +1,44 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BoardKey } from "../../../../shared/types.js";
-import { archiveAction, keyClash } from "./board-archive.js";
+import {
+  archiveAction,
+  canDeleteBoard,
+  deleteConfirmed,
+  deletedBoardText,
+  keyClash,
+} from "./board-archive.js";
 
 const local = { key: "LOCAL" as BoardKey };
 const acme = { key: "ACME" as BoardKey };
+
+test("only an archived board other than the default board can be deleted", () => {
+  assert.equal(canDeleteBoard({ ...acme, archived: true }), true);
+  assert.equal(canDeleteBoard({ ...acme, archived: false }), false);
+  assert.equal(canDeleteBoard({ ...local, archived: true }), false);
+});
+
+test("Delete board unlocks only on the exact board name", () => {
+  assert.equal(deleteConfirmed("Acme", "Acme"), true);
+  assert.equal(deleteConfirmed("acme", "Acme"), false);
+  assert.equal(deleteConfirmed("Acme ", "Acme"), false);
+  assert.equal(deleteConfirmed("", "Acme"), false);
+});
+
+test("the delete toast counts the cards and the removed folders", () => {
+  assert.equal(
+    deletedBoardText("Acme", { deletedCards: 1, removedFolders: [] }),
+    "Board Acme deleted with 1 card.",
+  );
+  assert.equal(
+    deletedBoardText("Acme", { deletedCards: 3, removedFolders: ["/a"] }),
+    "Board Acme deleted with 3 cards and 1 workspace folder.",
+  );
+  assert.equal(
+    deletedBoardText("Acme", { deletedCards: 0, removedFolders: ["/a", "/b"] }),
+    "Board Acme deleted with 0 cards and 2 workspace folders.",
+  );
+});
 
 test("the default board has no archive item", () => {
   assert.deepEqual(archiveAction(local, 0), { kind: "none" });
