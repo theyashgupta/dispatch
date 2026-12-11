@@ -59,3 +59,15 @@ test("runCases never runs more calls at one time than the pool size", async () =
 test("describeError reads a value that is not an Error", () => {
   assert.equal(describeError("plain"), "plain");
 });
+
+test("describeError keeps the exit code and the output of a CLI error", () => {
+  const error = Object.assign(new Error("Command failed: claude -p"), {
+    code: 1,
+    stderr: "",
+    stdout: "Invalid API key\n",
+  });
+  assert.equal(
+    describeError(error),
+    "Command failed: claude -p | code 1 | stdout: Invalid API key",
+  );
+});

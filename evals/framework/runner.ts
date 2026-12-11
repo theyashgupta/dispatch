@@ -5,15 +5,37 @@ export interface CaseRun<TOutput> {
   latencyMs: number;
 }
 
+const OUTPUT_TAIL = 500;
+
 /**
- * The error message and each `cause` below it, joined into one line.
+ * The error message, the exit code and output tails of a CLI error, and each `cause` below it.
+ *
+ * @remarks The `run` error of `exec.ts` has a message with only the command line. The reason
+ * for a failed call is in its `stderr` or `stdout`.
  */
 export function describeError(error: unknown): string {
   const parts: string[] = [];
   let current: unknown = error;
   while (current !== undefined && current !== null && parts.length < 5) {
-    parts.push(current instanceof Error ? current.message : String(current));
-    current = current instanceof Error ? current.cause : undefined;
+    if (!(current instanceof Error)) {
+      parts.push(String(current));
+      break;
+    }
+    const extra = current as Error & {
+      code?: unknown;
+      stderr?: unknown;
+      stdout?: unknown;
+    };
+    const details = [current.message];
+    if (extra.code !== undefined) details.push(`code ${String(extra.code)}`);
+    for (const name of ["stderr", "stdout"] as const) {
+      const text = extra[name];
+      if (typeof text === "string" && text.trim() !== "") {
+        details.push(`${name}: ${text.trim().slice(-OUTPUT_TAIL)}`);
+      }
+    }
+    parts.push(details.join(" | "));
+    current = current.cause;
   }
   return parts.join(" <- ");
 }
