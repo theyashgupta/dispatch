@@ -1848,7 +1848,7 @@ test("BT-20: the output token limit reaches the final sandboxed stream launch in
   }
   const { sandboxReviewLaunch } = await import("./pr-review-sandbox.js");
   const { streamChildEnv } = await import("./steps.js");
-  const { execFileSync } = await import("node:child_process");
+  const { run } = await import("../../adapters/exec.js");
   const base = fs.realpathSync(fs.mkdtempSync(path.join(env.root, "bt20-")));
   const worktree = path.join(base, "wt");
   const reviewDir = path.join(base, "review");
@@ -1857,7 +1857,7 @@ test("BT-20: the output token limit reaches the final sandboxed stream launch in
   fs.mkdirSync(path.dirname(claude), { recursive: true });
   fs.writeFileSync(claude, "#!/bin/sh\n", { mode: 0o755 });
   fs.mkdirSync(reviewDir, { recursive: true });
-  execFileSync("git", ["init", "-q", worktree]);
+  await run("git", ["init", "-q", worktree]);
   const sandboxed = await sandboxReviewLaunch(
     reviewLaunch({
       claudePath: claude,
