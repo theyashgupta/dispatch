@@ -5,7 +5,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { reconcile, scanFile } from "./check-token-gates.mjs";
+import {
+  reconcile,
+  scanFile,
+  scanManifest,
+  tokenColours,
+} from "./check-token-gates.mjs";
 
 const scriptPath = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -289,4 +294,43 @@ test("cli exits 2 when --root is not an existing directory", () => {
   const run = runGate(join(scratchDir(), "missing"));
   assert.equal(run.status, 2);
   assert.match(run.stderr, /^usage:/);
+});
+
+test("a server page colour that equals a token passes and drift fails", () => {
+  const tokens = tokenColours(":root { --bg: #000000; }");
+  const text =
+    "export const page = `<style>\n:root { --bg: #000000; --x: #123456; }\nh1 { font-size: 18px; }\n</style>`;\n";
+  assert.deepEqual(scanFile("src/server/routes/page.ts", text, tokens), [
+    {
+      path: "src/server/routes/page.ts",
+      line: 2,
+      kind: "colour-literal",
+      match: "#123456",
+    },
+    {
+      path: "src/server/routes/page.ts",
+      line: 3,
+      kind: "raw-font-size",
+      match: "font-size: 18px",
+    },
+  ]);
+});
+
+test("a server string with no style block is not scanned", () => {
+  const text = 'export const note = "wait 500ms, colour #123456";\n';
+  assert.deepEqual(scanFile("src/server/services/x.ts", text, new Set()), []);
+});
+
+test("a manifest colour must equal a token value", () => {
+  const tokens = tokenColours("--bg: #000000;");
+  const text =
+    '{\n  "background_color": "#000000",\n  "theme_color": "#111111"\n}\n';
+  assert.deepEqual(scanManifest(text, tokens), [
+    {
+      path: "src/web/public/manifest.json",
+      line: 3,
+      kind: "manifest-colour",
+      match: "#111111",
+    },
+  ]);
 });

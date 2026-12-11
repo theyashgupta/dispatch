@@ -1,6 +1,6 @@
 ---
 name: scaffold-module
-description: Use for /scaffold-module <feature>. Creates src/web/modules/<feature>/ with six layer folders, a barrel, a view, a query key factory and domain tests.
+description: Decides the folder shape and the first files of a new web feature module, and creates src/web/modules/<feature>/ with six layer folders, a barrel, a view, a query key factory and domain tests. Use when a change adds a new page or a new feature area to the web app. Triggers are "/scaffold-module <feature>", "new page", "new module", "add a screen for X". Not for one new component in a module that exists, follow the web rule files.
 ---
 
 # Scaffold a frontend module
