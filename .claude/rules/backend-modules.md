@@ -12,4 +12,4 @@ The checks enforce the folder, the file names and the import directions (`npm ru
 3. Put business decisions in a service or a model. A controller only maps the input to a service call and maps a failure to a typed error.
 4. Export from `index.ts` only what another module or `bootstrap/` uses.
 5. To move legacy code into a module, use `node scripts/move-files.mjs <from> <to> ...`. Keep a move commit free of other changes. Delete the moved paths from `scripts/server-layout-legacy.txt`.
-6. Do not edit a file in `routes/`, `services/` or `store/` to add a feature that has a module. Add the code to the module.
+6. Do not edit a file in `routes/`, `services/` or `store/` to add a feature that has a module. Add the code to the module. The one exception is the mount line of a module router in `routes/index.ts`.

@@ -6,7 +6,7 @@ This document is the standard for `src/server/modules/`. The module map of the l
 
 ```
 src/server/
-  bootstrap/                 composition root: config, app, mount of each module router
+  bootstrap/                 composition root: config, app, start of the watchers; routes/index.ts mounts each module router
   shared/                    code that two or more modules use (errors, input parse, exec, tmux, git, paths)
   test-support/              fakes and fixtures, imported only by tests
   modules/
@@ -32,13 +32,14 @@ A module can have more than one file of a role when the feature has two parts. E
 | A module imports another module only through its `index.ts`.                                                         | depcruise `module-entry-only`                       |
 | Legacy code imports a module only through its `index.ts`.                                                            | depcruise `legacy-through-module-entry`             |
 | A route parses the input and calls its controller. It does not import a service, a repository, a model or the store. | depcruise `module-route-calls-controller`           |
-| A controller does not import a repository or the store.                                                              | depcruise `module-controller-no-repository`         |
+| A controller does not import a repository, the store or an adapter.                                                  | depcruise `module-controller-no-repository`         |
+| A utils file does not import a route, a controller, a service, a repository or the store.                            | depcruise `module-utils-leaf`                       |
 | Only a repository imports the store.                                                                                 | depcruise `module-store-through-repository`         |
 | A repository does not import a route, a controller or a service.                                                     | depcruise `module-repository-bottom`                |
 | A model imports no Node built-in module, no service and no other module.                                             | depcruise `module-model-pure`, `module-model-no-io` |
 | A dto file holds schemas only.                                                                                       | depcruise `module-dto-schema-only`                  |
 | A service, repository, model or dto file does not import express or child_process.                                   | oxlint `no-restricted-imports`                      |
-| A service does not import a route or a controller.                                                                   | depcruise `module-service-no-http`                  |
+| A service does not import a route, a controller or `src/server/routes/`.                                             | depcruise `module-service-no-http`                  |
 | No import cycle.                                                                                                     | depcruise `no-circular`                             |
 
 The rules that no check can enforce are in `.claude/rules/backend-modules.md`.
@@ -49,7 +50,7 @@ The structure follows the NestJS feature module (one folder for each feature wit
 
 | Item             | NestJS                         | Node Best Practices | Dispatch                                           | Reason                                                                                                            |
 | ---------------- | ------------------------------ | ------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Module wiring    | `<name>.module.ts` with DI     | none                | `index.ts` exports, `bootstrap/` mounts            | Dispatch has no DI container. An ES module export is the public surface.                                          |
+| Module wiring    | `<name>.module.ts` with DI     | none                | `index.ts` exports, `routes/index.ts` mounts       | Dispatch has no DI container. An ES module export is the public surface.                                          |
 | Route table      | decorators on the controller   | entry-points tier   | `<module>.routes.ts`                               | Express has no decorators. The route file is the place for the path and the zod parse.                            |
 | Input validation | DTO class and `ValidationPipe` | entry-points tier   | `dto/<module>.dto.ts` with zod                     | The repository uses zod and `parseOrThrow` already.                                                               |
 | Tiers            | files in one folder            | three subfolders    | files in one folder, role in the file name         | Most modules have fewer than 20 files. A suffix makes the role visible in a search result and in the import path. |

@@ -225,7 +225,7 @@ The design contract values stay: the density scale, source colors, contrast floo
 3. `CLAUDE.md` holds the "Agent rules block" of this standard and the "Agent rules block (backend)" of `backend-design.md`, with no changes. When you change a rule in one of these blocks, make the same change in `CLAUDE.md`.
 4. `.claude/settings.json` holds only hook entries. Put personal settings, for example `env` values, in `.claude/settings.local.json`.
 5. `.gitignore` also ignores a `.claude/` folder below the repo root, with the line `*/**/.claude/`.
-6. The `PreToolUse` hook `.claude/hooks/pretooluse-rules.mjs` denies an edit that breaks one of six rules: inline style, hex colour, Radix import, new `.tsx` file location, server data outside a query file, module folder shape. The deny reason names the fix and the section of this standard. `scripts/check-hooks.mjs` checks these decisions in `npm run check`.
+6. The `PreToolUse` hook `.claude/hooks/pretooluse-rules.mjs` denies an edit that breaks one of seven rules: inline style, hex colour, Radix import, new `.tsx` file location, server data outside a query file, module folder shape, and new server file location (`docs/standards/backend-modules.md`). The deny reason names the fix and the section of the standard. `scripts/check-hooks.mjs` checks these decisions in `npm run check`.
 7. The `PostToolUse` hook `.claude/hooks/format-edited-file.mjs` runs oxfmt on each edited file. It skips config files and `.claude/`.
 8. The `Stop` hook `.claude/hooks/stop-static-check.mjs` runs `format:check`, `lint`, `typecheck` and `depcruise` when the working tree has changes. If a step fails, the session cannot stop. Set `DISPATCH_SKIP_STOP_CHECK=1` in `.claude/settings.local.json` to turn off this check.
 

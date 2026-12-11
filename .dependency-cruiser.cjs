@@ -101,9 +101,11 @@ module.exports = {
       name: "module-controller-no-repository",
       severity: "error",
       comment:
-        "A controller calls a service. It does not import a repository or the store (docs/standards/backend-modules.md).",
+        "A controller calls a service. It does not import a repository, the store or an adapter (docs/standards/backend-modules.md).",
       from: { path: "^src/server/modules/.+\\.controller\\.ts$" },
-      to: { path: ["\\.repository\\.ts$", "^src/server/store/"] },
+      to: {
+        path: ["\\.repository\\.ts$", "^src/server/(store|adapters)/"],
+      },
     },
     {
       name: "module-store-through-repository",
@@ -142,19 +144,33 @@ module.exports = {
       name: "module-service-no-http",
       severity: "error",
       comment:
-        "A service does not know HTTP. It does not import a route or a controller. oxlint refuses express in a service (docs/standards/backend-modules.md).",
+        "A service does not know HTTP. It does not import a route, a controller or src/server/routes. oxlint refuses express in a service (docs/standards/backend-modules.md).",
       from: { path: "^src/server/modules/.+\\.service\\.ts$" },
-      to: { path: "\\.(routes|controller)\\.ts$" },
+      to: { path: ["\\.(routes|controller)\\.ts$", "^src/server/routes/"] },
+    },
+    {
+      name: "module-utils-leaf",
+      severity: "error",
+      comment:
+        "A utils file is a helper. It does not import a route, a controller, a service, a repository or the store (docs/standards/backend-modules.md).",
+      from: { path: "^src/server/modules/[^/]+/utils/" },
+      to: {
+        path: [
+          "\\.(routes|controller|service|repository)\\.ts$",
+          "^src/server/(store|routes)/",
+        ],
+      },
     },
     {
       name: "module-dto-schema-only",
       severity: "error",
       comment:
-        "A dto file holds zod schemas. It imports only zod, src/shared and other dto or model files (docs/standards/backend-modules.md).",
+        "A dto file holds zod schemas. It imports only zod, src/shared and other dto or model files of its module (docs/standards/backend-modules.md).",
       from: { path: "^src/server/modules/[^/]+/dto/" },
       to: {
         path: [
           "\\.(routes|controller|service|repository)\\.ts$",
+          "^src/server/modules/[^/]+/index\\.ts$",
           "^src/server/(store|adapters|services|routes|sources)/",
         ],
       },

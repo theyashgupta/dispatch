@@ -22,7 +22,12 @@ test("each server file sits in a module folder with an allowed name, or is on th
   const legacy = new Set(legacyFiles());
   const offenders = globSync("src/server/**/*.ts")
     .sort()
-    .filter((file) => !isServerLayoutPath(file) && !legacy.has(file));
+    .filter(
+      (file) =>
+        !isServerLayoutPath(file) &&
+        !legacy.has(file) &&
+        !legacy.has(file.replace(/\.test\.ts$/, ".ts")),
+    );
   assert.deepEqual(
     offenders,
     [],

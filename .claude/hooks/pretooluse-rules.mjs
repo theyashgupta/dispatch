@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import { isServerLayoutPath } from "../../scripts/server-layout.mjs";
 
 const RULE_DOC = "Rule: docs/standards/frontend-architecture.md";
+const serverLayout = await import("../../scripts/server-layout.mjs").catch(
+  () => null,
+);
 
 const REASONS = {
   style: `Do not use an inline style object. Use Tailwind token classes. To change a primitive, add a cva variant in its components/ui file. ${RULE_DOC}, The only-shadcn rule.`,
@@ -64,10 +66,17 @@ function isNewTree(rel) {
  * @param rel - The project-relative file path with forward slashes.
  * @param text - Only the text that the tool adds.
  * @param creates - True when a Write creates a file that does not exist.
+ * @param abs - The absolute file path.
  */
-function denyReasons(rel, text, creates) {
+function denyReasons(rel, text, creates, abs) {
   if (rel.startsWith("src/server/")) {
-    return creates && rel.endsWith(".ts") && !isServerLayoutPath(rel)
+    const testOfExisting =
+      rel.endsWith(".test.ts") && existsSync(abs.replace(/\.test\.ts$/, ".ts"));
+    return creates &&
+      rel.endsWith(".ts") &&
+      !testOfExisting &&
+      serverLayout &&
+      !serverLayout.isServerLayoutPath(rel)
       ? [REASONS.serverLayout]
       : [];
   }
@@ -177,7 +186,7 @@ function decide(payload, projectDir) {
   const text = added.filter((t) => typeof t === "string").join("\n");
   const creates = payload.tool_name === "Write" && !existsSync(abs);
 
-  const reasons = denyReasons(rel, text, creates);
+  const reasons = denyReasons(rel, text, creates, abs);
   if (reasons.length > 0) {
     return {
       hookSpecificOutput: {

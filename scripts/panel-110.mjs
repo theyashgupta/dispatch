@@ -1740,7 +1740,7 @@ const BOOTSTRAP_INDEX_TS_PATH = join(
 
 const PUSH_SEND_TS_PATH = join(
   REPO_ROOT,
-  "src/server/services/orchestration/push-send.ts",
+  "src/server/modules/push/push.service.ts",
 );
 const PUSH_SEND_BREAK_TARGET = '\n    dsaEncoding: "ieee-p1363",';
 
