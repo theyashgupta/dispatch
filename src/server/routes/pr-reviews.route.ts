@@ -32,6 +32,7 @@ import {
   setReviewModel,
   startReview,
   stopReview,
+  withTurnCost,
 } from "../services/orchestration/pr-review-session.js";
 import {
   answerStream,
@@ -204,7 +205,7 @@ function findingParams(params: unknown) {
 }
 
 prReviewsRouter.get("/pr-reviews", async (_req, res) => {
-  res.status(200).json(await listReviews());
+  res.status(200).json((await listReviews()).map(withTurnCost));
 });
 
 prReviewsRouter.get("/pr-review-clones", async (req, res) => {
@@ -214,7 +215,7 @@ prReviewsRouter.get("/pr-review-clones", async (req, res) => {
 
 prReviewsRouter.get("/pr-reviews/:id", async (req, res) => {
   const { id } = parseOrThrow(paramsSchema, req.params);
-  res.status(200).json(await getReview(id));
+  res.status(200).json(withTurnCost(await getReview(id)));
 });
 
 prReviewsRouter.post("/pr-reviews", async (req, res) => {

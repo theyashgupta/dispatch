@@ -371,6 +371,93 @@ void test("turnCost is the delta of the cumulative total", () => {
   assert.equal(turnCost(0.75, 0.1), 0.1);
 });
 
+void test("partial and assistant messages with usage become usage frames", () => {
+  assert.deepEqual(
+    parseStreamLine(
+      JSON.stringify({
+        type: "stream_event",
+        event: {
+          type: "message_start",
+          message: {
+            id: "msg_1",
+            model: "claude-opus-5-5",
+            usage: { input_tokens: 10, cache_read_input_tokens: 5, junk: 9 },
+          },
+        },
+      }),
+    ),
+    {
+      kind: "usage",
+      from: "start",
+      messageId: "msg_1",
+      model: "claude-opus-5-5",
+      usage: { input_tokens: 10, cache_read_input_tokens: 5 },
+    },
+  );
+  assert.deepEqual(
+    parseStreamLine(
+      JSON.stringify({
+        type: "stream_event",
+        event: { type: "message_delta", usage: { output_tokens: 300 } },
+      }),
+    ),
+    {
+      kind: "usage",
+      from: "delta",
+      messageId: "",
+      model: null,
+      usage: { output_tokens: 300 },
+    },
+  );
+  assert.deepEqual(
+    parseStreamLine(
+      JSON.stringify({
+        type: "assistant",
+        message: { id: "msg_2", usage: { output_tokens: 4 } },
+      }),
+    ),
+    {
+      kind: "usage",
+      from: "message",
+      messageId: "msg_2",
+      model: null,
+      usage: { output_tokens: 4 },
+    },
+  );
+});
+
+void test("a usage frame keeps only finite counts of at least zero, and none is other", () => {
+  const delta = (usage: unknown) =>
+    parseStreamLine(
+      JSON.stringify({
+        type: "stream_event",
+        event: { type: "message_delta", usage },
+      }),
+    );
+  assert.deepEqual(delta({ output_tokens: -1, input_tokens: "9" }), {
+    kind: "other",
+  });
+  assert.deepEqual(delta(null), { kind: "other" });
+  assert.deepEqual(
+    parseStreamLine(
+      JSON.stringify({
+        type: "stream_event",
+        event: { type: "content_block_delta", delta: { text: "x" } },
+      }),
+    ),
+    { kind: "other" },
+  );
+  assert.deepEqual(
+    parseStreamLine(
+      JSON.stringify({
+        type: "assistant",
+        message: { usage: { output_tokens: 4 } },
+      }),
+    ),
+    { kind: "other" },
+  );
+});
+
 /** A success control response line that carries `body` as its response. */
 function controlResponse(body: Record<string, unknown>, subtype = "success") {
   return JSON.stringify({

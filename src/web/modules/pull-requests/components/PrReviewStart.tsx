@@ -390,7 +390,7 @@ export function PrReviewStart({
                   id="pr-review-cap-hint"
                   className="m-0 text-xs text-muted-foreground"
                 >
-                  Dispatch checks the cap after each Claude response.
+                  Dispatch checks the cap at the end of each model message.
                 </p>
                 {!capValid && (
                   <p
