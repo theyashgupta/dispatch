@@ -489,6 +489,10 @@ test("the session tone follows the status line", () => {
     "warning",
   );
   assert.equal(sessionStatusTone(session([run()])), "warning");
+  assert.equal(
+    sessionStatusTone(session([run({ status: "failed" })])),
+    "neutral",
+  );
 });
 
 test("approve is blocked with the reason the server would give, in its order", () => {

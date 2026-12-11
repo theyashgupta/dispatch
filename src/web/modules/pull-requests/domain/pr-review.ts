@@ -377,6 +377,7 @@ export function sessionStatusTone(session: PrReviewSession): PrTone {
   if (session.state === "starting") return "accent";
   const run = lastRun(session);
   if (isRunActive(run)) return "accent";
+  if (run?.status === "failed") return "neutral";
   return "warning";
 }
 
