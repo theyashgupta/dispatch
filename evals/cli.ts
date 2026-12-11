@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { loadGoldenSet } from "./framework/golden-set.js";
+import { prepareRunEnv } from "./framework/run-env.js";
 import { runCases, type CaseRun } from "./framework/runner.js";
 import { buildScorecard, type Scorecard } from "./framework/scorecard.js";
 import { compareScorecards } from "./framework/swap-gate.js";
@@ -17,22 +18,8 @@ import {
 } from "./meeting-actions/suite.js";
 
 const RUNS_DIR = path.join(import.meta.dirname, ".runs");
-const MODEL_ID_RE = /^claude-[a-z0-9-]+$/;
-const PARENT_SESSION_VARS = [
-  "CLAUDE_PROJECT_DIR",
-  "CLAUDECODE",
-  "CLAUDE_CODE_CHILD_SESSION",
-  "CLAUDE_CODE_CHILD_NOTES_DIR",
-  "CLAUDE_CODE_ENTRYPOINT",
-  "CLAUDE_CODE_SESSION_ID",
-  "CLAUDE_CODE_MESSAGING_SOCKET",
-  "CLAUDE_CODE_MESSAGING_TOKEN",
-  "CLAUDE_PID",
-  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
-  "CLAUDE_CODE_SESSION_ATTENDED",
-];
 const USAGE = `usage:
-  tsx evals/cli.ts run --model <claude-model-id> [--path a,b] [--concurrency n] [--out file]
+  tsx evals/cli.ts run --model <claude-model-id> [--default-config] [--path a,b] [--concurrency n] [--out file]
   tsx evals/cli.ts rescore <scorecard.json> [--out file]
   tsx evals/cli.ts gate <candidate.json> [--baseline file]`;
 
@@ -74,19 +61,15 @@ function readCard(file: string): Scorecard {
 /**
  * Run the golden set through the real `generateMeetingDrafts` with the model pinned.
  *
- * @remarks The managed account env is empty outside the server, so the run refuses to start
- * without `CLAUDE_CONFIG_DIR`. Without it the call would load the personal config and hooks. The
- * first case runs alone, so an auth or config error costs one call.
+ * @remarks The first case runs alone, so an auth or config error costs one call.
  */
 async function runModel(values: Record<string, unknown>): Promise<void> {
-  const model = String(values.model ?? "");
-  if (!MODEL_ID_RE.test(model)) fail("--model must be a full claude model id");
-  const configDir = process.env.CLAUDE_CONFIG_DIR ?? "";
-  if (configDir === "" || !fs.existsSync(configDir)) {
-    fail("set CLAUDE_CONFIG_DIR to an existing config folder for the run");
-  }
-  for (const name of PARENT_SESSION_VARS) delete process.env[name];
-  process.env.ANTHROPIC_MODEL = model;
+  const refusal = prepareRunEnv(process.env, {
+    model: String(values.model ?? ""),
+    defaultConfig: values["default-config"] === true,
+  });
+  if (refusal !== undefined) fail(refusal);
+  const model = String(values.model);
   const { generateMeetingDrafts } =
     await import("../src/server/services/orchestration/meeting-draft.js");
   const golden = loadGoldenSet(GOLDEN_DIR, meetingCaseSchema);
@@ -149,6 +132,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     model: { type: "string" },
+    "default-config": { type: "boolean" },
     path: { type: "string" },
     concurrency: { type: "string" },
     out: { type: "string" },

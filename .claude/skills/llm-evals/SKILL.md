@@ -62,7 +62,7 @@ The rules are in `.claude/rules/llm-features.md`. That file lists the LLM featur
 
 ### Run and compare
 
-1. A run needs `CLAUDE_CONFIG_DIR` and a full model id: `CLAUDE_CONFIG_DIR=<dir> npm run evals -- run --model <claude-model-id>`. The output goes to `evals/.runs/`. Git ignores that folder.
+1. A run needs a full model id and a config choice: `CLAUDE_CONFIG_DIR=<dir>`, or `--default-config` for the default account (`npm run evals -- run --default-config --model <claude-model-id>`). The output goes to `evals/.runs/`. Git ignores that folder.
 2. `npm run evals -- gate <run.json>` compares the run with the baseline. It fails when an exact check passes on fewer cases. A run on some paths (`--path a,b`) compares only those cases.
 3. `npm run evals -- rescore <run.json>` scores the stored outputs again with the current checks. It makes no model call.
 4. The swap gate runs on demand only. It is not in `npm run check`, a hook or CI.
