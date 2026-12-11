@@ -1151,7 +1151,7 @@ representations of the same fact, which could disagree. Phase 102 deleted that s
 `TerminalRegion.tsx` and `DetailPanelContainer.tsx` both now read `card.ttydPort` directly, the identical flat
 field, so the two gates can no longer disagree with each other, there is only one value to read. The
 board-payload weight that separate projection cost (`F-96-F`, `96-11`'s partial fix, this phase's
-full removal) is recorded in `docs/BASELINES.md`. This does not change store-side downgrade safety:
+full removal) was measured at the time. This does not change store-side downgrade safety:
 `repairDowngradeDrift` (below) still guards a real, separate disagreement between the flat mirror
 fields and the underlying session RECORD, which persists regardless of how many wire projections the
 client reads.
@@ -3360,8 +3360,7 @@ mutation: sizes come from `du -sk` (`adapters/disk-usage.ts`) and last commit ti
 async `run()`, so a slow scan delays only this response and never a board frame. Results are cached
 per workspace path (sizes 5 minutes, commit times and folder discovery 60 s, all cleared by
 `?fresh=1`), at most 4 subprocesses run at once per inventory build, and a failed or timed-out probe yields `null`
-instead of failing the response. A measurement of board frame latency during a cold scan is
-recorded in `docs/BASELINES.md`.
+instead of failing the response.
 
 ### Ask
 
@@ -3867,8 +3866,8 @@ abort the siblings that already succeeded. Cleanup runs fire-and-forget off the 
 AFTER the optimistic Done move and NEVER blocks the board; the route returns an immediate 202 before
 the fan-out settles. The client is fire-and-forget too (LOCAL-18): `CleanupModal` closes on the
 click itself and never waits for the outcome, because teardown latency is dominated by
-`git worktree remove` deleting the worktree's ignored files (`docs/BASELINES.md`'s `## Cleanup`
-section: linear in file count, seconds for a worktree carrying `node_modules`) and cannot be made
+`git worktree remove` deleting the worktree's ignored files (measured linear in file count,
+seconds for a worktree carrying `node_modules`) and cannot be made
 reliably fast. While the fan-out runs, `snapshot()` projects a wire-only `cleaningUp: true` onto the
 card from the store's card-scoped in-flight guard (`beginCleanup`/`endCleanup` each emit a plain
 `change`, no persist, so every tab sees the flag flip and it survives a reload); the card and the
@@ -3973,8 +3972,8 @@ and no-op tolerant so a re-run after a partial failure is safe:
    `worktreeStatus` probe (above this ordered list) fans out the same way, across the same repos, for
    the same reason.
 4. **`fs.rm` the workspace folder** — `recursive: true, force: true` so absence is tolerated. Stays a
-   SINGLE call spanning every repo's worktree directory (not split per-repo): measured evidence in
-   `docs/BASELINES.md`'s `## Cleanup` section showed the three per-repo git loops dominating this
+   SINGLE call spanning every repo's worktree directory (not split per-repo): a measurement
+   showed the three per-repo git loops dominating this
    step by ~294x at this project's worktree sizes, so PERF-01's fan-out scope excludes `fs.rm`.
 5. **`worktreePrune`** per repo, ALSO fanned out via `Promise.allSettled` — run LAST, after the
    directories are gone, so prune actually deregisters any `.git/worktrees/<name>` registration whose
@@ -3991,8 +3990,8 @@ clean run calls `finishCleanup`.
 
 **Concurrent fan-out across repos, not within a repo (`PERF-01`).** All three per-repo loops above
 (preflight `worktreeStatus`, teardown `worktreeRemove`, `worktreePrune`) run their per-repo work
-CONCURRENTLY across a card's `card.workspace.repos` via `Promise.allSettled`, measured in
-`docs/BASELINES.md`'s `## Cleanup` section at a 2.4x mean-latency reduction for a 3-repo card. No
+CONCURRENTLY across a card's `card.workspace.repos` via `Promise.allSettled`, measured at a
+2.4x mean-latency reduction for a 3-repo card. No
 same-repo guard exists: discovery keeps one entry per git common dir (see Repo Discovery), so two
 concurrently running repos of a card discovered under that rule never contend on the same git lock.
 A card saved before that rule may still list a worktree beside its main checkout; both entries then
@@ -4575,8 +4574,7 @@ link and license come from `web/modules/settings/domain/about-meta.ts`, which a 
 **The two-column shell (reversed decision, 2026-09-23).** This section once recorded a written
 non-goal, "no persistent left sidebar", enforced by the old app shell mounting exactly one chrome
 container above `content` and `detail`. That non-goal was correct for a single-board product.
-Dispatch is becoming a multi-page developer dispatcher (`docs/research/dispatch-platform-plan.md`,
-section 1), so the decision was reversed the same way it was made, and LOCAL-35 shipped the shell
+Dispatch is becoming a multi-page developer dispatcher, so the decision was reversed the same way it was made, and LOCAL-35 shipped the shell
 it describes. The shell now lives in `src/web/modules/shell/`. `ShellView` mounts the shadcn `Sidebar`
 (`components/AppSidebar.tsx`) and a main column. The main column holds a measured chrome wrapper (the
 `banner` slot for the update banner (`components/UpdateBanner.tsx`), a phone top bar, and the page's `PageHeader` in
@@ -5399,10 +5397,7 @@ In the full run, the files run in parallel. Each sandbox server claims one port 
 
 ## Orchestration Initiative
 
-The orchestration initiative (LOCAL-83 to LOCAL-93) added one board per project, an optional orchestrator per board and a dashboard. LOCAL-83 wrote two documents, and their records govern LOCAL-84 to LOCAL-93:
-
-- `docs/research/orchestration-research.md`: Dispatch today, the manual orchestration run of 2026-09-25 to 2026-10-05, and a survey of 17 products.
-- `docs/standards/orchestration-design.md`: the glossary and the decision records D-1 to D-9 (board model, card identifiers, supervisor and orchestrator duties, control surface, progress protocol, policy, more than one orchestrator, ship flow, never list), with the scope change for each later ticket.
+The orchestration initiative (LOCAL-83 to LOCAL-93) added one board per project, an optional orchestrator per board and a dashboard. LOCAL-83 wrote the research and the decision records D-1 to D-9 that governed LOCAL-84 to LOCAL-93. LOCAL-284 deleted those documents after LOCAL-256 removed the orchestrator.
 
 Term rule: "supervisor" is the server code that watches sessions. The [Orchestration Saga](#orchestration-saga) is the session start saga and keeps its name.
 
