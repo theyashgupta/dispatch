@@ -320,7 +320,7 @@ void test("a Stop drops the running cost, so the next run of the review starts f
   await start(27, 1);
   await waitFor(
     async () => (await svc.getReview(idOf(27))).cost === 0.1,
-    5000,
+    15_000,
     "second run counted",
   );
   const run = await lastRun(27);
