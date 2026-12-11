@@ -34,7 +34,6 @@ A domain file never touches React or the browser.
 - A domain file imports other domain files of its module and `src/shared/`.
 - Import a file of the same folder with a relative path and the `.js` suffix.
 - Return an error code as a string literal union. Return `null` when the input is good.
-- Give each exported function a JSDoc summary.
 
 ## Exemplars
 

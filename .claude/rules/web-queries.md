@@ -34,7 +34,7 @@ It is the only layer that imports `src/web/lib/http.ts`. It never renders JSX.
 - A read can throw on another failure with `httpError`.
 - Build each URL part with `encodeURIComponent`. Send a secret in the body, never in the URL.
 - Export a mutation options builder that takes the `QueryClient`. The test then covers it without React.
-- In `onMutate`, cancel the reads in flight for the same key. On an error, roll back or read the data again.
+- A mutation that writes the cache before the server answers cancels the reads in flight for that key in `onMutate`. On an error, it rolls back or reads the data again.
 - Put a `<subject>.test.ts` file beside each `*-queries.ts` file. It also covers the `*-api.ts` glue.
 - The module `index.ts` exports `queryOptions` factories from query files. It does not export query hooks.
 

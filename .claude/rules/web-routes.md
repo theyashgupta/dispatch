@@ -33,7 +33,7 @@ It never holds business logic, JSX layout or a data transform.
 
 - Name the file `<page>.{-$id}.tsx` or `<page>.{-$id}.lazy.tsx`. Write `<page>` in kebab-case. Lint enforces the allowed forms.
 - Put the component in the lazy file. Put the loader, `pendingMs` and `validateSearch` in the file that is not lazy.
-- The loader starts the prefetch with `void queryClient.prefetchQuery(...)`. It does not wait for the data.
+- The exemplar loader starts the prefetch with `void queryClient.prefetchQuery(...)`. It does not wait for the data.
 - Parse search params with `z.looseObject`. Add `.catch(undefined)` to each field, so that a bad URL does not throw.
 - Import a module only through its barrel `@/modules/<feature>`. Boundaries lint enforces this.
 - The root route `__root.tsx` is the app shell. The contract of this file does not apply to it.

@@ -37,13 +37,13 @@ An LLM feature file never trusts the model output.
 ## Conventions
 
 - Send the prompt on stdin. Arguments show in the process list.
-- A one-shot call asks for text output, gives an empty tool list, uses a strict MCP config and turns off session persistence.
+- A one-shot call asks for text output, gives an empty tool list, uses a strict MCP config and disables session persistence.
 - Give `managedClaudeEnv()` as the `env` of the call.
 - Set `timeout`, `maxBuffer`, `signal` and `killEscalationMs` on each call.
 - The parser drops a bad section and keeps the others. It fails only when no good section is left.
 - Check each field of the output. Accept only an `https` link. Drop text that holds the Dispatch status marker.
 - Test the prompt builder and the parser with `node:test`. Stub the CLI with `src/server/test-support/stub-claude.ts`.
-- No eval suite exists yet. Before you change a prompt, a model or a parser, ask the user how to check the output quality.
+- When you change a prompt builder or a parser, update its tests in the same change.
 
 ## Exemplars
 

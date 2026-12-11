@@ -50,7 +50,7 @@ Change a generated file only with a `cva` variant or with one of these edits:
 
 ## Legacy modules
 
-`button.tsx` uses variant and size names that differ from the shadcn source. It also adds a title for icon-only buttons. Do not use it as the model for a new primitive.
+`button.tsx` adds a title for icon-only buttons in the component body. That edit is not a `cva` variant and not a named edit. Do not use it as the model for a new primitive.
 Do not restructure an old primitive in an unrelated change.
 
 ## No pattern fits?
