@@ -1,7 +1,7 @@
 ---
 author: yash
 name: release-notes
-description: Write and publish Dispatch release notes for a shipped milestone, in the house narrative style, with a mandatory screen-recorded demo GIF attached to the GitHub release. Also writes the changelog entry that the Dispatch site shows. Trigger when the user says "release notes", "write the release", "publish the release", "do the release", or at the publish step of a milestone ship ritual.
+description: Decides the content and the steps of a Dispatch release, then writes and publishes the release notes for a shipped milestone in the house narrative style, with a screen-recorded demo GIF on the GitHub release and the changelog entry that the Dispatch site shows. Use at the publish step of a milestone ship. Triggers are "release notes", "write the release", "publish the release", "do the release". Not for a version bump or a tag alone, and not for a PR description.
 user-invocable: true
 argument-hint: "<version, e.g. v3.2.0> [milestone name]"
 allowed-tools: Bash, Read, Write, Skill, AskUserQuestion

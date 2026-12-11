@@ -1,6 +1,6 @@
 ---
 name: add-shadcn-component
-description: Use for /add-shadcn-component <component>. Adds a shadcn component to src/web/components/ui/ with the outline focus, token colours, exact package pins and gallery entry.
+description: Decides how a new shadcn primitive enters src/web/components/ui/, and adds it with the outline focus, the token colours, exact package pins and the gallery entry. Use when the UI needs a primitive that components/ui does not have. Triggers are "/add-shadcn-component <component>", "add a dropdown", "we need a tooltip", "shadcn add". Not for a change to a primitive that exists, follow the web-ui rule file.
 ---
 
 # Add a shadcn component

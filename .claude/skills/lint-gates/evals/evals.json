@@ -1,0 +1,68 @@
+{
+  "skill_name": "lint-gates",
+  "evals": [
+    {
+      "id": 1,
+      "should_trigger": true,
+      "prompt": "Make it a gate that every file in a module sits in one of the six layer folders.",
+      "expected_output": "Layout script path. Changes scripts/web-layout.mjs and its test. Does not write a lint rule for a path decision.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "should_trigger": true,
+      "prompt": "Each new web domain file must have a test beside it. Enforce that.",
+      "expected_output": "Companion script path. Changes scripts/companion-tests.mjs and its test.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "should_trigger": true,
+      "prompt": "Stop the hooks folder of a module from importing a container.",
+      "expected_output": "Import rule path. Changes the boundaries rule in eslint.config.ts or .dependency-cruiser.cjs, and adds a fixture.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "should_trigger": true,
+      "prompt": "Make it a lint rule that no web file outside components/ui uses a ring class.",
+      "expected_output": "Syntax rule path. Adds a selector to an oxlint zone, spreads the zone syntax so no option is lost, and adds a red and a green fixture to eslint-local/layer-rules.test.ts.",
+      "files": []
+    },
+    {
+      "id": 5,
+      "should_trigger": true,
+      "prompt": "Domain files must not read window or localStorage. Add a gate.",
+      "expected_output": "Globals rule path. Adds eslint/no-restricted-globals to the domain zone of oxlint.config.ts and adds the rule id to BAN_RULES with fixtures.",
+      "files": []
+    },
+    {
+      "id": 6,
+      "should_trigger": true,
+      "prompt": "The new gate fails on a legacy container. Exempt this file.",
+      "expected_output": "Exemption path. Adds the file with a reason to scripts/gate-exemptions.mjs. Does not add an inline disable comment.",
+      "files": []
+    },
+    {
+      "id": 7,
+      "should_trigger": true,
+      "prompt": "Enforce that a module index.ts exports only queryOptions factories.",
+      "expected_output": "No gate path. Says this needs types, so it stays in the rule file of the layer.",
+      "files": []
+    },
+    {
+      "id": 8,
+      "should_trigger": false,
+      "prompt": "npm run lint fails with 'Do not use the JSX style prop' in my new component. Fix it.",
+      "expected_output": "Does not use lint-gates. Follows the message and moves the style to Tailwind token classes.",
+      "files": []
+    },
+    {
+      "id": 9,
+      "should_trigger": false,
+      "prompt": "Add a unit test for the http client error path.",
+      "expected_output": "Does not use lint-gates. Uses the write-tests skill.",
+      "files": []
+    }
+  ]
+}
