@@ -7,10 +7,10 @@ interface ChatHeaderProps {
 export function ChatHeader({ title, folder, permission }: ChatHeaderProps) {
   return (
     <div className="flex min-w-0 shrink-0 flex-col gap-(--space-xs) border-b border-border px-(--space-lg) py-(--space-sm)">
-      <h2 className="truncate text-base font-semibold text-foreground">
+      <h2 className="m-0 truncate text-base font-semibold text-foreground">
         {title}
       </h2>
-      <p className="flex min-w-0 flex-wrap gap-x-(--space-sm) text-xs text-muted-foreground">
+      <p className="m-0 flex min-w-0 flex-wrap gap-x-(--space-sm) text-xs text-muted-foreground">
         <span className="min-w-0 truncate" title={folder}>
           Folder: {folder}
         </span>

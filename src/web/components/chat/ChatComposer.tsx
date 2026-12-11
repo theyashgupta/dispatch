@@ -341,7 +341,12 @@ export function ChatComposer({
             ))}
           </div>
         )}
-        <div className="flex min-w-0 items-center gap-(--space-xs) px-(--space-sm) pb-(--space-sm)">
+        <div
+          className={cn(
+            "flex min-w-0 gap-(--space-xs) px-(--space-sm) pb-(--space-sm)",
+            controls === null ? "items-center" : "items-end",
+          )}
+        >
           <div
             className={cn(
               "flex min-w-0 flex-1 items-center gap-(--space-xs)",
@@ -355,7 +360,7 @@ export function ChatComposer({
             {controls}
             {model !== null && <ComposerModelControl model={model} />}
             {status !== null && (
-              <span className="flex min-w-0 overflow-hidden px-(--space-xs)">
+              <span className="flex min-w-0 overflow-hidden px-(--space-xs) @max-sm/chat:[&>*>span:last-child]:sr-only">
                 <SessionLamp
                   label={status.label}
                   tone={status.tone}
