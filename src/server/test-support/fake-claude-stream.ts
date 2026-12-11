@@ -133,8 +133,9 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
  * @remarks `FAKE_CLAUDE_STREAM_SCENARIO` names `{ sessionId?, startCost?, models?, setModelError?, turns: Step[][] }`, where turn n
  * runs on the n-th user message written while no turn runs and a mid-turn message is dropped. Steps are
  * `text`, `message` (partial frames in the CLI order, `usage` counts sent by `message_start` and by
- * the one `message_delta` at the end), `ask` (`noWait` goes on with the request open), `wait` (until interrupt, or `ms`; `interruptCost` adds to
- * the total, `silent` sends no result), `rate_limit`, `result` (`cost` adds to the total, `error` and
+ * the one `message_delta` at the end), `ask` (`noWait` goes on with the request open), `wait`
+ * (until interrupt or `ms`; `interruptCost` adds to the total, `silent` sends no result),
+ * `rate_limit`, `result` (`cost` adds to the total, `error` and
  * `text` set `is_error` and the result text) and `crash`. `models` is the `initialize` response list, and
  * `setModelError` makes `set_model` answer an error with that text.
  * `FAKE_CLAUDE_STREAM_LOG` gets the argv and every stdin line.

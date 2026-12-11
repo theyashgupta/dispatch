@@ -654,7 +654,7 @@ function clearLiveTurn(id: string): void {
   liveTurns.delete(id);
 }
 
-/** A review session with the provisional cost of the turn its last run runs now (0 when none runs), for the API. */
+/** A review session with the provisional cost of its last run's running turn, 0 when none runs. */
 export function withTurnCost(session: PrReviewSession): PrReviewSession {
   const turn = liveTurns.get(session.id);
   const live =
@@ -810,9 +810,8 @@ const ASKING = new Set<SupervisorState>(["needs_input", "permission_prompt"]);
  *
  * @remarks A turn that ends while the findings file is not done, or a question or permission request
  * from Claude, leaves the run `waiting`, so the person can answer in the chat or run the review again.
- * A turn that starts or an answered request makes a waiting run `running` again. A capped run stays
- * capped, because only Raise cap makes it run, and a message sent while the cap stop runs must not
- * reopen it. A rate limit event keeps the provisional cost, since the turn can still go on.
+ * A turn that starts makes a waiting run `running`, but not a capped run, which only Raise cap
+ * reopens. A rate limit event keeps the provisional cost, since the turn can still go on.
  */
 async function reviewTurnState(
   id: string,

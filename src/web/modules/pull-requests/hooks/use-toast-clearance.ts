@@ -1,11 +1,11 @@
 import { useEffect } from "react";
 
 /**
- * Publish the space from the top of an element to the bottom of the window as `--toast-clearance` on the document root.
+ * Publish the space from the top of an element to the window bottom as `--toast-clearance`.
  *
- * @remarks The shell lifts its bottom toasts by this value, so a toast lands above the review action bar
- * whether the bar is pinned to the bottom or ends mid-screen. The sticky bar does not move on scroll, so
- * only size changes of the bar and of the whole scroll content are observed. A hidden bar has no box and gives no clearance.
+ * @remarks The shell lifts its bottom toasts by this value, so a toast lands above the review action
+ * bar. The sticky bar does not move on scroll, so only size changes of the bar and of the scroll
+ * content are observed.
  */
 export function useToastClearance(el: HTMLElement | null): void {
   useEffect(() => {
