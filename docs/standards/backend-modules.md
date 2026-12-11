@@ -62,7 +62,7 @@ src/server/
 | A service file or a file in `data/`, `dto/`, `types/` or `utils/` does not import express or child_process.          | oxlint `no-restricted-imports`                                               |
 | No import cycle.                                                                                                     | depcruise `no-circular`                                                      |
 
-The rules that no check can enforce are in `.claude/rules/backend-modules.md`.
+The rules that no check can enforce are in the `backend-*.md` rule files of `.claude/rules/`, one file for each layer and one for each legacy folder.
 
 ## Reference conventions and the differences
 
