@@ -183,7 +183,7 @@ void test("a test file run directly with the tsx loader never resolves the home 
 void test("a test file run by the test runner in one process never resolves the home board db", async () => {
   const db = await boardDbPathInChild("probe.mts", [
     "--test",
-    "--test-isolation=none",
+    "--experimental-test-isolation=none",
   ]);
   assert.ok(!db.startsWith(path.join(fakeHome, ".dispatch")), db);
 });
