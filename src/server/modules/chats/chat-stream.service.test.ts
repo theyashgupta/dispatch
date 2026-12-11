@@ -218,9 +218,11 @@ test("an ask chat launches without the skip-permissions flag and a configured pe
   const [askArgv, skipArgv] = launches();
   assert.equal(askArgv.includes(DEFAULT_CLAUDE_ARGS), false);
   assert.equal(askArgv.includes("bypassPermissions"), false);
+  assert.equal(askArgv[askArgv.indexOf("--permission-mode") + 1], "manual");
   assert.equal(askArgv.includes("--verbose"), true);
   assert.equal(askArgv.includes("--permission-prompt-tool"), true);
   assert.equal(skipArgv.includes(DEFAULT_CLAUDE_ARGS), true);
+  assert.equal(skipArgv.includes("--permission-mode"), false);
 });
 
 test("the idle stop never stops a chat with a running turn, an open request or a held message", async () => {
