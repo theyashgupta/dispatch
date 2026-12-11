@@ -454,6 +454,29 @@ export default {
       ],
       rules: { "eslint/no-restricted-imports": "off" },
     },
+    {
+      files: [
+        "src/server/modules/**/*.{service,repository,model}.ts",
+        "src/server/modules/*/dto/*.ts",
+      ],
+      excludeFiles: ["src/server/**/*.test.ts"],
+      rules: {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              { name: "node:child_process", message: chokepointMessage },
+              { name: "child_process", message: chokepointMessage },
+              {
+                name: "express",
+                message:
+                  "Only a route or a controller knows HTTP. Pass plain values to a service (docs/standards/backend-modules.md).",
+              },
+            ],
+          },
+        ],
+      },
+    },
 
     {
       files: ["src/**/*.{ts,tsx}"],

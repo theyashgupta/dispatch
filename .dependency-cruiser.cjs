@@ -116,6 +116,62 @@ module.exports = {
       },
       to: { path: "^src/server/store/" },
     },
+    {
+      name: "module-model-pure",
+      severity: "error",
+      comment:
+        "A model file holds types and pure rules. It imports only src/shared, src/server/shared, zod and other model, dto or utils files of its module (docs/standards/backend-modules.md).",
+      from: { path: "^src/server/modules/.+\\.model\\.ts$" },
+      to: {
+        path: [
+          "\\.(routes|controller|service|repository)\\.ts$",
+          "^src/server/modules/[^/]+/index\\.ts$",
+          "^src/server/(store|adapters|services|routes|sources)/",
+        ],
+      },
+    },
+    {
+      name: "module-model-no-io",
+      severity: "error",
+      comment:
+        "A model file does no IO, so it imports no Node built-in module (docs/standards/backend-modules.md).",
+      from: { path: "^src/server/modules/.+\\.model\\.ts$" },
+      to: { dependencyTypes: ["core"] },
+    },
+    {
+      name: "module-service-no-http",
+      severity: "error",
+      comment:
+        "A service does not know HTTP. It does not import a route or a controller. oxlint refuses express in a service (docs/standards/backend-modules.md).",
+      from: { path: "^src/server/modules/.+\\.service\\.ts$" },
+      to: { path: "\\.(routes|controller)\\.ts$" },
+    },
+    {
+      name: "module-dto-schema-only",
+      severity: "error",
+      comment:
+        "A dto file holds zod schemas. It imports only zod, src/shared and other dto or model files (docs/standards/backend-modules.md).",
+      from: { path: "^src/server/modules/[^/]+/dto/" },
+      to: {
+        path: [
+          "\\.(routes|controller|service|repository)\\.ts$",
+          "^src/server/(store|adapters|services|routes|sources)/",
+        ],
+      },
+    },
+    {
+      name: "module-repository-bottom",
+      severity: "error",
+      comment:
+        "A repository is the bottom of a module. It does not import a route, a controller or a service (docs/standards/backend-modules.md).",
+      from: { path: "^src/server/modules/.+\\.repository\\.ts$" },
+      to: {
+        path: [
+          "\\.(routes|controller|service)\\.ts$",
+          "^src/server/(routes|services)/",
+        ],
+      },
+    },
     serviceDirection(
       "services-domain-direction",
       "domain",
