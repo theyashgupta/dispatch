@@ -63,6 +63,42 @@ const fixtures = [
     deny: ["routes", "Layer definitions"],
   },
   {
+    name: "deny: new server file outside a module folder",
+    payload: {
+      tool_name: "Write",
+      tool_input: {
+        file_path: join(root, "src/server/routes/widgets.route.ts"),
+        content: "export const widgets = [];\n",
+      },
+    },
+    deny: ["src/server/modules/<module>/"],
+    doc: "docs/standards/backend-modules.md",
+  },
+  {
+    name: "deny: new module file with a name outside the layout",
+    payload: {
+      tool_name: "Write",
+      tool_input: {
+        file_path: join(root, "src/server/modules/push/push-helpers.ts"),
+        content: "export const helpers = [];\n",
+      },
+    },
+    deny: ["<name>.service.ts"],
+    doc: "docs/standards/backend-modules.md",
+  },
+  {
+    name: "deny: new module routes file, the controller defines the routes",
+    payload: {
+      tool_name: "Write",
+      tool_input: {
+        file_path: join(root, "src/server/modules/push/push.routes.ts"),
+        content: "export const routes = [];\n",
+      },
+    },
+    deny: ["<name>.controller.ts", "data/<name>.schema.ts"],
+    doc: "docs/standards/backend-modules.md",
+  },
+  {
     name: "deny: window.fetch outside a query file",
     payload: edit(
       "src/web/modules/demo/containers/BoardContainer.tsx",
@@ -135,7 +171,7 @@ const fixtures = [
 /**
  * Run the hook on one payload and return the error list for its fixture.
  */
-function check({ payload, deny, pointer }) {
+function check({ payload, deny, pointer, doc = DOC }) {
   const run = spawnSync(process.execPath, [hook], {
     input: JSON.stringify(payload),
     encoding: "utf8",
@@ -146,7 +182,7 @@ function check({ payload, deny, pointer }) {
   const errors = [];
   if (deny) {
     if (out.permissionDecision !== "deny") errors.push("expected deny");
-    for (const word of [...deny, DOC]) {
+    for (const word of [...deny, doc]) {
       if (!out.permissionDecisionReason?.includes(word)) {
         errors.push(`reason does not name "${word}"`);
       }

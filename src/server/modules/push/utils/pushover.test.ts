@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { EnvPresence } from "../../../shared/types.js";
+import type { EnvPresence } from "../../../../shared/types.js";
 import {
   missingPushover,
   pushoverStartLine,
   type PushoverName,
-} from "./pushover-check.js";
+} from "./pushover.js";
 
 const presence = (
   user: EnvPresence,
