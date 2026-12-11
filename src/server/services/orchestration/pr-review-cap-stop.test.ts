@@ -96,6 +96,18 @@ const SCENARIOS: Record<number, object[]> = {
     },
   ],
   26: [{ turns: [[MESSAGE_USD_030, { type: "wait" }]] }],
+  27: [
+    { turns: [[MESSAGE_USD_030, { type: "wait" }]] },
+    {
+      turns: [
+        [
+          MESSAGE_USD_080,
+          { type: "wait", ms: 300 },
+          { type: "result", cost: 0.1 },
+        ],
+      ],
+    },
+  ],
 };
 const launches: { reviewId: string; resumeId?: string; budgetUsd: number }[] =
   [];
@@ -171,9 +183,12 @@ const near = (actual: number, expected: number) =>
     `${String(actual)} is not ${String(expected)}`,
   );
 
-/** True when Dispatch wrote an interrupt to the first child of a review. */
-function interrupted(number: number): boolean {
-  const log = path.join(cwd, `scenario-${String(number)}-0.json.log`);
+/** True when Dispatch wrote an interrupt to the `nth` child of a review. */
+function interrupted(number: number, nth = 0): boolean {
+  const log = path.join(
+    cwd,
+    `scenario-${String(number)}-${String(nth)}.json.log`,
+  );
   return fs
     .readFileSync(log, "utf8")
     .trim()
@@ -213,7 +228,7 @@ void test("a turn that passes the cap at the end of a model message is interrupt
   assert.equal(interrupted(21), true);
   const session = await svc.getReview(idOf(21));
   near(session.cost ?? 0, 0.4);
-  near((await lastRun(21)).costUsd, 1.1);
+  near((await lastRun(21)).costUsd, 0.4);
   assert.equal(session.turnCostUsd, undefined);
   assert.equal(await turnCost(21), 0);
 });
@@ -223,15 +238,15 @@ void test("Raise cap after a cap stop continues the same conversation from the c
   await waitFor(
     async () => {
       const run = await lastRun(21);
-      return run.status === "waiting" && run.costUsd > 1.1 + 1e-9;
+      return run.status === "waiting" && run.costUsd > 0.4 + 1e-9;
     },
     5000,
     "continued turn counted",
   );
   const resumed = launches.filter((l) => l.reviewId === idOf(21))[1];
   assert.equal(resumed?.resumeId, CLAUDE_SID);
-  near(resumed?.budgetUsd ?? 0, 1.9);
-  near((await lastRun(21)).costUsd, 1.2);
+  near(resumed?.budgetUsd ?? 0, 2.6);
+  near((await lastRun(21)).costUsd, 0.5);
 });
 
 void test("a turn that ends below the cap shows its running cost and is not stopped", async () => {
@@ -289,8 +304,29 @@ void test("a cap stop while a permission request is open ends capped and stays c
   await new Promise((r) => setTimeout(r, 300));
   const run = await lastRun(24);
   assert.equal(run.status, "capped");
-  near(run.costUsd, 1.1);
+  near(run.costUsd, 0.2);
   assert.equal(interrupted(24), true);
+});
+
+void test("a Stop drops the running cost, so the next run of the review starts from zero", async () => {
+  await start(27, 1);
+  await waitFor(
+    async () => (await turnCost(27)) > 0,
+    3000,
+    "running cost shown",
+  );
+  await svc.stopReview(idOf(27), "user");
+  assert.equal(await turnCost(27), 0);
+  await start(27, 1);
+  await waitFor(
+    async () => (await svc.getReview(idOf(27))).cost === 0.1,
+    5000,
+    "second run counted",
+  );
+  const run = await lastRun(27);
+  assert.notEqual(run.status, "capped");
+  near(run.costUsd, 0.1);
+  assert.equal(interrupted(27, 1), false);
 });
 
 void test("a cap stop with no result after the interrupt counts the running cost once and caps the run", async () => {
