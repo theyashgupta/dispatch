@@ -54,6 +54,7 @@ export interface StreamRecord {
   claudeSessionId?: string;
   terminal: boolean;
   turnLost: boolean;
+  endedNotice?: string;
 }
 
 export interface StreamOwnerPort {
@@ -673,10 +674,16 @@ export function answerStream(
   });
 }
 
-/** The chat view of a session's stream. */
+/**
+ * The chat view of a session's stream.
+ *
+ * @remarks While no process runs, the owner's `endedNotice` replaces the stored notice, because the
+ * exit notice asks for a send to resume a turn the owner already failed, as a review does with its run.
+ */
 export function streamStatus(cardId: string, sessionId: string): StreamStatus {
   const session = findSession(cardId, sessionId);
   const entry = streams.get(sessionId);
+  const notice = notices.get(sessionId);
   return {
     alive: entry !== undefined,
     turn: entry?.turn ?? "idle",
@@ -684,7 +691,11 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
     requests: entry ? [...entry.requests.values()].map((p) => p.view) : [],
     terminal: session?.terminal ?? false,
     notice:
-      notices.get(sessionId) ?? (session?.turnLost ? TURN_LOST_NOTICE : null),
+      notice === undefined
+        ? session?.turnLost
+          ? TURN_LOST_NOTICE
+          : null
+        : ((entry === undefined ? session?.endedNotice : undefined) ?? notice),
     unsent: unsent.get(sessionId) ?? null,
   };
 }

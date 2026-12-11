@@ -80,6 +80,11 @@ import { groupLaunchArgs } from "../domain/group-launch.js";
 import { parseClaudeArgs } from "../domain/claude-args.js";
 import { parseFindingsFile } from "../domain/pr-review-findings.js";
 import {
+  outputUsdPerToken,
+  usageCostUsd,
+  type TokenUsage,
+} from "../domain/model-pricing.js";
+import {
   buildReviewPayload,
   findingCode,
   splitFindings,
@@ -138,6 +143,18 @@ const CREDENTIAL_VARS = [
 ];
 
 /**
+ * The output token limit of one review response: what the CLI budget buys, from 8192 to 32000.
+ *
+ * @remarks The CLI checks its USD budget only between responses, so this limit is what bounds
+ * one response. The chat can switch the model of a live child with `set_model`, so the size uses
+ * the dearest rate and not the launch model.
+ */
+function reviewMaxOutputTokens(budgetUsd: number): number {
+  const tokens = Math.floor(budgetUsd / outputUsdPerToken("fable"));
+  return Math.min(32_000, Math.max(8192, tokens));
+}
+
+/**
  * Build the claude launch of a review session with no GitHub credential.
  *
  * @remarks The `env -u` prefix drops a token that the tmux server environment carries from the
@@ -153,6 +170,7 @@ export function reviewLaunch(input: {
   configDir?: string;
   ghConfigDir: string;
   addDirs?: readonly string[];
+  budgetUsd?: number;
 }): { argv: string[]; env: Record<string, string> } {
   const args = groupLaunchArgs({
     loopModel: `${input.model}:${input.effort}`,
@@ -179,6 +197,13 @@ export function reviewLaunch(input: {
     GIT_CONFIG_COUNT: "1",
     GIT_CONFIG_KEY_0: "credential.helper",
     GIT_CONFIG_VALUE_0: "",
+    ...(input.budgetUsd === undefined
+      ? {}
+      : {
+          CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(
+            reviewMaxOutputTokens(input.budgetUsd),
+          ),
+        }),
   };
   return {
     argv: [
@@ -241,6 +266,7 @@ async function launchReviewClaude(input: {
     configDir: claudeConfigDir,
     ghConfigDir,
     addDirs: contextDirs,
+    budgetUsd: input.budgetUsd,
   });
   const resume = input.resumeId ? ["--resume", input.resumeId] : [];
   const sandboxed = await sandboxReviewLaunch(
@@ -615,6 +641,7 @@ async function addReviewCost(id: string, delta: number): Promise<void> {
   const session = await updateSession(id, (s) => ({
     ...s,
     cost: (s.cost ?? 0) + delta,
+    costCountedAt: new Date().toISOString(),
   }));
   const run = lastRun(session);
   if (!run) return;
@@ -752,6 +779,8 @@ export const reviewStreamPort: StreamOwnerPort = {
       claudeSessionId: s.claudeSessionId,
       terminal: false,
       turnLost: false,
+      endedNotice:
+        lastRun(s)?.error === LOST_RUN_ERROR ? LOST_RUN_ERROR : undefined,
     };
   },
   isStarting: (id) => known.get(id)?.state === "starting",
@@ -2063,6 +2092,78 @@ async function failLostRun(
   });
 }
 
+/** The usage cost of the assistant messages of a transcript written after `since`, one per message id. */
+function transcriptCostSince(jsonl: string, since: number): number {
+  const costs = new Map<string, number>();
+  for (const line of jsonl.split("\n")) {
+    let entry: {
+      type?: unknown;
+      timestamp?: unknown;
+      message?: { id?: unknown; model?: unknown; usage?: TokenUsage };
+    } | null;
+    try {
+      entry = JSON.parse(line) as typeof entry;
+    } catch {
+      continue;
+    }
+    const message = entry?.message;
+    if (
+      entry?.type !== "assistant" ||
+      typeof message?.id !== "string" ||
+      !message.usage ||
+      !(Date.parse(String(entry.timestamp)) > since)
+    ) {
+      continue;
+    }
+    costs.set(message.id, usageCostUsd(String(message.model), message.usage));
+  }
+  return [...costs.values()].reduce((sum, cost) => sum + cost, 0);
+}
+
+/**
+ * Add to the last run the transcript cost of the turn that a server restart cut off.
+ *
+ * @remarks That turn's result frame never arrived, so {@link addReviewCost} never counted it. The
+ * amount lowers the run's cost base instead of raising `session.cost`, which stays the CLI total
+ * that a resumed child counts from. A run that is not active is recounted only with a marker or
+ * with no cost yet, so a session from before the marker never counts a finished turn twice.
+ */
+async function recountLostTurn(session: PrReviewSession): Promise<void> {
+  const run = lastRun(session);
+  if (!run) return;
+  if (
+    session.costCountedAt === undefined &&
+    !ACTIVE.has(run.status) &&
+    (session.cost ?? 0) > 0
+  ) {
+    return;
+  }
+  if (prReviewTools.streamAlive(reviewKey(session.id))) return;
+  const file = await resolveTranscriptPath({
+    configDir: insideReviews(session.id, "claude-config"),
+    cwd: session.worktreePath,
+    claudeSessionId: session.claudeSessionId,
+    exact: true,
+  });
+  const jsonl =
+    file === null ? "" : await fsp.readFile(file, "utf8").catch(() => "");
+  const since = Math.max(
+    Date.parse(run.startedAt),
+    Date.parse(session.costCountedAt ?? "") || 0,
+  );
+  const amount = transcriptCostSince(jsonl, since);
+  if (amount > 0) {
+    await updateRun(session.id, run.id, (r) => {
+      r.costAtStartUsd -= amount;
+      r.costUsd += amount;
+    });
+  }
+  await updateSession(session.id, (s) => ({
+    ...s,
+    costCountedAt: new Date().toISOString(),
+  }));
+}
+
 /**
  * Settle the review sessions at boot: a lost tmux session or a launch cut short becomes stopped,
  * and a live one gets its findings watch back.
@@ -2080,7 +2181,10 @@ export async function resumeReviewsAtBoot(): Promise<void> {
     } else if (run) {
       watchRun(session.id, run.id);
       await readFindings(session.id, run.id);
-      if (stream) await failLostRun(await getReview(session.id), ACTIVE_RUN);
+      if (stream) {
+        await recountLostTurn(await getReview(session.id));
+        await failLostRun(await getReview(session.id), ACTIVE_RUN);
+      }
     }
   }
 }

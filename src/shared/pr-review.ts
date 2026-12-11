@@ -91,6 +91,7 @@ export interface PrReviewSession {
   claudeSessionId?: string;
   modelChoice?: { model?: string; effort?: string };
   cost?: number;
+  costCountedAt?: string;
   state: ReviewSessionState;
   latestHeadSha: string;
   stoppedReason?: "user" | "merged" | "closed" | "lost";

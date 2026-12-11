@@ -907,6 +907,118 @@ test("at boot a live stream review keeps running and fails the run its turn lost
   assert.equal(session.runs.at(-1)?.status, "failed");
 });
 
+test("BT-ADV-26: at boot the transcript cost of the turn a restart lost is added to the run once, the session cost stays and the run fails, not capped", async () => {
+  const sid = "44444444-4444-4444-8444-444444444444";
+  await svc.runAgain(ID);
+  await store.writeReviewSession({
+    ...(await svc.getReview(ID)),
+    claudeSessionId: sid,
+  });
+  await svc.reviewStreamPort.addCost(ID, `review:${ID}`, 0.5);
+  const counted = await svc.getReview(ID);
+  const sessionCost = counted.cost;
+  assert.ok(
+    Number.isFinite(Date.parse(counted.costCountedAt ?? "")),
+    "addCost stores the counted marker",
+  );
+  const marker = Date.parse(counted.runs.at(-1)!.startedAt) + 10;
+  const at = (ms: number) => new Date(marker + ms).toISOString();
+  await store.writeReviewSession({ ...counted, costCountedAt: at(0) });
+  const line = (ms: number, id: string, usage: Record<string, number>) =>
+    JSON.stringify({
+      type: "assistant",
+      timestamp: at(ms),
+      message: { id, model: "claude-opus-5-5", usage },
+    });
+  let cwd = counted.worktreePath;
+  try {
+    cwd = fs.realpathSync(cwd);
+  } catch {}
+  const dir = path.join(
+    store.insideReviews(ID, "claude-config"),
+    "projects",
+    cwd.replace(/[^a-zA-Z0-9]/g, "-"),
+  );
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, `${sid}.jsonl`),
+    [
+      line(-5, "msg_counted", { output_tokens: 1_000_000 }),
+      line(5, "msg_a", { input_tokens: 3, output_tokens: 10 }),
+      line(6, "msg_a", { input_tokens: 3, output_tokens: 100_000 }),
+      line(7, "msg_b", {
+        input_tokens: 1000,
+        cache_creation_input_tokens: 2000,
+        cache_read_input_tokens: 10_000,
+      }),
+      "",
+    ].join("\n"),
+  );
+  const lost = (3 + 100_000 * 5 + 1000 + 2000 * 1.25 + 10_000 * 0.1) * 5e-6;
+  while (Date.now() <= marker + 7) await new Promise((r) => setTimeout(r, 5));
+  const stops = streamStops.length;
+
+  alive = false;
+  await svc.resumeReviewsAtBoot();
+  const once = await svc.getReview(ID);
+  const run = once.runs.at(-1)!;
+  assert.ok(Math.abs(run.costUsd - (0.5 + lost)) < 1e-9, String(run.costUsd));
+  assert.ok(run.costUsd > run.capUsd, "the recount passes the cap");
+  assert.equal(once.cost, sessionCost);
+  assert.equal(run.status, "failed");
+  assert.equal(streamStops.length, stops, "no cap stop");
+  assert.ok(Date.parse(once.costCountedAt ?? "") > marker);
+
+  await store.writeReviewRun(ID, { ...run, status: "running" });
+  await svc.resumeReviewsAtBoot();
+  alive = true;
+  const twice = (await svc.getReview(ID)).runs.at(-1)!;
+  assert.ok(Math.abs(twice.costUsd - run.costUsd) < 1e-9, "counted once");
+  assert.equal(twice.status, "failed");
+  assert.equal((await svc.getReview(ID)).cost, sessionCost);
+});
+
+test("BT-ADV-26: at boot a run waiting on a question gets the cost of its lost turn after the marker and stays waiting", async () => {
+  const session = await svc.getReview(ID);
+  const run = { ...session.runs.at(-1)!, status: "waiting" as const };
+  await store.writeReviewRun(ID, run);
+  const marker = Date.now();
+  await store.writeReviewSession({
+    ...session,
+    costCountedAt: new Date(marker).toISOString(),
+  });
+  let cwd = session.worktreePath;
+  try {
+    cwd = fs.realpathSync(cwd);
+  } catch {}
+  const file = path.join(
+    store.insideReviews(ID, "claude-config"),
+    "projects",
+    cwd.replace(/[^a-zA-Z0-9]/g, "-"),
+    `${session.claudeSessionId}.jsonl`,
+  );
+  fs.appendFileSync(
+    file,
+    JSON.stringify({
+      type: "assistant",
+      timestamp: new Date(marker + 2).toISOString(),
+      message: {
+        id: "msg_question",
+        model: "claude-haiku-5-5",
+        usage: { output_tokens: 1000 },
+      },
+    }) + "\n",
+  );
+  while (Date.now() <= marker + 2) await new Promise((r) => setTimeout(r, 5));
+  alive = false;
+  await svc.resumeReviewsAtBoot();
+  alive = true;
+  const after = (await svc.getReview(ID)).runs.at(-1)!;
+  assert.ok(Math.abs(after.costUsd - (run.costUsd + 0.0025)) < 1e-9);
+  assert.equal(after.status, "waiting");
+  assert.equal((await svc.getReview(ID)).cost, session.cost);
+});
+
 test("at boot a tmux review whose tmux is gone becomes stopped with reason lost", async () => {
   await store.writeReviewSession({
     ...(await svc.getReview(ID)),
@@ -1560,4 +1672,79 @@ test("the review launch adds each context worktree with --add-dir after the fixe
     "--add-dir",
     "/ws/pr-1-context/lib",
   ]);
+});
+
+const MAX_OUT = "CLAUDE_CODE_MAX_OUTPUT_TOKENS";
+
+/** The output token limit that the `env` argv prefix before `claudePath` and the env map of a launch give the child. */
+function maxOut(
+  launch: { argv: string[]; env: Record<string, string> },
+  claudePath = "/bin/claude",
+): { argv: number; env: number } {
+  const at = launch.argv.findIndex((a) => a.startsWith(`${MAX_OUT}=`));
+  assert.ok(at >= 0 && at < launch.argv.indexOf(claudePath), "argv prefix");
+  return {
+    argv: Number(launch.argv[at].split("=")[1]),
+    env: Number(launch.env[MAX_OUT]),
+  };
+}
+
+test("BT-20: the review launch limits the output tokens of one response to the budget at the dearest rate, between 8192 and 32000", () => {
+  const launch = (budgetUsd: number) =>
+    reviewLaunch({
+      claudePath: "/bin/claude",
+      claudeArgs: [],
+      model: "claude-haiku-5-5",
+      effort: "low",
+      ghConfigDir: path.join(env.root, "gh-empty"),
+      budgetUsd,
+    });
+  assert.deepEqual(maxOut(launch(0.05)), { argv: 8192, env: 8192 });
+  assert.deepEqual(maxOut(launch(3)), { argv: 32000, env: 32000 });
+  const mid = maxOut(launch(0.5));
+  assert.equal(mid.argv, mid.env);
+  assert.ok(mid.env >= 9999 && mid.env <= 10000, String(mid.env));
+});
+
+test("BT-20: the output token limit reaches the final sandboxed stream launch in its argv and env", async (t) => {
+  const { SANDBOX_EXEC } = await import("../domain/review-sandbox.js");
+  if (process.platform !== "darwin" || !fs.existsSync(SANDBOX_EXEC)) {
+    t.skip(`needs macOS with ${SANDBOX_EXEC}`);
+    return;
+  }
+  const { sandboxReviewLaunch } = await import("./pr-review-sandbox.js");
+  const { streamChildEnv } = await import("./steps.js");
+  const { execFileSync } = await import("node:child_process");
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(env.root, "bt20-")));
+  const worktree = path.join(base, "wt");
+  const reviewDir = path.join(base, "review");
+  const claudeConfigDir = path.join(reviewDir, "claude-config");
+  const claude = path.join(base, "bin", "claude");
+  fs.mkdirSync(path.dirname(claude), { recursive: true });
+  fs.writeFileSync(claude, "#!/bin/sh\n", { mode: 0o755 });
+  fs.mkdirSync(reviewDir, { recursive: true });
+  execFileSync("git", ["init", "-q", worktree]);
+  const sandboxed = await sandboxReviewLaunch(
+    reviewLaunch({
+      claudePath: claude,
+      claudeArgs: [],
+      model: "claude-haiku-5-5",
+      effort: "low",
+      configDir: claudeConfigDir,
+      ghConfigDir: path.join(reviewDir, "gh-config"),
+      budgetUsd: 0.05,
+    }),
+    {
+      worktree,
+      reviewDir,
+      claudeConfigDir,
+      claudePath: claude,
+      sourceConfigDir: path.join(env.home, ".claude"),
+      token: "sk-ant-oat01-FAKE",
+      home: env.home,
+    },
+  );
+  const final = { argv: sandboxed.argv, env: streamChildEnv(sandboxed.env) };
+  assert.equal(final.argv[0], SANDBOX_EXEC);
+  assert.deepEqual(maxOut(final, claude), { argv: 8192, env: 8192 });
 });

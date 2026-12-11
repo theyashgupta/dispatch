@@ -98,3 +98,53 @@ void test("a prefixed session uses its own port for records, cost, the claude id
     name: "NotFoundError",
   });
 });
+
+void test("an exit after which the owner ended the work shows the owner's notice, not the kickoff", async () => {
+  const dir = fs.mkdtempSync(path.join(env.root, "ended-"));
+  const scenario = path.join(dir, "scenario.json");
+  fs.writeFileSync(
+    scenario,
+    JSON.stringify({ turns: [[{ type: "crash", code: 137 }]] }),
+  );
+  const launch = {
+    argv: fakeStreamArgv(script),
+    env: { FAKE_CLAUDE_STREAM_SCENARIO: scenario },
+    cwd: dir,
+  };
+  const ENDED =
+    "Claude stopped before this run finished. Run the review again.";
+  const record: {
+    cost: number;
+    terminal: boolean;
+    turnLost: boolean;
+    endedNotice?: string;
+  } = { cost: 0, terminal: false, turnLost: false };
+  stream.setStreamOwner("review", {
+    find: (owner) => (owner === "o__r__2" ? record : undefined),
+    isStarting: () => false,
+    setState: async () => {},
+    addCost: async () => {},
+    setModelChoice: async () => {},
+    exited: (_o, _s, midTurn) => {
+      if (midTurn) record.endedNotice = ENDED;
+      return Promise.resolve();
+    },
+    launch: () => Promise.resolve(launch),
+  });
+
+  await stream.startStream(
+    "o__r__2",
+    "review:o__r__2",
+    launch,
+    "Review this pull request.",
+  );
+  await waitFor(
+    () =>
+      Promise.resolve(!stream.streamStatus("o__r__2", "review:o__r__2").alive),
+    5_000,
+    "child gone",
+  );
+  const { notice } = stream.streamStatus("o__r__2", "review:o__r__2");
+  assert.equal(notice, ENDED);
+  assert.doesNotMatch(notice ?? "", /Review this pull request/);
+});
