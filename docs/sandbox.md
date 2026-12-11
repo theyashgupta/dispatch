@@ -22,7 +22,7 @@ scripts/release-sandbox.sh stop demo
 
 ## Script harnesses
 
-- Node scripts under `scripts/` that boot a Dispatch server or call tmux run `isolateTmux()` from `scripts/tmux-sandbox.mjs` at module top. It deletes `TMUX`, points `TMUX_TMPDIR` at a private folder, returns the socket path for `-S`, and kills that server and removes the folder on exit. `mobile-term-101.mjs` and `panel-112.mjs` keep their own private `TMUX_TMPDIR` with the same rule.
+- Node scripts under `scripts/` that boot a Dispatch server or call tmux run `isolateTmux()` from `scripts/tmux-sandbox.mjs` at module top. It deletes `TMUX`, points `TMUX_TMPDIR` at a private folder, returns the socket path for `-S`, and kills that server and removes the folder on exit.
 - The e2e harness (`tests/e2e/harness/sandbox.ts`) gives each instance its own `-L` label.
 - Unit tests use `TMUX_SERVER_ARGS` from `src/server/adapters/tmux.ts`, which is a private `-L` label outside the home instance.
 
