@@ -285,8 +285,9 @@ supersedes the LOCAL-267 navigation icons record above. Yash rejected the hues. 
 collapsed rail and bottom bar icon has no colour class. It takes `currentColor` of its row:
 `--text-muted` at rest and `--accent-text` on the active row, as before LOCAL-267. Tickets shows
 the Linear mark, Pull requests the GitHub mark and Meetings the Granola mark, all in their
-one-colour form. The GitHub rule permits only white, black or grey, and Linear states that
-monochrome use is preferred. The Granola mark is the hand-drawn spiral that granola.ai shows in
+one-colour form. The GitHub rule permits white or black, and grey or green only in few cases.
+The Linear brand page says "Monochrome usage is preferred", but we did not confirm that this
+applies to the logomark. The Granola mark is the hand-drawn spiral that granola.ai shows in
 its header. Calendar has two providers (this Mac's Calendar and an iCal URL), so it keeps a
 generic glyph. The marks are in `src/web/components/icons/brands/`. `scripts/contrast-113.mjs`
 measures the two row colours as text at 4.5:1, which is more than the 3:1 graphic floor. The
