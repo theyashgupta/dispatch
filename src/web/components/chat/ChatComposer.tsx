@@ -195,12 +195,26 @@ export function ChatComposer({
       name: a.name,
       data: toBase64(a.bytes),
     }));
+    const sentIds = sent.map((a) => a.id);
+    setDraft("");
+    commit(held.current.filter((a) => !sentIds.includes(a.id)));
     void onSend(text, uploads)
+      .catch(() => false)
       .then((ok) => {
-        if (!ok) return;
-        setDraft((current) => (current === typed ? "" : current));
-        drop(sent.map((a) => a.id));
-        setRefusals([]);
+        if (ok) {
+          for (const a of sent) {
+            if (a.url === null) continue;
+            URL.revokeObjectURL(a.url);
+            urls.current.delete(a.url);
+          }
+          setRefusals([]);
+          return;
+        }
+        if (!mounted.current) return;
+        setDraft((current) =>
+          current === "" ? typed : `${typed}\n${current}`,
+        );
+        commit([...sent, ...held.current]);
       })
       .finally(() => {
         sending.current = false;

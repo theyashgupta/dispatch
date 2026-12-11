@@ -816,3 +816,100 @@ void test("a Task result sets the subagent run from its status and error flag", 
     undefined,
   );
 });
+
+void test("a background task notice maps to one quiet notice per block, with no tags, ids or paths", () => {
+  const { events } = mapFixture("task-notification");
+  const shown = events.map((e) => [e.type, "text" in e ? e.text : null]);
+  assert.deepEqual(shown, [
+    ["user", "Review the diff with three background agents"],
+    ["notice", 'Agent "Prod fit check of the diff" finished · 2m 45s'],
+    ["thinking", ""],
+    ["error", "No response requested."],
+    ["turn", null],
+    ["notice", 'Background command "npm test" failed with exit code 1'],
+    [
+      "notice",
+      'Background agent "Docs pass" didn\'t finish before the previous session ended · stopped',
+    ],
+    ["thinking", "Nothing to do."],
+    ["assistant", ""],
+    ["assistant", "No response requested."],
+    ["turn", null],
+    ["user", "<div>Why does this</div> render raw?"],
+    [
+      "assistant",
+      "Both reviews are in. The diff fits prod; `npm test` needs a rerun.",
+    ],
+  ]);
+  const json = JSON.stringify(events);
+  for (const raw of [
+    "task-id",
+    "toolu_",
+    "/tmp/dispatch-fixture",
+    "<note>",
+    "opaque",
+  ])
+    assert.ok(!json.includes(raw), raw);
+  const notices = events.filter((e) => e.type === "notice");
+  assert.equal(new Set(notices.map((e) => e.id)).size, notices.length);
+});
+
+void test("a notice entry with text before its first block still maps to notices only", () => {
+  const mapper = createTranscriptMapper({ cwd: "/work/repo" });
+  const events = mapper.push(
+    JSON.stringify({
+      type: "user",
+      uuid: "n1",
+      origin: { kind: "task-notification" },
+      message: {
+        role: "user",
+        content:
+          'Queued <summary>Fake</summary>\n<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent "A" finished</summary>\n</task-notification>',
+      },
+    }),
+  );
+  assert.deepEqual(
+    events.map((e) => ["text" in e ? e.text : null, e.id]),
+    [['Agent "A" finished', "n1:0"]],
+  );
+});
+
+void test("a notice whose only summary sits inside its result gives no event", () => {
+  const mapper = createTranscriptMapper({ cwd: "/work/repo" });
+  const content =
+    "<task-notification>\n<task-id>a2</task-id>\n<result>quoted <summary>Fake</summary></result>\n</task-notification>";
+  const line = JSON.stringify({
+    type: "user",
+    uuid: "n2",
+    origin: { kind: "task-notification" },
+    message: { role: "user", content },
+  });
+  assert.deepEqual(mapper.push(line), []);
+});
+
+void test("typed text that starts with a wrapper tag stays visible, and a quoted duration is ignored", () => {
+  const mapper = createTranscriptMapper({ cwd: "/work/repo" });
+  const push = (uuid: string, kind: string, content: string) =>
+    mapper.push(
+      JSON.stringify({
+        type: "user",
+        uuid,
+        origin: { kind },
+        message: { role: "user", content },
+      }),
+    );
+  assert.deepEqual(
+    push("h1", "human", "<system-reminder>see <b>x</b></system-reminder>").map(
+      (e) => e.type,
+    ),
+    ["notice"],
+  );
+  assert.deepEqual(
+    push(
+      "q1",
+      "task-notification",
+      '<task-notification>\n<summary>Agent "A" finished</summary>\n<result>took <duration_ms>5000</duration_ms></result>\n</task-notification>',
+    ).map((e) => ("text" in e ? e.text : null)),
+    ['Agent "A" finished'],
+  );
+});

@@ -3,8 +3,10 @@ import { test } from "node:test";
 import type { ChatEvent, ToolDetail, ToolResult } from "./transcript-events.js";
 import {
   groupChatEvents,
+  hideNoReplyTurns,
   summarizeWorkGroup,
   toolRowLabel,
+  withPendingSend,
   type WorkChatEvent,
 } from "./chat-groups.js";
 
@@ -320,5 +322,56 @@ test("a subagent's own Task call stays a work step, and answered tools stay in t
       ["group", ["b1", "b2"]],
       ["event", ["q1"]],
     ],
+  );
+});
+
+void test("a No response requested turn hides with the thinking and empty text right before it", () => {
+  const at = (id: string, body: Record<string, unknown>) =>
+    ({ id, seq: seq++, ...body }) as ChatEvent;
+  const events = [
+    at("n1", { type: "notice", text: 'Agent "A" finished' }),
+    at("t1", { type: "thinking", text: "", durationMs: 1000 }),
+    at("x1", { type: "error", text: "No response requested." }),
+    at("f1", { type: "turn", durationMs: 1200 }),
+    at("n2", { type: "notice", text: 'Agent "B" finished' }),
+    at("t2", { type: "thinking", text: "Nothing to do.", durationMs: 1000 }),
+    at("e2", { type: "assistant", text: "" }),
+    at("x2", { type: "assistant", text: "No response requested." }),
+    at("b3", { ...bash("b3") }),
+    at("t3", { type: "thinking", text: "plan", durationMs: 1000 }),
+    at("a3", { type: "assistant", text: "Done. No response requested." }),
+  ];
+  assert.deepEqual(
+    hideNoReplyTurns(events).map((e) => e.id),
+    ["n1", "f1", "n2", "b3", "t3", "a3"],
+  );
+  const plain = events.slice(-3);
+  assert.equal(hideNoReplyTurns(plain), plain);
+});
+
+test("withPendingSend shows the sent text until the transcript carries it after the send", () => {
+  const before: ChatEvent[] = [
+    { id: "u1", seq: 4, type: "user", text: "Run the tests." },
+    { id: "a1", seq: 5, type: "assistant", text: "Done." },
+  ];
+  assert.equal(withPendingSend(before, null), before);
+  const shown = withPendingSend(before, { text: "Run the tests.", after: 5 });
+  assert.deepEqual(shown.at(-1), {
+    id: "pending-send",
+    seq: 6,
+    type: "user",
+    text: "Run the tests.",
+  });
+  assert.deepEqual(
+    withPendingSend([], { text: "Hi", after: 0 }).map((e) => e.id),
+    ["pending-send"],
+  );
+  const landed: ChatEvent[] = [
+    ...before,
+    { id: "u2", seq: 6, type: "user", text: "Run the tests.\n" },
+  ];
+  assert.equal(
+    withPendingSend(landed, { text: "Run the tests.", after: 5 }),
+    landed,
   );
 });

@@ -12,6 +12,7 @@ import {
   type TranscriptFormat,
   type UserDecision,
 } from "../../../shared/transcript-events.js";
+import { shortDuration } from "../../../shared/chat-view.js";
 
 const TEXT_MAX = 64 * 1024;
 const RESULT_MAX = 16 * 1024;
@@ -62,6 +63,12 @@ const TODO_STATUSES = new Set<TodoStatus>([
 
 const WRAPPER_TAGS =
   /<\/?(local-command-[a-z]+|task-notification|system-reminder)>/g;
+
+const TAG_BLOCK = /<([a-z][\w-]*)>[\s\S]*?<\/\1>/;
+
+const LEADING_TAG_BLOCK = /^<([a-z][\w-]*)>[\s\S]*?<\/\1>/;
+
+const TASK_NOTICE_START = /^(?=<task-notification>)/m;
 
 const PASTED =
   /<pasted_content(?: id="([^"]*)")?>\n?([\s\S]*?)\n?<\/pasted_content(?: id="\1")?>/g;
@@ -231,18 +238,50 @@ function noticeText(text: string): string {
 }
 
 /**
- * Map one user text to its event body: a slash command, a notice or a plain message.
+ * One notice line per `<task-notification>` block: its summary, a failed or stopped status, and the duration.
+ *
+ * @remarks Fields are read outside the free `<result>` text, because it can quote tags: the summary
+ * and status before it, the duration from `<usage>` after it. A block without a summary is dropped,
+ * so its ids, paths and note never show.
+ */
+function taskNotices(text: string): ChatEventBody[] {
+  const blocks = text
+    .split(TASK_NOTICE_START)
+    .filter((block) => block.startsWith("<task-notification>"));
+  return blocks.flatMap((block): ChatEventBody[] => {
+    const head = block.split("<result>", 1)[0];
+    const summary = /<summary>([\s\S]*?)<\/summary>/.exec(head)?.[1]?.trim();
+    if (!summary) return [];
+    const status = /<status>([^<]*)<\/status>/.exec(head)?.[1]?.trim() ?? "";
+    const tail = block.slice(block.lastIndexOf("</result>") + 1);
+    const ms = /<duration_ms>(\d+)<\/duration_ms>/.exec(tail)?.[1];
+    const parts = [oneLine(summary, NOTICE_MAX)];
+    if (
+      (status === "failed" || status === "stopped") &&
+      !summary.includes(status)
+    )
+      parts.push(status);
+    if (ms !== undefined) parts.push(shortDuration(Number(ms)));
+    return [{ type: "notice", text: parts.join(" · ") }];
+  });
+}
+
+/**
+ * Map one user text to its event bodies: a slash command, notices or a plain message.
  *
  * @remarks Claude Code writes a stop as a user entry "[Request interrupted by user]" (or "... for tool use]"),
  * so it is shown as a notice, not as a message the person typed. A long paste arrives wrapped in a
  * `pasted_content` tag, which is removed so the pasted text and any attached file path show; a
- * message that is only a paste stays a message, whatever the pasted text starts with.
+ * message that is only a paste stays a message, whatever the pasted text starts with. A tag block
+ * that no rule reads is hidden when it is a notice or when the entry `origin` says no person typed it.
+ * @param origin - The entry `origin.kind`, or "" for an entry written before Claude Code recorded it.
  */
-function userTextBody(raw: string): ChatEventBody {
+function userTextBodies(raw: string, origin: string): ChatEventBody[] {
+  if (origin === "task-notification") return taskNotices(raw.trimStart());
   const unwrapped = raw.replace(PASTED, "$2");
   const text = unwrapped === raw ? raw : unwrapped.trim();
   if (text !== raw && /^\s*<pasted_content[ >]/.test(raw))
-    return { type: "user", text: cap(text) };
+    return [{ type: "user", text: cap(text) }];
   const trimmed = text.trimStart();
   if (/^<command-(name|message|args)>/.test(trimmed)) {
     const name = /<command-name>([\s\S]*?)<\/command-name>/.exec(trimmed)?.[1];
@@ -251,15 +290,25 @@ function userTextBody(raw: string): ChatEventBody {
     )?.[1];
     const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(trimmed)?.[1];
     const command = (name ?? message ?? "").trim().replace(/^\/*/, "/");
-    return { type: "user", text: cap(label(command, (args ?? "").trim())) };
+    return [{ type: "user", text: cap(label(command, (args ?? "").trim())) }];
   }
   if (
     /^<(local-command-[a-z]+|task-notification|system-reminder)>/.test(trimmed)
-  )
-    return { type: "notice", text: noticeText(trimmed) };
+  ) {
+    if (
+      origin === "human" ||
+      !TAG_BLOCK.test(trimmed.replace(WRAPPER_TAGS, ""))
+    )
+      return [{ type: "notice", text: noticeText(trimmed) }];
+    return trimmed.startsWith("<task-notification>")
+      ? taskNotices(trimmed)
+      : [];
+  }
   if (/^\[Request interrupted by user[^\]]*\]\s*$/.test(trimmed))
-    return { type: "notice", text: "Stopped by you" };
-  return { type: "user", text: cap(text) };
+    return [{ type: "notice", text: "Stopped by you" }];
+  if (origin !== "" && origin !== "human" && LEADING_TAG_BLOCK.test(trimmed))
+    return [];
+  return [{ type: "user", text: cap(text) }];
 }
 
 /**
@@ -489,11 +538,18 @@ export function createTranscriptMapper(opts: {
     const uuid = str(entry.uuid) || `entry:${seq}`;
     const at = entry.timestamp;
     const content = isObject(entry.message) ? entry.message.content : undefined;
-    if (typeof content === "string") {
-      if (opts.sidechain) return [];
-      const event = make(`${uuid}:0`, userTextBody(content), at);
-      return event ? [event] : [];
-    }
+    const origin = isObject(entry.origin) ? str(entry.origin.kind) : "";
+    const texts = (i: number, text: string): ChatEvent[] =>
+      userTextBodies(text, origin).flatMap((body, k) => {
+        const event = make(
+          k === 0 ? `${uuid}:${i}` : `${uuid}:${i}:${k}`,
+          body,
+          at,
+        );
+        return event ? [event] : [];
+      });
+    if (typeof content === "string")
+      return opts.sidechain ? [] : texts(0, content);
     if (!Array.isArray(content)) return unknown("user", at);
     const parts = content.filter(isObject);
     const results = parts.filter((p) => p.type === "tool_result").length;
@@ -504,8 +560,7 @@ export function createTranscriptMapper(opts: {
       let event: ChatEvent | null = null;
       if ((part.type === "text" || part.type === "image") && opts.sidechain)
         return;
-      if (part.type === "text")
-        event = make(`${uuid}:${i}`, userTextBody(str(part.text)), at);
+      if (part.type === "text") out.push(...texts(i, str(part.text)));
       else if (part.type === "image")
         event = make(`${uuid}:${i}`, { type: "user", text: "[image]" }, at);
       else if (part.type === "tool_result")
