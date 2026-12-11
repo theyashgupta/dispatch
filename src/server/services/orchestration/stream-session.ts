@@ -77,6 +77,11 @@ export interface StreamOwnerPort {
     claudeSessionId: string,
   ): Promise<unknown>;
   budgetEnded?(ownerId: string, sessionId: string): Promise<unknown>;
+  usage?(
+    ownerId: string,
+    sessionId: string,
+    frame: Extract<StreamFrame, { kind: "usage" }>,
+  ): void;
   exited?(
     ownerId: string,
     sessionId: string,
@@ -350,6 +355,11 @@ function onLine(entry: LiveStream, line: string): void {
       if (frame.status === "rejected") {
         entry.limited = true;
         setState(entry, "usage_limit_wait");
+      }
+      break;
+    case "usage":
+      if (entry.turn === "running") {
+        entry.port.usage?.(entry.cardId, entry.sessionId, frame);
       }
       break;
     case "result":

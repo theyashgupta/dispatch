@@ -70,7 +70,7 @@ export function PrDetail({
       className="flex h-full min-h-0 min-w-0 flex-col"
       data-testid="pr-detail"
     >
-      <div className="flex flex-none flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-(--surface-column) px-4 py-2.5 md:px-6">
+      <div className="@container flex flex-none flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-(--surface-column) px-4 py-2.5 md:px-6">
         {onBack && (
           <Button variant="ghost" size="sm" onClick={onBack}>
             <ArrowLeft aria-hidden="true" />
@@ -97,7 +97,7 @@ export function PrDetail({
     </div>
   ) : (
     <DetailScroll testId="pr-detail">
-      <div className="flex flex-wrap items-start gap-3">
+      <div className="@container flex flex-wrap items-start gap-3">
         <div className="flex min-w-0 grow basis-64 flex-col gap-1">
           <DetailHeader onBack={onBack} title={title}>
             <span className="font-mono text-xs wrap-anywhere">

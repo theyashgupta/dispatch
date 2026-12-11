@@ -242,6 +242,23 @@ test("the cost lines match the mock", () => {
   );
 });
 
+test("the running cost line adds the cost of the turn in progress", () => {
+  const now = Date.parse("2026-12-05T10:04:10.000Z");
+  const live = run({ status: "running", finishedAt: undefined, costUsd: 0.12 });
+  assert.equal(
+    runningCostLine(live, now, 0.04),
+    "4m 10s · $0.16 of $3.00 (this turn $0.04) · Opus 5.5, high",
+  );
+  assert.equal(
+    runningCostLine(live, now, 0),
+    "4m 10s · $0.12 of $3.00 · Opus 5.5, high",
+  );
+  assert.equal(
+    runningCostLine(live, now, undefined),
+    "4m 10s · $0.12 of $3.00 · Opus 5.5, high",
+  );
+});
+
 test("a finished run above its cap says so", () => {
   assert.equal(
     overCapNotice(run({ costUsd: 3.42, capUsd: 3 })),
@@ -332,7 +349,7 @@ test("the start helper names the case, file, head and what the spend cap does", 
       playbookSlug: "review-pull-request",
       headSha: "a1b2c3d4e5",
     }),
-    "For a colleague's pull request. File: ~/.dispatch/playbooks/review-pull-request.md. Start opens a Claude Code chat in its own worktree of head a1b2c3d. The review stops after the Claude response that passes the spend cap. No card and no board.",
+    "For a colleague's pull request. File: ~/.dispatch/playbooks/review-pull-request.md. Start opens a Claude Code chat in its own worktree of head a1b2c3d. The review stops at the end of the model message that passes the spend cap. No card and no board.",
   );
   assert.equal(
     startHelperText({
@@ -340,7 +357,7 @@ test("the start helper names the case, file, head and what the spend cap does", 
       playbookSlug: undefined,
       headSha: null,
     }),
-    "For your own pull request. Start opens a Claude Code chat in its own worktree. The review stops after the Claude response that passes the spend cap. No card and no board.",
+    "For your own pull request. Start opens a Claude Code chat in its own worktree. The review stops at the end of the model message that passes the spend cap. No card and no board.",
   );
   assert.equal(
     startHelperText({
