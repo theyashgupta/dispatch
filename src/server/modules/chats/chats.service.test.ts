@@ -146,6 +146,16 @@ test("a failed first launch keeps the chat with the error and the text, and the 
     "Your message was not sent: claude-missing. Send it again to retry.",
   );
 
+  streamSvc.chatStreamTools.resolveClaude = () => Promise.resolve(null);
+  await assert
+    .rejects(streamSvc.sendChatInput(chat.id, "Fix the bug now", []), {
+      code: "claude-missing",
+    })
+    .finally(() => {
+      streamSvc.chatStreamTools.resolveClaude = resolveClaude;
+    });
+  assert.equal(streamSvc.chatStreamStatus(chat.id).unsent, "Fix the bug now");
+
   await streamSvc.sendChatInput(chat.id, "Fix the bug", []);
   await waitFor(
     () =>

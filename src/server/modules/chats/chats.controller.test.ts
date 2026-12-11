@@ -282,15 +282,22 @@ test("GET /transcript reads the conversation file of the chat and /transcript/st
   assert.equal((await call("GET", `/chats/${UNKNOWN}/transcript`)).status, 404);
 });
 
-test("POST /chats answers a fixed 500 code when the launch fails with a plain error", async (t) => {
+test("POST /chats keeps the chat when the launch fails with a plain error, with a fixed notice", async (t) => {
   t.mock.method(console, "warn", () => undefined);
   const saved = streamSvc.chatStreamTools.resolveAccount;
   streamSvc.chatStreamTools.resolveAccount = () =>
     Promise.reject(new Error("Claude account x is no longer registered"));
   try {
-    assert.deepEqual(
-      await call("POST", "/chats", { permissionMode: "ask", text: "x" }),
-      { status: 500, json: { error: "chat-create-failed" } },
+    const created = await call("POST", "/chats", {
+      permissionMode: "ask",
+      text: "x",
+    });
+    assert.equal(created.status, 200);
+    const chat = created.json as { id: string; firstSendFailed?: boolean };
+    assert.equal(chat.firstSendFailed, true);
+    assert.equal(
+      streamSvc.chatStreamStatus(chat.id).notice,
+      "Your message was not sent: Claude did not start. Send it again to retry.",
     );
   } finally {
     streamSvc.chatStreamTools.resolveAccount = saved;

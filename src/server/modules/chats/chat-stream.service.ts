@@ -405,6 +405,11 @@ export async function sendChatInput(
       delete c.firstSendFailed;
     });
     return result;
+  } catch (err) {
+    if (chatRecord(id)?.firstSendFailed !== undefined) {
+      await keepFailedFirstSend(id, text, uploads.length, err);
+    }
+    throw err;
   } finally {
     const left = (sending.get(id) ?? 1) - 1;
     if (left > 0) sending.set(id, left);
@@ -420,6 +425,7 @@ export async function sendChatInput(
 export function keepFailedFirstSend(
   id: string,
   text: string,
+  attachments: number,
   err: unknown,
 ): Promise<void> {
   const reason =
@@ -428,11 +434,13 @@ export function keepFailedFirstSend(
         ? err.details.reason
         : err.code
       : "Claude did not start";
+  const files =
+    attachments === 0 ? "" : " Attach the files again before you send.";
   console.warn(`[chats] first send failed: ${String(err)}`);
   return writeChat(id, (c) => {
     c.firstSendFailed = {
       text,
-      notice: `Your message was not sent: ${reason}. Send it again to retry.`,
+      notice: `Your message was not sent: ${reason}. Send it again to retry.${files}`,
     };
   });
 }
@@ -444,7 +452,7 @@ export function chatStreamStatus(id: string): StreamStatus {
   const chat = requireChat(id);
   const status = streamStatus(id, chatKey(id));
   const failed = chat.firstSendFailed;
-  if (failed !== undefined && !status.alive) {
+  if (failed !== undefined && !status.alive && !streamLaunching(chatKey(id))) {
     return {
       ...status,
       notice: status.notice ?? failed.notice,

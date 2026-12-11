@@ -127,7 +127,12 @@ export async function createChat(input: CreateChatInput): Promise<ChatDetail> {
   try {
     await sendChatInput(id, input.text, input.attachments ?? []);
   } catch (err) {
-    await keepFailedFirstSend(id, input.text, err);
+    await keepFailedFirstSend(
+      id,
+      input.text,
+      input.attachments?.length ?? 0,
+      err,
+    );
   }
   return getChat(id);
 }
