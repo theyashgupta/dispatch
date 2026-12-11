@@ -977,6 +977,61 @@ test("sameBoard treats a snapshot with no boardKey as LOCAL", () => {
   assert.equal(sameBoard(undefined, LOCAL), false);
 });
 
+test("a card_board_moved frame of another board refreshes the source and target boards and calls onBoardChange", () => {
+  const seen: ActivityEvent[] = [];
+  const h = start({ onBoardChange: (event) => seen.push(event) });
+  const OTHER = "OTHER" as BoardKey;
+  for (const key of [
+    boardSnapshotKeys.detail(LOCAL, 50),
+    boardSnapshotKeys.detail(ACME, 50),
+    boardSnapshotKeys.detail(OTHER, 50),
+  ]) {
+    h.queryClient.setQueryData(key, snap(1));
+  }
+  const moved: ActivityEvent = {
+    ...ev(9, "LOCAL-4"),
+    cardId: "c1",
+    type: "card_board_moved",
+    source: LOCAL,
+    boardKey: ACME,
+  };
+  h.source().emitNamed("activity", moved);
+  const stale = (board: BoardKey) =>
+    h.queryClient.getQueryState(boardSnapshotKeys.detail(board, 50))
+      ?.isInvalidated;
+  assert.equal(stale(LOCAL), true);
+  assert.equal(stale(ACME), true);
+  assert.equal(stale(OTHER), false);
+  assert.deepEqual(seen, [moved]);
+  h.dispose();
+});
+
+test("a board_deleted frame refreshes the board list and calls onBoardChange", () => {
+  const seen: ActivityEvent[] = [];
+  const h = start({ onBoardChange: (event) => seen.push(event) });
+  h.queryClient.setQueryData(["boards", "list"], { boards: [] });
+  const deleted: ActivityEvent = {
+    ...ev(10, "ACME"),
+    type: "board_deleted",
+    boardKey: ACME,
+  };
+  h.source().emitNamed("activity", deleted);
+  assert.equal(
+    h.queryClient.getQueryState(["boards", "list"])?.isInvalidated,
+    true,
+  );
+  assert.deepEqual(seen, [deleted]);
+  h.dispose();
+});
+
+test("a plain activity frame never calls onBoardChange", () => {
+  const seen: ActivityEvent[] = [];
+  const h = start({ onBoardChange: (event) => seen.push(event) });
+  h.source().emitNamed("activity", ev(11));
+  assert.deepEqual(seen, []);
+  h.dispose();
+});
+
 test("onBoardUpdate marks the initial cache-backed read as not fresh and each stream frame as fresh", async () => {
   const updates: [string | null, boolean][] = [];
   const h = start({

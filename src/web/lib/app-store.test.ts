@@ -176,6 +176,23 @@ test("pinFetched hydrates the pin for the current generation and ignores a stale
   assert.equal(state.pinnedHydrating, false);
 });
 
+test("pinFetched selects the real id when the push link names a former identifier", () => {
+  const store = createAppStore();
+  store.openPushCard("QAB-1");
+  store.pinFetched(1, {
+    card: card("QAA-1", { identifier: "QAC-1" }),
+    members: [],
+  });
+  const state = store.getState();
+  assert.equal(state.selectedCardId, "QAA-1");
+  assert.equal(state.pinned?.card.id, "QAA-1");
+
+  store.openPushCard("QAC-1");
+  store.selectCard("other", null);
+  store.pinFetched(2, { card: card("QAA-1"), members: [] });
+  assert.equal(store.getState().selectedCardId, "other");
+});
+
 test("a missing card reads not-found, a failed fetch reads network, a stale generation is a no-op", () => {
   const store = createAppStore();
   store.openPushCard("c1");

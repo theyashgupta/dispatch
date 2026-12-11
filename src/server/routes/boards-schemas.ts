@@ -159,6 +159,22 @@ const boardKeySchema = z
 /** The optional `board` query parameter of a collection route, shared by the REST and SSE routes. */
 export const boardParamSchema = z.object({ board: boardKeySchema.optional() });
 
+/** The `DELETE /boards/:key` body; a bodyless request keeps the workspace folders. */
+export const deleteBoardBodySchema = z.preprocess(
+  fieldsOf,
+  z.object({
+    deleteWorkspaceFolders: z
+      .boolean("invalid-delete-workspace-folders")
+      .default(false),
+  }),
+);
+
+/** The `POST /cards/:id/move-board` body. */
+export const moveBoardBodySchema = z.preprocess(
+  fieldsOf,
+  z.object({ board: boardKeySchema }),
+);
+
 /**
  * Parse the optional `board` query parameter.
  *

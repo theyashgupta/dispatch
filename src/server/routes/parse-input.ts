@@ -1,9 +1,29 @@
+import type { RequestParamHandler } from "express";
 import type { z } from "zod";
 import { ValidationError } from "../services/domain/errors.js";
 import {
   boardRefusal,
   isStaticBoardVariant,
 } from "../services/orchestration/boards.js";
+import { boardRepository } from "../store/board-repository.js";
+
+/**
+ * Rewrite a redirect card id in the path (an identifier or a former identifier) to the card id.
+ *
+ * @remarks Handlers and store mutators key on `card.id`; without this an old link of a moved card
+ * would read the card and then write to nothing. An unknown id stays as it is for the handler's 4xx.
+ */
+export const canonicalCardParam: RequestParamHandler = (
+  req,
+  _res,
+  next,
+  id: string,
+  name: string,
+) => {
+  const card = boardRepository.getCard(id);
+  if (card) req.params[name] = card.id;
+  next();
+};
 
 /**
  * Parse route input with a zod schema, or throw a `ValidationError` with the first issue's code.

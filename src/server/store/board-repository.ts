@@ -42,13 +42,21 @@ import type {
   SessionRuntime,
 } from "../../shared/types.js";
 import type { ChatRow, PushSubscriptionRow } from "./board-db.js";
-import { store, type ReservedSession } from "./board.store.js";
+import {
+  store,
+  type DeleteBoardResult,
+  type MoveCardBoardResult,
+  type ReservedSession,
+} from "./board.store.js";
 
 export {
   BoardUnavailableError,
   compareTodoOrder,
   redactArchivedGroup,
   redactCard,
+  type DeleteBoardResult,
+  type MoveCardBoardRefusal,
+  type MoveCardBoardResult,
   type ReservedSession,
 } from "./board.store.js";
 
@@ -375,6 +383,11 @@ export interface BoardRepository {
     key: BoardKey,
     archived: boolean,
   ): Promise<ArchiveBoardResult>;
+  moveCardToBoard(id: string, target: BoardKey): Promise<MoveCardBoardResult>;
+  deleteBoard(
+    key: BoardKey,
+    cardIds?: readonly string[],
+  ): Promise<DeleteBoardResult>;
   setBoardPolicy(
     key: BoardKey,
     policy: BoardPolicy,

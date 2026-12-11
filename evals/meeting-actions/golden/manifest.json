@@ -1,0 +1,18 @@
+{
+  "version": "1.0.0",
+  "paths": [
+    "own",
+    "others",
+    "mixed",
+    "none",
+    "over-cap",
+    "duplicates",
+    "injection"
+  ],
+  "notes": [
+    {
+      "version": "1.0.0",
+      "change": "First set: 30 hand-written fictional meetings over 7 decision paths. Both identity branches of the prompt (me set, me not set). No real person, company or meeting text."
+    }
+  ]
+}

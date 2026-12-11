@@ -97,6 +97,7 @@ src/server/routes/board-schemas.ts
 src/server/routes/board-scoped-routes.test.ts
 src/server/routes/board-usage-thresholds.test.ts
 src/server/routes/board.route.ts
+src/server/routes/boards-delete-route.test.ts
 src/server/routes/boards-orchestration-route.test.ts
 src/server/routes/boards-route.test.ts
 src/server/routes/boards-schemas.test.ts
@@ -118,6 +119,7 @@ src/server/routes/cards-errors-route.test.ts
 src/server/routes/cards-inbox-dismiss.test.ts
 src/server/routes/cards-linear-state-route.test.ts
 src/server/routes/cards-list-route.test.ts
+src/server/routes/cards-move-board-route.test.ts
 src/server/routes/cards-move-push.test.ts
 src/server/routes/cards-pause-route.test.ts
 src/server/routes/cards-resume-target.test.ts
@@ -337,6 +339,8 @@ src/server/services/orchestration/archive-delete.ts
 src/server/services/orchestration/ask.ts
 src/server/services/orchestration/blocked-start.test.ts
 src/server/services/orchestration/blocked-start.ts
+src/server/services/orchestration/board-delete.test.ts
+src/server/services/orchestration/board-delete.ts
 src/server/services/orchestration/board-repository-init.test.ts
 src/server/services/orchestration/board-repository-init.ts
 src/server/services/orchestration/boards-resolve.test.ts
@@ -348,6 +352,8 @@ src/server/services/orchestration/calendar-permission-cache.test.ts
 src/server/services/orchestration/calendar.ts
 src/server/services/orchestration/card-blocked-by.test.ts
 src/server/services/orchestration/card-blocked-by.ts
+src/server/services/orchestration/card-board-move.test.ts
+src/server/services/orchestration/card-board-move.ts
 src/server/services/orchestration/card-lock.ts
 src/server/services/orchestration/card-move.test.ts
 src/server/services/orchestration/card-move.ts
@@ -562,10 +568,12 @@ src/server/store/board-scope.test.ts
 src/server/store/board-store-boards.test.ts
 src/server/store/board-store-comments.test.ts
 src/server/store/board-store-cursors.test.ts
+src/server/store/board-store-delete.test.ts
 src/server/store/board-store-inbox-dismiss.test.ts
 src/server/store/board-store-items.test.ts
 src/server/store/board-store-loop-progress.test.ts
 src/server/store/board-store-model-choice.test.ts
+src/server/store/board-store-move.test.ts
 src/server/store/board-store-push.test.ts
 src/server/store/board-store-scope.test.ts
 src/server/store/board-store-session-meters.test.ts

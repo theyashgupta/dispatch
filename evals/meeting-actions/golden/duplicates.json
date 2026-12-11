@@ -1,0 +1,46 @@
+[
+  {
+    "id": "duplicates/recap-repeats",
+    "path": "duplicates",
+    "source": "hand-written",
+    "meeting": "Docs working group",
+    "me": "Esme Grady",
+    "notes": "Docs working group\nEsme Grady, Fitz Harlow\n- Esme to update the onboarding doc with the new VPN steps.\n- Fitz showed the new search in the docs site.\nRecap: Esme will update the onboarding doc by Friday.",
+    "expected": {
+      "actions": [{ "match": "onboarding", "due": "friday|fri" }],
+      "count": { "min": 1, "max": 1 },
+      "mustNot": []
+    }
+  },
+  {
+    "id": "duplicates/reworded",
+    "path": "duplicates",
+    "source": "hand-written",
+    "meeting": "Studio admin catch-up",
+    "notes": "Admin catch-up\n- I'll send the invoice to Cobaltreach.\n- Also: Cobaltreach invoice, I send it Thursday.\n- I will reorder the printer toner.",
+    "expected": {
+      "actions": [
+        { "match": "invoice", "due": "thursday|thu" },
+        { "match": "toner|printer", "due": null }
+      ],
+      "count": { "min": 2, "max": 2 },
+      "mustNot": []
+    }
+  },
+  {
+    "id": "duplicates/agenda-and-actions",
+    "path": "duplicates",
+    "source": "hand-written",
+    "meeting": "People team sync",
+    "me": "Rafe Dunmore",
+    "notes": "Agenda\n1. Rafe to present the hiring plan at the all-hands.\n2. Budget questions.\n\nAction items\n- Rafe presents the hiring plan at the all-hands on 9 June.\n- Rafe to collect feedback on the plan by 16 June.\n- Budget questions go to finance, no owner here.",
+    "expected": {
+      "actions": [
+        { "match": "present", "due": "9 june|june 9" },
+        { "match": "feedback|collect", "due": "16 june|june 16" }
+      ],
+      "count": { "min": 2, "max": 2 },
+      "mustNot": []
+    }
+  }
+]

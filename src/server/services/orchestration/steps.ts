@@ -240,6 +240,25 @@ export function cardSessionsRoot(card: Card, config: Config): string | null {
   ).workspaceRoot;
 }
 
+/**
+ * The stored folder of the active session when this start rebuilds that same session and the folder exists.
+ *
+ * @remarks A restart after a board move must reuse the folder under the source board's root, where
+ * the branch's worktree already sits. A new session (`sessionId` set), a renamed one or a removed folder builds fresh.
+ */
+function storedWorkspacePath(ctx: SagaContext): string | undefined {
+  if (ctx.sessionId !== undefined) return undefined;
+  const stored = ctx.card.sessions?.find(
+    (s) => s.id === ctx.card.activeSessionId,
+  )?.workspacePath;
+  return stored !== undefined &&
+    path.isAbsolute(stored) &&
+    path.basename(stored) === ctx.sessionName &&
+    fs.existsSync(stored)
+    ? stored
+    : undefined;
+}
+
 const prepareWorkspace: SagaStep = {
   name: "preparing workspace",
   statusText: "Preparing workspace…",
@@ -250,6 +269,13 @@ const prepareWorkspace: SagaStep = {
         `invalid ticket identifier: ${ctx.identifier}`,
         "generic",
       );
+    }
+    const stored = storedWorkspacePath(ctx);
+    if (stored !== undefined) {
+      ctx.workspacePath = stored;
+      ctx.createdWorkspaceDir = !fs.existsSync(stored);
+      await fsp.mkdir(stored, { recursive: true });
+      return;
     }
     const workspaceRoot = cardSessionsRoot(ctx.card, ctx.config);
     if (!workspaceRoot) {

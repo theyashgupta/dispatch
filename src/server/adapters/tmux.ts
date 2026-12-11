@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { isTestProcess } from "../../shared/test-process.js";
 import { run } from "./exec.js";
 
 const HOME_DATA_DIR = path.join(os.homedir(), ".dispatch");
@@ -9,7 +10,7 @@ const HOME_DATA_DIR = path.join(os.homedir(), ".dispatch");
 const DATA_DIR = ((): string => {
   const override = process.env.DISPATCH_DIR;
   if (override && override.trim() !== "") return path.resolve(override);
-  if (process.env.NODE_TEST_CONTEXT) {
+  if (isTestProcess()) {
     return path.join(os.tmpdir(), `dispatch-unisolated-${process.pid}`);
   }
   return HOME_DATA_DIR;

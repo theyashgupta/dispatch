@@ -22,6 +22,7 @@ import {
 import { continueSession } from "./pause-card.js";
 import { registerHookToken } from "./hook-tokens.js";
 import { REATTACH_STATUS_CLEAR_MS } from "./start-session.js";
+import { isBoardDeleting } from "./boards.js";
 import { ensureTerminal } from "./terminal.js";
 import { waitForMemory } from "./memory-wait.js";
 
@@ -156,7 +157,11 @@ export async function reconnectTerminal(cardId: string): Promise<void> {
  * @see docs/ARCHITECTURE.md#in-review-lifecycle
  */
 export async function resumeSession(cardId: string): Promise<void> {
-  if (store.isStarting(cardId)) return;
+  if (
+    store.isStarting(cardId) ||
+    isBoardDeleting(store.getCard(cardId)?.boardKey)
+  )
+    return;
   store.beginStart(cardId);
   let killTarget: string | null = null;
   let sessionId: string | undefined;

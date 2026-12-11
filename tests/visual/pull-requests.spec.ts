@@ -761,6 +761,12 @@ const screens: {
     ready: async (page) => {
       await expect(page.getByText("Findings · 2 so far")).toBeVisible();
       await visible(page, "button", "Chat, Working");
+      await expect(page.getByText("(this turn $0.12)")).toBeVisible();
+      expect(
+        await page.evaluate(
+          () => getComputedStyle(document.activeElement!).outlineStyle,
+        ),
+      ).toBe("none");
     },
   },
   {
@@ -866,6 +872,9 @@ const screens: {
         .getByRole("button", { name: "Raise cap", exact: true })
         .click();
       await expect(chatPanel.getByRole("alert").last()).toBeVisible();
+      await expect(
+        page.getByText("Couldn't reach GitHub.").locator("visible=true"),
+      ).toHaveCount(1);
     },
   },
   {
@@ -1122,6 +1131,20 @@ const screens: {
       await expect(page.getByTestId("pr-merge-reason")).toHaveText(
         "GitHub blocks the merge: a required review or a required check is missing.",
       );
+      const merge = await page
+        .getByRole("button", { name: "Squash and merge" })
+        .boundingBox();
+      const reason = await page.getByTestId("pr-merge-reason").boundingBox();
+      const github = await page
+        .getByRole("button", { name: "Open on GitHub" })
+        .locator("visible=true")
+        .boundingBox();
+      if (page.viewportSize()!.width < 1024) {
+        expect(reason!.x).toBe(merge!.x);
+        expect(github!.x).toBe(merge!.x);
+      } else {
+        expect(reason!.x + reason!.width).toBe(merge!.x + merge!.width);
+      }
     },
   },
   {
@@ -1289,6 +1312,19 @@ const screens: {
       await expect(
         page.getByText("I am checking the cap now.").locator("visible=true"),
       ).toBeVisible();
+      await expect(
+        page.getByText("Sent the recheck to the session."),
+      ).toBeInViewport({ ratio: 1 });
+      if (page.viewportSize()!.width >= 1024) {
+        const toast = await page
+          .getByText("Sent the recheck to the session.")
+          .boundingBox();
+        const recheck = await page
+          .getByRole("button", { name: "Recheck" })
+          .locator("visible=true")
+          .boundingBox();
+        expect(toast!.y + toast!.height).toBeLessThan(recheck!.y);
+      }
     },
   },
   {

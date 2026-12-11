@@ -53,7 +53,9 @@ export type EventType =
   | "archive_deleted"
   | "session_reset"
   | "item_promoted"
-  | "linear_state_pushed";
+  | "linear_state_pushed"
+  | "card_board_moved"
+  | "board_deleted";
 
 /** One immutable board-activity log row; append-only; carries no secrets. */
 export interface ActivityEvent {
@@ -492,6 +494,7 @@ export interface Card {
    * the group card.
    */
   groupId?: string;
+  formerIdentifiers?: string[];
 }
 
 /**
@@ -1754,6 +1757,20 @@ export type BoardPatch = Partial<
 export interface BoardList {
   boards: Board[];
   knownLinearTeamKeys: string[];
+}
+
+export interface BoardDeletePreview {
+  key: BoardKey;
+  name: string;
+  cardCount: number;
+  workspaceFolders: string[];
+  linearTeamKeys: string[];
+}
+
+export interface BoardDeleteResult {
+  key: BoardKey;
+  deletedCards: number;
+  removedFolders: string[];
 }
 
 export interface BoardCount {

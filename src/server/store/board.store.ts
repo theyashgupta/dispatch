@@ -70,6 +70,7 @@ import {
   type BoardDb,
   type BoardMeta,
   type ChatRow,
+  type HistoryWrite,
   type PushSubscriptionRow,
   STORE_SCHEMA_VERSION,
   assertSchemaOpenable,
@@ -85,6 +86,7 @@ import {
 import { NEEDS_INPUT_MARKER_PREFIX } from "../../shared/marker-key.js";
 import { isDemoteEligible } from "../../shared/demote-eligibility.js";
 import { sessionAlive } from "../../shared/stream-session.js";
+import { hasAnyRunningSession } from "../../shared/running-group.js";
 import { DEFAULT_ARCHIVE_RETENTION_DAYS } from "../../shared/types.js";
 import { LINEAR_PUSH_FAILED_PREFIX } from "../../shared/linear-state-map.js";
 import {
@@ -522,6 +524,32 @@ export class BoardUnavailableError extends Error {
   }
 }
 
+export type MoveCardBoardRefusal =
+  | "unknown-card"
+  | "unknown-board"
+  | "same-board"
+  | "board-archived"
+  | "linear-card"
+  | "grouped-card"
+  | "blocked-links"
+  | "card-starting";
+
+export type MoveCardBoardResult =
+  | { ok: true; card: Card }
+  | { ok: false; reason: MoveCardBoardRefusal };
+
+export type DeleteBoardResult =
+  | { ok: true; cards: Card[] }
+  | {
+      ok: false;
+      reason:
+        | "unknown-board"
+        | "default-board"
+        | "board-not-archived"
+        | "sessions-running"
+        | "board-changed";
+    };
+
 /**
  * Delete the card fields that only the removed board orchestrator wrote.
  *
@@ -595,7 +623,9 @@ class BoardStore extends EventEmitter {
   private readonly items = new Map<string, Item>();
   private readonly resolvedAt = new Map<string, number>();
   private readonly boards = new Map<string, Board>();
+  private readonly aliases = new Map<string, string>();
   private pendingItemUpserts: Item[] = [];
+  private pendingHistoryWrites: HistoryWrite[] = [];
   /**
    * The persisted `meta.schemaVersion` counter (SESS-04), read back in {@link load} and re-emitted
    * by {@link buildMeta} so a migration that already ran stays recorded across every later
@@ -964,8 +994,11 @@ class BoardStore extends EventEmitter {
     this.queue = this.queue
       .then(async () => {
         const events = mutator();
+        this.rebuildAliases();
         const itemUpserts = this.pendingItemUpserts;
         this.pendingItemUpserts = [];
+        const historyWrites = this.pendingHistoryWrites;
+        this.pendingHistoryWrites = [];
         await this.db.backupTick();
         let broadcast: (ActivityEvent | AccountActivityEvent)[] = [];
         try {
@@ -975,6 +1008,7 @@ class BoardStore extends EventEmitter {
             events,
             itemUpserts.length > 0 ? { upserts: itemUpserts } : undefined,
             [...this.boards.values()],
+            historyWrites,
           );
           if (ids.length === events.length) {
             broadcast = events.map(
@@ -987,6 +1021,10 @@ class BoardStore extends EventEmitter {
             [...itemUpserts, ...this.pendingItemUpserts].map((i) => [i.id, i]),
           );
           this.pendingItemUpserts = [...requeued.values()];
+          this.pendingHistoryWrites = [
+            ...historyWrites,
+            ...this.pendingHistoryWrites,
+          ];
           console.error(
             "[store] persist failed (in-memory state still broadcast):",
             err,
@@ -1038,9 +1076,27 @@ class BoardStore extends EventEmitter {
   private identifierTaken(id: string): boolean {
     if (this.cards.has(id) || this.db.getArchive(id)) return true;
     for (const card of this.cards.values()) {
-      if (card.identifier === id) return true;
+      if (card.identifier === id || card.formerIdentifiers?.includes(id))
+        return true;
     }
     return false;
+  }
+
+  /**
+   * Rebuild the redirect index from the current and former identifiers of every moved card.
+   *
+   * @remarks A card that never moved is left out, so a Linear identifier resolves in `getCard` only
+   * after a move, as before moves existed. `enqueue` calls it after each mutator, because several
+   * mutators change an identifier or drop a card.
+   */
+  private rebuildAliases(): void {
+    this.aliases.clear();
+    for (const card of this.cards.values()) {
+      if (!card.formerIdentifiers?.length) continue;
+      for (const alias of [card.identifier, ...card.formerIdentifiers])
+        if (alias !== card.id && !this.cards.has(alias))
+          this.aliases.set(alias, card.id);
+    }
   }
 
   private nextIdentifier(prefix: string): string {
@@ -1248,6 +1304,7 @@ class BoardStore extends EventEmitter {
         this.cards.set(card.id, card);
       }
     }
+    this.rebuildAliases();
     this.syncedAt =
       typeof parsed.syncedAt === "string" ? parsed.syncedAt : null;
     this.workspaceFolders = Array.isArray(parsed.workspaceFolders)
@@ -1506,7 +1563,7 @@ class BoardStore extends EventEmitter {
 
   /** Does a card with this id exist? Synchronous read for REST payload validation. */
   hasCard(id: string): boolean {
-    return this.cards.has(id);
+    return this.getCard(id) !== undefined;
   }
 
   /**
@@ -1543,9 +1600,15 @@ class BoardStore extends EventEmitter {
    * Synchronous read of a single card, for the start route's config/identifier checks
    * (mirrors hasCard). Returns the live Map entry (undefined if unknown) — callers must
    * NOT mutate it; all mutations flow through the enqueue-wrapped methods below.
+   *
+   * @remarks An id that is no card id resolves through the redirect index, so an old identifier of a
+   * moved card still finds it; the caller must act on the returned `card.id`.
    */
   getCard(id: string): Card | undefined {
-    return this.cards.get(id);
+    const card = this.cards.get(id);
+    if (card) return card;
+    const target = this.aliases.get(id);
+    return target === undefined ? undefined : this.cards.get(target);
   }
 
   /**
@@ -1601,7 +1664,10 @@ class BoardStore extends EventEmitter {
         boardOf(c) === board &&
         c.groupId == null &&
         (c.identifier.toLowerCase().includes(q) ||
-          c.title.toLowerCase().includes(q)),
+          c.title.toLowerCase().includes(q) ||
+          (c.formerIdentifiers ?? []).some((id) =>
+            id.toLowerCase().includes(q),
+          )),
     );
     return {
       results: matches.slice(0, limit).map((c) => ({
@@ -4811,6 +4877,131 @@ class BoardStore extends EventEmitter {
         result = { ok: true, board };
       }
       return [];
+    }).then(() => result);
+  }
+
+  /**
+   * Move a card to another board with a new identifier of that board.
+   *
+   * @remarks The checks run inside the write queue, so a start or an archive cannot slip in between
+   * the check and the write. The card's history rows follow it in the same transaction, so a later
+   * delete of the source board keeps them.
+   */
+  moveCardToBoard(id: string, target: BoardKey): Promise<MoveCardBoardResult> {
+    let result!: MoveCardBoardResult;
+    return this.enqueue(() => {
+      const card = this.getCard(id);
+      if (!card) {
+        result = { ok: false, reason: "unknown-card" };
+        return [];
+      }
+      const refusal = this.boardMoveRefusal(card, target);
+      if (refusal !== null) {
+        result = { ok: false, reason: refusal };
+        return [];
+      }
+      const source = boardOf(card);
+      const old = card.identifier;
+      card.identifier = this.nextIdentifier(target);
+      card.formerIdentifiers = [...(card.formerIdentifiers ?? []), old];
+      card.boardKey = target;
+      card.updatedAt = new Date().toISOString();
+      this.pendingHistoryWrites.push({
+        kind: "move-card",
+        cardId: card.id,
+        boardKey: target,
+      });
+      result = { ok: true, card };
+      return [
+        this.event("card_board_moved", {
+          cardId: card.id,
+          boardKey: target,
+          source,
+          reason: old,
+        }),
+      ];
+    }).then(() => result);
+  }
+
+  private boardMoveRefusal(
+    card: Card,
+    target: BoardKey,
+  ): MoveCardBoardRefusal | null {
+    const board = this.boards.get(target);
+    if (!board) return "unknown-board";
+    if (boardOf(card) === target) return "same-board";
+    if (board.archived) return "board-archived";
+    if ((card.source ?? "linear") === "linear") return "linear-card";
+    if (
+      card.groupId != null ||
+      card.source === "group" ||
+      (card.memberIds?.length ?? 0) > 0
+    )
+      return "grouped-card";
+    if (
+      (card.blockedBy?.length ?? 0) > 0 ||
+      [...this.cards.values()].some((c) => c.blockedBy?.includes(card.id))
+    )
+      return "blocked-links";
+    if (card.provisioningStep != null || this.inFlightStarts.has(card.id))
+      return "card-starting";
+    return null;
+  }
+
+  /**
+   * Delete an archived board with its cards and their history.
+   *
+   * @remarks One transaction drops the board row, its cards and its `events`, `orchestration_events`
+   * and `archive` rows. `cardIds` is the card set the caller previewed; a different set refuses with
+   * `board-changed`, so a card that arrived after the preview is never deleted unseen. The identifier
+   * counters stay, so a board made again with this key mints no old id.
+   */
+  deleteBoard(
+    key: BoardKey,
+    cardIds?: readonly string[],
+  ): Promise<DeleteBoardResult> {
+    let result!: DeleteBoardResult;
+    return this.enqueue(() => {
+      const board = this.boards.get(key);
+      const cards = [...this.cards.values()].filter((c) => boardOf(c) === key);
+      const seen = new Set(cardIds);
+      const refusal = !board
+        ? "unknown-board"
+        : key === DEFAULT_BOARD_KEY
+          ? "default-board"
+          : !board.archived
+            ? "board-not-archived"
+            : cards.some(
+                  (c) =>
+                    hasAnyRunningSession(c) ||
+                    c.provisioningStep != null ||
+                    this.inFlightStarts.has(c.id),
+                )
+              ? "sessions-running"
+              : cardIds !== undefined &&
+                  (seen.size !== cards.length ||
+                    cards.some((c) => !seen.has(c.id)))
+                ? "board-changed"
+                : null;
+      if (refusal !== null) {
+        result = { ok: false, reason: refusal };
+        return [];
+      }
+      for (const card of cards) {
+        for (const s of card.sessions ?? []) {
+          if (s.hookToken) this.releaseHookToken(s.hookToken, card.id, s.id);
+        }
+        this.cards.delete(card.id);
+      }
+      this.boards.delete(key);
+      this.pendingHistoryWrites.push({ kind: "delete-board", boardKey: key });
+      result = { ok: true, cards };
+      return [
+        this.event("board_deleted", {
+          boardKey: DEFAULT_BOARD_KEY,
+          reason: key,
+        }),
+      ];
     }).then(() => result);
   }
 

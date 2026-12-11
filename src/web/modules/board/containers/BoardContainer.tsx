@@ -127,6 +127,14 @@ function SecondaryBoardStream({
   const { appStore } = useRouteContext({ from: "__root__" });
   useBoardLiveUpdates(boardKey, doneLimit, {
     onBoardUpdate: (snapshot) => appStore.boardUpdated(snapshot.cards),
+    onBoardChange: (event) => {
+      if (
+        event.type === "card_board_moved" &&
+        event.cardId === appStore.getState().selectedCardId
+      ) {
+        appStore.retryPinFetch();
+      }
+    },
   });
   return null;
 }

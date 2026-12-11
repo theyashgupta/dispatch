@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
+import { withPendingSend } from "../../../shared/chat-groups.js";
 import type { SessionTone } from "../../../shared/session-states.js";
 import type {
   StreamAnswer,
@@ -71,7 +72,7 @@ export function SessionChat({
   sessionId,
   load,
   found,
-  events,
+  events: transcriptEvents,
   hasOlder,
   loadingOlder,
   formatNote,
@@ -93,6 +94,35 @@ export function SessionChat({
   notes = null,
   preset = null,
 }: SessionChatProps) {
+  const [sent, setSent] = useState<{
+    text: string;
+    after: number;
+    sessionId?: string;
+  } | null>(null);
+  const events = useMemo(
+    () =>
+      withPendingSend(
+        transcriptEvents,
+        sent?.sessionId === sessionId ? sent : null,
+      ),
+    [transcriptEvents, sent, sessionId],
+  );
+  const send = async (
+    text: string,
+    attachments: SessionAttachmentUpload[],
+  ): Promise<boolean> => {
+    const mine = {
+      text,
+      after: transcriptEvents.at(-1)?.seq ?? 0,
+      sessionId,
+    };
+    if (text.trim() !== "") setSent(mine);
+    try {
+      return await onSend(text, attachments);
+    } finally {
+      setSent((current) => (current === mine ? null : current));
+    }
+  };
   return (
     <div className="@container/chat flex min-h-0 flex-auto flex-col">
       {formatNote !== null && (
@@ -112,7 +142,7 @@ export function SessionChat({
             Try again
           </Button>
         </div>
-      ) : !found || events.length === 0 ? (
+      ) : (!found && events === transcriptEvents) || events.length === 0 ? (
         <Empty className="flex-auto">
           <EmptyHeader>
             <EmptyTitle className="text-base font-semibold">
@@ -146,7 +176,7 @@ export function SessionChat({
             state={composer}
             pending={sendPending}
             feedback={sendFeedback}
-            onSend={onSend}
+            onSend={send}
             onOpenTerminal={onOpenTerminal}
             status={status}
             stop={stream?.stop}
