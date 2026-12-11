@@ -8,6 +8,7 @@ import {
   BoardNotFoundError,
   ValidationError,
 } from "../domain/errors.js";
+import { assertBoardNotDeleting } from "./boards.js";
 
 const COPY: Record<
   Exclude<MoveCardBoardRefusal, "unknown-card" | "unknown-board">,
@@ -34,6 +35,7 @@ export async function moveCardToBoard(
   id: string,
   board: BoardKey,
 ): Promise<Card> {
+  assertBoardNotDeleting(store.getCard(id)?.boardKey);
   const result = await store.moveCardToBoard(id, board);
   if (result.ok) return result.card;
   if (result.reason === "unknown-card") {

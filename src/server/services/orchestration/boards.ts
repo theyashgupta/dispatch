@@ -813,9 +813,46 @@ export function assertNoSessionsRunning(key: BoardKey): void {
   }
 }
 
+const deletingBoards = new Set<BoardKey>();
+
+/** True while a delete of the board runs. */
+export function isBoardDeleting(key: BoardKey | undefined): boolean {
+  return key !== undefined && deletingBoards.has(key);
+}
+
+/** Throw the typed 409 `board-deleting` while a delete of the board runs. */
+export function assertBoardNotDeleting(key: BoardKey | undefined): void {
+  if (isBoardDeleting(key)) {
+    throw new BoardConflictError(
+      "board-deleting",
+      "Wait until the delete of this board is complete.",
+    );
+  }
+}
+
+/**
+ * Run `work` with the board marked as deleting, and release the mark when it ends.
+ *
+ * @remarks The mark is set in the same tick as the call, so a check that `work` runs before its
+ * first await sees no restore or start that began after the mark.
+ */
+export async function whileBoardDeleting<T>(
+  key: BoardKey,
+  work: () => Promise<T>,
+): Promise<T> {
+  assertBoardNotDeleting(key);
+  deletingBoards.add(key);
+  try {
+    return await work();
+  } finally {
+    deletingBoards.delete(key);
+  }
+}
+
 /** Restore an archived board; a board that is not archived stays as it is. */
 export function restoreBoard(key: BoardKey): Promise<Board> {
   resolveBoard(key);
+  assertBoardNotDeleting(key);
   return setArchived(key, false);
 }
 

@@ -243,6 +243,8 @@ void test("each refusal rule answers its reason and changes nothing", async () =
     );
   await store.load();
   assert.equal(await refusal("linear-uuid-1", ACME), "linear-card");
+  assert.equal(store.getCard("ENG-1"), undefined);
+  assert.equal(store.hasCard("ENG-1"), false);
 
   const a = await store.createLocalCard(LOCAL, "member a", "");
   const b = await store.createLocalCard(LOCAL, "member b", "");

@@ -53,6 +53,30 @@ void test("a card that blocks itself is a cycle with a two-entry chain", () => {
   });
 });
 
+void test("an alias of a moved card is stored as its card id, once, and an alias of the card itself is a cycle", () => {
+  const me = card(1, { identifier: "ACME-1", formerIdentifiers: ["LOCAL-1"] });
+  const two = card(2, { identifier: "ACME-2", formerIdentifiers: ["LOCAL-2"] });
+  const aliases = new Map([
+    ["ACME-1", me],
+    ["LOCAL-1", me],
+    ["ACME-2", two],
+    ["LOCAL-2", two],
+  ]);
+  const get = (id: string) => lookup(me, two)(id) ?? aliases.get(id);
+  assert.deepEqual(
+    checkBlockers(LOCAL, ["LOCAL-2", "id-2", "ACME-2"], get, me),
+    {
+      ok: true,
+      ids: ["id-2"],
+    },
+  );
+  assert.deepEqual(checkBlockers(LOCAL, ["LOCAL-1"], get, me), {
+    ok: false,
+    code: "blocked-by-cycle",
+    reason: "ACME-1 -> ACME-1",
+  });
+});
+
 void test("a two-card cycle names the chain", () => {
   const me = card(1);
   const two = card(2, { blockedBy: ["id-1"] });

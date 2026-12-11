@@ -381,7 +381,10 @@ export interface BoardRepository {
     archived: boolean,
   ): Promise<ArchiveBoardResult>;
   moveCardToBoard(id: string, target: BoardKey): Promise<MoveCardBoardResult>;
-  deleteBoard(key: BoardKey): Promise<DeleteBoardResult>;
+  deleteBoard(
+    key: BoardKey,
+    cardIds?: readonly string[],
+  ): Promise<DeleteBoardResult>;
   setBoardPolicy(
     key: BoardKey,
     policy: BoardPolicy,

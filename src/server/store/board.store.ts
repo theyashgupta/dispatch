@@ -545,7 +545,8 @@ export type DeleteBoardResult =
         | "unknown-board"
         | "default-board"
         | "board-not-archived"
-        | "sessions-running";
+        | "sessions-running"
+        | "board-changed";
     };
 
 /**
@@ -1081,15 +1082,17 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Rebuild the redirect index from every card's current and former identifiers.
+   * Rebuild the redirect index from the current and former identifiers of every moved card.
    *
-   * @remarks `enqueue` calls it after each mutator, because several mutators change an identifier or
-   * drop a card, and one O(n) pass beside the full persist keeps them all in sync.
+   * @remarks A card that never moved is left out, so a Linear identifier resolves in `getCard` only
+   * after a move, as before moves existed. `enqueue` calls it after each mutator, because several
+   * mutators change an identifier or drop a card.
    */
   private rebuildAliases(): void {
     this.aliases.clear();
     for (const card of this.cards.values()) {
-      for (const alias of [card.identifier, ...(card.formerIdentifiers ?? [])])
+      if (!card.formerIdentifiers?.length) continue;
+      for (const alias of [card.identifier, ...card.formerIdentifiers])
         if (alias !== card.id && !this.cards.has(alias))
           this.aliases.set(alias, card.id);
     }
@@ -4929,14 +4932,19 @@ class BoardStore extends EventEmitter {
    * Delete an archived board with its cards and their history (D4).
    *
    * @remarks One transaction drops the board row, its cards and its `events`, `orchestration_events`
-   * and `archive` rows. The `board_deleted` row goes to the default board so it survives. The
-   * identifier counters stay, so a board made again with this key mints no old id.
+   * and `archive` rows. `cardIds` is the card set the caller previewed; a different set refuses with
+   * `board-changed`, so a card that arrived after the preview is never deleted unseen. The identifier
+   * counters stay, so a board made again with this key mints no old id.
    */
-  deleteBoard(key: BoardKey): Promise<DeleteBoardResult> {
+  deleteBoard(
+    key: BoardKey,
+    cardIds?: readonly string[],
+  ): Promise<DeleteBoardResult> {
     let result!: DeleteBoardResult;
     return this.enqueue(() => {
       const board = this.boards.get(key);
       const cards = [...this.cards.values()].filter((c) => boardOf(c) === key);
+      const seen = new Set(cardIds);
       const refusal = !board
         ? "unknown-board"
         : key === DEFAULT_BOARD_KEY
@@ -4950,7 +4958,11 @@ class BoardStore extends EventEmitter {
                     this.inFlightStarts.has(c.id),
                 )
               ? "sessions-running"
-              : null;
+              : cardIds !== undefined &&
+                  (seen.size !== cards.length ||
+                    cards.some((c) => !seen.has(c.id)))
+                ? "board-changed"
+                : null;
       if (refusal !== null) {
         result = { ok: false, reason: refusal };
         return [];

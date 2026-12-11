@@ -159,3 +159,18 @@ void test("a delete refuses the default board, an open board and a board with a 
   assert.ok(store.getCard(starting.id));
   assert.ok((await store.deleteBoard(START)).ok);
 });
+
+void test("a delete refuses with board-changed when the card set differs from the previewed set", async () => {
+  const SEEN = await board("SEEN", false);
+  const a = await store.createLocalCard(SEEN, "a", "");
+  const b = await store.createLocalCard(SEEN, "b", "");
+  await store.setBoardArchived(SEEN, true);
+  for (const ids of [[a.id], [a.id, b.id, "SEEN-99"], [a.id, "SEEN-99"]]) {
+    assert.deepEqual(await store.deleteBoard(SEEN, ids), {
+      ok: false,
+      reason: "board-changed",
+    });
+  }
+  assert.ok(store.getCard(a.id));
+  assert.ok((await store.deleteBoard(SEEN, [b.id, a.id])).ok);
+});

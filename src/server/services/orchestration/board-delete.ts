@@ -13,7 +13,12 @@ import type {
 import { boardRepository as store } from "../../store/board-repository.js";
 import { BoardConflictError, BoardNotFoundError } from "../domain/errors.js";
 import { ATTACHMENTS_DIR, attachmentsDir } from "../infra/paths.js";
-import { assertNoSessionsRunning, getBoard, resolveBoard } from "./boards.js";
+import {
+  assertNoSessionsRunning,
+  getBoard,
+  resolveBoard,
+  whileBoardDeleting,
+} from "./boards.js";
 import { dirtyRepos, removeWorkspaceFiles } from "./cleanup.js";
 import { worktreePath } from "../domain/workspace-paths.js";
 
@@ -24,6 +29,7 @@ const COPY = {
     "Commit or discard the changes in these folders, or keep the folders, then delete the board again.",
   "workspace-remove-failed":
     "Remove these folders by hand, then delete the board again.",
+  "board-changed": "The cards on this board changed. Delete the board again.",
 } as const;
 
 interface Workspace {
@@ -46,19 +52,26 @@ export async function boardDeletePreview(
     key,
     name: board.name,
     cardCount: cards.length,
-    workspaceFolders: (await removableWorkspaces(cards)).map(
-      (w) => w.workspacePath,
-    ),
+    workspaceFolders: (
+      await removableWorkspaces([...cards, ...archivedCards(key)])
+    ).map((w) => w.workspacePath),
     linearTeamKeys: [...linearTeamKeys].sort(),
   };
 }
 
+/** The card snapshots of the archived groups of the board. */
+function archivedCards(key: BoardKey): Card[] {
+  return store.listArchive(key).map((row) => row.card);
+}
+
 /**
- * Delete an archived board, its cards, their history and their attachments (D4).
+ * Delete an archived board, its cards, its archived groups, their history and their attachments (D4).
  *
- * @remarks Workspace folders go only when `deleteWorkspaceFolders` is set: every folder passes the
- * dirty preflight before the first one is removed, and the store changes only after every removal
- * worked. A refusal or a failure therefore leaves the board as it was.
+ * @remarks Workspace folders go only when `deleteWorkspaceFolders` is set, and every folder passes the
+ * dirty preflight before the first one is removed. A failed removal or a store refusal after that
+ * keeps the board and its cards, but the folders already removed stay removed. The board holds the
+ * `board-deleting` mark and its archived groups hold the cleanup mark for the whole call, so no
+ * restore or start can change the board in between.
  */
 export async function deleteBoard(
   key: BoardKey,
@@ -74,23 +87,45 @@ export async function deleteBoard(
       COPY["board-not-archived"],
     );
   }
-  assertNoSessionsRunning(key);
-  const removedFolders = opts.deleteWorkspaceFolders
-    ? await removeFolders(await removableWorkspaces(store.listCards(key)))
-    : [];
-  const result = await store.deleteBoard(key);
-  if (!result.ok) {
-    if (result.reason === "unknown-board") {
-      throw new BoardNotFoundError("unknown-board");
+  return whileBoardDeleting(key, async () => {
+    assertNoSessionsRunning(key);
+    const cards = store.listCards(key);
+    const groups = store
+      .listArchive(key)
+      .filter((row) => !store.isCleaningUp(row.id));
+    for (const row of groups) store.beginCleanup(row.id);
+    try {
+      const removedFolders = opts.deleteWorkspaceFolders
+        ? await removeFolders(
+            await removableWorkspaces([
+              ...cards,
+              ...groups.map((row) => row.card),
+            ]),
+          )
+        : [];
+      const result = await store.deleteBoard(
+        key,
+        cards.map((c) => c.id),
+      );
+      if (!result.ok) {
+        if (result.reason === "unknown-board") {
+          throw new BoardNotFoundError("unknown-board");
+        }
+        if (result.reason === "sessions-running") {
+          assertNoSessionsRunning(key);
+          throw new BoardConflictError("sessions-running");
+        }
+        throw new BoardConflictError(result.reason, COPY[result.reason]);
+      }
+      await removeAttachments([
+        ...result.cards.map((c) => c.id),
+        ...groups.flatMap((row) => [row.id, ...row.members.map((m) => m.id)]),
+      ]);
+      return { key, deletedCards: result.cards.length, removedFolders };
+    } finally {
+      for (const row of groups) store.endCleanup(row.id);
     }
-    if (result.reason === "sessions-running") {
-      assertNoSessionsRunning(key);
-      throw new BoardConflictError("sessions-running");
-    }
-    throw new BoardConflictError(result.reason, COPY[result.reason]);
-  }
-  await removeAttachments(result.cards);
-  return { key, deletedCards: result.cards.length, removedFolders };
+  });
 }
 
 async function removeFolders(workspaces: Workspace[]): Promise<string[]> {
@@ -125,10 +160,17 @@ async function removeFolders(workspaces: Workspace[]): Promise<string[]> {
   return workspaces.map((w) => w.workspacePath);
 }
 
-async function removeAttachments(cards: Card[]): Promise<void> {
+/**
+ * Remove the attachment folders of the given card ids.
+ *
+ * @remarks An id that still resolves to a live card is kept: an archived group lists members that
+ * can be live again, also on another board after a move.
+ */
+async function removeAttachments(ids: string[]): Promise<void> {
   const results = await Promise.allSettled(
-    cards
-      .map((card) => attachmentsDir(card.id))
+    [...new Set(ids)]
+      .filter((id) => store.getCard(id) === undefined)
+      .map((id) => attachmentsDir(id))
       .filter((dir) => path.dirname(dir) === ATTACHMENTS_DIR)
       .map((dir) => fsp.rm(dir, { recursive: true, force: true })),
   );
