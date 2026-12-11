@@ -22,6 +22,8 @@ const THEME_NEUTRAL = [
   "--status-down",
   "--status-running",
   "--status-errored",
+  "--mark-granola-tile",
+  "--mark-granola-ink",
 ];
 
 /** Reads a stylesheet under the web root with its comments removed. */
