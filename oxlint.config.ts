@@ -421,11 +421,6 @@ export default {
       },
     },
     {
-      files: ["scripts/terminal-appearance-e2e.mjs"],
-      env: { browser: true },
-    },
-
-    {
       files: ["src/server/**/*.ts", "src/shared/**/*.ts"],
       env: { node: true },
     },
