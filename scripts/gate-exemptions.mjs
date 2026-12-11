@@ -34,6 +34,13 @@ export const GATE_EXEMPTIONS = {
     "src/web/modules/pull-requests/containers/PrReviewContainer.tsx",
     "src/web/modules/pull-requests/containers/PullRequestsContainer.tsx",
   ].map((file) => ({ file, reason: legacyContainer })),
+  "inline-disable": [
+    {
+      file: "src/web/routeTree.gen.ts",
+      reason:
+        "TanStack Router generates this file with a bare disable comment. Lint ignores the file.",
+    },
+  ],
   "error-status": [
     {
       file: "src/server/routes/remote-auth-gate.ts",
