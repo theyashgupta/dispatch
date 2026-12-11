@@ -1802,12 +1802,19 @@ class BoardStore extends EventEmitter {
     return this.db.getChat(id);
   }
 
-  /** Write one chat row through the single-writer queue. */
+  /**
+   * Write one chat row in the order of the single-writer queue.
+   *
+   * @remarks A chat is not board state, so the write skips the board persist and the `change`
+   * broadcast; the chat list reads by its own poll.
+   */
   putChat(row: ChatRow): Promise<void> {
-    return this.enqueue(() => {
-      this.db.putChat(row);
-      return [];
-    });
+    this.queue = this.queue
+      .then(() => this.db.putChat(row))
+      .catch((err: unknown) => {
+        console.error("[store] chat write failed:", err);
+      });
+    return this.queue;
   }
 
   /** Mark or clear a queued Linear state push for a card, so a poll keeps the card meanwhile. */
