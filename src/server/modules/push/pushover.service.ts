@@ -1,5 +1,5 @@
 import type { EnvPresence } from "../../../shared/types.js";
-import { boardRepository as store } from "../../store/board-repository.js";
+import { setPushoverMissing } from "./push.repository.js";
 import {
   PUSHOVER_NAMES,
   missingPushover,
@@ -18,7 +18,7 @@ export async function checkPushover(
     envVaultPresence(PUSHOVER_NAMES),
 ): Promise<PushoverName[]> {
   const missing = missingPushover(await read());
-  store.setPushoverMissing(missing);
+  setPushoverMissing(missing);
   return missing;
 }
 

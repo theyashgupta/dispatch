@@ -26,7 +26,7 @@ const routers = {
   playbooks: (await import("./playbooks.route.js")).playbooksRouter,
   prReviews: (await import("./pr-reviews.route.js")).prReviewsRouter,
   profile: (await import("./profile.route.js")).profileRouter,
-  push: (await import("../modules/push/push.routes.js")).pushRouter,
+  push: (await import("../modules/push/index.js")).pushRouter,
   remote: (await import("./remote.route.js")).remoteRouter,
   setup: (await import("./setup.route.js")).setupRouter,
   update: (await import("./update.route.js")).updateRouter,

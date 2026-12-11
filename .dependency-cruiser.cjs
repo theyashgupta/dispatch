@@ -59,6 +59,63 @@ module.exports = {
       },
       to: { path: "^src/server/test-support/" },
     },
+    {
+      name: "module-entry-only",
+      severity: "error",
+      comment:
+        "A module imports another module only through its index.ts (docs/standards/backend-modules.md).",
+      from: { path: "^src/server/modules/([^/]+)/" },
+      to: {
+        path: "^src/server/modules/[^/]+/",
+        pathNot: [
+          "^src/server/modules/$1/",
+          "^src/server/modules/[^/]+/index\\.ts$",
+        ],
+      },
+    },
+    {
+      name: "legacy-through-module-entry",
+      severity: "error",
+      comment:
+        "Code outside src/server/modules imports a module only through its index.ts (docs/standards/backend-modules.md).",
+      from: { path: "^src/", pathNot: "^src/server/modules/" },
+      to: {
+        path: "^src/server/modules/[^/]+/",
+        pathNot: "^src/server/modules/[^/]+/index\\.ts$",
+      },
+    },
+    {
+      name: "module-route-calls-controller",
+      severity: "error",
+      comment:
+        "A module route parses the input and calls its controller. It does not import a service, a repository, a model or the store (docs/standards/backend-modules.md).",
+      from: { path: "^src/server/modules/.+\\.routes\\.ts$" },
+      to: {
+        path: [
+          "\\.(service|repository|model)\\.ts$",
+          "^src/server/(store|adapters|services)/",
+        ],
+      },
+    },
+    {
+      name: "module-controller-no-repository",
+      severity: "error",
+      comment:
+        "A controller calls a service. It does not import a repository or the store (docs/standards/backend-modules.md).",
+      from: { path: "^src/server/modules/.+\\.controller\\.ts$" },
+      to: { path: ["\\.repository\\.ts$", "^src/server/store/"] },
+    },
+    {
+      name: "module-store-through-repository",
+      severity: "error",
+      comment:
+        "In a module, only a repository file imports the store (docs/standards/backend-modules.md).",
+      from: {
+        path: "^src/server/modules/",
+        pathNot: ["\\.repository\\.ts$", "\\.test\\.ts$"],
+      },
+      to: { path: "^src/server/store/" },
+    },
     serviceDirection(
       "services-domain-direction",
       "domain",
