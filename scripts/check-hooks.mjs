@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const hook = join(root, ".claude", "hooks", "pretooluse-rules.mjs");
 const stopHook = join(root, ".claude", "hooks", "stop-static-check.mjs");
+const reminderHook = join(root, ".claude", "hooks", "reminders.mjs");
 const formatHook = join(root, ".claude", "hooks", "format-edited-file.mjs");
 const DOC = "docs/standards/frontend-architecture.md";
 
@@ -416,8 +417,75 @@ function checkFormatter() {
   }
 }
 
+const bash = (command, session) => ({
+  tool_name: "Bash",
+  session_id: session,
+  tool_input: { command },
+});
+const TMUX_TEST = "src/server/adapters/zz-new.test.ts";
+
+const reminderCases = [
+  {
+    name: "remind: a new tmux test names TIMING_FILES",
+    payload: { ...edit(TMUX_TEST, "env.TMUX_TMPDIR = dir;"), session_id: "r1" },
+    note: "TIMING_FILES",
+  },
+  {
+    name: "remind: the second match of that session is silent",
+    payload: { ...edit(TMUX_TEST, "env.TMUX_TMPDIR = dir;"), session_id: "r1" },
+  },
+  {
+    name: "remind: a test that TIMING_FILES lists is silent",
+    payload: {
+      ...edit("src/server/adapters/exec.test.ts", "performance.now()"),
+      session_id: "r2",
+    },
+  },
+  {
+    name: "remind: a test edit with no timing signal is silent",
+    payload: { ...edit(TMUX_TEST, "assert.equal(a, 1);"), session_id: "r3" },
+  },
+  {
+    name: "remind: a visual baseline update names the CI run",
+    payload: bash("npm run test:visual:update", "r4"),
+    note: "CI run",
+  },
+  {
+    name: "remind: another command is silent",
+    payload: bash("npm test", "r5"),
+  },
+  {
+    name: "remind: bad input is silent",
+    payload: "not json",
+  },
+];
+
+/**
+ * Run the reminder hook on one payload and return the error list for its case.
+ *
+ * @remarks
+ * The cases share the scratch marker folder of the deny-once cases and use their own session ids.
+ */
+function checkReminder({ payload, note }) {
+  const run = spawnSync(process.execPath, [reminderHook], {
+    input: typeof payload === "string" ? payload : JSON.stringify(payload),
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      CLAUDE_PROJECT_DIR: root,
+      DISPATCH_HOOK_MARKER_DIR: markerDir,
+    },
+  });
+  if (run.status !== 0) return [`exit ${run.status}: ${run.stderr}`];
+  if (!note) return run.stdout ? [`expected no output, got ${run.stdout}`] : [];
+  const context = JSON.parse(run.stdout || "{}").hookSpecificOutput
+    ?.additionalContext;
+  return context?.includes(note) ? [] : [`note does not name "${note}"`];
+}
+
 let failed = 0;
 const cases = [
+  ...reminderCases.map((reminderCase) => [reminderCase, checkReminder]),
   ...[...fixtures, ...denyOnceFixtures].map((fixture) => [fixture, check]),
   ...stopCases.map((stopCase) => [stopCase, checkStop]),
   [
@@ -437,7 +505,7 @@ for (const [fixture, run] of cases) {
 console.log(
   failed
     ? `FAIL: ${failed} of ${cases.length} hook cases`
-    : `PASS: ${fixtures.length + denyOnceFixtures.length} PreToolUse fixtures, ${stopCases.length} Stop cases, 1 formatter case`,
+    : `PASS: ${fixtures.length + denyOnceFixtures.length} PreToolUse fixtures, ${reminderCases.length} reminder cases, ${stopCases.length} Stop cases, 1 formatter case`,
 );
 rmSync(markerDir, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);
