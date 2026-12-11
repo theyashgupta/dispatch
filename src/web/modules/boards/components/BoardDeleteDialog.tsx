@@ -42,6 +42,7 @@ export function BoardDeleteDialog({
   return (
     <ConfirmDialog
       label={title}
+      contentClassName="max-h-9/10 overflow-y-auto"
       title={title}
       description={
         cards === null
@@ -104,7 +105,7 @@ export function BoardDeleteDialog({
             </p>
           )}
           <Field className="gap-(--space-xs)">
-            <Label htmlFor="board-delete-confirm">
+            <Label htmlFor="board-delete-confirm" className="wrap-anywhere">
               {`Type ${name} to confirm`}
             </Label>
             <Input

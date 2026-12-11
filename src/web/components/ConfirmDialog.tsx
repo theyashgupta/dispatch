@@ -15,6 +15,7 @@ import { useReturnFocus } from "@/components/ui/hooks/use-return-focus";
 
 interface ConfirmDialogProps {
   label: string;
+  contentClassName?: string;
   title: string;
   titleClassName?: string;
   description: string;
@@ -32,6 +33,7 @@ interface ConfirmDialogProps {
 
 export function ConfirmDialog({
   label,
+  contentClassName,
   title,
   titleClassName,
   description,
@@ -69,6 +71,7 @@ export function ConfirmDialog({
     >
       <AlertDialogContent
         onCloseAutoFocus={returnFocus}
+        className={contentClassName}
         aria-label={label}
         aria-labelledby={undefined}
       >
