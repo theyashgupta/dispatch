@@ -1,12 +1,15 @@
 import { Router, type Request } from "express";
-import { httpErrorHandler } from "./error-handler.js";
-import { isLocalRequest } from "./loopback.js";
-import { parseOrThrow } from "./parse-input.js";
-import { subscribeSchema, unsubscribeSchema } from "./push-schemas.js";
-import { getKnownPublicHost } from "../services/orchestration/tunnel.js";
-import { loadOrCreateVapidKeys } from "../services/infra/push-keys.js";
-import { boardRepository as store } from "../store/board-repository.js";
-import { InternalError, ValidationError } from "../services/domain/errors.js";
+import { httpErrorHandler } from "../../routes/error-handler.js";
+import { isLocalRequest } from "../../routes/loopback.js";
+import { parseOrThrow } from "../../routes/parse-input.js";
+import { subscribeSchema, unsubscribeSchema } from "./dto/push.dto.js";
+import { getKnownPublicHost } from "../../services/orchestration/tunnel.js";
+import { loadOrCreateVapidKeys } from "./utils/vapid-keys.js";
+import { boardRepository as store } from "../../store/board-repository.js";
+import {
+  InternalError,
+  ValidationError,
+} from "../../services/domain/errors.js";
 
 /**
  * Push subscription routes, mounted behind the single app-level gate hoisted in

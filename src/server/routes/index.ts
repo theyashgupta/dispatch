@@ -18,7 +18,7 @@ import { playbooksRouter } from "./playbooks.route.js";
 import { remoteRouter } from "./remote.route.js";
 import { vaultRouter } from "./vault.route.js";
 import { archiveRouter } from "./archive.route.js";
-import { pushRouter } from "./push.route.js";
+import { pushRouter } from "../modules/push/push.routes.js";
 import { viewerRouter } from "./viewer.route.js";
 import { accountsRouter } from "./accounts.route.js";
 import { itemsRouter } from "./items.route.js";

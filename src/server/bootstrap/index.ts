@@ -33,9 +33,9 @@ import {
   checkDefaultIdentity,
   startDefaultIdentityWatch,
 } from "../services/orchestration/default-identity-watch.js";
-import { loadOrCreateVapidKeys } from "../services/infra/push-keys.js";
+import { loadOrCreateVapidKeys } from "../modules/push/utils/vapid-keys.js";
 import { VAPID_KEYS_PATH } from "../services/infra/paths.js";
-import { startPushoverWatch } from "../services/orchestration/pushover-watch.js";
+import { startPushoverWatch } from "../modules/push/pushover.service.js";
 import {
   getCrossSessionInbound,
   setHooksRuntime,
@@ -55,7 +55,7 @@ import {
   startGranolaRound,
   stopGranolaRound,
 } from "../services/orchestration/granola-round.js";
-import { sendPushForCard } from "../services/orchestration/push-send.js";
+import { sendPushForCard } from "../modules/push/push.service.js";
 import { startArtifactDetectionLoop } from "../adapters/artifact-detect.js";
 import {
   buildRegistry,

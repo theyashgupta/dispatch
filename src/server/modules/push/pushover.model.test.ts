@@ -5,7 +5,7 @@ import {
   missingPushover,
   pushoverStartLine,
   type PushoverName,
-} from "./pushover-check.js";
+} from "./pushover.model.js";
 
 const presence = (
   user: EnvPresence,

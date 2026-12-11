@@ -5,8 +5,8 @@ import {
   missingPushover,
   pushoverStartLine,
   type PushoverName,
-} from "../domain/pushover-check.js";
-import { envVaultPresence } from "../infra/vault.js";
+} from "./pushover.model.js";
+import { envVaultPresence } from "../../services/infra/vault.js";
 
 /**
  * Read the Pushover presence states and tell the store which names are empty.

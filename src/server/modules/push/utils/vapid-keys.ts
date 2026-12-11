@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import { generateKeyPairSync } from "node:crypto";
 import writeFileAtomic from "write-file-atomic";
-import { DISPATCH_DIR, VAPID_KEYS_PATH } from "./paths.js";
+import {
+  DISPATCH_DIR,
+  VAPID_KEYS_PATH,
+} from "../../../services/infra/paths.js";
 
 interface VapidKeyFile {
   publicKeyJwk: JsonWebKey;

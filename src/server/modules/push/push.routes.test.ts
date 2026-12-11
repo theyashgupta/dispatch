@@ -3,14 +3,14 @@ import fs from "node:fs";
 import http from "node:http";
 import type { Server } from "node:http";
 import { after, test } from "node:test";
-import { isolateEnv } from "../test-support/fixtures.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
-const { VAPID_KEYS_PATH } = await import("../services/infra/paths.js");
-const { store } = await import("../store/board.store.js");
+const { VAPID_KEYS_PATH } = await import("../../services/infra/paths.js");
+const { store } = await import("../../store/board.store.js");
 const express = (await import("express")).default;
-const { pushRouter } = await import("./push.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { pushRouter } = await import("./push.routes.js");
+const { httpErrorHandler } = await import("../../routes/error-handler.js");
 
 const app = express();
 app.use("/api", express.json(), pushRouter);
