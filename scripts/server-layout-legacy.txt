@@ -293,6 +293,8 @@ src/server/services/domain/transcript-events.test.ts
 src/server/services/domain/transcript-events.ts
 src/server/services/domain/transcript-turn.test.ts
 src/server/services/domain/transcript-turn.ts
+src/server/services/domain/turn-usage.test.ts
+src/server/services/domain/turn-usage.ts
 src/server/services/domain/usage-poll-plan.test.ts
 src/server/services/domain/usage-poll-plan.ts
 src/server/services/domain/workspace-inventory.test.ts
@@ -434,6 +436,7 @@ src/server/services/orchestration/pause-resume-input.test.ts
 src/server/services/orchestration/playbook-generate.ts
 src/server/services/orchestration/pr-merge.test.ts
 src/server/services/orchestration/pr-merge.ts
+src/server/services/orchestration/pr-review-cap-stop.test.ts
 src/server/services/orchestration/pr-review-sandbox.test.ts
 src/server/services/orchestration/pr-review-sandbox.ts
 src/server/services/orchestration/pr-review-session.test.ts
