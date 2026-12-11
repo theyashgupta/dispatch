@@ -375,3 +375,30 @@ test("a failed send puts the text back and shows the error", async ({
   await expect(page.getByRole("alert")).toContainText("Try again");
   await expect(log(page).getByText("Run the tests.")).toHaveCount(0);
 });
+
+test("text typed during a send stays on success and follows the sent text on failure", async ({
+  page,
+}) => {
+  await boot(page);
+  const { sent, release } = await holdSends(page);
+  await box(page).fill("A");
+  await box(page).press("Enter");
+  await box(page).fill("B");
+  await page.getByRole("button", { name: "Send" }).click({ force: true });
+  release({ status: 409, json: { error: "session-busy" } });
+  await expect(box(page)).toHaveValue("A\nB");
+  expect(sent).toHaveLength(1);
+});
+
+test("text typed during a successful send stays alone in the input", async ({
+  page,
+}) => {
+  await boot(page);
+  const { release } = await holdSends(page);
+  await box(page).fill("A");
+  await box(page).press("Enter");
+  await box(page).fill("B");
+  release({ status: 200, json: { ok: true, result: "confirmed" } });
+  await expect(log(page).getByText("A", { exact: true })).toHaveCount(0);
+  await expect(box(page)).toHaveValue("B");
+});

@@ -111,12 +111,16 @@ export function SessionChat({
     text: string,
     attachments: SessionAttachmentUpload[],
   ): Promise<boolean> => {
-    if (text.trim() !== "")
-      setSent({ text, after: transcriptEvents.at(-1)?.seq ?? 0, sessionId });
+    const mine = {
+      text,
+      after: transcriptEvents.at(-1)?.seq ?? 0,
+      sessionId,
+    };
+    if (text.trim() !== "") setSent(mine);
     try {
       return await onSend(text, attachments);
     } finally {
-      setSent(null);
+      setSent((current) => (current === mine ? null : current));
     }
   };
   return (
