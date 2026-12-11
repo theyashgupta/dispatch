@@ -442,7 +442,9 @@ const screens: {
     name: "new-ticket-board-select",
     url: `${multiBoard}/#/boards/ORC/inbox`,
     ready: async (page) => {
-      await expect(page.getByRole("heading", { level: 1 })).toBeAttached();
+      await expect(
+        page.getByRole("heading", { name: "Inbox · Operations", level: 1 }),
+      ).toBeAttached();
       await page.keyboard.press("n");
       await expect(
         page
