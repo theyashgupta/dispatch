@@ -5253,7 +5253,8 @@ question; none of them read prose for truth.
   older gate removes each file there that is not a valid entry. A gate removes its own pass file when it
   registers and at exit, and removes the pass file of a dead waiter with its entry. The wait line names
   the position of the gate in the queue, its size and each holder, for example
-  `waiting for a free slot, position 1 of 2 (short), holder pid 512 long loop LOCAL-12`. A gate takes a slot only when the open slots are more than the
+  `waiting for a free slot, position 1 of 2 (short), holder pid 512 long loop LOCAL-12`.
+  A gate takes a slot only when the open slots are more than the
   live waiters ahead of it. A gate removes the entry of a dead pid, and an entry of a waiter that
   holds no slot and is older than 15 seconds, so a stopped waiter, a zombie or a reused pid does not
   block the queue. A stopped waiter that polls again writes its entry back with its first arrival
