@@ -14,7 +14,7 @@ const REASONS = {
   newTsx: `Do not create a .tsx file in this folder. Put it in src/web/modules/<feature>/views/, containers/ or components/, in src/web/components/ or in src/web/routes/. ${RULE_DOC}, Layer definitions.`,
   serverData: `Do not get server data outside a query file. A query file is in src/web/modules/<feature>/queries/ or src/web/queries/. Call fetch only in a query file or in src/web/lib/http.ts. Create an EventSource only in a query file. Import src/web/lib/http.ts only in a query file. ${RULE_DOC}, Import matrix.`,
   serverLayout:
-    "Do not create a server file here. Put it in src/server/modules/<module>/ as <name>.routes.ts, <name>.controller.ts, <name>.service.ts, <name>.repository.ts, <name>.model.ts, dto/<name>.dto.ts, utils/<name>.ts or index.ts. Put code that two or more modules use in src/server/shared/. Rule: docs/standards/backend-modules.md.",
+    "Do not create a server file here. Put it in src/server/modules/<module>/ as <name>.controller.ts, <name>.service.ts, controllers/<name>.controller.ts, services/<name>.service.ts, data/<name>.repository.ts, data/<name>.schema.ts, dto/<name>.request.dto.ts, dto/<name>.response.dto.ts, types/<name>.ts, utils/<name>.ts or an index.ts. Put code that two or more modules use in src/server/shared/. Rule: docs/standards/backend-modules.md.",
   moduleShape: `Do not put this file here. A module holds only the folders views, containers, components, hooks, domain and queries, and the file index.ts. Move the file into one of these folders. ${RULE_DOC}, Layer definitions.`,
 };
 
@@ -154,7 +154,7 @@ function pointer(rel) {
       "Adapter/store layer: all subprocess calls go through adapters/exec.ts (run/runInherit); store writes go through the single writer, see docs/standards/backend-design.md and docs/standards/architecture.md (exec-chokepoint rulings).";
   } else if (rel.startsWith("src/server/modules/")) {
     text =
-      "Feature module: a route parses and calls its controller, a controller calls a service, only a repository reads the store, another module is reached only through its index.ts, see docs/standards/backend-modules.md.";
+      "Feature module: a controller defines the routes, parses with a request dto and calls a service, only data/ reads the store, a folder is imported through its index.ts, another module is reached only through its index.ts, see docs/standards/backend-modules.md.";
   } else if (rel.startsWith("src/server/") || rel.startsWith("src/shared/")) {
     text = "Backend layering rules: see docs/standards/backend-design.md.";
   } else if (rel.startsWith("src/web/")) {

@@ -87,6 +87,18 @@ const fixtures = [
     doc: "docs/standards/backend-modules.md",
   },
   {
+    name: "deny: new module routes file, the controller defines the routes",
+    payload: {
+      tool_name: "Write",
+      tool_input: {
+        file_path: join(root, "src/server/modules/push/push.routes.ts"),
+        content: "export const routes = [];\n",
+      },
+    },
+    deny: ["<name>.controller.ts", "data/<name>.schema.ts"],
+    doc: "docs/standards/backend-modules.md",
+  },
+  {
     name: "deny: window.fetch outside a query file",
     payload: edit(
       "src/web/modules/demo/containers/BoardContainer.tsx",

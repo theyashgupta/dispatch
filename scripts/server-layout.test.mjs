@@ -31,7 +31,7 @@ test("each server file sits in a module folder with an allowed name, or is on th
   assert.deepEqual(
     offenders,
     [],
-    `Put each new server file in src/server/modules/<module>/ as <name>.(routes|controller|service|repository|model).ts, dto/<name>.dto.ts, utils/<name>.ts or index.ts (docs/standards/backend-modules.md).`,
+    `Put each new server file in src/server/modules/<module>/ as <name>.controller.ts, <name>.service.ts, controllers/<name>.controller.ts, services/<name>.service.ts, data/<name>.(repository|schema).ts, dto/<name>.(request|response).dto.ts, types/<name>.ts, utils/<name>.ts or an index.ts (docs/standards/backend-modules.md).`,
   );
 });
 
@@ -44,9 +44,17 @@ test("each file on the legacy list still exists", () => {
 test("the layout pattern accepts the module names and refuses the others", () => {
   for (const ok of [
     "src/server/modules/push/index.ts",
-    "src/server/modules/push/push.routes.ts",
+    "src/server/modules/push/push.controller.ts",
     "src/server/modules/push/pushover.service.test.ts",
-    "src/server/modules/push/dto/push.dto.ts",
+    "src/server/modules/push/controllers/index.ts",
+    "src/server/modules/push/controllers/admin.controller.ts",
+    "src/server/modules/push/services/sender.service.ts",
+    "src/server/modules/push/data/index.ts",
+    "src/server/modules/push/data/push.repository.ts",
+    "src/server/modules/push/data/push.schema.ts",
+    "src/server/modules/push/dto/push.request.dto.ts",
+    "src/server/modules/push/dto/push.response.dto.ts",
+    "src/server/modules/push/types/vapid.ts",
     "src/server/modules/push/utils/vapid-keys.ts",
     "src/server/shared/http/parse-input.ts",
   ]) {
@@ -56,8 +64,15 @@ test("the layout pattern accepts the module names and refuses the others", () =>
     "src/server/routes/new.route.ts",
     "src/server/modules/push/push-helpers.ts",
     "src/server/modules/push/push.handler.ts",
+    "src/server/modules/push/push.routes.ts",
+    "src/server/modules/push/push.model.ts",
+    "src/server/modules/push/push.repository.ts",
+    "src/server/modules/push/data/push.model.ts",
+    "src/server/modules/push/dto/push.dto.ts",
     "src/server/modules/push/dto/push.schema.ts",
+    "src/server/modules/push/services/push.controller.ts",
     "src/server/modules/push/deep/push.service.ts",
+    "src/server/modules/push/deep/index.ts",
     "src/server/modules/Push/push.service.ts",
   ]) {
     assert.ok(!isServerLayoutPath(bad), bad);

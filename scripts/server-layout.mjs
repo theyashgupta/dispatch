@@ -1,13 +1,18 @@
 const KEBAB = "[a-z0-9]+(?:-[a-z0-9]+)*";
+const MODULE = `modules/${KEBAB}`;
+const TEST = "(?:\\.test)?\\.ts";
 const ALLOWED = new RegExp(
   "^src/server/(?:" +
     [
-      `modules/${KEBAB}/index\\.ts`,
-      `modules/${KEBAB}/${KEBAB}\\.(?:routes|controller|service|repository|model)(?:\\.test)?\\.ts`,
-      `modules/${KEBAB}/dto/${KEBAB}\\.dto(?:\\.test)?\\.ts`,
-      `modules/${KEBAB}/utils/${KEBAB}(?:\\.test)?\\.ts`,
-      `shared/(?:${KEBAB}/)*${KEBAB}(?:\\.test)?\\.ts`,
-      `bootstrap/${KEBAB}(?:\\.test)?\\.ts`,
+      `${MODULE}/(?:(?:controllers|services|data|dto|types|utils)/)?index\\.ts`,
+      `${MODULE}/${KEBAB}\\.(?:controller|service)${TEST}`,
+      `${MODULE}/controllers/${KEBAB}\\.controller${TEST}`,
+      `${MODULE}/services/${KEBAB}\\.service${TEST}`,
+      `${MODULE}/data/${KEBAB}\\.(?:repository|schema)${TEST}`,
+      `${MODULE}/dto/${KEBAB}\\.(?:request|response)\\.dto${TEST}`,
+      `${MODULE}/(?:types|utils)/${KEBAB}${TEST}`,
+      `shared/(?:${KEBAB}/)*${KEBAB}${TEST}`,
+      `bootstrap/${KEBAB}${TEST}`,
       "test-support/.+\\.ts",
     ].join("|") +
     ")$",

@@ -456,8 +456,8 @@ export default {
     },
     {
       files: [
-        "src/server/modules/**/*.{service,repository,model}.ts",
-        "src/server/modules/*/dto/*.ts",
+        "src/server/modules/**/*.service.ts",
+        "src/server/modules/*/{data,dto,types,utils}/*.ts",
       ],
       excludeFiles: ["src/server/**/*.test.ts"],
       rules: {
@@ -470,7 +470,7 @@ export default {
               {
                 name: "express",
                 message:
-                  "Only a route or a controller knows HTTP. Pass plain values to a service (docs/standards/backend-modules.md).",
+                  "Only a controller knows HTTP. Pass plain values to a service (docs/standards/backend-modules.md).",
               },
             ],
           },
