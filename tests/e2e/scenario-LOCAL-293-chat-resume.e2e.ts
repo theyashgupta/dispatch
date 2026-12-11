@@ -29,12 +29,6 @@ const SESSION_ID = "29329329-3293-4293-8293-293293293293";
 
 const note = makeNote("local-293-chat-resume");
 
-/**
- * A pass-through in front of the stream fake that writes the conversation file the real CLI keeps.
- *
- * @remarks The chat page and the resume check read that file, and the stream fake writes none. The path
- * is `<config dir>/projects/<mangled real cwd>/<session id>.jsonl`, the same as `projectsDirOf`.
- */
 const TRANSCRIPT_WRITER = String.raw`import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -72,7 +66,9 @@ const quote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
 /**
  * Point the sandbox `claude` at the stream fake for a stream-json launch, and at the TUI fake for every other call.
  *
- * @remarks The sandbox writes the TUI launcher at each start, so a restart must call this again.
+ * @remarks The sandbox writes the TUI launcher at each start, so a restart must call this again. The
+ * stream fake writes no conversation file, so a pass-through in front of it writes the one the chat page
+ * and the resume check read, at the `projectsDirOf` path.
  */
 function useStreamFake(sb: Sandbox): void {
   const stream = writeFakeClaudeStream(STREAM_DIR);
