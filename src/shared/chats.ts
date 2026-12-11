@@ -24,8 +24,12 @@ export interface ChatSettings {
   processCap: number;
 }
 
-export const CHAT_CAP_REFUSAL =
-  "Two chats are working. Wait for one to finish, or stop one.";
+/** The refusal of a send when every chat process of the cap runs a turn. */
+export function chatCapRefusal(cap: number): string {
+  return cap === 1
+    ? "1 chat is working. Wait for it to finish, or stop it."
+    : `${cap} chats are working. Wait for one to finish, or stop one.`;
+}
 
 export const CHAT_RESUME_LOST_NOTICE =
   "The old conversation could not resume. This is a new conversation in the same folder.";

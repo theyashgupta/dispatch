@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  CHAT_CAP_REFUSAL,
+  chatCapRefusal,
   CHAT_RESUME_LOST_NOTICE,
 } from "../../../shared/chats.js";
 import { TURN_LOST_NOTICE } from "../../../shared/stream-session.js";
@@ -306,7 +306,7 @@ test("with the cap of chats working, a send to another chat is refused with the 
   await assert.rejects(svc.sendChatInput(c, "c", []), {
     name: "ConflictError",
     code: "chat-cap-reached",
-    details: { reason: CHAT_CAP_REFUSAL, message: CHAT_CAP_REFUSAL },
+    details: { reason: chatCapRefusal(2), message: chatCapRefusal(2) },
   });
   assert.equal(svc.chatStreamStatus(c).alive, false);
 });

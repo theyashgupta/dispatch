@@ -109,13 +109,13 @@ test("createChat posts the request and returns the chat", async () => {
 });
 
 test("createChat returns a refusal as data with its message and reason", async () => {
-  reply(409, { error: "chat-cap", message: "Two chats are working." });
+  reply(409, { error: "chat-cap", message: "2 chats are working." });
   assert.deepEqual(await createChat({ text: "hi", permissionMode: "ask" }), {
     ok: false,
     status: 409,
     error: "chat-cap",
     reason: null,
-    message: "Two chats are working.",
+    message: "2 chats are working.",
   });
   reply(409, { error: "memory-pressure", reason: "low memory" });
   assert.deepEqual(await createChat({ text: "hi", permissionMode: "ask" }), {

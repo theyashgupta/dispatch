@@ -3,7 +3,7 @@ import {
   defaultBoardPolicy,
 } from "../../../shared/board-key.js";
 import {
-  CHAT_CAP_REFUSAL,
+  chatCapRefusal,
   CHAT_RESUME_LOST_NOTICE,
 } from "../../../shared/chats.js";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
@@ -236,7 +236,7 @@ async function admitNow(selfId: string): Promise<void> {
   };
   const { processCap } = getChatSettings();
   while (liveChats(selfId).length >= processCap) {
-    await stopOldest(refusal("chat-cap-reached", CHAT_CAP_REFUSAL));
+    await stopOldest(refusal("chat-cap-reached", chatCapRefusal(processCap)));
   }
   let check = await chatStreamTools.memoryCheck(false);
   while (!check.ok) {

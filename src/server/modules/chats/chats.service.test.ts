@@ -2,7 +2,7 @@ import test, { after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { CHAT_CAP_REFUSAL } from "../../../shared/chats.js";
+import { chatCapRefusal } from "../../../shared/chats.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
@@ -121,7 +121,7 @@ test("a create refused at the cap leaves no record and no scratch folder", async
   const dirs = fs.readdirSync(path.join(DISPATCH_DIR, "chats")).length;
   await assert.rejects(svc.createChat({ permissionMode: "ask", text: "two" }), {
     code: "chat-cap-reached",
-    details: { reason: CHAT_CAP_REFUSAL, message: CHAT_CAP_REFUSAL },
+    details: { reason: chatCapRefusal(1), message: chatCapRefusal(1) },
   });
   await new Promise((r) => setImmediate(r));
   assert.equal(table.rows.size, rows);

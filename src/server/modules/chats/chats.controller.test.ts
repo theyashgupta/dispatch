@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import type { Server } from "node:http";
-import { CHAT_CAP_REFUSAL } from "../../../shared/chats.js";
+import { chatCapRefusal } from "../../../shared/chats.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
@@ -231,8 +231,8 @@ test("a send over the cap answers 409 with the cap sentence as message and reaso
       status: 409,
       json: {
         error: "chat-cap-reached",
-        reason: CHAT_CAP_REFUSAL,
-        message: CHAT_CAP_REFUSAL,
+        reason: chatCapRefusal(1),
+        message: chatCapRefusal(1),
       },
     },
   );

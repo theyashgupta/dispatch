@@ -85,9 +85,9 @@ test("chatSendFailureCopy shows the server message first", () => {
       status: 409,
       error: "chat-cap",
       reason: null,
-      message: "Two chats are working.",
+      message: "2 chats are working.",
     }),
-    "Two chats are working.",
+    "2 chats are working.",
   );
 });
 
