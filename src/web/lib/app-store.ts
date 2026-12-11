@@ -159,6 +159,9 @@ export function createAppStore(initial: Partial<AppState> = {}) {
       set(
         result != null
           ? {
+              ...(state.selectedCardId === pending.id
+                ? { selectedCardId: result.card.id }
+                : {}),
               pinned: {
                 card: result.card,
                 kind: "hydrated",

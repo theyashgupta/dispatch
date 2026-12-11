@@ -62,7 +62,8 @@ export function MoveBoardMenuItem({
           aria-label={`Move ${identifier} to board`}
           aria-labelledby={undefined}
           onFocusOutside={keepOpenOnParentMenuFocus}
-          className="w-60 rounded-(--radius-lg) px-0 py-1 shadow-(--shadow-float)"
+          collisionPadding={8}
+          className="max-h-(--radix-dropdown-menu-content-available-height) w-60 max-w-(--radix-dropdown-menu-content-available-width) min-w-0 overflow-x-hidden overflow-y-auto rounded-(--radius-lg) px-0 py-1 shadow-(--shadow-float)"
         >
           {boards.map((board) => (
             <DropdownMenuItem
