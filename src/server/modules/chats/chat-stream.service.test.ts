@@ -21,6 +21,8 @@ const { setOrchestrationConfig } =
   await import("../../services/infra/config-holder.js");
 const { projectsDirOf } = await import("../../adapters/transcript.js");
 const { CLAUDE_HOME_DIR } = await import("../../services/infra/paths.js");
+const { vaultSettingsJson } =
+  await import("../../services/infra/hook-settings.js");
 const stream = await import("../../services/orchestration/stream-session.js");
 const svc = await import("./chat-stream.service.js");
 
@@ -223,6 +225,9 @@ test("an ask chat launches without the skip-permissions flag and a configured pe
   assert.equal(askArgv.includes("--permission-prompt-tool"), true);
   assert.equal(skipArgv.includes(DEFAULT_CLAUDE_ARGS), true);
   assert.equal(skipArgv.includes("--permission-mode"), false);
+  for (const argv of [askArgv, skipArgv]) {
+    assert.equal(argv[argv.indexOf("--settings") + 1], vaultSettingsJson());
+  }
 });
 
 test("the idle stop never stops a chat with a running turn, an open request or a held message", async () => {

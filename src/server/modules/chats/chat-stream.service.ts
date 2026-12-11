@@ -38,6 +38,7 @@ import {
   getChatSettings,
   getOrchestrationConfig,
 } from "../../services/infra/config-holder.js";
+import { vaultSettingsJson } from "../../services/infra/hook-settings.js";
 import {
   getActiveAccountId,
   resolveLaunchAccount,
@@ -293,6 +294,8 @@ async function chatLaunch(
     claudePath,
     claudeArgs: [
       ...args.claudeArgs,
+      "--settings",
+      vaultSettingsJson(),
       ...(resumeId === undefined ? [] : ["--resume", resumeId]),
     ],
     leadingArgs: args.leadingArgs,
