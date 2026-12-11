@@ -12,6 +12,7 @@ import {
   admitChat,
   chatRecord,
   insertChat,
+  keepFailedFirstSend,
   requireChat,
   sendChatInput,
 } from "./chat-stream.service.js";
@@ -44,6 +45,7 @@ function toDetail(chat: ChatRow): ChatDetail {
     ...(chat.modelChoice ? { modelChoice: chat.modelChoice } : {}),
     ...(chat.claudeAccountId ? { claudeAccountId: chat.claudeAccountId } : {}),
     turnLost: chat.turnLost,
+    ...(chat.firstSendFailed ? { firstSendFailed: true } : {}),
     cost: chat.cost,
     createdAt: chat.createdAt,
     updatedAt: chat.updatedAt,
@@ -122,6 +124,10 @@ export async function createChat(input: CreateChatInput): Promise<ChatDetail> {
     updatedAt: now,
     lastMessageAt: now,
   });
-  await sendChatInput(id, input.text, input.attachments ?? []);
+  try {
+    await sendChatInput(id, input.text, input.attachments ?? []);
+  } catch (err) {
+    await keepFailedFirstSend(id, input.text, err);
+  }
   return getChat(id);
 }

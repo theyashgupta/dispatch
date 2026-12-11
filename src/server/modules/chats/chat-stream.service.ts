@@ -28,6 +28,7 @@ import { buildClaudeLaunch } from "../../services/domain/claude-launch.js";
 import { parseClaudeArgs } from "../../services/domain/claude-args.js";
 import {
   ConflictError,
+  HttpError,
   InternalError,
   NotFoundError,
 } from "../../services/domain/errors.js";
@@ -401,6 +402,7 @@ export async function sendChatInput(
     );
     void writeChat(id, (c) => {
       c.lastMessageAt = new Date(chatStreamTools.now()).toISOString();
+      delete c.firstSendFailed;
     });
     return result;
   } finally {
@@ -410,11 +412,46 @@ export async function sendChatInput(
   }
 }
 
-/** The stream view of a chat, with the resume notice after a conversation could not resume. */
+/**
+ * Keep the first message of a new chat whose send failed, so the chat page shows why and puts the text back.
+ *
+ * @remarks The record stays, because a chat is never a dead end: the next send starts the process again.
+ */
+export function keepFailedFirstSend(
+  id: string,
+  text: string,
+  err: unknown,
+): Promise<void> {
+  const reason =
+    err instanceof HttpError
+      ? typeof err.details?.reason === "string"
+        ? err.details.reason
+        : err.code
+      : "Claude did not start";
+  console.warn(`[chats] first send failed: ${String(err)}`);
+  return writeChat(id, (c) => {
+    c.firstSendFailed = {
+      text,
+      notice: `Your message was not sent: ${reason}. Send it again to retry.`,
+    };
+  });
+}
+
+/**
+ * The stream view of a chat, with the notice and the kept text of a failed first send, or the resume notice.
+ */
 export function chatStreamStatus(id: string): StreamStatus {
-  requireChat(id);
+  const chat = requireChat(id);
   const status = streamStatus(id, chatKey(id));
-  return status.notice === null && chatRecord(id)?.resumeLost === true
+  const failed = chat.firstSendFailed;
+  if (failed !== undefined && !status.alive) {
+    return {
+      ...status,
+      notice: status.notice ?? failed.notice,
+      unsent: status.unsent ?? failed.text,
+    };
+  }
+  return status.notice === null && chat.resumeLost === true
     ? { ...status, notice: CHAT_RESUME_LOST_NOTICE }
     : status;
 }

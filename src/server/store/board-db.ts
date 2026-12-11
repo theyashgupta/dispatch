@@ -350,6 +350,7 @@ export interface ChatRow {
   state: SupervisorState;
   turnLost: boolean;
   resumeLost?: boolean;
+  firstSendFailed?: { text: string; notice: string };
   cost: number;
   createdAt: string;
   updatedAt: string;

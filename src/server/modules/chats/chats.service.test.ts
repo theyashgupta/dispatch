@@ -128,6 +128,37 @@ test("a create refused at the cap leaves no record and no scratch folder", async
   assert.equal(fs.readdirSync(path.join(DISPATCH_DIR, "chats")).length, dirs);
 });
 
+test("a failed first launch keeps the chat with the error and the text, and the next send launches again", async () => {
+  const resolveClaude = streamSvc.chatStreamTools.resolveClaude;
+  streamSvc.chatStreamTools.resolveClaude = () => Promise.resolve(null);
+  const chat = await svc
+    .createChat({ permissionMode: "ask", text: "Fix the bug" })
+    .finally(() => {
+      streamSvc.chatStreamTools.resolveClaude = resolveClaude;
+    });
+  assert.equal(chat.firstSendFailed, true);
+  assert.ok(svc.listChats().some((c) => c.id === chat.id));
+  const failed = streamSvc.chatStreamStatus(chat.id);
+  assert.equal(failed.alive, false);
+  assert.equal(failed.unsent, "Fix the bug");
+  assert.equal(
+    failed.notice,
+    "Your message was not sent: claude-missing. Send it again to retry.",
+  );
+
+  await streamSvc.sendChatInput(chat.id, "Fix the bug", []);
+  await waitFor(
+    () =>
+      Promise.resolve(streamSvc.chatStreamStatus(chat.id).turn === "running"),
+    5_000,
+    "retried turn",
+  );
+  const status = streamSvc.chatStreamStatus(chat.id);
+  assert.equal(status.unsent, null);
+  assert.equal(status.notice, null);
+  assert.equal(svc.getChat(chat.id).firstSendFailed, undefined);
+});
+
 test("the list has the newest message first, and an unknown chat is a 404", () => {
   const list = svc.listChats();
   assert.ok(list.length >= 3);

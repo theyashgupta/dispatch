@@ -48,6 +48,7 @@ export interface ChatDetail extends ChatSummary {
   modelChoice?: SessionModelChoice;
   claudeAccountId?: string;
   turnLost: boolean;
+  firstSendFailed?: boolean;
   cost: number;
   createdAt: string;
   updatedAt: string;

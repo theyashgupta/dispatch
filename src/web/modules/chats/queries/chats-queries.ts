@@ -89,7 +89,8 @@ export function useRefreshChat() {
  *
  * @remarks An accepted chat goes into the detail cache, so the chat page opens with no second read,
  * and the list reads again so the sidebar shows it. The first message text goes into the cache too,
- * so the chat page can show it as a pending row until the transcript has it.
+ * so the chat page can show it as a pending row until the transcript has it. A chat whose first send
+ * failed gets no pending row, because the chat page puts the text back in the composer.
  */
 export function createChatMutationOptions(queryClient: QueryClient) {
   return {
@@ -97,10 +98,12 @@ export function createChatMutationOptions(queryClient: QueryClient) {
     onSuccess: async (result: CreateChatResult, request: CreateChatRequest) => {
       if (!result.ok) return;
       queryClient.setQueryData(chatsKeys.detail(result.chat.id), result.chat);
-      queryClient.setQueryData(
-        chatsKeys.firstSend(result.chat.id),
-        request.text,
-      );
+      if (result.chat.firstSendFailed !== true) {
+        queryClient.setQueryData(
+          chatsKeys.firstSend(result.chat.id),
+          request.text,
+        );
+      }
       await queryClient.invalidateQueries({ queryKey: chatsKeys.list });
     },
   };
