@@ -69,6 +69,7 @@ import type { CardSearchResult } from "../../shared/search.js";
 import {
   type BoardDb,
   type BoardMeta,
+  type ChatRow,
   type PushSubscriptionRow,
   STORE_SCHEMA_VERSION,
   assertSchemaOpenable,
@@ -1723,6 +1724,24 @@ class BoardStore extends EventEmitter {
    */
   listPushSubscriptions(): PushSubscriptionRow[] {
     return this.db.listPushSubscriptions();
+  }
+
+  /** Every chat row. A synchronous read, as `listArchive`: not enqueued. */
+  listChats(): ChatRow[] {
+    return this.db.listChats();
+  }
+
+  /** One chat row by id, or undefined. */
+  getChat(id: string): ChatRow | undefined {
+    return this.db.getChat(id);
+  }
+
+  /** Write one chat row through the single-writer queue. */
+  putChat(row: ChatRow): Promise<void> {
+    return this.enqueue(() => {
+      this.db.putChat(row);
+      return [];
+    });
   }
 
   /** Mark or clear a queued Linear state push for a card, so a poll keeps the card meanwhile. */

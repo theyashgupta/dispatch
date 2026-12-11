@@ -38,6 +38,7 @@ import {
   sendPushForCard,
   startPushoverWatch,
 } from "../modules/push/index.js";
+import { startChats } from "../modules/chats/index.js";
 import { VAPID_KEYS_PATH } from "../services/infra/paths.js";
 import {
   getCrossSessionInbound,
@@ -539,6 +540,9 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
       console.warn(`[pr-review] boot settle failed: ${(err as Error).message}`);
     })
     .finally(startPrReviewTick);
+  void startChats().catch((err: unknown) => {
+    console.warn(`[chats] boot start failed: ${(err as Error).message}`);
+  });
   void resumeLostAtBoot().catch((err: unknown) => {
     console.warn(`[supervisor] boot resume failed: ${(err as Error).message}`);
   });

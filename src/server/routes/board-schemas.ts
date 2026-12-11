@@ -4,6 +4,10 @@ import {
   CROSS_SESSION_INBOUND_VALUES,
   type SourceFilters,
 } from "../../shared/types.js";
+import {
+  CHAT_IDLE_STOP_MINUTES_RANGE,
+  CHAT_PROCESS_CAP_RANGE,
+} from "../../shared/chats.js";
 import { parseDoneLimit } from "../../shared/done-limit.js";
 import { SEARCH_QUERY_MAX, SEARCH_QUERY_MIN } from "../../shared/search.js";
 import { validateTerminalAppearance } from "../../shared/terminal-appearance.js";
@@ -135,6 +139,25 @@ export const archiveRetentionBodySchema = z.object(
     ),
   },
   RETENTION_CODE,
+);
+
+const CHAT_SETTINGS_CODE = `chat idle stop minutes must be a whole number from ${String(CHAT_IDLE_STOP_MINUTES_RANGE.min)} to ${String(CHAT_IDLE_STOP_MINUTES_RANGE.max)}, and the chat process cap a whole number from ${String(CHAT_PROCESS_CAP_RANGE.min)} to ${String(CHAT_PROCESS_CAP_RANGE.max)}`;
+
+/** A whole number in a range, refused with the chat settings code. */
+function wholeInRange(range: { min: number; max: number }) {
+  return z
+    .number(CHAT_SETTINGS_CODE)
+    .int(CHAT_SETTINGS_CODE)
+    .min(range.min, CHAT_SETTINGS_CODE)
+    .max(range.max, CHAT_SETTINGS_CODE);
+}
+
+export const chatSettingsBodySchema = z.strictObject(
+  {
+    idleStopMinutes: wholeInRange(CHAT_IDLE_STOP_MINUTES_RANGE),
+    processCap: wholeInRange(CHAT_PROCESS_CAP_RANGE),
+  },
+  CHAT_SETTINGS_CODE,
 );
 
 /** The `PUT /config/terminal` body, normalized by `validateTerminalAppearance` with its own message. */

@@ -1,0 +1,335 @@
+import test, { after, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  CHAT_CAP_REFUSAL,
+  CHAT_RESUME_LOST_NOTICE,
+} from "../../../shared/chats.js";
+import { TURN_LOST_NOTICE } from "../../../shared/stream-session.js";
+import { DEFAULT_CLAUDE_ARGS } from "../../../shared/types.js";
+import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
+import type { ChatRow } from "./data/index.js";
+
+const env = isolateEnv();
+const { fakeBoardRepository, fakeChatTable } =
+  await import("../../test-support/fake-board-repository.js");
+const { setBoardRepository } = await import("../../store/board-repository.js");
+const { writeFakeClaudeStreamBin } =
+  await import("../../test-support/fake-claude-stream.js");
+const { setOrchestrationConfig } =
+  await import("../../services/infra/config-holder.js");
+const { projectsDirOf } = await import("../../adapters/transcript.js");
+const { CLAUDE_HOME_DIR } = await import("../../services/infra/paths.js");
+const stream = await import("../../services/orchestration/stream-session.js");
+const svc = await import("./chat-stream.service.js");
+
+const table = fakeChatTable();
+setBoardRepository(fakeBoardRepository(table));
+const claude = writeFakeClaudeStreamBin(env.binDir);
+const scenarioFile = path.join(env.root, "scenario.json");
+const logFile = path.join(env.root, "stream.log");
+process.env.FAKE_CLAUDE_STREAM_SCENARIO = scenarioFile;
+process.env.FAKE_CLAUDE_STREAM_LOG = logFile;
+
+const SID = "44444444-4444-4444-8444-444444444444";
+let clock = 1_000_000;
+let memory: { ok: true } | { ok: false; reason: string } = { ok: true };
+const memoryReads: boolean[] = [];
+
+Object.assign(svc.chatStreamTools, {
+  resolveClaude: () => Promise.resolve(claude),
+  resolveAccount: (id: string) => Promise.resolve({ id }),
+  prepareAccountDir: () => Promise.resolve(),
+  memoryCheck: (fresh: boolean) => {
+    memoryReads.push(fresh);
+    return Promise.resolve(memory);
+  },
+  stopStream: stream.stopStream,
+  now: () => clock,
+});
+const realStop = stream.stopStream;
+
+/** Set the config the chat launch reads: the Claude args and the two chat settings. */
+function configure(over: { cap?: number; claudeArgs?: string } = {}): void {
+  setOrchestrationConfig({
+    linearApiKey: "",
+    claudeArgs: over.claudeArgs ?? DEFAULT_CLAUDE_ARGS,
+    chatIdleStopMinutes: 10,
+    chatProcessCap: over.cap ?? 6,
+  });
+}
+configure();
+const stopChats = await svc.startChats();
+
+const made: string[] = [];
+let seq = 0;
+
+/** Write the scenario the next fake claude process reads. */
+function scenario(turns: unknown[][]): void {
+  fs.writeFileSync(scenarioFile, JSON.stringify({ sessionId: SID, turns }));
+}
+
+/** The claude argv of each process started since the log was cleared. */
+function launches(): string[][] {
+  if (!fs.existsSync(logFile)) return [];
+  return fs
+    .readFileSync(logFile, "utf8")
+    .split("\n")
+    .filter((l) => l.includes('"argv"'))
+    .map((l) => (JSON.parse(l) as { argv: string[] }).argv);
+}
+
+/** Keep a new chat record in its own folder. */
+async function newChat(over: Partial<ChatRow> = {}): Promise<string> {
+  const id = `1b4e28ba-2fa1-4d2b-8f5c-${String(++seq).padStart(12, "0")}`;
+  const folder = fs.realpathSync(fs.mkdtempSync(path.join(env.root, "chat-")));
+  await svc.insertChat({
+    id,
+    title: "t",
+    folder,
+    scratch: true,
+    permissionMode: "ask",
+    state: "idle",
+    turnLost: false,
+    cost: 0,
+    createdAt: "2026-12-12T00:00:00.000Z",
+    updatedAt: "2026-12-12T00:00:00.000Z",
+    lastMessageAt: "2026-12-12T00:00:00.000Z",
+    ...over,
+  });
+  made.push(id);
+  return id;
+}
+
+/** Wait until the chat has a process and no running turn. */
+function idleAlive(id: string): Promise<void> {
+  return waitFor(
+    () => {
+      const s = svc.chatStreamStatus(id);
+      return Promise.resolve(
+        s.alive && s.turn === "idle" && svc.chatRecord(id)?.state === "idle",
+      );
+    },
+    5_000,
+    `chat ${id} idle`,
+  );
+}
+
+/** Wait until the chat's turn runs or asks. */
+function running(id: string, requests = 0): Promise<void> {
+  return waitFor(
+    () => {
+      const s = svc.chatStreamStatus(id);
+      return Promise.resolve(
+        s.turn === "running" && s.requests.length >= requests,
+      );
+    },
+    5_000,
+    `chat ${id} running`,
+  );
+}
+
+afterEach(async () => {
+  svc.chatStreamTools.stopStream = realStop;
+  memory = { ok: true };
+  configure();
+  await Promise.all(made.map((id) => realStop(svc.chatKey(id))));
+  fs.rmSync(logFile, { force: true });
+});
+
+after(() => {
+  stopChats();
+  env.cleanup();
+});
+
+test("a send starts the child and a second send uses the same child", async () => {
+  scenario([[{ type: "result", cost: 0.1 }], [{ type: "result", cost: 0.2 }]]);
+  const id = await newChat();
+  assert.equal(await svc.sendChatInput(id, "hello", []), "confirmed");
+  await idleAlive(id);
+  assert.equal(await svc.sendChatInput(id, "again", []), "confirmed");
+  await waitFor(
+    () => Promise.resolve((svc.chatRecord(id)?.cost ?? 0) > 0.25),
+    5_000,
+    "second turn cost",
+  );
+  await idleAlive(id);
+  assert.equal(launches().length, 1);
+  assert.equal(svc.chatRecord(id)?.claudeSessionId, SID);
+  assert.equal(table.rows.get(id)?.claudeSessionId, SID);
+});
+
+test("a restart marks the lost turn and the next send resumes the stored conversation", async () => {
+  scenario([[{ type: "wait" }]]);
+  const id = await newChat();
+  await svc.sendChatInput(id, "long task", []);
+  await running(id);
+  await waitFor(
+    () => Promise.resolve(svc.chatRecord(id)?.claudeSessionId === SID),
+    5_000,
+    "claude session id",
+  );
+  await realStop(svc.chatKey(id));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(table.rows.get(id)?.state, "working");
+
+  await svc.markLostTurns();
+  assert.equal(svc.chatRecord(id)?.state, "idle");
+  assert.equal(svc.chatRecord(id)?.turnLost, true);
+  assert.equal(svc.chatStreamStatus(id).notice, TURN_LOST_NOTICE);
+
+  const dir = projectsDirOf(CLAUDE_HOME_DIR, svc.chatRecord(id)?.folder ?? "");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${SID}.jsonl`), "");
+  fs.rmSync(logFile, { force: true });
+  scenario([[{ type: "result", cost: 0.1 }]]);
+  await svc.sendChatInput(id, "go on", []);
+  await idleAlive(id);
+  const [argv] = launches();
+  assert.equal(argv[argv.indexOf("--resume") + 1], SID);
+  assert.equal(svc.chatRecord(id)?.turnLost, false);
+});
+
+test("a missing conversation file starts a new conversation and sets the notice", async () => {
+  scenario([[{ type: "result" }], [{ type: "result" }]]);
+  const gone = "55555555-5555-4555-8555-555555555555";
+  const id = await newChat({ claudeSessionId: gone });
+  await svc.sendChatInput(id, "hello", []);
+  await idleAlive(id);
+  assert.equal(launches()[0].includes("--resume"), false);
+  assert.equal(svc.chatStreamStatus(id).notice, CHAT_RESUME_LOST_NOTICE);
+  assert.equal(svc.chatRecord(id)?.claudeSessionId, SID);
+  await svc.sendChatInput(id, "next", []);
+  assert.equal(svc.chatStreamStatus(id).notice, null);
+});
+
+test("an ask chat launches without the skip-permissions flag and a skip chat with it", async () => {
+  configure({ claudeArgs: `${DEFAULT_CLAUDE_ARGS} --verbose` });
+  scenario([[{ type: "result" }]]);
+  const ask = await newChat({ permissionMode: "ask" });
+  await svc.sendChatInput(ask, "hi", []);
+  await idleAlive(ask);
+  const skip = await newChat({ permissionMode: "skip" });
+  await svc.sendChatInput(skip, "hi", []);
+  await idleAlive(skip);
+  const [askArgv, skipArgv] = launches();
+  assert.equal(askArgv.includes(DEFAULT_CLAUDE_ARGS), false);
+  assert.equal(askArgv.includes("--permission-prompt-tool"), true);
+  assert.equal(skipArgv.includes(DEFAULT_CLAUDE_ARGS), true);
+});
+
+test("the idle stop never stops a chat with a running turn, an open request or a held message", async () => {
+  scenario([[{ type: "wait" }]]);
+  const turn = await newChat();
+  await svc.sendChatInput(turn, "work", []);
+  await running(turn);
+  assert.equal(await svc.sendChatInput(turn, "held", []), "queued");
+  scenario([[{ type: "ask", tool: "Bash", input: { command: "ls" } }]]);
+  const asking = await newChat();
+  await svc.sendChatInput(asking, "ask me", []);
+  await running(asking, 1);
+  scenario([[{ type: "result" }]]);
+  const idle = await newChat();
+  await svc.sendChatInput(idle, "hi", []);
+  await idleAlive(idle);
+
+  assert.deepEqual(svc.idleStopTick(clock + 60 * 60_000), [idle]);
+  await waitFor(
+    () => Promise.resolve(!svc.chatStreamStatus(idle).alive),
+    5_000,
+    "idle chat stopped",
+  );
+  assert.equal(svc.chatStreamStatus(idle).notice, null);
+  assert.equal(svc.chatStreamStatus(turn).alive, true);
+  assert.equal(svc.chatStreamStatus(asking).alive, true);
+  assert.deepEqual(svc.idleStopTick(clock + 60 * 60_000), []);
+});
+
+test("a chat idle for less than the set minutes keeps its process", async () => {
+  scenario([[{ type: "result" }]]);
+  const id = await newChat();
+  await svc.sendChatInput(id, "hi", []);
+  await idleAlive(id);
+  assert.deepEqual(svc.idleStopTick(clock + 9 * 60_000), []);
+});
+
+test("a send during an idle stop waits for the stop and then goes", async () => {
+  scenario([[{ type: "result" }], [{ type: "result" }]]);
+  const id = await newChat();
+  await svc.sendChatInput(id, "hi", []);
+  await idleAlive(id);
+  let release = (): void => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  svc.chatStreamTools.stopStream = async (key, why) => {
+    await gate;
+    return realStop(key, why);
+  };
+  assert.deepEqual(svc.idleStopTick(clock + 60 * 60_000), [id]);
+  const send = svc.sendChatInput(id, "after the stop", []);
+  setTimeout(release, 50);
+  assert.equal(await send, "confirmed");
+  await idleAlive(id);
+  assert.equal(launches().length, 2);
+});
+
+test("a new chat over the cap stops the oldest idle chat", async () => {
+  configure({ cap: 2 });
+  scenario([[{ type: "result" }]]);
+  const oldest = await newChat();
+  await svc.sendChatInput(oldest, "a", []);
+  await idleAlive(oldest);
+  clock += 1_000;
+  const newer = await newChat();
+  await svc.sendChatInput(newer, "b", []);
+  await idleAlive(newer);
+  clock += 1_000;
+  const third = await newChat();
+  await svc.sendChatInput(third, "c", []);
+  await idleAlive(third);
+  assert.equal(svc.chatStreamStatus(oldest).alive, false);
+  assert.equal(svc.chatStreamStatus(newer).alive, true);
+});
+
+test("with the cap of chats working, a send to another chat is refused with the cap message", async () => {
+  configure({ cap: 2 });
+  scenario([[{ type: "wait" }]]);
+  const a = await newChat();
+  await svc.sendChatInput(a, "a", []);
+  await running(a);
+  const b = await newChat();
+  await svc.sendChatInput(b, "b", []);
+  await running(b);
+  const c = await newChat();
+  await assert.rejects(svc.sendChatInput(c, "c", []), {
+    name: "ConflictError",
+    code: "chat-cap-reached",
+    details: { reason: CHAT_CAP_REFUSAL, message: CHAT_CAP_REFUSAL },
+  });
+  assert.equal(svc.chatStreamStatus(c).alive, false);
+});
+
+test("low memory stops an idle chat first, then refuses with the reason when no idle chat is left", async () => {
+  scenario([[{ type: "result" }]]);
+  const idle = await newChat();
+  await svc.sendChatInput(idle, "hi", []);
+  await idleAlive(idle);
+  memoryReads.length = 0;
+  memory = {
+    ok: false,
+    reason: "free memory 10 MB is below the 1024 MB floor",
+  };
+  const id = await newChat();
+  await assert.rejects(svc.sendChatInput(id, "hello", []), (err: unknown) => {
+    const e = err as { code?: string; details?: { reason?: string } };
+    return (
+      e.code === "memory-pressure" &&
+      (e.details?.reason ?? "").includes("free memory 10 MB")
+    );
+  });
+  assert.deepEqual(memoryReads, [false, true]);
+  assert.equal(svc.chatStreamStatus(idle).alive, false);
+  assert.equal(svc.chatStreamStatus(id).alive, false);
+});

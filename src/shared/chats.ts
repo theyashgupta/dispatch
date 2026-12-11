@@ -15,6 +15,15 @@ export const CHAT_IDLE_STOP_MINUTES_DEFAULT = 10;
 
 export const CHAT_PROCESS_CAP_DEFAULT = 2;
 
+export const CHAT_IDLE_STOP_MINUTES_RANGE = { min: 1, max: 240 } as const;
+
+export const CHAT_PROCESS_CAP_RANGE = { min: 1, max: 6 } as const;
+
+export interface ChatSettings {
+  idleStopMinutes: number;
+  processCap: number;
+}
+
 export const CHAT_CAP_REFUSAL =
   "Two chats are working. Wait for one to finish, or stop one.";
 

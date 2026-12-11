@@ -1,0 +1,228 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import type { Server } from "node:http";
+import { CHAT_CAP_REFUSAL } from "../../../shared/chats.js";
+import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
+
+const env = isolateEnv();
+const express = (await import("express")).default;
+const { fakeBoardRepository, fakeChatTable } =
+  await import("../../test-support/fake-board-repository.js");
+const { setBoardRepository } = await import("../../store/board-repository.js");
+const { writeFakeClaudeStreamBin } =
+  await import("../../test-support/fake-claude-stream.js");
+const { setOrchestrationConfig } =
+  await import("../../services/infra/config-holder.js");
+const stream = await import("../../services/orchestration/stream-session.js");
+const streamSvc = await import("./chat-stream.service.js");
+const { chatsRouter } = await import("./chats.controller.js");
+const { httpErrorHandler } = await import("../../routes/error-handler.js");
+
+const table = fakeChatTable();
+setBoardRepository(fakeBoardRepository(table));
+const claude = writeFakeClaudeStreamBin(env.binDir);
+const scenarioFile = path.join(env.root, "scenario.json");
+process.env.FAKE_CLAUDE_STREAM_SCENARIO = scenarioFile;
+fs.writeFileSync(
+  scenarioFile,
+  JSON.stringify({
+    turns: [
+      [
+        { type: "ask", tool: "Bash", input: { command: "ls" } },
+        { type: "result", cost: 0.1 },
+      ],
+      [{ type: "wait" }],
+      [{ type: "wait" }],
+      [],
+    ],
+  }),
+);
+Object.assign(streamSvc.chatStreamTools, {
+  resolveClaude: () => Promise.resolve(claude),
+  resolveAccount: (id: string) => Promise.resolve({ id }),
+  prepareAccountDir: () => Promise.resolve(),
+  memoryCheck: () => Promise.resolve({ ok: true }),
+});
+setOrchestrationConfig({ linearApiKey: "", chatProcessCap: 1 });
+const stopChats = await streamSvc.startChats();
+
+const app = express();
+app.use("/api", express.json({ limit: "20mb" }), chatsRouter);
+app.use(httpErrorHandler);
+const server: Server = await new Promise((resolve) => {
+  const s = app.listen(0, "127.0.0.1", () => resolve(s));
+});
+const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+
+after(async () => {
+  await Promise.all(
+    [...table.rows.keys()].map((id) =>
+      stream.stopStream(streamSvc.chatKey(id)),
+    ),
+  );
+  stopChats();
+  server.close();
+  env.cleanup();
+});
+
+/** Call a chat route and answer the status and the parsed body. */
+async function call(
+  method: "GET" | "POST",
+  route: string,
+  body?: unknown,
+): Promise<{ status: number; json: Record<string, unknown> | null }> {
+  const res = await fetch(base + route, {
+    method,
+    headers: body === undefined ? {} : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  return {
+    status: res.status,
+    json: text === "" ? null : (JSON.parse(text) as Record<string, unknown>),
+  };
+}
+
+/** Poll the stream route until `probe` holds. */
+function streamUntil(
+  id: string,
+  probe: (s: Record<string, unknown>) => boolean,
+  label: string,
+): Promise<void> {
+  return waitFor(
+    async () => probe((await call("GET", `/chats/${id}/stream`)).json ?? {}),
+    5_000,
+    label,
+  );
+}
+
+let id = "";
+const UNKNOWN = "00000000-0000-4000-8000-000000000000";
+
+test("POST /chats refuses a bad body with the field code", async () => {
+  assert.deepEqual(
+    await call("POST", "/chats", { permissionMode: "yolo", text: "x" }),
+    { status: 400, json: { error: "invalid-permission-mode" } },
+  );
+});
+
+test("POST /chats makes the chat and sends the first message", async () => {
+  const res = await call("POST", "/chats", {
+    permissionMode: "ask",
+    text: "List the files",
+  });
+  assert.equal(res.status, 200);
+  id = String(res.json?.id);
+  assert.equal(res.json?.title, "List the files");
+  assert.equal(res.json?.scratch, true);
+  assert.equal("claudeSessionId" in (res.json ?? {}), false);
+});
+
+test("GET /chats lists the chat and GET /chats/:id answers it or a 404", async () => {
+  const list = await call("GET", "/chats");
+  assert.equal(list.status, 200);
+  assert.deepEqual(
+    (list.json as unknown as { id: string }[]).map((c) => c.id),
+    [id],
+  );
+  assert.equal((await call("GET", `/chats/${id}`)).json?.permissionMode, "ask");
+  assert.deepEqual(await call("GET", `/chats/${UNKNOWN}`), {
+    status: 404,
+    json: { error: "unknown-chat" },
+  });
+  assert.equal((await call("GET", "/chats/not-a-uuid")).status, 400);
+});
+
+test("GET /stream shows the request and POST /stream/requests/:requestId answers it", async () => {
+  let requestId = "";
+  await streamUntil(
+    id,
+    (s) => {
+      const [first] = (s.requests ?? []) as { id: string }[];
+      requestId = first?.id ?? "";
+      return requestId !== "";
+    },
+    "approval request",
+  );
+  assert.deepEqual(
+    await call("POST", `/chats/${id}/stream/requests/${requestId}`, {
+      choice: "allow_once",
+    }),
+    { status: 204, json: null },
+  );
+  assert.equal(
+    (
+      await call("POST", `/chats/${id}/stream/requests/${requestId}`, {
+        choice: "allow_once",
+      })
+    ).status,
+    404,
+  );
+  await streamUntil(id, (s) => s.alive === true && s.turn === "idle", "idle");
+});
+
+test("POST /input sends and POST /stream/interrupt stops the turn", async () => {
+  assert.deepEqual(
+    await call("POST", `/chats/${id}/input`, { text: "Go on" }),
+    {
+      status: 200,
+      json: { result: "confirmed" },
+    },
+  );
+  await streamUntil(id, (s) => s.turn === "running", "running");
+  assert.deepEqual(await call("POST", `/chats/${id}/stream/interrupt`), {
+    status: 200,
+    json: { interrupted: true },
+  });
+  await streamUntil(id, (s) => s.turn === "idle", "interrupted");
+});
+
+test("a send over the cap answers 409 with the cap sentence as message and reason", async () => {
+  await call("POST", `/chats/${id}/input`, { text: "keep working" });
+  await streamUntil(id, (s) => s.turn === "running", "running again");
+  assert.deepEqual(
+    await call("POST", "/chats", { permissionMode: "ask", text: "another" }),
+    {
+      status: 409,
+      json: {
+        error: "chat-cap-reached",
+        reason: CHAT_CAP_REFUSAL,
+        message: CHAT_CAP_REFUSAL,
+      },
+    },
+  );
+  await call("POST", `/chats/${id}/stream/interrupt`);
+  await streamUntil(id, (s) => s.turn === "idle", "idle again");
+});
+
+test("GET and POST /model answer the model state and apply a choice", async () => {
+  const state = await call("GET", `/chats/${id}/model`);
+  assert.equal(state.status, 200);
+  assert.ok(Array.isArray(state.json?.options));
+  assert.deepEqual(
+    await call("POST", `/chats/${id}/model`, { effort: "high" }),
+    {
+      status: 200,
+      json: { result: "applied" },
+    },
+  );
+  assert.equal(
+    (await call("POST", `/chats/${id}/model`, { effort: "nope" })).status,
+    400,
+  );
+});
+
+test("GET /transcript answers a page and /transcript/stream opens an event stream", async () => {
+  const page = await call("GET", `/chats/${id}/transcript`);
+  assert.equal(page.status, 200);
+  assert.ok(page.json !== null);
+  const sse = await fetch(
+    `${base}/chats/${id}/transcript/stream?generation=g1`,
+  );
+  assert.equal(sse.status, 200);
+  assert.match(sse.headers.get("content-type") ?? "", /text\/event-stream/);
+  await sse.body?.cancel();
+  assert.equal((await call("GET", `/chats/${UNKNOWN}/transcript`)).status, 404);
+});
