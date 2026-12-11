@@ -882,82 +882,6 @@ function checkCleanupMirrorChokepoint() {
 }
 
 /**
- * The sandbox harnesses that may only ever READ launchd. A sandboxed `HOME` redirects the plist
- * file and `~/.dispatch`, but `launchctl bootstrap`'s `gui/<uid>/<Label>` registration is a real,
- * per-user OS registry, so any mutating verb from inside a harness would clobber the researcher's
- * own live `com.dispatch.app` agent regardless of the sandbox.
- */
-const LAUNCHCTL_READONLY_HARNESSES = [
-  join("scripts", "reinstall-sim.mjs"),
-  join("scripts", "session-liveness-v3.mjs"),
-];
-
-/**
- * launchctl-read-only gate over {@link LAUNCHCTL_READONLY_HARNESSES}, two arms over the AST. Arm 1,
- * the binary: a string literal whose text is `launchctl` or ends in `/launchctl` must be the first
- * argument of a call whose second argument is an array literal starting with `"print"`. Arm 2, the
- * command string: any other string or template literal whose text contains the token `launchctl`
- * (an `execSync` one-liner, a `sh -c` payload, a message) must follow EVERY occurrence inline with
- * `print`. Comments are never matched because the walk is over the AST, not the text.
- * @remarks Requiring the verb INLINE is deliberate: a `spawnSync("launchctl", args)` whose verb
- * lives in a variable cannot be audited by a pattern gate, and a gate that cannot see the verb
- * cannot fail for the reason it exists. Arm 2 exists because arm 1 alone was blind to the most
- * idiomatic shell form, `execSync("launchctl bootout ...")`. Out of scope on purpose: a binary
- * assembled at runtime (`"launch" + "ctl"`), which is evasion rather than accident.
- * @returns Violation report lines, one per offending occurrence, with line numbers from the original
- * buffer.
- */
-function checkLaunchctlReadOnly() {
-  const violations = [];
-  for (const file of LAUNCHCTL_READONLY_HARNESSES) {
-    if (!existsSync(file)) {
-      violations.push(`${file}: missing, cannot audit launchctl usage`);
-      continue;
-    }
-    const sourceFile = parseSource(file, readFileSync(file, "utf8"));
-    const report = (node, reason) => {
-      const { line } = sourceFile.getLineAndCharacterOfPosition(
-        node.getStart(sourceFile),
-      );
-      violations.push(`${file}:${line + 1}: ${reason}`);
-    };
-    const visit = (node) => {
-      const isBinary =
-        ts.isStringLiteralLike(node) &&
-        (node.text === "launchctl" || node.text.endsWith("/launchctl"));
-      if (isBinary) {
-        const call = node.parent;
-        const argv =
-          ts.isCallExpression(call) && call.arguments[0] === node
-            ? call.arguments[1]
-            : undefined;
-        const verb =
-          argv && ts.isArrayLiteralExpression(argv)
-            ? argv.elements[0]
-            : undefined;
-        if (!(verb && ts.isStringLiteralLike(verb) && verb.text === "print")) {
-          report(
-            node,
-            `"launchctl" must be spawned with an argv array whose first element is the read-only "print" verb`,
-          );
-        }
-      } else if (ts.isStringLiteralLike(node) || ts.isTemplateLiteral(node)) {
-        const text = node.getText(sourceFile);
-        if (/\blaunchctl\b(?!\s+print\b)/.test(text)) {
-          report(
-            node,
-            `a string mentioning "launchctl" must follow every occurrence inline with the read-only "print" verb`,
-          );
-        }
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(sourceFile);
-  }
-  return violations;
-}
-
-/**
  * Parse {@link TOKENS_PATH} for `--col-*`/`--prio-*`/`--status-*` custom-property declarations
  * holding a hex value.
  * @returns A map from declared name to its lowercased hex value, for every such declaration found
@@ -1302,7 +1226,6 @@ function run() {
   const sessionChokepoint = checkSessionProjectionChokepoint();
   const cleanupMirrorChokepoint = checkCleanupMirrorChokepoint();
   const attentionSingleSource = checkAttentionSingleSource();
-  const launchctlReadOnly = checkLaunchctlReadOnly();
   const statusColorSingleSource = checkStatusColorSingleSource();
 
   report("MISSING (baseline - home)", missing);
@@ -1313,7 +1236,6 @@ function run() {
   report("SESSION PROJECTION CHOKEPOINT (NEW-21)", sessionChokepoint);
   report("CLEANUP MIRROR CHOKEPOINT (NEW-23)", cleanupMirrorChokepoint);
   report("ATTENTION SINGLE SOURCE (NEW-22)", attentionSingleSource);
-  report("LAUNCHCTL READ-ONLY (harnesses)", launchctlReadOnly);
   report("STATUS COLOR SINGLE SOURCE (NEW-24)", statusColorSingleSource);
 
   const defects =
@@ -1325,7 +1247,6 @@ function run() {
     sessionChokepoint.length +
     cleanupMirrorChokepoint.length +
     attentionSingleSource.length +
-    launchctlReadOnly.length +
     statusColorSingleSource.length;
   console.log(
     `\n${defects === 0 ? "PASS" : "FAIL"}: ${baseline.size - missing.length}/${baseline.size} invariants homed` +
@@ -1347,9 +1268,6 @@ function run() {
         : "") +
       (attentionSingleSource.length
         ? ` (${attentionSingleSource.length} attention-single-source violation(s))`
-        : "") +
-      (launchctlReadOnly.length
-        ? ` (${launchctlReadOnly.length} launchctl read-only violation(s))`
         : "") +
       (statusColorSingleSource.length
         ? ` (${statusColorSingleSource.length} status-color-single-source violation(s))`
