@@ -20,6 +20,7 @@ const TIMING_FILES = [
   "src/server/services/domain/loop-progress.test.ts",
   "src/server/services/domain/prd-progress.test.ts",
   "src/server/services/orchestration/pause-resume-input.test.ts",
+  "src/server/services/orchestration/pr-review-cap-stop.test.ts",
   "src/server/services/orchestration/pr-review-sandbox.test.ts",
   "src/server/services/orchestration/pr-review-stream.test.ts",
   "src/server/services/orchestration/resume-session.test.ts",

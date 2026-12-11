@@ -84,6 +84,12 @@ import { parseClaudeArgs } from "../domain/claude-args.js";
 import { parseFindingsFile } from "../domain/pr-review-findings.js";
 import { outputUsdPerToken, usageCostUsd } from "../domain/model-pricing.js";
 import {
+  addTurnUsage,
+  newTurnUsage,
+  turnUsageCost,
+  type TurnUsage,
+} from "../domain/turn-usage.js";
+import {
   buildReviewPayload,
   findingCode,
   splitFindings,
@@ -111,6 +117,7 @@ import { waitForMemory } from "./memory-wait.js";
 import { STREAM_ARGS, streamChildEnv } from "./steps.js";
 import {
   CAP_REASON,
+  interruptStream,
   setStreamOwner,
   startStream,
   sendStream,
@@ -406,6 +413,8 @@ export const prReviewTools = {
   startStream,
   sendStream,
   stopStream,
+  interruptStream,
+  capStopWaitMs: 10_000,
   streamBusy,
   streamAlive: (key: string) =>
     streamStatus("", key).alive || streamLaunching(key),
@@ -630,26 +639,123 @@ function reviewKey(id: string): string {
   return `review:${id}`;
 }
 
+interface LiveTurn {
+  usage: TurnUsage;
+  committing: number;
+  capStop?: NodeJS.Timeout;
+}
+
+const liveTurns = new Map<string, LiveTurn>();
+
+/** A review session with the provisional cost of its running turn (0 when none runs), for the API. */
+export function withTurnCost(session: PrReviewSession): PrReviewSession {
+  const turn = liveTurns.get(session.id);
+  return { ...session, turnCostUsd: turn ? turnUsageCost(turn.usage) : 0 };
+}
+
+/**
+ * Price one usage frame of the running turn, and interrupt the turn once the run reaches its cap.
+ *
+ * @remarks The provisional cost stays in memory, so the result line is the only writer of the
+ * record and the boot recount of a lost turn reads the transcript as before. `committing` holds a
+ * result cost whose record write has not landed yet.
+ */
+function onReviewUsage(
+  id: string,
+  frame: Parameters<NonNullable<StreamOwnerPort["usage"]>>[2],
+): void {
+  let turn = liveTurns.get(id);
+  if (!turn) {
+    turn = { usage: newTurnUsage(), committing: 0 };
+    liveTurns.set(id, turn);
+  }
+  addTurnUsage(turn.usage, frame);
+  const session = known.get(id);
+  const run = session && lastRun(session);
+  if (!run || turn.capStop || !OPEN_RUN.has(run.status)) return;
+  if (run.costUsd + turn.committing + turnUsageCost(turn.usage) < run.capUsd)
+    return;
+  turn.capStop = setTimeout(() => {
+    void capStopTimedOut(id).catch((err: unknown) =>
+      console.warn(
+        `[pr-review] cap stop of ${id} failed: ${(err as Error).message}`,
+      ),
+    );
+  }, prReviewTools.capStopWaitMs);
+  turn.capStop.unref();
+  void prReviewTools.interruptStream(id, reviewKey(id));
+}
+
+/**
+ * Count the provisional cost and cap the run when no result follows the cap interrupt.
+ *
+ * @remarks The stop comes first because it drops every later line, so a late result cannot count
+ * the turn a second time. The amount lowers the run's cost base, as the boot recount does, and
+ * `costCountedAt` keeps that recount from adding it again.
+ */
+async function capStopTimedOut(id: string): Promise<void> {
+  const turn = liveTurns.get(id);
+  if (turn?.capStop === undefined) return;
+  liveTurns.delete(id);
+  const stopped = prReviewTools.stopStream(reviewKey(id));
+  const amount = turnUsageCost(turn.usage);
+  const session = await updateSession(id, (s) => ({
+    ...s,
+    costCountedAt: new Date().toISOString(),
+  }));
+  const run = lastRun(session);
+  if (run && amount > 0) {
+    await updateRun(id, run.id, (r) => {
+      r.costAtStartUsd -= amount;
+      r.costUsd += amount;
+    });
+  }
+  await stopped;
+  await capReview(id);
+}
+
+/** Drop the provisional cost of a turn that ended, unless a cap stop still waits for its result. */
+function dropTurnUsage(id: string): void {
+  const turn = liveTurns.get(id);
+  if (turn && turn.capStop === undefined) turn.usage = newTurnUsage();
+}
+
 /**
  * Add the cost of one turn to the session and set the run cost of the last run.
  *
  * @remarks This is the second cap control: the CLI budget of {@link reviewStreamLaunch} stops a turn
- * inside it, and this check caps a run whose turn ended at or over the cap without that stop.
+ * inside it, and this check caps a run whose turn ended at or over the cap without that stop. A turn
+ * that the cap interrupt ended counts the larger of its result cost and its provisional cost, since
+ * the CLI may leave out the message the interrupt cut, and the extra lowers the run's cost base so
+ * `session.cost` stays the CLI total.
  */
 async function addReviewCost(id: string, delta: number): Promise<void> {
-  const session = await updateSession(id, (s) => ({
-    ...s,
-    cost: (s.cost ?? 0) + delta,
-    costCountedAt: new Date().toISOString(),
-  }));
-  const run = lastRun(session);
-  if (!run) return;
-  let over = false;
-  await updateRun(id, run.id, (r) => {
-    r.costUsd = Math.max(0, (session.cost ?? 0) - r.costAtStartUsd);
-    over = r.costUsd >= r.capUsd;
-  });
-  if (over) await capReview(id);
+  const turn = liveTurns.get(id);
+  const capStop = turn?.capStop !== undefined;
+  const extra = capStop ? Math.max(0, turnUsageCost(turn.usage) - delta) : 0;
+  if (turn) {
+    clearTimeout(turn.capStop);
+    turn.usage = newTurnUsage();
+    turn.committing += delta + extra;
+  }
+  try {
+    const session = await updateSession(id, (s) => ({
+      ...s,
+      cost: (s.cost ?? 0) + delta,
+      costCountedAt: new Date().toISOString(),
+    }));
+    const run = lastRun(session);
+    if (!run) return;
+    let over = false;
+    await updateRun(id, run.id, (r) => {
+      r.costAtStartUsd -= extra;
+      r.costUsd = Math.max(0, (session.cost ?? 0) - r.costAtStartUsd);
+      over = r.costUsd >= r.capUsd;
+    });
+    if (over || capStop) await capReview(id);
+  } finally {
+    if (turn) turn.committing -= delta + extra;
+  }
 }
 
 /**
@@ -660,6 +766,8 @@ async function addReviewCost(id: string, delta: number): Promise<void> {
  * with no cap left.
  */
 async function capReview(id: string): Promise<void> {
+  clearTimeout(liveTurns.get(id)?.capStop);
+  liveTurns.delete(id);
   const run = lastRun(known.get(id) ?? (await getReview(id)));
   if (run) {
     await updateRun(id, run.id, (r) => {
@@ -688,6 +796,7 @@ async function reviewTurnState(
   id: string,
   state: SupervisorState,
 ): Promise<void> {
+  if (TURN_END.has(state)) dropTurnUsage(id);
   const session = known.get(id);
   const run = session && lastRun(session);
   if (!run) return;
@@ -793,6 +902,7 @@ export const reviewStreamPort: StreamOwnerPort = {
   setClaudeSessionId: (id, _key, claudeSessionId) =>
     updateSession(id, (s) => ({ ...s, claudeSessionId })),
   budgetEnded: (id) => capReview(id),
+  usage: (id, _key, frame) => onReviewUsage(id, frame),
   exited: (id, _key, midTurn) => failExitedRun(id, midTurn),
   launch: (id, _key, resumeId) => reviewStreamLaunch(id, resumeId),
 };

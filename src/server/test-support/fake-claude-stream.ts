@@ -18,8 +18,32 @@ let seq = 0;
 let interrupt = null;
 const open = new Map();
 
-function waitForInterrupt() {
-  return new Promise((resolve) => { interrupt = resolve; });
+function waitForInterrupt(ms) {
+  return new Promise((resolve) => {
+    interrupt = resolve;
+    if (ms !== undefined) setTimeout(() => resolve("timeout"), ms);
+  });
+}
+
+function partialMessage(step) {
+  const id = step.id ?? "msg_" + ++seq;
+  const model = step.model ?? "fake-model";
+  const usage = step.usage ?? {};
+  const start = {
+    input_tokens: usage.input_tokens ?? 0,
+    cache_creation_input_tokens: usage.cache_creation_input_tokens ?? 0,
+    cache_read_input_tokens: usage.cache_read_input_tokens ?? 0,
+    output_tokens: 1,
+  };
+  const text = step.text ?? "";
+  const event = (e) => emit({ type: "stream_event", event: e, session_id: sessionId, parent_tool_use_id: null });
+  event({ type: "message_start", message: { id, type: "message", role: "assistant", model, content: [], usage: start } });
+  event({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+  event({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } });
+  emit({ type: "assistant", message: { id, type: "message", role: "assistant", model, content: [{ type: "text", text }], usage: start }, session_id: sessionId, parent_tool_use_id: null });
+  event({ type: "content_block_stop", index: 0 });
+  event({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: usage.output_tokens ?? 0 } });
+  event({ type: "message_stop" });
 }
 
 function ask(step) {
@@ -43,6 +67,8 @@ async function runTurn(steps) {
   for (const step of steps) {
     if (step.type === "text") {
       emit({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: step.text }] }, session_id: sessionId });
+    } else if (step.type === "message") {
+      partialMessage(step);
     } else if (step.type === "rate_limit") {
       emit({ type: "rate_limit_event", rate_limit_info: { status: step.status } });
     } else if (step.type === "crash") {
@@ -52,9 +78,13 @@ async function runTurn(steps) {
       emit({ type: "result", subtype: step.subtype ?? "success", is_error: step.error === true || (step.subtype !== undefined && step.subtype !== "success"), ...(step.text ? { result: step.text } : {}), total_cost_usd: total, session_id: sessionId });
       ended = true;
       break;
+    } else if (step.type === "ask" && step.noWait) {
+      void ask(step);
     } else {
-      const answer = step.type === "wait" ? await waitForInterrupt().then(() => "interrupted") : await ask(step);
+      const answer = step.type === "wait" ? await waitForInterrupt(step.ms).then((why) => why ?? "interrupted") : await ask(step);
       if (answer === "interrupted") {
+        if (step.silent) await new Promise(() => {});
+        total += step.interruptCost ?? 0;
         emit({ type: "result", subtype: "error_during_execution", is_error: true, total_cost_usd: total, session_id: sessionId });
         ended = true;
         break;
@@ -102,7 +132,9 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
  *
  * @remarks `FAKE_CLAUDE_STREAM_SCENARIO` names `{ sessionId?, startCost?, models?, setModelError?, turns: Step[][] }`, where turn n
  * runs on the n-th user message written while no turn runs and a mid-turn message is dropped. Steps are
- * `text`, `ask`, `wait` (until interrupt), `rate_limit`, `result` (`cost` adds to the total, `error` and
+ * `text`, `message` (partial frames in the CLI order, `usage` counts sent by `message_start` and by
+ * the one `message_delta` at the end), `ask` (`noWait` goes on with the request open), `wait` (until interrupt, or `ms`; `interruptCost` adds to
+ * the total, `silent` sends no result), `rate_limit`, `result` (`cost` adds to the total, `error` and
  * `text` set `is_error` and the result text) and `crash`. `models` is the `initialize` response list, and
  * `setModelError` makes `set_model` answer an error with that text.
  * `FAKE_CLAUDE_STREAM_LOG` gets the argv and every stdin line.
