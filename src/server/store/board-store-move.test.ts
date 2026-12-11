@@ -62,7 +62,7 @@ void test("a move mints the next identifier of the target board and keeps the ca
     body: "a comment",
     createdAt: "2026-12-01T00:00:00.000Z",
     author: "me",
-  } as never);
+  });
   await store.moveCardManual(card.id, "parked");
   const acmeCard = await store.createLocalCard(ACME, "acme first", "");
   const result = await moved(oldIdentifier, ACME);

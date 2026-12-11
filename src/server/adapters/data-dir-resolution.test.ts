@@ -167,7 +167,7 @@ async function boardDbPathInChild(
     const line = /^BOARD_DB=(.+)$/m.exec(result.stdout);
     assert.ok(line, `no BOARD_DB line in: ${result.stdout}`);
     assert.equal(fs.readFileSync(sentinel, "utf8"), "sentinel");
-    return line[1]!;
+    return line[1];
   } finally {
     fs.rmSync(scriptDir, { recursive: true, force: true });
   }

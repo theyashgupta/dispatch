@@ -66,7 +66,7 @@ export function BoardDeleteDialog({
                   ? "These workspace folders are deleted too:"
                   : "These workspace folders stay on disk:"}
               </p>
-              <ul className="m-0 max-h-32 list-none overflow-y-auto rounded-md border border-border bg-card p-(--space-sm) font-mono text-xs [word-break:break-all]">
+              <ul className="m-0 max-h-32 list-none overflow-y-auto rounded-md border border-border bg-card p-(--space-sm) font-mono text-xs break-all">
                 {preview.workspaceFolders.map((folder) => (
                   <li key={folder}>{folder}</li>
                 ))}

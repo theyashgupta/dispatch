@@ -6,11 +6,7 @@ import path from "node:path";
 import type { Server } from "node:http";
 import { isolateEnv } from "../test-support/fixtures.js";
 import { parseBoardKey } from "../../shared/board-key.js";
-import type {
-  BoardDeletePreview,
-  BoardDeleteResult,
-  BoardKey,
-} from "../../shared/types.js";
+import type { BoardDeleteResult, BoardKey } from "../../shared/types.js";
 
 const env = isolateEnv();
 const { store } = await import("../store/board.store.js");
@@ -66,7 +62,7 @@ void test("the preview answers 200 with the card count, the folders and the team
   const folder = await archivedBoardWithFolder("PREV");
   const res = await call("GET", "/boards/PREV/delete-preview");
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body.preview as BoardDeletePreview, {
+  assert.deepEqual(res.body.preview, {
     key: "PREV",
     name: "PREV",
     cardCount: 1,
@@ -82,7 +78,7 @@ void test("a bodyless delete keeps the folders and answers the result; a second 
   const folder = await archivedBoardWithFolder("GONE");
   const res = await call("DELETE", "/boards/GONE");
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body.result as BoardDeleteResult, {
+  assert.deepEqual(res.body.result, {
     key: "GONE",
     deletedCards: 1,
     removedFolders: [],
