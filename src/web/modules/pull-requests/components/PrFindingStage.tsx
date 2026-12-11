@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import {
   Ban,
   Check,
@@ -9,10 +9,7 @@ import {
   Pencil,
   RefreshCw,
 } from "lucide-react";
-import {
-  REVIEW_TEXT_MAX,
-  type ReviewFinding,
-} from "../../../../shared/pr-review.js";
+import type { ReviewFinding } from "../../../../shared/pr-review.js";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Markdown } from "@/components/markdown/Markdown";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
+import { commentProblem } from "@/modules/pull-requests/domain/pr-review";
 import type { PassDecision } from "@/modules/pull-requests/domain/pr-review-pass";
 import { PrSeverity } from "./PrSeverity";
 
@@ -91,6 +89,8 @@ export function PrFindingStage({
 }: PrFindingStageProps) {
   const kept = decision === "keep" || decision === "edit";
   const chip = decision === "none" ? null : CHIP[decision];
+  const problem = editing ? commentProblem(draft) : null;
+  const problemId = useId();
   return (
     <section
       aria-label={`Finding ${index + 1} of ${total}`}
@@ -98,8 +98,14 @@ export function PrFindingStage({
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <PrSeverity severity={finding.severity} />
-        <span className="min-w-0 flex-1 truncate font-mono text-sm text-muted-foreground">
-          {finding.file}:{finding.line}
+        <span
+          title={`${finding.file}:${finding.line}`}
+          className="flex min-w-0 flex-1 font-mono text-sm text-muted-foreground"
+        >
+          <span dir="rtl" className="min-w-0 truncate text-left">
+            <bdi dir="ltr">{finding.file}</bdi>
+          </span>
+          <span className="shrink-0">:{finding.line}</span>
         </span>
         {finding.state === "fixed" && <Badge tone="success">Fixed</Badge>}
         {posted && <Badge tone="neutral">Posted</Badge>}
@@ -124,9 +130,10 @@ export function PrFindingStage({
           <div className="flex flex-col gap-2 px-4 py-3">
             <Textarea
               aria-label="Comment text"
+              aria-invalid={problem !== null || undefined}
+              aria-describedby={problem === null ? undefined : problemId}
               autoFocus
               rows={4}
-              maxLength={REVIEW_TEXT_MAX}
               value={draft}
               onChange={(event) => onDraftChange(event.target.value)}
               onKeyDown={(event) => {
@@ -136,19 +143,25 @@ export function PrFindingStage({
                 } else if (
                   event.key === "Enter" &&
                   (event.metaKey || event.ctrlKey) &&
-                  !locked
+                  !locked &&
+                  problem === null
                 ) {
                   event.preventDefault();
                   onSaveEdit();
                 }
               }}
             />
+            {problem !== null && (
+              <p id={problemId} className="m-0 text-xs text-destructive-text">
+                {problem}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <LoadingButton
                 variant="primary"
                 size="sm"
                 loading={saving}
-                disabled={draft.trim() === "" || locked}
+                disabled={problem !== null || locked}
                 aria-keyshortcuts="Meta+Enter"
                 onClick={onSaveEdit}
               >

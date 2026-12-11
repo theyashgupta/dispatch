@@ -91,6 +91,7 @@ export interface PrReviewSession {
   claudeSessionId?: string;
   modelChoice?: { model?: string; effort?: string };
   cost?: number;
+  costCountedAt?: string;
   state: ReviewSessionState;
   latestHeadSha: string;
   stoppedReason?: "user" | "merged" | "closed" | "lost";
@@ -189,6 +190,8 @@ export interface FindingCodes {
 }
 
 export const REVIEW_TEXT_MAX = 4000;
+
+export const REVIEW_CAP_MAX_USD = 1000;
 
 export const CONFIRM_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
 

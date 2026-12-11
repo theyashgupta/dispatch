@@ -3,12 +3,18 @@ import {
   type FindingSeverity,
   type PrReviewSession,
 } from "../../../../shared/pr-review.js";
-import type { PrRow } from "../../../../shared/pr-rows.js";
+import { parsePrKey, prUrl, type PrRow } from "../../../../shared/pr-rows.js";
 import { lastRun, prReviewStatus } from "./pr-review.js";
 
-/** The first two letters of an author, uppercased, for an avatar fallback; "?" when there is no author. */
+/**
+ * The first two letters of an author, uppercased, for an avatar fallback; "?" when there is no author.
+ *
+ * @remarks It splits by code point, so an emoji is never cut into a lone surrogate.
+ */
 export function initialsOf(author: string): string {
-  return author === "" ? "?" : author.slice(0, 2).toUpperCase();
+  return author === ""
+    ? "?"
+    : Array.from(author).slice(0, 2).join("").toUpperCase();
 }
 
 export type NextStep =
@@ -55,14 +61,14 @@ const NEXT_STEPS: readonly { step: NextStep; label: string }[] = [
 /**
  * The next step of a pull request and the one action its row shows.
  *
- * @remarks A run stopped at its spend cap, or waiting for an answer, reads as reviewing, since the review continues from there. A run the person stopped with no finding reads as not reviewed. Findings that are all dismissed or fixed read as done.
+ * @remarks A run stopped at its spend cap, or waiting for an answer, reads as reviewing, since the review continues from there. A run the person stopped with no finding, also one at its cap, reads as not reviewed, because a stopped session does not continue on a raise. Findings that are all dismissed or fixed read as done.
  */
 export function nextStepOf(session: PrReviewSession | undefined): {
   step: NextStep;
   action: RowAction;
 } {
   const run = lastRun(session);
-  if (run?.status === "capped") {
+  if (run?.status === "capped" && session?.state !== "stopped") {
     return {
       step: "reviewing",
       action: { kind: "raise-cap", label: "Raise cap" },
@@ -93,7 +99,10 @@ export function nextStepOf(session: PrReviewSession | undefined): {
     case "posted":
       return { step: "done", action: { kind: "open", label: "Open" } };
     case "findings":
-      if (run?.status === "stopped" && run.findings.length === 0) {
+      if (
+        (run?.status === "stopped" || run?.status === "capped") &&
+        run.findings.length === 0
+      ) {
         return {
           step: "not-reviewed",
           action: { kind: "run-again", label: "Run again" },
@@ -106,6 +115,22 @@ export function nextStepOf(session: PrReviewSession | undefined): {
             action: { kind: "decide", label: `Decide ${status.count}` },
           };
   }
+}
+
+const NO_SESSIONS: readonly PrReviewSession[] = [];
+
+/**
+ * The review sessions the list groups its rows by, or null while the first read is still pending.
+ *
+ * @remarks Grouping before the read lands paints every row as not reviewed and then moves it. A
+ * failed read groups every row as not reviewed, so the list still shows.
+ */
+export function listSessions(
+  status: "pending" | "error" | "success",
+  data: readonly PrReviewSession[] | undefined,
+): readonly PrReviewSession[] | null {
+  if (data !== undefined) return data;
+  return status === "pending" ? null : NO_SESSIONS;
 }
 
 /** Group the rows by their next step in a fixed section order, keeping the row order inside, and leave out empty sections. */
@@ -189,7 +214,8 @@ export function rowStateText(session: PrReviewSession | undefined): string {
  * Find the selected row, or keep the last one shown while its key stays selected.
  *
  * @remarks A merged or closed pull request leaves the list, but the user may still be reading
- * it, so its detail stays open until the user picks another row.
+ * it, so its detail stays open until the user picks another row. A link to a pull request with no
+ * row gets a row built from its key, so the detail reads its state from GitHub.
  */
 export function pinnedRow(
   rows: readonly PrRow[],
@@ -197,8 +223,28 @@ export function pinnedRow(
   last: PrRow | null,
 ): PrRow | null {
   if (selectedKey === null) return null;
-  return (
+  const found =
     rows.find((row) => row.key === selectedKey) ??
-    (last?.key === selectedKey ? last : null)
-  );
+    (last?.key === selectedKey ? last : null);
+  const pr = found ? null : parsePrKey(selectedKey);
+  if (pr === null) return found;
+  const repo = `${pr.owner}/${pr.name}`;
+  return {
+    key: selectedKey,
+    owner: pr.owner,
+    name: pr.name,
+    repo,
+    number: pr.number,
+    title: `${repo}#${String(pr.number)}`,
+    author: "",
+    authorAvatar: "",
+    state: "Open",
+    checks: "",
+    mergeable: "unknown",
+    createdAt: "",
+    reviewRequestedFromMe: false,
+    time: "",
+    unread: false,
+    url: prUrl(pr.owner, pr.name, pr.number),
+  };
 }

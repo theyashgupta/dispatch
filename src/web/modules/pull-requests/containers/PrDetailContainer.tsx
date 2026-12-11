@@ -32,6 +32,7 @@ import {
   REVIEW_MODELS,
   reviewScreen,
   startHelperText,
+  startRefusal,
 } from "@/modules/pull-requests/domain/pr-review";
 import {
   prReviewActions,
@@ -103,6 +104,7 @@ export function PrDetailContainer({
   const picker = useReviewPlaybooksQuery(mine ? "own" : "colleague");
   const start = usePrReviewSessionMutation();
   const submitStart = useSingleFlight(start.mutate);
+  const submitMerge = useSingleFlight(merge.mutate);
   const gone = prGone(detail, session);
   const run = lastRun(session);
   const reviewing =
@@ -125,7 +127,7 @@ export function PrDetailContainer({
   function handleMerge() {
     if (mergeSha === null || merge.isPending) return;
     setMergeError(null);
-    merge.mutate(
+    submitMerge(
       {
         owner: row.owner,
         repo: row.name,
@@ -167,7 +169,7 @@ export function PrDetailContainer({
     ) : undefined;
 
   const header = {
-    title: row.title,
+    title: detail?.title ?? row.title,
     headerLine: prHeaderLine(row, detail),
     loading: result === undefined,
     loadError:
@@ -221,6 +223,11 @@ export function PrDetailContainer({
           ? null
           : { playbook, model, effort, capUsd };
     if (settings === null || start.isPending) return;
+    const refused = startRefusal(run);
+    if (refused !== null) {
+      setError(refused);
+      return;
+    }
     setError(null);
     if (session && session.state !== "stopped") {
       const stopped = await start.mutateAsync(prReviewActions.stop(session.id));
@@ -327,6 +334,7 @@ export function PrDetailContainer({
           mine,
           playbookSlug: playbooks?.find((p) => p.name === playbook)?.slug,
           headSha: detail?.headSha ?? null,
+          closed: gone !== null,
         })}
         starting={start.isPending}
         error={dialogOpen ? null : error}

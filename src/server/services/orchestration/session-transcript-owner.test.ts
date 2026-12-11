@@ -5,7 +5,7 @@ import path from "node:path";
 import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
-const { setTranscriptOwner, transcriptPage } =
+const { setTranscriptOwner, ownedTranscriptPage } =
   await import("./session-transcript.js");
 
 after(() => env.cleanup());
@@ -40,7 +40,7 @@ void test("a key whose prefix is no registered owner, or an object method name, 
     "hasOwnProperty:x",
     "unknown:x",
   ]) {
-    const page = await transcriptPage(key, { limit: 50 });
+    const page = await ownedTranscriptPage(key, { limit: 50 });
     assert.equal(page.found, false, key);
   }
 });
@@ -51,7 +51,7 @@ void test("a rooted owner reads a transcript file under its root", async () => {
   const file = path.join(dir, "inside.jsonl");
   fs.copyFileSync(FIXTURE, file);
   files.set("review:inside", file);
-  const page = await transcriptPage("review:inside", { limit: 50 });
+  const page = await ownedTranscriptPage("review:inside", { limit: 50 });
   assert.equal(page.found, true);
   assert.ok(page.events.length > 0);
 });
@@ -62,7 +62,7 @@ void test("a planted folder link out of the root is refused", async () => {
     "review:dir-link",
     path.join(root, "projects", "-linked", "secret.jsonl"),
   );
-  await assert.rejects(transcriptPage("review:dir-link", { limit: 50 }), {
+  await assert.rejects(ownedTranscriptPage("review:dir-link", { limit: 50 }), {
     name: "ConflictError",
   });
 });
@@ -73,12 +73,12 @@ void test("a planted file link out of the root is refused", async () => {
   const file = path.join(dir, "link.jsonl");
   fs.symlinkSync(path.join(outside, "secret.jsonl"), file);
   files.set("review:file-link", file);
-  await assert.rejects(transcriptPage("review:file-link", { limit: 50 }), {
+  await assert.rejects(ownedTranscriptPage("review:file-link", { limit: 50 }), {
     name: "ConflictError",
   });
 });
 
 void test("an unknown review key has no transcript", async () => {
-  const page = await transcriptPage("review:gone", { limit: 50 });
+  const page = await ownedTranscriptPage("review:gone", { limit: 50 });
   assert.equal(page.found, false);
 });

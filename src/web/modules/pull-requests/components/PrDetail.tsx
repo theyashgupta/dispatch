@@ -97,16 +97,18 @@ export function PrDetail({
     </div>
   ) : (
     <DetailScroll testId="pr-detail">
-      <div className="flex items-start gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="flex min-w-0 grow basis-64 flex-col gap-1">
           <DetailHeader onBack={onBack} title={title}>
             <span className="font-mono text-xs wrap-anywhere">
               {headerLine}
             </span>
           </DetailHeader>
         </div>
-        {merge}
-        {openOnGithub}
+        <div className="flex flex-wrap items-start gap-3">
+          {merge}
+          {openOnGithub}
+        </div>
       </div>
       {goneAlert}
       {loading && <PrDetailLoading />}

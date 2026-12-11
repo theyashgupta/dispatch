@@ -8,6 +8,7 @@ import {
 } from "../adapters/source-gateway.js";
 import { githubReposReader } from "../services/orchestration/github-repos.js";
 import { squashMerge } from "../services/orchestration/pr-merge.js";
+import { settleReviewOnPrState } from "../services/orchestration/pr-review-session.js";
 import {
   getPullRequest,
   GithubNotConnected,
@@ -57,8 +58,11 @@ export function toHttpError(err: unknown): HttpError {
   ) {
     return new ConflictError("not-mergeable", message);
   }
-  if (err instanceof GitHubRequestError && err.status === 422) {
-    return new HttpError(422, "refused", message);
+  if (
+    err instanceof GitHubRequestError &&
+    (err.status === 403 || err.status === 422)
+  ) {
+    return new HttpError(err.status, "refused", message);
   }
   return new UpstreamError("unreachable");
 }
@@ -69,11 +73,19 @@ githubRouter.get("/github/repos", async (_req, res) => {
 
 githubRouter.get("/github/pr/:owner/:repo/:number", async (req, res) => {
   const pr = parseOrThrow(targetSchema, req.params);
-  try {
-    res.status(200).json(await getPullRequest(pr.owner, pr.repo, pr.number));
-  } catch (err) {
-    throw toHttpError(err);
-  }
+  const detail = await getPullRequest(pr.owner, pr.repo, pr.number).catch(
+    (err: unknown) => {
+      throw toHttpError(err);
+    },
+  );
+  void settleReviewOnPrState(pr.owner, pr.repo, pr.number, detail.state).catch(
+    (err: unknown) => {
+      console.warn(
+        `[pr-review] stop on read failed: ${(err as Error).message}`,
+      );
+    },
+  );
+  res.status(200).json(detail);
 });
 
 const mergeSchema = z.strictObject(

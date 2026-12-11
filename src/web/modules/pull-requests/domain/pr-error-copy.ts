@@ -1,4 +1,5 @@
 import { withSsoUrl } from "../../../../shared/connection-status.js";
+import type { SourceConnection } from "../../../../shared/types.js";
 
 const PR_ERROR_COPY: Record<string, string> = {
   rejected: "GitHub rejected the token. Reconnect GitHub in Settings.",
@@ -8,6 +9,7 @@ const PR_ERROR_COPY: Record<string, string> = {
   "sso-required":
     "GitHub needs you to authorize the token for this organization's SAML single sign-on.",
   "rate-limited": "GitHub's rate limit was reached. Try again in a minute.",
+  refused: "GitHub refused the request.",
   unreachable: "Couldn't reach GitHub. Check your connection and try again.",
 };
 
@@ -32,6 +34,25 @@ export function prFailureText(
 }
 
 const REVIEW_ERROR_COPY: Record<string, string> = {
+  "invalid review":
+    "Dispatch refused the request. Check the values and try again.",
+  "invalid-pull-request":
+    "Dispatch refused the request. Check the values and try again.",
+  "unknown-playbook": "This playbook is not available. Pick another one.",
+  "playbook-case":
+    "This playbook does not fit this pull request. Pick another one.",
+  "unknown-run":
+    "This review changed since the page loaded. Reload the page and try again.",
+  "unknown-finding":
+    "This review changed since the page loaded. Reload the page and try again.",
+  "dismissed-finding":
+    "A dismissed finding cannot be posted. Reload the page and try again.",
+  "empty-review": "Nothing to post. Keep a finding or choose Approve.",
+  "no-stream-session":
+    "This review runs in a terminal session. Run it again to continue in the chat.",
+  refused: "GitHub refused the request.",
+  "not-mergeable": "GitHub refused the merge.",
+  "merge-refused": "GitHub refused the merge.",
   "clone-choice-needed":
     "Several folders hold this repository. Select the workspace folder to review in.",
   "no-local-clone":
@@ -42,19 +63,43 @@ const REVIEW_ERROR_COPY: Record<string, string> = {
     "A ticked repository is not in a workspace folder. Select the folder again.",
 };
 
+const GITHUB_REFUSALS = new Set(["refused", "not-mergeable", "merge-refused"]);
+
 /**
  * Turn a failed review action into the sentence the page shows.
  *
  * @remarks The review routes answer a readable message (head moved, PR not open), so it wins over the code.
+ * A GitHub refusal carries GitHub's own words, so its sentence comes first. A code without a message
+ * never shows raw: it maps to its sentence, else to a plain retry line.
  */
 export function reviewFailureText(failure: {
   error: string;
   message?: string;
 }): string {
+  if (failure.message && GITHUB_REFUSALS.has(failure.error))
+    return `${REVIEW_ERROR_COPY[failure.error]} GitHub said: ${failure.message}`;
   if (failure.message) return failure.message;
-  if (failure.error === "unreachable") return PR_ERROR_COPY.unreachable;
-  if (Object.hasOwn(REVIEW_ERROR_COPY, failure.error)) {
+  if (Object.hasOwn(REVIEW_ERROR_COPY, failure.error))
     return REVIEW_ERROR_COPY[failure.error];
-  }
-  return `The review action failed: ${failure.error}.`;
+  if (Object.hasOwn(PR_ERROR_COPY, failure.error))
+    return PR_ERROR_COPY[failure.error];
+  return "The review action failed. Try again.";
+}
+
+/**
+ * The notice the list shows while GitHub is on for the board but its token does not work, or null.
+ *
+ * @remarks The board keeps its last rows when a GitHub poll fails, so without this the list reads
+ * as up to date. A connection that is still loading shows no notice.
+ */
+export function githubConnectionNotice(
+  enabled: boolean,
+  connection: SourceConnection | undefined,
+): string | null {
+  if (!enabled || connection === undefined || connection.connected) return null;
+  return prFailureText(
+    connection.error ?? "no-credential",
+    undefined,
+    connection.ssoUrl,
+  );
 }

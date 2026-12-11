@@ -12,6 +12,7 @@ import {
 } from "../../../../shared/shortcuts.js";
 import {
   askDraft,
+  canPost,
   PASS_SHORTCUTS,
   bulkDecision,
   currentFindingId,
@@ -276,6 +277,21 @@ test("askDraft names the finding id, file and line", () => {
     askDraft({ id: "f2", file: "src/a.ts", line: 41 }),
     "About finding f2 at src/a.ts:41: ",
   );
+});
+
+test("BT-34: a kept finding the session marked fixed is not posted", () => {
+  const findings = [finding("f1", "blocker", "fixed"), finding("f2", "nit")];
+  const tally = passTally(findings, state({ kept: ["f1", "f2"] }));
+  assert.deepEqual(tally.toPost, ["f2"]);
+});
+
+test("BT-ADV-17: Post opens with nothing to post when the run can be approved, and never while blocked or locked", () => {
+  const ok = { toPost: 0, approvable: true, blocked: false, locked: false };
+  assert.equal(canPost(ok), true);
+  assert.equal(canPost({ ...ok, approvable: false }), false);
+  assert.equal(canPost({ ...ok, approvable: false, toPost: 1 }), true);
+  assert.equal(canPost({ ...ok, blocked: true }), false);
+  assert.equal(canPost({ ...ok, locked: true }), false);
 });
 
 test("a settled decide clears only the ids that no newer decide took over", () => {

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { after, afterEach, beforeEach, mock, test } from "node:test";
-import { isolateEnv } from "../test-support/fixtures.js";
+import { isolateEnv, waitFor } from "../test-support/fixtures.js";
 
 const env = isolateEnv();
 const ghPath = path.join(env.binDir, "gh");
@@ -178,6 +178,54 @@ test("the detail answers the mapped PR with the gh token in the header only", as
   assert.equal(body.title, "Fix race");
   assert.equal(calls[0]?.auth, `Bearer ${GH_TOKEN}`);
   assert.ok(!res.text.includes(GH_TOKEN));
+});
+
+test("a detail read that finds the PR merged stops its live review with reason merged", async () => {
+  const review = await import("../services/orchestration/pr-review-session.js");
+  const { doneStopTools } =
+    await import("../services/orchestration/done-stop.js");
+  const { writeReviewSession } = await import("../store/review.store.js");
+  Object.assign(doneStopTools, {
+    find: () => Promise.resolve([]),
+    kill: () => Promise.resolve(),
+    terminate: () => Promise.resolve(),
+  });
+  Object.assign(review.prReviewTools, {
+    resolvePrItem: () => Promise.resolve(true),
+    removeWorktree: () => Promise.resolve(),
+  });
+  const id = "acme__api__12";
+  await writeReviewSession({
+    id,
+    owner: "acme",
+    repo: "api",
+    number: 12,
+    author: "mchen",
+    isMine: false,
+    repoPath: "/repo",
+    worktreePath: path.join(env.root, "wt"),
+    runtime: "stream",
+    state: "live",
+    latestHeadSha: SHA,
+    runs: [],
+    posts: [],
+  });
+  answer = (c) =>
+    c.path.endsWith("/pulls/12")
+      ? json(200, {
+          ...pull,
+          state: "closed",
+          merged_at: "2026-12-01T00:00:00Z",
+        })
+      : detailAnswer(c);
+  const res = await call("GET", "/github/pr/acme/api/12");
+  assert.equal(res.status, 200);
+  await waitFor(
+    async () => (await review.getReview(id)).state === "stopped",
+    3000,
+    "review stopped",
+  );
+  assert.equal((await review.getReview(id)).stoppedReason, "merged");
 });
 
 test("GitHub failures map to error kinds without the token or the raw body", async () => {

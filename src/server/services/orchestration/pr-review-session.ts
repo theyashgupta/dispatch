@@ -72,13 +72,17 @@ import {
 } from "../../adapters/git.js";
 import { capturePane, hasSession, sendKeys } from "../../adapters/tmux.js";
 import { killTtyd } from "../../adapters/ttyd.js";
-import { resolveTranscriptPath } from "../../adapters/transcript.js";
+import {
+  isInsideRoot,
+  resolveTranscriptPath,
+} from "../../adapters/transcript.js";
 import { resolveBinaryPath } from "../../adapters/resolve-binary.js";
 import { parseStatusLine } from "../../adapters/markers/status-line.js";
 import { buildClaudeLaunch } from "../domain/claude-launch.js";
 import { groupLaunchArgs } from "../domain/group-launch.js";
 import { parseClaudeArgs } from "../domain/claude-args.js";
 import { parseFindingsFile } from "../domain/pr-review-findings.js";
+import { outputUsdPerToken, usageCostUsd } from "../domain/model-pricing.js";
 import {
   buildReviewPayload,
   findingCode,
@@ -138,6 +142,18 @@ const CREDENTIAL_VARS = [
 ];
 
 /**
+ * The output token limit of one review response: what the CLI budget buys, from 8192 to 32000.
+ *
+ * @remarks The CLI checks its USD budget only between responses, so this limit is what bounds
+ * one response. The chat can switch the model of a live child with `set_model`, so the size uses
+ * the dearest rate and not the launch model.
+ */
+function reviewMaxOutputTokens(budgetUsd: number): number {
+  const tokens = Math.floor(budgetUsd / outputUsdPerToken("fable"));
+  return Math.min(32_000, Math.max(8192, tokens));
+}
+
+/**
  * Build the claude launch of a review session with no GitHub credential.
  *
  * @remarks The `env -u` prefix drops a token that the tmux server environment carries from the
@@ -153,6 +169,7 @@ export function reviewLaunch(input: {
   configDir?: string;
   ghConfigDir: string;
   addDirs?: readonly string[];
+  budgetUsd?: number;
 }): { argv: string[]; env: Record<string, string> } {
   const args = groupLaunchArgs({
     loopModel: `${input.model}:${input.effort}`,
@@ -179,6 +196,13 @@ export function reviewLaunch(input: {
     GIT_CONFIG_COUNT: "1",
     GIT_CONFIG_KEY_0: "credential.helper",
     GIT_CONFIG_VALUE_0: "",
+    ...(input.budgetUsd === undefined
+      ? {}
+      : {
+          CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(
+            reviewMaxOutputTokens(input.budgetUsd),
+          ),
+        }),
   };
   return {
     argv: [
@@ -241,6 +265,7 @@ async function launchReviewClaude(input: {
     configDir: claudeConfigDir,
     ghConfigDir,
     addDirs: contextDirs,
+    budgetUsd: input.budgetUsd,
   });
   const resume = input.resumeId ? ["--resume", input.resumeId] : [];
   const sandboxed = await sandboxReviewLaunch(
@@ -615,6 +640,7 @@ async function addReviewCost(id: string, delta: number): Promise<void> {
   const session = await updateSession(id, (s) => ({
     ...s,
     cost: (s.cost ?? 0) + delta,
+    costCountedAt: new Date().toISOString(),
   }));
   const run = lastRun(session);
   if (!run) return;
@@ -649,12 +675,14 @@ const TURN_END = new Set<SupervisorState>([
   "usage_limit_wait",
 ]);
 
+const ASKING = new Set<SupervisorState>(["needs_input", "permission_prompt"]);
+
 /**
  * Keep the last run's status in step with the chat turn.
  *
- * @remarks A turn that ends while the findings file is not done leaves the run `waiting`, so the
- * person can answer in the chat or run the review again. A turn that starts makes a waiting run, or
- * a capped run after a raise, `running` again.
+ * @remarks A turn that ends while the findings file is not done, or a question or permission request
+ * from Claude, leaves the run `waiting`, so the person can answer in the chat or run the review again.
+ * A turn that starts or an answered request makes a waiting run, or a capped run after a raise, `running` again.
  */
 async function reviewTurnState(
   id: string,
@@ -664,16 +692,48 @@ async function reviewTurnState(
   const run = session && lastRun(session);
   if (!run) return;
   if (state === "working") {
-    if (run.status !== "waiting" && run.status !== "capped") return;
     await updateRun(id, run.id, (r) => {
       if (r.status === "waiting" || r.status === "capped") r.status = "running";
     });
     return;
   }
-  if (!ACTIVE.has(run.status) || !TURN_END.has(state)) return;
+  if (!ACTIVE.has(run.status)) return;
+  if (ASKING.has(state)) {
+    await updateRun(id, run.id, (r) => {
+      if (ACTIVE.has(r.status)) r.status = "waiting";
+    });
+    return;
+  }
+  if (!TURN_END.has(state)) return;
   await readFindings(id, run.id);
   await updateRun(id, run.id, (r) => {
-    if (ACTIVE.has(r.status)) r.status = "waiting";
+    if (ACTIVE.has(r.status) && !prReviewTools.streamBusy(reviewKey(id))) {
+      r.status = "waiting";
+    }
+  });
+}
+
+const LOST_RUN_ERROR =
+  "Claude stopped before this run finished. Run the review again.";
+
+/**
+ * Fail the last run when its claude child exits in a turn or on an open request, after one last findings read.
+ *
+ * @remarks A run that waits between turns stays, because a send resumes it. The exit also reports
+ * `idle`, which {@link reviewTurnState} may already have made `waiting`, so `midTurn` decides and not
+ * the run status.
+ */
+async function failExitedRun(id: string, midTurn: boolean): Promise<void> {
+  if (!midTurn) return;
+  const session = known.get(id);
+  const run = session && lastRun(session);
+  if (!run || !OPEN_RUN.has(run.status)) return;
+  await readFindings(id, run.id);
+  await updateRun(id, run.id, (r) => {
+    if (!OPEN_RUN.has(r.status)) return;
+    r.status = "failed";
+    r.error = LOST_RUN_ERROR;
+    r.finishedAt = new Date().toISOString();
   });
 }
 
@@ -708,7 +768,7 @@ async function reviewStreamLaunch(
   });
 }
 
-const reviewStreamPort: StreamOwnerPort = {
+export const reviewStreamPort: StreamOwnerPort = {
   find(id) {
     const s = known.get(id);
     if (s?.runtime !== "stream" || s.state === "stopped") return undefined;
@@ -718,6 +778,8 @@ const reviewStreamPort: StreamOwnerPort = {
       claudeSessionId: s.claudeSessionId,
       terminal: false,
       turnLost: false,
+      endedNotice:
+        lastRun(s)?.error === LOST_RUN_ERROR ? LOST_RUN_ERROR : undefined,
     };
   },
   isStarting: (id) => known.get(id)?.state === "starting",
@@ -731,6 +793,7 @@ const reviewStreamPort: StreamOwnerPort = {
   setClaudeSessionId: (id, _key, claudeSessionId) =>
     updateSession(id, (s) => ({ ...s, claudeSessionId })),
   budgetEnded: (id) => capReview(id),
+  exited: (id, _key, midTurn) => failExitedRun(id, midTurn),
   launch: (id, _key, resumeId) => reviewStreamLaunch(id, resumeId),
 };
 
@@ -748,6 +811,7 @@ setTranscriptOwner("review", (key) => {
         configDir: root,
         cwd: session.worktreePath,
         claudeSessionId: session.claudeSessionId,
+        exact: true,
       }),
       sessionId: session.claudeSessionId ?? null,
       cwd: session.worktreePath,
@@ -1250,6 +1314,27 @@ export async function startReview(
   );
 }
 
+/**
+ * The worktree folder of a review, always a direct child of the sessions folder.
+ *
+ * @remarks The name comes from the request. CodeQL accepts a resolved path with a `startsWith`
+ * check as the proof that it stays inside the sessions folder, and not the slug regex.
+ */
+export function reviewWorktreePath(
+  workspaceRoot: string,
+  req: Pick<StartReviewRequest, "owner" | "repo" | "number">,
+): string {
+  const root = path.resolve(workspaceRoot);
+  const resolved = path.resolve(
+    root,
+    prReviewWorktreeName(req.owner, req.repo, req.number),
+  );
+  if (!resolved.startsWith(root + path.sep)) {
+    throw new ValidationError("invalid-pull-request");
+  }
+  return resolved;
+}
+
 async function start(
   id: string,
   req: StartReviewRequest,
@@ -1285,10 +1370,7 @@ async function start(
       message: "The board of this repository has no sessions folder.",
     });
   }
-  const worktreePath = path.join(
-    clone.workspaceRoot,
-    prReviewWorktreeName(req.owner, req.repo, req.number),
-  );
+  const worktreePath = reviewWorktreePath(clone.workspaceRoot, req);
   const extras = await resolveExtras(req, clone);
   await keepClone(req.owner, req.repo, clone.path);
   if (
@@ -1787,7 +1869,7 @@ export async function previewPost(
   const pr = await prReviewTools.prState(owner, repo, number);
   const files = await prReviewTools.prFiles(owner, repo, number);
   return {
-    headSha: run.headSha,
+    headSha: pr.headSha,
     headMatches: pr.headSha === run.headSha,
     prOpen: pr.state === "open",
     ...splitFindings(chosen, files),
@@ -1835,6 +1917,13 @@ function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
         throw new ValidationError("empty-review");
       }
       if (event === "APPROVE") {
+        const run = findRun(current, req.runId);
+        if (run.status !== "done" || lastRun(current) !== run) {
+          throw new ConflictError("run-not-finished", {
+            message:
+              "The review did not finish. Run it again before you approve.",
+          });
+        }
         if (current.isMine) {
           throw new ConflictError("approve-own", {
             message: "GitHub does not let you approve your own pull request.",
@@ -1912,15 +2001,49 @@ function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
   );
 }
 
+type StopReason = NonNullable<PrReviewSession["stoppedReason"]>;
+
+const PR_ENDED = new Set<StopReason>(["merged", "closed"]);
+
+const stopping = new Map<
+  string,
+  { reason: StopReason; promise: Promise<PrReviewSession> }
+>();
+
+/**
+ * Stop a review session once, however many callers ask for it at the same time.
+ *
+ * @remarks A second stop joins the stop that runs, except that a merged or closed stop runs after a
+ * user or lost stop, so the session records why the pull request ended and its worktree goes.
+ */
+export function stopReview(
+  id: string,
+  reason: StopReason,
+): Promise<PrReviewSession> {
+  const running = stopping.get(id);
+  if (running && (PR_ENDED.has(running.reason) || !PR_ENDED.has(reason))) {
+    return running.promise;
+  }
+  const promise: Promise<PrReviewSession> = (
+    running?.promise.catch(() => {}) ?? Promise.resolve()
+  )
+    .then(() => stopHeld(id, reason))
+    .finally(() => {
+      if (stopping.get(id)?.promise === promise) stopping.delete(id);
+    });
+  stopping.set(id, { reason, promise });
+  return promise;
+}
+
 /**
  * Stop a review session: its processes end and its runs stop.
  *
  * @remarks The worktree stays for a user stop so the next start reuses it; it is removed only when
  * the pull request merged or closed.
  */
-export async function stopReview(
+async function stopHeld(
   id: string,
-  reason: NonNullable<PrReviewSession["stoppedReason"]>,
+  reason: StopReason,
 ): Promise<PrReviewSession> {
   const session = await getReview(id);
   stopRunWatch(id);
@@ -1938,6 +2061,7 @@ export async function stopReview(
   }
   for (const run of session.runs.filter((r) => OPEN_RUN.has(r.status))) {
     await updateRun(id, run.id, (r) => {
+      if (!OPEN_RUN.has(r.status)) return;
       r.status = "stopped";
       r.finishedAt = new Date().toISOString();
     });
@@ -1955,7 +2079,7 @@ async function markLost(session: PrReviewSession): Promise<void> {
   if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
   for (const run of session.runs.filter((r) => OPEN_RUN.has(r.status))) {
     await updateRun(session.id, run.id, (r) => {
-      r.status = "stopped";
+      if (OPEN_RUN.has(r.status)) r.status = "stopped";
     });
   }
   await updateSession(session.id, (s) => {
@@ -1980,9 +2104,195 @@ async function failLostRun(
   await updateRun(session.id, run.id, (r) => {
     if (!statuses.includes(r.status)) return;
     r.status = "failed";
-    r.error = "Claude stopped before this run finished. Run the review again.";
+    r.error = LOST_RUN_ERROR;
     r.finishedAt = new Date().toISOString();
   });
+}
+
+interface TranscriptLine {
+  type?: unknown;
+  timestamp?: unknown;
+  isMeta?: unknown;
+  message?: {
+    id?: unknown;
+    model?: unknown;
+    content?: unknown;
+    usage?: unknown;
+  };
+}
+
+/** The parsed JSON objects of a JSONL text; a line that is not a JSON object is left out. */
+function transcriptLines(jsonl: string): TranscriptLine[] {
+  const lines: TranscriptLine[] = [];
+  for (const text of jsonl.split("\n")) {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (typeof parsed === "object" && parsed !== null) {
+        lines.push(parsed);
+      }
+    } catch {
+      continue;
+    }
+  }
+  return lines;
+}
+
+/** The time of the last prompt the person wrote up to `now`; a user line that holds only tool results is not one. */
+function lastPromptAt(lines: readonly TranscriptLine[], now: number): number {
+  let at = 0;
+  for (const line of lines) {
+    const content = line.message?.content;
+    const prompt =
+      typeof content === "string" ||
+      (Array.isArray(content) &&
+        content.some(
+          (block) =>
+            (block as { type?: unknown } | null)?.type !== "tool_result",
+        ));
+    const time = Date.parse(String(line.timestamp));
+    if (line.type === "user" && line.isMeta !== true && prompt && time <= now) {
+      at = Math.max(at, time);
+    }
+  }
+  return at;
+}
+
+/**
+ * The usage cost of the assistant messages written after `since` and up to `now`, one per message id.
+ *
+ * @remarks The sandboxed session can write its transcript, so a message whose usage is not a plain
+ * object of valid token counts is left out instead of failing the whole turn. A line stamped after
+ * `now` is left out, because the marker stamped at `now` would let every later boot count it again.
+ */
+function transcriptCostSince(
+  lines: readonly TranscriptLine[],
+  since: number,
+  now: number,
+): number {
+  const costs = new Map<string, number>();
+  for (const line of lines) {
+    const message = line.message;
+    const usage = message?.usage;
+    const time = Date.parse(String(line.timestamp));
+    if (
+      line.type !== "assistant" ||
+      typeof message?.id !== "string" ||
+      typeof usage !== "object" ||
+      usage === null ||
+      Array.isArray(usage) ||
+      !(time > since && time <= now)
+    ) {
+      continue;
+    }
+    const cost = usageCostUsd(
+      String(message.model),
+      usage as Record<string, unknown>,
+    );
+    if (cost === null) costs.delete(message.id);
+    else costs.set(message.id, cost);
+  }
+  return [...costs.values()].reduce((sum, cost) => sum + cost, 0);
+}
+
+const TRANSCRIPT_MAX_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Read one transcript file that the review session may have written.
+ *
+ * @remarks The session can write its config dir, so a link, a file outside that dir or one over
+ * {@link TRANSCRIPT_MAX_BYTES} is refused instead of read at each boot.
+ */
+async function readSessionFile(file: string, root: string): Promise<string> {
+  const stat = await fsp.lstat(file);
+  if (!stat.isFile() || !(await isInsideRoot(file, root))) {
+    throw new Error(`${file} is not a plain file inside the review config`);
+  }
+  if (stat.size > TRANSCRIPT_MAX_BYTES) {
+    throw new Error(`${file} is over ${String(TRANSCRIPT_MAX_BYTES)} bytes`);
+  }
+  return fsp.readFile(file, "utf8");
+}
+
+/** The lines of a review transcript and of its subagent transcripts; a subagent file that cannot be read is skipped with a warning. */
+async function readReviewTranscript(
+  file: string,
+  root: string,
+): Promise<{ main: TranscriptLine[]; subagents: TranscriptLine[] }> {
+  const main = transcriptLines(await readSessionFile(file, root));
+  const dir = path.join(file.slice(0, -".jsonl".length), "subagents");
+  const names = await fsp.readdir(dir).catch(() => [] as string[]);
+  const subagents: TranscriptLine[] = [];
+  for (const name of names.filter((n) => n.endsWith(".jsonl"))) {
+    try {
+      subagents.push(
+        ...transcriptLines(await readSessionFile(path.join(dir, name), root)),
+      );
+    } catch (err: unknown) {
+      console.warn(
+        `[pr-review] subagent transcript skipped: ${(err as Error).message}`,
+      );
+    }
+  }
+  return { main, subagents };
+}
+
+/**
+ * Add to the last run the transcript cost of the turn that a server restart cut off.
+ *
+ * @remarks That turn's result frame never arrived, so {@link addReviewCost} never counted it. The
+ * amount lowers the run's cost base instead of raising `session.cost`, which stays the CLI total
+ * that a resumed child counts from. The marker is stamped before the run cost, so a crash between
+ * the two writes loses the turn instead of counting it twice.
+ */
+async function recountLostTurn(session: PrReviewSession): Promise<void> {
+  const run = lastRun(session);
+  if (!run) return;
+  if (
+    session.costCountedAt === undefined &&
+    !ACTIVE.has(run.status) &&
+    (session.cost ?? 0) > 0
+  ) {
+    return;
+  }
+  if (prReviewTools.streamAlive(reviewKey(session.id))) return;
+  const root = insideReviews(session.id, "claude-config");
+  const file = await resolveTranscriptPath({
+    configDir: root,
+    cwd: session.worktreePath,
+    claudeSessionId: session.claudeSessionId,
+    exact: true,
+  });
+  let transcript: Awaited<ReturnType<typeof readReviewTranscript>>;
+  try {
+    if (file === null) throw new Error("no transcript file");
+    transcript = await readReviewTranscript(file, root);
+  } catch (err: unknown) {
+    console.warn(
+      `[pr-review] lost turn cost of ${session.id} not counted: ${(err as Error).message}`,
+    );
+    return;
+  }
+  const now = Date.now();
+  const since = Math.max(
+    Date.parse(run.startedAt),
+    Date.parse(session.costCountedAt ?? "") || 0,
+    lastPromptAt(transcript.main, now),
+  );
+  const amount = transcriptCostSince(
+    [...transcript.main, ...transcript.subagents],
+    since,
+    now,
+  );
+  await updateSession(session.id, (s) => ({
+    ...s,
+    costCountedAt: new Date(now).toISOString(),
+  }));
+  if (Number.isFinite(amount) && amount > 0) {
+    await updateRun(session.id, run.id, (r) => {
+      r.costAtStartUsd -= amount;
+      r.costUsd += amount;
+    });
+  }
 }
 
 /**
@@ -2002,7 +2312,15 @@ export async function resumeReviewsAtBoot(): Promise<void> {
     } else if (run) {
       watchRun(session.id, run.id);
       await readFindings(session.id, run.id);
-      if (stream) await failLostRun(await getReview(session.id), ACTIVE_RUN);
+      if (stream) {
+        await recountLostTurn(await getReview(session.id)).catch(
+          (err: unknown) =>
+            console.warn(
+              `[pr-review] lost turn recount of ${session.id} failed: ${(err as Error).message}`,
+            ),
+        );
+        await failLostRun(await getReview(session.id), ACTIVE_RUN);
+      }
     }
   }
 }
@@ -2040,7 +2358,12 @@ async function checkPullRequest(session: PrReviewSession): Promise<void> {
   }
 }
 
-/** Remove the worktree a stopped session left once its pull request merged or closed. */
+/**
+ * Remove the worktree a stopped session left once its pull request merged or closed, else store its new head.
+ *
+ * @remarks The head is stored so the list row of a stopped session leaves Decide and post after new
+ * commits. It reuses this read, so a stopped session with no worktree costs no GitHub call.
+ */
 async function sweepStoppedWorktree(session: PrReviewSession): Promise<void> {
   const paths = [
     session.worktreePath,
@@ -2060,8 +2383,47 @@ async function sweepStoppedWorktree(session: PrReviewSession): Promise<void> {
     session.repo,
     session.number,
   );
-  if (pr.state === "open" || !(await isStopped(session.id))) return;
+  if (!(await isStopped(session.id))) return;
+  if (pr.state === "open") {
+    if (pr.headSha === session.latestHeadSha) return;
+    await updateSession(session.id, (s) => {
+      s.latestHeadSha = pr.headSha;
+    });
+    return;
+  }
   await prReviewTools.removeWorktree(session);
+}
+
+/**
+ * Check the pull request of every live review now, so a merge or close stops its run at once.
+ *
+ * @remarks The poller calls it when a GitHub pull drops a row. A dropped row can also mean the review
+ * request was removed, so each session reads its pull request state before it stops.
+ */
+export async function checkLiveReviews(): Promise<void> {
+  for (const session of await listReviews()) {
+    if (session.state !== "live") continue;
+    await checkPullRequest(session).catch((err: unknown) => {
+      console.warn(
+        `[pr-review] PR check failed for ${session.id}: ${(err as Error).message}`,
+      );
+    });
+  }
+}
+
+/** Stop the live review of a pull request when a GitHub read found it merged or closed. */
+export async function settleReviewOnPrState(
+  owner: string,
+  repo: string,
+  number: number,
+  state: "open" | "merged" | "closed",
+): Promise<void> {
+  if (state === "open") return;
+  const session = await readReviewSession(
+    prReviewSessionId(owner, repo, number),
+  );
+  if (session?.state !== "live") return;
+  await stopReview(session.id, state);
 }
 
 /** One review tick over the sessions; `checkPr` adds the pull request state check of live and stopped ones. */

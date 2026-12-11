@@ -7,6 +7,7 @@ import {
   List,
   RotateCcw,
   Send,
+  TriangleAlert,
 } from "lucide-react";
 import { ErrorAlert } from "@/components/ErrorAlert";
 import { LoadingButton } from "@/components/LoadingButton";
@@ -15,9 +16,10 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ReviewStage } from "@/modules/pull-requests/domain/pr-review";
-import type {
-  PassTally,
-  StripSegment,
+import {
+  canPost,
+  type PassTally,
+  type StripSegment,
 } from "@/modules/pull-requests/domain/pr-review-pass";
 import { PrPassStrip } from "./PrPassStrip";
 
@@ -30,6 +32,7 @@ interface PrReviewFindingsProps {
   view: PassView;
   stage: ReviewStage;
   costLine: string;
+  overCap: string | null;
   context: ReactNode;
   runError: string | undefined;
   findingsError: string | undefined;
@@ -58,6 +61,8 @@ const TYPING = "input, textarea, select, [contenteditable='true']";
 
 const BANNER: Partial<Record<ReviewStage["kind"], string>> = {
   failed: "Fix the cause, then run the review again.",
+  stopped:
+    "The review was stopped before it finished. Run it again for a full review.",
   "head-moved":
     "The findings are from the old head. Run the review again to check the new commits.",
   capped: "The review stopped before it ended. These are the findings so far.",
@@ -67,6 +72,12 @@ const BANNER: Partial<Record<ReviewStage["kind"], string>> = {
   posted: "Findings you keep now go in a new review.",
 };
 
+const RERUN_KINDS = new Set<ReviewStage["kind"]>([
+  "failed",
+  "stopped",
+  "head-moved",
+]);
+
 export function PrReviewFindings({
   scopeId,
   number,
@@ -74,6 +85,7 @@ export function PrReviewFindings({
   view,
   stage,
   costLine,
+  overCap,
   context,
   runError,
   findingsError,
@@ -116,7 +128,7 @@ export function PrReviewFindings({
       variant="primary"
       size="sm"
       loading={previewing}
-      disabled={(toPost === 0 && !approvable) || postBlocked || locked}
+      disabled={!canPost({ toPost, approvable, blocked: postBlocked, locked })}
       aria-keyshortcuts="p"
       onClick={onPost}
     >
@@ -137,17 +149,17 @@ export function PrReviewFindings({
       Approve is off: {approveBlocked}
     </span>
   );
-  const again = (variant: "primary" | "secondary") => (
-    <LoadingButton
-      variant={variant}
-      size="sm"
-      loading={runningAgain}
-      disabled={locked}
-      onClick={onRunAgain}
-    >
-      Run again
-    </LoadingButton>
-  );
+  const again = (variant: "primary" | "secondary") =>
+    !locked && (
+      <LoadingButton
+        variant={variant}
+        size="sm"
+        loading={runningAgain}
+        onClick={onRunAgain}
+      >
+        Run again
+      </LoadingButton>
+    );
   const switcher = (
     <ToggleGroup
       type="single"
@@ -171,7 +183,10 @@ export function PrReviewFindings({
       </ToggleGroupItem>
     </ToggleGroup>
   );
-  const note = BANNER[stage.kind];
+  const note =
+    locked && RERUN_KINDS.has(stage.kind)
+      ? "The pull request is no longer open on GitHub."
+      : BANNER[stage.kind];
 
   return (
     <div
@@ -198,13 +213,12 @@ export function PrReviewFindings({
                 #{number}
                 {view === "one" && position ? `, finding ${position}` : ""}
               </span>
-              {stage.kind !== "running" && (
+              {stage.kind !== "running" && !locked && (
                 <LoadingButton
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Run again"
                   loading={runningAgain}
-                  disabled={locked}
                   onClick={onRunAgain}
                 >
                   {!runningAgain && <RotateCcw aria-hidden="true" />}
@@ -247,6 +261,14 @@ export function PrReviewFindings({
                 {total === 0 && stage.kind !== "running" && again("primary")}
               </span>
             )}
+          </AlertDescription>
+        </Alert>
+      )}
+      {overCap && (
+        <Alert role="status">
+          <TriangleAlert aria-hidden="true" className="text-(--status-stale)" />
+          <AlertDescription className="text-foreground">
+            {overCap}
           </AlertDescription>
         </Alert>
       )}

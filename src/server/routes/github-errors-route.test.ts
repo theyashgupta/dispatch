@@ -243,10 +243,16 @@ for (const [name, send] of requests) {
       '{"error":"unreachable"}',
     ],
     [
-      "502 unreachable on a plain 403",
+      "403 refused with the message on a plain 403",
+      () => json(403, { message: "Resource not accessible by integration" }),
+      403,
+      '{"error":"refused","message":"Resource not accessible by integration"}',
+    ],
+    [
+      "403 refused without a message",
       () => json(403, {}),
-      502,
-      '{"error":"unreachable"}',
+      403,
+      '{"error":"refused"}',
     ],
     [
       "502 unreachable on a network failure",

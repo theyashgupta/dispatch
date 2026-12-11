@@ -10,7 +10,7 @@ const { fakeStreamArgv, writeFakeClaudeStream } =
   await import("../../test-support/fake-claude-stream.js");
 const svc = await import("./pr-review-session.js");
 const stream = await import("./stream-session.js");
-const { transcriptPage } = await import("./session-transcript.js");
+const { ownedTranscriptPage } = await import("./session-transcript.js");
 const { doneStopTools } = await import("./done-stop.js");
 const { insideReviews } = await import("../../store/review.store.js");
 
@@ -24,6 +24,7 @@ const SHA = "a".repeat(40);
 const ID = "acme__api__12";
 const KEY = `review:${ID}`;
 const CLAUDE_SID = "22222222-2222-4222-8222-222222222222";
+const NEW_SID = "33333333-3333-4333-8333-333333333333";
 const FIXTURE = path.resolve(
   import.meta.dirname,
   "../../test-support/fixtures/transcripts/full-session.jsonl",
@@ -35,6 +36,20 @@ fs.writeFileSync(
   "---\nname: Colleague review\nreview: both\n---\nReview it.\n\n{extra}",
 );
 const cwd = fs.mkdtempSync(path.join(env.root, "child-"));
+const QUESTION = {
+  type: "ask",
+  tool: "AskUserQuestion",
+  input: {
+    questions: [
+      {
+        question: "Review the tests too?",
+        header: "Scope",
+        options: [{ label: "Yes" }, { label: "No" }],
+        multiSelect: false,
+      },
+    ],
+  },
+};
 const SCENARIOS = [
   {
     turns: [
@@ -57,6 +72,18 @@ const SCENARIOS = [
       [{ type: "wait" }],
     ],
   },
+  {
+    turns: [
+      [
+        { type: "text", text: "reviewing" },
+        { type: "crash", code: 1 },
+      ],
+    ],
+  },
+  { turns: [[QUESTION, { type: "wait" }]] },
+  { turns: [[QUESTION]] },
+  { sessionId: NEW_SID, turns: [[QUESTION]] },
+  { turns: [[QUESTION]] },
 ];
 const launches: { resumeId?: string; budgetUsd: number }[] = [];
 
@@ -98,7 +125,11 @@ Object.assign(svc.prReviewTools, {
     launches.push({ resumeId: input.resumeId, budgetUsd: input.budgetUsd });
     return Promise.resolve({
       argv: fakeStreamArgv(script),
-      env: { ...process.env, FAKE_CLAUDE_STREAM_SCENARIO: scenario },
+      env: {
+        ...process.env,
+        FAKE_CLAUDE_STREAM_SCENARIO: scenario,
+        FAKE_CLAUDE_STREAM_LOG: `${scenario}.log`,
+      },
       cwd,
     });
   },
@@ -208,13 +239,28 @@ test("the review transcript reads the file under the review's claude config only
   );
   fs.mkdirSync(dir, { recursive: true });
   fs.copyFileSync(FIXTURE, path.join(dir, `${CLAUDE_SID}.jsonl`));
-  const page = await transcriptPage(KEY, { limit: 50 });
+  const page = await ownedTranscriptPage(KEY, { limit: 50 });
   assert.equal(page.found, true);
   assert.ok(page.events.length > 0);
   assert.equal(
-    (await transcriptPage("review:acme__api__99", { limit: 5 })).found,
+    (await ownedTranscriptPage("review:acme__api__99", { limit: 5 })).found,
     false,
   );
+});
+
+test("a review key that names a folder outside the reviews root finds no transcript", async () => {
+  const outside = path.join(env.root, "outside");
+  const dir = path.join(outside, "projects", "-w");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(FIXTURE, path.join(dir, `${CLAUDE_SID}.jsonl`));
+  for (const key of [
+    `review:${outside}`,
+    `review:../../outside`,
+    `review:${ID}/../../outside`,
+  ]) {
+    const page = await ownedTranscriptPage(key, { limit: 5 });
+    assert.equal(page.found, false, key);
+  }
 });
 
 test("a send after the child is gone resumes the stored conversation, and stop ends it", async () => {
@@ -302,6 +348,154 @@ test("the turn-end cap check keeps the queued message that the clean turn end wr
   assert.equal(status.unsent, "check the tests too");
   assert.match(
     status.notice ?? "",
-    /1 queued message\(s\) were not sent: the spend cap was reached\./,
+    /1 queued message was not sent: the spend cap was reached\./,
   );
+});
+
+test("a child that crashes in a turn fails the run with an error instead of leaving it waiting", async () => {
+  const id = "acme__api__17";
+  await svc.startReview({
+    owner: "acme",
+    repo: "api",
+    number: 17,
+    playbook: "Colleague review",
+    model: "claude-opus-5-5",
+    effort: "high",
+    capUsd: 3,
+  });
+  const run = async () => (await svc.getReview(id)).runs.at(-1)!;
+  await waitFor(
+    async () => !["starting", "running"].includes((await run()).status),
+    5000,
+    "run settled after the crash",
+  );
+  await new Promise((r) => setTimeout(r, 200));
+  const settled = await run();
+  assert.equal(settled.status, "failed");
+  assert.match(settled.error ?? "", /Run the review again/);
+  assert.equal(svc.prReviewTools.streamAlive(`review:${id}`), false);
+});
+
+test("a question from Claude makes the run waiting, the answer makes it running, and a stop drops the question", async () => {
+  const start = (number: number) =>
+    svc.startReview({
+      owner: "acme",
+      repo: "api",
+      number,
+      playbook: "Colleague review",
+      model: "claude-opus-5-5",
+      effort: "high",
+      capUsd: 3,
+    });
+  const runOf = async (id: string) => (await svc.getReview(id)).runs.at(-1)!;
+
+  const answered = "acme__api__18";
+  await start(18);
+  await waitFor(
+    async () => (await runOf(answered)).status === "waiting",
+    5000,
+    "waiting on the question",
+  );
+  const [request] = stream.streamStatus(
+    answered,
+    `review:${answered}`,
+  ).requests;
+  assert.equal(request?.kind, "question");
+  await stream.answerStream(answered, `review:${answered}`, request.id, {
+    choice: "answer",
+    answers: { "Review the tests too?": "Yes" },
+  });
+  await waitFor(
+    async () => (await runOf(answered)).status === "running",
+    5000,
+    "running after the answer",
+  );
+  await svc.stopReview(answered, "user");
+
+  const stopped = "acme__api__19";
+  await start(19);
+  await waitFor(
+    async () => (await runOf(stopped)).status === "waiting",
+    5000,
+    "waiting on the question",
+  );
+  await svc.stopReview(stopped, "user");
+  assert.equal((await runOf(stopped)).status, "stopped");
+  assert.deepEqual(
+    stream.streamStatus(stopped, `review:${stopped}`).requests,
+    [],
+  );
+});
+
+test("BT-273-03: a new review conversation never shows an older conversation file of the same folder", async () => {
+  const id = "acme__api__20";
+  const key = `review:${id}`;
+  const started = await svc.startReview({
+    owner: "acme",
+    repo: "api",
+    number: 20,
+    playbook: "Colleague review",
+    model: "claude-opus-5-5",
+    effort: "high",
+    capUsd: 3,
+  });
+  const dir = path.join(
+    insideReviews(id, "claude-config"),
+    "projects",
+    started.worktreePath.replace(/[^a-zA-Z0-9]/g, "-"),
+  );
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(FIXTURE, path.join(dir, `${CLAUDE_SID}.jsonl`));
+  assert.equal(
+    (await ownedTranscriptPage(key, { limit: 50 })).events.length,
+    0,
+  );
+
+  await waitFor(
+    async () =>
+      (await svc.getReview(id)).claudeSessionId === NEW_SID &&
+      stream.streamStatus(id, key).requests.length === 1,
+    5000,
+    "live with the new conversation id",
+  );
+  assert.equal(
+    (await ownedTranscriptPage(key, { limit: 50 })).events.length,
+    0,
+  );
+
+  fs.copyFileSync(FIXTURE, path.join(dir, `${NEW_SID}.jsonl`));
+  assert.ok((await ownedTranscriptPage(key, { limit: 50 })).events.length > 0);
+  await svc.stopReview(id, "user");
+});
+
+test("BT-273-05: a child that dies while a question is open fails the waiting run", async () => {
+  const id = "acme__api__21";
+  const log = path.join(cwd, `scenario-${launches.length}.json.log`);
+  await svc.startReview({
+    owner: "acme",
+    repo: "api",
+    number: 21,
+    playbook: "Colleague review",
+    model: "claude-opus-5-5",
+    effort: "high",
+    capUsd: 3,
+  });
+  const run = async () => (await svc.getReview(id)).runs.at(-1)!;
+  await waitFor(
+    async () =>
+      (await run()).status === "waiting" &&
+      stream.streamStatus(id, `review:${id}`).requests.length === 1,
+    5000,
+    "waiting on the question",
+  );
+  const { pid } = JSON.parse(fs.readFileSync(log, "utf8").split("\n")[0]) as {
+    pid: number;
+  };
+  process.kill(pid, "SIGKILL");
+  await waitFor(
+    async () => (await run()).status === "failed",
+    5000,
+    "run failed after the exit",
+  );
+  assert.match((await run()).error ?? "", /Run the review again/);
 });

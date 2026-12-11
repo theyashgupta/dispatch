@@ -54,6 +54,7 @@ export interface StreamRecord {
   claudeSessionId?: string;
   terminal: boolean;
   turnLost: boolean;
+  endedNotice?: string;
 }
 
 export interface StreamOwnerPort {
@@ -76,6 +77,11 @@ export interface StreamOwnerPort {
     claudeSessionId: string,
   ): Promise<unknown>;
   budgetEnded?(ownerId: string, sessionId: string): Promise<unknown>;
+  exited?(
+    ownerId: string,
+    sessionId: string,
+    midTurn: boolean,
+  ): Promise<unknown>;
   launch: StreamLauncher;
 }
 
@@ -113,6 +119,7 @@ export const CAP_REASON = "the spend cap was reached";
 const streams = new Map<string, LiveStream>();
 const launching = new Map<string, Promise<LiveStream>>();
 const notices = new Map<string, string>();
+const exitNotices = new Map<string, string>();
 const unsent = new Map<string, string>();
 const stoppingIds = new Set<string>();
 let shuttingDown = false;
@@ -221,13 +228,17 @@ function keepUnsent(sessionId: string, dropped: UserContent[]): void {
   unsent.set(sessionId, earlier ? `${earlier}\n\n${text}` : text);
 }
 
+/** Say how many queued messages were not sent, in the singular or the plural. */
+function unsentText(count: number): string {
+  return count === 1
+    ? "1 queued message was not sent"
+    : `${String(count)} queued messages were not sent`;
+}
+
 /** Drop the held messages, with a notice that names how many. */
 function dropHeld(entry: LiveStream, why: string): void {
   if (entry.held.length === 0) return;
-  notices.set(
-    entry.sessionId,
-    `${String(entry.held.length)} queued message(s) were not sent: ${why}.`,
-  );
+  notices.set(entry.sessionId, `${unsentText(entry.held.length)}: ${why}.`);
   keepUnsent(entry.sessionId, entry.held);
   entry.held = [];
 }
@@ -386,6 +397,7 @@ function preview(text: string): string {
  */
 function onExit(entry: LiveStream, exit: StreamExit): void {
   if (streams.get(entry.sessionId) === entry) streams.delete(entry.sessionId);
+  const midTurn = entry.turn === "running" || entry.requests.size > 0;
   entry.requests.clear();
   if (entry.stopping) return;
   const how =
@@ -393,19 +405,19 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
       ? "could not start"
       : `exited (${exit.signal ?? `code ${String(exit.code)}`})`;
   const lost =
-    entry.held.length > 0
-      ? ` ${String(entry.held.length)} queued message(s) were not sent.`
-      : "";
+    entry.held.length > 0 ? ` ${unsentText(entry.held.length)}.` : "";
   keepUnsent(entry.sessionId, entry.held);
   entry.held = [];
   const unanswered =
     entry.current === null
       ? ""
       : ` Your last message got no answer: "${preview(entry.current)}".`;
-  notices.set(
-    entry.sessionId,
-    `Claude ${how}.${unanswered}${lost} Send a message to start it again.`,
-  );
+  const exitNotice = `Claude ${how}.${unanswered}${lost} Send a message to start it again.`;
+  notices.set(entry.sessionId, exitNotice);
+  exitNotices.set(entry.sessionId, exitNotice);
+  if (entry.port.exited) {
+    logWrite("exit", entry.port.exited(entry.cardId, entry.sessionId, midTurn));
+  }
   setState(entry, "idle");
 }
 
@@ -448,6 +460,7 @@ function spawnLive(
   void entry.proc.exited.then((exit) => onExit(entry, exit));
   streams.set(sessionId, entry);
   notices.delete(sessionId);
+  exitNotices.delete(sessionId);
   entry.proc.write(
     controlRequestLine(`dispatch-${++controlSeq}`, "initialize"),
   );
@@ -662,10 +675,23 @@ export function answerStream(
   });
 }
 
-/** The chat view of a session's stream. */
+/**
+ * The chat view of a session's stream.
+ *
+ * @remarks While no process runs, the owner's `endedNotice` replaces the exit notice only, because
+ * that notice asks for a send to resume a turn the owner already failed, as a review does with its
+ * run. A later notice, such as a cap stop, stays.
+ */
 export function streamStatus(cardId: string, sessionId: string): StreamStatus {
   const session = findSession(cardId, sessionId);
   const entry = streams.get(sessionId);
+  const stored = notices.get(sessionId);
+  const notice =
+    entry === undefined &&
+    stored !== undefined &&
+    stored === exitNotices.get(sessionId)
+      ? (session?.endedNotice ?? stored)
+      : stored;
   return {
     alive: entry !== undefined,
     turn: entry?.turn ?? "idle",
@@ -673,7 +699,11 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
     requests: entry ? [...entry.requests.values()].map((p) => p.view) : [],
     terminal: session?.terminal ?? false,
     notice:
-      notices.get(sessionId) ?? (session?.turnLost ? TURN_LOST_NOTICE : null),
+      notice === undefined
+        ? session?.turnLost
+          ? TURN_LOST_NOTICE
+          : null
+        : notice,
     unsent: unsent.get(sessionId) ?? null,
   };
 }

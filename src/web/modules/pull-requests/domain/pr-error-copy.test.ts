@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { prFailureText, reviewFailureText } from "./pr-error-copy.js";
+import {
+  githubConnectionNotice,
+  prFailureText,
+  reviewFailureText,
+} from "./pr-error-copy.js";
 
 const KNOWN: [string, string][] = [
   ["rejected", "GitHub rejected the token. Reconnect GitHub in Settings."],
@@ -12,6 +16,7 @@ const KNOWN: [string, string][] = [
     "GitHub needs you to authorize the token for this organization's SAML single sign-on.",
   ],
   ["rate-limited", "GitHub's rate limit was reached. Try again in a minute."],
+  ["refused", "GitHub refused the request."],
   [
     "unreachable",
     "Couldn't reach GitHub. Check your connection and try again.",
@@ -55,7 +60,86 @@ test("a review failure shows the server message, else a sentence for its code", 
   );
   assert.equal(
     reviewFailureText({ error: "conflict" }),
-    "The review action failed: conflict.",
+    "The review action failed. Try again.",
+  );
+});
+
+test("BT-ADV-10: a GitHub refusal names the refusal before GitHub's message", () => {
+  assert.equal(
+    reviewFailureText({
+      error: "refused",
+      message: "Resource not accessible by integration",
+    }),
+    "GitHub refused the request. GitHub said: Resource not accessible by integration",
+  );
+  assert.equal(
+    reviewFailureText({
+      error: "not-mergeable",
+      message: "Base branch was modified.",
+    }),
+    "GitHub refused the merge. GitHub said: Base branch was modified.",
+  );
+  assert.equal(
+    reviewFailureText({
+      error: "merge-refused",
+      message: "Resource not accessible by integration",
+    }),
+    "GitHub refused the merge. GitHub said: Resource not accessible by integration",
+  );
+  assert.equal(
+    reviewFailureText({
+      error: "invalid review",
+      message: "The comment is empty.",
+    }),
+    "The comment is empty.",
+  );
+});
+
+test("BT-ADV-13: a review failure without a message never shows the raw code", () => {
+  assert.equal(
+    reviewFailureText({ error: "rate-limited" }),
+    prFailureText("rate-limited"),
+  );
+  assert.equal(
+    reviewFailureText({ error: "rejected" }),
+    prFailureText("rejected"),
+  );
+  assert.equal(
+    reviewFailureText({ error: "not-found" }),
+    prFailureText("not-found"),
+  );
+  for (const code of [
+    "invalid review",
+    "unknown-run",
+    "dismissed-finding",
+    "empty-review",
+    "constructor",
+  ]) {
+    assert.doesNotMatch(reviewFailureText({ error: code }), new RegExp(code));
+  }
+});
+
+test("BT-07: a rejected or missing GitHub token shows a notice while GitHub is on", () => {
+  assert.equal(
+    githubConnectionNotice(true, {
+      configured: true,
+      connected: false,
+      error: "rejected",
+    }),
+    prFailureText("rejected"),
+  );
+  assert.equal(
+    githubConnectionNotice(true, { configured: false, connected: false }),
+    prFailureText("no-credential"),
+  );
+  assert.equal(
+    githubConnectionNotice(true, { configured: true, connected: true }),
+    null,
+  );
+  assert.equal(githubConnectionNotice(true, undefined), null);
+  assert.equal(
+    githubConnectionNotice(false, { configured: true, connected: false }),
+    null,
   );
 });
 
@@ -80,6 +164,6 @@ test("a clone refusal without a message reads as its own sentence, a message sti
   );
   assert.equal(
     reviewFailureText({ error: "constructor" }),
-    "The review action failed: constructor.",
+    "The review action failed. Try again.",
   );
 });

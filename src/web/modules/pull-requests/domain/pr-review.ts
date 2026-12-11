@@ -1,5 +1,7 @@
 import {
   FINDING_SEVERITIES,
+  REVIEW_CAP_MAX_USD,
+  REVIEW_TEXT_MAX,
   type FindingSeverity,
   type PrReviewSession,
   type PrReviewStatus,
@@ -7,6 +9,7 @@ import {
   type ReviewExtraRepo,
   type ReviewPost,
   type ReviewRun,
+  type StartReviewRequest,
 } from "../../../../shared/pr-review.js";
 import { ORCHESTRATOR_MODELS } from "../../../../shared/orchestrator-models.js";
 import type { Card } from "../../../../shared/types.js";
@@ -20,6 +23,7 @@ export interface ReviewStage {
     | "capped"
     | "waiting"
     | "failed"
+    | "stopped"
     | "head-moved"
     | "no-findings"
     | "posted"
@@ -50,7 +54,7 @@ export const SEVERITY_LABEL: Record<FindingSeverity, string> = {
 
 /** The latest run of a session, or undefined when it has none. */
 export function lastRun(
-  session: PrReviewSession | null | undefined,
+  session: Pick<PrReviewSession, "runs"> | null | undefined,
 ): ReviewRun | undefined {
   return session?.runs[session.runs.length - 1];
 }
@@ -58,6 +62,18 @@ export function lastRun(
 /** True when the run is starting or running. */
 export function isRunActive(run: ReviewRun | undefined): boolean {
   return run?.status === "starting" || run?.status === "running";
+}
+
+/**
+ * The reason a start from the dialog is refused, or null when it can go on.
+ *
+ * @remarks A start replaces the session, so a dialog left open while another tab started a run would
+ * stop that run with no warning.
+ */
+export function startRefusal(run: ReviewRun | undefined): string | null {
+  return isRunActive(run)
+    ? "A review is running now. Stop it before you start a new one."
+    : null;
 }
 
 /**
@@ -198,13 +214,20 @@ export function reviewStage(
         kind: "head-moved",
         title: `Head moved to ${shortSha(session.latestHeadSha)} since the review`,
       };
-    case "posted":
+    case "posted": {
+      const comments = `${status.count} ${status.count === 1 ? "comment" : "comments"}`;
+      if (!runApproved(session, run.id))
+        return { kind: "posted", title: `Posted ${comments}` };
       return {
         kind: "posted",
-        title: `Posted ${status.count} ${status.count === 1 ? "comment" : "comments"}`,
+        title:
+          status.count === 0 ? "Approved" : `Approved and posted ${comments}`,
       };
+    }
     case "findings":
     case "not-reviewed":
+      if (run.status === "stopped")
+        return { kind: "stopped", title: `Review stopped at ${sha}` };
       return run.findings.length === 0
         ? { kind: "no-findings", title: `No findings at ${sha}` }
         : { kind: "reviewed", title: `Reviewed at ${sha}` };
@@ -252,6 +275,24 @@ export function formatUsd(value: number): string {
   return `$${value.toFixed(2)}`;
 }
 
+/**
+ * The notice of a finished run that cost more than its cap, or null.
+ *
+ * @remarks
+ * The cost gets more decimals while its two decimal text equals the cap text, so $0.012 on a $0.01
+ * cap does not read as $0.01 above $0.01.
+ */
+export function overCapNotice(run: ReviewRun): string | null {
+  if (pollsRun(run) || run.costUsd <= run.capUsd) return null;
+  let digits = 2;
+  while (
+    digits < 10 &&
+    run.costUsd.toFixed(digits) === run.capUsd.toFixed(digits)
+  )
+    digits++;
+  return `This run cost $${run.costUsd.toFixed(digits)}, above its cap of ${formatUsd(run.capUsd)}.`;
+}
+
 /** The display label of a model id, or the id when the model is unknown. */
 export function modelLabel(id: string): string {
   return ORCHESTRATOR_MODELS.find((m) => m.id === id)?.label ?? id;
@@ -273,7 +314,7 @@ export function doneCostLine(run: ReviewRun, now: number): string {
 }
 
 /**
- * Parse the spend cap field into dollars, or null when it is not a positive amount.
+ * Parse the spend cap field into dollars, or null when it is not a positive amount up to {@link REVIEW_CAP_MAX_USD}.
  *
  * @remarks A leading dollar sign and surrounding spaces are accepted, since the field shows "$3.00".
  */
@@ -281,7 +322,41 @@ export function parseCapUsd(text: string): number | null {
   const trimmed = text.trim().replace(/^\$/, "").trim();
   if (!/^\d+(\.\d+)?$/.test(trimmed)) return null;
   const value = Number(trimmed);
-  return value > 0 ? value : null;
+  return value > 0 && value <= REVIEW_CAP_MAX_USD ? value : null;
+}
+
+export const CAP_RANGE_TEXT = `The spend cap must be more than $0 and at most $${String(REVIEW_CAP_MAX_USD)}.`;
+
+/**
+ * The reason a new spend cap for a run is refused, or null when the raise can be sent.
+ *
+ * @remarks The run cost is checked before the current cap, because a capped run can cost more than
+ * its cap and the server refuses any cap at or below the cost.
+ */
+export function capRefusal(
+  text: string,
+  run: Pick<ReviewRun, "capUsd" | "costUsd">,
+): string | null {
+  const value = parseCapUsd(text);
+  if (value === null) return CAP_RANGE_TEXT;
+  if (value <= run.costUsd)
+    return `Set a cap above the run cost of ${formatUsd(run.costUsd)}.`;
+  if (value <= run.capUsd)
+    return `The new cap must be more than the current cap of ${formatUsd(run.capUsd)}.`;
+  return null;
+}
+
+/**
+ * The reason the server would refuse a finding comment, or null when it can be saved.
+ *
+ * @remarks It mirrors the server check, so a zero-width-only comment also reads as empty.
+ */
+export function commentProblem(draft: string): string | null {
+  const text = draft.trim();
+  if (/^[\s\p{Cf}]*$/u.test(text)) return "The comment is empty.";
+  return text.length > REVIEW_TEXT_MAX
+    ? `A comment can have at most ${String(REVIEW_TEXT_MAX)} characters.`
+    : null;
 }
 
 /** The status line of the Session aside. */
@@ -292,6 +367,7 @@ export function sessionStatusText(session: PrReviewSession): string {
   if (isRunActive(run)) return "Working";
   if (run?.status === "capped") return "Stopped at the spend cap";
   if (run?.status === "waiting" && run.error) return "Claude stopped";
+  if (run?.status === "failed") return "Stopped";
   return "Idle, waits for you";
 }
 
@@ -301,6 +377,7 @@ export function sessionStatusTone(session: PrReviewSession): PrTone {
   if (session.state === "starting") return "accent";
   const run = lastRun(session);
   if (isRunActive(run)) return "accent";
+  if (run?.status === "failed") return "neutral";
   return "warning";
 }
 
@@ -309,7 +386,9 @@ export function startHelperText(input: {
   mine: boolean;
   playbookSlug: string | undefined;
   headSha: string | null;
+  closed?: boolean;
 }): string {
+  if (input.closed) return "The pull request is no longer open on GitHub.";
   const who = input.mine
     ? "For your own pull request."
     : "For a colleague's pull request.";
@@ -324,9 +403,10 @@ export function startHelperText(input: {
  * The card fields the shared chat helpers read, for the chat of a review session.
  *
  * @remarks The chat helpers take a card, so a review passes this projection instead of a review copy of each helper.
+ * A failed last run reads as stopped between turns, since the session stays live after the failure.
  */
 export function reviewChatCard(
-  session: Pick<PrReviewSession, "id" | "state">,
+  session: Pick<PrReviewSession, "id" | "state" | "runs">,
   turn: "idle" | "running" | undefined,
 ): Pick<
   Card,
@@ -344,7 +424,12 @@ export function reviewChatCard(
     activeSessionId: `review:${session.id}`,
     sessionRuntime: "stream",
     sessionLost: session.state === "stopped",
-    state: turn === "running" ? "working" : "idle",
+    state:
+      turn === "running"
+        ? "working"
+        : lastRun(session)?.status === "failed"
+          ? "stopped"
+          : "idle",
   };
 }
 
@@ -357,19 +442,47 @@ export function runApproved(session: PrReviewSession, runId: string): boolean {
  * The reason GitHub would refuse an approval now, or null when the user can approve.
  *
  * @remarks The checks follow the server order, so the screen names the refusal the post would get.
+ * A pull request that is not open wins over an unfinished run, since no new run can start.
  */
 export function approveBlock(input: {
   mine: boolean;
   approved: boolean;
+  finished: boolean;
   prOpen: boolean;
   headMatches: boolean;
 }): string | null {
   if (input.mine) return "You cannot approve your own pull request.";
   if (input.approved) return "This run already approved the pull request.";
   if (!input.prOpen) return "The pull request is not open.";
+  if (!input.finished)
+    return "The review did not finish. Run it again before you approve.";
   if (!input.headMatches)
     return "The head moved since this run. Run the review again.";
   return null;
+}
+
+/**
+ * The start request Run again sends, or null when the live session can run again itself.
+ *
+ * @remarks The server refuses `run-again` with `session-not-live` once the session stopped, so a
+ * stopped session starts a new one with the settings of its last run.
+ */
+export function restartRequest(
+  session: PrReviewSession,
+): StartReviewRequest | null {
+  const run = lastRun(session);
+  if (session.state !== "stopped" || !run) return null;
+  return {
+    owner: session.owner,
+    repo: session.repo,
+    number: session.number,
+    playbook: run.playbook,
+    model: run.model,
+    effort: run.effort,
+    capUsd: run.capUsd,
+    clonePath: session.repoPath,
+    ...restartExtras(session),
+  };
 }
 
 export interface ReviewContextLine {

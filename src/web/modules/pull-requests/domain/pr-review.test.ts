@@ -11,10 +11,14 @@ import {
   restartExtras,
   anyRunActive,
   approveBlock,
+  CAP_RANGE_TEXT,
+  capRefusal,
+  commentProblem,
   runApproved,
   doneCostLine,
   formatElapsed,
   isMine,
+  overCapNotice,
   parseCapUsd,
   prReviewStatus,
   reviewScreen,
@@ -26,13 +30,16 @@ import {
   sessionStatusTone,
   sortBySeverity,
   startHelperText,
+  startRefusal,
   reviewChatCard,
+  restartRequest,
 } from "./pr-review.js";
 import {
   hasLiveSession,
   isStreamCard,
 } from "../../../../shared/stream-session.js";
 import { composerState } from "../../../../shared/composer-state.js";
+import { chatStatus } from "../../../../shared/chat-view.js";
 
 function finding(
   id: string,
@@ -235,6 +242,43 @@ test("the cost lines match the mock", () => {
   );
 });
 
+test("a finished run above its cap says so", () => {
+  assert.equal(
+    overCapNotice(run({ costUsd: 3.42, capUsd: 3 })),
+    "This run cost $3.42, above its cap of $3.00.",
+  );
+  assert.equal(
+    overCapNotice(run({ status: "capped", costUsd: 3.02, capUsd: 3 })),
+    "This run cost $3.02, above its cap of $3.00.",
+  );
+  assert.equal(
+    overCapNotice(run({ status: "failed", costUsd: 3.5, capUsd: 3 })),
+    "This run cost $3.50, above its cap of $3.00.",
+  );
+});
+
+test("the over cap notice shows more cost decimals when two would match the cap", () => {
+  assert.equal(
+    overCapNotice(run({ costUsd: 0.012, capUsd: 0.01 })),
+    "This run cost $0.012, above its cap of $0.01.",
+  );
+  assert.equal(
+    overCapNotice(run({ costUsd: 3.0001, capUsd: 3 })),
+    "This run cost $3.0001, above its cap of $3.00.",
+  );
+});
+
+test("the over cap notice is absent at or below the cap or while the run goes on", () => {
+  assert.equal(overCapNotice(run({ costUsd: 3, capUsd: 3 })), null);
+  assert.equal(overCapNotice(run({ costUsd: 0.84, capUsd: 3 })), null);
+  for (const status of ["starting", "running", "waiting"] as const) {
+    assert.equal(
+      overCapNotice(run({ status, costUsd: 3.42, capUsd: 3 })),
+      null,
+    );
+  }
+});
+
 test("the spend cap parses dollars and refuses other text", () => {
   assert.equal(parseCapUsd("$3.00"), 3);
   assert.equal(parseCapUsd(" 4.5 "), 4.5);
@@ -260,6 +304,25 @@ test("the session status reads stopped, starting, working, capped or idle", () =
     "Stopped at the spend cap",
   );
   assert.equal(sessionStatusText(session([run()])), "Idle, waits for you");
+  assert.equal(
+    sessionStatusText(session([run({ status: "failed" })])),
+    "Stopped",
+  );
+});
+
+test("the chat of a failed run reads as stopped until a new turn runs", () => {
+  const failed = session([run({ status: "failed" })]);
+  assert.equal(chatStatus(reviewChatCard(failed, undefined))?.label, "Stopped");
+  assert.equal(chatStatus(reviewChatCard(failed, "idle"))?.label, "Stopped");
+  assert.equal(chatStatus(reviewChatCard(failed, "running"))?.label, "Working");
+  assert.equal(
+    composerState(reviewChatCard(failed, "idle"), { requests: [] }).enabled,
+    true,
+  );
+  assert.equal(
+    chatStatus(reviewChatCard(session([run()]), "idle"))?.label,
+    "Idle",
+  );
 });
 
 test("the start helper names the case, file, head and what the spend cap does", () => {
@@ -279,6 +342,15 @@ test("the start helper names the case, file, head and what the spend cap does", 
     }),
     "For your own pull request. Start opens a Claude Code chat in its own worktree. The review stops after the Claude response that passes the spend cap. No card and no board.",
   );
+  assert.equal(
+    startHelperText({
+      mine: false,
+      playbookSlug: "review-pull-request",
+      headSha: "a1b2c3d4e5",
+      closed: true,
+    }),
+    "The pull request is no longer open on GitHub.",
+  );
 });
 
 test("a pull request is mine only for a matching non-empty login", () => {
@@ -289,7 +361,10 @@ test("a pull request is mine only for a matching non-empty login", () => {
 });
 
 test("a review chat reads as a stream card on the review session, finished once the review stops", () => {
-  const live = reviewChatCard({ id: "o__r__7", state: "live" }, "running");
+  const live = reviewChatCard(
+    { id: "o__r__7", state: "live", runs: [] },
+    "running",
+  );
   assert.deepEqual(live, {
     id: "o__r__7",
     activeSessionId: "review:o__r__7",
@@ -301,7 +376,7 @@ test("a review chat reads as a stream card on the review session, finished once 
   assert.equal(hasLiveSession(live), true);
   assert.deepEqual(composerState(live, { requests: [] }), { enabled: true });
   const stopped = reviewChatCard(
-    { id: "o__r__7", state: "stopped" },
+    { id: "o__r__7", state: "stopped", runs: [] },
     undefined,
   );
   assert.equal(stopped.state, "idle");
@@ -414,15 +489,56 @@ test("the session tone follows the status line", () => {
     "warning",
   );
   assert.equal(sessionStatusTone(session([run()])), "warning");
+  assert.equal(
+    sessionStatusTone(session([run({ status: "failed" })])),
+    "neutral",
+  );
 });
 
 test("approve is blocked with the reason the server would give, in its order", () => {
-  const ok = { mine: false, approved: false, prOpen: true, headMatches: true };
+  const ok = {
+    mine: false,
+    approved: false,
+    finished: true,
+    prOpen: true,
+    headMatches: true,
+  };
   assert.equal(approveBlock(ok), null);
   assert.match(approveBlock({ ...ok, mine: true, prOpen: false })!, /own/);
   assert.match(approveBlock({ ...ok, approved: true })!, /already approved/);
   assert.match(approveBlock({ ...ok, prOpen: false })!, /not open/);
   assert.match(approveBlock({ ...ok, headMatches: false })!, /head moved/);
+});
+
+test("BT-ADV-08: a merged or closed pull request never asks to run the review again", () => {
+  assert.equal(
+    approveBlock({
+      mine: false,
+      approved: false,
+      finished: false,
+      prOpen: false,
+      headMatches: false,
+    }),
+    "The pull request is not open.",
+  );
+});
+
+test("BT-ADV-28: the cap reason is the server's range sentence", () => {
+  assert.equal(
+    CAP_RANGE_TEXT,
+    "The spend cap must be more than $0 and at most $1000.",
+  );
+});
+
+test("BT-ADV-30: a comment edit names why it cannot be saved, in the server's order", () => {
+  assert.equal(commentProblem("Fine."), null);
+  assert.equal(commentProblem("   "), "The comment is empty.");
+  assert.equal(commentProblem(" ​ "), "The comment is empty.");
+  assert.equal(commentProblem(` ${"a".repeat(4000)} `), null);
+  assert.equal(
+    commentProblem("a".repeat(4001)),
+    "A comment can have at most 4000 characters.",
+  );
 });
 
 test("a run is approved only by an APPROVE post of that run", () => {
@@ -434,6 +550,83 @@ test("a run is approved only by an APPROVE post of that run", () => {
   } as PrReviewSession;
   assert.equal(runApproved(session, "r1"), false);
   assert.equal(runApproved(session, "r2"), true);
+});
+
+test("BT-17: a stopped run that did not finish says so, not no findings", () => {
+  const r = run({ status: "stopped", headSha: "0123456789" });
+  assert.deepEqual(
+    reviewStage(session([r], { latestHeadSha: "0123456789" }), r),
+    { kind: "stopped", title: "Review stopped at 0123456" },
+  );
+});
+
+test("BT-17: approve is off with a reason while the run did not finish", () => {
+  const ok = {
+    mine: false,
+    approved: false,
+    finished: true,
+    prOpen: true,
+    headMatches: true,
+  };
+  assert.equal(approveBlock(ok), null);
+  assert.match(approveBlock({ ...ok, finished: false })!, /did not finish/);
+});
+
+test("BT-37: an approved run says it approved, with or without comments", () => {
+  const r = run({ findings: [finding("a", "blocker")] });
+  const approve = (inline: string[]): ReviewPost => ({
+    ...post("r1", inline, []),
+    event: "APPROVE",
+  });
+  assert.deepEqual(reviewStage(session([r], { posts: [approve([])] }), r), {
+    kind: "posted",
+    title: "Approved",
+  });
+  assert.equal(
+    reviewStage(session([r], { posts: [approve(["a"])] }), r).title,
+    "Approved and posted 1 comment",
+  );
+});
+
+test("BT-ADV-28: a cap over the server maximum of $1000 is refused", () => {
+  assert.equal(parseCapUsd("1000"), 1000);
+  assert.equal(parseCapUsd("1001"), null);
+  assert.equal(parseCapUsd("$1000.01"), null);
+});
+
+test("BT-273-02: a refused cap raise names one reason", () => {
+  const capped = run({ capUsd: 3, costUsd: 3.5 });
+  assert.equal(capRefusal("0", capped), CAP_RANGE_TEXT);
+  assert.equal(capRefusal("1001", capped), CAP_RANGE_TEXT);
+  assert.equal(
+    capRefusal("3.2", capped),
+    "Set a cap above the run cost of $3.50.",
+  );
+  const spent = run({ capUsd: 3, costUsd: 1 });
+  assert.equal(
+    capRefusal("2", spent),
+    "The new cap must be more than the current cap of $3.00.",
+  );
+  assert.equal(
+    capRefusal("3", spent),
+    "The new cap must be more than the current cap of $3.00.",
+  );
+  assert.equal(capRefusal("$8", capped), null);
+});
+
+test("run again restarts only a stopped session, from its last run", () => {
+  const r = run({ status: "failed" });
+  assert.equal(restartRequest(session([r])), null);
+  assert.deepEqual(restartRequest(session([r], { state: "stopped" })), {
+    owner: "acme",
+    repo: "api",
+    number: 412,
+    playbook: r.playbook,
+    model: r.model,
+    effort: r.effort,
+    capUsd: r.capUsd,
+    clonePath: "/r",
+  });
 });
 
 test("reviewContextLine shows the base, the short merge base, extras and warnings", () => {
@@ -518,4 +711,12 @@ test("restartExtras asks again for the context repositories of a stopped session
     ],
   });
   assert.deepEqual(restartExtras({} as PrReviewSession), {});
+});
+
+test("BT-275-5: a start dialog refuses to replace a run that is starting or running", () => {
+  assert.match(startRefusal(run({ status: "running" })) ?? "", /running/);
+  assert.match(startRefusal(run({ status: "starting" })) ?? "", /running/);
+  assert.equal(startRefusal(run({ status: "done" })), null);
+  assert.equal(startRefusal(run({ status: "waiting" })), null);
+  assert.equal(startRefusal(undefined), null);
 });

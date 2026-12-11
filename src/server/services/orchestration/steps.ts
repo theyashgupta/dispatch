@@ -1022,6 +1022,7 @@ async function prepareStreamStart(
       ctx.launchIntent,
     ),
   };
+  ctx.launchArgv = ctx.stream.launch.argv;
 }
 
 /**

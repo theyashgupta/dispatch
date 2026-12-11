@@ -65,6 +65,7 @@ export function PrMergeAction({
           label={`Squash and merge #${number}`}
           title={`Squash and merge #${number}?`}
           description={title}
+          descriptionClassName="wrap-anywhere"
           error={error}
           cancelLabel="Cancel"
           confirmLabel="Squash and merge"

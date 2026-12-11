@@ -33,13 +33,14 @@ import { PrRaiseCap } from "@/modules/pull-requests/components/PrRaiseCap";
 import { PrReviewSessionPanel } from "@/modules/pull-requests/components/PrReviewSessionPanel";
 import { reviewFailureText } from "@/modules/pull-requests/domain/pr-error-copy";
 import {
+  capRefusal,
   doneCostLine,
   formatUsd,
   approveBlock,
   isRunActive,
+  overCapNotice,
   parseCapUsd,
   runApproved,
-  restartExtras,
   reviewContextLine,
   reviewScreen,
   reviewStage,
@@ -50,8 +51,10 @@ import {
 } from "@/modules/pull-requests/domain/pr-review";
 import { nextFindingId } from "@/modules/pull-requests/domain/pr-review-findings";
 import {
+  CONFIRM_SHORTCUTS,
   PASS_SHORTCUTS,
   askDraft,
+  canPost,
   currentFindingId,
   findingDecision,
   nextAfterDecision,
@@ -69,9 +72,11 @@ import {
   usePrReviewCodesQuery,
   usePrReviewSessionMutation,
 } from "@/modules/pull-requests/queries/pull-requests-queries";
+import { useSingleFlight } from "@/queries/single-flight";
 import { PrReviewChatContainer } from "./PrReviewChatContainer";
 
 const SCOPE_ID = "pr-review-pass";
+const CONFIRM_SCOPE_ID = "pr-review-confirm";
 
 interface PrReviewContainerProps {
   session: PrReviewSession;
@@ -131,6 +136,7 @@ export function PrReviewContainer({
   const decideMutation = usePrReviewSessionMutation();
   const edit = usePrReviewSessionMutation();
   const call = usePrReviewCallMutation<null>();
+  const recheck = useSingleFlight(call.mutate);
   const preview = usePrReviewCallMutation<PostPreview>();
   const post = usePrReviewCallMutation<unknown>();
   const codes = usePrReviewCodesQuery(
@@ -179,11 +185,19 @@ export function PrReviewContainer({
   );
   const tally = passTally(sorted, state);
   const approved = runApproved(session, run.id);
-  const approvable = !session.isMine && !approved;
+  const finished = run.status === "done";
+  const approvable = !session.isMine && !approved && finished;
+  const postable = canPost({
+    toPost: tally.toPost.length,
+    approvable,
+    blocked: editing !== null,
+    locked,
+  });
   const currentId = currentFindingId(sorted, state, chosenId);
   const current = sorted.find((f) => f.id === currentId);
   const stage = reviewStage(session, run);
   const capUsd = parseCapUsd(capText);
+  const capProblem = capRefusal(capText, run);
 
   function moveAfter(id: string, decision: FindingDecision, from: string) {
     const next = nextAfterDecision(
@@ -284,32 +298,11 @@ export function PrReviewContainer({
   }
 
   function runAgain() {
-    send(
-      again,
-      live
-        ? prReviewActions.runAgain(session.id)
-        : prReviewActions.start({
-            owner: session.owner,
-            repo: session.repo,
-            number: session.number,
-            playbook: run.playbook,
-            model: run.model,
-            effort: run.effort,
-            capUsd: run.capUsd,
-            clonePath: session.repoPath,
-            ...restartExtras(session),
-          }),
-    );
+    send(again, prReviewActions.again(session));
   }
 
   async function openConfirm() {
-    if (
-      (tally.toPost.length === 0 && !approvable) ||
-      editing !== null ||
-      preview.isPending
-    ) {
-      return;
-    }
+    if (!postable || preview.isPending) return;
     setError(null);
     const result = await preview.mutateAsync(
       prReviewActions.postPreview(session.id, {
@@ -326,6 +319,11 @@ export function PrReviewContainer({
       setEvent("COMMENT");
       setConfirm(result.data);
     }
+  }
+
+  function closeConfirm() {
+    setError(null);
+    setConfirm(null);
   }
 
   async function confirmPost() {
@@ -382,11 +380,16 @@ export function PrReviewContainer({
         sorted.length > 0 && {
           "1": () => show("one"),
           "2": () => show("all"),
-          ...(!locked && { p: () => void openConfirm() }),
         }),
+      ...(onStage && postable && { p: () => void openConfirm() }),
     }),
     { menuOpen: false, scopeId: SCOPE_ID, enabled: onStage },
   );
+  useShortcuts(bindShortcuts(CONFIRM_SHORTCUTS, { Escape: closeConfirm }), {
+    menuOpen: false,
+    scopeId: CONFIRM_SCOPE_ID,
+    enabled: confirm !== null && !post.isPending,
+  });
 
   if (confirm) {
     return (
@@ -403,7 +406,7 @@ export function PrReviewContainer({
             }
           />
         )}
-        <div className="@container">
+        <div id={CONFIRM_SCOPE_ID} className="@container">
           <PrReviewConfirm
             number={session.number}
             runHeadSha={run.headSha}
@@ -415,6 +418,7 @@ export function PrReviewContainer({
             approveBlocked={approveBlock({
               mine: session.isMine,
               approved,
+              finished,
               prOpen: confirm.prOpen && !locked,
               headMatches: confirm.headMatches,
             })}
@@ -423,10 +427,7 @@ export function PrReviewContainer({
             error={error}
             onSummaryChange={setSummary}
             onConfirm={() => void confirmPost()}
-            onBack={() => {
-              setError(null);
-              setConfirm(null);
-            }}
+            onBack={closeConfirm}
           />
         </div>
       </PrDetail>
@@ -437,7 +438,8 @@ export function PrReviewContainer({
   const raiseCap = (label: string, inChat: boolean) => (
     <PrRaiseCap
       capText={capText}
-      capValid={capUsd !== null && capUsd > run.capUsd && !locked}
+      capValid={capProblem === null && !locked}
+      refusal={cap.isPending ? null : capProblem}
       raising={cap.isPending}
       label={label}
       error={inChat ? capError : null}
@@ -540,6 +542,7 @@ export function PrReviewContainer({
         view={view}
         stage={stage}
         costLine={doneCostLine(run, now)}
+        overCap={overCapNotice(run)}
         context={context}
         runError={run.error}
         findingsError={run.findingsError}
@@ -558,7 +561,8 @@ export function PrReviewContainer({
         approveBlocked={approveBlock({
           mine: session.isMine,
           approved,
-          prOpen: true,
+          finished,
+          prOpen: !locked,
           headMatches: true,
         })}
         raiseCap={
@@ -615,15 +619,15 @@ export function PrReviewContainer({
             onAsk={() => ask(current.id)}
             onRecheck={() => {
               setError(null);
-              void call
-                .mutateAsync(prReviewActions.recheck(ref(current.id)))
-                .then((result) => {
+              recheck(prReviewActions.recheck(ref(current.id)), {
+                onSuccess: (result) => {
                   if (
                     report(result, "Sent the recheck to the session.") &&
                     session.runtime === "stream"
                   )
                     setChatOpen(true);
-                });
+                },
+              });
             }}
             onPrevious={() => step(-1)}
             onNext={() => step(1)}

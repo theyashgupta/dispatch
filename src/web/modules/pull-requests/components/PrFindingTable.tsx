@@ -97,6 +97,14 @@ export function PrFindingTable({
             </TableRow>,
             ...group.findings.map((finding) => {
               const where = `${finding.file}:${finding.line}`;
+              const location = (
+                <span className="flex min-w-0 font-mono text-xs text-muted-foreground">
+                  <span dir="rtl" className="min-w-0 truncate text-left">
+                    <bdi dir="ltr">{finding.file}</bdi>
+                  </span>
+                  <span className="shrink-0">:{finding.line}</span>
+                </span>
+              );
               const decision = findingDecision(finding.id, state);
               return (
                 <TableRow
@@ -107,24 +115,29 @@ export function PrFindingTable({
                   <TableCell>
                     <PrSeverity severity={finding.severity} iconOnly />
                   </TableCell>
-                  <TableCell className="hidden truncate font-mono text-xs text-muted-foreground md:table-cell">
-                    {where}
+                  <TableCell title={where} className="hidden md:table-cell">
+                    {location}
                   </TableCell>
                   <TableCell>
-                    <span className="block truncate font-mono text-xs text-muted-foreground md:hidden">
-                      {where}
+                    <span title={where} className="block md:hidden">
+                      {location}
                     </span>
-                    <Button
-                      variant="ghost"
-                      aria-label={`Open the finding at ${where}`}
-                      className="block h-auto w-full truncate px-0 text-left font-normal text-foreground hover:bg-transparent"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onOpen(finding.id);
-                      }}
-                    >
-                      {texts[finding.id] ?? finding.comment}
-                    </Button>
+                    <span className="flex min-w-0 items-center gap-2">
+                      {finding.state === "fixed" && (
+                        <Badge tone="success">Fixed</Badge>
+                      )}
+                      <Button
+                        variant="ghost"
+                        aria-label={`Open the finding at ${where}`}
+                        className="block h-auto min-h-6 min-w-0 flex-1 truncate px-0 text-left font-normal text-foreground hover:bg-transparent"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onOpen(finding.id);
+                        }}
+                      >
+                        {texts[finding.id] ?? finding.comment}
+                      </Button>
+                    </span>
                   </TableCell>
                   <TableCell>
                     {state.posted.has(finding.id) ? (

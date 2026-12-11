@@ -8,6 +8,7 @@ import type { PrRow } from "../../../../shared/pr-rows.js";
 import {
   groupByNextStep,
   initialsOf,
+  listSessions,
   nextStepOf,
   openSeverityCounts,
   pinnedRow,
@@ -162,6 +163,23 @@ test("the row state matches the section of the row", () => {
     rowStateText(session({ status: "capped" })),
     "Stopped at the cap",
   );
+  assert.deepEqual(
+    nextStepOf(session({ status: "capped" }, { state: "stopped" })),
+    {
+      step: "not-reviewed",
+      action: { kind: "run-again", label: "Run again" },
+    },
+  );
+  assert.equal(
+    rowStateText(session({ status: "capped" }, { state: "stopped" })),
+    "Stopped",
+  );
+  assert.equal(
+    nextStepOf(
+      session({ status: "capped", findings: [f] }, { state: "stopped" }),
+    ).step,
+    "decide",
+  );
   assert.equal(rowStateText(session({ status: "waiting" })), "Waiting for you");
   assert.equal(
     rowStateText(session({ status: "waiting", error: "Claude exited." })),
@@ -200,4 +218,37 @@ test("the selected row stays pinned after it leaves the list, until another key 
   assert.equal(pinnedRow([a], "k2", b), b, "kept after it left");
   assert.equal(pinnedRow([a], "k3", b), null);
   assert.equal(pinnedRow([a], null, b), null);
+});
+
+test("BT-52: a pull request link with no list row opens a row built from its key", () => {
+  const key = "github:o/r#76";
+  const built = pinnedRow([], key, null);
+  assert.equal(built?.key, key);
+  assert.deepEqual(
+    [built?.owner, built?.name, built?.repo, built?.number],
+    ["o", "r", "o/r", 76],
+  );
+  assert.equal(built?.url, "https://github.com/o/r/pull/76");
+  assert.equal(
+    pinnedRow([], key, built),
+    built,
+    "the same row on the next render",
+  );
+  assert.equal(pinnedRow([], "github:./r#1", null), null);
+});
+
+test("BT-ADV-23: initials split by code point, never a lone surrogate", () => {
+  assert.equal(initialsOf("j🚀x"), "J🚀");
+  assert.equal(initialsOf("🚀rocket"), "🚀R");
+});
+
+test("BT-08: the list waits for the first review read, and a failed read groups as not reviewed", () => {
+  const sessions: PrReviewSession[] = [];
+  assert.equal(listSessions("pending", undefined), null);
+  assert.equal(listSessions("success", sessions), sessions);
+  assert.deepEqual(listSessions("error", undefined), []);
+  assert.equal(
+    listSessions("error", undefined),
+    listSessions("error", undefined),
+  );
 });

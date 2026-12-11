@@ -1,3 +1,5 @@
+import { REMOTE_SESSION_REQUIRED } from "../../shared/remote-auth.js";
+
 export type ApiResult<T> =
   | { ok: true; status: number; data: T }
   | {
@@ -35,7 +37,7 @@ export function payload(result: ApiResult<unknown>): unknown {
  * Fetches a URL and returns the status and parsed JSON body as a typed result.
  *
  * @remarks
- * Network failures and aborts reject as fetch does. 4xx and 5xx responses become data, not throws, and so does a 2xx whose non-empty body is not JSON. A body that fails to stream after the headers reads as empty unless the request was aborted.
+ * Network failures and aborts reject as fetch does. 4xx and 5xx responses become data, not throws, and so does a 2xx whose non-empty body is not JSON. A body that fails to stream after the headers reads as empty unless the request was aborted. A 401 from the remote access gate reloads the page, because only a page request gets the login page.
  */
 export async function http<T>(
   url: string,
@@ -52,6 +54,9 @@ export async function http<T>(
     return { ok: true, status: res.status, data: value as T };
   }
   const code = (value as { error?: unknown } | null)?.error;
+  if (res.status === 401 && code === REMOTE_SESSION_REQUIRED) {
+    location.reload();
+  }
   return {
     ok: false,
     status: res.status,

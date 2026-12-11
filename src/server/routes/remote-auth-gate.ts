@@ -18,6 +18,8 @@ import {
   signSessionValue,
   verifyCode,
 } from "../services/infra/remote-auth.js";
+import { HttpError } from "../services/domain/errors.js";
+import { REMOTE_SESSION_REQUIRED } from "../../shared/remote-auth.js";
 
 const VERIFY_PATH = "/__remote/verify";
 
@@ -335,8 +337,9 @@ function verifyHandler(req: Request, res: Response): void {
 /**
  * The catch-all gate: local and already-authenticated requests pass through untouched; a `?code=`
  * GET (the QR/own-phone path) consumes and strips the code in one redirect; every other
- * non-loopback, unauthenticated request — `/api/board`, `/assets/x`, `/`, anything — renders the
- * SAME code-entry page. That uniformity is what makes "feature off" and "wrong code"
+ * non-loopback, unauthenticated request gets the SAME answer for its kind: a `/api` request a 401
+ * `remote-session-required` JSON body the web client can act on, any other path (`/assets/x`, `/`)
+ * the code-entry page. That uniformity is what makes "feature off" and "wrong code"
  * indistinguishable from the outside (fail-closed disclosure).
  * @see docs/ARCHITECTURE.md#security-threat-model
  */
@@ -366,6 +369,11 @@ function remoteAuthMiddleware(
         .redirect(302, clean.pathname + clean.search);
       return;
     }
+  }
+
+  if (req.path === "/api" || req.path.startsWith("/api/")) {
+    next(new HttpError(401, REMOTE_SESSION_REQUIRED));
+    return;
   }
 
   res

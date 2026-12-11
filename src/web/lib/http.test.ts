@@ -88,6 +88,45 @@ test("a 502 with an empty body gives a null error and a null body", async () => 
   });
 });
 
+function countReloads(): { count: number; restore: () => void } {
+  const reloads = { count: 0, restore: () => {} };
+  const had = Object.getOwnPropertyDescriptor(globalThis, "location");
+  Object.defineProperty(globalThis, "location", {
+    configurable: true,
+    value: { reload: () => reloads.count++ },
+  });
+  reloads.restore = () => {
+    if (had) Object.defineProperty(globalThis, "location", had);
+    else Reflect.deleteProperty(globalThis, "location");
+  };
+  return reloads;
+}
+
+test("a 401 from the remote access gate reloads the page to reach the login page", async () => {
+  const reloads = countReloads();
+  try {
+    reply(401, JSON.stringify({ error: "remote-session-required" }));
+    const result = await http("/api/x");
+    assert.equal(result.ok, false);
+    assert.equal(reloads.count, 1);
+  } finally {
+    reloads.restore();
+  }
+});
+
+test("a 401 with any other code does not reload the page", async () => {
+  const reloads = countReloads();
+  try {
+    for (const code of ["no-credential", "invalid hook token"]) {
+      reply(401, JSON.stringify({ error: code }));
+      await http("/api/x");
+    }
+    assert.equal(reloads.count, 0);
+  } finally {
+    reloads.restore();
+  }
+});
+
 test("a network failure rejects with the same error", async () => {
   const failure = new TypeError("Failed to fetch");
   globalThis.fetch = () => Promise.reject(failure);

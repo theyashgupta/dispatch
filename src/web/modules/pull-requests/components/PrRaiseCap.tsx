@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 interface PrRaiseCapProps {
   capText: string;
   capValid: boolean;
+  refusal: string | null;
   raising: boolean;
   label: string;
   error?: string | null;
@@ -16,6 +17,7 @@ interface PrRaiseCapProps {
 export function PrRaiseCap({
   capText,
   capValid,
+  refusal,
   raising,
   label,
   error = null,
@@ -23,6 +25,7 @@ export function PrRaiseCap({
   onRaiseCap,
 }: PrRaiseCapProps) {
   const id = useId();
+  const reason = error ?? refusal;
   return (
     <>
       <div className="flex items-center gap-2">
@@ -45,12 +48,15 @@ export function PrRaiseCap({
       >
         {label}
       </LoadingButton>
-      {error !== null && (
+      <p className="m-0 basis-full text-xs text-muted-foreground">
+        Dispatch checks the cap after each Claude response.
+      </p>
+      {reason !== null && (
         <p
           role="alert"
           className="m-0 basis-full text-xs text-destructive-text"
         >
-          {error}
+          {reason}
         </p>
       )}
     </>

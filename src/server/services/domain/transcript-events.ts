@@ -296,7 +296,8 @@ export function createTranscriptMapper(opts: {
     body: ChatEventBody,
     at: unknown,
   ): ChatEvent | null {
-    if (ids.has(id)) return null;
+    if (ids.has(id) || (body.type === "user" && body.text.trim() === ""))
+      return null;
     ids.add(id);
     if (ids.size > IDS_MAX) ids.delete(ids.values().next().value as string);
     const event = { ...body, id, seq: seq++ } as ChatEvent;

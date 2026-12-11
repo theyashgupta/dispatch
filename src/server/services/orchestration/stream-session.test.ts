@@ -244,7 +244,7 @@ void test("interrupt settles the open request and ends the turn idle", async () 
   );
   assert.equal(await stream.interruptStream(s.cardId, s.sessionId), true);
   assert.equal(s.status().queued, 0);
-  assert.match(s.status().notice ?? "", /1 queued message\(s\) were not sent/);
+  assert.match(s.status().notice ?? "", /1 queued message was not sent/);
   await waitFor(
     () => Promise.resolve(s.status().turn === "idle"),
     5_000,
@@ -658,7 +658,7 @@ void test("a stop drops the held messages with a notice and keeps their text; a 
   await stream.stopStream(s.sessionId);
   assert.equal(
     s.status().notice,
-    "2 queued message(s) were not sent: the session stopped.",
+    "2 queued messages were not sent: the session stopped.",
   );
   assert.equal(s.status().unsent, "see\n\ntwo");
 
@@ -674,7 +674,7 @@ void test("a stop drops the held messages with a notice and keeps their text; a 
   await stream.stopStream(s.sessionId, "the spend cap was reached");
   assert.equal(
     s.status().notice,
-    "2 queued message(s) were not sent: the spend cap was reached.",
+    "2 queued messages were not sent: the spend cap was reached.",
   );
   assert.equal(s.status().unsent, "running one\n\nlater");
 });
@@ -698,7 +698,7 @@ void test("a budget end drops the held messages for the spend cap, the text stay
   );
   assert.equal(
     s.status().notice,
-    "Claude stopped at the spend cap. 1 queued message(s) were not sent: the spend cap was reached.",
+    "Claude stopped at the spend cap. 1 queued message was not sent: the spend cap was reached.",
   );
   assert.equal(s.status().unsent, "held");
   await stream.stopStream(s.sessionId);
@@ -720,7 +720,7 @@ void test("a budget end drops the held messages for the spend cap, the text stay
   await waitFor(() => Promise.resolve(!c.status().alive), 5_000, "child gone");
   assert.match(
     c.status().notice ?? "",
-    /code 3.*1 queued message\(s\) were not sent/,
+    /code 3.*1 queued message was not sent/,
   );
   assert.equal(c.status().unsent, "kept");
 });

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { QueryClient } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryObserver,
+  focusManager,
+} from "@tanstack/react-query";
 import type {
   PrReviewSession,
   ReviewRun,
@@ -20,6 +24,7 @@ import {
   dropReviewChat,
   reviewClonesQueryOptions,
   githubReposQueryOptions,
+  pollAfterRecheck,
   prReviewActions,
   prReviewKeys,
   prReviewCodesQueryOptions,
@@ -371,6 +376,24 @@ test("the session query polls every 2 s only while its last run is starting, run
   assert.equal(interval({ state: { data: sessionWith("done") } }), false);
 });
 
+test("BT-34: a recheck keeps the finished session polled for 60 s so the fixed finding shows", () => {
+  assert.equal(
+    prReviewActions.recheck({ id: "o__r__9", runId: "r", findingId: "f1" })
+      .pollsAfter,
+    true,
+  );
+  assert.equal(
+    prReviewActions.post("o__r__9", { runId: "r", findingIds: [] }).pollsAfter,
+    undefined,
+  );
+  const done = { state: { data: sessionWith("done") } };
+  pollAfterRecheck("o__r__9");
+  assert.equal(intervalOf(prReviewQueryOptions("o__r__9"))(done), 2_000);
+  assert.equal(intervalOf(prReviewQueryOptions("o__r__10"))(done), false);
+  pollAfterRecheck("o__r__11", Date.now() - 61_000);
+  assert.equal(intervalOf(prReviewQueryOptions("o__r__11"))(done), false);
+});
+
 test("the list query polls while any session has an active run", () => {
   const interval = intervalOf(prReviewsQueryOptions());
   assert.equal(interval({ state: { data: undefined } }), false);
@@ -401,6 +424,79 @@ test("syncGithub polls the GitHub source at most once in 15 s and swallows a ref
       ["/api/sources/github/poll", "POST"],
     ],
   );
+});
+
+test("BT-13: run again on a stopped session starts a new one with the last run's settings", () => {
+  const last = {
+    status: "failed",
+    playbook: "P",
+    model: "claude-opus-5-5",
+    effort: "high",
+    capUsd: 3,
+  } as ReviewRun;
+  const live = {
+    id: "o__r__7",
+    owner: "o",
+    repo: "r",
+    number: 7,
+    state: "live",
+    repoPath: "/w/r",
+    extraWorktrees: [{ repoPath: "/w/lib", base: "main" }],
+    runs: [last],
+  } as unknown as PrReviewSession;
+  assert.deepEqual(
+    prReviewActions.again(live),
+    prReviewActions.runAgain(live.id),
+  );
+  assert.deepEqual(
+    prReviewActions.again({ ...live, state: "stopped" }),
+    prReviewActions.start({
+      owner: "o",
+      repo: "r",
+      number: 7,
+      playbook: "P",
+      model: "claude-opus-5-5",
+      effort: "high",
+      capUsd: 3,
+      clonePath: "/w/r",
+      extraRepos: [{ path: "/w/lib", base: "main" }],
+    }),
+  );
+});
+
+test("BT-ADV-04: the review session and list queries read again when the window gets focus", async () => {
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { staleTime: 30_000, refetchOnWindowFocus: false, retry: 0 },
+    },
+  });
+  client.mount();
+  let reads = 0;
+  const session = prReviewQueryOptions("o__r__7");
+  const list = prReviewsQueryOptions();
+  const observers = [
+    new QueryObserver(client, {
+      ...session,
+      queryFn: () => Promise.resolve((reads++, null)),
+    }),
+    new QueryObserver(client, {
+      ...list,
+      queryFn: () => Promise.resolve((reads++, [])),
+    }),
+  ];
+  const stops = observers.map((o) => o.subscribe(() => {}));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(reads, 2);
+  const tenSecondsAgo = Date.now() - 10_000;
+  client.setQueryData(session.queryKey, null, { updatedAt: tenSecondsAgo });
+  client.setQueryData(list.queryKey, [], { updatedAt: tenSecondsAgo });
+  focusManager.setFocused(false);
+  focusManager.setFocused(true);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  focusManager.setFocused(undefined);
+  for (const stop of stops) stop();
+  client.unmount();
+  assert.equal(reads, 4);
 });
 
 test("getReviewClones reads the clone list of one repository and throws on a failure", async () => {

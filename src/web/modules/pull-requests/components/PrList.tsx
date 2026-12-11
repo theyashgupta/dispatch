@@ -8,6 +8,7 @@ import {
   SearchX,
   Unplug,
 } from "lucide-react";
+import { ErrorAlert } from "@/components/ErrorAlert";
 import { Button } from "@/components/ui/button";
 import { ItemGroup } from "@/components/ui/item";
 import { cn } from "@/lib/utils";
@@ -28,6 +29,7 @@ interface PrListProps {
   total: number;
   connected: boolean;
   partial: boolean;
+  notice: string | null;
   filtered: boolean;
   empty: PrEmptyState;
   toolbar: ReactNode;
@@ -52,6 +54,7 @@ export function PrList({
   total,
   connected,
   partial,
+  notice,
   filtered,
   empty,
   toolbar,
@@ -89,6 +92,7 @@ export function PrList({
       ) : connected ? (
         toolbar
       ) : null}
+      {notice && <ErrorAlert>{notice}</ErrorAlert>}
       {partial && <PrPartialAlert />}
       <PrListScroll>
         {!connected ? (

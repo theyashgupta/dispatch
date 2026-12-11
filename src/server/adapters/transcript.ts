@@ -127,18 +127,23 @@ function under(base: string, file: string): string | null {
 /**
  * Find the transcript file of one session: the stored hook path, else the file named by the
  * Claude session id in the project folder of `cwd`, else the newest `.jsonl` in that folder.
+ *
+ * @remarks `exact` skips the newest-file fallback, for an owner whose folder keeps the files of
+ * earlier conversations, so a new conversation shows nothing until its own file exists.
  */
 export async function resolveTranscriptPath(input: {
   stored?: string;
   configDir: string;
   cwd: string;
   claudeSessionId?: string;
+  exact?: boolean;
 }): Promise<string | null> {
   if (input.stored !== undefined && (await isFile(input.stored)))
     return input.stored;
+  const cwd = await fsp.realpath(input.cwd).catch(() => input.cwd);
   const dir = under(
     path.join(input.configDir, "projects"),
-    projectsDirOf(input.configDir, input.cwd),
+    projectsDirOf(input.configDir, cwd),
   );
   if (dir === null) return null;
   const sid = input.claudeSessionId;
@@ -146,7 +151,7 @@ export async function resolveTranscriptPath(input: {
     const named = under(dir, path.join(dir, `${sid}.jsonl`));
     if (named !== null && (await isFile(named))) return named;
   }
-  return newestJsonl(dir);
+  return input.exact ? null : newestJsonl(dir);
 }
 
 interface ParsedEntry {

@@ -146,13 +146,6 @@ function ownerOf(key: string): TranscriptOwner | undefined {
   return card && cardOwner(card);
 }
 
-/** The cache key and owner of a card, or of a key a registered owner resolves. */
-function target(owner: Card | string): [string, TranscriptOwner | undefined] {
-  return typeof owner === "string"
-    ? [owner, ownerOf(owner)]
-    : [owner.id, cardOwner(owner)];
-}
-
 /** Refuse a file of a rooted owner whose real path is outside the root. */
 async function assertInside(cache: Cache, file: string): Promise<void> {
   if (cache.root !== null && !(await isInsideRoot(file, cache.root))) {
@@ -570,11 +563,33 @@ function frameFor(
  * older than the cached window is re-read from the file, without subagent steps, and the rest comes
  * from the cache.
  */
-export async function transcriptPage(
-  owner: Card | string,
+export function transcriptPage(
+  card: Card,
   opts: { before?: number; limit: number },
 ): Promise<TranscriptPage> {
-  const cache = await refresh(...target(owner));
+  return pageOf(card.id, cardOwner(card), opts);
+}
+
+/**
+ * The last `limit` chat events of the owner that a registered prefix resolves from `key`.
+ *
+ * @remarks The key comes from a request, so this entry never takes a card. CodeQL then sees no
+ * path from the key to a card's working directory.
+ */
+export function ownedTranscriptPage(
+  key: string,
+  opts: { before?: number; limit: number },
+): Promise<TranscriptPage> {
+  return pageOf(key, ownerOf(key), opts);
+}
+
+/** The page of one cache key and its owner. */
+async function pageOf(
+  key: string,
+  owner: TranscriptOwner | undefined,
+  opts: { before?: number; limit: number },
+): Promise<TranscriptPage> {
+  const cache = await refresh(key, owner);
   const { generation, rev, sessionId, floor } = cache;
   const next = cache.mapper.state().seq;
   const end = Math.min(opts.before ?? next, next);
@@ -606,11 +621,11 @@ export async function transcriptPage(
  * @public The session transcript specs are the callers.
  */
 export async function transcriptDelta(
-  owner: Card | string,
+  card: Card,
   generation: string,
   since: number,
 ): Promise<TranscriptDelta | "reset"> {
-  const cache = await refresh(...target(owner));
+  const cache = await refresh(card.id, cardOwner(card));
   const frame = frameFor(cache, { generation, since });
   if (frame?.kind === "reset") return "reset";
   return (

@@ -33,6 +33,7 @@ import {
   anyRunActive,
   pollsRun,
   lastRun,
+  restartRequest,
 } from "@/modules/pull-requests/domain/pr-review";
 
 const POLL_MS = 2_000;
@@ -118,11 +119,17 @@ export function useGithubReposQuery() {
   return useQuery(githubReposQueryOptions());
 }
 
-/** Build the query options that list the review sessions, polled every 2 s while a run is starting, running or waiting. */
+/**
+ * Build the query options that list the review sessions, polled every 2 s while a run is starting, running or waiting.
+ *
+ * @remarks A focus reads the list again once it is 2 s old, so a change made in another tab shows.
+ */
 export function prReviewsQueryOptions() {
   return queryOptions({
     queryKey: prReviewKeys.list,
     queryFn: listPrReviews,
+    staleTime: 2_000,
+    refetchOnWindowFocus: true,
     refetchInterval: (query) =>
       anyRunActive(query.state.data) ? POLL_MS : false,
   });
@@ -133,13 +140,35 @@ export function usePrReviewsQuery() {
   return useQuery(prReviewsQueryOptions());
 }
 
-/** Build the query options that read one review session, polled every 2 s while `pollsRun` holds for its last run. */
+const RECHECK_POLL_MS = 60_000;
+const recheckSince = new Map<string, number>();
+
+/**
+ * Keep one review session polled for 60 s after a recheck.
+ *
+ * @remarks The session writes the rechecked finding after the call answers and its run stays
+ * finished, so `pollsRun` alone never reads the new finding state.
+ */
+export function pollAfterRecheck(id: string, now = Date.now()): void {
+  recheckSince.set(id, now);
+}
+
+/**
+ * Build the query options that read one review session, polled every 2 s while `pollsRun` holds for its last run or a recheck is pending.
+ *
+ * @remarks A focus reads the session again once it is 2 s old, so a decision made in another tab shows.
+ */
 export function prReviewQueryOptions(id: string) {
   return queryOptions({
     queryKey: prReviewKeys.session(id),
     queryFn: () => getPrReview(id),
+    staleTime: 2_000,
+    refetchOnWindowFocus: true,
     refetchInterval: (query) =>
-      pollsRun(lastRun(query.state.data)) ? POLL_MS : false,
+      pollsRun(lastRun(query.state.data)) ||
+      Date.now() - (recheckSince.get(id) ?? -Infinity) < RECHECK_POLL_MS
+        ? POLL_MS
+        : false,
   });
 }
 
@@ -223,6 +252,7 @@ export interface PrReviewAction {
   method: "POST" | "PUT";
   body?: unknown;
   freshChat?: boolean;
+  pollsAfter?: boolean;
 }
 
 export interface FindingRef {
@@ -250,6 +280,12 @@ export const prReviewActions = {
     path: `/${enc(id)}/run-again`,
     method: "POST",
   }),
+  again: (session: PrReviewSession): PrReviewAction => {
+    const restart = restartRequest(session);
+    return restart
+      ? prReviewActions.start(restart)
+      : prReviewActions.runAgain(session.id);
+  },
   stop: (id: string): PrReviewAction => ({
     id,
     path: `/${enc(id)}/stop`,
@@ -266,6 +302,7 @@ export const prReviewActions = {
     id: ref.id,
     path: findingPath(ref, "recheck"),
     method: "POST",
+    pollsAfter: true,
   }),
   dismiss: (ref: FindingRef, dismissed: boolean): PrReviewAction => ({
     id: ref.id,
@@ -407,9 +444,10 @@ export function usePrReviewCallMutation<T>() {
   return useMutation({
     mutationFn: (action: PrReviewAction) =>
       sendPrReview<T>(action.path, action.method, action.body),
-    onSuccess: async (result) => {
-      if (result.ok)
-        await client.invalidateQueries({ queryKey: prReviewKeys.all });
+    onSuccess: async (result, action) => {
+      if (!result.ok) return;
+      if (action.pollsAfter) pollAfterRecheck(action.id);
+      await client.invalidateQueries({ queryKey: prReviewKeys.all });
     },
     onSettled: (result) => afterReviewAction(client, result),
   });
