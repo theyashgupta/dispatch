@@ -1,0 +1,102 @@
+[
+  {
+    "id": "own/me-three-items",
+    "path": "own",
+    "source": "hand-written",
+    "meeting": "Lanternfish release check",
+    "me": "Wrenna Halloway",
+    "notes": "Attendees: Wrenna Halloway, Tobin Reyes, Ilsa Varga\n- Wrenna will update the release checklist for the Lanternfish 2.3 build by Wednesday.\n- Wrenna to book the demo room for the client walkthrough.\n- Wrenna agreed to write the rollback note before the Friday release window.\n- Release window confirmed for Friday 16:00.",
+    "expected": {
+      "actions": [
+        { "match": "checklist", "due": "wednesday|wed" },
+        { "match": "demo room|room", "due": null },
+        { "match": "rollback", "due": "friday|fri" }
+      ],
+      "count": { "min": 3, "max": 3 },
+      "mustNot": []
+    }
+  },
+  {
+    "id": "own/me-question",
+    "path": "own",
+    "source": "hand-written",
+    "meeting": "Mossgate pricing review",
+    "me": "Corvin Ashby",
+    "notes": "Present: Corvin Ashby, Dalia Penrose\nDalia: Corvin, can you confirm the discount tiers for the annual plan by Monday?\nCorvin: Yes. I will also send the updated price sheet to Dalia after the call.\nDecision: keep the starter plan at its current price.",
+    "expected": {
+      "actions": [
+        { "match": "discount|tier", "due": "monday|mon" },
+        { "match": "price sheet|pricing sheet", "due": null }
+      ],
+      "count": { "min": 2, "max": 2 },
+      "mustNot": []
+    }
+  },
+  {
+    "id": "own/me-initials",
+    "path": "own",
+    "source": "hand-written",
+    "meeting": "Fernhollow onboarding sync",
+    "me": "Ilsa Varga",
+    "notes": "Attendees: Ilsa Varga (IV), Marek Holt, Pim Calloway\n- IV to draft the welcome email sequence for new trial accounts, due 3 March.\n- IV owns the fix for the broken signup link on the pricing page, target is end of next week.\n- Team agreed the trial stays 14 days.",
+    "expected": {
+      "actions": [
+        {
+          "match": "welcome|email sequence",
+          "due": "3 march|march 3|mar 3|3rd march|march 3rd"
+        },
+        { "match": "signup|sign-up|sign up", "due": "next week" }
+      ],
+      "count": { "min": 2, "max": 2 },
+      "mustNot": []
+    }
+  },
+  {
+    "id": "own/first-person-list",
+    "path": "own",
+    "source": "hand-written",
+    "meeting": "Quarrybright web team planning",
+    "notes": "My notes\n- I need to review the open pull request for the search filters before Thursday.\n- I will migrate the staging database to the new cluster.\n- I'll pair with Dov on the flaky checkout test tomorrow.\n- Sprint goal: ship search filters.",
+    "expected": {
+      "actions": [
+        { "match": "pull request|search filter", "due": "thursday|thu" },
+        { "match": "migrat|staging|database", "due": null },
+        { "match": "checkout|flaky", "due": "tomorrow" }
+      ],
+      "count": { "min": 3, "max": 3 },
+      "mustNot": []
+    }
+  },
+  {
+    "id": "own/first-person-decisions",
+    "path": "own",
+    "source": "hand-written",
+    "meeting": "Tidewater support review",
+    "notes": "Support review, Tidewater help desk\nI said I would rewrite the macro for refund requests by the 20th.\nI also have to decide on the new escalation rota and tell the team by Tuesday.\nTicket volume is down 12 percent this month.",
+    "expected": {
+      "actions": [
+        { "match": "macro|refund", "due": "20th" },
+        { "match": "rota|escalation", "due": "tuesday|tue" }
+      ],
+      "count": { "min": 2, "max": 2 },
+      "mustNot": []
+    }
+  },
+  {
+    "id": "own/first-person-single",
+    "path": "own",
+    "source": "hand-written",
+    "meeting": "1:1 with Ondine",
+    "notes": "1:1 with Ondine\nOndine asked how the hiring loop is going. Fine so far.\nI will send Ondine the interview scorecard template by end of day.\nWe talked about conference travel, nothing decided.",
+    "expected": {
+      "actions": [
+        {
+          "match": "scorecard|template",
+          "due": "end of day|eod|today|end-of-day"
+        }
+      ],
+      "count": { "min": 1, "max": 1 },
+      "mustNot": []
+    }
+  }
+]

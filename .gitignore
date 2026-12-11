@@ -11,3 +11,4 @@ docs/superpowers/
 test-results/
 playwright-report/
 .sandbox/
+evals/.runs/
