@@ -92,6 +92,7 @@ export interface PrReviewSession {
   modelChoice?: { model?: string; effort?: string };
   cost?: number;
   costCountedAt?: string;
+  turnCostUsd?: number;
   state: ReviewSessionState;
   latestHeadSha: string;
   stoppedReason?: "user" | "merged" | "closed" | "lost";
