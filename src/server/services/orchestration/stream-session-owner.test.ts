@@ -148,3 +148,62 @@ void test("an exit after which the owner ended the work shows the owner's notice
   assert.equal(notice, ENDED);
   assert.doesNotMatch(notice ?? "", /Review this pull request/);
 });
+
+void test("the owner's ended notice replaces only the exit notice, not a later cap stop of a resumed process", async () => {
+  const dir = fs.mkdtempSync(path.join(env.root, "ended-cap-"));
+  const scenarios = [
+    { turns: [[{ type: "crash", code: 137 }]] },
+    {
+      turns: [[{ type: "result", subtype: "error_max_budget_usd", cost: 1 }]],
+    },
+  ].map((body, i) => {
+    const file = path.join(dir, `scenario-${String(i)}.json`);
+    fs.writeFileSync(file, JSON.stringify(body));
+    return file;
+  });
+  const launchOf = (i: number) => ({
+    argv: fakeStreamArgv(script),
+    env: { FAKE_CLAUDE_STREAM_SCENARIO: scenarios[i] },
+    cwd: dir,
+  });
+  const ENDED =
+    "Claude stopped before this run finished. Run the review again.";
+  const record: {
+    cost: number;
+    terminal: boolean;
+    turnLost: boolean;
+    endedNotice?: string;
+  } = { cost: 0, terminal: false, turnLost: false };
+  const KEY = "review:o__r__3";
+  stream.setStreamOwner("review", {
+    find: (owner) => (owner === "o__r__3" ? record : undefined),
+    isStarting: () => false,
+    setState: async () => {},
+    addCost: async () => {},
+    setModelChoice: async () => {},
+    budgetEnded: () => stream.stopStream(KEY, "spend cap"),
+    exited: (_o, _s, midTurn) => {
+      if (midTurn) record.endedNotice = ENDED;
+      return Promise.resolve();
+    },
+    launch: () => Promise.resolve(launchOf(1)),
+  });
+
+  await stream.startStream("o__r__3", KEY, launchOf(0), "Review it.");
+  await waitFor(
+    () => Promise.resolve(!stream.streamStatus("o__r__3", KEY).alive),
+    5_000,
+    "first child gone",
+  );
+  assert.equal(stream.streamStatus("o__r__3", KEY).notice, ENDED);
+  await stream.sendStream("o__r__3", KEY, "Go on.");
+  await waitFor(
+    () =>
+      Promise.resolve(
+        !stream.streamStatus("o__r__3", KEY).alive &&
+          /spend cap/.test(stream.streamStatus("o__r__3", KEY).notice ?? ""),
+      ),
+    5_000,
+    "resumed child capped",
+  );
+});

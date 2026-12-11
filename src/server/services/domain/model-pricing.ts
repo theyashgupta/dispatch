@@ -1,10 +1,3 @@
-export interface TokenUsage {
-  input_tokens?: number;
-  output_tokens?: number;
-  cache_creation_input_tokens?: number;
-  cache_read_input_tokens?: number;
-}
-
 const MTOK = 1_000_000;
 
 const FAMILY_PRICES: readonly [string[], { input: number; output: number }][] =
@@ -16,6 +9,13 @@ const FAMILY_PRICES: readonly [string[], { input: number; output: number }][] =
   ];
 
 const DEAREST = { input: 10, output: 50 };
+
+const USAGE_RATES = [
+  ["input_tokens", "input", 1],
+  ["output_tokens", "output", 1],
+  ["cache_creation_input_tokens", "input", 2],
+  ["cache_read_input_tokens", "input", 0.1],
+] as const;
 
 /**
  * The USD per million tokens of a model, by the family its id names.
@@ -36,14 +36,25 @@ export function outputUsdPerToken(model: string): number {
   return pricePerMTok(model).output / MTOK;
 }
 
-/** The USD cost of one model response from its usage, with cache writes at 1.25x and cache reads at 0.1x the input price. */
-export function usageCostUsd(model: string, usage: TokenUsage): number {
+/**
+ * The USD cost of one model response from its usage, or null when a usage field is not a finite
+ * number of at least zero or the cost overflows.
+ *
+ * @remarks A cache write is priced at the 1-hour rate of 2x input, so the cost stays an upper bound
+ * whichever cache lifetime the CLI used. An absent field counts as zero tokens.
+ */
+export function usageCostUsd(
+  model: string,
+  usage: Readonly<Record<string, unknown>>,
+): number | null {
   const price = pricePerMTok(model);
-  return (
-    ((usage.input_tokens ?? 0) * price.input +
-      (usage.output_tokens ?? 0) * price.output +
-      (usage.cache_creation_input_tokens ?? 0) * price.input * 1.25 +
-      (usage.cache_read_input_tokens ?? 0) * price.input * 0.1) /
-    MTOK
-  );
+  let cost = 0;
+  for (const [field, kind, rate] of USAGE_RATES) {
+    const tokens = field in usage ? usage[field] : 0;
+    if (typeof tokens !== "number" || !Number.isFinite(tokens) || tokens < 0) {
+      return null;
+    }
+    cost += tokens * price[kind] * rate;
+  }
+  return Number.isFinite(cost) ? cost / MTOK : null;
 }

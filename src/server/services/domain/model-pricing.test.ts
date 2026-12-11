@@ -3,8 +3,11 @@ import test from "node:test";
 import { outputUsdPerToken, usageCostUsd } from "./model-pricing.js";
 
 const MTOK = 1_000_000;
-const near = (actual: number, expected: number) =>
-  assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
+const near = (actual: number | null, expected: number) =>
+  assert.ok(
+    actual !== null && Math.abs(actual - expected) < 1e-9,
+    `${String(actual)} != ${String(expected)}`,
+  );
 
 test("the output price per token is the highest known price of the family", () => {
   near(outputUsdPerToken("claude-haiku-5-5"), 2.5 / MTOK);
@@ -22,7 +25,7 @@ test("an unknown model is priced at the fable rate", () => {
   );
 });
 
-test("the usage cost adds input, output, cache write at 1.25x input and cache read at 0.1x input", () => {
+test("the usage cost adds input, output, cache write at the 1-hour 2x input and cache read at 0.1x input", () => {
   near(
     usageCostUsd("claude-sonnet-5-5", {
       input_tokens: MTOK,
@@ -30,7 +33,7 @@ test("the usage cost adds input, output, cache write at 1.25x input and cache re
       cache_creation_input_tokens: MTOK,
       cache_read_input_tokens: MTOK,
     }),
-    2 + 10 + 2.5 + 0.2,
+    2 + 10 + 4 + 0.2,
   );
   near(
     usageCostUsd("claude-opus-5-5", {
@@ -39,6 +42,19 @@ test("the usage cost adds input, output, cache write at 1.25x input and cache re
     }),
     (71_769 * 25) / MTOK,
   );
+});
+
+test("a usage field that is not a finite number of at least zero makes the usage unpriced", () => {
+  const huge = (
+    JSON.parse('{"output_tokens":1e400}') as { output_tokens: number }
+  ).output_tokens;
+  for (const bad of [-1, Number.NaN, huge, 1e308, "100", null]) {
+    assert.equal(
+      usageCostUsd("claude-opus-5-5", { input_tokens: 1, output_tokens: bad }),
+      null,
+      String(bad),
+    );
+  }
 });
 
 test("a missing usage field counts as zero tokens", () => {

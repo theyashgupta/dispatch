@@ -954,7 +954,7 @@ test("BT-ADV-26: at boot the transcript cost of the turn a restart lost is added
       "",
     ].join("\n"),
   );
-  const lost = (3 + 100_000 * 5 + 1000 + 2000 * 1.25 + 10_000 * 0.1) * 5e-6;
+  const lost = (3 + 100_000 * 5 + 1000 + 2000 * 2 + 10_000 * 0.1) * 5e-6;
   while (Date.now() <= marker + 7) await new Promise((r) => setTimeout(r, 5));
   const stops = streamStops.length;
 
@@ -1017,6 +1017,140 @@ test("BT-ADV-26: at boot a run waiting on a question gets the cost of its lost t
   assert.ok(Math.abs(after.costUsd - (run.costUsd + 0.0025)) < 1e-9);
   assert.equal(after.status, "waiting");
   assert.equal((await svc.getReview(ID)).cost, session.cost);
+});
+
+/** The transcript folder of the review under its private claude config. */
+function reviewTranscriptDir(worktreePath: string): string {
+  let cwd = worktreePath;
+  try {
+    cwd = fs.realpathSync(cwd);
+  } catch {}
+  return path.join(
+    store.insideReviews(ID, "claude-config"),
+    "projects",
+    cwd.replace(/[^a-zA-Z0-9]/g, "-"),
+  );
+}
+
+/** One haiku assistant transcript line with raw usage JSON, so a test can write 1e400. */
+function haikuLine(at: number, id: string, usageJson: string): string {
+  return `{"type":"assistant","timestamp":"${new Date(at).toISOString()}","message":{"id":"${id}","model":"claude-haiku-5-5","usage":${usageJson}}}`;
+}
+
+/** Put the review on a running last run, a new claude session id and the given marker. */
+async function lostTurnSetup(
+  claudeSessionId: string,
+  costCountedAt: string | undefined,
+): Promise<{ run: Awaited<ReturnType<typeof lastRun>>; dir: string }> {
+  const session = await svc.getReview(ID);
+  const run = { ...session.runs.at(-1)!, status: "running" as const };
+  await store.writeReviewRun(ID, run);
+  await store.writeReviewSession({
+    ...session,
+    claudeSessionId,
+    costCountedAt,
+    cost: 0.5,
+  });
+  const dir = reviewTranscriptDir(session.worktreePath);
+  fs.mkdirSync(dir, { recursive: true });
+  return { run, dir };
+}
+
+test("BT-ADV-26: the recount counts only the turn after the last real user prompt, skips a message with bad usage and adds subagent usage", async () => {
+  const sid = "55555555-5555-4555-8555-555555555555";
+  const { run, dir } = await lostTurnSetup(sid, undefined);
+  const t = Date.now();
+  const user = (at: number, content: unknown) =>
+    JSON.stringify({
+      type: "user",
+      timestamp: new Date(at).toISOString(),
+      message: { role: "user", content },
+    });
+  fs.writeFileSync(
+    path.join(dir, `${sid}.jsonl`),
+    [
+      user(t + 1, "first prompt"),
+      haikuLine(t + 2, "msg_counted", '{"output_tokens":1000000}'),
+      user(t + 3, [{ type: "text", text: "second prompt" }]),
+      haikuLine(t + 4, "msg_new", '{"output_tokens":1000}'),
+      user(t + 5, [{ type: "tool_result", tool_use_id: "x", content: "ok" }]),
+      haikuLine(t + 6, "msg_new2", '{"output_tokens":2000}'),
+      haikuLine(t + 7, "msg_negative", '{"output_tokens":-5000000}'),
+      haikuLine(t + 7, "msg_huge", '{"output_tokens":1e400}'),
+      haikuLine(t + 7, "msg_text", '{"output_tokens":"9"}'),
+      haikuLine(t + 86_400_000, "msg_future", '{"output_tokens":1000}'),
+      "",
+    ].join("\n"),
+  );
+  const subagents = path.join(dir, sid, "subagents");
+  fs.mkdirSync(subagents, { recursive: true });
+  fs.writeFileSync(
+    path.join(subagents, "agent-a1.jsonl"),
+    haikuLine(t + 6, "msg_sub", '{"output_tokens":4000}') + "\n",
+  );
+  const planted = path.join(env.root, "planted.jsonl");
+  fs.writeFileSync(
+    planted,
+    haikuLine(t + 6, "msg_planted", '{"output_tokens":1000000}') + "\n",
+  );
+  fs.symlinkSync(planted, path.join(subagents, "agent-link.jsonl"));
+  while (Date.now() <= t + 7) await new Promise((r) => setTimeout(r, 5));
+
+  alive = false;
+  await svc.resumeReviewsAtBoot();
+  alive = true;
+  const after = (await svc.getReview(ID)).runs.at(-1)!;
+  const turn = (1000 + 2000 + 4000) * 2.5e-6;
+  assert.ok(
+    Math.abs(after.costUsd - (run.costUsd + turn)) < 1e-9,
+    String(after.costUsd),
+  );
+  assert.equal((await svc.getReview(ID)).cost, 0.5);
+});
+
+test("BT-ADV-26: a missing transcript adds no cost and leaves the counted marker where it was", async () => {
+  const marker = new Date(Date.now() - 1000).toISOString();
+  const { run } = await lostTurnSetup(
+    "66666666-6666-4666-8666-666666666666",
+    marker,
+  );
+  alive = false;
+  await svc.resumeReviewsAtBoot();
+  alive = true;
+  const session = await svc.getReview(ID);
+  assert.equal(session.costCountedAt, marker);
+  assert.equal(session.runs.at(-1)?.costUsd, run.costUsd);
+});
+
+test("BT-ADV-26: the marker is stamped before the run cost, so a failed stamp adds no cost and the next boot counts the turn once", async () => {
+  const sid = "77777777-7777-4777-8777-777777777777";
+  const t = Date.now();
+  const { run, dir } = await lostTurnSetup(
+    sid,
+    new Date(t - 1000).toISOString(),
+  );
+  fs.writeFileSync(
+    path.join(dir, `${sid}.jsonl`),
+    haikuLine(t + 1, "msg_lost", '{"output_tokens":1000}') + "\n",
+  );
+  while (Date.now() <= t + 1) await new Promise((r) => setTimeout(r, 5));
+  const sessionDir = store.insideReviews(ID);
+  fs.chmodSync(sessionDir, 0o500);
+  alive = false;
+  try {
+    await svc.resumeReviewsAtBoot();
+  } finally {
+    fs.chmodSync(sessionDir, 0o700);
+  }
+  assert.equal(
+    (await svc.getReview(ID)).runs.at(-1)?.costUsd,
+    run.costUsd,
+    "a failed stamp writes no run cost",
+  );
+  await svc.resumeReviewsAtBoot();
+  alive = true;
+  const after = (await svc.getReview(ID)).runs.at(-1)!;
+  assert.ok(Math.abs(after.costUsd - (run.costUsd + 0.0025)) < 1e-9);
 });
 
 test("at boot a tmux review whose tmux is gone becomes stopped with reason lost", async () => {

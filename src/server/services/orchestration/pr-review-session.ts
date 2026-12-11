@@ -72,18 +72,17 @@ import {
 } from "../../adapters/git.js";
 import { capturePane, hasSession, sendKeys } from "../../adapters/tmux.js";
 import { killTtyd } from "../../adapters/ttyd.js";
-import { resolveTranscriptPath } from "../../adapters/transcript.js";
+import {
+  isInsideRoot,
+  resolveTranscriptPath,
+} from "../../adapters/transcript.js";
 import { resolveBinaryPath } from "../../adapters/resolve-binary.js";
 import { parseStatusLine } from "../../adapters/markers/status-line.js";
 import { buildClaudeLaunch } from "../domain/claude-launch.js";
 import { groupLaunchArgs } from "../domain/group-launch.js";
 import { parseClaudeArgs } from "../domain/claude-args.js";
 import { parseFindingsFile } from "../domain/pr-review-findings.js";
-import {
-  outputUsdPerToken,
-  usageCostUsd,
-  type TokenUsage,
-} from "../domain/model-pricing.js";
+import { outputUsdPerToken, usageCostUsd } from "../domain/model-pricing.js";
 import {
   buildReviewPayload,
   findingCode,
@@ -2092,32 +2091,131 @@ async function failLostRun(
   });
 }
 
-/** The usage cost of the assistant messages of a transcript written after `since`, one per message id. */
-function transcriptCostSince(jsonl: string, since: number): number {
-  const costs = new Map<string, number>();
-  for (const line of jsonl.split("\n")) {
-    let entry: {
-      type?: unknown;
-      timestamp?: unknown;
-      message?: { id?: unknown; model?: unknown; usage?: TokenUsage };
-    } | null;
+interface TranscriptLine {
+  type?: unknown;
+  timestamp?: unknown;
+  isMeta?: unknown;
+  message?: {
+    id?: unknown;
+    model?: unknown;
+    content?: unknown;
+    usage?: unknown;
+  };
+}
+
+/** The parsed JSON objects of a JSONL text; a line that is not a JSON object is left out. */
+function transcriptLines(jsonl: string): TranscriptLine[] {
+  const lines: TranscriptLine[] = [];
+  for (const text of jsonl.split("\n")) {
     try {
-      entry = JSON.parse(line) as typeof entry;
+      const parsed: unknown = JSON.parse(text);
+      if (typeof parsed === "object" && parsed !== null) {
+        lines.push(parsed as TranscriptLine);
+      }
     } catch {
       continue;
     }
-    const message = entry?.message;
+  }
+  return lines;
+}
+
+/** The time of the last prompt the person wrote up to `now`; a user line that holds only tool results is not one. */
+function lastPromptAt(lines: readonly TranscriptLine[], now: number): number {
+  let at = 0;
+  for (const line of lines) {
+    const content = line.message?.content;
+    const prompt =
+      typeof content === "string" ||
+      (Array.isArray(content) &&
+        content.some(
+          (block) =>
+            (block as { type?: unknown } | null)?.type !== "tool_result",
+        ));
+    const time = Date.parse(String(line.timestamp));
+    if (line.type === "user" && line.isMeta !== true && prompt && time <= now) {
+      at = Math.max(at, time);
+    }
+  }
+  return at;
+}
+
+/**
+ * The usage cost of the assistant messages written after `since` and up to `now`, one per message id.
+ *
+ * @remarks The sandboxed session can write its transcript, so a message whose usage is not a plain
+ * object of valid token counts is left out instead of failing the whole turn. A line stamped after
+ * `now` is left out, because the marker stamped at `now` would let every later boot count it again.
+ */
+function transcriptCostSince(
+  lines: readonly TranscriptLine[],
+  since: number,
+  now: number,
+): number {
+  const costs = new Map<string, number>();
+  for (const line of lines) {
+    const message = line.message;
+    const usage = message?.usage;
+    const time = Date.parse(String(line.timestamp));
     if (
-      entry?.type !== "assistant" ||
+      line.type !== "assistant" ||
       typeof message?.id !== "string" ||
-      !message.usage ||
-      !(Date.parse(String(entry.timestamp)) > since)
+      typeof usage !== "object" ||
+      usage === null ||
+      Array.isArray(usage) ||
+      !(time > since && time <= now)
     ) {
       continue;
     }
-    costs.set(message.id, usageCostUsd(String(message.model), message.usage));
+    const cost = usageCostUsd(
+      String(message.model),
+      usage as Record<string, unknown>,
+    );
+    if (cost === null) costs.delete(message.id);
+    else costs.set(message.id, cost);
   }
   return [...costs.values()].reduce((sum, cost) => sum + cost, 0);
+}
+
+const TRANSCRIPT_MAX_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Read one transcript file that the review session may have written.
+ *
+ * @remarks The session can write its config dir, so a link, a file outside that dir or one over
+ * {@link TRANSCRIPT_MAX_BYTES} is refused instead of read at each boot.
+ */
+async function readSessionFile(file: string, root: string): Promise<string> {
+  const stat = await fsp.lstat(file);
+  if (!stat.isFile() || !(await isInsideRoot(file, root))) {
+    throw new Error(`${file} is not a plain file inside the review config`);
+  }
+  if (stat.size > TRANSCRIPT_MAX_BYTES) {
+    throw new Error(`${file} is over ${String(TRANSCRIPT_MAX_BYTES)} bytes`);
+  }
+  return fsp.readFile(file, "utf8");
+}
+
+/** The lines of a review transcript and of its subagent transcripts; a subagent file that cannot be read is skipped with a warning. */
+async function readReviewTranscript(
+  file: string,
+  root: string,
+): Promise<{ main: TranscriptLine[]; subagents: TranscriptLine[] }> {
+  const main = transcriptLines(await readSessionFile(file, root));
+  const dir = path.join(file.slice(0, -".jsonl".length), "subagents");
+  const names = await fsp.readdir(dir).catch(() => [] as string[]);
+  const subagents: TranscriptLine[] = [];
+  for (const name of names.filter((n) => n.endsWith(".jsonl"))) {
+    try {
+      subagents.push(
+        ...transcriptLines(await readSessionFile(path.join(dir, name), root)),
+      );
+    } catch (err: unknown) {
+      console.warn(
+        `[pr-review] subagent transcript skipped: ${(err as Error).message}`,
+      );
+    }
+  }
+  return { main, subagents };
 }
 
 /**
@@ -2125,8 +2223,8 @@ function transcriptCostSince(jsonl: string, since: number): number {
  *
  * @remarks That turn's result frame never arrived, so {@link addReviewCost} never counted it. The
  * amount lowers the run's cost base instead of raising `session.cost`, which stays the CLI total
- * that a resumed child counts from. A run that is not active is recounted only with a marker or
- * with no cost yet, so a session from before the marker never counts a finished turn twice.
+ * that a resumed child counts from. The marker is stamped before the run cost, so a crash between
+ * the two writes loses the turn instead of counting it twice.
  */
 async function recountLostTurn(session: PrReviewSession): Promise<void> {
   const run = lastRun(session);
@@ -2139,29 +2237,44 @@ async function recountLostTurn(session: PrReviewSession): Promise<void> {
     return;
   }
   if (prReviewTools.streamAlive(reviewKey(session.id))) return;
+  const root = insideReviews(session.id, "claude-config");
   const file = await resolveTranscriptPath({
-    configDir: insideReviews(session.id, "claude-config"),
+    configDir: root,
     cwd: session.worktreePath,
     claudeSessionId: session.claudeSessionId,
     exact: true,
   });
-  const jsonl =
-    file === null ? "" : await fsp.readFile(file, "utf8").catch(() => "");
+  let transcript: Awaited<ReturnType<typeof readReviewTranscript>>;
+  try {
+    if (file === null) throw new Error("no transcript file");
+    transcript = await readReviewTranscript(file, root);
+  } catch (err: unknown) {
+    console.warn(
+      `[pr-review] lost turn cost of ${session.id} not counted: ${(err as Error).message}`,
+    );
+    return;
+  }
+  const now = Date.now();
   const since = Math.max(
     Date.parse(run.startedAt),
     Date.parse(session.costCountedAt ?? "") || 0,
+    lastPromptAt(transcript.main, now),
   );
-  const amount = transcriptCostSince(jsonl, since);
-  if (amount > 0) {
+  const amount = transcriptCostSince(
+    [...transcript.main, ...transcript.subagents],
+    since,
+    now,
+  );
+  await updateSession(session.id, (s) => ({
+    ...s,
+    costCountedAt: new Date(now).toISOString(),
+  }));
+  if (Number.isFinite(amount) && amount > 0) {
     await updateRun(session.id, run.id, (r) => {
       r.costAtStartUsd -= amount;
       r.costUsd += amount;
     });
   }
-  await updateSession(session.id, (s) => ({
-    ...s,
-    costCountedAt: new Date().toISOString(),
-  }));
 }
 
 /**
@@ -2182,7 +2295,12 @@ export async function resumeReviewsAtBoot(): Promise<void> {
       watchRun(session.id, run.id);
       await readFindings(session.id, run.id);
       if (stream) {
-        await recountLostTurn(await getReview(session.id));
+        await recountLostTurn(await getReview(session.id)).catch(
+          (err: unknown) =>
+            console.warn(
+              `[pr-review] lost turn recount of ${session.id} failed: ${(err as Error).message}`,
+            ),
+        );
         await failLostRun(await getReview(session.id), ACTIVE_RUN);
       }
     }

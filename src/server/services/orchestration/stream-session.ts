@@ -119,6 +119,7 @@ export const CAP_REASON = "the spend cap was reached";
 const streams = new Map<string, LiveStream>();
 const launching = new Map<string, Promise<LiveStream>>();
 const notices = new Map<string, string>();
+const exitNotices = new Map<string, string>();
 const unsent = new Map<string, string>();
 const stoppingIds = new Set<string>();
 let shuttingDown = false;
@@ -411,10 +412,9 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
     entry.current === null
       ? ""
       : ` Your last message got no answer: "${preview(entry.current)}".`;
-  notices.set(
-    entry.sessionId,
-    `Claude ${how}.${unanswered}${lost} Send a message to start it again.`,
-  );
+  const exitNotice = `Claude ${how}.${unanswered}${lost} Send a message to start it again.`;
+  notices.set(entry.sessionId, exitNotice);
+  exitNotices.set(entry.sessionId, exitNotice);
   if (entry.port.exited) {
     logWrite("exit", entry.port.exited(entry.cardId, entry.sessionId, midTurn));
   }
@@ -460,6 +460,7 @@ function spawnLive(
   void entry.proc.exited.then((exit) => onExit(entry, exit));
   streams.set(sessionId, entry);
   notices.delete(sessionId);
+  exitNotices.delete(sessionId);
   entry.proc.write(
     controlRequestLine(`dispatch-${++controlSeq}`, "initialize"),
   );
@@ -677,13 +678,20 @@ export function answerStream(
 /**
  * The chat view of a session's stream.
  *
- * @remarks While no process runs, the owner's `endedNotice` replaces the stored notice, because the
- * exit notice asks for a send to resume a turn the owner already failed, as a review does with its run.
+ * @remarks While no process runs, the owner's `endedNotice` replaces the exit notice only, because
+ * that notice asks for a send to resume a turn the owner already failed, as a review does with its
+ * run. A later notice, such as a cap stop, stays.
  */
 export function streamStatus(cardId: string, sessionId: string): StreamStatus {
   const session = findSession(cardId, sessionId);
   const entry = streams.get(sessionId);
-  const notice = notices.get(sessionId);
+  const stored = notices.get(sessionId);
+  const notice =
+    entry === undefined &&
+    stored !== undefined &&
+    stored === exitNotices.get(sessionId)
+      ? (session?.endedNotice ?? stored)
+      : stored;
   return {
     alive: entry !== undefined,
     turn: entry?.turn ?? "idle",
@@ -695,7 +703,7 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
         ? session?.turnLost
           ? TURN_LOST_NOTICE
           : null
-        : ((entry === undefined ? session?.endedNotice : undefined) ?? notice),
+        : notice,
     unsent: unsent.get(sessionId) ?? null,
   };
 }
