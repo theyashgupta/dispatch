@@ -19,7 +19,7 @@ interface ConfirmDialogProps {
   titleClassName?: string;
   description: string;
   descriptionClassName?: string;
-  error?: string | null;
+  error?: ReactNode;
   children?: ReactNode;
   cancelLabel: string;
   confirmLabel: string;

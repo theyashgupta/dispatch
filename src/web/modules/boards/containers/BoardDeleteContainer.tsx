@@ -27,16 +27,19 @@ export function BoardDeleteContainer({
   const [typed, setTyped] = useState("");
   const [deleteFolders, setDeleteFolders] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorFolders, setErrorFolders] = useState<string[]>([]);
   const folders = preview.data?.workspaceFolders.length ?? 0;
 
   const runDelete = async () => {
     setError(null);
+    setErrorFolders([]);
     const outcome = await remove.mutateAsync({
       key: board.key,
       deleteWorkspaceFolders: deleteFolders && folders > 0,
     });
     if (!outcome.ok) {
       setError(outcome.error);
+      setErrorFolders(outcome.folders ?? []);
       return;
     }
     toast.success(deletedBoardText(board.name, outcome.data.result));
@@ -58,6 +61,7 @@ export function BoardDeleteContainer({
           ? `Could not load what this deletes: ${preview.error.message}`
           : null)
       }
+      errorFolders={errorFolders}
       pending={remove.isPending}
       onTypedChange={setTyped}
       onDeleteFoldersChange={setDeleteFolders}

@@ -36,8 +36,8 @@ export function boardErrorText(raw: string): string {
 /**
  * Read a board refusal from a failed response.
  *
- * @remarks The body `code`, `suggestion`, `field`, `path` and `detail` pass on, so a form can place the copy
- * on its field.
+ * @remarks The body `code`, `suggestion`, `field`, `path`, `detail` and a string array `folders` pass on,
+ * so a form can place the copy on its field and a dialog can list the folders.
  */
 export function parseBoardRefusal(failure: ApiFailure): BoardRefusal {
   const body = (failure.body ?? {}) as Record<string, unknown>;
@@ -52,6 +52,13 @@ export function parseBoardRefusal(failure: ApiFailure): BoardRefusal {
   for (const key of ["suggestion", "field", "path", "detail"] as const) {
     const value = text(body[key]);
     if (value !== undefined) refusal[key] = value;
+  }
+  const folders = body.folders;
+  if (
+    Array.isArray(folders) &&
+    folders.every((folder) => typeof folder === "string")
+  ) {
+    refusal.folders = folders;
   }
   return refusal;
 }

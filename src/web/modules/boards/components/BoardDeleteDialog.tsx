@@ -12,6 +12,7 @@ interface BoardDeleteDialogProps {
   canDelete: boolean;
   deleteFolders: boolean;
   error: string | null;
+  errorFolders: string[];
   pending: boolean;
   onTypedChange: (value: string) => void;
   onDeleteFoldersChange: (value: boolean) => void;
@@ -26,6 +27,7 @@ export function BoardDeleteDialog({
   canDelete,
   deleteFolders,
   error,
+  errorFolders,
   pending,
   onTypedChange,
   onDeleteFoldersChange,
@@ -48,7 +50,20 @@ export function BoardDeleteDialog({
             : "The board cannot be deleted now."
           : `This board has ${cards}. The cards, their comments and their history are deleted. This cannot be undone.`
       }
-      error={error}
+      error={
+        error !== null && errorFolders.length > 0 ? (
+          <>
+            {error}
+            <ul className="m-0 mt-(--space-xs) max-h-32 list-none overflow-y-auto p-0 font-mono text-xs font-normal break-all">
+              {errorFolders.map((folder) => (
+                <li key={folder}>{folder}</li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          error
+        )
+      }
       cancelLabel="Cancel"
       confirmLabel="Delete board"
       confirmVariant="danger"

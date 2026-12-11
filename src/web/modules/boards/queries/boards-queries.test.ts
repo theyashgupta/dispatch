@@ -161,6 +161,42 @@ test("a delete refusal resolves the server copy and keeps the list", async () =>
   assert.equal(client.getQueryState(boardListKeys.list)?.isInvalidated, false);
 });
 
+test("a dirty-workspaces refusal passes the folders on", async () => {
+  reply(
+    409,
+    {
+      error: "Commit or discard the changes in these folders.",
+      code: "dirty-workspaces",
+      folders: ["/ws/acme-1", "/ws/acme-2"],
+    },
+    "Conflict",
+  );
+  const outcome = await deleteBoardMutationOptions(newClient()).mutationFn({
+    key: ACME,
+    deleteWorkspaceFolders: true,
+  });
+  assert.deepEqual(outcome, {
+    ...refusal(
+      "Commit or discard the changes in these folders.",
+      "dirty-workspaces",
+    ),
+    folders: ["/ws/acme-1", "/ws/acme-2"],
+  });
+});
+
+test("a refusal with a folders value that is not a string array has no folders", async () => {
+  reply(
+    409,
+    { error: "Remove these folders by hand.", folders: ["/ws/a", 7] },
+    "Conflict",
+  );
+  const outcome = await deleteBoardMutationOptions(newClient()).mutationFn({
+    key: ACME,
+    deleteWorkspaceFolders: true,
+  });
+  assert.deepEqual(outcome, refusal("Remove these folders by hand."));
+});
+
 test("update patches /api/boards/:key with the input", async () => {
   reply(200, { board });
   const input = {

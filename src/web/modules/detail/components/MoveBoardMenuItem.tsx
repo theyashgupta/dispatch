@@ -16,6 +16,22 @@ interface MoveBoardMenuItemProps {
   onSelect: (board: BoardKey) => void;
 }
 
+/**
+ * Keep the submenu open when focus moves to the parent menu container.
+ *
+ * @remarks Radix focuses the parent menu when the pointer leaves the trigger and its direction check
+ * fails, which happens when the pointer jumps from the trigger straight into a submenu that opened to
+ * the left. Focus on a sibling item still closes the submenu.
+ */
+function keepOpenOnParentMenuFocus(event: Event): void {
+  if (
+    event.target instanceof HTMLElement &&
+    event.target.getAttribute("role") === "menu"
+  ) {
+    event.preventDefault();
+  }
+}
+
 export function MoveBoardMenuItem({
   identifier,
   boards,
@@ -44,6 +60,8 @@ export function MoveBoardMenuItem({
       <DropdownMenuPortal>
         <DropdownMenuSubContent
           aria-label={`Move ${identifier} to board`}
+          aria-labelledby={undefined}
+          onFocusOutside={keepOpenOnParentMenuFocus}
           className="w-60 rounded-(--radius-lg) px-0 py-1 shadow-(--shadow-float)"
         >
           {boards.map((board) => (
