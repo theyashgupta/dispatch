@@ -798,6 +798,18 @@ test("--short with DISPATCH_CHECK_SLOT_HELD=1 runs the command at once", async (
   assert.equal(outcome.stderr, "");
 });
 
+test("a gate removes the pass file of each dead pid and keeps a live one", async () => {
+  const lockDir = scratchDir();
+  const passDir = join(lockDir, "check-passed");
+  mkdirSync(passDir);
+  const deadPid = spawnSync(process.execPath, ["-e", ""]).pid;
+  writeFileSync(join(passDir, String(deadPid)), "11");
+  writeFileSync(join(passDir, String(process.pid)), "1");
+  const { done } = startGate(lockDir, {}, process.execPath, "-e", "");
+  assert.equal((await done).code, 0);
+  assert.deepEqual(readdirSync(passDir), [String(process.pid)]);
+});
+
 test("a broken queue folder does not fail the gate", async () => {
   const lockDir = scratchDir();
   writeFileSync(join(lockDir, "check-queue"), "");

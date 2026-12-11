@@ -243,6 +243,23 @@ function passCount(pid) {
 }
 
 /**
+ * Remove the pass file of this process and of each dead pid.
+ *
+ * @remarks
+ * An older copy of the gate never removes its pass file, and a reused pid must not inherit a count.
+ */
+function sweepPasses() {
+  dropFile(passPath(process.pid));
+  try {
+    for (const name of readdirSync(passDir)) {
+      if (!isAlive(Number(name))) dropFile(passPath(name));
+    }
+  } catch {
+    return;
+  }
+}
+
+/**
  * Add one pass to each long waiter that arrived before this short step.
  *
  * @remarks
@@ -350,7 +367,7 @@ function writeStatus() {
 function waitersAhead() {
   try {
     mkdirSync(queueDir, { recursive: true, mode: 0o700 });
-    if (!registered) dropFile(passPath(process.pid));
+    if (!registered) sweepPasses();
     writeAtomic(entryPath, JSON.stringify(entry));
     const owners = new Map(holders().map((pid) => [pid, null]));
     const { queue, pruned } = readQueue(owners);

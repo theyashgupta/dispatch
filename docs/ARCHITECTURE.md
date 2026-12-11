@@ -5250,8 +5250,10 @@ question; none of them read prose for truth.
   and a short step that waits behind a ship check does not add a pass to it. When a short gate takes a slot, before its
   command starts, it appends one byte to `check-passed/<pid>` for each long waiter that arrived before
   it; the size of that file is the pass count. The pass files are outside `check-queue/`, because an
-  older gate removes each file there that is not a valid entry. A gate removes its own pass file when it
-  registers and at exit, and removes the pass file of a dead waiter with its entry. The wait line names
+  older gate removes each file there that is not a valid entry. A gate removes its own pass file and the
+  pass file of each dead pid when it registers, its own pass file at exit, and the pass file of a dead
+  waiter with its entry. An older copy of the gate never removes its pass file, so the sweep at register
+  cleans it up. The wait line names
   the position of the gate in the queue, its size and each holder, for example
   `waiting for a free slot, position 1 of 2 (short), holder pid 512 long loop LOCAL-12`.
   A gate takes a slot only when the open slots are more than the
