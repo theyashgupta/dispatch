@@ -343,7 +343,7 @@ Mount prefix: `/api`.
 | POST   | `/api/archive/:id/restore` | User | Restore an archived group to the board. |
 | DELETE | `/api/archive/:id`         | User | Delete an archived group.               |
 
-### `modules/push/push.routes.ts`
+### `modules/push/push.controller.ts`
 
 Mount prefix: `/api`.
 
@@ -1682,7 +1682,7 @@ column lives in [Column Transition Specification](#column-transition-specificati
 
 #### Pushover values check (LOCAL-168)
 
-The loop agent, not Dispatch, sends the Pushover messages for loop phase notifications. Dispatch only checks that the values exist. `envVaultPresence` in `services/infra/vault.ts` returns a state for each name and never a value. The loop agent runs `with-env.sh`, which loads the values file over the inherited environment. Thus the check uses the same order. The env vault values file decides first, then the process environment, then the env vault schema file. `missingPushover` and `pushoverStartLine` in `modules/push/pushover.model.ts` turn the states into the list of names that are empty or not set and the one start log line. `checkPushover` in `modules/push/pushover.service.ts` makes one check. `startPushoverWatch` runs the start check, writes the one log line and starts an unref 60 second timer. The check makes no network call. The check writes the names to an in-memory field of the store. `pushoverMissing()` reads that field, and the board snapshot sends it as `pushoverMissing`. `shared/attention-queue.ts` builds the derived `pushover_missing` item, which has a fixed id. The server count and the web queue both build it from the same input.
+The loop agent, not Dispatch, sends the Pushover messages for loop phase notifications. Dispatch only checks that the values exist. `envVaultPresence` in `services/infra/vault.ts` returns a state for each name and never a value. The loop agent runs `with-env.sh`, which loads the values file over the inherited environment. Thus the check uses the same order. The env vault values file decides first, then the process environment, then the env vault schema file. `missingPushover` and `pushoverStartLine` in `modules/push/utils/pushover.ts` turn the states into the list of names that are empty or not set and the one start log line. `checkPushover` in `modules/push/pushover.service.ts` makes one check. `startPushoverWatch` runs the start check, writes the one log line and starts an unref 60 second timer. The check makes no network call. The check writes the names to an in-memory field of the store. `pushoverMissing()` reads that field, and the board snapshot sends it as `pushoverMissing`. `shared/attention-queue.ts` builds the derived `pushover_missing` item, which has a fixed id. The server count and the web queue both build it from the same input.
 
 ### Resilience and Reconcile
 

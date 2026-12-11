@@ -248,8 +248,8 @@ This list has 157 server test files. Each path is relative to `src/server/`. The
 - `routes/playbooks-schemas.test.ts`
 - `routes/profile-errors-route.test.ts`
 - `routes/profile-route.test.ts`
-- `modules/push/push.routes.test.ts`
-- `modules/push/dto/push.dto.test.ts`
+- `modules/push/push.controller.test.ts`
+- `modules/push/dto/push.request.dto.test.ts`
 - `routes/remote-errors-route.test.ts`
 - `routes/route-error-mount.test.ts`
 - `routes/schema-primitives.test.ts`

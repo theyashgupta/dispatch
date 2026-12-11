@@ -1,6 +1,6 @@
 # LOCAL-285 module map of src/server (today)
 
-Snapshot: branch LOCAL-285 at 9a320792 (base main cb2c0ce4 plus the push move, commits 0b02b36e and fc1c936a): push is in `src/server/modules/push/`, every other file is at its base path. 255 non-test files outside test-support (252 at base: 6 old push files became 9).
+Snapshot: branch LOCAL-285 at 9a320792 (base main cb2c0ce4 plus the push move, commits 0b02b36e and fc1c936a): push is in `src/server/modules/push/`, every other file is at its base path. 255 non-test files outside test-support (252 at base: 6 old push files became 9). After the change to the new module shape (8f40fd87c), push has 13 files and the total is 259. The edges, the cycle and the numbers below do not change.
 
 Sources of truth:
 
@@ -15,7 +15,7 @@ Bucket decisions:
 - `store` (store/board.store, store/board-repository): today's single board state class. It is a hard spot, not a target module.
 - `memory` is split from `supervisor`: admission, memory floor and memory sampling have their own users (cards, sessions, pull-requests, system).
 - Adapter rule: an adapter with users in 2 or more modules goes to `shared`. Exceptions (they import the store or feature code, so `shared` would import features): adapters/ttyd, terminal-proxy, markers/watcher (sessions); poller, source-gateway (sources, they import sources/registry); memory-sampler (memory, also read by supervisor-boot).
-- Layers: routes, dto (*-schemas), controller (push only), service, repository, model (pure domain), utils, adapter, shared, platform.
+- Layers: routes, dto (*-schemas), controller (push only), service, repository, schema (push only), model (pure domain), utils, adapter, shared, platform. In a module, a legacy `routes` file goes into the controller, and a legacy `model` file goes to `utils/` (pure helper) or to the service (decision).
 
 Open-ticket tags on files: `[280]` LOCAL-280 diff, `[282]` LOCAL-282 diff, `[284L]` LOCAL-284 DECIDE group L/X (removed-feature candidate), `[284x]` LOCAL-284 DECIDE test-only export (no line change). Diffs: git diff in name-only mode, `origin/main...HEAD`, in each worktree. LOCAL-281 changes web and docs only. LOCAL-283 has no workspace. LOCAL-284 `features.md` does not exist; its only server DELETE row is a test-support fixture (`fixtures/panes/limit-weekly-line.txt`), so 0 mapped files are DELETE. New files that tickets add (not in the TSV): LOCAL-280 `services/domain/turn-usage.ts` (sessions); LOCAL-282 `services/orchestration/board-delete.ts` (boards), `services/orchestration/card-board-move.ts` (cards).
 
@@ -185,8 +185,10 @@ Each block: files grouped by today's folder (line count, ticket tags), the publi
 ### push
 
 - Files:
-  - modules/push/: index (4), push.controller (82), push.repository (36), push.routes (41), push.service (320), pushover.model (32), pushover.service (43)
-  - modules/push/dto/: push.dto (37)
+  - modules/push/: index (4), push.controller (121), push.service (320), pushover.service (43)
+  - modules/push/data/: index (7), push.repository (34), push.schema (1)
+  - modules/push/dto/: index (6), push.request.dto (37), push.response.dto (12)
+  - modules/push/utils/: index (7), pushover (32), vapid-keys (106)
   - modules/push/utils/: vapid-keys (106)
 - Public surface (imported by other modules):
   - modules/push/index.ts: sendPush, loadOrCreateVapidKeys, sendPushForCard, startPushoverWatch, pushRouter <= accounts,bootstrap
@@ -463,11 +465,11 @@ LOCAL-283: no workspace. LOCAL-281: web and docs only. loop-progress-reader is i
 
 If the module rules applied to the legacy code today, they would find these violations. Each move must make the numbers smaller. Source: `node scripts/module-map.mjs` at 9a320792.
 
-| Rule                                                                                                                                                                      | Violations today                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `module-entry-only`: imports from one feature module into another, not through `index.ts` (210 feature-to-feature imports, minus 3 that use `push/index.ts`)              | 207                                         |
-| `module-store-through-repository`: imports of `store/board.store.ts` or `store/board-repository.ts` from a file that is not a repository (78, minus `push.repository.ts`) | 77                                          |
-| no module cycle: strongly connected groups of modules                                                                                                                     | 1 group of 17 modules, 48 back-edge imports |
+| Rule                                                                                                                                                                        | Violations today                            |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `module-entry-only`: imports from one feature module into another, not through `index.ts` (210 feature-to-feature imports, minus 3 that use `push/index.ts`)                | 207                                         |
+| `module-store-through-data`: imports of `store/board.store.ts` or `store/board-repository.ts` from a file that is not in `data/` (78, minus `push/data/push.repository.ts`) | 77                                          |
+| no module cycle: strongly connected groups of modules                                                                                                                       | 1 group of 17 modules, 48 back-edge imports |
 
 The file-level `no-circular` rule also finds module cycles after a move: `A/index.ts` to `A/<file>` to `B/index.ts` to `B/<file>` to `A/index.ts` is a file cycle. Thus a move must remove each back edge between the moved module and the modules that are already in `src/server/modules/`. The "Cycles of today" section names the files of each back edge.
 

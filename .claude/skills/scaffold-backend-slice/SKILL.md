@@ -1,6 +1,6 @@
 ---
 name: scaffold-backend-slice
-description: Use for /scaffold-backend-slice <module> <resources>. Creates a backend feature module in src/server/modules/<module>/ with a zod dto, a route, a controller, a service, a model, an index.ts and colocated node:test files.
+description: Use for /scaffold-backend-slice <module> <resources>. Creates a backend feature module in src/server/modules/<module>/ with a controller that defines the routes, a service, request and response dto files, an index.ts in each folder and colocated node:test files.
 ---
 
 # Scaffold a backend module
@@ -25,7 +25,7 @@ The rules are in `docs/standards/backend-modules.md`. The checks are `npm run de
 
 Write each file in `src/server/modules/<module>/`.
 
-1. `dto/<module>.dto.ts`:
+1. `dto/<module>.request.dto.ts`:
 
    ```
    import { z } from "zod";
@@ -47,89 +47,64 @@ Write each file in `src/server/modules/<module>/`.
    export type Create<Module>Input = z.infer<typeof create<Module>Schema>;
    ```
 
-2. `<module>.model.ts`. A model file holds types and pure rules. It does no IO.
+2. `dto/<module>.response.dto.ts`:
 
    ```
-   export interface <Module> {
+   export interface <Module>Response {
      title: string;
      length: number;
    }
-
-   /**
-    * Build the <module> from a validated title.
-    */
-   export function build<Module>(title: string): <Module> {
-     return { title, length: title.length };
-   }
    ```
 
-3. `<module>.model.test.ts`:
+3. `dto/index.ts`. A file outside `dto/` imports the dto files only through this file.
 
    ```
-   import test from "node:test";
-   import assert from "node:assert/strict";
-   import { build<Module> } from "./<module>.model.js";
-
-   test("build<Module> returns the title and its length", () => {
-     assert.deepEqual(build<Module>("One"), { title: "One", length: 3 });
-   });
+   export {
+     create<Module>Schema,
+     type Create<Module>Input,
+   } from "./<module>.request.dto.js";
+   export type { <Module>Response } from "./<module>.response.dto.js";
    ```
 
-4. `<module>.service.ts`. A service does not import express. When the module needs stored state, add `<module>.repository.ts` and call it from the service. Only a repository imports `src/server/store/`.
+4. `<module>.service.ts`. A service does not import express. When the module needs stored state, add `data/<module>.repository.ts`, `data/<module>.schema.ts` and `data/index.ts`, and call the repository from the service through `./data/index.js`. Only a file in `data/` imports `src/server/store/`.
 
    ```
-   import type { Create<Module>Input } from "./dto/<module>.dto.js";
-   import { build<Module>, type <Module> } from "./<module>.model.js";
+   import type { Create<Module>Input, <Module>Response } from "./dto/index.js";
 
    /**
     * Create a <module> from validated input.
     */
-   export function create<Module>(input: Create<Module>Input): <Module> {
-     return build<Module>(input.title);
+   export function create<Module>(input: Create<Module>Input): <Module>Response {
+     return { title: input.title, length: input.title.length };
    }
    ```
 
-5. `<module>.controller.ts`. A controller maps the input to a service call and maps a failure to a typed error from `src/server/services/domain/errors.ts`.
-
-   ```
-   import type { Create<Module>Input } from "./dto/<module>.dto.js";
-   import type { <Module> } from "./<module>.model.js";
-   import { create<Module> } from "./<module>.service.js";
-
-   /**
-    * Answer `POST /<resources>`.
-    */
-   export function post<Module>(input: Create<Module>Input): <Module> {
-     return create<Module>(input);
-   }
-   ```
-
-6. `<module>.routes.ts`. A route parses the input and calls its controller.
+5. `<module>.controller.ts`. The controller defines the routes and exports the router. It parses the input with a request dto, calls a service and maps a failure to a typed error from `src/server/services/domain/errors.ts`. It has no business logic.
 
    ```
    import { Router } from "express";
    import { parseOrThrow } from "../../routes/parse-input.js";
-   import { create<Module>Schema } from "./dto/<module>.dto.js";
-   import { post<Module> } from "./<module>.controller.js";
+   import { create<Module>Schema } from "./dto/index.js";
+   import { create<Module> } from "./<module>.service.js";
 
    export const <resourcesCamel>Router = Router();
 
    <resourcesCamel>Router.post("/<resources>", (req, res) => {
-     res.json(post<Module>(parseOrThrow(create<Module>Schema, req.body)));
+     res.json(create<Module>(parseOrThrow(create<Module>Schema, req.body)));
    });
    ```
 
-7. `index.ts`. Export only what another module or `bootstrap/` uses.
+6. `index.ts`. Export only what another module or `bootstrap/` uses.
 
    ```
-   export { <resourcesCamel>Router } from "./<module>.routes.js";
+   export { <resourcesCamel>Router } from "./<module>.controller.js";
    ```
 
-8. Mount the router in `src/server/routes/index.ts`:
+7. Mount the router in `src/server/routes/index.ts`:
    1. Add `import { <resourcesCamel>Router } from "../modules/<module>/index.js";` after the other router imports.
    2. Add `apiRouter.use(<resourcesCamel>Router);` after the other `apiRouter.use` lines.
 
-9. `<module>.routes.test.ts`:
+8. `<module>.controller.test.ts`:
 
    ```
    import test, { after } from "node:test";
@@ -139,7 +114,7 @@ Write each file in `src/server/modules/<module>/`.
 
    const env = isolateEnv();
    const express = (await import("express")).default;
-   const { <resourcesCamel>Router } = await import("./<module>.routes.js");
+   const { <resourcesCamel>Router } = await import("./<module>.controller.js");
    const { httpErrorHandler } = await import("../../routes/error-handler.js");
 
    const app = express();
@@ -185,7 +160,9 @@ Write each file in `src/server/modules/<module>/`.
 
 1. Use `.refine((s) => s.length <= MAX)` for a length limit. The zod `.max()` counts code points, not the JavaScript `length`.
 2. Do not call `res.status` with a 4xx or 5xx code. Throw a typed error.
-3. Put a `node:test` file next to each new routes, service and model file.
+3. Put a `node:test` file next to each new controller, service, repository and utils file.
+4. Put a shared type in `types/<name>.ts` and a pure helper in `utils/<name>.ts`. Create the folder with its `index.ts` only when the first file arrives.
+5. A file in a folder imports its siblings directly, not through its own `index.ts`.
 
 ## Checks
 

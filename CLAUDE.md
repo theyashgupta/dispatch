@@ -20,7 +20,7 @@
 
 # Backend agent rules
 
-1. Put new backend code in a feature module, `src/server/modules/<module>/`. `.claude/rules/backend-modules.md` and `docs/standards/backend-modules.md` have the module rules. `npm run depcruise`, `npm run lint` and `scripts/server-layout.test.mjs` check them. The rules below are for the legacy folders.
+1. Put new backend code in a feature module, `src/server/modules/<module>/`. A module has `<module>.controller.ts` (the routes), `<module>.service.ts`, `data/` (repository and schema), `dto/` (request and response) and, when needed, `types/` and `utils/`. Each folder has an `index.ts`. `.claude/rules/backend-modules.md` and `docs/standards/backend-modules.md` have the module rules. `npm run depcruise`, `npm run lint` and `scripts/server-layout.test.mjs` check them. The rules below are for the legacy folders.
 2. Parse each route input with a zod schema. Throw a typed error from `services/domain/errors.ts`. Do not call `res.status` with a 4xx or 5xx code.
 3. Keep routes free of `exec`, tmux and git calls. Call the board store through `boardRepository`, not `board.store.ts`.
 4. Keep business logic in services, not in routes or handlers.
