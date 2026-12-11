@@ -39,6 +39,8 @@ export type ChatItem =
 
 type ToolAction = Exclude<ToolDetail["kind"], "todos" | "question" | "plan">;
 
+const NO_REPLY = "No response requested.";
+
 const STANDALONE_KINDS: ReadonlySet<ToolDetail["kind"]> = new Set([
   "question",
   "plan",
@@ -234,6 +236,58 @@ function flowItems(
   });
   flush(true);
   return items;
+}
+
+/**
+ * The events without the turns that end in "No response requested.", the reply to a background task notice.
+ *
+ * @remarks The thinking and empty assistant text right before that reply belong only to it, so they hide too.
+ */
+export function hideNoReplyTurns(events: ChatEvent[]): ChatEvent[] {
+  const hidden = new Set<number>();
+  events.forEach((event, i) => {
+    if (
+      (event.type !== "assistant" && event.type !== "error") ||
+      event.text.trim() !== NO_REPLY
+    )
+      return;
+    hidden.add(i);
+    for (let j = i - 1; j >= 0; j--) {
+      const prev = events[j];
+      const quiet =
+        prev.type === "thinking" ||
+        (prev.type === "assistant" && prev.text.trim() === "");
+      if (!quiet || prev.parent !== event.parent) break;
+      hidden.add(j);
+    }
+  });
+  return hidden.size === 0 ? events : events.filter((_, i) => !hidden.has(i));
+}
+
+/**
+ * The events with the text of a send in flight as a last "pending-send" user row.
+ *
+ * @remarks The row hides once a user event after `pending.after` carries the same text, so a send whose transcript row streams in before the reply does not show twice.
+ */
+export function withPendingSend(
+  events: ChatEvent[],
+  pending: { text: string; after: number } | null,
+): ChatEvent[] {
+  if (pending === null) return events;
+  const text = pending.text.trim();
+  const landed = events.some(
+    (e) => e.type === "user" && e.seq > pending.after && e.text.trim() === text,
+  );
+  if (landed) return events;
+  return [
+    ...events,
+    {
+      id: "pending-send",
+      seq: (events.at(-1)?.seq ?? 0) + 1,
+      type: "user",
+      text: pending.text,
+    },
+  ];
 }
 
 /**

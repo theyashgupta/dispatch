@@ -12,7 +12,11 @@ import type { ChatEvent } from "../../../shared/transcript-events.js";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { groupChatEvents, type ChatItem } from "../../../shared/chat-groups.js";
+import {
+  groupChatEvents,
+  hideNoReplyTurns,
+  type ChatItem,
+} from "../../../shared/chat-groups.js";
 import { newMessageCount, newestTopSeq } from "../../../shared/chat-scroll.js";
 import { workingSince } from "../../../shared/chat-view.js";
 import { subagentSummary } from "../../../shared/subagents.js";
@@ -83,7 +87,7 @@ interface ChatMessageListProps {
 }
 
 export function ChatMessageList({
-  events,
+  events: allEvents,
   hasOlder,
   loadingOlder,
   onLoadOlder,
@@ -97,6 +101,7 @@ export function ChatMessageList({
   const jumping = useRef(false);
   const lastTop = useRef(0);
   const anchor = useRef<{ id: string; top: number } | null>(null);
+  const events = useMemo(() => hideNoReplyTurns(allEvents), [allEvents]);
   const items = useMemo(() => groupChatEvents(events, live), [events, live]);
   const firstId = items[0]?.id;
   const summary = useMemo(
