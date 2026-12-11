@@ -428,6 +428,32 @@ const screens: {
       expect(page.getByText("Plain todo ticket").first()).toBeVisible(),
   },
   {
+    name: "board-header",
+    url: `${multiBoard}/#/boards/ORC`,
+    widths: [320, 1024],
+    ready: async (page) => {
+      await expect(page.getByText("Plain todo ticket").first()).toBeVisible();
+      await expect(
+        page.locator("header").getByRole("button", { name: "New ticket" }),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: "new-ticket-board-select",
+    url: `${multiBoard}/#/boards/ORC/inbox`,
+    ready: async (page) => {
+      await expect(
+        page.getByRole("heading", { name: "Inbox · Operations", level: 1 }),
+      ).toBeAttached();
+      await page.keyboard.press("n");
+      await expect(
+        page
+          .getByRole("dialog", { name: "New ticket" })
+          .getByRole("combobox", { name: "Board" }),
+      ).toHaveText("Local");
+    },
+  },
+  {
     name: "sidebar-boards",
     url: `${multiBoard}/#/boards/ORC`,
     ready: async (page) => {
@@ -513,7 +539,7 @@ const screens: {
 ];
 
 for (const theme of ["dark", "light"] as const) {
-  for (const width of [1440, 390, 768]) {
+  for (const width of [1440, 1024, 768, 390, 320]) {
     test.describe(`${theme} ${width}`, () => {
       test.use({ colorScheme: theme, viewport: { width, height: 900 } });
 
