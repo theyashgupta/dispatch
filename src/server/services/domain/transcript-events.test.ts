@@ -864,7 +864,7 @@ void test("a notice entry with text before its first block still maps to notices
       message: {
         role: "user",
         content:
-          'Queued notices:\n<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent "A" finished</summary>\n</task-notification>',
+          'Queued <summary>Fake</summary>\n<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent "A" finished</summary>\n</task-notification>',
       },
     }),
   );
@@ -872,4 +872,17 @@ void test("a notice entry with text before its first block still maps to notices
     events.map((e) => ["text" in e ? e.text : null, e.id]),
     [['Agent "A" finished', "n1:0"]],
   );
+});
+
+void test("a notice whose only summary sits inside its result gives no event", () => {
+  const mapper = createTranscriptMapper({ cwd: "/work/repo" });
+  const content =
+    "<task-notification>\n<task-id>a2</task-id>\n<result>quoted <summary>Fake</summary></result>\n</task-notification>";
+  const line = JSON.stringify({
+    type: "user",
+    uuid: "n2",
+    origin: { kind: "task-notification" },
+    message: { role: "user", content },
+  });
+  assert.deepEqual(mapper.push(line), []);
 });

@@ -245,10 +245,14 @@ function noticeText(text: string): string {
  * dropped, so its ids, paths and note never show.
  */
 function taskNotices(text: string): ChatEventBody[] {
-  return text.split(TASK_NOTICE_START).flatMap((block): ChatEventBody[] => {
-    const summary = /<summary>([\s\S]*?)<\/summary>/.exec(block)?.[1]?.trim();
+  const blocks = text
+    .split(TASK_NOTICE_START)
+    .filter((block) => block.startsWith("<task-notification>"));
+  return blocks.flatMap((block): ChatEventBody[] => {
+    const head = block.split("<result>", 1)[0];
+    const summary = /<summary>([\s\S]*?)<\/summary>/.exec(head)?.[1]?.trim();
     if (!summary) return [];
-    const status = /<status>([^<]*)<\/status>/.exec(block)?.[1]?.trim() ?? "";
+    const status = /<status>([^<]*)<\/status>/.exec(head)?.[1]?.trim() ?? "";
     const ms = [...block.matchAll(/<duration_ms>(\d+)<\/duration_ms>/g)].at(
       -1,
     )?.[1];
