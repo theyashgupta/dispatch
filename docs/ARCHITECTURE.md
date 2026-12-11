@@ -343,7 +343,7 @@ Mount prefix: `/api`.
 | POST   | `/api/archive/:id/restore` | User | Restore an archived group to the board. |
 | DELETE | `/api/archive/:id`         | User | Delete an archived group.               |
 
-### `routes/push.route.ts`
+### `modules/push/push.controller.ts`
 
 Mount prefix: `/api`.
 
@@ -1681,7 +1681,7 @@ column lives in [Column Transition Specification](#column-transition-specificati
 
 #### Pushover values check (LOCAL-168)
 
-The loop agent, not Dispatch, sends the Pushover messages for loop phase notifications. Dispatch only checks that the values exist. `envVaultPresence` in `services/infra/vault.ts` returns a state for each name and never a value. The loop agent runs `with-env.sh`, which loads the values file over the inherited environment. Thus the check uses the same order. The env vault values file decides first, then the process environment, then the env vault schema file. `missingPushover` and `pushoverStartLine` in `services/domain/pushover-check.ts` turn the states into the list of names that are empty or not set and the one start log line. `checkPushover` in `services/orchestration/pushover-watch.ts` makes one check. `startPushoverWatch` runs the start check, writes the one log line and starts an unref 60 second timer. The check makes no network call. The check writes the names to an in-memory field of the store. `pushoverMissing()` reads that field, and the board snapshot sends it as `pushoverMissing`. `shared/attention-queue.ts` builds the derived `pushover_missing` item, which has a fixed id. The server count and the web queue both build it from the same input.
+The loop agent, not Dispatch, sends the Pushover messages for loop phase notifications. Dispatch only checks that the values exist. `envVaultPresence` in `services/infra/vault.ts` returns a state for each name and never a value. The loop agent runs `with-env.sh`, which loads the values file over the inherited environment. Thus the check uses the same order. The env vault values file decides first, then the process environment, then the env vault schema file. `missingPushover` and `pushoverStartLine` in `modules/push/utils/pushover.ts` turn the states into the list of names that are empty or not set and the one start log line. `checkPushover` in `modules/push/pushover.service.ts` makes one check. `startPushoverWatch` runs the start check, writes the one log line and starts an unref 60 second timer. The check makes no network call. The check writes the names to an in-memory field of the store. `pushoverMissing()` reads that field, and the board snapshot sends it as `pushoverMissing`. `shared/attention-queue.ts` builds the derived `pushover_missing` item, which has a fixed id. The server count and the web queue both build it from the same input.
 
 ### Resilience and Reconcile
 
@@ -3195,7 +3195,7 @@ and the number of sessions. The trigger is `usage`, `surface`, `rate-limit`, `re
 is 0. For a move, the number is the sessions moved plus the sessions queued. It is null when the
 move step failed. `parseChainReason` reads the row. It also reads an older row in the form
 `<from> to <to>`, which has no number. `describeChainMove` writes the text of the activity feed
-and of the push body, so the two are the same. `push-send.ts#sendPush` sends a push with or
+and of the push body, so the two are the same. `push.service.ts#sendPush` sends a push with or
 without a card. A chain push has no card, and the notification opens the Accounts page.
 
 ### Orchestration Saga
