@@ -129,7 +129,7 @@ export function CreateTicketDialog({
                 >
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent className="max-w-[calc(100vw-2rem)]">
                   {boardSelect.options.map((option) => (
                     <SelectItem key={option.key} value={option.key}>
                       {option.name}
