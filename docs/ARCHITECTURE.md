@@ -5246,7 +5246,8 @@ question; none of them read prose for truth.
   the command, else `long` (LOCAL-299). Short: `lint`, `lint:eslint-rest`, `lint:typed`, `lint:fix`,
   `typecheck` and `test:file`. An entry with no size, from an older copy of the gate, is long. The card
   is `DISPATCH_CARD_ID`, or null. The order is ship first, then a long waiter that was passed over 3
-  times, then short, then long, then arrival time, then pid. When a short gate takes a slot, before its
+  times, then short, then long, then arrival time, then pid. A ship check goes before a short step,
+  and a short step that waits behind a ship check does not add a pass to it. When a short gate takes a slot, before its
   command starts, it appends one byte to `check-passed/<pid>` for each long waiter that arrived before
   it; the size of that file is the pass count. The pass files are outside `check-queue/`, because an
   older gate removes each file there that is not a valid entry. A gate removes its own pass file when it
