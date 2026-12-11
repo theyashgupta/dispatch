@@ -34,7 +34,7 @@ The standard is `docs/standards/backend-modules.md`. The checks are `npm run dep
 - Export from a folder `index.ts` only what the other files of the module use.
 - A file outside a folder imports from the `index.ts` of that folder.
 - A file in a folder imports its siblings directly. An import of its own `index.ts` makes a cycle.
-- Use `controllers/` or `services/` only when the module has two or more files of that role and the root gets hard to read.
+- Use `controllers/` or `services/` only when the module has two or more files of that role. Also, the root must be hard to read.
 - Create `types/` and `utils/` only for a real file.
 - Mount the module router with one line in `src/server/routes/index.ts`.
 - To move legacy code into a module, use `node scripts/move-files.mjs <from> <to> ...`.

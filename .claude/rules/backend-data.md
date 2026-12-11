@@ -28,7 +28,7 @@ The store split of `docs/standards/backend-modules.md` defines both files.
 ## Conventions
 
 - Call the store through `boardRepository` from `store/board-repository.ts`. Do not import `board.store.ts`.
-- Do not add a second write path to the database or to the in-memory state. Each write goes through the store writer.
+- Do not add a second write path to the database or to the in-memory state. Send each write to the store writer.
 - Step 1 of the store split is active. A repository calls the store methods, and a schema exports the row types of the store.
 - Do not move a method body out of `board.store.ts` in a module move. Step 2 starts after all modules move.
 - Keep each repository function thin: one store call, the same arguments, the same result.

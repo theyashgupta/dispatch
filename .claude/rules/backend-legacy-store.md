@@ -8,8 +8,9 @@ paths:
 ## What this folder IS
 
 `src/server/store/` is a legacy folder. It holds the board store, its SQLite file layer and the `boardRepository` interface.
-`board.store.ts` is the single writer of the board state. Each mutation goes through its queue.
-The target shape is module `data/` and a small core in `src/server/shared/store/`. Do not add a file here.
+`board.store.ts` is the single writer of the board state. Each mutation uses its queue.
+The target shape is module `data/` and a small core in `src/server/shared/store/`. `docs/design/backend-module-map.tsv` gives the target of each file.
+Do not add a file here. The `PreToolUse` hook and `scripts/server-layout.test.mjs` refuse a new file. The one exception is a `<name>.test.ts` beside a legacy `<name>.ts`.
 
 ## Belongs here
 

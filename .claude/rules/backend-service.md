@@ -43,9 +43,9 @@ A service knows nothing about HTTP.
 
 ## Exemplars
 
-- `src/server/modules/push/push.service.ts`: the push fan-out with one try and catch for each endpoint. Store access goes through `./data/index.js`. No log holds key material.
+- `src/server/modules/push/push.service.ts`: the push fan-out with one try and catch for each endpoint. It calls the store only from `./data/index.js`. No log holds key material.
 - `src/server/modules/push/pushover.service.ts`: a second service in the module root that starts a watch.
-- `src/server/services/orchestration/card-lock.ts`: a one-at-a-time lock for each card.
+- `src/server/services/orchestration/card-lock.ts`: the shape of a one-at-a-time lock for each card. It reads the store directly. Do not copy that part.
 
 ## Legacy modules
 

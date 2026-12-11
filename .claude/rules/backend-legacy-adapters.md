@@ -10,7 +10,8 @@ paths:
 
 `src/server/adapters/` and `src/server/sources/` are legacy folders for external I/O.
 `adapters/` holds the subprocess chokepoint, tmux, git, gh, ttyd, the poller and other external calls. `sources/` holds the ticket source providers.
-The target shape is `src/server/shared/`. Do not add a file here. The `PreToolUse` hook and `scripts/server-layout.test.mjs` refuse a new file.
+An adapter that two or more modules use goes to `src/server/shared/`. `docs/design/backend-module-map.tsv` gives the target module and layer of each file.
+Do not add a file here. The `PreToolUse` hook and `scripts/server-layout.test.mjs` refuse a new file. The one exception is a `<name>.test.ts` beside a legacy `<name>.ts`.
 
 ## Belongs here
 
@@ -20,7 +21,8 @@ The target shape is `src/server/shared/`. Do not add a file here. The `PreToolUs
 
 ## Does NOT belong here
 
-- A new adapter or provider file -> `src/server/shared/`.
+- A new adapter or provider file for two or more modules -> `src/server/shared/`.
+- A new adapter or provider file for one module -> that module.
 - External I/O for one module only -> a service of that module, through `adapters/exec.ts`.
 - A business decision -> a service.
 - A store write -> `data/` of a module, or the store writer.

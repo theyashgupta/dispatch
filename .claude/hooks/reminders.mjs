@@ -7,9 +7,9 @@ const TIMING_SIGNAL = /\bTMUX_TMPDIR\b|\bnew-session\b|\bperformance\.now\(/;
 const VISUAL_SIGNAL = /\btest:visual:update\b|--update-snapshots\b/;
 const NOTES = {
   "timing-test":
-    "A test that starts real tmux or asserts real elapsed time goes in TIMING_FILES in scripts/run-tests.mjs. See the write-tests skill.",
+    "Add a test that starts real tmux or asserts real elapsed time to TIMING_FILES in scripts/run-tests.mjs. See the write-tests skill.",
   "visual-baseline":
-    "The Linux baselines come from a CI run. Do not commit a baseline that you rendered on macOS. Put a visual spec change on the stacked test/LOCAL-N-specs branch. See the write-tests skill.",
+    "A CI run makes the Linux baselines. Do not commit a baseline that you rendered on macOS. Put a visual spec change on the stacked test/LOCAL-N-specs branch. See the write-tests skill.",
 };
 
 /**

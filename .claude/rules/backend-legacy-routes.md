@@ -9,7 +9,8 @@ paths:
 
 `src/server/routes/` is a legacy folder. It holds the route files and the request schemas of the features that have no module yet.
 The target shape is a module: `src/server/modules/<module>/` with a controller and `dto/`. `backend-modules.md` has the module rules.
-Do not add a file here. The `PreToolUse` hook and `scripts/server-layout.test.mjs` refuse a new file.
+Do not add a file here. The `PreToolUse` hook and `scripts/server-layout.test.mjs` refuse a new file. The one exception is a `<name>.test.ts` beside a legacy `<name>.ts`.
+`docs/design/backend-module-map.tsv` gives the target module and layer of each file.
 
 ## Belongs here
 

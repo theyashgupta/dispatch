@@ -8,15 +8,15 @@ paths:
 ## What this folder IS
 
 `src/server/services/` is a legacy folder with three tiers: `orchestration/`, `domain/` and `infra/`.
-The target shape is a module: a service, `utils/` or `src/server/shared/`. `backend-modules.md` has the module rules.
-Do not add a file here. The `PreToolUse` hook and `scripts/server-layout.test.mjs` refuse a new file.
+The target shape is a module. `docs/design/backend-module-map.tsv` gives the target module and layer of each file.
+Do not add a file here. The `PreToolUse` hook and `scripts/server-layout.test.mjs` refuse a new file. The one exception is a `<name>.test.ts` beside a legacy `<name>.ts`.
 
 ## Belongs here
 
 - Edits to the files that exist.
-- `orchestration/`: flows that compose adapters and store writes. The target is a module service.
-- `domain/`: pure rules and builders. The target is module `utils/`, or a service for a decision.
-- `infra/`: config, paths, preflight, vault and other file-backed plumbing. The target is `src/server/shared/`.
+- `orchestration/`: flows that compose adapters and store writes. The target layer is a module service.
+- `domain/`: pure rules and builders. The target layer is module `utils/`, or a service for a decision.
+- `infra/`: config, paths, preflight, vault and other file-backed plumbing. The map gives the module of each file.
 
 ## Does NOT belong here
 

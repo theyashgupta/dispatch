@@ -7,7 +7,7 @@ This file names where the rules are. It does not repeat them.
 ## How the guidance works
 
 1. Rule files in `.claude/rules/` load when you touch a path that matches their `paths` globs.
-2. The first Write of a new file under a rule file is denied one time in each session. Read the named rule file, then write again.
+2. A hook denies the first Write of a new file under a rule file, one time in each session. Read the named rule file, then write again.
 3. The gates are the truth. A deny message or a gate message names the fix. Follow it.
 4. When no pattern of a rule file fits, STOP. Propose the pattern, agree, then update the rule file in the same PR.
 

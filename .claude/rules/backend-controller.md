@@ -36,7 +36,7 @@ A controller holds no business logic.
 - Await a service only for a named exception in `docs/standards/code-review-rules.md` ("Named exceptions"). Add the new exception there in the same PR.
 - Throw a typed error from `services/domain/errors.ts`. Do not call `res.status` with a 4xx or 5xx code. Lint enforces this.
 - Answer an unexpected failure with a fixed error code. Log the message to stderr only. Do not send a stack or a file path.
-- Resolve a path that comes from request data, and check that it stays in its root folder. CodeQL checks this in CI.
+- Resolve a path that you build from request data, and check that it stays in its root folder. CodeQL checks this in CI.
 - Do not store a value from a client header that the client can change. Derive the value on the server.
 - Name the file `<module>.controller.ts`. With two or more controllers, use `controllers/<name>.controller.ts`.
 - Export the router from the module `index.ts`. `src/server/routes/index.ts` mounts it.
@@ -44,7 +44,7 @@ A controller holds no business logic.
 
 ## Exemplars
 
-- `src/server/modules/push/push.controller.ts`: three routes, `parseOrThrow` with the dto schemas, one service call in each handler, fixed `InternalError` codes and `deriveOrigin` for the stored origin.
+- `src/server/modules/push/push.controller.ts`: three routes, `parseOrThrow` with the dto schemas and one service call in each handler. It uses fixed `InternalError` codes and derives the stored origin with `deriveOrigin`.
 - `src/server/modules/push/push.controller.test.ts`: each route and each error code, on an isolated environment from `isolateEnv`.
 
 ## Legacy modules
