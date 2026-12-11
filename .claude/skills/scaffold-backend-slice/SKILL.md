@@ -1,72 +1,39 @@
 ---
 name: scaffold-backend-slice
-description: Use for /scaffold-backend-slice <slice> <resources>. Creates a zod-validated route with typed errors, a domain service stub and colocated node:test files.
+description: Use for /scaffold-backend-slice <module> <resources>. Creates a backend feature module in src/server/modules/<module>/ with a zod dto, a route, a controller, a service, a model, an index.ts and colocated node:test files.
 ---
 
-# Scaffold a backend slice
+# Scaffold a backend module
 
-The rules are in `docs/standards/backend-design.md`, in the sections "Layer definitions", "Validation", "Errors", "Naming" and "Tests".
+The rules are in `docs/standards/backend-modules.md`. The checks are `npm run depcruise`, `npm run lint` and `scripts/server-layout.test.mjs`.
 
 ## Names
 
-- `<slice>` is the slice name in kebab-case. Example: `note-draft`.
-- `<Slice>` is the same name in PascalCase. Example: `NoteDraft`.
-- `<sliceCamel>` is the same name in camelCase. Example: `noteDraft`.
-- `<resources>` is the plural resource name in kebab-case. Example: `note-drafts`. The route file uses this name.
+- `<module>` is the module name in kebab-case. Example: `note-draft`.
+- `<Module>` is the same name in PascalCase. Example: `NoteDraft`.
+- `<moduleCamel>` is the same name in camelCase. Example: `noteDraft`.
+- `<resources>` is the plural resource name in kebab-case. Example: `note-drafts`. The URL path uses this name.
 - `<resourcesCamel>` is the plural name in camelCase. Example: `noteDrafts`.
 
 ## Before you start
 
-1. Get the slice name and the resource name from the arguments of the command. If the resource name is missing, use the plural form of the slice name.
+1. Get the module name and the resource name from the arguments of the command. If the resource name is missing, use the plural form of the module name.
 2. Make sure that both names are kebab-case. If a name is not kebab-case, stop and tell the user.
-3. Make sure that `src/server/routes/<resources>.route.ts` and `src/server/services/domain/<slice>.ts` do not exist. If one exists, stop and tell the user.
+3. Make sure that `src/server/modules/<module>/` does not exist. If it exists, stop and tell the user. Add the new code to the existing module instead.
 
 ## Procedure
 
-1. Write the service stub `src/server/services/domain/<slice>.ts` with this content. A domain file does not import an adapter, the store, infra or orchestration.
+Write each file in `src/server/modules/<module>/`.
+
+1. `dto/<module>.dto.ts`:
 
    ```
-   export interface <Slice>Input {
-     title: string;
-   }
-
-   export interface <Slice>Result {
-     title: string;
-     length: number;
-   }
-
-   /**
-    * Build the <slice> result from validated input.
-    */
-   export function build<Slice>(input: <Slice>Input): <Slice>Result {
-     return { title: input.title, length: input.title.length };
-   }
-   ```
-
-2. Write `src/server/services/domain/<slice>.test.ts` with this content:
-
-   ```
-   import test from "node:test";
-   import assert from "node:assert/strict";
-   import { build<Slice> } from "./<slice>.js";
-
-   test("build<Slice> returns the title and its length", () => {
-     assert.deepEqual(build<Slice>({ title: "One" }), { title: "One", length: 3 });
-   });
-   ```
-
-3. Write the route `src/server/routes/<resources>.route.ts` with this content:
-
-   ```
-   import { Router } from "express";
    import { z } from "zod";
-   import { parseOrThrow } from "./parse-input.js";
-   import { build<Slice> } from "../services/domain/<slice>.js";
 
    const MAX_TITLE_LEN = 200;
    const invalidTitle = { error: "invalid-title" } as const;
 
-   const <sliceCamel>Schema = z.object(
+   export const create<Module>Schema = z.object(
      {
        title: z
          .string(invalidTitle)
@@ -77,30 +44,103 @@ The rules are in `docs/standards/backend-design.md`, in the sections "Layer defi
      invalidTitle,
    );
 
-   export const <resourcesCamel>Router = Router();
+   export type Create<Module>Input = z.infer<typeof create<Module>Schema>;
+   ```
 
-   <resourcesCamel>Router.post("/<resources>", (req, res) => {
-     const input = parseOrThrow(<sliceCamel>Schema, req.body);
-     res.json(build<Slice>(input));
+2. `<module>.model.ts`. A model file holds types and pure rules. It does no IO.
+
+   ```
+   export interface <Module> {
+     title: string;
+     length: number;
+   }
+
+   /**
+    * Build the <module> from a validated title.
+    */
+   export function build<Module>(title: string): <Module> {
+     return { title, length: title.length };
+   }
+   ```
+
+3. `<module>.model.test.ts`:
+
+   ```
+   import test from "node:test";
+   import assert from "node:assert/strict";
+   import { build<Module> } from "./<module>.model.js";
+
+   test("build<Module> returns the title and its length", () => {
+     assert.deepEqual(build<Module>("One"), { title: "One", length: 3 });
    });
    ```
 
-4. Mount the router in `src/server/routes/index.ts`:
-   1. Add `import { <resourcesCamel>Router } from "./<resources>.route.js";` after the other router imports.
+4. `<module>.service.ts`. A service does not import express. When the module needs stored state, add `<module>.repository.ts` and call it from the service. Only a repository imports `src/server/store/`.
+
+   ```
+   import type { Create<Module>Input } from "./dto/<module>.dto.js";
+   import { build<Module>, type <Module> } from "./<module>.model.js";
+
+   /**
+    * Create a <module> from validated input.
+    */
+   export function create<Module>(input: Create<Module>Input): <Module> {
+     return build<Module>(input.title);
+   }
+   ```
+
+5. `<module>.controller.ts`. A controller maps the input to a service call and maps a failure to a typed error from `src/server/services/domain/errors.ts`.
+
+   ```
+   import type { Create<Module>Input } from "./dto/<module>.dto.js";
+   import type { <Module> } from "./<module>.model.js";
+   import { create<Module> } from "./<module>.service.js";
+
+   /**
+    * Answer `POST /<resources>`.
+    */
+   export function post<Module>(input: Create<Module>Input): <Module> {
+     return create<Module>(input);
+   }
+   ```
+
+6. `<module>.routes.ts`. A route parses the input and calls its controller.
+
+   ```
+   import { Router } from "express";
+   import { parseOrThrow } from "../../routes/parse-input.js";
+   import { create<Module>Schema } from "./dto/<module>.dto.js";
+   import { post<Module> } from "./<module>.controller.js";
+
+   export const <resourcesCamel>Router = Router();
+
+   <resourcesCamel>Router.post("/<resources>", (req, res) => {
+     res.json(post<Module>(parseOrThrow(create<Module>Schema, req.body)));
+   });
+   ```
+
+7. `index.ts`. Export only what another module or `bootstrap/` uses.
+
+   ```
+   export { <resourcesCamel>Router } from "./<module>.routes.js";
+   ```
+
+8. Mount the router in `src/server/routes/index.ts`:
+   1. Add `import { <resourcesCamel>Router } from "../modules/<module>/index.js";` after the other router imports.
    2. Add `apiRouter.use(<resourcesCamel>Router);` after the other `apiRouter.use` lines.
 
-5. Write the route test `src/server/routes/<resources>-route.test.ts` with this content:
+9. `<module>.routes.test.ts`:
 
    ```
    import test, { after } from "node:test";
    import assert from "node:assert/strict";
    import type { Server } from "node:http";
-   import { isolateEnv } from "../test-support/fixtures.js";
+   import { isolateEnv } from "../../test-support/fixtures.js";
 
    const env = isolateEnv();
    const express = (await import("express")).default;
-   const { <resourcesCamel>Router } = await import("./<resources>.route.js");
-   const { httpErrorHandler } = await import("./error-handler.js");
+   const { <resourcesCamel>Router } = await import("./<module>.routes.js");
+   const { httpErrorHandler } = await import("../../routes/error-handler.js");
 
    const app = express();
    app.use("/api", express.json(), <resourcesCamel>Router);
@@ -139,29 +179,17 @@ The rules are in `docs/standards/backend-design.md`, in the sections "Layer defi
        text: JSON.stringify({ error: "invalid-title" }),
      });
    });
-
-   test("POST /<resources> rejects an array body with invalid-title", async () => {
-     assert.deepEqual(await post(["x"]), {
-       status: 400,
-       text: JSON.stringify({ error: "invalid-title" }),
-     });
-   });
    ```
 
 ## Rules for the next edits
 
-1. Parse each route input with a zod schema in the route file. Give each field schema its error code as the message.
-2. Throw a typed error from `src/server/services/domain/errors.ts`, for example `NotFoundError("<slice>-not-found")`. Do not call `res.status` with a 4xx or 5xx code.
-3. Keep business logic in the service. Do not read `req` or `res` in a service.
-4. Do not call `exec`, tmux or git in the route. Call the board store only through `boardRepository` from `src/server/store/board-repository.ts`.
-5. Use `.refine((s) => s.length <= MAX)` for a length limit. The zod `.max()` counts code points, not the JavaScript `length`.
-6. Put a `node:test` file next to each new route, service and domain file.
+1. Use `.refine((s) => s.length <= MAX)` for a length limit. The zod `.max()` counts code points, not the JavaScript `length`.
+2. Do not call `res.status` with a 4xx or 5xx code. Throw a typed error.
+3. Put a `node:test` file next to each new routes, service and model file.
 
 ## Checks
 
-Format the new files with `env -u NODE_ENV npx oxfmt <each new file>`. A long name can make a line too long for the template layout.
-
-Then run these commands. Each command must pass.
+Format the new files with `env -u NODE_ENV npx oxfmt <each new file>`. Then run these commands. Each command must pass.
 
 ```
 env -u NODE_ENV npm run format:check

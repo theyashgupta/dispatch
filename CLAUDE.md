@@ -20,9 +20,9 @@
 
 # Backend agent rules
 
-1. Parse each route input with a zod schema in the route file.
-2. Throw a typed error from `services/domain/errors.ts`. Do not call `res.status` with a 4xx or 5xx code.
-3. Keep routes free of `exec`, tmux and git calls. A new route file calls `boardRepository`, not `board.store.ts`.
+1. Put new backend code in a feature module, `src/server/modules/<module>/`. `.claude/rules/backend-modules.md` and `docs/standards/backend-modules.md` have the module rules. `npm run depcruise`, `npm run lint` and `scripts/server-layout.test.mjs` check them. The rules below are for the legacy folders.
+2. Parse each route input with a zod schema. Throw a typed error from `services/domain/errors.ts`. Do not call `res.status` with a 4xx or 5xx code.
+3. Keep routes free of `exec`, tmux and git calls. Call the board store through `boardRepository`, not `board.store.ts`.
 4. Keep business logic in services, not in routes or handlers.
 5. Do not read `req` or `res` in a service.
 6. Write board state only through the store.
