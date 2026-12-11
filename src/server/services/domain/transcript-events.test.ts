@@ -886,3 +886,30 @@ void test("a notice whose only summary sits inside its result gives no event", (
   });
   assert.deepEqual(mapper.push(line), []);
 });
+
+void test("typed text that starts with a wrapper tag stays visible, and a quoted duration is ignored", () => {
+  const mapper = createTranscriptMapper({ cwd: "/work/repo" });
+  const push = (uuid: string, kind: string, content: string) =>
+    mapper.push(
+      JSON.stringify({
+        type: "user",
+        uuid,
+        origin: { kind },
+        message: { role: "user", content },
+      }),
+    );
+  assert.deepEqual(
+    push("h1", "human", "<system-reminder>see <b>x</b></system-reminder>").map(
+      (e) => e.type,
+    ),
+    ["notice"],
+  );
+  assert.deepEqual(
+    push(
+      "q1",
+      "task-notification",
+      '<task-notification>\n<summary>Agent "A" finished</summary>\n<result>took <duration_ms>5000</duration_ms></result>\n</task-notification>',
+    ).map((e) => ("text" in e ? e.text : null)),
+    ['Agent "A" finished'],
+  );
+});

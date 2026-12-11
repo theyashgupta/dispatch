@@ -240,9 +240,9 @@ function noticeText(text: string): string {
 /**
  * One notice line per `<task-notification>` block: its summary, a failed or stopped status, and the duration.
  *
- * @remarks Fields are read from the block head, because the free `<result>` text can quote tags; the
- * duration is the last one, because `<usage>` comes after the result. A block without a summary is
- * dropped, so its ids, paths and note never show.
+ * @remarks Fields are read outside the free `<result>` text, because it can quote tags: the summary
+ * and status before it, the duration from `<usage>` after it. A block without a summary is dropped,
+ * so its ids, paths and note never show.
  */
 function taskNotices(text: string): ChatEventBody[] {
   const blocks = text
@@ -253,9 +253,8 @@ function taskNotices(text: string): ChatEventBody[] {
     const summary = /<summary>([\s\S]*?)<\/summary>/.exec(head)?.[1]?.trim();
     if (!summary) return [];
     const status = /<status>([^<]*)<\/status>/.exec(head)?.[1]?.trim() ?? "";
-    const ms = [...block.matchAll(/<duration_ms>(\d+)<\/duration_ms>/g)].at(
-      -1,
-    )?.[1];
+    const tail = block.slice(block.lastIndexOf("</result>") + 1);
+    const ms = /<duration_ms>(\d+)<\/duration_ms>/.exec(tail)?.[1];
     const parts = [oneLine(summary, NOTICE_MAX)];
     if (
       (status === "failed" || status === "stopped") &&
@@ -296,7 +295,10 @@ function userTextBodies(raw: string, origin: string): ChatEventBody[] {
   if (
     /^<(local-command-[a-z]+|task-notification|system-reminder)>/.test(trimmed)
   ) {
-    if (!TAG_BLOCK.test(trimmed.replace(WRAPPER_TAGS, "")))
+    if (
+      origin === "human" ||
+      !TAG_BLOCK.test(trimmed.replace(WRAPPER_TAGS, ""))
+    )
       return [{ type: "notice", text: noticeText(trimmed) }];
     return trimmed.startsWith("<task-notification>")
       ? taskNotices(trimmed)
