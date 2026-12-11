@@ -9,13 +9,13 @@ import {
   sign,
 } from "node:crypto";
 import type { Card } from "../../../shared/types.js";
-import { loadOrCreateVapidKeys } from "./utils/vapid-keys.js";
+import { loadOrCreateVapidKeys } from "./utils/index.js";
 import {
   addSubscription,
   listSubscriptions,
   removeSubscription,
   type PushSubscriptionRow,
-} from "./data/push.repository.js";
+} from "./data/index.js";
 
 /**
  * Signs RFC 8292 VAPID JWTs and encrypts RFC 8291 aes128gcm payloads to fan a needs-input

@@ -1,11 +1,11 @@
 import type { EnvPresence } from "../../../shared/types.js";
-import { setPushoverMissing } from "./data/push.repository.js";
+import { setPushoverMissing } from "./data/index.js";
 import {
   PUSHOVER_NAMES,
   missingPushover,
   pushoverStartLine,
   type PushoverName,
-} from "./utils/pushover.js";
+} from "./utils/index.js";
 import { envVaultPresence } from "../../services/infra/vault.js";
 
 /**

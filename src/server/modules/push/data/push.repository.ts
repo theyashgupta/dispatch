@@ -1,7 +1,5 @@
-import type { PushSubscriptionRow } from "../../../store/board-db.js";
 import { boardRepository } from "../../../store/board-repository.js";
-
-export type { PushSubscriptionRow };
+import type { PushSubscriptionRow } from "./push.schema.js";
 
 /**
  * Store one push subscription row.
