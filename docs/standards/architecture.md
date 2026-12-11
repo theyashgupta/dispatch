@@ -91,7 +91,7 @@ The two `spawnInherit()` helper function bodies are **byte-identical**: same sig
 
 ## Bundle-budget ruling
 
-`scripts/bundle-budget.mjs` is a **non-blocking audit artifact only**, deferred to Phase 58. It never joins the `npm run check` gate — a gate would add a full Vite production build to every check run, which conflicts with this repo's "instant" verification-loop requirement. Phase 58 measures bundle weight (via `ANALYZE=1` + `rollup-plugin-visualizer`) and records before/after numbers as part of its measurement-first optimization work; `bundle-budget.mjs` stays a standalone script invoked on demand, not wired into `npm run check`'s `format:check && lint && typecheck && deadcode && replay-gate` chain.
+The bundle budget was a **non-blocking audit only**, deferred to Phase 58. It never joined the `npm run check` gate. A gate would add a full Vite production build to every check run, and that conflicts with this repo's "instant" verification-loop requirement. Phase 58 measured bundle weight (via `ANALYZE=1` + `rollup-plugin-visualizer`) and recorded before/after numbers as part of its measurement-first optimization work. The on-demand bundle-budget script is removed from the repo.
 
 ## Violation triage
 

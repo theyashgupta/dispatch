@@ -52,7 +52,7 @@ export function BottomBar({
             {page === null ? (
               <Plus size={16} strokeWidth={2} aria-hidden="true" />
             ) : (
-              <NavIcon page={page} active={active} />
+              <NavIcon page={page} />
             )}
             <span>{slot.label}</span>
           </Button>

@@ -1071,8 +1071,8 @@ own tie-break reused verbatim: `updatedAt` descending then `id` ascending), fall
 remaining sibling when none is live — a deliberate divergence from `markSessionLost`, which never
 removes a record and so can safely leave the pointer in place on an unplanned death.
 `removeSessionRecord` has just removed the pointed-at record, so leaving records present with no
-active pointer would be exactly the "N sessions and no active one" state `--check switch-atomicity`
-already forbids and this section says a card must never be observed in; the pointer is cleared to
+active pointer would be exactly the "N sessions and no active one" state the Phase 92
+switch-atomicity check forbade and this section says a card must never be observed in; the pointer is cleared to
 `undefined` only when no record remains at all.
 
 **`mintSibling` — the third widening of the sole chokepoint (Phase 94).** `setActiveSession` gained
@@ -1321,12 +1321,11 @@ reading it in that window (including the older build's own UI) sees the divergen
 reconciles the PROJECTION only: it cannot recover session state an older build destroyed outright,
 because a field the old build cleared is, by the repair's own forced direction, the newer truth.
 
-`scripts/downgrade-guard-v3.mjs` is the instrument for both. It compiles and boots the real
-published `v2.9.0` from the git tag against a sandbox board, measures the drift that build causes,
-then boots the current build and grades the repair. Its fixture set is two cards for a reason
-recorded in that file: the obvious session-lost card is healed independently by
-`reconcileSessions()`, so only the To Do card — which no other boot path touches — can discriminate
-whether the repair ran at all.
+A downgrade-guard harness proved both. It compiled and booted the real published `v2.9.0` from
+the git tag against a sandbox board, measured the drift that build caused, then booted the current
+build and graded the repair. Its fixture set had two cards. The obvious session-lost card is healed
+independently by `reconcileSessions()`. Only the To Do card gets no other boot-path change, so only
+that card can show whether the repair ran.
 
 ### Marker Protocol
 
@@ -1929,10 +1928,10 @@ upgrade — a deliberate, user-visible one-time reconnect, not a silent adoption
 route could never reach anyway. `DSP_BASE_PATH_RE` (`adapters/ttyd.ts`) is id-shape-agnostic — it
 matches `-b /sessions/<anything>/terminal` regardless of whether the segment is a card id or a
 session id — so the base-path SWEEP arm needed no change; only the REVISION KEY, a value comparison,
-had to move in lockstep with the base-path change. `--check orphan-sweep` proves this by planting a
-real pre-92-fingerprinted orphan as a genuine persisted session record and watching it get swept on
-restart while the fixture's own current-revision ttyd are re-adopted (same pid) and still serve their
-own pane.
+had to move in lockstep with the base-path change. A Phase 92 orphan-sweep check proved this. It planted a
+real pre-92-fingerprinted orphan as a genuine persisted session record and saw it get swept on
+restart while the fixture's own current-revision ttyd were re-adopted (same pid) and still served
+their own pane.
 
 **`TERM-05` bumped `TTYD_RUNTIME_REVISION` again, to 7, without changing the base path.** The
 reason is the TERM-scoped no-alt-screen override this ships alongside: a ttyd spawned before that
@@ -2054,16 +2053,14 @@ itself when its `mouse` option is on (a drag then enters tmux copy-mode, painted
 closed in `adapters/tmux.ts#newSession`: the pane environment carries
 `CLAUDE_CODE_DISABLE_MOUSE=1` next to the classic-renderer force, and the session gets `mouse off`
 pinned at session scope so a later `set -g mouse on` from anyone else on the shared server cannot
-reach a Dispatch pane. `scripts/terminal-selection-guard.ts` (`npm run selection-guard`) fails if
-either pin is lost, running against a private tmux server so the live one is never touched. Pinning
+reach a Dispatch pane. Pinning
 the mouse also puts Claude Code's own drag-to-copy (its pbcopy plus OSC 52 path) out of reach, and
 that path was the copy-on-select the web terminal had before LOCAL-3, so the client restores it
 itself (LOCAL-21): `terminal-main.ts#attachCopyOnSelect` writes the settled native selection to the
 viewer's clipboard through the browser Clipboard API, which reaches every device rather than only
 the Mac running the pane. A plain click clears the selection and is skipped, so it never clobbers
 the clipboard, and the API exists only in a secure context (localhost or https), so a plain-http
-LAN viewer keeps Cmd+C. `scripts/terminal-appearance-e2e.mjs` drives the drag in headless Chrome
-and reads the clipboard back.
+LAN viewer keeps Cmd+C.
 
 **A phone flick is local, not a round trip, because of five cooperating pieces (`TERM-05`).**
 
@@ -2373,18 +2370,14 @@ already re-pointed by id. Keying the iframe on `activeSessionId` was the phase's
 was reversed after the UI checker blocked it against this section: a session id varies across cards
 exactly as much as it varies across siblings on the same card, so a keyed iframe would remount on
 every CARD switch too — not only on a session switch — which would have been a genuinely new
-`PANEL-03` violation the keyed design did not account for. `scripts/panel-mount-92.mjs` proves the
+`PANEL-03` violation the keyed design did not account for. A Phase 92 mount check proved the
 reversal was correct by measurement, not by argument: with `key={c.activeSessionId}` temporarily
 reinstated, both card-switch AND session-switch report a remount (an inert expando tagged on the
 iframe goes `null`); with the shipped unkeyed iframe, both re-point `src` while the expando survives,
 and the dispatch-side upstream socket's LOCAL ephemeral port changes at exactly those two steps and
 only those two. Phase 92 therefore adds ZERO new mount events, and `PANEL-03`'s forbidden cases stand
-verbatim — now explicitly re-proven to include the previously-unnamed card-switch-while-open case
-alongside open/close, fullscreen and resize. The script (changed U2-16) runs these steps in order:
-fullscreen, resize, close and reopen, 5 route changes on Board, Board to Workspace, card switch,
-session switch, 4 route changes on Workspace, a system theme flip to light and back (CDP media
-emulation, the `8-theme-light` and `8-theme-dark` rows), then Workspace to Board, which it asserts
-as an R-12 panel close and does not measure. The script predates the Workspace page removal.
+verbatim. The measurement also covered the previously-unnamed card-switch-while-open case,
+next to open/close, fullscreen and resize.
 
 **The handle is also a keyboard-operable `role="separator"`.** It declares
 `aria-orientation="vertical"`, is focusable (`tabIndex={0}`), and reports
@@ -2543,8 +2536,8 @@ button, which fires its request directly on click). That precedent doesn't trans
 flag that clears solely when `provisioningStep` transitions to null never resets if the modal is
 opened and then cancelled without submitting, since `provisioningStep` never leaves null on that
 path — the button stayed permanently disabled ("Starting…") until something unrelated changed
-`provisioningStep`. Live-reproduced by `panel-94.mjs`'s keyboard-path check (open via Enter, close
-via Escape, then Tab can't reach the button again — a disabled control drops out of tab order).
+`provisioningStep`. Phase 94 live-reproduced this with a keyboard-path check (open via Enter, close
+via Escape, then Tab cannot reach the button again, because a disabled control drops out of tab order).
 Fixed by mirroring `PanelHeader`'s own "Start" button instead, which opens the same modal and has
 no local flag at all, relying solely on the server-confirmed `provisioningStep`.
 
@@ -2555,9 +2548,9 @@ height + `8px` padding + the row's own pre-existing 1px `borderBottom`, present 
 the 28px `SessionSwitcher` container, and `alignItems: "center"` centers the shorter one inside
 the taller row wherever both are present. The button-absent case (Done column with
 `sessionSummaries` still present, pre-cleanup) keeps the switcher-only row unchanged at 45px.
-`panel-94.mjs`'s criterion 5 live-corrected both figures by 1px each — the original 48px/44px
-arithmetic (this section and `94-UI-SPEC.md`) never accounted for the row's own border, a
-pre-existing gap that predates this phase; nothing about the row's actual layout changed.
+The Phase 94 criterion 5 check live-corrected both figures by 1px each. The original 48px/44px
+arithmetic (this section and `94-UI-SPEC.md`) did not include the row's own border. That gap
+predates this phase. Nothing about the row's actual layout changed.
 
 ### Tmux Invocations
 
@@ -2729,10 +2722,8 @@ reported success rather than throwing, so only `awaitReplReady`'s own hardcoded 
 deadline could ever turn that absence into a genuine failure — and even then the surfaced error's
 `stderr` carried the SIBLING's pane content, not a clean "no such session" message. Both functions
 now build `` `=${session}:` `` once and pass it to every pane-level call, matching the convention
-above; live-proven with a real N=2 fixture both ways (`checkSecondStartRollbackDirection3`,
-`scripts/session-liveness-v3.mjs --check second-start-rollback`) — the bare form still silently
-resolves onto the sibling and misdelivers `send-keys`, the colon-qualified form now fails loudly
-instead. Commands that take no target (`list-sessions`) carry no `=` prefix.
+above. A live check with a real N=2 fixture proved both ways: the bare form silently
+resolves onto the sibling and misdelivers `send-keys`, and the colon-qualified form fails loudly. Commands that take no target (`list-sessions`) carry no `=` prefix.
 
 Two further tmux invariants have their durable home in the adapter's JSDoc rather than here, because
 each is scoped to a single function: `capturePane`'s `-J` soft-wrap rejoin (`NEW-02`),
@@ -3369,8 +3360,8 @@ mutation: sizes come from `du -sk` (`adapters/disk-usage.ts`) and last commit ti
 async `run()`, so a slow scan delays only this response and never a board frame. Results are cached
 per workspace path (sizes 5 minutes, commit times and folder discovery 60 s, all cleared by
 `?fresh=1`), at most 4 subprocesses run at once per inventory build, and a failed or timed-out probe yields `null`
-instead of failing the response. `scripts/perf-workspaces.mjs` measures board frame latency during
-a cold scan; the result is recorded in `docs/BASELINES.md`.
+instead of failing the response. A measurement of board frame latency during a cold scan is
+recorded in `docs/BASELINES.md`.
 
 ### Ask
 
@@ -4461,15 +4452,15 @@ The web UI has a dark and a light theme. The html element always carries `data-t
 
 **Signal tokens.** Each status, column, priority and source token keeps one hex, in the `:root` block. The light block redefines a token by its own name as `color-mix(in srgb, <the same hex> P%, black)` with a share per token. `src/web/styles/tokens.test.ts` asserts that the hex inside each light mix equals the root hex and that no signal token has a second bare hex, so the palette parser of `NEW-24` still reads one hex per name.
 
-**The terminal is not themed.** `terminal.html` and `terminal-main.ts` do not change with the theme. A theme switch changes an attribute and token values only, never the element tree, so the terminal iframe is not remounted (`PANEL-03`). `scripts/panel-mount-92.mjs` measures this claim in its `8-theme-light` and `8-theme-dark` rows (changed U2-16).
+**The terminal is not themed.** `terminal.html` and `terminal-main.ts` do not change with the theme. A theme switch changes an attribute and token values only, never the element tree, so the terminal iframe is not remounted (`PANEL-03`). In U2-16, a mount measurement with a system theme flip to light and back confirmed this claim.
 
 **The instrument.** `scripts/contrast-113.mjs` measures every text and graphic token pair once per theme, against that theme's own ladder order: dark rises bg, column, card, card-hover; light rises bg, column, card-hover, card. The light token map is the dark map overlaid with the light block. A colour role resolves from three value forms: a 6-digit hex, a `color-mix(in srgb, ...)` of one colour with `black` or `white`, and a `var()` of another token; a colour role in any other form is a violation, never a skip.
 
 ### Brand Marks
 
-Since 2026-09-30 (G9 Unit 3) a source shows as the mark of its product. `src/web/components/icons/brands/` holds four mark components and one shared shell, `MarkSvg.tsx`, that renders the svg element: a 24 viewBox, `width` and `height` from the one prop `size` (each mark component sets the default 16), `fill="currentColor"`, `aria-hidden` and not focusable. A mark holds shapes only. It takes no colour prop and holds no colour literal: the colour comes from `sourceAccent()` through `currentColor`, so `SOURCE_ACCENT` stays the single definition of a source colour (`NEW-24`), and no file of the `brands` folder names a source token.
+Since 2026-09-30 (G9 Unit 3) a source shows as the mark of its product. `src/web/components/icons/brands/` holds four mark components and one shared shell, `MarkSvg.tsx`, that renders the svg element: a 24 viewBox by default (`GranolaMark` gives its own 32 viewBox), `width` and `height` from the one prop `size` (each mark component sets the default 16), `fill="currentColor"`, `aria-hidden` and not focusable. A mark holds shapes only. It takes no colour prop and holds no colour literal: the colour of a source badge comes from `sourceAccent()` through `currentColor`, and the sidebar forms (LOCAL-281) read the `--mark-*` tokens, so `SOURCE_ACCENT` stays the single definition of a source colour (`NEW-24`), and no file of the `brands` folder names a source token.
 
-`src/web/components/badges/source-mark.ts` maps a source id to its mark. The four product ids map to the marks; `agent`, `local` and `group` keep the lucide glyphs `Bot`, `FileText` and `Layers`. `sourceMark()` reads the map through an own-property check and answers the lucide `Tag` glyph for any other id, so an id from data that names a prototype key never reaches a component slot. `src/web/components/badges/source-mark.test.ts` asserts that the map and `SOURCE_ACCENT` hold the same keys. Brand marks reach the screen in two forms. On a tile: `SourceBadge.tsx` draws the 18px tile and carries the name of the source as its accessible name, and `SourceIcon.tsx` draws the 32px tile and is decorative. With no tile: the five Sources rows of the sidebar (`NavIcon.tsx` in the shell module) and the source nodes and rows of the Flow page (`FlowDiagram.tsx`, `FlowNarrow.tsx`) show the bare mark in the colour of the source.
+`src/web/components/badges/source-mark.ts` maps a source id to its mark. The four product ids map to the marks; `agent`, `local` and `group` keep the lucide glyphs `Bot`, `FileText` and `Layers`. `sourceMark()` reads the map through an own-property check and answers the lucide `Tag` glyph for any other id, so an id from data that names a prototype key never reaches a component slot. `src/web/components/badges/source-mark.test.ts` asserts that the map and `SOURCE_ACCENT` hold the same keys. Brand marks reach the screen in two forms. On a tile: `SourceBadge.tsx` draws the 18px tile and carries the name of the source as its accessible name, and `SourceIcon.tsx` draws the 32px tile and is decorative. With no tile: the source nodes and rows of the Flow page (`FlowDiagram.tsx`, `FlowNarrow.tsx`) show the bare mark in the colour of the source. The Sources rows of the sidebar (`NavIcon.tsx` in the shell module) show the brand forms (LOCAL-281): the Linear and GitHub marks in `--mark-linear` and `--mark-github`, and `GranolaIcon`, the Granola app icon with its `--mark-granola-tile` square and `--mark-granola-ink` spiral. The Calendar row shows the generic calendar mark in the text colour of the row.
 
 Each mark names an integration and nothing else, with one case to know: the Granola mark stands for the source id `meeting`, and a pasted meeting note carries the same id, so it shows the mark too; the name of that badge reads "Meeting". The table is the record of where every path comes from; a tsx file carries no comment, so the record lives here.
 
@@ -4730,8 +4721,7 @@ keystroke instead of requiring a correctly-landed starting point.
 This closes `KEEP-06`'s `F-96-D` finding: `Modal` shipped with no `Tab` containment at all
 since it was introduced, byte-identical from `v2.9.0` through Phase 96's own audit (96-11 confirmed
 against the `v2.9.0` tag). This was pre-existing debt paid down here, not a v3.0
-regression. `scripts/panel-96.mjs`'s `CleanupModal` a11y leg is the instrument that caught it and
-is what now asserts containment on every run.
+regression. The Phase 96 `CleanupModal` accessibility check caught it.
 
 **Residual, not closed by this fix:** `Modal` has no focus-RESTORATION on close (nothing
 returns focus to whatever triggered the modal, or to a parent modal once a nested one unmounts) and
@@ -4903,10 +4893,10 @@ table records the security invariants that ride on it, not the rule itself.
 | T-103-02 | Tampering                               | `services/infra/vault.ts#writeStore`                                                                                                                                                                             | Every write is `write-file-atomic` at mode `0o600` followed by an unconditional `chmodSync`, and the containing directory is `chmodSync`ed to `0o700` on every mutating call, since `mkdir`'s `mode` option is create-only and a no-op on an existing directory. Observed (103-03): the directory-level re-assert is load-bearing (a hand-loosened `0755` directory is never re-tightened without it); the per-file `values.env` re-assert was observed NOT load-bearing on this machine, since `write-file-atomic`'s rename-over-target already discards a hand-loosened inode, and is kept as defence-in-depth. Delete matches a value line by a `NAME=` prefix (not a bare name), so deleting `FOO` never touches `FOOBAR`; every value is POSIX single-quote-escaped so it stays safe for a later `. values.env` source.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | T-103-03 | Information Disclosure                  | `bootstrap/index.ts` (the `/api` JSON parse-error handler)                                                                                                                                                       | Express 5's default parse-error response renders V8's `JSON.parse` message, which quotes the submitted bytes back for a body that is valid UTF-8 but not JSON, so a client POSTing a bare secret to any `/api` route had it reflected in the 400 body and dumped to stderr. A scoped `entity.parse.failed`/`entity.too.large` handler answers a fixed `malformed-body` instead, inserted between `express.json` and `apiRouter` so it wins before any route runs; scoped to the whole `/api` mount because every route shares one parser. Proven able to fail by removing the handler.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | T-103-04 | Information Disclosure                  | `routes/vault.route.ts`, `services/infra/vault.ts`                                                                                                                                                               | Neither module contains a `console` call at all, and every catch binds nothing, so no error message, stack frame or filesystem path reaches a client or a log. The `vault-log-scan` check drives a nine-request cycle and scans the whole stdout plus stderr capture and every `.log` file under the sandbox HOME, proven able to fail on both streams.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| T-104-01 | Information Disclosure                  | `web/modules/vault/queries/vault-api.ts#setVaultValue`, `web/modules/vault/queries/vault-api.ts#addVaultKey`                                                                                                     | A submitted value is interpolated only into a `JSON.stringify` body; the request path is built from the key name alone through `encodeURIComponent`, and no vault wrapper constructs a query string. `scripts/panel-104.mjs --check no-query-param` captures every request the page issues across a save and a rotate at the wire (CDP `Network.requestWillBeSent`, not a page-side interception the code under test could alter) and asserts zero sentinel occurrences in any URL, raw or percent-decoded. Observed (104-06): `--break query-param` patched `setVaultValue`'s URL to append `?value=...` against a real build, and the check failed by name (`no-query-param: expected zero VALUE_SENTINEL occurrences in the url of PUT .../value?value=...`, measured raw=1 decoded=1); the captured-original restore returned the tree byte-identically (`git diff --stat` reporting zero changes).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| T-104-02 | Information Disclosure                  | `web/modules/vault/components/VaultValueEditor.tsx#VaultValueEditor`                                                                                                                                             | The value input is `type="text"`, never `type="password"`, since a password-typed input is what triggers the browser save-password prompt; it carries `autocomplete="new-password"`, `data-1p-ignore`, `data-lpignore="true"` and `data-bwignore="true"` on the live element. `--check autofill-defusal` asserts all five properties on the rendered element in a real headless Chrome, plus a document-wide assertion that no password-typed input exists anywhere in settings. Observed (104-05): proven able to fail by removing `data-lpignore` from the live element (`autofill-defusal: expected data-lpignore="true", measured null`) and restoring the captured original, re-passing clean. Residual named honestly: the absence of a save-password PROMPT is not observable from headless CDP and is carried as a human UAT observation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| T-104-03 | Information Disclosure                  | `web/modules/vault/components/VaultKeyRow.tsx#VaultKeyRow`, `shared/types.ts#VaultKeySummary`                                                                                                                    | The row renders `name`, `purpose` and the booleans `filled` and `hasPrevious` only; the wire type carries no value and no length-proportional field, so no list render path can leak a value or hint at its size, and the badge branches on the boolean rather than on any length. The previous value (`#VaultPreviousValue`) is fetched only on an explicit eye click, rendered as a fixed-length mask until then, and dropped from state on mask or on the next rotate, so a reload never renders it. The current value is fetched only while the rotate editor (`#VaultValueEditor`) is open for a filled key, labeled "Current value" beside the empty new-value input, and unmounts with the editor on save or cancel. Cross-references `T-103-01`, which holds the same closed shape on the server side. `--check sentinel-capture` scans `outerHTML`, every live input value, `localStorage` and `sessionStorage` after a save and again after a full reload, and asserts the reopened value editor is empty rather than pre-filled. Observed (104-06): this same assertion tripped incidentally during the `query-param` break's trip leg (`sentinel-capture: expected the sentinel to occur exactly once across the whole capture, measured 2`), confirming the check is live rather than vacuous.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| T-104-04 | Information Disclosure                  | `routes/remote-auth-gate.ts#remoteAuthMiddleware` (as it applies to `routes/vault.route.ts`)                                                                                                                     | The vault page and its routes add no auth code at all, deliberately; `remoteAuthRouter` is mounted first in `bootstrap/index.ts`, ahead of `/api`, so a non-loopback request without a valid session cookie receives the shared code-entry page. `node scripts/session-liveness-v3.mjs --check vault-remote-gate` asserts this with a real `node:http` request carrying a spoofed non-loopback `Host` (`fetch` silently drops the header and would pass vacuously), asserts the response is `200 text/html` carrying the `/__remote/verify` marker rather than a 401 the gate never emits, asserts the key list does not appear in the refusal body, and asserts a refused write never reached `values.env` on disk. Observed (104-04): three hand-run breaks each proved a real FAIL naming its own violation (the Host-spoof substrate, the leak assertion, the on-disk write-refusal check), each restored to a byte-identical file and re-passed. See Known Residuals, Phase 73 CR-01 (the pre-existing Host-classifier residual, closed in Phase 74) rather than restated here.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| T-104-01 | Information Disclosure                  | `web/modules/vault/queries/vault-api.ts#setVaultValue`, `web/modules/vault/queries/vault-api.ts#addVaultKey`                                                                                                     | A submitted value is interpolated only into a `JSON.stringify` body; the request path is built from the key name alone through `encodeURIComponent`, and no vault wrapper constructs a query string. A Phase 104 `no-query-param` check captured every request the page issues across a save and a rotate at the wire (CDP `Network.requestWillBeSent`, not a page-side interception the code under test could alter) and asserted zero sentinel occurrences in any URL, raw or percent-decoded. Observed (104-06): `--break query-param` patched `setVaultValue`'s URL to append `?value=...` against a real build, and the check failed by name (`no-query-param: expected zero VALUE_SENTINEL occurrences in the url of PUT .../value?value=...`, measured raw=1 decoded=1); the captured-original restore returned the tree byte-identically (`git diff --stat` reporting zero changes).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| T-104-02 | Information Disclosure                  | `web/modules/vault/components/VaultValueEditor.tsx#VaultValueEditor`                                                                                                                                             | The value input is `type="text"`, never `type="password"`, since a password-typed input is what triggers the browser save-password prompt; it carries `autocomplete="new-password"`, `data-1p-ignore`, `data-lpignore="true"` and `data-bwignore="true"` on the live element. A Phase 104 `autofill-defusal` check asserted all five properties on the rendered element in a real headless Chrome, plus a document-wide assertion that no password-typed input exists anywhere in settings. Observed (104-05): proven able to fail by removing `data-lpignore` from the live element (`autofill-defusal: expected data-lpignore="true", measured null`) and restoring the captured original, re-passing clean. Residual named honestly: the absence of a save-password PROMPT is not observable from headless CDP and is carried as a human UAT observation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| T-104-03 | Information Disclosure                  | `web/modules/vault/components/VaultKeyRow.tsx#VaultKeyRow`, `shared/types.ts#VaultKeySummary`                                                                                                                    | The row renders `name`, `purpose` and the booleans `filled` and `hasPrevious` only; the wire type carries no value and no length-proportional field, so no list render path can leak a value or hint at its size, and the badge branches on the boolean rather than on any length. The previous value (`#VaultPreviousValue`) is fetched only on an explicit eye click, rendered as a fixed-length mask until then, and dropped from state on mask or on the next rotate, so a reload never renders it. The current value is fetched only while the rotate editor (`#VaultValueEditor`) is open for a filled key, labeled "Current value" beside the empty new-value input, and unmounts with the editor on save or cancel. Cross-references `T-103-01`, which holds the same closed shape on the server side. A Phase 104 `sentinel-capture` check scanned `outerHTML`, every live input value, `localStorage` and `sessionStorage` after a save and again after a full reload, and asserted the reopened value editor is empty rather than pre-filled. Observed (104-06): this same assertion tripped incidentally during the `query-param` break's trip leg (`sentinel-capture: expected the sentinel to occur exactly once across the whole capture, measured 2`), confirming the check is live rather than vacuous.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| T-104-04 | Information Disclosure                  | `routes/remote-auth-gate.ts#remoteAuthMiddleware` (as it applies to `routes/vault.route.ts`)                                                                                                                     | The vault page and its routes add no auth code at all, deliberately; `remoteAuthRouter` is mounted first in `bootstrap/index.ts`, ahead of `/api`, so a non-loopback request without a valid session cookie receives the shared code-entry page. A Phase 104 `vault-remote-gate` check asserted this with a real `node:http` request carrying a spoofed non-loopback `Host` (`fetch` silently drops the header and would pass vacuously), asserted the response is `200 text/html` carrying the `/__remote/verify` marker rather than a 401 the gate never emits, asserted the key list does not appear in the refusal body, and asserted a refused write never reached `values.env` on disk. Observed (104-04): three hand-run breaks each proved a real FAIL naming its own violation (the Host-spoof substrate, the leak assertion, the on-disk write-refusal check), each restored to a byte-identical file and re-passed. See Known Residuals, Phase 73 CR-01 (the pre-existing Host-classifier residual, closed in Phase 74) rather than restated here.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | T-105-01 | Information Disclosure                  | `bootstrap/hook-setup.ts` (`VAULT_RUN_SCRIPT`, the generated `~/.dispatch/vault-run` runner)                                                                                                                     | The generated runner sources `values.env` wholesale (`set -a; . "$VALUES"; set +a`), then walks the schema file line by line and unsets every name not present in the caller's own `--keys` list, so only the requested keys survive into the wrapped command's environment; the wrapped command is then `exec`'d as a replacing child process, so the invoking shell itself is never mutated. `vault-run-keys` proves the narrowing load-bearing via a relaxed scratch copy with the unset pass disabled: `leg 4: relaxed copy observed to leak RUN_KEY_TWO's sentinel, the narrowing assertion (leg 1/leg 3) is load-bearing`, with the real artifact's hash unchanged across the break (105-05-SUMMARY.md).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | T-105-02 | Information Disclosure                  | `bootstrap/hook-setup.ts` (`VAULT_RUN_SCRIPT`, the runner's refusal gate)                                                                                                                                        | Six dumper basenames (`env`/`printenv`/`set`/`export`/`declare`/`typeset`), a never-created or unfilled requested key, and malformed invocation shapes each refuse non-zero with a message naming Settings, Vault, and every decision is taken BEFORE `values.env` is ever sourced, so a refused invocation never had a value in its own process environment. Both the `--keys` list and the schema's own name column are matched against the same `[A-Z_][A-Z0-9_]*` shape the store validates on create, so the later unset loop can never act on an attacker-supplied token. `vault-run-refusals` proves two break legs falsifiable: `break A: relaxed copy exit 0 (dumped) vs real artifact exit 2 (refused)` and `break B: relaxed copy exit 0 (let it through, RUN_KEY_THREE unset) vs real artifact exit 3 (refused)` (105-05-SUMMARY.md).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | T-105-03 | Information Disclosure                  | the generated hook settings' `permissions.deny` Read rule (`hookSettingsJson()` in `services/infra/hook-settings.ts`)                                                                                            | ACCEPTED, best-effort defense-in-depth, not proven to hold alone on the currently installed CLI: one exact double-leading-slash `Read(//<abs values path>)` entry, no glob, covering the CLI's own Read tool and (per 105-01's spike) a Bash `cat` naming the literal path as an argument. 105-01's `claude -p` spike (CLI 2.1.241) observed this rule block both vectors alone; a real interactive `--dangerously-skip-permissions` session on CLI 2.1.245 (`vault-bypass-guards`, 105-07) observed the SAME deny-only rule LEAK the sentinel through the Read tool, a CLI permission-engine behavior change rather than a Dispatch regression (the rule's own generation and rendered text were unchanged and independently confirmed present in the derived variant). This rule ships as defense-in-depth alongside the load-bearing PreToolUse guard (`T-105-04`), never as an independently sufficient control on the current CLI. See Known Residuals.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -5319,11 +5309,6 @@ question; none of them read prose for truth.
   declared writers rather than `NEW-21`'s three, since these fields do not funnel through one
   chokepoint. See [Cleanup Mirror Chokepoint](#cleanup-mirror-chokepoint) for the full writer list
   and rationale.
-- **`node scripts/migration-diff-v3.mjs`** (`npm run migration-diff`) and
-  **`node scripts/redaction-capture-v3.mjs`** (`npm run redaction-capture`) — sandbox harnesses
-  that boot a real server against a throwaway `HOME`, so they are deliberately OUTSIDE
-  `npm run check` and run on demand. Read each script's header for its sandbox guarantees and
-  its accepted side effects before running it.
 - **`node scripts/check-doc-drift.mjs`** (`npm run doc-drift`, wired into `npm run check`) —
   catches two classes of drift between this doc and `src/`: (1) `@see docs/ARCHITECTURE.md#...`
   pointers and backtick-quoted source-file citations in this doc that no longer resolve, and
@@ -5333,232 +5318,19 @@ question; none of them read prose for truth.
   the script's own header JSDoc for the full scope, its JSDoc-citation carve-out, and what it
   deliberately does not attempt (behavioral claims — no grep proves a paragraph's claim about
   what the code does is still true).
-- **`node scripts/reinstall-sim.mjs`** (`npm run reinstall-sim`, PERSIST-01/02/03): an
-  isolated-`HOME`, isolated-npm-prefix harness that installs the real published `v3.0.0` release
-  then the current tree, deliberately OUTSIDE `npm run check` and requiring the live
-  `com.dispatch.app` service stopped for its duration, which makes it an on-demand gate, not a CI
-  gate. Three legs, run in one process: `persistence` (a byte-for-byte diff of everything under
-  `~/.dispatch` across both installs, proven able to fail with `--break mutate-config`, reported as
-  `after current-build install: changed: config.json`), `plist-staleness` (renders both builds'
-  plists, corrupts one, and drives the current build's `healServicePlist` through two calls
-  expecting `"rewritten"` then `"unchanged"`, proven able to fail with
-  `--break stale-plist-uncorrected`, reported as
-  `second healServicePlist call reported "rewritten", expected "unchanged"`), and `uninstall-keeps` (proves a bare `uninstall --yes` keeps
-  `config.json`, board data, and playbooks, removing only `hook.sh`/`hook-settings.json`, proven
-  able to fail by the real `v3.0.0` release's own shipped bug, whose `--dry-run Remove:` section
-  lists `config.json` before the current build's fix runs). Two hard safety rules hold everywhere
-  in the file: the only permitted `launchctl` verb is a read-only `print`, never
-  `bootstrap`/`bootout`/`load`/`unload` (mechanically enforced for this file and
-  `session-liveness-v3.mjs` by `check-invariants.mjs`'s launchctl read-only census, so the rule
-  survives the next edit rather than the next reader), and a plist is only ever obtained through
-  `dispatch service install --print`, never a real `service install`. The `phase-smoke-tester`
-  behavioral pass runs alongside this harness, not instead of it.
-- **`node scripts/session-liveness-v3.mjs --check <mode>`** (Phase 91/92/97): a real-tmux/real-ttyd
-  sandbox harness, deliberately OUTSIDE `npm run check` (it boots real processes and requires the
-  live `com.dispatch.app` service stopped for its duration, which is what makes every mode in this
-  file an on-demand gate rather than a CI gate). Phase 92 added four modes to the seven
-  it inherited from Phase 91: `--check proxy-addressing` (writes a distinguishable marker into each
-  of two real tmux panes and reads it back through each session's OWN proxy path simultaneously —
-  proven able to fail when the proxy misroutes, and proven that "the two ports merely differ" is NOT
-  sufficient evidence on its own); `--check orphan-sweep` (plants a real pre-92-fingerprinted ttyd as
-  a genuine persisted session and proves it is swept on restart while the fixture's own
-  current-revision ttyd are re-adopted, same pid, and still serve their own pane — proven able to
-  fail in the sweep direction, the spare direction, and against a wrong-subject pid); `--check
-  switch-sockets` (a pid-scoped, `ESTABLISHED`-only, bounded poll-to-zero proof that a session
-  switch's OLD dispatch-to-ttyd socket count reaches zero and the NEW session's count reaches one —
-  proven able to fail on a real leak, and proven that scoping the count to the wrong port reads a
-  constant unrelated to the leak); `--check switch-atomicity` (60 concurrent switch/read requests
-  plus a deterministic awaited follow-up, and a switch racing a real tmux kill — proven able to fail
-  when `switchActiveSession` bypasses `setActiveSession`, independently corroborated by `NEW-21`).
-  Phase 97 added an eighth mode, `--check reinstall-session` (PERSIST-04): a real `dsp` tmux plus
-  ttyd session must be held by the SAME ttyd pid after a simulated reinstall (a stale launchd plist
-  healed via `healServicePlist`) and a real backend restart, witnessed through the board's own
-  `GET /api/board` wire. Two named break modes, each proven able to fail live:
-  `DISPATCH_REINSTALL_SESSION_BREAK=kill-ttyd` (SIGTERMs the real ttyd between the heal and the
-  restart, reported as three violations: a changed lsof pid across the restart, a boot line reading
-  `ttyd adopted=0`, and a wire that lost the session's `ttydPort`) and
-  `DISPATCH_REINSTALL_SESSION_BREAK=skip-heal` (skips the heal call, reported as two violations: a
-  `healServicePlist` outcome of `null` instead of `"rewritten"`, and an on-disk plist still pointing
-  at the corrupted path). Phase 102 added a ninth mode, `--check cleanup-prune-warned`: a
-  three-record `done`-column fixture (STALE, FRESH, LIVE, see
-  [Cleanup Mirror Chokepoint](#cleanup-mirror-chokepoint)) drives the real scheduler with a fast
-  tick and asserts on wire `sessionCount`/`sessionSummaries` ids, then on the persisted record
-  after a server kill, so removal is proven durable rather than merely in-memory. Proven able to
-  fail two ways, each independently targeted at one clause of the prune rule: commenting out the
-  scheduler's prune call leaves STALE present (`sessionCount` stuck at 3), and dropping the
-  `tmuxSession` clause from the predicate wrongly prunes LIVE. The `phase-smoke-tester` behavioral
-  pass runs alongside this harness, not instead of it.
-- **`node scripts/panel-92.mjs`** (Phase 92; `--legacy`/`--compare`/`--json`) — a CDP structural-
-  presence and zero-gap-geometry instrument. `--legacy` builds and boots the real `v2.9.0` git tag in
-  a throwaway worktree, seeded in that release's OWN pre-`sessions[]` card shape, so `--compare` can
-  diff HEAD's single-session panel against a genuine historical build rather than the live, several-
-  releases-stale `:4700` service. Proven able to fail both on a real regression (the switcher renders
-  at N=1) and on a `display:none` dead-instrument shape the geometry leg alone would miss.
-- **`node scripts/panel-mount-92.mjs`** (Phase 92) — a real-tmux/real-ttyd CDP instrument re-proving
-  `PANEL-03` under the session-keyed terminal, using two independent mount-identity signals (an inert
-  iframe expando, and the dispatch-side upstream socket's LOCAL ephemeral port — never the dispatch
-  server's own pid, which stays constant across a real remount and is demonstrated dead by its own
-  `--dead-signal-demo` mode). Covers all five forbidden mount events plus the newly-named
-  card-switch-while-open case, and the one legitimate re-point (session switch). Since U2-16 it also runs a route change loop on Board and Workspace (a page since removed) and a system theme flip.
-- **`node scripts/panel-98.mjs`** (`npm run panel-98`, Phase 98, PRLINK-01/02/03/06) - a CDP
-  structural/DOM instrument, deliberately OUTSIDE `npm run check` (it boots a real sandboxed
-  dispatch server and requires the live `com.dispatch.app` service stopped for its duration). Five
-  named checks against five fixture cards seeded directly via `node:sqlite`, no real tmux/ttyd
-  needed: `repo-tagging`, `multi-session-prs`, `group-pr-list`, `pr-list-detail`, and `a11y` (the
-  KEEP-06 leg every prior panel harness in this family carries). Each has its own `--break <name>`,
-  proven able to fail live, quoted verbatim from the script's own header JSDoc: `repo-tagging`
-  ("repo-tagging: PR98-MULTI chip PR api #7 - Open . Checks pending repo segment text "" does not
-  match either seeded repo"), `multi-session-prs` ("multi-session-prs: PR98-MULTI visible chip
-  count=1, expected union size=2"), `group-pr-list` ("group-pr-list: PR98-GROUP has 2 distinct
-  PR-row containers, expected exactly 1"), `pr-list-detail` ("pr-list-detail: PR98-MULTI heading
-  expected "Pull Requests (2)", measured "Pull Requests (0)""), and `a11y` ("a11y: PR98-OVER
-  overflow accessible name expected "2 more pull requests", measured """). Every check is proven
-  able to fail.
-- **`node scripts/gh-reliability-98.mjs`** (`npm run gh-reliability-98`, Phase 98, PRLINK-02/04/05)
-  - a real-tmux-backed sandbox harness, deliberately OUTSIDE `npm run check` (it boots a real
-    dispatch server, spawns real (fake-workload) tmux sessions, and requires the live
-    `com.dispatch.app` service stopped for its duration). Six named checks: `no-failure-chip`,
-    `diagnostic-line`, `negative-cache`, `last-known-good`, `breaker-pause`, and
-    `call-count-parity`. Each has its own `--break <name>`, proven able to fail live, quoted verbatim
-    from the script's own header JSDoc: `no-failure-chip` ("no-failure-chip: GHR98-ONE card DOM
-    subtree carries 1 failure-badge element(s)"), `negative-cache` ("negative-cache: deterministic
-    leg expected exactly 1 "pr list" spawn across 4 ticks (10-minute cache should suppress every
-    repeat), measured 0"), `last-known-good` ("last-known-good: expected 2 seeded PRs still present
-    on GHR98-KNOWN after 5 ticks past the 3-strike ceiling, measured 0"), and `breaker-pause`
-    ("breaker-pause: "pr list" spawn count grew from 3 (after tick 1) to 6 (after 3 more ticks),
-    expected it to stop growing once the breaker tripped"). Every check is proven able to fail.
-    The PR probe now sits behind three gates in front of every `gh pr list` spawn: a per-repo
-    10-minute negative cache (deterministic categories only), a global rate-limit breaker (`gh api
-    rate_limit`, paused until `reset` under 50 remaining), and a semaphore of four concurrent spawns.
-    A skipped probe (a cache hit or a breaker pause) deliberately does not advance the session's
-    `PROBE_FAILURE_CEILING`, only a real spawn that fails counts as a strike.
-- **`node scripts/panel-100.mjs`** (`npm run panel-100`, Phase 100, DRAG-03/DRAG-04/DRAG-05) - a CDP
-  structural/DOM instrument, deliberately OUTSIDE `npm run check` (it boots a real sandboxed
-  dispatch server and requires the live `com.dispatch.app` service stopped for its duration). Five
-  fixture cards (`MSD-A`..`MSD-D` in `todo`, `MSD-Z` in `done`), no real tmux or ttyd needed. Seven
-  named checks: `stacked-overlay` (the deck's back faces are pure `(4,4)`/`(8,8)` translations of the
-  front card's rect at N=2, N=3 and N=4, the badge reads the full selection count, each layer's
-  computed `z-index` matches `100-UI-SPEC.md`'s layer table, the deck container establishes a
-  stacking context, and `document.elementFromPoint` at the deck's centre resolves to the FRONT card
-  face, the paint-order reading that rect math alone cannot make), `overlay-unchanged-n1`
-  (below N=2 the overlay stays byte-for-byte today's single-card overlay), `a11y` (the deck is
-  `aria-hidden`/`inert`, the live announcer names the count, non-dragged selected cards dim while
-  `SelectionBar` stays accurate throughout), `group-modal-prefill` (dropping a 3-card selection on
-  In Progress opens the existing Start Group modal pre-filled with exactly those three tickets and
-  fires zero move requests, while a drop on the source column and a drop on the refused Agent Done
-  target open no modal, fire no request and move nothing), `atomic-rollback` (failing one of three
-  in-flight moves rolls back every card on the client and, after a full page reload, on the server,
-  with a single alert naming the batch count; a compensating call that itself fails once is saved by
-  its own retry, proven on the client and after a reload; and a compensation that fails permanently
-  keeps the alert up past its 3200ms auto-clear and logs a `console.error` naming the stranded card),
-  `single-card-unchanged`, and `keyboard-unchanged` (DRAG-05's two
-  baseline checks, pinning the pre-existing single-card drag and carousel "Move to..." paths
-  unaffected). Ten named `--break <name>` legs total, each proven able to fail live and quoted
-  verbatim from the script's own header JSDoc: `single-card-unchanged`
-  (`single-card-unchanged: MSD-A expected column "done", measured "todo"`), `keyboard-unchanged`
-  (`keyboard-unchanged: MSD-B expected column "done", measured "todo"`), `stacked-overlay`
-  (`stacked-overlay: leg A (N=3), 4px back face transform expected "matrix(1, 0, 0, 1, 4, 4)",
-  measured "matrix(1, 0, 0, 1, 4, 10)"`), `stacked-overlay-paint-order` (raising that same face's
-  inline `z-index` to 9 mid-drag, geometry untouched, produces `stacked-overlay: leg A (N=3), paint
-  order, the element painted at the deck's centre point expected to be the front CardView face,
-  measured the deck back face at index 1`), `overlay-unchanged-n1` (`overlay-unchanged-n1: N=0 leg,
-  expected exactly 1 face-level element directly under the fixed overlay node, measured 2`), `a11y`
-  (`a11y: deck container aria-hidden expected "true", measured null`), `group-modal-prefill`
-  (`group-modal-prefill: modal member identifier set expected ["MSD-A","MSD-B","MSD-C"], measured
-  ["MSD-B","MSD-C"]`, never "modal not found"), `atomic-rollback` (releasing all three initial move
-  requests successfully produces `atomic-rollback: trip, [role="alert"] text expected "Couldn't move
-  3 tickets", measured null` and `atomic-rollback: trip, MSD-A expected column "todo" immediately
-  after rollback, measured "done"`), `atomic-rollback-toast` (a `MutationObserver` removing
-  `[role="alert"]` the instant it appears, injection otherwise normal, produces `atomic-rollback: leg
-  1 (clean rollback), [role="alert"] text expected "Couldn't move 3 tickets", measured null` while
-  every column assertion still passes), and `atomic-rollback-stranded-compensation` (a
-  monkey-patched `console.error` swallowing "stranded" messages plus a `MutationObserver` removing
-  the alert, layered on a real permanently-failed compensation, produces `atomic-rollback: trip
-  (detection signals suppressed), expected [role="alert"] to stay visible past 3200ms for a stranded
-  compensation, measured absent` and `atomic-rollback: trip (detection signals suppressed), expected
-  a console.error mentioning "stranded" and card id panel100-a, none captured`; the card id in that
-  message is NOT deterministic, it names whichever compensating request the CDP pause queue delivers
-  first out of a concurrent `Promise.allSettled`, so a run may quote `panel100-c` instead. Those two
-  assertions became load-bearing only once `checkAtomicRollback` grew `leg 3 (compensation
-  permanently fails)`, which runs the same scenario in the configuration where both must PASS;
-  before that leg they ran only in this break's trip, where they are expected to fail, and deleting
-  the legacy board's whole stranded-suppression path left every run green).
-  `density-91.mjs --compare` against `panel-100.mjs`'s own Phase 100 BEFORE snapshot reports zero
-  deltas: nothing about a resting card's geometry changed.
-- **`node scripts/mobile-term-101.mjs`** (`npm run mobile-term-101`, Phase 101, `TERM-04`/`TERM-05`,
-  plus the tunnel criterion that the terminal stays usable over a real remote-access tunnel: output
-  renders, input lands, and pinch zoom still works, verified on a real phone) - a CDP structural
-  instrument and a real-tmux/real-ttyd sandbox harness, deliberately OUTSIDE `npm run check` (it
-  boots a real sandboxed dispatch server, spawns real tmux and ttyd processes, and requires the live
-  `com.dispatch.app` service stopped for its duration). Two hard fail-loud preconditions, neither
-  ever silently skipped: `cloudflared` must be on `PATH` for the `tunnel` check, and the fixture pane
-  must read exactly `1 1` from `tmux display-message -p '#{alternate_on} #{mouse_any_flag}'` before
-  any measurement is trusted. The fixture is a dedicated stub binary
-  (`writeMouseReportFixtureBinary`) rather than a copy of `session-liveness-v3.mjs`'s
-  `writeStubClaudeBinary`: the stub never enters the alternate screen and never enables mouse
-  tracking, so `scrollMode()` would resolve to `"viewport"` and every measurement in this phase would
-  read the wrong branch. Eight named checks: `standup` (fixture standup/teardown, no CDP),
-  `activation` (three self-proofs: coarse pointer, kinetic engagement, wire traffic), `round-trips`
-  (five per-flick numbers, median plus spread over 5 runs), `flick-distance` (summed wheel deltaY per
-  canonical flick, the v2.7.2-class geometry calibration), `tunnel` (a real Quick Tunnel, real
-  remote-auth handshake, the three tunnel-usability clauses), `telemetry-off` (the server-side
-  recorder costs nothing with the flag unset), `telemetry-on` (one real flick through the real proxy
-  produces exactly one record with no leaked string), and `telemetry-capture` (the OFFLINE validator,
-  the only check registered in `OFFLINE_CHECKS`: it reads a JSONL file already on disk and asserts
-  against it with no server, no tmux, no ttyd and no network, so a capture can be validated hours
-  later while the user's own service is running again). Kinetic engagement is proven by a
-  capture-phase observer reading `defaultPrevented` on the real listener, NOT by
-  `dsp-zoom-chip[data-visible]`, which fires on any terminal touch (a pinch, a tap) and proves only
-  that a finger landed, never that the kinetic scroller itself engaged. The emulation ceiling: CDP's
-  `Input.dispatchTouchEvent` fires Blink's real touch and fling path, but it is still host-synthesized
-  input against a shell-script fixture that echoes at the termios layer and renders nothing, so its
-  numbers are floors on real Claude Code redraw cost, never ceilings.
-
-  `src/server/adapters/terminal-telemetry.ts` is the server-side per-flick recorder `telemetry-off`
-  and `telemetry-on` prove correct: a header-only WebSocket frame scanner on the ttyd forward path
-  that records, per flick, how many mouse reports it cost, the inter-frame gaps, server turnaround,
-  settle time, and downlink backlog. It structurally cannot record terminal content: it reads RFC
-  6455 frame headers by arithmetic and never allocates or reads a payload byte, so there is no code
-  path by which a shell prompt, a file name or a passphrase could reach the sink. It is off unless
-  `DISPATCH_TERM_TELEMETRY=1` is set, read exactly once at module import, the default on every real
-  terminal session. Every value it writes is a number, `null`, or an array of numbers, never a
-  string, so a string appearing anywhere in a captured record is a schema violation to fix, not a
-  redaction failure to patch around.
-
-  Break legs proven live, quoted verbatim from `101-04-SUMMARY.md`:
-  - `--break telemetry-flag-ignored`: `telemetry-off: expected no telemetry file, found <path>/.dispatch/terminal-telemetry.jsonl with 3 record(s)`
-  - `--break telemetry-no-flick`: `telemetry-on: expected exactly one record with inputFrames >= 20, found 0`
-  - `--break telemetry-leak-planted`: `telemetry-on: string value found at record.note="leaked MOBILETERM101-c74806cd388a6035"`
-
-  Phase 101.1 added three more checks proving the shipped local-scroll chain (`TERM-05`) rather
-  than the older mouse-report kinetic path above: `pty-shim` (drives the REAL installed
-  `~/.dispatch/pty-shim.py` directly, never a copy, against a whole DECSET-2026 marker strip, a
-  marker split across two reads, and byte-exact passthrough of look-alike sequences), `local-scroll`
-  (a classic-shaped pane through real tmux, real ttyd, and the real installed pty shim; asserts a
-  200-line burst grows the web client's local scrollback past its viewport, and a CDP touch flick
-  moves `.xterm-viewport`'s `scrollTop` while sending zero INPUT WebSocket frames), and `seed`
-  (the scrollback endpoint against a fixture holding known content, proving history-only content, no
-  visible-row duplication at the seam, an exact line-count accounting, the unknown-session 404
-  branch, and then, through a real headless client, that the LAST seeded history line survives the
-  live attach repaint, which is the one assertion that can see a seam the endpoint body alone
-  cannot). `npm run mobile-term-101.1` runs those three one at a time, never concurrently: they
-  contend for ports, a shared tmux server, and CPU the same way the eight legs above do. Two rig
-  facts a future reader needs: the fixture ttyd carries `-T tmux-256color` and the current revision
-  key, because the no-alt-screen override is TERM-scoped and would otherwise never apply to the
-  fixture at all, and the whole rig, the sandboxed server and its ttyd included, runs against its own
-  `TMUX_TMPDIR` socket directory, so the server-global `terminal-features`/`terminal-overrides`
-  entries a fixture boot writes land on a throwaway tmux server that teardown kills, never on the
-  developer's own. That isolation is asserted, not assumed: teardown fails the run if any
-  fixture-prefixed session is visible on the real server. Break legs proven live, quoted verbatim from `101.1-01-SUMMARY.md`:
-  - `--break shim-markers-emptied`: `pty-shim[whole]: expected 0 marker byte sequences (1b5b3f32303236) in output, found 2`
-  - `--break unwrapped-pane`: `local-scroll: expected scrollable rows >= 20 after the burst, measured 0 (scrollHeight=828 clientHeight=828 rowHeightPx=18.00)`
-  - `--break alt-screen-term`: `local-scroll: expected scrollable rows >= 20 after the burst, measured 0 (scrollHeight=828 clientHeight=828 rowHeightPx=18.00)`
-  - `--break seed-includes-visible`: `seed: expected 0 visible rows duplicated in the seed body, found 49, first: "MTMLOCAL-0152"`
-  - `--break seed-seam-unpadded`: `seed: expected the last seeded history line "MTMLOCAL-0151" to survive the live attach repaint in the client's scrollback, not found anywhere in the buffer`
-
 - **`phase-smoke-tester`** - the only BEHAVIORAL verification this project runs: an agent derives
   and executes smoke cases against the running app after each phase's implementation lands. This
   is the one gate above that cannot be reduced to a grep.
+
+`src/server/adapters/terminal-telemetry.ts` is the server-side per-flick recorder: a header-only
+WebSocket frame scanner on the ttyd forward path that records, per flick, how many mouse reports it
+cost, the inter-frame gaps, server turnaround, settle time, and downlink backlog. It structurally
+cannot record terminal content: it reads RFC 6455 frame headers by arithmetic and never allocates
+or reads a payload byte, so there is no code path by which a shell prompt, a file name or a
+passphrase could reach the sink. It is off unless `DISPATCH_TERM_TELEMETRY=1` is set, read exactly
+once at module import, the default on every real terminal session. Every value it writes is a
+number, `null`, or an array of numbers, never a string, so a string appearing anywhere in a
+captured record is a schema violation to fix, not a redaction failure to patch around.
 
 ## Scenario Tests
 

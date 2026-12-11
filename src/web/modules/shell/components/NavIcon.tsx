@@ -15,7 +15,7 @@ import {
 import type { ComponentType } from "react";
 import type { Page } from "../../../../shared/route.js";
 import { sourceMark } from "@/components/badges";
-import { cn } from "@/lib/utils";
+import { GranolaIcon } from "@/components/icons/brands/GranolaMark";
 
 export const NAV_ICON: Record<Page, ComponentType<{ size?: number }>> = {
   today: Sun,
@@ -28,7 +28,7 @@ export const NAV_ICON: Record<Page, ComponentType<{ size?: number }>> = {
   vault: KeyRound,
   archive: Archive,
   "pull-requests": sourceMark("github"),
-  meetings: sourceMark("meeting"),
+  meetings: GranolaIcon,
   calendar: sourceMark("calendar"),
   workspaces: HardDrive,
   flow: Workflow,
@@ -37,35 +37,21 @@ export const NAV_ICON: Record<Page, ComponentType<{ size?: number }>> = {
   "board-settings": Settings,
 };
 
-export const NAV_HUE: Record<Page, string> = {
-  today: "text-(--icon-yellow)",
-  inbox: "text-(--icon-cyan)",
-  ask: "text-(--icon-vermilion)",
-  board: "text-(--icon-teal)",
-  tickets: "text-(--icon-indigo)",
-  accounts: "text-(--icon-mauve)",
-  playbooks: "text-(--icon-green)",
-  vault: "text-(--icon-orange)",
-  archive: "text-(--icon-gray)",
-  "pull-requests": "text-(--icon-blue)",
-  meetings: "text-(--icon-purple)",
-  calendar: "text-(--icon-orange)",
-  workspaces: "text-(--icon-mauve)",
-  flow: "text-(--icon-teal)",
-  boards: "text-(--icon-green)",
-  settings: "text-(--icon-pink)",
-  "board-settings": "text-(--icon-pink)",
-};
-
 interface NavIconProps {
   page: Page;
-  active?: boolean;
 }
 
-export function NavIcon({ page, active = false }: NavIconProps) {
+export const NAV_MARK_TONE: Partial<Record<Page, string>> = {
+  tickets: "text-(--mark-linear)",
+  "pull-requests": "text-(--mark-github)",
+};
+
+export function NavIcon({ page }: NavIconProps) {
   const Icon = NAV_ICON[page];
+  const tone = NAV_MARK_TONE[page];
+  if (tone === undefined) return <Icon size={16} />;
   return (
-    <span className={cn("inline-flex shrink-0", !active && NAV_HUE[page])}>
+    <span className={`inline-flex shrink-0 ${tone}`}>
       <Icon size={16} />
     </span>
   );
