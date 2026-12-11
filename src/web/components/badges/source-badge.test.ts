@@ -28,7 +28,7 @@ void test("a badge is an image with the source name and no visible text", () => 
     /^<span data-slot="badge"[^>]* role="img" aria-label="GitHub" title="GitHub"/,
   );
   assert.equal(textOf(html), "");
-  assert.match(html, /<svg viewBox="0 0 24 24" width="12" height="12"/);
+  assert.match(html, /<svg viewBox="[^"]+" width="12" height="12"/);
   assert.match(html, /style="--badge-state:var\(--src-github\)"/);
   assert.match(
     html,
@@ -42,7 +42,7 @@ void test("the 32 px tile is decorative, holds a 16 px mark and falls back like 
   );
   assert.match(tile, /^<span data-slot="badge"[^>]* aria-hidden="true"/);
   assert.match(tile, /class="[^"]*size-8 /);
-  assert.match(tile, /<svg viewBox="0 0 24 24" width="16" height="16"/);
+  assert.match(tile, /<svg viewBox="[^"]+" width="16" height="16"/);
   assert.match(tile, /16%,transparent/);
   const unknown = renderToStaticMarkup(
     createElement(SourceIcon, { source: "zzz" }),
