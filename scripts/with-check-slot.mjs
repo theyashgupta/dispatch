@@ -246,7 +246,7 @@ function passCount(pid) {
  * Remove the pass file of this process and of each dead pid.
  *
  * @remarks
- * An older copy of the gate never removes its pass file, and a reused pid must not inherit a count.
+ * An older copy of the gate never removes its pass file.
  */
 function sweepPasses() {
   dropFile(passPath(process.pid));
@@ -263,7 +263,7 @@ function sweepPasses() {
  * Add one pass to each long waiter that arrived before this short step.
  *
  * @remarks
- * It runs after the take and before the command starts, so the count is on disk before the slot can be free again. An error costs the starvation limit and never fails the gate.
+ * It runs after the take and before the command starts, so the count is on disk before the slot can be free again.
  */
 function recordPasses(queue) {
   try {
