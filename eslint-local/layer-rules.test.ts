@@ -152,6 +152,19 @@ const fixtures: Record<string, string> = {
   "modules/board/components/FixtureLineBodyClass.tsx": `export function FixtureLineBodyClass() {\n  return <div className="[--line-body:1.6] flex" />;\n}\n`,
   "modules/board/domain/fixture-line-body-key.ts": `export const rhythm = { "--line-body": "1.6" };\n`,
   "modules/board/components/FixtureLineBodyRead.tsx": `export function FixtureLineBodyRead() {\n  return <div className="leading-(--line-body) shadow-md" />;\n}\n`,
+  "modules/fixture-a/domain/react-domain.ts": `import { useState } from "react";\n\nexport const linked = useState;\n`,
+  "modules/fixture-a/domain/global-domain.ts": `export const width = window.innerWidth;\nexport const stored = localStorage.length;\n`,
+  "modules/fixture-a/domain/type-domain.ts": `export type Width = Window["innerWidth"];\n`,
+  "modules/fixture-a/containers/HostClassContainer.tsx": `export function HostClassContainer() {\n  return <section className="flex" />;\n}\n`,
+  "modules/fixture-a/containers/BareContainer.tsx": `declare function Card(props: { className: string }): null;\n\nexport function BareContainer() {\n  return (\n    <div>\n      <Card className="flex" />\n    </div>\n  );\n}\n`,
+  "modules/fixture-a/components/RingClass.tsx": `export function RingClass() {\n  return <button className="focus-visible:ring-2" />;\n}\n`,
+  "modules/fixture-a/components/OutlineRing.tsx": `export function OutlineRing() {\n  return <button className="focus-visible:outline-ring string-x" />;\n}\n`,
+  "components/ui/ring-ui.tsx": `export function RingUi() {\n  return <button className="ring-2" />;\n}\n`,
+  "../server/routes/fixture-status.route.ts": `declare const res: { status(code: number): void };\n\nres.status(500);\n`,
+  "../server/routes/fixture-ok.route.ts": `declare const res: { status(code: number): void };\n\nres.status(201);\n`,
+  "../server/modules/fixture/fixture.controller.ts": `declare const res: { sendStatus(code: number): void };\n\nres.sendStatus(403);\n`,
+  "../server/services/fixture-repository.ts": `declare function setBoardRepository(repo: object): void;\n\nsetBoardRepository({});\n`,
+  "../server/services/fixture-repository.test.ts": `declare function setBoardRepository(repo: object): void;\n\nsetBoardRepository({});\n`,
 };
 
 const plannedFiles = new Set([
@@ -361,6 +374,9 @@ const BAN_RULES = new Set([
   "no-restricted-imports",
   "syntax/restricted-syntax",
   "syntax/design-restricted-syntax",
+  "syntax/status-restricted-syntax",
+  "syntax/repository-restricted-syntax",
+  "no-restricted-globals",
 ]);
 const syntaxRule = "syntax/restricted-syntax: ";
 const styleSyntax = `${syntaxRule}Do not use the JSX style prop. Use Tailwind token classes (docs/standards/frontend-architecture.md, The only-shadcn rule).`;
@@ -376,6 +392,23 @@ const lineBodySyntax = `${designRule}Do not redefine --line-body in the board mo
 const focusShadowSyntax = `${syntaxRule}Do not draw keyboard focus with an accent box-shadow. Use the outline focus classes (docs/ARCHITECTURE.md#design-system-invariants).`;
 const floatShadowSyntax = `${syntaxRule}Do not write the float shadow value. It lives once in src/web/styles/tokens.css as --shadow-float (docs/ARCHITECTURE.md#design-system-invariants).`;
 const weightSyntax = `${syntaxRule}Do not write font weight 800. Use the Wordmark component or a --weight-* token (docs/ARCHITECTURE.md#design-system-invariants).`;
+const layerDoc =
+  "(docs/standards/frontend-architecture.md, Layer definitions).";
+const domainReactMessage = `Keep domain files pure. Do not import React in a domain file. Put a React hook in hooks/ ${layerDoc}`;
+const domainGlobalMessage = `Keep domain files pure. Do not use a browser global in a domain file. Read it in a hook or a query file and give the value to the domain function ${layerDoc}`;
+const hostClassSyntax = `${syntaxRule}Do not render a host element with a className in a container. Move the layout into a component of the module ${layerDoc}`;
+const ringSyntax = `${designRule}Do not use a ring class outside components/ui. Show focus with the outline focus classes, and selection with the card identity variants (docs/standards/frontend-architecture.md, Focus versus selection).`;
+const statusSyntax =
+  "syntax/status-restricted-syntax: Do not send a 4xx or 5xx status in a route or a controller. Throw a typed error from services/domain/errors.ts (docs/standards/backend-design.md).";
+const repositorySyntax =
+  "syntax/repository-restricted-syntax: Only src/server/bootstrap/index.ts calls setBoardRepository in source code. A test installs the fake board repository (docs/standards/backend-design.md).";
+
+/**
+ * Formats the message no-restricted-globals reports for one global.
+ */
+function globalUse(name: string): string {
+  return `no-restricted-globals: Unexpected use of '${name}'. ${domainGlobalMessage}`;
+}
 const radixMessage =
   "Import Radix only in components/ui. Compose the shadcn primitive (docs/standards/frontend-architecture.md, The only-shadcn rule).";
 const httpMessage =
@@ -419,6 +452,12 @@ for (const rel of [
   "modules/fixture-a/components/TokenShadow.tsx",
   "components/ui/shadow-ui.tsx",
   "modules/board/components/FixtureLineBodyRead.tsx",
+  "modules/fixture-a/domain/type-domain.ts",
+  "modules/fixture-a/containers/BareContainer.tsx",
+  "modules/fixture-a/components/OutlineRing.tsx",
+  "components/ui/ring-ui.tsx",
+  "../server/routes/fixture-ok.route.ts",
+  "../server/services/fixture-repository.test.ts",
 ]) {
   void test(`${rel} passes the new-tree bans`, () => {
     assert.deepEqual(banMessages(rel), []);
@@ -496,6 +535,18 @@ const banned: Record<string, string[]> = {
   "modules/board/components/FixtureReadingSurface.tsx": [readingSurfaceSyntax],
   "modules/board/components/FixtureLineBodyClass.tsx": [lineBodySyntax],
   "modules/board/domain/fixture-line-body-key.ts": [lineBodySyntax],
+  "modules/fixture-a/domain/react-domain.ts": [
+    imported("react", domainReactMessage),
+  ],
+  "modules/fixture-a/domain/global-domain.ts": [
+    globalUse("window"),
+    globalUse("localStorage"),
+  ],
+  "modules/fixture-a/containers/HostClassContainer.tsx": [hostClassSyntax],
+  "modules/fixture-a/components/RingClass.tsx": [ringSyntax],
+  "../server/routes/fixture-status.route.ts": [statusSyntax],
+  "../server/modules/fixture/fixture.controller.ts": [statusSyntax],
+  "../server/services/fixture-repository.ts": [repositorySyntax],
 };
 
 for (const [rel, messages] of Object.entries(banned)) {

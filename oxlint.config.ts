@@ -1,3 +1,5 @@
+import { exemptFiles } from "./scripts/gate-exemptions.mjs";
+
 const externalFactPattern = "(https?:\\/\\/|#\\d+|\\b[A-Z][A-Z0-9]+-\\d+\\b)";
 
 const copyNodePrefixes = [
@@ -109,6 +111,47 @@ const designLiteralBan = [
     message:
       "Do not write a weight 800 class. Use font-normal, font-medium or font-semibold (docs/ARCHITECTURE.md#design-system-invariants).",
   })),
+  ...copyNodePrefixes.map((prefix) => ({
+    selector: `${prefix}/(^|[\\s:])ring-/]`,
+    message:
+      "Do not use a ring class outside components/ui. Show focus with the outline focus classes, and selection with the card identity variants (docs/standards/frontend-architecture.md, Focus versus selection).",
+  })),
+];
+const containerHostClassBan = [
+  {
+    selector:
+      "JSXOpeningElement[name.type='JSXIdentifier'][name.name=/^[a-z]/] > JSXAttribute[name.name='className']",
+    message:
+      "Do not render a host element with a className in a container. Move the layout into a component of the module (docs/standards/frontend-architecture.md, Layer definitions).",
+  },
+];
+const domainReactBan = {
+  regex: "^react(-dom)?(/.*)?$",
+  message:
+    "Keep domain files pure. Do not import React in a domain file. Put a React hook in hooks/ (docs/standards/frontend-architecture.md, Layer definitions).",
+};
+const domainGlobalMessage =
+  "Keep domain files pure. Do not use a browser global in a domain file. Read it in a hook or a query file and give the value to the domain function (docs/standards/frontend-architecture.md, Layer definitions).";
+const domainGlobalBan = [
+  "window",
+  "document",
+  "localStorage",
+  "EventSource",
+].map((name) => ({ name, message: domainGlobalMessage }));
+const errorStatusBan = [
+  {
+    selector:
+      "CallExpression[callee.property.name=/^(status|sendStatus)$/][arguments.0.value>=400]",
+    message:
+      "Do not send a 4xx or 5xx status in a route or a controller. Throw a typed error from services/domain/errors.ts (docs/standards/backend-design.md).",
+  },
+];
+const boardRepositoryBan = [
+  {
+    selector: "CallExpression[callee.name='setBoardRepository']",
+    message:
+      "Only src/server/bootstrap/index.ts calls setBoardRepository in source code. A test installs the fake board repository (docs/standards/backend-design.md).",
+  },
 ];
 const boardZoneBan = [
   ...copyNodePrefixes.map((prefix) => ({
@@ -173,8 +216,19 @@ const newTreeZones = [
   },
   {
     files: ["src/web/modules/*/containers/**/*.{ts,tsx}"],
+    excludeFiles: exemptFiles("container-host-class"),
+    syntax: [...newTreeSyntax, ...containerHostClassBan],
+    imports: [radixBan, httpBan],
+  },
+  {
+    files: exemptFiles("container-host-class"),
     syntax: newTreeSyntax,
     imports: [radixBan, httpBan],
+  },
+  {
+    files: ["src/web/modules/*/domain/**/*.{ts,tsx}"],
+    syntax: newTreeSyntax,
+    imports: [radixBan, httpBan, queryBan, routerBan, domainReactBan],
   },
   {
     files: ["src/web/modules/*/components/dnd/**/*.{ts,tsx}"],
@@ -479,6 +533,25 @@ export default {
           ...designLiteralBan,
           ...boardZoneBan,
         ],
+      },
+    },
+
+    {
+      files: ["src/web/modules/*/domain/**/*.{ts,tsx}"],
+      rules: { "eslint/no-restricted-globals": ["error", ...domainGlobalBan] },
+    },
+    {
+      files: ["src/server/routes/**/*.ts", "src/server/**/*.controller.ts"],
+      excludeFiles: ["**/*.test.ts", ...exemptFiles("error-status")],
+      rules: {
+        "syntax/status-restricted-syntax": ["error", ...errorStatusBan],
+      },
+    },
+    {
+      files: ["src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.ts", "src/server/bootstrap/index.ts"],
+      rules: {
+        "syntax/repository-restricted-syntax": ["error", ...boardRepositoryBan],
       },
     },
 

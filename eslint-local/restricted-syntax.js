@@ -5,5 +5,7 @@ export default {
   rules: {
     "restricted-syntax": builtinRules.get("no-restricted-syntax"),
     "design-restricted-syntax": builtinRules.get("no-restricted-syntax"),
+    "status-restricted-syntax": builtinRules.get("no-restricted-syntax"),
+    "repository-restricted-syntax": builtinRules.get("no-restricted-syntax"),
   },
 };
