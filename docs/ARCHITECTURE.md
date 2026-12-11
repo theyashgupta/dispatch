@@ -5366,6 +5366,7 @@ Run `node scripts/scenario-names.mjs` after you add or rename a scenario file, b
 - tests/e2e/scenario-LOCAL-197-live-isolation.e2e.ts (LOCAL-197)
 - tests/e2e/scenario-LOCAL-201-session-release.e2e.ts (LOCAL-201)
 - tests/e2e/scenario-LOCAL-209-worktree-node-modules.e2e.ts (LOCAL-209)
+- tests/e2e/scenario-LOCAL-293-chat-resume.e2e.ts (LOCAL-293)
 
 [//]: # "scenario-list:end"
 
