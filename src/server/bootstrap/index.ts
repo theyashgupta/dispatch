@@ -452,7 +452,7 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
     express.json({ limit: ATTACHMENT_BODY_LIMIT }),
   );
   app.post(
-    "/api/sessions/:cardId/input",
+    ["/api/sessions/:cardId/input", "/api/chats", "/api/chats/:id/input"],
     express.json({ limit: SESSION_INPUT_BODY_LIMIT }),
   );
   app.use(
