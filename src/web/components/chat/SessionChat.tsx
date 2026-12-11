@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
+import { withPendingSend } from "../../../shared/chat-groups.js";
 import type { SessionTone } from "../../../shared/session-states.js";
 import type {
   StreamAnswer,
@@ -93,31 +94,29 @@ export function SessionChat({
   notes = null,
   preset = null,
 }: SessionChatProps) {
-  const [sentText, setSentText] = useState<string | null>(null);
+  const [sent, setSent] = useState<{
+    text: string;
+    after: number;
+    sessionId?: string;
+  } | null>(null);
   const events = useMemo(
     () =>
-      sentText === null
-        ? transcriptEvents
-        : [
-            ...transcriptEvents,
-            {
-              id: "pending-send",
-              seq: (transcriptEvents.at(-1)?.seq ?? 0) + 1,
-              type: "user" as const,
-              text: sentText,
-            },
-          ],
-    [transcriptEvents, sentText],
+      withPendingSend(
+        transcriptEvents,
+        sent?.sessionId === sessionId ? sent : null,
+      ),
+    [transcriptEvents, sent, sessionId],
   );
   const send = async (
     text: string,
     attachments: SessionAttachmentUpload[],
   ): Promise<boolean> => {
-    if (text.trim() !== "") setSentText(text);
+    if (text.trim() !== "")
+      setSent({ text, after: transcriptEvents.at(-1)?.seq ?? 0, sessionId });
     try {
       return await onSend(text, attachments);
     } finally {
-      setSentText(null);
+      setSent(null);
     }
   };
   return (
@@ -139,7 +138,7 @@ export function SessionChat({
             Try again
           </Button>
         </div>
-      ) : !found || events.length === 0 ? (
+      ) : (!found && events === transcriptEvents) || events.length === 0 ? (
         <Empty className="flex-auto">
           <EmptyHeader>
             <EmptyTitle className="text-base font-semibold">

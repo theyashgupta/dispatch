@@ -265,6 +265,32 @@ export function hideNoReplyTurns(events: ChatEvent[]): ChatEvent[] {
 }
 
 /**
+ * The events with the text of a send in flight as a last "pending-send" user row.
+ *
+ * @remarks The row hides once a user event after `pending.after` carries the same text, so a send whose transcript row streams in before the reply does not show twice.
+ */
+export function withPendingSend(
+  events: ChatEvent[],
+  pending: { text: string; after: number } | null,
+): ChatEvent[] {
+  if (pending === null) return events;
+  const text = pending.text.trim();
+  const landed = events.some(
+    (e) => e.type === "user" && e.seq > pending.after && e.text.trim() === text,
+  );
+  if (landed) return events;
+  return [
+    ...events,
+    {
+      id: "pending-send",
+      seq: (events.at(-1)?.seq ?? 0) + 1,
+      type: "user",
+      text: pending.text,
+    },
+  ];
+}
+
+/**
  * The timeline items: each maximal run of tool and thinking events folds into one work group.
  *
  * @remarks

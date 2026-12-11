@@ -6,6 +6,7 @@ import {
   hideNoReplyTurns,
   summarizeWorkGroup,
   toolRowLabel,
+  withPendingSend,
   type WorkChatEvent,
 } from "./chat-groups.js";
 
@@ -346,4 +347,31 @@ void test("a No response requested turn hides with the thinking and empty text r
   );
   const plain = events.slice(-3);
   assert.equal(hideNoReplyTurns(plain), plain);
+});
+
+test("withPendingSend shows the sent text until the transcript carries it after the send", () => {
+  const before: ChatEvent[] = [
+    { id: "u1", seq: 4, type: "user", text: "Run the tests." },
+    { id: "a1", seq: 5, type: "assistant", text: "Done." },
+  ];
+  assert.equal(withPendingSend(before, null), before);
+  const shown = withPendingSend(before, { text: "Run the tests.", after: 5 });
+  assert.deepEqual(shown.at(-1), {
+    id: "pending-send",
+    seq: 6,
+    type: "user",
+    text: "Run the tests.",
+  });
+  assert.deepEqual(
+    withPendingSend([], { text: "Hi", after: 0 }).map((e) => e.id),
+    ["pending-send"],
+  );
+  const landed: ChatEvent[] = [
+    ...before,
+    { id: "u2", seq: 6, type: "user", text: "Run the tests.\n" },
+  ];
+  assert.equal(
+    withPendingSend(landed, { text: "Run the tests.", after: 5 }),
+    landed,
+  );
 });
