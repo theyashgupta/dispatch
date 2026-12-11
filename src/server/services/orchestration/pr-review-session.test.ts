@@ -1847,7 +1847,7 @@ test("BT-20: the output token limit reaches the final sandboxed stream launch in
     return;
   }
   const { sandboxReviewLaunch } = await import("./pr-review-sandbox.js");
-  const { streamChildEnv } = await import("./steps.js");
+  const { streamChildEnv } = await import("../../shared/stream-launch.js");
   const { run } = await import("../../adapters/exec.js");
   const base = fs.realpathSync(fs.mkdtempSync(path.join(env.root, "bt20-")));
   const worktree = path.join(base, "wt");

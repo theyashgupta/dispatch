@@ -114,7 +114,7 @@ import {
 } from "./github.js";
 import { expandPath } from "./workspaces.js";
 import { waitForMemory } from "./memory-wait.js";
-import { STREAM_ARGS, streamChildEnv } from "./steps.js";
+import { STREAM_ARGS, streamChildEnv } from "../../shared/stream-launch.js";
 import {
   CAP_REASON,
   interruptStream,

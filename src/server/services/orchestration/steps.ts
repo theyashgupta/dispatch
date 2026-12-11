@@ -58,6 +58,11 @@ import { recordNewestConversation } from "./resume-target.js";
 import { newHookTokenValue, registerHookToken } from "./hook-tokens.js";
 import { hookSettingsPath } from "../infra/paths.js";
 import { writeLoopSettings } from "../infra/hook-settings.js";
+import {
+  prepareAccountDir,
+  STREAM_ARGS,
+  streamChildEnv,
+} from "../../shared/stream-launch.js";
 import { githubRepoAt } from "./github-repos.js";
 import {
   isGuardedLaunch,
@@ -861,38 +866,6 @@ export const streamTools: {
   stop: typeof stopStream;
 } = { start: startStream, stop: stopStream };
 
-export const STREAM_ARGS = [
-  "-p",
-  "--input-format",
-  "stream-json",
-  "--output-format",
-  "stream-json",
-  "--verbose",
-  "--include-partial-messages",
-  "--permission-prompt-tool",
-  "stdio",
-];
-
-const SERVER_ONLY_ENV =
-  /^(NODE_ENV|TMUX|TMUX_PANE|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CONFIG_DIR|DISPATCH_.*)$/;
-
-/**
- * The whole env of a stream child: the server env minus its own variables, plus the launch env.
- *
- * @remarks `PATH` stays the server's, which the service install captured from the user's shell.
- */
-export function streamChildEnv(
-  launchEnv: Record<string, string>,
-): Record<string, string> {
-  const base = Object.fromEntries(
-    Object.entries(process.env).filter(
-      (entry): entry is [string, string] =>
-        entry[1] !== undefined && !SERVER_ONLY_ENV.test(entry[0]),
-    ),
-  );
-  return { ...base, ...launchEnv };
-}
-
 /**
  * True when a start on this card runs the stream runtime: the board asks for it and hooks are on.
  *
@@ -907,16 +880,6 @@ function streamRuntimeWanted(card: Card): boolean {
     hooks?.capable === true &&
     hooks.statusChannel !== "pane"
   );
-}
-
-/** Seed trust and the loop settings into a Dispatch-owned account dir, as the tmux launch does. */
-async function prepareAccountDir(
-  account: LaunchAccount,
-  cwd: string,
-): Promise<void> {
-  if (account.external === true) return;
-  await preSeedTrust(cwd, account.configDir);
-  await writeLoopSettings(account.configDir);
 }
 
 /**
