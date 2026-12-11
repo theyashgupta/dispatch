@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
 import type { SessionTone } from "../../../shared/session-states.js";
 import type {
@@ -71,7 +71,7 @@ export function SessionChat({
   sessionId,
   load,
   found,
-  events,
+  events: transcriptEvents,
   hasOlder,
   loadingOlder,
   formatNote,
@@ -93,6 +93,33 @@ export function SessionChat({
   notes = null,
   preset = null,
 }: SessionChatProps) {
+  const [sentText, setSentText] = useState<string | null>(null);
+  const events = useMemo(
+    () =>
+      sentText === null
+        ? transcriptEvents
+        : [
+            ...transcriptEvents,
+            {
+              id: "pending-send",
+              seq: (transcriptEvents.at(-1)?.seq ?? 0) + 1,
+              type: "user" as const,
+              text: sentText,
+            },
+          ],
+    [transcriptEvents, sentText],
+  );
+  const send = async (
+    text: string,
+    attachments: SessionAttachmentUpload[],
+  ): Promise<boolean> => {
+    if (text.trim() !== "") setSentText(text);
+    try {
+      return await onSend(text, attachments);
+    } finally {
+      setSentText(null);
+    }
+  };
   return (
     <div className="@container/chat flex min-h-0 flex-auto flex-col">
       {formatNote !== null && (
@@ -146,7 +173,7 @@ export function SessionChat({
             state={composer}
             pending={sendPending}
             feedback={sendFeedback}
-            onSend={onSend}
+            onSend={send}
             onOpenTerminal={onOpenTerminal}
             status={status}
             stop={stream?.stop}
