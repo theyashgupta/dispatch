@@ -853,3 +853,23 @@ void test("a background task notice maps to one quiet notice per block, with no 
   const notices = events.filter((e) => e.type === "notice");
   assert.equal(new Set(notices.map((e) => e.id)).size, notices.length);
 });
+
+void test("a notice entry with text before its first block still maps to notices only", () => {
+  const mapper = createTranscriptMapper({ cwd: "/work/repo" });
+  const events = mapper.push(
+    JSON.stringify({
+      type: "user",
+      uuid: "n1",
+      origin: { kind: "task-notification" },
+      message: {
+        role: "user",
+        content:
+          'Queued notices:\n<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent "A" finished</summary>\n</task-notification>',
+      },
+    }),
+  );
+  assert.deepEqual(
+    events.map((e) => ["text" in e ? e.text : null, e.id]),
+    [['Agent "A" finished', "n1:0"]],
+  );
+});

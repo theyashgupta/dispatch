@@ -271,8 +271,10 @@ function taskNotices(text: string): ChatEventBody[] {
  * `pasted_content` tag, which is removed so the pasted text and any attached file path show; a
  * message that is only a paste stays a message, whatever the pasted text starts with. A tag block
  * that no rule reads is hidden when it is a notice or when the entry `origin` says no person typed it.
+ * @param origin - The entry `origin.kind`, or "" for an entry written before Claude Code recorded it.
  */
-function userTextBodies(raw: string, typed: boolean): ChatEventBody[] {
+function userTextBodies(raw: string, origin: string): ChatEventBody[] {
+  if (origin === "task-notification") return taskNotices(raw.trimStart());
   const unwrapped = raw.replace(PASTED, "$2");
   const text = unwrapped === raw ? raw : unwrapped.trim();
   if (text !== raw && /^\s*<pasted_content[ >]/.test(raw))
@@ -298,7 +300,8 @@ function userTextBodies(raw: string, typed: boolean): ChatEventBody[] {
   }
   if (/^\[Request interrupted by user[^\]]*\]\s*$/.test(trimmed))
     return [{ type: "notice", text: "Stopped by you" }];
-  if (!typed && LEADING_TAG_BLOCK.test(trimmed)) return [];
+  if (origin !== "" && origin !== "human" && LEADING_TAG_BLOCK.test(trimmed))
+    return [];
   return [{ type: "user", text: cap(text) }];
 }
 
@@ -529,9 +532,9 @@ export function createTranscriptMapper(opts: {
     const uuid = str(entry.uuid) || `entry:${seq}`;
     const at = entry.timestamp;
     const content = isObject(entry.message) ? entry.message.content : undefined;
-    const typed = !isObject(entry.origin) || entry.origin.kind === "human";
+    const origin = isObject(entry.origin) ? str(entry.origin.kind) : "";
     const texts = (i: number, text: string): ChatEvent[] =>
-      userTextBodies(text, typed).flatMap((body, k) => {
+      userTextBodies(text, origin).flatMap((body, k) => {
         const event = make(
           k === 0 ? `${uuid}:${i}` : `${uuid}:${i}:${k}`,
           body,
