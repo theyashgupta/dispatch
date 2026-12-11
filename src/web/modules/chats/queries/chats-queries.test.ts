@@ -140,19 +140,27 @@ test("an accepted chat goes into the detail cache and the list reads again", asy
   const client = new QueryClient();
   client.setQueryData(chatsKeys.list, []);
   const options = createChatMutationOptions(client);
-  await options.onSuccess({ ok: true, chat: DETAIL });
+  await options.onSuccess(
+    { ok: true, chat: DETAIL },
+    { text: "Fix it", permissionMode: "ask" },
+  );
   assert.deepEqual(client.getQueryData(chatsKeys.detail("c1")), DETAIL);
+  assert.equal(client.getQueryData(chatsKeys.firstSend("c1")), "Fix it");
   assert.equal(client.getQueryState(chatsKeys.list)?.isInvalidated, true);
 });
 
 test("a refused chat writes nothing to the cache", async () => {
   const client = new QueryClient();
   const options = createChatMutationOptions(client);
-  await options.onSuccess({
-    ok: false,
-    status: 409,
-    error: "chat-cap",
-    reason: null,
-  });
+  await options.onSuccess(
+    {
+      ok: false,
+      status: 409,
+      error: "chat-cap",
+      reason: null,
+    },
+    { text: "Fix it", permissionMode: "ask" },
+  );
   assert.equal(client.getQueryData(chatsKeys.detail("c1")), undefined);
+  assert.equal(client.getQueryData(chatsKeys.firstSend("c1")), undefined);
 });

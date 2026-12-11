@@ -1,5 +1,6 @@
 import type { ChatDetail, ChatSummary } from "../../../../shared/chats.js";
 import { sendFailureCopy } from "../../../../shared/composer-state.js";
+import type { ChatEvent } from "../../../../shared/transcript-events.js";
 import type { Card, SupervisorState } from "../../../../shared/types.js";
 
 export type ChatMark = "working" | "needs-you";
@@ -60,6 +61,24 @@ export function chatCard(
           : chat.state,
     ...(chat.turnLost ? { stateReason: "turn_lost" as const } : {}),
   };
+}
+
+/**
+ * The pending send of the first message of a new chat, or null once the transcript can hold it.
+ *
+ * @remarks Any user event in a new chat is the first message, so the row hides on the first one even
+ * when its text differs, for example with attachments. With older pages the first message is out of
+ * view, so the row must not come back at the bottom.
+ */
+export function firstSendPending(
+  firstText: string | null,
+  events: readonly ChatEvent[],
+  hasOlder: boolean,
+): { text: string; after: number } | null {
+  if (firstText === null || firstText.trim() === "" || hasOlder) return null;
+  return events.some((e) => e.type === "user")
+    ? null
+    : { text: firstText, after: 0 };
 }
 
 /**

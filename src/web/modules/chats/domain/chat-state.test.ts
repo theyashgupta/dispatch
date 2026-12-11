@@ -1,11 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ChatSummary } from "../../../../shared/chats.js";
+import type { ChatEvent } from "../../../../shared/transcript-events.js";
 import {
   chatCard,
   chatMark,
   chatSendFailureCopy,
   chatSessionId,
+  firstSendPending,
   recentChats,
   RECENT_CHATS_MAX,
 } from "./chat-state.js";
@@ -113,4 +115,33 @@ test("chatSendFailureCopy keeps the shared copy of a known refusal", () => {
     chatSendFailureCopy({ status: 0, error: null, reason: null }),
     "Couldn't reach Dispatch. Try again.",
   );
+});
+
+test("firstSendPending shows the first message until a user event arrives", () => {
+  const assistant: ChatEvent = {
+    id: "a",
+    seq: 1,
+    type: "assistant",
+    text: "On it",
+  };
+  const user: ChatEvent = { id: "u", seq: 1, type: "user", text: "Fix it" };
+  assert.deepEqual(firstSendPending("Fix it", [], false), {
+    text: "Fix it",
+    after: 0,
+  });
+  assert.deepEqual(firstSendPending("Fix it", [assistant], false), {
+    text: "Fix it",
+    after: 0,
+  });
+  assert.equal(firstSendPending("Fix it", [user], false), null);
+  assert.equal(
+    firstSendPending("Fix it", [{ ...user, text: "Fix it [image]" }], false),
+    null,
+  );
+});
+
+test("firstSendPending shows nothing without a first message or with older pages", () => {
+  assert.equal(firstSendPending(null, [], false), null);
+  assert.equal(firstSendPending("  ", [], false), null);
+  assert.equal(firstSendPending("Fix it", [], true), null);
 });

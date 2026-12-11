@@ -24,6 +24,7 @@ export const chatsKeys = {
   all: ["chats"] as const,
   list: ["chats", "list"] as const,
   detail: (id: string) => ["chats", "detail", id] as const,
+  firstSend: (id: string) => ["chats", "first-send", id] as const,
 };
 
 /** True when a chat state changes on its own, so its reads must poll. */
@@ -87,17 +88,32 @@ export function useRefreshChat() {
  * Build the mutation options that make a chat and send its first message.
  *
  * @remarks An accepted chat goes into the detail cache, so the chat page opens with no second read,
- * and the list reads again so the sidebar shows it.
+ * and the list reads again so the sidebar shows it. The first message text goes into the cache too,
+ * so the chat page can show it as a pending row until the transcript has it.
  */
 export function createChatMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (request: CreateChatRequest) => createChat(request),
-    onSuccess: async (result: CreateChatResult) => {
+    onSuccess: async (result: CreateChatResult, request: CreateChatRequest) => {
       if (!result.ok) return;
       queryClient.setQueryData(chatsKeys.detail(result.chat.id), result.chat);
+      queryClient.setQueryData(
+        chatsKeys.firstSend(result.chat.id),
+        request.text,
+      );
       await queryClient.invalidateQueries({ queryKey: chatsKeys.list });
     },
   };
+}
+
+/**
+ * The first message of a chat that this page made, or null.
+ *
+ * @remarks No query observes the entry, so the cache drops it after its gc time, when the transcript has long had the message.
+ */
+export function useChatFirstSend(id: string): string | null {
+  const queryClient = useQueryClient();
+  return queryClient.getQueryData<string>(chatsKeys.firstSend(id)) ?? null;
 }
 
 /** Make a chat and send its first message; a refusal resolves as typed data. */

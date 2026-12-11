@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChatDetail } from "../../../../shared/chats.js";
 import type { StreamAnswer } from "../../../../shared/stream-session.js";
+import { withPendingSend } from "../../../../shared/chat-groups.js";
 import { chatEvents } from "../../../../shared/chat-merge.js";
 import { chatStatus, formatNotice } from "../../../../shared/chat-view.js";
 import {
@@ -31,8 +32,12 @@ import {
   chatCard,
   chatSendFailureCopy,
   chatSessionId,
+  firstSendPending,
 } from "@/modules/chats/domain/chat-state";
-import { useRefreshChat } from "@/modules/chats/queries/chats-queries";
+import {
+  useChatFirstSend,
+  useRefreshChat,
+} from "@/modules/chats/queries/chats-queries";
 import {
   useRefreshSessionModel,
   useRefreshStreamStatus,
@@ -98,8 +103,18 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     lastTurn.current = status?.turn;
   }, [status?.turn, refreshChat, chat.id]);
 
+  const firstText = useChatFirstSend(chat.id);
   const pages = transcript.data?.pages;
-  const events = useMemo(() => chatEvents(pages ?? []), [pages]);
+  const hasOlder = transcript.hasNextPage;
+  const first = useMemo(() => {
+    const transcriptEvents = chatEvents(pages ?? []);
+    const pending = firstSendPending(firstText, transcriptEvents, hasOlder);
+    return {
+      pending: pending !== null,
+      events: withPendingSend(transcriptEvents, pending),
+    };
+  }, [pages, firstText, hasOlder]);
+  const events = first.events;
   const newest = pages?.[0];
   const running = status?.turn === "running";
 
@@ -186,9 +201,9 @@ export function ChatContainer({ chat }: ChatContainerProps) {
             ? "error"
             : "pending"
       }
-      found={newest?.found ?? false}
+      found={(newest?.found ?? false) || first.pending}
       events={events}
-      hasOlder={transcript.hasNextPage}
+      hasOlder={hasOlder}
       loadingOlder={transcript.isFetchingNextPage}
       formatNote={newest === undefined ? null : formatNotice(newest.format)}
       status={chatStatus(card)}
