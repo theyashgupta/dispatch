@@ -280,6 +280,37 @@ themes; the label keeps the text color and the active row draws the icon in `--a
 before. Yash asked for the color back. This supersedes proposal P-11 of the LOCAL-243 taste pass
 (`docs/design/taste-pass/proposals.md`, source icons in the muted text role).
 
+**Record, 2026-12-11 (LOCAL-281), neutral navigation icons and real marks.** This record
+supersedes the LOCAL-267 navigation icons record above. Yash rejected the hues. Each sidebar,
+collapsed rail and bottom bar icon other than a connection mark has no colour class. It takes
+`currentColor` of its row: `--text-muted` at rest and `--accent-text` on the active row, as
+before LOCAL-267. `scripts/contrast-113.mjs` measures the two row colours as text at 4.5:1. The
+lowest pair is 5.00:1 in dark (`--accent-text` on the accent tint over `--surface-card-hover`)
+and 5.09:1 in light (`--text-muted` on `--bg`). Calendar has two providers (this Mac's Calendar
+and an iCal URL), so it keeps a generic glyph.
+
+**Record, 2026-12-11 (LOCAL-281), connection marks in their brand colours.** Yash approved the
+neutral rows with one change: each connection mark shows its real asset in its brand colours.
+The marks keep these colours on every row state, the active row too. The path data comes from
+the official files, and the colours are the `--mark-*` tokens:
+
+1. Tickets: the Linear logomark from `Linear-Brand-Assets.zip` (static.linear.app, linked from
+   linear.app/brand). `--mark-linear` is `#ffffff` in dark (`logo-light.svg`) and `#222326` in
+   light (`logo-dark.svg`).
+2. Pull requests: the Invertocat from `GitHub_Logos.zip` (brand.github.com). `--mark-github` is
+   `#ffffff` in dark (`GitHub_Invertocat_White.svg`) and `#000000` in light
+   (`GitHub_Invertocat_Black.svg`).
+3. Meetings: the Granola app icon as `https://www.granola.ai/favicon/favicon.svg` serves it, a
+   `#b2c248` square (`--mark-granola-tile`) that holds a `#1e1e1e` spiral (`--mark-granola-ink`)
+   in both themes. The spiral path is the mark of the granola.ai header logo. `GranolaIcon` places
+   it as the favicon does: 74.6 percent of the square height, at (146, 130) in 1024.
+
+The source badges keep the one-colour `GranolaMark` spiral in their `--src-*` tint. Contrast of
+the marks on the rest, hover and active row: Linear and GitHub 11.18:1 or more in both themes,
+the Granola square 8.34:1 or more in dark. In light the Granola square is 1.40:1 to 1.82:1
+against the row, below the 3:1 floor. The spiral on the square is 8.50:1. The brand colour stays
+as Granola publishes it.
+
 **Record, 2026-12-09 (LOCAL-267), type scale.** The type scale follows T3 Code, which runs on a
 16px root with the standard Tailwind rem steps. This record supersedes the 13, 12, 11 and 17 px
 values, the 14px heading cap, `--line-body` 1.45 and 1.6 and `--line-label` 1.4 named in this file.
@@ -327,7 +358,7 @@ One color per source, ratified 2026-09-23 for the multi-source dispatcher (`docs
 | `--src-calendar` | #efb14a | amber                                                          | 6.53:1             | 6.53:1                        | 9.06:1                         |
 | `--src-agent`    | #4fd1c5 | teal                                                           | 6.64:1             | 6.63:1                        | 9.22:1                         |
 
-**Record, 2026-09-30 (G9 Unit 3, LOCAL-57).** The source badge no longer renders the token as text. `SourceBadge.tsx` draws an 18px tile that holds the 12px mark of the source (`src/web/components/badges/source-mark.ts`), and `SourceIcon.tsx` draws a 32px tile that holds the 16px mark. The mark takes the token as its colour. The tile takes a 16 percent tint of the token mixed over `transparent`, so the tint sits on the surface behind the tile and not on a fixed `--surface-card`. This record supersedes the words "renders the token as the badge text" and "The tint is fixed over `--surface-card`" above; the table above stays as the record of the text badge. A mark is a graphic, so its floor is 3:1. `scripts/contrast-113.mjs` measures each of the five source tokens as a mark on its own tint over the five background tiers (`--bg`, `--surface-column`, `--surface-card`, `--surface-card-hover`, `--surface-inset`): 25 pairs for each theme, 50 in all, none below the floor. The lowest pair is 4.54:1 in dark (`--src-linear` over `--surface-card-hover`) and 3.72:1 in light (`--src-meeting` over its tint on `--bg`, LOCAL-267 paper ramp). The badge carries the name of the source as `aria-label` and `title`. The visible label is opt-in (the count chips of Today use it); with the label the tile is hidden from assistive technology and the label is the name. The label is text: it takes `--text-muted`, which the instrument measures against the 4.5:1 floor on each of the five tiers (lowest 4.95:1 in dark, 5.09:1 in light). `local` and `group` keep the neutral entry and draw an outlined tile (1px `--border`, no tint). A mark on the Flow page has no tile: it takes the token as its colour on the ground of the node. A sidebar mark takes its `--icon-<hue>` (the LOCAL-267 navigation icons record). The instrument measures each source token on the five plain tiers against the 4.5:1 floor (lowest 5.90:1 in dark, `--src-linear` over `--surface-card-hover`; 4.55:1 in light, `--src-agent` over `--bg`), which covers the sidebar row at rest (`--surface-column`), the hovered row (`--surface-card-hover`) and the Flow node (`--surface-card`). It holds no pair for the active row of the sidebar, a 16 percent tint of `--accent` over `--surface-column`.
+**Record, 2026-09-30 (G9 Unit 3, LOCAL-57).** The source badge no longer renders the token as text. `SourceBadge.tsx` draws an 18px tile that holds the 12px mark of the source (`src/web/components/badges/source-mark.ts`), and `SourceIcon.tsx` draws a 32px tile that holds the 16px mark. The mark takes the token as its colour. The tile takes a 16 percent tint of the token mixed over `transparent`, so the tint sits on the surface behind the tile and not on a fixed `--surface-card`. This record supersedes the words "renders the token as the badge text" and "The tint is fixed over `--surface-card`" above; the table above stays as the record of the text badge. A mark is a graphic, so its floor is 3:1. `scripts/contrast-113.mjs` measures each of the five source tokens as a mark on its own tint over the five background tiers (`--bg`, `--surface-column`, `--surface-card`, `--surface-card-hover`, `--surface-inset`): 25 pairs for each theme, 50 in all, none below the floor. The lowest pair is 4.54:1 in dark (`--src-linear` over `--surface-card-hover`) and 3.72:1 in light (`--src-meeting` over its tint on `--bg`, LOCAL-267 paper ramp). The badge carries the name of the source as `aria-label` and `title`. The visible label is opt-in (the count chips of Today use it); with the label the tile is hidden from assistive technology and the label is the name. The label is text: it takes `--text-muted`, which the instrument measures against the 4.5:1 floor on each of the five tiers (lowest 4.95:1 in dark, 5.09:1 in light). `local` and `group` keep the neutral entry and draw an outlined tile (1px `--border`, no tint). A mark on the Flow page has no tile: it takes the token as its colour on the ground of the node. A sidebar connection mark takes its `--mark-*` brand colours (the LOCAL-281 records). The instrument measures each source token on the five plain tiers against the 4.5:1 floor (lowest 5.90:1 in dark, `--src-linear` over `--surface-card-hover`; 4.55:1 in light, `--src-agent` over `--bg`), which covers the sidebar row at rest (`--surface-column`), the hovered row (`--surface-card-hover`) and the Flow node (`--surface-card`). It holds no pair for the active row of the sidebar, a 16 percent tint of `--accent` over `--surface-column`.
 
 | Token            | Dark, mark on its tint, lowest to highest over the five tiers | Light, mark on its tint, lowest to highest over the five tiers |
 | ---------------- | ------------------------------------------------------------- | -------------------------------------------------------------- |
