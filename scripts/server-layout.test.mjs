@@ -1,22 +1,9 @@
 import assert from "node:assert/strict";
 import { globSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { isServerLayoutPath } from "./server-layout.mjs";
 
 const LEGACY_LIST = "scripts/server-layout-legacy.txt";
-const KEBAB = "[a-z0-9]+(?:-[a-z0-9]+)*";
-const ALLOWED = new RegExp(
-  "^src/server/(?:" +
-    [
-      `modules/${KEBAB}/index\\.ts`,
-      `modules/${KEBAB}/${KEBAB}\\.(?:routes|controller|service|repository|model)(?:\\.test)?\\.ts`,
-      `modules/${KEBAB}/dto/${KEBAB}\\.dto(?:\\.test)?\\.ts`,
-      `modules/${KEBAB}/utils/${KEBAB}(?:\\.test)?\\.ts`,
-      `shared/(?:${KEBAB}/)*${KEBAB}(?:\\.test)?\\.ts`,
-      `bootstrap/${KEBAB}(?:\\.test)?\\.ts`,
-      "test-support/.+\\.ts",
-    ].join("|") +
-    ")$",
-);
 
 /**
  * Read the frozen list of server files that predate the module layout.
@@ -35,7 +22,7 @@ test("each server file sits in a module folder with an allowed name, or is on th
   const legacy = new Set(legacyFiles());
   const offenders = globSync("src/server/**/*.ts")
     .sort()
-    .filter((file) => !ALLOWED.test(file) && !legacy.has(file));
+    .filter((file) => !isServerLayoutPath(file) && !legacy.has(file));
   assert.deepEqual(
     offenders,
     [],
@@ -58,7 +45,7 @@ test("the layout pattern accepts the module names and refuses the others", () =>
     "src/server/modules/push/utils/vapid-keys.ts",
     "src/server/shared/http/parse-input.ts",
   ]) {
-    assert.ok(ALLOWED.test(ok), ok);
+    assert.ok(isServerLayoutPath(ok), ok);
   }
   for (const bad of [
     "src/server/routes/new.route.ts",
@@ -68,6 +55,6 @@ test("the layout pattern accepts the module names and refuses the others", () =>
     "src/server/modules/push/deep/push.service.ts",
     "src/server/modules/Push/push.service.ts",
   ]) {
-    assert.ok(!ALLOWED.test(bad), bad);
+    assert.ok(!isServerLayoutPath(bad), bad);
   }
 });

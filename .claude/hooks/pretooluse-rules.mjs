@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { isServerLayoutPath } from "../../scripts/server-layout.mjs";
 
 const RULE_DOC = "Rule: docs/standards/frontend-architecture.md";
 
@@ -10,6 +11,8 @@ const REASONS = {
   radix: `Do not import Radix outside src/web/components/ui/. Use the shadcn primitive in components/ui. Add a missing primitive with npx shadcn@latest add. ${RULE_DOC}, The only-shadcn rule.`,
   newTsx: `Do not create a .tsx file in this folder. Put it in src/web/modules/<feature>/views/, containers/ or components/, in src/web/components/ or in src/web/routes/. ${RULE_DOC}, Layer definitions.`,
   serverData: `Do not get server data outside a query file. A query file is in src/web/modules/<feature>/queries/ or src/web/queries/. Call fetch only in a query file or in src/web/lib/http.ts. Create an EventSource only in a query file. Import src/web/lib/http.ts only in a query file. ${RULE_DOC}, Import matrix.`,
+  serverLayout:
+    "Do not create a server file here. Put it in src/server/modules/<module>/ as <name>.routes.ts, <name>.controller.ts, <name>.service.ts, <name>.repository.ts, <name>.model.ts, dto/<name>.dto.ts, utils/<name>.ts or index.ts. Put code that two or more modules use in src/server/shared/. Rule: docs/standards/backend-modules.md.",
   moduleShape: `Do not put this file here. A module holds only the folders views, containers, components, hooks, domain and queries, and the file index.ts. Move the file into one of these folders. ${RULE_DOC}, Layer definitions.`,
 };
 
@@ -63,6 +66,11 @@ function isNewTree(rel) {
  * @param creates - True when a Write creates a file that does not exist.
  */
 function denyReasons(rel, text, creates) {
+  if (rel.startsWith("src/server/")) {
+    return creates && rel.endsWith(".ts") && !isServerLayoutPath(rel)
+      ? [REASONS.serverLayout]
+      : [];
+  }
   if (!rel.startsWith("src/web/")) return [];
   const reasons = [];
   const inUi = rel.startsWith("src/web/components/ui/");
@@ -135,6 +143,9 @@ function pointer(rel) {
   ) {
     text =
       "Adapter/store layer: all subprocess calls go through adapters/exec.ts (run/runInherit); store writes go through the single writer, see docs/standards/backend-design.md and docs/standards/architecture.md (exec-chokepoint rulings).";
+  } else if (rel.startsWith("src/server/modules/")) {
+    text =
+      "Feature module: a route parses and calls its controller, a controller calls a service, only a repository reads the store, another module is reached only through its index.ts, see docs/standards/backend-modules.md.";
   } else if (rel.startsWith("src/server/") || rel.startsWith("src/shared/")) {
     text = "Backend layering rules: see docs/standards/backend-design.md.";
   } else if (rel.startsWith("src/web/")) {
