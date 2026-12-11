@@ -59,13 +59,12 @@ export async function boardDeletePreview(
   };
 }
 
-/** The card snapshots of the archived groups of the board. */
 function archivedCards(key: BoardKey): Card[] {
   return store.listArchive(key).map((row) => row.card);
 }
 
 /**
- * Delete an archived board, its cards, its archived groups, their history and their attachments (D4).
+ * Delete an archived board, its cards, its archived groups, their history and their attachments.
  *
  * @remarks Workspace folders go only when `deleteWorkspaceFolders` is set, and every folder passes the
  * dirty preflight before the first one is removed. A failed removal or a store refusal after that

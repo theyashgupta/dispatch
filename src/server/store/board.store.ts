@@ -1599,6 +1599,7 @@ class BoardStore extends EventEmitter {
    * Synchronous read of a single card, for the start route's config/identifier checks
    * (mirrors hasCard). Returns the live Map entry (undefined if unknown) — callers must
    * NOT mutate it; all mutations flow through the enqueue-wrapped methods below.
+   *
    * @remarks An id that is no card id resolves through the redirect index, so an old identifier of a
    * moved card still finds it; the caller must act on the returned `card.id`.
    */
@@ -4861,7 +4862,7 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Move a card to another board with a new identifier of that board (D1).
+   * Move a card to another board with a new identifier of that board.
    *
    * @remarks The checks run inside the write queue, so a start or an archive cannot slip in between
    * the check and the write. The card's history rows follow it in the same transaction, so a later
@@ -4929,7 +4930,7 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Delete an archived board with its cards and their history (D4).
+   * Delete an archived board with its cards and their history.
    *
    * @remarks One transaction drops the board row, its cards and its `events`, `orchestration_events`
    * and `archive` rows. `cardIds` is the card set the caller previewed; a different set refuses with

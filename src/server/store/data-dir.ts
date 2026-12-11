@@ -4,8 +4,8 @@ import path from "node:path";
 import { isTestProcess } from "../../shared/test-process.js";
 
 /**
- * Resolve the Dispatch data directory once for every layer: `DISPATCH_DIR` from the environment
- * when set, else a throwaway folder in a test process, else `~/.dispatch`.
+ * Resolve the Dispatch data directory once for every layer: `DISPATCH_DIR` when set, else a throwaway folder in a test process, else `~/.dispatch`.
+ *
  * @remarks The throwaway folder is named by the pid and deleted at exit, before the OS can give
  * the same pid to a later test.
  */

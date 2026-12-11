@@ -143,8 +143,8 @@ export async function completeStartAndPush(
  * @remarks (LOCAL-264) A start on a card whose active session runs the stream runtime, not lost
  * and not stopped, returns at once: that session has no tmux name to reattach to, and its process
  * restarts on the next message, so a second process must not be spawned.
- * @remarks (LOCAL-282) A card of a board whose delete runs returns at once, in the same tick as
- * the in-flight mark, so no session starts in a folder that the delete removes.
+ * @remarks A card of a board whose delete runs returns at once, in the same tick as the
+ * in-flight mark, so no session starts in a folder that the delete removes.
  * @see docs/ARCHITECTURE.md#orchestration-saga
  */
 export async function startSession(
