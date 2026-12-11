@@ -39,6 +39,31 @@ void test("a server file needs a test only when the branch adds it", () => {
   assert.deepEqual(missing, ["src/server/routes/new.route.ts"]);
 });
 
+void test("a new module controller, service or utils file needs a test", () => {
+  const added = [
+    "src/server/modules/demo/demo.controller.ts",
+    "src/server/modules/demo/controllers/admin.controller.ts",
+    "src/server/modules/demo/demo.service.ts",
+    "src/server/modules/demo/services/sync.service.ts",
+    "src/server/modules/demo/utils/rank.ts",
+    "src/server/modules/demo/utils/rank.test.ts",
+    "src/server/modules/demo/utils/slug.ts",
+    "src/server/modules/demo/utils/index.ts",
+    "src/server/modules/demo/index.ts",
+    "src/server/modules/demo/data/demo.repository.ts",
+    "src/server/modules/demo/dto/demo.request.dto.ts",
+    "src/server/modules/demo/types/demo.ts",
+  ];
+  const { missing } = findMissing({ files: added, added, exempt: [] });
+  assert.deepEqual(missing, [
+    "src/server/modules/demo/demo.controller.ts",
+    "src/server/modules/demo/controllers/admin.controller.ts",
+    "src/server/modules/demo/demo.service.ts",
+    "src/server/modules/demo/services/sync.service.ts",
+    "src/server/modules/demo/utils/slug.ts",
+  ]);
+});
+
 void test("an exempt file passes and a stale exemption is reported", () => {
   const files = ["src/web/modules/board/domain/split-sizes.ts"];
   const exempt = [

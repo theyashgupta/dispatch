@@ -2,7 +2,16 @@
 import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-const STEPS = ["format:check", "lint", "typecheck", "depcruise"];
+const STEPS = [
+  "web-layout",
+  "companion-tests",
+  "check-exemptions",
+  "format:check",
+  "lint",
+  "typecheck",
+  "depcruise",
+  "lint:typed",
+];
 const TAIL_LINES = 40;
 const TIMEOUT_MS = Number(process.env.DISPATCH_STOP_CHECK_TIMEOUT_MS) || 240000;
 const KILL_GRACE_MS = 5000;
@@ -95,7 +104,7 @@ function failingStep(lines) {
 }
 
 /**
- * Collect the error lines of oxfmt, oxlint, eslint, tsc and depcruise, up to the cap.
+ * Collect the error lines of the gate scripts, oxfmt, oxlint, eslint, tsc and depcruise, up to the cap.
  *
  * @remarks
  * An eslint error line holds only the position and the rule, so the file header above it is joined to it. An oxlint error line is complete, so it is kept as printed.
@@ -108,6 +117,7 @@ function errorLines(lines) {
     if (/^\s+\d+:\d+\s+error\s/.test(line)) {
       found.push(`${eslintFile} ${line.trim()}`);
     } else if (
+      /^(?:web-layout|companion-tests|check-exemptions): /.test(line) ||
       /^\S+:\d+:\d+: error(?: \S+\(\S+\))?: /.test(line) ||
       /^\S.* \(\d+ms\)$/.test(line) ||
       /^Format issues found in above \d+ files?\./.test(line) ||

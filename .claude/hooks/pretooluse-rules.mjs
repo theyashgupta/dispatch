@@ -1,6 +1,14 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import {
+  isAbsolute,
+  join,
+  matchesGlob,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
+import { firstTime } from "./session-marker.mjs";
 
 const RULE_DOC = "Rule: docs/standards/frontend-architecture.md";
 const serverLayout = await import("../../scripts/server-layout.mjs").catch(
@@ -136,34 +144,39 @@ function denyReasons(rel, text, creates, abs) {
 }
 
 /**
- * Return the pointer text for a path that has no deny reason.
+ * List the rule files in `.claude/rules/` whose `paths` globs match a project-relative path.
+ *
+ * @remarks
+ * The globs come from the frontmatter of each rule file, so the hook and Claude Code read one list.
  */
-function pointer(rel) {
-  let text = "";
-  if (rel.startsWith("src/server/routes/")) {
-    text =
-      "Transport layer: validate synchronously before async work; routes never import adapters/exec|git|tmux, see docs/standards/backend-design.md (layer rules) and docs/standards/code-review-rules.md.";
-  } else if (rel.startsWith("src/server/services/")) {
-    text =
-      "Services layer: orchestration/ = sagas, domain/ = pure logic, infra/ = plumbing, see docs/standards/backend-design.md.";
-  } else if (
-    rel.startsWith("src/server/adapters/") ||
-    rel.startsWith("src/server/store/")
-  ) {
-    text =
-      "Adapter/store layer: all subprocess calls go through adapters/exec.ts (run/runInherit); store writes go through the single writer, see docs/standards/backend-design.md and docs/standards/architecture.md (exec-chokepoint rulings).";
-  } else if (rel.startsWith("src/server/modules/")) {
-    text =
-      "Feature module: a controller defines the routes, parses with a request dto and calls a service, only data/ reads the store, a folder is imported through its index.ts, another module is reached only through its index.ts, see docs/standards/backend-modules.md.";
-  } else if (rel.startsWith("src/server/") || rel.startsWith("src/shared/")) {
-    text = "Backend layering rules: see docs/standards/backend-design.md.";
-  } else if (rel.startsWith("src/web/")) {
-    text =
-      "Frontend tree: layer folders, import matrix and the only-shadcn rule, see docs/standards/frontend-architecture.md.";
-  }
-  return text
-    ? `${text} Comments: JSDoc-only, WHY not WHAT, see docs/standards/comments.md.`
-    : "";
+function rulesFor(rel, projectDir) {
+  const dir = join(projectDir, ".claude", "rules");
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".md"))
+    .filter((name) => {
+      const head = /^---\n([\s\S]*?)\n---/.exec(
+        readFileSync(join(dir, name), "utf8"),
+      );
+      return [...(head?.[1] ?? "").matchAll(/^\s+-\s+"([^"]+)"/gm)].some(
+        ([, glob]) => matchesGlob(rel, glob),
+      );
+    })
+    .map((name) => `.claude/rules/${name}`);
+}
+
+/**
+ * Return the deny reason for the first new file of a session under a rule file, or null.
+ *
+ * @remarks
+ * Claude Code loads a path rule only after the first tool call on a matching path, so the first new file can break the rule. One deny for each session and rule file makes the agent read the rule first.
+ */
+function denyOnce(rel, payload, projectDir) {
+  const unseen = rulesFor(rel, projectDir).filter((rule) =>
+    firstTime(payload.session_id, `rule-${rule.split("/").pop()}`),
+  );
+  return unseen.length > 0
+    ? `This path has rules that you did not read in this session. Read ${unseen.join(" and ")}, then send this Write again. This deny comes one time for each rule file.`
+    : null;
 }
 
 /**
@@ -187,24 +200,18 @@ function decide(payload, projectDir) {
   const creates = payload.tool_name === "Write" && !existsSync(abs);
 
   const reasons = denyReasons(rel, text, creates, abs);
-  if (reasons.length > 0) {
-    return {
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse",
-        permissionDecision: "deny",
-        permissionDecisionReason: reasons.join(" "),
-      },
-    };
+  if (reasons.length === 0 && creates) {
+    const once = denyOnce(rel, payload, projectDir);
+    if (once) reasons.push(once);
   }
-  const context = pointer(rel);
-  return context
-    ? {
-        hookSpecificOutput: {
-          hookEventName: "PreToolUse",
-          additionalContext: context,
-        },
-      }
-    : null;
+  if (reasons.length === 0) return null;
+  return {
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: reasons.join(" "),
+    },
+  };
 }
 
 try {
