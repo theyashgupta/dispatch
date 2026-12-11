@@ -7,7 +7,7 @@ interface ModalActionsProps {
 export function ModalActions({ children }: ModalActionsProps) {
   return (
     <div className="px-6 pb-6">
-      <div className="flex justify-end gap-2">{children}</div>
+      <div className="flex flex-wrap justify-end gap-2">{children}</div>
     </div>
   );
 }
