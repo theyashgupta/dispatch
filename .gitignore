@@ -6,6 +6,7 @@ docs/superpowers/
 !.claude/settings.json
 !.claude/hooks/
 !.claude/skills/
+!.claude/rules/
 */**/.claude/
 test-results/
 playwright-report/
