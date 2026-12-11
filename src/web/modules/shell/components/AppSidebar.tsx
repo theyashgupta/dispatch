@@ -38,6 +38,7 @@ export interface AppSidebarProps {
   counts: NavCounts;
   sync: SyncSnapshot;
   accountSlot?: ReactNode;
+  chatsSlot?: ReactNode;
   carousel: boolean;
   boards: SidebarBoardsData;
   onNavigate: (page: Page) => void;
@@ -50,6 +51,7 @@ export function AppSidebar({
   counts,
   sync,
   accountSlot,
+  chatsSlot,
   carousel,
   boards,
   onNavigate,
@@ -99,6 +101,18 @@ export function AppSidebar({
         </SidebarHeader>
 
         <SidebarContent className="gap-0 overflow-x-hidden p-2 group-data-[collapsible=icon]:overflow-y-auto">
+          <SidebarGroup className="p-0">
+            <SidebarMenu className="gap-0">
+              <NavRow
+                page="chat"
+                label="New chat"
+                active={false}
+                collapsed={collapsed}
+                onNavigate={onNavigate}
+              />
+            </SidebarMenu>
+            {collapsed ? null : chatsSlot}
+          </SidebarGroup>
           {navGroups(pageItems).map((entry, index) => (
             <SidebarGroup key={entry.group} className="p-0">
               {collapsed ? (

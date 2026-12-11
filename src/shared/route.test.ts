@@ -49,6 +49,7 @@ test("the route table holds exactly the shell and source pages", () => {
     "board-settings",
     "boards",
     "calendar",
+    "chat",
     "flow",
     "inbox",
     "meetings",
@@ -62,6 +63,8 @@ test("the route table holds exactly the shell and source pages", () => {
   ]);
   assert.equal(parseRoute("#/workspaces").page, "workspaces");
   assert.deepEqual(parseRoute("#/flow"), { page: "flow" });
+  assert.deepEqual(parseRoute("#/chat"), { page: "chat" });
+  assert.deepEqual(parseRoute("#/chat/c1"), { page: "chat", id: "c1" });
   assert.deepEqual(parseRoute("#/accounts/whatever"), {
     page: "accounts",
     id: "whatever",

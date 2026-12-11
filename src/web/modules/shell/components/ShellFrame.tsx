@@ -20,6 +20,7 @@ interface ShellFrameProps {
   counts: NavCounts;
   sync: SyncSnapshot;
   accountSlot?: ReactNode;
+  chatsSlot?: ReactNode;
   onOpenCreateTicket: () => void;
   carousel: boolean;
   boards: SidebarBoardsData;
@@ -40,6 +41,7 @@ export function ShellFrame({
   counts,
   sync,
   accountSlot,
+  chatsSlot,
   carousel,
   boards,
   pageTitle,
@@ -86,6 +88,7 @@ export function ShellFrame({
         counts={counts}
         sync={sync}
         accountSlot={accountSlot}
+        chatsSlot={chatsSlot}
         carousel={carousel}
         boards={{
           ...boards,

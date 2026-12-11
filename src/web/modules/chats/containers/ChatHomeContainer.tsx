@@ -1,0 +1,126 @@
+import { useState } from "react";
+import { useRouteContext, useRouter } from "@tanstack/react-router";
+import type { ChatPermissionMode } from "../../../../shared/chats.js";
+import type { SessionModelChoice } from "../../../../shared/session-model.js";
+import {
+  pickerProviders,
+  pickerSelection,
+  pickToChoice,
+} from "../../../../shared/model-picker.js";
+import { pageLocation } from "../../../../shared/route.js";
+import { ChatComposer } from "@/components/chat/ChatComposer";
+import type { ComposerModel } from "@/components/chat/ComposerModelControl";
+import { FolderBrowserDialog } from "@/components/FolderBrowserDialog";
+import { useAppStore } from "@/components/ui/hooks/use-app-store";
+import { ChatFolderControl } from "@/modules/chats/components/ChatFolderControl";
+import { ChatHome } from "@/modules/chats/components/ChatHome";
+import { ChatPermissionControl } from "@/modules/chats/components/ChatPermissionControl";
+import {
+  createChatRequest,
+  folderChoices,
+  homeModelState,
+} from "@/modules/chats/domain/chat-home";
+import { chatSendFailureCopy } from "@/modules/chats/domain/chat-state";
+import {
+  useChatsQuery,
+  useCreateChatMutation,
+} from "@/modules/chats/queries/chats-queries";
+import {
+  useFolderBrowser,
+  useWorkspaceFoldersQuery,
+} from "@/queries/workspace-folders-queries";
+
+const ENABLED = { enabled: true } as const;
+
+export function ChatHomeContainer() {
+  const router = useRouter();
+  const { appStore } = useRouteContext({ from: "__root__" });
+  const boardKey = useAppStore(appStore, (s) => s.board);
+  const workspaces = useWorkspaceFoldersQuery(boardKey).data?.folders ?? [];
+  const chats = useChatsQuery().data ?? [];
+  const browser = useFolderBrowser();
+  const create = useCreateChatMutation();
+  const [folder, setFolder] = useState<string | null>(null);
+  const [permissionMode, setPermissionMode] =
+    useState<ChatPermissionMode>("ask");
+  const [modelChoice, setModelChoice] = useState<SessionModelChoice>({});
+  const [feedback, setFeedback] = useState<{
+    text: string;
+    error: boolean;
+  } | null>(null);
+  const choices = folderChoices(workspaces, chats, folder);
+  const modelState = homeModelState(modelChoice);
+
+  const model: ComposerModel = {
+    providers: pickerProviders(modelState),
+    selection: pickerSelection(modelState),
+    disabledReason: null,
+    pending: false,
+    note: null,
+    onOpen: () => {},
+    onPick: (pick) => {
+      const choice = pickToChoice(pick, modelState);
+      if (choice !== null) setModelChoice((prev) => ({ ...prev, ...choice }));
+    },
+  };
+
+  return (
+    <ChatHome
+      composer={
+        <ChatComposer
+          state={ENABLED}
+          pending={create.isPending}
+          feedback={feedback}
+          placeholder="Ask Claude anything, or describe a task"
+          model={model}
+          controls={
+            <>
+              <ChatFolderControl
+                folder={folder}
+                workspaces={choices.workspaces}
+                recent={choices.recent}
+                onPick={setFolder}
+                onBrowse={() => browser.onOpenChange(true)}
+              />
+              <ChatPermissionControl
+                mode={permissionMode}
+                onChange={setPermissionMode}
+              />
+            </>
+          }
+          onSend={async (text, attachments) => {
+            setFeedback(null);
+            const result = await create.mutateAsync(
+              createChatRequest({
+                text,
+                attachments,
+                folder,
+                permissionMode,
+                modelChoice,
+              }),
+            );
+            if (!result.ok) {
+              setFeedback({ text: chatSendFailureCopy(result), error: true });
+              return false;
+            }
+            void router.navigate({
+              href: pageLocation(
+                { page: "chat", id: result.chat.id },
+                boardKey,
+              ),
+            });
+            return true;
+          }}
+        />
+      }
+    >
+      <FolderBrowserDialog
+        {...browser}
+        onSelect={(path) => {
+          setFolder(path);
+          browser.onOpenChange(false);
+        }}
+      />
+    </ChatHome>
+  );
+}

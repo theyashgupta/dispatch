@@ -1,0 +1,125 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { ChatSummary } from "../../../../shared/chats.js";
+import {
+  chatFolderText,
+  createChatRequest,
+  folderChoices,
+  folderLabel,
+  homeModelState,
+  PERMISSION_LABELS,
+  SCRATCH_FOLDER_LABEL,
+} from "./chat-home.js";
+
+function chat(
+  folder: string,
+  scratch: boolean,
+  lastMessageAt: string,
+): ChatSummary {
+  return {
+    id: folder,
+    title: folder,
+    folder,
+    scratch,
+    state: "idle",
+    lastMessageAt,
+  };
+}
+
+test("folderLabel names the scratch folder or the last path segment", () => {
+  assert.equal(folderLabel(null), SCRATCH_FOLDER_LABEL);
+  assert.equal(folderLabel("/Users/me/code/dispatch/"), "dispatch");
+  assert.equal(folderLabel("/"), "/");
+});
+
+test("chatFolderText shows the scratch label for a scratch chat, else the path", () => {
+  assert.equal(
+    chatFolderText({ folder: "/data/chats/1", scratch: true }),
+    SCRATCH_FOLDER_LABEL,
+  );
+  assert.equal(
+    chatFolderText({ folder: "/code/app", scratch: false }),
+    "/code/app",
+  );
+});
+
+test("PERMISSION_LABELS names both modes", () => {
+  assert.deepEqual(PERMISSION_LABELS, {
+    ask: "Ask before edits",
+    skip: "Skip permission prompts",
+  });
+});
+
+test("folderChoices lists workspaces, then recent picked folders newest first, without scratch or repeats", () => {
+  const chats = [
+    chat("/code/a", false, "2026-01-01T00:00:00Z"),
+    chat("/code/b", false, "2026-01-03T00:00:00Z"),
+    chat("/data/chats/x", true, "2026-01-04T00:00:00Z"),
+    chat("/code/a", false, "2026-01-02T00:00:00Z"),
+    chat("/ws/one", false, "2026-01-05T00:00:00Z"),
+  ];
+  assert.deepEqual(
+    folderChoices(["/ws/one", "/ws/two", "/ws/one"], chats, null),
+    {
+      workspaces: ["/ws/one", "/ws/two"],
+      recent: ["/code/b", "/code/a"],
+    },
+  );
+});
+
+test("folderChoices keeps at most five recent folders", () => {
+  const chats = Array.from({ length: 8 }, (_, i) =>
+    chat(`/code/${i}`, false, `2026-01-0${i + 1}T00:00:00Z`),
+  );
+  assert.equal(folderChoices([], chats, null).recent.length, 5);
+});
+
+test("folderChoices puts a browsed folder first in the recent list, once", () => {
+  const chats = [chat("/code/a", false, "2026-01-01T00:00:00Z")];
+  assert.deepEqual(folderChoices(["/ws"], chats, "/code/new").recent, [
+    "/code/new",
+    "/code/a",
+  ]);
+  assert.deepEqual(folderChoices(["/ws"], chats, "/code/a").recent, [
+    "/code/a",
+  ]);
+  assert.deepEqual(folderChoices(["/ws"], [], "/ws").recent, []);
+});
+
+test("homeModelState offers the Settings models and is never busy", () => {
+  const state = homeModelState({ model: "claude-opus-5-5", effort: "high" });
+  assert.equal(state.model, "claude-opus-5-5");
+  assert.equal(state.effort, "high");
+  assert.equal(state.busy, false);
+  assert.ok(state.options.length > 0);
+  assert.equal(homeModelState({}).model, null);
+});
+
+test("createChatRequest leaves out the scratch folder, an empty model choice and no attachments", () => {
+  assert.deepEqual(
+    createChatRequest({
+      text: "hi",
+      attachments: [],
+      folder: null,
+      permissionMode: "ask",
+      modelChoice: {},
+    }),
+    { text: "hi", permissionMode: "ask" },
+  );
+  assert.deepEqual(
+    createChatRequest({
+      text: "hi",
+      attachments: [{ name: "a.png", data: "AA==" }],
+      folder: "/code/a",
+      permissionMode: "skip",
+      modelChoice: { effort: "low" },
+    }),
+    {
+      text: "hi",
+      permissionMode: "skip",
+      folder: "/code/a",
+      modelChoice: { effort: "low" },
+      attachments: [{ name: "a.png", data: "AA==" }],
+    },
+  );
+});
