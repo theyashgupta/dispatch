@@ -5240,18 +5240,27 @@ question; none of them read prose for truth.
   with no report.
 
   Waiters take a slot in queue order (LOCAL-210). Each waiting gate writes the entry
-  `check-queue/<pid>.json` in the lock directory, with `pid`, `class`, `card` and `arrivedAt`, and
+  `check-queue/<pid>.json` in the lock directory, with `pid`, `class`, `size`, `card` and `arrivedAt`, and
   writes it again on each poll. The class is `ship` when `DISPATCH_CHECK_CLASS=ship`, else `loop`;
-  a caller sets it in the environment. The card is `DISPATCH_CARD_ID`, or null. The order is ship before
-  loop, then arrival time, then pid. A gate takes a slot only when the open slots are more than the
+  a caller sets it in the environment. The size is `short` when the npm script passes `--short` before
+  the command, else `long` (LOCAL-299). Short: `lint`, `lint:eslint-rest`, `lint:typed`, `lint:fix`,
+  `typecheck` and `test:file`. An entry with no size, from an older copy of the gate, is long. The card
+  is `DISPATCH_CARD_ID`, or null. The order is ship first, then a long waiter that was passed over 3
+  times, then short, then long, then arrival time, then pid. When a short gate takes a slot, before its
+  command starts, it appends one byte to `check-passed/<pid>` for each long waiter that arrived before
+  it; the size of that file is the pass count. The pass files are outside `check-queue/`, because an
+  older gate removes each file there that is not a valid entry. A gate removes its own pass file when it
+  registers and at exit, and removes the pass file of a dead waiter with its entry. The wait line names
+  the position of the gate in the queue, its size and each holder, for example
+  `waiting for a free slot, position 1 of 2 (short), holder pid 512 long loop LOCAL-12`. A gate takes a slot only when the open slots are more than the
   live waiters ahead of it. A gate removes the entry of a dead pid, and an entry of a waiter that
   holds no slot and is older than 15 seconds, so a stopped waiter, a zombie or a reused pid does not
   block the queue. A stopped waiter that polls again writes its entry back with its first arrival
   time. A gate removes its own entry at exit. An error in the queue folder costs the order and never
   fails the gate. Ship checks that arrive one after the other can keep loop gates waiting until
   their wait limit. The gate writes `check-queue.json` in the lock directory when it registers,
-  takes a slot, removes an entry and exits: `updatedAt`, `holders` (`slot`, `pid`, `class`, `card`)
-  and `queue` (`pid`, `class`, `card`, `arrivedAt`) in take order. The file is a snapshot, so a pid
+  takes a slot, removes an entry and exits: `updatedAt`, `holders` (`slot`, `pid`, `class`, `size`, `card`)
+  and `queue` (`pid`, `class`, `size`, `card`, `arrivedAt`, `passed`) in take order. The file is a snapshot, so a pid
   in it can be gone. The slot file keeps its name and its content, so a gate that runs an older copy
   of the script still works, but it ignores the queue and can take a free slot first.
 

@@ -52,6 +52,8 @@ Use the first row that matches the change.
 1. Run `npm run check` with `NODE_ENV` unset. It runs the unit pass, then the timing pass as its last step.
    With `NODE_ENV=production`, the vite dev server breaks React refresh and the visual gallery screens fail (`$RefreshReg$ is not defined`). Run the visual suite and `npm run check` with `env -u NODE_ENV`.
 2. Both passes wait for the check slot (`scripts/with-check-slot.mjs`). A wait is normal.
+3. To run one test file, use `npm run test:file -- <file>`. It uses the timing runner, so a failed file runs one more time. It is a short step in the check slot. The short steps are `lint`, `lint:eslint-rest`, `lint:typed`, `lint:fix`, `typecheck` and `test:file`. They go before the long steps that wait, for example `check` and `test`. A long step that was passed over 3 times goes next.
+4. To add a gated npm script, put `--short` after `with-check-slot.mjs` only for a step of one or two minutes. A script with no flag is long. `scripts/check-slot-holder.test.mjs` lists the short scripts.
 
 ## Do not
 

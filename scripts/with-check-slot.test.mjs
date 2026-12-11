@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -55,7 +56,14 @@ function scratchDir() {
  * Start the gate and return the child process with a promise for its exit.
  */
 function startGate(lockDir, extraEnv, command, ...args) {
-  const gate = spawn(process.execPath, [script, command, ...args], {
+  return startCopy(script, lockDir, extraEnv, command, ...args);
+}
+
+/**
+ * Start the gate from the given copy of the script, the way a second repository on the machine does.
+ */
+function startCopy(gateScript, lockDir, extraEnv, command, ...args) {
+  const gate = spawn(process.execPath, [gateScript, command, ...args], {
     env: { ...baseEnv, DISPATCH_CHECK_LOCK_DIR: lockDir, ...extraEnv },
     stdio: ["ignore", "ignore", "pipe"],
   });
@@ -504,10 +512,18 @@ async function holdUntilReleased(lockDir) {
 /**
  * Start a gate that appends its name to the order file, and wait until its queue entry exists.
  */
-async function queueWaiter(lockDir, order, name, extraEnv = {}) {
-  const run = startGate(
+async function queueWaiter(
+  lockDir,
+  order,
+  name,
+  extraEnv = {},
+  { short = false, gateScript = script } = {},
+) {
+  const run = startCopy(
+    gateScript,
     lockDir,
     extraEnv,
+    ...(short ? ["--short"] : []),
     process.execPath,
     "-e",
     APPEND_NAME,
@@ -629,6 +645,7 @@ test("check-queue.json names the holder, its class and the queue in take order",
       slot: "check-slot-0",
       pid: holder.run.gate.pid,
       class: "loop",
+      size: "long",
       card: null,
     },
   ]);
@@ -668,6 +685,117 @@ test("a killed waiter leaves check-queue.json after the next poll", async () => 
   holder.release();
   await Promise.all([holder.run.done, kept.done]);
   assert.equal(readFileSync(order, "utf8"), "K ");
+});
+
+test("a short step queued after two long steps takes the slot before them", async () => {
+  const lockDir = scratchDir();
+  const order = join(scratchDir(), "order");
+  const holder = await holdUntilReleased(lockDir);
+  const waiters = [
+    await queueWaiter(lockDir, order, "L1"),
+    await queueWaiter(lockDir, order, "L2"),
+    await queueWaiter(lockDir, order, "S", {}, { short: true }),
+  ];
+  holder.release();
+  await Promise.all([holder.run, ...waiters].map((run) => run.done));
+  assert.equal(readFileSync(order, "utf8"), "S L1 L2 ");
+});
+
+test("a long step passed over three times goes before the next short step", async () => {
+  const lockDir = scratchDir();
+  const order = join(scratchDir(), "order");
+  const holder = await holdUntilReleased(lockDir);
+  const waiters = [await queueWaiter(lockDir, order, "L")];
+  for (const name of ["S1", "S2", "S3", "S4"]) {
+    waiters.push(await queueWaiter(lockDir, order, name, {}, { short: true }));
+  }
+  holder.release();
+  await Promise.all([holder.run, ...waiters].map((run) => run.done));
+  assert.equal(readFileSync(order, "utf8"), "S1 S2 S3 L S4 ");
+  assert.deepEqual(readdirSync(join(lockDir, "check-passed")), []);
+});
+
+test("a short step takes the slot of a crashed holder before a long step", async () => {
+  const lockDir = scratchDir();
+  const order = join(scratchDir(), "order");
+  const holder = await holdUntilReleased(lockDir);
+  const long = await queueWaiter(lockDir, order, "L");
+  const short = await queueWaiter(lockDir, order, "S", {}, { short: true });
+  holder.run.gate.kill("SIGKILL");
+  await Promise.all([long.done, short.done]);
+  holder.release();
+  assert.equal(readFileSync(order, "utf8"), "S L ");
+  assert.deepEqual(slotsLeft(lockDir), []);
+});
+
+test("two repositories on one machine share one queue order", async () => {
+  const lockDir = scratchDir();
+  const order = join(scratchDir(), "order");
+  const copies = ["repo-a", "repo-b"].map((name) => {
+    const dir = join(scratchDir(), name, "scripts");
+    mkdirSync(dir, { recursive: true });
+    for (const file of ["with-check-slot.mjs", "check-slot-holder.mjs"]) {
+      copyFileSync(join(dirname(script), file), join(dir, file));
+    }
+    return join(dir, "with-check-slot.mjs");
+  });
+  const holder = await holdUntilReleased(lockDir);
+  const long = await queueWaiter(
+    lockDir,
+    order,
+    "A-long",
+    {},
+    { gateScript: copies[0] },
+  );
+  const short = await queueWaiter(
+    lockDir,
+    order,
+    "B-short",
+    {},
+    { short: true, gateScript: copies[1] },
+  );
+  holder.release();
+  await Promise.all([holder.run, long, short].map((run) => run.done));
+  assert.equal(readFileSync(order, "utf8"), "B-short A-long ");
+});
+
+test("the wait line names the position in the queue and the holder", async () => {
+  const lockDir = scratchDir();
+  const order = join(scratchDir(), "order");
+  const holder = await holdUntilReleased(lockDir);
+  const long = await queueWaiter(lockDir, order, "L", {
+    DISPATCH_CARD_ID: "LOCAL-7",
+  });
+  const short = await queueWaiter(lockDir, order, "S", {}, { short: true });
+  holder.release();
+  const [, longOutcome, shortOutcome] = await Promise.all(
+    [holder.run, long, short].map((run) => run.done),
+  );
+  const holding = `holder pid ${holder.run.gate.pid} long loop`;
+  assert.match(
+    longOutcome.stderr,
+    new RegExp(`position 1 of 1 \\(long\\), ${holding} `),
+  );
+  assert.match(
+    shortOutcome.stderr,
+    new RegExp(`position 1 of 2 \\(short\\), ${holding} `),
+  );
+});
+
+test("--short with DISPATCH_CHECK_SLOT_HELD=1 runs the command at once", async () => {
+  const lockDir = scratchDir();
+  holdSlot(lockDir, 0, process.pid);
+  const { done } = startGate(
+    lockDir,
+    { DISPATCH_CHECK_SLOT_HELD: "1" },
+    "--short",
+    process.execPath,
+    "-e",
+    "process.exit(4)",
+  );
+  const outcome = await done;
+  assert.equal(outcome.code, 4);
+  assert.equal(outcome.stderr, "");
 });
 
 test("a broken queue folder does not fail the gate", async () => {

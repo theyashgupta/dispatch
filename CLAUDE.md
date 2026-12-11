@@ -68,7 +68,8 @@ The `PreToolUse` hook also denies some edits before they happen. `scripts/check-
 
 1. Run `npm run check` with `NODE_ENV` unset: `env -u NODE_ENV npm run check`.
 2. It runs the unit tests, the static gates and, as its last step, the timing tests. It waits for the check slot of `scripts/with-check-slot.mjs`. A wait is normal.
-3. Run one heavy command at a time. The `write-tests` skill has the details of the unit and timing passes.
+3. The slot has two classes. Short: `lint`, `lint:eslint-rest`, `lint:typed`, `lint:fix`, `typecheck` and `test:file` (one test file). Long: all other gated scripts, for example `check` and `test`. A waiting short step goes before each waiting long step. A long step that was passed over 3 times goes next.
+4. Run one heavy command at a time. The `write-tests` skill has the details of the unit and timing passes.
 
 ## Repo-wide rules
 
