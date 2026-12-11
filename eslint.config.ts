@@ -647,6 +647,18 @@ export default tseslint.config(
     },
   },
   {
+    files: ["src/server/modules/**/*.ts"],
+    rules: {
+      "check-file/filename-naming-convention": [
+        "error",
+        {
+          "src/server/modules/**/*.ts": `${KEBAB}?(.routes|.controller|.service|.repository|.model|.dto)?(.test)`,
+        },
+        { ignoreMiddleExtensions: false },
+      ],
+    },
+  },
+  {
     files: ["src/server/sources/**/*.ts"],
     rules: {
       "check-file/filename-naming-convention": [
@@ -693,6 +705,18 @@ export default tseslint.config(
       "check-file/filename-naming-convention": [
         "error",
         { "src/**/*.test.ts": `${KEBAB}.test` },
+        { ignoreMiddleExtensions: false },
+      ],
+    },
+  },
+  {
+    files: ["src/server/modules/**/*.test.ts"],
+    rules: {
+      "check-file/filename-naming-convention": [
+        "error",
+        {
+          "src/server/modules/**/*.test.ts": `${KEBAB}?(.routes|.controller|.service|.repository|.model|.dto).test`,
+        },
         { ignoreMiddleExtensions: false },
       ],
     },
