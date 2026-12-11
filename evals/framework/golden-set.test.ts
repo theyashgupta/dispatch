@@ -29,7 +29,7 @@ function goldenDir(files: Record<string, unknown>, paths = ["one"]): string {
   return dir;
 }
 
-test("loadGoldenSet returns the version and the cases in path order", () => {
+void test("loadGoldenSet returns the version and the cases in path order", () => {
   const dir = goldenDir(
     {
       one: [{ id: "one/a", path: "one", expected: { n: 1 } }],
@@ -45,30 +45,30 @@ test("loadGoldenSet returns the version and the cases in path order", () => {
   );
 });
 
-test("loadGoldenSet fails on a missing expected field", () => {
+void test("loadGoldenSet fails on a missing expected field", () => {
   const dir = goldenDir({ one: [{ id: "one/a", path: "one", expected: {} }] });
   assert.throws(() => loadGoldenSet(dir, schema));
 });
 
-test("loadGoldenSet fails on an unknown field", () => {
+void test("loadGoldenSet fails on an unknown field", () => {
   const dir = goldenDir({
     one: [{ id: "one/a", path: "one", expected: { n: 1, extra: true } }],
   });
   assert.throws(() => loadGoldenSet(dir, schema));
 });
 
-test("loadGoldenSet fails on a duplicate id", () => {
+void test("loadGoldenSet fails on a duplicate id", () => {
   const item = { id: "one/a", path: "one", expected: { n: 1 } };
   const dir = goldenDir({ one: [item, item] });
   assert.throws(() => loadGoldenSet(dir, schema), /duplicate case id/);
 });
 
-test("loadGoldenSet fails on a missing path file", () => {
+void test("loadGoldenSet fails on a missing path file", () => {
   const dir = goldenDir({}, ["one"]);
   assert.throws(() => loadGoldenSet(dir, schema), /missing golden file/);
 });
 
-test("loadGoldenSet fails on a file that is not a manifest path", () => {
+void test("loadGoldenSet fails on a file that is not a manifest path", () => {
   const dir = goldenDir({
     one: [{ id: "one/a", path: "one", expected: { n: 1 } }],
     stray: [],
@@ -76,7 +76,7 @@ test("loadGoldenSet fails on a file that is not a manifest path", () => {
   assert.throws(() => loadGoldenSet(dir, schema), /not a path/);
 });
 
-test("loadGoldenSet fails on a case in the file of another path", () => {
+void test("loadGoldenSet fails on a case in the file of another path", () => {
   const dir = goldenDir({
     one: [{ id: "two/a", path: "two", expected: { n: 1 } }],
   });

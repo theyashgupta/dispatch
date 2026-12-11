@@ -4,7 +4,7 @@ import { describeError, runCases } from "./runner.js";
 
 const cases = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }];
 
-test("runCases keeps case order when calls finish out of order", async () => {
+void test("runCases keeps case order when calls finish out of order", async () => {
   const delays: Record<string, number> = { a: 30, b: 5, c: 20, d: 1 };
   const runs = await runCases(
     cases,
@@ -25,13 +25,14 @@ test("runCases keeps case order when calls finish out of order", async () => {
   );
 });
 
-test("runCases turns an error into a failed case and runs the rest", async () => {
-  const runs = await runCases(cases, async (c) => {
-    if (c.id === "b") {
-      throw new Error("stub model failed", { cause: new Error("exit 1") });
-    }
-    return c.id;
-  });
+void test("runCases turns an error into a failed case and runs the rest", async () => {
+  const runs = await runCases(cases, (c) =>
+    c.id === "b"
+      ? Promise.reject(
+          new Error("stub model failed", { cause: new Error("exit 1") }),
+        )
+      : Promise.resolve(c.id),
+  );
   assert.equal(runs[1].error, "stub model failed <- exit 1");
   assert.equal(runs[1].output, undefined);
   assert.deepEqual(
@@ -40,7 +41,7 @@ test("runCases turns an error into a failed case and runs the rest", async () =>
   );
 });
 
-test("runCases never runs more calls at one time than the pool size", async () => {
+void test("runCases never runs more calls at one time than the pool size", async () => {
   let active = 0;
   let peak = 0;
   await runCases(
@@ -56,11 +57,11 @@ test("runCases never runs more calls at one time than the pool size", async () =
   assert.equal(peak, 2);
 });
 
-test("describeError reads a value that is not an Error", () => {
+void test("describeError reads a value that is not an Error", () => {
   assert.equal(describeError("plain"), "plain");
 });
 
-test("describeError keeps the exit code and the output of a CLI error", () => {
+void test("describeError keeps the exit code and the output of a CLI error", () => {
   const error = Object.assign(new Error("Command failed: claude -p"), {
     code: 1,
     stderr: "",

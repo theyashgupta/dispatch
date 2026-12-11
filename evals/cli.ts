@@ -65,7 +65,7 @@ function readCard(file: string): Scorecard {
  */
 async function runModel(values: Record<string, unknown>): Promise<void> {
   const refusal = prepareRunEnv(process.env, {
-    model: String(values.model ?? ""),
+    model: typeof values.model === "string" ? values.model : "",
     defaultConfig: values["default-config"] === true,
   });
   if (refusal !== undefined) fail(refusal);

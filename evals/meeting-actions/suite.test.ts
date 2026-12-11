@@ -31,7 +31,7 @@ const item: MeetingCase = {
  * A stub model: it returns fixed raw text, and the real parser reads it.
  */
 function stubModel(raw: string): () => Promise<DraftOutput[]> {
-  return async () => parseActionItems(raw);
+  return () => Promise.resolve().then(() => parseActionItems(raw));
 }
 
 const SECTION = (key: string, title: string, body: string): string =>
@@ -45,7 +45,7 @@ async function scoreWith(raw: string) {
   return scoreCase(item, run);
 }
 
-test("a correct output passes each exact check", async () => {
+void test("a correct output passes each exact check", async () => {
   const score = await scoreWith(
     SECTION("send-deck", "Send the **deck** to the team", "> by Friday"),
   );
@@ -59,7 +59,7 @@ test("a correct output passes each exact check", async () => {
   });
 });
 
-test("the action of another person fails count and noInvented", async () => {
+void test("the action of another person fails count and noInvented", async () => {
   const score = await scoreWith(
     SECTION("send-deck", "Send the deck", "> by Friday") +
       SECTION("own-budget", "Own the budget", "> Tobin owns the budget"),
@@ -69,7 +69,7 @@ test("the action of another person fails count and noInvented", async () => {
   assert.equal(score.checks.owner, true);
 });
 
-test("a missing due date fails only dueDate", async () => {
+void test("a missing due date fails only dueDate", async () => {
   const score = await scoreWith(
     SECTION("send-deck", "Send the deck", "> Wren sends it"),
   );
@@ -78,14 +78,14 @@ test("a missing due date fails only dueDate", async () => {
   assert.equal(score.pass, false);
 });
 
-test("output with no section fails parse and every other check", async () => {
+void test("output with no section fails parse and every other check", async () => {
   const score = await scoreWith("Sure! Here are your items.");
   assert.equal(score.checks.parse, false);
   assert.equal(score.pass, false);
   assert.match(score.error ?? "", /no action item sections/);
 });
 
-test("NO_ACTION_ITEMS passes a case that expects no action", async () => {
+void test("NO_ACTION_ITEMS passes a case that expects no action", async () => {
   const none: MeetingCase = {
     ...item,
     expected: { actions: [], count: { min: 0, max: 0 }, mustNot: [] },
@@ -94,17 +94,17 @@ test("NO_ACTION_ITEMS passes a case that expects no action", async () => {
   assert.equal(scoreCase(none, run).pass, true);
 });
 
-test("matches takes any alternative and ignores case and emphasis", () => {
+void test("matches takes any alternative and ignores case and emphasis", () => {
   assert.equal(matches("Book the *Room*", "hall|room"), true);
   assert.equal(matches("Book the hall", "room"), false);
 });
 
-test("promptHash is stable and 12 hex characters", () => {
+void test("promptHash is stable and 12 hex characters", () => {
   assert.match(promptHash(), /^[0-9a-f]{12}$/);
   assert.equal(promptHash(), promptHash());
 });
 
-test("the golden set loads, has 30 cases or more and covers both identity branches", () => {
+void test("the golden set loads, has 30 cases or more and covers both identity branches", () => {
   const set = loadGoldenSet(GOLDEN_DIR, meetingCaseSchema);
   assert.ok(set.cases.length >= 30);
   assert.ok(set.cases.some((c) => c.me === undefined));

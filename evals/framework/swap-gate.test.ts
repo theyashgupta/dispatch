@@ -40,7 +40,7 @@ const baseline = card([
   score("q/c", { parse: true, owner: true }),
 ]);
 
-test("the gate passes when no exact check gets worse", () => {
+void test("the gate passes when no exact check gets worse", () => {
   const candidate = card([
     score("p/a", { parse: true, owner: true }),
     score("p/b", { parse: true, owner: true }),
@@ -51,7 +51,7 @@ test("the gate passes when no exact check gets worse", () => {
   assert.ok(result.lines.includes("case now passes: p/b"));
 });
 
-test("the gate fails when one exact check passes on fewer cases", () => {
+void test("the gate fails when one exact check passes on fewer cases", () => {
   const candidate = card([
     score("p/a", { parse: true, owner: true }),
     score("p/b", { parse: false, owner: false }),
@@ -62,19 +62,19 @@ test("the gate fails when one exact check passes on fewer cases", () => {
   assert.ok(result.lines.includes("WORSE parse: 3 -> 2"));
 });
 
-test("the gate is INVALID on another golden version", () => {
+void test("the gate is INVALID on another golden version", () => {
   const candidate = card(baseline.cases, { goldenVersion: "1.1.0" });
   assert.equal(compareScorecards(baseline, candidate).verdict, "INVALID");
 });
 
-test("a slice compares only the cases in both runs", () => {
+void test("a slice compares only the cases in both runs", () => {
   const slice = card([score("q/c", { parse: true, owner: true })]);
   const result = compareScorecards(baseline, slice);
   assert.equal(result.verdict, "PASS");
   assert.ok(result.lines.includes("cases compared: 1"));
 });
 
-test("the gate is INVALID when no case is in both runs", () => {
+void test("the gate is INVALID when no case is in both runs", () => {
   const other = card([score("r/z", { parse: true })]);
   assert.equal(compareScorecards(baseline, other).verdict, "INVALID");
 });

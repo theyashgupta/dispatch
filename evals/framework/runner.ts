@@ -18,11 +18,13 @@ export function describeError(error: unknown): string {
   let current: unknown = error;
   while (current !== undefined && current !== null && parts.length < 5) {
     if (!(current instanceof Error)) {
-      parts.push(String(current));
+      parts.push(
+        typeof current === "string" ? current : JSON.stringify(current),
+      );
       break;
     }
     const extra = current as Error & {
-      code?: unknown;
+      code?: string | number;
       stderr?: unknown;
       stdout?: unknown;
     };

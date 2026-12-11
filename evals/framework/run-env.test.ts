@@ -5,7 +5,7 @@ import { prepareRunEnv } from "./run-env.js";
 
 const model = "claude-sonnet-5-5";
 
-test("default config removes CLAUDE_CONFIG_DIR and pins the model", () => {
+void test("default config removes CLAUDE_CONFIG_DIR and pins the model", () => {
   const env: NodeJS.ProcessEnv = {
     CLAUDE_CONFIG_DIR: "/some/dir",
     CLAUDECODE: "1",
@@ -15,7 +15,7 @@ test("default config removes CLAUDE_CONFIG_DIR and pins the model", () => {
   assert.deepEqual(env, { PATH: "/bin", ANTHROPIC_MODEL: model });
 });
 
-test("without default config the run needs an existing CLAUDE_CONFIG_DIR", () => {
+void test("without default config the run needs an existing CLAUDE_CONFIG_DIR", () => {
   const unset: NodeJS.ProcessEnv = {};
   assert.match(
     prepareRunEnv(unset, { model, defaultConfig: false }) ?? "",
@@ -26,13 +26,13 @@ test("without default config the run needs an existing CLAUDE_CONFIG_DIR", () =>
   assert.ok(prepareRunEnv(missing, { model, defaultConfig: false }));
 });
 
-test("an existing CLAUDE_CONFIG_DIR stays", () => {
+void test("an existing CLAUDE_CONFIG_DIR stays", () => {
   const env: NodeJS.ProcessEnv = { CLAUDE_CONFIG_DIR: os.tmpdir() };
   assert.equal(prepareRunEnv(env, { model, defaultConfig: false }), undefined);
   assert.equal(env.CLAUDE_CONFIG_DIR, os.tmpdir());
 });
 
-test("a model alias is refused", () => {
+void test("a model alias is refused", () => {
   const env: NodeJS.ProcessEnv = {};
   assert.match(
     prepareRunEnv(env, { model: "sonnet", defaultConfig: true }) ?? "",

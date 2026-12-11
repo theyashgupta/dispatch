@@ -18,7 +18,7 @@ const cases: CaseScore[] = [
   { id: "p/b", path: "p", pass: false, checks: { parse: false }, latencyMs: 9 },
 ];
 
-test("buildScorecard tallies each check, the passes and the p95 latency", () => {
+void test("buildScorecard tallies each check, the passes and the p95 latency", () => {
   const card = buildScorecard(meta, cases);
   assert.deepEqual(card.totals, { parse: { pass: 1, total: 2 } });
   assert.equal(card.passCount, 1);
@@ -26,9 +26,9 @@ test("buildScorecard tallies each check, the passes and the p95 latency", () => 
   assert.equal(card.p95LatencyMs, 40);
 });
 
-test("a judge result never changes a pass, a check or the gate verdict", async () => {
-  const judged = await addJudgeSignal(cases, async (item) =>
-    item.pass ? { verdict: "unsupported" } : { verdict: "supported" },
+void test("a judge result never changes a pass, a check or the gate verdict", async () => {
+  const judged = await addJudgeSignal(cases, (item) =>
+    Promise.resolve({ verdict: item.pass ? "unsupported" : "supported" }),
   );
   assert.deepEqual(
     judged.map((c) => [c.pass, c.checks]),
