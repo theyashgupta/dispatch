@@ -25,7 +25,7 @@ Use the first row that matches the change.
 1. Use `node:test` and `node:assert/strict`. Do not add a test framework.
 2. Name the file `<subject>.test.ts`, in the folder of the subject.
 3. A web domain file and a `*-queries.ts` file must have a test. The `npm run companion-tests` gate checks this.
-4. A new server route, service and domain file must have a test. The same gate checks the files that the branch adds.
+4. A new server route, service and domain file must have a test. A new module controller, service and `utils/` file must have a test. The same gate checks the files that the branch adds.
 5. A server test that needs board state calls `setBoardRepository(fakeBoardRepository())`. The fake is in `src/server/test-support/fake-board-repository.ts`. Do not call `setBoardRepository` in source code.
 6. Stub the Claude CLI with `src/server/test-support/stub-claude.ts`. A test never calls the real CLI.
 7. The repo has no `.tsx` test runner. Check a view, a container or a component in a browser.
@@ -50,6 +50,7 @@ Use the first row that matches the change.
 ## Step 3: run the test
 
 1. Run `npm run check` with `NODE_ENV` unset. It runs the unit pass, then the timing pass as its last step.
+   With `NODE_ENV=production`, the vite dev server breaks React refresh and the visual gallery screens fail (`$RefreshReg$ is not defined`). Run the visual suite and `npm run check` with `env -u NODE_ENV`.
 2. Both passes wait for the check slot (`scripts/with-check-slot.mjs`). A wait is normal.
 
 ## Do not

@@ -1,17 +1,56 @@
 ---
 paths:
-  - "src/server/**"
+  - "src/server/modules/**"
 ---
 
-# Backend modules
+# Backend module (`src/server/modules/<module>/`)
 
-The checks enforce the folder, the file names and the import directions (`npm run depcruise`, `npm run lint`, `scripts/server-layout.test.mjs`). The full rules are in `docs/standards/backend-modules.md`. These rules are for the decisions that a check cannot make.
+## What a module IS
 
-1. Name a module for the feature that a user sees, for example `boards` or `push`. Use the name of the matching `src/web/modules/` folder when one exists.
-2. Put new code in the module that owns the feature. Put it in `src/server/shared/` only when two or more modules use it.
-3. Put business decisions in a service. Put a pure helper in `utils/`. A controller defines the routes, parses the input with a request dto, calls a service and maps a failure to a typed error.
-4. Put the shape of the stored data in `data/<module>.schema.ts`. Put a zod request schema in `dto/<module>.request.dto.ts`, not in a schema file.
-5. Use `controllers/` or `services/` only when the module has two or more files of that role and the root gets hard to read. Create `types/` and `utils/` only for a real file.
-6. Export from the module `index.ts` only what another module or `bootstrap/` uses. Export from a folder `index.ts` only what the other files of the module use.
-7. To move legacy code into a module, use `node scripts/move-files.mjs <from> <to> ...`. Keep a move commit free of other changes. Delete the moved paths from `scripts/server-layout-legacy.txt`.
-8. Do not edit a file in `routes/`, `services/` or `store/` to add a feature that has a module. Add the code to the module. The one exception is the mount line of a module router in `routes/index.ts`.
+A module is one folder for one feature that a user sees.
+Its `index.ts` is the only public entry of the module.
+The standard is `docs/standards/backend-modules.md`. The checks are `npm run depcruise`, `npm run lint` and `scripts/server-layout.test.mjs`.
+
+## Belongs here
+
+- The controller, the services, `data/`, `dto/`, `types/` and `utils/` of one feature.
+- One `index.ts` in the module root and one in each folder.
+- A test beside each file that it tests.
+
+## Does NOT belong here
+
+- Code that two or more modules use -> `src/server/shared/`.
+- Wiring, config load and the start of the watchers -> `src/server/bootstrap/`.
+- Fakes and fixtures for tests -> `src/server/test-support/`.
+- A route file -> the controller of the module. A module has no route file.
+- The rules of one layer -> the layer rule file: `backend-controller.md`, `backend-service.md`, `backend-data.md`, `backend-dto.md`, `backend-types-utils.md`.
+
+## Conventions
+
+- Name a module for the feature that a user sees, for example `boards` or `push`.
+- Use the name of the matching `src/web/modules/` folder when one exists.
+- Put new code in the module that owns the feature. Put it in `src/server/shared/` only when two or more modules use it.
+- Export from the module `index.ts` only what another module or `bootstrap/` uses.
+- Export from a folder `index.ts` only what the other files of the module use.
+- A file outside a folder imports from the `index.ts` of that folder.
+- A file in a folder imports its siblings directly. An import of its own `index.ts` makes a cycle.
+- Use `controllers/` or `services/` only when the module has two or more files of that role. Also, the root must be hard to read.
+- Create `types/` and `utils/` only for a real file.
+- Mount the module router with one line in `src/server/routes/index.ts`.
+- To move legacy code into a module, use `node scripts/move-files.mjs <from> <to> ...`.
+- Keep a move commit free of other changes. Delete the moved paths from `scripts/server-layout-legacy.txt`.
+- One pull request moves one module. The "Move method" section of the standard has the commits and the gates.
+
+## Exemplars
+
+- `src/server/modules/push/index.ts`: exports the router, two services, one util and nothing from `data/` or `dto/`.
+- `src/server/modules/push/`: two services in the root, `data/`, `dto/` and `utils/`, each folder with an `index.ts`.
+
+## Legacy modules
+
+`routes/`, `services/`, `adapters/`, `sources/` and `store/` are legacy folders. Each has its own rule file `backend-legacy-*.md`.
+Do not add a feature to a legacy folder when a module owns the feature. Add the code to the module.
+
+## No pattern fits?
+
+STOP before you write code. Propose the pattern, agree, then update this rule file in the same PR.
