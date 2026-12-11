@@ -30,6 +30,7 @@ import {
   sessionStatusTone,
   sortBySeverity,
   startHelperText,
+  startRefusal,
   reviewChatCard,
   restartRequest,
 } from "./pr-review.js";
@@ -706,4 +707,12 @@ test("restartExtras asks again for the context repositories of a stopped session
     ],
   });
   assert.deepEqual(restartExtras({} as PrReviewSession), {});
+});
+
+test("BT-275-5: a start dialog refuses to replace a run that is starting or running", () => {
+  assert.match(startRefusal(run({ status: "running" })) ?? "", /running/);
+  assert.match(startRefusal(run({ status: "starting" })) ?? "", /running/);
+  assert.equal(startRefusal(run({ status: "done" })), null);
+  assert.equal(startRefusal(run({ status: "waiting" })), null);
+  assert.equal(startRefusal(undefined), null);
 });

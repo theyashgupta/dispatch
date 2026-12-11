@@ -69,6 +69,7 @@ export function RepoRow({
               if (el && document.activeElement !== el) el.focus();
             }}
             value={draft}
+            data-escape-local=""
             aria-label={`Edit base branch for ${repo.name}`}
             onChange={(e) => {
               setDraft(e.target.value);

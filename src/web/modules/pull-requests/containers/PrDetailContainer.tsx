@@ -32,6 +32,7 @@ import {
   REVIEW_MODELS,
   reviewScreen,
   startHelperText,
+  startRefusal,
 } from "@/modules/pull-requests/domain/pr-review";
 import {
   prReviewActions,
@@ -222,6 +223,11 @@ export function PrDetailContainer({
           ? null
           : { playbook, model, effort, capUsd };
     if (settings === null || start.isPending) return;
+    const refused = startRefusal(run);
+    if (refused !== null) {
+      setError(refused);
+      return;
+    }
     setError(null);
     if (session && session.state !== "stopped") {
       const stopped = await start.mutateAsync(prReviewActions.stop(session.id));

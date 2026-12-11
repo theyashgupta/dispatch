@@ -39,6 +39,14 @@ export function CardActionDialog({
         aria-describedby={undefined}
         className={className}
         onOpenAutoFocus={onOpenAutoFocus}
+        onEscapeKeyDown={(e) => {
+          if (
+            e.target instanceof Element &&
+            e.target.closest("[data-escape-local]")
+          ) {
+            e.preventDefault();
+          }
+        }}
         {...label}
       >
         <ModalHeader onClose={onCancel}>

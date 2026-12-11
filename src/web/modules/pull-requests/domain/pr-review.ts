@@ -65,6 +65,18 @@ export function isRunActive(run: ReviewRun | undefined): boolean {
 }
 
 /**
+ * The reason a start from the dialog is refused, or null when it can go on.
+ *
+ * @remarks A start replaces the session, so a dialog left open while another tab started a run would
+ * stop that run with no warning.
+ */
+export function startRefusal(run: ReviewRun | undefined): string | null {
+  return isRunActive(run)
+    ? "A review is running now. Stop it before you start a new one."
+    : null;
+}
+
+/**
  * True when the screen must poll a run: it is starting, running or waiting.
  *
  * @remarks
