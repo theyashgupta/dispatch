@@ -2,10 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SETTINGS_TABS, settingsTabFrom } from "./settings-tab.js";
 
-test("the tab list is the twelve tabs in rail order", () => {
+test("the tab list is the thirteen tabs in rail order", () => {
   assert.deepEqual(SETTINGS_TABS, [
     "connections",
     "board",
+    "chats",
     "accounts",
     "playbooks",
     "appearance",
