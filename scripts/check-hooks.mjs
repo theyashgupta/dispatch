@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const hook = join(root, ".claude", "hooks", "pretooluse-rules.mjs");
 const stopHook = join(root, ".claude", "hooks", "stop-static-check.mjs");
+const reminderHook = join(root, ".claude", "hooks", "reminders.mjs");
 const formatHook = join(root, ".claude", "hooks", "format-edited-file.mjs");
 const DOC = "docs/standards/frontend-architecture.md";
 
@@ -122,12 +123,10 @@ const fixtures = [
   {
     name: "allow: style prop in a viewer file",
     payload: edit("src/web/viewer/ViewerDoc.tsx", "<h1 style={h1Style} />"),
-    pointer: DOC,
   },
   {
     name: "allow: style prop in viewer-main.tsx",
     payload: edit("src/web/viewer-main.tsx", "<p style={bodyStyle} />"),
-    pointer: DOC,
   },
   {
     name: "allow: fetch and hex colour in terminal-main.ts",
@@ -135,7 +134,6 @@ const fixtures = [
       "src/web/terminal-main.ts",
       'const res = await fetch("/api/terminal"); const bg = "#0b0b0c";',
     ),
-    pointer: DOC,
   },
   {
     name: "allow: style prop in a components/ui file",
@@ -143,7 +141,6 @@ const fixtures = [
       "src/web/components/ui/progress.tsx",
       "<div style={{ width: 4 }} />",
     ),
-    pointer: DOC,
   },
   {
     name: "allow: style prop in a dnd component",
@@ -151,12 +148,10 @@ const fixtures = [
       "src/web/modules/board/components/dnd/Overlay.tsx",
       "<div style={{ width: 4 }} />",
     ),
-    pointer: DOC,
   },
   {
     name: "allow: hex colour in the web app manifest",
     payload: edit("src/web/public/manifest.json", '"theme_color": "#0b0b0c"'),
-    pointer: DOC,
   },
   {
     name: "allow: Radix import inside components/ui",
@@ -164,35 +159,87 @@ const fixtures = [
       "src/web/components/ui/dropdown-menu.tsx",
       'import { DropdownMenu } from "radix-ui";',
     ),
-    pointer: DOC,
   },
 ];
 
+const write = (path, session) => ({
+  tool_name: "Write",
+  session_id: session,
+  tool_input: { file_path: join(root, path), content: "export {};\n" },
+});
+const NEW_SERVICE = "src/server/modules/demo/demo.service.ts";
+const SERVICE_RULES = [
+  ".claude/rules/backend-modules.md",
+  ".claude/rules/backend-service.md",
+];
+const ONCE = "one time for each rule file";
+
+const denyOnceFixtures = [
+  {
+    name: "deny once: first new file under rule files names each rule file",
+    payload: write(NEW_SERVICE, "s1"),
+    deny: SERVICE_RULES,
+    doc: ONCE,
+  },
+  {
+    name: "deny once: the second Write of that session is allowed",
+    payload: write(NEW_SERVICE, "s1"),
+  },
+  {
+    name: "deny once: a new session is denied again",
+    payload: write(NEW_SERVICE, "s2"),
+    deny: SERVICE_RULES,
+    doc: ONCE,
+  },
+  {
+    name: "deny once: a Write over a file that exists is allowed",
+    payload: write("src/server/modules/push/push.service.ts", "s3"),
+  },
+  {
+    name: "deny once: an Edit is allowed",
+    payload: {
+      ...edit("src/server/modules/push/push.service.ts", "x"),
+      session_id: "s4",
+    },
+  },
+  {
+    name: "deny once: a new file that no rule matches gives no output",
+    payload: write("notes/new-note.md", "s5"),
+  },
+  {
+    name: "deny once: no session id allows the Write",
+    payload: write(NEW_SERVICE, undefined),
+  },
+];
+
+const markerDir = mkdtempSync(join(tmpdir(), "dispatch-markers-"));
+
 /**
  * Run the hook on one payload and return the error list for its fixture.
+ *
+ * @remarks
+ * An allowed call must print nothing. The deny-once cases share one scratch marker folder, so they run in list order.
  */
-function check({ payload, deny, pointer, doc = DOC }) {
+function check({ payload, deny, doc = DOC }) {
   const run = spawnSync(process.execPath, [hook], {
     input: JSON.stringify(payload),
     encoding: "utf8",
-    env: { ...process.env, CLAUDE_PROJECT_DIR: root },
+    env: {
+      ...process.env,
+      CLAUDE_PROJECT_DIR: root,
+      DISPATCH_HOOK_MARKER_DIR: markerDir,
+    },
   });
   if (run.status !== 0) return [`exit ${run.status}: ${run.stderr}`];
-  const out = run.stdout ? JSON.parse(run.stdout).hookSpecificOutput : {};
+  if (!deny) {
+    return run.stdout ? [`expected no output, got ${run.stdout}`] : [];
+  }
+  const out = JSON.parse(run.stdout || "{}").hookSpecificOutput ?? {};
   const errors = [];
-  if (deny) {
-    if (out.permissionDecision !== "deny") errors.push("expected deny");
-    for (const word of [...deny, doc]) {
-      if (!out.permissionDecisionReason?.includes(word)) {
-        errors.push(`reason does not name "${word}"`);
-      }
-    }
-  } else {
-    if (out.permissionDecision) {
-      errors.push(`expected allow, got ${out.permissionDecision}`);
-    }
-    if (!out.additionalContext?.includes(pointer)) {
-      errors.push(`pointer text does not name "${pointer}"`);
+  if (out.permissionDecision !== "deny") errors.push("expected deny");
+  for (const word of [...deny, doc]) {
+    if (!out.permissionDecisionReason?.includes(word)) {
+      errors.push(`reason does not name "${word}"`);
     }
   }
   return errors;
@@ -202,6 +249,13 @@ const oxlintErrorLine =
   "src/shared/__ox-shape.ts:1:1: error eslint(no-debugger): `debugger` statement is not allowed help: Remove the debugger statement";
 const oxlintParseErrorLine =
   "src/shared/__ox-shape.ts:1:11: error: Unexpected token";
+const gateErrorLine =
+  "companion-tests: src/server/modules/demo/demo.service.ts has no test.";
+const GATES_PASS = {
+  "web-layout": "exit 0",
+  "companion-tests": "exit 0",
+  "check-exemptions": "exit 0",
+};
 
 const stopCases = [
   {
@@ -238,7 +292,7 @@ const stopCases = [
     payload: { stop_hook_active: false },
     dirty: true,
     block: false,
-    scripts: { "format:check": "sleep 5; exit 1" },
+    scripts: { ...GATES_PASS, "format:check": "sleep 5; exit 1" },
   },
   {
     name: "stop skip: a step that exits 75 reports no free slot and allows the stop",
@@ -247,7 +301,7 @@ const stopCases = [
     dirty: true,
     block: false,
     notice: "no free check slot",
-    scripts: { "format:check": "exit 75" },
+    scripts: { ...GATES_PASS, "format:check": "exit 75" },
   },
   {
     name: "stop block: changes and no skip run the failing check",
@@ -264,6 +318,7 @@ const stopCases = [
     block: true,
     report: oxlintErrorLine,
     scripts: {
+      ...GATES_PASS,
       "format:check": "exit 0",
       lint: `printf '%s\\n' '${oxlintErrorLine}'; exit 1`,
     },
@@ -276,8 +331,21 @@ const stopCases = [
     block: true,
     report: oxlintParseErrorLine,
     scripts: {
+      ...GATES_PASS,
       "format:check": "exit 0",
       lint: `printf '%s\\n' '${oxlintParseErrorLine}'; exit 1`,
+    },
+  },
+  {
+    name: "stop block: a gate script line is reported in the error list",
+    env: {},
+    payload: { stop_hook_active: false },
+    dirty: true,
+    block: true,
+    report: gateErrorLine,
+    scripts: {
+      ...GATES_PASS,
+      "companion-tests": `printf '%s\\n' '${gateErrorLine}' >&2; exit 1`,
     },
   },
 ];
@@ -370,9 +438,76 @@ function checkFormatter() {
   }
 }
 
+const bash = (command, session) => ({
+  tool_name: "Bash",
+  session_id: session,
+  tool_input: { command },
+});
+const TMUX_TEST = "src/server/adapters/zz-new.test.ts";
+
+const reminderCases = [
+  {
+    name: "remind: a new tmux test names TIMING_FILES",
+    payload: { ...edit(TMUX_TEST, "env.TMUX_TMPDIR = dir;"), session_id: "r1" },
+    note: "TIMING_FILES",
+  },
+  {
+    name: "remind: the second match of that session is silent",
+    payload: { ...edit(TMUX_TEST, "env.TMUX_TMPDIR = dir;"), session_id: "r1" },
+  },
+  {
+    name: "remind: a test that TIMING_FILES lists is silent",
+    payload: {
+      ...edit("src/server/adapters/exec.test.ts", "performance.now()"),
+      session_id: "r2",
+    },
+  },
+  {
+    name: "remind: a test edit with no timing signal is silent",
+    payload: { ...edit(TMUX_TEST, "assert.equal(a, 1);"), session_id: "r3" },
+  },
+  {
+    name: "remind: a visual baseline update names the CI run",
+    payload: bash("npm run test:visual:update", "r4"),
+    note: "CI run",
+  },
+  {
+    name: "remind: another command is silent",
+    payload: bash("npm test", "r5"),
+  },
+  {
+    name: "remind: bad input is silent",
+    payload: "not json",
+  },
+];
+
+/**
+ * Run the reminder hook on one payload and return the error list for its case.
+ *
+ * @remarks
+ * The cases share the scratch marker folder of the deny-once cases and use their own session ids.
+ */
+function checkReminder({ payload, note }) {
+  const run = spawnSync(process.execPath, [reminderHook], {
+    input: typeof payload === "string" ? payload : JSON.stringify(payload),
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      CLAUDE_PROJECT_DIR: root,
+      DISPATCH_HOOK_MARKER_DIR: markerDir,
+    },
+  });
+  if (run.status !== 0) return [`exit ${run.status}: ${run.stderr}`];
+  if (!note) return run.stdout ? [`expected no output, got ${run.stdout}`] : [];
+  const context = JSON.parse(run.stdout || "{}").hookSpecificOutput
+    ?.additionalContext;
+  return context?.includes(note) ? [] : [`note does not name "${note}"`];
+}
+
 let failed = 0;
 const cases = [
-  ...fixtures.map((fixture) => [fixture, check]),
+  ...reminderCases.map((reminderCase) => [reminderCase, checkReminder]),
+  ...[...fixtures, ...denyOnceFixtures].map((fixture) => [fixture, check]),
   ...stopCases.map((stopCase) => [stopCase, checkStop]),
   [
     {
@@ -391,6 +526,7 @@ for (const [fixture, run] of cases) {
 console.log(
   failed
     ? `FAIL: ${failed} of ${cases.length} hook cases`
-    : `PASS: ${fixtures.length} PreToolUse fixtures, ${stopCases.length} Stop cases, 1 formatter case`,
+    : `PASS: ${fixtures.length + denyOnceFixtures.length} PreToolUse fixtures, ${reminderCases.length} reminder cases, ${stopCases.length} Stop cases, 1 formatter case`,
 );
+rmSync(markerDir, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);

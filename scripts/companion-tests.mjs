@@ -7,7 +7,7 @@ const USAGE = "usage: node scripts/companion-tests.mjs check | hook | all";
 const WEB_SUBJECT =
   /^src\/web\/(?:modules\/[^/]+\/domain\/[^/]+(?<!\.test|\.d)\.ts|(?:modules\/[^/]+\/)?queries\/[^/]+-queries(?<!\.test)\.ts)$/;
 const SERVER_SUBJECT =
-  /^src\/server\/(?:routes|services)\/.+(?<!\.test|\.d)\.ts$/;
+  /^src\/server\/(?:(?:routes|services)\/.+|modules\/[^/]+\/(?:(?:controllers\/)?[^/]+\.controller|(?:services\/)?[^/]+\.service|utils\/(?!index\.ts$)[^/]+))(?<!\.test|\.d)\.ts$/;
 const GATED_COMMAND = /\bgit\s+commit\b|\bgh\s+pr\s+create\b/;
 
 /**
