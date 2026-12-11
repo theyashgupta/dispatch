@@ -1,0 +1,49 @@
+import type { SessionAttachmentUpload } from "./session-attachments.js";
+import type { SessionModelChoice } from "./session-model.js";
+import type { SupervisorState } from "./types.js";
+
+export type ChatPermissionMode = "ask" | "skip";
+
+export const CHAT_PERMISSION_MODES: readonly ChatPermissionMode[] = [
+  "ask",
+  "skip",
+];
+
+export const CHAT_TITLE_MAX = 80;
+
+export const CHAT_IDLE_STOP_MINUTES_DEFAULT = 10;
+
+export const CHAT_PROCESS_CAP_DEFAULT = 2;
+
+export const CHAT_CAP_REFUSAL =
+  "Two chats are working. Wait for one to finish, or stop one.";
+
+export const CHAT_RESUME_LOST_NOTICE =
+  "The old conversation could not resume. This is a new conversation in the same folder.";
+
+export interface ChatSummary {
+  id: string;
+  title: string;
+  folder: string;
+  scratch: boolean;
+  state: SupervisorState;
+  lastMessageAt: string;
+}
+
+export interface ChatDetail extends ChatSummary {
+  permissionMode: ChatPermissionMode;
+  modelChoice?: SessionModelChoice;
+  claudeAccountId?: string;
+  turnLost: boolean;
+  cost: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateChatRequest {
+  folder?: string;
+  permissionMode: ChatPermissionMode;
+  modelChoice?: SessionModelChoice;
+  text: string;
+  attachments?: SessionAttachmentUpload[];
+}
