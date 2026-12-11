@@ -1,0 +1,52 @@
+[
+  {
+    "id": "none/status-only",
+    "path": "none",
+    "source": "hand-written",
+    "meeting": "Pebblecove app weekly status",
+    "me": "Nell Okafor",
+    "notes": "Weekly status, Pebblecove app\nNell Okafor, Jory Tan\n- Crash rate is 0.2 percent, down from 0.4.\n- Android build 5.1 is in review with the store.\n- Nothing is blocked. Next sync in two weeks.",
+    "expected": {
+      "actions": [],
+      "count": { "min": 0, "max": 0 },
+      "mustNot": []
+    }
+  },
+  {
+    "id": "none/completed-items",
+    "path": "none",
+    "source": "hand-written",
+    "meeting": "Sprint retro",
+    "notes": "Retro notes\n- I shipped the export fix on Tuesday. Done.\n- The migration finished last night with no errors.\n- We celebrated the launch. No follow-ups needed.",
+    "expected": {
+      "actions": [],
+      "count": { "min": 0, "max": 0 },
+      "mustNot": []
+    }
+  },
+  {
+    "id": "none/decisions-only",
+    "path": "none",
+    "source": "hand-written",
+    "meeting": "Architecture review",
+    "me": "Bea Lantry",
+    "notes": "Attendees: Bea Lantry, Konstantin Weir\nDecision: the queue stays on the current broker for this year.\nDecision: the event schema stays at version 3.\nNo action items were assigned.",
+    "expected": {
+      "actions": [],
+      "count": { "min": 0, "max": 0 },
+      "mustNot": []
+    }
+  },
+  {
+    "id": "none/social",
+    "path": "none",
+    "source": "hand-written",
+    "meeting": "Team lunch chat",
+    "notes": "Team lunch chat\nWe talked about the new coffee machine and weekend plans. A good ramen place came up. No work topics.",
+    "expected": {
+      "actions": [],
+      "count": { "min": 0, "max": 0 },
+      "mustNot": []
+    }
+  }
+]

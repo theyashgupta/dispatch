@@ -33,10 +33,39 @@ The rules are in `.claude/rules/llm-features.md`. That file lists the LLM featur
 ## Step 4: prove the change
 
 1. Run the unit tests of the feature. Stub the CLI with `src/server/test-support/stub-claude.ts`.
-2. The eval suites go in `evals/` at the repo root. Until a suite exists for the feature, the unit tests are the proof.
-3. When a suite exists, run its `prompt` and `replay` layers. They make no model call.
-4. Do not run the `model` layer without the word of the user. Each model run costs money on the account.
-5. A golden case uses hand-written fictional notes. Do not copy text from a real meeting, a real ticket or a real user.
+2. The eval suites are in `evals/` at the repo root. One suite exists: `meeting-actions`. For a feature with no suite, the unit tests are the proof.
+3. Do not run a model without the word of the user. Each model run costs money on the account.
+
+### The eval framework
+
+| Part                                | File                                                                                   |
+| ----------------------------------- | -------------------------------------------------------------------------------------- |
+| Runner and CLI                      | `evals/cli.ts` (`npm run evals -- run`, `rescore`, `gate`)                             |
+| Worker pool                         | `evals/framework/runner.ts`                                                            |
+| Golden set loader                   | `evals/framework/golden-set.ts`                                                        |
+| Scorecard                           | `evals/framework/scorecard.ts`                                                         |
+| Swap gate                           | `evals/framework/swap-gate.ts`                                                         |
+| Suite: exact checks and prompt hash | `evals/meeting-actions/suite.ts`                                                       |
+| Golden set                          | `evals/meeting-actions/golden/` (`manifest.json` plus one file for each decision path) |
+| Baseline                            | `evals/meeting-actions/baseline.scorecard.json`                                        |
+
+### Scoring
+
+1. Exact checks decide pass or fail: `parse`, `count`, `owner`, `dueDate`, `noInvented`.
+2. A judge result is only a signal in the `signal` field. It never changes pass or fail.
+
+### Golden set
+
+1. Each case has `id`, `path` (the decision path), `source: "hand-written"`, the input and `expected`.
+2. A golden case uses hand-written fictional notes. Do not copy text from a real meeting, a real ticket or a real user.
+3. When you change a case, increase `version` in `manifest.json` and add a `notes` entry. Then make a new baseline in the same PR, because the swap gate gives INVALID for a different golden version.
+
+### Run and compare
+
+1. A run needs `CLAUDE_CONFIG_DIR` and a full model id: `CLAUDE_CONFIG_DIR=<dir> npm run evals -- run --model <claude-model-id>`. The output goes to `evals/.runs/`. Git ignores that folder.
+2. `npm run evals -- gate <run.json>` compares the run with the baseline. It fails when an exact check passes on fewer cases. A run on some paths (`--path a,b`) compares only those cases.
+3. `npm run evals -- rescore <run.json>` scores the stored outputs again with the current checks. It makes no model call.
+4. The swap gate runs on demand only. It is not in `npm run check`, a hook or CI.
 
 ## Do not
 

@@ -46,6 +46,7 @@ const UNIT_PASSES = [
   { patterns: ["src/server/**/*.test.ts", "src/shared/**/*.test.ts"] },
   { patterns: ["src/web/**/*.test.ts"], env: WEB_ENV },
   { patterns: ["eslint-local/**/*.test.ts"] },
+  { patterns: ["evals/**/*.test.ts"] },
   { patterns: ["scripts/**/*.test.mjs"] },
 ];
 

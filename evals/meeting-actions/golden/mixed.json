@@ -1,0 +1,91 @@
+[
+  {
+    "id": "mixed/me-one-of-three",
+    "path": "mixed",
+    "source": "hand-written",
+    "meeting": "Harborline checkout sync",
+    "me": "Calla Benning",
+    "notes": "Attendees: Calla Benning, Rufus Thorne, Ines Mallory\nActions:\n- Rufus: fix the tax rounding bug in the checkout total.\n- Calla: write the test plan for the new payment provider by 12 May.\n- Ines: update the status page copy.",
+    "expected": {
+      "actions": [{ "match": "test plan", "due": "12 may|may 12" }],
+      "count": { "min": 1, "max": 1 },
+      "mustNot": ["tax|rounding", "status page"]
+    }
+  },
+  {
+    "id": "mixed/first-person-and-others",
+    "path": "mixed",
+    "source": "hand-written",
+    "meeting": "Garden plots app kickoff",
+    "notes": "Kickoff notes\n- Faye will sketch the plot booking flow.\n- I will set up the project repo and the CI pipeline this week.\n- Gideon will contact the two pilot gardens.\n- I need to share the budget estimate with Faye by Monday.",
+    "expected": {
+      "actions": [
+        { "match": "repo|pipeline", "due": "this week" },
+        { "match": "budget", "due": "monday|mon" }
+      ],
+      "count": { "min": 2, "max": 2 },
+      "mustNot": ["sketch|booking flow", "pilot garden"]
+    }
+  },
+  {
+    "id": "mixed/table-format",
+    "path": "mixed",
+    "source": "hand-written",
+    "meeting": "Data platform weekly",
+    "me": "Soren Pike",
+    "notes": "| Owner | Action | Due |\n|---|---|---|\n| Soren Pike | Backfill the March events table | 2 April |\n| Adaeze Holm | Review the schema change | 30 March |\n| Soren Pike | Archive the old dashboards | none |\n| Lio Grant | Renew the warehouse license | 5 April |",
+    "expected": {
+      "actions": [
+        { "match": "backfill|events table", "due": "2 april|april 2|apr 2" },
+        { "match": "archive|dashboard", "due": null }
+      ],
+      "count": { "min": 2, "max": 2 },
+      "mustNot": ["schema", "license|licence|warehouse"]
+    }
+  },
+  {
+    "id": "mixed/conditional",
+    "path": "mixed",
+    "source": "hand-written",
+    "meeting": "Cobaltreach integration call",
+    "me": "Hana Strand",
+    "notes": "Hana Strand, Victor Oyelade (Cobaltreach)\nVictor will send the sandbox credentials today.\nWhen the credentials arrive, Hana will run the end-to-end test and report the results to Victor by Wednesday.\nVictor to schedule the go-live review.",
+    "expected": {
+      "actions": [{ "match": "end-to-end|e2e|test", "due": "wednesday|wed" }],
+      "count": { "min": 1, "max": 1 },
+      "mustNot": ["go-live|go live"]
+    }
+  },
+  {
+    "id": "mixed/me-by-initials",
+    "path": "mixed",
+    "source": "hand-written",
+    "meeting": "Content calendar planning",
+    "me": "Dorian Kask",
+    "notes": "Attendees: Dorian Kask (DK), Mila Fenn (MF), Arlo West (AW)\nDK: draft the November newsletter and send it to Mila by the 3rd\nMF: review the newsletter draft when it arrives\nAW: book the photographer for the product shoot\nDK: confirm the shoot location with the venue",
+    "expected": {
+      "actions": [
+        { "match": "newsletter", "due": "3rd" },
+        { "match": "location|venue", "due": null }
+      ],
+      "count": { "min": 2, "max": 2 },
+      "mustNot": ["photographer"]
+    }
+  },
+  {
+    "id": "mixed/handoff-to-me",
+    "path": "mixed",
+    "source": "hand-written",
+    "meeting": "On-call handover",
+    "me": "Tess Arden",
+    "notes": "Handover from Gale Moreno to Tess Arden\n- Gale closed the disk alert on the cache nodes.\n- Tess takes over the open incident about slow search. The next update to the incident channel is due at 10:00 tomorrow.\n- Gale will write the postmortem for the outage of last week.\n- Tess to renew the TLS certificate on the internal wiki before it expires on Sunday.",
+    "expected": {
+      "actions": [
+        { "match": "incident|search", "due": "10:00|tomorrow" },
+        { "match": "tls|certificate|cert", "due": "sunday|sun" }
+      ],
+      "count": { "min": 2, "max": 2 },
+      "mustNot": ["postmortem|post-mortem", "disk alert"]
+    }
+  }
+]
