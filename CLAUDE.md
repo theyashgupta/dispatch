@@ -1,36 +1,83 @@
-# Frontend agent rules
+# Dispatch agent router
 
-1. Put each new frontend file in a route, a layer folder of `src/web/modules/<feature>/` or a shared tier.
-2. Use only these layer folders: `views`, `containers`, `components`, `hooks`, `domain`, `queries`.
-3. A route renders one view, or one shared layout component that gets module views as children. Keep business logic, JSX layout and data transforms out of routes.
-4. Get server data only in query files. Only query files import the HTTP client.
-5. Call query and mutation hooks only in containers.
-6. Keep components free of TanStack Query, TanStack Router and the HTTP client. Only query files and `http.ts` call `fetch`.
-7. Keep domain files pure. Do not import React, and do not use `fetch`, `window`, `document`, `localStorage` or `EventSource`.
-8. Do not import a sibling module. Compose modules in a route or a shared layout component.
-9. Export only views and `queryOptions` factories from a module `index.ts`.
-10. Build UI from `src/web/components/ui/` primitives, except the allowed custom families.
-11. Add a primitive with `npx shadcn@latest add`. Do not write a lookalike.
-12. Change a primitive with a `cva` variant in its own file, or with an edit that "Primitive conventions" names.
-13. Do not use the JSX `style` prop, except in `components/ui/` files, `modules/<feature>/components/dnd/` files, `src/web/viewer/` files and `src/web/viewer-main.tsx` (U4-13). Use Tailwind token classes.
-14. Do not write a colour value outside `src/web/styles/tokens.css`.
-15. Show focus with an outline, not a ring or a box-shadow.
-16. Name `.tsx` files in PascalCase, except in `components/ui/` and route files. Name `.ts` files in kebab-case.
-17. Put a `<subject>.test.ts` file next to each non-test domain file and each `*-queries.ts` file.
+Dispatch is a local kanban board for Claude Code. Each ticket gets a git worktree and a Claude session in tmux.
+The server is `src/server/` (Node, Express, SQLite). The web app is `src/web/` (React, TanStack Router and Query, shadcn). Shared types are in `src/shared/`.
+This file names where the rules are. It does not repeat them.
 
-# Backend agent rules
+## How the guidance works
 
-1. Put new backend code in a feature module, `src/server/modules/<module>/`. A module has `<module>.controller.ts` (the routes), `<module>.service.ts`, `data/` (repository and schema), `dto/` (request and response) and, when needed, `types/` and `utils/`. Each folder has an `index.ts`. `.claude/rules/backend-modules.md` and `docs/standards/backend-modules.md` have the module rules. `npm run depcruise`, `npm run lint` and `scripts/server-layout.test.mjs` check them. The rules below are for the legacy folders.
-2. Parse each route input with a zod schema. Throw a typed error from `services/domain/errors.ts`. Do not call `res.status` with a 4xx or 5xx code.
-3. Keep routes free of `exec`, tmux and git calls. Call the board store through `boardRepository`, not `board.store.ts`.
-4. Keep business logic in services, not in routes or handlers.
-5. Do not read `req` or `res` in a service.
-6. Write board state only through the store.
-7. Spawn a subprocess only through `adapters/exec.ts` or a named exception in `code-review-rules.md`.
-8. Put a `node:test` file next to each new route, service and domain file.
-9. A file imports only from its own folder and from folders earlier in this list: `src/shared/`, `store/` and `sources/`, `adapters/`, `services/infra/`, `services/orchestration/`, `routes/`. `store/` and `sources/` do not import each other, and among these folders only `adapters/` imports `sources/`. A file in `services/domain/` imports `src/shared/` only; orchestration files and routes can import it. The one exception is `adapters/image-proxy.ts`, which imports `services/infra/config-holder.ts`.
-10. Use `bootstrap/` as the composition root. It can import every folder. Only `bootstrap/index.ts` calls `setBoardRepository(store)` in source code. A test can call `setBoardRepository` to install `fakeBoardRepository`.
+1. Rule files in `.claude/rules/` load when you touch a path that matches their `paths` globs.
+2. The first Write of a new file under a rule file is denied one time in each session. Read the named rule file, then write again.
+3. The gates are the truth. A deny message or a gate message names the fix. Follow it.
+4. When no pattern of a rule file fits, STOP. Propose the pattern, agree, then update the rule file in the same PR.
 
-# Check rule
+## Rule files
 
-Run `npm run check` with `NODE_ENV` unset. It runs the unit tests (`npm run test`) and then, as its last step, the tmux and wall-clock tests (`npm run test:timing`). Both steps run in the check slot of `scripts/with-check-slot.mjs`. `test:timing` runs each file in `TIMING_FILES` (`scripts/run-tests.mjs`) alone and runs a failed file one more time. A file that passes on its second run does not fail the check. When a new test starts a real tmux server or asserts on real elapsed time, add it to `TIMING_FILES`. To run one timing file, use `node scripts/run-tests.mjs timing <file>`.
+| Path | Rule file |
+|---|---|
+| `src/web/routes/**` | `web-routes.md` |
+| `src/web/modules/*/views/**` | `web-views.md` |
+| `src/web/modules/*/containers/**` | `web-containers.md` |
+| `src/web/modules/*/components/**`, `src/web/components/**` | `web-components.md` |
+| `src/web/modules/*/hooks/**` | `web-hooks.md` |
+| `src/web/modules/*/domain/**` | `web-domain.md` |
+| `src/web/modules/*/queries/**`, `src/web/queries/**` | `web-queries.md` |
+| `src/web/components/ui/**` | `web-ui.md` |
+| `src/server/modules/**` | `backend-modules.md` |
+| Module controller, service, `data/`, `dto/`, `types/` and `utils/` | `backend-controller.md`, `backend-service.md`, `backend-data.md`, `backend-dto.md`, `backend-types-utils.md` |
+| `src/server/routes/`, `services/`, `adapters/` and `sources/`, `store/` (legacy) | `backend-legacy-routes.md`, `backend-legacy-services.md`, `backend-legacy-adapters.md`, `backend-legacy-store.md` |
+| Prompt builders, CLI calls and output parsers of the LLM features | `llm-features.md` |
+| `.claude/**`, lint config, `eslint-local/**`, `scripts/check-*.mjs` | `agent-tooling.md` |
+
+The standards in `docs/standards/` hold the reasons. `docs/standards/code-review-rules.md` holds the named exceptions.
+
+## Skills
+
+Before you do one of these tasks, invoke the skill.
+
+| Task | Skill |
+|---|---|
+| A new page or a new feature area of the web app | `scaffold-module` |
+| A new backend API area, or a move of legacy code into a module | `scaffold-backend-module` |
+| A shadcn primitive that `components/ui` does not have | `add-shadcn-component` |
+| A new or fixed test, a timing test, a visual baseline, an e2e scenario | `write-tests` |
+| A new or changed lint rule, depcruise rule, check script, hook deny or exemption | `lint-gates` |
+| A change to a prompt, a model id, a CLI call or an output parser of an LLM feature | `llm-evals` |
+| The release notes of a shipped milestone | `release-notes` |
+
+## Gates
+
+| Gate | Command | Runs in |
+|---|---|---|
+| Format | `npm run format:check` | Stop hook, `npm run check`, CI |
+| Lint (oxlint zones, ESLint boundaries and naming) | `npm run lint` | Stop hook, `npm run check`, CI |
+| Typed lint | `npm run lint:typed` | Stop hook, CI |
+| Types | `npm run typecheck` | Stop hook, `npm run check`, CI |
+| Import rules | `npm run depcruise` | Stop hook, `npm run check`, CI |
+| Web layout | `npm run web-layout` | Stop hook, `npm run check`, CI |
+| Companion tests | `npm run companion-tests` | Stop hook, `npm run check`, CI |
+| Exemption hygiene | `npm run check-exemptions` | Stop hook, `npm run check`, CI |
+| Server layout | `scripts/server-layout.test.mjs` | `npm run check`, CI |
+| Hook decisions | `npm run check-hooks` | `npm run check`, CI |
+| Dead code, invariants, doc drift, token gates, tmux socket | `npm run check` | `npm run check`, CI |
+
+The exemptions of the script gates and the oxlint gates are in `scripts/gate-exemptions.mjs`. Each entry has a reason.
+The `PreToolUse` hook also denies some edits before they happen. `scripts/check-hooks.mjs` has a fixture for each deny.
+
+## Check rule
+
+1. Run `npm run check` with `NODE_ENV` unset: `env -u NODE_ENV npm run check`.
+2. It runs the unit tests, the static gates and, as its last step, the timing tests. It waits for the check slot of `scripts/with-check-slot.mjs`. A wait is normal.
+3. Run one heavy command at a time. The `write-tests` skill has the details of the unit and timing passes.
+
+## Repo-wide rules
+
+1. Put a `node:test` file beside each file that it tests.
+2. Write comments as JSDoc on a declaration. Explain why, not what. `docs/standards/comments.md` has the rules.
+3. Do not write planning words, phase names or ticket plans in `src/`. `npm run doc-drift` checks this.
+4. Write rule files, skills, hook messages and error messages in Simplified Technical English.
+5. A test never calls the real Claude CLI. Use the stubs in `src/server/test-support/`.
+
+## Hooks in a Dispatch loop
+
+A Dispatch loop session starts one folder above the repo. There the repo hooks do not run, and the rule files load only after the first touch in the repo. CI is the gate for a loop session. LOCAL-287 fixes this.
