@@ -1,10 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { GitHubMark } from "@/components/icons/brands/GitHubMark";
+import { GranolaMark } from "@/components/icons/brands/GranolaMark";
+import { LinearMark } from "@/components/icons/brands/LinearMark";
 import { PAGES } from "../../../../shared/route.js";
 import { SOURCE_MARK } from "../../../components/badges/source-mark.js";
 import { NAV_ITEMS, sidebarNavItems } from "../../../../shared/nav-items.js";
 import { BOTTOM_BAR_SLOTS } from "../domain/bottom-bar.js";
-import { NAV_HUE, NAV_ICON } from "./NavIcon.js";
+import { NAV_ICON, NavIcon } from "./NavIcon.js";
 
 test("every route page has an icon, including settings", () => {
   for (const page of PAGES) {
@@ -38,20 +43,29 @@ test("every Sources row shows the mark of its brand, and no other row has a bran
   );
 });
 
-test("every page icon takes an icon hue token, distinct within the sidebar and the bottom bar", () => {
-  for (const page of PAGES) {
-    assert.match(NAV_HUE[page], /^text-\(--icon-[a-z]+\)$/, page);
-  }
-  const sidebar = [
+test("every nav icon in the sidebar and the bottom bar takes the text colour of its row", () => {
+  const pages = new Set([
+    ...PAGES,
     ...sidebarNavItems(NAV_ITEMS).map((item) => item.page),
-    "boards" as const,
-    "settings" as const,
-  ];
-  const bar = BOTTOM_BAR_SLOTS.flatMap((slot) =>
-    slot.page === null ? [] : [slot.page],
-  );
-  for (const pages of [sidebar, bar]) {
-    const hues = pages.map((page) => NAV_HUE[page]);
-    assert.equal(new Set(hues).size, hues.length, pages.join(", "));
+    ...BOTTOM_BAR_SLOTS.flatMap((slot) =>
+      slot.page === null ? [] : [slot.page],
+    ),
+  ]);
+  for (const page of pages) {
+    const html = renderToStaticMarkup(createElement(NavIcon, { page }));
+    assert.doesNotMatch(html, /--icon-|--src-|class="[^"]*text-/, page);
+    for (const [, paint] of html.matchAll(/(?:fill|stroke)="([^"]+)"/g)) {
+      assert.ok(["currentColor", "none"].includes(paint), `${page}: ${paint}`);
+    }
   }
+});
+
+test("the calendar row keeps a generic glyph, because calendar has more than one provider", () => {
+  for (const mark of [LinearMark, GitHubMark, GranolaMark]) {
+    assert.notEqual(NAV_ICON.calendar, mark);
+  }
+  assert.deepEqual(
+    [NAV_ICON.tickets, NAV_ICON["pull-requests"], NAV_ICON.meetings],
+    [LinearMark, GitHubMark, GranolaMark],
+  );
 });
