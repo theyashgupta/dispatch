@@ -69,12 +69,26 @@ export function moveBoardTargets<B extends { key: string; archived: boolean }>(
   return boards.filter((board) => !board.archived && board.key !== current);
 }
 
-/** The "Moved from" line of a moved card, oldest id first, or null for a card that never moved. */
+/**
+ * The "Moved from" line of a moved card, oldest id first, or null for a card that never moved.
+ *
+ * @remarks A session started before the move keeps its tmux name, folder and branch, and the
+ * folder name is the branch name, so the line names them for a card whose folder has an old name.
+ */
 export function movedFromText(
-  card: Pick<Card, "formerIdentifiers">,
+  card: Pick<Card, "formerIdentifiers" | "identifier" | "workspacePath">,
 ): string | null {
   const ids = card.formerIdentifiers ?? [];
-  return ids.length === 0 ? null : `Moved from ${ids.join(", ")}`;
+  if (ids.length === 0) return null;
+  const moved = `Moved from ${ids.join(", ")}.`;
+  const kept = card.workspacePath?.split("/").filter(Boolean).at(-1);
+  if (
+    kept === undefined ||
+    kept.startsWith(`${card.identifier}-`) ||
+    kept === card.identifier
+  )
+    return moved;
+  return `${moved} The session, folder and branch keep the name ${kept}.`;
 }
 
 /** Whether a Done card still holds a session or workspace for Clean up now to remove. */

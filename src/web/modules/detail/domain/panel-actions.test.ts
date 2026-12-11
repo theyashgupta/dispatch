@@ -153,10 +153,32 @@ test("moveBoardTargets keeps the open boards other than the current one", () => 
 });
 
 test("movedFromText lists every former id, oldest first", () => {
-  assert.equal(movedFromText({}), null);
-  assert.equal(movedFromText({ formerIdentifiers: [] }), null);
+  assert.equal(movedFromText({ identifier: "QA-1" }), null);
   assert.equal(
-    movedFromText({ formerIdentifiers: ["LOCAL-3", "ACME-1"] }),
-    "Moved from LOCAL-3, ACME-1",
+    movedFromText({ identifier: "QA-1", formerIdentifiers: [] }),
+    null,
+  );
+  assert.equal(
+    movedFromText({
+      identifier: "QA-1",
+      formerIdentifiers: ["LOCAL-3", "ACME-1"],
+    }),
+    "Moved from LOCAL-3, ACME-1.",
+  );
+});
+
+test("movedFromText names the kept session folder only when it has an old name", () => {
+  const moved = { identifier: "QA-1", formerIdentifiers: ["LOCAL-3"] };
+  assert.equal(
+    movedFromText({ ...moved, workspacePath: "/ws/local/LOCAL-3-2/" }),
+    "Moved from LOCAL-3. The session, folder and branch keep the name LOCAL-3-2.",
+  );
+  assert.equal(
+    movedFromText({ ...moved, workspacePath: "/ws/qa/QA-1-2" }),
+    "Moved from LOCAL-3.",
+  );
+  assert.equal(
+    movedFromText({ ...moved, workspacePath: "/ws/qa/QA-1" }),
+    "Moved from LOCAL-3.",
   );
 });
