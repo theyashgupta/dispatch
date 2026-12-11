@@ -2110,7 +2110,7 @@ function transcriptLines(jsonl: string): TranscriptLine[] {
     try {
       const parsed: unknown = JSON.parse(text);
       if (typeof parsed === "object" && parsed !== null) {
-        lines.push(parsed as TranscriptLine);
+        lines.push(parsed);
       }
     } catch {
       continue;
