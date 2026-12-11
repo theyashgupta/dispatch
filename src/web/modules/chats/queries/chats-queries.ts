@@ -107,13 +107,24 @@ export function createChatMutationOptions(queryClient: QueryClient) {
 }
 
 /**
- * The first message of a chat that this page made, or null.
+ * The first message of a chat that this page made, or null, and a call that forgets it.
  *
- * @remarks No query observes the entry, so the cache drops it after its gc time, when the transcript has long had the message.
+ * @remarks The chat page forgets it once the transcript has the message, so a later transcript
+ * without it, for example after a lost resume, does not show the old text as pending again.
  */
-export function useChatFirstSend(id: string): string | null {
+export function useChatFirstSend(id: string): {
+  text: string | null;
+  forget: () => void;
+} {
   const queryClient = useQueryClient();
-  return queryClient.getQueryData<string>(chatsKeys.firstSend(id)) ?? null;
+  return {
+    text: queryClient.getQueryData<string>(chatsKeys.firstSend(id)) ?? null,
+    forget: () =>
+      queryClient.removeQueries({
+        queryKey: chatsKeys.firstSend(id),
+        exact: true,
+      }),
+  };
 }
 
 /** Make a chat and send its first message; a refusal resolves as typed data. */

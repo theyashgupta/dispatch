@@ -103,7 +103,8 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     lastTurn.current = status?.turn;
   }, [status?.turn, refreshChat, chat.id]);
 
-  const firstText = useChatFirstSend(chat.id);
+  const firstSend = useChatFirstSend(chat.id);
+  const firstText = firstSend.text;
   const pages = transcript.data?.pages;
   const hasOlder = transcript.hasNextPage;
   const first = useMemo(() => {
@@ -115,6 +116,12 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     };
   }, [pages, firstText, hasOlder]);
   const events = first.events;
+  const firstLanded =
+    firstText !== null && pages !== undefined && !first.pending;
+  const forgetFirst = firstSend.forget;
+  useEffect(() => {
+    if (firstLanded) forgetFirst();
+  }, [firstLanded, forgetFirst]);
   const newest = pages?.[0];
   const running = status?.turn === "running";
 
