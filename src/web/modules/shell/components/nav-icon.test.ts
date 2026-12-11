@@ -53,7 +53,11 @@ test("every nav icon in the sidebar and the bottom bar takes the text colour of 
   ]);
   for (const page of pages) {
     const html = renderToStaticMarkup(createElement(NavIcon, { page }));
-    assert.doesNotMatch(html, /--icon-|--src-|class="[^"]*text-/, page);
+    assert.doesNotMatch(
+      html,
+      /--icon-|--src-|class="[^"]*(?:text|fill|stroke)-/,
+      page,
+    );
     for (const [, paint] of html.matchAll(/(?:fill|stroke)="([^"]+)"/g)) {
       assert.ok(["currentColor", "none"].includes(paint), `${page}: ${paint}`);
     }
