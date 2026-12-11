@@ -50,7 +50,8 @@ Agent tooling never holds product logic.
 
 ## Legacy modules
 
-`pretooluse-rules.mjs` adds a standards pointer on each allowed `src/` edit. Do not add a second pointer for the same edit.
+`pretooluse-rules.mjs` holds the deny rules of seven layers in one file. Add a new deny rule to `denyReasons` in that file.
+A once-per-session hook writes its marker with `.claude/hooks/session-marker.mjs`.
 Do not restructure old tooling in an unrelated change.
 
 ## No pattern fits?
