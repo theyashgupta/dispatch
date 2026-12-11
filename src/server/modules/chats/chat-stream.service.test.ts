@@ -204,8 +204,10 @@ test("a missing conversation file starts a new conversation and sets the notice"
   assert.equal(svc.chatStreamStatus(id).notice, null);
 });
 
-test("an ask chat launches without the skip-permissions flag and a skip chat with it", async () => {
-  configure({ claudeArgs: `${DEFAULT_CLAUDE_ARGS} --verbose` });
+test("an ask chat launches without the skip-permissions flag and a configured permission mode, a skip chat with the flag", async () => {
+  configure({
+    claudeArgs: `${DEFAULT_CLAUDE_ARGS} --permission-mode bypassPermissions --verbose`,
+  });
   scenario([[{ type: "result" }]]);
   const ask = await newChat({ permissionMode: "ask" });
   await svc.sendChatInput(ask, "hi", []);
@@ -215,6 +217,8 @@ test("an ask chat launches without the skip-permissions flag and a skip chat wit
   await idleAlive(skip);
   const [askArgv, skipArgv] = launches();
   assert.equal(askArgv.includes(DEFAULT_CLAUDE_ARGS), false);
+  assert.equal(askArgv.includes("bypassPermissions"), false);
+  assert.equal(askArgv.includes("--verbose"), true);
   assert.equal(askArgv.includes("--permission-prompt-tool"), true);
   assert.equal(skipArgv.includes(DEFAULT_CLAUDE_ARGS), true);
 });
