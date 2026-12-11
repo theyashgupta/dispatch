@@ -14,9 +14,10 @@ import {
 import { boardRepository } from "../store/board-repository.js";
 import { parseBoardKeyParam } from "./boards-schemas.js";
 import { httpErrorHandler } from "./error-handler.js";
-import { parseOrThrow } from "./parse-input.js";
+import { canonicalCardParam, parseOrThrow } from "./parse-input.js";
 
 export const sessionTerminalRouter = Router({ caseSensitive: true });
+sessionTerminalRouter.param("cardId", canonicalCardParam);
 
 const paramsSchema = z.object({
   cardId: z

@@ -9,10 +9,11 @@ import {
 } from "../services/orchestration/session-model.js";
 import { boardRepository } from "../store/board-repository.js";
 import { httpErrorHandler } from "./error-handler.js";
-import { parseOrThrow } from "./parse-input.js";
+import { canonicalCardParam, parseOrThrow } from "./parse-input.js";
 import { unknownFieldError } from "./schema-primitives.js";
 
 export const sessionModelRouter = Router({ caseSensitive: true });
+sessionModelRouter.param("cardId", canonicalCardParam);
 
 const cardParamsSchema = z.object({
   cardId: z

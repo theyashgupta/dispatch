@@ -8,6 +8,7 @@ import {
   X,
 } from "lucide-react";
 import type {
+  BoardKey,
   Card as CardModel,
   Column,
   UnwindDestination,
@@ -23,7 +24,7 @@ import { SidePanelExpandToggle } from "@/components/ui/side-panel";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import type { ReviewHeader } from "../domain/review-header";
-import { showStartButton } from "../domain/panel-actions";
+import { movedFromText, showStartButton } from "../domain/panel-actions";
 import { useNarrowerThan } from "../hooks/use-narrower-than";
 import { PanelMoreMenu } from "./PanelMoreMenu";
 import { ReviewPrBlock } from "./ReviewPrBlock";
@@ -50,6 +51,8 @@ interface PanelHeaderProps {
   onResetRequest?: (id: string) => void;
   onSyncRequest?: (id: string) => void;
   onAskRequest?: (card: CardModel) => void;
+  moveBoards?: { key: BoardKey; name: string }[];
+  onMoveBoard?: (id: string, board: BoardKey) => void;
   reviewHeader?: ReviewHeader | null;
   costLine?: string | null;
 }
@@ -74,9 +77,12 @@ export function PanelHeader({
   onResetRequest,
   onSyncRequest,
   onAskRequest,
+  moveBoards,
+  onMoveBoard,
   reviewHeader,
   costLine,
 }: PanelHeaderProps) {
+  const movedFrom = c == null ? null : movedFromText(c);
   const [headerRef, tight] = useNarrowerThan<HTMLDivElement>(TIGHT_HEADER_PX);
   const compact = narrowPanel || tight;
   const linearUrl =
@@ -240,6 +246,8 @@ export function PanelHeader({
               onResetRequest={onResetRequest}
               onSyncRequest={onSyncRequest}
               onCleanupRequest={onCleanupRequest}
+              moveBoards={moveBoards}
+              onMoveBoard={onMoveBoard}
               onAsk={
                 compact && onAskRequest ? () => onAskRequest(c) : undefined
               }
@@ -267,6 +275,11 @@ export function PanelHeader({
           {!takeover && closeButton}
         </div>
       </div>
+      {movedFrom != null && (
+        <p className="m-0 font-mono text-xs text-muted-foreground">
+          {movedFrom}
+        </p>
+      )}
       {reviewHeader != null && (!chatFocus || detailsExpanded) && (
         <ReviewPrBlock {...reviewHeader} />
       )}

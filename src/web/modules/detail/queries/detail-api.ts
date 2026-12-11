@@ -1,5 +1,32 @@
-import type { LinearComment } from "../../../../shared/types.js";
+import type {
+  BoardKey,
+  Card,
+  LinearComment,
+} from "../../../../shared/types.js";
 import { http, httpError } from "@/lib/http";
+import {
+  boardRequest,
+  type BoardRequestResult,
+} from "@/queries/board-create-api";
+
+/**
+ * Move a card to another board: POST /api/cards/:id/move-board.
+ *
+ * @remarks A refusal and a network failure resolve as `ok: false` with the server copy in `error`.
+ */
+export async function moveCardToBoard(
+  id: string,
+  board: BoardKey,
+): Promise<BoardRequestResult<{ card: Card }>> {
+  return boardRequest<{ card: Card }>(
+    `/api/cards/${encodeURIComponent(id)}/move-board`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ board }),
+    },
+  );
+}
 
 /**
  * Ensure a ttyd terminal for a card's live session: POST /api/cards/:id/terminal.

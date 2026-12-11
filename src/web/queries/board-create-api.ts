@@ -21,6 +21,7 @@ const BOARD_ERROR_COPY: Record<string, string> = {
     "Team keys use capital letters and digits, like ENG.",
   "invalid-repository": "Enter the path of a git repository.",
   "unsupported-field": "This field cannot be changed.",
+  "unknown-board": "This board no longer exists.",
 };
 
 function text(value: unknown): string | undefined {

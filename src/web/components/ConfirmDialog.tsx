@@ -24,6 +24,7 @@ interface ConfirmDialogProps {
   cancelLabel: string;
   confirmLabel: string;
   confirmVariant?: "primary" | "danger";
+  confirmDisabled?: boolean;
   pending: boolean;
   onClose: () => void;
   onConfirm: () => void;
@@ -40,6 +41,7 @@ export function ConfirmDialog({
   cancelLabel,
   confirmLabel,
   confirmVariant = "primary",
+  confirmDisabled = false,
   pending,
   onClose,
   onConfirm,
@@ -87,6 +89,7 @@ export function ConfirmDialog({
           <LoadingButton
             variant={confirmVariant}
             loading={pending}
+            disabled={confirmDisabled}
             onClick={() => {
               cancelRef.current?.focus();
               onConfirm();

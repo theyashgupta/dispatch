@@ -15,6 +15,7 @@ import { BOARD_NAME_MAX } from "../../../shared/orchestrator-limits.js";
 import { buildAttentionQueue } from "../../../shared/attention-queue.js";
 import { loopView } from "../../../shared/loop-view.js";
 import {
+  hasAnyRunningSession,
   hasRunningSession,
   hasLoopProgress,
   isActiveCard,
@@ -239,7 +240,9 @@ function matchesText(card: Card, text: string): boolean {
   const needle = text.toLowerCase();
   return (
     card.title.toLowerCase().includes(needle) ||
-    card.identifier.toLowerCase().includes(needle)
+    [card.identifier, ...(card.formerIdentifiers ?? [])].some((id) =>
+      id.toLowerCase().includes(needle),
+    )
   );
 }
 
@@ -307,7 +310,7 @@ function activeSessionCount(key: BoardKey): number {
     .listCards(key)
     .filter(
       (card) =>
-        isLiveSessionCard(card) ||
+        hasAnyRunningSession(card) ||
         card.provisioningStep != null ||
         store.isStarting(card.id),
     ).length;
@@ -794,6 +797,12 @@ async function syncDefaultFolders(paths: readonly string[]): Promise<void> {
 export async function archiveBoard(key: BoardKey): Promise<Board> {
   resolveBoard(key);
   if (key === DEFAULT_BOARD_KEY) throw new BoardConflictError("default-board");
+  assertNoSessionsRunning(key);
+  return setArchived(key, true);
+}
+
+/** Throw the typed 409 `sessions-running` with the count when a card of the board has a live or starting session. */
+export function assertNoSessionsRunning(key: BoardKey): void {
   const running = activeSessionCount(key);
   if (running > 0) {
     throw new BoardConflictError(
@@ -802,7 +811,6 @@ export async function archiveBoard(key: BoardKey): Promise<Board> {
       { running },
     );
   }
-  return setArchived(key, true);
 }
 
 /** Restore an archived board; a board that is not archived stays as it is. */

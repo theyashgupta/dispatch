@@ -315,10 +315,14 @@ test("an activity event of every type on ACME reaches no LOCAL client and every 
     session_reset: true,
     item_promoted: true,
     linear_state_pushed: true,
+    card_board_moved: true,
+    board_deleted: true,
   };
   const local = await connect("?board=LOCAL");
   const acme = await connect("?board=ACME");
-  const types = Object.keys(everyType) as EventType[];
+  const types = (Object.keys(everyType) as EventType[]).filter(
+    (type) => type !== "board_deleted",
+  );
   const fromId = 900_000;
   types.forEach((type, i) => {
     store.emit("activity", {
@@ -389,4 +393,66 @@ test("a client gets a memory frame on connect and one per sample on every board"
       s.until(() => s.frames().includes(frame), "memory sample frame"),
     ),
   );
+});
+
+test("a board move reaches the clients of the source and the target board only", async () => {
+  const DELTA = key("DELTA");
+  await store.createBoard({
+    key: DELTA,
+    name: "Delta",
+    workspaceRoot: null,
+    repositories: [],
+    linearTeamKeys: [],
+  });
+  const local = await connect("?board=LOCAL");
+  const acme = await connect("?board=ACME");
+  const delta = await connect("?board=DELTA");
+  const card = await store.createLocalCard(ACME, "moves to LOCAL", "");
+  const oldIdentifier = card.identifier;
+  const moved = await store.moveCardToBoard(card.id, LOCAL);
+  assert.ok(moved.ok);
+  const isMove = (e: ActivityEvent) =>
+    e.type === "card_board_moved" && e.cardId === card.id;
+  await local.until(() => activityFrames(local).some(isMove), "LOCAL move");
+  await acme.until(() => activityFrames(acme).some(isMove), "ACME move");
+  const move = activityFrames(acme).find(isMove);
+  assert.equal(move?.boardKey, LOCAL);
+  assert.equal(move?.source, ACME);
+  assert.equal(move?.reason, oldIdentifier);
+  const tail = await store.createLocalCard(DELTA, "delta tail", "");
+  await delta.until(
+    () => activityFrames(delta).some((e) => e.cardId === tail.id),
+    "DELTA tail",
+  );
+  assert.equal(activityFrames(delta).some(isMove), false);
+  await local.until(
+    () => cardIds(local, local.snapshots().length - 1).includes(card.id),
+    "LOCAL snapshot holds the card",
+  );
+  await acme.until(
+    () => !cardIds(acme, acme.snapshots().length - 1).includes(card.id),
+    "ACME snapshot drops the card",
+  );
+});
+
+test("a board delete reaches a client that followed the board before its archive and every other client", async () => {
+  const GONE = key("GONE");
+  await store.createBoard({
+    key: GONE,
+    name: "Gone",
+    workspaceRoot: null,
+    repositories: [],
+    linearTeamKeys: [],
+  });
+  const gone = await connect("?board=GONE");
+  const acme = await connect("?board=ACME");
+  await store.setBoardArchived(GONE, true);
+  const deleted = await store.deleteBoard(GONE);
+  assert.ok(deleted.ok);
+  const isDelete = (e: ActivityEvent) =>
+    e.type === "board_deleted" && e.reason === "GONE";
+  await gone.until(() => activityFrames(gone).some(isDelete), "GONE delete");
+  await acme.until(() => activityFrames(acme).some(isDelete), "ACME delete");
+  assert.equal(activityFrames(acme).find(isDelete)?.boardKey, LOCAL);
+  assert.equal(activityFrames(acme).find(isDelete)?.cardId, null);
 });

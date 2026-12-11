@@ -13,10 +13,11 @@ import {
 } from "../services/orchestration/session-transcript.js";
 import { boardRepository } from "../store/board-repository.js";
 import { httpErrorHandler } from "./error-handler.js";
-import { parseOrThrow } from "./parse-input.js";
+import { canonicalCardParam, parseOrThrow } from "./parse-input.js";
 import { intText, unknownFieldError } from "./schema-primitives.js";
 
 export const sessionTranscriptRouter = Router({ caseSensitive: true });
+sessionTranscriptRouter.param("cardId", canonicalCardParam);
 
 const KEEPALIVE_MS = 15_000;
 

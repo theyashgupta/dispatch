@@ -2,7 +2,13 @@ import type { Card } from "../../../../shared/types.js";
 import { isDemoteEligible } from "../../../../shared/demote-eligibility.js";
 import { isResetEligible } from "../../../../shared/reset-eligibility.js";
 
-export type MoreMenuItemId = "inbox" | "sync" | "unwind" | "cleanup" | "reset";
+export type MoreMenuItemId =
+  | "inbox"
+  | "sync"
+  | "unwind"
+  | "board"
+  | "cleanup"
+  | "reset";
 
 /**
  * The More menu items that apply to a card, in menu order.
@@ -11,7 +17,12 @@ export type MoreMenuItemId = "inbox" | "sync" | "unwind" | "cleanup" | "reset";
  */
 export function moreMenuItems(
   card: Card,
-  handlers: { unwind: boolean; reset: boolean; cleanup: boolean },
+  handlers: {
+    unwind: boolean;
+    reset: boolean;
+    cleanup: boolean;
+    moveBoard?: boolean;
+  },
 ): MoreMenuItemId[] {
   const items: MoreMenuItemId[] = [];
   if (card.column === "todo" && isDemoteEligible(card)) items.push("inbox");
@@ -19,9 +30,51 @@ export function moreMenuItems(
   const unwindIdentifier =
     card.source === "group" ? card.identifier : card.groupId;
   if (unwindIdentifier != null && handlers.unwind) items.push("unwind");
+  if (handlers.moveBoard === true && (card.source ?? "linear") !== "linear") {
+    items.push("board");
+  }
   if (awaitsCleanup(card) && handlers.cleanup) items.push("cleanup");
   if (isResetEligible(card) && handlers.reset) items.push("reset");
   return items;
+}
+
+/**
+ * Why Move to board is off for a card, or null when the card can move.
+ *
+ * @remarks The server stays the final check: it also refuses a card that other cards are blocked by.
+ */
+export function moveBoardBlock(
+  card: Pick<Card, "source" | "groupId" | "provisioningStep" | "blockedBy">,
+): string | null {
+  if ((card.source ?? "linear") === "linear") {
+    return "A Linear ticket stays on the board of its team.";
+  }
+  if (card.source === "group" || card.groupId != null) {
+    return "Unwind the group first.";
+  }
+  if (card.provisioningStep != null) {
+    return "Wait until the session has started.";
+  }
+  if ((card.blockedBy?.length ?? 0) > 0) {
+    return "Remove the blocked-by links first.";
+  }
+  return null;
+}
+
+/** The open boards a card can move to: every board that is not archived and not the card's board. */
+export function moveBoardTargets<B extends { key: string; archived: boolean }>(
+  boards: readonly B[],
+  current: string,
+): B[] {
+  return boards.filter((board) => !board.archived && board.key !== current);
+}
+
+/** The "Moved from" line of a moved card, oldest id first, or null for a card that never moved. */
+export function movedFromText(
+  card: Pick<Card, "formerIdentifiers">,
+): string | null {
+  const ids = card.formerIdentifiers ?? [];
+  return ids.length === 0 ? null : `Moved from ${ids.join(", ")}`;
 }
 
 /** Whether a Done card still holds a session or workspace for Clean up now to remove. */

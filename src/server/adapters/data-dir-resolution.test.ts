@@ -121,4 +121,75 @@ void test("a DISPATCH_DIR override labels the tmux server from the resolved path
   assert.deepEqual(value, ["-L", labelFor(path.resolve(override))]);
 });
 
+void test("this test process resolves neither the data folder nor the board db under the account home", async () => {
+  const { DISPATCH_DATA_DIR } = await import("../store/data-dir.js");
+  const { BOARD_DB_PATH } = await import("../store/board-db.js");
+  const live = path.join(os.userInfo().homedir, ".dispatch");
+  for (const resolved of [DISPATCH_DATA_DIR, BOARD_DB_PATH]) {
+    const rel = path.relative(live, resolved);
+    assert.ok(
+      rel.startsWith("..") || path.isAbsolute(rel),
+      `${resolved} is under ${live}`,
+    );
+  }
+});
+
+/**
+ * Run a script that prints the resolved board db path, with a fake HOME whose `.dispatch/board.db` is a sentinel, and answer that path.
+ *
+ * @remarks The script lives in a temp folder so the unit glob never collects it, and `NODE_TEST_CONTEXT` is blank so only the run mode itself can mark the child as a test.
+ */
+async function boardDbPathInChild(
+  fileName: string,
+  nodeArgs: string[],
+): Promise<string> {
+  const scriptDir = fs.mkdtempSync(path.join(os.tmpdir(), "data-dir-guard-"));
+  const script = path.join(scriptDir, fileName);
+  const url = pathToFileURL(
+    path.join(repoRoot, "src/server/store/board-db.ts"),
+  ).href;
+  fs.writeFileSync(
+    script,
+    `const m = await import(${JSON.stringify(url)});\nconsole.log("BOARD_DB=" + m.BOARD_DB_PATH);\n`,
+  );
+  const sentinel = path.join(fakeHome, ".dispatch", "board.db");
+  fs.mkdirSync(path.dirname(sentinel), { recursive: true });
+  fs.writeFileSync(sentinel, "sentinel");
+  try {
+    const result = await run(
+      process.execPath,
+      ["--import", "tsx", ...nodeArgs, script],
+      {
+        env: { HOME: fakeHome, NODE_TEST_CONTEXT: "", DISPATCH_DIR: "" },
+        cwd: repoRoot,
+      },
+    );
+    const line = /^BOARD_DB=(.+)$/m.exec(result.stdout);
+    assert.ok(line, `no BOARD_DB line in: ${result.stdout}`);
+    assert.equal(fs.readFileSync(sentinel, "utf8"), "sentinel");
+    return line[1]!;
+  } finally {
+    fs.rmSync(scriptDir, { recursive: true, force: true });
+  }
+}
+
+const fakeHomeDb = () => path.join(fakeHome, ".dispatch", "board.db");
+
+void test("a test file run directly with the tsx loader never resolves the home board db", async () => {
+  const db = await boardDbPathInChild("probe.test.mts", []);
+  assert.ok(!db.startsWith(path.join(fakeHome, ".dispatch")), db);
+});
+
+void test("a test file run by the test runner in one process never resolves the home board db", async () => {
+  const db = await boardDbPathInChild("probe.mts", [
+    "--test",
+    "--test-isolation=none",
+  ]);
+  assert.ok(!db.startsWith(path.join(fakeHome, ".dispatch")), db);
+});
+
+void test("a non-test entry run with the tsx loader resolves the home board db", async () => {
+  assert.equal(await boardDbPathInChild("main.mts", []), fakeHomeDb());
+});
+
 void test.after(() => fs.rmSync(fakeHome, { recursive: true, force: true }));

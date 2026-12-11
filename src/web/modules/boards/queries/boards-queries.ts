@@ -14,6 +14,8 @@ import { orchestrationKey } from "@/queries/orchestration-summary-queries";
 import { workspaceFoldersKeys } from "@/queries/workspace-folders-queries";
 import {
   archiveBoard,
+  deleteBoard,
+  getBoardDeletePreview,
   getBoardDetail,
   getChatMoves,
   postChatMoves,
@@ -109,6 +111,45 @@ export function useArchiveBoardMutation() {
 
 export function useRestoreBoardMutation() {
   return useMutation(restoreBoardMutationOptions(useQueryClient()));
+}
+
+/**
+ * Read what deleting a board removes, fresh each time the dialog opens.
+ *
+ * @remarks The key sits outside the board list keys, so the list refresh after a delete never asks
+ * for the preview of a board that is gone.
+ */
+export function boardDeletePreviewQueryOptions(key: BoardKey) {
+  return queryOptions({
+    queryKey: ["board-delete-preview", key] as const,
+    queryFn: () => getBoardDeletePreview(key),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+/** Read what deleting the board removes. */
+export function useBoardDeletePreviewQuery(key: BoardKey) {
+  return useQuery(boardDeletePreviewQueryOptions(key));
+}
+
+/** Build the mutation options that delete an archived board, then refresh the board list. */
+export function deleteBoardMutationOptions(queryClient: QueryClient) {
+  return {
+    mutationFn: (vars: { key: BoardKey; deleteWorkspaceFolders: boolean }) =>
+      deleteBoard(vars.key, vars.deleteWorkspaceFolders),
+    onSuccess: async (result: Awaited<ReturnType<typeof deleteBoard>>) => {
+      if (result.ok) {
+        await queryClient.invalidateQueries({ queryKey: boardListKeys.all });
+      }
+    },
+  };
+}
+
+/** Delete an archived board. */
+export function useDeleteBoardMutation() {
+  return useMutation(deleteBoardMutationOptions(useQueryClient()));
 }
 
 /**

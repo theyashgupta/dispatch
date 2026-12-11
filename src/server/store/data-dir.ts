@@ -1,18 +1,18 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isTestProcess } from "../../shared/test-process.js";
 
 /**
  * Resolve the Dispatch data directory once for every layer: `DISPATCH_DIR` from the environment
- * when set, else `~/.dispatch`, else under the Node test runner a throwaway folder.
- * @remarks Lives in the bottom layer so every layer shares one rule and an isolated second
- * instance never opens the live database. A test process with no override must never open the live folder, so it gets a folder named by
- * its pid that it deletes at exit, before the OS can give the same pid to a later test.
+ * when set, else a throwaway folder in a test process, else `~/.dispatch`.
+ * @remarks The throwaway folder is named by the pid and deleted at exit, before the OS can give
+ * the same pid to a later test.
  */
 function resolveDispatchDir(): string {
   const override = process.env.DISPATCH_DIR;
   if (override && override.trim() !== "") return path.resolve(override);
-  if (process.env.NODE_TEST_CONTEXT) {
+  if (isTestProcess()) {
     const dir = path.join(os.tmpdir(), `dispatch-unisolated-${process.pid}`);
     process.once("exit", () =>
       fs.rmSync(dir, { recursive: true, force: true }),

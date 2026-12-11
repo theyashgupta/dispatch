@@ -199,21 +199,37 @@ interface ReadOptions {
   single?: boolean;
   previous?: LoopProgress;
   identifier?: string;
+  formerIdentifiers?: string[];
 }
 
 /**
- * Lists the unit file paths under the card identifier slug, index for index with the roadmap slug list, or null when the two slugs match.
+ * Lists the card identifier, then its former identifiers newest first.
+ *
+ * @remarks A loop that started before a board move keeps the folders named by the identifier it
+ * started under, so the reader also tries each former one.
+ */
+function identifiersOf(card: {
+  identifier?: string;
+  formerIdentifiers?: string[];
+}): string[] {
+  const former = [...(card.formerIdentifiers ?? [])].reverse();
+  return card.identifier === undefined ? former : [card.identifier, ...former];
+}
+
+/**
+ * Lists, per card identifier slug that differs from the roadmap slug, the unit file paths index for index with the roadmap slug list.
  *
  * @remarks A roadmap loop can pass `<identifier>-unit-<N>` to ralph-gate.sh instead of `<roadmap slug>-unit-<N>`, so the gate lines land in that folder (GROUP-27).
  */
 function cardSlugPaths(
   roadmapText: string,
   slug: string,
-  identifier: string | undefined,
-): string[] | null {
-  const alias = identifier?.toLowerCase();
-  if (alias === undefined || alias === slug) return null;
-  return unitFilePaths(roadmapText, alias).paths;
+  identifiers: string[],
+): string[][] {
+  return identifiers
+    .map((id) => id.toLowerCase())
+    .filter((alias) => alias !== slug)
+    .map((alias) => unitFilePaths(roadmapText, alias).paths);
 }
 
 interface GuardedReader {
@@ -295,7 +311,7 @@ async function prdBySlug(
 async function readPrdModel(
   root: string,
   previous: LoopProgress | undefined,
-  identifier?: string,
+  identifiers: string[],
 ): Promise<LoopProgress | null> {
   let reader: GuardedReader;
   try {
@@ -314,7 +330,7 @@ async function readPrdModel(
       ? await prdBySlug(
           root,
           parsed.slug === null
-            ? [identifier?.toLowerCase(), identifier]
+            ? identifiers.flatMap((id) => [id.toLowerCase(), id])
             : [parsed.slug],
         )
       : null;
@@ -397,7 +413,7 @@ async function readModel(
   );
   if (folders.length === 0) {
     return options.single === true
-      ? readPrdModel(root, options.previous, options.identifier)
+      ? readPrdModel(root, options.previous, identifiersOf(options))
       : null;
   }
   const reader = await guardedReader(root);
@@ -416,18 +432,14 @@ async function readModel(
   const listed = unitFilePaths(roadmapText, slug);
   warnings.push(...listed.warnings);
   const files = new Map<string, string | null>();
-  const alias = cardSlugPaths(roadmapText, slug, options.identifier);
+  const aliases = cardSlugPaths(roadmapText, slug, identifiersOf(options));
   for (const [index, rel] of listed.paths.entries()) {
     if (files.has(rel)) continue;
     let text = await read(rel);
-    const other = alias?.[index];
-    if (
-      text === null &&
-      other !== undefined &&
-      other !== rel &&
-      !refused.has(rel)
-    ) {
-      text = await read(other);
+    for (const alias of aliases) {
+      if (text !== null || refused.has(rel)) break;
+      const other = alias[index];
+      if (other !== undefined && other !== rel) text = await read(other);
     }
     files.set(rel, text);
   }
@@ -502,19 +514,21 @@ function phaseDirOf(progress: LoopProgress, root: string): string | null {
 }
 
 /**
- * Returns the current unit state folder under the card identifier slug, or null when the reader has no fallback to it.
+ * Returns the current unit state folders under the card identifier slugs that the reader falls back to.
  *
  * @remarks Mirrors the `cardSlugPaths` fallback of the roadmap read, so a gate pass in `<identifier>-unit-<N>` shows within the watch delay.
  */
-function identifierDirOf(
+function identifierDirsOf(
   progress: LoopProgress,
   root: string,
-  identifier: string | undefined,
-): string | null {
-  const alias = identifier?.toLowerCase();
-  if (alias === undefined || alias === progress.slug) return null;
-  if (progress.prdFile !== undefined) return null;
-  return phaseDirOf({ ...progress, slug: alias }, root);
+  identifiers: string[],
+): string[] {
+  if (progress.prdFile !== undefined) return [];
+  return identifiers
+    .map((id) => id.toLowerCase())
+    .filter((alias) => alias !== progress.slug)
+    .map((alias) => phaseDirOf({ ...progress, slug: alias }, root))
+    .filter((dir): dir is string => dir !== null);
 }
 
 const inFlight = new Map<string, Promise<void>>();
@@ -531,6 +545,7 @@ async function refreshOnce(cardId: string): Promise<void> {
       single: card.source !== "group",
       previous: card.loopProgress,
       identifier: card.identifier,
+      formerIdentifiers: card.formerIdentifiers,
     });
     if (progress !== null) await store.setLoopProgress(cardId, progress, force);
   } catch (error) {
@@ -648,8 +663,7 @@ export function startLoopProgressReader(
     dirs.push(path.join(root, ".roadmap", progress.slug));
     const phaseFolder = phaseDirOf(progress, root);
     if (phaseFolder !== null) dirs.push(phaseFolder);
-    const aliasFolder = identifierDirOf(progress, root, card.identifier);
-    if (aliasFolder !== null) dirs.push(aliasFolder);
+    dirs.push(...identifierDirsOf(progress, root, identifiersOf(card)));
     return dirs;
   };
 

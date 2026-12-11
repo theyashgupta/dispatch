@@ -16,7 +16,9 @@ import {
   cardCommentsQueryOptions,
   cardEventsQueryOptions,
   detailKeys,
+  moveCardToBoardMutationOptions,
 } from "./detail-queries.js";
+import type { BoardKey } from "../../../../shared/types.js";
 
 const realFetch = globalThis.fetch;
 const calls: { url: string; init?: RequestInit }[] = [];
@@ -263,6 +265,58 @@ test("setCardBlockedBy keeps a 400 refusal with its reason", async () => {
     error: "blocked-by-cycle",
     reason: "A -> B -> A",
   });
+});
+
+test("move to board posts the target board and refreshes both boards and the counts", async () => {
+  const ACME = "ACME" as BoardKey;
+  const card = { id: "c1", boardKey: "ACME", identifier: "ACME-1" };
+  reply(200, { card }, "OK");
+  const client = newClient();
+  for (const key of [
+    ["board-snapshot", LOCAL, 50],
+    ["board-snapshot", ACME, 50],
+    ["board-snapshot", "OPS", 50],
+    ["boards", "counts"],
+  ]) {
+    client.setQueryData(key, {});
+  }
+  const options = moveCardToBoardMutationOptions(client);
+  const vars = { id: "c 1", from: LOCAL, board: ACME };
+  const result = await options.mutationFn(vars);
+  assert.deepEqual(result, { ok: true, data: { card } });
+  assert.equal(calls[0]?.url, "/api/cards/c%201/move-board");
+  assert.equal(calls[0]?.init?.method, "POST");
+  assert.equal(calls[0]?.init?.body, JSON.stringify({ board: "ACME" }));
+  await options.onSuccess(result, vars);
+  const stale = (key: readonly unknown[]) =>
+    client.getQueryState(key)?.isInvalidated;
+  assert.equal(stale(["board-snapshot", LOCAL, 50]), true);
+  assert.equal(stale(["board-snapshot", ACME, 50]), true);
+  assert.equal(stale(["boards", "counts"]), true);
+  assert.equal(stale(["board-snapshot", "OPS", 50]), false);
+});
+
+test("move to board resolves a 409 refusal with the server copy and refreshes nothing", async () => {
+  reply(
+    409,
+    { error: "This card is in a group.", code: "grouped-card" },
+    "Conflict",
+  );
+  const client = newClient();
+  client.setQueryData(["board-snapshot", LOCAL, 50], {});
+  const options = moveCardToBoardMutationOptions(client);
+  const vars = { id: "c1", from: LOCAL, board: "ACME" as BoardKey };
+  const result = await options.mutationFn(vars);
+  assert.deepEqual(result, {
+    ok: false,
+    error: "This card is in a group.",
+    code: "grouped-card",
+  });
+  await options.onSuccess(result, vars);
+  assert.equal(
+    client.getQueryState(["board-snapshot", LOCAL, 50])?.isInvalidated,
+    false,
+  );
 });
 
 test("setCardBlockedBy resolves status 0 on a network failure", async () => {

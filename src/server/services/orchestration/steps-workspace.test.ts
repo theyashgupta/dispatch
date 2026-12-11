@@ -85,6 +85,35 @@ test("a session name that escapes the board folder is rejected", async () => {
   assert.equal(fs.existsSync(path.join(acmeRoot, "..", "escaped")), false);
 });
 
+test("a restart after a board move reuses the stored folder of the active session", async () => {
+  const card = await store.createLocalCard(DEFAULT_BOARD_KEY, "moves", "");
+  const sessionName = card.identifier;
+  const stored = path.join(localRoot, sessionName);
+  fs.mkdirSync(stored, { recursive: true });
+  await store.completeStart(card.id, undefined, {
+    workspacePath: stored,
+    branch: sessionName,
+  });
+  const result = await store.moveCardToBoard(card.id, ACME);
+  assert.ok(result.ok);
+  const live = store.getCard(card.id)!;
+  const ctx = ctxFor(live, { workspaceRoot: localRoot }, sessionName);
+  await prepareWorkspace.run(ctx);
+  assert.equal(ctx.workspacePath, stored);
+  assert.equal(ctx.createdWorkspaceDir, false);
+  assert.equal(fs.existsSync(path.join(acmeRoot, sessionName)), false);
+
+  fs.rmSync(stored, { recursive: true });
+  const removed = ctxFor(live, { workspaceRoot: localRoot }, sessionName);
+  await prepareWorkspace.run(removed);
+  assert.equal(removed.workspacePath, path.join(acmeRoot, sessionName));
+
+  const fresh = ctxFor(live, { workspaceRoot: localRoot }, "ACME-99");
+  fresh.sessionId = "new-session";
+  await prepareWorkspace.run(fresh);
+  assert.equal(fresh.workspacePath, path.join(acmeRoot, "ACME-99"));
+});
+
 test("a board with no folder fails the step with the config error", async () => {
   const ctx = ctxFor(localCard, {});
 

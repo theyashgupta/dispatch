@@ -147,11 +147,22 @@ function broadcastChange(): void {
 
 store.on("change", broadcastChange);
 
+/**
+ * True when a client that follows `board` gets the activity frame.
+ *
+ * @remarks A board delete reaches every client, because a tab can still follow the deleted key
+ * from before the archive. A board move also reaches the source board, whose tab loses the card.
+ */
+function reachesBoard(event: ActivityEvent, board: BoardKey): boolean {
+  if (event.type === "board_deleted") return true;
+  if (event.type === "card_board_moved" && event.source === board) return true;
+  return (event.boardKey ?? DEFAULT_BOARD_KEY) === board;
+}
+
 store.on("activity", (event: ActivityEvent) => {
   const payload = activityFrame(event);
-  const board = event.boardKey ?? DEFAULT_BOARD_KEY;
   for (const [client, window] of clients) {
-    if (window.board !== board) continue;
+    if (!reachesBoard(event, window.board)) continue;
     if (!safeWrite(client, payload)) clients.delete(client);
   }
 });

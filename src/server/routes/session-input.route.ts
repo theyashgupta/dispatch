@@ -9,12 +9,13 @@ import { NotFoundError } from "../services/domain/errors.js";
 import { userSendInput } from "../services/orchestration/session-input.js";
 import { boardRepository } from "../store/board-repository.js";
 import { httpErrorHandler } from "./error-handler.js";
-import { parseOrThrow } from "./parse-input.js";
+import { canonicalCardParam, parseOrThrow } from "./parse-input.js";
 import { unknownFieldError } from "./schema-primitives.js";
 
 const ATTACHMENT_NAME_INPUT_MAX = 255;
 
 export const sessionInputRouter = Router({ caseSensitive: true });
+sessionInputRouter.param("cardId", canonicalCardParam);
 
 const sessionCardParamsSchema = z.object({
   cardId: z
