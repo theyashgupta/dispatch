@@ -203,3 +203,6 @@ src/web/viewer/viewer.css	--font-md-h1: 24px	viewer reading sizes ratified in th
 src/web/viewer/viewer.css	--font-md-h2: 19px	viewer reading sizes ratified in the 112 UI spec
 src/web/components/chat/ChatMessageList.tsx	[content-visibility:auto]	CSS property with no Tailwind utility
 src/web/components/chat/ChatMessageList.tsx	[contain-intrinsic-size:auto_2.5rem]	CSS property with no Tailwind utility
+src/server/routes/remote-auth-gate.ts	font-size: 18px	the server access code page cannot load tokens.css
+src/server/routes/remote-auth-gate.ts	font-size: 13px	the server access code page cannot load tokens.css
+src/server/routes/remote-auth-gate.ts	font-size: 15px	the server access code page cannot load tokens.css

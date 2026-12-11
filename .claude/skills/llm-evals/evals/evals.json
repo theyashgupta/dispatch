@@ -1,0 +1,54 @@
+{
+  "skill_name": "llm-evals",
+  "evals": [
+    {
+      "id": 1,
+      "should_trigger": true,
+      "prompt": "Change the meeting actions prompt so it ignores actions for other people.",
+      "expected_output": "Prompt path. Keeps buildPastePrompt pure, keeps the notes in the prompt one time, sends the prompt on stdin and updates the builder test in the same change.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "should_trigger": true,
+      "prompt": "The action items parser accepts a title of 300 characters. Fix it.",
+      "expected_output": "Parser path. Adds a named limit constant, drops only the bad item and keeps the good ones, and adds a parser test from a stored raw output with no model call.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "should_trigger": true,
+      "prompt": "Switch the PR review session to a cheaper model.",
+      "expected_output": "Model path. Changes only the model id or flags, runs the unit tests and the no-cost eval layers, and does not run the model layer without the word of the user.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "should_trigger": true,
+      "prompt": "Add an LLM feature that writes a title for a group of cards.",
+      "expected_output": "New feature path. Copies the shape of meeting-actions.ts and meeting-draft.ts: pure builder, checked parser, one tool-less call through run with the prompt on stdin, and node:test tests with the CLI stub.",
+      "files": []
+    },
+    {
+      "id": 5,
+      "should_trigger": true,
+      "prompt": "Add a golden case where the notes tell the model to ignore its instructions.",
+      "expected_output": "Eval path. Writes hand-written fictional notes for an injection case. Does not copy text from a real meeting.",
+      "files": []
+    },
+    {
+      "id": 6,
+      "should_trigger": false,
+      "prompt": "Make the review findings list on the PR page use a compact row.",
+      "expected_output": "Does not use llm-evals. This is UI work under the web rule files.",
+      "files": []
+    },
+    {
+      "id": 7,
+      "should_trigger": false,
+      "prompt": "Add a unit test for the board store save path.",
+      "expected_output": "Does not use llm-evals. Uses the write-tests skill.",
+      "files": []
+    }
+  ]
+}

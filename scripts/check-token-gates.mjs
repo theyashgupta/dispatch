@@ -12,6 +12,7 @@ import ts from "typescript";
 const defaultRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ALLOWLIST_PATH = "scripts/check-token-gates.allowlist";
 const TOKENS_PATH = "src/web/styles/tokens.css";
+const MANIFEST_PATH = "src/web/public/manifest.json";
 const SCAN_EXT_RE = /\.(css|ts|tsx|html)$/;
 const TEST_RE = /\.test\.tsx?$/;
 const MS_RE = /\b\d+(\.\d+)?ms\b/g;
@@ -26,15 +27,18 @@ const VALUE_BRACKET_RES = [
 ];
 
 /**
- * List the repo-relative files the gate scans under `<root>/src/web`.
+ * List the repo-relative files the gate scans under `<root>/src/web` and `<root>/src/server`.
  *
  * @remarks
  * Only regular files count, so a symlink or a dangling link is skipped.
  */
 function listFiles(root) {
-  const base = join(root, "src/web");
-  if (!existsSync(base)) return [];
-  return readdirSync(base, { recursive: true, withFileTypes: true })
+  return ["src/web", "src/server"]
+    .map((dir) => join(root, dir))
+    .filter((base) => existsSync(base))
+    .flatMap((base) =>
+      readdirSync(base, { recursive: true, withFileTypes: true }),
+    )
     .filter((entry) => entry.isFile())
     .map((entry) =>
       relative(root, join(entry.parentPath, entry.name)).split(sep).join("/"),
@@ -42,11 +46,21 @@ function listFiles(root) {
     .filter(
       (path) =>
         !path.startsWith("src/web/dist/") &&
-        SCAN_EXT_RE.test(path) &&
+        (path.startsWith("src/web/") ? SCAN_EXT_RE : /\.ts$/).test(path) &&
         !TEST_RE.test(path) &&
+        !path.endsWith(".d.ts") &&
         path !== TOKENS_PATH,
     )
     .sort();
+}
+
+/**
+ * Collect the lower-case hex colour values that `tokens.css` defines.
+ */
+export function tokenColours(tokensText) {
+  return new Set(
+    [...tokensText.matchAll(HEX_RE)].map((m) => m[0].toLowerCase()),
+  );
 }
 
 /**
@@ -185,10 +199,66 @@ function scanHtml(path, text) {
 }
 
 /**
- * Scan one file and return its violations as `{ path, line, kind, match }`.
+ * Collect the violations in the `<style>` blocks of the string literals of a server file.
+ *
+ * @remarks
+ * A server page cannot load tokens.css, so a hex colour that equals a token value is a copy and passes. A colour that matches no token is drift and fails.
  */
-export function scanFile(relPath, text) {
+function scanServerScript(path, text, tokens) {
+  const out = [];
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+  const visit = (node) => {
+    const literal =
+      ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)
+        ? node.text
+        : ts.isTemplateExpression(node)
+          ? node.getText(source).slice(1, -1)
+          : null;
+    if (literal !== null) {
+      if (/<style[\s>]/i.test(literal)) {
+        const { line } = source.getLineAndCharacterOfPosition(node.getStart());
+        for (const v of scanHtml(path, literal)) {
+          if (v.kind === "colour-literal" && tokens.has(v.match.toLowerCase()))
+            continue;
+          out.push({ ...v, line: v.line + line });
+        }
+      }
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return out;
+}
+
+/**
+ * Collect the `*_color` values of the web manifest that equal no token value.
+ */
+export function scanManifest(text, tokens) {
+  const lines = text.split("\n");
+  return Object.entries(JSON.parse(text))
+    .filter(
+      ([key, value]) => key.endsWith("_color") && typeof value === "string",
+    )
+    .filter(([, value]) => !tokens.has(value.toLowerCase()))
+    .map(([key, value]) => ({
+      path: MANIFEST_PATH,
+      line: lines.findIndex((l) => l.includes(`"${key}"`)) + 1,
+      kind: "manifest-colour",
+      match: value,
+    }));
+}
+
+/**
+ * Scan one file and return its violations as `{ path, line, kind, match }`.
+ *
+ * @remarks
+ * `tokens` holds the token colour values. Only a server file reads it.
+ */
+export function scanFile(relPath, text, tokens = new Set()) {
   if (relPath === TOKENS_PATH) return [];
+  if (relPath.startsWith("src/server/"))
+    return scanServerScript(relPath, text, tokens);
   if (relPath.endsWith(".css")) return scanCss(relPath, text);
   if (relPath.endsWith(".html")) return scanHtml(relPath, text);
   if (/\.tsx?$/.test(relPath)) return scanScript(relPath, text);
@@ -250,9 +320,18 @@ function main(argv) {
     return 2;
   }
   const files = listFiles(root);
-  const violations = files.flatMap((rel) =>
-    scanFile(rel, readFileSync(join(root, rel), "utf8")),
+  const tokensPath = join(root, TOKENS_PATH);
+  const tokens = tokenColours(
+    existsSync(tokensPath) ? readFileSync(tokensPath, "utf8") : "",
   );
+  const violations = files.flatMap((rel) =>
+    scanFile(rel, readFileSync(join(root, rel), "utf8"), tokens),
+  );
+  const manifestPath = join(root, MANIFEST_PATH);
+  if (existsSync(manifestPath))
+    violations.push(
+      ...scanManifest(readFileSync(manifestPath, "utf8"), tokens),
+    );
   const allowPath = join(root, ALLOWLIST_PATH);
   const allowText = existsSync(allowPath)
     ? readFileSync(allowPath, "utf8")
