@@ -49,7 +49,7 @@ export function PrRaiseCap({
         {label}
       </LoadingButton>
       <p className="m-0 basis-full text-xs text-muted-foreground">
-        Dispatch checks the cap after each Claude response.
+        Dispatch checks the cap at the end of each model message.
       </p>
       {reason !== null && (
         <p

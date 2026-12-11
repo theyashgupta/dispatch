@@ -290,14 +290,17 @@ const reviewSession = (run: ReviewRun): PrReviewSession => ({
   posts: [],
 });
 
-const RUNNING = reviewSession(
-  reviewRun({
-    status: "running",
-    startedAt: new Date(now - 102_000).toISOString(),
-    costUsd: 0.31,
-    findings: FINDINGS.slice(0, 2),
-  }),
-);
+const RUNNING = {
+  ...reviewSession(
+    reviewRun({
+      status: "running",
+      startedAt: new Date(now - 102_000).toISOString(),
+      costUsd: 0.31,
+      findings: FINDINGS.slice(0, 2),
+    }),
+  ),
+  turnCostUsd: 0.12,
+};
 
 const EDITED_F3 =
   "No test covers the 5 min cap. Add a case for attempt 20 that expects 300000 ms.";

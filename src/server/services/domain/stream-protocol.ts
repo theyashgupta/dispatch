@@ -57,7 +57,21 @@ export type StreamFrame =
       totalCostUsd: number | null;
       text: string;
     }
+  | {
+      kind: "usage";
+      from: "start" | "delta" | "message";
+      messageId: string;
+      model: string | null;
+      usage: Record<string, number>;
+    }
   | { kind: "other" };
+
+const USAGE_FIELDS = [
+  "input_tokens",
+  "output_tokens",
+  "cache_creation_input_tokens",
+  "cache_read_input_tokens",
+] as const;
 
 export type UserContentBlock =
   | { type: "text"; text: string }
@@ -80,6 +94,49 @@ const isObject = (value: unknown): value is Json =>
 const str = (value: unknown): string =>
   typeof value === "string" ? value : "";
 
+/**
+ * The `usage` frame of a model message, or `other` when the value carries no valid token count.
+ *
+ * @remarks A count that is not a finite number of at least zero is left out, so a bad field never
+ * prices a message above or below its other counts.
+ */
+function usageFrame(
+  from: "start" | "delta" | "message",
+  messageId: string,
+  model: string | null,
+  usage: unknown,
+): StreamFrame {
+  if (!isObject(usage)) return { kind: "other" };
+  const counts: Record<string, number> = {};
+  for (const field of USAGE_FIELDS) {
+    const tokens = usage[field];
+    if (typeof tokens === "number" && Number.isFinite(tokens) && tokens >= 0)
+      counts[field] = tokens;
+  }
+  return Object.keys(counts).length === 0
+    ? { kind: "other" }
+    : { kind: "usage", from, messageId, model, usage: counts };
+}
+
+/**
+ * The usage of a partial message: `message_start` carries the message id and model, and the
+ * `message_delta` at the end of the message carries the cumulative counts without an id.
+ */
+function partialUsage(event: unknown): StreamFrame {
+  if (!isObject(event)) return { kind: "other" };
+  if (event.type === "message_start" && isObject(event.message)) {
+    return usageFrame(
+      "start",
+      str(event.message.id),
+      str(event.message.model) || null,
+      event.message.usage,
+    );
+  }
+  return event.type === "message_delta"
+    ? usageFrame("delta", "", null, event.usage)
+    : { kind: "other" };
+}
+
 /** Cut a text at `max` characters and mark the cut. */
 function cap(text: string, max: number): string {
   return text.length > max ? text.slice(0, max) + TRUNCATED : text;
@@ -96,9 +153,9 @@ function oneLine(text: string): string {
 /**
  * Parse one stdout line of the stream-json output; null when it is not a JSON object.
  *
- * @remarks Frames that carry no state (partials, hooks, status, assistant and user messages) map to
- * `other`, so a new CLI frame type can never break the reader. A control response becomes a
- * `control_result` only for an id in `known`.
+ * @remarks Frames that carry no state (hooks, status, user messages, and partials or assistant
+ * messages without usage) map to `other`, so a new CLI frame type can never break the reader. A
+ * control response becomes a `control_result` only for an id in `known`.
  * @param known - The ids of Dispatch control requests that wait for an answer.
  */
 export function parseStreamLine(
@@ -178,6 +235,15 @@ export function parseStreamLine(
             : null,
         text: str(raw.result).slice(0, NOTICE_TEXT_MAX),
       };
+    case "stream_event":
+      return partialUsage(raw.event);
+    case "assistant": {
+      const message = isObject(raw.message) ? raw.message : {};
+      const id = str(message.id);
+      return id === ""
+        ? { kind: "other" }
+        : usageFrame("message", id, str(message.model) || null, message.usage);
+    }
     default:
       return { kind: "other" };
   }

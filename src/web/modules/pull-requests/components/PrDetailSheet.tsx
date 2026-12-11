@@ -27,7 +27,7 @@ export function PrDetailSheet({
         side="right"
         showCloseButton={false}
         aria-describedby={undefined}
-        className="w-full max-w-none gap-0 p-0 sm:max-w-none"
+        className="w-full max-w-none gap-0 p-0 outline-none sm:max-w-none"
       >
         <SheetTitle className="sr-only">{title}</SheetTitle>
         <div id={id} className="flex min-h-0 flex-1 flex-col">

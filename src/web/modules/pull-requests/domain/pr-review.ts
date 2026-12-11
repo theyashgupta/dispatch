@@ -303,9 +303,22 @@ function runElapsed(run: ReviewRun, now: number): string {
   return formatElapsed(end - Date.parse(run.startedAt));
 }
 
-/** The cost line of a running review: elapsed, cost of cap, model and effort. */
-export function runningCostLine(run: ReviewRun, now: number): string {
-  return `${runElapsed(run, now)} · ${formatUsd(run.costUsd)} of ${formatUsd(run.capUsd)} · ${modelLabel(run.model)}, ${run.effort}`;
+/**
+ * The cost line of a running review: elapsed, cost of cap, model and effort.
+ *
+ * @remarks `run.costUsd` counts finished turns only, so the provisional cost of the turn in
+ * progress is added to the run cost and also shown on its own.
+ */
+export function runningCostLine(
+  run: ReviewRun,
+  now: number,
+  turnCostUsd = 0,
+): string {
+  const cost =
+    turnCostUsd > 0
+      ? `${formatUsd(run.costUsd + turnCostUsd)} of ${formatUsd(run.capUsd)} (this turn ${formatUsd(turnCostUsd)})`
+      : `${formatUsd(run.costUsd)} of ${formatUsd(run.capUsd)}`;
+  return `${runElapsed(run, now)} · ${cost} · ${modelLabel(run.model)}, ${run.effort}`;
 }
 
 /** The cost line of a finished review: duration, cost, model, effort and playbook. */
@@ -396,7 +409,7 @@ export function startHelperText(input: {
     ? ` File: ~/.dispatch/playbooks/${input.playbookSlug}.md.`
     : "";
   const head = input.headSha ? ` of head ${shortSha(input.headSha)}` : "";
-  return `${who}${file} Start opens a Claude Code chat in its own worktree${head}. The review stops after the Claude response that passes the spend cap. No card and no board.`;
+  return `${who}${file} Start opens a Claude Code chat in its own worktree${head}. The review stops at the end of the model message that passes the spend cap. No card and no board.`;
 }
 
 /**
