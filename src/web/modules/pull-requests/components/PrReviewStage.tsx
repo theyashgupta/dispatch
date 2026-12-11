@@ -24,7 +24,7 @@ export function PrReviewStage({
 }: PrReviewStageProps) {
   const groups = groupBySeverity(findings);
   return (
-    <div className="sticky top-0 z-1 flex flex-col gap-3 border-b border-border bg-background px-4 py-3">
+    <div className="sticky top-0 z-1 flex flex-col gap-3 border-b border-border bg-background py-3 in-data-[slot=sheet-content]:px-4">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-col gap-1">
           <h3 className="m-0 text-base font-semibold">{title}</h3>
