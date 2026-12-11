@@ -66,6 +66,8 @@ const WRAPPER_TAGS =
 
 const TAG_BLOCK = /<([a-z][\w-]*)>[\s\S]*?<\/\1>/;
 
+const LEADING_TAG_BLOCK = /^<([a-z][\w-]*)>[\s\S]*?<\/\1>/;
+
 const TASK_NOTICE_START = /^(?=<task-notification>)/m;
 
 const PASTED =
@@ -296,7 +298,7 @@ function userTextBodies(raw: string, typed: boolean): ChatEventBody[] {
   }
   if (/^\[Request interrupted by user[^\]]*\]\s*$/.test(trimmed))
     return [{ type: "notice", text: "Stopped by you" }];
-  if (!typed && TAG_BLOCK.exec(trimmed)?.index === 0) return [];
+  if (!typed && LEADING_TAG_BLOCK.test(trimmed)) return [];
   return [{ type: "user", text: cap(text) }];
 }
 
