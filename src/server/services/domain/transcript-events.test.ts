@@ -816,3 +816,40 @@ void test("a Task result sets the subagent run from its status and error flag", 
     undefined,
   );
 });
+
+void test("a background task notice maps to one quiet notice per block, with no tags, ids or paths", () => {
+  const { events } = mapFixture("task-notification");
+  const shown = events.map((e) => [e.type, "text" in e ? e.text : null]);
+  assert.deepEqual(shown, [
+    ["user", "Review the diff with three background agents"],
+    ["notice", 'Agent "Prod fit check of the diff" finished · 2m 45s'],
+    ["thinking", ""],
+    ["error", "No response requested."],
+    ["turn", null],
+    ["notice", 'Background command "npm test" failed with exit code 1'],
+    [
+      "notice",
+      'Background agent "Docs pass" didn\'t finish before the previous session ended · stopped',
+    ],
+    ["thinking", "Nothing to do."],
+    ["assistant", ""],
+    ["assistant", "No response requested."],
+    ["turn", null],
+    ["user", "<div>Why does this</div> render raw?"],
+    [
+      "assistant",
+      "Both reviews are in. The diff fits prod; `npm test` needs a rerun.",
+    ],
+  ]);
+  const json = JSON.stringify(events);
+  for (const raw of [
+    "task-id",
+    "toolu_",
+    "/tmp/dispatch-fixture",
+    "<note>",
+    "opaque",
+  ])
+    assert.ok(!json.includes(raw), raw);
+  const notices = events.filter((e) => e.type === "notice");
+  assert.equal(new Set(notices.map((e) => e.id)).size, notices.length);
+});

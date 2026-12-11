@@ -499,3 +499,19 @@ void test("a request keeps a well-formed tool_use_id and drops any other", () =>
     assert.equal("toolUseId" in view, false, bad);
   }
 });
+
+void test("a background task notice on stdout adds no chat text: the chat reads it from the transcript", () => {
+  const notice =
+    '<task-notification>\n<task-id>a1b2c3d4e5f60001</task-id>\n<status>completed</status>\n<summary>Agent "Prod fit check of the diff" finished</summary>\n</task-notification>';
+  for (const frame of [
+    { type: "user", message: { role: "user", content: notice } },
+    {
+      type: "assistant",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "No response requested." }],
+      },
+    },
+  ])
+    assert.deepEqual(parseStreamLine(JSON.stringify(frame)), { kind: "other" });
+});

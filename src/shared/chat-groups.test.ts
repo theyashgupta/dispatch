@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { ChatEvent, ToolDetail, ToolResult } from "./transcript-events.js";
 import {
   groupChatEvents,
+  hideNoReplyTurns,
   summarizeWorkGroup,
   toolRowLabel,
   type WorkChatEvent,
@@ -321,4 +322,28 @@ test("a subagent's own Task call stays a work step, and answered tools stay in t
       ["event", ["q1"]],
     ],
   );
+});
+
+void test("a No response requested turn hides with the thinking and empty text right before it", () => {
+  const at = (id: string, body: Record<string, unknown>) =>
+    ({ id, seq: seq++, ...body }) as ChatEvent;
+  const events = [
+    at("n1", { type: "notice", text: 'Agent "A" finished' }),
+    at("t1", { type: "thinking", text: "", durationMs: 1000 }),
+    at("x1", { type: "error", text: "No response requested." }),
+    at("f1", { type: "turn", durationMs: 1200 }),
+    at("n2", { type: "notice", text: 'Agent "B" finished' }),
+    at("t2", { type: "thinking", text: "Nothing to do.", durationMs: 1000 }),
+    at("e2", { type: "assistant", text: "" }),
+    at("x2", { type: "assistant", text: "No response requested." }),
+    at("b3", { ...bash("b3") }),
+    at("t3", { type: "thinking", text: "plan", durationMs: 1000 }),
+    at("a3", { type: "assistant", text: "Done. No response requested." }),
+  ];
+  assert.deepEqual(
+    hideNoReplyTurns(events).map((e) => e.id),
+    ["n1", "f1", "n2", "b3", "t3", "a3"],
+  );
+  const plain = events.slice(-3);
+  assert.equal(hideNoReplyTurns(plain), plain);
 });
