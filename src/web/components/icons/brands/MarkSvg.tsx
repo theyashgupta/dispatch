@@ -6,13 +6,18 @@ export interface MarkProps {
 
 interface MarkSvgProps {
   size: number;
+  viewBox?: string;
   children: ReactNode;
 }
 
-export function MarkSvg({ size, children }: MarkSvgProps) {
+export function MarkSvg({
+  size,
+  viewBox = "0 0 24 24",
+  children,
+}: MarkSvgProps) {
   return (
     <svg
-      viewBox="0 0 24 24"
+      viewBox={viewBox}
       width={size}
       height={size}
       fill="currentColor"

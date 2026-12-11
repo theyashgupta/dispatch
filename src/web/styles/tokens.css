@@ -148,6 +148,14 @@
      same value in both themes. */
   --editor-vscode: #007acc;
 
+  /* Connection marks of the sidebar and the bottom bar, from the official asset files
+     (LOCAL-281): Linear logo-light.svg, GitHub_Invertocat_White.svg, and the granola.ai
+     favicon (green tile, near black spiral, the same in both themes). */
+  --mark-linear: #ffffff;
+  --mark-github: #ffffff;
+  --mark-granola-tile: #b2c248;
+  --mark-granola-ink: #1e1e1e;
+
   /* Claude provider mark in the model picker. The light value is darker for 3:1 on the light
      surfaces. */
   --icon-claude: #d97757;
@@ -288,6 +296,8 @@
   --src-calendar: color-mix(in srgb, #ffa359 57%, black);
   --src-agent: color-mix(in srgb, #64d1db 55%, black);
   --editor-vscode: #007acc;
+  --mark-linear: #222326;
+  --mark-github: #000000;
   --icon-claude: #c15f3c;
   --icon-blue: #1a84d2;
   --icon-cyan: #188aab;
