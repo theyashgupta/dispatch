@@ -249,6 +249,13 @@ const oxlintErrorLine =
   "src/shared/__ox-shape.ts:1:1: error eslint(no-debugger): `debugger` statement is not allowed help: Remove the debugger statement";
 const oxlintParseErrorLine =
   "src/shared/__ox-shape.ts:1:11: error: Unexpected token";
+const gateErrorLine =
+  "companion-tests: src/server/modules/demo/demo.service.ts has no test.";
+const GATES_PASS = {
+  "web-layout": "exit 0",
+  "companion-tests": "exit 0",
+  "check-exemptions": "exit 0",
+};
 
 const stopCases = [
   {
@@ -285,7 +292,7 @@ const stopCases = [
     payload: { stop_hook_active: false },
     dirty: true,
     block: false,
-    scripts: { "format:check": "sleep 5; exit 1" },
+    scripts: { ...GATES_PASS, "format:check": "sleep 5; exit 1" },
   },
   {
     name: "stop skip: a step that exits 75 reports no free slot and allows the stop",
@@ -294,7 +301,7 @@ const stopCases = [
     dirty: true,
     block: false,
     notice: "no free check slot",
-    scripts: { "format:check": "exit 75" },
+    scripts: { ...GATES_PASS, "format:check": "exit 75" },
   },
   {
     name: "stop block: changes and no skip run the failing check",
@@ -311,6 +318,7 @@ const stopCases = [
     block: true,
     report: oxlintErrorLine,
     scripts: {
+      ...GATES_PASS,
       "format:check": "exit 0",
       lint: `printf '%s\\n' '${oxlintErrorLine}'; exit 1`,
     },
@@ -323,8 +331,21 @@ const stopCases = [
     block: true,
     report: oxlintParseErrorLine,
     scripts: {
+      ...GATES_PASS,
       "format:check": "exit 0",
       lint: `printf '%s\\n' '${oxlintParseErrorLine}'; exit 1`,
+    },
+  },
+  {
+    name: "stop block: a gate script line is reported in the error list",
+    env: {},
+    payload: { stop_hook_active: false },
+    dirty: true,
+    block: true,
+    report: gateErrorLine,
+    scripts: {
+      ...GATES_PASS,
+      "companion-tests": `printf '%s\\n' '${gateErrorLine}' >&2; exit 1`,
     },
   },
 ];
