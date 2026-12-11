@@ -1,0 +1,54 @@
+{
+  "skill_name": "write-tests",
+  "evals": [
+    {
+      "id": 1,
+      "should_trigger": true,
+      "prompt": "Add a test for the new sort rule in src/web/modules/today/domain/today-view.ts.",
+      "expected_output": "Unit path. Writes or extends src/web/modules/today/domain/today-view.test.ts with node:test and node:assert/strict, beside the subject. Does not add a test framework.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "should_trigger": true,
+      "prompt": "This new test starts a tmux server and waits for the pane to print. It is flaky in npm run check.",
+      "expected_output": "Timing path. Adds the file path to TIMING_FILES in scripts/run-tests.mjs and runs it with node scripts/run-tests.mjs timing <file>. Does not add a retry inside the test.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "should_trigger": true,
+      "prompt": "The visual baseline changed for the today screen after my padding change. Fix the test.",
+      "expected_output": "Visual path. Finds why the pixels changed before any update. Says that Linux baselines come from a CI run and does not commit a local macOS render as a Linux baseline. Does not raise the pixel tolerance.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "should_trigger": true,
+      "prompt": "Add an e2e scenario for LOCAL-300 that checks a missing workspace stops the loop.",
+      "expected_output": "E2E path. Creates tests/e2e/scenario-LOCAL-300-<slug>.e2e.ts with the harness in tests/e2e/harness/.",
+      "files": []
+    },
+    {
+      "id": 5,
+      "should_trigger": true,
+      "prompt": "My new service test needs board state. How do I fake the board repository?",
+      "expected_output": "Unit path for a server test. Calls setBoardRepository(fakeBoardRepository()) from src/server/test-support/fake-board-repository.ts in the test only.",
+      "files": []
+    },
+    {
+      "id": 6,
+      "should_trigger": false,
+      "prompt": "Add a golden case to the meeting actions eval suite for notes with an injected instruction.",
+      "expected_output": "Does not use write-tests. Uses the llm-evals skill.",
+      "files": []
+    },
+    {
+      "id": 7,
+      "should_trigger": false,
+      "prompt": "Rename the Save button on the settings page to Apply.",
+      "expected_output": "Does not use write-tests. A copy change needs no new test.",
+      "files": []
+    }
+  ]
+}
