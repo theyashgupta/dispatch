@@ -54,7 +54,7 @@ export const SEVERITY_LABEL: Record<FindingSeverity, string> = {
 
 /** The latest run of a session, or undefined when it has none. */
 export function lastRun(
-  session: PrReviewSession | null | undefined,
+  session: Pick<PrReviewSession, "runs"> | null | undefined,
 ): ReviewRun | undefined {
   return session?.runs[session.runs.length - 1];
 }
@@ -263,6 +263,24 @@ export function formatUsd(value: number): string {
   return `$${value.toFixed(2)}`;
 }
 
+/**
+ * The notice of a finished run that cost more than its cap, or null.
+ *
+ * @remarks
+ * The cost gets more decimals while its two decimal text equals the cap text, so $0.012 on a $0.01
+ * cap does not read as $0.01 above $0.01.
+ */
+export function overCapNotice(run: ReviewRun): string | null {
+  if (pollsRun(run) || run.costUsd <= run.capUsd) return null;
+  let digits = 2;
+  while (
+    digits < 10 &&
+    run.costUsd.toFixed(digits) === run.capUsd.toFixed(digits)
+  )
+    digits++;
+  return `This run cost $${run.costUsd.toFixed(digits)}, above its cap of ${formatUsd(run.capUsd)}.`;
+}
+
 /** The display label of a model id, or the id when the model is unknown. */
 export function modelLabel(id: string): string {
   return ORCHESTRATOR_MODELS.find((m) => m.id === id)?.label ?? id;
@@ -337,6 +355,7 @@ export function sessionStatusText(session: PrReviewSession): string {
   if (isRunActive(run)) return "Working";
   if (run?.status === "capped") return "Stopped at the spend cap";
   if (run?.status === "waiting" && run.error) return "Claude stopped";
+  if (run?.status === "failed") return "Stopped";
   return "Idle, waits for you";
 }
 
@@ -371,9 +390,10 @@ export function startHelperText(input: {
  * The card fields the shared chat helpers read, for the chat of a review session.
  *
  * @remarks The chat helpers take a card, so a review passes this projection instead of a review copy of each helper.
+ * A failed last run reads as stopped between turns, since the session stays live after the failure.
  */
 export function reviewChatCard(
-  session: Pick<PrReviewSession, "id" | "state">,
+  session: Pick<PrReviewSession, "id" | "state" | "runs">,
   turn: "idle" | "running" | undefined,
 ): Pick<
   Card,
@@ -391,7 +411,12 @@ export function reviewChatCard(
     activeSessionId: `review:${session.id}`,
     sessionRuntime: "stream",
     sessionLost: session.state === "stopped",
-    state: turn === "running" ? "working" : "idle",
+    state:
+      turn === "running"
+        ? "working"
+        : lastRun(session)?.status === "failed"
+          ? "stopped"
+          : "idle",
   };
 }
 

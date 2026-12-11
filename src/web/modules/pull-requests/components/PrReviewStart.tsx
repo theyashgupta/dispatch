@@ -378,12 +378,20 @@ export function PrReviewStart({
                     value={capText}
                     aria-invalid={!capValid || undefined}
                     aria-describedby={
-                      capValid ? undefined : "pr-review-cap-reason"
+                      capValid
+                        ? "pr-review-cap-hint"
+                        : "pr-review-cap-hint pr-review-cap-reason"
                     }
                     className="w-20 font-mono"
                     onChange={(event) => onCapTextChange(event.target.value)}
                   />
                 </div>
+                <p
+                  id="pr-review-cap-hint"
+                  className="m-0 text-xs text-muted-foreground"
+                >
+                  Dispatch checks the cap after each Claude response.
+                </p>
                 {!capValid && (
                   <p
                     id="pr-review-cap-reason"

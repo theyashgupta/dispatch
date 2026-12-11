@@ -18,6 +18,7 @@ import {
   doneCostLine,
   formatElapsed,
   isMine,
+  overCapNotice,
   parseCapUsd,
   prReviewStatus,
   reviewScreen,
@@ -37,6 +38,7 @@ import {
   isStreamCard,
 } from "../../../../shared/stream-session.js";
 import { composerState } from "../../../../shared/composer-state.js";
+import { chatStatus } from "../../../../shared/chat-view.js";
 
 function finding(
   id: string,
@@ -239,6 +241,43 @@ test("the cost lines match the mock", () => {
   );
 });
 
+test("a finished run above its cap says so", () => {
+  assert.equal(
+    overCapNotice(run({ costUsd: 3.42, capUsd: 3 })),
+    "This run cost $3.42, above its cap of $3.00.",
+  );
+  assert.equal(
+    overCapNotice(run({ status: "capped", costUsd: 3.02, capUsd: 3 })),
+    "This run cost $3.02, above its cap of $3.00.",
+  );
+  assert.equal(
+    overCapNotice(run({ status: "failed", costUsd: 3.5, capUsd: 3 })),
+    "This run cost $3.50, above its cap of $3.00.",
+  );
+});
+
+test("the over cap notice shows more cost decimals when two would match the cap", () => {
+  assert.equal(
+    overCapNotice(run({ costUsd: 0.012, capUsd: 0.01 })),
+    "This run cost $0.012, above its cap of $0.01.",
+  );
+  assert.equal(
+    overCapNotice(run({ costUsd: 3.0001, capUsd: 3 })),
+    "This run cost $3.0001, above its cap of $3.00.",
+  );
+});
+
+test("the over cap notice is absent at or below the cap or while the run goes on", () => {
+  assert.equal(overCapNotice(run({ costUsd: 3, capUsd: 3 })), null);
+  assert.equal(overCapNotice(run({ costUsd: 0.84, capUsd: 3 })), null);
+  for (const status of ["starting", "running", "waiting"] as const) {
+    assert.equal(
+      overCapNotice(run({ status, costUsd: 3.42, capUsd: 3 })),
+      null,
+    );
+  }
+});
+
 test("the spend cap parses dollars and refuses other text", () => {
   assert.equal(parseCapUsd("$3.00"), 3);
   assert.equal(parseCapUsd(" 4.5 "), 4.5);
@@ -264,6 +303,25 @@ test("the session status reads stopped, starting, working, capped or idle", () =
     "Stopped at the spend cap",
   );
   assert.equal(sessionStatusText(session([run()])), "Idle, waits for you");
+  assert.equal(
+    sessionStatusText(session([run({ status: "failed" })])),
+    "Stopped",
+  );
+});
+
+test("the chat of a failed run reads as stopped until a new turn runs", () => {
+  const failed = session([run({ status: "failed" })]);
+  assert.equal(chatStatus(reviewChatCard(failed, undefined))?.label, "Stopped");
+  assert.equal(chatStatus(reviewChatCard(failed, "idle"))?.label, "Stopped");
+  assert.equal(chatStatus(reviewChatCard(failed, "running"))?.label, "Working");
+  assert.equal(
+    composerState(reviewChatCard(failed, "idle"), { requests: [] }).enabled,
+    true,
+  );
+  assert.equal(
+    chatStatus(reviewChatCard(session([run()]), "idle"))?.label,
+    "Idle",
+  );
 });
 
 test("the start helper names the case, file, head and what the spend cap does", () => {
@@ -302,7 +360,10 @@ test("a pull request is mine only for a matching non-empty login", () => {
 });
 
 test("a review chat reads as a stream card on the review session, finished once the review stops", () => {
-  const live = reviewChatCard({ id: "o__r__7", state: "live" }, "running");
+  const live = reviewChatCard(
+    { id: "o__r__7", state: "live", runs: [] },
+    "running",
+  );
   assert.deepEqual(live, {
     id: "o__r__7",
     activeSessionId: "review:o__r__7",
@@ -314,7 +375,7 @@ test("a review chat reads as a stream card on the review session, finished once 
   assert.equal(hasLiveSession(live), true);
   assert.deepEqual(composerState(live, { requests: [] }), { enabled: true });
   const stopped = reviewChatCard(
-    { id: "o__r__7", state: "stopped" },
+    { id: "o__r__7", state: "stopped", runs: [] },
     undefined,
   );
   assert.equal(stopped.state, "idle");

@@ -114,8 +114,14 @@ export function PrReviewRunning({
                 key={finding.id}
                 className="flex-row items-center gap-3 px-4 py-3 text-sm shadow-none"
               >
-                <span className="max-w-1/2 shrink-0 truncate font-mono text-xs text-muted-foreground">
-                  {finding.file}:{finding.line}
+                <span
+                  title={`${finding.file}:${finding.line}`}
+                  className="flex max-w-1/2 min-w-0 shrink-0 font-mono text-xs text-muted-foreground"
+                >
+                  <span dir="rtl" className="min-w-0 truncate text-left">
+                    <bdi dir="ltr">{finding.file}</bdi>
+                  </span>
+                  <span className="shrink-0">:{finding.line}</span>
                 </span>
                 <span className="min-w-0 flex-1 truncate text-muted-foreground">
                   {finding.comment.split("\n")[0]}

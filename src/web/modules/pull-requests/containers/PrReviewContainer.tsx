@@ -38,6 +38,7 @@ import {
   formatUsd,
   approveBlock,
   isRunActive,
+  overCapNotice,
   parseCapUsd,
   runApproved,
   reviewContextLine,
@@ -541,6 +542,7 @@ export function PrReviewContainer({
         view={view}
         stage={stage}
         costLine={doneCostLine(run, now)}
+        overCap={overCapNotice(run)}
         context={context}
         runError={run.error}
         findingsError={run.findingsError}

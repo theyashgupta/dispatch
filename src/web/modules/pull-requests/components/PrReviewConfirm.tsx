@@ -75,8 +75,11 @@ function ItemList({
           >
             <span className="flex min-w-0 items-center gap-2">
               {severity && <PrSeverity severity={severity} iconOnly />}
-              <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">
-                {item.file}:{item.line}
+              <span className="flex min-w-0 font-mono text-xs text-muted-foreground">
+                <span dir="rtl" className="min-w-0 truncate text-left">
+                  <bdi dir="ltr">{item.file}</bdi>
+                </span>
+                <span className="shrink-0">:{item.line}</span>
               </span>
               {edited.has(item.findingId) && (
                 <Badge tone="accent">Edited</Badge>
@@ -193,8 +196,11 @@ export function PrReviewConfirm({
             <Card key={item.findingId} className="gap-0 py-0 shadow-none">
               <div className="flex min-w-0 items-center gap-2 border-b border-border bg-(--surface-inset) px-4 py-2 font-mono text-xs">
                 <FileTypeIcon path={item.file} />
-                <span className="min-w-0 truncate">
-                  {item.file}:{item.line}
+                <span className="flex min-w-0">
+                  <span dir="rtl" className="min-w-0 truncate text-left">
+                    <bdi dir="ltr">{item.file}</bdi>
+                  </span>
+                  <span className="shrink-0">:{item.line}</span>
                 </span>
               </div>
               <div className="flex items-center gap-2 border-b border-border px-4 py-2.5 text-sm">

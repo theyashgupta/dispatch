@@ -7,6 +7,7 @@ import {
   List,
   RotateCcw,
   Send,
+  TriangleAlert,
 } from "lucide-react";
 import { ErrorAlert } from "@/components/ErrorAlert";
 import { LoadingButton } from "@/components/LoadingButton";
@@ -31,6 +32,7 @@ interface PrReviewFindingsProps {
   view: PassView;
   stage: ReviewStage;
   costLine: string;
+  overCap: string | null;
   context: ReactNode;
   runError: string | undefined;
   findingsError: string | undefined;
@@ -83,6 +85,7 @@ export function PrReviewFindings({
   view,
   stage,
   costLine,
+  overCap,
   context,
   runError,
   findingsError,
@@ -258,6 +261,14 @@ export function PrReviewFindings({
                 {total === 0 && stage.kind !== "running" && again("primary")}
               </span>
             )}
+          </AlertDescription>
+        </Alert>
+      )}
+      {overCap && (
+        <Alert role="status">
+          <TriangleAlert aria-hidden="true" className="text-(--status-stale)" />
+          <AlertDescription className="text-foreground">
+            {overCap}
           </AlertDescription>
         </Alert>
       )}
