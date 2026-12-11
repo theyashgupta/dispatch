@@ -1314,6 +1314,27 @@ export async function startReview(
   );
 }
 
+/**
+ * The worktree folder of a review, always a direct child of the sessions folder.
+ *
+ * @remarks The name comes from the request. CodeQL accepts a resolved path with a `startsWith`
+ * check as the proof that it stays inside the sessions folder, and not the slug regex.
+ */
+export function reviewWorktreePath(
+  workspaceRoot: string,
+  req: Pick<StartReviewRequest, "owner" | "repo" | "number">,
+): string {
+  const root = path.resolve(workspaceRoot);
+  const resolved = path.resolve(
+    root,
+    prReviewWorktreeName(req.owner, req.repo, req.number),
+  );
+  if (!resolved.startsWith(root + path.sep)) {
+    throw new ValidationError("invalid-pull-request");
+  }
+  return resolved;
+}
+
 async function start(
   id: string,
   req: StartReviewRequest,
@@ -1349,10 +1370,7 @@ async function start(
       message: "The board of this repository has no sessions folder.",
     });
   }
-  const worktreePath = path.join(
-    clone.workspaceRoot,
-    prReviewWorktreeName(req.owner, req.repo, req.number),
-  );
+  const worktreePath = reviewWorktreePath(clone.workspaceRoot, req);
   const extras = await resolveExtras(req, clone);
   await keepClone(req.owner, req.repo, clone.path);
   if (

@@ -1882,3 +1882,19 @@ test("BT-20: the output token limit reaches the final sandboxed stream launch in
   assert.equal(final.argv[0], SANDBOX_EXEC);
   assert.deepEqual(maxOut(final, claude), { argv: 8192, env: 8192 });
 });
+
+void test("the review worktree is a direct child of the sessions folder, also for dot names", () => {
+  const root = path.join(env.root, "acme-sessions");
+  assert.equal(
+    svc.reviewWorktreePath(root, { owner: "acme", repo: "app", number: 12 }),
+    path.join(root, "pr-acme-app-12"),
+  );
+  for (const [owner, repo] of [
+    ["..", ".."],
+    [".", "."],
+    ["a/..", "../b"],
+  ] as const) {
+    const dir = svc.reviewWorktreePath(root, { owner, repo, number: 7 });
+    assert.equal(path.dirname(dir), root);
+  }
+});
