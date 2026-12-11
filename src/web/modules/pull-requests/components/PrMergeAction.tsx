@@ -46,14 +46,14 @@ export function PrMergeAction({
     : "This repository does not allow squash merges.";
   return (
     <>
-      <div className="flex flex-col items-end gap-1">
+      <div className="flex flex-col items-start gap-1 @3xl:items-end">
         <Button size="sm" disabled={reason !== null} onClick={onOpen}>
           <GitMerge aria-hidden="true" />
           Squash and merge
         </Button>
         {reason && (
           <span
-            className="max-w-64 text-right text-xs text-muted-foreground"
+            className="max-w-64 text-xs text-muted-foreground @3xl:text-right"
             data-testid="pr-merge-reason"
           >
             {reason}

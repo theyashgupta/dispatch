@@ -451,8 +451,9 @@ export function PrReviewContainer({
         void cap
           .mutateAsync(prReviewActions.cap(session.id, capUsd))
           .then((result) => {
-            if (report(result)) setCapText(formatUsd(capUsd * 2));
-            else if (!result.ok) setCapError(reviewFailureText(result));
+            if (result.ok) setCapText(formatUsd(capUsd * 2));
+            else if (inChat) setCapError(reviewFailureText(result));
+            else setError(reviewFailureText(result));
           });
       }}
     />
@@ -506,7 +507,7 @@ export function PrReviewContainer({
         <PrReviewRunning
           run={run}
           context={context}
-          costLine={runningCostLine(run, now)}
+          costLine={runningCostLine(run, now, session.turnCostUsd)}
           live={live}
           locked={locked}
           stopping={stop.isPending}

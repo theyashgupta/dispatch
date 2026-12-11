@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 import {
   Ban,
   Check,
@@ -19,6 +19,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
 import { commentProblem } from "@/modules/pull-requests/domain/pr-review";
 import type { PassDecision } from "@/modules/pull-requests/domain/pr-review-pass";
+import { useToastClearance } from "@/modules/pull-requests/hooks/use-toast-clearance";
 import { PrSeverity } from "./PrSeverity";
 
 interface PrFindingStageProps {
@@ -91,6 +92,8 @@ export function PrFindingStage({
   const chip = decision === "none" ? null : CHIP[decision];
   const problem = editing ? commentProblem(draft) : null;
   const problemId = useId();
+  const [bar, setBar] = useState<HTMLDivElement | null>(null);
+  useToastClearance(bar);
   return (
     <section
       aria-label={`Finding ${index + 1} of ${total}`}
@@ -189,7 +192,10 @@ export function PrFindingStage({
           <span>Why: {finding.reason}</span>
         </p>
       </Card>
-      <div className="sticky bottom-0 -mx-4 -mb-4 flex flex-wrap items-center gap-2 border-t border-border bg-(--surface-column) px-4 py-3">
+      <div
+        ref={setBar}
+        className="sticky bottom-0 -mx-4 -mb-4 flex flex-wrap items-center gap-2 border-t border-border bg-(--surface-column) px-4 py-3"
+      >
         <Button
           variant={kept ? "primary" : "secondary"}
           aria-pressed={kept}

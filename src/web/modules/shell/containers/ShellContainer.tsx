@@ -103,7 +103,8 @@ const TOAST_OFFSET = {
   top: "var(--space-xl)",
   right: "var(--space-xl)",
   left: "var(--space-xl)",
-  bottom: "calc(var(--space-xl) + var(--bottom-bar-height, 0px))",
+  bottom:
+    "calc(var(--space-xl) + max(var(--bottom-bar-height, 0px), var(--toast-clearance, 0px)))",
 };
 
 const SHORTCUT_GROUPS_AFTER_GLOBAL = [
