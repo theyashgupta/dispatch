@@ -1,4 +1,4 @@
-import type { EnvPresence } from "../../../shared/types.js";
+import type { EnvPresence } from "../../../../shared/types.js";
 
 export const PUSHOVER_NAMES = [
   "PUSHOVER_USER_KEY",

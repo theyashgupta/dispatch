@@ -59,6 +59,155 @@ module.exports = {
       },
       to: { path: "^src/server/test-support/" },
     },
+    {
+      name: "module-entry-only",
+      severity: "error",
+      comment:
+        "A module imports another module only through its index.ts (docs/standards/backend-modules.md).",
+      from: { path: "^src/server/modules/([^/]+)/" },
+      to: {
+        path: "^src/server/modules/[^/]+/",
+        pathNot: [
+          "^src/server/modules/$1/",
+          "^src/server/modules/[^/]+/index\\.ts$",
+        ],
+      },
+    },
+    {
+      name: "legacy-through-module-entry",
+      severity: "error",
+      comment:
+        "Code outside src/server/modules imports a module only through its index.ts (docs/standards/backend-modules.md).",
+      from: { path: "^src/", pathNot: "^src/server/modules/" },
+      to: {
+        path: "^src/server/modules/[^/]+/",
+        pathNot: "^src/server/modules/[^/]+/index\\.ts$",
+      },
+    },
+    {
+      name: "module-folder-through-index",
+      severity: "error",
+      comment:
+        "A file in the module root imports a folder of its module only through the index.ts of that folder (docs/standards/backend-modules.md).",
+      from: { path: "^(src/server/modules/[^/]+)/[^/]+\\.ts$" },
+      to: {
+        path: "^$1/[^/]+/",
+        pathNot: "^$1/[^/]+/index\\.ts$",
+      },
+    },
+    {
+      name: "module-other-folder-through-index",
+      severity: "error",
+      comment:
+        "A file in a module folder imports another folder of its module only through the index.ts of that folder (docs/standards/backend-modules.md).",
+      from: { path: "^(src/server/modules/[^/]+)/([^/]+)/" },
+      to: {
+        path: "^$1/[^/]+/",
+        pathNot: ["^$1/$2/", "^$1/[^/]+/index\\.ts$"],
+      },
+    },
+    {
+      name: "module-controller-no-data",
+      severity: "error",
+      comment:
+        "A controller parses the input and calls a service. It does not import data/, the store or an adapter (docs/standards/backend-modules.md).",
+      from: { path: "^src/server/modules/.+\\.controller\\.ts$" },
+      to: {
+        path: [
+          "^src/server/modules/[^/]+/data/",
+          "^src/server/(store|adapters)/",
+        ],
+      },
+    },
+    {
+      name: "module-store-through-data",
+      severity: "error",
+      comment:
+        "In a module, only a file in data/ imports the store (docs/standards/backend-modules.md).",
+      from: {
+        path: "^src/server/modules/",
+        pathNot: ["^src/server/modules/[^/]+/data/", "\\.test\\.ts$"],
+      },
+      to: { path: "^src/server/store/" },
+    },
+    {
+      name: "module-schema-shape-only",
+      severity: "error",
+      comment:
+        "A schema file holds the shape of the stored data. It imports only src/shared, src/server/shared, zod, the types of the store and the types/ folder of its module (docs/standards/backend-modules.md).",
+      from: { path: "^src/server/modules/.+\\.schema\\.ts$" },
+      to: {
+        path: [
+          "\\.(controller|service|repository)\\.ts$",
+          "^src/server/modules/[^/]+/(index\\.ts|controllers/|services/|dto/|utils/)",
+          "^src/server/(adapters|services|routes|sources)/",
+        ],
+      },
+    },
+    {
+      name: "module-schema-no-io",
+      severity: "error",
+      comment:
+        "A schema file does no IO, so it imports no Node built-in module (docs/standards/backend-modules.md).",
+      from: { path: "^src/server/modules/.+\\.schema\\.ts$" },
+      to: { dependencyTypes: ["core"] },
+    },
+    {
+      name: "module-service-no-http",
+      severity: "error",
+      comment:
+        "A service does not know HTTP. It does not import a controller or src/server/routes. oxlint refuses express in a service (docs/standards/backend-modules.md).",
+      from: { path: "^src/server/modules/.+\\.service\\.ts$" },
+      to: {
+        path: [
+          "\\.controller\\.ts$",
+          "^src/server/modules/[^/]+/controllers/",
+          "^src/server/routes/",
+        ],
+      },
+    },
+    {
+      name: "module-utils-types-leaf",
+      severity: "error",
+      comment:
+        "A utils or types file is a leaf. It does not import a controller, a service, data/ or the store (docs/standards/backend-modules.md).",
+      from: { path: "^src/server/modules/[^/]+/(utils|types)/" },
+      to: {
+        path: [
+          "\\.(controller|service|repository)\\.ts$",
+          "^src/server/modules/[^/]+/(controllers|services|data)/",
+          "^src/server/(store|routes)/",
+        ],
+      },
+    },
+    {
+      name: "module-dto-schema-only",
+      severity: "error",
+      comment:
+        "A dto file holds zod request schemas or response shapes. It imports only zod, src/shared and the dto, types or utils files of its module (docs/standards/backend-modules.md).",
+      from: { path: "^src/server/modules/[^/]+/dto/" },
+      to: {
+        path: [
+          "\\.(controller|service|repository|schema)\\.ts$",
+          "^src/server/modules/[^/]+/(index\\.ts|controllers/|services/|data/)",
+          "^src/server/(store|adapters|services|routes|sources)/",
+        ],
+      },
+    },
+    {
+      name: "module-data-bottom",
+      severity: "error",
+      comment:
+        "data/ is the bottom of a module. It does not import a controller, a service or src/server/routes (docs/standards/backend-modules.md).",
+      from: { path: "^src/server/modules/[^/]+/data/" },
+      to: {
+        path: [
+          "\\.(controller|service)\\.ts$",
+          "^src/server/modules/[^/]+/(controllers|services)/",
+          "^src/server/(routes|services)/",
+        ],
+      },
+    },
     serviceDirection(
       "services-domain-direction",
       "domain",

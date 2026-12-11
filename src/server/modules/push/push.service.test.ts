@@ -11,7 +11,7 @@ import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
-const { sendPush, sendPushForCard } = await import("./push-send.js");
+const { sendPush, sendPushForCard } = await import("./push.service.js");
 await store.load();
 
 after(() => env.cleanup());

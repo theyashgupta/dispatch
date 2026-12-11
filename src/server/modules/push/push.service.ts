@@ -9,9 +9,13 @@ import {
   sign,
 } from "node:crypto";
 import type { Card } from "../../../shared/types.js";
-import { loadOrCreateVapidKeys } from "../infra/push-keys.js";
-import { boardRepository as store } from "../../store/board-repository.js";
-import type { PushSubscriptionRow } from "../../store/board-db.js";
+import { loadOrCreateVapidKeys } from "./utils/index.js";
+import {
+  addSubscription,
+  listSubscriptions,
+  removeSubscription,
+  type PushSubscriptionRow,
+} from "./data/index.js";
 
 /**
  * Signs RFC 8292 VAPID JWTs and encrypts RFC 8291 aes128gcm payloads to fan a needs-input
@@ -215,7 +219,7 @@ export async function sendPush(message: {
   cardId?: string;
 }): Promise<void> {
   const vapid = loadOrCreateVapidKeys();
-  const subs = store.listPushSubscriptions();
+  const subs = listSubscriptions();
   const { title, body, cardId } = message;
 
   await Promise.allSettled(
@@ -252,7 +256,7 @@ export async function sendPush(message: {
           console.log(`[push] retry ${res.status} ${endpointPrefix}`);
         }
         if (res.status === 404 || res.status === 410) {
-          store.removePushSubscription(sub.endpoint);
+          removeSubscription(sub.endpoint);
         }
       } catch (err) {
         console.error(
@@ -261,6 +265,38 @@ export async function sendPush(message: {
       }
     }),
   );
+}
+
+/**
+ * Read the VAPID public key that a client subscribes with, and make the key pair on first use.
+ */
+export function readPublicKey(): string {
+  return loadOrCreateVapidKeys().publicKeyBase64Url;
+}
+
+/**
+ * Store a subscription for an origin that the server derived.
+ *
+ * @returns false when the store is at its subscription cap.
+ */
+export function subscribe(
+  keys: { endpoint: string; p256dh: string; auth: string },
+  origin: string,
+): boolean {
+  return addSubscription({
+    ...keys,
+    origin,
+    createdAt: new Date().toISOString(),
+  });
+}
+
+/**
+ * Remove the subscription of one endpoint.
+ *
+ * @returns false when no subscription had that endpoint.
+ */
+export function unsubscribe(endpoint: string): boolean {
+  return removeSubscription(endpoint);
 }
 
 /**

@@ -1,12 +1,12 @@
 import type { EnvPresence } from "../../../shared/types.js";
-import { boardRepository as store } from "../../store/board-repository.js";
+import { setPushoverMissing } from "./data/index.js";
 import {
   PUSHOVER_NAMES,
   missingPushover,
   pushoverStartLine,
   type PushoverName,
-} from "../domain/pushover-check.js";
-import { envVaultPresence } from "../infra/vault.js";
+} from "./utils/index.js";
+import { envVaultPresence } from "../../services/infra/vault.js";
 
 /**
  * Read the Pushover presence states and tell the store which names are empty.
@@ -18,7 +18,7 @@ export async function checkPushover(
     envVaultPresence(PUSHOVER_NAMES),
 ): Promise<PushoverName[]> {
   const missing = missingPushover(await read());
-  store.setPushoverMissing(missing);
+  setPushoverMissing(missing);
   return missing;
 }
 
