@@ -24,7 +24,7 @@ void test("a missing file, an empty reason and a duplicate fail", () => {
     [
       "g: gone.ts does not exist. Remove the entry.",
       "g: a.ts has no reason. Add one.",
-      "g: a.ts is listed two times.",
+      "g: the list has a.ts two times. Remove one entry.",
     ],
   );
 });

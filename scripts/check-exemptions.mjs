@@ -19,7 +19,9 @@ export function checkEntries(exemptions, exists) {
       if (typeof reason !== "string" || !reason.trim())
         problems.push(`${gate}: ${file} has no reason. Add one.`);
       if (seen.has(file))
-        problems.push(`${gate}: ${file} is listed two times.`);
+        problems.push(
+          `${gate}: the list has ${file} two times. Remove one entry.`,
+        );
       seen.add(file);
     }
   }

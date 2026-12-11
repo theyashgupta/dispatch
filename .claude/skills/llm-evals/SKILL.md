@@ -1,6 +1,6 @@
 ---
 name: llm-evals
-description: Decides how to change the prompt, the model or the output parser of an LLM feature, and how to prove the change with tests and eval cases. Use when a change edits a prompt builder, a model id, a CLI call or an output schema of an LLM feature. Triggers are "change the review prompt", "switch the model", "add a golden case", "the action items are wrong", "the review findings are wrong". Not for the UI of the feature, follow the web rule files.
+description: Decides how to change the prompt, the model or the output parser of an LLM feature. Decides how to prove the change with tests and eval cases. Use when a change edits a prompt builder, a model id, a CLI call or an output schema of an LLM feature. Triggers are "change the review prompt", "switch the model", "add a golden case", "the action items are wrong", "the review findings are wrong". Not for the UI of the feature, follow the web rule files.
 ---
 
 # Change an LLM feature

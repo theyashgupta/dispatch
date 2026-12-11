@@ -114,7 +114,7 @@ const designLiteralBan = [
   ...copyNodePrefixes.map((prefix) => ({
     selector: `${prefix}/(^|[\\s:])ring-/]`,
     message:
-      "Do not use a ring class outside components/ui. Show focus with the outline focus classes, and selection with the card identity variants (docs/standards/frontend-architecture.md, Focus versus selection).",
+      "Do not use a ring class outside components/ui. Show focus with the outline focus classes. Show selection with the card identity variants (docs/standards/frontend-architecture.md, Focus versus selection).",
   })),
 ];
 const containerHostClassBan = [

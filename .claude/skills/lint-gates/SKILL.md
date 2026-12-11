@@ -13,7 +13,7 @@ Use the first row that matches the convention.
 
 | The convention                                                  | Gate             | Place                                                                          |
 | --------------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------ |
-| A file must be in a set of folders, or must have a name pattern | Layout script    | `scripts/web-layout.mjs`, or `scripts/server-layout.mjs` for `src/server/`     |
+| A file must be in a set of folders, or must have a name pattern | Layout script    | `scripts/web-layout.mjs` for `src/web/`                                        |
 | A file must have a companion file, for example a test           | Companion script | `scripts/companion-tests.mjs`                                                  |
 | A folder must not import a different folder                     | Import rule      | ESLint `boundaries` in `eslint.config.ts`, or `.dependency-cruiser.cjs`        |
 | A file must not hold a syntax shape, a call or a class name     | Syntax rule      | A zone in `oxlint.config.ts` with `syntax/restricted-syntax` or a sibling rule |
@@ -44,7 +44,7 @@ Prefer oxlint to ESLint. Use ESLint only for `boundaries`, `check-file`, `jsdoc`
 1. Add the file to the list of the gate in `scripts/gate-exemptions.mjs`, with a reason. Do not use an inline disable comment.
 2. The reason tells why the file is not fixed now.
 3. `npm run check-exemptions` fails when an entry names a file that does not exist or has no reason. It also fails on an inline disable of a `syntax/`, `local/` or `boundaries/` rule.
-4. A layout or companion exemption that matches no failure fails the gate. Remove the entry when the file is fixed.
+4. A layout or companion exemption that matches no failure fails the gate. When you fix the file, remove its entry.
 
 ## Step 4: prove the gate
 

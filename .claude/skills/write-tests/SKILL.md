@@ -40,7 +40,7 @@ Use the first row that matches the change.
 
 1. The committed baselines are per platform. The Linux baselines come from a CI run. Do not commit a Linux baseline that you rendered on macOS.
 2. Fix an unstable screenshot at its cause. Do not make the pixel tolerance larger.
-3. Do not run `npm run test:visual:update` to make a failure go away. First find out why the pixels changed.
+3. Do not run `npm run test:visual:update` to hide a failure. First find the cause of the pixel change.
 
 ### E2E scenario
 

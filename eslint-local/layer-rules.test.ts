@@ -397,7 +397,7 @@ const layerDoc =
 const domainReactMessage = `Keep domain files pure. Do not import React in a domain file. Put a React hook in hooks/ ${layerDoc}`;
 const domainGlobalMessage = `Keep domain files pure. Do not use a browser global in a domain file. Read it in a hook or a query file and give the value to the domain function ${layerDoc}`;
 const hostClassSyntax = `${syntaxRule}Do not render a host element with a className in a container. Move the layout into a component of the module ${layerDoc}`;
-const ringSyntax = `${designRule}Do not use a ring class outside components/ui. Show focus with the outline focus classes, and selection with the card identity variants (docs/standards/frontend-architecture.md, Focus versus selection).`;
+const ringSyntax = `${designRule}Do not use a ring class outside components/ui. Show focus with the outline focus classes. Show selection with the card identity variants (docs/standards/frontend-architecture.md, Focus versus selection).`;
 const statusSyntax =
   "syntax/status-restricted-syntax: Do not send a 4xx or 5xx status in a route or a controller. Throw a typed error from services/domain/errors.ts (docs/standards/backend-design.md).";
 const repositorySyntax =
