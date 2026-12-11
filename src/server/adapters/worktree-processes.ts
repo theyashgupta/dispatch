@@ -1,7 +1,12 @@
 import fsp from "node:fs/promises";
-import { run, sleep } from "./exec.js";
-import { readProcessTable, signalSafe, treeOf } from "./process-tree.js";
-import { panePidsBySession } from "./tmux.js";
+import {
+  run,
+  sleep,
+  readProcessTable,
+  signalSafe,
+  treeOf,
+} from "../shared/exec/index.js";
+import { panePidsBySession } from "../shared/tmux/index.js";
 
 const PROTECTED_PORT = 4710;
 const TERM_GRACE_MS = 3000;

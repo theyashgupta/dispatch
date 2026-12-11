@@ -14,7 +14,7 @@ process.env.ASK_STUB_PID = pidFile;
 const { store } = await import("../store/board.store.js");
 const express = (await import("express")).default;
 const { askRouter } = await import("./ask.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 const { AskError } = await import("../services/orchestration/ask.js");
 
 await store.load();

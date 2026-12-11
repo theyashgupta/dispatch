@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { isolateEnv } from "../test-support/fixtures.js";
-import { installFakeTmux } from "../test-support/fake-tmux.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
+import { installFakeTmux } from "../../test-support/fake-tmux.js";
 
 const env = isolateEnv();
 const fake = installFakeTmux(env);

@@ -8,13 +8,12 @@ import { startedGroup } from "../test-support/group-fixtures.js";
 
 const env = isolateEnv();
 const { store } = await import("../store/board.store.js");
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
 setOrchestrationConfig({ linearApiKey: "" });
 const express = (await import("express")).default;
 const { cardsRouter } = await import("./cards.route.js");
 const { archiveRouter } = await import("./archive.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 const { tempRepoWithWorkspace, addWorktree } =
   await import("../test-support/git-fixtures.js");
 

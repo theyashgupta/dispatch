@@ -64,7 +64,7 @@ const {
   setOrchestrationConfig,
   updateClaudeAccountsSettings,
   updateUsageThresholds,
-} = await import("../infra/config-holder.js");
+} = await import("../../shared/config/index.js");
 setOrchestrationConfig({ linearApiKey: "", port: 4700 });
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 

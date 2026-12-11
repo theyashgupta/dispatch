@@ -1,7 +1,7 @@
 import type { SessionTurnState } from "../../../shared/types.js";
-import { capturePane } from "../../adapters/tmux.js";
+import { capturePane } from "../../shared/tmux/index.js";
 import { parseLimitSurface } from "../domain/limit-surface.js";
-import { getHooksRuntime } from "../infra/config-holder.js";
+import { getHooksRuntime } from "../../shared/config/index.js";
 
 const BUSY_PANE = /esc to interrupt/;
 

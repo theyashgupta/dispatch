@@ -5,7 +5,7 @@ import path from "node:path";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { installFakeTmux } from "../../test-support/fake-tmux.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
-import { ConflictError } from "../domain/errors.js";
+import { ConflictError } from "../../shared/errors/index.js";
 import type { LaunchClaudeInput } from "./steps.js";
 
 const env = isolateEnv();

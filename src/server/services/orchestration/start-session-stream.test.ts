@@ -16,7 +16,7 @@ const { startSession } = await import("./start-session.js");
 const { streamTools } = await import("./steps.js");
 const { memoryWaitTools } = await import("./memory-wait.js");
 const { setHooksRuntime, setOrchestrationConfig } =
-  await import("../infra/config-holder.js");
+  await import("../../shared/config/index.js");
 
 after(() => env.cleanup());
 

@@ -5,7 +5,7 @@ import {
   type Session,
 } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { ConflictError, UpstreamError } from "../domain/errors.js";
+import { ConflictError, UpstreamError } from "../../shared/errors/index.js";
 import { actionableCard } from "./card-target.js";
 import { assertBoardNotDeleting } from "./boards.js";
 import { killSessionProcesses, streamTools } from "./cleanup.js";

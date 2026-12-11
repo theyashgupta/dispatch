@@ -1,10 +1,10 @@
 import fsp from "node:fs/promises";
 import { prKey } from "../../../shared/pr-rows.js";
 import type { Board, BoardKey, PrDetail } from "../../../shared/types.js";
-import { gitCommonDir, isMainCheckout } from "../../adapters/git.js";
+import { gitCommonDir, isMainCheckout } from "../../shared/git/index.js";
 import { fetchGithubPr } from "../../adapters/source-gateway.js";
 import { boardRepository } from "../../store/board-repository.js";
-import { getOrchestrationConfig } from "../infra/config-holder.js";
+import { getOrchestrationConfig } from "../../shared/config/index.js";
 import { listBoards } from "./boards.js";
 import { githubRepoAt } from "./github-repos.js";
 import { resolveGithubToken } from "./github-token.js";

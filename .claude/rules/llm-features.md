@@ -24,11 +24,11 @@ An LLM feature file never trusts the model output.
 - A prompt builder, for example `buildPastePrompt`.
 - An output parser and its limits as named constants, for example `parseActionItems` and `MAX_ACTION_ITEMS`.
 - An output schema, for example the zod findings schema.
-- One function that calls the CLI through `run` from `src/server/adapters/exec.ts`.
+- One function that calls the CLI through `run` from `src/server/shared/exec/exec.ts`.
 
 ## Does NOT belong here
 
-- A `node:child_process` import -> `run` in `src/server/adapters/exec.ts`.
+- A `node:child_process` import -> `run` in `src/server/shared/exec/exec.ts`.
 - The prompt text in the argument list -> the `input` option of `run`, so that the prompt goes on stdin.
 - Request parsing or a response status -> the route.
 - A board write -> the store, through `boardRepository`.

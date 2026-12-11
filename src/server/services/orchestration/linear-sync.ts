@@ -1,7 +1,9 @@
-import { run } from "../../adapters/exec.js";
-import { resolveBinaryPath } from "../../adapters/resolve-binary.js";
-import { getOrchestrationConfig } from "../infra/config-holder.js";
-import { DISPATCH_DIR } from "../infra/paths.js";
+import { run } from "../../shared/exec/index.js";
+import { resolveBinaryPath } from "../../shared/binary/index.js";
+import {
+  getOrchestrationConfig,
+  DISPATCH_DIR,
+} from "../../shared/config/index.js";
 import {
   enabledSource,
   LINEAR_GRAPHQL_URL,

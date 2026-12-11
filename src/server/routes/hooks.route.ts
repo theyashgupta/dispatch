@@ -2,10 +2,12 @@ import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { resolveHookToken } from "../services/orchestration/hook-tokens.js";
 import { applyHookEvent } from "../services/orchestration/hook-events.js";
-import { HttpError } from "../services/domain/errors.js";
-import { httpErrorHandler } from "./error-handler.js";
-import { parseOrThrow } from "./parse-input.js";
-import { fieldsOf } from "./schema-primitives.js";
+import { HttpError } from "../shared/errors/index.js";
+import {
+  httpErrorHandler,
+  parseOrThrow,
+  fieldsOf,
+} from "../shared/http/index.js";
 
 export const hooksRouter = Router();
 

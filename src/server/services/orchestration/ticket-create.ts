@@ -1,6 +1,6 @@
 import type { BoardKey, Card } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { InternalError } from "../domain/errors.js";
+import { InternalError } from "../../shared/errors/index.js";
 import {
   commitAttachments,
   discardStaged,

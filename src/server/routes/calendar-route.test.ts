@@ -10,9 +10,8 @@ stubs.useScripts();
 
 const { store } = await import("../store/board.store.js");
 const express = (await import("express")).default;
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
-const { CONFIG_PATH } = await import("../services/infra/paths.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
+const { CONFIG_PATH } = await import("../shared/config/index.js");
 const {
   rebuildSources,
   setCredentialResolver,

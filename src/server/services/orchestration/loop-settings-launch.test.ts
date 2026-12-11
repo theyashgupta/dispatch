@@ -9,7 +9,7 @@ import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 const env = isolateEnv();
 const fake = installFakeTmux(env);
 
-const { setHooksRuntime } = await import("../infra/config-holder.js");
+const { setHooksRuntime } = await import("../../shared/config/index.js");
 const accounts = await import("./claude-accounts.js");
 const { launchClaude } = await import("./steps.js");
 const { store } = await import("../../store/board.store.js");

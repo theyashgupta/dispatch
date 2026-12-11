@@ -8,11 +8,11 @@ import { DEFAULT_BOARD_KEY, parseBoardKey } from "../../../shared/board-key.js";
 import type { Config, SessionFields } from "../../../shared/types.js";
 
 const env = await isolateTmuxEnv();
-const tmux = await import("../../adapters/tmux.js");
+const tmux = await import("../../shared/tmux/index.js");
 const { store } = await import("../../store/board.store.js");
 const { startSession } = await import("./start-session.js");
 const { steps } = await import("./steps.js");
-const { setOrchestrationConfig } = await import("../infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../../shared/config/index.js");
 const { isGuardedLaunch, resolveCrossSessionInbound } =
   await import("../domain/cross-session-inbound.js");
 

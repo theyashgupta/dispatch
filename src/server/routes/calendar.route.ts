@@ -1,15 +1,14 @@
 import { Router } from "express";
 import { z } from "zod";
 import { CALENDAR_TITLE_MAX, CALENDARS_MAX } from "../../shared/types.js";
-import { ConflictError, InternalError } from "../services/domain/errors.js";
+import { ConflictError, InternalError } from "../shared/errors/index.js";
 import {
   applyCalendarSettings,
   calendarStatus,
   checkCalendarAccess,
   listCalendars,
 } from "../services/orchestration/calendar.js";
-import { httpErrorHandler } from "./error-handler.js";
-import { parseOrThrow } from "./parse-input.js";
+import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
 
 export const calendarRouter = Router();
 

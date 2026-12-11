@@ -1,7 +1,7 @@
 import { accessSync, constants } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { run } from "./exec.js";
+import { run } from "../exec/index.js";
 
 /**
  * Resolve the absolute path of `bin` on PATH (via `which`), or null if not found.

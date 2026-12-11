@@ -21,7 +21,7 @@ const { moveSessionAccount } = await import("./session-account-move.js");
 const { recordTurnEvent, recordedTurnState } =
   await import("./session-turn.js");
 const { CREDITS_OPTION } = await import("../domain/limit-surface.js");
-const { setHooksRuntime } = await import("../infra/config-holder.js");
+const { setHooksRuntime } = await import("../../shared/config/index.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 
 const CANCELLED_PANE = fs.readFileSync(

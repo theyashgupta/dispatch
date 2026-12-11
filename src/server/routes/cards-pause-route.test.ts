@@ -9,7 +9,7 @@ const { store } = await import("../store/board.store.js");
 const { pauseTools } = await import("../services/orchestration/pause-card.js");
 const express = (await import("express")).default;
 const { cardsRouter } = await import("./cards.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 
 await store.load();
 

@@ -10,7 +10,7 @@ import type {
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { fakeBoardRepository } from "../../test-support/fake-board-repository.js";
-import { ConflictError } from "../domain/errors.js";
+import { ConflictError } from "../../shared/errors/index.js";
 
 isolateEnv();
 const { store } = await import("../../store/board.store.js");

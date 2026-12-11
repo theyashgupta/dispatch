@@ -9,10 +9,10 @@ import type { BoardKey, Card, LoopProgress } from "../../../shared/types.js";
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
-const { setOrchestrationConfig } = await import("../infra/config-holder.js");
-const { CONFIG_PATH } = await import("../infra/paths.js");
+const { setOrchestrationConfig } = await import("../../shared/config/index.js");
+const { CONFIG_PATH } = await import("../../shared/config/index.js");
 const { BoardConflictError, BoardValidationError } =
-  await import("../domain/errors.js");
+  await import("../../shared/errors/index.js");
 const {
   archiveBoard,
   boardCounts,

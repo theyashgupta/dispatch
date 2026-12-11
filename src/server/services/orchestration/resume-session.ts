@@ -12,7 +12,7 @@ import {
   hasSession,
   killSession,
   widenNarrowWindow,
-} from "../../adapters/tmux.js";
+} from "../../shared/tmux/index.js";
 import { resolveLaunchAccount } from "./claude-accounts.js";
 import { launchClaude, RESUME_MISSING, StartStepError } from "./steps.js";
 import {

@@ -15,8 +15,7 @@ isolateEnv();
 const { store } = await import("../store/board.store.js");
 const { rebuildSources } = await import("../adapters/source-gateway.js");
 const { cardsRouter } = await import("./cards.route.js");
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
 
 let server: Server;
 let base: string;

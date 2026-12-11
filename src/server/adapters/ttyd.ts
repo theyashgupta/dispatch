@@ -7,7 +7,7 @@ import {
   TTYD_RUNTIME_REVISION_RETAINED_KEY,
   classifyDspTtydProcesses,
 } from "./ttyd-fingerprint.js";
-import { TMUX_SERVER_ARGS } from "./tmux.js";
+import { TMUX_SERVER_ARGS } from "../shared/tmux/index.js";
 
 const execFileP = promisify(execFile);
 /**
@@ -283,7 +283,7 @@ function probeAdoption(
  * treat that as "ownership unconfirmed, decline adoption for those ports", never "adopt
  * everything" (Pitfall 4). Read-only diagnostic with a fixed argv array and server-derived
  * `number` ports only (never a shell string, never client input) — same carve-out precedent as
- * `findDspTtydOrphans`'s `ps` call, so this deliberately bypasses the `adapters/exec.ts` chokepoint.
+ * `findDspTtydOrphans`'s `ps` call, so this deliberately bypasses the `shared/exec/exec.ts` chokepoint.
  * SECURITY: callers report the resulting COUNT only — never these PIDs or ports (T-04-04
  * precedent).
  * @see docs/ARCHITECTURE.md#terminal-ttyd

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { isolateEnv } from "../../test-support/fixtures.js";
-import type { ClaudeIdentity } from "../../adapters/claude-cli.js";
+import type { ClaudeIdentity } from "../../shared/claude/index.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 
 const env = isolateEnv();

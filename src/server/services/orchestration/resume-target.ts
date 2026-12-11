@@ -1,5 +1,5 @@
 import type { Card, ResumeTarget, Session } from "../../../shared/types.js";
-import { listConversations, projectsDirOf } from "../../adapters/transcript.js";
+import { listConversations, projectsDirOf } from "../../shared/claude/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { latestClaudeSession, startOf } from "../../store/claude-sessions.js";
 import { chooseResumeTarget } from "../domain/resume-target.js";

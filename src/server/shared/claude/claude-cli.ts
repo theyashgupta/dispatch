@@ -1,5 +1,5 @@
-import { run } from "./exec.js";
-import { resolveBinaryPath } from "./resolve-binary.js";
+import { run } from "../exec/index.js";
+import { resolveBinaryPath } from "../binary/index.js";
 
 export interface ClaudeIdentity {
   loggedIn: boolean;

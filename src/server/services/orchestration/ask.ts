@@ -1,8 +1,8 @@
-import { run } from "../../adapters/exec.js";
-import { claudeBinaryPath } from "../../adapters/claude-cli.js";
+import { run } from "../../shared/exec/index.js";
+import { claudeBinaryPath } from "../../shared/claude/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import type { AskRequest } from "../../../shared/types.js";
-import { DISPATCH_DIR } from "../infra/paths.js";
+import { DISPATCH_DIR } from "../../shared/config/index.js";
 import { buildAskContext } from "../domain/ask-context.js";
 import { buildAskPrompt } from "../domain/ask-prompt.js";
 import { managedClaudeEnv } from "./claude-accounts.js";

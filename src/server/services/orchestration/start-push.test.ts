@@ -10,7 +10,7 @@ import {
 isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const { rebuildSources } = await import("../../adapters/source-gateway.js");
-const { setOrchestrationConfig } = await import("../infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../../shared/config/index.js");
 const { completeStartAndPush } = await import("./start-session.js");
 await store.load();
 

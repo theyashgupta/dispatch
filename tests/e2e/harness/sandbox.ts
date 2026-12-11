@@ -243,7 +243,7 @@ async function claimPort(): Promise<{ port: number; release: () => void }> {
   throw new Error(`no free port in ${PORT_FIRST}..${PORT_LAST}`);
 }
 
-/** Return the tmux server label the product derives from a data folder (`src/server/adapters/tmux.ts`). */
+/** Return the tmux server label the product derives from a data folder (`src/server/shared/tmux/tmux.ts`). */
 function tmuxLabelOf(dispatchDir: string): string {
   const id = createHash("sha256")
     .update(path.resolve(dispatchDir))

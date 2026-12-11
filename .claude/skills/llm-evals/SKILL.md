@@ -19,7 +19,7 @@ The rules are in `.claude/rules/llm-features.md`. That file lists the LLM featur
 ## Step 2: change the prompt builder
 
 1. Keep the builder a pure function. It returns a string.
-2. Send the prompt on stdin through the `input` option of `run` in `src/server/adapters/exec.ts`. Do not put the prompt in the argument list.
+2. Send the prompt on stdin through the `input` option of `run` in `src/server/shared/exec/exec.ts`. Do not put the prompt in the argument list.
 3. Put user text in the prompt one time only, inside a clear fence.
 4. Update the builder test in the same change. The test checks that the user text is present one time and that the format lines are present.
 

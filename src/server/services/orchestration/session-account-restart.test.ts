@@ -15,8 +15,8 @@ const { moveSessionAccount } = await import("./session-account-move.js");
 const { moveOrWait } = await import("./supervisor-limit.js");
 const { runClaude } = await import("./run-claude.js");
 const { typeLaunchLine } = await import("./steps.js");
-const { resolveBinaryPath } = await import("../../adapters/resolve-binary.js");
-const { setHooksRuntime } = await import("../infra/config-holder.js");
+const { resolveBinaryPath } = await import("../../shared/binary/index.js");
+const { setHooksRuntime } = await import("../../shared/config/index.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 
 const END_OF_OPTIONS = "-".repeat(2);

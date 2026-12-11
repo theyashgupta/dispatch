@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { run } from "../../adapters/exec.js";
+import { run } from "../../shared/exec/index.js";
 import { discoverRepos } from "./workspaces.js";
 
 async function initRepo(repo: string): Promise<void> {

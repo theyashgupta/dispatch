@@ -7,7 +7,7 @@ import {
   initMainRepository,
   isRepositoryTop,
   revParseVerify,
-} from "../../adapters/git.js";
+} from "../../shared/git/index.js";
 import {
   boardRefusal,
   getBoard,

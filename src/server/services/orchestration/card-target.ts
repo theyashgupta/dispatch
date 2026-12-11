@@ -1,6 +1,6 @@
 import type { Card } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { ConflictError, ValidationError } from "../domain/errors.js";
+import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 
 /**
  * The 409 copy for a grouped member, or null for an ungrouped card or a group card.

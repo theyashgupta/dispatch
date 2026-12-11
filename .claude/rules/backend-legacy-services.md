@@ -32,7 +32,7 @@ Do not add a file here. The `PreToolUse` hook and `scripts/server-layout.test.mj
 - Keep `domain/` pure. It imports `src/shared/` only. It runs no subprocess and reads no store.
 - Keep each orchestration step idempotent. Do not add a second write path to the board state.
 - Read and write the board store through `boardRepository`. A test replaces it with `fakeBoardRepository`.
-- Run a subprocess in `infra/` only through `adapters/exec.ts`.
+- Run a subprocess in `infra/` only through `shared/exec/exec.ts`.
 - To move a feature out of this folder, follow the "Move method" of `docs/standards/backend-modules.md`.
 
 ## Exemplars

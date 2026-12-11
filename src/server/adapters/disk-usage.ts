@@ -1,4 +1,4 @@
-import { run } from "./exec.js";
+import { run } from "../shared/exec/index.js";
 
 /**
  * Measure the disk usage of `dirPath` in KB through `du -sk`, or null when du fails or times out.

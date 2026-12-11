@@ -2,12 +2,12 @@ import path from "node:path";
 import fsp from "node:fs/promises";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { killTtyd } from "../../adapters/ttyd.js";
-import { killSession } from "../../adapters/tmux.js";
+import { killSession } from "../../shared/tmux/index.js";
 import {
   worktreeRemove,
   worktreePrune,
   worktreeStatus,
-} from "../../adapters/git.js";
+} from "../../shared/git/index.js";
 import { worktreePath as buildWorktreePath } from "../domain/workspace-paths.js";
 import { continueSession } from "./pause-card.js";
 import { sendStream, stopStream, streamBusy } from "./stream-session.js";
@@ -17,7 +17,7 @@ import { sendStream, stopStream, streamBusy } from "./stream-session.js";
  * normal path: `perfCleanup` is the only allocation that exists when `DISPATCH_PERF_CLEANUP` is
  * unset, and it is read nowhere else in {@link cleanupWorkspace} besides the timing brackets and
  * the final stderr dump, both of which are no-ops when it is `false`.
- * @remarks Mirrors `src/server/adapters/exec.ts`'s `DISPATCH_PERF_EXEC`/`DISPATCH_PERF_EXEC_DUMP`
+ * @remarks Mirrors `src/server/shared/exec/exec.ts`'s `DISPATCH_PERF_EXEC`/`DISPATCH_PERF_EXEC_DUMP`
  * shape exactly, so `scripts/perf-cleanup.mjs` can reuse the same stderr-dump-line idiom
  * `scripts/perf-subproc.mjs` already parses for that sibling harness.
  */

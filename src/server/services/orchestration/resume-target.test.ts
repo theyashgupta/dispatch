@@ -9,10 +9,10 @@ import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const { accountDir } = await import("./claude-accounts.js");
-const { projectsDirOf } = await import("../../adapters/transcript.js");
+const { projectsDirOf } = await import("../../shared/claude/index.js");
 const { recordNewestConversation, resolveResumeTarget } =
   await import("./resume-target.js");
-const { setHooksRuntime } = await import("../infra/config-holder.js");
+const { setHooksRuntime } = await import("../../shared/config/index.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "pane" });
 
 const ACCOUNT = "33333333-3333-4333-8333-333333333333";

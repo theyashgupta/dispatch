@@ -60,13 +60,13 @@ The v2 rules below add to the sections above. The sections above stay in force. 
 1. Parse each `params`, `query` and `body` input with a zod schema in the route file.
 2. Use the client error code as the schema message. For example, the name field of a playbook has the message `invalid-name`.
 3. Put the schema fields in the order that sets error precedence. The first failing field gives the code. When you convert a route, use the order of its old hand checks.
-4. Call `parseOrThrow` from `src/server/routes/parse-input.ts`. When the parse fails, it throws a `ValidationError` with the message of the first issue.
+4. Call `parseOrThrow` from `src/server/shared/http/parse-input.ts`. When the parse fails, it throws a `ValidationError` with the message of the first issue.
 5. For a string length limit, use `.refine((s) => s.length <= max)`. The zod `.max()` check on a string counts code points, not the UTF-16 units that `.length` counts.
 
 ## Errors
 
-1. `src/server/services/domain/errors.ts` defines `HttpError` (fields `status`, `code`, `details`) and five classes: `ValidationError` (400), `NotFoundError` (404), `ConflictError` (409), `UpstreamError` (502) and `InternalError` (500). For another status, throw `new HttpError(status, code, details)`. Add a named class only when a third route needs that status.
-2. `src/server/routes/error-handler.ts` (`httpErrorHandler`) is the last middleware in `src/server/bootstrap/index.ts`. It writes the status and the body `{ "error": "<code>", ...details }`.
+1. `src/server/shared/errors/errors.ts` defines `HttpError` (fields `status`, `code`, `details`) and five classes: `ValidationError` (400), `NotFoundError` (404), `ConflictError` (409), `UpstreamError` (502) and `InternalError` (500). For another status, throw `new HttpError(status, code, details)`. Add a named class only when a third route needs that status.
+2. `src/server/shared/http/error-handler.ts` (`httpErrorHandler`) is the last middleware in `src/server/bootstrap/index.ts`. It writes the status and the body `{ "error": "<code>", ...details }`.
 3. The `error` field is always the first key, and a `details` field never replaces it. The web client reads `body.error` as a string. A board error puts its UI copy in `error` and its variant in `code`.
 4. `details` carries the extra fields that an error response sends today, for any status.
 5. The handler sends every other error to the next handler. Routes that answer errors by hand keep their old responses.

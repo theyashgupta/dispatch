@@ -17,7 +17,7 @@ const { generatePlaybookDraft } = await import("./playbook-generate.js");
 const { generateGroupTitlePhrase } = await import("./group-title-generate.js");
 const { generateMeetingDrafts } = await import("./meeting-draft.js");
 const { syncCardToLinear } = await import("./linear-sync.js");
-const { setOrchestrationConfig } = await import("../infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../../shared/config/index.js");
 const accounts = await import("./claude-accounts.js");
 
 fs.writeFileSync(

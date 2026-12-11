@@ -10,9 +10,8 @@ stubs.useScripts();
 
 const { store } = await import("../store/board.store.js");
 const express = (await import("express")).default;
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
-const { CONFIG_PATH } = await import("../services/infra/paths.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
+const { CONFIG_PATH } = await import("../shared/config/index.js");
 const { rebuildSources, setCredentialResolver, setMacCalendarReader } =
   await import("../adapters/source-gateway.js");
 const { readMacEvents } = await import("../adapters/calendar-mac.js");
@@ -20,7 +19,7 @@ const { stopPollers } = await import("../adapters/poller.js");
 const { resolveIcalCredential } =
   await import("../services/orchestration/calendar.js");
 const { calendarRouter } = await import("./calendar.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 
 const config: import("../../shared/types.js").Config = {
   linearApiKey: "",

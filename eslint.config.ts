@@ -108,8 +108,9 @@ const webTypes = [...newWebTypes, "lib", "web"];
  * `shared-component`; and every frontend element comes before the `web`
  * catch-all, which keeps the web root entry files, the viewer and styles.
  *
- * `exec.ts`/`git.ts`/`tmux.ts`/`image-proxy.ts` classify as plain `adapters`
- * here — their transport-narrowing and config-consumer carve-out are enforced
+ * `exec.ts`/`git.ts`/`tmux.ts` classify as `server-shared` and
+ * `image-proxy.ts` as plain `adapters` here — their transport-narrowing
+ * and config-consumer carve-out are enforced
  * via `boundaryFiles`' file-category descriptors below (`settings["boundaries/files"]`),
  * not via a separate element type. This replaces the two `mode: "file"`
  * element descriptors that lived here through Phase 56 (deprecated syntax in
@@ -130,6 +131,7 @@ const boundaryElements = [
   { type: "adapters", pattern: "src/server/adapters" },
   { type: "sources", pattern: "src/server/sources" },
   { type: "store", pattern: "src/server/store" },
+  { type: "server-shared", pattern: "src/server/shared" },
   { type: "shared", pattern: "src/shared" },
   { type: "route", pattern: "src/web/routes" },
   { type: "view", pattern: "src/web/modules/*/views", capture: ["module"] },
@@ -158,9 +160,9 @@ const boundaryElements = [
  * File-category descriptors (`settings["boundaries/files"]`, the
  * non-deprecated replacement for the `mode: "file"` element descriptors this
  * config used through Phase 56). A file's category is independent of its
- * element type — `exec.ts`/`git.ts`/`tmux.ts`/`image-proxy.ts` classify as
- * plain `adapters` (see `boundaryElements`) AND carry one of these
- * categories, so policies below select on `file: { categories: ... }`
+ * element type — `exec.ts`/`git.ts`/`tmux.ts` classify as `server-shared`,
+ * `image-proxy.ts` as `adapters` (see `boundaryElements`), and each
+ * carries one of these categories, so policies below select on `file: { categories: ... }`
  * instead of a dedicated element `type`.
  *
  * A naive `mode: "file"` -> `partialMatch: false` element-descriptor swap was
@@ -178,11 +180,15 @@ const boundaryElements = [
 const boundaryFiles = [
   {
     category: "adapters-subprocess",
-    pattern: "src/server/adapters/{exec,git,tmux}.ts",
+    pattern: "src/server/shared/{exec,git,tmux}/*.ts",
   },
   {
     category: "adapters-config-consumer",
     pattern: "src/server/adapters/image-proxy.ts",
+  },
+  {
+    category: "platform-data-dir",
+    pattern: "src/server/store/data-dir.ts",
   },
 ];
 
@@ -194,6 +200,10 @@ const boundaryFiles = [
  * producer→store edges); services compose adapters + store; routes are the HTTP
  * transport above services; bootstrap is the composition root wiring all layers.
  * No backend layer may import web. Enforced as error this phase.
+ *
+ * `server-shared` (`src/server/shared/`) imports only itself and `src/shared`.
+ * Its one store edge is `store/data-dir.ts`, the platform data folder, via
+ * the `platform-data-dir` file category (.claude/rules/backend-shared.md).
  *
  * The subprocess adapters (exec/git/tmux) carry the `adapters-subprocess`
  * file category (see `boundaryFiles`) so backend-design.md's transport rule —
@@ -216,7 +226,7 @@ const boundaryFiles = [
  * category (see `boundaryFiles`) and gets a trailing allow policy below to
  * import the service elements: it is an adapter-tier file (external Linear-CDN I/O per
  * docs/standards/architecture.md's correction row) that reads orchestration
- * config directly from `services/infra/config-holder.ts`, unlike every other
+ * config directly from `shared/config/config-holder.ts`, unlike every other
  * adapter which receives config as an injected parameter. Never widen the
  * general adapters to services allow from this precedent; the carve-out
  * stays scoped to the file category.
@@ -251,6 +261,7 @@ const boundariesConfig = {
               "adapters",
               "sources",
               "store",
+              "server-shared",
               "shared",
             ],
             disallow: webTypes,
@@ -265,12 +276,20 @@ const boundariesConfig = {
               "adapters",
               "sources",
               "store",
+              "server-shared",
               "shared",
             ],
           },
           {
             from: "routes",
-            allow: ["routes", ...serviceTypes, "adapters", "store", "shared"],
+            allow: [
+              "routes",
+              ...serviceTypes,
+              "adapters",
+              "store",
+              "server-shared",
+              "shared",
+            ],
           },
           {
             // Deliberately disallow: transport never touches exec/tmux/git
@@ -284,34 +303,43 @@ const boundariesConfig = {
           },
           {
             from: serviceTypes,
-            allow: [...serviceTypes, "adapters", "store", "shared"],
+            allow: [
+              ...serviceTypes,
+              "adapters",
+              "store",
+              "server-shared",
+              "shared",
+            ],
           },
           {
             from: "adapters",
-            allow: ["adapters", "sources", "store", "shared"],
+            allow: ["adapters", "sources", "store", "server-shared", "shared"],
+          },
+          { from: "server-shared", allow: ["server-shared", "shared"] },
+          {
+            from: "server-shared",
+            disallow: [
+              "bootstrap",
+              "routes",
+              ...serviceTypes,
+              "adapters",
+              "sources",
+              "store",
+            ],
+            message:
+              "A src/server/shared file imports only src/server/shared and src/shared. Move a function that needs a feature or the store to its feature (.claude/rules/backend-shared.md).",
           },
           {
-            // Preserves exec/git/tmux's narrower rights (self + shared only,
-            // never any other adapter, sources, or store) now that they
-            // classify as plain `adapters` instead of a dedicated element
-            // type. Trailing so it overrides the general `adapters` allow
-            // above for exactly this file category; the next policy re-allows
-            // the subprocess set to import itself (last-match-wins).
+            from: "server-shared",
+            allow: { file: { categories: "platform-data-dir" } },
+          },
+          {
             from: { file: { categories: "adapters-subprocess" } },
             disallow: { element: { type: ["adapters", "sources", "store"] } },
             message:
               "The subprocess adapters (exec/git/tmux) may only import themselves and shared — backend-design.md transport rule.",
           },
           {
-            from: { file: { categories: "adapters-subprocess" } },
-            allow: { file: { categories: "adapters-subprocess" } },
-          },
-          {
-            // The image-proxy carve-out: the one adapter allowed to read
-            // orchestration config directly from services/infra/config-holder.ts.
-            // Its rights are exactly services + shared — the disallow strips
-            // the general `adapters` allow (adapters/sources/store) it would
-            // otherwise inherit, and the trailing allow restores services.
             from: { file: { categories: "adapters-config-consumer" } },
             disallow: { element: { type: ["adapters", "sources", "store"] } },
             message:
@@ -372,6 +400,7 @@ const feWebBoundaryPolicies = {
             "adapters",
             "sources",
             "store",
+            "server-shared",
           ],
         },
       },

@@ -4,10 +4,12 @@ import {
   type Marker,
 } from "../../adapters/markers/parse.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { isTranscriptPath } from "../../adapters/transcript.js";
+import { isTranscriptPath } from "../../shared/claude/index.js";
 import { CLAUDE_SESSION_ID } from "../../../shared/claude-session-id.js";
-import { getHooksRuntime } from "../infra/config-holder.js";
-import { PAUSE_TOOL_NAMES } from "../infra/hook-settings.js";
+import {
+  getHooksRuntime,
+  PAUSE_TOOL_NAMES,
+} from "../../shared/config/index.js";
 import { runQueuedChatMove } from "./move-to-chat.js";
 import { runPendingMove } from "./session-account-apply.js";
 import { closeLoopOnDone } from "./supervisor-actions.js";

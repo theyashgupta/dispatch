@@ -1,7 +1,7 @@
 import { Router } from "express";
-import { HttpError } from "../services/domain/errors.js";
-import { httpErrorHandler } from "./error-handler.js";
-import { getHooksRuntime } from "../services/infra/config-holder.js";
+import { HttpError } from "../shared/errors/index.js";
+import { httpErrorHandler } from "../shared/http/index.js";
+import { getHooksRuntime } from "../shared/config/index.js";
 import {
   disableTunnel,
   enableTunnel,

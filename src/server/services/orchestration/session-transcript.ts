@@ -10,9 +10,9 @@ import {
   isInsideRoot,
   listSubagents,
   readTranscriptFrom,
-} from "../../adapters/transcript.js";
+} from "../../shared/claude/index.js";
 import { boardRepository } from "../../store/board-repository.js";
-import { ConflictError } from "../domain/errors.js";
+import { ConflictError } from "../../shared/errors/index.js";
 import {
   createTranscriptMapper,
   type MapperState,

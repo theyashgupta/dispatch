@@ -6,7 +6,7 @@ import { isolateEnv } from "../test-support/fixtures.js";
 const env = isolateEnv();
 const express = (await import("express")).default;
 const { remoteRouter } = await import("./remote.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 
 const app = express();
 app.use("/api", express.json({ limit: "1mb" }), remoteRouter);

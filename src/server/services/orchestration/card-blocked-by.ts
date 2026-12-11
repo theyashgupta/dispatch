@@ -5,7 +5,7 @@ import {
   boardRepository as store,
 } from "../../store/board-repository.js";
 import { checkBlockers } from "../domain/blocked-by.js";
-import { NotFoundError, ValidationError } from "../domain/errors.js";
+import { NotFoundError, ValidationError } from "../../shared/errors/index.js";
 
 function unwrap(result: ReturnType<typeof checkBlockers>): string[] {
   if (!result.ok) {

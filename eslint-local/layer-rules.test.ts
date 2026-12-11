@@ -141,7 +141,13 @@ const fixtures: Record<string, string> = {
   "routes/fixture-route.{-$id}.lazy.tsx": `export const linked = 1;\n`,
   "routes/fixture-route.{-$id}.tsx": `export const linked = 1;\n`,
   "../server/services/layer-fixture-red.ts": `import * as t0 from "../../web/lib/utils.js";\n\nexport const linked = t0;\n`,
-  "../server/services/layer-fixture-green.ts": `import * as t0 from "./domain/errors.js";\n\nexport const linked = t0;\n`,
+  "../server/services/layer-fixture-green.ts": `import * as t0 from "./domain/account-order.js";\n\nexport const linked = t0;\n`,
+  "../server/routes/layer-fixture-subprocess.ts": `import * as t0 from "../shared/exec/index.js";\n\nexport const linked = t0;\n`,
+  "../server/routes/layer-fixture-shared-http.ts": `import * as t0 from "../shared/http/index.js";\n\nexport const linked = t0;\n`,
+  "../server/shared/exec/layer-fixture-store.ts": `import * as t0 from "../../store/board-repository.js";\n\nexport const linked = t0;\n`,
+  "../server/shared/config/layer-fixture-feature.ts": `import * as t0 from "../../services/orchestration/boards.js";\n\nexport const linked = t0;\n`,
+  "../server/shared/config/layer-fixture-data-dir.ts": `import * as t0 from "../../store/data-dir.js";\n\nexport const linked = t0;\n`,
+  "lib/server-shared-import.ts": `import * as t0 from "../../server/shared/config/index.js";\n\nexport const linked = t0;\n`,
   "modules/fixture-a/components/ShadowClass.tsx": `export function ShadowClass() {\n  return <div className="hover:shadow-[0_6px_16px_black]" />;\n}\n`,
   "modules/fixture-a/components/ExtraboldClass.tsx": `export function ExtraboldClass() {\n  return <div className="font-extrabold" />;\n}\n`,
   "modules/fixture-a/domain/weight-template.ts": `export const weight = (size: string) => \`text-\${size} font-[800]\`;\n`,
@@ -280,6 +286,8 @@ for (const rel of [
   "components/shared-tiers.ts",
   "queries/shared-tiers.ts",
   "../server/services/layer-fixture-green.ts",
+  "../server/routes/layer-fixture-shared-http.ts",
+  "../server/shared/config/layer-fixture-data-dir.ts",
 ]) {
   void test(`${rel} passes ${RULE}`, () => {
     assert.deepEqual(boundaryMessages(rel), []);
@@ -302,9 +310,16 @@ const queryTiers = `A module query file imports only these shared tiers: src/web
 const domainTiers = `A module domain file imports only these shared tiers: src/web/lib/utils.ts, src/shared/ ${doc}`;
 const routeImport = `A module file does not import a route file ${doc}`;
 
+const transportDash = String.fromCharCode(0x2014);
+
 const red: Record<string, string> = {
   "../server/services/layer-fixture-red.ts":
     "Backend must not import frontend code.",
+  "../server/routes/layer-fixture-subprocess.ts": `Routes must not import the subprocess adapters (exec/git/tmux) directly ${transportDash} backend-design.md transport rule.`,
+  "../server/shared/exec/layer-fixture-store.ts": `The subprocess adapters (exec/git/tmux) may only import themselves and shared ${transportDash} backend-design.md transport rule.`,
+  "../server/shared/config/layer-fixture-feature.ts":
+    "A src/server/shared file imports only src/server/shared and src/shared. Move a function that needs a feature or the store to its feature (.claude/rules/backend-shared.md).",
+  "lib/server-shared-import.ts": "Frontend must not import backend code.",
   "routes/StrayRoute.tsx":
     "A route imports a module only through its index.ts barrel (docs/standards/frontend-architecture.md, Import matrix).",
   "modules/fixture-a/container-barrel.ts": `A module barrel imports only these layers of its own module: view, query ${doc}`,
@@ -399,7 +414,7 @@ const domainGlobalMessage = `Keep domain files pure. Do not use a browser global
 const hostClassSyntax = `${syntaxRule}Do not render a host element with a className in a container. Move the layout into a component of the module ${layerDoc}`;
 const ringSyntax = `${designRule}Do not use a ring class outside components/ui. Show focus with the outline focus classes. Show selection with the card identity variants (docs/standards/frontend-architecture.md, Focus versus selection).`;
 const statusSyntax =
-  "syntax/status-restricted-syntax: Do not send a 4xx or 5xx status in a route or a controller. Throw a typed error from services/domain/errors.ts (docs/standards/backend-design.md).";
+  "syntax/status-restricted-syntax: Do not send a 4xx or 5xx status in a route or a controller. Throw a typed error from shared/errors/errors.ts (docs/standards/backend-design.md).";
 const repositorySyntax =
   "syntax/repository-restricted-syntax: Only src/server/bootstrap/index.ts calls setBoardRepository in source code. A test installs the fake board repository (docs/standards/backend-design.md).";
 

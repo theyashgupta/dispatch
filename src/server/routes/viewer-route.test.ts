@@ -9,11 +9,10 @@ import { isolateEnv } from "../test-support/fixtures.js";
 
 const env = isolateEnv();
 const { store } = await import("../store/board.store.js");
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
 const express = (await import("express")).default;
 const { viewerRouter } = await import("./viewer.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 
 const ACME = parseBoardKey("ACME") as BoardKey;
 const localRoot = path.join(env.root, "local-sessions");

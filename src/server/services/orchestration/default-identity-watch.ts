@@ -2,7 +2,7 @@ import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../shared/types.js";
 import {
   readClaudeIdentity,
   type ClaudeIdentity,
-} from "../../adapters/claude-cli.js";
+} from "../../shared/claude/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { noteHomeIdentity } from "./account-chain.js";
 import { cacheHomeIdentity } from "./claude-account-ops.js";

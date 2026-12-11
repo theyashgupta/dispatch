@@ -1,18 +1,17 @@
 import { Router } from "express";
 import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
-import { ConflictError, NotFoundError } from "../services/domain/errors.js";
+import { ConflictError, NotFoundError } from "../shared/errors/index.js";
 import {
   redactCard,
   boardRepository as store,
 } from "../store/board-repository.js";
-import { httpErrorHandler } from "./error-handler.js";
+import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
 import {
   listQuerySchema,
   promoteBodySchema,
   setStateBodySchema,
   snoozeBodySchema,
 } from "./items-schemas.js";
-import { parseOrThrow } from "./parse-input.js";
 import {
   mapBoardUnavailable,
   resolveBoardForCreate,

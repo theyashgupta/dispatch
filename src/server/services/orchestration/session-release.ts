@@ -5,7 +5,7 @@ import {
   paneAtPrompt,
   sendKeys,
   sendLiteral,
-} from "../../adapters/tmux.js";
+} from "../../shared/tmux/index.js";
 import type { Detection } from "../domain/supervisor-state.js";
 import { RELEASE_AFTER_MS, releaseDue } from "../domain/session-release.js";
 import { withCardLock } from "./card-lock.js";

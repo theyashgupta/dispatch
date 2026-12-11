@@ -1,7 +1,7 @@
 import type { Card, Session } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { sleep } from "../../adapters/exec.js";
-import { capturePane, sendKeys } from "../../adapters/tmux.js";
+import { sleep } from "../../shared/exec/index.js";
+import { capturePane, sendKeys } from "../../shared/tmux/index.js";
 import {
   CREDITS_OPTION,
   limitChoice,
@@ -13,7 +13,7 @@ import {
 } from "../domain/account-selection.js";
 import { parseResetAt } from "../domain/supervisor-plan.js";
 import { limitSurfaceOf, paneReady } from "../domain/supervisor-state.js";
-import { getClaudeAccountsSettings } from "../infra/config-holder.js";
+import { getClaudeAccountsSettings } from "../../shared/config/index.js";
 import { limitMoveCandidates } from "./account-chain.js";
 import { canonicalAccountId } from "./claude-accounts.js";
 import { getUsage, usageLimitOf } from "./claude-usage.js";

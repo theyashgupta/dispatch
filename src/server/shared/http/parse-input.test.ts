@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
 import { parseOrThrow } from "./parse-input.js";
-import { ValidationError } from "../services/domain/errors.js";
+import { ValidationError } from "../errors/index.js";
 
 const schema = z.object(
   {

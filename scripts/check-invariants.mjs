@@ -50,7 +50,7 @@ const ID_RE =
  * @remarks Moved from 123 to 124 for the deliberate one-ID exec-chokepoint perf-record
  * mitigation re-freeze (`T-98-05`), see docs/ARCHITECTURE.md#exec-chokepoint.
  * @remarks Moved from 124 to 125 for the deliberate one-ID `PrInfo.repo` basename
- * mitigation re-freeze (`T-98-01`), cited in `shared/types.ts` and `adapters/gh.ts`.
+ * mitigation re-freeze (`T-98-01`), cited in `shared/types.ts` and `server/shared/git/gh.ts`.
  * @remarks Moved from 127 to 128 for the deliberate one-ID `PreviewEvidence` basename
  * mitigation re-freeze (`T-99-01`), cited in `shared/types.ts`.
  * @remarks Moved from 128 to 129 for the deliberate one-ID `cwdByPids` argv-only

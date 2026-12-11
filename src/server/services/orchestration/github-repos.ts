@@ -1,6 +1,6 @@
-import { originUrl } from "../../adapters/git.js";
+import { originUrl } from "../../shared/git/index.js";
 import { repoOfRemote } from "../domain/ship-checks.js";
-import { createTtlCache } from "../infra/ttl-cache.js";
+import { createTtlCache } from "../../shared/utils/index.js";
 import { listBoards } from "./boards.js";
 import { discoverRepos } from "./workspaces.js";
 

@@ -12,7 +12,7 @@ import { DEFAULT_BOARD_KEY, parseBoardKey } from "../../../shared/board-key.js";
 import type { BoardKey } from "../../../shared/types.js";
 
 const env = await isolateTmuxEnv();
-const { projectsDirOf } = await import("../../adapters/transcript.js");
+const { projectsDirOf } = await import("../../shared/claude/index.js");
 const { killTtyd } = await import("../../adapters/ttyd.js");
 const { store } = await import("../../store/board.store.js");
 const { reconnectTerminal, resumeSession } =
@@ -21,9 +21,9 @@ const { withMemoryFakes } =
   await import("../../test-support/memory-fixtures.js");
 const { applyHookEvent } = await import("./hook-events.js");
 const { resumeLostAtBoot } = await import("./supervisor-boot.js");
-const tmux = await import("../../adapters/tmux.js");
+const tmux = await import("../../shared/tmux/index.js");
 const { pauseTools } = await import("./pause-card.js");
-const { setHooksRuntime } = await import("../infra/config-holder.js");
+const { setHooksRuntime } = await import("../../shared/config/index.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 
 void test(

@@ -6,16 +6,19 @@ import {
   STREAM_DENY_MESSAGE_MAX,
 } from "../../shared/stream-session.js";
 import type { Session } from "../../shared/types.js";
-import { ConflictError, NotFoundError } from "../services/domain/errors.js";
+import { ConflictError, NotFoundError } from "../shared/errors/index.js";
 import {
   answerStream,
   interruptStream,
   streamStatus,
 } from "../services/orchestration/stream-session.js";
 import { boardRepository } from "../store/board-repository.js";
-import { httpErrorHandler } from "./error-handler.js";
-import { canonicalCardParam, parseOrThrow } from "./parse-input.js";
-import { unknownFieldError } from "./schema-primitives.js";
+import {
+  httpErrorHandler,
+  parseOrThrow,
+  unknownFieldError,
+} from "../shared/http/index.js";
+import { canonicalCardParam } from "./parse-input.js";
 
 export const sessionStreamRouter = Router({ caseSensitive: true });
 sessionStreamRouter.param("cardId", canonicalCardParam);
