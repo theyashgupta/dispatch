@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Plus } from "lucide-react";
 import type { Page } from "../../../../shared/route.js";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -10,16 +9,10 @@ import { usePublishedHeight } from "@/modules/shell/hooks/use-published-height";
 interface BottomBarProps {
   current: Page;
   onNavigate: (page: Page) => void;
-  onOpenCreateTicket: () => void;
   hidden: boolean;
 }
 
-export function BottomBar({
-  current,
-  onNavigate,
-  onOpenCreateTicket,
-  hidden,
-}: BottomBarProps) {
+export function BottomBar({ current, onNavigate, hidden }: BottomBarProps) {
   const [el, setEl] = useState<HTMLElement | null>(null);
   usePublishedHeight(el, document.documentElement, "--bottom-bar-height");
   return (
@@ -28,7 +21,7 @@ export function BottomBar({
       aria-label="Primary"
       inert={hidden}
       className={cn(
-        "grid shrink-0 grid-cols-4 overflow-hidden border-border bg-(--surface-column) transition-[height] duration-(--motion-panel-open) ease-(--easing-enter) select-none",
+        "grid shrink-0 grid-cols-3 overflow-hidden border-border bg-(--surface-column) transition-[height] duration-(--motion-panel-open) ease-(--easing-enter) select-none",
         hidden ? "h-0 border-t-0" : "h-16 border-t",
       )}
     >
@@ -45,15 +38,9 @@ export function BottomBar({
               "h-full flex-col gap-1 rounded-none px-1 text-xs font-medium text-muted-foreground",
               active && "text-(--accent-text)",
             )}
-            onClick={() =>
-              page === null ? onOpenCreateTicket() : onNavigate(page)
-            }
+            onClick={() => onNavigate(page)}
           >
-            {page === null ? (
-              <Plus size={16} strokeWidth={2} aria-hidden="true" />
-            ) : (
-              <NavIcon page={page} />
-            )}
+            <NavIcon page={page} />
             <span>{slot.label}</span>
           </Button>
         );

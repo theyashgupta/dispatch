@@ -4636,9 +4636,9 @@ and `truncate` on the `role="status" aria-live="polite"` region, the dot keeps `
 the sidebar is collapsed the text stays in the DOM with the `sr-only` class so the live region's
 `textContent` is always the complete string.
 The status precedence itself is unchanged and homed by `SYNC-04` above. The footer, top to bottom:
-sync status, the account usage chip (always compact at this width), New ticket (an outline `Button`
-with a `--surface-card` resting fill that lifts to `--surface-card-hover`), the collapse toggle, and
-the Settings row.
+sync status, the account usage chip (always compact at this width), the collapse toggle, and
+the Settings row. New ticket is not in the sidebar or the bottom bar: each board page has it in its
+page header (`modules/board/views/BoardHeaderView.tsx`), and the ticket goes to that board.
 
 **Responsive rule.** At or below 1023px (the breakpoint the board carousel and
 the detail-panel takeover already share) the sidebar renders collapsed regardless of the
@@ -4663,7 +4663,7 @@ in `docs/standards/design-contract.md`'s Deferred decisions rows 2 and 5.
 **Keyboard.** Every key binding goes through one hook, `useShortcuts(bindings, { menuOpen,
 scopeId })` in `src/web/components/ui/hooks/use-shortcuts.ts`, over the pure `resolveShortcut` and the binding
 tables in `src/shared/shortcuts.ts`: `GLOBAL_SHORTCUTS` (Cmd or Ctrl+K opens the command
-palette, n opens New ticket, ? opens the cheat sheet, b opens the palette with the Boards group only), mounted once in `ShellContainer.tsx`; `BOARD_SHORTCUTS`
+palette, n opens New ticket on the board of a board page, or with a board select that starts at the default board on any other page, through `newTicketBoard` in `modules/shell/domain/new-ticket-board.ts`, ? opens the cheat sheet, b opens the palette with the Boards group only), mounted once in `ShellContainer.tsx`; `BOARD_SHORTCUTS`
 (j, k, h, l move the focused card, 1 to 7 move it to a column through the board's own move path;
 Enter stays with the focused card, a role button that opens itself, as the resolver leaves Enter
 to activatable targets);
