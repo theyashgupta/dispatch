@@ -68,6 +68,7 @@
     "web-layout": "node scripts/web-layout.mjs",
     "companion-tests": "node scripts/companion-tests.mjs check",
     "check-exemptions": "node scripts/check-exemptions.mjs",
+    "evals": "tsx evals/cli.ts",
     "check:static": "node scripts/with-check-slot.mjs npm run check:static:unlocked",
     "check:static:unlocked": "npm run format:check && npm run lint && npm run typecheck && npm run depcruise && npm run deadcode",
     "contrast-113": "node scripts/contrast-113.mjs",

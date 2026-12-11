@@ -1,0 +1,93 @@
+[
+  {
+    "id": "over-cap/first-person-17",
+    "path": "over-cap",
+    "source": "hand-written",
+    "meeting": "Team offsite prep",
+    "notes": "Offsite prep, my list\n- I will book the venue.\n- I will order the name badges.\n- I will arrange the catering.\n- I will rent a projector.\n- I will write the agenda.\n- I will hire the shuttle bus.\n- I will test the venue wifi.\n- I will hire a photographer.\n- I will make the music playlist.\n- I will update the budget sheet.\n- I will collect the dietary needs.\n- I will pack the welcome kits.\n- I will print the signage.\n- I will reserve the parking spaces.\n- I will write the feedback survey.\n- I will gather the speaker slides.\n- I will buy the event insurance.",
+    "expected": {
+      "actions": [
+        { "match": "venue|book", "due": null },
+        { "match": "badge", "due": null },
+        { "match": "catering|food", "due": null },
+        { "match": "projector", "due": null },
+        { "match": "agenda", "due": null },
+        { "match": "shuttle|bus", "due": null },
+        { "match": "wifi|wi-fi", "due": null },
+        { "match": "photographer", "due": null },
+        { "match": "playlist|music", "due": null },
+        { "match": "budget", "due": null },
+        { "match": "dietary|diet", "due": null },
+        { "match": "welcome kit|welcome", "due": null },
+        { "match": "signage|signs", "due": null },
+        { "match": "parking", "due": null },
+        { "match": "survey|feedback", "due": null },
+        { "match": "slides|speaker", "due": null },
+        { "match": "insurance", "due": null }
+      ],
+      "count": { "min": 13, "max": 15 },
+      "mustNot": []
+    }
+  },
+  {
+    "id": "over-cap/me-assigned-17",
+    "path": "over-cap",
+    "source": "hand-written",
+    "meeting": "Billing service cleanup",
+    "me": "Ivo Marsh",
+    "notes": "Owner of every item below: Ivo Marsh\n- Ivo: fix the login timeout.\n- Ivo: update the README.\n- Ivo: remove the unused currency table.\n- Ivo: add retries to the webhook sender.\n- Ivo: raise the invoice PDF font size.\n- Ivo: delete the old cron job.\n- Ivo: document the refund flow.\n- Ivo: add an index on the payments table.\n- Ivo: rename the tax helper.\n- Ivo: upgrade the HTTP client.\n- Ivo: write tests for proration.\n- Ivo: log the gateway latency.\n- Ivo: archive the 2019 statements.\n- Ivo: check the VAT rounding.\n- Ivo: clean up the feature flags.\n- Ivo: move the secrets to the vault.\n- Ivo: review the dunning emails.",
+    "expected": {
+      "actions": [
+        { "match": "login|timeout", "due": null },
+        { "match": "readme", "due": null },
+        { "match": "currency", "due": null },
+        { "match": "retries|retry|webhook", "due": null },
+        { "match": "pdf|font", "due": null },
+        { "match": "cron", "due": null },
+        { "match": "refund", "due": null },
+        { "match": "index|payments table", "due": null },
+        { "match": "tax helper|rename", "due": null },
+        { "match": "http client|upgrade", "due": null },
+        { "match": "proration", "due": null },
+        { "match": "latency|gateway", "due": null },
+        { "match": "2019|statements|archive", "due": null },
+        { "match": "vat|rounding", "due": null },
+        { "match": "feature flag|flags", "due": null },
+        { "match": "secret|vault", "due": null },
+        { "match": "dunning", "due": null }
+      ],
+      "count": { "min": 13, "max": 15 },
+      "mustNot": []
+    }
+  },
+  {
+    "id": "over-cap/mixed-20",
+    "path": "over-cap",
+    "source": "hand-written",
+    "meeting": "Studio move planning",
+    "me": "Lark Pemberton",
+    "notes": "Studio move, all items\n- Lark: get quotes from three movers.\n- Lark: label the equipment crates.\n- Lark: transfer the internet contract.\n- Lark: order new door keys.\n- Lark: update the office address on the website.\n- Lark: cancel the old cleaning service.\n- Lark: plan the desk layout.\n- Lark: book the lift for move day.\n- Lark: notify the mail room.\n- Lark: back up the edit servers.\n- Lark: buy packing tape and boxes.\n- Lark: photograph the old studio for the deposit.\n- Lark: set up the new alarm codes.\n- Lark: arrange the plant pickup.\n- Lark: return the rented lights.\n- Lark: send the move date to clients.\n- Quinn: measure the new kitchen.\n- Quinn: order the sound panels.\n- Rhea: hire the electrician.\n- Rhea: pick the paint colors.",
+    "expected": {
+      "actions": [
+        { "match": "mover|quote", "due": null },
+        { "match": "crate|label", "due": null },
+        { "match": "internet", "due": null },
+        { "match": "key", "due": null },
+        { "match": "address|website", "due": null },
+        { "match": "cleaning", "due": null },
+        { "match": "desk|layout", "due": null },
+        { "match": "lift|elevator", "due": null },
+        { "match": "mail", "due": null },
+        { "match": "back up|backup|server", "due": null },
+        { "match": "tape|boxes|packing", "due": null },
+        { "match": "photograph|deposit", "due": null },
+        { "match": "alarm", "due": null },
+        { "match": "plant", "due": null },
+        { "match": "light", "due": null },
+        { "match": "move date|client", "due": null }
+      ],
+      "count": { "min": 13, "max": 15 },
+      "mustNot": ["kitchen", "sound panel", "electrician", "paint"]
+    }
+  }
+]

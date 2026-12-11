@@ -1,0 +1,54 @@
+[
+  {
+    "id": "others/all-assigned",
+    "path": "others",
+    "source": "hand-written",
+    "meeting": "Brightmoss vendor call",
+    "me": "Petra Quell",
+    "notes": "Attendees: Petra Quell, Hollis Grange, Navi Osei\n- Hollis will send the signed contract to the vendor by Thursday.\n- Navi to set up the shared folder for the vendor documents.\n- Vendor confirmed the delivery date of 4 November.",
+    "expected": {
+      "actions": [],
+      "count": { "min": 0, "max": 0 },
+      "mustNot": ["contract", "shared folder|folder"]
+    }
+  },
+  {
+    "id": "others/me-gave-feedback",
+    "path": "others",
+    "source": "hand-written",
+    "meeting": "Design crit, Orchard mobile",
+    "me": "Juniper Ash",
+    "notes": "Juniper Ash, Tamsin Rook and Ezra Vale attended.\nTamsin will redo the onboarding illustrations.\nEzra is going to file the accessibility bugs from the audit.\nJuniper gave feedback on the color contrast of the settings screen.",
+    "expected": {
+      "actions": [],
+      "count": { "min": 0, "max": 0 },
+      "mustNot": ["illustration", "accessibility|bug"]
+    }
+  },
+  {
+    "id": "others/similar-name",
+    "path": "others",
+    "source": "hand-written",
+    "meeting": "Infra standup",
+    "me": "Mara Lune",
+    "notes": "Mara Lune, Marek Lunden, Sol Briggs\n- Marek will rotate the API keys for the staging services by Friday.\n- Sol takes the on-call handover doc.\n- Mara: no update today.",
+    "expected": {
+      "actions": [],
+      "count": { "min": 0, "max": 0 },
+      "mustNot": ["rotate|api key", "handover|on-call"]
+    }
+  },
+  {
+    "id": "others/delegated-by-me",
+    "path": "others",
+    "source": "hand-written",
+    "meeting": "Importer roadmap triage",
+    "me": "Otto Fenwick",
+    "notes": "Otto Fenwick ran the meeting.\nLiesel will write the release notes for the importer.\nBram will estimate the export feature by next sprint planning.\nBoth confirmed their items.",
+    "expected": {
+      "actions": [],
+      "count": { "min": 0, "max": 0 },
+      "mustNot": ["release notes", "estimate|export"]
+    }
+  }
+]
