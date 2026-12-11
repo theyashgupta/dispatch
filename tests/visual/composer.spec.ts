@@ -317,3 +317,88 @@ test("pasting spreadsheet cells keeps the text and adds no chip of their own", a
   await page.waitForTimeout(300);
   await expect(chips(page)).toHaveCount(1);
 });
+
+/**
+ * Hold every send open until `release` is called with the reply, and count the sends.
+ *
+ * @remarks A terminal send waits seconds for the pane and the transcript, so a held reply is the real timing.
+ */
+const holdSends = async (page: Page) => {
+  const sent: unknown[] = [];
+  let reply: (body: { status: number; json: unknown }) => void = () => {};
+  const released = new Promise<{ status: number; json: unknown }>((r) => {
+    reply = r;
+  });
+  await page.route(
+    (u) => u.pathname === `/api/sessions/${cardId}/input`,
+    async (route) => {
+      sent.push(route.request().postDataJSON());
+      const body = await released;
+      await route.fulfill(body);
+    },
+  );
+  return { sent, release: reply };
+};
+
+const log = (page: Page) =>
+  page.getByRole("log", { name: "Session conversation" });
+
+const box = (page: Page) =>
+  page.getByRole("textbox", { name: "Message Claude" });
+
+test("Enter empties the input at once, keeps the focus and shows the sent text", async ({
+  page,
+}) => {
+  await boot(page);
+  const { sent, release } = await holdSends(page);
+  await box(page).fill("Run the tests.");
+  await box(page).press("Enter");
+  await expect(box(page)).toHaveValue("");
+  await expect(box(page)).toBeFocused();
+  await expect(log(page).getByText("Run the tests.")).toBeVisible();
+  await box(page).press("Enter");
+  release({ status: 200, json: { ok: true, result: "confirmed" } });
+  await expect(box(page)).toHaveValue("");
+  expect(sent).toHaveLength(1);
+});
+
+test("a failed send puts the text back and shows the error", async ({
+  page,
+}) => {
+  await boot(page);
+  const { release } = await holdSends(page);
+  await box(page).fill("Run the tests.");
+  await box(page).press("Enter");
+  await expect(box(page)).toHaveValue("");
+  release({ status: 409, json: { error: "session-busy" } });
+  await expect(box(page)).toHaveValue("Run the tests.");
+  await expect(page.getByRole("alert")).toContainText("Try again");
+  await expect(log(page).getByText("Run the tests.")).toHaveCount(0);
+});
+
+test("text typed during a send stays on success and follows the sent text on failure", async ({
+  page,
+}) => {
+  await boot(page);
+  const { sent, release } = await holdSends(page);
+  await box(page).fill("A");
+  await box(page).press("Enter");
+  await box(page).fill("B");
+  await page.getByRole("button", { name: "Send" }).click({ force: true });
+  release({ status: 409, json: { error: "session-busy" } });
+  await expect(box(page)).toHaveValue("A\nB");
+  expect(sent).toHaveLength(1);
+});
+
+test("text typed during a successful send stays alone in the input", async ({
+  page,
+}) => {
+  await boot(page);
+  const { release } = await holdSends(page);
+  await box(page).fill("A");
+  await box(page).press("Enter");
+  await box(page).fill("B");
+  release({ status: 200, json: { ok: true, result: "confirmed" } });
+  await expect(log(page).getByText("A", { exact: true })).toHaveCount(0);
+  await expect(box(page)).toHaveValue("B");
+});
