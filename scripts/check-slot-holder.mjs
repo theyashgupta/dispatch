@@ -98,6 +98,34 @@ export function shouldRelease(check, stoppedLimitSeconds) {
   );
 }
 
+export const PASS_LIMIT = 3;
+
+/**
+ * Rank a queue entry: ship, then a long step passed over `PASS_LIMIT` times, then short, then long.
+ *
+ * @remarks
+ * An entry with no `size` comes from an older copy of the gate and counts as long.
+ */
+function rank(item) {
+  if (item.class === "ship") return 0;
+  if (item.size === "short") return 2;
+  return (item.passed ?? 0) >= PASS_LIMIT ? 1 : 3;
+}
+
+/**
+ * Order queue entries by rank, then by arrival time, then by pid.
+ */
+export function byTakeOrder(a, b) {
+  return rank(a) - rank(b) || byArrival(a, b);
+}
+
+/**
+ * Order queue entries by arrival time, then by pid.
+ */
+export function byArrival(a, b) {
+  return Date.parse(a.arrivedAt) - Date.parse(b.arrivedAt) || a.pid - b.pid;
+}
+
 /**
  * Format the log line that names the released holder, its state and its age.
  *
