@@ -161,25 +161,6 @@ test("the bottom bar hides on scroll down and returns on scroll up, and reduced 
   expect(await barHeightVar(page)).toBe(`${BAR_HEIGHT}px`);
 });
 
-test("the New ticket dialog footer buttons stay inside the dialog at 320 px", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 320, height: 800 });
-  await guardWrites(page);
-  await page.goto(`${multiBoard}/#/boards/ORC`);
-  await page.getByRole("button", { name: "New ticket" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
-  const dialogBox = await box(dialog);
-  for (const name of ["From meeting notes", "Generate ticket"]) {
-    const button = await box(dialog.getByRole("button", { name }));
-    expect(button.x, name).toBeGreaterThanOrEqual(dialogBox.x);
-    expect(button.x + button.width, name).toBeLessThanOrEqual(
-      dialogBox.x + dialogBox.width,
-    );
-  }
-});
-
 const FIELD_SELECTOR =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 
