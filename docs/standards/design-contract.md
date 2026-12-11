@@ -278,7 +278,7 @@ floor; the light cyan, orange, teal, vermilion and yellow are darkened from the 
 takes its own `--icon-<hue>` (`NAV_HUE` in `src/web/modules/shell/components/NavIcon.tsx`), in both
 themes; the label keeps the text color and the active row draws the icon in `--accent-text`, as
 before. Yash asked for the color back. This supersedes proposal P-11 of the LOCAL-243 taste pass
-(`docs/design/taste-pass/proposals.md`, source icons in the muted text role).
+(source icons in the muted text role).
 
 **Record, 2026-12-11 (LOCAL-281), neutral navigation icons and real marks.** This record
 supersedes the LOCAL-267 navigation icons record above. Yash rejected the hues. Each sidebar,
