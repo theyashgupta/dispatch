@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { CHAT_PERMISSION_MODES } from "../../../../shared/chats.js";
+import {
+  CHAT_IDLE_STOP_MINUTES_RANGE,
+  CHAT_PERMISSION_MODES,
+  CHAT_PROCESS_CAP_RANGE,
+} from "../../../../shared/chats.js";
 import { SESSION_INPUT_MAX } from "../../../../shared/orchestrator-limits.js";
 import { SESSION_ATTACHMENTS_MAX } from "../../../../shared/session-attachments.js";
 import {
@@ -64,3 +68,22 @@ export const createChatSchema = z
   });
 
 export type CreateChatInput = z.infer<typeof createChatSchema>;
+
+const CHAT_SETTINGS_CODE = "invalid-chat-settings";
+
+/** A whole number in a range, refused with the chat settings code. */
+function wholeInRange(range: { min: number; max: number }) {
+  return z
+    .number(CHAT_SETTINGS_CODE)
+    .int(CHAT_SETTINGS_CODE)
+    .min(range.min, CHAT_SETTINGS_CODE)
+    .max(range.max, CHAT_SETTINGS_CODE);
+}
+
+export const chatSettingsSchema = z.strictObject(
+  {
+    idleStopMinutes: wholeInRange(CHAT_IDLE_STOP_MINUTES_RANGE),
+    processCap: wholeInRange(CHAT_PROCESS_CAP_RANGE),
+  },
+  { error: CHAT_SETTINGS_CODE },
+);

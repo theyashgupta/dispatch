@@ -15,10 +15,8 @@ import {
   ValidationError,
 } from "../services/domain/errors.js";
 import {
-  getChatSettings,
   getCrossSessionInbound,
   getOrchestrationConfig,
-  updateChatSettings,
   getUsageThresholds,
   updateClaudeArgs,
   updateCrossSessionInbound,
@@ -45,7 +43,6 @@ import {
 import {
   archiveRetentionBodySchema,
   boardQuerySchema,
-  chatSettingsBodySchema,
   claudeArgsBodySchema,
   cleanupDelayBodySchema,
   crossSessionInboundBodySchema,
@@ -249,16 +246,6 @@ boardRouter.put("/config/archive-retention", (req, res) => {
   updateArchiveRetentionDays(days);
   store.setArchiveRetentionDays(days);
   res.status(200).json({ archiveRetentionDays: days });
-});
-
-boardRouter.get("/config/chats", (_req, res) => {
-  res.status(200).json(getChatSettings());
-});
-
-boardRouter.put("/config/chats", (req, res) => {
-  const settings = parseOrThrow(chatSettingsBodySchema, req.body);
-  updateChatSettings(settings);
-  res.status(200).json(settings);
 });
 
 boardRouter.get("/config/terminal", (_req, res) => {

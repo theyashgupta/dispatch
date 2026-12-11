@@ -445,10 +445,11 @@ export function chatModelState(id: string): SessionModelState {
 }
 
 /** Apply a model or effort choice to a chat, or keep it for the next launch. */
-export function setChatModel(
+export async function setChatModel(
   id: string,
   choice: SessionModelChoice,
 ): Promise<SessionModelResult> {
+  for (let p = stopping.get(id); p; p = stopping.get(id)) await p;
   return setOwnerStreamModel(id, chatKey(id), chatModelState(id), choice);
 }
 
@@ -504,7 +505,6 @@ export async function startChats(): Promise<() => void> {
   setTranscriptOwner(PREFIX, (key) => {
     const chat = chatRecord(key.slice(PREFIX.length + 1));
     if (!chat) return undefined;
-    const root = configDirOf(chat);
     return {
       live: streamStatus(chat.id, key).alive || streamLaunching(key),
       locate: async () => ({
@@ -512,14 +512,13 @@ export async function startChats(): Promise<() => void> {
           chat.claudeSessionId === undefined
             ? null
             : await resolveTranscriptPath({
-                configDir: root,
+                configDir: configDirOf(chat),
                 cwd: chat.folder,
                 claudeSessionId: chat.claudeSessionId,
                 exact: true,
               }),
         sessionId: chat.claudeSessionId ?? null,
         cwd: chat.folder,
-        root,
       }),
     };
   });

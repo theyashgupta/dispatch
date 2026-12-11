@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SESSION_INPUT_MAX } from "../../../../shared/orchestrator-limits.js";
-import { chatParamsSchema, createChatSchema } from "./chats.request.dto.js";
+import {
+  chatParamsSchema,
+  chatSettingsSchema,
+  createChatSchema,
+} from "./chats.request.dto.js";
 
 /** The first error code of a create body, or null when it parses. */
 function codeOf(body: unknown): string | null {
@@ -61,6 +65,31 @@ test("an attachment alone is a valid first message", () => {
 
 test("the folder error comes before the text error", () => {
   assert.equal(codeOf({ ...OK, folder: "", text: "" }), "invalid-folder");
+});
+
+test("the chat settings take whole numbers in range and refuse the rest with one code", () => {
+  const ok = { idleStopMinutes: 1, processCap: 6 };
+  assert.equal(chatSettingsSchema.safeParse(ok).success, true);
+  assert.equal(
+    chatSettingsSchema.safeParse({ idleStopMinutes: 240, processCap: 1 })
+      .success,
+    true,
+  );
+  for (const bad of [
+    { ...ok, idleStopMinutes: 0 },
+    { ...ok, idleStopMinutes: 241 },
+    { ...ok, processCap: 7 },
+    { ...ok, processCap: 1.5 },
+    { ...ok, extra: true },
+    {},
+  ]) {
+    const result = chatSettingsSchema.safeParse(bad);
+    assert.equal(
+      result.success ? null : result.error.issues[0]?.message,
+      "invalid-chat-settings",
+      JSON.stringify(bad),
+    );
+  }
 });
 
 test("a chat id must be a UUID", () => {

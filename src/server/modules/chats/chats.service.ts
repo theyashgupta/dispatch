@@ -2,7 +2,12 @@ import { randomUUID } from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { ValidationError } from "../../services/domain/errors.js";
+import {
+  getChatSettings,
+  updateChatSettings,
+} from "../../services/infra/config-holder.js";
 import { DISPATCH_DIR } from "../../services/infra/paths.js";
+import { checkedInput } from "../../services/orchestration/session-input.js";
 import {
   admitChat,
   chatRecord,
@@ -11,7 +16,12 @@ import {
   sendChatInput,
 } from "./chat-stream.service.js";
 import { listChatRows, type ChatRow } from "./data/index.js";
-import type { ChatDetail, ChatSummary, CreateChatInput } from "./dto/index.js";
+import type {
+  ChatDetail,
+  ChatSettings,
+  ChatSummary,
+  CreateChatInput,
+} from "./dto/index.js";
 import { chatTitle } from "./utils/index.js";
 
 /** The list view of a chat record. */
@@ -38,6 +48,17 @@ function toDetail(chat: ChatRow): ChatDetail {
     createdAt: chat.createdAt,
     updatedAt: chat.updatedAt,
   };
+}
+
+/** The chat idle stop minutes and process cap that apply now. */
+export function readChatSettings(): ChatSettings {
+  return getChatSettings();
+}
+
+/** Store the chat settings; the idle timer and the next admission read them at once. */
+export function saveChatSettings(settings: ChatSettings): ChatSettings {
+  updateChatSettings(settings);
+  return getChatSettings();
 }
 
 /** Every chat, the newest message first. */
@@ -76,10 +97,11 @@ async function scratchFolder(id: string): Promise<string> {
 /**
  * Make a chat and send its first message.
  *
- * @remarks The folder check and the admission run before the record and the scratch folder exist,
- * because a refused create has no record to remove.
+ * @remarks The message check, the folder check and the admission run before the record and the
+ * scratch folder exist, because a refused create has no record to remove.
  */
 export async function createChat(input: CreateChatInput): Promise<ChatDetail> {
+  checkedInput(input.text, input.attachments ?? []);
   const id = randomUUID();
   const picked =
     input.folder === undefined ? undefined : await pickedFolder(input.folder);

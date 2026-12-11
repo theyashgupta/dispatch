@@ -96,6 +96,19 @@ test("a missing folder, a file or a relative path is refused before a record exi
   assert.equal(table.writes.length, before);
 });
 
+test("a first message with a broken attachment is refused before a record exists", async () => {
+  const before = table.writes.length;
+  await assert.rejects(
+    svc.createChat({
+      permissionMode: "ask",
+      text: "see the file",
+      attachments: [{ name: "a.bin", data: "AAECAw==" }],
+    }),
+    { code: "invalid-attachment" },
+  );
+  assert.equal(table.writes.length, before);
+});
+
 test("a create refused at the cap leaves no record and no scratch folder", async () => {
   const first = await svc.createChat({ permissionMode: "ask", text: "one" });
   await waitFor(

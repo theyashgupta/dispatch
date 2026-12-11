@@ -16,6 +16,8 @@ const { writeFakeClaudeStreamBin } =
 const { setOrchestrationConfig } =
   await import("../../services/infra/config-holder.js");
 const stream = await import("../../services/orchestration/stream-session.js");
+const { projectsDirOf } = await import("../../adapters/transcript.js");
+const { CLAUDE_HOME_DIR } = await import("../../services/infra/paths.js");
 const streamSvc = await import("./chat-stream.service.js");
 const { chatsRouter } = await import("./chats.controller.js");
 const { httpErrorHandler } = await import("../../routes/error-handler.js");
@@ -100,6 +102,47 @@ function streamUntil(
 
 let id = "";
 const UNKNOWN = "00000000-0000-4000-8000-000000000000";
+const FAKE_SID = "00000000-0000-4000-8000-000000000001";
+
+test("GET /config/chats answers the defaults and PUT stores a value in range", async () => {
+  const put = async (body: unknown) => {
+    const res = await fetch(`${base}/config/chats`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, json: (await res.json()) as unknown };
+  };
+  setOrchestrationConfig({ linearApiKey: "" });
+  assert.deepEqual(await call("GET", "/config/chats"), {
+    status: 200,
+    json: { idleStopMinutes: 10, processCap: 2 },
+  });
+  for (const body of [
+    {},
+    { idleStopMinutes: 0, processCap: 2 },
+    { idleStopMinutes: 241, processCap: 2 },
+    { idleStopMinutes: 10, processCap: 0 },
+    { idleStopMinutes: 10, processCap: 7 },
+    { idleStopMinutes: 1.5, processCap: 2 },
+    { idleStopMinutes: "10", processCap: 2 },
+    { idleStopMinutes: 10, processCap: 2, extra: 1 },
+  ]) {
+    assert.deepEqual(
+      await put(body),
+      { status: 400, json: { error: "invalid-chat-settings" } },
+      JSON.stringify(body),
+    );
+  }
+  assert.deepEqual(await put({ idleStopMinutes: 240, processCap: 1 }), {
+    status: 200,
+    json: { idleStopMinutes: 240, processCap: 1 },
+  });
+  assert.deepEqual((await call("GET", "/config/chats")).json, {
+    idleStopMinutes: 240,
+    processCap: 1,
+  });
+});
 
 test("POST /chats refuses a bad body with the field code", async () => {
   assert.deepEqual(
@@ -214,10 +257,22 @@ test("GET and POST /model answer the model state and apply a choice", async () =
   );
 });
 
-test("GET /transcript answers a page and /transcript/stream opens an event stream", async () => {
+test("GET /transcript reads the conversation file of the chat and /transcript/stream opens an event stream", async () => {
+  const chat = (await call("GET", `/chats/${id}`)).json ?? {};
+  const dir = projectsDirOf(CLAUDE_HOME_DIR, String(chat.folder));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(
+    path.resolve(
+      import.meta.dirname,
+      "../../test-support/fixtures/transcripts/full-session.jsonl",
+    ),
+    path.join(dir, `${FAKE_SID}.jsonl`),
+  );
   const page = await call("GET", `/chats/${id}/transcript`);
   assert.equal(page.status, 200);
-  assert.ok(page.json !== null);
+  assert.equal(page.json?.found, true);
+  assert.equal(page.json?.sessionId, FAKE_SID);
+  assert.ok(((page.json?.events ?? []) as unknown[]).length > 0);
   const sse = await fetch(
     `${base}/chats/${id}/transcript/stream?generation=g1`,
   );
@@ -225,4 +280,19 @@ test("GET /transcript answers a page and /transcript/stream opens an event strea
   assert.match(sse.headers.get("content-type") ?? "", /text\/event-stream/);
   await sse.body?.cancel();
   assert.equal((await call("GET", `/chats/${UNKNOWN}/transcript`)).status, 404);
+});
+
+test("POST /chats answers a fixed 500 code when the launch fails with a plain error", async (t) => {
+  t.mock.method(console, "warn", () => undefined);
+  const saved = streamSvc.chatStreamTools.resolveAccount;
+  streamSvc.chatStreamTools.resolveAccount = () =>
+    Promise.reject(new Error("Claude account x is no longer registered"));
+  try {
+    assert.deepEqual(
+      await call("POST", "/chats", { permissionMode: "ask", text: "x" }),
+      { status: 500, json: { error: "chat-create-failed" } },
+    );
+  } finally {
+    streamSvc.chatStreamTools.resolveAccount = saved;
+  }
 });

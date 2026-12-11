@@ -1,4 +1,8 @@
-export type { ChatDetail, ChatSummary } from "../../../../shared/chats.js";
+export type {
+  ChatDetail,
+  ChatSettings,
+  ChatSummary,
+} from "../../../../shared/chats.js";
 
 export interface ChatInputResponse {
   result: "confirmed" | "unconfirmed" | "queued";

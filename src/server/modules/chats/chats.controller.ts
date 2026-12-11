@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { httpErrorHandler } from "../../routes/error-handler.js";
+import { httpErrorHandler, orFail } from "../../routes/error-handler.js";
 import { parseOrThrow } from "../../routes/parse-input.js";
 import { inputBodySchema } from "../../routes/session-input.route.js";
 import { choiceBodySchema } from "../../routes/session-model.route.js";
@@ -21,9 +21,16 @@ import {
   sendChatInput,
   setChatModel,
 } from "./chat-stream.service.js";
-import { createChat, getChat, listChats } from "./chats.service.js";
+import {
+  createChat,
+  getChat,
+  listChats,
+  readChatSettings,
+  saveChatSettings,
+} from "./chats.service.js";
 import {
   chatParamsSchema,
+  chatSettingsSchema,
   createChatSchema,
   type ChatInputResponse,
   type ChatInterruptResponse,
@@ -36,13 +43,30 @@ function chatId(params: unknown): string {
   return parseOrThrow(chatParamsSchema, params).id;
 }
 
+chatsRouter.get("/config/chats", (_req, res) => {
+  res.status(200).json(readChatSettings());
+});
+
+chatsRouter.put("/config/chats", (req, res) => {
+  const settings = parseOrThrow(chatSettingsSchema, req.body);
+  res.status(200).json(saveChatSettings(settings));
+});
+
 chatsRouter.get("/chats", (_req, res) => {
   res.status(200).json(listChats());
 });
 
 chatsRouter.post("/chats", async (req, res) => {
   const input = parseOrThrow(createChatSchema, req.body);
-  res.status(200).json(await createChat(input));
+  res
+    .status(200)
+    .json(
+      await orFail(
+        "chat-create-failed",
+        () => createChat(input),
+        "[chats] create failed:",
+      ),
+    );
 });
 
 chatsRouter.get("/chats/:id", (req, res) => {
@@ -53,7 +77,11 @@ chatsRouter.post("/chats/:id/input", async (req, res) => {
   const id = chatId(req.params);
   const { text, attachments } = parseOrThrow(inputBodySchema, req.body);
   const body: ChatInputResponse = {
-    result: await sendChatInput(id, text, attachments ?? []),
+    result: await orFail(
+      "chat-send-failed",
+      () => sendChatInput(id, text, attachments ?? []),
+      "[chats] send failed:",
+    ),
   };
   res.status(200).json(body);
 });

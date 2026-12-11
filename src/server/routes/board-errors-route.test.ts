@@ -486,46 +486,6 @@ test("PUT /config/archive-retention answers 200 at the upper bound", async () =>
   );
 });
 
-test("GET /config/chats answers the defaults and PUT stores a value in range", async () => {
-  await expectReply(
-    call("GET", "/config/chats"),
-    200,
-    '{"idleStopMinutes":10,"processCap":2}',
-  );
-  await expectReply(
-    call("PUT", "/config/chats", { idleStopMinutes: 240, processCap: 6 }),
-    200,
-    '{"idleStopMinutes":240,"processCap":6}',
-  );
-  await expectReply(
-    call("GET", "/config/chats"),
-    200,
-    '{"idleStopMinutes":240,"processCap":6}',
-  );
-});
-
-test("PUT /config/chats answers 400 for a value out of range or not whole", async () => {
-  const text =
-    '{"error":"chat idle stop minutes must be a whole number from 1 to 240, and the chat process cap a whole number from 1 to 6"}';
-  for (const body of [
-    {},
-    { idleStopMinutes: 0, processCap: 2 },
-    { idleStopMinutes: 241, processCap: 2 },
-    { idleStopMinutes: 10, processCap: 0 },
-    { idleStopMinutes: 10, processCap: 7 },
-    { idleStopMinutes: 1.5, processCap: 2 },
-    { idleStopMinutes: "10", processCap: 2 },
-    { idleStopMinutes: 10, processCap: 2, extra: 1 },
-  ]) {
-    await expectReply(
-      call("PUT", "/config/chats", body),
-      400,
-      text,
-      JSON.stringify(body),
-    );
-  }
-});
-
 test("PUT /config/terminal answers 400 with the first failing field's message", async () => {
   const good = DEFAULT_TERMINAL_APPEARANCE;
   const objectText = '{"error":"terminal appearance must be an object"}';
