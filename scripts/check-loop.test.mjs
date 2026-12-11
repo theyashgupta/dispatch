@@ -107,7 +107,7 @@ test("package scripts route checks through the slot gate", () => {
   ]) {
     assert.ok(scripts[name]?.includes(gate), `${name} is not gated`);
   }
-  assert.equal(scripts.typecheck, `${gate} npm run typecheck:tsgo`);
+  assert.equal(scripts.typecheck, `${gate} --short npm run typecheck:tsgo`);
   assert.equal(scripts.format, "oxfmt");
   assert.equal(scripts["format:check"], "oxfmt --check");
   const tsgo = scripts["typecheck:tsgo"];
@@ -119,7 +119,7 @@ test("package scripts route checks through the slot gate", () => {
     assert.ok(!value.includes("check-lock"), `${name} uses check-lock`);
   }
   assert.ok(scripts["lint:typed"].includes("oxlint --type-aware"));
-  assert.equal(scripts.lint, `${gate} npm run lint:unlocked`);
+  assert.equal(scripts.lint, `${gate} --short npm run lint:unlocked`);
   assert.equal(scripts["lint:unlocked"], "oxlint && npm run lint:eslint-rest");
   assert.equal(scripts.test, `${gate} node scripts/run-tests.mjs unit`);
   assert.equal(

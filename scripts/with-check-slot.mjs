@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+  appendFileSync,
   linkSync,
   mkdirSync,
   readdirSync,
@@ -15,6 +16,8 @@ import { constants, homedir, totalmem } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+  byArrival,
+  byTakeOrder,
   checkHolder,
   isAlive,
   readOwner,
@@ -22,7 +25,9 @@ import {
   shouldRelease,
 } from "./check-slot-holder.mjs";
 
-const [command, ...args] = process.argv.slice(2);
+const argv = process.argv.slice(2);
+const short = argv[0] === "--short";
+const [command, ...args] = short ? argv.slice(1) : argv;
 const env = process.env;
 const slots = positiveInt(
   env.DISPATCH_CHECK_SLOTS,
@@ -36,15 +41,18 @@ const POLL_MS = 500;
 const GUARD_STALE_MS = 60_000;
 const QUEUE_STALE_MS = 15_000;
 const queueDir = join(lockDir, "check-queue");
+const passDir = join(lockDir, "check-passed");
 const entryPath = join(queueDir, `${process.pid}.json`);
 const entry = {
   pid: process.pid,
   class: env.DISPATCH_CHECK_CLASS === "ship" ? "ship" : "loop",
+  size: short ? "short" : "long",
   card: env.DISPATCH_CARD_ID || null,
   arrivedAt: new Date().toISOString(),
 };
 let heldSlot = null;
 let registered = false;
+let seen = { queue: [], owners: new Map() };
 let child = null;
 const stoppedSince = new Map();
 
@@ -185,6 +193,7 @@ function holders() {
  */
 function release() {
   dropFile(entryPath);
+  dropFile(passPath(process.pid));
   if (heldSlot && readOwner(heldSlot) === process.pid) {
     rmSync(heldSlot, { force: true });
   }
@@ -213,14 +222,60 @@ function writeAtomic(path, text) {
 }
 
 /**
- * Order queue entries ship class first, then by arrival time, then by pid.
+ * Give the path of the pass marker of a pid.
+ *
+ * @remarks
+ * The markers are outside `check-queue/`, because an older gate removes each file there that is not a valid entry.
  */
-function byTakeOrder(a, b) {
-  return (
-    (a.class === "ship" ? 0 : 1) - (b.class === "ship" ? 0 : 1) ||
-    Date.parse(a.arrivedAt) - Date.parse(b.arrivedAt) ||
-    a.pid - b.pid
-  );
+function passPath(pid) {
+  return join(passDir, String(pid));
+}
+
+/**
+ * Count the times a short step took a slot before the waiter with this pid.
+ */
+function passCount(pid) {
+  try {
+    return statSync(passPath(pid), { throwIfNoEntry: false })?.size ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Remove the pass file of this process and of each dead pid.
+ *
+ * @remarks
+ * An older copy of the gate never removes its pass file.
+ */
+function sweepPasses() {
+  dropFile(passPath(process.pid));
+  try {
+    for (const name of readdirSync(passDir)) {
+      if (!isAlive(Number(name))) dropFile(passPath(name));
+    }
+  } catch {
+    return;
+  }
+}
+
+/**
+ * Add one pass to each long waiter that arrived before this short step.
+ *
+ * @remarks
+ * It runs after the take and before the command starts, so the count is on disk before the slot can be free again.
+ */
+function recordPasses(queue) {
+  try {
+    mkdirSync(passDir, { recursive: true, mode: 0o700 });
+    for (const item of queue) {
+      if (item.size !== "short" && byArrival(item, entry) < 0) {
+        appendFileSync(passPath(item.pid), "1");
+      }
+    }
+  } catch {
+    return;
+  }
 }
 
 /**
@@ -250,9 +305,12 @@ function readQueue(owners, now = Date.now()) {
       isAlive(item.pid) &&
       now - mtimeMs <= QUEUE_STALE_MS
     ) {
-      queue.push(item);
+      queue.push({ ...item, passed: passCount(item.pid) });
     } else {
       dropFile(path);
+      if (Number.isInteger(item?.pid) && !isAlive(item.pid)) {
+        dropFile(passPath(item.pid));
+      }
       pruned = true;
     }
   }
@@ -282,6 +340,7 @@ function writeStatus() {
           slot,
           pid,
           class: owners.get(pid)?.class ?? null,
+          size: owners.get(pid)?.size ?? null,
           card: owners.get(pid)?.card ?? null,
         })),
         queue,
@@ -308,10 +367,11 @@ function writeStatus() {
 function waitersAhead() {
   try {
     mkdirSync(queueDir, { recursive: true, mode: 0o700 });
+    if (!registered) sweepPasses();
     writeAtomic(entryPath, JSON.stringify(entry));
-    const { queue, pruned } = readQueue(
-      new Map(holders().map((pid) => [pid, null])),
-    );
+    const owners = new Map(holders().map((pid) => [pid, null]));
+    const { queue, pruned } = readQueue(owners);
+    seen = { queue, owners };
     if (!registered || pruned) {
       registered = true;
       writeStatus();
@@ -321,6 +381,23 @@ function waitersAhead() {
   } catch {
     return 0;
   }
+}
+
+/**
+ * Format the wait line: the position of this gate in the queue and each slot holder.
+ */
+function waitLine() {
+  const { queue, owners } = seen;
+  const index = queue.findIndex((item) => item.pid === process.pid);
+  const position = index === -1 ? queue.length + 1 : index + 1;
+  const holding = [...owners]
+    .map(([pid, item]) =>
+      [`pid ${pid}`, item?.size, item?.class, item?.card]
+        .filter(Boolean)
+        .join(" "),
+    )
+    .join(", ");
+  return `with-check-slot: waiting for a free slot, position ${position} of ${Math.max(position, queue.length)} (${entry.size}), holder ${holding || "none"} (${lockDir})`;
 }
 
 /**
@@ -358,7 +435,7 @@ function run(childEnv) {
 }
 
 if (!command) {
-  console.error("usage: with-check-slot <command> [args...]");
+  console.error("usage: with-check-slot [--short] <command> [args...]");
   process.exit(2);
 }
 
@@ -379,9 +456,7 @@ try {
   while (!(heldSlot = tryAcquire(waitersAhead()))) {
     if (!announced) {
       announced = true;
-      console.error(
-        `with-check-slot: waiting for a free slot, holders: ${holders().join(",")} (${lockDir})`,
-      );
+      console.error(waitLine());
     }
     if (Date.now() >= deadline) {
       console.error(
@@ -397,6 +472,7 @@ try {
   );
   process.exit(2);
 }
+if (short) recordPasses(seen.queue);
 writeStatus();
 if (announced) console.error("with-check-slot: acquired");
 process.exit(await run({ ...env, DISPATCH_CHECK_SLOT_HELD: "1" }));
