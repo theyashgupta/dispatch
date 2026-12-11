@@ -80,10 +80,11 @@ function cycleChain(
 }
 
 /**
- * Check a proposed blocker list and return it without duplicates, or the first refusal.
+ * Check a proposed blocker list and return the card ids of its blockers without duplicates, or the first refusal.
  *
- * @remarks Pass `card` for an existing card to also refuse a blocked card that cannot wait and a
- * cycle. A card that does not exist yet cannot be in a cycle, so create passes no `card`.
+ * @remarks An identifier or a former identifier of a moved card resolves to its `card.id`, so the
+ * self check, the cycle walk and the move guard all see one id per card. Pass `card` for an
+ * existing card to also refuse a blocked card that cannot wait and a cycle.
  */
 export function checkBlockers(
   boardKey: BoardKey,
@@ -95,11 +96,14 @@ export function checkBlockers(
     const refused = blockedCardError(card);
     if (refused !== null) return refused;
   }
-  const unique = [...new Set(ids)];
-  for (const id of unique) {
-    const refused = blockerError(getCard(id), boardKey, id);
+  const canonical: string[] = [];
+  for (const id of ids) {
+    const blocker = getCard(id);
+    const refused = blockerError(blocker, boardKey, id);
     if (refused !== null) return refused;
+    if (blocker) canonical.push(blocker.id);
   }
+  const unique = [...new Set(canonical)];
   if (card !== undefined) {
     const chain = cycleChain(card, unique, getCard);
     if (chain !== null) return refuse("blocked-by-cycle", chain.join(" -> "));

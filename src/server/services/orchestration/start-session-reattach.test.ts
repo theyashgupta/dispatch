@@ -5,7 +5,7 @@ import path from "node:path";
 import { isolateTmuxEnv, writeFakeRepl } from "../../test-support/fixtures.js";
 import { tempRepoWithWorkspace } from "../../test-support/git-fixtures.js";
 import { DEFAULT_BOARD_KEY, parseBoardKey } from "../../../shared/board-key.js";
-import type { Config } from "../../../shared/types.js";
+import type { Config, SessionFields } from "../../../shared/types.js";
 
 const env = await isolateTmuxEnv();
 const tmux = await import("../../adapters/tmux.js");
@@ -281,6 +281,49 @@ void test(
       });
     } finally {
       await tmux.killSession(`=${tmuxSession}`);
+    }
+  },
+);
+
+void test(
+  "a restart of a moved card whose session record has no branch reattaches by the folder name",
+  { skip: !env.canRunRealTmux },
+  async () => {
+    await store.load();
+    const beta = parseBoardKey("BETA");
+    assert.ok(beta);
+    await store.createBoard({
+      key: beta,
+      name: "Beta",
+      workspaceRoot: null,
+      repositories: [],
+      linearTeamKeys: [],
+    });
+    const card = await store.createLocalCard(DEFAULT_BOARD_KEY, "legacy", "");
+    const oldName = card.identifier;
+    const workspacePath = path.join(env.root, oldName);
+    fs.mkdirSync(workspacePath, { recursive: true });
+    const tmuxSession = `dsp-${oldName}`;
+    await tmux.newSession(tmuxSession, workspacePath, ["sleep", "60"]);
+    let movedName = "";
+    try {
+      await store.completeStart(card.id, undefined, {
+        workspacePath,
+        tmuxSession,
+      } as SessionFields);
+      assert.equal(store.getCard(card.id)?.sessions?.[0]?.branch, undefined);
+      const moved = await store.moveCardToBoard(card.id, beta);
+      assert.ok(moved.ok);
+      movedName = moved.card.identifier;
+      await startSession(card.id, "", config());
+      const after = store.getCard(card.id);
+      assert.equal(after?.startError ?? null, null);
+      assert.equal(after?.tmuxSession, tmuxSession);
+      assert.equal(after?.workspacePath, workspacePath);
+    } finally {
+      await tmux.killSession(`=${tmuxSession}`);
+      if (movedName)
+        await tmux.killSession(`=dsp-${movedName}`).catch(() => {});
     }
   },
 );

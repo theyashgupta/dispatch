@@ -15,6 +15,7 @@ import { BOARD_NAME_MAX } from "../../../shared/orchestrator-limits.js";
 import { buildAttentionQueue } from "../../../shared/attention-queue.js";
 import { loopView } from "../../../shared/loop-view.js";
 import {
+  hasAnyRunningSession,
   hasRunningSession,
   hasLoopProgress,
   isActiveCard,
@@ -239,7 +240,9 @@ function matchesText(card: Card, text: string): boolean {
   const needle = text.toLowerCase();
   return (
     card.title.toLowerCase().includes(needle) ||
-    card.identifier.toLowerCase().includes(needle)
+    [card.identifier, ...(card.formerIdentifiers ?? [])].some((id) =>
+      id.toLowerCase().includes(needle),
+    )
   );
 }
 
@@ -307,7 +310,7 @@ function activeSessionCount(key: BoardKey): number {
     .listCards(key)
     .filter(
       (card) =>
-        isLiveSessionCard(card) ||
+        hasAnyRunningSession(card) ||
         card.provisioningStep != null ||
         store.isStarting(card.id),
     ).length;
@@ -794,6 +797,12 @@ async function syncDefaultFolders(paths: readonly string[]): Promise<void> {
 export async function archiveBoard(key: BoardKey): Promise<Board> {
   resolveBoard(key);
   if (key === DEFAULT_BOARD_KEY) throw new BoardConflictError("default-board");
+  assertNoSessionsRunning(key);
+  return setArchived(key, true);
+}
+
+/** Throw the typed 409 `sessions-running` with the count when a card of the board has a live or starting session. */
+export function assertNoSessionsRunning(key: BoardKey): void {
   const running = activeSessionCount(key);
   if (running > 0) {
     throw new BoardConflictError(
@@ -802,12 +811,48 @@ export async function archiveBoard(key: BoardKey): Promise<Board> {
       { running },
     );
   }
-  return setArchived(key, true);
+}
+
+const deletingBoards = new Set<BoardKey>();
+
+/** True while a delete of the board runs. */
+export function isBoardDeleting(key: BoardKey | undefined): boolean {
+  return key !== undefined && deletingBoards.has(key);
+}
+
+/** Throw the typed 409 `board-deleting` while a delete of the board runs. */
+export function assertBoardNotDeleting(key: BoardKey | undefined): void {
+  if (isBoardDeleting(key)) {
+    throw new BoardConflictError(
+      "board-deleting",
+      "Wait until the delete of this board is complete.",
+    );
+  }
+}
+
+/**
+ * Run `work` with the board marked as deleting, and release the mark when it ends.
+ *
+ * @remarks The mark is set in the same tick as the call, so a check that `work` runs before its
+ * first await sees no restore or start that began after the mark.
+ */
+export async function whileBoardDeleting<T>(
+  key: BoardKey,
+  work: () => Promise<T>,
+): Promise<T> {
+  assertBoardNotDeleting(key);
+  deletingBoards.add(key);
+  try {
+    return await work();
+  } finally {
+    deletingBoards.delete(key);
+  }
 }
 
 /** Restore an archived board; a board that is not archived stays as it is. */
 export function restoreBoard(key: BoardKey): Promise<Board> {
   resolveBoard(key);
+  assertBoardNotDeleting(key);
   return setArchived(key, false);
 }
 

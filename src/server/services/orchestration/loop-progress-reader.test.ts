@@ -960,6 +960,47 @@ void test("a refresh of a group card reads the unit state under its identifier s
   assert.ok(!progress.warnings.includes(`${UNIT_2_STATE}: missing`));
 });
 
+void test("after a board move a refresh reads the unit state under the former identifier slug", async () => {
+  const root = partialRoot();
+  renameSync(
+    join(root, UNIT_2_DIR),
+    join(root, "dispatch/.planning/group-1-unit-2"),
+  );
+  const recorded: Recorded[] = [];
+  installRepo(
+    () => ({
+      ...groupCard(root, "in_progress"),
+      identifier: "ACME-3",
+      formerIdentifiers: ["GROUP-1"],
+    }),
+    recorded,
+  );
+  await refreshLoopProgress("card-1");
+  const progress = recorded.at(-1)?.progress;
+  assert.ok(progress);
+  assert.ok(gates(progress, 2).includes("pass"));
+  assert.ok(!progress.warnings.includes(`${UNIT_2_STATE}: missing`));
+});
+
+void test("after a board move a single loop finds its PRD under the former identifier slug", async () => {
+  const root = emptyTemp();
+  mkdirSync(join(root, ".planning/prds"), { recursive: true });
+  writeFileSync(
+    join(root, ".planning/prds/local-5.md"),
+    "# Moved\n\n### Phase 1: One\n",
+  );
+  assert.equal(
+    await readLoopProgress(root, { single: true, identifier: "ACME-1" }),
+    null,
+  );
+  const progress = await readLoopProgress(root, {
+    single: true,
+    identifier: "ACME-1",
+    formerIdentifiers: ["LOCAL-5"],
+  });
+  assert.equal(progress?.prdFile, ".planning/prds/local-5.md");
+});
+
 interface FakeWatch {
   dir: string;
   fire: () => void;

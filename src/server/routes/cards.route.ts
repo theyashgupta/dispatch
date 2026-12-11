@@ -82,16 +82,25 @@ import {
   unwindBodySchema,
 } from "./cards-schemas.js";
 import { httpErrorHandler } from "./error-handler.js";
-import { parseOrThrow } from "./parse-input.js";
+import { canonicalCardParam, parseOrThrow } from "./parse-input.js";
 import { forceBodySchema } from "./schema-primitives.js";
 import {
   listBoardCards,
   resolveBoard,
   resolveBoardForCreate,
 } from "../services/orchestration/boards.js";
-import { parseBoardParam } from "./boards-schemas.js";
+import { moveBoardBodySchema, parseBoardParam } from "./boards-schemas.js";
+import { moveCardToBoard } from "../services/orchestration/card-board-move.js";
 
 export const cardsRouter = Router();
+
+cardsRouter.param("id", canonicalCardParam);
+
+cardsRouter.post("/cards/:id/move-board", async (req, res) => {
+  const { board } = parseOrThrow(moveBoardBodySchema, req.body);
+  const card = await moveCardToBoard(req.params.id, board);
+  res.status(200).json({ card: redactCard(card) });
+});
 
 /**
  * `GET /api/cards/:id` — a single-card fetch for a search result outside the loaded window

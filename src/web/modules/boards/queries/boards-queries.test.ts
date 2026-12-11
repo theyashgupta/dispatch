@@ -9,7 +9,9 @@ import type { BoardKey, BoardPolicy } from "../../../../shared/types.js";
 import { boardListKeys } from "@/queries/board-list-queries";
 import {
   archiveBoardMutationOptions,
+  boardDeletePreviewQueryOptions,
   boardDetailQueryOptions,
+  deleteBoardMutationOptions,
   boardsKeys,
   chatMovesMutationOptions,
   chatMovesQueryOptions,
@@ -92,6 +94,107 @@ test("boardDetailQueryOptions rejects any other non-2xx response", async () => {
     }),
     new Error("getBoardDetail failed: 500 Server Error"),
   );
+});
+
+test("boardDeletePreviewQueryOptions reads the preview outside the board list keys", async () => {
+  const preview = {
+    key: "ACME",
+    name: "Acme",
+    cardCount: 2,
+    workspaceFolders: ["/w/a"],
+    linearTeamKeys: [],
+  };
+  reply(200, { preview });
+  const options = boardDeletePreviewQueryOptions(ACME);
+  assert.deepEqual(options.queryKey, ["board-delete-preview", "ACME"]);
+  assert.deepEqual(await newClient().fetchQuery(options), preview);
+  assert.equal(calls[0]?.url, "/api/boards/ACME/delete-preview");
+});
+
+test("boardDeletePreviewQueryOptions rejects a failed response", async () => {
+  reply(404, { error: "unknown-board" }, "Not Found");
+  await assert.rejects(
+    newClient().fetchQuery(boardDeletePreviewQueryOptions(ACME)),
+    new Error("getBoardDeletePreview failed: 404 Not Found"),
+  );
+});
+
+test("delete sends DELETE with the folder choice and refreshes the board list", async () => {
+  const result = { key: "ACME", deletedCards: 2, removedFolders: [] };
+  reply(200, { result });
+  const client = newClient();
+  client.setQueryData(boardListKeys.list, { boards: [] });
+  const options = deleteBoardMutationOptions(client);
+  const outcome = await options.mutationFn({
+    key: ACME,
+    deleteWorkspaceFolders: true,
+  });
+  assert.deepEqual(outcome, { ok: true, data: { result } });
+  assert.equal(calls[0]?.url, "/api/boards/ACME");
+  assert.equal(calls[0]?.init?.method, "DELETE");
+  assert.equal(
+    calls[0]?.init?.body,
+    JSON.stringify({ deleteWorkspaceFolders: true }),
+  );
+  await options.onSuccess(outcome);
+  assert.equal(client.getQueryState(boardListKeys.list)?.isInvalidated, true);
+});
+
+test("a delete refusal resolves the server copy and keeps the list", async () => {
+  reply(
+    409,
+    { error: "Stop the running sessions first.", code: "sessions-running" },
+    "Conflict",
+  );
+  const client = newClient();
+  client.setQueryData(boardListKeys.list, { boards: [] });
+  const options = deleteBoardMutationOptions(client);
+  const outcome = await options.mutationFn({
+    key: ACME,
+    deleteWorkspaceFolders: false,
+  });
+  assert.deepEqual(
+    outcome,
+    refusal("Stop the running sessions first.", "sessions-running"),
+  );
+  await options.onSuccess(outcome);
+  assert.equal(client.getQueryState(boardListKeys.list)?.isInvalidated, false);
+});
+
+test("a dirty-workspaces refusal passes the folders on", async () => {
+  reply(
+    409,
+    {
+      error: "Commit or discard the changes in these folders.",
+      code: "dirty-workspaces",
+      folders: ["/ws/acme-1", "/ws/acme-2"],
+    },
+    "Conflict",
+  );
+  const outcome = await deleteBoardMutationOptions(newClient()).mutationFn({
+    key: ACME,
+    deleteWorkspaceFolders: true,
+  });
+  assert.deepEqual(outcome, {
+    ...refusal(
+      "Commit or discard the changes in these folders.",
+      "dirty-workspaces",
+    ),
+    folders: ["/ws/acme-1", "/ws/acme-2"],
+  });
+});
+
+test("a refusal with a folders value that is not a string array has no folders", async () => {
+  reply(
+    409,
+    { error: "Remove these folders by hand.", folders: ["/ws/a", 7] },
+    "Conflict",
+  );
+  const outcome = await deleteBoardMutationOptions(newClient()).mutationFn({
+    key: ACME,
+    deleteWorkspaceFolders: true,
+  });
+  assert.deepEqual(outcome, refusal("Remove these folders by hand."));
 });
 
 test("update patches /api/boards/:key with the input", async () => {

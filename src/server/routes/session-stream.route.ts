@@ -14,10 +14,11 @@ import {
 } from "../services/orchestration/stream-session.js";
 import { boardRepository } from "../store/board-repository.js";
 import { httpErrorHandler } from "./error-handler.js";
-import { parseOrThrow } from "./parse-input.js";
+import { canonicalCardParam, parseOrThrow } from "./parse-input.js";
 import { unknownFieldError } from "./schema-primitives.js";
 
 export const sessionStreamRouter = Router({ caseSensitive: true });
+sessionStreamRouter.param("cardId", canonicalCardParam);
 
 const cardId = z
   .string("invalid-card-id")

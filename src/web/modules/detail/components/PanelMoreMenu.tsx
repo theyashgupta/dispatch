@@ -8,6 +8,7 @@ import {
   Upload,
 } from "lucide-react";
 import type {
+  BoardKey,
   Card as CardModel,
   Column,
   UnwindDestination,
@@ -22,7 +23,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { moreMenuItems } from "../domain/panel-actions";
+import { moreMenuItems, moveBoardBlock } from "../domain/panel-actions";
+import { MoveBoardMenuItem } from "./MoveBoardMenuItem";
 import { UnwindMenuItem } from "./UnwindMenuItem";
 
 const RESET_TITLE =
@@ -35,6 +37,8 @@ interface PanelMoreMenuProps {
   onResetRequest?: (id: string) => void;
   onSyncRequest?: (id: string) => void;
   onCleanupRequest?: (id: string) => void;
+  moveBoards?: { key: BoardKey; name: string }[];
+  onMoveBoard?: (id: string, board: BoardKey) => void;
   onAsk?: () => void;
   onOpenCode?: () => void;
   onOpenCursor?: () => void;
@@ -47,6 +51,8 @@ export function PanelMoreMenu({
   onResetRequest,
   onSyncRequest,
   onCleanupRequest,
+  moveBoards,
+  onMoveBoard,
   onAsk,
   onOpenCode,
   onOpenCursor,
@@ -69,6 +75,7 @@ export function PanelMoreMenu({
     unwind: onUnwindRequest != null,
     reset: onResetRequest != null,
     cleanup: onCleanupRequest != null,
+    moveBoard: onMoveBoard != null && (moveBoards?.length ?? 0) > 0,
   });
   const tools: ReactNode[] = [
     onAsk && (
@@ -117,6 +124,15 @@ export function PanelMoreMenu({
             : "Take this ticket's group apart"
         }
         onSelect={(to) => onUnwindRequest(c.id, to)}
+      />
+    ),
+    items.includes("board") && moveBoards && onMoveBoard && (
+      <MoveBoardMenuItem
+        key="board"
+        identifier={c.identifier}
+        boards={moveBoards}
+        disabledReason={moveBoardBlock(c)}
+        onSelect={(board) => onMoveBoard(c.id, board)}
       />
     ),
   ].filter(Boolean);

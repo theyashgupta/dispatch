@@ -64,6 +64,7 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { CheatSheet } from "@/modules/shell/components/CheatSheet";
 import { ShellFrame } from "@/modules/shell/components/ShellFrame";
+import { boardChangeReaction } from "@/modules/shell/domain/board-change";
 import { switcherItems } from "@/modules/shell/domain/board-switcher";
 import { boardPageTitle } from "@/modules/shell/domain/board-title";
 import { BOARDS_GROUP, buildCommands } from "@/modules/shell/domain/commands";
@@ -249,6 +250,24 @@ export function ShellContainer({
   const [liveBoard, setLiveBoard] = useState<BoardSnapshot | null>(null);
   const { connection } = useBoardLiveUpdates(boardKey, doneLimit, {
     onTunnelState: appStore.setTunnelState,
+    onBoardChange: (event) => {
+      const state = appStore.getState();
+      const reaction = boardChangeReaction(event, {
+        board: state.board,
+        split: state.splitBoard,
+        selectedCardId: state.selectedCardId,
+      });
+      if (reaction.refetchCard) appStore.retryPinFetch();
+      if (reaction.leftBoard === null) return;
+      const name =
+        boardList?.boards.find((b) => b.key === reaction.leftBoard)?.name ??
+        reaction.leftBoard;
+      toast(`Board ${name} was deleted.`, { id: "board-deleted" });
+      void router.navigate({
+        ...boardSwitchTarget(routePage, DEFAULT_BOARD_KEY),
+        replace: true,
+      });
+    },
     onBoardUpdate: (snapshot, fresh) => {
       appStore.boardUpdated(snapshot.cards);
       if (fresh) setLiveBoard(snapshot);

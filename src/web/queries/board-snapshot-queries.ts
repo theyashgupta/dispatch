@@ -16,6 +16,7 @@ import type {
   TunnelState,
 } from "../../shared/types.js";
 import { activityKeys, mergeActivity } from "./activity-queries.js";
+import { boardListKeys } from "./board-list-queries.js";
 import { fetchBoardSnapshot } from "./board-snapshot-api.js";
 import { orchestrationKey } from "./orchestration-summary-queries.js";
 
@@ -182,6 +183,36 @@ export function applyActivityEvent(
   );
 }
 
+/**
+ * Refresh the caches a cross-board event changes and report whether the event was one.
+ *
+ * @remarks The server sends these events past the board filter, so the stream of any board reacts:
+ * a moved card leaves its source board and joins its target board, and a deleted board leaves the list.
+ */
+function applyBoardChangeEvent(
+  queryClient: QueryClient,
+  event: ActivityEvent,
+): boolean {
+  if (event.type === "card_board_moved") {
+    for (const key of [event.source, event.boardKey]) {
+      if (key == null) continue;
+      void queryClient.invalidateQueries({
+        queryKey: boardSnapshotKeys.board(key as BoardKey),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: activityKeys.feed(key as BoardKey),
+      });
+    }
+    void queryClient.invalidateQueries({ queryKey: boardListKeys.counts });
+    return true;
+  }
+  if (event.type === "board_deleted") {
+    void queryClient.invalidateQueries({ queryKey: boardListKeys.all });
+    return true;
+  }
+  return false;
+}
+
 export function applyTunnelState(
   queryClient: QueryClient,
   state: TunnelState,
@@ -200,6 +231,7 @@ interface StreamSource {
 export interface BoardStreamCallbacks {
   onBoardUpdate?: (snapshot: BoardSnapshot, fresh: boolean) => void;
   onTunnelState?: (state: TunnelState) => void;
+  onBoardChange?: (event: ActivityEvent) => void;
 }
 
 export interface ConnectBoardStreamOptions extends BoardStreamCallbacks {
@@ -367,6 +399,9 @@ export function connectBoardStream(
     src.addEventListener("activity", (e) => {
       lastEventAt = Date.now();
       const event = JSON.parse(e.data as string) as ActivityEvent;
+      if (applyBoardChangeEvent(queryClient, event)) {
+        options.onBoardChange?.(event);
+      }
       if ((event.boardKey ?? DEFAULT_BOARD_KEY) !== board) return;
       applyActivityEvent(queryClient, board, event);
     });
@@ -432,6 +467,7 @@ export function useBoardLiveUpdates(
         onBoardUpdate: (snapshot, fresh) =>
           callbacksRef.current.onBoardUpdate?.(snapshot, fresh),
         onTunnelState: (state) => callbacksRef.current.onTunnelState?.(state),
+        onBoardChange: (event) => callbacksRef.current.onBoardChange?.(event),
       }),
     [board, doneLimit, queryClient],
   );

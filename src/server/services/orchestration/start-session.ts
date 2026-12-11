@@ -19,7 +19,7 @@ import {
 } from "../infra/config-holder.js";
 import { ConflictError, ValidationError } from "../domain/errors.js";
 import { actionableCard } from "./card-target.js";
-import { getBoard } from "./boards.js";
+import { assertBoardNotDeleting, getBoard, isBoardDeleting } from "./boards.js";
 import { restatRepos } from "./workspaces.js";
 import {
   columnChangesSince,
@@ -135,14 +135,16 @@ export async function completeStartAndPush(
  * The saga context's inherited-base-ref field carries the parent's BRANCH, not its session id,
  * because the consuming saga step needs a git ref to build a worktree from.
  * @remarks (LOCAL-2) A non-newSession start derives `sessionName` from the ACTIVE session
- * record's own `branch`, falling back to `card.identifier` for a first start (no records yet) and
- * for a cleaned-up card. A bare Restart or reattach of a card whose active session is a suffixed
+ * record's own `branch`, then the basename of the stored `workspacePath` (a legacy record after a
+ * move), then `card.identifier` for a first start and for a cleaned-up card. A bare Restart or reattach of a card whose active session is a suffixed
  * sub-session therefore rebuilds THAT session's branch/workspace/tmux instead of silently
  * retargeting the primary's, which used to overwrite the sub-session's record with session 1's
  * fields.
  * @remarks (LOCAL-264) A start on a card whose active session runs the stream runtime, not lost
  * and not stopped, returns at once: that session has no tmux name to reattach to, and its process
  * restarts on the next message, so a second process must not be spawned.
+ * @remarks A card of a board whose delete runs returns at once, in the same tick as the
+ * in-flight mark, so no session starts in a folder that the delete removes.
  * @see docs/ARCHITECTURE.md#orchestration-saga
  */
 export async function startSession(
@@ -157,7 +159,11 @@ export async function startSession(
     account?: string;
   },
 ): Promise<void> {
-  if (store.isStarting(cardId)) return;
+  if (
+    store.isStarting(cardId) ||
+    isBoardDeleting(store.getCard(cardId)?.boardKey)
+  )
+    return;
   store.beginStart(cardId);
   const wantsNewSession = opts?.newSession === true;
   let reserved: ReservedSession | null = null;
@@ -170,7 +176,10 @@ export async function startSession(
     const activeRecord = card.sessions?.find(
       (s) => s.id === card.activeSessionId,
     );
-    let sessionName = activeRecord?.branch ?? card.identifier;
+    const storedPath = activeRecord?.workspacePath ?? card.workspacePath;
+    let sessionName =
+      activeRecord?.branch ??
+      (storedPath ? path.basename(storedPath) : card.identifier);
     if (wantsNewSession) {
       reserved = await store.reserveNewSession(
         cardId,
@@ -449,7 +458,8 @@ export async function prepareCardStart(
  * Store the workspace of a prepared start, run `beforeStart`, then begin the session start.
  *
  * @remarks A start already in progress for the card is refused before any write, so no caller
- * answers success for a start that did not begin.
+ * answers success for a start that did not begin. The `board-deleting` check runs again right
+ * before the start, because a board delete can begin during the awaits.
  */
 export async function commitCardStart(
   id: string,
@@ -460,8 +470,10 @@ export async function commitCardStart(
   if (store.isStarting(id)) {
     throw new ConflictError("a session start is already in progress");
   }
+  assertBoardNotDeleting(store.getCard(id)?.boardKey);
   if (input.workspace) await store.setCardWorkspace(id, input.workspace);
   await beforeStart?.();
+  assertBoardNotDeleting(store.getCard(id)?.boardKey);
   void sessionStarter.start(id, input.extraDirection, config, {
     playbook: input.playbook,
     crossSessionInbound: input.crossSessionInbound,

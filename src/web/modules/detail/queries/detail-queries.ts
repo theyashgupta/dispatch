@@ -1,6 +1,14 @@
-import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import type { BoardKey, Column } from "../../../../shared/types.js";
 import { fetchEvents } from "@/queries/activity-api";
+import { boardListKeys } from "@/queries/board-list-queries";
+import { boardSnapshotKeys } from "@/queries/board-snapshot-queries";
 import {
   cleanupCard,
   moveCard,
@@ -11,6 +19,7 @@ import {
   assignCardToMe,
   ensureTerminal,
   getCardComments,
+  moveCardToBoard,
   postCardComment,
   runClaude,
   setCardBlockedBy,
@@ -119,6 +128,34 @@ export function usePanelMoveCardMutation() {
     mutationFn: ({ id, column }: { id: string; column: Column }) =>
       moveCard(id, column),
   });
+}
+
+/** Build the mutation options that move a card to another board, then refresh both boards and the counts. */
+export function moveCardToBoardMutationOptions(queryClient: QueryClient) {
+  return {
+    mutationFn: (vars: { id: string; from: BoardKey; board: BoardKey }) =>
+      moveCardToBoard(vars.id, vars.board),
+    onSuccess: async (
+      result: Awaited<ReturnType<typeof moveCardToBoard>>,
+      vars: { id: string; from: BoardKey; board: BoardKey },
+    ) => {
+      if (!result.ok) return;
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: boardSnapshotKeys.board(vars.from),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: boardSnapshotKeys.board(vars.board),
+        }),
+        queryClient.invalidateQueries({ queryKey: boardListKeys.counts }),
+      ]);
+    },
+  };
+}
+
+/** Move a card to another board. */
+export function useMoveCardToBoardMutation() {
+  return useMutation(moveCardToBoardMutationOptions(useQueryClient()));
 }
 
 /** Retry a card's workspace cleanup. */
