@@ -8,7 +8,7 @@ import {
 } from "../../../shared/account-chain.js";
 import type { AccountEventType } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { sendPush } from "./push-send.js";
+import { sendPush } from "../../modules/push/index.js";
 import { accountLabel } from "./session-account-move.js";
 
 export type ChainEvent =

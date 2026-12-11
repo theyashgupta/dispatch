@@ -6,7 +6,7 @@ import {
   keysSchema,
   subscribeSchema,
   unsubscribeSchema,
-} from "./push-schemas.js";
+} from "./push.request.dto.js";
 
 function firstCode(schema: z.ZodType, input: unknown): string | undefined {
   const result = schema.safeParse(input);
