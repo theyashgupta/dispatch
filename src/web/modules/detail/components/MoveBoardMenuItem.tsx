@@ -8,28 +8,13 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
+import { keepOpenOnParentMenuFocus } from "../domain/submenu-focus";
 
 interface MoveBoardMenuItemProps {
   identifier: string;
   boards: { key: BoardKey; name: string }[];
   disabledReason: string | null;
   onSelect: (board: BoardKey) => void;
-}
-
-/**
- * Keep the submenu open when focus moves to the parent menu container.
- *
- * @remarks Radix focuses the parent menu when the pointer leaves the trigger and its direction check
- * fails, which happens when the pointer jumps from the trigger straight into a submenu that opened to
- * the left. Focus on a sibling item still closes the submenu.
- */
-function keepOpenOnParentMenuFocus(event: Event): void {
-  if (
-    event.target instanceof HTMLElement &&
-    event.target.getAttribute("role") === "menu"
-  ) {
-    event.preventDefault();
-  }
 }
 
 export function MoveBoardMenuItem({
