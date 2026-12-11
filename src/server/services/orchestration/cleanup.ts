@@ -158,7 +158,7 @@ export async function removeWorkspaceFiles(
  * preflight, the kill pair, worktree-remove, fs.rm, and prune — plus a total spanning the whole
  * function body, dumped as one `DISPATCH_PERF_CLEANUP_STEPS` stderr line right before the terminal
  * decision below, so `scripts/perf-cleanup.mjs` can answer whether fs.rm or the git loops dominate
- * teardown latency without guessing. `docs/BASELINES.md`'s `## Cleanup` section recorded the git
+ * teardown latency without guessing. A measurement showed the git
  * loops dominating fs.rm by ~294x at this project's worktree sizes, which is why the fan-out below
  * is scoped to the three git loops and `fs.rm` stays a single call.
  * @remarks Cross-repo concurrency (PERF-01): all three per-repo loops (preflight `worktreeStatus`,
