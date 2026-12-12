@@ -24,7 +24,10 @@ import {
   getOrchestrationConfig,
   patchSourceConfig,
 } from "../../shared/config/index.js";
-import { readCurrent } from "../../modules/vault/index.js";
+import {
+  readCurrent,
+  VaultUnreadableError,
+} from "../../modules/vault/index.js";
 
 const CALENDAR_ICAL_KEY = "CALENDAR_ICAL_URL";
 
@@ -41,6 +44,21 @@ type CalendarResult<T> =
 export async function resolveIcalUrl(): Promise<string | null> {
   const result = await readCurrent(CALENDAR_ICAL_KEY);
   return result.ok && result.value.trim() !== "" ? result.value : null;
+}
+
+/**
+ * Whether the iCal key holds a value, for the status only.
+ *
+ * @remarks An unreadable vault reads as not filled, so the status of a macOS calendar, which
+ * needs no vault value, still loads.
+ */
+async function icalKeyFilled(): Promise<boolean> {
+  try {
+    return (await resolveIcalUrl()) !== null;
+  } catch (err) {
+    if (err instanceof VaultUnreadableError) return false;
+    throw err;
+  }
 }
 
 /** The iCal URL as the Vault credential the source registry hands the calendar source. */
@@ -192,7 +210,7 @@ export async function calendarStatus(): Promise<CalendarStatus> {
     enabled,
     mode: settings.mode,
     calendars: settings.calendars ?? [],
-    icalFilled: (await resolveIcalUrl()) !== null,
+    icalFilled: await icalKeyFilled(),
     permission,
     missingCalendars,
     ...(enabled ? calendarReadStatus() : {}),

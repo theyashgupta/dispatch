@@ -9,15 +9,17 @@ import {
   readPrevious,
   readCurrent,
   importFromEnvVault,
+  VaultUnreadableError,
 } from "./vault.service.js";
 import {
   HttpError,
+  InternalError,
   NotFoundError,
   ValidationError,
 } from "../../shared/errors/index.js";
 import {
   httpErrorHandler,
-  orFail,
+  orFail as orFailAny,
   parseOrThrow,
 } from "../../shared/http/index.js";
 import {
@@ -47,6 +49,26 @@ import {
  * @see docs/ARCHITECTURE.md#security-threat-model
  */
 export const vaultRouter = Router();
+
+/**
+ * Run a service call and map its failure to a fixed code, with `vault-unreadable` for a vault the
+ * process cannot read.
+ *
+ * @remarks The client must not show an unreadable vault as an empty one, so this failure gets its
+ * own code. The path stays in the server log.
+ */
+function orFail<T>(code: string, run: () => Promise<T>): Promise<T> {
+  return orFailAny(code, async () => {
+    try {
+      return await run();
+    } catch (err) {
+      if (err instanceof VaultUnreadableError) {
+        throw new InternalError("vault-unreadable");
+      }
+      throw err;
+    }
+  });
+}
 
 /**
  * Parse a body whose 400s carry the key name beside the code.
