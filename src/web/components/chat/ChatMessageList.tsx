@@ -84,6 +84,7 @@ interface ChatMessageListProps {
   live: boolean;
   localAnswers?: Readonly<Record<string, StreamAnswer>>;
   working?: boolean;
+  focusable?: boolean;
 }
 
 export function ChatMessageList({
@@ -94,6 +95,7 @@ export function ChatMessageList({
   live,
   localAnswers,
   working = false,
+  focusable = false,
 }: ChatMessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -205,9 +207,10 @@ export function ChatMessageList({
           atBottom.current = true;
           if (!isAtBottom(el)) el.scrollTop = el.scrollHeight;
         }}
-        className="scroll-stable-y min-h-0 flex-auto overflow-y-auto"
+        className="scroll-stable-y min-h-0 flex-auto overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         aria-label="Session conversation"
         role="log"
+        tabIndex={focusable ? -1 : undefined}
       >
         <div
           ref={contentRef}

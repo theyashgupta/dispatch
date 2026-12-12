@@ -211,6 +211,7 @@ export const createGroupBodySchema = z
       repos: z.unknown().optional(),
       playbook: optionalString,
       extraDirection: z.string().catch(""),
+      accountId: accountOrDefaultIdSchema.optional(),
     },
     "invalid-title",
   )

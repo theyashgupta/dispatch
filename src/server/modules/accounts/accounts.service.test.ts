@@ -76,7 +76,7 @@ void test("a chosen account whose folder is gone from disk is refused", async ()
 void test("the board default applies when the card has no session account", async () => {
   assert.deepEqual(
     await startAccountFor({ sessionAccount: undefined, boardDefault: ID_A }),
-    { accountId: ID_A },
+    { accountId: ID_A, source: "board" },
   );
 });
 

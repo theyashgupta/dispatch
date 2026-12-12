@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { maskStoredEmails } from "../../../shared/account-name.js";
 import {
   DEFAULT_CLAUDE_ACCOUNT_ID,
@@ -115,8 +116,18 @@ export async function listAccountSummaries(): Promise<ClaudeAccountSummary[]> {
     readChainState(),
   ]);
   const activeId = getActiveAccountId();
+  const hasFolder = await Promise.all(
+    accounts.map((a) =>
+      a.id === DEFAULT_CLAUDE_ACCOUNT_ID
+        ? Promise.resolve(true)
+        : fs.promises.access(accountDir(a.id)).then(
+            () => true,
+            () => false,
+          ),
+    ),
+  );
   return accounts
-    .map((a) => {
+    .map((a, i) => {
       const usage = getUsage(a.id);
       const entry = chain.accounts[a.id];
       const stored = expireLimit(
@@ -129,6 +140,7 @@ export async function listAccountSummaries(): Promise<ClaudeAccountSummary[]> {
         },
         new Date(),
       );
+      const folderMissing = hasFolder[i] === false;
       return {
         ...a,
         usage,
@@ -136,6 +148,7 @@ export async function listAccountSummaries(): Promise<ClaudeAccountSummary[]> {
         ...stored,
         buckets: entry?.buckets ?? usageBuckets(usage),
         inUse: a.id === activeId,
+        ...(folderMissing ? { folderMissing: true as const } : {}),
       } satisfies ClaudeAccountSummary;
     })
     .sort((a, b) => a.position - b.position);

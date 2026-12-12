@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseActionItems } from "../../src/server/services/orchestration/meeting-actions.js";
+import { parseActionItems } from "../../src/server/modules/meetings/utils/meeting-actions.js";
 import { loadGoldenSet } from "../framework/golden-set.js";
 import { runCases } from "../framework/runner.js";
 import {

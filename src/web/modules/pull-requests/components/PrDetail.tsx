@@ -4,6 +4,7 @@ import { DetailHeader, DetailScroll } from "@/components/DetailPaneBody";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
 import { SidePanel } from "@/components/ui/side-panel";
 import { PrDetailLoadError } from "./PrDetailLoadError";
 import { PrDetailLoading } from "./PrDetailLoading";
@@ -50,6 +51,26 @@ export function PrDetail({
       Open on GitHub
     </LoadingButton>
   );
+  const back = onBack && (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-label="Back to pull requests"
+      aria-keyshortcuts="Escape"
+      onClick={onBack}
+    >
+      <ArrowLeft aria-hidden="true" />
+      Pull requests
+      <Kbd aria-hidden="true" className="hidden md:inline-flex">
+        Esc
+      </Kbd>
+    </Button>
+  );
+  const backBar = back && (
+    <div className="flex flex-none items-center overflow-x-auto border-b border-border bg-(--surface-column) px-4 py-2.5 md:px-6">
+      {back}
+    </div>
+  );
   const goneAlert = gone && (
     <Alert role="status" data-testid="pr-gone">
       {gone === "merged" ? (
@@ -70,13 +91,8 @@ export function PrDetail({
       className="flex h-full min-h-0 min-w-0 flex-col"
       data-testid="pr-detail"
     >
+      {backBar}
       <div className="@container flex flex-none flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-(--surface-column) px-4 py-2.5 md:px-6">
-        {onBack && (
-          <Button variant="ghost" size="sm" onClick={onBack}>
-            <ArrowLeft aria-hidden="true" />
-            Pull requests
-          </Button>
-        )}
         {strip}
         <span className="flex-1" />
         {merge}
@@ -96,32 +112,35 @@ export function PrDetail({
       </DetailScroll>
     </div>
   ) : (
-    <DetailScroll testId="pr-detail">
-      <div className="@container flex flex-wrap items-start gap-3">
-        <div className="flex min-w-0 grow basis-64 flex-col gap-1">
-          <DetailHeader onBack={onBack} title={title}>
-            <span className="font-mono text-xs wrap-anywhere">
-              {headerLine}
-            </span>
-          </DetailHeader>
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
+      {backBar}
+      <DetailScroll testId="pr-detail">
+        <div className="@container flex flex-wrap items-start gap-3">
+          <div className="flex min-w-0 grow basis-64 flex-col gap-1">
+            <DetailHeader title={title}>
+              <span className="font-mono text-xs wrap-anywhere">
+                {headerLine}
+              </span>
+            </DetailHeader>
+          </div>
+          <div className="flex flex-wrap items-start gap-3">
+            {merge}
+            {openOnGithub}
+          </div>
         </div>
-        <div className="flex flex-wrap items-start gap-3">
-          {merge}
-          {openOnGithub}
-        </div>
-      </div>
-      {goneAlert}
-      {loading && <PrDetailLoading />}
-      {loadError && (
-        <PrDetailLoadError
-          message={loadError}
-          retrying={retrying}
-          onRetry={onRetry}
-          onOpenOnGithub={onOpenOnGithub}
-        />
-      )}
-      {children}
-    </DetailScroll>
+        {goneAlert}
+        {loading && <PrDetailLoading />}
+        {loadError && (
+          <PrDetailLoadError
+            message={loadError}
+            retrying={retrying}
+            onRetry={onRetry}
+            onOpenOnGithub={onOpenOnGithub}
+          />
+        )}
+        {children}
+      </DetailScroll>
+    </div>
   );
 
   if (!chat) return detail;

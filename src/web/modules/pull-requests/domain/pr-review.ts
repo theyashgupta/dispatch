@@ -11,6 +11,7 @@ import {
   type ReviewRun,
   type StartReviewRequest,
 } from "../../../../shared/pr-review.js";
+import { isWebUrl } from "../../../../shared/web-url.js";
 import { ORCHESTRATOR_MODELS } from "../../../../shared/orchestrator-models.js";
 import type { Card } from "../../../../shared/types.js";
 import type { PrTone } from "./pr-detail-state.js";
@@ -217,11 +218,13 @@ export function reviewStage(
     case "posted": {
       const comments = `${status.count} ${status.count === 1 ? "comment" : "comments"}`;
       if (!runApproved(session, run.id))
-        return { kind: "posted", title: `Posted ${comments}` };
+        return { kind: "posted", title: `Posted ${comments} to GitHub` };
       return {
         kind: "posted",
         title:
-          status.count === 0 ? "Approved" : `Approved and posted ${comments}`,
+          status.count === 0
+            ? "Approved"
+            : `Approved and posted ${comments} to GitHub`,
       };
     }
     case "findings":
@@ -444,6 +447,15 @@ export function reviewChatCard(
           ? "stopped"
           : "idle",
   };
+}
+
+/** The GitHub link of the last post of a run, or null when it has none or the url is not a web url. */
+export function postedReviewUrl(
+  session: PrReviewSession,
+  runId: string,
+): string | null {
+  const url = session.posts.filter((p) => p.runId === runId).at(-1)?.reviewUrl;
+  return isWebUrl(url) ? url : null;
 }
 
 /** Say whether a run already posted an approval. */

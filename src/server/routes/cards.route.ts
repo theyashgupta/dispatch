@@ -31,7 +31,7 @@ import {
 import { moveCard } from "../services/orchestration/card-move.js";
 import { stopDoneSession } from "../services/orchestration/done-stop.js";
 import { setCardBlockedBy } from "../services/orchestration/card-blocked-by.js";
-import { unwindGroup } from "../services/orchestration/unwind.js";
+import { unwindGroup } from "../modules/archive/index.js";
 import { resetCard } from "../services/orchestration/reset.js";
 import { runClaude } from "../services/orchestration/run-claude.js";
 import { moveOrQueue } from "../services/orchestration/session-account-apply.js";
@@ -432,13 +432,13 @@ async function runCleanupFanOut(id: string, force: boolean): Promise<void> {
  * no session `hookToken` reaches the wire. The service owns every guard and their order.
  */
 async function createGroupHandler(req: Request, res: Response): Promise<void> {
-  const { title, memberIds, playbook, extraDirection, workspace } =
+  const { title, memberIds, playbook, extraDirection, workspace, accountId } =
     parseOrThrow(createGroupBodySchema, req.body);
   const { key: board } = resolveBoardForCreate(parseBoardParam(req.query));
   const card = await createAndStartGroup(
     board,
     { title, memberIds, playbook, workspace },
-    { extraDirection, playbook },
+    { extraDirection, playbook, accountId },
   );
   res.status(202).json({ started: true, card: redactCard(card) });
 }

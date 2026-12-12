@@ -50,6 +50,7 @@ export function StartContainer({
     playbook,
     preferredFolder: card.reviewPr?.repoPath ?? null,
     focusRef: textareaRef,
+    cardAccount: card.claudeAccountId,
     send: (picks) =>
       start.mutateAsync(
         buildStartCardRequest({
@@ -61,6 +62,7 @@ export function StartContainer({
           newSession: newSession === true,
           inherit,
           activeSessionId: card.activeSessionId,
+          accountId: picks.accountId,
         }),
       ),
     toFailure: startFailure,
@@ -73,6 +75,7 @@ export function StartContainer({
       onCancel={requestClose}
       title={card.identifier}
       workspace={flow.workspace.view}
+      account={flow.account}
       ticket={{
         card,
         newSession: newSession === true,

@@ -41,7 +41,11 @@ const model: SessionModelState = {
  *
  * @remarks The catch-all aborts every other write, so nothing reaches the seeded server.
  */
-const boot = async (page: Page, state: SessionModelState = model) => {
+const boot = async (
+  page: Page,
+  state: SessionModelState = model,
+  requests: object[] = [],
+) => {
   const posts: unknown[] = [];
   await page.clock.install({ time: now });
   await page.route("**/api/**", (route) =>
@@ -89,7 +93,7 @@ const boot = async (page: Page, state: SessionModelState = model) => {
           queued: 0,
           terminal: false,
           notice: null,
-          requests: [],
+          requests,
         },
       }),
   );
@@ -401,4 +405,27 @@ test("text typed during a successful send stays alone in the input", async ({
   release({ status: 200, json: { ok: true, result: "confirmed" } });
   await expect(log(page).getByText("A", { exact: true })).toHaveCount(0);
   await expect(box(page)).toHaveValue("B");
+});
+
+test("Escape in a permission request keeps the card chat and the request open", async ({
+  page,
+}) => {
+  await boot(page, model, [
+    {
+      id: "req-1",
+      kind: "permission",
+      toolName: "Bash",
+      summary: "Open a pull request",
+      input: "gh pr create --fill",
+      canAllowSession: false,
+      at: new Date(now).toISOString(),
+    },
+  ]);
+  const panel = page.locator("[data-request-panel]");
+  await panel.focus();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(log(page)).not.toBeFocused();
+  await expect(panel).toBeVisible();
+  await expect(box(page)).toBeDisabled();
 });

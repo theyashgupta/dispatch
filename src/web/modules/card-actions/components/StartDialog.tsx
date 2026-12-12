@@ -10,6 +10,10 @@ import {
   PlaybookPickerSection,
   type PlaybookPickerModel,
 } from "./PlaybookPickerSection";
+import {
+  StartAccountSection,
+  type StartAccountSectionProps,
+} from "./StartAccountSection";
 import { StartFailureNotice } from "./StartFailureNotice";
 import { StartPromptField } from "./StartPromptField";
 import {
@@ -37,6 +41,7 @@ interface StartDialogProps {
   title: string;
   ariaLabel?: string;
   workspace: WorkspacePickerModel;
+  account?: StartAccountSectionProps;
   ticket?: TicketStartFields;
   notice?: ReactNode;
   startRef?: RefObject<HTMLButtonElement | null>;
@@ -53,6 +58,7 @@ export function StartDialog({
   title,
   ariaLabel = "Start session",
   workspace,
+  account,
   ticket,
   notice,
   startRef,
@@ -76,6 +82,7 @@ export function StartDialog({
     >
       <ModalBody>
         <WorkspacePickerSection workspace={workspace} />
+        {account && <StartAccountSection {...account} />}
         {notice}
         {ticket?.newSession && (
           <InheritToggleSection

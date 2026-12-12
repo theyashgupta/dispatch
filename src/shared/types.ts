@@ -1388,6 +1388,7 @@ export interface ClaudeAccountSummary {
   limitedUntil: string | null;
   limitSource?: LimitSource;
   inUse: boolean;
+  folderMissing?: true;
 }
 
 export interface ClaudeAccountIdentity {
