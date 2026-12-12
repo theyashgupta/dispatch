@@ -12,7 +12,12 @@ import {
   setSourceEnabled,
 } from "../../shared/config/index.js";
 import { GITHUB_TOKEN_KEY, resolveGithubToken } from "./github-token.js";
-import { clearValue, createKey, listKeys, setValue } from "../infra/vault.js";
+import {
+  clearValue,
+  createKey,
+  listKeys,
+  setValue,
+} from "../../modules/vault/index.js";
 
 export interface TokenSourceDef {
   id: ItemSourceId;

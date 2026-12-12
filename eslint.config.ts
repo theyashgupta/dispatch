@@ -118,6 +118,11 @@ const webTypes = [...newWebTypes, "lib", "web"];
  */
 const boundaryElements = [
   { type: "bootstrap", pattern: "src/server/bootstrap" },
+  {
+    type: "server-module",
+    pattern: "src/server/modules/*",
+    capture: ["module"],
+  },
   { type: "routes", pattern: "src/server/routes" },
   {
     type: "services-orchestration",
@@ -182,6 +187,10 @@ const boundaryFiles = [
     category: "platform-data-dir",
     pattern: "src/server/store/data-dir.ts",
   },
+  {
+    category: "module-controller",
+    pattern: "src/server/modules/**/*.controller.ts",
+  },
 ];
 
 /**
@@ -239,6 +248,7 @@ const boundariesConfig = {
           {
             from: [
               "bootstrap",
+              "server-module",
               "routes",
               ...serviceTypes,
               "adapters",
@@ -254,6 +264,7 @@ const boundariesConfig = {
             from: "bootstrap",
             allow: [
               "bootstrap",
+              "server-module",
               "routes",
               ...serviceTypes,
               "adapters",
@@ -267,6 +278,7 @@ const boundariesConfig = {
             from: "routes",
             allow: [
               "routes",
+              "server-module",
               ...serviceTypes,
               "adapters",
               "store",
@@ -288,11 +300,29 @@ const boundariesConfig = {
             from: serviceTypes,
             allow: [
               ...serviceTypes,
+              "server-module",
               "adapters",
               "store",
               "server-shared",
               "shared",
             ],
+          },
+          {
+            from: "server-module",
+            allow: [
+              "server-module",
+              ...serviceTypes,
+              "adapters",
+              "store",
+              "server-shared",
+              "shared",
+            ],
+          },
+          {
+            from: { file: { categories: "module-controller" } },
+            disallow: { file: { categories: "adapters-subprocess" } },
+            message:
+              "A controller must not import exec, git or tmux. Call a service (.claude/rules/backend-controller.md).",
           },
           {
             from: "adapters",
@@ -368,6 +398,7 @@ const feWebBoundaryPolicies = {
         element: {
           type: [
             "bootstrap",
+            "server-module",
             "routes",
             ...serviceTypes,
             "adapters",

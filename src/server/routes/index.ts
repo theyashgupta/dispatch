@@ -16,7 +16,7 @@ import { updateRouter } from "./update.route.js";
 import { imagesRouter } from "./images.route.js";
 import { playbooksRouter } from "./playbooks.route.js";
 import { remoteRouter } from "./remote.route.js";
-import { vaultRouter } from "./vault.route.js";
+import { vaultRouter } from "../modules/vault/index.js";
 import { archiveRouter } from "./archive.route.js";
 import { pushRouter } from "../modules/push/index.js";
 import { chatsRouter } from "../modules/chats/index.js";

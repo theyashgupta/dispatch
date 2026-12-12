@@ -11,11 +11,9 @@ import {
   ENV_VAULT_SCHEMA_PATH,
   ENV_VAULT_VALUES_PATH,
 } from "../../shared/config/index.js";
-
-/**
- * Env-var-style key name: uppercase letters, digits and underscores, never starting with a digit.
- */
-export const VAULT_NAME_RE = /^[A-Z_][A-Z0-9_]*$/;
+import { vaultKeyUsers } from "../../adapters/source-gateway.js";
+import type { VaultListResponse } from "./dto/index.js";
+import { VAULT_NAME_RE } from "./utils/index.js";
 
 /**
  * Result union for create/set/edit, callers map each `error` to the appropriate HTTP status.
@@ -203,6 +201,20 @@ async function writeStore(
 export async function listKeys(): Promise<VaultKeySummary[]> {
   const keys = await readMetadata();
   return [...keys].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * List every key with the ids of the sources that use it, and whether the old env vault exists.
+ */
+export async function listVault(): Promise<VaultListResponse> {
+  const envVaultAvailable =
+    fs.existsSync(ENV_VAULT_SCHEMA_PATH) ||
+    fs.existsSync(ENV_VAULT_VALUES_PATH);
+  const keys = (await listKeys()).map((k) => ({
+    ...k,
+    usedBy: vaultKeyUsers(k.name),
+  }));
+  return { keys, envVaultAvailable };
 }
 
 /**

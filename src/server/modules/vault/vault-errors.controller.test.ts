@@ -2,10 +2,10 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { isolateEnv } from "../test-support/fixtures.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
-const paths = await import("../shared/config/index.js");
+const paths = await import("../../shared/config/index.js");
 for (const p of [
   paths.VAULT_METADATA_PATH,
   paths.ENV_VAULT_SCHEMA_PATH,
@@ -13,10 +13,10 @@ for (const p of [
 ]) {
   assert.ok(p.startsWith(env.root), `${p} escaped the isolated root`);
 }
-const { rebuildSources } = await import("../adapters/source-gateway.js");
+const { rebuildSources } = await import("../../adapters/source-gateway.js");
 const express = (await import("express")).default;
-const { vaultRouter } = await import("./vault.route.js");
-const { httpErrorHandler } = await import("../shared/http/index.js");
+const { vaultRouter } = await import("./vault.controller.js");
+const { httpErrorHandler } = await import("../../shared/http/index.js");
 
 rebuildSources({ linearApiKey: "k", sources: { linear: { apiKey: "k" } } });
 const app = express();
