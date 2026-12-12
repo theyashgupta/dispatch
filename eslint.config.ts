@@ -182,10 +182,6 @@ const boundaryFiles = [
     category: "platform-data-dir",
     pattern: "src/server/store/data-dir.ts",
   },
-  {
-    category: "server-module",
-    pattern: "src/server/modules/**",
-  },
 ];
 
 /**
@@ -200,7 +196,6 @@ const boundaryFiles = [
  * `server-shared` (`src/server/shared/`) imports only itself and `src/shared`.
  * Its one store edge is `store/data-dir.ts`, the platform data folder, via
  * the `platform-data-dir` file category (.claude/rules/backend-shared.md).
- * It imports no file of `src/server/modules/` (the `server-module` category).
  *
  * The subprocess adapters (exec/git/tmux) carry the `adapters-subprocess`
  * file category (see `boundaryFiles`) so backend-design.md's transport rule —
@@ -320,12 +315,6 @@ const boundariesConfig = {
           {
             from: "server-shared",
             allow: { file: { categories: "platform-data-dir" } },
-          },
-          {
-            from: "server-shared",
-            disallow: { file: { categories: "server-module" } },
-            message:
-              "A src/server/shared file does not import a module, also not through its index.ts. Move the function to the module or keep it in shared (.claude/rules/backend-shared.md).",
           },
           {
             from: { file: { categories: "adapters-subprocess" } },

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { ESLint } from "eslint";
 import { lintWithOxlint } from "./oxlint-json.ts";
 
@@ -204,6 +205,7 @@ function missingDirs(dir: string): string[] {
 async function lintFixtures(): Promise<{
   eslint: Map<string, ESLint.LintResult>;
   oxlint: ReturnType<typeof lintWithOxlint>;
+  depcruise: string[];
 }> {
   const pending = Object.entries(fixtures).filter(([rel]) => {
     const exists = fs.existsSync(path.join(web, rel));
@@ -228,6 +230,7 @@ async function lintFixtures(): Promise<{
         results.map((result) => [path.relative(web, result.filePath), result]),
       ),
       oxlint: lintWithOxlint(files.map((file) => path.relative(root, file))),
+      depcruise: depcruiseRules(DEPCRUISE_FIXTURE),
     };
   } finally {
     for (const file of createdFiles) fs.rmSync(file, { force: true });
@@ -236,7 +239,39 @@ async function lintFixtures(): Promise<{
   }
 }
 
-const { eslint: results, oxlint: oxResults } = await lintFixtures();
+const DEPCRUISE_FIXTURE = "src/server/shared/config/layer-fixture-module.ts";
+
+/**
+ * Lists the dependency-cruiser rule names that one file breaks.
+ *
+ * @remarks Only this file is cruised, so the run stays under a second.
+ */
+function depcruiseRules(file: string): string[] {
+  const run = spawnSync(
+    path.join(root, "node_modules/.bin/depcruise"),
+    ["--config", ".dependency-cruiser.cjs", "--output-type", "json", file],
+    { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  );
+  if (run.status !== 0) {
+    throw new Error(`depcruise exited ${run.status}: ${run.stderr}`);
+  }
+  const parsed = JSON.parse(run.stdout) as {
+    summary: { violations: { from: string; rule: { name: string } }[] };
+  };
+  return parsed.summary.violations
+    .filter((violation) => violation.from === file)
+    .map((violation) => violation.rule.name);
+}
+
+const {
+  eslint: results,
+  oxlint: oxResults,
+  depcruise: depcruiseResults,
+} = await lintFixtures();
+
+void test(`${DEPCRUISE_FIXTURE} fails depcruise shared-no-module`, () => {
+  assert.deepEqual(depcruiseResults, ["shared-no-module"]);
+});
 
 void test("every fixture parses and reports no rule-less message", () => {
   for (const [rel, result] of results) {
@@ -321,8 +356,6 @@ const red: Record<string, string> = {
   "../server/shared/config/layer-fixture-feature.ts":
     "A src/server/shared file imports only src/server/shared and src/shared. Move a function that needs a feature or the store to its feature (.claude/rules/backend-shared.md).",
   "lib/server-shared-import.ts": "Frontend must not import backend code.",
-  "../server/shared/config/layer-fixture-module.ts":
-    "A src/server/shared file does not import a module, also not through its index.ts. Move the function to the module or keep it in shared (.claude/rules/backend-shared.md).",
   "routes/StrayRoute.tsx":
     "A route imports a module only through its index.ts barrel (docs/standards/frontend-architecture.md, Import matrix).",
   "modules/fixture-a/container-barrel.ts": `A module barrel imports only these layers of its own module: view, query ${doc}`,

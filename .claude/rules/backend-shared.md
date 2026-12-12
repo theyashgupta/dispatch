@@ -45,7 +45,7 @@ Each folder has an `index.ts`. `docs/standards/backend-modules.md` has the targe
 - `config/paths.ts` imports `store/data-dir.ts`. That file is the platform data folder, not the board store. It is the one allowed store path.
 - Run each subprocess through `exec/exec.ts`. Lint enforces this.
 - A route does not import `exec/`, `git/` or `tmux/`. ESLint `boundaries` enforces this.
-- A file in `shared/` does not import `src/server/modules/`, also not through an `index.ts`. The ESLint `boundaries/dependencies` policy for the `server-module` file category enforces this.
+- A file in `shared/` does not import `src/server/modules/`, also not through an `index.ts`. The depcruise rule `shared-no-module` enforces this.
 - Put `<name>.test.ts` beside the file that it tests.
 
 ## Exemplars
