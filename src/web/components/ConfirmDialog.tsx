@@ -97,7 +97,16 @@ export function ConfirmDialog({
         )}
         {error && <ErrorAlert>{error}</ErrorAlert>}
         <AlertDialogFooter>
-          <AlertDialogCancel ref={cancelRef} variant="secondary" size="md">
+          <AlertDialogCancel
+            ref={cancelRef}
+            variant="secondary"
+            size="md"
+            aria-disabled={pending || undefined}
+            className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+            onClick={(event) => {
+              if (pending) event.preventDefault();
+            }}
+          >
             {cancelLabel}
           </AlertDialogCancel>
           <LoadingButton

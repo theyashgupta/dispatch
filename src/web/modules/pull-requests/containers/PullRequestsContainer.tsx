@@ -68,6 +68,7 @@ import { PrDetailContainer, type StartDialogSlot } from "./PrDetailContainer";
 const LIST_ID = "pr-list";
 const PAGE_ID = "pr-page";
 const SHEET_ID = "pr-sheet";
+const BACK_FALLBACK_MS = 500;
 
 const parseCollapsed = (raw: unknown) => raw === true;
 
@@ -114,23 +115,35 @@ export function PullRequestsContainer({
   const disconnected = connection.data?.connected === false;
   const refetchConnection = connection.refetch;
   const leaving = useRef(false);
+  const backFallback = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
     if (disconnected) void refetchConnection();
   }, [board?.syncedAt, disconnected, refetchConnection]);
   useEffect(() => {
     leaving.current = false;
   }, [selectedKey]);
+  useEffect(() => () => clearTimeout(backFallback.current), []);
   const listSteps = () => router.history.location.state.prListSteps;
+  const historyIndex = () => router.history.location.state.__TSR_index;
+  function replaceWithList() {
+    void router.navigate({
+      href: pageLocation({ page: "pull-requests" }, boardKey),
+      replace: true,
+    });
+  }
   function goBack() {
     if (leaving.current) return;
     leaving.current = true;
-    const steps = stepsBackToList(listSteps());
-    if (steps > 0) router.history.go(-steps);
-    else
-      void router.navigate({
-        href: pageLocation({ page: "pull-requests" }, boardKey),
-        replace: true,
-      });
+    const steps = stepsBackToList(listSteps(), historyIndex());
+    if (steps === 0) {
+      replaceWithList();
+      return;
+    }
+    router.history.go(-steps);
+    clearTimeout(backFallback.current);
+    backFallback.current = setTimeout(() => {
+      if (leaving.current) replaceWithList();
+    }, BACK_FALLBACK_MS);
   }
 
   const sessions = listSessions(reviews.status, reviews.data);
@@ -164,7 +177,11 @@ export function PullRequestsContainer({
         void router.navigate({
           href: pageLocation({ page: "pull-requests", id: key }, boardKey),
           state: {
-            prListSteps: stepsAfterOpen(selectedKey === null, listSteps()),
+            prListSteps: stepsAfterOpen(
+              selectedKey === null,
+              listSteps(),
+              historyIndex(),
+            ),
           },
         });
       }}

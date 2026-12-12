@@ -12,7 +12,7 @@ interface PrDetailSheetProps {
 }
 
 const KEEPS_ESCAPE =
-  'input, textarea, select, [contenteditable="true"], [role="combobox"], [data-request-open]';
+  'input, textarea, select, [contenteditable="true"], [role="combobox"], [data-request-open], aside[data-side-panel]';
 
 export function PrDetailSheet({
   id,

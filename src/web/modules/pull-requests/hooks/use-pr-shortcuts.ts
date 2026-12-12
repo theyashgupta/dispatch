@@ -170,37 +170,76 @@ export function usePrBackKey(options: {
 const LAYER_SELECTOR = "[data-radix-popper-content-wrapper]";
 const CHAT_PANEL_SELECTOR = "aside[data-side-panel]";
 const SHEET_SELECTOR = '[data-slot="sheet-content"]';
+const REQUEST_OPEN_SELECTOR = "[data-request-open]";
+const CHAT_IN_SHEET_SELECTOR = `${SHEET_SELECTOR} ${CHAT_PANEL_SELECTOR}`;
 
 /**
- * Cancel the open comment edit on Escape, before the detail sheet and the back key see it.
+ * Run `onEscape` for an Escape that `takes` accepts, before the detail sheet and the back key see it.
  *
- * @remarks It listens in the window capture phase and marks the event handled, so the detail never
- * closes over an open draft. An open popover or menu, and the chat panel beside the detail, get the
- * key first; in the narrow sheet the sheet would close before the chat, so the edit still takes it.
+ * @remarks It listens in the window capture phase and marks the event handled, because the sheet
+ * listens in the document capture phase and closes on any Escape that is not handled. An open dialog,
+ * popover or menu gets the key first.
  */
-export function useEditEscape(enabled: boolean, onCancel: () => void): void {
-  const onCancelRef = useRef(onCancel);
+function useCaptureEscape(
+  enabled: boolean,
+  takes: (target: Element | null) => boolean,
+  onEscape: () => void,
+): void {
+  const takesRef = useRef(takes);
+  const onEscapeRef = useRef(onEscape);
   useLayoutEffect(() => {
-    onCancelRef.current = onCancel;
+    takesRef.current = takes;
+    onEscapeRef.current = onEscape;
   });
   useEffect(() => {
     if (!enabled) return;
     const onKey = (event: KeyboardEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
       if (
         event.key !== "Escape" ||
         event.defaultPrevented ||
         document.querySelector(MODAL_SELECTOR) !== null ||
         document.querySelector(LAYER_SELECTOR) !== null ||
-        (target?.closest(CHAT_PANEL_SELECTOR) != null &&
-          target.closest(SHEET_SELECTOR) === null)
+        !takesRef.current(event.target instanceof Element ? event.target : null)
       ) {
         return;
       }
       event.preventDefault();
-      onCancelRef.current();
+      onEscapeRef.current();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [enabled]);
+}
+
+/**
+ * Cancel the open comment edit on Escape, so the detail never closes over an open draft.
+ *
+ * @remarks The chat panel is the top layer, so it closes first and the edit stays open: for an
+ * Escape inside the chat at every width, and for any Escape while the chat fills the narrow sheet.
+ */
+export function useEditEscape(enabled: boolean, onCancel: () => void): void {
+  useCaptureEscape(
+    enabled,
+    (target) =>
+      target?.closest(CHAT_PANEL_SELECTOR) == null &&
+      document.querySelector(CHAT_IN_SHEET_SELECTOR) === null,
+    onCancel,
+  );
+}
+
+/**
+ * Close the chat panel on Escape while it fills the narrow detail sheet.
+ *
+ * @remarks The sheet takes Escape in the capture phase and marks it handled, so the chat panel, which
+ * listens later, would never close. Focus can sit outside the chat once its hidden toggle loses it,
+ * so the position of the chat decides, not the key target. An open request panel keeps the key.
+ */
+export function useChatEscape(enabled: boolean, onClose: () => void): void {
+  useCaptureEscape(
+    enabled,
+    (target) =>
+      document.querySelector(CHAT_IN_SHEET_SELECTOR) !== null &&
+      target?.closest(REQUEST_OPEN_SELECTOR) == null,
+    onClose,
+  );
 }
