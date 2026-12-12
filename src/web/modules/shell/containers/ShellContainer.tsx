@@ -127,6 +127,7 @@ const PANEL_FREE_PAGES: ReadonlySet<Page> = new Set([
   "archive",
   "ask",
   "chat",
+  "chats",
   "flow",
   "boards",
   "board-settings",

@@ -2,6 +2,7 @@ import { useRouteContext, useRouter } from "@tanstack/react-router";
 import { formatAge, nowMs } from "../../../../shared/format-age.js";
 import { pageLocation } from "../../../../shared/route.js";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
+import { PageHeaderCount } from "@/components/PageHeaderCount";
 import { ChatDeleteDialog } from "@/modules/chats/components/ChatDeleteDialog";
 import { ChatList } from "@/modules/chats/components/ChatList";
 import { ChatLoadState } from "@/modules/chats/components/ChatLoadState";
@@ -10,6 +11,11 @@ import { chatGroups } from "@/modules/chats/domain/chat-history";
 import { chatMark } from "@/modules/chats/domain/chat-state";
 import { useChatListQuery } from "@/queries/chat-list-queries";
 import { useChatActions } from "./use-chat-actions";
+
+export function ChatListHeaderContainer() {
+  const count = useChatListQuery().data?.length;
+  return count != null ? <PageHeaderCount count={count} /> : null;
+}
 
 export function ChatListContainer() {
   const router = useRouter();
@@ -28,6 +34,7 @@ export function ChatListContainer() {
     return (
       <ChatLoadState
         failed={query.isError}
+        variant="list"
         onRetry={() => void query.refetch()}
         onNewChat={() => go()}
       />
