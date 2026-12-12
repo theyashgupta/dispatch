@@ -132,10 +132,6 @@ src/server/routes/linear-state-map-route.test.ts
 src/server/routes/linear.route.ts
 src/server/routes/loop-engine-close-route.test.ts
 src/server/routes/parse-input.ts
-src/server/routes/playbooks-route.test.ts
-src/server/routes/playbooks-schemas.test.ts
-src/server/routes/playbooks-schemas.ts
-src/server/routes/playbooks.route.ts
 src/server/routes/pr-reviews-chat-route.test.ts
 src/server/routes/pr-reviews-route.test.ts
 src/server/routes/pr-reviews.route.ts
@@ -250,10 +246,6 @@ src/server/services/infra/attachments.test.ts
 src/server/services/infra/attachments.ts
 src/server/services/infra/kickoff.test.ts
 src/server/services/infra/kickoff.ts
-src/server/services/infra/playbooks-seed.test.ts
-src/server/services/infra/playbooks-when.test.ts
-src/server/services/infra/playbooks.test.ts
-src/server/services/infra/playbooks.ts
 src/server/services/infra/preflight.ts
 src/server/services/infra/remote-auth.ts
 src/server/services/infra/remote-wordlist.ts
@@ -355,7 +347,6 @@ src/server/services/orchestration/outbound-error.ts
 src/server/services/orchestration/pause-card.test.ts
 src/server/services/orchestration/pause-card.ts
 src/server/services/orchestration/pause-resume-input.test.ts
-src/server/services/orchestration/playbook-generate.ts
 src/server/services/orchestration/pr-merge.test.ts
 src/server/services/orchestration/pr-merge.ts
 src/server/services/orchestration/pr-review-cap-stop.test.ts

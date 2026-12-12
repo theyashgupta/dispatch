@@ -295,7 +295,7 @@ Mount prefix: `/api`.
 | ------ | ------------- | ---- | ----------------------------------------------- |
 | GET    | `/api/images` | User | Proxy an inline image from a Linear upload URL. |
 
-### `routes/playbooks.route.ts`
+### `modules/playbooks/playbooks.controller.ts`
 
 Mount prefix: `/api`.
 

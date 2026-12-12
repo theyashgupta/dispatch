@@ -5,7 +5,7 @@ paths:
   - "src/server/modules/meetings/utils/meeting-actions.ts"
   - "src/server/modules/meetings/meeting-draft.service.ts"
   - "src/server/modules/meetings/utils/granola-actions.ts"
-  - "src/server/services/orchestration/playbook-generate.ts"
+  - "src/server/modules/playbooks/playbook-generate.service.ts"
   - "src/server/services/orchestration/ticket-generate.ts"
   - "src/server/services/orchestration/group-title-generate.ts"
   - "src/server/services/orchestration/pr-review-session.ts"
