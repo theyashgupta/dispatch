@@ -239,6 +239,7 @@ test.describe("history entries at 1440", () => {
   test("the back control shows the list when the history step does not land", async ({
     page,
   }) => {
+    await page.clock.install();
     await stubPullRequests(page, null, ITEMS);
     await enterList(page, ITEMS);
     await row12(page).click();
@@ -250,8 +251,11 @@ test.describe("history entries at 1440", () => {
         calls.go++;
       };
     });
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
     await backControl(page).click();
-    expect(page.url()).toMatch(ON_DETAIL);
+    await expect(page).toHaveURL(ON_DETAIL);
+    await page.clock.runFor(1_000);
+    await page.clock.resume();
     await expect(page).toHaveURL(ON_LIST);
     expect(
       await page.evaluate(

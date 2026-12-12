@@ -31,7 +31,8 @@ const REVIEW_URL =
  * Open the detail of visual/app#12 with a session that the post route updates.
  *
  * @remarks The post route records each request body, so a test counts the posts that reach the server.
- * It answers after 300 ms, so a second click lands while the first post is in flight.
+ * It answers after 300 ms, so a second click lands while the first post is in flight. A test that
+ * asserts on the in-flight state gives `hold`, and the route answers only when that promise resolves.
  */
 async function openDetail(
   page: Page,
@@ -42,6 +43,7 @@ async function openDetail(
     fails?: (attempt: number) => boolean;
     failure?: { status: number; json: unknown };
     live?: { current: PrReviewSession };
+    hold?: Promise<void>;
   } = {},
 ): Promise<PostReviewRequest[]> {
   await page.clock.install({ time: now });
@@ -66,7 +68,7 @@ async function openDetail(
   await page.route("**/api/pr-reviews/visual__app__12/post", async (route) => {
     const body = route.request().postDataJSON() as PostReviewRequest;
     posts.push(body);
-    await new Promise((done) => setTimeout(done, 300));
+    await (options.hold ?? new Promise((done) => setTimeout(done, 300)));
     if (options.fails?.(posts.length)) {
       return options.failure ? route.fulfill(options.failure) : route.abort();
     }
@@ -222,15 +224,23 @@ test.describe("post a review, 1440", () => {
     expect(posts).toHaveLength(0);
   });
 
-  test("Cancel stays put while the post is pending", async ({ page }) => {
-    const posts = await openDetail(page, FINISHED);
+  test("Cancel and Escape stay put while the post is pending", async ({
+    page,
+  }) => {
+    let release = () => {};
+    const hold = new Promise<void>((done) => {
+      release = done;
+    });
+    const posts = await openDetail(page, FINISHED, { hold });
     await firstFinding(page);
     const dialog = await openPost(page);
     await dialog.getByRole("button", { name: "Post 2 comments" }).click();
     const cancel = dialog.getByRole("button", { name: "Cancel" });
     await expect(cancel).toHaveAttribute("aria-disabled", "true");
     await cancel.dispatchEvent("click");
-    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveAttribute("data-state", "open");
+    release();
     await expect(dialog).toBeHidden();
     expect(posts).toHaveLength(1);
     await expect(
