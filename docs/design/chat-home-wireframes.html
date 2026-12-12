@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chat home wireframes (LOCAL-293)</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 32px;
+        background: #fff;
+        color: #000;
+        font:
+          13px/1.4 ui-sans-serif,
+          system-ui,
+          sans-serif;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 40px 0 8px;
+      }
+      p.lead {
+        margin: 0 0 8px;
+        color: #444;
+        max-width: 860px;
+      }
+      .frame {
+        width: 1040px;
+        height: 640px;
+        border: 2px solid #000;
+        display: flex;
+        overflow: hidden;
+        position: relative;
+        background: #fff;
+      }
+      .side {
+        width: 248px;
+        border-right: 1px solid #000;
+        padding: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        background: #f4f4f4;
+        overflow: hidden;
+      }
+      .main {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+      .btn {
+        border: 1.5px solid #000;
+        padding: 6px 10px;
+        background: #fff;
+        font-weight: 600;
+        display: inline-block;
+      }
+      .btn.solid {
+        background: #000;
+        color: #fff;
+      }
+      .btn.full {
+        display: block;
+        text-align: left;
+        margin-bottom: 6px;
+      }
+      .row {
+        padding: 4px 8px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .row.active {
+        background: #fff;
+        border: 1px solid #000;
+      }
+      .row .t {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .grp {
+        font-size: 11px;
+        color: #555;
+        padding: 8px 8px 2px;
+        font-weight: 600;
+      }
+      .rule {
+        border-top: 1px solid #999;
+        margin: 6px 0;
+      }
+      .mark {
+        font-size: 11px;
+        border: 1px solid #000;
+        padding: 0 4px;
+      }
+      .spin {
+        width: 10px;
+        height: 10px;
+        border: 2px solid #000;
+        border-right-color: #fff;
+        border-radius: 50%;
+        flex: none;
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        background: #000;
+        border-radius: 50%;
+        flex: none;
+      }
+      .muted {
+        color: #666;
+      }
+      .small {
+        font-size: 11px;
+      }
+      .head {
+        height: 48px;
+        border-bottom: 1px solid #000;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 16px;
+        gap: 12px;
+      }
+      .head .title {
+        font-weight: 700;
+        font-size: 14px;
+      }
+      .center {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        padding: 24px;
+      }
+      .greet {
+        font-size: 22px;
+        font-weight: 600;
+      }
+      .composer {
+        width: 100%;
+        max-width: 760px;
+        border: 2px solid #000;
+        background: #fff;
+      }
+      .composer .input {
+        min-height: 72px;
+        padding: 12px;
+        color: #666;
+      }
+      .composer .ctrls {
+        border-top: 1px solid #999;
+        padding: 8px;
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .chip {
+        border: 1px solid #000;
+        padding: 3px 8px;
+        background: #fff;
+        white-space: nowrap;
+      }
+      .chip.owned {
+        border-style: dashed;
+      }
+      .spacer {
+        flex: 1;
+      }
+      .send {
+        background: #000;
+        color: #fff;
+        padding: 4px 12px;
+        font-weight: 700;
+      }
+      .note {
+        position: absolute;
+        background: #fff;
+        border: 1.5px dashed #000;
+        padding: 6px 8px;
+        font-size: 11px;
+        max-width: 220px;
+      }
+      .msgs {
+        flex: 1;
+        padding: 16px 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        overflow: hidden;
+      }
+      .user {
+        align-self: flex-end;
+        border: 1px solid #000;
+        background: #eee;
+        padding: 8px 10px;
+        max-width: 520px;
+      }
+      .claude {
+        max-width: 640px;
+      }
+      .tool {
+        border: 1px solid #999;
+        padding: 6px 10px;
+        font-family: ui-monospace, monospace;
+        font-size: 12px;
+        max-width: 640px;
+      }
+      .req {
+        border: 2px solid #000;
+        padding: 10px;
+        max-width: 640px;
+      }
+      .req .acts {
+        display: flex;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .dock {
+        padding: 12px 24px 16px;
+        display: flex;
+        justify-content: center;
+      }
+      .menu {
+        position: absolute;
+        border: 1.5px solid #000;
+        background: #fff;
+        width: 170px;
+        box-shadow: 4px 4px 0 #000;
+      }
+      .menu div {
+        padding: 6px 10px;
+        border-bottom: 1px solid #ddd;
+      }
+      .menu div:last-child {
+        border-bottom: 0;
+      }
+      .scrim {
+        position: absolute;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.35);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .dialog {
+        width: 520px;
+        background: #fff;
+        border: 2px solid #000;
+        padding: 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .dialog h3 {
+        margin: 0;
+        font-size: 16px;
+      }
+      .field label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 3px;
+      }
+      .box {
+        border: 1px solid #000;
+        padding: 6px 8px;
+        background: #fff;
+      }
+      .box.tall {
+        min-height: 120px;
+        white-space: pre-line;
+      }
+      .foot {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      .phones {
+        display: flex;
+        gap: 28px;
+      }
+      .phone {
+        width: 300px;
+        height: 620px;
+        border: 2px solid #000;
+        border-radius: 28px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+        background: #fff;
+      }
+      .phone .bar {
+        height: 46px;
+        border-bottom: 1px solid #000;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 12px;
+        margin-top: 18px;
+      }
+      .phone .composer {
+        max-width: none;
+      }
+      .phone .composer .input {
+        min-height: 44px;
+      }
+      .phone .cap {
+        text-align: center;
+        font-weight: 600;
+        margin-top: 6px;
+      }
+      .sheet {
+        position: absolute;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: 240px;
+        background: #f4f4f4;
+        border-right: 2px solid #000;
+        padding: 26px 10px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .legend {
+        margin-top: 8px;
+        display: flex;
+        gap: 18px;
+        flex-wrap: wrap;
+        font-size: 12px;
+      }
+      .legend span {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Chat home wireframes</h1>
+    <p class="lead">
+      LOCAL-293, phase 1. Black and white, layout only. Text in the frames is
+      example text. The account control (dashed border) belongs to LOCAL-294;
+      this design only places it beside the model control.
+    </p>
+    <div class="legend">
+      <span><span class="spin"></span> chat is working</span>
+      <span
+        ><span class="dot"></span> chat needs you (an approval or a
+        question)</span
+      >
+      <span><span class="chip owned">Account</span> owned by LOCAL-294</span>
+    </div>
+
+    <h2>1. Home: the app opens on a chat input</h2>
+    <div class="frame">
+      <div class="side">
+        <div class="btn solid full">+ New chat</div>
+        <div class="row muted">
+          <span class="t">Search chats</span><span class="small">Cmd K</span>
+        </div>
+        <div class="grp">PINNED</div>
+        <div class="row"><span class="t">Flaky timing test on CI</span></div>
+        <div class="grp">TODAY</div>
+        <div class="row">
+          <span class="t">Plan the chat home</span><span class="spin"></span>
+        </div>
+        <div class="row">
+          <span class="t">Why is the tunnel slow</span><span class="dot"></span>
+        </div>
+        <div class="row"><span class="t">Rename settings keys</span></div>
+        <div class="grp">YESTERDAY</div>
+        <div class="row"><span class="t">Vault runner refusal</span></div>
+        <div class="row muted small">Show all chats</div>
+        <div class="rule"></div>
+        <div class="row">Today</div>
+        <div class="row">Inbox <span class="mark">3</span></div>
+        <div class="row">Ask</div>
+        <div class="grp">SOURCES</div>
+        <div class="row">Tickets</div>
+        <div class="row">Pull requests</div>
+        <div class="grp">BOARDS</div>
+        <div class="row">Dispatch</div>
+        <div class="row">Side projects</div>
+      </div>
+      <div class="main">
+        <div class="center">
+          <div class="greet">What do you want to work on?</div>
+          <div class="composer">
+            <div class="input">Ask Claude anything, or describe a task...</div>
+            <div class="ctrls">
+              <span class="chip">Folder: Scratch folder &#9662;</span>
+              <span class="chip">Ask before edits &#9662;</span>
+              <span class="spacer"></span>
+              <span class="chip">Opus 5.5, high &#9662;</span>
+              <span class="chip owned">Account: Personal &#9662;</span>
+              <span class="send">Send</span>
+            </div>
+          </div>
+          <div class="small muted">
+            No worktree, no branch. Pick a folder to work in a repository.
+          </div>
+        </div>
+      </div>
+      <div class="note" style="left: 290px; top: 470px">
+        Folder menu: Scratch folder, the Dispatch workspaces, recent chat
+        folders, "Choose a folder". Permission default: "Ask before edits" (D2).
+      </div>
+      <div class="note" style="left: 760px; top: 470px">
+        Account control: LOCAL-294 owns its logic and tests.
+      </div>
+    </div>
+
+    <h2>2. Sidebar with the chat history</h2>
+    <div class="frame">
+      <div class="side">
+        <div class="btn solid full">+ New chat</div>
+        <div class="row muted">
+          <span class="t">Search chats</span><span class="small">Cmd K</span>
+        </div>
+        <div class="grp">PINNED</div>
+        <div class="row"><span class="t">Flaky timing test on CI</span></div>
+        <div class="row"><span class="t">Release checklist</span></div>
+        <div class="grp">TODAY</div>
+        <div class="row active">
+          <span class="t">Plan the chat home</span
+          ><span class="small">...</span>
+        </div>
+        <div class="row">
+          <span class="t">Why is the tunnel slow</span><span class="dot"></span>
+        </div>
+        <div class="row"><span class="t">Rename settings keys</span></div>
+        <div class="grp">YESTERDAY</div>
+        <div class="row"><span class="t">Vault runner refusal</span></div>
+        <div class="grp">PREVIOUS 7 DAYS</div>
+        <div class="row"><span class="t">Hook token on resume</span></div>
+        <div class="row"><span class="t">Phone layout ideas</span></div>
+        <div class="grp">OLDER</div>
+        <div class="row"><span class="t">Ttyd port clash</span></div>
+        <div class="row muted small">Show all chats</div>
+        <div class="rule"></div>
+        <div class="row">Today</div>
+        <div class="row">Inbox <span class="mark">3</span></div>
+        <div class="row">Ask</div>
+        <div class="grp">SOURCES</div>
+        <div class="row">Tickets</div>
+        <div class="grp">BOARDS</div>
+        <div class="row">Dispatch</div>
+      </div>
+      <div class="menu" style="left: 236px; top: 170px">
+        <div>Rename</div>
+        <div>Unpin / Pin</div>
+        <div>Make a ticket</div>
+        <div>Delete...</div>
+      </div>
+      <div class="main">
+        <div class="head">
+          <span class="title">Plan the chat home</span
+          ><span class="muted small">~/code/dispatch</span>
+        </div>
+        <div class="center"></div>
+      </div>
+      <div class="note" style="left: 430px; top: 140px">
+        Groups: Pinned, Today, Yesterday, Previous 7 days, Older. The first 20
+        rows show; "Show all chats" opens the chat list page. Sort: last message
+        first.
+      </div>
+      <div class="note" style="left: 430px; top: 260px">
+        Row marks: spinner = working, dot = needs you. No mark = idle. An idle
+        chat whose process stopped looks the same as any idle chat.
+      </div>
+      <div class="note" style="left: 430px; top: 370px">
+        Delete asks to confirm. It removes the chat and its scratch folder. A
+        picked folder is never touched.
+      </div>
+    </div>
+
+    <h2>3. A chat in progress</h2>
+    <div class="frame">
+      <div class="side">
+        <div class="btn solid full">+ New chat</div>
+        <div class="row muted"><span class="t">Search chats</span></div>
+        <div class="grp">TODAY</div>
+        <div class="row active">
+          <span class="t">Why is the tunnel slow</span><span class="dot"></span>
+        </div>
+        <div class="row"><span class="t">Plan the chat home</span></div>
+        <div class="row"><span class="t">Rename settings keys</span></div>
+        <div class="rule"></div>
+        <div class="row">Today</div>
+        <div class="row">Inbox</div>
+        <div class="row">Ask</div>
+        <div class="grp">BOARDS</div>
+        <div class="row">Dispatch</div>
+      </div>
+      <div class="main">
+        <div class="head">
+          <span class="title">Why is the tunnel slow</span>
+          <span class="muted small"
+            >Folder: ~/code/dispatch &middot; Ask before edits &middot;
+            $0.42</span
+          >
+          <span class="btn">Make a ticket</span>
+          <span class="btn">...</span>
+        </div>
+        <div class="msgs">
+          <div class="user">
+            The remote tunnel takes 20 seconds to connect. Find out why.
+          </div>
+          <div class="claude">
+            I will read the tunnel service and its retry rules first.
+          </div>
+          <div class="tool">
+            Read src/server/services/orchestration/tunnel.ts
+          </div>
+          <div class="tool">Grep "retryDelay" (4 matches)</div>
+          <div class="claude">
+            The first attempt waits for a DNS timeout before the fallback. I
+            want to add a log line to confirm.
+          </div>
+          <div class="req">
+            <strong>Claude wants to edit a file</strong>
+            <div class="small muted">
+              Edit src/server/services/orchestration/tunnel.ts (+3 lines)
+            </div>
+            <div class="acts">
+              <span class="btn solid">Allow once</span
+              ><span class="btn">Allow for this chat</span
+              ><span class="btn">Deny</span>
+            </div>
+          </div>
+        </div>
+        <div class="dock">
+          <div class="composer">
+            <div class="input">Reply...</div>
+            <div class="ctrls">
+              <span class="chip">Attach</span>
+              <span class="spacer"></span>
+              <span class="chip">Model: Opus 5.5, high &#9662;</span>
+              <span class="chip owned">Account: Personal &#9662;</span>
+              <span class="send">Stop</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="note" style="left: 280px; top: 390px">
+        The folder is fixed after the first message. To change it, start a new
+        chat.
+      </div>
+      <div class="note" style="left: 760px; top: 390px">
+        Same chat view as a card session (SessionChat). The account control is
+        LOCAL-294.
+      </div>
+    </div>
+
+    <h2>4. Make a ticket from this chat</h2>
+    <div class="frame">
+      <div class="side">
+        <div class="btn solid full">+ New chat</div>
+        <div class="grp">TODAY</div>
+        <div class="row active">
+          <span class="t">Why is the tunnel slow</span>
+        </div>
+        <div class="row"><span class="t">Plan the chat home</span></div>
+      </div>
+      <div class="main">
+        <div class="head">
+          <span class="title">Why is the tunnel slow</span
+          ><span class="btn">Make a ticket</span>
+        </div>
+        <div class="msgs">
+          <div class="user">
+            The remote tunnel takes 20 seconds to connect. Find out why.
+          </div>
+          <div class="claude muted">...</div>
+        </div>
+      </div>
+      <div class="scrim">
+        <div class="dialog">
+          <h3>Make a ticket from this chat</h3>
+          <div class="field">
+            <label>Board</label>
+            <div class="box">Dispatch &#9662;</div>
+          </div>
+          <div class="field">
+            <label>Title</label>
+            <div class="box">Why is the tunnel slow</div>
+          </div>
+          <div class="field">
+            <label>Description</label>
+            <div class="box tall">
+              From chat: "Why is the tunnel slow" (link) Folder: ~/code/dispatch
+              Request: The remote tunnel takes 20 seconds to connect. Find out
+              why. Last answer: The first attempt waits for a DNS timeout before
+              the fallback...
+            </div>
+          </div>
+          <div class="field">
+            <label
+              ><input type="checkbox" checked /> Add a link to this chat</label
+            >
+          </div>
+          <div class="small muted">
+            The chat stays open and can continue. The ticket gets text and a
+            link, not the conversation.
+          </div>
+          <div class="foot">
+            <span class="btn">Cancel</span
+            ><span class="btn solid">Make ticket</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <h2>5. Phone</h2>
+    <div class="phones">
+      <div>
+        <div class="phone">
+          <div class="bar">
+            <span>&#9776;</span><span class="muted">New chat</span><span></span>
+          </div>
+          <div class="center">
+            <div class="greet" style="font-size: 18px; text-align: center">
+              What do you want to work on?
+            </div>
+          </div>
+          <div style="padding: 8px">
+            <div class="composer">
+              <div class="input">Ask Claude anything...</div>
+              <div class="ctrls">
+                <span class="chip">Scratch &#9662;</span>
+                <span class="chip">Ask before edits &#9662;</span>
+                <span class="chip">Opus 5.5 &#9662;</span>
+                <span class="chip owned">Account &#9662;</span>
+                <span class="spacer"></span>
+                <span class="send">Send</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="cap">Home</div>
+      </div>
+      <div>
+        <div class="phone">
+          <div class="bar">
+            <span>&#9776;</span
+            ><span class="t" style="font-weight: 700"
+              >Why is the tunnel slow</span
+            ><span>...</span>
+          </div>
+          <div class="msgs" style="padding: 10px">
+            <div class="user">
+              The remote tunnel takes 20 seconds to connect.
+            </div>
+            <div class="tool">Read tunnel.ts</div>
+            <div class="req">
+              <strong>Edit tunnel.ts?</strong>
+              <div class="acts">
+                <span class="btn solid">Allow</span
+                ><span class="btn">Deny</span>
+              </div>
+            </div>
+          </div>
+          <div style="padding: 8px">
+            <div class="composer">
+              <div class="input">Reply...</div>
+              <div class="ctrls">
+                <span class="chip">Opus 5.5 &#9662;</span>
+                <span class="chip owned">Account &#9662;</span>
+                <span class="spacer"></span>
+                <span class="send">Send</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="cap">Chat in progress</div>
+      </div>
+      <div>
+        <div class="phone">
+          <div class="bar"><span></span><span></span><span></span></div>
+          <div class="sheet">
+            <div class="btn solid full">+ New chat</div>
+            <div class="row muted">Search chats</div>
+            <div class="grp">PINNED</div>
+            <div class="row"><span class="t">Flaky timing test</span></div>
+            <div class="grp">TODAY</div>
+            <div class="row active">
+              <span class="t">Why is the tunnel slow</span
+              ><span class="dot"></span>
+            </div>
+            <div class="row"><span class="t">Plan the chat home</span></div>
+            <div class="row muted small">Show all chats</div>
+            <div class="rule"></div>
+            <div class="row">Today</div>
+            <div class="row">Inbox</div>
+            <div class="row">Ask</div>
+            <div class="grp">BOARDS</div>
+            <div class="row">Dispatch</div>
+          </div>
+        </div>
+        <div class="cap">Sidebar sheet</div>
+      </div>
+    </div>
+  </body>
+</html>

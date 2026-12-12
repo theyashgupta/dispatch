@@ -8,6 +8,7 @@ import {
   Gauge,
   Globe,
   Info,
+  MessagesSquare,
   Palette,
   Plug,
   UserRound,
@@ -23,6 +24,7 @@ export const SETTINGS_SECTIONS: {
 }[] = [
   { id: "connections", label: "Connections", icon: Plug },
   { id: "board", label: "Board", icon: Columns3 },
+  { id: "chats", label: "Chats", icon: MessagesSquare },
   { id: "accounts", label: "Accounts and usage", icon: Gauge },
   { id: "playbooks", label: "Playbooks", icon: ClipboardList },
   { id: "appearance", label: "Appearance", icon: Palette },

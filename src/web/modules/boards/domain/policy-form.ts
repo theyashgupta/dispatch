@@ -11,7 +11,7 @@ import {
   type SelectOption,
 } from "./loop-models.js";
 
-export type PolicyPayload = BoardPolicy;
+export type PolicyPayload = Omit<BoardPolicy, "defaultAccountId">;
 
 export interface PolicyFormValues {
   concurrencyCap: string;

@@ -40,11 +40,8 @@ import {
   wrapWithPtyShim,
 } from "../../shared/tmux/index.js";
 import { preSeedTrust } from "../../shared/claude/index.js";
-import {
-  getActiveAccountId,
-  resolveLaunchAccount,
-  type LaunchAccount,
-} from "./claude-accounts.js";
+import { resolveLaunchAccount, type LaunchAccount } from "./claude-accounts.js";
+import { startAccountFor } from "../../modules/accounts/index.js";
 import { buildClaudeLaunch, shellQuote } from "../domain/claude-launch.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { buildKickoff } from "../infra/kickoff.js";
@@ -58,6 +55,11 @@ import {
 } from "../../shared/config/index.js";
 import { recordNewestConversation } from "./resume-target.js";
 import { newHookTokenValue, registerHookToken } from "./hook-tokens.js";
+import {
+  prepareAccountDir,
+  STREAM_ARGS,
+  streamChildEnv,
+} from "../../shared/stream-launch.js";
 import { githubRepoAt } from "./github-repos.js";
 import {
   isGuardedLaunch,
@@ -887,38 +889,6 @@ export const streamTools: {
   stop: typeof stopStream;
 } = { start: startStream, stop: stopStream };
 
-export const STREAM_ARGS = [
-  "-p",
-  "--input-format",
-  "stream-json",
-  "--output-format",
-  "stream-json",
-  "--verbose",
-  "--include-partial-messages",
-  "--permission-prompt-tool",
-  "stdio",
-];
-
-const SERVER_ONLY_ENV =
-  /^(NODE_ENV|TMUX|TMUX_PANE|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CONFIG_DIR|DISPATCH_.*)$/;
-
-/**
- * The whole env of a stream child: the server env minus its own variables, plus the launch env.
- *
- * @remarks `PATH` stays the server's, which the service install captured from the user's shell.
- */
-export function streamChildEnv(
-  launchEnv: Record<string, string>,
-): Record<string, string> {
-  const base = Object.fromEntries(
-    Object.entries(process.env).filter(
-      (entry): entry is [string, string] =>
-        entry[1] !== undefined && !SERVER_ONLY_ENV.test(entry[0]),
-    ),
-  );
-  return { ...base, ...launchEnv };
-}
-
 /**
  * True when a start on this card runs the stream runtime: the board asks for it and hooks are on.
  *
@@ -933,16 +903,6 @@ function streamRuntimeWanted(card: Card): boolean {
     hooks?.capable === true &&
     hooks.statusChannel !== "pane"
   );
-}
-
-/** Seed trust and the loop settings into a Dispatch-owned account dir, as the tmux launch does. */
-async function prepareAccountDir(
-  account: LaunchAccount,
-  cwd: string,
-): Promise<void> {
-  if (account.external === true) return;
-  await preSeedTrust(cwd, account.configDir);
-  await writeLoopSettings(account.configDir);
 }
 
 /**
@@ -1052,10 +1012,30 @@ async function prepareStreamStart(
 }
 
 /**
+ * The account id a start launches on: the user's choice as is, else the precedence pick.
+ *
+ * @remarks Only a picked account gives way to the chain when it is at its limit; a chosen account
+ * is the user's decision and stays. A pick that skipped a removed account adds a card warning.
+ */
+async function startAccountOf(ctx: SagaContext): Promise<string> {
+  if (ctx.requestedAccountId !== undefined) return ctx.requestedAccountId;
+  const card = store.getCard(ctx.card.id) ?? ctx.card;
+  const pick = await startAccountFor({
+    sessionAccount: card.sessions?.find((s) => s.id === card.activeSessionId)
+      ?.claudeAccountId,
+    boardDefault:
+      store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY)?.policy
+        .defaultAccountId ?? null,
+  });
+  if (pick.warning !== undefined) ctx.warnings.push(pick.warning);
+  return launchAccountOf(pick.accountId);
+}
+
+/**
  * Saga Step 3: resolve the launch account, then delegate to {@link launchClaude}, or prepare a
  * stream session when the board runs the stream runtime.
  *
- * @remarks A limited launch account gives way to the account the chain picks with the most headroom.
+ * @remarks {@link startAccountOf} decides the account and when the chain may swap it.
  * `undo` kills with the session-level exact-match target (`=<name>`, no colon); the
  * pane-level targets inside `launchClaude` carry the trailing colon (`NEW-13`). A tmux start on a
  * session that last ran the stream runtime clears its runtime mark, so its input goes to the pane.
@@ -1064,9 +1044,7 @@ const startClaude: SagaStep = {
   name: "starting claude",
   statusText: "Starting Claude…",
   async run(ctx) {
-    const account = await resolveLaunchAccount(
-      await launchAccountOf(ctx.requestedAccountId ?? getActiveAccountId()),
-    );
+    const account = await resolveLaunchAccount(await startAccountOf(ctx));
     ctx.claudeAccountId = account.id;
     if (streamRuntimeWanted(ctx.card)) {
       await prepareStreamStart(ctx, account);

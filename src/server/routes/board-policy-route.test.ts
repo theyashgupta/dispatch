@@ -61,6 +61,7 @@ const VALID: BoardPolicy = {
   memoryFloorMb: 1024,
   swapCeilingMb: 8192,
   sessionRuntime: "stream",
+  defaultAccountId: null,
 };
 
 function stored(): BoardPolicy | undefined {
@@ -381,4 +382,53 @@ test("a budgetWarnPercent of 0, 100 or 80.5 answers 400 and the policy does not 
     );
   }
   assert.equal(stored()?.budgetWarnPercent, 80);
+});
+
+const accounts = await import("../services/orchestration/claude-accounts.js");
+const ACCOUNT = "d4d4d4d4-0000-4000-8000-000000000004";
+await accounts.upsertAccount({
+  id: ACCOUNT,
+  email: "policy@example.com",
+  orgId: "org-policy",
+  orgName: "Org",
+  subscriptionType: "pro",
+  createdAt: "2026-12-01T00:00:00.000Z",
+  lastLoginAt: "2026-12-01T00:00:00.000Z",
+});
+
+test("a registered default account is stored, an omitted one is kept and null clears it", async () => {
+  const set = await put("/boards/PLC/policy", {
+    ...VALID,
+    defaultAccountId: ACCOUNT,
+  });
+  assert.equal(set.status, 200, set.text);
+  assert.equal(stored()?.defaultAccountId, ACCOUNT);
+  await put("/boards/PLC/policy", { ...VALID, defaultAccountId: undefined });
+  assert.equal(stored()?.defaultAccountId, ACCOUNT);
+  await put("/boards/PLC/policy", { ...VALID, defaultAccountId: "default" });
+  assert.equal(stored()?.defaultAccountId, "default");
+  await put("/boards/PLC/policy", { ...VALID, defaultAccountId: null });
+  assert.equal(stored()?.defaultAccountId, null);
+});
+
+test("a malformed default account answers 400 invalid-defaultAccountId", async () => {
+  for (const defaultAccountId of ["../x", 5, ""]) {
+    await expectRefusal(
+      { ...VALID, defaultAccountId },
+      400,
+      "invalid-defaultAccountId",
+    );
+  }
+});
+
+test("a default account that is not registered answers 400 and writes nothing", async () => {
+  const before = JSON.stringify(stored());
+  const got = await put("/boards/PLC/policy", {
+    ...VALID,
+    defaultAccountId: "e5e5e5e5-0000-4000-8000-000000000005",
+  });
+  assert.equal(got.status, 400, got.text);
+  assert.match(got.text, /unknown-defaultAccountId/);
+  assert.doesNotMatch(got.text, /@/);
+  assert.equal(JSON.stringify(stored()), before);
 });

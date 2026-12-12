@@ -163,6 +163,13 @@ const STEPS_PATH = join(
   "orchestration",
   "steps.ts",
 );
+const CHAT_STREAM_PATH = join(
+  "src",
+  "server",
+  "modules",
+  "chats",
+  "chat-stream.service.ts",
+);
 
 /**
  * The six flat session fields on `Card`. These are a PROJECTION of the card's active session
@@ -731,7 +738,7 @@ function scanSessionFieldAssignments(sourceFile, fields) {
  * a {@link SANCTIONED_WRITERS} body, located by {@link declarationSpans}, AND the field it writes
  * is in that writer's own allowed subset — "the write lives in the owner file" is not by itself
  * sufficient to pass, and neither is "the write lives in a sanctioned writer").
- * @remarks Three deliberate scope exclusions, each because firing on it would be a permanent
+ * @remarks Four deliberate scope exclusions, each because firing on it would be a permanent
  * false positive that trains the gate to be ignored: (1) `ctx.workspacePath` in
  * `src/server/services/orchestration/steps.ts` is `SagaContext`'s own plain string field on an
  * orchestration-local object, not `card.workspacePath`. That exclusion is FILE-SCOPED to
@@ -741,7 +748,9 @@ function scanSessionFieldAssignments(sourceFile, fields) {
  * Card-only fields this phase deliberately left outside the chokepoint's scope; a parsed property
  * name matches whole, so neither can collide with a fenced name. (3) Object-literal properties
  * (`tmuxSession: value` inside a plain `{ … }`) are not writes to a card and never match — only a
- * destructuring TARGET or an `Object.assign` source object is treated as one.
+ * destructuring TARGET or an `Object.assign` source object is treated as one. (4) `c.claudeSessionId` in
+ * `src/server/modules/chats/chat-stream.service.ts` is the resume id of a stored chat row, not a
+ * card field. It is scoped to that file, the receiver `c` and that one field, like (1).
  * @remarks See {@link scanSessionFieldAssignments} for the four mutation forms this covers and the
  * two it deliberately does not.
  * @remarks If a sanctioned writer's declaration cannot be found (renamed, deleted), this
@@ -787,6 +796,13 @@ function checkSessionProjectionChokepoint() {
       SESSION_FIELDS,
     )) {
       if (file === STEPS_PATH && match.receiver === "ctx") continue;
+      if (
+        file === CHAT_STREAM_PATH &&
+        match.receiver === "c" &&
+        match.field === "claudeSessionId"
+      ) {
+        continue;
+      }
       if (file === BOARD_STORE_PATH) {
         const owner = writers.find(
           (w) =>

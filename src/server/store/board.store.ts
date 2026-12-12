@@ -69,6 +69,7 @@ import type { CardSearchResult } from "../../shared/search.js";
 import {
   type BoardDb,
   type BoardMeta,
+  type ChatRow,
   type HistoryWrite,
   type PushSubscriptionRow,
   STORE_SCHEMA_VERSION,
@@ -1789,6 +1790,31 @@ class BoardStore extends EventEmitter {
    */
   listPushSubscriptions(): PushSubscriptionRow[] {
     return this.db.listPushSubscriptions();
+  }
+
+  /** Every chat row. A synchronous read, as `listArchive`: not enqueued. */
+  listChats(): ChatRow[] {
+    return this.db.listChats();
+  }
+
+  /** One chat row by id, or undefined. */
+  getChat(id: string): ChatRow | undefined {
+    return this.db.getChat(id);
+  }
+
+  /**
+   * Write one chat row in the order of the single-writer queue.
+   *
+   * @remarks A chat is not board state, so the write skips the board persist and the `change`
+   * broadcast; the chat list reads by its own poll.
+   */
+  putChat(row: ChatRow): Promise<void> {
+    this.queue = this.queue
+      .then(() => this.db.putChat(row))
+      .catch((err: unknown) => {
+        console.error("[store] chat write failed:", err);
+      });
+    return this.queue;
   }
 
   /** Mark or clear a queued Linear state push for a card, so a poll keeps the card meanwhile. */
@@ -3859,6 +3885,7 @@ class BoardStore extends EventEmitter {
           ttydPort: s.ttydPort,
           branch: s.branch,
           claudeAccountId: s.claudeAccountId,
+          ...(s.accountPinned ? { accountPinned: true } : {}),
         },
         sessionId,
         sessionId !== undefined,

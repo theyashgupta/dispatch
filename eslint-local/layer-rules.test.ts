@@ -151,6 +151,7 @@ const fixtures: Record<string, string> = {
   "../server/shared/config/layer-fixture-data-dir.ts": `import * as t0 from "../../store/data-dir.js";\n\nexport const linked = t0;\n`,
   "../server/modules/vault/layer-fixture-web.service.ts": `import * as t0 from "../../../web/lib/utils.js";\n\nexport const linked = t0;\n`,
   "../server/modules/vault/layer-fixture-exec.controller.ts": `import * as t0 from "../../shared/exec/index.js";\n\nexport const linked = t0;\n`,
+  "../server/modules/vault/layer-fixture-routes.controller.ts": `import * as t0 from "../../routes/session-input.route.js";\n\nexport const linked = t0;\n`,
   "../server/modules/vault/layer-fixture-green.service.ts": `import * as t0 from "../push/index.js";\n\nexport const linked = t0;\n`,
   "../server/modules/vault/layer-fixture-out.service.ts": `import * as t0 from "../push/push.service.js";\n\nexport const linked = t0;\n`,
   "../server/services/orchestration/layer-fixture-into-module.ts": `import * as t0 from "../../modules/vault/vault.service.js";\n\nexport const linked = t0;\n`,
@@ -377,6 +378,8 @@ const red: Record<string, string> = {
     "Backend must not import frontend code.",
   "../server/modules/vault/layer-fixture-exec.controller.ts":
     "A controller must not import exec, git or tmux. Call a service (.claude/rules/backend-controller.md).",
+  "../server/modules/vault/layer-fixture-routes.controller.ts":
+    "A module must not import src/server/routes. Move the code into the module or into src/server/shared (.claude/rules/backend-modules.md).",
   "../server/routes/layer-fixture-subprocess.ts": `Routes must not import the subprocess adapters (exec/git/tmux) directly ${transportDash} backend-design.md transport rule.`,
   "../server/shared/exec/layer-fixture-store.ts": `The subprocess adapters (exec/git/tmux) may only import themselves and shared ${transportDash} backend-design.md transport rule.`,
   "../server/shared/config/layer-fixture-feature.ts":

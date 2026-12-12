@@ -942,3 +942,32 @@ void test("completeStart keeps the paused mark", async () => {
   });
   assert.deepEqual(store.getCard(cardId)!.paused, markOf(sessionId));
 });
+
+void test("putChat writes the row in queue order with no board change broadcast", async () => {
+  const { store } = await import("./board.store.js");
+  await store.load();
+  let changes = 0;
+  const onChange = () => changes++;
+  store.on("change", onChange);
+  const row = {
+    id: "chat-store-1",
+    title: "Chat",
+    folder: "/tmp/chat-store-1",
+    scratch: true,
+    permissionMode: "ask" as const,
+    state: "idle" as const,
+    turnLost: false,
+    cost: 0,
+    createdAt: "2026-12-12T00:00:00.000Z",
+    updatedAt: "2026-12-12T00:00:00.000Z",
+    lastMessageAt: "2026-12-12T00:00:00.000Z",
+  };
+  try {
+    await store.putChat(row);
+    await store.putChat({ ...row, title: "Renamed" });
+  } finally {
+    store.off("change", onChange);
+  }
+  assert.equal(store.getChat(row.id)?.title, "Renamed");
+  assert.equal(changes, 0);
+});
