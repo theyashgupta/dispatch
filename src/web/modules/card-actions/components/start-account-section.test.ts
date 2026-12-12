@@ -2,11 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { AccountOption } from "../domain/account-choice.js";
-import {
-  StartAccountList,
-  StartAccountSection,
-} from "./StartAccountSection.js";
+import type { AccountOption } from "../../../../shared/account-options.js";
+import { AccountList } from "../../../components/AccountList.js";
+import { StartAccountSection } from "./StartAccountSection.js";
 
 const options: AccountOption[] = [
   { id: "a1", name: "Default", disabledReason: null },
@@ -53,15 +51,6 @@ test("a dropped pick note wins over the reason", () => {
   assert.doesNotMatch(out, /id="start-account-hint"[^>]*>Signed out</);
 });
 
-const list = () =>
-  renderToStaticMarkup(
-    createElement(StartAccountList, {
-      options,
-      selectedId: "a1",
-      onPick: () => undefined,
-    }),
-  );
-
 test("the control is hidden with one account or none", () => {
   assert.equal(section(options.slice(0, 1)), "");
   assert.equal(section([]), "");
@@ -97,14 +86,6 @@ test("the trigger is full width with a border like the playbook select", () => {
   );
 });
 
-test("a disabled option shows its reason and the chosen one has a check", () => {
-  const out = list();
-  assert.match(out, /At its limit until 3:00 PM/);
-  assert.match(out, /Signed out/);
-  assert.equal(out.match(/aria-disabled="true"/g)?.length, 2);
-  assert.equal(out.match(/aria-label="Current account"/g)?.length, 1);
-});
-
 test("the closed control shows only the chosen display name and no other account", () => {
   assert.doesNotMatch(section(options), /Team|@/);
 });
@@ -122,7 +103,7 @@ test("the control and its list add no email beside the display names", () => {
         sourceText: "Active account",
         note: null,
       }),
-    ) + renderToStaticMarkup(createElement(StartAccountList, props));
+    ) + renderToStaticMarkup(createElement(AccountList, props));
   assert.match(out, /ex\*\*\* at example\.com/);
   assert.doesNotMatch(out, /@/);
 });

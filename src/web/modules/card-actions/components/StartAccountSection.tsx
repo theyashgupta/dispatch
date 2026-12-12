@@ -1,13 +1,13 @@
 import { useState } from "react";
-import { Check, ChevronDown } from "lucide-react";
-import { Command, CommandItem, CommandList } from "@/components/ui/command";
+import { ChevronDown } from "lucide-react";
+import { AccountList } from "@/components/AccountList";
 import { Field } from "@/components/ui/field";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import type { AccountOption } from "@/modules/card-actions/domain/account-choice";
+import type { AccountOption } from "../../../../shared/account-options.js";
 import { ModalFieldLabel } from "./ModalFieldLabel";
 
 export interface StartAccountSectionProps {
@@ -16,51 +16,6 @@ export interface StartAccountSectionProps {
   sourceText: string | null;
   note: string | null;
   onPick: (id: string) => void;
-}
-
-interface StartAccountListProps {
-  options: AccountOption[];
-  selectedId: string;
-  onPick: (id: string) => void;
-}
-
-export function StartAccountList({
-  options,
-  selectedId,
-  onPick,
-}: StartAccountListProps) {
-  return (
-    <Command
-      shouldFilter={false}
-      defaultValue={selectedId}
-      label="Accounts"
-      className="bg-transparent outline-none"
-    >
-      <CommandList className="max-h-60 p-(--space-xs)">
-        {options.map((option) => (
-          <CommandItem
-            key={option.id}
-            value={option.id}
-            disabled={option.disabledReason !== null}
-            onSelect={() => onPick(option.id)}
-            className="min-h-7"
-          >
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate">{option.name}</span>
-              {option.disabledReason !== null && (
-                <span className="text-xs text-muted-foreground">
-                  {option.disabledReason}
-                </span>
-              )}
-            </span>
-            {option.id === selectedId && (
-              <Check aria-label="Current account" className="size-3.5" />
-            )}
-          </CommandItem>
-        ))}
-      </CommandList>
-    </Command>
-  );
 }
 
 export function StartAccountSection({
@@ -112,7 +67,7 @@ export function StartAccountSection({
             }
           }}
         >
-          <StartAccountList
+          <AccountList
             options={options}
             selectedId={selectedId}
             onPick={(id) => {

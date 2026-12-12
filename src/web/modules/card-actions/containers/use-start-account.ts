@@ -1,8 +1,8 @@
 import { useState } from "react";
+import { accountOptions } from "../../../../shared/account-options.js";
 import type { BoardKey } from "../../../../shared/types.js";
 import type { StartAccountSectionProps } from "@/modules/card-actions/components/StartAccountSection";
 import {
-  accountOptions,
   droppedPickNote,
   startAccountChoice,
 } from "@/modules/card-actions/domain/account-choice";
@@ -24,6 +24,7 @@ export interface StartAccount {
 export function useStartAccount(
   board: BoardKey,
   cardAccount: string | undefined,
+  cardPinned: boolean,
   onInteraction: () => void,
 ): StartAccount {
   const accounts = useAccountsQuery();
@@ -37,7 +38,11 @@ export function useStartAccount(
   const [lost, setLost] = useState<string | null>(null);
 
   const list = accounts.data?.accounts ?? [];
-  const options = accountOptions(list, new Date());
+  const options = accountOptions(
+    list,
+    new Date(),
+    cardPinned ? cardAccount : undefined,
+  );
   const choice = startAccountChoice({
     options,
     picked: picked?.id ?? null,
