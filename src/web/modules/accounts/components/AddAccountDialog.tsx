@@ -122,7 +122,7 @@ export function AddAccountDialog({
           )}
           {view.state === "done" && (
             <Alert variant="muted" role="status">
-              <AlertTitle>{`${view.account.email} is ready to use.`}</AlertTitle>
+              <AlertTitle>{`${view.account.displayName} is ready to use.`}</AlertTitle>
             </Alert>
           )}
           {view.state === "error" && <ErrorAlert>{view.message}</ErrorAlert>}

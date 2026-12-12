@@ -9,7 +9,11 @@ import { AddAccountContainer } from "./AddAccountContainer";
 import { RemoveAccountContainer } from "./RemoveAccountContainer";
 import { RunningSessionsContainer } from "./RunningSessionsContainer";
 import { useNow } from "@/modules/accounts/hooks/use-now";
-import { useRemoveAccountMutation } from "@/modules/accounts/queries/accounts-queries";
+import {
+  useAccountIdentitiesQuery,
+  useRemoveAccountMutation,
+  useSetAccountLabelMutation,
+} from "@/modules/accounts/queries/accounts-queries";
 import { useSingleFlight } from "@/queries/single-flight";
 import { useAccountsQuery } from "@/queries/accounts-queries";
 import { useUsageThresholds } from "@/queries/usage-thresholds-queries";
@@ -37,8 +41,18 @@ export function AccountsContainer() {
   const [switchTarget, setSwitchTarget] = useState<ClaudeAccountSummary | null>(
     null,
   );
-  const reload = useCallback(() => void refetch(), [refetch]);
+  const identities = useAccountIdentitiesQuery();
+  const refetchIdentities = identities.refetch;
+  const reload = useCallback(() => {
+    void refetch();
+    void refetchIdentities();
+  }, [refetch, refetchIdentities]);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const emails = new Map(
+    (identities.data ?? []).map((row) => [row.id, row.email]),
+  );
+  const setLabel = useSetAccountLabelMutation();
+  const [labelError, setLabelError] = useState<string | null>(null);
   const removeDuplicate = useRemoveAccountMutation();
   const removeDuplicateOnce = useSingleFlight(removeDuplicate.mutate);
   const routeAccount = accounts.data?.accounts.find(
@@ -73,7 +87,18 @@ export function AccountsContainer() {
         thresholds={thresholds}
         loaded={!accounts.isPending}
         failed={accounts.isError}
-        removeError={removeError}
+        removeError={removeError ?? labelError}
+        emails={emails}
+        onLabel={(account, label) =>
+          setLabel.mutate(
+            { id: account.id, label },
+            {
+              onSuccess: (result) =>
+                setLabelError(result.ok ? null : result.error),
+              onError: () => setLabelError("Couldn't save the label."),
+            },
+          )
+        }
         addDisabled={addTarget?.account !== undefined}
         managedDefaultOffer={accounts.data?.managedDefaultOffer ?? false}
         onManagedLogin={() => setAddTarget({ managedDefault: true })}
@@ -121,7 +146,12 @@ export function AccountsContainer() {
             (addTarget.managedDefault ? "managed" : "new")
           }
           accountId={addTarget.account?.id}
-          accountEmail={addTarget.account?.email}
+          accountEmail={
+            addTarget.account === undefined
+              ? undefined
+              : (emails.get(addTarget.account.id) ??
+                addTarget.account.displayName)
+          }
           managedDefault={addTarget.managedDefault}
           onClose={() => {
             setAddTarget(null);

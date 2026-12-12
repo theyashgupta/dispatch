@@ -7,6 +7,7 @@ import {
 import { z } from "zod";
 import { boardRepository as store } from "../store/board-repository.js";
 import { resolveBoard } from "../services/orchestration/boards.js";
+import { maskStoredAccountRows } from "../services/orchestration/claude-account-ops.js";
 import { parseBoardParam } from "./boards-schemas.js";
 
 export const eventsRouter = Router();
@@ -35,23 +36,18 @@ const querySchema = z.object(
  * validated in-route and rejected with a clean JSON 400 BEFORE any store/DB call — a malformed
  * query can never fall through to a raw node:sqlite error rendered as an HTML 500.
  */
-function listEventsHandler(req: Request, res: Response): void {
+async function listEventsHandler(req: Request, res: Response): Promise<void> {
   const {
     cardId,
     limit = DEFAULT_LIMIT,
     since,
   } = parseOrThrow(querySchema, req.query);
   const { key } = resolveBoard(parseBoardParam(req.query));
-
-  if (since !== undefined) {
-    res.status(200).json({
-      events: store.listEventsSince(key, cardId ?? null, since, limit),
-    });
-    return;
-  }
-  res.status(200).json({
-    events: store.listEvents(key, cardId ?? null, limit),
-  });
+  const events =
+    since === undefined
+      ? store.listEvents(key, cardId ?? null, limit)
+      : store.listEventsSince(key, cardId ?? null, since, limit);
+  res.status(200).json({ events: await maskStoredAccountRows(events) });
 }
 
 eventsRouter.get("/events", listEventsHandler);

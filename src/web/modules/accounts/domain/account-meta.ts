@@ -8,6 +8,6 @@ export function accountMeta(
   >,
 ): string {
   if (account.managedDefault) return "Default (Dispatch login)";
-  if (account.isDefault) return "Default (your home login)";
+  if (account.isDefault) return "Your home login";
   return account.orgName;
 }
