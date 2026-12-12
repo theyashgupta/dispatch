@@ -1,0 +1,136 @@
+import { Ellipsis } from "lucide-react";
+import { ListGroup, RowTime } from "@/components/ListGroup";
+import { ListItemRow } from "@/components/ListItemRow";
+import { Button } from "@/components/ui/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Spinner } from "@/components/ui/spinner";
+import type { ChatGroup } from "@/modules/chats/domain/chat-history";
+import type { ChatMark } from "@/modules/chats/domain/chat-state";
+import { ChatRowMenu } from "./ChatRowMenu";
+import { ChatTitleInput } from "./ChatTitleInput";
+
+export interface ChatListRow {
+  id: string;
+  title: string;
+  folder: string;
+  age: string;
+  mark: ChatMark | null;
+  pinned: boolean;
+}
+
+interface ChatListProps {
+  groups: readonly ChatGroup<ChatListRow>[];
+  renamingId: string | null;
+  onOpen: (id: string) => void;
+  onNewChat: () => void;
+  onRename: (id: string) => void;
+  onSaveTitle: (id: string, title: string) => void;
+  onCancelRename: () => void;
+  onTogglePin: (id: string) => void;
+  onDelete: (id: string) => void;
+}
+
+export function ChatList({
+  groups,
+  renamingId,
+  onOpen,
+  onNewChat,
+  onRename,
+  onSaveTitle,
+  onCancelRename,
+  onTogglePin,
+  onDelete,
+}: ChatListProps) {
+  if (groups.length === 0) {
+    return (
+      <Empty className="gap-2 border p-8">
+        <EmptyHeader className="max-w-none gap-2">
+          <EmptyTitle className="text-base font-semibold">
+            No chats yet
+          </EmptyTitle>
+          <EmptyDescription>
+            Start a chat, and it shows here with the date of its last message.
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button variant="primary" type="button" size="md" onClick={onNewChat}>
+            New chat
+          </Button>
+        </EmptyContent>
+      </Empty>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      {groups.map((group) => (
+        <ListGroup
+          key={group.name}
+          title={group.name}
+          count={group.chats.length}
+        >
+          {group.chats.map((chat) => (
+            <ListItemRow
+              key={chat.id}
+              id={`chat-row-${chat.id}`}
+              selected={false}
+              unread={false}
+              onSelect={() => {
+                if (chat.id !== renamingId) onOpen(chat.id);
+              }}
+              title={
+                chat.id === renamingId ? (
+                  <ChatTitleInput
+                    title={chat.title}
+                    onSave={(title) => onSaveTitle(chat.id, title)}
+                    onCancel={onCancelRename}
+                  />
+                ) : (
+                  <span title={chat.title}>{chat.title}</span>
+                )
+              }
+              detail={chat.folder}
+              meta={
+                <>
+                  {chat.mark === "working" ? (
+                    <Spinner aria-label="Working" />
+                  ) : chat.mark === "needs-you" ? (
+                    <span className="text-xs text-(--accent-text)">
+                      Needs you
+                    </span>
+                  ) : null}
+                  <RowTime>{chat.age}</RowTime>
+                  <span
+                    onClick={(event) => event.stopPropagation()}
+                    onKeyDown={(event) => event.stopPropagation()}
+                  >
+                    <ChatRowMenu
+                      trigger={
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Actions for ${chat.title}`}
+                        >
+                          <Ellipsis aria-hidden="true" />
+                        </Button>
+                      }
+                      pinned={chat.pinned}
+                      onRename={() => onRename(chat.id)}
+                      onTogglePin={() => onTogglePin(chat.id)}
+                      onDelete={() => onDelete(chat.id)}
+                    />
+                  </span>
+                </>
+              }
+            />
+          ))}
+        </ListGroup>
+      ))}
+    </div>
+  );
+}

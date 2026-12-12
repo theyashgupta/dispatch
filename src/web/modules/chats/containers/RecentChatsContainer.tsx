@@ -5,9 +5,12 @@ import {
 } from "@tanstack/react-router";
 import { pageLocation, parseRoute } from "../../../../shared/route.js";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
+import { ChatDeleteDialog } from "@/modules/chats/components/ChatDeleteDialog";
 import { RecentChatList } from "@/modules/chats/components/RecentChatList";
-import { chatMark, recentChats } from "@/modules/chats/domain/chat-state";
-import { useChatsQuery } from "@/modules/chats/queries/chats-queries";
+import { chatGroups } from "@/modules/chats/domain/chat-history";
+import { chatMark, RECENT_CHATS_MAX } from "@/modules/chats/domain/chat-state";
+import { useChatListQuery } from "@/queries/chat-list-queries";
+import { useChatActions } from "./use-chat-actions";
 
 export function RecentChatsContainer() {
   const router = useRouter();
@@ -15,20 +18,53 @@ export function RecentChatsContainer() {
   const boardKey = useAppStore(appStore, (s) => s.board);
   const pathname = useLocation({ select: (l) => l.pathname });
   const route = parseRoute(`#${pathname}`);
-  const chats = useChatsQuery().data ?? [];
+  const activeId = route.page === "chat" ? (route.id ?? null) : null;
+  const chats = useChatListQuery().data ?? [];
+  const actions = useChatActions(activeId);
+  const byId = new Map(chats.map((c) => [c.id, c]));
+  const { groups, hidden } = chatGroups(
+    chats.map((c) => ({
+      id: c.id,
+      title: c.title,
+      mark: chatMark(c.state),
+      pinned: c.pinnedAt !== undefined,
+      lastMessageAt: c.lastMessageAt,
+      ...(c.pinnedAt === undefined ? {} : { pinnedAt: c.pinnedAt }),
+    })),
+    new Date(),
+    RECENT_CHATS_MAX,
+  );
+  const withChat = (
+    id: string,
+    run: (chat: (typeof chats)[number]) => void,
+  ) => {
+    const chat = byId.get(id);
+    if (chat !== undefined) run(chat);
+  };
   return (
-    <RecentChatList
-      chats={recentChats(chats).map((c) => ({
-        id: c.id,
-        title: c.title,
-        mark: chatMark(c.state),
-      }))}
-      activeId={route.page === "chat" ? (route.id ?? null) : null}
-      onOpen={(id) =>
-        void router.navigate({
-          href: pageLocation({ page: "chat", id }, boardKey),
-        })
-      }
-    />
+    <>
+      <RecentChatList
+        groups={groups}
+        hidden={hidden}
+        activeId={activeId}
+        renamingId={actions.renamingId}
+        onOpen={(id) =>
+          void router.navigate({
+            href: pageLocation({ page: "chat", id }, boardKey),
+          })
+        }
+        onShowAll={() =>
+          void router.navigate({
+            href: pageLocation({ page: "chats" }, boardKey),
+          })
+        }
+        onRename={actions.startRename}
+        onSaveTitle={actions.saveTitle}
+        onCancelRename={actions.cancelRename}
+        onTogglePin={(id) => withChat(id, actions.togglePin)}
+        onDelete={(id) => withChat(id, actions.askDelete)}
+      />
+      {actions.deleteDialog && <ChatDeleteDialog {...actions.deleteDialog} />}
+    </>
   );
 }

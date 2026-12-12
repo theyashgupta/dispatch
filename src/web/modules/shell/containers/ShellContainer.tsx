@@ -144,6 +144,7 @@ const PAGE_TITLES: Record<Page, string> = {
   workspaces: "Workspaces",
   ask: "Ask",
   chat: "Chat",
+  chats: "Chats",
   flow: "Flow",
   boards: "Boards",
   "board-settings": "Board settings",

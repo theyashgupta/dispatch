@@ -1,4 +1,4 @@
-import type { ChatDetail, ChatSummary } from "../../../../shared/chats.js";
+import type { ChatDetail } from "../../../../shared/chats.js";
 import { sendFailureCopy } from "../../../../shared/composer-state.js";
 import type { StreamStatus } from "../../../../shared/stream-session.js";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
@@ -25,13 +25,6 @@ export function chatMark(state: SupervisorState): ChatMark | null {
     return "needs-you";
   }
   return null;
-}
-
-/** The chats the sidebar lists, newest message first. */
-export function recentChats(chats: readonly ChatSummary[]): ChatSummary[] {
-  return [...chats]
-    .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt))
-    .slice(0, RECENT_CHATS_MAX);
 }
 
 /**

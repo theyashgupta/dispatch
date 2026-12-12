@@ -8,21 +8,26 @@ import {
 import type {
   ChatSummary,
   CreateChatRequest,
+  UpdateChatRequest,
 } from "../../../../shared/chats.js";
 import type { SupervisorState } from "../../../../shared/types.js";
 import { chatMark } from "@/modules/chats/domain/chat-state";
+import { chatListKeys } from "@/queries/chat-list-queries";
 import {
   createChat,
+  deleteChat,
   getChat,
-  listChats,
+  updateChat,
   type CreateChatResult,
+  type DeleteChatResult,
+  type UpdateChatResult,
 } from "./chats-api.js";
 
 export const CHATS_POLL_MS = 2_000;
 
 export const chatsKeys = {
   all: ["chats"] as const,
-  list: ["chats", "list"] as const,
+  list: chatListKeys.list,
   detail: (id: string) => ["chats", "detail", id] as const,
   firstSend: (id: string) => ["chats", "first-send", id] as const,
 };
@@ -32,29 +37,48 @@ function polls(state: SupervisorState | undefined): boolean {
   return state !== undefined && chatMark(state) !== null;
 }
 
-/**
- * Build the query options that list the chats, polled every 2 s while one works or waits for the user.
- *
- * @remarks The sidebar mounts this read on every page, so a failed read retries once and the list stays
- * hidden instead of retrying in a loop.
- */
-export function chatsQueryOptions() {
-  return queryOptions({
-    queryKey: chatsKeys.list,
-    queryFn: listChats,
-    staleTime: 2_000,
-    refetchOnWindowFocus: true,
-    retry: 1,
-    refetchInterval: (query) =>
-      query.state.data?.some((c: ChatSummary) => polls(c.state)) === true
-        ? CHATS_POLL_MS
-        : false,
-  });
+/** Build the mutation options that rename, pin or unpin a chat; a refusal resolves as typed data. */
+export function updateChatMutationOptions(queryClient: QueryClient) {
+  return {
+    mutationFn: ({ id, request }: { id: string; request: UpdateChatRequest }) =>
+      updateChat(id, request),
+    onSuccess: async (result: UpdateChatResult) => {
+      if (!result.ok) return;
+      queryClient.setQueryData(chatsKeys.detail(result.chat.id), result.chat);
+      await queryClient.invalidateQueries({ queryKey: chatsKeys.list });
+    },
+  };
 }
 
-/** Read the chats list. */
-export function useChatsQuery() {
-  return useQuery(chatsQueryOptions());
+/** Rename, pin or unpin a chat. */
+export function useUpdateChatMutation() {
+  const queryClient = useQueryClient();
+  return useMutation(updateChatMutationOptions(queryClient));
+}
+
+/**
+ * Build the mutation options that delete a chat.
+ *
+ * @remarks The chat leaves the list cache at once, so no row shows a deleted chat until the next read.
+ */
+export function deleteChatMutationOptions(queryClient: QueryClient) {
+  return {
+    mutationFn: (id: string) => deleteChat(id),
+    onSuccess: async (result: DeleteChatResult, id: string) => {
+      if (!result.ok) return;
+      queryClient.setQueryData<ChatSummary[]>(chatsKeys.list, (list) =>
+        list?.filter((c) => c.id !== id),
+      );
+      queryClient.removeQueries({ queryKey: chatsKeys.detail(id) });
+      await queryClient.invalidateQueries({ queryKey: chatsKeys.list });
+    },
+  };
+}
+
+/** Delete a chat. */
+export function useDeleteChatMutation() {
+  const queryClient = useQueryClient();
+  return useMutation(deleteChatMutationOptions(queryClient));
 }
 
 /** Build the query options that read one chat, polled every 2 s while it works or waits for the user. */
