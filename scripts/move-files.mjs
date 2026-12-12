@@ -27,6 +27,15 @@ function main(args) {
   const texts = new Map(config.fileNames.map((f) => [f, ts.sys.readFile(f)]));
   const versions = new Map();
   const moved = new Set();
+  /**
+   * Folders that only the in-memory moves create.
+   *
+   * @remarks
+   * `git mv` runs after all edits, so a new folder is not on disk yet. Without this set an import
+   * of a file that already moved into a new folder does not resolve, and the rename of its
+   * importer keeps the path from the old folder.
+   */
+  const newDirs = new Set();
   const host = {
     getCompilationSettings: () => config.options,
     getScriptFileNames: () => [...texts.keys()],
@@ -42,7 +51,7 @@ function main(args) {
     fileExists: (f) => texts.has(f) || (!moved.has(f) && ts.sys.fileExists(f)),
     readFile: (f) => texts.get(f) ?? ts.sys.readFile(f),
     readDirectory: ts.sys.readDirectory,
-    directoryExists: ts.sys.directoryExists,
+    directoryExists: (d) => newDirs.has(d) || ts.sys.directoryExists(d),
     getDirectories: ts.sys.getDirectories,
   };
   const service = ts.createLanguageService(host);
@@ -75,6 +84,13 @@ function main(args) {
     }
     texts.set(to, texts.get(from));
     texts.delete(from);
+    for (
+      let d = path.dirname(to);
+      !newDirs.has(d) && !ts.sys.directoryExists(d);
+      d = path.dirname(d)
+    ) {
+      newDirs.add(d);
+    }
     moved.add(from);
     versions.set(to, (versions.get(from) ?? 0) + 1);
     if (changed.delete(from)) changed.add(to);
