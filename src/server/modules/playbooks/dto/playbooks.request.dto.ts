@@ -49,3 +49,8 @@ export const generateSchema = z.object(
   },
   invalidDirection,
 );
+
+export const pickerQuerySchema = z.object(
+  { review: z.enum(["colleague", "own"], "invalid review").optional() },
+  "invalid review",
+);
