@@ -109,7 +109,7 @@ const webTypes = [...newWebTypes, "lib", "web"];
  * catch-all, which keeps the web root entry files, the viewer and styles.
  *
  * `exec.ts`/`git.ts`/`tmux.ts` classify as `server-shared` and
- * `image-proxy.ts` as plain `adapters` here — their transport-narrowing
+ * `image-proxy.ts` as plain `adapters` here. Their transport-narrowing
  * and config-consumer carve-out are enforced
  * via `boundaryFiles`' file-category descriptors below (`settings["boundaries/files"]`),
  * not via a separate element type. This replaces the two `mode: "file"`
@@ -160,7 +160,7 @@ const boundaryElements = [
  * File-category descriptors (`settings["boundaries/files"]`, the
  * non-deprecated replacement for the `mode: "file"` element descriptors this
  * config used through Phase 56). A file's category is independent of its
- * element type — `exec.ts`/`git.ts`/`tmux.ts` classify as `server-shared`,
+ * element type: `exec.ts`/`git.ts`/`tmux.ts` classify as `server-shared`,
  * `image-proxy.ts` as `adapters` (see `boundaryElements`), and each
  * carries one of these categories, so policies below select on `file: { categories: ... }`
  * instead of a dedicated element `type`.
