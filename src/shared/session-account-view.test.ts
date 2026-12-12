@@ -10,7 +10,7 @@ import {
 import type { AccountSessionEntry, ClaudeAccountSummary } from "./types.js";
 
 function account(
-  patch: Pick<ClaudeAccountSummary, "id" | "email"> &
+  patch: Pick<ClaudeAccountSummary, "id" | "displayName"> &
     Partial<ClaudeAccountSummary>,
 ): ClaudeAccountSummary {
   return {
@@ -28,8 +28,8 @@ function account(
 }
 
 const accounts = [
-  account({ id: "default", email: "me@home.test", isDefault: true }),
-  account({ id: "acc-1", email: "work@corp.test" }),
+  account({ id: "default", displayName: "Default", isDefault: true }),
+  account({ id: "acc-1", displayName: "wo***@corp.test" }),
 ];
 
 function entry(patch: Partial<AccountSessionEntry> = {}): AccountSessionEntry {
@@ -45,14 +45,14 @@ function entry(patch: Partial<AccountSessionEntry> = {}): AccountSessionEntry {
   };
 }
 
-test("the Default account shows as Default, an added one as its email", () => {
+test("the Default account shows as Default, an added one as its display name", () => {
   assert.equal(accountName(accounts, "default"), "Default");
-  assert.equal(accountName(accounts, "acc-1"), "work@corp.test");
+  assert.equal(accountName(accounts, "acc-1"), "wo***@corp.test");
 });
 
 test("the managed Default row reads Default, and so does the default id beside it", () => {
   const withManaged = [
-    account({ id: "m-1", email: "me@home.test", managedDefault: true }),
+    account({ id: "m-1", displayName: "Default", managedDefault: true }),
     accounts[1],
   ];
   assert.equal(accountName(withManaged, "m-1"), "Default");
@@ -63,7 +63,7 @@ test("an account missing from the list shows as its id", () => {
   assert.equal(accountName(accounts, "gone"), "gone");
 });
 
-test("an added account reads as its email", () => {
+test("an added account reads as its display name", () => {
   const view = sessionAccountView({
     sessionId: "s-1",
     accountId: "acc-1",
@@ -72,7 +72,7 @@ test("an added account reads as its email", () => {
   });
   assert.deepEqual(view, {
     accountId: "acc-1",
-    name: "work@corp.test",
+    name: "wo***@corp.test",
     stale: false,
   });
 });
@@ -150,7 +150,7 @@ test("a session with no entry falls back to the passed account, not stale", () =
   });
   assert.deepEqual(view, {
     accountId: "acc-1",
-    name: "work@corp.test",
+    name: "wo***@corp.test",
     stale: false,
   });
 });
@@ -210,7 +210,7 @@ test("a queued move to another account carries a pending note", () => {
     accounts,
     sessions: [entry({ accountId: "default", pendingAccountId: "acc-1" })],
   });
-  assert.equal(view?.pendingNote, "Moves to work@corp.test after this turn");
+  assert.equal(view?.pendingNote, "Moves to wo***@corp.test after this turn");
 });
 
 test("a queued move to its own account reads as a restart", () => {
@@ -244,8 +244,8 @@ test("a queued move to an account missing from the list names the id", () => {
   assert.equal(view?.pendingNote, "Moves to gone after this turn");
 });
 
-test("a listed account with an empty email shows its id", () => {
-  const listed = [...accounts, account({ id: "acc-2", email: "" })];
+test("a listed account with an empty display name shows its id", () => {
+  const listed = [...accounts, account({ id: "acc-2", displayName: "" })];
   assert.equal(accountName(listed, "acc-2"), "acc-2");
   const view = sessionAccountView({
     sessionId: "s-1",
@@ -275,7 +275,7 @@ test("a usage-unknown continue action is carried through unchanged", () => {
   });
   assert.deepEqual(view, {
     accountId: "acc-1",
-    name: "work@corp.test",
+    name: "wo***@corp.test",
     stale: false,
     continueAction: "usage-unknown",
   });
@@ -294,8 +294,8 @@ test("an entry with no queued move has no pending note key", () => {
 
 test("the pending note names the target account", () => {
   assert.equal(
-    pendingNote("work@corp.test", false),
-    "Moves to work@corp.test after this turn",
+    pendingNote("wo***@corp.test", false),
+    "Moves to wo***@corp.test after this turn",
   );
   assert.equal(pendingNote("Default", true), "Restarts after this turn");
 });

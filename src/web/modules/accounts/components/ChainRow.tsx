@@ -34,7 +34,7 @@ export function ChainRow({
       <div className="flex min-w-0 flex-auto basis-40 flex-col gap-1">
         <span
           className="truncate text-sm font-semibold"
-          title={account.email || name}
+          title={account.displayName || name}
           data-testid="chain-account-name"
         >
           {name}
