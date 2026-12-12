@@ -125,23 +125,32 @@ test("firstSendPending shows the first message until a user event arrives", () =
     text: "On it",
   };
   const user: ChatEvent = { id: "u", seq: 1, type: "user", text: "Fix it" };
-  assert.deepEqual(firstSendPending("Fix it", [], false), {
+  assert.deepEqual(firstSendPending("Fix it", [], false, false), {
     text: "Fix it",
     after: 0,
   });
-  assert.deepEqual(firstSendPending("Fix it", [assistant], false), {
+  assert.deepEqual(firstSendPending("Fix it", [assistant], false, false), {
     text: "Fix it",
     after: 0,
   });
-  assert.equal(firstSendPending("Fix it", [user], false), null);
+  assert.equal(firstSendPending("Fix it", [user], false, false), null);
   assert.equal(
-    firstSendPending("Fix it", [{ ...user, text: "Fix it [image]" }], false),
+    firstSendPending(
+      "Fix it",
+      [{ ...user, text: "Fix it [image]" }],
+      false,
+      false,
+    ),
     null,
   );
 });
 
 test("firstSendPending shows nothing without a first message or with older pages", () => {
-  assert.equal(firstSendPending(null, [], false), null);
-  assert.equal(firstSendPending("  ", [], false), null);
-  assert.equal(firstSendPending("Fix it", [], true), null);
+  assert.equal(firstSendPending(null, [], false, false), null);
+  assert.equal(firstSendPending("  ", [], false, false), null);
+  assert.equal(firstSendPending("Fix it", [], true, false), null);
+});
+
+test("firstSendPending drops the row at once when the process ended with a notice", () => {
+  assert.equal(firstSendPending("Fix it", [], false, true), null);
 });

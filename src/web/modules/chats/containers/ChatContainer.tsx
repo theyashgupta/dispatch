@@ -107,14 +107,20 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   const firstText = firstSend.text;
   const pages = transcript.data?.pages;
   const hasOlder = transcript.hasNextPage;
+  const ended = status?.alive === false && status.notice !== null;
   const first = useMemo(() => {
     const transcriptEvents = chatEvents(pages ?? []);
-    const pending = firstSendPending(firstText, transcriptEvents, hasOlder);
+    const pending = firstSendPending(
+      firstText,
+      transcriptEvents,
+      hasOlder,
+      ended,
+    );
     return {
       pending: pending !== null,
       events: withPendingSend(transcriptEvents, pending),
     };
-  }, [pages, firstText, hasOlder]);
+  }, [pages, firstText, hasOlder, ended]);
   const events = first.events;
   const firstLanded =
     firstText !== null && pages !== undefined && !first.pending;

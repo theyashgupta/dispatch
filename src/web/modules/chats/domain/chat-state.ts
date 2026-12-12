@@ -68,14 +68,18 @@ export function chatCard(
  *
  * @remarks Any user event in a new chat is the first message, so the row hides on the first one even
  * when its text differs, for example with attachments. With older pages the first message is out of
- * view, so the row must not come back at the bottom.
+ * view, so the row must not come back at the bottom. A process that ended with a notice never
+ * answers, so the row goes and the notice tells why.
  */
 export function firstSendPending(
   firstText: string | null,
   events: readonly ChatEvent[],
   hasOlder: boolean,
+  ended: boolean,
 ): { text: string; after: number } | null {
-  if (firstText === null || firstText.trim() === "" || hasOlder) return null;
+  if (firstText === null || firstText.trim() === "" || hasOlder || ended) {
+    return null;
+  }
   return events.some((e) => e.type === "user")
     ? null
     : { text: firstText, after: 0 };

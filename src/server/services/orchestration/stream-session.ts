@@ -86,6 +86,7 @@ export interface StreamOwnerPort {
     ownerId: string,
     sessionId: string,
     midTurn: boolean,
+    how: string,
   ): Promise<unknown>;
   launch: StreamLauncher;
 }
@@ -426,7 +427,10 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
   notices.set(entry.sessionId, exitNotice);
   exitNotices.set(entry.sessionId, exitNotice);
   if (entry.port.exited) {
-    logWrite("exit", entry.port.exited(entry.cardId, entry.sessionId, midTurn));
+    logWrite(
+      "exit",
+      entry.port.exited(entry.cardId, entry.sessionId, midTurn, how),
+    );
   }
   setState(entry, "idle");
 }

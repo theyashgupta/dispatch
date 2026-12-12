@@ -257,6 +257,23 @@ test("GET and POST /model answer the model state and apply a choice", async () =
   );
 });
 
+test("POST /chats and POST /model refuse the same model value that is not offered", async () => {
+  const rows = table.rows.size;
+  assert.deepEqual(
+    await call("POST", "/chats", {
+      permissionMode: "ask",
+      modelChoice: { model: "sonnet" },
+      text: "x",
+    }),
+    { status: 400, json: { error: "invalid-model" } },
+  );
+  assert.equal(table.rows.size, rows);
+  assert.deepEqual(
+    await call("POST", `/chats/${id}/model`, { model: "sonnet" }),
+    { status: 400, json: { error: "invalid-model" } },
+  );
+});
+
 test("GET /transcript reads the conversation file of the chat and /transcript/stream opens an event stream", async () => {
   const chat = (await call("GET", `/chats/${id}`)).json ?? {};
   const dir = projectsDirOf(CLAUDE_HOME_DIR, String(chat.folder));
@@ -301,5 +318,31 @@ test("POST /chats keeps the chat when the launch fails with a plain error, with 
     );
   } finally {
     streamSvc.chatStreamTools.resolveAccount = saved;
+  }
+});
+
+test("a second send while Claude is missing answers the typed 409, not a 500", async (t) => {
+  t.mock.method(console, "warn", () => undefined);
+  const saved = streamSvc.chatStreamTools.resolveClaude;
+  streamSvc.chatStreamTools.resolveClaude = () => Promise.resolve(null);
+  try {
+    const created = await call("POST", "/chats", {
+      permissionMode: "ask",
+      text: "x",
+    });
+    assert.equal(created.status, 200);
+    assert.equal(created.json?.firstSendFailed, true);
+    const missing = "Claude Code is not installed or not on PATH";
+    assert.deepEqual(
+      await call("POST", `/chats/${String(created.json?.id)}/input`, {
+        text: "again",
+      }),
+      {
+        status: 409,
+        json: { error: "claude-missing", reason: missing, message: missing },
+      },
+    );
+  } finally {
+    streamSvc.chatStreamTools.resolveClaude = saved;
   }
 });
