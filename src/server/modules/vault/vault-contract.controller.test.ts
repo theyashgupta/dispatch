@@ -16,7 +16,7 @@ for (const p of [
 }
 const { rebuildSources } = await import("../../adapters/source-gateway.js");
 const express = (await import("express")).default;
-const { vaultRouter } = await import("../../routes/vault.route.js");
+const { vaultRouter } = await import("./vault.controller.js");
 const { httpErrorHandler } = await import("../../shared/http/index.js");
 
 rebuildSources({ linearApiKey: "k", sources: { linear: { apiKey: "k" } } });

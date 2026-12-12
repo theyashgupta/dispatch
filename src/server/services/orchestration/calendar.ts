@@ -24,7 +24,7 @@ import {
   getOrchestrationConfig,
   patchSourceConfig,
 } from "../../shared/config/index.js";
-import { readCurrent } from "../infra/vault.js";
+import { readCurrent } from "../../modules/vault/vault.service.js";
 
 const CALENDAR_ICAL_KEY = "CALENDAR_ICAL_URL";
 

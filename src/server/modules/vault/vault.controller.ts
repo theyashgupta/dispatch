@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { Router, type Request, type Response } from "express";
 import type { z } from "zod";
-import { vaultKeyUsers } from "../adapters/source-gateway.js";
+import { vaultKeyUsers } from "../../adapters/source-gateway.js";
 import {
   listKeys,
   createKey,
@@ -11,28 +11,28 @@ import {
   readPrevious,
   readCurrent,
   importFromEnvVault,
-} from "../services/infra/vault.js";
+} from "./vault.service.js";
 import {
   ENV_VAULT_SCHEMA_PATH,
   ENV_VAULT_VALUES_PATH,
-} from "../shared/config/index.js";
+} from "../../shared/config/index.js";
 import {
   HttpError,
   NotFoundError,
   ValidationError,
-} from "../shared/errors/index.js";
+} from "../../shared/errors/index.js";
 import {
   httpErrorHandler,
   orFail,
   parseOrThrow,
-} from "../shared/http/index.js";
+} from "../../shared/http/index.js";
 import {
   createBodySchema,
   editPurposeBodySchema,
   nameBodySchema,
   nameSchema,
   setValueBodySchema,
-} from "./vault-schemas.js";
+} from "./dto/vault.request.dto.js";
 
 /**
  * Vault CRUD routes, mounted behind the single app-level gate hoisted in `bootstrap/index.ts`

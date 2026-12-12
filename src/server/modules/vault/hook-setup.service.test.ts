@@ -1,13 +1,13 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { isolateEnv } from "../test-support/fixtures.js";
-import { CROSS_SESSION_INBOUND_VALUES } from "../../shared/types.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
+import { CROSS_SESSION_INBOUND_VALUES } from "../../../shared/types.js";
 
 const env = isolateEnv();
-const { installHookArtifacts } = await import("./hook-setup.js");
+const { installHookArtifacts } = await import("./hook-setup.service.js");
 const { HOOK_SETTINGS_PATH, hookSettingsPath } =
-  await import("../shared/config/index.js");
+  await import("../../shared/config/index.js");
 after(() => env.cleanup());
 
 interface Settings {
