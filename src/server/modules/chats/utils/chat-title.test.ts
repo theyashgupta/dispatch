@@ -17,3 +17,20 @@ test("a long first line is cut to the title maximum", () => {
 test("a message with no text gets the fixed title", () => {
   assert.equal(chatTitle(" \n "), "New chat");
 });
+
+for (const [name, char] of [
+  ["NUL", "\u0000"],
+  ["zero-width space", "​"],
+  ["zero-width non-joiner", "‌"],
+  ["zero-width joiner", "‍"],
+  ["word joiner", "⁠"],
+  ["byte order mark", "﻿"],
+  ["escape", "\u001B"],
+  ["delete", "\u007F"],
+] as const) {
+  test(`a ${name} is removed from the title, and a line of only it gets the fixed title`, () => {
+    assert.equal(chatTitle(`Fix${char} the bug`), "Fix the bug");
+    assert.equal(chatTitle(`${char}${char}`), "New chat");
+    assert.equal(chatTitle(`${char} \nSecond line`), "Second line");
+  });
+}
