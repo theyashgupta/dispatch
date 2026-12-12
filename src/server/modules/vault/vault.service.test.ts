@@ -25,6 +25,14 @@ const sealedFiles = [
 ].map((name) => path.join(vaultDir, name));
 const modeOf = (file: string) => fs.statSync(file).mode & 0o777;
 
+/** Create a sealed vault with all four files, so each seal test can run alone. */
+async function sealedVault(name: string): Promise<void> {
+  await createKey({ name, purpose: "p", value: "sealed-value" });
+  await setValue(name, "sealed-value-2");
+  fs.chmodSync(vaultDir, 0o700);
+  for (const file of sealedFiles) fs.chmodSync(file, 0o600);
+}
+
 after(() => env.cleanup());
 
 test("clearValue removes the value and keeps the key listed, not filled", async () => {
@@ -86,7 +94,7 @@ test("clearValue also forgets the replaced value", async () => {
 });
 
 test("sealVaultModes sets each wider mode back to the sealed mode", async () => {
-  await createKey({ name: "SEAL_ME", purpose: "p", value: "sealed-value" });
+  await sealedVault("SEAL_WIDE");
   for (const file of sealedFiles) fs.chmodSync(file, 0o666);
   fs.chmodSync(vaultDir, 0o777);
   await sealVaultModes();
@@ -95,19 +103,24 @@ test("sealVaultModes sets each wider mode back to the sealed mode", async () => 
 });
 
 test("sealVaultModes leaves a sealed file unchanged", async (t) => {
-  const before = sealedFiles.map((file) => fs.statSync(file).mtimeMs);
+  await sealedVault("SEAL_KEEP");
+  const times = () =>
+    sealedFiles.map((file) => {
+      const { mtimeMs, ctimeMs } = fs.statSync(file);
+      return { mtimeMs, ctimeMs };
+    });
+  const before = times();
   const chmod = t.mock.method(fsp, "chmod");
   await sealVaultModes();
   assert.equal(chmod.mock.callCount(), 0);
-  assert.deepEqual(
-    sealedFiles.map((file) => fs.statSync(file).mtimeMs),
-    before,
-  );
+  assert.deepEqual(times(), before);
 });
 
 test("sealVaultModes logs one warning and does not throw when chmod fails", async (t) => {
+  await sealedVault("SEAL_FAIL");
   const values = path.join(vaultDir, "values.env");
   fs.chmodSync(values, 0o644);
+  t.after(() => fs.chmodSync(values, 0o600));
   t.mock.method(fsp, "chmod", () =>
     Promise.reject(Object.assign(new Error("denied"), { code: "EPERM" })),
   );
@@ -117,5 +130,4 @@ test("sealVaultModes logs one warning and does not throw when chmod fails", asyn
   const message = String(warn.mock.calls[0]?.arguments[0]);
   assert.match(message, /values\.env: EPERM$/);
   assert.doesNotMatch(message, /sealed-value/);
-  fs.chmodSync(values, 0o600);
 });

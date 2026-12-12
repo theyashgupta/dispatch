@@ -379,9 +379,9 @@ deny(
 /**
  * Idempotently (re)write every `~/.dispatch` boot artifact: the hook script, the vault-run
  * runner, the vault-guard PreToolUse hook, the four settings files (`hook-settings.json` holding
- * `inbound`, plus one loop file per inbound value), and the vault store scaffold. It first sets
- * the sealed vault modes again, before any other write can throw. Regenerating every boot self-heals manual edits or moves and keeps the script paths in the
- * settings current. Atomic writes via write-file-atomic (repo standard); all three scripts must
+ * `inbound`, plus one loop file per inbound value), and the vault store scaffold. The vault
+ * modes are sealed first, so a later write that throws cannot skip them. Regenerating every boot
+ * self-heals manual edits or moves and keeps the script paths in the settings current. Atomic writes via write-file-atomic (repo standard); all three scripts must
  * be executable for claude to spawn them. `write-file-atomic`'s `mode` option is create-only, so
  * each executable write is followed by an explicit `chmod`.
  */
