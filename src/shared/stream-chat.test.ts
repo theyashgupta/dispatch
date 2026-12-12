@@ -147,6 +147,32 @@ test("answers key by question text, join multi picks in option order and wait fo
   );
 });
 
+test("a typed answer replaces a single pick and joins the multi picks", () => {
+  const questions = [
+    { question: "Which db?", options: ["pg", "sqlite"], multiSelect: false },
+    { question: "Which checks?", options: ["lint", "test"], multiSelect: true },
+  ];
+  assert.deepEqual(
+    questionAnswer(
+      questions,
+      { "Which db?": ["pg"], "Which checks?": ["test"] },
+      { "Which db?": "  mysql ", "Which checks?": "e2e" },
+    ),
+    {
+      choice: "answer",
+      answers: { "Which db?": "mysql", "Which checks?": "test, e2e" },
+    },
+  );
+  assert.deepEqual(
+    questionAnswer(questions, {}, { "Which db?": "x", "Which checks?": "y" }),
+    { choice: "answer", answers: { "Which db?": "x", "Which checks?": "y" } },
+  );
+  assert.equal(
+    questionAnswer(questions, {}, { "Which db?": "x", "Which checks?": " " }),
+    null,
+  );
+});
+
 test("each refused stream action has copy", () => {
   assert.match(
     streamActionFailureCopy({ status: 0, error: null }),

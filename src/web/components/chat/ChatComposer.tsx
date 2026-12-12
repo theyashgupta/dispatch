@@ -61,6 +61,7 @@ interface ChatComposerProps {
   terminalError?: string | null;
   model?: ComposerModel | null;
   preset?: { text: string } | null;
+  placeholder?: string;
 }
 
 type Note = { text: string; error: boolean };
@@ -78,6 +79,7 @@ export function ChatComposer({
   terminalError = null,
   model = null,
   preset = null,
+  placeholder = "Reply to Claude",
 }: ChatComposerProps) {
   const [draft, setDraft] = useState(preset?.text ?? "");
   const [shownPreset, setShownPreset] = useState(preset);
@@ -313,7 +315,7 @@ export function ChatComposer({
           disabled={!state.enabled}
           aria-label="Message Claude"
           aria-invalid={refusal !== null}
-          placeholder={state.enabled ? "Reply to Claude" : undefined}
+          placeholder={state.enabled ? placeholder : undefined}
           rows={1}
           maxLength={SESSION_INPUT_MAX}
           variant="bare"
