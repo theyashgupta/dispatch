@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { maskStoredEmails } from "../../../shared/account-name.js";
 import {
   DEFAULT_CLAUDE_ACCOUNT_ID,
@@ -129,6 +130,8 @@ export async function listAccountSummaries(): Promise<ClaudeAccountSummary[]> {
         },
         new Date(),
       );
+      const folderMissing =
+        a.id !== DEFAULT_CLAUDE_ACCOUNT_ID && !fs.existsSync(accountDir(a.id));
       return {
         ...a,
         usage,
@@ -136,6 +139,7 @@ export async function listAccountSummaries(): Promise<ClaudeAccountSummary[]> {
         ...stored,
         buckets: entry?.buckets ?? usageBuckets(usage),
         inUse: a.id === activeId,
+        ...(folderMissing ? { folderMissing: true as const } : {}),
       } satisfies ClaudeAccountSummary;
     })
     .sort((a, b) => a.position - b.position);

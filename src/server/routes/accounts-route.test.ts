@@ -912,3 +912,32 @@ void test("only GET /accounts/identities answers with a full email", async () =>
     await accounts.removeAccount(LABEL_B);
   }
 });
+
+void test("GET /accounts marks an added account whose folder is gone, never the home account", async () => {
+  const id = "5f5f5f5f-0000-4000-8000-00000000000f";
+  await accounts.upsertAccount({
+    id,
+    email: "folder@example.com",
+    orgId: "org-f",
+    orgName: "Org F",
+    subscriptionType: "pro",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    lastLoginAt: "2026-12-01T00:00:00.000Z",
+  });
+  const row = async (rowId: string) =>
+    (
+      (await call("GET", "/accounts")).body.accounts as Record<
+        string,
+        unknown
+      >[]
+    ).find((a) => a.id === rowId);
+  try {
+    fs.rmSync(accounts.accountDir(id), { recursive: true, force: true });
+    assert.equal((await row(id))?.folderMissing, true);
+    assert.equal("folderMissing" in ((await row("default")) ?? {}), false);
+    await accounts.materializeConfigDir(id);
+    assert.equal("folderMissing" in ((await row(id)) ?? {}), false);
+  } finally {
+    await accounts.removeAccount(id);
+  }
+});

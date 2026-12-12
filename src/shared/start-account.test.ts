@@ -19,32 +19,44 @@ const pick = (
   });
 
 void test("a first start with no board default uses the global account", () => {
-  assert.deepEqual(pick(undefined, null), { accountId: "default" });
+  assert.deepEqual(pick(undefined, null), {
+    accountId: "default",
+    source: "global",
+  });
 });
 
 void test("a first start uses the board default over the global account", () => {
-  assert.deepEqual(pick(undefined, A), { accountId: A });
+  assert.deepEqual(pick(undefined, A), { accountId: A, source: "board" });
 });
 
 void test("the card session account wins over the board default", () => {
-  assert.deepEqual(pick(B, A), { accountId: B });
+  assert.deepEqual(pick(B, A), { accountId: B, source: "card" });
 });
 
 void test("a removed board default falls to the global account with a warning", () => {
   const got = pick(undefined, GONE);
   assert.equal(got.accountId, "default");
+  assert.equal(got.source, "global");
   assert.match(got.warning ?? "", /board default account/);
 });
 
 void test("a removed session account falls to the board default with a warning", () => {
   const got = pick(GONE, A);
   assert.equal(got.accountId, A);
+  assert.equal(got.source, "board");
   assert.match(got.warning ?? "", /account of this session/);
 });
 
 void test("a removed session account and no board default fall to the global account", () => {
   const got = pick(GONE, null);
   assert.equal(got.accountId, "default");
+  assert.equal(got.source, "global");
+  assert.match(got.warning ?? "", /account of this session/);
+});
+
+void test("a removed session account and a removed board default fall to the global account", () => {
+  const got = pick(GONE, GONE);
+  assert.equal(got.source, "global");
   assert.match(got.warning ?? "", /account of this session/);
 });
 
