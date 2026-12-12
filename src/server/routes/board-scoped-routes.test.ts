@@ -17,7 +17,7 @@ import {
   DEFAULT_BOARD_KEY,
   parseBoardKey,
 } from "../../shared/board-key.js";
-import { isolateEnv, waitFor } from "../test-support/fixtures.js";
+import { isolateEnv } from "../test-support/fixtures.js";
 import { fakeItem } from "../test-support/fake-source.js";
 import { tempRepoWithWorkspace } from "../test-support/git-fixtures.js";
 import { startedGroup } from "../test-support/group-fixtures.js";
@@ -33,6 +33,8 @@ const { workspacesRouter } = await import("./workspaces.route.js");
 const { itemsRouter } = await import("./items.route.js");
 const { setOrchestrationConfig } = await import("../shared/config/index.js");
 const { unwindGroup } = await import("../services/orchestration/unwind.js");
+const { sessionStarter } =
+  await import("../services/orchestration/start-session.js");
 
 function key(value: string): BoardKey {
   const parsed = parseBoardKey(value);
@@ -423,7 +425,8 @@ test("a card route reads the board stored on the card and ignores the board para
   await store.moveCardManual(acmeTodo.id, "todo");
 });
 
-test("a group on ACME takes ACME members and refuses a member of another board", async () => {
+test("a group on ACME takes ACME members and refuses a member of another board", async (t: TestContext) => {
+  const start = t.mock.method(sessionStarter, "start", () => Promise.resolve());
   const workspace = {
     folder: acmeFolder,
     repos: [{ path: path.join(acmeFolder, "repo"), base: "main" }],
@@ -467,10 +470,9 @@ test("a group on ACME takes ACME members and refuses a member of another board",
     .card;
   assert.match(card.id, /^ACME-\d+$/);
   assert.equal(card.boardKey, "ACME");
-  await waitFor(
-    () => Promise.resolve(store.getCard(card.id)?.provisioningStep == null),
-    10_000,
-    "the group start saga to settle",
+  assert.deepEqual(
+    start.mock.calls.map((c) => c.arguments[0]),
+    [card.id],
   );
 });
 
