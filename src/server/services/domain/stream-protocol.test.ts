@@ -255,6 +255,36 @@ void test("allow for the session is refused when no allow rule is suggested", ()
   assert.equal(answerLine(pending, { choice: "allow_session" }), null);
 });
 
+void test("a question keeps its header and the option descriptions", () => {
+  const pending = toPendingRequest(
+    requestFrame("AskUserQuestion", {
+      questions: [
+        {
+          question: "Which db?",
+          header: "Database",
+          options: [
+            { label: "pg", description: "Postgres, the shared server" },
+            { label: "sqlite" },
+          ],
+          multiSelect: true,
+        },
+        { question: "Bare?", options: ["yes", "no"] },
+      ],
+    }),
+    AT,
+  );
+  assert.deepEqual(pending.view.questions, [
+    {
+      question: "Which db?",
+      options: ["pg", "sqlite"],
+      multiSelect: true,
+      header: "Database",
+      descriptions: ["Postgres, the shared server", ""],
+    },
+    { question: "Bare?", options: ["yes", "no"], multiSelect: false },
+  ]);
+});
+
 void test("a question answers by question text and drops unknown keys", () => {
   const input = {
     questions: [
@@ -270,7 +300,12 @@ void test("a question answers by question text and drops unknown keys", () => {
   assert.equal(pending.view.kind, "question");
   assert.equal(pending.view.summary, "Question Which colour?");
   assert.deepEqual(pending.view.questions, [
-    { question: "Which colour?", options: ["red", "blue"], multiSelect: false },
+    {
+      question: "Which colour?",
+      options: ["red", "blue"],
+      multiSelect: false,
+      header: "Colour",
+    },
   ]);
   assert.equal(pending.view.canAllowSession, false);
   assert.equal(requestState(pending.view.kind), "needs_input");
