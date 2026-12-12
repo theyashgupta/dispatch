@@ -30,7 +30,7 @@ import { linearRouter } from "./linear.route.js";
 import { meetingsRouter } from "./meetings.route.js";
 import { calendarRouter } from "./calendar.route.js";
 import { workspacesRouter } from "./workspaces.route.js";
-import { askRouter } from "../modules/ask/ask.controller.js";
+import { askRouter } from "../modules/ask/index.js";
 import { systemRouter } from "./system.route.js";
 
 /**

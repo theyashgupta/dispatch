@@ -1,10 +1,9 @@
 import { run } from "../../shared/exec/index.js";
 import { claudeBinaryPath } from "../../shared/claude/index.js";
-import { boardRepository as store } from "../../store/board-repository.js";
 import type { AskRequest } from "../../../shared/types.js";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
-import { buildAskContext } from "./utils/ask-context.js";
-import { buildAskPrompt } from "./utils/ask-prompt.js";
+import { boardSnapshot, listCards, wireItems } from "./data/index.js";
+import { buildAskContext, buildAskPrompt } from "./utils/index.js";
 import { managedClaudeEnv } from "../../services/orchestration/claude-accounts.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 
@@ -87,10 +86,10 @@ export async function answerAsk(
   request: AskRequest,
   signal: AbortSignal,
 ): Promise<string> {
-  const { syncedAt, enabledSources } = store.snapshot(DEFAULT_BOARD_KEY);
+  const { syncedAt, enabledSources } = boardSnapshot(DEFAULT_BOARD_KEY);
   const context = buildAskContext(
-    store.listCards(DEFAULT_BOARD_KEY),
-    store.wireItems(),
+    listCards(DEFAULT_BOARD_KEY),
+    wireItems(),
     { syncedAt, enabledSources: enabledSources ?? [] },
     new Date(),
   );

@@ -1,6 +1,4 @@
 import { Router } from "express";
-import { z } from "zod";
-import { ASK_LIMITS } from "../../../shared/types.js";
 import {
   ConflictError,
   HttpError,
@@ -8,35 +6,9 @@ import {
 } from "../../shared/errors/index.js";
 import { AskError, answerAsk } from "./ask.service.js";
 import { httpErrorHandler, parseOrThrow } from "../../shared/http/index.js";
+import { askSchema, type AskResponse } from "./dto/index.js";
 
 export const askRouter = Router();
-
-const turnSchema = z.object(
-  {
-    role: z.enum(["user", "assistant"], "invalid ask"),
-    text: z
-      .string("invalid ask")
-      .refine((text) => text.length <= ASK_LIMITS.turnText, "invalid ask"),
-  },
-  "invalid ask",
-);
-
-/** The `POST /ask` body, checked against `ASK_LIMITS`; the question comes out trimmed. */
-const askSchema = z.object(
-  {
-    question: z
-      .string("invalid ask")
-      .transform((question) => question.trim())
-      .refine(
-        (question) => question !== "" && question.length <= ASK_LIMITS.question,
-        "invalid ask",
-      ),
-    history: z
-      .array(turnSchema, "invalid ask")
-      .refine((history) => history.length <= ASK_LIMITS.turns, "invalid ask"),
-  },
-  "invalid ask",
-);
 
 let askInFlight = false;
 
@@ -51,7 +23,7 @@ askRouter.post("/ask", async (req, res) => {
   try {
     const answer = await answerAsk(request, controller.signal);
     if (controller.signal.aborted) return;
-    res.status(200).json({ answer });
+    res.status(200).json({ answer } satisfies AskResponse);
   } catch (err) {
     if (controller.signal.aborted) return;
     const kind = err instanceof AskError ? err.kind : "exit";
