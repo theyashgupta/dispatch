@@ -565,6 +565,11 @@ for (const theme of ["dark", "light"] as const) {
           await accounts;
           await expect(page.locator("div.z-9999")).toHaveCount(0);
           await screen.ready(page);
+          if (screen.maskSync) {
+            await expect(
+              page.locator('[role="status"][aria-live="polite"]:empty'),
+            ).toHaveCount(0);
+          }
           await page.evaluate(() => document.fonts.ready);
           await expect(page).toHaveScreenshot(
             `${screen.name}-${theme}-${width}.png`,
