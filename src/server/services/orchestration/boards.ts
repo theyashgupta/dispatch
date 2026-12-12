@@ -54,6 +54,7 @@ import {
   workflowFailedRecently,
 } from "./linear-outbound.js";
 import { restatRepos, validateFolder } from "./workspaces.js";
+import { isKnownAccount } from "../../modules/accounts/index.js";
 
 const COPY = {
   "invalid-key":
@@ -393,8 +394,9 @@ export function getBoard(key: BoardKey): Board {
  * Store a board policy and answer the board as the API shows it, or the typed 404 `unknown-board`.
  *
  * @remarks An omitted `groupPlaybook`, `crossSessionInbound`, `memoryFloorMb`, `swapCeilingMb`,
- * `budgetWarnPercent` or `sessionRuntime` keeps the stored value, and an explicit null clears the
- * playbook or the inbound value.
+ * `budgetWarnPercent`, `sessionRuntime` or `defaultAccountId` keeps the stored value, and an
+ * explicit null clears the playbook, the inbound value or the default account. A default account
+ * that is not registered is refused, so the board never saves a pointer that is gone at once.
  */
 export async function setBoardPolicy(
   key: BoardKey,
@@ -406,6 +408,7 @@ export async function setBoardPolicy(
     | "swapCeilingMb"
     | "budgetWarnPercent"
     | "sessionRuntime"
+    | "defaultAccountId"
   > & {
     groupPlaybook?: string | null | undefined;
     crossSessionInbound?: CrossSessionInbound | null | undefined;
@@ -413,8 +416,18 @@ export async function setBoardPolicy(
     swapCeilingMb?: number | undefined;
     budgetWarnPercent?: number | undefined;
     sessionRuntime?: BoardPolicy["sessionRuntime"] | undefined;
+    defaultAccountId?: string | null | undefined;
   },
 ): Promise<Board> {
+  if (
+    policy.defaultAccountId != null &&
+    !(await isKnownAccount(policy.defaultAccountId))
+  ) {
+    throw new BoardValidationError(
+      "unknown-defaultAccountId",
+      "That Claude account is not in Dispatch. Pick another account.",
+    );
+  }
   const stored = store.getBoard(key)?.policy;
   const defaults = defaultBoardPolicy(key);
   const groupPlaybook =
@@ -441,6 +454,10 @@ export async function setBoardPolicy(
       policy.budgetWarnPercent ??
       stored?.budgetWarnPercent ??
       defaults.budgetWarnPercent,
+    defaultAccountId:
+      policy.defaultAccountId === undefined
+        ? (stored?.defaultAccountId ?? null)
+        : policy.defaultAccountId,
   });
   if (!board) throw new BoardNotFoundError("unknown-board");
   return viewOf(board);
