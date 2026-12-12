@@ -39,6 +39,7 @@ const { withCardLock } = await import("./card-lock.js");
 const { resumeSession } = await import("./resume-session.js");
 const { projectsDirOf } = await import("../../shared/claude/index.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
+const { modelTools, sessionModelState } = await import("./session-model.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 
 const CANCELLED_PANE = fs.readFileSync(
@@ -684,6 +685,22 @@ async function restoreAccountA(): Promise<void> {
   fs.mkdirSync(accountDir(ACCOUNT_A), { recursive: true });
 }
 
+/** The reasons of the `account_moved` events of one card, newest first. */
+const movedEvents = (cardId: string) =>
+  store
+    .listEvents(DEFAULT_BOARD_KEY, cardId, 50)
+    .filter((e) => (e.type as string) === "account_moved")
+    .map((e) => e.reason);
+
+/** Resolve once `probe` holds, checking on each turn of the event loop. */
+async function until(probe: () => boolean, label: string): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  while (!probe()) {
+    if (Date.now() > deadline) throw new Error(`timed out: ${label}`);
+    await new Promise((r) => setImmediate(r));
+  }
+}
+
 const ACCOUNT_NO_DIR = "44444444-4444-4444-8444-444444444444";
 await upsertAccount({
   id: ACCOUNT_NO_DIR,
@@ -746,16 +763,25 @@ void test("two changes at one time end on the queued one, whose target the first
   ]);
   assert.deepEqual([...outcomes].sort(), ["moved", "queued"]);
   const last = outcomes[0] === "queued" ? ACCOUNT_A : ACCOUNT_B;
+  const first = last === ACCOUNT_A ? ACCOUNT_B : ACCOUNT_A;
   assert.equal(
     sessionOf(card.cardId, card.sessionId)?.pendingClaudeAccountId,
     last,
   );
+  const names = await registryDisplayNames();
+  assert.deepEqual(movedEvents(card.cardId), [
+    `Default to ${names.get(first)}, session action`,
+  ]);
   await sweepPendingMoves();
   const session = sessionOf(card.cardId, card.sessionId);
   assert.deepEqual(
     [session?.claudeAccountId, session?.pendingClaudeAccountId],
     [last, undefined],
   );
+  assert.deepEqual(movedEvents(card.cardId), [
+    `${names.get(first)} to ${names.get(last)}, turn end`,
+    `Default to ${names.get(first)}, session action`,
+  ]);
 });
 
 void test("a stopped terminal session records the account for its next start, and an account with no folder is refused", async () => {
@@ -863,4 +889,238 @@ void test("a queued change survives a store reload and the sweep runs it, and ea
     [session?.claudeAccountId, session?.pendingClaudeAccountId],
     [ACCOUNT_B, undefined],
   );
+});
+
+void test("a pinned change pins before the move, so a chain run during the move leaves the session alone", async () => {
+  await restoreAccountA();
+  const card = await sessionCard("pin-first", undefined, ACCOUNT_A);
+  const change = moveOrQueue(card.cardId, ACCOUNT_B, undefined, { pin: true });
+  await until(
+    () => sessionOf(card.cardId, card.sessionId)?.accountPinned === true,
+    "pinned",
+  );
+  assert.equal(
+    sessionOf(card.cardId, card.sessionId)?.claudeAccountId,
+    ACCOUNT_A,
+  );
+  const chain = await applyAutomaticMove(
+    ACCOUNT_A,
+    "default",
+    (r) => r.cardId === card.cardId,
+  );
+  assert.deepEqual(chain.skipped, [{ ...card, reason: "pinned" }]);
+  assert.equal(await change, "moved");
+  assert.equal(
+    sessionOf(card.cardId, card.sessionId)?.claudeAccountId,
+    ACCOUNT_B,
+  );
+});
+
+void test("a pinned change the move refuses keeps the pin the session had", async () => {
+  const card = await sessionCard("pin-refused", undefined, "default");
+  const pinned = () => sessionOf(card.cardId, card.sessionId)?.accountPinned;
+  assert.equal(
+    await moveOrQueue(card.cardId, ACCOUNT_NO_DIR, undefined, { pin: true }),
+    "account",
+  );
+  assert.equal(pinned(), undefined);
+  await store.setAccountPinned(card.cardId, card.sessionId, true);
+  assert.equal(
+    await moveOrQueue(card.cardId, ACCOUNT_NO_DIR, undefined, { pin: true }),
+    "account",
+  );
+  assert.equal(pinned(), true);
+});
+
+void test("a pinned pick of the account the session already runs on pins it", async () => {
+  const card = await sessionCard("pin-same", undefined, ACCOUNT_B);
+  assert.equal(
+    await moveOrQueue(card.cardId, ACCOUNT_B, undefined, { pin: true }),
+    "same",
+  );
+  assert.equal(sessionOf(card.cardId, card.sessionId)?.accountPinned, true);
+});
+
+void test("an automatic move skips a planned session whose account changed before its move", async () => {
+  await restoreAccountA();
+  const first = await sessionCard("chg-first", undefined, ACCOUNT_A);
+  const second = await sessionCard("chg-second", undefined, ACCOUNT_A);
+  const run = applyAutomaticMove(
+    ACCOUNT_A,
+    ACCOUNT_B,
+    (r) => r.cardId === first.cardId || r.cardId === second.cardId,
+  );
+  const onB = (ref: { cardId: string; sessionId: string }) =>
+    sessionOf(ref.cardId, ref.sessionId)?.claudeAccountId === ACCOUNT_B;
+  await until(() => onB(first) || onB(second), "one session moved");
+  const other = onB(first) ? second : first;
+  await store.setSessionAccount(other.cardId, other.sessionId, "default");
+  const result = await run;
+  assert.deepEqual(result.skipped, [{ ...other, reason: "changed" }]);
+  assert.equal(
+    sessionOf(other.cardId, other.sessionId)?.claudeAccountId,
+    "default",
+  );
+});
+
+void test("a change on a stopped session while its card starts or provisions is queued, not written under the start", async () => {
+  await restoreAccountA();
+  const card = await sessionCard("rec-starting", undefined, ACCOUNT_A);
+  await store.markSessionLost(card.cardId, card.sessionId);
+  store.beginStart(card.cardId);
+  try {
+    assert.equal(
+      await moveOrQueue(card.cardId, ACCOUNT_B, undefined, { pin: true }),
+      "queued",
+    );
+  } finally {
+    store.endStart(card.cardId);
+  }
+  const queued = sessionOf(card.cardId, card.sessionId);
+  assert.deepEqual(
+    [
+      queued?.claudeAccountId,
+      queued?.pendingClaudeAccountId,
+      queued?.accountPinned,
+    ],
+    [ACCOUNT_A, ACCOUNT_B, true],
+  );
+  await store.setProvisioning(card.cardId, "worktree");
+  assert.equal(await moveOrQueue(card.cardId, ACCOUNT_B), "queued");
+  assert.equal(
+    sessionOf(card.cardId, card.sessionId)?.claudeAccountId,
+    ACCOUNT_A,
+  );
+  assert.deepEqual(movedEvents(card.cardId), []);
+});
+
+void test("a session whose tmux comes back while the change is recorded gets the change queued", async () => {
+  await restoreAccountA();
+  const card = await sessionCard("rec-back", undefined, ACCOUNT_A);
+  fs.writeFileSync(path.join(fake.state, "dead-once.dsp-rec-back"), "");
+  assert.equal(await moveOrQueue(card.cardId, ACCOUNT_B), "queued");
+  const session = sessionOf(card.cardId, card.sessionId);
+  assert.deepEqual(
+    [session?.claudeAccountId, session?.pendingClaudeAccountId],
+    [ACCOUNT_A, ACCOUNT_B],
+  );
+});
+
+void test("a stale session recorded on its own account clears the stale mark and records no moved event", async () => {
+  const card = await sessionCard("rec-stale", undefined, ACCOUNT_B);
+  await store.markAccountStale(card.cardId, card.sessionId);
+  await store.markSessionLost(card.cardId, card.sessionId);
+  assert.equal(
+    await moveOrQueue(card.cardId, ACCOUNT_B, undefined, { pin: true }),
+    "recorded",
+  );
+  const session = sessionOf(card.cardId, card.sessionId);
+  assert.deepEqual(
+    [session?.claudeAccountStale, session?.accountPinned],
+    [undefined, true],
+  );
+  assert.deepEqual(movedEvents(card.cardId), []);
+});
+
+void test("a recorded change drops a model the account lacks, and Resume keeps the conversation and its transcript", async () => {
+  const card = await sessionCard("rec-model", undefined, "default");
+  await store.setClaudeSessionId(card.cardId, card.sessionId, "conv-model");
+  await store.setSessionModelChoice(card.cardId, card.sessionId, {
+    model: "fake-opus",
+    effort: "high",
+  });
+  await store.markSessionLost(card.cardId, card.sessionId);
+  const list = mock.method(modelTools, "accountModelList", (id: string) =>
+    id === ACCOUNT_B
+      ? [{ value: "claude-sonnet-5-5", label: "Sonnet", efforts: [] }]
+      : undefined,
+  );
+  try {
+    assert.equal(await moveOrQueue(card.cardId, ACCOUNT_B), "recorded");
+  } finally {
+    list.mock.restore();
+  }
+  assert.deepEqual(sessionOf(card.cardId, card.sessionId)?.modelChoice, {
+    model: undefined,
+    effort: "high",
+  });
+  assert.match(
+    sessionModelState(store.getCard(card.cardId)!).note ?? "",
+    /^fake-opus is not on .+\. This session uses the default model of the account\.$/,
+  );
+  const projects = projectsDirOf(accountDir(ACCOUNT_B), workspace);
+  fs.mkdirSync(projects, { recursive: true });
+  const transcriptFile = path.join(projects, "conv-model.jsonl");
+  const transcript = [0, 1, 2]
+    .map((i) =>
+      JSON.stringify({ type: "user", uuid: `u-${i}`, sessionId: "conv-model" }),
+    )
+    .join("\n");
+  fs.writeFileSync(transcriptFile, `${transcript}\n`);
+  fake.reset();
+  fs.writeFileSync(path.join(fake.state, "dead.dsp-rec-model"), "");
+  fs.writeFileSync(path.join(fake.state, "at-prompt"), "");
+  await resumeSession(card.cardId);
+  const log = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
+  assert.ok(log.includes(`CLAUDE_CONFIG_DIR=${accountDir(ACCOUNT_B)}`), log);
+  assert.match(log, /'--resume' 'conv-model'/);
+  assert.doesNotMatch(log, /--model/);
+  assert.equal(fs.readFileSync(transcriptFile, "utf8"), `${transcript}\n`);
+});
+
+void test("the model note, the Resume refusal, the dropped change event and the event feed carry no email and no token", async () => {
+  await restoreAccountA();
+  fs.writeFileSync(
+    path.join(accountDir(ACCOUNT_A), ".credentials.json"),
+    JSON.stringify({
+      claudeAiOauth: { accessToken: "sk-ant-oat01-FAKE-SCAN" },
+    }),
+  );
+  const scan = "99999999-9999-4999-8999-999999999999";
+  await upsertAccount({
+    id: scan,
+    email: "scan@example.com",
+    orgId: "org",
+    orgName: "scan@example.com's Organization",
+    subscriptionType: "max",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    lastLoginAt: "2026-10-01T00:00:00.000Z",
+  });
+  fs.mkdirSync(accountDir(scan), { recursive: true });
+  const texts: string[] = [];
+
+  const model = await sessionCard("scan-model", undefined, "default");
+  await store.setSessionModelChoice(model.cardId, model.sessionId, {
+    model: "fake-opus",
+  });
+  await store.markSessionLost(model.cardId, model.sessionId);
+  const list = mock.method(modelTools, "accountModelList", () => []);
+  try {
+    assert.equal(await moveOrQueue(model.cardId, ACCOUNT_A), "recorded");
+  } finally {
+    list.mock.restore();
+  }
+  const state = sessionModelState(store.getCard(model.cardId)!);
+  assert.ok(state.note);
+  texts.push(JSON.stringify(state));
+
+  const queued = await sessionCard("scan-queued", BUSY_PANE, ACCOUNT_A);
+  assert.equal(await moveOrQueue(queued.cardId, scan), "queued");
+  const lost = await sessionCard("scan-lost", undefined, scan);
+  assert.deepEqual(await removeAccountAndLogout(scan), { ok: true });
+  await store.markSessionLost(lost.cardId, lost.sessionId);
+  fake.reset();
+  fs.writeFileSync(path.join(fake.state, "dead.dsp-scan-lost"), "");
+  await resumeSession(lost.cardId);
+  const refusal = store.getCard(lost.cardId)?.resumeError;
+  assert.ok(refusal);
+  texts.push(refusal);
+  const feed = store.listEvents(DEFAULT_BOARD_KEY, null, 500);
+  assert.ok(feed.some((e) => (e.type as string) === "account_change_dropped"));
+  texts.push(JSON.stringify(feed));
+
+  const text = texts.join("\n");
+  assert.match(text, /\*\*\*@example\.com/);
+  assert.doesNotMatch(text, /\b(1111|2222|scan|gone|nodir)@example\.com/);
+  assert.doesNotMatch(text, /sk-ant/);
 });

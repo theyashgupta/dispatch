@@ -226,6 +226,61 @@ void test("a move with no pin flag leaves the session unpinned, and a pin that i
   assert.equal((await post(card, { accountId: ID_A, pin: "yes" })).status, 400);
 });
 
+void test("a pick of its own account on a stale stopped session is 200 recorded, clears the stale mark and pins it, with no moved event", async () => {
+  const card = await liveCard("sa-stale");
+  const session = sessionOf(card)!;
+  await store.setSessionAccount(card, session.id, ID_A);
+  await store.markAccountStale(card, session.id);
+  fs.writeFileSync(path.join(fake.state, "dead.dsp-sa-stale"), "");
+  const res = await post(card, { accountId: ID_A, pin: true });
+  assert.deepEqual([res.status, res.body], [200, { outcome: "recorded" }]);
+  assert.deepEqual(
+    [
+      sessionOf(card)?.claudeAccountId,
+      sessionOf(card)?.claudeAccountStale,
+      sessionOf(card)?.accountPinned,
+    ],
+    [ID_A, undefined, true],
+  );
+  const moved = store
+    .listEvents(DEFAULT_BOARD_KEY, card, 50)
+    .filter((e) => (e.type as string) === "account_moved");
+  assert.deepEqual(moved, []);
+});
+
+void test("hostile body values are 400, 404 or 409, never 500, never echoed, and change nothing", async () => {
+  const card = await liveCard("sa-hostile");
+  const long = "x".repeat(10_000);
+  const bodies: unknown[] = [
+    ...["", "a", long, "../", "../../etc/passwd", "a\u0000b", {}, null, 0].map(
+      (accountId) => ({ accountId }),
+    ),
+    ...["", "a", long, "../", "s\u0000id", {}, null].map((sessionId) => ({
+      accountId: ID_A,
+      sessionId,
+    })),
+    { accountId: ID_A, pin: "true" },
+    { accountId: ID_A, pin: 1 },
+    {},
+    [],
+  ];
+  for (const body of bodies) {
+    const res = await post(card, body);
+    assert.ok([400, 404, 409].includes(res.status), JSON.stringify(body));
+    const text = JSON.stringify(res.body);
+    assert.ok(!text.includes(long), "echoed the long value");
+    assert.doesNotMatch(text, /\.\.\/|\\u0000|etc\/passwd/);
+  }
+  assert.deepEqual(
+    [
+      sessionOf(card)?.claudeAccountId,
+      sessionOf(card)?.accountPinned,
+      sessionOf(card)?.pendingClaudeAccountId,
+    ],
+    [undefined, undefined, undefined],
+  );
+});
+
 void test("the answers of the move route carry no email and no token", async () => {
   const live = await liveCard("sa-redact");
   const lost = await liveCard("sa-redact-lost");

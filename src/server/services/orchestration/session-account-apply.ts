@@ -15,8 +15,8 @@ import {
 } from "./claude-accounts.js";
 import { planApply, type PlanSession } from "./session-account-plan.js";
 import {
-  accountLabel,
   moveSessionAccount,
+  setMovedAccount,
   sendContinuePrompt,
   sessionOf,
   type MoveCause,
@@ -30,7 +30,6 @@ import { CONTINUE_PROMPT } from "../domain/limit-surface.js";
 import { withCardLock } from "./card-lock.js";
 import { streamTools } from "./cleanup.js";
 import { sweepQueuedChatMoves } from "./move-to-chat.js";
-import { dropUnofferedModel } from "./session-model.js";
 
 const PENDING_SWEEP_MS = 30_000;
 
@@ -104,18 +103,8 @@ async function moveStreamSession(
     if (account == null) return "account";
     limited = session.state === "usage_limit_wait";
     if (!limited && streamTools.busy(sessionId)) return "busy";
-    const from = await accountLabel(
-      session.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT_ID,
-    );
-    const to = await accountLabel(account.id);
-    await dropUnofferedModel(cardId, sessionId, account.id, to);
-    await store.setSessionAccount(cardId, sessionId, account.id);
+    await setMovedAccount(cardId, session, account.id, cause);
     await streamTools.stop(sessionId);
-    await store.recordAccountEvent(
-      "account_moved",
-      `${from} to ${to}, ${cause}`,
-      cardId,
-    );
     return "moved";
   });
   if (outcome === "moved" && limited) {
@@ -302,9 +291,17 @@ export async function applyAutomaticMove(
   result.skipped.push(...plan.skip);
   const pinned = (ref: SessionRef): boolean =>
     sessionOf(ref.cardId, ref.sessionId)?.accountPinned === true;
+  const changed = (ref: SessionRef): boolean =>
+    canonicalAccountId(
+      sessionOf(ref.cardId, ref.sessionId)?.claudeAccountId,
+    ) !== fromId;
   for (const ref of plan.move) {
     if (pinned(ref)) {
       result.skipped.push({ ...ref, reason: "pinned" });
+      continue;
+    }
+    if (changed(ref)) {
+      result.skipped.push({ ...ref, reason: "changed" });
       continue;
     }
     try {
@@ -333,6 +330,10 @@ export async function applyAutomaticMove(
     if (pending !== undefined && pending !== targetId) continue;
     if (pinned(ref)) {
       result.skipped.push({ ...ref, reason: "pinned" });
+      continue;
+    }
+    if (changed(ref)) {
+      result.skipped.push({ ...ref, reason: "changed" });
       continue;
     }
     try {
@@ -417,20 +418,23 @@ async function recordStoppedAccount(
     }
     const account = await resolveLaunchAccount(accountId).catch(() => null);
     if (account == null) return "account";
-    const from = await accountLabel(
-      session.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT_ID,
-    );
-    const to = await accountLabel(account.id);
-    await dropUnofferedModel(cardId, sessionId, account.id, to);
-    await store.setSessionAccount(cardId, sessionId, account.id);
-    await store.recordAccountEvent(
-      "account_moved",
-      `${from} to ${to}, session action`,
-      cardId,
-    );
+    if (
+      store.isStarting(cardId) ||
+      store.getCard(cardId)?.provisioningStep != null
+    ) {
+      return "busy";
+    }
+    await setMovedAccount(cardId, session, account.id, "session action");
     return "recorded";
   });
 }
+
+const REFUSALS = new Set<string>([
+  "account",
+  "no-session",
+  "legacy",
+  "limit-unknown",
+]);
 
 /**
  * Move one session now, queue the move when the session is busy, or record it when the session is
@@ -439,7 +443,8 @@ async function recordStoppedAccount(
  * @remarks `sessionId` defaults to the active session. The queued move runs on the session's next
  * `Stop` hook or on the 30 s sweep. Any outcome that settles the session drops its older queued
  * move unless a newer one was queued during the move, and an unknown account is refused before it
- * can be queued. `pin` marks the user's choice so the chain leaves the session on it.
+ * can be queued. `pin` marks the user's choice before the move starts, so a chain run during the
+ * move leaves the session alone; a refusal restores the pin the session had.
  */
 export async function moveOrQueue(
   cardId: string,
@@ -449,23 +454,37 @@ export async function moveOrQueue(
 ): Promise<SessionMoveOutcome | "queued" | "recorded"> {
   if (!(await isKnownAccount(accountId))) return "account";
   const targetId = sessionId ?? store.getCard(cardId)?.activeSessionId;
-  const pending =
-    targetId === undefined ? undefined : pendingOf(cardId, targetId);
-  const moved = await moveAnySession(
-    cardId,
-    accountId,
-    sessionId,
-    "session action",
-  );
-  const outcome =
-    moved === "no-session" && targetId !== undefined
-      ? await recordStoppedAccount(cardId, targetId, accountId)
-      : moved;
-  const pin = async (id: string): Promise<void> => {
-    if (opts.pin === true) {
-      await store.setAccountPinned(cardId, id, true, { keepPending: true });
+  const target =
+    targetId === undefined ? undefined : sessionOf(cardId, targetId);
+  const pending = target?.pendingClaudeAccountId;
+  const pinId = opts.pin === true ? target?.id : undefined;
+  const wasPinned = target?.accountPinned === true;
+  if (pinId !== undefined) {
+    automaticQueued.delete(refKey(cardId, pinId));
+    await store.setAccountPinned(cardId, pinId, true, { keepPending: true });
+  }
+  const unpin = async (): Promise<void> => {
+    if (pinId !== undefined && !wasPinned) {
+      await store.setAccountPinned(cardId, pinId, false);
     }
   };
+  let outcome: SessionMoveOutcome | "recorded";
+  try {
+    const moved = await moveAnySession(
+      cardId,
+      accountId,
+      sessionId,
+      "session action",
+    );
+    outcome =
+      moved === "no-session" && targetId !== undefined
+        ? await recordStoppedAccount(cardId, targetId, accountId)
+        : moved;
+  } catch (err) {
+    await unpin();
+    throw err;
+  }
+  if (REFUSALS.has(outcome)) await unpin();
   if (outcome === "recorded" || settles(outcome)) {
     if (
       targetId !== undefined &&
@@ -474,18 +493,11 @@ export async function moveOrQueue(
     ) {
       await store.setPendingAccount(cardId, targetId, undefined);
     }
-    if (
-      targetId !== undefined &&
-      (outcome === "moved" || outcome === "recorded")
-    ) {
-      await pin(targetId);
-    }
     return outcome;
   }
-  if (outcome !== "busy" || moved !== "busy") return outcome;
+  if (outcome !== "busy") return outcome;
   if (targetId === undefined) return "no-session";
   await store.setPendingAccount(cardId, targetId, accountId);
-  await pin(targetId);
   automaticQueued.delete(refKey(cardId, targetId));
   return "queued";
 }
