@@ -151,6 +151,14 @@ function valueLineFor(name: string, value: string): string {
   return `${name}=${quoteEnvValue(value)}`;
 }
 
+/** Log one warning when a write stops on a vault it cannot read, then rethrow the error. */
+function stopWrite(err: unknown): never {
+  if (err instanceof VaultUnreadableError) {
+    console.warn(`[vault] write stopped, ${err.path}: ${err.code}`);
+  }
+  throw err;
+}
+
 let mutationChain: Promise<unknown> = Promise.resolve();
 
 /**
@@ -158,16 +166,10 @@ let mutationChain: Promise<unknown> = Promise.resolve();
  * @remarks Every mutator is a read-modify-write across three files; two interleaved calls can
  * clobber an acknowledged write or land the files from different snapshots. A promise chain is
  * sufficient because this single process is the only vault writer. A mutation that cannot read
- * the vault logs one warning here and writes nothing, since every read runs before `writeStore`.
+ * the vault writes nothing, since every read runs before `writeStore`.
  */
 function serialized<T>(fn: () => Promise<T>): Promise<T> {
-  const run = () =>
-    fn().catch((err: unknown) => {
-      if (err instanceof VaultUnreadableError) {
-        console.warn(`[vault] write stopped, ${err.path}: ${err.code}`);
-      }
-      throw err;
-    });
+  const run = () => fn().catch(stopWrite);
   const next = mutationChain.then(run, run);
   mutationChain = next.then(
     () => undefined,
@@ -382,7 +384,9 @@ export async function importFromEnvVault(): Promise<ImportResult> {
 
   const entries = parseEnvVaultSchema(schemaRaw);
   const values = parseEnvVaultValues(valuesRaw);
-  const existing = new Set((await listKeys()).map((k) => k.name));
+  const existing = new Set(
+    (await listKeys().catch(stopWrite)).map((k) => k.name),
+  );
 
   for (const { name, purpose } of entries) {
     if (existing.has(name)) {
