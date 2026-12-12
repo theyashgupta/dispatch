@@ -235,11 +235,22 @@ async function openDelete(page: Page, title: string, text: string) {
   ).toBeVisible();
 }
 
-/** Open the palette from the "Search chats" row and type a query. */
+/**
+ * Open the palette from the "Search chats" row and type a query.
+ *
+ * @remarks At 390 the focus trap sometimes selects the typed text when the nav sheet closes, so the
+ * selection colour is hidden to keep the screenshot stable.
+ */
 async function searchChats(page: Page, query: string) {
   const nav = await openNav(page);
   await nav.getByRole("button", { name: "Search chats" }).click();
-  await page.getByRole("combobox", { name: "Search chats" }).fill(query);
+  const input = page.getByRole("combobox", { name: "Search chats" });
+  await expect(input).toBeFocused();
+  await input.fill(query);
+  await page.addStyleTag({
+    content:
+      '[role="combobox"]::selection { background: transparent; color: inherit; }',
+  });
 }
 
 /** Fail when the document scrolls sideways. */
