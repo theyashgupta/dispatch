@@ -16,8 +16,13 @@ const env = isolateEnv();
 const fake = installFakeTmux(env);
 
 const { store } = await import("../../store/board.store.js");
-const { adoptManagedDefault, removeAccount, upsertAccount, accountDir } =
-  await import("./claude-accounts.js");
+const {
+  adoptManagedDefault,
+  removeAccount,
+  upsertAccount,
+  accountDir,
+  registryDisplayNames,
+} = await import("./claude-accounts.js");
 const {
   applyAccountChoice,
   applyAutomaticMove,
@@ -438,7 +443,18 @@ void test("removing the target account clears the pending moves that name it", a
   const b = await sessionCard("pm-rm-b", BUSY_PANE);
   await store.setPendingAccount(a.cardId, a.sessionId, ACCOUNT_A);
   await store.setPendingAccount(b.cardId, b.sessionId, ACCOUNT_B);
+  const name = (await registryDisplayNames()).get(ACCOUNT_A);
   assert.deepEqual(await removeAccountAndLogout(ACCOUNT_A), { ok: true });
+  const dropped = (cardId: string) =>
+    store
+      .listEvents(DEFAULT_BOARD_KEY, cardId, 50)
+      .filter((e) => (e.type as string) === "account_change_dropped")
+      .map((e) => e.reason);
+  assert.deepEqual(dropped(a.cardId), [
+    `Queued account change to ${name} dropped: the account was removed.`,
+  ]);
+  assert.doesNotMatch(String(name), /1111@example\.com/);
+  assert.deepEqual(dropped(b.cardId), []);
   assert.equal(
     sessionOf(a.cardId, a.sessionId)?.pendingClaudeAccountId,
     undefined,
@@ -649,5 +665,145 @@ void test("a released session is not planned for a move, while an idle one is", 
   assert.equal(
     sessionOf(released.cardId, released.sessionId)?.pendingClaudeAccountId,
     undefined,
+  );
+});
+
+/** Register account A again, which an earlier test removes. */
+async function restoreAccountA(): Promise<void> {
+  await upsertAccount({
+    id: ACCOUNT_A,
+    email: "1111@example.com",
+    orgId: "org",
+    orgName: "Org",
+    subscriptionType: "max",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    lastLoginAt: "2026-10-01T00:00:00.000Z",
+  });
+  fs.mkdirSync(accountDir(ACCOUNT_A), { recursive: true });
+}
+
+const ACCOUNT_NO_DIR = "44444444-4444-4444-8444-444444444444";
+await upsertAccount({
+  id: ACCOUNT_NO_DIR,
+  email: "nodir@example.com",
+  orgId: "org",
+  orgName: "Org",
+  subscriptionType: "max",
+  createdAt: "2026-10-01T00:00:00.000Z",
+  lastLoginAt: "2026-10-01T00:00:00.000Z",
+});
+
+void test("a pinned change moves or queues, and the chain then leaves the session on it", async () => {
+  await restoreAccountA();
+  const idle = await sessionCard("pin-idle", undefined, ACCOUNT_A);
+  assert.equal(
+    await moveOrQueue(idle.cardId, ACCOUNT_B, undefined, { pin: true }),
+    "moved",
+  );
+  assert.equal(sessionOf(idle.cardId, idle.sessionId)?.accountPinned, true);
+  const chain = await applyAutomaticMove(
+    ACCOUNT_B,
+    ACCOUNT_A,
+    (r) => r.cardId === idle.cardId,
+  );
+  assert.deepEqual(chain.skipped, [{ ...idle, reason: "pinned" }]);
+  assert.equal(
+    sessionOf(idle.cardId, idle.sessionId)?.claudeAccountId,
+    ACCOUNT_B,
+  );
+
+  const busy = await sessionCard("pin-busy", BUSY_PANE, ACCOUNT_B);
+  assert.equal(
+    await moveOrQueue(busy.cardId, ACCOUNT_A, undefined, { pin: true }),
+    "queued",
+  );
+  await applyAutomaticMove(
+    ACCOUNT_A,
+    ACCOUNT_B,
+    (r) => r.cardId === busy.cardId,
+  );
+  const queued = sessionOf(busy.cardId, busy.sessionId);
+  assert.deepEqual(
+    [queued?.accountPinned, queued?.pendingClaudeAccountId],
+    [true, ACCOUNT_A],
+  );
+  fs.writeFileSync(path.join(fake.state, "pane.dsp-pin-busy"), IDLE_PANE);
+  await runPendingMove(busy.cardId, busy.sessionId);
+  assert.equal(
+    sessionOf(busy.cardId, busy.sessionId)?.claudeAccountId,
+    ACCOUNT_A,
+  );
+});
+
+void test("two changes at one time end on the queued one, whose target the first pin keeps", async () => {
+  await restoreAccountA();
+  const card = await sessionCard("pin-race", undefined, "default");
+  const outcomes = await Promise.all([
+    moveOrQueue(card.cardId, ACCOUNT_A, undefined, { pin: true }),
+    moveOrQueue(card.cardId, ACCOUNT_B, undefined, { pin: true }),
+  ]);
+  assert.deepEqual([...outcomes].sort(), ["moved", "queued"]);
+  const last = outcomes[0] === "queued" ? ACCOUNT_A : ACCOUNT_B;
+  assert.equal(
+    sessionOf(card.cardId, card.sessionId)?.pendingClaudeAccountId,
+    last,
+  );
+  await sweepPendingMoves();
+  const session = sessionOf(card.cardId, card.sessionId);
+  assert.deepEqual(
+    [session?.claudeAccountId, session?.pendingClaudeAccountId],
+    [last, undefined],
+  );
+});
+
+void test("a stopped terminal session records the account for its next start, and an account with no folder is refused", async () => {
+  await restoreAccountA();
+  const card = await sessionCard("rec-stopped", undefined, ACCOUNT_A);
+  await store.setPendingAccount(card.cardId, card.sessionId, ACCOUNT_B);
+  await store.markSessionLost(card.cardId, card.sessionId);
+  assert.equal(await moveOrQueue(card.cardId, ACCOUNT_NO_DIR), "account");
+  assert.equal(
+    sessionOf(card.cardId, card.sessionId)?.claudeAccountId,
+    ACCOUNT_A,
+  );
+  assert.equal(await moveOrQueue(card.cardId, ACCOUNT_B), "recorded");
+  const session = sessionOf(card.cardId, card.sessionId);
+  assert.deepEqual(
+    [session?.claudeAccountId, session?.pendingClaudeAccountId],
+    [ACCOUNT_B, undefined],
+  );
+  const header = await applyAccountChoice("all", ACCOUNT_A);
+  assert.equal(
+    header.moved.some((r) => r.sessionId === card.sessionId),
+    false,
+  );
+  assert.equal(
+    sessionOf(card.cardId, card.sessionId)?.claudeAccountId,
+    ACCOUNT_B,
+  );
+  const bare = await store.createLocalCard(DEFAULT_BOARD_KEY, "rec-bare", "");
+  assert.equal(await moveOrQueue(bare.id, ACCOUNT_A), "no-session");
+});
+
+void test("a queued change survives a store reload and the sweep runs it, and each session keeps its account", async () => {
+  await restoreAccountA();
+  const busy = await sessionCard("reload-sweep", BUSY_PANE, ACCOUNT_A);
+  const other = await sessionCard("reload-other", undefined, ACCOUNT_B);
+  assert.equal(await moveOrQueue(busy.cardId, ACCOUNT_B), "queued");
+  await store.load();
+  assert.equal(
+    sessionOf(busy.cardId, busy.sessionId)?.pendingClaudeAccountId,
+    ACCOUNT_B,
+  );
+  assert.equal(
+    sessionOf(other.cardId, other.sessionId)?.claudeAccountId,
+    ACCOUNT_B,
+  );
+  fs.writeFileSync(path.join(fake.state, "pane.dsp-reload-sweep"), IDLE_PANE);
+  await sweepPendingMoves();
+  const session = sessionOf(busy.cardId, busy.sessionId);
+  assert.deepEqual(
+    [session?.claudeAccountId, session?.pendingClaudeAccountId],
+    [ACCOUNT_B, undefined],
   );
 });
