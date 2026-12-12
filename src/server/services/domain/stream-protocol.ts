@@ -369,17 +369,31 @@ function kindOf(toolName: string): StreamRequestKind {
   return "permission";
 }
 
-/** The questions of an AskUserQuestion input, with each text cut at the field cap. */
+/**
+ * The questions of an AskUserQuestion input, with each text cut at the field cap.
+ *
+ * @remarks `header` and `descriptions` are set only when the input has them, so a request without
+ * them keeps the plain shape.
+ */
 function questionsOf(input: Json): QuestionItem[] {
   return (Array.isArray(input.questions) ? input.questions : [])
     .filter(isObject)
-    .map((q) => ({
-      question: cap(str(q.question), FIELD_MAX),
-      options: (Array.isArray(q.options) ? q.options : []).map((o) =>
-        cap(isObject(o) ? str(o.label) : str(o), FIELD_MAX),
-      ),
-      multiSelect: q.multiSelect === true,
-    }));
+    .map((q) => {
+      const options = Array.isArray(q.options) ? q.options : [];
+      const descriptions = options.map((o) =>
+        cap(isObject(o) ? str(o.description) : "", FIELD_MAX),
+      );
+      const header = cap(str(q.header), SUMMARY_MAX);
+      return {
+        question: cap(str(q.question), FIELD_MAX),
+        options: options.map((o) =>
+          cap(isObject(o) ? str(o.label) : str(o), FIELD_MAX),
+        ),
+        multiSelect: q.multiSelect === true,
+        ...(header === "" ? {} : { header }),
+        ...(descriptions.some((d) => d !== "") ? { descriptions } : {}),
+      };
+    });
 }
 
 /** A one-line summary of a tool request. */

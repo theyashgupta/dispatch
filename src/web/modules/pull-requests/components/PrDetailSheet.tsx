@@ -27,6 +27,14 @@ export function PrDetailSheet({
         side="right"
         showCloseButton={false}
         aria-describedby={undefined}
+        onEscapeKeyDown={(event) => {
+          if (
+            event.target instanceof Element &&
+            event.target.closest("[data-request-open]") !== null
+          ) {
+            event.preventDefault();
+          }
+        }}
         className="w-full max-w-none gap-0 p-0 outline-none sm:max-w-none"
       >
         <SheetTitle className="sr-only">{title}</SheetTitle>
