@@ -15,6 +15,7 @@ export interface StartAccountSectionProps {
   options: AccountOption[];
   selectedId: string;
   sourceText: string | null;
+  note: string | null;
   onPick: (id: string) => void;
 }
 
@@ -67,11 +68,14 @@ export function StartAccountSection({
   options,
   selectedId,
   sourceText,
+  note,
   onPick,
 }: StartAccountSectionProps) {
   const [open, setOpen] = useState(false);
   if (options.length <= 1) return null;
-  const name = options.find((o) => o.id === selectedId)?.name ?? selectedId;
+  const selected = options.find((o) => o.id === selectedId);
+  const name = selected?.name ?? selectedId;
+  const hint = note ?? selected?.disabledReason ?? null;
   return (
     <Field className="flex-none gap-1">
       <ModalFieldLabel htmlFor="start-account">Account</ModalFieldLabel>
@@ -82,6 +86,7 @@ export function StartAccountSection({
             variant="ghost"
             size="sm"
             aria-label={`Account: ${name}${sourceText === null ? "" : `, ${sourceText}`}`}
+            aria-describedby={hint === null ? undefined : "start-account-hint"}
             className="w-fit max-w-full min-w-0 justify-start gap-1.5 data-[state=open]:bg-accent"
           >
             <span className="min-w-0 truncate text-foreground">{name}</span>
@@ -114,6 +119,11 @@ export function StartAccountSection({
           />
         </PopoverContent>
       </Popover>
+      {hint !== null && (
+        <p id="start-account-hint" className="text-xs text-muted-foreground">
+          {hint}
+        </p>
+      )}
     </Field>
   );
 }

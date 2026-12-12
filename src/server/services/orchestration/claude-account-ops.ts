@@ -116,8 +116,18 @@ export async function listAccountSummaries(): Promise<ClaudeAccountSummary[]> {
     readChainState(),
   ]);
   const activeId = getActiveAccountId();
+  const hasFolder = await Promise.all(
+    accounts.map((a) =>
+      a.id === DEFAULT_CLAUDE_ACCOUNT_ID
+        ? true
+        : fs.promises.access(accountDir(a.id)).then(
+            () => true,
+            () => false,
+          ),
+    ),
+  );
   return accounts
-    .map((a) => {
+    .map((a, i) => {
       const usage = getUsage(a.id);
       const entry = chain.accounts[a.id];
       const stored = expireLimit(
@@ -130,8 +140,7 @@ export async function listAccountSummaries(): Promise<ClaudeAccountSummary[]> {
         },
         new Date(),
       );
-      const folderMissing =
-        a.id !== DEFAULT_CLAUDE_ACCOUNT_ID && !fs.existsSync(accountDir(a.id));
+      const folderMissing = hasFolder[i] === false;
       return {
         ...a,
         usage,

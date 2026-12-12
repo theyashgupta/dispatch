@@ -93,7 +93,7 @@ export function preselectAccount(input: {
 /**
  * Resolve what the account control shows and what the start request sends.
  *
- * @remarks A pick whose option is gone or disabled counts as no pick, so the preselect shows again. Only a live pick goes into the request, because with no account key the server runs the same precedence as the preselect.
+ * @remarks A pick whose option is gone or disabled, or a pick while the control is hidden, counts as no pick, so nothing pins a session out of sight. Only a live pick goes into the request, because with no account key the server runs the same precedence as the preselect.
  */
 export function startAccountChoice(input: {
   options: readonly AccountOption[];
@@ -109,6 +109,7 @@ export function startAccountChoice(input: {
 } {
   const live =
     input.picked !== null &&
+    input.options.length > 1 &&
     input.options.some(
       (o) => o.id === input.picked && o.disabledReason === null,
     )
@@ -141,6 +142,11 @@ const REFUSAL_COPY: Record<string, (name: string) => string> = {
   "session-running": (name) =>
     `Can't start on ${name}: this card's session is still running. Stop it, or start a new session to change the account.`,
 };
+
+/** Give the note that tells the user their picked account can no longer run, so the control went back to the preselect. */
+export function droppedPickNote(name: string): string {
+  return `${name} can no longer run. Keep the account above or pick another.`;
+}
 
 /** Give the dialog text for a start the server refused because of the chosen account, or null for another code. */
 export function accountRefusalCopy(code: string, name: string): string | null {

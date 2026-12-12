@@ -3,6 +3,7 @@ import type { BoardKey } from "../../../../shared/types.js";
 import type { StartAccountSectionProps } from "@/modules/card-actions/components/StartAccountSection";
 import {
   accountOptions,
+  droppedPickNote,
   startAccountChoice,
 } from "@/modules/card-actions/domain/account-choice";
 import { useAccountsQuery } from "@/queries/accounts-queries";
@@ -18,7 +19,7 @@ export interface StartAccount {
 /**
  * Own the account choice of a start dialog.
  *
- * @remarks The pick drops back to null during render when its option turns disabled or leaves the list, so the preselect shows again without an effect.
+ * @remarks The pick drops back to null during render when its option turns disabled or leaves the list, so the preselect shows again without an effect, and a note names the dropped account so the change is not silent.
  */
 export function useStartAccount(
   board: BoardKey,
@@ -30,26 +31,37 @@ export function useStartAccount(
     (data) =>
       data.boards.find((b) => b.key === board)?.policy.defaultAccountId ?? null,
   );
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<{ id: string; name: string } | null>(
+    null,
+  );
+  const [lost, setLost] = useState<string | null>(null);
 
   const list = accounts.data?.accounts ?? [];
   const options = accountOptions(list, new Date());
   const choice = startAccountChoice({
     options,
-    picked,
+    picked: picked?.id ?? null,
     cardAccount,
     boardDefault: boardDefault.data ?? null,
     activeId: list.find((a) => a.inUse)?.id ?? "default",
   });
-  if (choice.picked !== picked) setPicked(choice.picked);
+  if (picked !== null && choice.picked === null) {
+    setPicked(null);
+    setLost(picked.name);
+  }
 
   return {
     view: {
       options,
       selectedId: choice.selectedId,
       sourceText: choice.sourceText,
+      note: lost === null ? null : droppedPickNote(lost),
       onPick: (id) => {
-        setPicked(id);
+        setPicked({
+          id,
+          name: options.find((o) => o.id === id)?.name ?? id,
+        });
+        setLost(null);
         onInteraction();
       },
     },

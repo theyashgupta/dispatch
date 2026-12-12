@@ -17,15 +17,33 @@ const options: AccountOption[] = [
 const section = (
   list: AccountOption[],
   sourceText: string | null = "Board default",
+  extra: { selectedId?: string; note?: string | null } = {},
 ) =>
   renderToStaticMarkup(
     createElement(StartAccountSection, {
       options: list,
-      selectedId: "a1",
+      selectedId: extra.selectedId ?? "a1",
       sourceText,
+      note: extra.note ?? null,
       onPick: () => undefined,
     }),
   );
+
+test("a preselect that cannot run shows its reason under the trigger", () => {
+  const out = section(options, "Global", { selectedId: "a3" });
+  assert.match(out, /id="start-account-hint"[^>]*>Signed out</);
+  assert.match(out, /aria-describedby="start-account-hint"/);
+  assert.doesNotMatch(section(options), /start-account-hint/);
+});
+
+test("a dropped pick note wins over the reason", () => {
+  const out = section(options, "Global", {
+    selectedId: "a3",
+    note: "Team can no longer run.",
+  });
+  assert.match(out, />Team can no longer run\.</);
+  assert.doesNotMatch(out, /id="start-account-hint"[^>]*>Signed out</);
+});
 
 const list = () =>
   renderToStaticMarkup(
@@ -70,7 +88,11 @@ test("the control and its list add no email beside the display names", () => {
   const props = { options: named, selectedId: "a1", onPick: () => undefined };
   const out =
     renderToStaticMarkup(
-      createElement(StartAccountSection, { ...props, sourceText: "Global" }),
+      createElement(StartAccountSection, {
+        ...props,
+        sourceText: "Global",
+        note: null,
+      }),
     ) + renderToStaticMarkup(createElement(StartAccountList, props));
   assert.match(out, /ex\*\*\* at example\.com/);
   assert.doesNotMatch(out, /@/);

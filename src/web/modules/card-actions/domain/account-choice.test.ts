@@ -7,6 +7,7 @@ import type {
 import {
   accountOptions,
   accountRefusalCopy,
+  droppedPickNote,
   FOLDER_MISSING_REASON,
   preselectAccount,
   SIGNED_OUT_REASON,
@@ -258,6 +259,18 @@ test("a pick that turns disabled or disappears drops back to the preselect", () 
   }
 });
 
+test("a pick while the control is hidden sends no account", () => {
+  const one = options.filter((o) => o.id === "board");
+  for (const input of [
+    { ...choiceInput, options: one, picked: "board" },
+    { ...choiceInput, options: [], picked: "board" },
+  ]) {
+    const choice = startAccountChoice(input);
+    assert.equal(choice.picked, null);
+    assert.equal(choice.accountId, undefined);
+  }
+});
+
 test("each account refusal names the account and uses no long dash", () => {
   for (const code of [
     "account-unknown",
@@ -275,6 +288,13 @@ test("a signed-out refusal points to Settings, Accounts", () => {
   assert.equal(
     accountRefusalCopy("account-signed-out", "Team"),
     "Can't start on Team: it is signed out. Sign in again in Settings, Accounts, or pick another account.",
+  );
+});
+
+test("a dropped pick names the account it dropped", () => {
+  assert.equal(
+    droppedPickNote("Team"),
+    "Team can no longer run. Keep the account above or pick another.",
   );
 });
 
