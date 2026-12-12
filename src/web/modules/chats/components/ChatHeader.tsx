@@ -32,12 +32,6 @@ export function ChatHeader({
   const inputBox = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
-  /**
-   * Move focus to the menu trigger before the rename input unmounts.
-   *
-   * @remarks Only a keyboard end (Enter or Escape) still has focus in the input. A blur end means
-   * the person moved focus on purpose, so the focus stays where it went.
-   */
   function restoreFocus() {
     if (inputBox.current?.contains(document.activeElement) === true) {
       trigger.current?.focus();
