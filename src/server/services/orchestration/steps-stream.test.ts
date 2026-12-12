@@ -191,6 +191,7 @@ void test("a relaunch resumes the conversation on the account the session record
   await store.setSessionAccount(ctx.card.id, sessionId, moved);
   const second = await relaunchStream(ctx.card.id, sessionId, undefined);
   assert.equal(second.env.CLAUDE_CONFIG_DIR, accountDir(moved));
+  assert.deepEqual([first.accountId, second.accountId], ["default", moved]);
   assert.ok(!second.argv.includes("--resume"));
 });
 

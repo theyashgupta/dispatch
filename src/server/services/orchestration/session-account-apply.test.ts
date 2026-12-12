@@ -37,6 +37,7 @@ const { removeAccountAndLogout, listAccountSessions } =
   await import("./claude-account-ops.js");
 const { withCardLock } = await import("./card-lock.js");
 const { resumeSession } = await import("./resume-session.js");
+const { projectsDirOf } = await import("../../shared/claude/index.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 
@@ -786,18 +787,21 @@ void test("a stopped terminal session records the account for its next start, an
   assert.equal(await moveOrQueue(bare.id, ACCOUNT_A), "no-session");
 });
 
-void test("a recorded change on a stopped terminal session is the account Resume launches on", async () => {
+void test("a recorded change on a stopped terminal session is the account Resume launches on, with the same conversation", async () => {
   const card = await sessionCard("rec-resume", undefined, "default");
   await store.setClaudeSessionId(card.cardId, card.sessionId, "conv-rec");
   await store.markSessionLost(card.cardId, card.sessionId);
   assert.equal(await moveOrQueue(card.cardId, ACCOUNT_B), "recorded");
+  const projects = projectsDirOf(accountDir(ACCOUNT_B), workspace);
+  fs.mkdirSync(projects, { recursive: true });
+  fs.writeFileSync(path.join(projects, "conv-rec.jsonl"), "");
   fake.reset();
   fs.writeFileSync(path.join(fake.state, "dead.dsp-rec-resume"), "");
   fs.writeFileSync(path.join(fake.state, "at-prompt"), "");
   await resumeSession(card.cardId);
   const log = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
   assert.ok(log.includes(`CLAUDE_CONFIG_DIR=${accountDir(ACCOUNT_B)}`), log);
-  assert.match(log, /send-keys\t-l\t.*\/claude' '--(continue|resume)'/);
+  assert.match(log, /'--resume' 'conv-rec'/);
   assert.equal(
     sessionOf(card.cardId, card.sessionId)?.claudeAccountId,
     ACCOUNT_B,
