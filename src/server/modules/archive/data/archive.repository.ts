@@ -1,10 +1,10 @@
 import { boardRepository } from "../../../store/board-repository.js";
 import type {
-  ArchivedGroup,
   BoardKey,
   Card,
   UnwindDestination,
 } from "../../../../shared/types.js";
+import type { ArchivedGroup } from "./archive.schema.js";
 
 export { redactArchivedGroup } from "../../../store/board-repository.js";
 

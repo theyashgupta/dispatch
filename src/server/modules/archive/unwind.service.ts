@@ -5,11 +5,9 @@ import {
   isCleaningUp,
   isStarting,
   unwindStoredGroup,
+  type ArchivedGroup,
 } from "./data/index.js";
-import type {
-  ArchivedGroup,
-  UnwindDestination,
-} from "../../../shared/types.js";
+import type { UnwindDestination } from "../../../shared/types.js";
 import {
   killSessionProcesses,
   streamTools,

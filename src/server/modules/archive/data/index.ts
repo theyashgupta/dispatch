@@ -12,3 +12,4 @@ export {
   restoreGroup,
   unwindStoredGroup,
 } from "./archive.repository.js";
+export type { ArchivedGroup } from "./archive.schema.js";

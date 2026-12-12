@@ -6,8 +6,8 @@ import {
   getCard,
   isCleaningUp,
   recordArchiveDeleteBlocked,
+  type ArchivedGroup,
 } from "./data/index.js";
-import type { ArchivedGroup } from "../../../shared/types.js";
 import {
   dirtyRepos,
   killSessionProcesses,
