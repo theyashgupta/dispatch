@@ -13,9 +13,11 @@ import type {
 } from "../../../../shared/types.js";
 import {
   cancelLogin,
+  getAccountIdentities,
   getLoginState,
   refreshAccountUsage,
   removeAccount,
+  setAccountLabel,
   setActiveAccount,
   setChainOrder,
   setChainSettings,
@@ -62,8 +64,52 @@ export function useLoginStateQuery(enabled: boolean) {
   return useQuery({ ...loginStateQueryOptions(), enabled });
 }
 
+const identitiesKey = [...accountsKeys.all, "identities"] as const;
+
+/**
+ * Read the full email of each account, for the Settings, Accounts screen only.
+ */
+export function accountIdentitiesQueryOptions() {
+  return queryOptions({
+    queryKey: identitiesKey,
+    queryFn: getAccountIdentities,
+  });
+}
+
+export function useAccountIdentitiesQuery() {
+  return useQuery(accountIdentitiesQueryOptions());
+}
+
+/**
+ * Build the mutation options that set or clear an account label.
+ *
+ * @remarks The list is read again after an accepted label, because the server rebuilds every
+ * display name when one label changes.
+ */
+export function setAccountLabelMutationOptions(queryClient: QueryClient) {
+  return {
+    mutationFn: (vars: { id: string; label: string | null }) =>
+      setAccountLabel(vars.id, vars.label),
+    onSuccess: (result: { ok: boolean }) =>
+      result.ok ? invalidateAccounts(queryClient) : undefined,
+  };
+}
+
+export function useSetAccountLabelMutation() {
+  const queryClient = useQueryClient();
+  return useMutation(setAccountLabelMutationOptions(queryClient));
+}
+
+/**
+ * Mark the account list and the Settings email list stale.
+ *
+ * @remarks A new login adds a row to both, so both read again.
+ */
 function invalidateAccounts(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: accountsKeys.list });
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: accountsKeys.list }),
+    queryClient.invalidateQueries({ queryKey: identitiesKey }),
+  ]);
 }
 
 function invalidateLogin(queryClient: QueryClient) {

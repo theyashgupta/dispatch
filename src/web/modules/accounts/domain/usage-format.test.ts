@@ -365,7 +365,7 @@ const account = (
   usage: Partial<ClaudeUsageSnapshot> = {},
 ): ClaudeAccountSummary => ({
   id: "a1",
-  email: "a@example.com",
+  displayName: "a@example.com",
   orgName: "Org",
   subscriptionType: "max",
   isDefault: true,

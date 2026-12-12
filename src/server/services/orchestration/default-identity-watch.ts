@@ -13,6 +13,7 @@ import {
   type DefaultIdentity,
 } from "./claude-accounts.js";
 import { ALL_BOARDS } from "../../../shared/board-key.js";
+import { maskEmail } from "../../../shared/account-name.js";
 
 type IdentityVerdict = "store-first" | "same" | "changed" | "ignore";
 
@@ -63,11 +64,24 @@ async function runCheck(): Promise<void> {
   }
   await store.recordAccountEvent(
     "account_login_changed",
-    stored.email === read.email
-      ? `Home Claude login ${read.email} changed organization`
-      : `Home Claude login changed from ${stored.email} to ${read.email}`,
+    loginChangedText(stored.email, read.email),
   );
   cacheHomeIdentity(read);
+}
+
+/**
+ * Say how the home login changed, with masked emails.
+ *
+ * @remarks Two different emails can mask to the same text, so that case says "another login"
+ * instead of naming the same mask twice.
+ */
+function loginChangedText(stored: string, read: string): string {
+  if (stored === read) {
+    return `Home Claude login ${maskEmail(read)} changed organization`;
+  }
+  return maskEmail(stored) === maskEmail(read)
+    ? `Home Claude login changed to another login (${maskEmail(read)})`
+    : `Home Claude login changed from ${maskEmail(stored)} to ${maskEmail(read)}`;
 }
 
 /**

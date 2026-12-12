@@ -1,7 +1,10 @@
+import { maskStoredEmails } from "../../../shared/account-name.js";
 import {
   DEFAULT_CLAUDE_ACCOUNT_ID,
   type AccountSessionEntry,
+  type ActivityEvent,
   type ChainView,
+  type ClaudeAccountIdentity,
   type ClaudeAccountSummary,
 } from "../../../shared/types.js";
 import {
@@ -17,9 +20,11 @@ import {
   isExternalAccountDir,
   getActiveAccountId,
   getManagedDefaultId,
+  listAccountIdentities,
   listAccounts,
   readChainOrder,
   readRegistry,
+  registryEmailNames,
   removeAccount,
 } from "./claude-accounts.js";
 import { expireLimit } from "../domain/account-state.js";
@@ -54,6 +59,45 @@ export async function homeIdentity(): Promise<ClaudeIdentity> {
  */
 export function cacheHomeIdentity(identity: ClaudeIdentity): void {
   homeIdentityCache = { at: Date.now(), identity };
+}
+
+/**
+ * Replace the emails in stored account rows with account names, for rows written before names.
+ *
+ * @remarks It reads the cached home identity and never spawns the CLI, so a cold cache masks the
+ * home email instead of naming it. A failed registry read also falls back to the mask.
+ */
+export async function maskStoredAccountRows(
+  events: ActivityEvent[],
+): Promise<ActivityEvent[]> {
+  if (!events.some(isStoredAccountRow)) return events;
+  const home = homeIdentityCache?.identity;
+  const names = await registryEmailNames(
+    home?.loggedIn === true ? home.email : undefined,
+  ).catch(() => new Map<string, string>());
+  return events.map((event) =>
+    isStoredAccountRow(event)
+      ? { ...event, reason: maskStoredEmails(event.reason, names) }
+      : event,
+  );
+}
+
+/**
+ * Tell an account row that holds text.
+ */
+function isStoredAccountRow(
+  event: ActivityEvent,
+): event is ActivityEvent & { reason: string } {
+  return event.type.startsWith("account_") && event.reason !== null;
+}
+
+/**
+ * The full email of each account, for the Settings, Accounts screen only.
+ */
+export async function listAccountIdentityRows(): Promise<
+  ClaudeAccountIdentity[]
+> {
+  return listAccountIdentities(await homeIdentity());
 }
 
 /**

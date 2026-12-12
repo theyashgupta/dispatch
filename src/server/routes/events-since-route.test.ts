@@ -84,6 +84,50 @@ test("since honours limit and cardId", async () => {
   assert.ok(scoped.every((e) => e.cardId === b.id));
 });
 
+test("an account row stored with a full email reads with names and masks", async () => {
+  const accounts = await import("../services/orchestration/claude-accounts.js");
+  const id = "e5e5e5e5-0000-4000-8000-000000000005";
+  await accounts.upsertAccount({
+    id,
+    email: "old-row@example.com",
+    orgId: "org-old",
+    orgName: "Org",
+    subscriptionType: "max",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    lastLoginAt: "2026-12-01T00:00:00.000Z",
+  });
+  await accounts.setAccountLabel(id, "Work");
+  await store.recordAccountEvent(
+    "account_moved",
+    "old-row@example.com to gone-person@example.com, session action",
+  );
+  await store.recordAccountEvent(
+    "account_failover",
+    '{"trigger":"surface","from":"Default","to":"old-row@example.com","sessions":1}',
+  );
+  try {
+    for (const query of ["", "?since=0"]) {
+      const res = await fetch(`${base}/events${query}`);
+      assert.equal(res.status, 200);
+      const rows = ((await res.json()) as { events: ActivityEvent[] }).events;
+      assert.equal(
+        rows.find((e) => (e.type as string) === "account_moved")?.reason,
+        "Work to go***@example.com, session action",
+      );
+      assert.deepEqual(
+        JSON.parse(
+          rows.find((e) => (e.type as string) === "account_failover")?.reason ??
+            "null",
+        ),
+        { trigger: "surface", from: "Default", to: "Work", sessions: 1 },
+      );
+      assert.doesNotMatch(JSON.stringify(rows), /old-row@|gone-person@/);
+    }
+  } finally {
+    await accounts.removeAccount(id);
+  }
+});
+
 test("a bad since answers 400 invalid since", async () => {
   for (const bad of ["abc", "", "-1", "1.5", "5&since=6"]) {
     const res = await fetch(`${base}/events?since=${bad}`);

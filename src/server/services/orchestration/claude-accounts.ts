@@ -5,8 +5,10 @@ import path from "node:path";
 import writeFileAtomic from "write-file-atomic";
 import {
   DEFAULT_CLAUDE_ACCOUNT_ID,
+  type ClaudeAccountIdentity,
   type ClaudeAccountSummary,
 } from "../../../shared/types.js";
+import { accountDisplayNames } from "../../../shared/account-name.js";
 import { isValidChainOrder } from "../domain/account-order.js";
 import type { ClaudeIdentity } from "../../shared/claude/index.js";
 import {
@@ -27,6 +29,7 @@ export interface ClaudeAccountRecord {
   createdAt: string;
   lastLoginAt: string;
   position?: number;
+  label?: string;
 }
 
 export type AccountSummaryWithoutUsage = Omit<
@@ -108,7 +111,8 @@ function isAccountRecord(raw: unknown): raw is ClaudeAccountRecord {
   const record = raw as Record<string, unknown>;
   return (
     isAccountId(record.id) &&
-    RECORD_STRING_FIELDS.every((key) => typeof record[key] === "string")
+    RECORD_STRING_FIELDS.every((key) => typeof record[key] === "string") &&
+    (record.label === undefined || typeof record.label === "string")
   );
 }
 
@@ -501,9 +505,91 @@ export function upsertAccount(record: ClaudeAccountRecord): Promise<void> {
       (max, a) => Math.max(max, a.position ?? 0),
       defaultPosition,
     );
-    accounts.push({ ...record, position: previous?.position ?? last + 1 });
+    accounts.push({
+      ...withLabelOf(previous, record),
+      position: previous?.position ?? last + 1,
+    });
     await writeRegistry(accounts);
   });
+}
+
+/**
+ * Keep the label a person gave an account when a new login rewrites its record.
+ */
+function withLabelOf(
+  previous: ClaudeAccountRecord | undefined,
+  record: ClaudeAccountRecord,
+): ClaudeAccountRecord {
+  return previous?.label === undefined
+    ? record
+    : { ...record, label: previous.label };
+}
+
+/**
+ * Set or clear the label of a registered account.
+ */
+export function setAccountLabel(
+  id: string,
+  label: string | undefined,
+): Promise<{ ok: true } | { ok: false; error: "not-found" }> {
+  if (!isAccountId(id))
+    return Promise.resolve({ ok: false, error: "not-found" });
+  return serialized(async () => {
+    const file = await readRegistryFile();
+    const record = file.accounts.find((a) => a.id === id);
+    if (!record) return { ok: false, error: "not-found" };
+    await writeRegistryFile({
+      ...file,
+      accounts: file.accounts.map((a) => (a.id === id ? { ...a, label } : a)),
+    });
+    return { ok: true };
+  });
+}
+
+/**
+ * The display name of each registered account, keyed by id.
+ *
+ * @remarks Every text that leaves the server names an account with this, never with its email.
+ */
+export async function registryDisplayNames(): Promise<Map<string, string>> {
+  return displayNamesOf(await readRegistry());
+}
+
+/**
+ * The display name of each known account, keyed by its exact email.
+ *
+ * @remarks The home login counts only while no record is the managed default, because a managed
+ * default record already holds that email.
+ */
+export async function registryEmailNames(
+  homeEmail: string | undefined,
+): Promise<Map<string, string>> {
+  const accounts = await readRegistry();
+  const names = displayNamesOf(accounts);
+  const byEmail = new Map(
+    accounts.map((a) => [a.email, names.get(a.id) ?? a.id]),
+  );
+  if (managedDefaultId === undefined && homeEmail !== undefined) {
+    byEmail.set(homeEmail, names.get(DEFAULT_CLAUDE_ACCOUNT_ID) ?? "Default");
+  }
+  return byEmail;
+}
+
+/**
+ * Name the records and the home Default the same way on every surface.
+ *
+ * @remarks The home Default joins the clash check only while no record is the managed default,
+ * because a managed default record stands for it.
+ */
+function displayNamesOf(
+  accounts: readonly ClaudeAccountRecord[],
+): Map<string, string> {
+  return accountDisplayNames([
+    ...(managedDefaultId === undefined
+      ? [{ id: DEFAULT_CLAUDE_ACCOUNT_ID, email: "", isDefault: true }]
+      : []),
+    ...accounts.map((a) => ({ ...a, isDefault: a.id === managedDefaultId })),
+  ]);
 }
 
 /**
@@ -522,7 +608,7 @@ export function adoptManagedDefault(
     const previous = current.find((a) => a.id === record.id);
     const accounts = current.filter((a) => a.id !== record.id);
     accounts.push({
-      ...record,
+      ...withLabelOf(previous, record),
       position:
         previous && file.managedDefaultId === record.id
           ? (previous.position ?? defaultPosition)
@@ -602,7 +688,7 @@ export function removeAccount(
  * Prove an account pointer can be launched on: `default` resolves to the managed default when one
  * exists and otherwise always can; an added id must be in the
  * registry and its config dir must exist on disk, which is then re-linked. Throws a value-free
- * error naming the account's email so the saga reports it on the card.
+ * error naming the account's display name so the saga reports it on the card.
  * @see docs/ARCHITECTURE.md#claude-accounts
  */
 export function resolveLaunchAccount(id: string): Promise<LaunchAccount> {
@@ -617,8 +703,8 @@ export function resolveLaunchAccount(id: string): Promise<LaunchAccount> {
     );
   }
   return serialized(async () => {
-    const record = (await readRegistry()).find((a) => a.id === id);
-    if (!record) {
+    const accounts = await readRegistry();
+    if (!accounts.some((a) => a.id === id)) {
       throw new Error(
         `Claude account ${id} is no longer registered; pick another account in the header`,
       );
@@ -626,7 +712,7 @@ export function resolveLaunchAccount(id: string): Promise<LaunchAccount> {
     const dir = accountDir(id);
     if (!fs.existsSync(dir)) {
       throw new Error(
-        `Claude account ${record.email} has no config directory; re-login from Settings, Accounts`,
+        `Claude account ${displayNamesOf(accounts).get(id) ?? id} has no config directory; re-login from Settings, Accounts`,
       );
     }
     await materializeConfigDirNow(id);
@@ -705,9 +791,10 @@ export async function listAccounts(
 ): Promise<AccountSummaryWithoutUsage[]> {
   const accounts = await readRegistry();
   const managed = managedDefaultId;
+  const names = displayNamesOf(accounts);
   const base: AccountSummaryWithoutUsage = {
     id: DEFAULT_CLAUDE_ACCOUNT_ID,
-    email: homeIdentity.loggedIn ? homeIdentity.email : "Not signed in",
+    displayName: names.get(DEFAULT_CLAUDE_ACCOUNT_ID) ?? "Default",
     orgName: homeIdentity.orgName,
     subscriptionType: homeIdentity.subscriptionType,
     isDefault: true,
@@ -716,7 +803,8 @@ export async function listAccounts(
     .sort((a, b) => a.email.localeCompare(b.email))
     .map<AccountSummaryWithoutUsage>((a) => ({
       id: a.id,
-      email: a.email,
+      displayName: names.get(a.id) ?? a.id,
+      ...(a.label === undefined ? {} : { label: a.label }),
       orgName: a.orgName,
       subscriptionType: a.subscriptionType,
       isDefault: false,
@@ -724,4 +812,22 @@ export async function listAccounts(
       ...(a.id === managed ? { managedDefault: true } : {}),
     }));
   return managed === undefined ? [base, ...added] : added;
+}
+
+/**
+ * The full email of each account, for the Settings, Accounts screen only.
+ *
+ * @remarks This is the one answer with full emails: a person must see them to tell two accounts
+ * with the same masked email apart and label them.
+ */
+export async function listAccountIdentities(
+  homeIdentity: ClaudeIdentity,
+): Promise<ClaudeAccountIdentity[]> {
+  const added = (await readRegistry()).map((a) => ({
+    id: a.id,
+    email: a.email,
+  }));
+  return managedDefaultId === undefined && homeIdentity.loggedIn
+    ? [{ id: DEFAULT_CLAUDE_ACCOUNT_ID, email: homeIdentity.email }, ...added]
+    : added;
 }

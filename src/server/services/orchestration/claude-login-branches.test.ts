@@ -154,8 +154,8 @@ void test("a good login is registered and emits no failure event", async () => {
   const id = await runWithCode("good", "done");
   const view = login.getLoginView();
   assert.equal(
-    view.state === "done" && view.account.email,
-    "second@example.com",
+    view.state === "done" && view.account.displayName,
+    "se***@example.com",
   );
   assert.deepEqual(await registryEmails(), ["second@example.com"]);
   assert.equal(fs.existsSync(accounts.accountDir(id)), true);
@@ -167,7 +167,7 @@ void test("a second login of an added account is refused as a duplicate and keep
   await assertFailure(
     "good",
     "duplicate",
-    "second@example.com is already added as a Claude account.",
+    "se***@example.com is already added as a Claude account.",
   );
   assert.deepEqual(await registryEmails(), ["second@example.com"]);
 });
@@ -259,7 +259,7 @@ void test("a managed login with another identity is refused and leaves no trace"
   await assertFailure(
     "good",
     "not-home-identity",
-    "Sign in with the same Claude account as your terminal login (home@example.com).",
+    "Sign in with the same Claude account as your terminal login (ho***@example.com).",
     { managedDefault: true },
   );
   assert.equal(accounts.getManagedDefaultId(), undefined);
@@ -307,7 +307,7 @@ void test("a managed re-login is checked against its own record, not the current
     await relogin(id, "good", "error");
     assert.equal(
       errorMessage(),
-      "Sign in with the same Claude account as your terminal login (home@example.com).",
+      "Sign in with the same Claude account as your terminal login (ho***@example.com).",
     );
     await login.cancelLogin();
   } finally {
@@ -324,7 +324,7 @@ void test("with a managed default, a login of the home identity is a duplicate, 
     await assertFailure(
       "home",
       "duplicate",
-      "home@example.com is already added as a Claude account.",
+      "Default is already added as a Claude account.",
     );
   } finally {
     await accounts.removeAccount(id);

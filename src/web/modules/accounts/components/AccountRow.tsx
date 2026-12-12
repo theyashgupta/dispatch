@@ -2,6 +2,11 @@ import type { ClaudeAccountSummary } from "../../../../shared/types.js";
 import type { UsageThresholds } from "../../../../shared/usage-thresholds.js";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  MAX_ACCOUNT_LABEL_LEN,
+  cleanAccountLabel,
+} from "../../../../shared/account-name.js";
 import { Item, ItemContent } from "@/components/ui/item";
 import { UsageDot } from "./UsageDot";
 import { accountMeta } from "@/modules/accounts/domain/account-meta";
@@ -23,6 +28,8 @@ interface AccountRowProps {
   onRelogin: () => void;
   onRemove: () => void;
   onRemoveDuplicate: () => void;
+  email?: string;
+  onLabel: (label: string | null) => void;
 }
 
 export function AccountRow({
@@ -35,6 +42,8 @@ export function AccountRow({
   onRelogin,
   onRemove,
   onRemoveDuplicate,
+  email,
+  onLabel,
 }: AccountRowProps) {
   const tightest =
     account.usage.status === "ok"
@@ -59,10 +68,43 @@ export function AccountRow({
       data-account-id={account.id}
     >
       <ItemContent className="min-w-40 flex-auto gap-1">
-        <span className="truncate text-sm font-semibold" title={account.email}>
-          {account.email}
+        <span
+          className="truncate text-sm font-semibold"
+          title={account.displayName}
+        >
+          {account.displayName}
         </span>
+        {email !== undefined && email !== account.displayName && (
+          <span
+            className="truncate text-xs text-muted-foreground"
+            title={email}
+            data-testid="account-email"
+          >
+            {email}
+          </span>
+        )}
         <span className="text-xs text-muted-foreground">{meta}</span>
+        {!(account.isDefault && account.managedDefault !== true) && (
+          <Input
+            key={account.label ?? ""}
+            className="h-7 max-w-64 text-sm"
+            aria-label={`Label for ${account.displayName}`}
+            placeholder="Add a label"
+            maxLength={MAX_ACCOUNT_LABEL_LEN}
+            defaultValue={account.label ?? ""}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur();
+            }}
+            onBlur={(event) => {
+              const next = cleanAccountLabel(event.currentTarget.value);
+              if (next === account.label) {
+                event.currentTarget.value = account.label ?? "";
+                return;
+              }
+              onLabel(next ?? null);
+            }}
+          />
+        )}
         <span className="text-xs text-muted-foreground">
           <UsageDot
             tone={tightest ? toneFor(tightest.percent, thresholds) : "muted"}
@@ -93,7 +135,7 @@ export function AccountRow({
         <Button
           variant="secondary"
           size="md"
-          aria-label={`Switch to ${account.email}`}
+          aria-label={`Switch to ${account.displayName}`}
           onClick={onSwitch}
         >
           Switch
@@ -103,7 +145,7 @@ export function AccountRow({
         <Button
           variant="secondary"
           size="md"
-          aria-label={`Remove duplicate ${account.email}`}
+          aria-label={`Remove duplicate ${account.displayName}`}
           onClick={onRemoveDuplicate}
         >
           Remove duplicate

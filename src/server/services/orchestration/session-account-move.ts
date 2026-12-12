@@ -25,7 +25,7 @@ import {
 } from "../domain/limit-surface.js";
 import {
   canonicalAccountId,
-  readRegistry,
+  registryDisplayNames,
   resolveLaunchAccount,
 } from "./claude-accounts.js";
 import { withCardLock } from "./card-lock.js";
@@ -119,15 +119,14 @@ async function warnLimitUnknown(
 }
 
 /**
- * Name an account for an activity row: "Default" for the home login, else its email.
+ * Name an account for an activity row: "Default" for the home login, else its display name.
  *
  * @remarks Falls back to the id for an account the registry no longer lists. Never reads a path
  * or a token.
  */
 export async function accountLabel(id: string): Promise<string> {
   if (id === DEFAULT_CLAUDE_ACCOUNT_ID) return "Default";
-  const record = (await readRegistry()).find((a) => a.id === id);
-  return record?.email || id;
+  return (await registryDisplayNames()).get(id) ?? id;
 }
 
 /**

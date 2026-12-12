@@ -65,7 +65,7 @@ export function accountsBody(now: number, count = 3) {
     {
       ...base,
       id: "a1",
-      email: "active.person@example.com",
+      displayName: "Default",
       isDefault: true,
       usage: active,
       position: 0,
@@ -76,7 +76,8 @@ export function accountsBody(now: number, count = 3) {
     {
       ...base,
       id: "a2",
-      email: "limited.person@example.com",
+      displayName: "Team",
+      label: "Team",
       usage: okUsage(now, 100, 72),
       position: 1,
       state: "limited",
@@ -86,7 +87,7 @@ export function accountsBody(now: number, count = 3) {
     {
       ...base,
       id: "a3",
-      email: "expired.person@example.com",
+      displayName: "ex***@example.com",
       usage: { status: "unavailable", windows: [], fetchedAt: null },
       position: 2,
       state: "login-expired",
