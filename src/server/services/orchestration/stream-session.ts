@@ -14,7 +14,6 @@ import {
   type StreamExit,
 } from "../../adapters/claude-stream.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { canonicalAccountId } from "./claude-accounts.js";
 import {
   ConflictError,
   InternalError,
@@ -41,6 +40,7 @@ export interface StreamLaunch {
   argv: string[];
   env: Record<string, string>;
   cwd: string;
+  accountId?: string;
 }
 
 export type StreamLauncher = (
@@ -53,7 +53,6 @@ export interface StreamRecord {
   cost?: number | null;
   modelChoice?: { model?: string; effort?: string };
   claudeSessionId?: string;
-  accountId?: string;
   terminal: boolean;
   turnLost: boolean;
   endedNotice?: string;
@@ -149,7 +148,6 @@ const cardPort: StreamOwnerPort = {
         cost: s.cost,
         modelChoice: s.modelChoice,
         claudeSessionId: s.claudeSessionId,
-        accountId: canonicalAccountId(s.claudeAccountId),
         terminal: s.tmuxSession != null,
         turnLost: s.stateReason === "turn_lost",
       }
@@ -460,7 +458,7 @@ function spawnLive(
   const entry: LiveStream = {
     cardId,
     sessionId,
-    accountId: session?.accountId,
+    accountId: launch.accountId,
     port: portOf(sessionId),
     proc: spawnClaudeStream(
       launch.argv,

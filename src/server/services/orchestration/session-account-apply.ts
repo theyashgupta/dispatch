@@ -390,7 +390,8 @@ export async function clearAutomaticPendingMoves(): Promise<void> {
  * Record a new account on a terminal session whose tmux session is gone, for its next Resume.
  *
  * @remarks Only the user's own move records: the header apply and the chain keep `no-session`, so
- * they never retag a stopped session. A tmux session that came back during the call answers
+ * they never retag a stopped session. A stream session whose terminal ended is left alone, since its
+ * child can still run on the old account. A tmux session that came back during the call answers
  * `busy`.
  */
 async function recordStoppedAccount(
@@ -400,7 +401,7 @@ async function recordStoppedAccount(
 ): Promise<SessionMoveOutcome | "recorded"> {
   return withCardLock(cardId, async () => {
     const session = sessionOf(cardId, sessionId);
-    if (!session || isChatStream(session)) return "no-session";
+    if (!session || session.runtime === "stream") return "no-session";
     if (
       session.tmuxSession != null &&
       (await hasSession(`=${session.tmuxSession}`))

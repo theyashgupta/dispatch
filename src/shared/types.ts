@@ -303,9 +303,7 @@ export interface Card {
    * from the session record so the detail panel can name the account. Never stored on the card.
    */
   claudeAccountId?: string;
-  /** WIRE-ONLY: the queued account change of the active session, set at `redactCard`. */
   pendingClaudeAccountId?: string;
-  /** WIRE-ONLY: set when the user chose the account of the active session, set at `redactCard`. */
   accountPinned?: true;
   contextPercent?: number | null;
   model?: string | null;

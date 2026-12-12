@@ -161,7 +161,6 @@ export interface SagaContext {
   requestedAccountId?: string;
   /** The Claude account the REPL launched on, set by the start-claude step for `completeStart`. */
   claudeAccountId?: string;
-  /** Set when the start keeps the pinned account of the card's session, so the new session is pinned too. */
   accountPinned?: true;
   hookSilent?: boolean;
   launchArgv?: string[];
@@ -939,6 +938,7 @@ async function buildStreamLaunch(
     argv: [...launch.argv, ...STREAM_ARGS],
     env: streamChildEnv(launch.env),
     cwd,
+    accountId: account.id,
   };
 }
 
