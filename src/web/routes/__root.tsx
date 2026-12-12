@@ -144,7 +144,10 @@ export const Route = createRootRouteWithContext<{
     const { queryClient, appStore } = context;
     if (location.pathname === "/") {
       // eslint-disable-next-line @typescript-eslint/only-throw-error
-      throw redirect({ href: notFoundTarget("/"), replace: true });
+      throw redirect({
+        href: notFoundTarget("/") + location.searchStr,
+        replace: true,
+      });
     }
     const { param, stripSearchBoard } = resolveBoardParam(
       location.pathname,

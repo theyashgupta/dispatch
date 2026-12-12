@@ -131,6 +131,26 @@ test.describe("entry URLs", () => {
     await settled(page);
     await expect(home(page)).toBeVisible();
     expect(hashOf(page)).toBe("#/chat");
+    expect(
+      await page.evaluate(() => localStorage.getItem("dsp.route")),
+    ).toBeNull();
+  });
+
+  test("a board search typed on the root hash in a live tab keeps the board on the chat home", async ({
+    page,
+  }) => {
+    await page.goto(`${multiBoard}/#/chat`);
+    await settled(page);
+    await expect(home(page)).toBeVisible();
+    expect(hashOf(page)).toBe("#/chat");
+    await page.evaluate(() => {
+      location.hash = "#/?board=ORC&from=push";
+    });
+    await expect.poll(() => hashOf(page).split("?")[0]).toBe("#/chat");
+    await expect(home(page)).toBeVisible();
+    const query = new URLSearchParams(hashOf(page).split("?")[1]);
+    expect(query.get("board")).toBe("ORC");
+    expect(query.get("from")).toBe("push");
   });
 
   test("a remembered non-default board settles on the chat home", async ({
@@ -213,12 +233,42 @@ test.describe("entry URLs", () => {
       ["#/workspace", "#/boards/LOCAL"],
       ["#/nope", "#/boards/LOCAL"],
     ];
-    expect(cases).toHaveLength(24);
+    const headings: Record<string, RegExp> = {
+      "#/nope": /^Board( ·|$)/,
+      "#/workspace": /^Board( ·|$)/,
+      "#/sessions": /^Boards$/,
+      "#/inbox": /^Inbox( ·|$)/,
+    };
     for (const [entry, final] of cases) {
       await page.goto("about:blank");
       await page.goto(`${seeded}/${entry}`);
       await settled(page);
       await expect.poll(() => hashOf(page), { message: entry }).toBe(final);
+      if (entry in headings) {
+        await expect(
+          page.getByRole("heading", { level: 1 }).first(),
+          entry,
+        ).toHaveText(headings[entry]);
+      }
+      if (entry === "#/nope" || entry === "#/workspace") {
+        await expect(
+          page.getByText("Todo ticket").first(),
+          entry,
+        ).toBeVisible();
+      }
     }
+  });
+
+  test("a push link with a page hash keeps the page and drops the card", async ({
+    page,
+  }) => {
+    await page.goto(`${seeded}/?card=v-prog#/chat`);
+    await settled(page);
+    await expect(home(page)).toBeVisible();
+    const url = new URL(page.url());
+    expect(url.searchParams.has("card")).toBe(false);
+    expect(url.hash).toBe("#/chat");
+    await page.waitForTimeout(1000);
+    await expect(page.locator(`h1[title="${CARD_TITLE}"]`)).toHaveCount(0);
   });
 });

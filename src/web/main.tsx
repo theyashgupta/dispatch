@@ -67,6 +67,7 @@ function writeStorage(key: string, value: string): void {
 
 try {
   localStorage.removeItem("dsp.errorsInFeeds");
+  localStorage.removeItem("dsp.route");
 } catch {}
 
 let persisted = "";
