@@ -787,6 +787,8 @@ export interface SessionFields {
   ttydPort?: number;
   /** The Claude account the session launched on; absent means the home login. */
   claudeAccountId?: string;
+  /** True when the user chose the account, so the automatic move never moves the session. */
+  accountPinned?: true;
 }
 
 /**
@@ -1731,6 +1733,7 @@ export interface BoardPolicy {
   memoryFloorMb: number;
   swapCeilingMb: number;
   sessionRuntime: "tmux" | "stream";
+  defaultAccountId: string | null;
 }
 
 export interface Board {

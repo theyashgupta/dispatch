@@ -1,7 +1,11 @@
 import { Router } from "express";
 import { z } from "zod";
 import { isLoopModel } from "../../shared/orchestrator-models.js";
-import { CROSS_SESSION_INBOUND_VALUES } from "../../shared/types.js";
+import {
+  CROSS_SESSION_INBOUND_VALUES,
+  DEFAULT_CLAUDE_ACCOUNT_ID,
+} from "../../shared/types.js";
+import { isAccountId } from "../services/orchestration/claude-accounts.js";
 import { setBoardPolicy } from "../services/orchestration/boards.js";
 import { parseBoardKeyParam } from "./boards-schemas.js";
 import {
@@ -58,6 +62,14 @@ const policyBodySchema = z
       swapCeilingMb: whole("swapCeilingMb", 256, 65536).optional(),
       sessionRuntime: z
         .enum(["tmux", "stream"], "invalid-sessionRuntime")
+        .optional(),
+      defaultAccountId: z
+        .string("invalid-defaultAccountId")
+        .refine(
+          (id) => id === DEFAULT_CLAUDE_ACCOUNT_ID || isAccountId(id),
+          "invalid-defaultAccountId",
+        )
+        .nullable()
         .optional(),
     },
     { error: unknownFieldError("invalid-policy") },

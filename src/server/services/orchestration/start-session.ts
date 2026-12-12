@@ -21,6 +21,7 @@ import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import { actionableCard } from "./card-target.js";
 import { assertBoardNotDeleting, getBoard, isBoardDeleting } from "./boards.js";
 import { restatRepos } from "./workspaces.js";
+import { chosenAccountRefusal } from "../../modules/accounts/index.js";
 import {
   columnChangesSince,
   pushColumnChanges,
@@ -307,6 +308,7 @@ export async function startSession(
         branch: sessionName,
         tmuxSession: ctx.stream ? undefined : session,
         claudeAccountId: ctx.claudeAccountId,
+        ...(opts?.account !== undefined ? { accountPinned: true } : {}),
       });
       if (ctx.launchArgv) {
         await recordLaunchModel(
@@ -360,7 +362,7 @@ export interface CardStartInput {
   newSession?: boolean | undefined;
   inheritFrom?: string | undefined;
   workspace?: NonNullable<Card["workspace"]> | undefined;
-  account?: string | undefined;
+  accountId?: string | undefined;
 }
 
 export const sessionStarter: { start: typeof startSession } = {
@@ -386,11 +388,28 @@ function inheritFromError(
 }
 
 /**
+ * True when a start on the card would reattach to its running session instead of launching.
+ *
+ * @remarks Mirrors the two early returns of {@link startSession}, so a chosen account is refused
+ * where the saga would drop it. The running session changes account through the move route.
+ */
+async function activeSessionRuns(card: Card): Promise<boolean> {
+  const record = card.sessions?.find((s) => s.id === card.activeSessionId);
+  if (record?.runtime === "stream") {
+    return card.sessionLost !== true && record.state !== "stopped";
+  }
+  return (
+    record?.tmuxSession != null && (await hasSession(`=${record.tmuxSession}`))
+  );
+}
+
+/**
  * Run every check of a card start and answer what the commit needs, writing nothing.
  *
  * @remarks The start dialog route and the blocked start both call it, so the two paths cannot
  * drift. A paused card is refused (`card-paused`) because a new session would orphan
- * its stopped processes.
+ * its stopped processes. A chosen account that cannot run is refused here, so the start never
+ * falls through to another account.
  */
 export async function prepareCardStart(
   id: string,
@@ -436,6 +455,14 @@ export async function prepareCardStart(
     throw new ValidationError("unknown playbook", { variant: "playbook" });
   }
 
+  if (input.accountId !== undefined) {
+    if (!newSession && (await activeSessionRuns(card))) {
+      throw new ConflictError("session-running");
+    }
+    const refusal = await chosenAccountRefusal(input.accountId);
+    if (refusal !== null) throw new ConflictError(refusal);
+  }
+
   if (workspace) {
     if (workspace.repos.some((r) => r.base.startsWith("-"))) {
       throw new ValidationError("invalid base branch", { variant: "config" });
@@ -479,7 +506,7 @@ export async function commitCardStart(
     crossSessionInbound: input.crossSessionInbound,
     newSession: input.newSession,
     inheritFrom: input.inheritFrom,
-    account: input.account,
+    account: input.accountId,
   });
 }
 
