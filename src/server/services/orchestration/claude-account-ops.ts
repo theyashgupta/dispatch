@@ -8,8 +8,8 @@ import {
   logoutClaudeConfigDir,
   readClaudeIdentity,
   type ClaudeIdentity,
-} from "../../adapters/claude-cli.js";
-import { getClaudeAccountsSettings } from "../infra/config-holder.js";
+} from "../../shared/claude/index.js";
+import { getClaudeAccountsSettings } from "../../shared/config/index.js";
 import { continueActionFor } from "../domain/limit-surface.js";
 import {
   accountDir,

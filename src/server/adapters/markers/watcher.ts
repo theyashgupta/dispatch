@@ -1,7 +1,10 @@
 import type { Session, StatusChannel } from "../../../shared/types.js";
 import { store } from "../../store/board.store.js";
-import { capturePane, paneSize } from "../tmux.js";
-import { parseStatusLine } from "./status-line.js";
+import {
+  capturePane,
+  paneSize,
+  parseStatusLine,
+} from "../../shared/tmux/index.js";
 import { killTtyd, trackedTtydSessions } from "../ttyd.js";
 import { isPrReviewTmuxName } from "../../../shared/pr-review.js";
 import {

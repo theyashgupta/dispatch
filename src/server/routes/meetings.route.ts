@@ -11,7 +11,7 @@ import {
   granolaStatus,
   runGranolaNow,
 } from "../services/orchestration/granola-round.js";
-import { patchSourceConfig } from "../services/infra/config-holder.js";
+import { patchSourceConfig } from "../shared/config/index.js";
 import {
   readTranscript,
   writeTranscript,
@@ -23,15 +23,19 @@ import {
   InternalError,
   NotFoundError,
   UpstreamError,
-} from "../services/domain/errors.js";
-import { firstLine, httpErrorHandler, orFail } from "./error-handler.js";
+} from "../shared/errors/index.js";
+import {
+  firstLine,
+  httpErrorHandler,
+  orFail,
+  parseOrThrow,
+} from "../shared/http/index.js";
 import {
   createItemsBodySchema,
   draftManyBodySchema,
   granolaBodySchema,
   meetingIdSchema,
 } from "./meetings-schemas.js";
-import { parseOrThrow } from "./parse-input.js";
 
 export const meetingsRouter = Router();
 

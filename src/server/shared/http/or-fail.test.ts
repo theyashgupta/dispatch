@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { InternalError, NotFoundError } from "../services/domain/errors.js";
+import { InternalError, NotFoundError } from "../errors/index.js";
 import { firstLine, orFail } from "./error-handler.js";
 
 test("orFail returns the value of a step that succeeds", async () => {

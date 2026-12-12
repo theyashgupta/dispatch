@@ -8,9 +8,8 @@ import {
   ConflictError,
   HttpError,
   NotFoundError,
-} from "../services/domain/errors.js";
-import { httpErrorHandler } from "./error-handler.js";
-import { forceBodySchema } from "./schema-primitives.js";
+} from "../shared/errors/index.js";
+import { httpErrorHandler, forceBodySchema } from "../shared/http/index.js";
 import { resolveBoard } from "../services/orchestration/boards.js";
 import { parseBoardParam } from "./boards-schemas.js";
 

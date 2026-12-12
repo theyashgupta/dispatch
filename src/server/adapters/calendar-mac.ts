@@ -16,7 +16,7 @@ import {
   parseHelperAnswer,
   statusErrorCode,
 } from "./calendar-helper.js";
-import { run } from "./exec.js";
+import { run } from "../shared/exec/index.js";
 
 export { calendarErrorCode } from "../sources/calendar/calendar-events.js";
 

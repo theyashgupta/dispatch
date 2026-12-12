@@ -27,14 +27,14 @@ A controller holds no business logic.
 - A store read or write -> `data/`, called from a service. Depcruise `module-controller-no-data` enforces this.
 - A zod schema -> `dto/<module>.request.dto.ts`.
 - A response shape -> `dto/<module>.response.dto.ts`.
-- A subprocess, tmux or git call -> a service, through `adapters/exec.ts`.
+- A subprocess, tmux or git call -> a service, through `shared/exec/`.
 - A pure helper -> `utils/`.
 
 ## Conventions
 
 - Validate the input before async work. Answer fast. Send slow state to the client over SSE.
 - Await a service only for a named exception in `docs/standards/code-review-rules.md` ("Named exceptions"). Add the new exception there in the same PR.
-- Throw a typed error from `services/domain/errors.ts`. Do not call `res.status` with a 4xx or 5xx code. Lint enforces this.
+- Throw a typed error from `shared/errors/`. Do not call `res.status` with a 4xx or 5xx code. Lint enforces this.
 - Answer an unexpected failure with a fixed error code. Log the message to stderr only. Do not send a stack or a file path.
 - Resolve a path that you build from request data, and check that it stays in its root folder. CodeQL checks this in CI.
 - Do not store a value from a client header that the client can change. Derive the value on the server.
@@ -49,8 +49,7 @@ A controller holds no business logic.
 
 ## Legacy modules
 
-The push controller imports `parseOrThrow`, `httpErrorHandler` and `isLocalRequest` from `src/server/routes/`, and the errors from `services/domain/errors.ts`.
-These helpers move to `src/server/shared/` later. Until then, import them from their current place.
+`parseBoardBody` and `canonicalCardParam` are still in `src/server/routes/parse-input.ts`. They move with the boards and cards modules.
 The legacy route files are in `src/server/routes/`. `backend-legacy-routes.md` has their rules.
 
 ## No pattern fits?

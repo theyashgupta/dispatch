@@ -3,8 +3,8 @@ import {
   type Card,
   type Session,
 } from "../../../shared/types.js";
-import { resolveTranscriptPath } from "../../adapters/transcript.js";
-import { CLAUDE_HOME_DIR } from "../infra/paths.js";
+import { resolveTranscriptPath } from "../../shared/claude/index.js";
+import { CLAUDE_HOME_DIR } from "../../shared/config/index.js";
 import { accountDir } from "./claude-accounts.js";
 import { rootOf } from "./supervisor-record.js";
 

@@ -1,18 +1,18 @@
 import fsp from "node:fs/promises";
 import writeFileAtomic from "write-file-atomic";
-import { run } from "../adapters/exec.js";
-import { resolveBinaryPath } from "../adapters/resolve-binary.js";
-import { writeHookSettings } from "../services/infra/hook-settings.js";
-import type { CrossSessionInbound } from "../../shared/types.js";
-import { ensureVaultScaffold } from "../services/infra/vault.js";
+import { run } from "../shared/exec/index.js";
+import { resolveBinaryPath } from "../shared/binary/index.js";
 import {
+  writeHookSettings,
   DISPATCH_DIR,
   HOOK_SCRIPT_PATH,
   VAULT_RUN_PATH,
   VAULT_GUARD_PATH,
   VAULT_VALUES_PATH,
   VAULT_PREVIOUS_PATH,
-} from "../services/infra/paths.js";
+} from "../shared/config/index.js";
+import type { CrossSessionInbound } from "../../shared/types.js";
+import { ensureVaultScaffold } from "../services/infra/vault.js";
 
 /**
  * Lowest claude CLI version whose hook payload contract was live-verified (Stop carries

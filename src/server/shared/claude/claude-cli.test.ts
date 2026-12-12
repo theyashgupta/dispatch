@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { REAL_AUTH_STATUS_JSON } from "../test-support/claude-transcripts.js";
-import { isolateEnv } from "../test-support/fixtures.js";
+import { REAL_AUTH_STATUS_JSON } from "../../test-support/claude-transcripts.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const cli = await import("./claude-cli.js");

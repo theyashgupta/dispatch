@@ -1,5 +1,5 @@
-import { resolveBinaryPath } from "./resolve-binary.js";
-import { run } from "./exec.js";
+import { run } from "../shared/exec/index.js";
+import { resolveBinaryPath } from "../shared/binary/index.js";
 
 /** Absolute editor paths, resolved once at boot. null when the binary is not on PATH. Module-private
  * — only booleans and the spawn side-effect ever leave this module (T-06-03 information disclosure). */

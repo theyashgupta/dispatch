@@ -9,7 +9,7 @@ import { SEARCH_QUERY_MAX, SEARCH_QUERY_MIN } from "../../shared/search.js";
 import { validateTerminalAppearance } from "../../shared/terminal-appearance.js";
 import { validateUsageThresholds } from "../../shared/usage-thresholds.js";
 import { hasControlByte } from "../services/domain/claude-launch.js";
-import { fromResult } from "./schema-primitives.js";
+import { fromResult } from "../shared/http/index.js";
 
 const DONE_LIMIT_CODE = "doneLimit must be a whole number between 1 and 5000";
 const Q_REQUIRED = "q is required";

@@ -43,11 +43,11 @@ import {
   BoardConflictError,
   BoardNotFoundError,
   BoardValidationError,
-} from "../domain/errors.js";
+} from "../../shared/errors/index.js";
 import {
   getOrchestrationConfig,
   updateWorkspaceRoot,
-} from "../infra/config-holder.js";
+} from "../../shared/config/index.js";
 import {
   getWorkflow,
   noteWorkflowFailure,

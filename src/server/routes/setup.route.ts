@@ -1,12 +1,11 @@
 import { Router } from "express";
-import { httpErrorHandler } from "./error-handler.js";
+import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
 import { z } from "zod";
-import { parseOrThrow } from "./parse-input.js";
 import {
   getOrchestrationConfig,
   markOnboardingDone,
   updateLinearApiKey,
-} from "../services/infra/config-holder.js";
+} from "../shared/config/index.js";
 import {
   installArgv,
   probePreflight,
@@ -23,7 +22,7 @@ import {
   InternalError,
   UpstreamError,
   ValidationError,
-} from "../services/domain/errors.js";
+} from "../shared/errors/index.js";
 
 /**
  * First-run onboarding surface behind the shared `/api` loopback guard.

@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "dispatch-args-test-"));
 process.env.HOME = home;
 process.env.DISPATCH_DIR = path.join(home, ".dispatch");
-const { CONFIG_PATH } = await import("../services/infra/paths.js");
+const { CONFIG_PATH } = await import("../shared/config/index.js");
 assert.ok(CONFIG_PATH.startsWith(home), "CONFIG_PATH escaped the temp HOME");
 fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
 fs.writeFileSync(
@@ -16,8 +16,7 @@ fs.writeFileSync(
 );
 const express = (await import("express")).default;
 const { boardRouter } = await import("./board.route.js");
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
 setOrchestrationConfig({ linearApiKey: "k" });
 const app = express();
 app.use("/api", express.json(), boardRouter);

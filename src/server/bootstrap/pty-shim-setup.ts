@@ -1,7 +1,7 @@
 import fsp from "node:fs/promises";
 import writeFileAtomic from "write-file-atomic";
-import { run } from "../adapters/exec.js";
-import { DISPATCH_DIR, PTY_SHIM_PATH } from "../services/infra/paths.js";
+import { run } from "../shared/exec/index.js";
+import { DISPATCH_DIR, PTY_SHIM_PATH } from "../shared/config/index.js";
 
 /**
  * Body of `~/.dispatch/pty-shim.py`: a stdin/stdout-transparent pty wrapper that strips DECSET

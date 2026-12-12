@@ -24,7 +24,7 @@ import {
   runInChainQueue,
   updateChainSettings,
 } from "../services/orchestration/account-chain.js";
-import { getClaudeAccountsSettings } from "../services/infra/config-holder.js";
+import { getClaudeAccountsSettings } from "../shared/config/index.js";
 import { applyAccountChoice } from "../services/orchestration/session-account-apply.js";
 import {
   cancelLogin,
@@ -38,7 +38,7 @@ import {
   HttpError,
   NotFoundError,
   ValidationError,
-} from "../services/domain/errors.js";
+} from "../shared/errors/index.js";
 import {
   accountOrDefaultIdSchema,
   activeBodySchema,
@@ -48,8 +48,11 @@ import {
   loginCodeBodySchema,
   removableAccountIdSchema,
 } from "./accounts-schemas.js";
-import { httpErrorHandler, orFail } from "./error-handler.js";
-import { parseOrThrow } from "./parse-input.js";
+import {
+  httpErrorHandler,
+  orFail,
+  parseOrThrow,
+} from "../shared/http/index.js";
 
 /**
  * Claude account routes, mounted behind the app-level remote gate like every `/api` router. No

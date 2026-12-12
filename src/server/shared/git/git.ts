@@ -1,5 +1,5 @@
 import fsp from "node:fs/promises";
-import { run } from "./exec.js";
+import { run } from "../exec/index.js";
 
 const END_OF_OPTIONS = "-".repeat(2);
 

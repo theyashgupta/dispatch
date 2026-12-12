@@ -4,9 +4,11 @@ import { isLoopModel } from "../../shared/orchestrator-models.js";
 import { CROSS_SESSION_INBOUND_VALUES } from "../../shared/types.js";
 import { setBoardPolicy } from "../services/orchestration/boards.js";
 import { parseBoardKeyParam } from "./boards-schemas.js";
-import { httpErrorHandler } from "./error-handler.js";
-import { parseOrThrow } from "./parse-input.js";
-import { unknownFieldError } from "./schema-primitives.js";
+import {
+  httpErrorHandler,
+  parseOrThrow,
+  unknownFieldError,
+} from "../shared/http/index.js";
 
 export const boardPolicyRouter = Router({ caseSensitive: true });
 

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
-import { run } from "./exec.js";
-import type { PrInfo, ProbeFailureCategory } from "../../shared/types.js";
+import { run } from "../exec/index.js";
+import type { PrInfo, ProbeFailureCategory } from "../../../shared/types.js";
 
 interface GhCheckRun {
   status?: string;

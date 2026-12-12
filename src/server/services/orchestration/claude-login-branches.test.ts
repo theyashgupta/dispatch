@@ -10,7 +10,7 @@ import { fakeBoardRepository } from "../../test-support/fake-board-repository.js
 const env = isolateEnv();
 const { setBoardRepository } = await import("../../store/board-repository.js");
 const accounts = await import("./claude-accounts.js");
-const configHolder = await import("../infra/config-holder.js");
+const configHolder = await import("../../shared/config/index.js");
 const login = await import("./claude-login.js");
 
 configHolder.setOrchestrationConfig({ linearApiKey: "", port: 4700 });

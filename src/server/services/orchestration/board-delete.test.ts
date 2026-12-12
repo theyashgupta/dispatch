@@ -21,8 +21,8 @@ const { restoreBoard } = await import("./boards.js");
 const { moveCardToBoard } = await import("./card-board-move.js");
 const { commitCardStart, sessionStarter, startSession } =
   await import("./start-session.js");
-const { HttpError } = await import("../domain/errors.js");
-const { attachmentsDir } = await import("../infra/paths.js");
+const { HttpError } = await import("../../shared/errors/index.js");
+const { attachmentsDir } = await import("../../shared/config/index.js");
 await store.load();
 
 const roots: string[] = [];

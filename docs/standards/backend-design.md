@@ -6,7 +6,7 @@ The backend is already close to correct: the de-facto layering is **routes (vali
 
 | Layer                        | Modules                                                                                                                                 | Contract                                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Transport (routes)**       | `routes/index.ts`, `routes/cards.route.ts`, `routes/board.route.ts`, `routes/sse.route.ts`, `routes/loopback.ts`                        | Synchronous validation → 4xx before any async work; then delegate. Handlers stay thin. **Never** touch `exec`/`tmux`/`git` directly.                                                                                                                                                                                                      |
+| **Transport (routes)**       | `routes/index.ts`, `routes/cards.route.ts`, `routes/board.route.ts`, `routes/sse.route.ts`, `shared/http/loopback.ts`                   | Synchronous validation → 4xx before any async work; then delegate. Handlers stay thin. **Never** touch `exec`/`tmux`/`git` directly.                                                                                                                                                                                                      |
 | **Services (orchestration)** | `services/orchestration/*` (sagas), `services/domain/*` (business rules and pure builders), `services/infra/*` (cross-cutting plumbing) | The start/cleanup saga plus rollback lives in `services/orchestration/*`, with the hook, token and source services. Pure builders (ask prompt, launch args, workspace paths, typed errors) live in `services/domain/*`. Plumbing (config, paths, preflight, vault, kickoff, playbooks) lives in `services/infra/*`. Steps are idempotent. |
 | **Adapters**                 | `adapters/*` (tmux, ttyd, git, exec, claude-trust, marker parse/watcher, image-proxy), `adapters/poller` (Linear), `adapters/editors`   | All external I/O lives only here, and every subprocess call routes through the single argv-array `exec` chokepoint.                                                                                                                                                                                                                       |
 | **State (store)**            | `store/board.store.ts` (+ `store/mapping.ts`, `store/items.ts`)                                                                         | The single writer of board state, cards and items alike: a mutation queue is the only path that changes `board.db` (the `cards`, `meta`, `events` and `items` tables) or the in-memory snapshot. `store/board-repository.ts` declares `BoardRepository` in front of the store. See rule 1 below.                                          |
@@ -50,7 +50,7 @@ The v2 rules below add to the sections above. The sections above stay in force. 
   - Never: write board state outside the store.
 - **Adapter.** A file in `src/server/adapters/`.
   - Use it when: code wraps one external I/O, such as gh, git, tmux, ttyd, cloudflared or a subprocess. An adapter returns typed results and throws typed errors.
-  - Never: spawn a subprocess outside `adapters/exec.ts` and the four named exceptions in `code-review-rules.md`.
+  - Never: spawn a subprocess outside `shared/exec/exec.ts` and the four named exceptions in `code-review-rules.md`.
 - **Domain.** `src/shared/types.ts` and the files in `services/domain/`.
   - Use it when: code is a type or a pure rule that the server and the web share, or a business rule.
   - Never: import an adapter, the store, `services/infra/` or `services/orchestration/` in a new domain file.
@@ -60,13 +60,13 @@ The v2 rules below add to the sections above. The sections above stay in force. 
 1. Parse each `params`, `query` and `body` input with a zod schema in the route file.
 2. Use the client error code as the schema message. For example, the name field of a playbook has the message `invalid-name`.
 3. Put the schema fields in the order that sets error precedence. The first failing field gives the code. When you convert a route, use the order of its old hand checks.
-4. Call `parseOrThrow` from `src/server/routes/parse-input.ts`. When the parse fails, it throws a `ValidationError` with the message of the first issue.
+4. Call `parseOrThrow` from `src/server/shared/http/parse-input.ts`. When the parse fails, it throws a `ValidationError` with the message of the first issue.
 5. For a string length limit, use `.refine((s) => s.length <= max)`. The zod `.max()` check on a string counts code points, not the UTF-16 units that `.length` counts.
 
 ## Errors
 
-1. `src/server/services/domain/errors.ts` defines `HttpError` (fields `status`, `code`, `details`) and five classes: `ValidationError` (400), `NotFoundError` (404), `ConflictError` (409), `UpstreamError` (502) and `InternalError` (500). For another status, throw `new HttpError(status, code, details)`. Add a named class only when a third route needs that status.
-2. `src/server/routes/error-handler.ts` (`httpErrorHandler`) is the last middleware in `src/server/bootstrap/index.ts`. It writes the status and the body `{ "error": "<code>", ...details }`.
+1. `src/server/shared/errors/errors.ts` defines `HttpError` (fields `status`, `code`, `details`) and five classes: `ValidationError` (400), `NotFoundError` (404), `ConflictError` (409), `UpstreamError` (502) and `InternalError` (500). For another status, throw `new HttpError(status, code, details)`. Add a named class only when a third route needs that status.
+2. `src/server/shared/http/error-handler.ts` (`httpErrorHandler`) is the last middleware in `src/server/bootstrap/index.ts`. It writes the status and the body `{ "error": "<code>", ...details }`.
 3. The `error` field is always the first key, and a `details` field never replaces it. The web client reads `body.error` as a string. A board error puts its UI copy in `error` and its variant in `code`.
 4. `details` carries the extra fields that an error response sends today, for any status.
 5. The handler sends every other error to the next handler. Routes that answer errors by hand keep their old responses.
@@ -299,12 +299,12 @@ This list has 157 server test files. Each path is relative to `src/server/`. The
 ## Agent rules block (backend)
 
 1. Parse each route input with a zod schema in the route file.
-2. Throw a typed error from `services/domain/errors.ts`. Do not call `res.status` with a 4xx or 5xx code.
+2. Throw a typed error from `shared/errors/errors.ts`. Do not call `res.status` with a 4xx or 5xx code.
 3. Keep routes free of `exec`, tmux and git calls. A new route file calls `boardRepository`, not `board.store.ts`.
 4. Keep business logic in services, not in routes or handlers.
 5. Do not read `req` or `res` in a service.
 6. Write board state only through the store.
-7. Spawn a subprocess only through `adapters/exec.ts` or a named exception in `code-review-rules.md`.
+7. Spawn a subprocess only through `shared/exec/exec.ts` or a named exception in `code-review-rules.md`.
 8. Put a `node:test` file next to each new route, service and domain file.
-9. A file imports only from its own folder and from folders earlier in this list: `src/shared/`, `store/` and `sources/`, `adapters/`, `services/infra/`, `services/orchestration/`, `routes/`. `store/` and `sources/` do not import each other, and among these folders only `adapters/` imports `sources/`. A file in `services/domain/` imports `src/shared/` only; orchestration files and routes can import it. The one exception is `adapters/image-proxy.ts`, which imports `services/infra/config-holder.ts`.
+9. A file imports only from its own folder and from folders earlier in this list: `src/shared/`, `store/` and `sources/`, `adapters/`, `services/infra/`, `services/orchestration/`, `routes/`. `store/` and `sources/` do not import each other, and among these folders only `adapters/` imports `sources/`. A file in `services/domain/` imports `src/shared/` only; orchestration files and routes can import it.
 10. Use `bootstrap/` as the composition root. It can import every folder. Only `bootstrap/index.ts` calls `setBoardRepository(store)` in source code. A test can call `setBoardRepository` to install `fakeBoardRepository`.

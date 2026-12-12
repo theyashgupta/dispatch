@@ -12,7 +12,7 @@ import {
   mapUsageResponse,
   readCredential,
   type UsageFetchResult,
-} from "../../adapters/claude-usage.js";
+} from "../../shared/claude/index.js";
 import {
   appendUsageRequest,
   type UsageCaller,
@@ -30,8 +30,8 @@ import {
 import {
   getClaudeAccountsSettings,
   getUsageThresholds,
-} from "../infra/config-holder.js";
-import { CLAUDE_HOME_DIR } from "../infra/paths.js";
+  CLAUDE_HOME_DIR,
+} from "../../shared/config/index.js";
 import {
   accountDir,
   getActiveAccountId,

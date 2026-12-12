@@ -115,7 +115,7 @@ export type ProbeFailureCategory =
  * A probe's "could not check" state for one signal. NON-SECRET: rides `snapshot()` UNREDACTED
  * exactly like `prs`/`hookRoutedAt`; the only thing that ever crosses the wire is
  * `category`, itself a closed `ProbeFailureCategory` enum, never the raw `gh` stderr
- * the log-once latch in `adapters/gh.ts` already keeps content-free (T-04-04). Absence of this
+ * the log-once latch in `server/shared/git/gh.ts` already keeps content-free (T-04-04). Absence of this
  * field means the corresponding signal (`prs`) is trustworthy as-is: either it has
  * data or the last check confirmed it genuinely empty.
  * @remarks T-76-01 (Information Disclosure): `category` is typed as the fixed

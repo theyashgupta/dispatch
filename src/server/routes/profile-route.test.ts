@@ -8,7 +8,7 @@ import { after, test } from "node:test";
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "dispatch-profile-"));
 process.env.HOME = home;
 process.env.DISPATCH_DIR = path.join(home, ".dispatch");
-const { CONFIG_PATH } = await import("../services/infra/paths.js");
+const { CONFIG_PATH } = await import("../shared/config/index.js");
 assert.ok(CONFIG_PATH.startsWith(home), "CONFIG_PATH escaped the temp HOME");
 fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
 const BASE = {
@@ -23,7 +23,7 @@ fs.writeFileSync(CONFIG_PATH, JSON.stringify(BASE, null, 2) + "\n", {
 const express = (await import("express")).default;
 const { profileRouter } = await import("./profile.route.js");
 const { getOrchestrationConfig, setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+  await import("../shared/config/index.js");
 setOrchestrationConfig({ linearApiKey: "k" });
 
 const app = express();

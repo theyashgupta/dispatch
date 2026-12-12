@@ -3,8 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { reviewBranch } from "../../shared/pr-rows.js";
-import { run } from "./exec.js";
+import { reviewBranch } from "../../../shared/pr-rows.js";
+import { run } from "../exec/index.js";
 import {
   fetchPullHead,
   fetchPullHeadSha,

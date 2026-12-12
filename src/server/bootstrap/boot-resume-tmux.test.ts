@@ -14,7 +14,7 @@ writeFakeClaudeTui(env.binDir);
 const { store } = await import("../store/board.store.js");
 const { killTtyd } = await import("../adapters/ttyd.js");
 const { reconcileSessions } = await import("./reconcile.js");
-const { setHooksRuntime } = await import("../services/infra/config-holder.js");
+const { setHooksRuntime } = await import("../shared/config/index.js");
 const { resumeLostAtBoot } =
   await import("../services/orchestration/supervisor-boot.js");
 const { continueText } =

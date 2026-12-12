@@ -17,8 +17,7 @@ const env = isolateEnv();
 const { store } = await import("../store/board.store.js");
 const express = (await import("express")).default;
 const { sseRouter } = await import("./sse.route.js");
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
 const { tunnelEmitter } = await import("../services/orchestration/tunnel.js");
 const { unwindGroup } = await import("../services/orchestration/unwind.js");
 const { recordSample } =

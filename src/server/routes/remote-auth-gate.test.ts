@@ -3,7 +3,7 @@ import { after, test } from "node:test";
 import type { Server } from "node:http";
 import express from "express";
 import { remoteAuthRouter } from "./remote-auth-gate.js";
-import { httpErrorHandler } from "./error-handler.js";
+import { httpErrorHandler } from "../shared/http/index.js";
 import {
   clearToken,
   COOKIE_NAME,

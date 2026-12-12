@@ -11,8 +11,8 @@ stubs.useScripts();
 
 const { store } = await import("../../store/board.store.js");
 const { setBoardRepository } = await import("../../store/board-repository.js");
-const { setOrchestrationConfig } = await import("../infra/config-holder.js");
-const { CONFIG_PATH } = await import("../infra/paths.js");
+const { setOrchestrationConfig } = await import("../../shared/config/index.js");
+const { CONFIG_PATH } = await import("../../shared/config/index.js");
 const {
   rebuildSources,
   setCredentialResolver,

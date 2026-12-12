@@ -12,8 +12,7 @@ const SHA = "b".repeat(40);
 
 const express = (await import("express")).default;
 const { githubRouter } = await import("./github.route.js");
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
 const { rebuildSources } = await import("../adapters/source-gateway.js");
 const { stopPollers } = await import("../adapters/poller.js");
 

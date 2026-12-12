@@ -9,7 +9,7 @@ import type { BoardKey } from "../../shared/types.js";
 const env = isolateEnv();
 const { store } = await import("../store/board.store.js");
 const { cardsRouter } = await import("./cards.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 const { canonicalCardParam } = await import("./parse-input.js");
 await store.load();
 

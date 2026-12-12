@@ -6,7 +6,7 @@ import {
   type Session,
   type SessionRef,
 } from "../../../shared/types.js";
-import { hasSession, sessionEnvHas } from "../../adapters/tmux.js";
+import { hasSession, sessionEnvHas } from "../../shared/tmux/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import {
   canonicalAccountId,

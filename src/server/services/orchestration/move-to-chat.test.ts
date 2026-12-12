@@ -15,7 +15,7 @@ import type { LaunchClaudeInput } from "./steps.js";
 const env = isolateEnv();
 const fake = installFakeTmux(env);
 const { store } = await import("../../store/board.store.js");
-const { setHooksRuntime } = await import("../infra/config-holder.js");
+const { setHooksRuntime } = await import("../../shared/config/index.js");
 const stream = await import("./stream-session.js");
 const { continueInTerminal, streamTerminalTools } =
   await import("./stream-terminal.js");

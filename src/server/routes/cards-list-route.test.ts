@@ -11,8 +11,7 @@ const env = isolateEnv();
 const { store } = await import("../store/board.store.js");
 const express = (await import("express")).default;
 const { cardsRouter } = await import("./cards.route.js");
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
 
 function key(value: string): BoardKey {
   const parsed = parseBoardKey(value);

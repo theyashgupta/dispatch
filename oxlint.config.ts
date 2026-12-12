@@ -143,7 +143,7 @@ const errorStatusBan = [
     selector:
       "CallExpression[callee.property.name=/^(status|sendStatus)$/][arguments.0.value>=400]",
     message:
-      "Do not send a 4xx or 5xx status in a route or a controller. Throw a typed error from services/domain/errors.ts (docs/standards/backend-design.md).",
+      "Do not send a 4xx or 5xx status in a route or a controller. Throw a typed error from shared/errors/errors.ts (docs/standards/backend-design.md).",
   },
 ];
 const boardRepositoryBan = [
@@ -258,7 +258,7 @@ const newTreeZones = [
 ];
 
 const chokepointMessage =
-  "Route subprocess calls through adapters/exec.ts (the chokepoint), see the exec-chokepoint rulings in docs/standards/architecture.md.";
+  "Route subprocess calls through shared/exec/exec.ts (the chokepoint), see the exec-chokepoint rulings in docs/standards/architecture.md.";
 
 const sharedRules = {
   "eslint/no-cond-assign": ["error", "except-parens"],
@@ -496,7 +496,7 @@ export default {
     },
     {
       files: [
-        "src/server/adapters/exec.ts",
+        "src/server/shared/exec/exec.ts",
         "src/server/adapters/ttyd.ts",
         "src/server/adapters/cloudflared.ts",
         "src/server/bootstrap/cli.ts",

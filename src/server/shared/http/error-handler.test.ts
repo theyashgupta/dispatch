@@ -9,7 +9,7 @@ import {
   NotFoundError,
   UpstreamError,
   ValidationError,
-} from "../services/domain/errors.js";
+} from "../errors/index.js";
 
 const app = express();
 app.set("env", "test");

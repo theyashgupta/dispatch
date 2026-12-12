@@ -18,7 +18,7 @@ process.env.DISPATCH_SERVER_ONLY = "secret";
 const { store } = await import("../../store/board.store.js");
 const { steps, streamTools, relaunchStream } = await import("./steps.js");
 const { setHooksRuntime, setOrchestrationConfig } =
-  await import("../infra/config-holder.js");
+  await import("../../shared/config/index.js");
 const { accountDir, upsertAccount } = await import("./claude-accounts.js");
 
 after(() => {

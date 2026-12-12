@@ -15,7 +15,7 @@ const {
   upsertAccount,
   setActiveAccount,
 } = await import("./claude-accounts.js");
-const { setOrchestrationConfig } = await import("../infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../../shared/config/index.js");
 setOrchestrationConfig({ linearApiKey: "", port: 4700 });
 const { USAGE_REQUEST_LOG_PATH } =
   await import("../../adapters/usage-request-log.js");

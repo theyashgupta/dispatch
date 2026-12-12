@@ -23,8 +23,8 @@ import {
   orchestrationEventsQuerySchema,
   patchBoardBodySchema,
 } from "./boards-schemas.js";
-import { httpErrorHandler } from "./error-handler.js";
-import { parseBoardBody, parseOrThrow } from "./parse-input.js";
+import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
+import { parseBoardBody } from "./parse-input.js";
 import { boardRepository } from "../store/board-repository.js";
 
 export const boardsRouter = Router({ caseSensitive: true });

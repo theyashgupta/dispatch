@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { REAL_USAGE_PAYLOAD } from "../test-support/claude-transcripts.js";
-import { isolateEnv } from "../test-support/fixtures.js";
+import { REAL_USAGE_PAYLOAD } from "../../test-support/claude-transcripts.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const usage = await import("./claude-usage.js");

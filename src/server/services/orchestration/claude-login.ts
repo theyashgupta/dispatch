@@ -4,7 +4,7 @@ import {
   claudeBinaryPath,
   logoutClaudeConfigDir,
   readClaudeIdentity,
-} from "../../adapters/claude-cli.js";
+} from "../../shared/claude/index.js";
 import {
   spawnClaudeLogin,
   type LoginProcess,

@@ -14,7 +14,7 @@ assert.notEqual(
   "test bound to the live board.db",
 );
 const { store } = await import("../../store/board.store.js");
-const { ValidationError } = await import("../domain/errors.js");
+const { ValidationError } = await import("../../shared/errors/index.js");
 const { checkCardBlockedBy, setCardBlockedBy } =
   await import("./card-blocked-by.js");
 

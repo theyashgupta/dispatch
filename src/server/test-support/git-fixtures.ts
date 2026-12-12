@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { run } from "../adapters/exec.js";
-import { worktreeAddNewBranch } from "../adapters/git.js";
+import { run } from "../shared/exec/index.js";
+import { worktreeAddNewBranch } from "../shared/git/index.js";
 
 /**
  * A throwaway git repo with one commit on `main`, plus an empty workspace folder beside it, for

@@ -60,8 +60,7 @@ fs.writeFileSync(
 const { store } = await import("../store/board.store.js");
 const express = (await import("express")).default;
 const { meetingsRouter } = await import("./meetings.route.js");
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
 setOrchestrationConfig({ linearApiKey: "" });
 await store.load();
 
@@ -435,7 +434,7 @@ test("a valid window is saved while off, and Analyze now answers 409 disabled wi
   assert.equal(fs.existsSync(path.join(stubDir, "argv.txt")), false);
 });
 
-const { MEETINGS_DIR } = await import("../services/infra/paths.js");
+const { MEETINGS_DIR } = await import("../shared/config/index.js");
 const { localDate, meetingId } =
   await import("../services/orchestration/meeting-actions.js");
 const { transcriptPath: transcriptFile } =

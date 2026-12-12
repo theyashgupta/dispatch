@@ -13,7 +13,7 @@ const VAULT_TOKEN = ["g5", "fake", "vault", "token"].join("-");
 const express = (await import("express")).default;
 const { connectionRouter } = await import("./connection.route.js");
 const { setOrchestrationConfig, getOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+  await import("../shared/config/index.js");
 const { rebuildSources } = await import("../adapters/source-gateway.js");
 const { stopPollers } = await import("../adapters/poller.js");
 const { createKey, listKeys, readCurrent, clearValue } =

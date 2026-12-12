@@ -7,7 +7,7 @@ import { parseStatusLine } from "./status-line.js";
 
 const dir = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
-  "fixtures",
+  "../../adapters/markers/fixtures",
   "status-line",
 );
 const fixture = (name: string) => fs.readFileSync(path.join(dir, name), "utf8");
