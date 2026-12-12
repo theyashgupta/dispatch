@@ -3,9 +3,9 @@ import { claudeBinaryPath } from "../../shared/claude/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import type { AskRequest } from "../../../shared/types.js";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
-import { buildAskContext } from "../domain/ask-context.js";
-import { buildAskPrompt } from "../domain/ask-prompt.js";
-import { managedClaudeEnv } from "./claude-accounts.js";
+import { buildAskContext } from "./utils/ask-context.js";
+import { buildAskPrompt } from "./utils/ask-prompt.js";
+import { managedClaudeEnv } from "../../services/orchestration/claude-accounts.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 
 const ASK_TIMEOUT_MS = 180_000;

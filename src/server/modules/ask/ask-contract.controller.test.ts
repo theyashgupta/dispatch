@@ -3,20 +3,19 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import type { Server } from "node:http";
-import { isolateEnv } from "../test-support/fixtures.js";
-import { writeStubClaude } from "../test-support/stub-claude.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
+import { writeStubClaude } from "../../test-support/stub-claude.js";
 
 const env = isolateEnv();
 writeStubClaude(env.binDir);
 const pidFile = path.join(env.root, "stub.pid");
 process.env.ASK_STUB_PID = pidFile;
 
-const { store } = await import("../store/board.store.js");
+const { store } = await import("../../store/board.store.js");
 const express = (await import("express")).default;
-const { askRouter } = await import("./ask.route.js");
-const { httpErrorHandler } = await import("../shared/http/index.js");
-const { AskError, stopAskRuns } =
-  await import("../services/orchestration/ask.js");
+const { askRouter } = await import("./ask.controller.js");
+const { httpErrorHandler } = await import("../../shared/http/index.js");
+const { AskError, stopAskRuns } = await import("./ask.service.js");
 
 await store.load();
 const app = express();
@@ -78,9 +77,7 @@ async function waitFor(check: () => boolean, ms: number): Promise<boolean> {
 /**
  * Start a request on the sleeping stub and return its pending result and the stub pid.
  */
-async function startSleeping(
-  signal?: AbortSignal,
-): Promise<{
+async function startSleeping(signal?: AbortSignal): Promise<{
   pending: Promise<{ status: number; text: string } | null>;
   pid: number;
 }> {

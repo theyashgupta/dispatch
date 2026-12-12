@@ -14,7 +14,7 @@ import {
 } from "../routes/remote-auth-gate.js";
 import { sweepStrayTunnels } from "../adapters/cloudflared.js";
 import { disableTunnel } from "../services/orchestration/tunnel.js";
-import { stopAskRuns } from "../services/orchestration/ask.js";
+import { stopAskRuns } from "../modules/ask/ask.service.js";
 import { stopAllStreams } from "../services/orchestration/stream-session.js";
 import { terminalProxyRouter } from "../routes/terminal-proxy.route.js";
 import { viewerPageRouter } from "../routes/viewer-page.route.js";

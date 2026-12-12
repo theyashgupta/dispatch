@@ -1,13 +1,13 @@
 import { Router } from "express";
 import { z } from "zod";
-import { ASK_LIMITS } from "../../shared/types.js";
+import { ASK_LIMITS } from "../../../shared/types.js";
 import {
   ConflictError,
   HttpError,
   UpstreamError,
-} from "../shared/errors/index.js";
-import { AskError, answerAsk } from "../services/orchestration/ask.js";
-import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
+} from "../../shared/errors/index.js";
+import { AskError, answerAsk } from "./ask.service.js";
+import { httpErrorHandler, parseOrThrow } from "../../shared/http/index.js";
 
 export const askRouter = Router();
 

@@ -1,4 +1,4 @@
-import type { AskTurn } from "../../../shared/types.js";
+import type { AskTurn } from "../../../../shared/types.js";
 
 const INSTRUCTIONS = `You answer questions about the user's Dispatch board, a local kanban tool for coding tickets and agent sessions.
 

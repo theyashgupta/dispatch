@@ -150,8 +150,8 @@ This list has 157 server test files. Each path is relative to `src/server/`. The
 
 #### domain (4)
 
-- `services/domain/ask-context.test.ts`
-- `services/domain/ask-prompt.test.ts`
+- `modules/ask/utils/ask-context.test.ts`
+- `modules/ask/utils/ask-prompt.test.ts`
 - `services/domain/claude-launch.test.ts` (crosses layers)
 - `services/domain/workspace-inventory.test.ts`
 

@@ -11,7 +11,7 @@ const { stopPollers } = await import("../adapters/poller.js");
 const routers = {
   accounts: (await import("./accounts.route.js")).accountsRouter,
   archive: (await import("./archive.route.js")).archiveRouter,
-  ask: (await import("./ask.route.js")).askRouter,
+  ask: (await import("../modules/ask/ask.controller.js")).askRouter,
   board: (await import("./board.route.js")).boardRouter,
   calendar: (await import("./calendar.route.js")).calendarRouter,
   cards: (await import("./cards.route.js")).cardsRouter,
