@@ -1304,6 +1304,8 @@ export interface Config {
   cleanupDelayDays?: number;
   /** Days an archived group survives before the automatic sweep deletes it; absent resolves to {@link DEFAULT_ARCHIVE_RETENTION_DAYS}, `0` means never. */
   archiveRetentionDays?: number;
+  chatIdleStopMinutes?: number;
+  chatProcessCap?: number;
   /**
    * Extra CLI arguments passed to `claude` every time a session starts, resumes, or restarts;
    * absent resolves to {@link DEFAULT_CLAUDE_ARGS}. An explicit empty string means "no extra

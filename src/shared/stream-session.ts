@@ -25,6 +25,7 @@ export interface StreamStatus {
   terminal: boolean;
   notice: string | null;
   unsent: string | null;
+  firstSendFailed?: true;
 }
 
 export type StreamAnswer =

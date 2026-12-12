@@ -9,6 +9,7 @@ interface NumberSettingSectionProps {
   id: string;
   label: string;
   ariaLabel: string;
+  min?: number;
   max: number;
   hint: string;
   value: string;
@@ -29,6 +30,7 @@ export function NumberSettingSection({
   id,
   label,
   ariaLabel,
+  min = 0,
   max,
   hint,
   value,
@@ -48,7 +50,7 @@ export function NumberSettingSection({
     <Input
       id={id}
       type="number"
-      min={0}
+      min={min}
       max={max}
       step={1}
       value={value}

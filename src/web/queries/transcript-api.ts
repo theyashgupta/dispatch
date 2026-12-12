@@ -12,13 +12,16 @@ export type SendInputResult =
       message?: string;
     };
 
-export type ChatOwner = string | { reviewId: string };
+export type ChatOwner = string | { reviewId: string } | { chatId: string };
 
-/** The base path of a chat owner's session routes: a card id, or a pull request review. */
+/** The base path of a chat owner's session routes: a card id, a pull request review or a chat. */
 export function sessionPath(owner: ChatOwner): string {
-  return typeof owner === "string"
-    ? `/api/sessions/${encodeURIComponent(owner)}`
-    : `/api/pr-reviews/${encodeURIComponent(owner.reviewId)}`;
+  if (typeof owner === "string") {
+    return `/api/sessions/${encodeURIComponent(owner)}`;
+  }
+  return "reviewId" in owner
+    ? `/api/pr-reviews/${encodeURIComponent(owner.reviewId)}`
+    : `/api/chats/${encodeURIComponent(owner.chatId)}`;
 }
 
 /**

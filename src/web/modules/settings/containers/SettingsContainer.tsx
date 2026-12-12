@@ -12,6 +12,7 @@ import { AboutContainer } from "@/modules/settings/containers/AboutContainer";
 import { AboutYouContainer } from "@/modules/settings/containers/AboutYouContainer";
 import { AppearanceContainer } from "@/modules/settings/containers/AppearanceContainer";
 import { BoardContainer } from "@/modules/settings/containers/BoardContainer";
+import { ChatSettingsContainer } from "@/modules/settings/containers/ChatSettingsContainer";
 import { NotificationsContainer } from "@/modules/settings/containers/NotificationsContainer";
 import { RemoteContainer } from "@/modules/settings/containers/RemoteContainer";
 import { UsageThresholdsContainer } from "@/modules/settings/containers/UsageThresholdsContainer";
@@ -71,6 +72,9 @@ export function SettingsContainer({
       <SettingsPanel tab="connections">{connections}</SettingsPanel>
       <SettingsPanel tab="board">
         <BoardContainer onSaved={onSaved} />
+      </SettingsPanel>
+      <SettingsPanel tab="chats">
+        <ChatSettingsContainer onSaved={onSaved} />
       </SettingsPanel>
       <SettingsPanel tab="accounts" mountWhenActive>
         <SettingsPagePanel page={accounts.page}>

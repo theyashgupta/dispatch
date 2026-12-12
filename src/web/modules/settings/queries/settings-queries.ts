@@ -5,6 +5,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
+import type { ChatSettings } from "../../../../shared/chats.js";
 import { TERMINAL_APPEARANCE_CHANNEL } from "../../../../shared/terminal-appearance.js";
 import type {
   CrossSessionInbound,
@@ -16,6 +17,7 @@ import {
   disableRemote,
   enablePush,
   enableRemote,
+  getChatSettings,
   getCleanupDelay,
   getClaudeArgs,
   getCrossSessionInbound,
@@ -23,6 +25,7 @@ import {
   getTerminalAppearance,
   isIOSDevice,
   readPushSubscription,
+  saveChatSettings,
   saveClaudeArgs,
   saveCleanupDelay,
   saveCrossSessionInbound,
@@ -34,6 +37,7 @@ import { isPushSupported } from "@/queries/push-api";
 export const settingsKeys = {
   all: ["settings"] as const,
   cleanupDelay: ["settings", "cleanup-delay"] as const,
+  chats: ["settings", "chats"] as const,
   terminal: ["settings", "terminal"] as const,
   claudeArgs: ["settings", "claude-args"] as const,
   crossSessionInbound: ["settings", "cross-session-inbound"] as const,
@@ -47,6 +51,13 @@ export function cleanupDelayQueryOptions() {
   return queryOptions({
     queryKey: settingsKeys.cleanupDelay,
     queryFn: getCleanupDelay,
+  });
+}
+
+export function chatSettingsQueryOptions() {
+  return queryOptions({
+    queryKey: settingsKeys.chats,
+    queryFn: getChatSettings,
   });
 }
 
@@ -101,6 +112,10 @@ export function pushSubscriptionQueryOptions() {
  */
 export function useCleanupDelayQuery() {
   return useQuery({ ...cleanupDelayQueryOptions(), refetchOnMount: "always" });
+}
+
+export function useChatSettingsQuery() {
+  return useQuery({ ...chatSettingsQueryOptions(), refetchOnMount: "always" });
 }
 
 export function useClaudeArgsQuery() {
@@ -168,6 +183,31 @@ export function saveCleanupDelayMutationOptions(queryClient: QueryClient) {
 export function useSaveCleanupDelayMutation() {
   const queryClient = useQueryClient();
   return useMutation(saveCleanupDelayMutationOptions(queryClient));
+}
+
+/**
+ * Build the mutation options that save the chat settings.
+ *
+ * @remarks The server takes both values in one write, so an accepted save writes both into the cache
+ * and the other field saves from it next.
+ */
+export function saveChatSettingsMutationOptions(queryClient: QueryClient) {
+  return {
+    mutationFn: (settings: ChatSettings) => saveChatSettings(settings),
+    onSuccess: (
+      result: Awaited<ReturnType<typeof saveChatSettings>>,
+      settings: ChatSettings,
+    ) => {
+      if (result.ok) {
+        queryClient.setQueryData(settingsKeys.chats, settings);
+      }
+    },
+  };
+}
+
+export function useSaveChatSettingsMutation() {
+  const queryClient = useQueryClient();
+  return useMutation(saveChatSettingsMutationOptions(queryClient));
 }
 
 /**
