@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Page, Route } from "../../../../shared/route.js";
 import { useSidebar } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
@@ -61,7 +61,8 @@ export function ShellFrame({
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
   const barHidden = !useBarVisible(isMobile ? column : null, route.page);
   const phoneSheetOpen = isMobile && openMobile;
-  useMenuFocusReturn(phoneSheetOpen);
+  const afterSheetClose = useRef<(() => void) | null>(null);
+  useMenuFocusReturn(phoneSheetOpen, afterSheetClose);
 
   useEffect(() => {
     if (!isMobile) setOpenMobile(false);
@@ -90,8 +91,9 @@ export function ShellFrame({
         accountSlot={accountSlot}
         chatsSlot={chatsSlot}
         onSearchChats={() => {
+          if (!phoneSheetOpen) return onSearchChats();
+          afterSheetClose.current = onSearchChats;
           setOpenMobile(false);
-          onSearchChats();
         }}
         carousel={carousel}
         boards={{

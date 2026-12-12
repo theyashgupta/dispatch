@@ -181,31 +181,67 @@ const MANY: ChatSummary[] = Array.from({ length: 200 }, (_, i) =>
 /**
  * Serve the chat routes with `chats` as the list and 3 scratch files, and record each chat write.
  *
- * @remarks The write handler is registered after the catch-all, because the last registered route
- * runs first and the catch-all aborts every write.
+ * @remarks The writes change the served list and detail like the server does, so a refetch after a
+ * write cannot bring back a deleted row or an old pin. The write handler is registered after the
+ * catch-all, because the last registered route runs first and the catch-all aborts every write.
  */
-async function historyRoutes(page: Page, chats: readonly ChatSummary[]) {
+async function historyRoutes(
+  page: Page,
+  chats: readonly ChatSummary[],
+  deleteStatus = 204,
+) {
   const writes: string[] = [];
+  const live = chats.map((chat) => ({ ...chat }));
+  const deleted = new Set<string>();
+  const patched = new Set<string>();
   await chatRoutes(page, chats);
   await page.route("**/api/**", (route) =>
     route.request().method() === "GET" ? route.fallback() : route.abort(),
   );
   await page.route(
-    (url) => /^\/api\/chats\/[^/]+(\/scratch)?$/.test(url.pathname),
+    (url) => /^\/api\/chats(\/[^/]+(\/scratch)?)?$/.test(url.pathname),
     (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
+      if (path === "/api/chats") {
+        return request.method() === "GET"
+          ? route.fulfill({ json: live })
+          : route.fallback();
+      }
       if (path.endsWith("/scratch")) {
         return route.fulfill({ json: { files: 3 } });
       }
-      if (request.method() === "GET") return route.fallback();
+      const id = path.slice("/api/chats/".length);
+      const index = live.findIndex((c) => c.id === id);
+      if (request.method() === "GET") {
+        if (deleted.has(id)) {
+          return route.fulfill({ status: 404, json: { error: "not-found" } });
+        }
+        return patched.has(id)
+          ? route.fulfill({ json: { ...DETAIL, ...live[index] } })
+          : route.fallback();
+      }
       const body = request.postData() ?? "";
       writes.push(`${request.method()} ${path} ${body}`.trim());
-      if (request.method() === "DELETE") return route.fulfill({ status: 204 });
-      const chat = chats.find((c) => path.endsWith(c.id));
-      return route.fulfill({
-        json: { ...DETAIL, ...chat, ...(JSON.parse(body) as object) },
-      });
+      if (request.method() === "DELETE") {
+        deleted.add(id);
+        if (index >= 0) live.splice(index, 1);
+        return route.fulfill({ status: deleteStatus });
+      }
+      const { title, pinned } = JSON.parse(body) as {
+        title?: string;
+        pinned?: boolean;
+      };
+      const { pinnedAt, ...rest } = live[index];
+      live[index] = {
+        ...rest,
+        ...(title === undefined ? {} : { title }),
+        ...((pinned ?? pinnedAt !== undefined)
+          ? { pinnedAt: pinnedAt ?? at(0) }
+          : {}),
+      };
+      patched.add(id);
+      return route.fulfill({ json: { ...DETAIL, ...live[index] } });
     },
   );
   return writes;
@@ -235,22 +271,13 @@ async function openDelete(page: Page, title: string, text: string) {
   ).toBeVisible();
 }
 
-/**
- * Open the palette from the "Search chats" row and type a query.
- *
- * @remarks At 390 the focus trap sometimes selects the typed text when the nav sheet closes, so the
- * selection colour is hidden to keep the screenshot stable.
- */
+/** Open the palette from the "Search chats" row and type a query. */
 async function searchChats(page: Page, query: string) {
   const nav = await openNav(page);
   await nav.getByRole("button", { name: "Search chats" }).click();
   const input = page.getByRole("combobox", { name: "Search chats" });
   await expect(input).toBeFocused();
   await input.fill(query);
-  await page.addStyleTag({
-    content:
-      '[role="combobox"]::selection { background: transparent; color: inherit; }',
-  });
 }
 
 /** Fail when the document scrolls sideways. */
@@ -658,6 +685,30 @@ for (const width of [320, 1440]) {
   });
 }
 
+for (const motion of ["reduce", "no-preference"] as const) {
+  test.describe(`390 palette, motion ${motion}`, () => {
+    test.use({ viewport: { width: 390, height: 900 }, reducedMotion: motion });
+
+    test("the palette keeps each typed key after the sheet closes", async ({
+      page,
+    }) => {
+      await page.clock.setFixedTime(now);
+      await historyRoutes(page, HISTORY);
+      await page.goto(`${seeded}/#/chat`);
+      const nav = await openNav(page);
+      await nav.getByRole("button", { name: "Search chats" }).click();
+      const input = page.getByRole("combobox", { name: "Search chats" });
+      await input.pressSequentially("export", { delay: 80 });
+      await expect(input).toHaveValue("export");
+      await page.keyboard.press("Escape");
+      await expect(input).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "Open navigation" }),
+      ).toBeFocused();
+    });
+  });
+}
+
 test.describe("keyboard", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -806,5 +857,171 @@ test.describe("keyboard", () => {
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(new RegExp(`#/chat/${CHAT_ID}`));
     await expect(box).toHaveCount(0);
+  });
+
+  test("a sidebar chat row deletes with the keyboard", async ({ page }) => {
+    await page.clock.setFixedTime(now);
+    const writes = await historyRoutes(page, HISTORY);
+    await page.goto(`${seeded}/#/chat`);
+    const nav = page.getByRole("navigation", { name: "Primary" });
+    const scratch = nav.getByRole("button", {
+      name: `Actions for ${SCRATCH_TITLE}`,
+    });
+    await expect(scratch).toBeAttached();
+
+    await tabTo(page, scratch);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("End");
+    await expect(page.getByRole("menuitem", { name: "Delete" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("alertdialog");
+    await tabTo(page, dialog.getByRole("button", { name: "Delete chat" }));
+    await page.keyboard.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(nav.getByTitle(SCRATCH_TITLE, { exact: true })).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(writes).toEqual([`DELETE /api/chats/${HISTORY[4].id}`]);
+  });
+
+  test("a delete of the open chat goes to the chat home with no load error", async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(now);
+    const writes = await historyRoutes(page, CHATS);
+    await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+    await expect(
+      page.getByRole("button", { name: "Allow once" }),
+    ).toBeVisible();
+    await page.evaluate(() => {
+      const state = window as unknown as { sawLoadError: boolean };
+      const check = () => {
+        if (document.body.textContent.includes("Couldn't load this chat")) {
+          state.sawLoadError = true;
+        }
+      };
+      state.sawLoadError = false;
+      check();
+      new MutationObserver(check).observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+    });
+
+    await tabTo(page, page.getByRole("button", { name: "Chat actions" }));
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("End");
+    await expect(page.getByRole("menuitem", { name: "Delete" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("alertdialog");
+    await tabTo(page, dialog.getByRole("button", { name: "Delete chat" }));
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/#\/chat(\?.*)?$/);
+    await expect(dialog).toHaveCount(0);
+    await page.waitForTimeout(500);
+    expect(writes).toEqual([`DELETE /api/chats/${CHAT_ID}`]);
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { sawLoadError: boolean }).sawLoadError,
+      ),
+    ).toBe(false);
+  });
+
+  test("the chat page header pins the chat", async ({ page }) => {
+    await page.clock.setFixedTime(now);
+    const writes = await historyRoutes(page, CHATS);
+    await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+    await expect(
+      page.getByRole("button", { name: "Allow once" }),
+    ).toBeVisible();
+    const trigger = page.getByRole("button", { name: "Chat actions" });
+
+    await tabTo(page, trigger);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem", { name: "Rename" })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitem", { name: "Pin" })).toBeFocused();
+    const patch = page.waitForResponse((r) => r.request().method() === "PATCH");
+    await page.keyboard.press("Enter");
+    await patch;
+    expect(writes).toEqual([`PATCH /api/chats/${CHAT_ID} {"pinned":true}`]);
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem", { name: "Unpin" })).toBeVisible();
+  });
+
+  test("a delete that another tab did first closes as done", async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(now);
+    const writes = await historyRoutes(page, HISTORY, 404);
+    await page.goto(`${seeded}/#/chat`);
+    await openDelete(page, PICKED_TITLE, "is deleted");
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("button", { name: "Delete chat" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(
+      page
+        .getByRole("navigation", { name: "Primary" })
+        .getByTitle(PICKED_TITLE, { exact: true }),
+    ).toHaveCount(0);
+    expect(writes).toEqual([`DELETE /api/chats/${HISTORY[5].id}`]);
+  });
+
+  for (const where of ["sidebar", "list page"] as const) {
+    test(`the row menu trigger gets the focus after a rename in the ${where}`, async ({
+      page,
+    }) => {
+      await page.clock.setFixedTime(now);
+      await historyRoutes(page, HISTORY);
+      await page.goto(`${seeded}/#/${where === "sidebar" ? "chat" : "chats"}`);
+      const region =
+        where === "sidebar"
+          ? page.getByRole("navigation", { name: "Primary" })
+          : page.locator(".scroll-stable-y");
+      const input = region.getByRole("textbox", { name: "Chat title" });
+      const rename = async (title: string) => {
+        const trigger = region.getByRole("button", {
+          name: `Actions for ${title}`,
+        });
+        await expect(trigger).toBeAttached();
+        await tabTo(page, trigger);
+        await page.keyboard.press("Enter");
+        await expect(
+          page.getByRole("menuitem", { name: "Rename" }),
+        ).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expect(input).toBeFocused();
+      };
+
+      await rename(PICKED_TITLE);
+      await page.keyboard.type(`${PICKED_TITLE} now`);
+      await page.keyboard.press("Enter");
+      await expect(input).toHaveCount(0);
+      await expect(
+        region.getByRole("button", { name: `Actions for ${PICKED_TITLE} now` }),
+      ).toBeFocused();
+
+      await rename(FLAKY_TITLE);
+      await page.keyboard.type(" not saved");
+      await page.keyboard.press("Escape");
+      await expect(input).toHaveCount(0);
+      await expect(
+        region.getByRole("button", { name: `Actions for ${FLAKY_TITLE}` }),
+      ).toBeFocused();
+    });
+  }
+
+  test("Show all chats opens the chat list", async ({ page }) => {
+    await page.clock.setFixedTime(now);
+    await historyRoutes(page, MANY);
+    await page.goto(`${seeded}/#/chat`);
+    const showAll = page
+      .getByRole("navigation", { name: "Primary" })
+      .getByRole("button", { name: "Show all chats" });
+    await expect(showAll).toBeVisible();
+    await tabTo(page, showAll);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/#\/chats(\?.*)?$/);
   });
 });
