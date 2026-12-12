@@ -25,7 +25,10 @@ import {
 } from "../../../shared/question-steps.js";
 import type { TerminalAction } from "../../../shared/stream-chat.js";
 import { ChatComposer } from "./ChatComposer";
-import type { ComposerAccount } from "./ComposerAccountControl";
+import {
+  ComposerAccountControl,
+  type ComposerAccount,
+} from "./ComposerAccountControl";
 import type { ComposerModel } from "./ComposerModelControl";
 import { ChatRequestCard } from "./ChatRequestCard";
 import { ChatMessageList } from "./ChatMessageList";
@@ -279,6 +282,24 @@ export function SessionChat({
         {move !== null && <MoveToChatBar {...move} />}
         {notes}
         {notice}
+        {notice != null && account !== null && (
+          <div className="flex flex-col items-start gap-(--space-xs)">
+            <ComposerAccountControl account={account} />
+            {account.notes.map((note, i) => (
+              <div
+                key={i}
+                role={note.error ? "alert" : "status"}
+                className={
+                  note.error
+                    ? "text-xs text-destructive-text"
+                    : "text-xs text-muted-foreground"
+                }
+              >
+                {note.text}
+              </div>
+            ))}
+          </div>
+        )}
         {notice == null && (
           <div ref={inputBox} className="contents">
             <ChatComposer

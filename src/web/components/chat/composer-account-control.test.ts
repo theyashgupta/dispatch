@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ComposerState } from "../../../shared/composer-state.js";
 import { ChatComposer } from "./ChatComposer.js";
+import { SessionChat } from "./SessionChat.js";
 import {
   ComposerAccountControl,
   type ComposerAccount,
@@ -88,6 +89,57 @@ test("the composer has no account control without an account", () => {
     }),
   );
   assert.doesNotMatch(out, /Account:/);
+});
+
+const chat = (notice: string | null, withAccount = true) =>
+  renderToStaticMarkup(
+    createElement(SessionChat, {
+      sessionId: "s1",
+      load: "success",
+      found: true,
+      events: [],
+      hasOlder: false,
+      loadingOlder: false,
+      formatNote: null,
+      status: null,
+      composer: { enabled: false, reason: "Session ended", permission: false },
+      sendPending: false,
+      sendFeedback: null,
+      onLoadOlder: () => undefined,
+      onRetry: () => undefined,
+      onSend: () => Promise.resolve(true),
+      live: false,
+      notice,
+      account: withAccount
+        ? {
+            ...account,
+            notes: [
+              {
+                text: "Saved. The next start or Resume uses Team.",
+                error: false,
+              },
+            ],
+          }
+        : null,
+    }),
+  );
+
+test("a notice that hides the composer keeps the account control and its note", () => {
+  const out = chat("Session stopped notice");
+  assert.match(out, /Session stopped notice/);
+  assert.doesNotMatch(out, /aria-label="Message Claude"/);
+  assert.equal(out.match(/aria-label="Account: Team"/g)?.length, 1);
+  assert.match(
+    out,
+    /role="status"[^>]*>Saved\. The next start or Resume uses Team\.</,
+  );
+});
+
+test("with no notice the control sits only in the composer, and no account shows no control", () => {
+  const out = chat(null);
+  assert.match(out, /aria-label="Message Claude"/);
+  assert.equal(out.match(/aria-label="Account: Team"/g)?.length, 1);
+  assert.doesNotMatch(chat("Session stopped notice", false), /Account:/);
 });
 
 test("the trigger is disabled with a spinner while its request runs", () => {
