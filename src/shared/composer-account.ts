@@ -24,34 +24,39 @@ export interface ComposerAccountNote {
  * Build what the composer account control shows for one session.
  *
  * @remarks The control hides with one account or less, except when the session's account was
- * removed: then the one account left is the way out. A session with no account, or an unloaded
- * list, hides it. The plain Default id resolves to the list's default account, because the server
- * can list that account under its own id.
+ * removed: then the one account left is the way out. A session with no account id runs on the home
+ * login, so it reads as Default. The plain Default id resolves to the list's default account,
+ * because the server can list that account under its own id.
  */
 export function composerAccountView(input: {
   accounts: readonly ClaudeAccountSummary[] | undefined;
+  sessionId: string | undefined;
   accountId: string | undefined;
   pendingId: string | undefined;
   now: Date;
 }): ComposerAccountView {
+  const accountId =
+    input.sessionId === undefined
+      ? undefined
+      : (input.accountId ?? DEFAULT_CLAUDE_ACCOUNT_ID);
   const accounts = input.accounts ?? [];
   const find = (id: string) =>
     accounts.find((a) => a.id === id) ??
     (id === DEFAULT_CLAUDE_ACCOUNT_ID
       ? accounts.find((a) => a.isDefault)
       : undefined);
-  const selected = find(input.accountId ?? "");
+  const selected = find(accountId ?? "");
   const pending =
     input.pendingId === undefined ? undefined : find(input.pendingId);
   const options = accountOptions(accounts, input.now);
   return {
     hidden:
       input.accounts === undefined ||
-      input.accountId === undefined ||
+      accountId === undefined ||
       options.length === 0 ||
       (options.length === 1 && selected !== undefined),
     options,
-    selectedId: selected?.id ?? input.accountId ?? "",
+    selectedId: selected?.id ?? accountId ?? "",
     selectedName: selected?.displayName ?? REMOVED_ACCOUNT_NAME,
     pendingLine:
       input.pendingId === undefined
@@ -70,38 +75,20 @@ function pendingAccountLine(pendingName: string, sameAccount: boolean): string {
     : `Moves to ${pendingName} after this turn.`;
 }
 
-const REFUSAL_COPY: Record<string, (name: string) => string> = {
-  "not-found": (name) =>
-    `${name} is no longer in Dispatch. Pick another account.`,
-  "no-session": () => "This card has no session to move.",
-  legacy: () => "This session predates account tracking and cannot move.",
-  "limit-unknown": () =>
-    "Dispatch found no safe way to leave the usage limit screen. Try again after the limit clears.",
-  unconfirmed: () =>
-    "Dispatch did not confirm the account change. Reload to check.",
-};
-
 /**
  * Give the note for the answer to an account change, or null when nothing needs saying.
  *
- * @remarks A queued change gives no note, because the card's pending account gives the line and
- * clears it when the move runs. A stream session stops its process on a move, so its copy names
- * the next message.
+ * @remarks A refusal shows the message the request glue gave it, so the copy has one source. A
+ * queued change gives no note, because the card's pending account gives the line and clears it
+ * when the move runs. A stream session stops its process on a move, so its copy names the next
+ * message.
  */
 export function accountResultNote(
   result: MoveSessionAccountResult,
   name: string,
   stream: boolean,
 ): ComposerAccountNote | null {
-  if (!result.ok) {
-    const copy = Object.hasOwn(REFUSAL_COPY, result.error)
-      ? REFUSAL_COPY[result.error]?.(name)
-      : undefined;
-    return {
-      text: copy ?? "Couldn't change the account. Try again.",
-      error: true,
-    };
-  }
+  if (!result.ok) return { text: result.message, error: true };
   switch (result.outcome) {
     case "queued":
     case "same":

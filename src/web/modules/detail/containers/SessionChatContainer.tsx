@@ -17,6 +17,7 @@ import {
   composerAccountView,
   type ComposerAccountNote,
 } from "../../../../shared/composer-account.js";
+import { MOVE_FAILED_NOTE } from "../../../../shared/session-account-view.js";
 import {
   modelDisabledReason,
   modelFailureCopy,
@@ -256,6 +257,7 @@ export function SessionChatContainer({
 
   const accountView = composerAccountView({
     accounts,
+    sessionId,
     accountId: card.claudeAccountId,
     pendingId: card.pendingClaudeAccountId,
     now: new Date(),
@@ -290,7 +292,12 @@ export function SessionChatContainer({
                 pin: true,
               })
               .catch(
-                () => ({ ok: false, error: "failed", message: "" }) as const,
+                () =>
+                  ({
+                    ok: false,
+                    error: "failed",
+                    message: MOVE_FAILED_NOTE.text,
+                  }) as const,
               )
               .then((result) => {
                 setAccountNote({

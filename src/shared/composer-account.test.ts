@@ -31,6 +31,7 @@ const accounts = [
 const view = (over: Partial<Parameters<typeof composerAccountView>[0]> = {}) =>
   composerAccountView({
     accounts,
+    sessionId: "s1",
     accountId: "team",
     pendingId: undefined,
     now,
@@ -80,9 +81,19 @@ test("the control is hidden with one account or none", () => {
   assert.equal(view({ accounts: [] }).hidden, true);
 });
 
-test("the control is hidden before the list loads or with no session account", () => {
+test("the control is hidden with no active session", () => {
+  assert.equal(view({ sessionId: undefined }).hidden, true);
+});
+
+test("a session with no account id runs on the home login and shows Default", () => {
+  const out = view({ accountId: undefined });
+  assert.equal(out.hidden, false);
+  assert.equal(out.selectedId, "default");
+  assert.equal(out.selectedName, "Default");
+});
+
+test("while the list first loads the control hides, so it never flickers to a removed account", () => {
   assert.equal(view({ accounts: undefined }).hidden, true);
-  assert.equal(view({ accountId: undefined }).hidden, true);
 });
 
 test("a removed session account reads as removed and keeps the control for the one account left", () => {
@@ -132,38 +143,25 @@ test("a queued or same answer gives no note, the card's pending line covers a qu
   }
 });
 
-test("each refusal gives one error sentence and never the code", () => {
-  for (const error of [
-    "not-found",
-    "no-session",
-    "legacy",
-    "limit-unknown",
-    "unconfirmed",
-    "failed",
-    "conflict",
-    "toString",
-  ]) {
-    const note = accountResultNote(
-      { ok: false, error, message: "raw" },
+test("a refusal shows the message of the request glue as an error", () => {
+  const message = "That card or account no longer exists.";
+  assert.deepEqual(
+    accountResultNote(
+      { ok: false, error: "not-found", message },
       "Team",
       false,
-    );
-    assert.equal(note?.error, true, error);
-    assert.ok(note !== null && !note.text.includes(error), error);
-    assert.ok(!note.text.includes(LONG_DASH), error);
-    assert.match(note.text, /\.$/, error);
-  }
+    ),
+    { text: message, error: true },
+  );
 });
 
-test("a removed target names the account and asks for another", () => {
-  assert.equal(
-    accountResultNote(
-      { ok: false, error: "not-found", message: "raw" },
-      "Team",
-      false,
-    )?.text,
-    "Team is no longer in Dispatch. Pick another account.",
-  );
+test("no success note uses a long dash", () => {
+  for (const outcome of ["recorded", "moved"] as const) {
+    for (const stream of [true, false]) {
+      const note = accountResultNote({ ok: true, outcome }, "Team", stream);
+      assert.ok(note !== null && !note.text.includes(LONG_DASH));
+    }
+  }
 });
 
 test("no view or note carries an email", () => {
