@@ -72,7 +72,7 @@ export function PrReviewConfirm({
       onClose={onClose}
       onConfirm={onConfirm}
     >
-      <div className="flex min-w-0 flex-col gap-3 text-sm">
+      <div className="flex min-h-0 min-w-0 flex-col gap-3 text-sm">
         <div className="flex flex-col gap-1">
           <ToggleGroup
             type="single"
@@ -128,12 +128,12 @@ export function PrReviewConfirm({
           />
         </div>
         {items.length > 0 && (
-          <div className="flex flex-col gap-1">
+          <div className="flex min-h-0 flex-col gap-1">
             <span className="text-xs text-muted-foreground">{copy.counts}</span>
             <ul
               aria-label="Comments to post"
               tabIndex={0}
-              className="m-0 flex max-h-40 list-none flex-col overflow-y-auto rounded-md border border-border p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="m-0 flex max-h-40 min-h-16 list-none flex-col overflow-y-auto rounded-md border border-border p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               {items.map((item) => {
                 const severity = findings.find(

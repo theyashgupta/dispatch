@@ -167,10 +167,16 @@ export function usePrBackKey(options: {
   }, [scopeId, enabled]);
 }
 
+const LAYER_SELECTOR = "[data-radix-popper-content-wrapper]";
+const CHAT_PANEL_SELECTOR = "aside[data-side-panel]";
+const SHEET_SELECTOR = '[data-slot="sheet-content"]';
+
 /**
- * Cancel the open comment edit on Escape, before any other Escape handler.
+ * Cancel the open comment edit on Escape, before the detail sheet and the back key see it.
  *
- * @remarks It listens in the window capture phase and marks the event handled, so the detail sheet and the back key never close the detail over an open draft.
+ * @remarks It listens in the window capture phase and marks the event handled, so the detail never
+ * closes over an open draft. An open popover or menu, and the chat panel beside the detail, get the
+ * key first; in the narrow sheet the sheet would close before the chat, so the edit still takes it.
  */
 export function useEditEscape(enabled: boolean, onCancel: () => void): void {
   const onCancelRef = useRef(onCancel);
@@ -180,10 +186,14 @@ export function useEditEscape(enabled: boolean, onCancel: () => void): void {
   useEffect(() => {
     if (!enabled) return;
     const onKey = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
       if (
         event.key !== "Escape" ||
         event.defaultPrevented ||
-        document.querySelector(MODAL_SELECTOR) !== null
+        document.querySelector(MODAL_SELECTOR) !== null ||
+        document.querySelector(LAYER_SELECTOR) !== null ||
+        (target?.closest(CHAT_PANEL_SELECTOR) != null &&
+          target.closest(SHEET_SELECTOR) === null)
       ) {
         return;
       }

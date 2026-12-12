@@ -105,7 +105,9 @@ export function PrReviewContainer({
   const [pending, setPending] = useState<Record<string, FindingDecision>>({});
   const [confirm, setConfirm] = useState<PostPreview | null>(null);
   const [confirmId, setConfirmId] = useState("");
+  const [confirmRun, setConfirmRun] = useState<string | null>(null);
   const postingRef = useRef(false);
+  const previewingRef = useRef(false);
   const decideTokens = useRef<{ last: number; owners: Record<string, number> }>(
     { last: 0, owners: {} },
   );
@@ -302,15 +304,22 @@ export function PrReviewContainer({
   }
 
   async function openConfirm() {
-    if (!postable || preview.isPending) return;
+    if (!postable || previewingRef.current) return;
+    previewingRef.current = true;
     setError(null);
-    const result = await preview.mutateAsync(
-      prReviewActions.postPreview(session.id, {
-        runId: run.id,
-        findingIds: tally.toPost,
-      }),
-    );
+    const runId = run.id;
+    const result = await preview
+      .mutateAsync(
+        prReviewActions.postPreview(session.id, {
+          runId,
+          findingIds: tally.toPost,
+        }),
+      )
+      .finally(() => {
+        previewingRef.current = false;
+      });
     if (report(result) && result.ok) {
+      setConfirmRun(runId);
       setConfirmId(
         Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
           b.toString(16).padStart(2, "0"),
@@ -361,6 +370,9 @@ export function PrReviewContainer({
   }
 
   const running = reviewScreen(session) === "running" && !skip;
+  if (confirm !== null && (running || confirmRun !== run.id)) {
+    setConfirm(null);
+  }
   const onStage = confirm === null && !running && editing === null;
   const oneView = onStage && view === "one" && current !== undefined;
   const decidable = oneView && !state.posted.has(current.id) && !locked;

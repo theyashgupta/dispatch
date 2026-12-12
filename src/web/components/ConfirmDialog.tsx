@@ -89,7 +89,7 @@ export function ConfirmDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         {scrollBody ? (
-          <div className="-mx-1 min-h-0 overflow-y-auto px-1 py-1">
+          <div className="-mx-1 flex min-h-0 flex-col overflow-y-auto px-1 py-1">
             {children}
           </div>
         ) : (

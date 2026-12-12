@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { MODAL_SELECTOR } from "@/components/ui/hooks/use-shortcuts";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 
 interface PrDetailSheetProps {
@@ -34,8 +35,9 @@ export function PrDetailSheet({
         aria-describedby={undefined}
         onEscapeKeyDown={(event) => {
           if (
-            event.target instanceof Element &&
-            event.target.closest(KEEPS_ESCAPE) !== null
+            document.querySelector(MODAL_SELECTOR) !== null ||
+            (event.target instanceof Element &&
+              event.target.closest(KEEPS_ESCAPE) !== null)
           ) {
             event.preventDefault();
           }

@@ -11,6 +11,7 @@ import {
   THIRTY,
   openStartDialog,
   seeded,
+  startButton,
   stubPullRequests,
   visible,
 } from "./pull-requests-fixture.js";
@@ -49,6 +50,31 @@ async function stubRowDetails(page: Page) {
   await page.route(
     (url) => /^\/api\/pr-reviews\/visual__(app|web)__1\d\d/.test(url.pathname),
     (route) => route.fulfill({ status: 404, json: { error: "not-found" } }),
+  );
+}
+
+/**
+ * Wait out the start dialog exit.
+ *
+ * @remarks The dialog reports its close 120 ms after it hides, and a click on Start review before
+ * that does not open it again.
+ */
+async function waitForDialogExit(page: Page) {
+  await page.waitForTimeout(300);
+}
+
+/**
+ * Wait until the page painted twice.
+ *
+ * @remarks The browser fires the scroll event of a scroll the test sets on the next frame, and a
+ * user never presses Forward in the same frame as a scroll.
+ */
+async function nextFrame(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      ),
   );
 }
 
@@ -166,6 +192,86 @@ for (const width of [1440, 390]) {
     });
   });
 }
+
+test.describe("history entries at 1440", () => {
+  test.use({ viewport: { width: 1440, height: 520 } });
+
+  const sidebarLink = (page: Page) =>
+    page.locator('[data-sidebar="menu-button"]', { hasText: "Pull requests" });
+  const otherRow = (page: Page) =>
+    page.locator('[id^="pr-row-"]:not([id="pr-row-github:visual/app#12"])');
+
+  test("after a reload the back control still adds no history entry", async ({
+    page,
+  }) => {
+    await openFromList(page);
+    await page.reload();
+    await expect(backControl(page)).toHaveCount(1);
+    await backControl(page).click();
+    await expect(page).toHaveURL(ON_LIST);
+    await page.goBack();
+    await expect(page).not.toHaveURL(/pull-requests/);
+  });
+
+  test("a row opened again by the browser Forward goes back over its own entry", async ({
+    page,
+  }) => {
+    await stubPullRequests(page, null, ITEMS);
+    await enterList(page, ITEMS);
+    await row12(page).click();
+    await expect(page).toHaveURL(ON_DETAIL);
+    await sidebarLink(page).click();
+    await expect(page).toHaveURL(ON_LIST);
+    await otherRow(page).first().click();
+    await expect(page).toHaveURL(ON_DETAIL);
+    await expect(page).not.toHaveURL(/visual%2Fapp%2312$/);
+    await page.goBack();
+    await expect(page).toHaveURL(ON_LIST);
+    await page.goBack();
+    await expect(page).toHaveURL(/visual%2Fapp%2312$/);
+    await backControl(page).click();
+    await expect(page).toHaveURL(ON_LIST);
+    await page.goBack();
+    await expect(page).not.toHaveURL(/pull-requests/);
+  });
+
+  test("a second row opened in the pane goes back to the list in one step", async ({
+    page,
+  }) => {
+    await stubPullRequests(page, null, ITEMS);
+    await enterList(page, ITEMS);
+    await row12(page).click();
+    await visible(page, "button", "Start review");
+    await otherRow(page).first().click();
+    await expect(page).not.toHaveURL(/visual%2Fapp%2312$/);
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(ON_LIST);
+    await page.goBack();
+    await expect(page).not.toHaveURL(/pull-requests/);
+  });
+
+  test("the list keeps the scroll it had before the browser Forward", async ({
+    page,
+  }) => {
+    const opened = await openFromList(page);
+    await backControl(page).click();
+    await expectListRestored(page, opened);
+    const moved = await scroller(page).evaluate((el, id) => {
+      const box = el.getBoundingClientRect();
+      const row = document.getElementById(id)!.getBoundingClientRect();
+      const down = Math.min(20, Math.floor(row.top - (box.top + 40)));
+      const up = Math.min(20, Math.floor(box.bottom - row.bottom));
+      el.scrollTop += down >= up ? down : -up;
+      return el.scrollTop;
+    }, opened.id);
+    expect(Math.abs(moved - opened.top)).toBeGreaterThanOrEqual(5);
+    await nextFrame(page);
+    await page.goForward();
+    await expect(page).toHaveURL(ON_DETAIL);
+    await backControl(page).click();
+    await expectListRestored(page, { ...opened, top: moved });
+  });
+});
 
 test.describe("the highlight at 1440", () => {
   test.use({ viewport: { width: 1440, height: 520 } });
@@ -324,6 +430,80 @@ for (const width of [1440, 390]) {
       await page.keyboard.press("Escape");
       await expect(editor).toHaveCount(0);
       await expect(page).toHaveURL(ON_DETAIL);
+    });
+
+    test("Escape while the start dialog loads never closes the detail", async ({
+      page,
+    }) => {
+      await openDetail(page, null);
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await startButton(page).click();
+        const dialog = page.getByRole("dialog", { name: "Start review" });
+        await expect(dialog).toBeVisible();
+        await page.keyboard.press("Escape");
+        await waitForDialogExit(page);
+        await expect(page).toHaveURL(ON_DETAIL);
+        if ((await dialog.count()) > 0) {
+          await expect(dialog.getByRole("checkbox")).not.toHaveCount(0);
+          await page.keyboard.press("Escape");
+        }
+        await expect(dialog).toHaveCount(0);
+        await expect(page).toHaveURL(ON_DETAIL);
+        await expect(backControl(page)).toHaveCount(1);
+        await waitForDialogExit(page);
+      }
+    });
+
+    test("Escape from the open chat keeps the comment edit", async ({
+      page,
+    }) => {
+      await openDetail(page, FINISHED);
+      await expect(
+        page.getByLabel("Finding 1 of 5").locator("visible=true"),
+      ).toBeVisible();
+      await page.keyboard.press("e");
+      const editor = page.getByRole("textbox", { name: "Comment text" });
+      await expect(editor).toBeFocused();
+      await page
+        .getByRole("button", { name: /^Chat,/ })
+        .locator("visible=true")
+        .click();
+      const closeChat = page
+        .getByRole("button", { name: "Close the chat" })
+        .locator("visible=true");
+      await closeChat.focus();
+      await page.keyboard.press("Escape");
+      await expect(page).toHaveURL(ON_DETAIL);
+      if (width >= 1024) {
+        await expect(closeChat).toHaveCount(0);
+        await expect(editor).toHaveCount(1);
+        await page.keyboard.press("Escape");
+        await expect(editor).toHaveCount(0);
+        await expect(page).toHaveURL(ON_DETAIL);
+      }
+    });
+
+    test("Escape closes a chat menu before the comment edit", async ({
+      page,
+    }) => {
+      test.skip(width < 1024, "the chat covers the edit at this width");
+      await openDetail(page, FINISHED);
+      await expect(
+        page.getByLabel("Finding 1 of 5").locator("visible=true"),
+      ).toBeVisible();
+      await page.keyboard.press("e");
+      const editor = page.getByRole("textbox", { name: "Comment text" });
+      await expect(editor).toBeFocused();
+      await page
+        .getByRole("button", { name: /^Chat,/ })
+        .locator("visible=true")
+        .click();
+      await page.getByRole("button", { name: /^Model:/ }).click();
+      const search = page.getByRole("combobox", { name: "Search models" });
+      await expect(search).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(search).toHaveCount(0);
+      await expect(editor).toHaveCount(1);
     });
 
     test("Escape in a text field does not go back", async ({ page }) => {

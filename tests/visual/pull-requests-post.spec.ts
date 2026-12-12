@@ -14,6 +14,7 @@ import {
   FINISHED,
   FORTY,
   PREVIEW,
+  RUNNING,
   reviewed,
   finishedWith,
   stubPullRequests,
@@ -39,18 +40,21 @@ async function openDetail(
     detail?: PrDetail;
     preview?: PostPreview;
     fails?: (attempt: number) => boolean;
+    failure?: { status: number; json: unknown };
+    live?: { current: PrReviewSession };
   } = {},
 ): Promise<PostReviewRequest[]> {
   await page.clock.install({ time: now });
   await stubPullRequests(page, session, ITEMS, options.detail);
-  let current = session;
+  const live = options.live ?? { current: session };
+  live.current = session;
   const posts: PostReviewRequest[] = [];
   await page.route(
     (url) => url.pathname === "/api/pr-reviews",
-    (route) => route.fulfill({ json: [current] }),
+    (route) => route.fulfill({ json: [live.current] }),
   );
   await page.route("**/api/pr-reviews/visual__app__12", (route) =>
-    route.fulfill({ json: current }),
+    route.fulfill({ json: live.current }),
   );
   const { preview } = options;
   if (preview) {
@@ -63,7 +67,9 @@ async function openDetail(
     const body = route.request().postDataJSON() as PostReviewRequest;
     posts.push(body);
     await new Promise((done) => setTimeout(done, 300));
-    if (options.fails?.(posts.length)) return route.abort();
+    if (options.fails?.(posts.length)) {
+      return options.failure ? route.fulfill(options.failure) : route.abort();
+    }
     const post: ReviewPost = {
       id: `post-${posts.length}`,
       runId: body.runId,
@@ -75,11 +81,29 @@ async function openDetail(
       body: "",
       ...(body.event ? { event: body.event } : {}),
     };
-    current = { ...current, posts: [...current.posts, post] };
+    live.current = { ...live.current, posts: [...live.current.posts, post] };
     return route.fulfill({ json: post });
   });
   await page.goto(DETAIL_URL);
   return posts;
+}
+
+/**
+ * Read the review session again, as a focus does once its 2 s stale time passed.
+ */
+async function refetchSession(page: Page) {
+  await page.clock.fastForward(3_000);
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("visibilitychange")),
+  );
+}
+
+function countPreviews(page: Page) {
+  const count = { previews: 0 };
+  page.on("request", (request) => {
+    if (request.url().endsWith("/post-preview")) count.previews++;
+  });
+  return count;
 }
 
 async function firstFinding(page: Page) {
@@ -180,6 +204,46 @@ test.describe("post a review, 1440", () => {
     expect(posts[0]).toMatchObject({ findingIds: [], event: "APPROVE" });
   });
 
+  test("a double press asks for one preview", async ({ page }) => {
+    const count = countPreviews(page);
+    await openDetail(page, FINISHED);
+    await firstFinding(page);
+    await page.evaluate(() => {
+      for (let i = 0; i < 2; i++)
+        document.body.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "p", bubbles: true }),
+        );
+    });
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toBeVisible();
+    expect(count.previews).toBe(1);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+    await postButton(page).dblclick();
+    await expect(dialog).toBeVisible();
+    expect(count.previews).toBe(2);
+  });
+
+  test("a run that starts again drops the open preview", async ({ page }) => {
+    const live = { current: FINISHED };
+    const count = countPreviews(page);
+    await openDetail(page, FINISHED, { live });
+    await firstFinding(page);
+    const dialog = await openPost(page);
+    live.current = RUNNING;
+    await refetchSession(page);
+    await expect(
+      page.getByText("Findings · 2 so far").locator("visible=true"),
+    ).toBeVisible();
+    await expect(dialog).toBeHidden();
+    live.current = FINISHED;
+    await refetchSession(page);
+    await firstFinding(page);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await openPost(page);
+    expect(count.previews).toBe(2);
+  });
+
   test("Escape closes the dialog and stays on the findings", async ({
     page,
   }) => {
@@ -218,26 +282,47 @@ test.describe("post a review, 1440", () => {
   });
 });
 
+const FORTY_PREVIEW: PostPreview = {
+  ...PREVIEW,
+  inline: FORTY.map((f) => ({
+    findingId: f.id,
+    file: f.file,
+    line: f.line,
+    comment: f.comment,
+    inDiff: true,
+  })),
+};
+
+/**
+ * Scroll the comment list box to its end and report whether the last item shows in full.
+ *
+ * @remarks It probes the top and bottom edge of the item with `elementFromPoint`, so an item that an
+ * outer scroll box clips counts as hidden.
+ */
+function lastItemShown(page: Page) {
+  return page
+    .getByRole("list", { name: "Comments to post" })
+    .evaluate((list) => {
+      list.scrollTop = list.scrollHeight;
+      const item = list.lastElementChild!;
+      const box = item.getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      return [box.top + 1, box.bottom - 1].every((y) =>
+        item.contains(document.elementFromPoint(x, y)),
+      );
+    });
+}
+
 test.describe("post a review, 320", () => {
   test.use({ viewport: { width: 320, height: 568 } });
 
   test("40 kept findings scroll inside the dialog and its buttons stay on screen", async ({
     page,
   }) => {
-    const preview: PostPreview = {
-      ...PREVIEW,
-      inline: FORTY.map((f) => ({
-        findingId: f.id,
-        file: f.file,
-        line: f.line,
-        comment: f.comment,
-        inDiff: true,
-      })),
-    };
     await openDetail(
       page,
       reviewed({ findings: FORTY, kept: FORTY.map((f) => f.id) }),
-      { preview, fails: () => true },
+      { preview: FORTY_PREVIEW, fails: () => true },
     );
     await expect(postButton(page)).toHaveText(/^Post 40 comments/);
     const dialog = await openPost(page);
@@ -261,6 +346,7 @@ test.describe("post a review, 320", () => {
       }
     };
     await buttonsOnScreen();
+    expect(await lastItemShown(page)).toBe(true);
     await dialog.getByRole("button", { name: "Post 40 comments" }).click();
     await expect(
       dialog.getByText(
@@ -268,6 +354,35 @@ test.describe("post a review, 320", () => {
       ),
     ).toBeVisible();
     await buttonsOnScreen();
+    expect(await lastItemShown(page)).toBe(true);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+  });
+
+  test("a long error wraps inside the dialog", async ({ page }) => {
+    const message = "x".repeat(300);
+    await openDetail(
+      page,
+      reviewed({ findings: FORTY, kept: FORTY.map((f) => f.id) }),
+      {
+        preview: FORTY_PREVIEW,
+        fails: () => true,
+        failure: { status: 500, json: { error: "github-error", message } },
+      },
+    );
+    const dialog = await openPost(page);
+    await dialog.getByRole("button", { name: "Post 40 comments" }).click();
+    const error = dialog.getByText(message);
+    await expect(error).toBeVisible();
+    const box = await dialog.boundingBox();
+    const text = await error.boundingBox();
+    expect(text!.x + text!.width).toBeLessThanOrEqual(box!.x + box!.width);
+    for (const name of ["Post 40 comments", "Cancel"]) {
+      await expect(dialog.getByRole("button", { name })).toBeInViewport({
+        ratio: 1,
+      });
+    }
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(320);

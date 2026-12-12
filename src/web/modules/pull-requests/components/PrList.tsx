@@ -39,6 +39,7 @@ interface PrListProps {
   onRetry: () => void;
   onCollapse?: () => void;
   scrollRef: Ref<HTMLDivElement>;
+  onScroll?: () => void;
 }
 
 const EMPTY_ICON: Record<PrEmptyState["kind"], ReactNode> = {
@@ -65,6 +66,7 @@ export function PrList({
   onRetry,
   onCollapse,
   scrollRef,
+  onScroll,
 }: PrListProps) {
   const pane = layout === "pane";
   return (
@@ -96,7 +98,7 @@ export function PrList({
       ) : null}
       {notice && <ErrorAlert>{notice}</ErrorAlert>}
       {partial && <PrPartialAlert />}
-      <PrListScroll ref={scrollRef}>
+      <PrListScroll ref={scrollRef} onScroll={onScroll}>
         {!connected ? (
           <PrEmpty
             icon={<Unplug aria-hidden="true" />}

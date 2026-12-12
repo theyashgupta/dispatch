@@ -46,7 +46,10 @@ import {
   rowStateText,
   searchPrRows,
 } from "@/modules/pull-requests/domain/pr-list-rows";
-import { stepsBackToList } from "@/modules/pull-requests/domain/pr-back";
+import {
+  stepsAfterOpen,
+  stepsBackToList,
+} from "@/modules/pull-requests/domain/pr-back";
 import { prReviewStatus } from "@/modules/pull-requests/domain/pr-review";
 import {
   usePrBackKey,
@@ -110,7 +113,6 @@ export function PullRequestsContainer({
   const reviews = usePrReviewsQuery();
   const disconnected = connection.data?.connected === false;
   const refetchConnection = connection.refetch;
-  const listEntry = useRef<number | null>(null);
   const leaving = useRef(false);
   useEffect(() => {
     if (disconnected) void refetchConnection();
@@ -118,11 +120,11 @@ export function PullRequestsContainer({
   useEffect(() => {
     leaving.current = false;
   }, [selectedKey]);
-  const historyIndex = () => router.history.location.state.__TSR_index;
+  const listSteps = () => router.history.location.state.prListSteps;
   function goBack() {
     if (leaving.current) return;
     leaving.current = true;
-    const steps = stepsBackToList(listEntry.current, historyIndex());
+    const steps = stepsBackToList(listSteps());
     if (steps > 0) router.history.go(-steps);
     else
       void router.navigate({
@@ -159,9 +161,11 @@ export function PullRequestsContainer({
       }}
       reviews={sessions}
       onSelect={(key) => {
-        if (selectedKey === null) listEntry.current = historyIndex();
         void router.navigate({
           href: pageLocation({ page: "pull-requests", id: key }, boardKey),
+          state: {
+            prListSteps: stepsAfterOpen(selectedKey === null, listSteps()),
+          },
         });
       }}
       onBack={goBack}
@@ -416,6 +420,13 @@ function PullRequestsPage({
       onRetry={onRetry}
       onCollapse={open ? () => setCollapsed(true) : undefined}
       scrollRef={scrollRef}
+      onScroll={
+        selectedKey === null
+          ? () => {
+              savedScroll.current = scrollRef.current?.scrollTop ?? 0;
+            }
+          : undefined
+      }
       onOpenSettings={() => {
         window.location.hash = `#${pageLocation({ page: "settings" }, board.boardKey)}`;
       }}
