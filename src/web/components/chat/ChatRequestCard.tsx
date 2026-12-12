@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ClipboardList,
   MessageCircleQuestion,
+  PenLine,
   ShieldQuestion,
   type LucideIcon,
 } from "lucide-react";
@@ -10,13 +11,26 @@ import {
   type StreamAnswer,
   type StreamRequest,
 } from "../../../shared/stream-session.js";
+import type { QuestionItem } from "../../../shared/transcript-events.js";
 import { cn } from "@/lib/utils";
 import { Markdown } from "@/components/markdown/Markdown";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { denyAnswer, questionAnswer } from "../../../shared/stream-chat.js";
+import { denyAnswer } from "../../../shared/stream-chat.js";
+import {
+  advance,
+  back,
+  panelKey,
+  pickOption,
+  stepReady,
+  stepTooLong,
+  ANSWER_TOO_LONG,
+  type QuestionDraft,
+} from "../../../shared/question-steps.js";
 
 const SCROLL_BOX =
   "max-h-60 overflow-auto rounded-md border border-border bg-(--surface-inset) px-(--space-md) py-(--space-sm)";
@@ -38,6 +52,10 @@ interface ChatRequestCardProps {
   pending: boolean;
   error: string | null;
   onAnswer: (answer: StreamAnswer) => void;
+  draft: QuestionDraft;
+  onDraft: (draft: QuestionDraft) => void;
+  waiting: number;
+  onLeave: () => void;
 }
 
 export function ChatRequestCard({
@@ -45,21 +63,37 @@ export function ChatRequestCard({
   pending,
   error,
   onAnswer,
+  draft,
+  onDraft,
+  waiting,
+  onLeave,
 }: ChatRequestCardProps) {
   const [message, setMessage] = useState("");
-  const [picks, setPicks] = useState<Record<string, string[]>>({});
   const sent = useRef(false);
+  const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!pending) sent.current = false;
   }, [pending, error]);
+  useEffect(() => {
+    const typing = document.activeElement;
+    if (typing instanceof HTMLTextAreaElement && typing.value !== "") return;
+    panel.current?.focus({ preventScroll: true });
+  }, [request.id]);
   const send = (choice: StreamAnswer) => {
     if (sent.current) return;
     sent.current = true;
     onAnswer(choice);
   };
   const questions = request.questions ?? [];
-  const answer =
-    request.kind === "question" ? questionAnswer(questions, picks) : null;
+  const q = request.kind === "question" ? questions.at(draft.step) : undefined;
+  const last = draft.step >= questions.length - 1;
+  const tooLong = q !== undefined && stepTooLong(draft, q);
+  const ready = q !== undefined && stepReady(draft, q) && !tooLong;
+  const step = () => {
+    const next = advance(draft, questions);
+    onDraft(next.draft);
+    if (next.answer !== null) send(next.answer);
+  };
   const Icon = ICONS[request.kind];
   const messageLabel =
     request.kind === "plan"
@@ -67,17 +101,60 @@ export function ChatRequestCard({
       : "Tell Claude why (optional)";
   return (
     <section
+      ref={panel}
+      tabIndex={-1}
+      data-request-panel=""
       aria-label={TITLES[request.kind]}
-      className="flex flex-col gap-(--space-sm) rounded-lg border border-(--col-needs-input) bg-card p-(--space-md)"
+      onKeyDown={(e) => {
+        if (
+          e.nativeEvent.isComposing ||
+          e.target instanceof HTMLTextAreaElement ||
+          e.ctrlKey ||
+          e.metaKey ||
+          e.altKey
+        )
+          return;
+        if (q === undefined || pending) return;
+        const key = panelKey(e.key, q.options.length);
+        if (key?.kind === "pick") {
+          e.preventDefault();
+          onDraft(pickOption(draft, q, q.options[key.index]));
+        } else if (
+          key?.kind === "send" &&
+          (e.target === e.currentTarget ||
+            ((e.target as HTMLElement).dataset.slot === "toggle-group-item" &&
+              ready))
+        ) {
+          e.preventDefault();
+          step();
+        }
+      }}
+      className="flex max-h-112 min-h-0 flex-col gap-(--space-sm) rounded-2xl border border-(--col-needs-input) bg-card p-(--space-md) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
       <div className="flex min-w-0 items-start gap-(--space-sm)">
         <Icon
           aria-hidden="true"
           className="mt-0.5 size-4 shrink-0 text-(--col-needs-input)"
         />
-        <div className="flex min-w-0 flex-col gap-(--space-xs)">
-          <div className="text-sm font-semibold text-foreground">
-            {TITLES[request.kind]}
+        <div className="flex min-w-0 flex-1 flex-col gap-(--space-xs)">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-(--space-sm) gap-y-(--space-xs)">
+            <span className="text-sm font-semibold text-foreground">
+              {TITLES[request.kind]}
+            </span>
+            {q?.header !== undefined && <Badge tone="accent">{q.header}</Badge>}
+            {questions.length > 1 && (
+              <span
+                className="text-xs text-muted-foreground tabular-nums"
+                aria-label={`Question ${String(draft.step + 1)} of ${String(questions.length)}`}
+              >
+                {`${String(draft.step + 1)}/${String(questions.length)}`}
+              </span>
+            )}
+            {waiting > 0 && (
+              <span className="ml-auto text-xs text-muted-foreground">
+                {`${String(waiting)} more waiting`}
+              </span>
+            )}
           </div>
           {request.kind === "permission" && (
             <div className="text-sm wrap-anywhere text-foreground">
@@ -107,62 +184,20 @@ export function ChatRequestCard({
           <Markdown source={request.plan ?? ""} />
         </div>
       )}
-      {request.kind === "question" &&
-        questions.map((q) => (
-          <div
-            key={q.question}
-            className="flex min-w-0 flex-col gap-(--space-xs)"
-          >
-            <div className="text-sm text-foreground">{q.question}</div>
-            {q.multiSelect && (
-              <div className="text-xs text-muted-foreground">
-                Pick one or more
-              </div>
-            )}
-            {q.multiSelect ? (
-              <ToggleGroup
-                type="multiple"
-                variant="segmented"
-                spacing={1}
-                className="flex-wrap"
-                aria-label={q.question}
-                value={picks[q.question] ?? []}
-                disabled={pending}
-                onValueChange={(value: string[]) =>
-                  setPicks((p) => ({ ...p, [q.question]: value }))
-                }
-              >
-                {q.options.map((option) => (
-                  <ToggleGroupItem key={option} value={option}>
-                    {option}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            ) : (
-              <ToggleGroup
-                type="single"
-                variant="segmented"
-                spacing={1}
-                className="flex-wrap"
-                aria-label={q.question}
-                value={picks[q.question]?.[0] ?? ""}
-                disabled={pending}
-                onValueChange={(value: string) =>
-                  setPicks((p) => ({
-                    ...p,
-                    [q.question]: value === "" ? [] : [value],
-                  }))
-                }
-              >
-                {q.options.map((option) => (
-                  <ToggleGroupItem key={option} value={option}>
-                    {option}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            )}
-          </div>
-        ))}
+      {q !== undefined && (
+        <QuestionStep
+          q={q}
+          draft={draft}
+          pending={pending}
+          onPick={(option) => onDraft(pickOption(draft, q, option))}
+          onOther={onLeave}
+        />
+      )}
+      {tooLong && (
+        <div role="alert" className="text-sm text-destructive-text">
+          {ANSWER_TOO_LONG}
+        </div>
+      )}
       {request.kind !== "question" && (
         <Textarea
           value={message}
@@ -217,15 +252,27 @@ export function ChatRequestCard({
         )}
         {request.kind === "question" && (
           <>
+            {draft.step > 0 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={pending}
+                onClick={() => onDraft(back(draft))}
+              >
+                Back
+              </Button>
+            )}
             <Button
               variant="primary"
               size="sm"
-              disabled={pending || answer === null}
-              onClick={() => {
-                if (answer !== null) send(answer);
-              }}
+              disabled={pending || !ready}
+              onClick={step}
             >
-              Send answers
+              {last
+                ? questions.length > 1
+                  ? "Send answers"
+                  : "Send answer"
+                : "Next"}
             </Button>
             <Button
               variant="secondary"
@@ -265,5 +312,88 @@ export function ChatRequestCard({
         </div>
       )}
     </section>
+  );
+}
+
+interface QuestionStepProps {
+  q: QuestionItem;
+  draft: QuestionDraft;
+  pending: boolean;
+  onPick: (option: string) => void;
+  onOther: () => void;
+}
+
+function QuestionStep({
+  q,
+  draft,
+  pending,
+  onPick,
+  onOther,
+}: QuestionStepProps) {
+  const picks = draft.picks[q.question] ?? [];
+  const other = draft.others[q.question] ?? "";
+  const items = q.options.map((option, i) => (
+    <ToggleGroupItem
+      key={option}
+      value={option}
+      onClick={() => onPick(option)}
+      className="h-auto w-full shrink justify-start gap-(--space-sm) px-(--space-sm) py-(--space-xs) text-left whitespace-normal"
+    >
+      <Kbd aria-hidden="true" className="mt-0.5 self-start">
+        {i + 1}
+      </Kbd>
+      <span className="flex min-w-0 flex-col">
+        <span className="wrap-anywhere">{option}</span>
+        {(q.descriptions?.[i] ?? "") !== "" && (
+          <span className="text-xs font-normal wrap-anywhere text-muted-foreground">
+            {q.descriptions?.[i]}
+          </span>
+        )}
+      </span>
+    </ToggleGroupItem>
+  ));
+  const group = {
+    orientation: "vertical" as const,
+    variant: "segmented" as const,
+    spacing: 1,
+    className: "w-full flex-col items-stretch",
+    "aria-label": q.question,
+    disabled: pending,
+  };
+  return (
+    <div className="flex min-h-0 min-w-0 flex-col gap-(--space-xs) overflow-y-auto p-0.5">
+      <div className="text-sm wrap-anywhere text-foreground">{q.question}</div>
+      <div className="text-xs text-muted-foreground">
+        {q.multiSelect ? "Pick one or more, " : "Pick one, "}
+        or type your own answer below
+      </div>
+      <div className="flex flex-col gap-(--space-xs)">
+        {q.multiSelect ? (
+          <ToggleGroup type="multiple" value={[...picks]} {...group}>
+            {items}
+          </ToggleGroup>
+        ) : (
+          <ToggleGroup type="single" value={picks[0] ?? ""} {...group}>
+            {items}
+          </ToggleGroup>
+        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={pending}
+          aria-pressed={other !== ""}
+          onClick={onOther}
+          className={cn(
+            "h-auto min-h-8 justify-start gap-(--space-sm) px-(--space-sm) py-(--space-xs) text-left font-normal whitespace-normal",
+            other !== "" && "bg-(--accent-soft) text-(--accent-text)",
+          )}
+        >
+          <PenLine aria-hidden="true" className="mt-0.5 self-start" />
+          <span className="min-w-0 wrap-anywhere">
+            {other === "" ? "Other: type in the box below" : `Other: ${other}`}
+          </span>
+        </Button>
+      </div>
+    </div>
   );
 }

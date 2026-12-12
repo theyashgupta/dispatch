@@ -9,7 +9,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const EXTENSIONS = /\.(mjs|js|cjs|ts|tsx|mts|sh|bash|md|json)$/;
 
 const EXEMPT = new Set([
-  "src/server/adapters/tmux.ts",
+  "src/server/shared/tmux/tmux.ts",
   "scripts/check-tmux-socket.mjs",
   "scripts/check-tmux-socket.test.mjs",
 ]);
@@ -143,7 +143,7 @@ export function scanSource(file, text) {
 /**
  * Scan every tracked or new file and print one `file:line: reason` per violation.
  *
- * @remarks `src/server/adapters/tmux.ts` is exempt because the production home instance uses the
+ * @remarks `src/server/shared/tmux/tmux.ts` is exempt because the production home instance uses the
  * default server on purpose, so its existing sessions survive an upgrade.
  */
 function main() {

@@ -6,7 +6,7 @@ import { isolateEnv } from "../../test-support/fixtures.js";
 import type { ChainStateFile } from "../../../shared/types.js";
 
 isolateEnv();
-const paths = await import("../infra/paths.js");
+const paths = await import("../../shared/config/index.js");
 const chain = await import("./account-chain-state.js");
 
 const ID = "11111111-1111-4111-8111-111111111111";

@@ -7,7 +7,7 @@ import { CROSS_SESSION_INBOUND_VALUES } from "../../shared/types.js";
 const env = isolateEnv();
 const { installHookArtifacts } = await import("./hook-setup.js");
 const { HOOK_SETTINGS_PATH, hookSettingsPath } =
-  await import("../services/infra/paths.js");
+  await import("../shared/config/index.js");
 after(() => env.cleanup());
 
 interface Settings {

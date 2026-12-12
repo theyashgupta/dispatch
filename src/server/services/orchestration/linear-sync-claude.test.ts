@@ -4,7 +4,7 @@ import {
   queueLinearFetch,
   restoreFetch,
 } from "../../test-support/linear-fetch.js";
-import { setOrchestrationConfig } from "../infra/config-holder.js";
+import { setOrchestrationConfig } from "../../shared/config/index.js";
 import { resolveIssueId } from "./linear-sync.js";
 
 setOrchestrationConfig({ linearApiKey: "fake-key" });

@@ -1,5 +1,5 @@
 import { store } from "../store/board.store.js";
-import { listSessions } from "../adapters/tmux.js";
+import { listSessions } from "../shared/tmux/index.js";
 import { adoptAndSweep } from "../adapters/ttyd.js";
 import { registerHookToken } from "../services/orchestration/hook-tokens.js";
 import { ALL_BOARDS } from "../../shared/board-key.js";

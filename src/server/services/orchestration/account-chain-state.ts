@@ -6,7 +6,7 @@ import type {
   ChainMove,
   ChainStateFile,
 } from "../../../shared/types.js";
-import { CLAUDE_ACCOUNTS_DIR } from "../infra/paths.js";
+import { CLAUDE_ACCOUNTS_DIR } from "../../shared/config/index.js";
 
 export const CHAIN_STATE_PATH = path.join(
   CLAUDE_ACCOUNTS_DIR,

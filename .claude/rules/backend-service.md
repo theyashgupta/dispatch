@@ -16,14 +16,14 @@ A service knows nothing about HTTP.
 
 - Business decisions, for example a cap check or a state check before a write.
 - Calls to the repository functions of `data/`, through `data/index.ts`.
-- External I/O through the adapters, for example `adapters/exec.ts` for a subprocess.
+- External I/O through the adapters, for example `shared/exec/exec.ts` for a subprocess.
 - A fan-out to many targets, a timer or a watch that the module starts.
 - Calls to the `index.ts` of another module.
 
 ## Does NOT belong here
 
 - `req`, `res` or an express import -> the controller. Lint enforces the import ban.
-- A `node:child_process` import -> `adapters/exec.ts`. Lint enforces this.
+- A `node:child_process` import -> `shared/exec/exec.ts`. Lint enforces this.
 - A store import -> `data/`. Depcruise `module-store-through-data` enforces this.
 - A controller or `src/server/routes/` import -> no service needs it. Depcruise `module-service-no-http` enforces this.
 - A zod request schema -> `dto/<module>.request.dto.ts`.

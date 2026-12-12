@@ -6,7 +6,7 @@ import {
   type Response,
 } from "express";
 import express from "express";
-import { isLocalRequest } from "./loopback.js";
+import { isLocalRequest } from "../shared/http/index.js";
 import { getKnownPublicHost } from "../services/orchestration/tunnel.js";
 import {
   COOKIE_NAME,
@@ -18,7 +18,7 @@ import {
   signSessionValue,
   verifyCode,
 } from "../services/infra/remote-auth.js";
-import { HttpError } from "../services/domain/errors.js";
+import { HttpError } from "../shared/errors/index.js";
 import { REMOTE_SESSION_REQUIRED } from "../../shared/remote-auth.js";
 
 const VERIFY_PATH = "/__remote/verify";

@@ -6,8 +6,7 @@ import { isolateEnv } from "../test-support/fixtures.js";
 import { linearFixture, restoreFetch } from "../test-support/linear-fetch.js";
 
 const env = isolateEnv();
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
 const { rebuildSources } = await import("../adapters/source-gateway.js");
 const { stopPollers } = await import("../adapters/poller.js");
 const { getWorkflow } =

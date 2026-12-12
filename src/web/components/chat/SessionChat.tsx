@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
 import { withPendingSend } from "../../../shared/chat-groups.js";
 import type { SessionTone } from "../../../shared/session-states.js";
@@ -16,6 +16,13 @@ import {
 } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 import type { ComposerState } from "../../../shared/composer-state.js";
+import {
+  advance,
+  EMPTY_DRAFT,
+  otherRefusal,
+  setOther,
+  type QuestionDraft,
+} from "../../../shared/question-steps.js";
 import type { TerminalAction } from "../../../shared/stream-chat.js";
 import { ChatComposer } from "./ChatComposer";
 import type { ComposerModel } from "./ComposerModelControl";
@@ -115,10 +122,75 @@ export function SessionChat({
       ),
     [transcriptEvents, sent, sessionId],
   );
+  const request = stream?.requests[0] ?? null;
+  const asking = request?.kind === "question" ? request : null;
+  const [kept, setKept] = useState<{ id: string; draft: QuestionDraft }>({
+    id: "",
+    draft: EMPTY_DRAFT,
+  });
+  const draft = kept.id === request?.id ? kept.draft : EMPTY_DRAFT;
+  const [refused, setRefused] = useState<{ id: string; text: string } | null>(
+    null,
+  );
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const failedId = stream?.answerError?.requestId;
+  const held =
+    request !== null && sentTo === request.id && failedId !== request.id;
+  const answerOnce = (id: string, answer: StreamAnswer) => {
+    if (stream === null || stream.answering === id) return;
+    if (sentTo === id && failedId !== id) return;
+    setSentTo(id);
+    stream.onAnswer(id, answer);
+  };
+  const shown: SessionChatStream | null =
+    stream === null
+      ? null
+      : {
+          ...stream,
+          answering: held ? request.id : stream.answering,
+          onAnswer: answerOnce,
+        };
+  const inputBox = useRef<HTMLDivElement>(null);
+  const focusInput = () => inputBox.current?.querySelector("textarea")?.focus();
+  const requestId = request?.id;
+  const [seenId, setSeenId] = useState(requestId);
+  if (requestId !== seenId) {
+    setSeenId(requestId);
+    if (requestId === undefined) {
+      setKept({ id: "", draft: EMPTY_DRAFT });
+      setSentTo(null);
+    }
+  }
+  const lastRequestId = useRef(requestId);
+  useEffect(() => {
+    const closed =
+      lastRequestId.current !== undefined && requestId === undefined;
+    lastRequestId.current = requestId;
+    if (closed && document.activeElement === document.body) {
+      inputBox.current?.querySelector("textarea")?.focus();
+    }
+  }, [requestId]);
+  const answerTyped = (
+    text: string,
+    attachments: SessionAttachmentUpload[],
+  ): boolean => {
+    if (asking === null || shown?.answering === asking.id) return false;
+    const refusal = otherRefusal(text, attachments.length);
+    setRefused(refusal === null ? null : { id: asking.id, text: refusal });
+    if (refusal !== null) return false;
+    const questions = asking.questions ?? [];
+    const q = questions.at(draft.step);
+    if (q === undefined) return false;
+    const next = advance(setOther(draft, q, text), questions);
+    setKept({ id: asking.id, draft: next.draft });
+    if (next.answer !== null) answerOnce(asking.id, next.answer);
+    return true;
+  };
   const send = async (
     text: string,
     attachments: SessionAttachmentUpload[],
   ): Promise<boolean> => {
+    if (asking !== null) return answerTyped(text, attachments);
     const mine = {
       text,
       after: transcriptEvents.at(-1)?.seq ?? 0,
@@ -171,42 +243,92 @@ export function SessionChat({
           working={working}
         />
       )}
-      <div className="mx-auto flex w-full max-w-184 flex-col gap-(--space-sm) px-(--space-lg) pt-(--space-sm) pb-(--space-md) @5xl/chat:max-w-6xl">
-        {stream !== null && <StreamRequests stream={stream} />}
+      <div
+        data-request-open={request === null ? undefined : ""}
+        onKeyDown={(e) => {
+          if (
+            request === null ||
+            e.key !== "Escape" ||
+            !e.currentTarget.contains(e.target as Node)
+          ) {
+            return;
+          }
+          e.preventDefault();
+          const panel = e.currentTarget.querySelector<HTMLElement>(
+            "[data-request-panel]",
+          );
+          if (panel?.contains(e.target as Node) === true) focusInput();
+          else panel?.focus();
+        }}
+        className="mx-auto flex min-h-0 w-full max-w-184 flex-col gap-(--space-sm) px-(--space-lg) pt-(--space-sm) pb-(--space-md) @5xl/chat:max-w-6xl"
+      >
+        {shown !== null && (
+          <StreamRequests
+            stream={shown}
+            draft={draft}
+            onDraft={(next) => {
+              setRefused(null);
+              if (request !== null) setKept({ id: request.id, draft: next });
+            }}
+            onLeave={focusInput}
+          />
+        )}
         {move !== null && <MoveToChatBar {...move} />}
         {notes}
         {notice}
         {notice == null && (
-          <ChatComposer
-            key={sessionId}
-            state={composer}
-            pending={sendPending}
-            feedback={sendFeedback}
-            onSend={send}
-            onOpenTerminal={onOpenTerminal}
-            status={status}
-            stop={stream?.stop}
-            hint={stream?.hint}
-            terminal={
-              stream?.terminalAction == null
-                ? null
-                : {
-                    action: stream.terminalAction,
-                    pending: stream.terminalPending,
-                    onAction: stream.onTerminalAction,
-                  }
-            }
-            terminalError={stream?.terminalError}
-            model={model}
-            preset={preset}
-          />
+          <div ref={inputBox} className="contents">
+            <ChatComposer
+              key={sessionId}
+              state={asking === null ? composer : { enabled: true }}
+              pending={
+                asking === null ? sendPending : shown?.answering === asking.id
+              }
+              feedback={
+                asking !== null && refused?.id === asking.id
+                  ? { text: refused.text, error: true }
+                  : sendFeedback
+              }
+              placeholder={asking === null ? undefined : "Type your own answer"}
+              onSend={send}
+              onOpenTerminal={onOpenTerminal}
+              status={status}
+              stop={stream?.stop}
+              hint={stream?.hint}
+              terminal={
+                stream?.terminalAction == null
+                  ? null
+                  : {
+                      action: stream.terminalAction,
+                      pending: stream.terminalPending,
+                      onAction: stream.onTerminalAction,
+                    }
+              }
+              terminalError={stream?.terminalError}
+              model={model}
+              preset={preset}
+            />
+          </div>
         )}
       </div>
     </div>
   );
 }
 
-function StreamRequests({ stream }: { stream: SessionChatStream }) {
+interface StreamRequestsProps {
+  stream: SessionChatStream;
+  draft: QuestionDraft;
+  onDraft: (draft: QuestionDraft) => void;
+  onLeave: () => void;
+}
+
+function StreamRequests({
+  stream,
+  draft,
+  onDraft,
+  onLeave,
+}: StreamRequestsProps) {
+  const request = stream.requests.at(0);
   return (
     <>
       {stream.notice !== null && (
@@ -214,22 +336,22 @@ function StreamRequests({ stream }: { stream: SessionChatStream }) {
           {stream.notice}
         </PanelMutedNotice>
       )}
-      {stream.requests.length > 0 && (
-        <div className="scroll-stable-y flex max-h-96 flex-col gap-(--space-sm) overflow-y-auto">
-          {stream.requests.map((request) => (
-            <ChatRequestCard
-              key={request.id}
-              request={request}
-              pending={stream.answering === request.id}
-              error={
-                stream.answerError?.requestId === request.id
-                  ? stream.answerError.text
-                  : null
-              }
-              onAnswer={(answer) => stream.onAnswer(request.id, answer)}
-            />
-          ))}
-        </div>
+      {request !== undefined && (
+        <ChatRequestCard
+          key={request.id}
+          request={request}
+          pending={stream.answering === request.id}
+          error={
+            stream.answerError?.requestId === request.id
+              ? stream.answerError.text
+              : null
+          }
+          onAnswer={(answer) => stream.onAnswer(request.id, answer)}
+          draft={draft}
+          onDraft={onDraft}
+          waiting={stream.requests.length - 1}
+          onLeave={onLeave}
+        />
       )}
     </>
   );

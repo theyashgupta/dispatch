@@ -9,7 +9,7 @@ const env = isolateEnv();
 const { store } = await import("../store/board.store.js");
 const express = (await import("express")).default;
 const { eventsRouter } = await import("./events.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 
 const SBX = parseBoardKey("SBX") as BoardKey;
 const OTH = parseBoardKey("OTH") as BoardKey;

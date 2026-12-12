@@ -18,7 +18,7 @@ import { stopAskRuns } from "../services/orchestration/ask.js";
 import { stopAllStreams } from "../services/orchestration/stream-session.js";
 import { terminalProxyRouter } from "../routes/terminal-proxy.route.js";
 import { viewerPageRouter } from "../routes/viewer-page.route.js";
-import { httpErrorHandler } from "../routes/error-handler.js";
+import { httpErrorHandler } from "../shared/http/index.js";
 import {
   rejectUpgrade,
   terminalProxyUpgrade,
@@ -39,18 +39,18 @@ import {
   startPushoverWatch,
 } from "../modules/push/index.js";
 import { startChats } from "../modules/chats/index.js";
-import { VAPID_KEYS_PATH } from "../services/infra/paths.js";
 import {
+  VAPID_KEYS_PATH,
   getCrossSessionInbound,
   setHooksRuntime,
   setOrchestrationConfig,
-} from "../services/infra/config-holder.js";
+} from "../shared/config/index.js";
 import { checkHooksCapability, installHookArtifacts } from "./hook-setup.js";
 import { installPtyShim } from "./pty-shim-setup.js";
 import {
   ensureHyperlinksTerminalFeature,
   ensureNoAltScreenOverride,
-} from "../adapters/tmux.js";
+} from "../shared/tmux/index.js";
 import { unregisterHookToken } from "../services/orchestration/hook-tokens.js";
 import { reapActivityThrottle } from "../services/orchestration/hook-events.js";
 import { seedPlaybooks } from "../services/infra/playbooks.js";

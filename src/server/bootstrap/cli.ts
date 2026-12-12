@@ -22,7 +22,7 @@ import {
   serviceStatus,
   uninstallService,
 } from "../services/orchestration/service.js";
-import { SERVICE_PLIST_PATH } from "../services/infra/paths.js";
+import { SERVICE_PLIST_PATH } from "../shared/config/index.js";
 
 const HELP = `dispatch: local Kanban that turns Linear tickets into Claude Code sessions
 

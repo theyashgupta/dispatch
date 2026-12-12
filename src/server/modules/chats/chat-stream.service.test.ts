@@ -17,12 +17,9 @@ const { fakeBoardRepository, fakeChatTable } =
 const { setBoardRepository } = await import("../../store/board-repository.js");
 const { writeFakeClaudeStreamBin } =
   await import("../../test-support/fake-claude-stream.js");
-const { setOrchestrationConfig } =
-  await import("../../services/infra/config-holder.js");
-const { projectsDirOf } = await import("../../adapters/transcript.js");
-const { CLAUDE_HOME_DIR } = await import("../../services/infra/paths.js");
-const { vaultSettingsJson } =
-  await import("../../services/infra/hook-settings.js");
+const { CLAUDE_HOME_DIR, setOrchestrationConfig, vaultSettingsJson } =
+  await import("../../shared/config/index.js");
+const { projectsDirOf } = await import("../../shared/claude/index.js");
 const stream = await import("../../services/orchestration/stream-session.js");
 const svc = await import("./chat-stream.service.js");
 

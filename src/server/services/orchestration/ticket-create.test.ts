@@ -2,7 +2,10 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_BOARD_KEY, parseBoardKey } from "../../../shared/board-key.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
-import { BoardConflictError, BoardNotFoundError } from "../domain/errors.js";
+import {
+  BoardConflictError,
+  BoardNotFoundError,
+} from "../../shared/errors/index.js";
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");

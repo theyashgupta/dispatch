@@ -13,14 +13,13 @@ const { fakeBoardRepository, fakeChatTable } =
 const { setBoardRepository } = await import("../../store/board-repository.js");
 const { writeFakeClaudeStreamBin } =
   await import("../../test-support/fake-claude-stream.js");
-const { setOrchestrationConfig } =
-  await import("../../services/infra/config-holder.js");
+const { CLAUDE_HOME_DIR, setOrchestrationConfig } =
+  await import("../../shared/config/index.js");
 const stream = await import("../../services/orchestration/stream-session.js");
-const { projectsDirOf } = await import("../../adapters/transcript.js");
-const { CLAUDE_HOME_DIR } = await import("../../services/infra/paths.js");
+const { projectsDirOf } = await import("../../shared/claude/index.js");
 const streamSvc = await import("./chat-stream.service.js");
 const { chatsRouter } = await import("./chats.controller.js");
-const { httpErrorHandler } = await import("../../routes/error-handler.js");
+const { httpErrorHandler } = await import("../../shared/http/index.js");
 
 const table = fakeChatTable();
 setBoardRepository(fakeBoardRepository(table));

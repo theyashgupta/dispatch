@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
-import { run } from "./exec.js";
+import { run } from "../shared/exec/index.js";
 import test from "node:test";
 import {
   TTYD_INSTANCE_RETAINED_KEY,

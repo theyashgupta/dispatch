@@ -7,8 +7,8 @@ import type {
   UpdateRunResult,
   UpdateStatus,
 } from "../../../shared/types.js";
-import { run, runInherit } from "../../adapters/exec.js";
-import { DISPATCH_DIR, UPDATE_CACHE_PATH } from "../infra/paths.js";
+import { run, runInherit } from "../../shared/exec/index.js";
+import { DISPATCH_DIR, UPDATE_CACHE_PATH } from "../../shared/config/index.js";
 
 const REGISTRY_URL =
   "https://registry.npmjs.org/@theyashgupta%2fdispatch/latest";
@@ -206,7 +206,7 @@ let inFlight: Promise<UpdateRunResult> | null = null;
 /**
  * Run the global-mode update. The argv is a 100% constant literal — never built from any input,
  * never `sudo`, never a shell string. `interactive` callers (a real TTY) stream via `spawn`
- * `stdio:"inherit"`; non-interactive callers (the web route) capture via `adapters/exec.ts` `run()`.
+ * `stdio:"inherit"`; non-interactive callers (the web route) capture via `shared/exec/exec.ts` `run()`.
  * @remarks Serializes on a module-level in-flight promise so two concurrent callers (a second
  * browser tab, a reload mid-update, a direct loopback `curl`) never launch parallel `npm i -g`
  * installs of the same package — the second caller just awaits the first's result.

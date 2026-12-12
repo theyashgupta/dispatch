@@ -6,9 +6,9 @@ import type { PaneSample } from "./watcher.js";
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
-const tmux = await import("../tmux.js");
-const { run } = await import("../exec.js");
-const { resolveBinaryPath } = await import("../resolve-binary.js");
+const tmux = await import("../../shared/tmux/index.js");
+const { run } = await import("../../shared/exec/index.js");
+const { resolveBinaryPath } = await import("../../shared/binary/index.js");
 const { setPaneSink, startMarkerWatcher } = await import("./watcher.js");
 const hasTmux = (await resolveBinaryPath("tmux")) !== null;
 

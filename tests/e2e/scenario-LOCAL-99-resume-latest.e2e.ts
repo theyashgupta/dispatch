@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { projectsDirOf } from "../../src/server/adapters/transcript.js";
+import { projectsDirOf } from "../../src/server/shared/claude/index.js";
 import { makeSampleRepo } from "./fixtures/scenario-1/repo.js";
 import { readyRows } from "./fixtures/scenario-1/status-rows.js";
 import { cardOf, writeRunLog } from "./harness/board-reads.js";

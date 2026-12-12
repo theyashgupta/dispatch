@@ -1,13 +1,12 @@
 import { Router, type Request } from "express";
 import type { z } from "zod";
-import { httpErrorHandler } from "../../routes/error-handler.js";
-import { isLocalRequest } from "../../routes/loopback.js";
-import { parseOrThrow } from "../../routes/parse-input.js";
-import { getKnownPublicHost } from "../../services/orchestration/tunnel.js";
 import {
-  InternalError,
-  ValidationError,
-} from "../../services/domain/errors.js";
+  httpErrorHandler,
+  isLocalRequest,
+  parseOrThrow,
+} from "../../shared/http/index.js";
+import { getKnownPublicHost } from "../../services/orchestration/tunnel.js";
+import { InternalError, ValidationError } from "../../shared/errors/index.js";
 import {
   subscribeSchema,
   unsubscribeSchema,

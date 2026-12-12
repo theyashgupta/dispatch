@@ -47,10 +47,9 @@ import {
   pageQuerySchema,
   serveTranscriptStream,
 } from "./session-transcript.route.js";
-import { HttpError, ValidationError } from "../services/domain/errors.js";
-import { httpErrorHandler } from "./error-handler.js";
+import { HttpError, ValidationError } from "../shared/errors/index.js";
+import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
 import { toHttpError } from "./github.route.js";
-import { parseOrThrow } from "./parse-input.js";
 
 const INVALID = "invalid review";
 

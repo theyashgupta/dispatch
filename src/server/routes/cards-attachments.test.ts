@@ -13,7 +13,7 @@ process.env.DISPATCH_DIR = path.join(process.env.HOME, ".dispatch");
 const { cardsRouter } = await import("./cards.route.js");
 const { store } = await import("../store/board.store.js");
 const { BoardUnavailableError } = await import("../store/board-repository.js");
-const { attachmentsDir } = await import("../services/infra/paths.js");
+const { attachmentsDir } = await import("../shared/config/index.js");
 await store.load();
 
 const PNG = Buffer.concat([

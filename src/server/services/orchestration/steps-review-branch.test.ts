@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Card } from "../../../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
-import { run } from "../../adapters/exec.js";
+import { run } from "../../shared/exec/index.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();

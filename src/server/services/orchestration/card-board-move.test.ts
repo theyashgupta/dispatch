@@ -7,7 +7,7 @@ import type { BoardKey } from "../../../shared/types.js";
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const { moveCardToBoard } = await import("./card-board-move.js");
-const { HttpError } = await import("../domain/errors.js");
+const { HttpError } = await import("../../shared/errors/index.js");
 await store.load();
 
 after(() => env.cleanup());

@@ -210,7 +210,7 @@ export interface TmuxEnv extends IsolatedEnv {
  * An isolated env whose tmux calls hit a private server: `TMUX_TMPDIR` under the sandbox root,
  * `SHELL=/bin/zsh`, no inherited `TMUX`, and a `-L` label derived from the isolated DISPATCH_DIR.
  *
- * @remarks Call before the first dynamic import of `adapters/tmux.js`, which computes its `-L`
+ * @remarks Call before the first dynamic import of `shared/tmux/tmux.js`, which computes its `-L`
  * label from `DISPATCH_DIR` at import time; the adapter is imported lazily here for that reason.
  * Empty zsh rc files are written into the isolated HOME so a zsh with no rc never opens its
  * first-run wizard (a builtin `read` that would swallow the typed launch line on Linux CI).
@@ -223,7 +223,7 @@ export async function isolateTmuxEnv(): Promise<TmuxEnv> {
   for (const rc of [".zshenv", ".zshrc"]) {
     fs.writeFileSync(path.join(env.home, rc), "");
   }
-  const { resolveBinaryPath } = await import("../adapters/resolve-binary.js");
+  const { resolveBinaryPath } = await import("../shared/binary/index.js");
   const canRunRealTmux =
     (await resolveBinaryPath("tmux")) !== null && fs.existsSync("/bin/zsh");
   if (!canRunRealTmux && process.env.CI) {
@@ -235,8 +235,8 @@ export async function isolateTmuxEnv(): Promise<TmuxEnv> {
     ...env,
     canRunRealTmux,
     async killServer() {
-      const tmux = await import("../adapters/tmux.js");
-      const { run } = await import("../adapters/exec.js");
+      const tmux = await import("../shared/tmux/index.js");
+      const { run } = await import("../shared/exec/index.js");
       await run("tmux", [...tmux.TMUX_SERVER_ARGS, "kill-server"]).catch(
         () => undefined,
       );

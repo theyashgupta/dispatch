@@ -5,7 +5,7 @@ import {
   compareTodoOrder,
 } from "../../store/board-repository.js";
 import { isReadyBlocked } from "../domain/blocked-by.js";
-import { ValidationError } from "../domain/errors.js";
+import { ValidationError } from "../../shared/errors/index.js";
 import { checkCap } from "../domain/orchestrator-policy.js";
 import { playbookExists } from "../infra/playbooks.js";
 import {

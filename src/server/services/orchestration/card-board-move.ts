@@ -7,7 +7,7 @@ import {
   BoardConflictError,
   BoardNotFoundError,
   ValidationError,
-} from "../domain/errors.js";
+} from "../../shared/errors/index.js";
 import { assertBoardNotDeleting } from "./boards.js";
 
 const COPY: Record<

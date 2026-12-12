@@ -2,7 +2,7 @@ import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Card } from "../../../shared/types.js";
-import { attachmentsDir } from "./paths.js";
+import { attachmentsDir } from "../../shared/config/index.js";
 import { buildKickoff } from "./kickoff.js";
 
 const NAME_A = "aaaaaaaaaaaaaaaa.png";

@@ -19,7 +19,7 @@ import {
   InternalError,
   NotFoundError,
   ValidationError,
-} from "../domain/errors.js";
+} from "../../shared/errors/index.js";
 import {
   answerLine,
   controlErrorLine,

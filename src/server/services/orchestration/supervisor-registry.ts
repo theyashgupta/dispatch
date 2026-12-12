@@ -8,8 +8,8 @@ import {
   paneAtPrompt,
   sessionEnvHas,
   widenNarrowWindow,
-} from "../../adapters/tmux.js";
-import { readTranscriptTail } from "../../adapters/transcript.js";
+} from "../../shared/tmux/index.js";
+import { readTranscriptTail } from "../../shared/claude/index.js";
 import {
   detectState,
   initialMemory,

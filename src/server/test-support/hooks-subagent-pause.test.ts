@@ -8,8 +8,8 @@ import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
 
 const env = isolateEnv();
 const { store } = await import("../store/board.store.js");
-const { spawnPiped } = await import("../adapters/exec.js");
-const { setHooksRuntime } = await import("../services/infra/config-holder.js");
+const { spawnPiped } = await import("../shared/exec/index.js");
+const { setHooksRuntime } = await import("../shared/config/index.js");
 const { registerHookToken } =
   await import("../services/orchestration/hook-tokens.js");
 const { hooksRouter } = await import("../routes/hooks.route.js");

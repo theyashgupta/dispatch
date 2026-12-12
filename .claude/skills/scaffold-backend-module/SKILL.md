@@ -79,11 +79,11 @@ Write each file in `src/server/modules/<module>/`.
    }
    ```
 
-5. `<module>.controller.ts`. The controller defines the routes and exports the router. It parses the input with a request dto, calls a service and maps a failure to a typed error from `src/server/services/domain/errors.ts`. It has no business logic.
+5. `<module>.controller.ts`. The controller defines the routes and exports the router. It parses the input with a request dto, calls a service and maps a failure to a typed error from `src/server/shared/errors/`. It has no business logic.
 
    ```
    import { Router } from "express";
-   import { parseOrThrow } from "../../routes/parse-input.js";
+   import { parseOrThrow } from "../../shared/http/index.js";
    import { create<Module>Schema } from "./dto/index.js";
    import { create<Module> } from "./<module>.service.js";
 
@@ -115,7 +115,7 @@ Write each file in `src/server/modules/<module>/`.
    const env = isolateEnv();
    const express = (await import("express")).default;
    const { <resourcesCamel>Router } = await import("./<module>.controller.js");
-   const { httpErrorHandler } = await import("../../routes/error-handler.js");
+   const { httpErrorHandler } = await import("../../shared/http/index.js");
 
    const app = express();
    app.use("/api", express.json(), <resourcesCamel>Router);

@@ -7,9 +7,9 @@ import type { BoardKey, Config, PrDetail } from "../../../shared/types.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
-const { run } = await import("../../adapters/exec.js");
+const { run } = await import("../../shared/exec/index.js");
 const { store } = await import("../../store/board.store.js");
-const { setOrchestrationConfig } = await import("../infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../../shared/config/index.js");
 const { findClones, getPullRequest, githubDetailTools } =
   await import("./github.js");
 const { createGithubReposReader } = await import("./github-repos.js");

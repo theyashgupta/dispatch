@@ -1,6 +1,9 @@
 import { Router } from "express";
-import { httpErrorHandler, orFail } from "../../routes/error-handler.js";
-import { parseOrThrow } from "../../routes/parse-input.js";
+import {
+  httpErrorHandler,
+  orFail,
+  parseOrThrow,
+} from "../../shared/http/index.js";
 import { inputBodySchema } from "../../routes/session-input.route.js";
 import { choiceBodySchema } from "../../routes/session-model.route.js";
 import {

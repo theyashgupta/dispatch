@@ -7,8 +7,8 @@ import { isolateTmuxEnv, waitFor } from "../../test-support/fixtures.js";
 
 const env = await isolateTmuxEnv();
 process.env.GH_TOKEN = "ghp_FAKE_SERVER_ENV";
-const tmux = await import("../../adapters/tmux.js");
-const { run } = await import("../../adapters/exec.js");
+const tmux = await import("../../shared/tmux/index.js");
+const { run } = await import("../../shared/exec/index.js");
 const { reviewLaunch } = await import("./pr-review-session.js");
 const {
   prepareReviewConfig,

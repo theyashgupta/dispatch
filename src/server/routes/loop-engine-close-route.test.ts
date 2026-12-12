@@ -10,8 +10,7 @@ const env = isolateEnv();
 const { store } = await import("../store/board.store.js");
 const { gitOutput, shipStack } =
   await import("../test-support/git-fixtures.js");
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
 const { supervisePane } =
   await import("../services/orchestration/supervisor-registry.js");
 const { refreshLoopProgress } =

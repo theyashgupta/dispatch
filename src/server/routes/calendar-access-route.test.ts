@@ -10,13 +10,13 @@ stubs.useHelper();
 const { store } = await import("../store/board.store.js");
 const express = (await import("express")).default;
 const { getOrchestrationConfig, setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+  await import("../shared/config/index.js");
 const { rebuildSources } = await import("../adapters/source-gateway.js");
 const { stopPollers } = await import("../adapters/poller.js");
 const { invalidatePermission } =
   await import("../services/orchestration/calendar.js");
 const { calendarRouter } = await import("./calendar.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 
 const config: import("../../shared/types.js").Config = {
   linearApiKey: "",

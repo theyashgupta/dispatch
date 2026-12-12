@@ -7,13 +7,12 @@ import { after, test } from "node:test";
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "dispatch-sse-profile-"));
 process.env.HOME = home;
 process.env.DISPATCH_DIR = path.join(home, ".dispatch");
-const { CONFIG_PATH } = await import("../services/infra/paths.js");
+const { CONFIG_PATH } = await import("../shared/config/index.js");
 assert.ok(CONFIG_PATH.startsWith(home), "CONFIG_PATH escaped the temp HOME");
 
 const express = (await import("express")).default;
 const { sseRouter } = await import("./sse.route.js");
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
 
 const NAME = "Zephyrine Profile-Probe";
 setOrchestrationConfig({

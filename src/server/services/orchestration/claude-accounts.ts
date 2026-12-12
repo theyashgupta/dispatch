@@ -8,17 +8,15 @@ import {
   type ClaudeAccountSummary,
 } from "../../../shared/types.js";
 import { isValidChainOrder } from "../domain/account-order.js";
-import type { ClaudeIdentity } from "../../adapters/claude-cli.js";
+import type { ClaudeIdentity } from "../../shared/claude/index.js";
 import {
   CLAUDE_ACCOUNTS_DIR,
   CLAUDE_ACCOUNTS_REGISTRY_PATH,
   CLAUDE_HOME_DIR,
   CLAUDE_HOME_JSON_PATH,
-} from "../infra/paths.js";
-import {
   getOrchestrationConfig,
   updateActiveClaudeAccountId,
-} from "../infra/config-holder.js";
+} from "../../shared/config/index.js";
 
 export interface ClaudeAccountRecord {
   id: string;

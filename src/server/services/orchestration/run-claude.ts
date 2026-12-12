@@ -5,7 +5,7 @@ import {
   hasSession,
   paneAtPrompt,
   sessionEnvHas,
-} from "../../adapters/tmux.js";
+} from "../../shared/tmux/index.js";
 import { withCardLock } from "./card-lock.js";
 import { resolveLaunchAccount } from "./claude-accounts.js";
 import { isFolder } from "./resume-session.js";

@@ -7,7 +7,7 @@ import {
   isManualMoveAllowed,
 } from "../../../shared/column-transitions.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { ConflictError } from "../domain/errors.js";
+import { ConflictError } from "../../shared/errors/index.js";
 import { startUnblockedCards } from "./blocked-start.js";
 import { actionableCard } from "./card-target.js";
 import { stopDoneCard } from "./done-stop.js";

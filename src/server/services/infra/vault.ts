@@ -10,7 +10,7 @@ import {
   VAULT_SCHEMA_PATH,
   ENV_VAULT_SCHEMA_PATH,
   ENV_VAULT_VALUES_PATH,
-} from "./paths.js";
+} from "../../shared/config/index.js";
 
 /**
  * Env-var-style key name: uppercase letters, digits and underscores, never starting with a digit.

@@ -15,14 +15,17 @@ import {
 import {
   ENV_VAULT_SCHEMA_PATH,
   ENV_VAULT_VALUES_PATH,
-} from "../services/infra/paths.js";
+} from "../shared/config/index.js";
 import {
   HttpError,
   NotFoundError,
   ValidationError,
-} from "../services/domain/errors.js";
-import { httpErrorHandler, orFail } from "./error-handler.js";
-import { parseOrThrow } from "./parse-input.js";
+} from "../shared/errors/index.js";
+import {
+  httpErrorHandler,
+  orFail,
+  parseOrThrow,
+} from "../shared/http/index.js";
 import {
   createBodySchema,
   editPurposeBodySchema,

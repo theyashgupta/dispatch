@@ -1,8 +1,8 @@
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import type { BoardKey, Card, Config } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { ConflictError, ValidationError } from "../domain/errors.js";
-import { getOrchestrationConfig } from "../infra/config-holder.js";
+import { ConflictError, ValidationError } from "../../shared/errors/index.js";
+import { getOrchestrationConfig } from "../../shared/config/index.js";
 import { playbookExists } from "../infra/playbooks.js";
 import { boardRefusal, mapBoardUnavailable } from "./boards.js";
 import { startSession } from "./start-session.js";

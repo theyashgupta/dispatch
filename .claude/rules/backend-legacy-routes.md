@@ -16,7 +16,7 @@ Do not add a file here. The `PreToolUse` hook and `scripts/server-layout.test.mj
 
 - Edits to the route files and the `*-schemas.ts` files that exist.
 - The mount line of a module router in `routes/index.ts`.
-- The shared HTTP helpers until `src/server/shared/` exists: `parse-input.ts`, `error-handler.ts`, `loopback.ts`, `schema-primitives.ts`.
+- `parse-input.ts` with `parseBoardBody` and `canonicalCardParam`, until the boards and cards modules move. The shared HTTP helpers are in `src/server/shared/http/`.
 
 ## Does NOT belong here
 
@@ -28,7 +28,7 @@ Do not add a file here. The `PreToolUse` hook and `scripts/server-layout.test.mj
 ## Conventions
 
 - An edit to a route handler follows the controller conventions. Read `.claude/rules/backend-controller.md` first.
-- Parse each route input with a zod schema. Throw a typed error from `services/domain/errors.ts`.
+- Parse each route input with a zod schema. Throw a typed error from `shared/errors/`.
 - Do not call `res.status` with a 4xx or 5xx code. Lint enforces this. Two files have an exemption in `scripts/gate-exemptions.mjs`.
 - Keep routes free of `exec`, tmux and git calls. Call the board store through `boardRepository`, not `board.store.ts`.
 - Await a service only for a named exception in `docs/standards/code-review-rules.md`.

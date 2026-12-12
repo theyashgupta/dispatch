@@ -9,7 +9,7 @@ import {
   pinPaneBorderOff,
   pinStatusOff,
   pinWindowSizeToClient,
-} from "../../adapters/tmux.js";
+} from "../../shared/tmux/index.js";
 import { ALL_BOARDS } from "../../../shared/board-key.js";
 
 /**

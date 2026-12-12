@@ -1,18 +1,20 @@
 import { Router } from "express";
-import { httpErrorHandler } from "./error-handler.js";
+import {
+  httpErrorHandler,
+  parseOrThrow,
+  fromResult,
+} from "../shared/http/index.js";
 import { z } from "zod";
-import { parseOrThrow } from "./parse-input.js";
-import { fromResult } from "./schema-primitives.js";
 import { parseStateMap } from "../../shared/linear-state-map.js";
 import {
   getOrchestrationConfig,
   updateLinearStateMap,
-} from "../services/infra/config-holder.js";
+} from "../shared/config/index.js";
 import {
   getWorkflow,
   invalidateWorkflow,
 } from "../services/orchestration/linear-outbound.js";
-import { HttpError } from "../services/domain/errors.js";
+import { HttpError } from "../shared/errors/index.js";
 
 export const linearRouter = Router();
 

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { run } from "../../adapters/exec.js";
+import { run } from "../../shared/exec/index.js";
 import {
   buildClaudeLaunch,
   hasControlByte,

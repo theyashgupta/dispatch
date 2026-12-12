@@ -5,7 +5,7 @@ import path from "node:path";
 import { isolateEnv } from "../test-support/fixtures.js";
 
 const env = isolateEnv();
-const paths = await import("../services/infra/paths.js");
+const paths = await import("../shared/config/index.js");
 for (const p of [
   paths.VAULT_METADATA_PATH,
   paths.ENV_VAULT_SCHEMA_PATH,
@@ -16,7 +16,7 @@ for (const p of [
 const { rebuildSources } = await import("../adapters/source-gateway.js");
 const express = (await import("express")).default;
 const { vaultRouter } = await import("./vault.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 
 rebuildSources({ linearApiKey: "k", sources: { linear: { apiKey: "k" } } });
 const app = express();

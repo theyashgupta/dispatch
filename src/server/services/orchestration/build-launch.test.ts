@@ -10,8 +10,8 @@ const { setBoardRepository } = await import("../../store/board-repository.js");
 const { DEFAULT_BOARD_KEY, defaultBoardPolicy, parseBoardKey } =
   await import("../../../shared/board-key.js");
 const { setHooksRuntime, setOrchestrationConfig } =
-  await import("../infra/config-holder.js");
-const { hookSettingsPath } = await import("../infra/paths.js");
+  await import("../../shared/config/index.js");
+const { hookSettingsPath } = await import("../../shared/config/index.js");
 const { buildLaunch } = await import("./steps.js");
 
 const ROADMAP = parseBoardKey("RMP");

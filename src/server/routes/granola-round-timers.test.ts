@@ -35,7 +35,7 @@ mock.timers.enable({ apis: ["setTimeout"] });
 
 const { store } = await import("../store/board.store.js");
 const { setOrchestrationConfig, getOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+  await import("../shared/config/index.js");
 const {
   applyGranolaSettings,
   checkGranolaConnection,

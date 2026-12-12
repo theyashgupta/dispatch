@@ -5,16 +5,20 @@ import {
   TRANSCRIPT_PAGE_DEFAULT,
   TRANSCRIPT_PAGE_MAX,
 } from "../../shared/transcript-events.js";
-import { NotFoundError } from "../services/domain/errors.js";
+import { NotFoundError } from "../shared/errors/index.js";
 import {
   subscribeTranscript,
   transcriptPage,
   type TranscriptFrame,
 } from "../services/orchestration/session-transcript.js";
 import { boardRepository } from "../store/board-repository.js";
-import { httpErrorHandler } from "./error-handler.js";
-import { canonicalCardParam, parseOrThrow } from "./parse-input.js";
-import { intText, unknownFieldError } from "./schema-primitives.js";
+import {
+  httpErrorHandler,
+  parseOrThrow,
+  intText,
+  unknownFieldError,
+} from "../shared/http/index.js";
+import { canonicalCardParam } from "./parse-input.js";
 
 export const sessionTranscriptRouter = Router({ caseSensitive: true });
 sessionTranscriptRouter.param("cardId", canonicalCardParam);

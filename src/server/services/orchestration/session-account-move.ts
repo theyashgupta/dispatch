@@ -3,8 +3,8 @@ import {
   type Session,
 } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { preSeedTrust } from "../../adapters/claude-trust.js";
-import { sleep } from "../../adapters/exec.js";
+import { preSeedTrust } from "../../shared/claude/index.js";
+import { sleep } from "../../shared/exec/index.js";
 import {
   capturePane,
   hasSession,
@@ -13,7 +13,7 @@ import {
   sendLiteral,
   sessionEnvHas,
   setSessionEnv,
-} from "../../adapters/tmux.js";
+} from "../../shared/tmux/index.js";
 import { accountEnvLine } from "../domain/claude-launch.js";
 import {
   CONTINUE_PROMPT,

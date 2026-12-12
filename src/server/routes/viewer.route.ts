@@ -1,13 +1,12 @@
 import { Router } from "express";
 import { z } from "zod";
-import { httpErrorHandler } from "./error-handler.js";
-import { parseOrThrow } from "./parse-input.js";
+import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
 import fsp, { constants as fsConstants } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
-import { getOrchestrationConfig } from "../services/infra/config-holder.js";
+import { getOrchestrationConfig } from "../shared/config/index.js";
 import { boardRepository as store } from "../store/board-repository.js";
-import { HttpError, NotFoundError } from "../services/domain/errors.js";
+import { HttpError, NotFoundError } from "../shared/errors/index.js";
 import { boardWorkspace } from "../services/domain/board-workspace.js";
 import { ALL_BOARDS } from "../../shared/board-key.js";
 

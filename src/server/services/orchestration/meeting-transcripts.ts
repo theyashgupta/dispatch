@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import writeFileAtomic from "write-file-atomic";
-import { MEETINGS_DIR } from "../infra/paths.js";
+import { MEETINGS_DIR } from "../../shared/config/index.js";
 
 /**
  * The transcript file of one meeting, named by a hash so no request text ever reaches a path.

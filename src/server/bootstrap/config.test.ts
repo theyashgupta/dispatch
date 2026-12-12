@@ -9,7 +9,7 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), "dispatch-config-test-"));
 process.env.HOME = home;
 process.env.DISPATCH_DIR = path.join(home, ".dispatch");
 const configPath = path.join(home, ".dispatch", "config.json");
-const { CONFIG_PATH } = await import("../services/infra/paths.js");
+const { CONFIG_PATH } = await import("../shared/config/index.js");
 assert.ok(
   CONFIG_PATH.startsWith(home),
   `CONFIG_PATH ${CONFIG_PATH} escaped the temp HOME; refusing to touch a real config`,
@@ -20,7 +20,7 @@ const {
   updateCleanupDelayDays,
   updateLastUsedPlaybook,
   updateTerminalAppearance,
-} = await import("../services/infra/config-holder.js");
+} = await import("../shared/config/index.js");
 
 after(() => fs.rmSync(home, { recursive: true, force: true }));
 

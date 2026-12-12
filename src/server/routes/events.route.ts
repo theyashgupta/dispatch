@@ -1,11 +1,13 @@
 import { Router, type Request, type Response } from "express";
-import { httpErrorHandler } from "./error-handler.js";
+import {
+  httpErrorHandler,
+  parseOrThrow,
+  intText,
+} from "../shared/http/index.js";
 import { z } from "zod";
-import { parseOrThrow } from "./parse-input.js";
 import { boardRepository as store } from "../store/board-repository.js";
 import { resolveBoard } from "../services/orchestration/boards.js";
 import { parseBoardParam } from "./boards-schemas.js";
-import { intText } from "./schema-primitives.js";
 
 export const eventsRouter = Router();
 

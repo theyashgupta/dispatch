@@ -10,14 +10,14 @@ import {
   boardRepository as store,
   type ReservedSession,
 } from "../../store/board-repository.js";
-import { hasSession } from "../../adapters/tmux.js";
+import { hasSession } from "../../shared/tmux/index.js";
 import { registerHookToken } from "./hook-tokens.js";
 import { loadPlaybooks, playbookExists } from "../infra/playbooks.js";
 import {
   getOrchestrationConfig,
   updateLastUsedPlaybook,
-} from "../infra/config-holder.js";
-import { ConflictError, ValidationError } from "../domain/errors.js";
+} from "../../shared/config/index.js";
+import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import { actionableCard } from "./card-target.js";
 import { assertBoardNotDeleting, getBoard, isBoardDeleting } from "./boards.js";
 import { restatRepos } from "./workspaces.js";

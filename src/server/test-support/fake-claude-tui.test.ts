@@ -8,7 +8,7 @@ import { isolateEnv } from "./fixtures.js";
 import { writeFakeClaudeTui } from "./fake-claude-tui.js";
 
 const env = isolateEnv();
-const { run, spawnPiped } = await import("../adapters/exec.js");
+const { run, spawnPiped } = await import("../shared/exec/index.js");
 const {
   TMUX_SERVER_ARGS,
   capturePane,
@@ -17,9 +17,9 @@ const {
   sendKeys,
   sendLiteral,
   wrapWithPtyShim,
-} = await import("../adapters/tmux.js");
+} = await import("../shared/tmux/index.js");
 const { installPtyShim } = await import("../bootstrap/pty-shim-setup.js");
-const { resolveBinaryPath } = await import("../adapters/resolve-binary.js");
+const { resolveBinaryPath } = await import("../shared/binary/index.js");
 const hasTmux = (await resolveBinaryPath("tmux")) !== null;
 const { parseMcpList } =
   await import("../services/orchestration/connector-list.js");

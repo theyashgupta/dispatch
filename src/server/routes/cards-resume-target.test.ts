@@ -9,9 +9,9 @@ import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
 
 const env = isolateEnv();
 const { store } = await import("../store/board.store.js");
-const { projectsDirOf } = await import("../adapters/transcript.js");
+const { projectsDirOf } = await import("../shared/claude/index.js");
 const { cardsRouter } = await import("./cards.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 await store.load();
 
 const app = express();

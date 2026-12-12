@@ -13,8 +13,7 @@ import {
 
 const env = isolateEnv();
 const configPath = path.join(env.dispatchDir, "config.json");
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
 const { rebuildSources } = await import("../adapters/source-gateway.js");
 const { getWorkflow } =
   await import("../services/orchestration/linear-outbound.js");

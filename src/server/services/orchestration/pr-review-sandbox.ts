@@ -3,12 +3,11 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import writeFileAtomic from "write-file-atomic";
-import { preSeedTrust } from "../../adapters/claude-trust.js";
-import { readCredential } from "../../adapters/claude-usage.js";
-import { run } from "../../adapters/exec.js";
-import { gitCommonDir } from "../../adapters/git.js";
-import { ConflictError } from "../domain/errors.js";
-import { CLAUDE_HOME_DIR } from "../infra/paths.js";
+import { preSeedTrust, readCredential } from "../../shared/claude/index.js";
+import { run } from "../../shared/exec/index.js";
+import { gitCommonDir } from "../../shared/git/index.js";
+import { ConflictError } from "../../shared/errors/index.js";
+import { CLAUDE_HOME_DIR } from "../../shared/config/index.js";
 import {
   SANDBOX_EXEC,
   sandboxArgv,

@@ -6,7 +6,7 @@ import { isolateEnv } from "../test-support/fixtures.js";
 const env = isolateEnv();
 const express = (await import("express")).default;
 const { systemRouter } = await import("./system.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 const { recordSample } =
   await import("../services/orchestration/memory-governor.js");
 const { memorySample } = await import("../test-support/memory-fixtures.js");

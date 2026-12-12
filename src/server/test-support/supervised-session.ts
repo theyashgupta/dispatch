@@ -4,7 +4,7 @@ import path from "node:path";
 import { parseBoardKey } from "../../shared/board-key.js";
 import type { LoopProgress } from "../../shared/types.js";
 import { store } from "../store/board.store.js";
-import { run, sleep } from "../adapters/exec.js";
+import { run, sleep } from "../shared/exec/index.js";
 import {
   capturePane,
   paneAtPrompt,
@@ -12,7 +12,7 @@ import {
   sendLiteral,
   TMUX_SERVER_ARGS,
   wrapWithPtyShim,
-} from "../adapters/tmux.js";
+} from "../shared/tmux/index.js";
 import { installPtyShim } from "../bootstrap/pty-shim-setup.js";
 import { shellQuote } from "../services/domain/claude-launch.js";
 import { SHELL_SESSION_ENV } from "../services/orchestration/steps.js";
