@@ -313,10 +313,11 @@ for (const width of [390, 320]) {
         expect(
           await clip.evaluate((el) => el.scrollWidth - el.clientWidth),
         ).toBeLessThanOrEqual(0);
-        const overflow = await row.evaluate((el) =>
-          Array.from(el.querySelectorAll("button"))
-            .map((b) => b.getBoundingClientRect())
-            .filter((r) => r.left < 0 || r.right > window.innerWidth).length,
+        const overflow = await row.evaluate(
+          (el) =>
+            Array.from(el.querySelectorAll("button"))
+              .map((b) => b.getBoundingClientRect())
+              .filter((r) => r.left < 0 || r.right > window.innerWidth).length,
         );
         expect(overflow).toBe(0);
       });
