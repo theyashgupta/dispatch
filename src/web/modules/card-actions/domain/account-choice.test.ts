@@ -177,7 +177,7 @@ test("the board default is preselected when the card has no account", () => {
   );
 });
 
-test("the global account is preselected when nothing else is set", () => {
+test("the active account is preselected when nothing else is set", () => {
   assert.deepEqual(
     preselectAccount({
       options,
@@ -185,7 +185,7 @@ test("the global account is preselected when nothing else is set", () => {
       boardDefault: null,
       activeId: "active",
     }),
-    { accountId: "active", source: "Global" },
+    { accountId: "active", source: "Active account" },
   );
 });
 
@@ -202,7 +202,7 @@ test("a signed-out, folder-missing or unknown account is skipped", () => {
       boardDefault: "board",
       activeId: "active",
     }),
-    { accountId: "active", source: "Global" },
+    { accountId: "active", source: "Active account" },
   );
   assert.equal(
     preselectAccount({

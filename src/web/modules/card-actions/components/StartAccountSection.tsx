@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Command, CommandItem, CommandList } from "@/components/ui/command";
 import { Field } from "@/components/ui/field";
 import {
@@ -84,26 +83,27 @@ export function StartAccountSection({
       <ModalFieldLabel htmlFor="start-account">Account</ModalFieldLabel>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button
+          <button
+            type="button"
             id="start-account"
-            variant="ghost"
-            size="sm"
             aria-label={`Account: ${name}${sourceText === null ? "" : `, ${sourceText}`}`}
             aria-describedby={hint === null ? undefined : "start-account-hint"}
-            className="w-fit max-w-full min-w-0 justify-start gap-1.5 data-[state=open]:bg-accent"
+            className="flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-1 text-base whitespace-nowrap transition-[color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 dark:bg-card dark:hover:bg-input/50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='text-'])]:text-muted-foreground"
           >
-            <span className="min-w-0 truncate text-foreground">{name}</span>
-            {sourceText !== null && (
-              <span className="shrink-0 text-muted-foreground">
-                {sourceText}
-              </span>
-            )}
-            <ChevronDown aria-hidden="true" />
-          </Button>
+            <span className="flex min-w-0 flex-1 items-center gap-2">
+              <span className="min-w-0 truncate">{name}</span>
+              {sourceText !== null && (
+                <span className="shrink-0 text-muted-foreground">
+                  {sourceText}
+                </span>
+              )}
+            </span>
+            <ChevronDown aria-hidden="true" className="size-4" />
+          </button>
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          className="w-72 max-w-(--radix-popover-content-available-width) p-0"
+          className="w-(--radix-popover-trigger-width) max-w-(--radix-popover-content-available-width) p-0"
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             const content = e.currentTarget;

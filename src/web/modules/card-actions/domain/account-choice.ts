@@ -14,12 +14,15 @@ export interface AccountOption {
 export const THRESHOLD_MOVE_NOTE =
   "With no pick, the start moves to the account with the most room, if one has room.";
 
-export type AccountSourceLabel = "This card" | "Board default" | "Global";
+export type AccountSourceLabel =
+  | "This card"
+  | "Board default"
+  | "Active account";
 
 const SOURCE_LABEL = {
   card: "This card",
   board: "Board default",
-  global: "Global",
+  global: "Active account",
 } as const satisfies Record<string, AccountSourceLabel>;
 
 const CLOCK_FORMAT: Intl.DateTimeFormatOptions = {

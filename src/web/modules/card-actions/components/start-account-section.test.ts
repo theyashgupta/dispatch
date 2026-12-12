@@ -30,7 +30,7 @@ const section = (
   );
 
 test("a preselect that cannot run shows its reason under the trigger", () => {
-  const out = section(options, "Global", { selectedId: "a3" });
+  const out = section(options, "Active account", { selectedId: "a3" });
   assert.match(out, /id="start-account-hint"[^>]*>Signed out</);
   assert.match(out, /aria-describedby="start-account-hint"/);
   assert.doesNotMatch(section(options), /start-account-hint/);
@@ -40,12 +40,12 @@ test("a preselect at a threshold limit says where the start goes", () => {
   const moved = options.map((o) =>
     o.id === "a2" ? { ...o, preselectNote: "With no pick, it moves" } : o,
   );
-  const out = section(moved, "Global", { selectedId: "a2" });
+  const out = section(moved, "Active account", { selectedId: "a2" });
   assert.match(out, />At its limit until 3:00 PM\. With no pick, it moves</);
 });
 
 test("a dropped pick note wins over the reason", () => {
-  const out = section(options, "Global", {
+  const out = section(options, "Active account", {
     selectedId: "a3",
     note: "Team can no longer run.",
   });
@@ -67,13 +67,34 @@ test("the control is hidden with one account or none", () => {
   assert.equal(section([]), "");
 });
 
-test("the trigger shows the chosen name and the source until the user picks", () => {
-  const out = section(options);
-  assert.match(out, />Account</);
-  assert.match(out, />Default</);
-  assert.match(out, />Board default</);
-  assert.match(out, /aria-label="Account: Default, Board default"/);
-  assert.doesNotMatch(section(options, null), /Board default/);
+for (const source of ["This card", "Board default", "Active account"]) {
+  test(`the trigger shows the name, then the source ${source}, then the chevron`, () => {
+    const out = section(options, source);
+    assert.match(out, />Account</);
+    assert.match(
+      out,
+      new RegExp(
+        `>Default</span><span class="[^"]*text-muted-foreground[^"]*">${source}</span></span><svg`,
+      ),
+    );
+    assert.match(out, new RegExp(`aria-label="Account: Default, ${source}"`));
+  });
+}
+
+test("after a pick the trigger shows only the name", () => {
+  const out = section(options, null);
+  assert.match(out, /aria-label="Account: Default"/);
+  assert.doesNotMatch(
+    out,
+    /This card|Board default|Active account|text-muted-foreground">/,
+  );
+});
+
+test("the trigger is full width with a border like the playbook select", () => {
+  assert.match(
+    section(options),
+    /id="start-account"[^>]*class="[^"]*w-full[^"]*border-border[^"]*"/,
+  );
 });
 
 test("a disabled option shows its reason and the chosen one has a check", () => {
@@ -98,7 +119,7 @@ test("the control and its list add no email beside the display names", () => {
     renderToStaticMarkup(
       createElement(StartAccountSection, {
         ...props,
-        sourceText: "Global",
+        sourceText: "Active account",
         note: null,
       }),
     ) + renderToStaticMarkup(createElement(StartAccountList, props));
