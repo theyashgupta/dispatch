@@ -1,7 +1,8 @@
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { isolateEnv } from "../../test-support/fixtures.js";
+import path from "node:path";
+import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 import { installFakeTmux } from "../../test-support/fake-tmux.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import type { SupervisorState } from "../../../shared/types.js";
@@ -9,12 +10,28 @@ import type { SupervisorState } from "../../../shared/types.js";
 const env = isolateEnv();
 installFakeTmux(env);
 const { store } = await import("../../store/board.store.js");
-const { upsertAccount, accountDir } = await import("./claude-accounts.js");
-const { applyAutomaticMove, continueStreamsAtLimit, sweepPendingMoves } =
-  await import("./session-account-apply.js");
+const { upsertAccount, accountDir, removeAccount, registryDisplayNames } =
+  await import("./claude-accounts.js");
+const {
+  applyAutomaticMove,
+  continueStreamsAtLimit,
+  moveOrQueue,
+  sweepPendingMoves,
+} = await import("./session-account-apply.js");
 const { streamTools } = await import("./cleanup.js");
+const stream = await import("./stream-session.js");
+const { applyHookEvent } = await import("./hook-events.js");
+const { sessionModelState } = await import("./session-model.js");
+const { setHooksRuntime } = await import("../../shared/config/index.js");
+const { writeFakeClaudeStreamBin } =
+  await import("../../test-support/fake-claude-stream.js");
+writeFakeClaudeStreamBin(env.binDir);
+setHooksRuntime({ capable: true, port: 1, statusChannel: "hooks" });
 await store.load();
-after(() => env.cleanup());
+after(async () => {
+  await stream.stopAllStreams();
+  env.cleanup();
+});
 
 const ACCOUNT_A = "11111111-1111-4111-8111-111111111111";
 const ACCOUNT_B = "22222222-2222-4222-8222-222222222222";
@@ -157,4 +174,360 @@ void test("a limit reset on the same account continues only the limited chat ses
   await continueStreamsAtLimit(ACCOUNT_A);
   assert.equal(mine().length, 1);
   assert.ok(mine()[0]?.startsWith(`send ${limited.ref.sessionId} `));
+});
+
+const stubs = { ...streamTools };
+
+/** Run `fn` with the real stream session behind the move code instead of the stubs. */
+async function withRealStream(fn: () => Promise<void>): Promise<void> {
+  Object.assign(streamTools, {
+    busy: stream.streamBusy,
+    stop: stream.stopStream,
+    send: stream.sendStream,
+  });
+  try {
+    await fn();
+  } finally {
+    Object.assign(streamTools, stubs);
+  }
+}
+
+const CONV = "00000000-0000-4000-8000-0000000000c1";
+const HAIKU = {
+  value: "claude-haiku-5-5",
+  label: "Haiku 5.5",
+  efforts: ["low"],
+};
+const OPUS = { value: "claude-opus-5-5", label: "Opus 5.5", efforts: ["low"] };
+
+/** A model as the CLI lists it in its `initialize` answer. */
+const cliModel = (m: typeof HAIKU) => ({
+  value: m.value,
+  displayName: m.label,
+  supportedEffortLevels: m.efforts,
+});
+const QUESTIONS = [
+  { question: "Colour?", options: [{ label: "red" }, { label: "blue" }] },
+];
+
+interface Spawn {
+  argv: string[];
+  configDir: string | null;
+}
+
+/**
+ * A chat card on account A whose stream runs the fake claude on one conversation id.
+ *
+ * @remarks `turnEnd` fires the Stop hook the CLI sends at a turn end, which runs the queued move.
+ */
+async function liveChat(title: string, turns: unknown[][]) {
+  const chat = await chatCard(title, "idle");
+  const { cardId, sessionId } = chat.ref;
+  await store.setClaudeSessionId(cardId, sessionId, CONV);
+  const dir = fs.mkdtempSync(path.join(env.root, `${title}-`));
+  const scenario = path.join(dir, "scenario.json");
+  const log = path.join(dir, "log.jsonl");
+  const script = (next: unknown[][]) =>
+    fs.writeFileSync(
+      scenario,
+      JSON.stringify({
+        sessionId: CONV,
+        modelsByConfigDir: {
+          [accountDir(ACCOUNT_A)]: [HAIKU, OPUS].map(cliModel),
+          [accountDir(ACCOUNT_B)]: [OPUS].map(cliModel),
+        },
+        turns: next,
+      }),
+    );
+  script(turns);
+  process.env.FAKE_CLAUDE_STREAM_SCENARIO = scenario;
+  process.env.FAKE_CLAUDE_STREAM_LOG = log;
+  const idle = () =>
+    waitFor(
+      () => Promise.resolve(!stream.streamBusy(sessionId)),
+      5_000,
+      `${title} turn end`,
+    );
+  return {
+    ...chat,
+    cardId,
+    sessionId,
+    script,
+    idle,
+    spawns: (): Spawn[] =>
+      (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n") : [])
+        .filter((line) => line !== "")
+        .map((line) => JSON.parse(line) as Partial<Spawn>)
+        .filter((e): e is Spawn => Array.isArray(e.argv)),
+    alive: () => stream.streamStatus(cardId, sessionId).alive,
+    send: (text: string) => stream.sendStream(cardId, sessionId, text),
+    turnEnd: async () => {
+      await idle();
+      await applyHookEvent(cardId, sessionId, { hook_event_name: "Stop" });
+      await waitFor(
+        () => Promise.resolve(chat.session().pendingClaudeAccountId == null),
+        5_000,
+        `${title} queued move`,
+      );
+    },
+  };
+}
+
+/** The `--resume` pair of a spawn. */
+const resumeOf = (s: Spawn) =>
+  s.argv.slice(s.argv.indexOf("--resume"), s.argv.indexOf("--resume") + 2);
+
+void test("a change while a turn streams is queued and pinned, runs at the turn end, and the next spawn resumes the conversation on the new account", async () => {
+  await withRealStream(async () => {
+    const c = await liveChat("stream-turn", [
+      [
+        { type: "message", text: "partial" },
+        { type: "wait", ms: 400 },
+      ],
+    ]);
+    assert.equal(await c.send("go"), "sent");
+    assert.equal(
+      await moveOrQueue(c.cardId, ACCOUNT_B, undefined, { pin: true }),
+      "queued",
+    );
+    assert.deepEqual(
+      [
+        c.session().claudeAccountId,
+        c.session().pendingClaudeAccountId,
+        c.session().accountPinned,
+      ],
+      [ACCOUNT_A, ACCOUNT_B, true],
+    );
+    assert.equal(c.alive(), true);
+    await c.turnEnd();
+    assert.equal(c.session().claudeAccountId, ACCOUNT_B);
+    assert.equal(c.alive(), false);
+
+    const chain = await applyAutomaticMove(
+      ACCOUNT_B,
+      ACCOUNT_A,
+      (r) => r.cardId === c.cardId,
+    );
+    assert.deepEqual(chain.skipped, [{ ...c.ref, reason: "pinned" }]);
+
+    c.script([[{ type: "text", text: "after" }]]);
+    assert.equal(await c.send("next"), "sent");
+    await c.idle();
+    const spawns = c.spawns();
+    assert.deepEqual(
+      spawns.map((s) => s.configDir),
+      [accountDir(ACCOUNT_A), accountDir(ACCOUNT_B)],
+    );
+    for (const s of spawns) assert.deepEqual(resumeOf(s), ["--resume", CONV]);
+    assert.equal(c.session().claudeSessionId, CONV);
+  });
+});
+
+for (const [label, turn, answer] of [
+  [
+    "a permission request is open",
+    [{ type: "ask", tool: "Bash", input: { command: "ls" } }],
+    { choice: "allow_once" },
+  ],
+  [
+    "a question is open",
+    [{ type: "ask", tool: "AskUserQuestion", input: { questions: QUESTIONS } }],
+    { choice: "answer", answers: { "Colour?": "blue" } },
+  ],
+  [
+    "subagent frames stream inside the turn",
+    [{ type: "subagent" }, { type: "wait", ms: 400 }],
+    null,
+  ],
+] as const) {
+  void test(`a change while ${label} is queued, the turn stays answerable, and the move runs at its end`, async () => {
+    await withRealStream(async () => {
+      const c = await liveChat(`stream-${label.split(" ")[1]}`, [[...turn]]);
+      await c.send("go");
+      if (answer !== null) {
+        await waitFor(
+          () =>
+            Promise.resolve(
+              stream.streamStatus(c.cardId, c.sessionId).requests.length === 1,
+            ),
+          5_000,
+          "open request",
+        );
+      }
+      assert.equal(await moveOrQueue(c.cardId, ACCOUNT_B), "queued");
+      assert.equal(c.session().claudeAccountId, ACCOUNT_A);
+      if (answer !== null) {
+        const [request] = stream.streamStatus(c.cardId, c.sessionId).requests;
+        await stream.answerStream(c.cardId, c.sessionId, request.id, answer);
+      }
+      await c.turnEnd();
+      assert.equal(c.session().claudeAccountId, ACCOUNT_B);
+      c.script([[{ type: "text", text: "after" }]]);
+      await c.send("next");
+      await c.idle();
+      const last = c.spawns().at(-1)!;
+      assert.equal(last.configDir, accountDir(ACCOUNT_B));
+      assert.deepEqual(resumeOf(last), ["--resume", CONV]);
+    });
+  });
+}
+
+void test("an idle chat moves at once and a stopped one moves with no child, each next message runs on the new account, and a reload keeps both", async () => {
+  await withRealStream(async () => {
+    const idle = await liveChat("stream-idle", [[{ type: "text", text: "a" }]]);
+    await idle.send("one");
+    await idle.idle();
+    assert.equal(idle.alive(), true);
+    assert.equal(await moveOrQueue(idle.cardId, ACCOUNT_B), "moved");
+    assert.equal(idle.alive(), false);
+    await idle.send("two");
+    await idle.idle();
+    assert.deepEqual(
+      idle.spawns().map((s) => s.configDir),
+      [accountDir(ACCOUNT_A), accountDir(ACCOUNT_B)],
+    );
+
+    const stopped = await liveChat("stream-stopped", [
+      [{ type: "text", text: "a" }],
+    ]);
+    await store.setSessionStateIfSession(
+      stopped.cardId,
+      stopped.sessionId,
+      "stopped",
+    );
+    assert.equal(await moveOrQueue(stopped.cardId, ACCOUNT_B), "moved");
+    assert.deepEqual(stopped.spawns(), []);
+    await stopped.send("first");
+    await stopped.idle();
+    assert.deepEqual(
+      stopped.spawns().map((s) => [s.configDir, ...resumeOf(s)]),
+      [[accountDir(ACCOUNT_B), "--resume", CONV]],
+    );
+
+    await stream.stopStream(idle.sessionId);
+    await stream.stopStream(stopped.sessionId);
+    await store.load();
+    assert.equal(idle.session().claudeAccountId, ACCOUNT_B);
+    assert.equal(stopped.session().claudeAccountId, ACCOUNT_B);
+  });
+});
+
+void test("five round trips end on the last account with one conversation id", async () => {
+  await withRealStream(async () => {
+    const c = await liveChat("stream-trips", [[{ type: "text", text: "a" }]]);
+    await c.send("start");
+    await c.idle();
+    const trips = [ACCOUNT_B, ACCOUNT_A, ACCOUNT_B, ACCOUNT_A, ACCOUNT_B];
+    for (const target of trips) {
+      assert.equal(await moveOrQueue(c.cardId, target), "moved");
+      await c.send(`on ${target}`);
+      await c.idle();
+    }
+    const spawns = c.spawns();
+    assert.deepEqual(
+      spawns.map((s) => s.configDir),
+      [ACCOUNT_A, ...trips].map((id) => accountDir(id)),
+    );
+    for (const s of spawns) assert.deepEqual(resumeOf(s), ["--resume", CONV]);
+    assert.equal(c.session().claudeAccountId, ACCOUNT_B);
+    assert.equal(c.session().claudeSessionId, CONV);
+    await stream.stopStream(c.sessionId);
+  });
+});
+
+void test("two changes in one turn end on the last one, with one queued target", async () => {
+  await withRealStream(async () => {
+    const c = await liveChat("stream-two", [[{ type: "wait", ms: 400 }]]);
+    await c.send("go");
+    assert.equal(await moveOrQueue(c.cardId, ACCOUNT_B), "queued");
+    assert.equal(await moveOrQueue(c.cardId, "default"), "queued");
+    assert.equal(c.session().pendingClaudeAccountId, "default");
+    await c.turnEnd();
+    assert.equal(c.session().claudeAccountId, "default");
+    c.script([[{ type: "text", text: "after" }]]);
+    await c.send("next");
+    await c.idle();
+    assert.deepEqual(
+      c.spawns().map((s) => s.configDir),
+      [accountDir(ACCOUNT_A), null],
+    );
+    await stream.stopStream(c.sessionId);
+  });
+});
+
+void test("a move to an account whose model list lacks the chosen model drops it to the default and notes it", async () => {
+  await withRealStream(async () => {
+    const onB = await liveChat("models-b", [[{ type: "text", text: "a" }]]);
+    assert.equal(await moveOrQueue(onB.cardId, ACCOUNT_B), "moved");
+    await onB.send("learn the list of B");
+    await onB.idle();
+    await stream.stopStream(onB.sessionId);
+
+    const c = await liveChat("models-a", [[{ type: "text", text: "a" }]]);
+    await store.setSessionModelChoice(c.cardId, c.sessionId, {
+      model: HAIKU.value,
+      effort: "low",
+    });
+    await c.send("one");
+    await c.idle();
+    assert.deepEqual(sessionModelState(store.getCard(c.cardId)!).options, [
+      HAIKU,
+      OPUS,
+    ]);
+    assert.equal(await moveOrQueue(c.cardId, ACCOUNT_B), "moved");
+    const nameB = (await registryDisplayNames()).get(ACCOUNT_B);
+    const state = sessionModelState(store.getCard(c.cardId)!);
+    assert.equal(
+      state.note,
+      `Haiku 5.5 is not on ${nameB}. This session uses the default model of the account.`,
+    );
+    assert.deepEqual([state.options, state.source], [[OPUS], "cli"]);
+    assert.deepEqual(c.session().modelChoice, {
+      model: undefined,
+      effort: "low",
+    });
+    await c.send("two");
+    await c.idle();
+    const last = c.spawns().at(-1)!;
+    assert.equal(last.argv.includes(HAIKU.value), false);
+    assert.deepEqual(
+      last.argv.slice(
+        last.argv.indexOf("--effort"),
+        last.argv.indexOf("--effort") + 2,
+      ),
+      ["--effort", "low"],
+    );
+    await stream.stopStream(c.sessionId);
+  });
+});
+
+void test("a removed account leaves the running chat alone, and the next start fails with the removed account copy", async () => {
+  const gone = "77777777-7777-4777-8777-777777777777";
+  await upsertAccount({
+    id: gone,
+    email: "gone@example.com",
+    orgId: "org",
+    orgName: "Org",
+    subscriptionType: "max",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    lastLoginAt: "2026-10-01T00:00:00.000Z",
+  });
+  fs.mkdirSync(accountDir(gone), { recursive: true });
+  await withRealStream(async () => {
+    const c = await liveChat("stream-removed", [[{ type: "wait", ms: 400 }]]);
+    await store.setSessionAccount(c.cardId, c.sessionId, gone);
+    await c.send("go");
+    assert.deepEqual(await removeAccount(gone), { ok: true });
+    assert.equal(c.alive(), true);
+    await c.idle();
+    assert.equal(c.alive(), true);
+    assert.equal(c.session().claudeAccountId, gone);
+    await stream.stopStream(c.sessionId);
+    await assert.rejects(
+      c.send("again"),
+      (err: Error) =>
+        err.message ===
+        "The account of this session was removed from Dispatch. Pick another account in the composer.",
+    );
+  });
 });
