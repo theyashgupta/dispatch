@@ -236,6 +236,9 @@ export function redactCard(card: Card): Card {
   );
   const activeAccount = activeSession?.claudeAccountId;
   if (activeAccount !== undefined) wireCard.claudeAccountId = activeAccount;
+  if (activeSession?.pendingClaudeAccountId !== undefined)
+    wireCard.pendingClaudeAccountId = activeSession.pendingClaudeAccountId;
+  if (activeSession?.accountPinned === true) wireCard.accountPinned = true;
   if (activeSession?.contextPercent !== undefined)
     wireCard.contextPercent = activeSession.contextPercent;
   if (activeSession?.model !== undefined) wireCard.model = activeSession.model;
