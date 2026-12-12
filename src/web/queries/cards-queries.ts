@@ -116,7 +116,7 @@ export function useCreateLocalTicketMutation(board: BoardKey) {
 /**
  * Build the mutation options that start a card's session.
  *
- * @remarks A 400, a 409 memory refusal and a 409 account refusal resolve `{ ok: false }` with the error and variant; any other status rejects. The card update arrives over the board stream, so no cache is written.
+ * @remarks A 400 and a 409 with a code resolve `{ ok: false }` with the error and variant; any other status rejects. The card update arrives over the board stream, so no cache is written.
  */
 export function startCardMutationOptions() {
   return {
