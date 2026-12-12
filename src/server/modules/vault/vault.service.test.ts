@@ -1,12 +1,29 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import { after, test } from "node:test";
 import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
-const { createKey, clearValue, listKeys, readCurrent, readPrevious, setValue } =
-  await import("./vault.service.js");
+const {
+  createKey,
+  clearValue,
+  listKeys,
+  readCurrent,
+  readPrevious,
+  sealVaultModes,
+  setValue,
+} = await import("./vault.service.js");
+
+const vaultDir = path.join(env.dispatchDir, "vault");
+const sealedFiles = [
+  "values.env",
+  "previous.env",
+  "vault.json",
+  "schema.keys",
+].map((name) => path.join(vaultDir, name));
+const modeOf = (file: string) => fs.statSync(file).mode & 0o777;
 
 after(() => env.cleanup());
 
@@ -66,4 +83,39 @@ test("clearValue also forgets the replaced value", async () => {
   });
   const key = (await listKeys()).find((k) => k.name === "PREV_TOKEN");
   assert.equal(key?.hasPrevious, false);
+});
+
+test("sealVaultModes sets each wider mode back to the sealed mode", async () => {
+  await createKey({ name: "SEAL_ME", purpose: "p", value: "sealed-value" });
+  for (const file of sealedFiles) fs.chmodSync(file, 0o666);
+  fs.chmodSync(vaultDir, 0o777);
+  await sealVaultModes();
+  assert.equal(modeOf(vaultDir), 0o700);
+  for (const file of sealedFiles) assert.equal(modeOf(file), 0o600, file);
+});
+
+test("sealVaultModes leaves a sealed file unchanged", async (t) => {
+  const before = sealedFiles.map((file) => fs.statSync(file).mtimeMs);
+  const chmod = t.mock.method(fsp, "chmod");
+  await sealVaultModes();
+  assert.equal(chmod.mock.callCount(), 0);
+  assert.deepEqual(
+    sealedFiles.map((file) => fs.statSync(file).mtimeMs),
+    before,
+  );
+});
+
+test("sealVaultModes logs one warning and does not throw when chmod fails", async (t) => {
+  const values = path.join(vaultDir, "values.env");
+  fs.chmodSync(values, 0o644);
+  t.mock.method(fsp, "chmod", () =>
+    Promise.reject(Object.assign(new Error("denied"), { code: "EPERM" })),
+  );
+  const warn = t.mock.method(console, "warn", () => {});
+  await sealVaultModes();
+  assert.equal(warn.mock.callCount(), 1);
+  const message = String(warn.mock.calls[0]?.arguments[0]);
+  assert.match(message, /values\.env: EPERM$/);
+  assert.doesNotMatch(message, /sealed-value/);
+  fs.chmodSync(values, 0o600);
 });
