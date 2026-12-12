@@ -7,8 +7,8 @@ import { pageLocation, parseRoute } from "../../../../shared/route.js";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { ChatDeleteDialog } from "@/modules/chats/components/ChatDeleteDialog";
 import { RecentChatList } from "@/modules/chats/components/RecentChatList";
-import { chatGroups } from "@/modules/chats/domain/chat-history";
-import { chatMark, RECENT_CHATS_MAX } from "@/modules/chats/domain/chat-state";
+import { chatGroups, sidebarChats } from "@/modules/chats/domain/chat-history";
+import { chatMark } from "@/modules/chats/domain/chat-state";
 import { useChatListQuery } from "@/queries/chat-list-queries";
 import { useChatActions } from "./use-chat-actions";
 
@@ -22,7 +22,7 @@ export function RecentChatsContainer() {
   const chats = useChatListQuery().data ?? [];
   const actions = useChatActions(activeId);
   const byId = new Map(chats.map((c) => [c.id, c]));
-  const { groups, hidden } = chatGroups(
+  const shown = sidebarChats(
     chats.map((c) => ({
       id: c.id,
       title: c.title,
@@ -31,9 +31,9 @@ export function RecentChatsContainer() {
       lastMessageAt: c.lastMessageAt,
       ...(c.pinnedAt === undefined ? {} : { pinnedAt: c.pinnedAt }),
     })),
-    new Date(),
-    RECENT_CHATS_MAX,
+    activeId,
   );
+  const { groups } = chatGroups(shown.chats, new Date());
   const withChat = (
     id: string,
     run: (chat: (typeof chats)[number]) => void,
@@ -45,7 +45,7 @@ export function RecentChatsContainer() {
     <>
       <RecentChatList
         groups={groups}
-        hidden={hidden}
+        hidden={shown.hidden}
         activeId={activeId}
         renamingId={actions.renamingId}
         pinningIds={actions.pinningIds}

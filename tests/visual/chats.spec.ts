@@ -676,11 +676,17 @@ for (const width of [320, 1440]) {
     );
     expect(shift).toBe(0);
     if (width === 1440) {
+      const nav = page.getByRole("navigation", { name: "Primary" });
       await expect(
-        page
-          .getByRole("navigation", { name: "Primary" })
-          .getByRole("button", { name: "Show all chats" }),
+        nav.getByRole("button", { name: "Show all chats" }),
       ).toBeVisible();
+      for (const part of [
+        nav.getByText("Inbox", { exact: true }),
+        nav.getByText("Sources", { exact: true }),
+        nav.getByRole("button", { name: "Boards", exact: true }),
+      ]) {
+        await expect(part).toBeInViewport({ ratio: 1 });
+      }
     }
   });
 }

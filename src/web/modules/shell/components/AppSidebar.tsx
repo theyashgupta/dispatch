@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Page } from "../../../../shared/route.js";
-import { PanelLeftClose } from "lucide-react";
+import { PanelLeftClose, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Glyph } from "@/components/icons/Glyph";
 import {
@@ -116,6 +116,7 @@ export function AppSidebar({
                   label="Search chats"
                   active={false}
                   collapsed={false}
+                  icon={<Search size={16} />}
                   onNavigate={onSearchChats}
                 />
               )}

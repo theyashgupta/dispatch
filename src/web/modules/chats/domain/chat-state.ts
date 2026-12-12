@@ -6,8 +6,6 @@ import type { Card, SupervisorState } from "../../../../shared/types.js";
 
 export type ChatMark = "working" | "needs-you";
 
-export const RECENT_CHATS_MAX = 20;
-
 export const CHAT_EMPTY = {
   title: "No messages yet",
   description: "Send a message to start the chat.",

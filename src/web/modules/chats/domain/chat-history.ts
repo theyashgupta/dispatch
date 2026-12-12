@@ -38,7 +38,7 @@ function groupOf(chat: Dated, now: Date): ChatGroupName {
 }
 
 /**
- * The chats in their history groups, in the order of the list, and the count of chats past the limit.
+ * The chats in their history groups, in the order of the list.
  *
  * @remarks The server order is kept, so a pinned chat never moves when it gets a message. A time
  * after `now`, from a clock that is ahead, counts as today.
@@ -46,16 +46,39 @@ function groupOf(chat: Dated, now: Date): ChatGroupName {
 export function chatGroups<T extends Dated>(
   chats: readonly T[],
   now: Date,
-  limit = Infinity,
-): { groups: ChatGroup<T>[]; hidden: number } {
+): { groups: ChatGroup<T>[] } {
   const groups: ChatGroup<T>[] = [];
-  for (const chat of chats.slice(0, limit)) {
+  for (const chat of chats) {
     const name = groupOf(chat, now);
     const last = groups.at(-1);
     if (last?.name === name) last.chats.push(chat);
     else groups.push({ name, chats: [chat] });
   }
-  return { groups, hidden: Math.max(0, chats.length - limit) };
+  return { groups };
+}
+
+export const SIDEBAR_CHAT_LIMIT = 8;
+
+/**
+ * The chats that the sidebar shows, in the order of the list, and the count of the chats it leaves out.
+ *
+ * @remarks A chat with a mark and the open chat always show. The other chats fill the free places in
+ * list order, so a marked chat takes the place of the oldest chat that is not pinned. When the marked
+ * chats pass the limit, all of them show and no other chat does.
+ */
+export function sidebarChats<T extends { id: string; mark: ChatMark | null }>(
+  chats: readonly T[],
+  activeId: string | null,
+): { chats: T[]; hidden: number } {
+  const kept = (chat: T) => chat.mark !== null || chat.id === activeId;
+  let free = Math.max(0, SIDEBAR_CHAT_LIMIT - chats.filter(kept).length);
+  const shown = chats.filter((chat) => {
+    if (kept(chat)) return true;
+    if (free === 0) return false;
+    free -= 1;
+    return true;
+  });
+  return { chats: shown, hidden: chats.length - shown.length };
 }
 
 export type RenameError = "empty" | "too-long";
