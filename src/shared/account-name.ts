@@ -23,6 +23,34 @@ export function maskEmail(email: string): string {
   return `${local.slice(0, keep)}***@${email.slice(at + 1)}`;
 }
 
+const EMAIL_PATTERN = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+
+/**
+ * Replace each email in a stored text with the name of its account, or with its mask when no
+ * account has that exact email.
+ *
+ * @remarks A JSON text is parsed and written again, so a name with a quote cannot break it. A
+ * masked email has no character before its `@` that the pattern takes, so it stays as it is.
+ */
+export function maskStoredEmails(
+  text: string,
+  names: ReadonlyMap<string, string>,
+): string {
+  const swap = (value: string): string =>
+    value.replace(EMAIL_PATTERN, (email) => names.get(email) ?? maskEmail(email));
+  if (swap(text) === text) return text;
+  if (!text.startsWith("{")) return swap(text);
+  try {
+    return JSON.stringify(
+      JSON.parse(text, (_key, value: unknown) =>
+        typeof value === "string" ? swap(value) : value,
+      ),
+    );
+  } catch {
+    return swap(text);
+  }
+}
+
 /**
  * Clean a label typed by a person: control and invisible format characters become spaces, runs
  * of spaces become one, and the ends are trimmed.

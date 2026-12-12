@@ -4,6 +4,7 @@ import {
   accountDisplayNames,
   cleanAccountLabel,
   maskEmail,
+  maskStoredEmails,
 } from "./account-name.js";
 
 test("maskEmail keeps two characters of a long local part and the domain", () => {
@@ -23,6 +24,33 @@ test("cleanAccountLabel trims, joins spaces and removes control characters", () 
   assert.equal(cleanAccountLabel("  Work\n\tlaptop \u0007 "), "Work laptop");
   assert.equal(cleanAccountLabel(" \n "), undefined);
   assert.equal(cleanAccountLabel("Work‮pot​"), "Work pot");
+});
+
+test("a stored text names each known email and masks an unknown one", () => {
+  const names = new Map([
+    ["work@example.com", "Work"],
+    ["a@example.com", 'Team "A"'],
+  ]);
+  assert.equal(
+    maskStoredEmails("work@example.com to gone@example.com, session action", names),
+    "Work to go***@example.com, session action",
+  );
+  assert.equal(
+    maskStoredEmails("ba@example.com and a@example.com.", names),
+    'b***@example.com and Team "A".',
+  );
+  const json = maskStoredEmails(
+    '{"trigger":"surface","from":"Default","to":"a@example.com","sessions":2}',
+    names,
+  );
+  assert.deepEqual(JSON.parse(json), {
+    trigger: "surface",
+    from: "Default",
+    to: 'Team "A"',
+    sessions: 2,
+  });
+  const clean = "Default to wo***@example.com, session action";
+  assert.equal(maskStoredEmails(clean, names), clean);
 });
 
 test("a label wins over the masked email and Default", () => {

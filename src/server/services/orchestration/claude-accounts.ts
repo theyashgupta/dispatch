@@ -556,6 +556,26 @@ export async function registryDisplayNames(): Promise<Map<string, string>> {
 }
 
 /**
+ * The display name of each known account, keyed by its exact email.
+ *
+ * @remarks The home login counts only while no record is the managed default, because a managed
+ * default record already holds that email.
+ */
+export async function registryEmailNames(
+  homeEmail: string | undefined,
+): Promise<Map<string, string>> {
+  const accounts = await readRegistry();
+  const names = displayNamesOf(accounts);
+  const byEmail = new Map(
+    accounts.map((a) => [a.email, names.get(a.id) ?? a.id]),
+  );
+  if (managedDefaultId === undefined && homeEmail !== undefined) {
+    byEmail.set(homeEmail, names.get(DEFAULT_CLAUDE_ACCOUNT_ID) ?? "Default");
+  }
+  return byEmail;
+}
+
+/**
  * Name the records and the home Default the same way on every surface.
  *
  * @remarks The home Default joins the clash check only while no record is the managed default,
