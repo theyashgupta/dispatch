@@ -14,7 +14,8 @@ const env = isolateEnv();
 const { store } = await import("../store/board.store.js");
 const { rebuildSources } = await import("../adapters/source-gateway.js");
 const { stopPollers } = await import("../adapters/poller.js");
-const { setOrchestrationConfig } = await import("../shared/config/index.js");
+const { CONFIG_PATH, setOrchestrationConfig } =
+  await import("../shared/config/index.js");
 const express = (await import("express")).default;
 const { boardRouter } = await import("./board.route.js");
 const { httpErrorHandler } = await import("../shared/http/index.js");
@@ -595,4 +596,33 @@ test("PUT /config/claude-args answers 200 at the length bound, counting UTF-16 u
       claudeArgs.slice(0, 10),
     );
   }
+});
+
+test("archive retention config: 400 on a bad value with the file unchanged, 200 persists and reads back", async () => {
+  const before = fs.existsSync(CONFIG_PATH)
+    ? fs.readFileSync(CONFIG_PATH, "utf8")
+    : "";
+  for (const bad of [400, -1, 1.5, "30", null]) {
+    const res = await call("PUT", "/config/archive-retention", {
+      archiveRetentionDays: bad,
+    });
+    assert.equal(res.status, 400, `rejects ${String(bad)}`);
+  }
+  const after400 = fs.existsSync(CONFIG_PATH)
+    ? fs.readFileSync(CONFIG_PATH, "utf8")
+    : "";
+  assert.equal(after400, before, "config untouched by refusals");
+
+  const ok = await call("PUT", "/config/archive-retention", {
+    archiveRetentionDays: 45,
+  });
+  assert.equal(ok.status, 200);
+  assert.equal(store.getArchiveRetentionDays(), 45);
+  const read = await call("GET", "/config/archive-retention");
+  assert.deepEqual(JSON.parse(read.text), { archiveRetentionDays: 45 });
+  const written = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8")) as Record<
+    string,
+    unknown
+  >;
+  assert.equal(written.archiveRetentionDays, 45);
 });

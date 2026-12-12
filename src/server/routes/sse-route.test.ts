@@ -19,7 +19,7 @@ const express = (await import("express")).default;
 const { sseRouter } = await import("./sse.route.js");
 const { setOrchestrationConfig } = await import("../shared/config/index.js");
 const { tunnelEmitter } = await import("../services/orchestration/tunnel.js");
-const { unwindGroup } = await import("../modules/archive/unwind.service.js");
+const { unwindGroup } = await import("../modules/archive/index.js");
 const { recordSample } =
   await import("../services/orchestration/memory-governor.js");
 const { memorySample } = await import("../test-support/memory-fixtures.js");

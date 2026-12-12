@@ -11,14 +11,14 @@ const { store } = await import("../../store/board.store.js");
 const { setOrchestrationConfig } = await import("../../shared/config/index.js");
 setOrchestrationConfig({ linearApiKey: "" });
 const express = (await import("express")).default;
-const { cardsRouter } = await import("../../routes/cards.route.js");
 const { archiveRouter } = await import("./archive.controller.js");
+const { unwindGroup } = await import("./unwind.service.js");
 const { httpErrorHandler } = await import("../../shared/http/index.js");
 const { tempRepoWithWorkspace, addWorktree } =
   await import("../../test-support/git-fixtures.js");
 
 const app = express();
-app.use("/api", express.json(), cardsRouter, archiveRouter);
+app.use("/api", express.json(), archiveRouter);
 app.use(httpErrorHandler);
 const server = await new Promise<import("node:http").Server>((resolve) => {
   const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -44,7 +44,7 @@ async function call(
 
 async function archivedGroup(opts?: Parameters<typeof startedGroup>[1]) {
   const made = await startedGroup(store, opts);
-  await call("POST", `/cards/${made.g.id}/unwind`, {});
+  await unwindGroup(made.g.id, "todo");
   return made;
 }
 
@@ -134,7 +134,7 @@ test("delete answers 409 with the dirty reason and blocked true, and force must 
       repos: [{ path: repo, base: "main" }],
     });
     await addWorktree(repo, ws, g.id);
-    await call("POST", `/cards/${g.id}/unwind`, {});
+    await unwindGroup(g.id, "todo");
     fs.writeFileSync(path.join(ws, "repo", "wip.txt"), "unsaved");
     const expected = '{"error":"repo: 1 uncommitted change","blocked":true}';
     for (const body of [undefined, {}, { force: "true" }, { force: 1 }]) {
@@ -156,7 +156,7 @@ test("delete answers 409 delete refused when the row carries no reason", async (
       repos: [{ path: repo, base: "main" }],
     });
     await addWorktree(repo, ws, g.id);
-    await call("POST", `/cards/${g.id}/unwind`, {});
+    await unwindGroup(g.id, "todo");
     fs.writeFileSync(path.join(ws, "repo", "wip.txt"), "unsaved");
     const real = store.getArchived.bind(store);
     let reads = 0;

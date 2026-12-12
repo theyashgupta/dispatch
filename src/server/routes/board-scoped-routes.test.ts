@@ -28,11 +28,11 @@ const express = (await import("express")).default;
 const { boardRouter } = await import("./board.route.js");
 const { cardsRouter } = await import("./cards.route.js");
 const { eventsRouter } = await import("./events.route.js");
-const { archiveRouter } = await import("../modules/archive/archive.controller.js");
+const { archiveRouter } = await import("../modules/archive/index.js");
 const { workspacesRouter } = await import("./workspaces.route.js");
 const { itemsRouter } = await import("./items.route.js");
 const { setOrchestrationConfig } = await import("../shared/config/index.js");
-const { unwindGroup } = await import("../modules/archive/unwind.service.js");
+const { unwindGroup } = await import("../modules/archive/index.js");
 const { sessionStarter } =
   await import("../services/orchestration/start-session.js");
 

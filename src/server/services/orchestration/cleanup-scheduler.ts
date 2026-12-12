@@ -1,6 +1,6 @@
 import { boardRepository as store } from "../../store/board-repository.js";
 import { cleanupWorkspace } from "./cleanup.js";
-import { deleteArchivedGroup } from "../../modules/archive/archive-delete.service.js";
+import { deleteArchivedGroup } from "../../modules/archive/index.js";
 import { ALL_BOARDS } from "../../../shared/board-key.js";
 
 /**

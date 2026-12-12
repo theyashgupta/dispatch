@@ -1,37 +1,47 @@
 import { Router } from "express";
-import {
-  boardRepository as store,
-  redactArchivedGroup,
-} from "../../store/board-repository.js";
 import { deleteArchivedGroup } from "./archive-delete.service.js";
 import {
+  deleteBlockedReason,
+  listArchived,
+  restoreArchived,
+} from "./archive.service.js";
+import {
+  BoardValidationError,
   ConflictError,
   HttpError,
   NotFoundError,
 } from "../../shared/errors/index.js";
 import { httpErrorHandler, forceBodySchema } from "../../shared/http/index.js";
-import { resolveBoard } from "../../services/orchestration/boards.js";
-import { parseBoardParam } from "../../routes/boards-schemas.js";
+import {
+  INVALID_BOARD,
+  archiveListQuerySchema,
+  type ArchiveDeleteResponse,
+  type ArchiveListResponse,
+  type ArchiveRestoreResponse,
+} from "./dto/index.js";
 
 /**
  * The archive surface (LOCAL-17): list, restore and hard-delete unwound groups.
- * @remarks Every response passes through {@link redactArchivedGroup}, so no card snapshot or
+ * @remarks Every response passes through `redactArchivedGroup`, so no card snapshot or
  * session record rides the wire; delete targets come from the stored row, never the request body.
  * @see docs/ARCHITECTURE.md#unwind-and-archive
  */
 export const archiveRouter = Router();
 
 archiveRouter.get("/archive", (req, res) => {
-  const { key } = resolveBoard(parseBoardParam(req.query));
+  const query = archiveListQuerySchema.safeParse(req.query);
+  if (!query.success) throw new BoardValidationError(INVALID_BOARD);
   res.status(200).json({
-    archived: store.listArchive(key).map(redactArchivedGroup),
-  });
+    archived: listArchived(query.data.board),
+  } satisfies ArchiveListResponse);
 });
 
 archiveRouter.post("/archive/:id/restore", async (req, res) => {
-  const result = await store.restoreGroup(req.params.id);
+  const result = await restoreArchived(req.params.id);
   if (!result.ok) throw new HttpError(result.status, result.reason);
-  res.status(200).json({ restored: result.card.id });
+  res.status(200).json({
+    restored: result.card.id,
+  } satisfies ArchiveRestoreResponse);
 });
 
 archiveRouter.delete("/archive/:id", async (req, res) => {
@@ -39,7 +49,9 @@ archiveRouter.delete("/archive/:id", async (req, res) => {
   const outcome = await deleteArchivedGroup(req.params.id, force);
   if (outcome === "missing") throw new NotFoundError("unknown archive id");
   if (outcome === "deleted") {
-    res.status(200).json({ deleted: req.params.id });
+    res
+      .status(200)
+      .json({ deleted: req.params.id } satisfies ArchiveDeleteResponse);
     return;
   }
   if (outcome === "restored" || outcome === "busy") {
@@ -50,10 +62,12 @@ archiveRouter.delete("/archive/:id", async (req, res) => {
       { blocked: false },
     );
   }
-  const row = store.getArchived(req.params.id);
-  throw new ConflictError(row?.deleteBlocked ?? "delete refused", {
-    blocked: outcome === "blocked",
-  });
+  throw new ConflictError(
+    deleteBlockedReason(req.params.id) ?? "delete refused",
+    {
+      blocked: outcome === "blocked",
+    },
+  );
 });
 
 archiveRouter.use(httpErrorHandler);
