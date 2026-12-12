@@ -36,7 +36,7 @@ Agent tooling never holds product logic.
 
 - Add a fixture to `scripts/check-hooks.mjs` for each new hook decision.
 - Add a fixture to `eslint-local/layer-rules.test.ts` for each new lint zone.
-- Add a fixture to `eslint-local/layer-rules.test.ts` for each new depcruise rule. The test cruises only `DEPCRUISE_FIXTURE`.
+- Add a fixture to `eslint-local/layer-rules.test.ts` for each new depcruise rule. The test cruises only the files of `DEPCRUISE_FIXTURES`.
 - A hook fails open. Bad input exits 0. A hook makes no network call and no model call.
 - A deny reason names the fix and the section of the standard.
 - A `Stop` hook exits when the payload says `stop_hook_active`.

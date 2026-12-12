@@ -31,14 +31,15 @@ interface StreamSource {
 export const transcriptStreamTiming = { resetRetryMs: 5_000 };
 
 /**
- * The key prefix of a chat owner: under the card detail for a card, under its own root for a review.
+ * The key prefix of a chat owner: under the card detail for a card, under its own root for a review or a chat.
  *
- * @remarks A review chat key sits outside `pr-reviews`, so a review poll or action never refetches the transcript.
+ * @remarks A review or chat key sits outside `pr-reviews` and `chats`, so a list poll or action never refetches the transcript.
  */
 export function chatOwnerKey(owner: ChatOwner) {
-  return typeof owner === "string"
-    ? (["detail", "card", owner] as const)
-    : (["pr-review-chat", owner.reviewId] as const);
+  if (typeof owner === "string") return ["detail", "card", owner] as const;
+  return "reviewId" in owner
+    ? (["pr-review-chat", owner.reviewId] as const)
+    : (["chat-session", owner.chatId] as const);
 }
 
 export const transcriptKeys = {

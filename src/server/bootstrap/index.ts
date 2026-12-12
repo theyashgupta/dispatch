@@ -38,13 +38,17 @@ import {
   sendPushForCard,
   startPushoverWatch,
 } from "../modules/push/index.js";
+import { startChats } from "../modules/chats/index.js";
 import {
   VAPID_KEYS_PATH,
   getCrossSessionInbound,
   setHooksRuntime,
   setOrchestrationConfig,
 } from "../shared/config/index.js";
-import { checkHooksCapability, installHookArtifacts } from "./hook-setup.js";
+import {
+  checkHooksCapability,
+  installHookArtifacts,
+} from "../modules/vault/index.js";
 import { installPtyShim } from "./pty-shim-setup.js";
 import {
   ensureHyperlinksTerminalFeature,
@@ -121,6 +125,7 @@ const ATTACHMENT_BODY_LIMIT = Math.ceil(
 );
 const SESSION_INPUT_BODY_LIMIT =
   Math.ceil((SESSION_ATTACHMENTS_TOTAL_BYTES * 4) / 3) + 64 * 1024;
+const BODY_TOO_LARGE = "The request is too large. Send fewer or smaller files.";
 
 /**
  * Absolute path to the built SPA, resolved relative to this module so it is
@@ -229,18 +234,19 @@ const jsonBodyErrorHandler: express.ErrorRequestHandler = (
  * the whole `/api` mount deliberately: every `/api` route shares the one `express.json` parser, so
  * a vault-only handler would leave the identical leak on `/api/cards` and every other route.
  */
-const apiJsonParseErrorHandler: express.ErrorRequestHandler = (
+export const apiJsonParseErrorHandler: express.ErrorRequestHandler = (
   err,
   _req,
   res,
   next,
 ) => {
   const shaped = err as { type?: unknown } | undefined;
-  if (
-    shaped?.type === "entity.parse.failed" ||
-    shaped?.type === "entity.too.large"
-  ) {
+  if (shaped?.type === "entity.parse.failed") {
     res.status(400).json({ error: "malformed-body" });
+    return;
+  }
+  if (shaped?.type === "entity.too.large") {
+    res.status(413).json({ error: "too-large", reason: BODY_TOO_LARGE });
     return;
   }
   next(err);
@@ -451,7 +457,7 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
     express.json({ limit: ATTACHMENT_BODY_LIMIT }),
   );
   app.post(
-    "/api/sessions/:cardId/input",
+    ["/api/sessions/:cardId/input", "/api/chats", "/api/chats/:id/input"],
     express.json({ limit: SESSION_INPUT_BODY_LIMIT }),
   );
   app.use(
@@ -539,6 +545,9 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
       console.warn(`[pr-review] boot settle failed: ${(err as Error).message}`);
     })
     .finally(startPrReviewTick);
+  void startChats().catch((err: unknown) => {
+    console.warn(`[chats] boot start failed: ${(err as Error).message}`);
+  });
   void resumeLostAtBoot().catch((err: unknown) => {
     console.warn(`[supervisor] boot resume failed: ${(err as Error).message}`);
   });

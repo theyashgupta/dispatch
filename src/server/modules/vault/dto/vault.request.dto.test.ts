@@ -9,7 +9,7 @@ import {
   purposeSchema,
   setValueBodySchema,
   valueSchema,
-} from "./vault-schemas.js";
+} from "./vault.request.dto.js";
 
 function firstCode(schema: z.ZodType, input: unknown): string | undefined {
   const result = schema.safeParse(input);

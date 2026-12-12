@@ -1,0 +1,40 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { isolateEnv } from "../../../test-support/fixtures.js";
+import type { ChatRow } from "./chats.schema.js";
+
+const env = isolateEnv();
+const { store } = await import("../../../store/board.store.js");
+const { boardFolders, getChatRow, listBoardRows, listChatRows, putChatRow } =
+  await import("./chats.repository.js");
+const { DEFAULT_BOARD_KEY } = await import("../../../../shared/board-key.js");
+await store.load();
+after(() => env.cleanup());
+
+const ROW: ChatRow = {
+  id: "1b4e28ba-2fa1-4d2b-8f5c-3c1b6a9e0d11",
+  title: "Hello",
+  folder: "/tmp",
+  scratch: true,
+  permissionMode: "ask",
+  state: "idle",
+  turnLost: false,
+  cost: 0,
+  createdAt: "2026-12-12T00:00:00.000Z",
+  updatedAt: "2026-12-12T00:00:00.000Z",
+  lastMessageAt: "2026-12-12T00:00:00.000Z",
+};
+
+test("a put row reads back by id and in the list, and a second put replaces it", async () => {
+  assert.equal(getChatRow(ROW.id), undefined);
+  await putChatRow(ROW);
+  assert.deepEqual(getChatRow(ROW.id), ROW);
+  await putChatRow({ ...ROW, title: "Renamed", cost: 1.5 });
+  assert.deepEqual(listChatRows(), [{ ...ROW, title: "Renamed", cost: 1.5 }]);
+});
+
+test("the board reads answer the boards and the stored folders of a board", async () => {
+  await store.addWorkspaceFolder(DEFAULT_BOARD_KEY, "/work/repo");
+  assert.deepEqual(boardFolders(DEFAULT_BOARD_KEY), ["/work/repo"]);
+  assert.deepEqual(listBoardRows(), store.listBoards());
+});

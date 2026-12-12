@@ -5,7 +5,7 @@ import { after, test } from "node:test";
 import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
-const { envVaultPresence } = await import("./vault.js");
+const { envVaultPresence } = await import("./vault.service.js");
 
 after(() => env.cleanup());
 
