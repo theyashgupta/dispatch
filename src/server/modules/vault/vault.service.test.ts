@@ -131,3 +131,27 @@ test("sealVaultModes logs one warning and does not throw when chmod fails", asyn
   assert.match(message, /values\.env: EPERM$/);
   assert.doesNotMatch(message, /sealed-value/);
 });
+
+test("a write fails and changes no file when values.env cannot be read", {
+  skip: process.getuid?.() === 0,
+}, async (t) => {
+  await sealedVault("UNREADABLE");
+  const values = path.join(vaultDir, "values.env");
+  const snapshot = () =>
+    sealedFiles.map((file) => ({
+      bytes: fs.readFileSync(file, "base64"),
+      mtimeMs: fs.statSync(file).mtimeMs,
+    }));
+  const before = snapshot();
+  fs.chmodSync(values, 0o000);
+  t.after(() => fs.chmodSync(values, 0o600));
+  const warn = t.mock.method(console, "warn", () => {});
+  await assert.rejects(setValue("UNREADABLE", "new-value"));
+  await assert.rejects(createKey({ name: "SECOND", purpose: "p", value: "x" }));
+  fs.chmodSync(values, 0o600);
+  assert.deepEqual(snapshot(), before);
+  const lines = warn.mock.calls.map((c) => String(c.arguments[0]));
+  assert.ok(lines.length > 0);
+  assert.ok(lines.every((l) => l.includes("values.env") && /EACCES/.test(l)));
+  assert.ok(lines.every((l) => !/sealed-value|new-value/.test(l)));
+});
