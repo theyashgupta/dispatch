@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { MODAL_SELECTOR } from "@/components/ui/hooks/use-shortcuts";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { passEscapeToDialog } from "@/modules/pull-requests/hooks/use-pr-shortcuts";
 
 interface PrDetailSheetProps {
   id: string;
@@ -13,25 +14,6 @@ interface PrDetailSheetProps {
 
 const KEEPS_ESCAPE =
   'input, textarea, select, [contenteditable="true"], [role="combobox"], [data-request-open], aside[data-side-panel]';
-
-const PASS_FRAMES = 10;
-const passesLeft = new WeakMap<Event, number>();
-
-function passToDialog(event: KeyboardEvent): void {
-  const left = passesLeft.get(event) ?? PASS_FRAMES;
-  const target = event.target;
-  if (left === 0 || !(target instanceof EventTarget)) return;
-  requestAnimationFrame(() => {
-    if (document.querySelector(MODAL_SELECTOR) === null) return;
-    const again = new KeyboardEvent("keydown", {
-      key: "Escape",
-      bubbles: true,
-      cancelable: true,
-    });
-    passesLeft.set(again, left - 1);
-    target.dispatchEvent(again);
-  });
-}
 
 export function PrDetailSheet({
   id,
@@ -55,7 +37,7 @@ export function PrDetailSheet({
         onEscapeKeyDown={(event) => {
           if (document.querySelector(MODAL_SELECTOR) !== null) {
             event.preventDefault();
-            passToDialog(event);
+            passEscapeToDialog(event);
           } else if (
             event.target instanceof Element &&
             event.target.closest(KEEPS_ESCAPE) !== null

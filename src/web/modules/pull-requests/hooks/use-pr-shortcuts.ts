@@ -167,6 +167,31 @@ export function usePrBackKey(options: {
   }, [scopeId, enabled]);
 }
 
+const PASS_FRAMES = 10;
+const passesLeft = new WeakMap<Event, number>();
+
+/**
+ * Send an Escape that the detail sheet got while a dialog is open on to that dialog, one frame later.
+ *
+ * @remarks Radix gives Escape only to the top layer, and a dialog that just opened becomes the top layer one update after it shows.
+ * An Escape in that gap reaches the sheet, so the sheet sends it again each frame until the dialog takes it, for at most ten frames.
+ */
+export function passEscapeToDialog(event: KeyboardEvent): void {
+  const left = passesLeft.get(event) ?? PASS_FRAMES;
+  const target = event.target;
+  if (left === 0 || target === null) return;
+  requestAnimationFrame(() => {
+    if (document.querySelector(MODAL_SELECTOR) === null) return;
+    const again = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    passesLeft.set(again, left - 1);
+    target.dispatchEvent(again);
+  });
+}
+
 const LAYER_SELECTOR = "[data-radix-popper-content-wrapper]";
 const CHAT_PANEL_SELECTOR = "aside[data-side-panel]";
 const SHEET_SELECTOR = '[data-slot="sheet-content"]';
