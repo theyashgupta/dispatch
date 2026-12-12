@@ -24,6 +24,7 @@ import {
   toBase64,
   unreadableRefusal,
 } from "../../../shared/composer-attachments.js";
+import { modelLockNote } from "../../../shared/composer-model.js";
 import {
   draftRefusal,
   type ComposerState,
@@ -223,6 +224,7 @@ export function ChatComposer({
       });
   };
 
+  const lockNote = modelLockNote(model?.disabledReason ?? null);
   const notes: Note[] = [
     ...(state.enabled
       ? [
@@ -230,9 +232,7 @@ export function ChatComposer({
           ...refusals.map((text) => ({ text, error: true })),
           ...(feedback !== null ? [feedback] : []),
           ...(model?.note != null ? [model.note] : []),
-          ...(model?.disabledReason != null
-            ? [{ text: model.disabledReason, error: false }]
-            : []),
+          ...(lockNote !== null ? [{ text: lockNote, error: false }] : []),
         ]
       : []),
     ...(terminalError !== null ? [{ text: terminalError, error: true }] : []),

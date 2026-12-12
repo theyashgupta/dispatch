@@ -1,3 +1,4 @@
+import { REQUEST_OPEN_REASON } from "./composer-state.js";
 import {
   isSessionEffort,
   SESSION_EFFORTS,
@@ -48,6 +49,16 @@ export function modelDisabledReason(input: {
 }): string | null {
   if (!input.composer.enabled) return input.composer.reason;
   return input.turnRunning || input.busy ? TURN_RUNNING_REASON : null;
+}
+
+/**
+ * The model lock reason to show as a note under the chat input, or null for no note.
+ *
+ * @remarks The input is usable under an open request only while a question is open, and then the
+ * request reason contradicts the input placeholder. The control keeps the reason in its title.
+ */
+export function modelLockNote(reason: string | null): string | null {
+  return reason === REQUEST_OPEN_REASON ? null : reason;
 }
 
 /** The note shown after the server took a model or effort choice. */
