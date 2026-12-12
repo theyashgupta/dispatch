@@ -18,13 +18,13 @@ import {
 } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
 import {
-  commandsInGroup,
-  filterCommands,
   groupCommands,
+  visibleCommands,
   type Command as PaletteCommand,
 } from "@/modules/shell/domain/commands";
 import {
   INITIAL_PALETTE,
+  paletteCopy,
   paletteReducer,
   rowAt,
 } from "@/modules/shell/domain/palette-state";
@@ -65,10 +65,9 @@ export function CommandPalette({
     if (prompt !== null && !submitting) inputRef.current?.focus();
   }, [prompt, submitting]);
 
+  const copy = paletteCopy(state.group);
   const shown =
-    prompt === null
-      ? filterCommands(commandsInGroup(commands, state.group), state.query)
-      : [];
+    prompt === null ? visibleCommands(commands, state.group, state.query) : [];
   const shownResults = prompt === null && state.group === null ? results : [];
   const values =
     prompt === null
@@ -146,8 +145,8 @@ export function CommandPalette({
           <CommandInput
             ref={inputRef}
             className="px-2"
-            aria-label={prompt?.placeholder ?? "Search commands and tickets"}
-            placeholder={prompt?.placeholder ?? "Type a command or a ticket"}
+            aria-label={prompt?.placeholder ?? copy.label}
+            placeholder={prompt?.placeholder ?? copy.placeholder}
             maxLength={SEARCH_QUERY_MAX}
             value={state.query}
             disabled={submitting}
@@ -187,7 +186,12 @@ export function CommandPalette({
                     onSelect={() => runAt(index)}
                     className="min-h-8 text-base"
                   >
-                    <span className="flex-1">{command.label}</span>
+                    <span
+                      className="min-w-0 flex-1 truncate"
+                      title={command.label}
+                    >
+                      {command.label}
+                    </span>
                     {command.key && <Kbd>{command.key}</Kbd>}
                   </CommandItem>
                 ))}
@@ -228,7 +232,7 @@ export function CommandPalette({
             ) : shown.length + shownResults.length > 0 ? null : (
               <CommandEmpty>
                 <p role="status" className="m-0">
-                  No matching commands or tickets
+                  {copy.empty}
                 </p>
               </CommandEmpty>
             )}

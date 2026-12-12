@@ -1,7 +1,8 @@
 import type {
   ChatDetail,
-  ChatSummary,
+  ChatScratch,
   CreateChatRequest,
+  UpdateChatRequest,
 } from "../../../../shared/chats.js";
 import { http, httpError } from "@/lib/http";
 
@@ -16,10 +17,75 @@ export interface ChatRefusal {
 
 export type CreateChatResult = { ok: true; chat: ChatDetail } | ChatRefusal;
 
-/** List the chats, newest message first: GET /api/chats. */
-export async function listChats(): Promise<ChatSummary[]> {
-  const result = await http<ChatSummary[]>("/api/chats");
-  if (!result.ok) throw httpError("listChats", result);
+export type UpdateChatResult = { ok: true; chat: ChatDetail } | ChatRefusal;
+
+export type DeleteChatResult = { ok: true } | ChatRefusal;
+
+/** The typed refusal of a failed chat call, with the server's `error`, `reason`, `message` and `folder`. */
+function refusalOf(result: {
+  status: number;
+  error: string | null;
+  body?: unknown;
+}): ChatRefusal {
+  const body = result.body as {
+    reason?: unknown;
+    message?: unknown;
+    folder?: unknown;
+  } | null;
+  return {
+    ok: false,
+    status: result.status,
+    error: result.error,
+    reason: typeof body?.reason === "string" ? body.reason : null,
+    ...(typeof body?.message === "string" ? { message: body.message } : {}),
+    ...(typeof body?.folder === "string" ? { folder: body.folder } : {}),
+  };
+}
+
+/** Rename, pin or unpin a chat: PATCH /api/chats/:id. A refusal resolves as typed data. */
+export async function updateChat(
+  id: string,
+  request: UpdateChatRequest,
+): Promise<UpdateChatResult> {
+  try {
+    const result = await http<ChatDetail>(
+      `/api/chats/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      },
+    );
+    return result.ok ? { ok: true, chat: result.data } : refusalOf(result);
+  } catch {
+    return { ok: false, status: 0, error: null, reason: null };
+  }
+}
+
+/**
+ * Delete a chat: DELETE /api/chats/:id.
+ *
+ * @remarks A 404 counts as done, because another tab can delete the same chat first.
+ */
+export async function deleteChat(id: string): Promise<DeleteChatResult> {
+  try {
+    const result = await http<null>(`/api/chats/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    return result.ok || result.status === 404
+      ? { ok: true }
+      : refusalOf(result);
+  } catch {
+    return { ok: false, status: 0, error: null, reason: null };
+  }
+}
+
+/** Count the files of the scratch folder that a delete removes: GET /api/chats/:id/scratch. */
+export async function getChatScratch(id: string): Promise<ChatScratch> {
+  const result = await http<ChatScratch>(
+    `/api/chats/${encodeURIComponent(id)}/scratch`,
+  );
+  if (!result.ok) throw httpError("getChatScratch", result);
   return result.data;
 }
 
@@ -46,20 +112,7 @@ export async function createChat(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(request),
     });
-    if (result.ok) return { ok: true, chat: result.data };
-    const body = result.body as {
-      reason?: unknown;
-      message?: unknown;
-      folder?: unknown;
-    } | null;
-    return {
-      ok: false,
-      status: result.status,
-      error: result.error,
-      reason: typeof body?.reason === "string" ? body.reason : null,
-      ...(typeof body?.message === "string" ? { message: body.message } : {}),
-      ...(typeof body?.folder === "string" ? { folder: body.folder } : {}),
-    };
+    return result.ok ? { ok: true, chat: result.data } : refusalOf(result);
   } catch {
     return { ok: false, status: 0, error: null, reason: null };
   }

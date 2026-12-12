@@ -1,19 +1,26 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { SHELL_IDS } from "@/modules/shell/domain/shell-ids";
 
 /**
- * Return focus to the top bar menu button when the phone navigation sheet closes.
+ * Return focus to the menu button when the phone sheet closes, then run the `afterClose` action.
  *
- * @remarks Radix returns focus only to a trigger element, and the menu button is not one.
+ * @remarks An overlay opened from the sheet waits for this focus move, because an open dialog pulls
+ * the focus back and selects its input, so the next typed key replaces the text.
  */
-export function useMenuFocusReturn(openMobile: boolean): void {
+export function useMenuFocusReturn(
+  openMobile: boolean,
+  afterClose: RefObject<(() => void) | null>,
+): void {
   const wasOpen = useRef(false);
   useEffect(() => {
     if (wasOpen.current && !openMobile) {
-      requestAnimationFrame(() =>
-        document.getElementById(SHELL_IDS.navMenu)?.focus(),
-      );
+      requestAnimationFrame(() => {
+        document.getElementById(SHELL_IDS.navMenu)?.focus();
+        const action = afterClose.current;
+        afterClose.current = null;
+        action?.();
+      });
     }
     wasOpen.current = openMobile;
-  }, [openMobile]);
+  }, [openMobile, afterClose]);
 }

@@ -70,7 +70,7 @@ after(async () => {
 
 /** Call a chat route and answer the status and the parsed body. */
 async function call(
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PATCH" | "DELETE",
   route: string,
   body?: unknown,
 ): Promise<{ status: number; json: Record<string, unknown> | null }> {
@@ -175,6 +175,19 @@ test("GET /chats lists the chat and GET /chats/:id answers it or a 404", async (
     json: { error: "unknown-chat" },
   });
   assert.equal((await call("GET", "/chats/not-a-uuid")).status, 400);
+});
+
+test("GET /chats/:id/scratch answers the file count of the scratch folder or a 404", async () => {
+  const folder = String((await call("GET", `/chats/${id}`)).json?.folder);
+  fs.writeFileSync(path.join(folder, "notes.md"), "x");
+  assert.deepEqual(await call("GET", `/chats/${id}/scratch`), {
+    status: 200,
+    json: { files: 1 },
+  });
+  assert.deepEqual(await call("GET", `/chats/${UNKNOWN}/scratch`), {
+    status: 404,
+    json: { error: "unknown-chat" },
+  });
 });
 
 test("GET /stream shows the request and POST /stream/requests/:requestId answers it", async () => {
@@ -349,4 +362,82 @@ test("a second send while Claude is missing answers the typed 409, not a 500", a
   } finally {
     streamSvc.chatStreamTools.resolveClaude = saved;
   }
+});
+
+test("PATCH /chats/:id renames and pins a chat, and refuses a bad body or title with its code", async () => {
+  const list = (await (await fetch(`${base}/chats`)).json()) as {
+    id: string;
+  }[];
+  const target = list[0]?.id ?? "";
+  assert.notEqual(target, "");
+  const renamed = await call("PATCH", `/chats/${target}`, {
+    title: "  Renamed  ",
+    pinned: true,
+  });
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.json?.title, "Renamed");
+  assert.equal(typeof renamed.json?.pinnedAt, "string");
+  assert.equal(
+    (await call("PATCH", `/chats/${target}`, {})).json?.error,
+    "invalid-chat",
+  );
+  const empty = await call("PATCH", `/chats/${target}`, { title: " " });
+  assert.equal(empty.status, 400);
+  assert.equal(empty.json?.error, "invalid-title");
+  assert.equal(
+    (await call("PATCH", `/chats/${UNKNOWN}`, { pinned: true })).status,
+    404,
+  );
+  assert.equal(
+    (await call("PATCH", "/chats/not-a-uuid", { pinned: true })).json?.error,
+    "unknown-chat",
+  );
+});
+
+test("DELETE /chats/:id answers 500 and keeps the chat and its scratch folder when the stop or the row delete fails", async (t) => {
+  const list = (await (await fetch(`${base}/chats`)).json()) as {
+    id: string;
+    folder: string;
+  }[];
+  const target = list[0]?.id ?? "";
+  const folder = list[0]?.folder ?? "";
+  await streamSvc.chatStreamTools.stopStream(streamSvc.chatKey(target));
+  const launch = await call("POST", `/chats/${target}/input`, { text: "x" });
+  assert.equal(launch.status, 200);
+  const stop = t.mock.method(streamSvc.chatStreamTools, "stopStream", () =>
+    Promise.reject(new Error("stuck")),
+  );
+  const failed = { status: 500, json: { error: "chat-delete-failed" } };
+  assert.deepEqual(await call("DELETE", `/chats/${target}`), failed);
+  assert.equal((await call("GET", `/chats/${target}`)).status, 200);
+  assert.equal(fs.existsSync(folder), true);
+  stop.mock.restore();
+  const write = t.mock.method(table, "deleteChat", () =>
+    Promise.reject(new Error("disk full")),
+  );
+  assert.deepEqual(await call("DELETE", `/chats/${target}`), failed);
+  assert.equal(table.rows.has(target), true);
+  assert.equal(fs.existsSync(folder), true);
+  write.mock.restore();
+});
+
+test("DELETE /chats/:id answers 204, then the chat is a 404 and out of the list", async () => {
+  const list = (await (await fetch(`${base}/chats`)).json()) as {
+    id: string;
+  }[];
+  const target = list[0]?.id ?? "";
+  assert.deepEqual(await call("DELETE", `/chats/${target}`), {
+    status: 204,
+    json: null,
+  });
+  assert.equal((await call("GET", `/chats/${target}`)).status, 404);
+  const after = (await (await fetch(`${base}/chats`)).json()) as {
+    id: string;
+  }[];
+  assert.equal(
+    after.some((c) => c.id === target),
+    false,
+  );
+  assert.equal((await call("DELETE", `/chats/${target}`)).status, 404);
+  assert.equal((await call("DELETE", `/chats/${UNKNOWN}`)).status, 404);
 });

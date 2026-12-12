@@ -11,7 +11,8 @@ test("every route page except settings, boards, board settings, board and chat h
       page === "boards" ||
       page === "board-settings" ||
       page === "board" ||
-      page === "chat";
+      page === "chat" ||
+      page === "chats";
     assert.equal(rows, noNavRow ? 0 : 1, page);
   }
 });

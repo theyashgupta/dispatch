@@ -67,7 +67,11 @@ import { ShellFrame } from "@/modules/shell/components/ShellFrame";
 import { boardChangeReaction } from "@/modules/shell/domain/board-change";
 import { switcherItems } from "@/modules/shell/domain/board-switcher";
 import { boardPageTitle } from "@/modules/shell/domain/board-title";
-import { BOARDS_GROUP, buildCommands } from "@/modules/shell/domain/commands";
+import {
+  BOARDS_GROUP,
+  CHATS_GROUP,
+  buildCommands,
+} from "@/modules/shell/domain/commands";
 import { runningLoopKey } from "@/modules/shell/domain/running-loop-key";
 import { NAV_ITEMS, sidebarNavItems } from "../../../../shared/nav-items.js";
 import { newTicketBoard } from "@/modules/shell/domain/new-ticket-board";
@@ -123,6 +127,7 @@ const PANEL_FREE_PAGES: ReadonlySet<Page> = new Set([
   "archive",
   "ask",
   "chat",
+  "chats",
   "flow",
   "boards",
   "board-settings",
@@ -144,6 +149,7 @@ const PAGE_TITLES: Record<Page, string> = {
   workspaces: "Workspaces",
   ask: "Ask",
   chat: "Chat",
+  chats: "Chats",
   flow: "Flow",
   boards: "Boards",
   "board-settings": "Board settings",
@@ -376,23 +382,21 @@ export function ShellContainer({
       ),
     );
 
+  const openPaletteIn = (group: string | undefined) =>
+    openOverlay(appStore, () => {
+      setPaletteGroup(group);
+      setPaletteOpen(true);
+    });
+
   const items = useItems(board);
   const sidebarItems = useMemo(() => sidebarNavItems(NAV_ITEMS), []);
 
   useShortcuts(
     bindShortcuts(GLOBAL_SHORTCUTS, {
-      "meta+k": () =>
-        openOverlay(appStore, () => {
-          setPaletteGroup(undefined);
-          setPaletteOpen(true);
-        }),
+      "meta+k": () => openPaletteIn(undefined),
       n: openNewTicket,
       "?": () => openOverlay(appStore, () => setShortcutsOpen(true)),
-      b: () =>
-        openOverlay(appStore, () => {
-          setPaletteGroup(BOARDS_GROUP);
-          setPaletteOpen(true);
-        }),
+      b: () => openPaletteIn(BOARDS_GROUP),
     }),
     {
       menuOpen: sheetOpen || board === null || setupWizardOpen,
@@ -494,6 +498,7 @@ export function ShellContainer({
         }}
         accountSlot={accountSlot}
         chatsSlot={chatsSlot}
+        onSearchChats={() => openPaletteIn(CHATS_GROUP)}
         carousel={carousel}
         boards={{
           items: boardItems,
@@ -547,6 +552,7 @@ export function ShellContainer({
             onOpenCard={(result) =>
               appStore.openSearchResult(result, inWindow(result.id))
             }
+            onOpenChat={(id) => navigate("chat", id)}
           />
         )}
         <Toaster

@@ -8,22 +8,40 @@ import {
 } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 
+const COPY = {
+  chat: {
+    loading: "Loading chat",
+    title: "Couldn't load this chat",
+    description: "It may not exist. Try again, or start a new chat.",
+    retry: "Try again",
+  },
+  list: {
+    loading: "Loading chats",
+    title: "Couldn't load your chats",
+    description: "Retry, or start a new chat.",
+    retry: "Retry",
+  },
+} as const;
+
 interface ChatLoadStateProps {
   failed: boolean;
+  variant?: keyof typeof COPY;
   onRetry: () => void;
   onNewChat: () => void;
 }
 
 export function ChatLoadState({
   failed,
+  variant = "chat",
   onRetry,
   onNewChat,
 }: ChatLoadStateProps) {
+  const copy = COPY[variant];
   if (!failed) {
     return (
       <div className="flex flex-auto items-center justify-center gap-(--space-sm) text-sm text-muted-foreground">
         <Spinner aria-hidden={true} />
-        Loading chat
+        {copy.loading}
       </div>
     );
   }
@@ -31,15 +49,13 @@ export function ChatLoadState({
     <Empty className="flex-auto">
       <EmptyHeader>
         <EmptyTitle className="text-base font-semibold">
-          Couldn't load this chat
+          {copy.title}
         </EmptyTitle>
-        <EmptyDescription>
-          It may not exist. Try again, or start a new chat.
-        </EmptyDescription>
+        <EmptyDescription>{copy.description}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent className="flex-row justify-center gap-(--space-sm)">
         <Button variant="secondary" size="md" onClick={onRetry}>
-          Try again
+          {copy.retry}
         </Button>
         <Button variant="primary" size="md" onClick={onNewChat}>
           New chat

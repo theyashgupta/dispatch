@@ -25,18 +25,23 @@ import {
   setChatModel,
 } from "./chat-stream.service.js";
 import {
+  chatScratchFiles,
   createChat,
+  deleteChat,
   getChat,
   listChats,
   readChatSettings,
   saveChatSettings,
+  updateChat,
 } from "./chats.service.js";
 import {
   chatParamsSchema,
   chatSettingsSchema,
   createChatSchema,
+  updateChatSchema,
   type ChatInputResponse,
   type ChatInterruptResponse,
+  type ChatScratch,
 } from "./dto/index.js";
 
 export const chatsRouter = Router({ caseSensitive: true });
@@ -74,6 +79,29 @@ chatsRouter.post("/chats", async (req, res) => {
 
 chatsRouter.get("/chats/:id", (req, res) => {
   res.status(200).json(getChat(chatId(req.params)));
+});
+
+chatsRouter.patch("/chats/:id", async (req, res) => {
+  const id = chatId(req.params);
+  const input = parseOrThrow(updateChatSchema, req.body);
+  res.status(200).json(await updateChat(id, input));
+});
+
+chatsRouter.delete("/chats/:id", async (req, res) => {
+  const id = chatId(req.params);
+  await orFail(
+    "chat-delete-failed",
+    () => deleteChat(id),
+    "[chats] delete failed:",
+  );
+  res.status(204).end();
+});
+
+chatsRouter.get("/chats/:id/scratch", async (req, res) => {
+  const body: ChatScratch = {
+    files: await chatScratchFiles(chatId(req.params)),
+  };
+  res.status(200).json(body);
 });
 
 chatsRouter.post("/chats/:id/input", async (req, res) => {

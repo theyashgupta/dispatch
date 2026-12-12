@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Page } from "../../../../shared/route.js";
-import { PanelLeftClose } from "lucide-react";
+import { PanelLeftClose, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Glyph } from "@/components/icons/Glyph";
 import {
@@ -42,6 +42,7 @@ export interface AppSidebarProps {
   carousel: boolean;
   boards: SidebarBoardsData;
   onNavigate: (page: Page) => void;
+  onSearchChats: () => void;
 }
 
 export function AppSidebar({
@@ -54,6 +55,7 @@ export function AppSidebar({
   carousel,
   boards,
   onNavigate,
+  onSearchChats,
 }: AppSidebarProps) {
   const { state, isMobile, toggleSidebar } = useSidebar();
   const collapsed = state === "collapsed" && !isMobile;
@@ -108,6 +110,16 @@ export function AppSidebar({
                 collapsed={collapsed}
                 onNavigate={onNavigate}
               />
+              {collapsed ? null : (
+                <NavRow
+                  page="chats"
+                  label="Search chats"
+                  active={false}
+                  collapsed={false}
+                  icon={<Search size={16} />}
+                  onNavigate={onSearchChats}
+                />
+              )}
             </SidebarMenu>
             {collapsed ? null : chatsSlot}
           </SidebarGroup>

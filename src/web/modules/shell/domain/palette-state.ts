@@ -1,3 +1,5 @@
+import { CHATS_GROUP } from "./commands.js";
+
 export interface PaletteState {
   query: string;
   highlight: number;
@@ -49,6 +51,23 @@ export function paletteReducer(
     case "leave-prompt":
       return { ...INITIAL_PALETTE, group: state.group };
   }
+}
+
+const CHATS_COPY = {
+  label: "Search chats",
+  placeholder: "Search chats",
+  empty: "No chat has that title",
+};
+
+const DEFAULT_COPY = {
+  label: "Search commands and tickets",
+  placeholder: "Type a command or a ticket",
+  empty: "No matching commands or tickets",
+};
+
+/** The input label, the placeholder and the no-result text for the group the palette shows. */
+export function paletteCopy(group: string | null): typeof DEFAULT_COPY {
+  return group === CHATS_GROUP ? CHATS_COPY : DEFAULT_COPY;
 }
 
 /** The row at a highlight index: a command first, then a card result after the commands. */

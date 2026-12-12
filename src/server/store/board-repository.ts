@@ -138,6 +138,7 @@ export interface BoardRepository {
   listChats(): ChatRow[];
   getChat(id: string): ChatRow | undefined;
   putChat(row: ChatRow): Promise<void>;
+  deleteChat(id: string): Promise<void>;
   setPushing(id: string, pushing: boolean): void;
   isStarting(id: string): boolean;
   beginStart(id: string): void;
