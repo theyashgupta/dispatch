@@ -9,6 +9,9 @@ import {
   homeModelState,
   PERMISSION_LABELS,
   SCRATCH_FOLDER_LABEL,
+  TRUST_FOLDER_TITLE,
+  trustFolderBody,
+  untrustedFolder,
 } from "./chat-home.js";
 
 function chat(
@@ -121,5 +124,46 @@ test("createChatRequest leaves out the scratch folder, an empty model choice and
       modelChoice: { effort: "low" },
       attachments: [{ name: "a.png", data: "AA==" }],
     },
+  );
+});
+
+test("createChatRequest sends the trust flag only with a picked folder", () => {
+  const base = {
+    text: "hi",
+    attachments: [],
+    permissionMode: "ask" as const,
+    modelChoice: {},
+    trustFolder: true,
+  };
+  assert.deepEqual(createChatRequest({ ...base, folder: "/code/a" }), {
+    text: "hi",
+    permissionMode: "ask",
+    folder: "/code/a",
+    trustFolder: true,
+  });
+  assert.deepEqual(createChatRequest({ ...base, folder: null }), {
+    text: "hi",
+    permissionMode: "ask",
+  });
+});
+
+test("untrustedFolder answers the folder of a trust refusal only", () => {
+  assert.equal(
+    untrustedFolder({ ok: false, error: "folder-untrusted", folder: "/w/a" }),
+    "/w/a",
+  );
+  assert.equal(untrustedFolder({ ok: false, error: "folder-untrusted" }), null);
+  assert.equal(
+    untrustedFolder({ ok: false, error: "chat-cap-reached", folder: "/w/a" }),
+    null,
+  );
+  assert.equal(untrustedFolder({ ok: true }), null);
+});
+
+test("the trust question names the folder in the agreed text", () => {
+  assert.equal(TRUST_FOLDER_TITLE, "Trust this folder?");
+  assert.equal(
+    trustFolderBody("/w/app"),
+    "Claude can read and run files in /w/app. The project settings and hooks of this folder run in the chat.",
   );
 });

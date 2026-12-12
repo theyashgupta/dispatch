@@ -21,6 +21,7 @@ test("a minimal create body parses with no folder", () => {
     codeOf({
       ...OK,
       folder: "/tmp",
+      trustFolder: true,
       permissionMode: "skip",
       modelChoice: { model: "claude-opus-5-5", effort: "high" },
       attachments: [{ name: "a.png", data: "AA==" }],
@@ -32,6 +33,7 @@ test("a minimal create body parses with no folder", () => {
 test("each field refuses a bad value with its own code", () => {
   assert.equal(codeOf({ ...OK, folder: "  " }), "invalid-folder");
   assert.equal(codeOf({ ...OK, folder: "x".repeat(4097) }), "invalid-folder");
+  assert.equal(codeOf({ ...OK, trustFolder: "yes" }), "invalid-trust-folder");
   assert.equal(
     codeOf({ ...OK, permissionMode: "yolo" }),
     "invalid-permission-mode",

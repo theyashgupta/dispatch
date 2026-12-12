@@ -11,6 +11,7 @@ export interface ChatRefusal {
   error: string | null;
   reason: string | null;
   message?: string;
+  folder?: string;
 }
 
 export type CreateChatResult = { ok: true; chat: ChatDetail } | ChatRefusal;
@@ -46,13 +47,18 @@ export async function createChat(
       body: JSON.stringify(request),
     });
     if (result.ok) return { ok: true, chat: result.data };
-    const body = result.body as { reason?: unknown; message?: unknown } | null;
+    const body = result.body as {
+      reason?: unknown;
+      message?: unknown;
+      folder?: unknown;
+    } | null;
     return {
       ok: false,
       status: result.status,
       error: result.error,
       reason: typeof body?.reason === "string" ? body.reason : null,
       ...(typeof body?.message === "string" ? { message: body.message } : {}),
+      ...(typeof body?.folder === "string" ? { folder: body.folder } : {}),
     };
   } catch {
     return { ok: false, status: 0, error: null, reason: null };

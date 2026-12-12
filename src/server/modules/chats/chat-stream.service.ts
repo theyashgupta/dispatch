@@ -21,6 +21,7 @@ import {
   DEFAULT_CLAUDE_ARGS,
   type SupervisorState,
 } from "../../../shared/types.js";
+import { hasAcceptedTrust } from "../../adapters/claude-trust.js";
 import { readMemory } from "../../adapters/memory-sampler.js";
 import { resolveBinaryPath } from "../../adapters/resolve-binary.js";
 import { resolveTranscriptPath } from "../../adapters/transcript.js";
@@ -29,7 +30,6 @@ import { parseClaudeArgs } from "../../services/domain/claude-args.js";
 import {
   ConflictError,
   HttpError,
-  InternalError,
   NotFoundError,
 } from "../../services/domain/errors.js";
 import { modelChoiceArgs } from "../../services/domain/group-launch.js";
@@ -52,6 +52,7 @@ import {
   type InputResult,
 } from "../../services/orchestration/session-input.js";
 import {
+  assertOffered,
   setOwnerStreamModel,
   streamSessionModelState,
 } from "../../services/orchestration/session-model.js";
@@ -93,6 +94,7 @@ const PREFIX = "chat";
 const IDLE_TICK_MS = 30_000;
 const ASKING = new Set<SupervisorState>(["needs_input", "permission_prompt"]);
 const QUESTION_OPEN = "Claude asked a question. Answer it first.";
+const CLAUDE_MISSING = "Claude Code is not installed or not on PATH";
 
 /** The stream session id and transcript key of a chat. */
 export function chatKey(id: string): string {
@@ -114,9 +116,23 @@ async function chatMemoryCheck(fresh: boolean): Promise<PolicyCheck> {
   return memoryCheckFor({ memoryFloorMb, swapCeilingMb });
 }
 
+/**
+ * True when Claude Code already trusts the folder for the account a new chat launches on.
+ *
+ * @remarks An account that does not resolve counts as no trust: the person confirms, and the
+ * launch then fails on the account as a failed first send.
+ */
+async function claudeTrusts(folder: string): Promise<boolean> {
+  const account = await resolveLaunchAccount(getActiveAccountId()).catch(
+    () => null,
+  );
+  return account !== null && hasAcceptedTrust(folder, account.configDir);
+}
+
 export const chatStreamTools = {
   resolveClaude: () => resolveBinaryPath("claude"),
   resolveAccount: resolveLaunchAccount,
+  claudeTrusts,
   prepareAccountDir,
   memoryCheck: chatMemoryCheck,
   stopStream,
@@ -127,6 +143,7 @@ const records = new Map<string, ChatRow>();
 const lastActive = new Map<string, number>();
 const sending = new Map<string, number>();
 const stopping = new Map<string, Promise<void>>();
+const firstSends = new Map<string, { text: string; attachments: number }>();
 let admission: Promise<unknown> = Promise.resolve();
 
 /**
@@ -274,7 +291,9 @@ async function chatLaunch(
   );
   await chatStreamTools.prepareAccountDir(account, chat.folder);
   const claudePath = await chatStreamTools.resolveClaude();
-  if (claudePath === null) throw new InternalError("claude-missing");
+  if (claudePath === null) {
+    throw refusal("claude-missing", CLAUDE_MISSING);
+  }
   void writeChat(id, (c) => {
     c.claudeAccountId = account.id;
   });
@@ -339,10 +358,23 @@ const chatStreamPort: StreamOwnerPort = {
     writeChat(id, (c) => {
       c.modelChoice = { ...c.modelChoice, ...choice };
     }),
-  setClaudeSessionId: (id, _key, claudeSessionId) =>
-    writeChat(id, (c) => {
+  setClaudeSessionId: (id, _key, claudeSessionId) => {
+    firstSends.delete(id);
+    return writeChat(id, (c) => {
       c.claudeSessionId = claudeSessionId;
-    }),
+    });
+  },
+  exited(id, _key, _midTurn, how) {
+    const first = firstSends.get(id);
+    if (first === undefined) return Promise.resolve();
+    firstSends.delete(id);
+    return keepFailedFirstSend(
+      id,
+      first.text,
+      first.attachments,
+      `Claude ${how}`,
+    );
+  },
   launch: (id, _key, resumeId) => chatLaunch(id, resumeId),
 };
 
@@ -370,19 +402,25 @@ async function checkResume(chat: ChatRow): Promise<void> {
  * Send one message of the person to a chat, and start its process when none runs.
  *
  * @remarks A send waits for an idle stop of the same chat and then goes, so the person never gets
- * `session-busy` from a stop that Dispatch started.
+ * `session-busy` from a stop that Dispatch started. The first message of a new chat, or the retry
+ * of a failed one, stays known until Claude reports its session, because a process that exits
+ * before that is a failed first send too.
  */
 export async function sendChatInput(
   id: string,
   text: string,
   uploads: SessionAttachmentUpload[],
+  first = false,
 ): Promise<InputResult> {
   for (let p = stopping.get(id); p; p = stopping.get(id)) await p;
   sending.set(id, (sending.get(id) ?? 0) + 1);
   lastActive.set(id, chatStreamTools.now());
+  let firstCall = false;
   try {
     const chat = requireChat(id);
     const key = chatKey(id);
+    firstCall = first || chat.firstSendFailed !== undefined;
+    if (firstCall) firstSends.set(id, { text, attachments: uploads.length });
     if (chat.resumeLost === true) {
       void writeChat(id, (c) => {
         c.resumeLost = false;
@@ -409,8 +447,9 @@ export async function sendChatInput(
     });
     return result;
   } catch (err) {
-    if (chatRecord(id)?.firstSendFailed !== undefined) {
-      await keepFailedFirstSend(id, text, uploads.length, err);
+    if (firstCall) {
+      firstSends.delete(id);
+      await keepFailedFirstSend(id, text, uploads.length, failReason(err));
     }
     throw err;
   } finally {
@@ -421,25 +460,31 @@ export async function sendChatInput(
 }
 
 /**
+ * The reason of a failed send for the person: the typed reason or code, else a fixed text.
+ *
+ * @remarks A plain error can carry internal detail, so its message is only logged.
+ */
+function failReason(err: unknown): string {
+  console.warn(`[chats] first send failed: ${String(err)}`);
+  if (!(err instanceof HttpError)) return "Claude did not start";
+  return typeof err.details?.reason === "string"
+    ? err.details.reason
+    : err.code;
+}
+
+/**
  * Keep the first message of a new chat whose send failed, so the chat page shows why and puts the text back.
  *
  * @remarks The record stays, because a chat is never a dead end: the next send starts the process again.
  */
-export function keepFailedFirstSend(
+function keepFailedFirstSend(
   id: string,
   text: string,
   attachments: number,
-  err: unknown,
+  reason: string,
 ): Promise<void> {
-  const reason =
-    err instanceof HttpError
-      ? typeof err.details?.reason === "string"
-        ? err.details.reason
-        : err.code
-      : "Claude did not start";
   const files =
     attachments === 0 ? "" : " Attach the files again before you send.";
-  console.warn(`[chats] first send failed: ${String(err)}`);
   return writeChat(id, (c) => {
     c.firstSendFailed = {
       text,
@@ -458,8 +503,11 @@ export function chatStreamStatus(id: string): StreamStatus {
   if (failed !== undefined && !status.alive && !streamLaunching(chatKey(id))) {
     return {
       ...status,
-      notice: status.notice ?? failed.notice,
-      unsent: status.unsent ?? failed.text,
+      notice: failed.notice,
+      unsent:
+        [failed.text, status.unsent]
+          .filter((t) => t !== null && t !== "")
+          .join("\n\n") || null,
     };
   }
   return status.notice === null && chat.resumeLost === true
@@ -490,6 +538,22 @@ export function chatModelState(id: string): SessionModelState {
     model: chat.modelChoice?.model ?? null,
     effort: chat.modelChoice?.effort ?? null,
   });
+}
+
+/**
+ * Refuse a model choice for a new chat with the check of the model route of a chat.
+ *
+ * @remarks A new chat has no process, so the offered list is the Settings list, as on the model
+ * route of a chat with no process.
+ */
+export function assertNewChatModel(
+  id: string,
+  choice: SessionModelChoice,
+): void {
+  assertOffered(
+    streamSessionModelState(chatKey(id), { model: null, effort: null }),
+    choice,
+  );
 }
 
 /** Apply a model or effort choice to a chat, or keep it for the next launch. */

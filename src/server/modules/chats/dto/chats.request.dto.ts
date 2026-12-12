@@ -51,6 +51,7 @@ export const createChatSchema = z
         .min(1, "invalid-folder")
         .refine((f) => f.length <= FOLDER_MAX, "invalid-folder")
         .optional(),
+      trustFolder: z.boolean("invalid-trust-folder").optional(),
       permissionMode: z.enum(CHAT_PERMISSION_MODES, "invalid-permission-mode"),
       modelChoice: modelChoiceSchema.optional(),
       text: z

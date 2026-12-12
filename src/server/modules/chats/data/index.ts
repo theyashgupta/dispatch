@@ -1,2 +1,8 @@
-export { getChatRow, listChatRows, putChatRow } from "./chats.repository.js";
+export {
+  boardFolders,
+  getChatRow,
+  listBoardRows,
+  listChatRows,
+  putChatRow,
+} from "./chats.repository.js";
 export type { ChatRow } from "./chats.schema.js";

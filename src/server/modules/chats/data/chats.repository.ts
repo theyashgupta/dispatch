@@ -1,3 +1,4 @@
+import type { Board, BoardKey } from "../../../../shared/types.js";
 import { boardRepository } from "../../../store/board-repository.js";
 import type { ChatRow } from "./chats.schema.js";
 
@@ -20,4 +21,18 @@ export function getChatRow(id: string): ChatRow | undefined {
  */
 export function putChatRow(row: ChatRow): Promise<void> {
   return boardRepository.putChat(row);
+}
+
+/**
+ * Read every board, archived ones included.
+ */
+export function listBoardRows(): Board[] {
+  return boardRepository.listBoards();
+}
+
+/**
+ * Read the repository folders of one board, as stored.
+ */
+export function boardFolders(key: BoardKey): string[] {
+  return boardRepository.getWorkspaceFolders(key).folders;
 }

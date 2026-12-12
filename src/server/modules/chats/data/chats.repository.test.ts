@@ -5,8 +5,9 @@ import type { ChatRow } from "./chats.schema.js";
 
 const env = isolateEnv();
 const { store } = await import("../../../store/board.store.js");
-const { getChatRow, listChatRows, putChatRow } =
+const { boardFolders, getChatRow, listBoardRows, listChatRows, putChatRow } =
   await import("./chats.repository.js");
+const { DEFAULT_BOARD_KEY } = await import("../../../../shared/board-key.js");
 await store.load();
 after(() => env.cleanup());
 
@@ -30,4 +31,10 @@ test("a put row reads back by id and in the list, and a second put replaces it",
   assert.deepEqual(getChatRow(ROW.id), ROW);
   await putChatRow({ ...ROW, title: "Renamed", cost: 1.5 });
   assert.deepEqual(listChatRows(), [{ ...ROW, title: "Renamed", cost: 1.5 }]);
+});
+
+test("the board reads answer the boards and the stored folders of a board", async () => {
+  await store.addWorkspaceFolder(DEFAULT_BOARD_KEY, "/work/repo");
+  assert.deepEqual(boardFolders(DEFAULT_BOARD_KEY), ["/work/repo"]);
+  assert.deepEqual(listBoardRows(), store.listBoards());
 });

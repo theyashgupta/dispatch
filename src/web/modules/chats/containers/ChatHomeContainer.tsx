@@ -9,6 +9,7 @@ import {
 } from "../../../../shared/model-picker.js";
 import { pageLocation } from "../../../../shared/route.js";
 import { ChatComposer } from "@/components/chat/ChatComposer";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { ComposerModel } from "@/components/chat/ComposerModelControl";
 import { FolderBrowserDialog } from "@/components/FolderBrowserDialog";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
@@ -19,6 +20,9 @@ import {
   createChatRequest,
   folderChoices,
   homeModelState,
+  TRUST_FOLDER_TITLE,
+  trustFolderBody,
+  untrustedFolder,
 } from "@/modules/chats/domain/chat-home";
 import { chatSendFailureCopy } from "@/modules/chats/domain/chat-state";
 import {
@@ -48,6 +52,20 @@ export function ChatHomeContainer() {
     text: string;
     error: boolean;
   } | null>(null);
+  const [trustAsk, setTrustAsk] = useState<{
+    folder: string;
+    answer: (ok: boolean) => void;
+  } | null>(null);
+  const askTrust = (path: string) =>
+    new Promise<boolean>((resolve) => {
+      setTrustAsk({
+        folder: path,
+        answer: (ok) => {
+          setTrustAsk(null);
+          resolve(ok);
+        },
+      });
+    });
   const choices = folderChoices(workspaces, chats, folder);
   const modelState = homeModelState(modelChoice);
 
@@ -90,15 +108,23 @@ export function ChatHomeContainer() {
           }
           onSend={async (text, attachments) => {
             setFeedback(null);
-            const result = await create.mutateAsync(
-              createChatRequest({
-                text,
-                attachments,
-                folder,
-                permissionMode,
-                modelChoice,
-              }),
-            );
+            const send = (trustFolder: boolean) =>
+              create.mutateAsync(
+                createChatRequest({
+                  text,
+                  attachments,
+                  folder,
+                  trustFolder,
+                  permissionMode,
+                  modelChoice,
+                }),
+              );
+            let result = await send(false);
+            const untrusted = untrustedFolder(result);
+            if (untrusted !== null) {
+              if (!(await askTrust(untrusted))) return false;
+              result = await send(true);
+            }
             if (!result.ok) {
               setFeedback({ text: chatSendFailureCopy(result), error: true });
               return false;
@@ -121,6 +147,19 @@ export function ChatHomeContainer() {
           browser.onOpenChange(false);
         }}
       />
+      {trustAsk && (
+        <ConfirmDialog
+          label={TRUST_FOLDER_TITLE}
+          title={TRUST_FOLDER_TITLE}
+          description={trustFolderBody(trustAsk.folder)}
+          descriptionClassName="wrap-anywhere"
+          cancelLabel="Cancel"
+          confirmLabel="Trust and start"
+          pending={false}
+          onClose={() => trustAsk.answer(false)}
+          onConfirm={() => trustAsk.answer(true)}
+        />
+      )}
     </ChatHome>
   );
 }

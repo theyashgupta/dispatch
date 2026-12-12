@@ -56,8 +56,14 @@ export interface ChatDetail extends ChatSummary {
 
 export interface CreateChatRequest {
   folder?: string;
+  trustFolder?: boolean;
   permissionMode: ChatPermissionMode;
   modelChoice?: SessionModelChoice;
   text: string;
   attachments?: SessionAttachmentUpload[];
 }
+
+export const CHAT_FOLDER_UNTRUSTED = "folder-untrusted";
+
+export const CHAT_FOLDER_UNTRUSTED_REASON =
+  "Claude does not trust this folder yet. Confirm that you trust it, then send again.";

@@ -124,6 +124,14 @@ test("createChat returns a refusal as data with its message and reason", async (
     error: "memory-pressure",
     reason: "low memory",
   });
+  reply(409, { error: "folder-untrusted", reason: "r", folder: "/w/app" });
+  assert.deepEqual(await createChat({ text: "hi", permissionMode: "ask" }), {
+    ok: false,
+    status: 409,
+    error: "folder-untrusted",
+    reason: "r",
+    folder: "/w/app",
+  });
 });
 
 test("createChat returns status 0 when the request never gets an answer", async () => {

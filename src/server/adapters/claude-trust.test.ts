@@ -5,7 +5,7 @@ import path from "node:path";
 import { isolateEnv } from "../test-support/fixtures.js";
 
 const env = isolateEnv();
-const { preSeedTrust } = await import("./claude-trust.js");
+const { hasAcceptedTrust, preSeedTrust } = await import("./claude-trust.js");
 
 function projects(file: string): Record<string, unknown> {
   const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as {
@@ -49,4 +49,27 @@ void test("preSeedTrust returns false without writing when the target file is mi
   fs.mkdirSync(dir);
   assert.equal(await preSeedTrust("/work/ws-3", dir), false);
   assert.equal(fs.existsSync(path.join(dir, ".claude.json")), false);
+});
+
+void test("hasAcceptedTrust reads the exact key that preSeedTrust writes, in the same file", async () => {
+  const dir = path.join(env.root, "trust-acct");
+  fs.mkdirSync(dir);
+  fs.writeFileSync(
+    path.join(dir, ".claude.json"),
+    JSON.stringify({
+      projects: {
+        "/work/denied": { hasTrustDialogAccepted: false },
+        "/work": { hasTrustDialogAccepted: true },
+      },
+    }),
+  );
+  assert.equal(await hasAcceptedTrust("/work/new", dir), false);
+  assert.equal(await hasAcceptedTrust("/work/denied", dir), false);
+  assert.equal(await preSeedTrust("/work/new", dir), true);
+  assert.equal(await hasAcceptedTrust("/work/new", dir), true);
+  assert.equal(await hasAcceptedTrust("/work/new"), false);
+  assert.equal(
+    await hasAcceptedTrust("/work/new", path.join(env.root, "no-acct")),
+    false,
+  );
 });

@@ -1,7 +1,8 @@
-import type {
-  ChatPermissionMode,
-  ChatSummary,
-  CreateChatRequest,
+import {
+  CHAT_FOLDER_UNTRUSTED,
+  type ChatPermissionMode,
+  type ChatSummary,
+  type CreateChatRequest,
 } from "../../../../shared/chats.js";
 import type { SessionAttachmentUpload } from "../../../../shared/session-attachments.js";
 import {
@@ -11,6 +12,26 @@ import {
 } from "../../../../shared/session-model.js";
 
 export const SCRATCH_FOLDER_LABEL = "Scratch folder";
+
+export const TRUST_FOLDER_TITLE = "Trust this folder?";
+
+/** The body of the trust question for the real path of a folder. */
+export function trustFolderBody(folder: string): string {
+  return `Claude can read and run files in ${folder}. The project settings and hooks of this folder run in the chat.`;
+}
+
+/** The folder of a create that the server refused for trust, or null for any other result. */
+export function untrustedFolder(result: {
+  ok: boolean;
+  error?: string | null;
+  folder?: string;
+}): string | null {
+  return !result.ok &&
+    result.error === CHAT_FOLDER_UNTRUSTED &&
+    result.folder !== undefined
+    ? result.folder
+    : null;
+}
 
 export const RECENT_FOLDERS_MAX = 5;
 
@@ -81,6 +102,7 @@ export function createChatRequest(input: {
   text: string;
   attachments: SessionAttachmentUpload[];
   folder: string | null;
+  trustFolder?: boolean;
   permissionMode: ChatPermissionMode;
   modelChoice: SessionModelChoice;
 }): CreateChatRequest {
@@ -88,6 +110,9 @@ export function createChatRequest(input: {
     text: input.text,
     permissionMode: input.permissionMode,
     ...(input.folder === null ? {} : { folder: input.folder }),
+    ...(input.folder !== null && input.trustFolder === true
+      ? { trustFolder: true }
+      : {}),
     ...(input.modelChoice.model === undefined &&
     input.modelChoice.effort === undefined
       ? {}
