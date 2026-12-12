@@ -37,6 +37,23 @@ test("each account gives one option in the given order, named by its display nam
   ]);
 });
 
+test("two accounts with one display name keep one option each, told apart by id", () => {
+  const both = accountOptions(
+    [
+      account("a", "available", { displayName: "Team" }),
+      account("b", "available", { displayName: "Team" }),
+    ],
+    now,
+  );
+  assert.deepEqual(
+    both.map((o) => [o.id, o.name]),
+    [
+      ["a", "Team"],
+      ["b", "Team"],
+    ],
+  );
+});
+
 test("a signed-out account reads as signed out", () => {
   for (const state of ["needs-login", "login-expired"] as const) {
     const [option] = accountOptions([account("a", state)], now);
