@@ -126,7 +126,7 @@ export function ChatRequestCard({
           step();
         }
       }}
-      className="flex max-h-112 flex-col gap-(--space-sm) rounded-2xl border border-(--col-needs-input) bg-card p-(--space-md) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className="flex max-h-112 min-h-0 flex-col gap-(--space-sm) rounded-2xl border border-(--col-needs-input) bg-card p-(--space-md) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
       <div className="flex min-w-0 items-start gap-(--space-sm)">
         <Icon
@@ -350,13 +350,13 @@ function QuestionStep({
     disabled: pending,
   };
   return (
-    <div className="flex min-h-0 min-w-0 flex-col gap-(--space-xs)">
+    <div className="flex min-h-0 min-w-0 flex-col gap-(--space-xs) overflow-y-auto p-0.5">
       <div className="text-sm wrap-anywhere text-foreground">{q.question}</div>
       <div className="text-xs text-muted-foreground">
         {q.multiSelect ? "Pick one or more, " : "Pick one, "}
         or type your own answer below
       </div>
-      <div className="flex min-h-0 flex-col gap-(--space-xs) overflow-y-auto p-0.5">
+      <div className="flex flex-col gap-(--space-xs)">
         {q.multiSelect ? (
           <ToggleGroup type="multiple" value={[...picks]} {...group}>
             {items}

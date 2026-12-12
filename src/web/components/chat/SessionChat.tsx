@@ -254,7 +254,7 @@ export function SessionChat({
           if (panel?.contains(e.target as Node) === true) focusInput();
           else panel?.focus();
         }}
-        className="mx-auto flex w-full max-w-184 flex-col gap-(--space-sm) px-(--space-lg) pt-(--space-sm) pb-(--space-md) @5xl/chat:max-w-6xl"
+        className="mx-auto flex min-h-0 w-full max-w-184 flex-col gap-(--space-sm) px-(--space-lg) pt-(--space-sm) pb-(--space-md) @5xl/chat:max-w-6xl"
       >
         {shown !== null && (
           <StreamRequests
