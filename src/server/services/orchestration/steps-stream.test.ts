@@ -20,7 +20,8 @@ const { steps, streamTools, relaunchStream, setLaunchAccountOf } =
   await import("./steps.js");
 const { setHooksRuntime, setOrchestrationConfig } =
   await import("../../shared/config/index.js");
-const { accountDir, upsertAccount } = await import("./claude-accounts.js");
+const { accountDir, registryDisplayNames, upsertAccount } =
+  await import("./claude-accounts.js");
 
 after(() => {
   if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
@@ -276,6 +277,26 @@ void test("a start with no chosen account keeps the account of a pinned session 
     await step("starting claude").run(removed);
     assert.equal(removed.accountPinned, undefined);
     assert.equal(asked.length, 1);
+
+    const folderless = "88888888-8888-4888-8888-888888888888";
+    await upsertAccount({
+      id: folderless,
+      email: "folderless@example.com",
+      orgId: "org-f",
+      orgName: "Org F",
+      subscriptionType: "pro",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      lastLoginAt: "2026-12-01T00:00:00.000Z",
+    });
+    const name = (await registryDisplayNames()).get(folderless);
+    const refused = await cardOn(folderless, true);
+    await step("starting claude").run(refused);
+    assert.equal(refused.claudeAccountId, "default");
+    assert.equal(refused.accountPinned, undefined);
+    assert.deepEqual(refused.warnings, [
+      `${name} can no longer run. Started on Default.`,
+    ]);
+    assert.doesNotMatch(refused.warnings.join(" "), /folderless@example\.com/);
   } finally {
     setLaunchAccountOf((id) => Promise.resolve(id));
   }

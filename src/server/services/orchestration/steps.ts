@@ -40,7 +40,11 @@ import {
   wrapWithPtyShim,
 } from "../../shared/tmux/index.js";
 import { preSeedTrust } from "../../shared/claude/index.js";
-import { resolveLaunchAccount, type LaunchAccount } from "./claude-accounts.js";
+import {
+  accountLabel,
+  resolveLaunchAccount,
+  type LaunchAccount,
+} from "./claude-accounts.js";
 import {
   chosenAccountRefusal,
   startAccountFor,
@@ -1021,19 +1025,20 @@ async function prepareStreamStart(
  *
  * @remarks Only a picked account gives way to the chain when it is at its limit; a chosen account
  * is the user's decision and stays, and so does the usable account of a pinned active session. A
- * pick that skipped a removed account adds a card warning.
+ * pick that skipped a removed or unusable account, pinned or not, adds a card warning.
  */
 async function startAccountOf(ctx: SagaContext): Promise<string> {
   if (ctx.requestedAccountId !== undefined) return ctx.requestedAccountId;
   const card = store.getCard(ctx.card.id) ?? ctx.card;
   const active = card.sessions?.find((s) => s.id === card.activeSessionId);
+  const pinnedId =
+    active?.accountPinned === true ? active.claudeAccountId : undefined;
   if (
-    active?.accountPinned === true &&
-    active.claudeAccountId !== undefined &&
-    (await chosenAccountRefusal(active.claudeAccountId)) === null
+    pinnedId !== undefined &&
+    (await chosenAccountRefusal(pinnedId)) === null
   ) {
     ctx.accountPinned = true;
-    return active.claudeAccountId;
+    return pinnedId;
   }
   const pick = await startAccountFor({
     sessionAccount: active?.claudeAccountId,
@@ -1041,8 +1046,13 @@ async function startAccountOf(ctx: SagaContext): Promise<string> {
       store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY)?.policy
         .defaultAccountId ?? null,
   });
-  if (pick.warning !== undefined) ctx.warnings.push(pick.warning);
-  return launchAccountOf(pick.accountId);
+  const launchId = await launchAccountOf(pick.accountId);
+  if (pinnedId !== undefined) {
+    ctx.warnings.push(
+      `${await accountLabel(pinnedId)} can no longer run. Started on ${await accountLabel(launchId)}.`,
+    );
+  } else if (pick.warning !== undefined) ctx.warnings.push(pick.warning);
+  return launchId;
 }
 
 /**
