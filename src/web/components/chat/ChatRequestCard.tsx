@@ -73,6 +73,8 @@ export function ChatRequestCard({
     if (!pending) sent.current = false;
   }, [pending, error]);
   useEffect(() => {
+    const typing = document.activeElement;
+    if (typing instanceof HTMLTextAreaElement && typing.value !== "") return;
     panel.current?.focus({ preventScroll: true });
   }, [request.id]);
   const send = (choice: StreamAnswer) => {
@@ -102,7 +104,10 @@ export function ChatRequestCard({
       onKeyDown={(e) => {
         if (
           e.nativeEvent.isComposing ||
-          e.target instanceof HTMLTextAreaElement
+          e.target instanceof HTMLTextAreaElement ||
+          e.ctrlKey ||
+          e.metaKey ||
+          e.altKey
         )
           return;
         if (e.key === "Escape") {

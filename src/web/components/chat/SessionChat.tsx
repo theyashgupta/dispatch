@@ -124,6 +124,24 @@ export function SessionChat({
   const [refused, setRefused] = useState<{ id: string; text: string } | null>(
     null,
   );
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const failedId = stream?.answerError?.requestId;
+  const held =
+    request !== null && sentTo === request.id && failedId !== request.id;
+  const answerOnce = (id: string, answer: StreamAnswer) => {
+    if (stream === null || stream.answering === id) return;
+    if (sentTo === id && failedId !== id) return;
+    setSentTo(id);
+    stream.onAnswer(id, answer);
+  };
+  const shown: SessionChatStream | null =
+    stream === null
+      ? null
+      : {
+          ...stream,
+          answering: held ? request.id : stream.answering,
+          onAnswer: answerOnce,
+        };
   const inputBox = useRef<HTMLDivElement>(null);
   const focusInput = () => inputBox.current?.querySelector("textarea")?.focus();
   const requestId = request?.id;
@@ -136,7 +154,7 @@ export function SessionChat({
     text: string,
     attachments: SessionAttachmentUpload[],
   ): boolean => {
-    if (asking === null || stream === null) return false;
+    if (asking === null || shown?.answering === asking.id) return false;
     const refusal = otherRefusal(text, attachments.length);
     setRefused(refusal === null ? null : { id: asking.id, text: refusal });
     if (refusal !== null) return false;
@@ -145,7 +163,7 @@ export function SessionChat({
     if (q === undefined) return false;
     const next = advance(setOther(draft, q, text), questions);
     setKept({ id: asking.id, draft: next.draft });
-    if (next.answer !== null) stream.onAnswer(asking.id, next.answer);
+    if (next.answer !== null) answerOnce(asking.id, next.answer);
     return true;
   };
   const send = async (
@@ -208,11 +226,12 @@ export function SessionChat({
         />
       )}
       <div className="mx-auto flex w-full max-w-184 flex-col gap-(--space-sm) px-(--space-lg) pt-(--space-sm) pb-(--space-md) @5xl/chat:max-w-6xl">
-        {stream !== null && (
+        {shown !== null && (
           <StreamRequests
-            stream={stream}
+            stream={shown}
             draft={draft}
             onDraft={(next) => {
+              setRefused(null);
               if (request !== null) setKept({ id: request.id, draft: next });
             }}
             onLeave={focusInput}
@@ -227,7 +246,7 @@ export function SessionChat({
               key={sessionId}
               state={asking === null ? composer : { enabled: true }}
               pending={
-                asking === null ? sendPending : stream?.answering === asking.id
+                asking === null ? sendPending : shown?.answering === asking.id
               }
               feedback={
                 asking !== null && refused?.id === asking.id
