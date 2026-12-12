@@ -108,22 +108,22 @@ export function ChatHomeContainer() {
           }
           onSend={async (text, attachments) => {
             setFeedback(null);
-            const send = (trustFolder: boolean) =>
+            const send = (picked: string | null, trustFolder: boolean) =>
               create.mutateAsync(
                 createChatRequest({
                   text,
                   attachments,
-                  folder,
+                  folder: picked,
                   trustFolder,
                   permissionMode,
                   modelChoice,
                 }),
               );
-            let result = await send(false);
+            let result = await send(folder, false);
             const untrusted = untrustedFolder(result);
             if (untrusted !== null) {
               if (!(await askTrust(untrusted))) return false;
-              result = await send(true);
+              result = await send(untrusted, true);
             }
             if (!result.ok) {
               setFeedback({ text: chatSendFailureCopy(result), error: true });

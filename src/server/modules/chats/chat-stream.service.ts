@@ -404,7 +404,8 @@ async function checkResume(chat: ChatRow): Promise<void> {
  * @remarks A send waits for an idle stop of the same chat and then goes, so the person never gets
  * `session-busy` from a stop that Dispatch started. The first message of a new chat, or the retry
  * of a failed one, stays known until Claude reports its session, because a process that exits
- * before that is a failed first send too.
+ * before that is a failed first send too. A send while a process runs or starts is never a first
+ * send, so a second click cannot mark a chat that answers as failed.
  */
 export async function sendChatInput(
   id: string,
@@ -415,11 +416,12 @@ export async function sendChatInput(
   for (let p = stopping.get(id); p; p = stopping.get(id)) await p;
   sending.set(id, (sending.get(id) ?? 0) + 1);
   lastActive.set(id, chatStreamTools.now());
+  const key = chatKey(id);
+  const noProcess = () => !streamStatus(id, key).alive && !streamLaunching(key);
   let firstCall = false;
   try {
     const chat = requireChat(id);
-    const key = chatKey(id);
-    firstCall = first || chat.firstSendFailed !== undefined;
+    firstCall = (first || chat.firstSendFailed !== undefined) && noProcess();
     if (firstCall) firstSends.set(id, { text, attachments: uploads.length });
     if (chat.resumeLost === true) {
       void writeChat(id, (c) => {
@@ -447,7 +449,7 @@ export async function sendChatInput(
     });
     return result;
   } catch (err) {
-    if (firstCall) {
+    if (firstCall && noProcess()) {
       firstSends.delete(id);
       await keepFailedFirstSend(id, text, uploads.length, failReason(err));
     }
