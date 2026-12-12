@@ -316,6 +316,11 @@ test("POST /chats keeps the chat when the launch fails with a plain error, with 
       streamSvc.chatStreamStatus(chat.id).notice,
       "Your message was not sent: Claude did not start. Send it again to retry.",
     );
+    const stream = await call("GET", `/chats/${chat.id}/stream`);
+    assert.equal(
+      (stream.json as { firstSendFailed?: boolean }).firstSendFailed,
+      true,
+    );
   } finally {
     streamSvc.chatStreamTools.resolveAccount = saved;
   }
