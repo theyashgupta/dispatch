@@ -45,6 +45,7 @@ interface StartCardVariables {
   playbook?: string;
   newSession?: boolean;
   inheritFrom?: string;
+  accountId?: string;
 }
 
 interface StartGroupVariables {
@@ -54,6 +55,7 @@ interface StartGroupVariables {
   repos: { path: string; base: string }[];
   playbook?: string;
   extraDirection?: string;
+  accountId?: string;
 }
 
 interface CardIdVariables {
@@ -114,7 +116,7 @@ export function useCreateLocalTicketMutation(board: BoardKey) {
 /**
  * Build the mutation options that start a card's session.
  *
- * @remarks A 400 resolves `{ ok: false }` with its error and variant; any other status rejects. The card update arrives over the board stream, so no cache is written.
+ * @remarks A 400, a 409 memory refusal and a 409 account refusal resolve `{ ok: false }` with the error and variant; any other status rejects. The card update arrives over the board stream, so no cache is written.
  */
 export function startCardMutationOptions() {
   return {
@@ -126,6 +128,7 @@ export function startCardMutationOptions() {
       playbook,
       newSession,
       inheritFrom,
+      accountId,
     }: StartCardVariables) =>
       startCard(
         id,
@@ -135,6 +138,7 @@ export function startCardMutationOptions() {
         playbook,
         newSession,
         inheritFrom,
+        accountId,
       ),
   };
 }
@@ -142,7 +146,7 @@ export function startCardMutationOptions() {
 /**
  * Build the mutation options that create and start a group.
  *
- * @remarks A 400 and a 409 resolve `{ ok: false }` with the server's variant and the ineligible ids; any other status rejects.
+ * @remarks A 400 and a 409 resolve `{ ok: false }` with the server's variant, an account refusal code or the ineligible ids; any other status rejects.
  */
 export function startGroupMutationOptions(board: BoardKey) {
   return {

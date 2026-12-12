@@ -1,6 +1,9 @@
 import { useCallback, useRef, useState, type RefObject } from "react";
 import type { BoardKey } from "../../../../shared/types.js";
+import type { StartAccountSectionProps } from "@/modules/card-actions/components/StartAccountSection";
+import { accountRefusalCopy } from "@/modules/card-actions/domain/account-choice";
 import { usePlaybookPicker, type PlaybookPicker } from "./use-playbook-picker";
+import { useStartAccount } from "./use-start-account";
 import {
   useWorkspacePicker,
   type WorkspacePicker,
@@ -34,10 +37,12 @@ interface StartFlowInput {
   playbook?: string;
   preferredFolder?: string | null;
   focusRef: RefObject<HTMLElement | null>;
+  cardAccount?: string;
   send: (picks: {
     folder: string | null;
     repos: RepoChoice[];
     playbook: string | null;
+    accountId: string | undefined;
   }) => Promise<StartOutcome>;
   toFailure: (refusal: Refusal) => StartFailure;
   onStarted?: () => void;
@@ -46,6 +51,7 @@ interface StartFlowInput {
 interface StartFlow {
   workspace: WorkspacePicker;
   playbook: PlaybookPicker;
+  account: StartAccountSectionProps;
   failure: StartFailure | null;
   canStart: boolean;
   start: () => Promise<void>;
@@ -55,7 +61,7 @@ interface StartFlow {
  * Own the pickers, the failure and the submit of a start dialog.
  *
  * @remarks
- * `submittingRef` closes the double-click window that the mutation's pending flag leaves until the next render. Only the request sits in the `try`, so an error in a callback is not shown as a network failure.
+ * `submittingRef` closes the double-click window that the mutation's pending flag leaves until the next render. Only the request sits in the `try`, so an error in a callback is not shown as a network failure. An account refusal names the account shown at submit, which is the one the server ran on when none was sent.
  */
 export function useStartFlow(input: StartFlowInput): StartFlow {
   const {
@@ -69,6 +75,7 @@ export function useStartFlow(input: StartFlowInput): StartFlow {
     playbook: preferredPlaybook,
     preferredFolder,
     focusRef,
+    cardAccount,
     send,
     toFailure,
     onStarted,
@@ -81,6 +88,7 @@ export function useStartFlow(input: StartFlowInput): StartFlow {
     tag: playbookTag,
     preferred: preferredPlaybook,
   });
+  const account = useStartAccount(board, cardAccount, clearFailure);
 
   const startableWith = (picked: Picked) =>
     open &&
@@ -98,12 +106,14 @@ export function useStartFlow(input: StartFlowInput): StartFlow {
     submittingRef.current = true;
     focusRef.current?.focus();
     setFailure(null);
+    const accountName = account.selectedName;
     let result: StartOutcome;
     try {
       result = await send({
         folder: picked.folder,
         repos: picked.chosen,
         playbook: playbook.selected,
+        accountId: account.accountId,
       });
     } catch (err) {
       console.error(err);
@@ -117,6 +127,14 @@ export function useStartFlow(input: StartFlowInput): StartFlow {
       return;
     }
     submittingRef.current = false;
+    if (result.variant === "account") {
+      setFailure({
+        variant: null,
+        text: accountRefusalCopy(result.error, accountName) ?? result.error,
+      });
+      account.refresh();
+      return;
+    }
     const refusal = toFailure(result);
     setFailure(refusal);
     if (refusal.variant === "playbook") playbook.reload();
@@ -148,6 +166,7 @@ export function useStartFlow(input: StartFlowInput): StartFlow {
   return {
     workspace,
     playbook,
+    account: account.view,
     failure,
     canStart: startableWith(here) && !creating,
     start: () => (creating ? Promise.resolve() : startWith(here)),

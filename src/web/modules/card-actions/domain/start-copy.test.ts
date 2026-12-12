@@ -110,6 +110,13 @@ test("a group memory refusal reads as the group memory sentence with no variant"
   );
 });
 
+test("an account refusal passes its code through with no variant", () => {
+  const refusal = { error: "account-signed-out", variant: "account" };
+  const passed = { variant: null, text: "account-signed-out" };
+  assert.deepEqual(startFailure(refusal), passed);
+  assert.deepEqual(groupStartFailure(refusal, members), passed);
+});
+
 test("a group refusal with another code and no variant shows the server text", () => {
   assert.deepEqual(groupStartFailure({ error: "board-busy" }, members), {
     variant: null,

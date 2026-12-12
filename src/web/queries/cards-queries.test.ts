@@ -669,6 +669,70 @@ test("the start mutation rejects on a 409", async () => {
   );
 });
 
+test("the start mutation sends a chosen account last in the body", async () => {
+  reply(202, {});
+  await run(startCardMutationOptions(), {
+    id: "c1",
+    extraDirection: "go",
+    accountId: "team",
+  });
+  assert.equal(
+    calls[0]?.init?.body,
+    JSON.stringify({ extraDirection: "go", accountId: "team" }),
+  );
+});
+
+test("the start mutation leaves out an account that is not chosen", async () => {
+  reply(202, {});
+  await run(startCardMutationOptions(), { id: "c1", extraDirection: "go" });
+  assert.equal(calls[0]?.init?.body, JSON.stringify({ extraDirection: "go" }));
+});
+
+for (const code of [
+  "account-unknown",
+  "account-folder-missing",
+  "account-signed-out",
+  "session-running",
+]) {
+  test(`the start mutation resolves a 409 ${code} as the account variant`, async () => {
+    reply(409, { error: code }, "Conflict");
+    assert.deepEqual(
+      await run(startCardMutationOptions(), {
+        id: "c1",
+        extraDirection: "",
+        accountId: "team",
+      }),
+      { ok: false, error: code, variant: "account" },
+    );
+  });
+
+  test(`startGroup resolves a 409 ${code} as the account variant`, async () => {
+    reply(409, { error: code }, "Conflict");
+    assert.deepEqual(await startGroup(LOCAL, groupInput), {
+      ok: false,
+      error: code,
+      variant: "account",
+    });
+  });
+}
+
+test("the start group mutation sends a chosen account and leaves out one that is not", async () => {
+  reply(202, { card });
+  const input = {
+    title: "T",
+    memberIds: ["a"],
+    folder: "/work",
+    repos: [],
+  };
+  await run(startGroupMutationOptions(LOCAL), { ...input, accountId: "team" });
+  await run(startGroupMutationOptions(LOCAL), input);
+  assert.equal(
+    calls[0]?.init?.body,
+    JSON.stringify({ ...input, accountId: "team" }),
+  );
+  assert.equal(calls[1]?.init?.body, JSON.stringify(input));
+});
+
 test("the start group mutation posts the group and resolves the card", async () => {
   reply(202, { card });
   const input = {
