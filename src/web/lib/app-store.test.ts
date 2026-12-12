@@ -59,7 +59,7 @@ test("the initial state has the defaults and an initial value overrides one fiel
   assert.equal(state.cleanupCardId, null);
   assert.equal(state.resetCardId, null);
   assert.equal(state.syncCardId, null);
-  assert.equal(state.createTicketOpen, false);
+  assert.equal(state.createTicket, null);
   assert.equal(state.meetingNotesOpen, false);
   assert.equal(state.overlayReturn, null);
   assert.equal(state.setupWizard, null);
@@ -367,7 +367,7 @@ test("each close action clears only its own request", () => {
     store.openCleanup("c");
     store.openReset("r");
     store.openSync("y");
-    store.openCreateTicket();
+    store.openCreateTicket(null);
     store.openMeetingNotes();
     store.openSetupWizard(checks);
     return store;
@@ -378,7 +378,7 @@ test("each close action clears only its own request", () => {
     "cleanupCardId",
     "resetCardId",
     "syncCardId",
-    "createTicketOpen",
+    "createTicket",
     "meetingNotesOpen",
     "setupWizard",
   ] as const;
@@ -391,7 +391,7 @@ test("each close action clears only its own request", () => {
     cleanupCardId: (s) => s.closeCleanup(),
     resetCardId: (s) => s.closeReset(),
     syncCardId: (s) => s.closeSync(),
-    createTicketOpen: (s) => s.closeCreateTicket(),
+    createTicket: (s) => s.closeCreateTicket(),
     meetingNotesOpen: (s) => s.closeMeetingNotes(),
     setupWizard: (s) => s.closeSetupWizard(false),
   };
@@ -405,6 +405,16 @@ test("each close action clears only its own request", () => {
       if (other !== field) assert.equal(after[other], before[other], other);
     }
   }
+});
+
+test("openCreateTicket keeps the board of the request, or null to ask for one", () => {
+  const store = createAppStore();
+  store.openCreateTicket("ORC" as BoardKey);
+  assert.deepEqual(store.getState().createTicket, { board: "ORC" });
+  store.openCreateTicket(null);
+  assert.deepEqual(store.getState().createTicket, { board: null });
+  store.closeCreateTicket();
+  assert.equal(store.getState().createTicket, null);
 });
 
 test("groupStarted raises the selection reset token and closeGroupStart does not", () => {

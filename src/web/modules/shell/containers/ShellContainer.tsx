@@ -70,6 +70,7 @@ import { boardPageTitle } from "@/modules/shell/domain/board-title";
 import { BOARDS_GROUP, buildCommands } from "@/modules/shell/domain/commands";
 import { runningLoopKey } from "@/modules/shell/domain/running-loop-key";
 import { NAV_ITEMS, sidebarNavItems } from "../../../../shared/nav-items.js";
+import { newTicketBoard } from "@/modules/shell/domain/new-ticket-board";
 import { sidebarOpen } from "@/modules/shell/domain/nav-open";
 import { useNavPreference } from "@/modules/shell/hooks/use-nav-preference";
 import { useTransitionNotifications } from "@/modules/shell/hooks/use-transition-notifications";
@@ -171,6 +172,7 @@ export function ShellContainer({
   const setupWizardOpen = useAppStore(appStore, (s) => s.setupWizard != null);
   const selectedCardId = useAppStore(appStore, (s) => s.selectedCardId);
   const pinned = useAppStore(appStore, (s) => s.pinned);
+  const activeBoard = useAppStore(appStore, (s) => s.activeBoard);
   const list = useBoardListQuery();
   const boardList = list.data;
   const listFailed =
@@ -363,6 +365,13 @@ export function ShellContainer({
     document.querySelector<HTMLElement>("header h1")?.focus();
   }, [route.page, appStore]);
 
+  const openNewTicket = () =>
+    openOverlay(appStore, () =>
+      appStore.openCreateTicket(
+        newTicketBoard(routePage, boardKey, activeBoard),
+      ),
+    );
+
   const items = useItems(board);
   const sidebarItems = useMemo(() => sidebarNavItems(NAV_ITEMS), []);
 
@@ -373,7 +382,7 @@ export function ShellContainer({
           setPaletteGroup(undefined);
           setPaletteOpen(true);
         }),
-      n: () => openOverlay(appStore, appStore.openCreateTicket),
+      n: openNewTicket,
       "?": () => openOverlay(appStore, () => setShortcutsOpen(true)),
       b: () =>
         openOverlay(appStore, () => {
@@ -423,7 +432,7 @@ export function ShellContainer({
       requestCleanup: appStore.openCleanup,
       openCard: selectCard,
       navigate,
-      newTicket: () => openOverlay(appStore, appStore.openCreateTicket),
+      newTicket: openNewTicket,
       meetingNotes: () => openOverlay(appStore, appStore.openMeetingNotes),
       syncNow: () =>
         void syncSources(
@@ -480,9 +489,6 @@ export function ShellContainer({
           noSource: (board.enabledSources ?? []).length === 0,
         }}
         accountSlot={accountSlot}
-        onOpenCreateTicket={() =>
-          openOverlay(appStore, appStore.openCreateTicket)
-        }
         carousel={carousel}
         boards={{
           items: boardItems,

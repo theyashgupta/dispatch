@@ -2,13 +2,12 @@ import type { Page } from "../../../../shared/route.js";
 
 interface BottomBarSlot {
   label: string;
-  page: Page | null;
+  page: Page;
 }
 
 export const BOTTOM_BAR_SLOTS: readonly BottomBarSlot[] = [
   { label: "Today", page: "today" },
   { label: "Inbox", page: "inbox" },
-  { label: "New ticket", page: null },
   { label: "Board", page: "board" },
 ];
 

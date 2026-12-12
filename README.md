@@ -116,7 +116,7 @@ Connect each source in **Settings**, **Connections**. Each source is optional.
 
 The **Pull Requests** page lists the open pull requests of the board repositories. Choose **Review** on a row to start a review session with the **Review a pull request** playbook.
 
-Choose **New ticket** in the sidebar to write a ticket without a source. You can also give one line of direction, and Claude writes the title and the description.
+Choose **New ticket** in the header of a board to write a ticket on that board without a source. Press `n` on a board for the same dialog. On another page, `n` asks for the board and starts at the default board. You can also give one line of direction, and Claude writes the title and the description.
 
 Other pages:
 
