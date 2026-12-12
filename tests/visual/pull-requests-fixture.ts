@@ -644,10 +644,14 @@ export const finishedWith = (run: Partial<ReviewRun>) =>
     ...run,
   });
 
+export const postButton = (page: Page) =>
+  page
+    .getByRole("button", { name: /^(Post \d+ comments?|Approve)$/ })
+    .locator("visible=true");
+
 export const openPost = async (page: Page) => {
-  await page
-    .getByRole("button", { name: "Post 2" })
-    .locator("visible=true")
-    .click();
-  await visible(page, "heading", "Your review of #12");
+  await postButton(page).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toBeVisible();
+  return dialog;
 };

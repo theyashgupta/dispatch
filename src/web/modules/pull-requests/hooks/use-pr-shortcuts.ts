@@ -5,7 +5,9 @@ import {
   isEditableRole,
   resolveShortcut,
 } from "../../../../shared/shortcuts.js";
+import { MODAL_SELECTOR } from "@/components/ui/hooks/use-shortcuts";
 import {
+  PR_BACK_SHORTCUTS,
   PR_SHORTCUTS,
   nextCursorKey,
 } from "@/modules/pull-requests/domain/pr-keys";
@@ -104,4 +106,91 @@ export function usePrShortcuts(options: PrShortcutOptions): void {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [scopeId]);
+}
+
+/**
+ * Go back to the list on Escape after every other Escape handler had its turn.
+ *
+ * @remarks
+ * The chat side panel listens on the window too, and the listener order follows the mount order. The back runs in a task after the dispatch, so it fires only when no listener
+ * claimed the key with `preventDefault`.
+ */
+export function usePrBackKey(options: {
+  scopeId: string;
+  enabled: boolean;
+  onBack: () => void;
+}): void {
+  const { scopeId, enabled } = options;
+  const onBackRef = useRef(options.onBack);
+  useLayoutEffect(() => {
+    onBackRef.current = options.onBack;
+  });
+  useEffect(() => {
+    if (!enabled) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (isEditableRole(target)) return;
+      const binding = resolveShortcut(
+        {
+          key: event.key,
+          metaKey: event.metaKey,
+          ctrlKey: event.ctrlKey,
+          altKey: event.altKey,
+          shiftKey: event.shiftKey,
+          target,
+        },
+        bindShortcuts(PR_BACK_SHORTCUTS, {
+          Escape: () => onBackRef.current(),
+        }),
+        {
+          modalOpen: document.querySelector(MODAL_SELECTOR) !== null,
+          menuOpen: false,
+          inScope:
+            target == null ||
+            target === document.body ||
+            (document.getElementById(scopeId)?.contains(target) ?? false),
+        },
+      );
+      if (binding == null) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!event.defaultPrevented) binding.run();
+      });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [scopeId, enabled]);
+}
+
+/**
+ * Cancel the open comment edit on Escape, before any other Escape handler.
+ *
+ * @remarks It listens in the window capture phase and marks the event handled, so the detail sheet and the back key never close the detail over an open draft.
+ */
+export function useEditEscape(enabled: boolean, onCancel: () => void): void {
+  const onCancelRef = useRef(onCancel);
+  useLayoutEffect(() => {
+    onCancelRef.current = onCancel;
+  });
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        document.querySelector(MODAL_SELECTOR) !== null
+      ) {
+        return;
+      }
+      event.preventDefault();
+      onCancelRef.current();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [enabled]);
 }

@@ -30,6 +30,7 @@ import {
   LIST_URL,
   finishedWith,
   openPost,
+  postButton,
 } from "./pull-requests-fixture.js";
 
 const screens: {
@@ -306,7 +307,7 @@ const screens: {
       await expect(
         page.getByLabel("Finding 1 of 5").locator("visible=true"),
       ).toBeVisible();
-      await visible(page, "button", "Post 2");
+      await visible(page, "button", "Post 2 comments");
     },
   },
   {
@@ -370,7 +371,7 @@ const screens: {
     url: DETAIL_URL,
     session: reviewed({ findings: FORTY, kept: ["g1", "g2"] }),
     ready: async (page) => {
-      await visible(page, "button", "Post 2");
+      await visible(page, "button", "Post 2 comments");
     },
   },
   {
@@ -422,8 +423,10 @@ const screens: {
     url: DETAIL_URL,
     session: FINISHED,
     ready: async (page) => {
-      await openPost(page);
-      await visible(page, "button", "Confirm and post 2");
+      const dialog = await openPost(page);
+      await expect(
+        dialog.getByRole("button", { name: "Post 2 comments" }),
+      ).toBeEnabled();
     },
   },
   {
@@ -431,12 +434,13 @@ const screens: {
     url: DETAIL_URL,
     session: FINISHED,
     ready: async (page) => {
-      await openPost(page);
-      await page
-        .getByRole("button", { name: "Confirm and post 2" })
-        .locator("visible=true")
-        .click();
-      await visible(page, "button", "Try again");
+      const dialog = await openPost(page);
+      await dialog.getByRole("button", { name: "Post 2 comments" }).click();
+      await expect(
+        dialog.getByText(
+          "Couldn't reach GitHub. Check your connection and try again.",
+        ),
+      ).toBeVisible();
     },
   },
   {
@@ -444,10 +448,11 @@ const screens: {
     url: DETAIL_URL,
     session: { ...FINISHED, isMine: false },
     ready: async (page) => {
-      await openPost(page);
-      await page.getByRole("radio", { name: "Approve" }).click();
-      await visible(page, "button", "Approve and post 2");
-      await expect(page.getByText("approved these changes")).toBeVisible();
+      const dialog = await openPost(page);
+      await dialog.getByRole("radio", { name: "Approve" }).click();
+      await expect(
+        dialog.getByRole("button", { name: "Approve and post 2" }),
+      ).toBeEnabled();
     },
   },
   {
@@ -455,13 +460,13 @@ const screens: {
     url: DETAIL_URL,
     session: reviewed({ findings: [] }, { isMine: false }),
     ready: async (page) => {
-      await page
-        .getByRole("button", { name: "Post review" })
-        .locator("visible=true")
-        .click();
-      await visible(page, "heading", "Your review of #12");
-      await page.getByRole("radio", { name: "Approve" }).click();
-      await visible(page, "button", "Approve");
+      const dialog = await openPost(page);
+      await expect(
+        dialog.getByRole("radio", { name: "Approve" }),
+      ).toBeChecked();
+      await expect(
+        dialog.getByRole("button", { name: "Approve", exact: true }),
+      ).toBeEnabled();
     },
   },
   {
@@ -469,12 +474,12 @@ const screens: {
     url: DETAIL_URL,
     session: FINISHED,
     ready: async (page) => {
-      await openPost(page);
-      await expect(page.getByRole("radio", { name: "Approve" })).toBeDisabled();
+      const dialog = await openPost(page);
       await expect(
-        page.getByText(
-          "Approve is off: You cannot approve your own pull request.",
-        ),
+        dialog.getByRole("radio", { name: "Approve" }),
+      ).toBeDisabled();
+      await expect(
+        dialog.getByText("You cannot approve your own pull request."),
       ).toBeVisible();
     },
   },
@@ -715,14 +720,7 @@ const screens: {
       await expect(
         page.getByLabel("Finding 1 of 5").locator("visible=true"),
       ).toBeVisible();
-      await expect(
-        page
-          .getByText(
-            "Approve is off: You cannot approve your own pull request.",
-          )
-          .locator("visible=true"),
-      ).toBeVisible();
-      await visible(page, "button", "Post 0");
+      await expect(postButton(page)).toHaveCount(0);
     },
   },
   {

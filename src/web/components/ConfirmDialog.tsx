@@ -22,6 +22,7 @@ interface ConfirmDialogProps {
   descriptionClassName?: string;
   error?: ReactNode;
   children?: ReactNode;
+  scrollBody?: boolean;
   cancelLabel: string;
   confirmLabel: string;
   confirmVariant?: "primary" | "danger";
@@ -40,6 +41,7 @@ export function ConfirmDialog({
   descriptionClassName,
   error,
   children,
+  scrollBody = false,
   cancelLabel,
   confirmLabel,
   confirmVariant = "primary",
@@ -71,7 +73,10 @@ export function ConfirmDialog({
     >
       <AlertDialogContent
         onCloseAutoFocus={returnFocus}
-        className={contentClassName}
+        className={cn(
+          scrollBody && "flex max-h-[calc(100dvh-2rem)] flex-col",
+          contentClassName,
+        )}
         aria-label={label}
         aria-labelledby={undefined}
       >
@@ -83,7 +88,13 @@ export function ConfirmDialog({
             {description}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {children}
+        {scrollBody ? (
+          <div className="-mx-1 min-h-0 overflow-y-auto px-1 py-1">
+            {children}
+          </div>
+        ) : (
+          children
+        )}
         {error && <ErrorAlert>{error}</ErrorAlert>}
         <AlertDialogFooter>
           <AlertDialogCancel ref={cancelRef} variant="secondary" size="md">

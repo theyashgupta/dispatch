@@ -12,7 +12,8 @@ import {
 } from "../../../../shared/shortcuts.js";
 import {
   askDraft,
-  canPost,
+  postButtonLabel,
+  postDialogCopy,
   PASS_SHORTCUTS,
   bulkDecision,
   currentFindingId,
@@ -285,13 +286,71 @@ test("BT-34: a kept finding the session marked fixed is not posted", () => {
   assert.deepEqual(tally.toPost, ["f2"]);
 });
 
-test("BT-ADV-17: Post opens with nothing to post when the run can be approved, and never while blocked or locked", () => {
-  const ok = { toPost: 0, approvable: true, blocked: false, locked: false };
-  assert.equal(canPost(ok), true);
-  assert.equal(canPost({ ...ok, approvable: false }), false);
-  assert.equal(canPost({ ...ok, approvable: false, toPost: 1 }), true);
-  assert.equal(canPost({ ...ok, blocked: true }), false);
-  assert.equal(canPost({ ...ok, locked: true }), false);
+test("the post button names the comment count, or Approve when only an approval can go", () => {
+  const ok = {
+    toPost: 2,
+    approvable: false,
+    editing: false,
+    locked: false,
+  };
+  assert.equal(postButtonLabel(ok), "Post 2 comments");
+  assert.equal(postButtonLabel({ ...ok, toPost: 1 }), "Post 1 comment");
+  assert.equal(
+    postButtonLabel({ ...ok, toPost: 0, approvable: true }),
+    "Approve",
+  );
+  assert.equal(
+    postButtonLabel({ ...ok, toPost: 1, approvable: true }),
+    "Post 1 comment",
+  );
+});
+
+test("the post button hides when it cannot post", () => {
+  const ok = {
+    toPost: 2,
+    approvable: true,
+    editing: false,
+    locked: false,
+  };
+  assert.equal(postButtonLabel({ ...ok, toPost: 0, approvable: false }), null);
+  assert.equal(postButtonLabel({ ...ok, editing: true }), null);
+  assert.equal(postButtonLabel({ ...ok, locked: true }), null);
+});
+
+test("the post dialog names the count and the pull request", () => {
+  const where = "visual/app#12";
+  assert.deepEqual(
+    postDialogCopy({ where, inline: 2, body: 1, approve: false }),
+    {
+      title: "Post 3 comments to visual/app#12?",
+      confirm: "Post 3 comments",
+      counts: "2 on lines, 1 in the review body",
+    },
+  );
+  assert.deepEqual(
+    postDialogCopy({ where, inline: 1, body: 0, approve: false }),
+    {
+      title: "Post 1 comment to visual/app#12?",
+      confirm: "Post 1 comment",
+      counts: "1 on a line",
+    },
+  );
+  assert.deepEqual(
+    postDialogCopy({ where, inline: 0, body: 2, approve: true }),
+    {
+      title: "Approve visual/app#12 and post 2 comments?",
+      confirm: "Approve and post 2",
+      counts: "2 in the review body",
+    },
+  );
+  assert.deepEqual(
+    postDialogCopy({ where, inline: 0, body: 0, approve: true }),
+    {
+      title: "Approve visual/app#12?",
+      confirm: "Approve",
+      counts: "",
+    },
+  );
 });
 
 test("a settled decide clears only the ids that no newer decide took over", () => {

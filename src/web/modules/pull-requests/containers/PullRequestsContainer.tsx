@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 import type { BoardSnapshot, Item } from "../../../../shared/types.js";
 import {
@@ -46,8 +46,12 @@ import {
   rowStateText,
   searchPrRows,
 } from "@/modules/pull-requests/domain/pr-list-rows";
+import { stepsBackToList } from "@/modules/pull-requests/domain/pr-back";
 import { prReviewStatus } from "@/modules/pull-requests/domain/pr-review";
-import { usePrShortcuts } from "@/modules/pull-requests/hooks/use-pr-shortcuts";
+import {
+  usePrBackKey,
+  usePrShortcuts,
+} from "@/modules/pull-requests/hooks/use-pr-shortcuts";
 import {
   prReviewActions,
   useGithubReposQuery,
@@ -64,11 +68,17 @@ const SHEET_ID = "pr-sheet";
 
 const parseCollapsed = (raw: unknown) => raw === true;
 
+function focusRow(key: string | null) {
+  if (key === null) return;
+  document.getElementById(`pr-row-${key}`)?.focus({ preventScroll: true });
+}
+
 interface PullRequestsPageProps {
   board: BoardSnapshot;
   items: Item[];
   selectedKey: string | null;
-  onSelect: (key: string | null) => void;
+  onSelect: (key: string) => void;
+  onBack: () => void;
   login: string | null;
   boardRepos: string[] | null;
   loadError: string | null;
@@ -100,9 +110,27 @@ export function PullRequestsContainer({
   const reviews = usePrReviewsQuery();
   const disconnected = connection.data?.connected === false;
   const refetchConnection = connection.refetch;
+  const listEntry = useRef<number | null>(null);
+  const leaving = useRef(false);
   useEffect(() => {
     if (disconnected) void refetchConnection();
   }, [board?.syncedAt, disconnected, refetchConnection]);
+  useEffect(() => {
+    leaving.current = false;
+  }, [selectedKey]);
+  const historyIndex = () => router.history.location.state.__TSR_index;
+  function goBack() {
+    if (leaving.current) return;
+    leaving.current = true;
+    const steps = stepsBackToList(listEntry.current, historyIndex());
+    if (steps > 0) router.history.go(-steps);
+    else
+      void router.navigate({
+        href: pageLocation({ page: "pull-requests" }, boardKey),
+        replace: true,
+      });
+  }
+
   const sessions = listSessions(reviews.status, reviews.data);
   if (board == null || sessions === null) return <PullRequestsLoading />;
   return (
@@ -130,15 +158,13 @@ export function PullRequestsContainer({
         void connection.refetch();
       }}
       reviews={sessions}
-      onSelect={(key) =>
+      onSelect={(key) => {
+        if (selectedKey === null) listEntry.current = historyIndex();
         void router.navigate({
-          href: pageLocation(
-            { page: "pull-requests", id: key ?? undefined },
-            boardKey,
-          ),
-          replace: key === null,
-        })
-      }
+          href: pageLocation({ page: "pull-requests", id: key }, boardKey),
+        });
+      }}
+      onBack={goBack}
       onMarkRead={(id) => void setItemState(id, "read")}
       onNotice={appStore.notice}
       renderStartDialog={renderStartDialog}
@@ -167,11 +193,14 @@ function PullRequestsPage({
   onRetry,
   reviews,
   onSelect,
+  onBack,
   onMarkRead,
   onNotice,
   renderStartDialog,
 }: PullRequestsPageProps) {
   const narrow = useMediaQuery(CAROUSEL_QUERY);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const savedScroll = useRef(0);
   const [filters, setFilters] = useState<PrFilters>(NO_PR_FILTERS);
   const [search, setSearch] = useState("");
   const [lastSelectedRow, setLastSelectedRow] = useState<PrRow | null>(null);
@@ -229,7 +258,11 @@ function PullRequestsPage({
     () => sections.flatMap((s) => s.rows.map((entry) => entry.row)),
     [sections],
   );
-  const cursorRow = orderedRows.find((row) => row.key === cursorKey);
+  const lastKey = lastSelectedRow?.key ?? null;
+  const cursorShown = cursorKey ?? lastKey;
+  const returnedKey =
+    cursorKey === null || cursorKey === lastKey ? lastKey : null;
+  const cursorRow = orderedRows.find((row) => row.key === cursorShown);
   const authors = useMemo(() => prFilterOptions(rows, "author"), [rows]);
   const repoOptions = useMemo(() => prFilterOptions(rows, "repo"), [rows]);
   const connected = board.enabledSources?.includes("github") === true;
@@ -259,7 +292,7 @@ function PullRequestsPage({
         login={login}
         scopeId={scopeId}
         pinned={!rows.includes(row)}
-        onBack={narrow ? () => onSelect(null) : undefined}
+        onBack={onBack}
         onNotice={onNotice}
         renderStartDialog={renderStartDialog}
         onGone={(isGone) =>
@@ -276,6 +309,9 @@ function PullRequestsPage({
   }
 
   function handleSelect(row: PrRow) {
+    if (selectedKey === null) {
+      savedScroll.current = scrollRef.current?.scrollTop ?? 0;
+    }
     setCursorKey(row.key);
     onSelect(row.key);
     if (row.unread && row.itemId) onMarkRead(row.itemId);
@@ -307,12 +343,23 @@ function PullRequestsPage({
   const open = selectedRow !== null && !narrow;
   const railShown = open && collapsed;
 
+  usePrBackKey({ scopeId: PAGE_ID, enabled: open, onBack });
+
   useEffect(() => {
-    if (selectedKey === null) return;
+    if (selectedKey === null || !open) return;
     document
       .getElementById(`pr-row-${selectedKey}`)
       ?.scrollIntoView({ block: "nearest" });
   }, [selectedKey, open]);
+
+  useLayoutEffect(() => {
+    if (selectedKey !== null || lastKey === null) return;
+    if (scrollRef.current) scrollRef.current.scrollTop = savedScroll.current;
+    document
+      .getElementById(`pr-row-${lastKey}`)
+      ?.scrollIntoView({ block: "nearest" });
+    focusRow(lastKey);
+  }, [selectedKey, lastKey]);
   const list = (
     <PrList
       id={LIST_ID}
@@ -355,7 +402,7 @@ function PullRequestsPage({
             stateText={rowStateText(session)}
             severities={openSeverityCounts(session)}
             layout={open || narrow ? "pane" : "table"}
-            selected={entry.row.key === selectedKey}
+            selected={entry.row.key === (selectedKey ?? returnedKey)}
             busy={again.isPending && again.variables.id === id}
             onSelect={() => handleSelect(entry.row)}
             onAction={() => handleAction(entry)}
@@ -368,6 +415,7 @@ function PullRequestsPage({
       }}
       onRetry={onRetry}
       onCollapse={open ? () => setCollapsed(true) : undefined}
+      scrollRef={scrollRef}
       onOpenSettings={() => {
         window.location.hash = `#${pageLocation({ page: "settings" }, board.boardKey)}`;
       }}
@@ -384,7 +432,8 @@ function PullRequestsPage({
           id={SHEET_ID}
           open={selectedRow !== null}
           title={sheetRow?.title ?? ""}
-          onClose={() => onSelect(null)}
+          onClose={onBack}
+          onClosed={() => focusRow(lastKey)}
         >
           {renderDetail(sheetRow, SHEET_ID)}
         </PrDetailSheet>

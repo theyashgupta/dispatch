@@ -20,6 +20,7 @@ import {
   isMine,
   overCapNotice,
   parseCapUsd,
+  postedReviewUrl,
   prReviewStatus,
   reviewScreen,
   reviewStage,
@@ -478,11 +479,11 @@ test("a posted run counts the posted comments", () => {
   const r = run({ findings: [finding("a", "blocker"), finding("b", "nit")] });
   assert.deepEqual(
     reviewStage(session([r], { posts: [post("r1", ["a", "b"], ["c"])] }), r),
-    { kind: "posted", title: "Posted 3 comments" },
+    { kind: "posted", title: "Posted 3 comments to GitHub" },
   );
   assert.deepEqual(
     reviewStage(session([r], { posts: [post("r1", ["a"], [])] }), r).title,
-    "Posted 1 comment",
+    "Posted 1 comment to GitHub",
   );
 });
 
@@ -601,7 +602,7 @@ test("BT-37: an approved run says it approved, with or without comments", () => 
   });
   assert.equal(
     reviewStage(session([r], { posts: [approve(["a"])] }), r).title,
-    "Approved and posted 1 comment",
+    "Approved and posted 1 comment to GitHub",
   );
 });
 
@@ -736,4 +737,31 @@ test("BT-275-5: a start dialog refuses to replace a run that is starting or runn
   assert.equal(startRefusal(run({ status: "done" })), null);
   assert.equal(startRefusal(run({ status: "waiting" })), null);
   assert.equal(startRefusal(undefined), null);
+});
+
+test("the posted review link is the last post of the run, and only a web url", () => {
+  const r = run();
+  const first = post("r1", ["a"], []);
+  const last = {
+    ...post("r1", ["b"], []),
+    id: "p2",
+    reviewUrl: "https://github.com/acme/api/pull/412#p2",
+  };
+  const other = {
+    ...post("r0", ["c"], []),
+    id: "p3",
+    reviewUrl: "https://github.com/acme/api/pull/412#p3",
+  };
+  assert.equal(
+    postedReviewUrl(session([r], { posts: [first, last, other] }), "r1"),
+    "https://github.com/acme/api/pull/412#p2",
+  );
+  assert.equal(postedReviewUrl(session([r]), "r1"), null);
+  assert.equal(
+    postedReviewUrl(
+      session([r], { posts: [{ ...first, reviewUrl: "javascript:alert(1)" }] }),
+      "r1",
+    ),
+    null,
+  );
 });

@@ -47,6 +47,9 @@ interface PrFindingStageProps {
   onNext: () => void;
 }
 
+const PRESSED =
+  "aria-pressed:bg-(--accent-soft) aria-pressed:text-(--accent-text) aria-pressed:hover:text-(--accent-text)";
+
 const CHIP: Record<
   Exclude<PassDecision, "none">,
   { label: string; tone: "success" | "accent" | "neutral" }
@@ -197,8 +200,8 @@ export function PrFindingStage({
         className="sticky bottom-0 -mx-4 -mb-4 flex flex-wrap items-center gap-2 border-t border-border bg-(--surface-column) px-4 py-3"
       >
         <Button
-          variant={kept ? "primary" : "secondary"}
           aria-pressed={kept}
+          className={PRESSED}
           aria-keyshortcuts="k"
           disabled={posted || locked}
           onClick={onKeep}
@@ -218,6 +221,7 @@ export function PrFindingStage({
         </Button>
         <Button
           aria-pressed={decision === "dismiss"}
+          className={PRESSED}
           aria-keyshortcuts="d"
           disabled={posted || locked}
           onClick={onDismiss}

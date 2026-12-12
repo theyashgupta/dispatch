@@ -6,14 +6,19 @@ interface PrDetailSheetProps {
   open: boolean;
   title: string;
   onClose: () => void;
+  onClosed: () => void;
   children: ReactNode;
 }
+
+const KEEPS_ESCAPE =
+  'input, textarea, select, [contenteditable="true"], [role="combobox"], [data-request-open]';
 
 export function PrDetailSheet({
   id,
   open,
   title,
   onClose,
+  onClosed,
   children,
 }: PrDetailSheetProps) {
   return (
@@ -30,10 +35,14 @@ export function PrDetailSheet({
         onEscapeKeyDown={(event) => {
           if (
             event.target instanceof Element &&
-            event.target.closest("[data-request-open]") !== null
+            event.target.closest(KEEPS_ESCAPE) !== null
           ) {
             event.preventDefault();
           }
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onClosed();
         }}
         className="w-full max-w-none gap-0 p-0 outline-none sm:max-w-none"
       >
