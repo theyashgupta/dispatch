@@ -6,6 +6,7 @@ export {
   listKeys,
   readCurrent,
   setValue,
+  VaultUnreadableError,
 } from "./vault.service.js";
 export {
   checkHooksCapability,

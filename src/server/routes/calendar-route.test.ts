@@ -226,3 +226,21 @@ test("the status never carries the iCal URL, a connected macOS calendar still re
   assert.equal(((await off.json()) as { enabled: boolean }).enabled, false);
   assert.equal(isSourceEnabled("calendar"), false);
 });
+
+test(
+  "an unreadable vault still answers the status, with the iCal key not filled",
+  {
+    skip: process.getuid?.() === 0,
+  },
+  async (t) => {
+    const vaultDir = `${env.dispatchDir}/vault`;
+    fs.chmodSync(vaultDir, 0o000);
+    t.after(() => fs.chmodSync(vaultDir, 0o700));
+    const res = await fetch(`${base}/calendar/status`);
+    assert.equal(res.status, 200);
+    assert.equal(
+      ((await res.json()) as { icalFilled: boolean }).icalFilled,
+      false,
+    );
+  },
+);

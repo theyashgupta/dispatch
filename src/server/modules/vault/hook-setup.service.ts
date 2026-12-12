@@ -12,7 +12,7 @@ import {
   VAULT_PREVIOUS_PATH,
 } from "../../shared/config/index.js";
 import type { CrossSessionInbound } from "../../../shared/types.js";
-import { ensureVaultScaffold } from "./vault.service.js";
+import { ensureVaultScaffold, sealVaultModes } from "./vault.service.js";
 
 /**
  * Lowest claude CLI version whose hook payload contract was live-verified (Stop carries
@@ -379,15 +379,17 @@ deny(
 /**
  * Idempotently (re)write every `~/.dispatch` boot artifact: the hook script, the vault-run
  * runner, the vault-guard PreToolUse hook, the four settings files (`hook-settings.json` holding
- * `inbound`, plus one loop file per inbound value), and the vault store scaffold.
- * Regenerating every boot self-heals manual edits or moves and keeps the script paths in the
- * settings current. Atomic writes via write-file-atomic (repo standard); all three scripts must
- * be executable for claude to spawn them. `write-file-atomic`'s `mode` option is create-only, so
+ * `inbound`, plus one loop file per inbound value), and the vault store scaffold. The vault
+ * modes are sealed first, so a later write that throws cannot skip them. Regenerating every boot
+ * self-heals manual edits or moves and keeps the script paths in the settings current. Atomic
+ * writes via write-file-atomic (repo standard); all three scripts must be executable for claude
+ * to spawn them. `write-file-atomic`'s `mode` option is create-only, so
  * each executable write is followed by an explicit `chmod`.
  */
 export async function installHookArtifacts(
   inbound: CrossSessionInbound,
 ): Promise<void> {
+  await sealVaultModes();
   await fsp.mkdir(DISPATCH_DIR, { recursive: true, mode: 0o700 });
   await writeFileAtomic(HOOK_SCRIPT_PATH, HOOK_SCRIPT, { mode: 0o755 });
   await fsp.chmod(HOOK_SCRIPT_PATH, 0o755);

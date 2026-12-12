@@ -1,12 +1,38 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import { after, test } from "node:test";
 import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
-const { createKey, clearValue, listKeys, readCurrent, readPrevious, setValue } =
-  await import("./vault.service.js");
+const {
+  createKey,
+  clearValue,
+  importFromEnvVault,
+  listKeys,
+  readCurrent,
+  readPrevious,
+  sealVaultModes,
+  setValue,
+} = await import("./vault.service.js");
+
+const vaultDir = path.join(env.dispatchDir, "vault");
+const sealedFiles = [
+  "values.env",
+  "previous.env",
+  "vault.json",
+  "schema.keys",
+].map((name) => path.join(vaultDir, name));
+const modeOf = (file: string) => fs.statSync(file).mode & 0o777;
+
+/** Create a sealed vault with all four files, so each seal test can run alone. */
+async function sealedVault(name: string): Promise<void> {
+  await createKey({ name, purpose: "p", value: "sealed-value" });
+  await setValue(name, "sealed-value-2");
+  fs.chmodSync(vaultDir, 0o700);
+  for (const file of sealedFiles) fs.chmodSync(file, 0o600);
+}
 
 after(() => env.cleanup());
 
@@ -67,3 +93,91 @@ test("clearValue also forgets the replaced value", async () => {
   const key = (await listKeys()).find((k) => k.name === "PREV_TOKEN");
   assert.equal(key?.hasPrevious, false);
 });
+
+test("sealVaultModes sets each wider mode back to the sealed mode", async () => {
+  await sealedVault("SEAL_WIDE");
+  for (const file of sealedFiles) fs.chmodSync(file, 0o666);
+  fs.chmodSync(vaultDir, 0o777);
+  await sealVaultModes();
+  assert.equal(modeOf(vaultDir), 0o700);
+  for (const file of sealedFiles) assert.equal(modeOf(file), 0o600, file);
+});
+
+test("sealVaultModes leaves a sealed file unchanged", async (t) => {
+  await sealedVault("SEAL_KEEP");
+  const times = () =>
+    sealedFiles.map((file) => {
+      const { mtimeMs, ctimeMs } = fs.statSync(file);
+      return { mtimeMs, ctimeMs };
+    });
+  const before = times();
+  const chmod = t.mock.method(fsp, "chmod");
+  await sealVaultModes();
+  assert.equal(chmod.mock.callCount(), 0);
+  assert.deepEqual(times(), before);
+});
+
+test("sealVaultModes logs one warning and does not throw when chmod fails", async (t) => {
+  await sealedVault("SEAL_FAIL");
+  const values = path.join(vaultDir, "values.env");
+  fs.chmodSync(values, 0o644);
+  t.after(() => fs.chmodSync(values, 0o600));
+  t.mock.method(fsp, "chmod", () =>
+    Promise.reject(Object.assign(new Error("denied"), { code: "EPERM" })),
+  );
+  const warn = t.mock.method(console, "warn", () => {});
+  await sealVaultModes();
+  assert.equal(warn.mock.callCount(), 1);
+  const message = String(warn.mock.calls[0]?.arguments[0]);
+  assert.match(message, /values\.env: EPERM$/);
+  assert.doesNotMatch(message, /sealed-value/);
+});
+
+test(
+  "a write fails and changes no file when values.env cannot be read",
+  {
+    skip: process.getuid?.() === 0,
+  },
+  async (t) => {
+    await sealedVault("UNREADABLE");
+    const values = path.join(vaultDir, "values.env");
+    const snapshot = () =>
+      sealedFiles.map((file) => ({
+        bytes: fs.readFileSync(file, "base64"),
+        mtimeMs: fs.statSync(file).mtimeMs,
+      }));
+    const before = snapshot();
+    fs.chmodSync(values, 0o000);
+    t.after(() => fs.chmodSync(values, 0o600));
+    const warn = t.mock.method(console, "warn", () => {});
+    await assert.rejects(setValue("UNREADABLE", "new-value"));
+    await assert.rejects(
+      createKey({ name: "SECOND", purpose: "p", value: "x" }),
+    );
+    fs.chmodSync(values, 0o600);
+    assert.deepEqual(snapshot(), before);
+    const lines = warn.mock.calls.map((c) => String(c.arguments[0]));
+    assert.ok(lines.length > 0);
+    assert.ok(lines.every((l) => l.includes("values.env") && /EACCES/.test(l)));
+    assert.ok(lines.every((l) => !/sealed-value|new-value/.test(l)));
+  },
+);
+
+test(
+  "an import logs one warning and writes nothing when the vault cannot be read",
+  { skip: process.getuid?.() === 0 },
+  async (t) => {
+    await sealedVault("IMPORT_LOCKED");
+    const { ENV_VAULT_SCHEMA_PATH } =
+      await import("../../shared/config/index.js");
+    fs.mkdirSync(path.dirname(ENV_VAULT_SCHEMA_PATH), { recursive: true });
+    fs.writeFileSync(ENV_VAULT_SCHEMA_PATH, "NEW_ONE=  # p\n");
+    t.after(() => fs.rmSync(ENV_VAULT_SCHEMA_PATH, { force: true }));
+    fs.chmodSync(vaultDir, 0o000);
+    t.after(() => fs.chmodSync(vaultDir, 0o700));
+    const warn = t.mock.method(console, "warn", () => {});
+    await assert.rejects(importFromEnvVault());
+    assert.equal(warn.mock.callCount(), 1);
+    assert.match(String(warn.mock.calls[0]?.arguments[0]), /EACCES$/);
+  },
+);
