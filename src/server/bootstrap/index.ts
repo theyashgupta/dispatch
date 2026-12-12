@@ -122,14 +122,13 @@ const ATTACHMENT_BODY_LIMIT = Math.ceil(
 );
 const SESSION_INPUT_BODY_LIMIT =
   Math.ceil((SESSION_ATTACHMENTS_TOTAL_BYTES * 4) / 3) + 64 * 1024;
+const BODY_TOO_LARGE = "The request is too large. Send fewer or smaller files.";
 
 /**
  * Absolute path to the built SPA, resolved relative to this module so it is
  * `dist/web` when running the emitted `dist/server/bootstrap/index.js` and `src/web`
  * in dev — the sibling `../../web` shape is identical in both layouts and independent of cwd.
  */
-const BODY_TOO_LARGE =
-  "The request is too large. Send fewer or smaller files.";
 const webRoot = fileURLToPath(new URL("../../web", import.meta.url));
 
 /**

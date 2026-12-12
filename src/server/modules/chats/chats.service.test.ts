@@ -245,6 +245,7 @@ test("a failed first launch keeps the chat with the error and the text, and the 
   assert.ok(svc.listChats().some((c) => c.id === chat.id));
   const failed = streamSvc.chatStreamStatus(chat.id);
   assert.equal(failed.alive, false);
+  assert.equal(failed.firstSendFailed, true);
   assert.equal(failed.unsent, "Fix the bug");
   assert.equal(
     failed.notice,
@@ -274,6 +275,7 @@ test("a failed first launch keeps the chat with the error and the text, and the 
     "retried turn",
   );
   const status = streamSvc.chatStreamStatus(chat.id);
+  assert.equal(status.firstSendFailed, undefined);
   assert.equal(status.unsent, null);
   assert.equal(status.notice, null);
   assert.equal(svc.getChat(chat.id).firstSendFailed, undefined);
@@ -306,6 +308,7 @@ for (const [cause, bin, reason] of [
     }
     const failed = streamSvc.chatStreamStatus(id);
     assert.equal(failed.alive, false);
+    assert.equal(failed.firstSendFailed, true);
     assert.equal(failed.unsent, "Fix it");
     assert.equal(
       failed.notice,

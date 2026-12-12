@@ -506,6 +506,7 @@ export function chatStreamStatus(id: string): StreamStatus {
   if (failed !== undefined && !status.alive && !streamLaunching(chatKey(id))) {
     return {
       ...status,
+      firstSendFailed: true,
       notice: failed.notice,
       unsent:
         [failed.text, status.unsent]

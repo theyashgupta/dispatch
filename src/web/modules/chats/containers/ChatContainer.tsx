@@ -29,6 +29,7 @@ import {
 } from "@/components/chat/SessionChat";
 import type { ComposerModel } from "@/components/chat/ComposerModelControl";
 import {
+  CHAT_EMPTY,
   chatCard,
   chatSendFailureCopy,
   chatSessionId,
@@ -157,6 +158,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
         });
     },
     notice: streamNotice(card, status),
+    ...(status?.firstSendFailed ? { noticeLabel: "Not sent" } : {}),
     stop: running
       ? {
           pending: interrupt.isPending,
@@ -254,6 +256,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
       working={running}
       live
       preset={preset}
+      empty={CHAT_EMPTY}
     />
   );
 }
