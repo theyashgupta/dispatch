@@ -30,6 +30,29 @@ export type VaultDeleteResult =
   | { ok: true }
   | { ok: false; error: "not-found" };
 
+export class VaultUnreadableError extends Error {
+  /** Carry the path and the error code only, so the message never holds a value. */
+  constructor(
+    readonly path: string,
+    readonly code: string,
+  ) {
+    super(`vault path cannot be read: ${path}: ${code}`);
+    this.name = "VaultUnreadableError";
+  }
+}
+
+const codeOf = (err: unknown) => (err as NodeJS.ErrnoException).code;
+
+/**
+ * Turn a failed read of a vault path into a typed error, where only `ENOENT` means "missing".
+ *
+ * @remarks An unreadable file is not an empty file: a write built on an empty read would drop
+ * every stored value.
+ */
+function unreadable(file: string, err: unknown): VaultUnreadableError {
+  return new VaultUnreadableError(file, codeOf(err) ?? "unknown error");
+}
+
 const SCHEMA_HEADER = `# =============================================================================
 # Dispatch vault schema, readable by Claude.
 # This file lists key NAMES and what they are for. It never holds values.
@@ -53,10 +76,10 @@ async function readMetadata(): Promise<VaultKeySummary[]> {
   try {
     raw = await fsp.readFile(VAULT_METADATA_PATH, "utf8");
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+    if (codeOf(err) === "ENOENT") {
       return [];
     }
-    throw err;
+    throw unreadable(VAULT_METADATA_PATH, err);
   }
   const parsed: unknown = JSON.parse(raw);
   const keys = (parsed as { keys?: unknown } | null)?.keys;
@@ -78,13 +101,15 @@ async function readMetadata(): Promise<VaultKeySummary[]> {
 /**
  * Read a sealed env file as raw, unparsed `NAME=value` lines. Never splits a line on `=`, so no
  * value ever exists as a standalone variable outside the mutator that received it from its caller.
+ * A missing file reads as no lines; any other failure throws `VaultUnreadableError`.
  */
 async function readEnvLines(file: string): Promise<string[]> {
   let raw: string;
   try {
     raw = await fsp.readFile(file, "utf8");
-  } catch {
-    return [];
+  } catch (err) {
+    if (codeOf(err) === "ENOENT") return [];
+    throw unreadable(file, err);
   }
   return raw.split("\n").filter((line) => line.length > 0);
 }
@@ -126,16 +151,26 @@ function valueLineFor(name: string, value: string): string {
   return `${name}=${quoteEnvValue(value)}`;
 }
 
+/** Log one warning when a write stops on a vault it cannot read, then rethrow the error. */
+function stopWrite(err: unknown): never {
+  if (err instanceof VaultUnreadableError) {
+    console.warn(`[vault] write stopped, ${err.path}: ${err.code}`);
+  }
+  throw err;
+}
+
 let mutationChain: Promise<unknown> = Promise.resolve();
 
 /**
  * Serialize a vault mutation behind a module-level promise chain.
  * @remarks Every mutator is a read-modify-write across three files; two interleaved calls can
  * clobber an acknowledged write or land the files from different snapshots. A promise chain is
- * sufficient because this single process is the only vault writer.
+ * sufficient because this single process is the only vault writer. A mutation that cannot read
+ * the vault writes nothing, since every read runs before `writeStore`.
  */
 function serialized<T>(fn: () => Promise<T>): Promise<T> {
-  const next = mutationChain.then(fn, fn);
+  const run = () => fn().catch(stopWrite);
+  const next = mutationChain.then(run, run);
   mutationChain = next.then(
     () => undefined,
     () => undefined,
@@ -204,12 +239,27 @@ export async function listKeys(): Promise<VaultKeySummary[]> {
 }
 
 /**
+ * Whether a path exists, where only `ENOENT` means absent.
+ *
+ * @remarks `fs.existsSync` also answers false on `EACCES`, which made an unreadable vault look
+ * like a fresh install.
+ */
+async function isPresent(file: string): Promise<boolean> {
+  try {
+    await fsp.stat(file);
+    return true;
+  } catch (err) {
+    return codeOf(err) !== "ENOENT";
+  }
+}
+
+/**
  * List every key with the ids of the sources that use it, and whether the old env vault exists.
  */
 export async function listVault(): Promise<VaultListResponse> {
   const envVaultAvailable =
-    fs.existsSync(ENV_VAULT_SCHEMA_PATH) ||
-    fs.existsSync(ENV_VAULT_VALUES_PATH);
+    (await isPresent(ENV_VAULT_SCHEMA_PATH)) ||
+    (await isPresent(ENV_VAULT_VALUES_PATH));
   const keys = (await listKeys()).map((k) => ({
     ...k,
     usedBy: vaultKeyUsers(k.name),
@@ -319,20 +369,24 @@ export async function importFromEnvVault(): Promise<ImportResult> {
   let schemaRaw: string;
   try {
     schemaRaw = await fsp.readFile(ENV_VAULT_SCHEMA_PATH, "utf8");
-  } catch {
-    return { imported, skipped };
+  } catch (err) {
+    if (codeOf(err) === "ENOENT") return { imported, skipped };
+    throw err;
   }
 
   let valuesRaw: string;
   try {
     valuesRaw = await fsp.readFile(ENV_VAULT_VALUES_PATH, "utf8");
-  } catch {
+  } catch (err) {
+    if (codeOf(err) !== "ENOENT") throw err;
     valuesRaw = "";
   }
 
   const entries = parseEnvVaultSchema(schemaRaw);
   const values = parseEnvVaultValues(valuesRaw);
-  const existing = new Set((await listKeys()).map((k) => k.name));
+  const existing = new Set(
+    (await listKeys().catch(stopWrite)).map((k) => k.name),
+  );
 
   for (const { name, purpose } of entries) {
     if (existing.has(name)) {
@@ -351,6 +405,7 @@ export async function importFromEnvVault(): Promise<ImportResult> {
         skipped.push(name);
       }
     } catch (err) {
+      if (err instanceof VaultUnreadableError) throw err;
       console.error(`env-vault import failed for key ${name}`, err);
     }
   }
@@ -361,19 +416,28 @@ export async function importFromEnvVault(): Promise<ImportResult> {
 /**
  * Ensure a fresh install has a working, empty vault store before the first key is ever created.
  *
- * @remarks Guards on `VAULT_METADATA_PATH`, not `VAULT_DIR` or a degraded `readMetadata()` call,
- * because the directory is recreated on every mutation (not a reliable "already populated"
- * signal) and a metadata-file read degrades a missing file to `[]` indistinguishably from a
- * genuinely empty store, so only a direct existence check can tell "never written" from "written
- * empty" apart. Also skips the write when either sibling file exists without `vault.json`
- * (a corrupted or partially deleted store, Pitfall 2): `writeStore([], [])` is a full overwrite,
- * not a merge, so scaffolding over a populated `values.env` would silently destroy it. The guard
- * runs before any write, so a store a prior boot already populated is never wiped.
+ * @remarks `writeStore([], [], [])` is a full overwrite, not a merge, so it runs only when
+ * `vault.json`, `values.env` and `schema.keys` are all missing. Only `ENOENT` counts as missing:
+ * any other stat error, such as a vault folder the process cannot search, logs one warning and
+ * skips the write.
  */
 export async function ensureVaultScaffold(): Promise<void> {
-  if (fs.existsSync(VAULT_METADATA_PATH)) return;
-  if (fs.existsSync(VAULT_VALUES_PATH) || fs.existsSync(VAULT_SCHEMA_PATH)) {
-    return;
+  for (const file of [
+    VAULT_METADATA_PATH,
+    VAULT_VALUES_PATH,
+    VAULT_SCHEMA_PATH,
+  ]) {
+    try {
+      await fsp.stat(file);
+      return;
+    } catch (err) {
+      if (codeOf(err) !== "ENOENT") {
+        console.warn(
+          `[vault] scaffold skipped, ${file}: ${codeOf(err) ?? "unknown error"}`,
+        );
+        return;
+      }
+    }
   }
   await writeStore([], [], []);
 }
@@ -387,21 +451,21 @@ const SEALED_MODES: readonly (readonly [string, number])[] = [
 ];
 
 /**
- * Set the sealed mode again on the vault folder and on each sealed file whose mode is wider.
+ * Set the sealed mode again on the vault folder and on each sealed file whose mode differs.
  *
- * @remarks `writeStore` sets these modes only when a value changes, so a mode widened by hand would
- * stay open until the next write. It reads the file metadata only, never the content. A failure
- * logs the path and the error code and never throws, so it cannot stop the start.
+ * @remarks A wider mode leaks the values, and a narrower one (a folder at 0600) makes the vault
+ * unreadable; both stay until the next write otherwise. It reads the file metadata only, never
+ * the content. A failure logs the path and the error code and never throws.
  */
 export async function sealVaultModes(): Promise<void> {
   for (const [file, sealed] of SEALED_MODES) {
     try {
       const { mode } = await fsp.stat(file);
-      if ((mode & 0o777 & ~sealed) !== 0) {
+      if ((mode & 0o777) !== sealed) {
         await fsp.chmod(file, sealed);
       }
     } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
+      const code = codeOf(err);
       if (code !== "ENOENT") {
         console.warn(
           `[vault] could not set the sealed mode of ${file}: ${code ?? "unknown error"}`,
@@ -590,6 +654,21 @@ const presenceOf = (raw: string): EnvPresence =>
   raw.trim() !== "" ? "filled" : "empty";
 
 /**
+ * Read env-vault lines for a presence check, where an unreadable file counts as no lines.
+ *
+ * @remarks The start awaits this check and nothing is written back from it, so an unreadable
+ * file only makes a name read as unset and must not stop the start.
+ */
+async function readPresenceLines(file: string): Promise<string[]> {
+  try {
+    return await readEnvLines(file);
+  } catch (err) {
+    if (err instanceof VaultUnreadableError) return [];
+    throw err;
+  }
+}
+
+/**
  * Report whether each env-vault name is unset, empty or filled.
  *
  * @remarks It answers presence states only and never returns, logs or stores a value. The values
@@ -604,10 +683,10 @@ export async function envVaultPresence<N extends string>(
     values: ENV_VAULT_VALUES_PATH,
   },
 ): Promise<Record<N, EnvPresence>> {
-  const valueLines = (await readEnvLines(files.values)).map((line) =>
+  const valueLines = (await readPresenceLines(files.values)).map((line) =>
     line.replace(/^export\s+/, ""),
   );
-  const schemaLines = (await readEnvLines(files.schema))
+  const schemaLines = (await readPresenceLines(files.schema))
     .map((line) => line.trim())
     .filter((line) => !line.startsWith("#"));
   const out = {} as Record<N, EnvPresence>;

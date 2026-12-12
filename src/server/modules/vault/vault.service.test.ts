@@ -9,6 +9,7 @@ const env = isolateEnv();
 const {
   createKey,
   clearValue,
+  importFromEnvVault,
   listKeys,
   readCurrent,
   readPrevious,
@@ -131,3 +132,52 @@ test("sealVaultModes logs one warning and does not throw when chmod fails", asyn
   assert.match(message, /values\.env: EPERM$/);
   assert.doesNotMatch(message, /sealed-value/);
 });
+
+test(
+  "a write fails and changes no file when values.env cannot be read",
+  {
+    skip: process.getuid?.() === 0,
+  },
+  async (t) => {
+    await sealedVault("UNREADABLE");
+    const values = path.join(vaultDir, "values.env");
+    const snapshot = () =>
+      sealedFiles.map((file) => ({
+        bytes: fs.readFileSync(file, "base64"),
+        mtimeMs: fs.statSync(file).mtimeMs,
+      }));
+    const before = snapshot();
+    fs.chmodSync(values, 0o000);
+    t.after(() => fs.chmodSync(values, 0o600));
+    const warn = t.mock.method(console, "warn", () => {});
+    await assert.rejects(setValue("UNREADABLE", "new-value"));
+    await assert.rejects(
+      createKey({ name: "SECOND", purpose: "p", value: "x" }),
+    );
+    fs.chmodSync(values, 0o600);
+    assert.deepEqual(snapshot(), before);
+    const lines = warn.mock.calls.map((c) => String(c.arguments[0]));
+    assert.ok(lines.length > 0);
+    assert.ok(lines.every((l) => l.includes("values.env") && /EACCES/.test(l)));
+    assert.ok(lines.every((l) => !/sealed-value|new-value/.test(l)));
+  },
+);
+
+test(
+  "an import logs one warning and writes nothing when the vault cannot be read",
+  { skip: process.getuid?.() === 0 },
+  async (t) => {
+    await sealedVault("IMPORT_LOCKED");
+    const { ENV_VAULT_SCHEMA_PATH } =
+      await import("../../shared/config/index.js");
+    fs.mkdirSync(path.dirname(ENV_VAULT_SCHEMA_PATH), { recursive: true });
+    fs.writeFileSync(ENV_VAULT_SCHEMA_PATH, "NEW_ONE=  # p\n");
+    t.after(() => fs.rmSync(ENV_VAULT_SCHEMA_PATH, { force: true }));
+    fs.chmodSync(vaultDir, 0o000);
+    t.after(() => fs.chmodSync(vaultDir, 0o700));
+    const warn = t.mock.method(console, "warn", () => {});
+    await assert.rejects(importFromEnvVault());
+    assert.equal(warn.mock.callCount(), 1);
+    assert.match(String(warn.mock.calls[0]?.arguments[0]), /EACCES$/);
+  },
+);
