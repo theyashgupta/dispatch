@@ -4582,8 +4582,9 @@ it describes. The shell now lives in `src/web/modules/shell/`. `ShellView` mount
 the columns exactly as before, so the detail panel's PANEL-03 no-remount rule is untouched. The
 slot list is sidebar, `banner`, `header` per page, `content`, `detail`. The sync strip and its mode
 control are gone: pages are chosen by hash route, parsed by `parseRoute` in `src/shared/route.ts`
-and owned by TanStack Router on hash history (`src/web/routes/`); `src/web/main.tsx` remembers the last route under
-`dsp.route`. An unknown or old hash opens the board; `initialHash` takes the current hash, then the stored route, then the board. The sidebar dimensions
+and owned by TanStack Router on hash history (`src/web/routes/`); `src/web/main.tsx` remembers the last board under
+`dsp.board`. An unknown or old hash opens the board; `initialHash` takes the current hash, else the chat home (the board when a
+`?card=` push link opens a card). The sidebar dimensions
 (`--nav-width`, `--nav-width-collapsed`), the page header height (`--page-header-height`), the
 five `--src-*` source colors and the "active sidebar row" accent job are ratified in
 `docs/standards/design-contract.md`.

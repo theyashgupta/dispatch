@@ -15,9 +15,8 @@ import { routeTree } from "./routeTree.gen.js";
 import { Splash } from "./components/splash/Splash.js";
 import { queryClient } from "./lib/query-client.js";
 import { boardListKeys } from "./queries/board-list-queries.js";
-import { initialHash, rememberedHash } from "../shared/route.js";
+import { initialHash } from "../shared/route.js";
 
-const ROUTE_KEY = "dsp.route";
 const BOARD_STORAGE_KEY = "dsp.board";
 const SOUND_KEY = "dsp.sound";
 
@@ -34,8 +33,11 @@ function readStorage(key: string): string | null {
   }
 }
 
+const params = new URLSearchParams(window.location.search);
+const pushCardId = params.get("card");
+const openingCard = pushCardId != null && pushCardId !== "";
 const bareEntry = ["", "#", "#/"].includes(window.location.hash);
-const start = initialHash(window.location.hash, readStorage(ROUTE_KEY));
+const start = initialHash(window.location.hash, openingCard);
 if (!leavingProtocolRelativePath && start !== window.location.hash) {
   history.replaceState(history.state, "", start);
 }
@@ -45,9 +47,7 @@ const appStore = createAppStore({
 });
 
 if (!leavingProtocolRelativePath) {
-  const params = new URLSearchParams(window.location.search);
-  const pushCardId = params.get("card");
-  if (pushCardId != null && pushCardId !== "") {
+  if (openingCard) {
     appStore.openPushCard(pushCardId);
     params.delete("card");
     const search = params.toString();
@@ -105,9 +105,6 @@ router.subscribe("onResolved", () => {
   if (queryClient.getQueryData(boardListKeys.list) !== undefined) {
     writeStorage(BOARD_STORAGE_KEY, appStore.getState().board);
   }
-  const { pathname } = router.state.location;
-  if (pathname === "" || pathname === "/") return;
-  writeStorage(ROUTE_KEY, rememberedHash(`#${pathname}`));
 });
 
 const QueryDevtools = import.meta.env.DEV

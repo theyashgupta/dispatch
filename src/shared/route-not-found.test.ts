@@ -16,8 +16,11 @@ test("a target equal to the incoming path falls back to the board", () => {
   assert.equal(notFoundTarget("/vault/a%2Fb"), "/board");
 });
 
-test("the root and an empty path redirect to the board", () => {
-  assert.equal(notFoundTarget("/"), "/board");
+test("the root redirects to the chat home", () => {
+  assert.equal(notFoundTarget("/"), "/chat");
+});
+
+test("an empty path still redirects to the board", () => {
   assert.equal(notFoundTarget(""), "/board");
 });
 
