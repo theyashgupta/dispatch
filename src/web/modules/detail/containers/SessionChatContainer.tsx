@@ -15,7 +15,6 @@ import {
 import {
   accountResultNote,
   composerAccountView,
-  pendingAccountLine,
   type ComposerAccountNote,
 } from "../../../../shared/composer-account.js";
 import {
@@ -270,17 +269,9 @@ export function SessionChatContainer({
           selectedName: accountView.selectedName,
           pending: moveAccount.isPending,
           notes: [
-            ...(accountView.pendingName === null
+            ...(accountView.pendingLine === null
               ? []
-              : [
-                  {
-                    text: pendingAccountLine(
-                      accountView.pendingName,
-                      card.pendingClaudeAccountId === card.claudeAccountId,
-                    ),
-                    error: false,
-                  },
-                ]),
+              : [{ text: accountView.pendingLine, error: false }]),
             ...(accountNote.sessionId === sessionId && accountNote.note !== null
               ? [accountNote.note]
               : []),
@@ -290,6 +281,7 @@ export function SessionChatContainer({
             const name =
               accountView.options.find((o) => o.id === id)?.name ?? "";
             setAccountNote({ sessionId: pickedIn, note: null });
+            setModelNote({ sessionId: pickedIn, note: null });
             void moveAccount
               .mutateAsync({
                 cardId: card.id,

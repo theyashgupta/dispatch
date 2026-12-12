@@ -1,15 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  accountResultNote,
-  composerAccountView,
-  pendingAccountLine,
-  REMOVED_ACCOUNT_NAME,
-} from "./composer-account.js";
+import { accountResultNote, composerAccountView } from "./composer-account.js";
 import type { ClaudeAccountSummary } from "./types.js";
 
 const now = new Date("2026-12-12T10:00:00Z");
 const LONG_DASH = String.fromCharCode(8212);
+const REMOVED_ACCOUNT_NAME = "Removed account";
 
 const account = (
   id: string,
@@ -54,11 +50,26 @@ test("the control names the session account and lists every account with its rea
       ["side", "Signed out"],
     ],
   );
-  assert.equal(out.pendingName, null);
+  assert.equal(out.pendingLine, null);
 });
 
 test("the Default account reads by its display name", () => {
   assert.equal(view({ accountId: "default" }).selectedName, "Default");
+});
+
+test("the plain Default id finds the default account listed under its own id", () => {
+  const managed = [
+    account("acct-1", "Default", { isDefault: true }),
+    account("team", "Team"),
+  ];
+  const out = view({ accounts: managed, accountId: "default" });
+  assert.equal(out.selectedId, "acct-1");
+  assert.equal(out.selectedName, "Default");
+  assert.equal(
+    view({ accounts: managed, accountId: "acct-1", pendingId: "default" })
+      .pendingLine,
+    "Restarts after this turn.",
+  );
 });
 
 test("the control is hidden with one account or none", () => {
@@ -84,17 +95,19 @@ test("a removed session account reads as removed and keeps the control for the o
   );
 });
 
-test("a queued change names its target, or a removed one", () => {
-  assert.equal(view({ pendingId: "default" }).pendingName, "Default");
-  assert.equal(view({ pendingId: "gone" }).pendingName, REMOVED_ACCOUNT_NAME);
-});
-
-test("the pending line names the target, or says it restarts on the same account", () => {
+test("a queued change names its target, a removed one, or a restart on the same account", () => {
   assert.equal(
-    pendingAccountLine("Team", false),
-    "Moves to Team after this turn.",
+    view({ pendingId: "default" }).pendingLine,
+    "Moves to Default after this turn.",
   );
-  assert.equal(pendingAccountLine("Team", true), "Restarts after this turn.");
+  assert.equal(
+    view({ pendingId: "gone" }).pendingLine,
+    `Moves to ${REMOVED_ACCOUNT_NAME} after this turn.`,
+  );
+  assert.equal(
+    view({ pendingId: "team" }).pendingLine,
+    "Restarts after this turn.",
+  );
 });
 
 test("a recorded change says the next start or Resume uses it", () => {

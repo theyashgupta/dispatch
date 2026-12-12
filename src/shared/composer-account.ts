@@ -1,15 +1,18 @@
 import { accountOptions, type AccountOption } from "./account-options.js";
 import type { MoveSessionAccountResult } from "./session-account-view.js";
-import type { ClaudeAccountSummary } from "./types.js";
+import {
+  DEFAULT_CLAUDE_ACCOUNT_ID,
+  type ClaudeAccountSummary,
+} from "./types.js";
 
-export const REMOVED_ACCOUNT_NAME = "Removed account";
+const REMOVED_ACCOUNT_NAME = "Removed account";
 
-export interface ComposerAccountView {
+interface ComposerAccountView {
   hidden: boolean;
   options: AccountOption[];
   selectedId: string;
   selectedName: string;
-  pendingName: string | null;
+  pendingLine: string | null;
 }
 
 export interface ComposerAccountNote {
@@ -22,7 +25,8 @@ export interface ComposerAccountNote {
  *
  * @remarks The control hides with one account or less, except when the session's account was
  * removed: then the one account left is the way out. A session with no account, or an unloaded
- * list, hides it, so no id ever reads as a name.
+ * list, hides it. The plain Default id resolves to the list's default account, because the server
+ * can list that account under its own id.
  */
 export function composerAccountView(input: {
   accounts: readonly ClaudeAccountSummary[] | undefined;
@@ -31,29 +35,36 @@ export function composerAccountView(input: {
   now: Date;
 }): ComposerAccountView {
   const accounts = input.accounts ?? [];
-  const nameOf = (id: string) =>
-    accounts.find((a) => a.id === id)?.displayName ?? REMOVED_ACCOUNT_NAME;
-  const selectedId = input.accountId ?? "";
-  const removed = !accounts.some((a) => a.id === selectedId);
+  const find = (id: string) =>
+    accounts.find((a) => a.id === id) ??
+    (id === DEFAULT_CLAUDE_ACCOUNT_ID
+      ? accounts.find((a) => a.isDefault)
+      : undefined);
+  const selected = find(input.accountId ?? "");
+  const pending =
+    input.pendingId === undefined ? undefined : find(input.pendingId);
   const options = accountOptions(accounts, input.now);
   return {
     hidden:
       input.accounts === undefined ||
       input.accountId === undefined ||
       options.length === 0 ||
-      (options.length === 1 && !removed),
+      (options.length === 1 && selected !== undefined),
     options,
-    selectedId,
-    selectedName: nameOf(selectedId),
-    pendingName: input.pendingId === undefined ? null : nameOf(input.pendingId),
+    selectedId: selected?.id ?? input.accountId ?? "",
+    selectedName: selected?.displayName ?? REMOVED_ACCOUNT_NAME,
+    pendingLine:
+      input.pendingId === undefined
+        ? null
+        : pendingAccountLine(
+            pending?.displayName ?? REMOVED_ACCOUNT_NAME,
+            pending !== undefined && pending === selected,
+          ),
   };
 }
 
 /** Say what a queued account change does when the session's turn ends. */
-export function pendingAccountLine(
-  pendingName: string,
-  sameAccount: boolean,
-): string {
+function pendingAccountLine(pendingName: string, sameAccount: boolean): string {
   return sameAccount
     ? "Restarts after this turn."
     : `Moves to ${pendingName} after this turn.`;
