@@ -66,7 +66,7 @@ interface PrDetailContainerProps {
   login: string | null;
   scopeId: string;
   pinned: boolean;
-  onBack?: () => void;
+  onBack: () => void;
   onNotice: (text: string) => void;
   onGone: (isGone: boolean) => void;
   renderStartDialog: StartDialogSlot;

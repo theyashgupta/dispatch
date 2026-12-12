@@ -1,7 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import {
-  ArrowLeft,
-  Ban,
   CircleCheck,
   Focus,
   List,
@@ -10,16 +8,15 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { ErrorAlert } from "@/components/ErrorAlert";
+import { ExternalTextLink } from "@/components/ExternalTextLink";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ReviewStage } from "@/modules/pull-requests/domain/pr-review";
-import {
-  canPost,
-  type PassTally,
-  type StripSegment,
+import type {
+  PassTally,
+  StripSegment,
 } from "@/modules/pull-requests/domain/pr-review-pass";
 import { PrPassStrip } from "./PrPassStrip";
 
@@ -40,15 +37,12 @@ interface PrReviewFindingsProps {
   segments: StripSegment[];
   tally: PassTally;
   position: string | null;
-  postBlocked: boolean;
+  postLabel: string | null;
+  reviewUrl: string | null;
   locked: boolean;
-  approvable: boolean;
-  approved: boolean;
-  approveBlocked: string | null;
   raiseCap?: ReactNode;
   previewing: boolean;
   runningAgain: boolean;
-  onBack?: (() => void) | undefined;
   onView: (view: PassView) => void;
   onJump: (id: string) => void;
   onPost: () => void;
@@ -93,15 +87,12 @@ export function PrReviewFindings({
   segments,
   tally,
   position,
-  postBlocked,
+  postLabel,
+  reviewUrl,
   locked,
-  approvable,
-  approved,
-  approveBlocked,
   raiseCap = null,
   previewing,
   runningAgain,
-  onBack,
   onView,
   onJump,
   onPost,
@@ -122,34 +113,20 @@ export function PrReviewFindings({
       scopeRef.current?.focus({ preventScroll: true });
     }
   });
-  const toPost = tally.toPost.length;
-  const post = (
+  const post = postLabel !== null && (
     <LoadingButton
       variant="primary"
       size="sm"
       loading={previewing}
-      disabled={!canPost({ toPost, approvable, blocked: postBlocked, locked })}
       aria-keyshortcuts="p"
       onClick={onPost}
     >
       <Send aria-hidden="true" />
-      {toPost > 0
-        ? `Post ${toPost}`
-        : approved
-          ? "Approved"
-          : approvable
-            ? "Post review"
-            : "Post 0"}
+      {postLabel}
       {!phone && <Kbd aria-hidden="true">p</Kbd>}
     </LoadingButton>
   );
-  const approveNote = approveBlocked && toPost === 0 && (
-    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      <Ban aria-hidden="true" className="size-3.5 shrink-0" />
-      Approve is off: {approveBlocked}
-    </span>
-  );
-  const again = (variant: "primary" | "secondary") =>
+  const again = (variant: "primary" | "secondary" | "ghost") =>
     !locked && (
       <LoadingButton
         variant={variant}
@@ -199,16 +176,6 @@ export function PrReviewFindings({
         (phone ? (
           <div className="sticky top-0 z-1 -mx-4 flex flex-col gap-2 border-b border-border bg-(--surface-column) px-4 py-2">
             <div className="flex min-w-0 items-center gap-2">
-              {onBack && (
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Back to the list"
-                  onClick={onBack}
-                >
-                  <ArrowLeft aria-hidden="true" />
-                </Button>
-              )}
               <span className="min-w-0 flex-1 truncate text-sm font-medium">
                 #{number}
                 {view === "one" && position ? `, finding ${position}` : ""}
@@ -228,7 +195,6 @@ export function PrReviewFindings({
               {post}
             </div>
             {switcher}
-            {approveNote}
           </div>
         ) : (
           <PrPassStrip
@@ -239,11 +205,7 @@ export function PrReviewFindings({
             tail={
               <>
                 {chat}
-                {stage.kind !== "running" && again("secondary")}
-                <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                  {tally.kept} kept
-                </span>
-                {approveNote}
+                {stage.kind !== "running" && again("ghost")}
                 {post}
               </>
             }
@@ -253,12 +215,28 @@ export function PrReviewFindings({
         <Alert>
           <AlertTitle>{stage.title}</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-            <span>{note}</span>
+            <span>
+              {note}
+              {stage.kind === "posted" && reviewUrl && (
+                <>
+                  {" "}
+                  <ExternalTextLink href={reviewUrl}>
+                    View on GitHub
+                  </ExternalTextLink>
+                </>
+              )}
+            </span>
             {(total === 0 || raiseCap) && (
               <span className="flex flex-wrap items-center gap-2">
                 {raiseCap}
                 {total === 0 && chat}
-                {total === 0 && stage.kind !== "running" && again("primary")}
+                {total === 0 &&
+                  stage.kind !== "running" &&
+                  again(
+                    stage.kind === "posted" || raiseCap
+                      ? "secondary"
+                      : "primary",
+                  )}
               </span>
             )}
           </AlertDescription>
@@ -295,9 +273,8 @@ export function PrReviewFindings({
           <span className="flex flex-wrap justify-center gap-2">
             {chat}
             {again("secondary")}
-            {(approvable || approved) && post}
+            {post}
           </span>
-          {approveNote}
         </div>
       ) : (
         children
