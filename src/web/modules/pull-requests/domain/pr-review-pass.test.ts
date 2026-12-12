@@ -290,6 +290,7 @@ test("the post button names the comment count, or Approve when only an approval 
   const ok = {
     toPost: 2,
     approvable: false,
+    posted: false,
     editing: false,
     locked: false,
   };
@@ -309,12 +310,25 @@ test("the post button hides when it cannot post", () => {
   const ok = {
     toPost: 2,
     approvable: true,
+    posted: false,
     editing: false,
     locked: false,
   };
   assert.equal(postButtonLabel({ ...ok, toPost: 0, approvable: false }), null);
   assert.equal(postButtonLabel({ ...ok, editing: true }), null);
   assert.equal(postButtonLabel({ ...ok, locked: true }), null);
+});
+
+test("after a post, Approve hides and a new kept finding still posts", () => {
+  const posted = {
+    toPost: 0,
+    approvable: true,
+    posted: true,
+    editing: false,
+    locked: false,
+  };
+  assert.equal(postButtonLabel(posted), null);
+  assert.equal(postButtonLabel({ ...posted, toPost: 1 }), "Post 1 comment");
 });
 
 test("the post dialog names the count and the pull request", () => {

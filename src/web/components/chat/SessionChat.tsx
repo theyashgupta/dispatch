@@ -151,7 +151,12 @@ export function SessionChat({
           onAnswer: answerOnce,
         };
   const inputBox = useRef<HTMLDivElement>(null);
-  const focusInput = () => inputBox.current?.querySelector("textarea")?.focus();
+  const root = useRef<HTMLDivElement>(null);
+  const focusInput = () => {
+    const input = inputBox.current?.querySelector("textarea");
+    if (input && !input.disabled) input.focus();
+    else root.current?.querySelector<HTMLElement>('[role="log"]')?.focus();
+  };
   const requestId = request?.id;
   const [seenId, setSeenId] = useState(requestId);
   if (requestId !== seenId) {
@@ -204,7 +209,7 @@ export function SessionChat({
     }
   };
   return (
-    <div className="@container/chat flex min-h-0 flex-auto flex-col">
+    <div ref={root} className="@container/chat flex min-h-0 flex-auto flex-col">
       {formatNote !== null && (
         <div className="border-b border-border px-(--space-lg) py-(--space-xs) text-xs text-muted-foreground">
           {formatNote}

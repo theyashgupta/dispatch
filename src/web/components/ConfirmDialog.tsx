@@ -64,6 +64,13 @@ export function ConfirmDialog({
     document.addEventListener("mousedown", keepFocus, true);
     return () => document.removeEventListener("mousedown", keepFocus, true);
   }, []);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const hasError = Boolean(error);
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (hasError && body) body.scrollTop = body.scrollHeight;
+  }, [hasError]);
+  const errorAlert = error && <ErrorAlert>{error}</ErrorAlert>;
   return (
     <AlertDialog
       open
@@ -89,13 +96,19 @@ export function ConfirmDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         {scrollBody ? (
-          <div className="-mx-1 flex min-h-0 flex-col overflow-y-auto px-1 py-1">
+          <div
+            ref={bodyRef}
+            className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-1 py-1"
+          >
             {children}
+            {errorAlert}
           </div>
         ) : (
-          children
+          <>
+            {children}
+            {errorAlert}
+          </>
         )}
-        {error && <ErrorAlert>{error}</ErrorAlert>}
         <AlertDialogFooter>
           <AlertDialogCancel
             ref={cancelRef}

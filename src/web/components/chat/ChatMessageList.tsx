@@ -205,9 +205,10 @@ export function ChatMessageList({
           atBottom.current = true;
           if (!isAtBottom(el)) el.scrollTop = el.scrollHeight;
         }}
-        className="scroll-stable-y min-h-0 flex-auto overflow-y-auto"
+        className="scroll-stable-y min-h-0 flex-auto overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         aria-label="Session conversation"
         role="log"
+        tabIndex={-1}
       >
         <div
           ref={contentRef}

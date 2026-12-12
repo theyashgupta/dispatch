@@ -194,6 +194,7 @@ export function PrReviewContainer({
   const postLabel = postButtonLabel({
     toPost: tally.toPost.length,
     approvable,
+    posted: session.posts.some((p) => p.runId === run.id),
     editing: editing !== null,
     locked,
   });

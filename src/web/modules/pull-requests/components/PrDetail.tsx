@@ -107,33 +107,39 @@ export function PrDetail({
       </DetailScroll>
     </div>
   ) : (
-    <DetailScroll testId="pr-detail">
-      {back && <div>{back}</div>}
-      <div className="@container flex flex-wrap items-start gap-3">
-        <div className="flex min-w-0 grow basis-64 flex-col gap-1">
-          <DetailHeader title={title}>
-            <span className="font-mono text-xs wrap-anywhere">
-              {headerLine}
-            </span>
-          </DetailHeader>
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
+      {back && (
+        <div className="flex flex-none items-center overflow-x-auto border-b border-border bg-(--surface-column) px-4 py-2.5 md:px-6">
+          {back}
         </div>
-        <div className="flex flex-wrap items-start gap-3">
-          {merge}
-          {openOnGithub}
-        </div>
-      </div>
-      {goneAlert}
-      {loading && <PrDetailLoading />}
-      {loadError && (
-        <PrDetailLoadError
-          message={loadError}
-          retrying={retrying}
-          onRetry={onRetry}
-          onOpenOnGithub={onOpenOnGithub}
-        />
       )}
-      {children}
-    </DetailScroll>
+      <DetailScroll testId="pr-detail">
+        <div className="@container flex flex-wrap items-start gap-3">
+          <div className="flex min-w-0 grow basis-64 flex-col gap-1">
+            <DetailHeader title={title}>
+              <span className="font-mono text-xs wrap-anywhere">
+                {headerLine}
+              </span>
+            </DetailHeader>
+          </div>
+          <div className="flex flex-wrap items-start gap-3">
+            {merge}
+            {openOnGithub}
+          </div>
+        </div>
+        {goneAlert}
+        {loading && <PrDetailLoading />}
+        {loadError && (
+          <PrDetailLoadError
+            message={loadError}
+            retrying={retrying}
+            onRetry={onRetry}
+            onOpenOnGithub={onOpenOnGithub}
+          />
+        )}
+        {children}
+      </DetailScroll>
+    </div>
   );
 
   if (!chat) return detail;

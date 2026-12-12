@@ -165,17 +165,18 @@ function comments(count: number): string {
 /**
  * The label of the post button, or null when the button does not show.
  *
- * @remarks The button and the `p` key both read it, so the key works exactly when the button shows.
+ * @remarks The button and the `p` key both read it, so the key works exactly when the button shows. After a post of the run, only new kept findings bring the button back, so a lone Approve does not show.
  */
 export function postButtonLabel(input: {
   toPost: number;
   approvable: boolean;
+  posted: boolean;
   editing: boolean;
   locked: boolean;
 }): string | null {
   if (input.editing || input.locked) return null;
   if (input.toPost > 0) return `Post ${comments(input.toPost)}`;
-  return input.approvable ? "Approve" : null;
+  return input.approvable && !input.posted ? "Approve" : null;
 }
 
 /** The title, confirm label and count line of the post dialog. */

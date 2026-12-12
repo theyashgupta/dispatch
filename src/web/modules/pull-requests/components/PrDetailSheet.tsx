@@ -14,6 +14,25 @@ interface PrDetailSheetProps {
 const KEEPS_ESCAPE =
   'input, textarea, select, [contenteditable="true"], [role="combobox"], [data-request-open], aside[data-side-panel]';
 
+const PASS_FRAMES = 10;
+const passesLeft = new WeakMap<Event, number>();
+
+function passToDialog(event: KeyboardEvent): void {
+  const left = passesLeft.get(event) ?? PASS_FRAMES;
+  const target = event.target;
+  if (left === 0 || !(target instanceof EventTarget)) return;
+  requestAnimationFrame(() => {
+    if (document.querySelector(MODAL_SELECTOR) === null) return;
+    const again = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    passesLeft.set(again, left - 1);
+    target.dispatchEvent(again);
+  });
+}
+
 export function PrDetailSheet({
   id,
   open,
@@ -34,10 +53,12 @@ export function PrDetailSheet({
         showCloseButton={false}
         aria-describedby={undefined}
         onEscapeKeyDown={(event) => {
-          if (
-            document.querySelector(MODAL_SELECTOR) !== null ||
-            (event.target instanceof Element &&
-              event.target.closest(KEEPS_ESCAPE) !== null)
+          if (document.querySelector(MODAL_SELECTOR) !== null) {
+            event.preventDefault();
+            passToDialog(event);
+          } else if (
+            event.target instanceof Element &&
+            event.target.closest(KEEPS_ESCAPE) !== null
           ) {
             event.preventDefault();
           }
