@@ -157,6 +157,66 @@ const screens: {
 ];
 
 for (const theme of ["dark", "light"] as const) {
+  for (const width of [390, 1440]) {
+    test.describe(`${theme} ${width} trust`, () => {
+      test.use({ colorScheme: theme, viewport: { width, height: 900 } });
+
+      test("chat-home-trust", async ({ page }) => {
+        await page.clock.install({ time: now });
+        await page.clock.setFixedTime(now);
+        await page.addInitScript((value) => {
+          localStorage.setItem("dsp.theme", value);
+        }, theme);
+        await chatRoutes(page);
+        await page.route("**/api/**", (route) =>
+          route.request().method() === "GET" ? route.fallback() : route.abort(),
+        );
+        await page.route(
+          (url) => url.pathname === "/api/chats",
+          (route) =>
+            route.request().method() === "POST"
+              ? route.fulfill({
+                  status: 409,
+                  json: {
+                    error: "folder-untrusted",
+                    folder: FOLDER,
+                    reason: "untrusted",
+                    message: "untrusted",
+                  },
+                })
+              : route.fulfill({ json: CHATS }),
+        );
+        const accounts = page.waitForResponse("**/api/accounts");
+        await page.goto(`${seeded}/#/chat`);
+        await accounts;
+        await expect(page.locator("div.z-9999")).toHaveCount(0);
+        await page
+          .getByRole("textbox", { name: "Message Claude" })
+          .fill("Find why the share link test fails");
+        await page.getByRole("button", { name: "Send" }).click();
+        const dialog = page.getByRole("alertdialog");
+        await expect(
+          dialog.getByText(`Claude can read and run files in ${FOLDER}.`, {
+            exact: false,
+          }),
+        ).toBeVisible();
+        await expect(
+          dialog.getByRole("button", { name: "Trust and start" }),
+        ).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        await expect(page).toHaveScreenshot(
+          `chat-home-trust-${theme}-${width}.png`,
+          {
+            mask: [
+              page.getByRole("button", { name: /^Claude account/ }),
+              page.locator('[role="status"][aria-live="polite"]'),
+            ],
+          },
+        );
+      });
+    });
+  }
+
   for (const width of WIDTHS) {
     test.describe(`${theme} ${width}`, () => {
       test.use({ colorScheme: theme, viewport: { width, height: 900 } });
