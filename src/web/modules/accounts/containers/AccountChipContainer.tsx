@@ -48,7 +48,7 @@ export function AccountChipContainer() {
   return (
     <AccountChipFrame collapsed={collapsed}>
       <UsageChip
-        email={active.email}
+        email={active.displayName}
         summary={chip.summary}
         label={chip.label}
         compactLabel={chip.compactLabel}

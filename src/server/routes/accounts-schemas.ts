@@ -5,6 +5,10 @@ import {
   MAX_LOGIN_CODE_LEN,
 } from "../../shared/types.js";
 import { isAccountId } from "../services/orchestration/claude-accounts.js";
+import {
+  MAX_ACCOUNT_LABEL_LEN,
+  cleanAccountLabel,
+} from "../../shared/account-name.js";
 import { fieldsOf } from "../shared/http/index.js";
 
 /** A registry account id, or the virtual `default` account. */
@@ -70,6 +74,26 @@ export const loginCodeBodySchema = z.object(
       ),
   },
   "invalid-code",
+);
+
+/**
+ * The `PUT /accounts/:id/label` body: a label, or `null` to clear it.
+ *
+ * @remarks The label is cleaned first, so a label of spaces or control characters clears it. The
+ * length check runs on the clean text.
+ */
+export const labelBodySchema = z.strictObject(
+  {
+    label: z
+      .string("invalid-label")
+      .nullable()
+      .transform((raw) => (raw === null ? undefined : cleanAccountLabel(raw)))
+      .refine(
+        (label) => label === undefined || label.length <= MAX_ACCOUNT_LABEL_LEN,
+        "label-too-long",
+      ),
+  },
+  "invalid-label",
 );
 
 export const chainOrderBodySchema = z.strictObject(

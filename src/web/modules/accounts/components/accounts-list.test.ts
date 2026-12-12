@@ -13,7 +13,7 @@ function account(
 ): ClaudeAccountSummary {
   return {
     id: "acct-1",
-    email: "dev@example.com",
+    displayName: "dev@example.com",
     orgName: "Example Org",
     subscriptionType: "max",
     isDefault: false,
@@ -51,6 +51,8 @@ function render(
       onRelogin: () => {},
       onRemove: () => {},
       onRemoveDuplicate: () => {},
+      emails: new Map(),
+      onLabel: () => {},
       reloginDisabled: false,
       ...props,
     }),
@@ -60,9 +62,9 @@ function render(
 void test("the list renders one row per account in the given order", () => {
   const html = render({
     accounts: [
-      account({ id: "acct-c", email: "c@example.com" }),
-      account({ id: "acct-a", email: "a@example.com" }),
-      account({ id: "acct-b", email: "b@example.com" }),
+      account({ id: "acct-c", displayName: "c@example.com" }),
+      account({ id: "acct-a", displayName: "a@example.com" }),
+      account({ id: "acct-b", displayName: "b@example.com" }),
     ],
   });
   const c = html.indexOf('data-account-id="acct-c"');

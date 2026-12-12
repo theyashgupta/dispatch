@@ -7,10 +7,12 @@ import {
 import {
   getActiveAccountId,
   readRegistry,
+  setAccountLabel,
   setActiveAccount,
   setChainOrder,
 } from "../services/orchestration/claude-accounts.js";
 import {
+  listAccountIdentityRows,
   listAccountSessions,
   managedDefaultOffered,
   manualSwitchRefusal,
@@ -44,6 +46,7 @@ import {
   activeBodySchema,
   chainOrderBodySchema,
   chainSettingsBodySchema,
+  labelBodySchema,
   loginBodySchema,
   loginCodeBodySchema,
   removableAccountIdSchema,
@@ -71,6 +74,24 @@ accountsRouter.get("/accounts", async (_req, res) => {
     managedDefaultOffer: await managedDefaultOffered(),
   }));
   res.status(200).json(body);
+});
+
+accountsRouter.get("/accounts/identities", async (_req, res) => {
+  const accounts = await orFail(
+    "accounts-read-failed",
+    listAccountIdentityRows,
+  );
+  res.status(200).json({ accounts });
+});
+
+accountsRouter.put("/accounts/:id/label", async (req, res) => {
+  const id = parseOrThrow(removableAccountIdSchema, req.params.id);
+  const { label } = parseOrThrow(labelBodySchema, req.body);
+  const result = await orFail("accounts-write-failed", () =>
+    setAccountLabel(id, label),
+  );
+  if (!result.ok) throw new NotFoundError(result.error);
+  res.status(200).json({ label: label ?? null });
 });
 
 accountsRouter.put("/accounts/active", async (req, res) => {

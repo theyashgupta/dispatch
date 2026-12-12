@@ -21,6 +21,8 @@ interface AccountsListProps {
   onRelogin: (account: ClaudeAccountSummary) => void;
   onRemove: (account: ClaudeAccountSummary) => void;
   onRemoveDuplicate: (account: ClaudeAccountSummary) => void;
+  emails: ReadonlyMap<string, string>;
+  onLabel: (account: ClaudeAccountSummary, label: string | null) => void;
   reloginDisabled: boolean;
 }
 
@@ -40,6 +42,8 @@ export function AccountsList({
   onRelogin,
   onRemove,
   onRemoveDuplicate,
+  emails,
+  onLabel,
   reloginDisabled,
 }: AccountsListProps) {
   return (
@@ -85,6 +89,8 @@ export function AccountsList({
               onRelogin={() => onRelogin(account)}
               onRemove={() => onRemove(account)}
               onRemoveDuplicate={() => onRemoveDuplicate(account)}
+              email={emails.get(account.id)}
+              onLabel={(label) => onLabel(account, label)}
             />
           ))}
         </div>

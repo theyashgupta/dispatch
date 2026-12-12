@@ -1374,7 +1374,8 @@ export interface ClaudeUsageSnapshot {
 
 export interface ClaudeAccountSummary {
   id: string;
-  email: string;
+  displayName: string;
+  label?: string;
   orgName: string;
   subscriptionType: string;
   isDefault: boolean;
@@ -1387,6 +1388,11 @@ export interface ClaudeAccountSummary {
   limitedUntil: string | null;
   limitSource?: LimitSource;
   inUse: boolean;
+}
+
+export interface ClaudeAccountIdentity {
+  id: string;
+  email: string;
 }
 
 export type SessionTurnState = "idle" | "busy" | "limit" | "unknown";

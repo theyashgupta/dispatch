@@ -25,7 +25,7 @@ export function RemoveAccountContainer({
 
   return (
     <AccountRemoveDialog
-      email={account.email}
+      email={account.displayName}
       pending={remove.isPending}
       error={
         remove.isError

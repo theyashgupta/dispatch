@@ -246,7 +246,13 @@ void test("listAccounts puts the home login first with the given identity", asyn
   const list = await accounts.listAccounts(HOME_IDENTITY);
   assert.equal(list[0].id, "default");
   assert.equal(list[0].isDefault, true);
-  assert.equal(list[0].email, "home@example.com");
+  assert.equal(list[0].displayName, "Default");
+  assert.equal(
+    JSON.stringify(list).includes("home@example.com"),
+    false,
+    "no full email",
+  );
+  assert.equal("email" in list[1], false);
   assert.equal(list[0].subscriptionType, "max");
   assert.deepEqual(
     list.slice(1).map((a) => a.id),

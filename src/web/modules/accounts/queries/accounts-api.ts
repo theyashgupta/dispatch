@@ -1,6 +1,7 @@
 import type {
   AccountSwitchResponse,
   ApplyChoice,
+  ClaudeAccountIdentity,
   ClaudeAccountsSettings,
   ClaudeLoginView,
   ClaudeUsageSnapshot,
@@ -52,6 +53,41 @@ export async function setActiveAccount(
     return { ok: false, error: "That account is no longer registered." };
   }
   return { ok: false, error: "Couldn't switch the Claude account." };
+}
+
+/**
+ * Read the full email of each account: GET /api/accounts/identities.
+ *
+ * @remarks Only the Settings, Accounts screen calls it. A failure reads as no emails, so the rows
+ * keep their display names.
+ */
+export async function getAccountIdentities(): Promise<ClaudeAccountIdentity[]> {
+  const result = await http<{ accounts: ClaudeAccountIdentity[] }>(
+    "/api/accounts/identities",
+  );
+  return result.ok ? result.data.accounts : [];
+}
+
+/**
+ * Set or clear the label of an account: PUT /api/accounts/:id/label.
+ */
+export async function setAccountLabel(
+  id: string,
+  label: string | null,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const result = await http<{ label: string | null }>(
+    `/api/accounts/${encodeURIComponent(id)}/label`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ label }),
+    },
+  );
+  if (result.ok) return { ok: true };
+  if (result.error === "label-too-long") {
+    return { ok: false, error: "Use 64 characters or fewer for a label." };
+  }
+  return { ok: false, error: "Couldn't save the label." };
 }
 
 /**

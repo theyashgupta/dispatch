@@ -450,8 +450,8 @@ void test("a move records one account_moved row naming both accounts and the cau
       .map((e) => e.reason)
       .sort(),
     [
-      "1111@example.com to Default, turn end",
-      "Default to 1111@example.com, session action",
+      "11***@example.com to Default, turn end",
+      "Default to 11***@example.com, session action",
     ],
   );
   fake.reset({ pane: "* Working... (esc to interrupt)\n? for shortcuts" });

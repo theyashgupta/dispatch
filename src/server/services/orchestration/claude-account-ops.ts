@@ -2,6 +2,7 @@ import {
   DEFAULT_CLAUDE_ACCOUNT_ID,
   type AccountSessionEntry,
   type ChainView,
+  type ClaudeAccountIdentity,
   type ClaudeAccountSummary,
 } from "../../../shared/types.js";
 import {
@@ -17,6 +18,7 @@ import {
   isExternalAccountDir,
   getActiveAccountId,
   getManagedDefaultId,
+  listAccountIdentities,
   listAccounts,
   readChainOrder,
   readRegistry,
@@ -54,6 +56,15 @@ export async function homeIdentity(): Promise<ClaudeIdentity> {
  */
 export function cacheHomeIdentity(identity: ClaudeIdentity): void {
   homeIdentityCache = { at: Date.now(), identity };
+}
+
+/**
+ * The full email of each account, for the Settings, Accounts screen only.
+ */
+export async function listAccountIdentityRows(): Promise<
+  ClaudeAccountIdentity[]
+> {
+  return listAccountIdentities(await homeIdentity());
 }
 
 /**

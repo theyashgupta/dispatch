@@ -64,22 +64,22 @@ export function AccountPopover({
         return (
           <section
             key={account.id}
-            aria-label={account.email}
+            aria-label={account.displayName}
             data-account-id={account.id}
             className="flex shrink-0 flex-col gap-1 rounded-md border border-border px-2 py-1"
           >
             <div className="flex min-w-0 items-center gap-1">
               <span
                 className="min-w-0 flex-auto truncate font-semibold"
-                title={account.email}
+                title={account.displayName}
               >
-                {account.email}
+                {account.displayName}
               </span>
               {isActive && <Badge tone="accent">Active</Badge>}
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={`Refresh usage for ${account.email}`}
+                aria-label={`Refresh usage for ${account.displayName}`}
                 title="Refresh usage"
                 disabled={refreshingId === account.id}
                 onClick={() => onRefresh(account.id)}
@@ -90,7 +90,7 @@ export function AccountPopover({
                 <Button
                   variant="secondary"
                   size="md"
-                  aria-label={`Switch to ${account.email}`}
+                  aria-label={`Switch to ${account.displayName}`}
                   onClick={() => onSwitch(account)}
                 >
                   Switch

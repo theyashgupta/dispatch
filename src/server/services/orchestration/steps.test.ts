@@ -386,7 +386,7 @@ void test("starting claude with no requested account resolves the active account
   try {
     await assert.rejects(
       stepNamed("starting claude").run(ctx),
-      /active-account@example\.com has no config directory/,
+      /ac\*\*\*@example\.com has no config directory/,
     );
   } finally {
     setOrchestrationConfig(config);

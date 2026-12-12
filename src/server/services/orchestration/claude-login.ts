@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ClaudeLoginView } from "../../../shared/types.js";
+import { maskEmail } from "../../../shared/account-name.js";
 import {
   claudeBinaryPath,
   logoutClaudeConfigDir,
@@ -17,6 +18,7 @@ import {
   materializeConfigDir,
   readChainOrder,
   readRegistry,
+  registryDisplayNames,
   removeConfigDir,
   upsertAccount,
   type ClaudeAccountRecord,
@@ -172,7 +174,7 @@ async function settle(
         login,
         "not-home-identity",
         reference
-          ? `Sign in with the same Claude account as your terminal login (${reference.email}).`
+          ? `Sign in with the same Claude account as your terminal login (${maskEmail(reference.email)}).`
           : "Sign in with the same Claude account as your terminal login.",
       );
       return;
@@ -194,7 +196,7 @@ async function settle(
     await fail(
       login,
       "duplicate",
-      `${identity.email} is already added as a Claude account.`,
+      `${(await registryDisplayNames()).get(duplicate.id) ?? maskEmail(identity.email)} is already added as a Claude account.`,
     );
     return;
   }
@@ -237,7 +239,9 @@ async function settle(
     state: "done",
     account: {
       id: record.id,
-      email: record.email,
+      displayName:
+        (await registryDisplayNames()).get(record.id) ??
+        maskEmail(record.email),
       orgName: record.orgName,
       subscriptionType: record.subscriptionType,
       isDefault: false,

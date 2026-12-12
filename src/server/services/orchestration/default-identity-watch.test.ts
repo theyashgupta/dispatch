@@ -102,7 +102,10 @@ void test("a change marks exactly the live Default sessions and emits once", asy
   const lost = await sessionCard("w-lost");
   await store.markSessionLost(lost.cardId, lost.sessionId);
 
-  assert.equal((await ops.listAccountSummaries())[0]?.email, "a@example.com");
+  assert.equal(
+    (await ops.listAccountIdentityRows())[0]?.email,
+    "a@example.com",
+  );
   setHome(read({ email: "b@example.com" }));
   await Promise.all([
     watch.checkDefaultIdentity(),
@@ -115,13 +118,17 @@ void test("a change marks exactly the live Default sessions and emits once", asy
   assert.equal(staleOf(lost), false);
   const events = changedEvents();
   assert.equal(events.length, 1);
-  assert.match(events[0]?.reason ?? "", /a@example\.com.*b@example\.com/);
+  assert.equal(
+    events[0]?.reason,
+    "Home Claude login changed to another login (***@example.com)",
+    "two emails with the same mask are not named twice",
+  );
   assert.deepEqual(await accounts.readDefaultIdentity(), {
     email: "b@example.com",
     orgId: "org-1",
   });
   assert.equal(
-    (await ops.listAccountSummaries())[0]?.email,
+    (await ops.listAccountIdentityRows())[0]?.email,
     "b@example.com",
     "the listing shows the new email at once",
   );
