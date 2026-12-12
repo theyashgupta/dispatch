@@ -115,5 +115,8 @@ if (mode === "unit") process.exit(unit());
 if (mode === "timing") {
   process.exit(timing(files.length > 0 ? files : TIMING_FILES));
 }
-console.error("usage: run-tests.mjs unit | timing [files...]");
+if (mode === "file" && files.length > 0) process.exit(timing(files));
+console.error(
+  "usage: run-tests.mjs unit | timing [files...] | file <files...>",
+);
 process.exit(2);
