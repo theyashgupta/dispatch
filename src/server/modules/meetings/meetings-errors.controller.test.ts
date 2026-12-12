@@ -82,8 +82,7 @@ assert.ok(
   MEETINGS_DIR.startsWith(env.root),
   "MEETINGS_DIR escaped the temp root",
 );
-const { transcriptPath } =
-  await import("./meeting-transcripts.service.js");
+const { transcriptPath } = await import("./meeting-transcripts.service.js");
 const configFile = path.join(env.dispatchDir, "config.json");
 
 function setMode(mode: string): void {

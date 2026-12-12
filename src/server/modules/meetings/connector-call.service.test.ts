@@ -15,7 +15,8 @@ const {
   connectorLoaded,
   runConnectorCall,
 } = await import("./connector-call.service.js");
-const accounts = await import("../../services/orchestration/claude-accounts.js");
+const accounts =
+  await import("../../services/orchestration/claude-accounts.js");
 
 afterAll(() => {
   delete process.env.CONNECTOR_STUB_DIR;
