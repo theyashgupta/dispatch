@@ -22,7 +22,7 @@ const { installPtyShim } = await import("../bootstrap/pty-shim-setup.js");
 const { resolveBinaryPath } = await import("../shared/binary/index.js");
 const hasTmux = (await resolveBinaryPath("tmux")) !== null;
 const { parseMcpList } =
-  await import("../services/orchestration/connector-list.js");
+  await import("../modules/meetings/connector-list.service.js");
 
 after(async () => {
   await run("tmux", [...TMUX_SERVER_ARGS, "kill-server"]).catch(

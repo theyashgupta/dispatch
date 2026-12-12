@@ -6,7 +6,7 @@ import {
   nextRunDelay,
   roundSince,
 } from "./granola-actions.js";
-import { mcpToolPrefix, parseMcpList } from "./connector-list.js";
+import { mcpToolPrefix, parseMcpList } from "../connector-list.service.js";
 import { buildMeetingItems, parseActionItems } from "./meeting-actions.js";
 
 const MACHINE_LIST = [

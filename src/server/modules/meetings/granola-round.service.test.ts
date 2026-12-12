@@ -93,7 +93,7 @@ const {
   granolaStatus,
   runGranolaNow,
   stopGranolaRound,
-} = await import("./granola-round.js");
+} = await import("./granola-round.service.js");
 await store.load();
 setOrchestrationConfig({
   linearApiKey: "",

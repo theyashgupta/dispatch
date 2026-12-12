@@ -14,7 +14,7 @@ The rules are in `.claude/rules/llm-features.md`. That file lists the LLM featur
 | The prompt text                        | Step 2, then Step 4                                                                                                       |
 | The output parser or the output schema | Step 3, then Step 4                                                                                                       |
 | The model id or the CLI flags          | Step 4 only, with no change to the parser                                                                                 |
-| A new LLM feature                      | Copy the shape of `src/server/services/orchestration/meeting-actions.ts` and `meeting-draft.ts`, then do Steps 2, 3 and 4 |
+| A new LLM feature                      | Copy the shape of `src/server/modules/meetings/utils/meeting-actions.ts` and `meeting-draft.service.ts`, then do Steps 2, 3 and 4 |
 
 ## Step 2: change the prompt builder
 

@@ -28,7 +28,7 @@ import { githubRouter } from "./github.route.js";
 import { prReviewsRouter } from "./pr-reviews.route.js";
 import { profileRouter } from "./profile.route.js";
 import { linearRouter } from "./linear.route.js";
-import { meetingsRouter } from "./meetings.route.js";
+import { meetingsRouter } from "../modules/meetings/meetings.controller.js";
 import { calendarRouter } from "./calendar.route.js";
 import { workspacesRouter } from "./workspaces.route.js";
 import { askRouter } from "../modules/ask/index.js";

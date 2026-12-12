@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import http, { type Server } from "node:http";
-import { isolateEnv } from "../test-support/fixtures.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const stubDir = path.join(env.root, "stub");
@@ -68,14 +68,14 @@ fs.writeFileSync(
   { mode: 0o755 },
 );
 
-const { store } = await import("../store/board.store.js");
+const { store } = await import("../../store/board.store.js");
 const express = (await import("express")).default;
-const { meetingsRouter } = await import("./meetings.route.js");
+const { meetingsRouter } = await import("./meetings.controller.js");
 const { startGranolaRound, stopGranolaRound } =
-  await import("../services/orchestration/granola-round.js");
-const { httpErrorHandler } = await import("../shared/http/index.js");
+  await import("./granola-round.service.js");
+const { httpErrorHandler } = await import("../../shared/http/index.js");
 const { MEETINGS_DIR, setOrchestrationConfig } =
-  await import("../shared/config/index.js");
+  await import("../../shared/config/index.js");
 setOrchestrationConfig({ linearApiKey: "" });
 await store.load();
 

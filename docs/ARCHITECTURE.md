@@ -450,7 +450,7 @@ Mount prefix: `/api`.
 | GET    | `/api/config/linear-state-map` | User | Read the map from Linear states to columns. |
 | PUT    | `/api/config/linear-state-map` | User | Save the map from Linear states to columns. |
 
-### `routes/meetings.route.ts`
+### `modules/meetings/meetings.controller.ts`
 
 Mount prefix: `/api`.
 
@@ -781,9 +781,9 @@ The Inbox lists the Linear Inbox cards. It lists no items. GitHub, Calendar and 
 ### Meeting notes
 
 The paste flow turns meeting notes into Inbox items, never cards. `POST /api/cards/draft-many`
-(`routes/meetings.route.ts`) validates the meeting name (1 to 200 characters), the notes (at most
+(`modules/meetings/meetings.controller.ts`) validates the meeting name (1 to 200 characters), the notes (at most
 100000 characters) and an optional "your name in these notes" hint, then runs one headless
-`claude -p` through `meeting-draft.ts#generateMeetingDrafts` with the same fixed flags as
+`claude -p` through `meeting-draft.service.ts#generateMeetingDrafts` with the same fixed flags as
 `ticket-generate.ts` (no tools, strict MCP config, no session persistence, 150 s timeout, SIGKILL
 escalation). The prompt goes on stdin, so the notes never appear in the process list. The route
 has its own single-flight flag (409 while a run is open) and aborts on `res.on("close")`, which
@@ -808,7 +808,7 @@ mode 0600, after the item upsert succeeds, and stamps `meta.transcript = "paste"
 that create. A repeat create for the same meeting on the same day overwrites the file; a write
 failure answers 500 `transcript-write-failed` with the same created, updated and ids fields, and
 leaves the items in place; the modal then reports the created items and that the notes were not
-saved. The file store is `services/orchestration/meeting-transcripts.ts`. `GET
+saved. The file store is `modules/meetings/meeting-transcripts.service.ts`. `GET
 /api/meetings/transcript?meetingId=<id>` validates the id shape, then answers 200 `{ text }`, 400
 on a bad id, 404 when no transcript is stored, or 500 `transcript-read-failed`. The notes never
 appear in a log, the SSE frame or an error body.
@@ -827,7 +827,7 @@ same `src/shared/item-actions.ts` helpers as the Inbox and offer the same Undo.
 The Granola round pulls the user's action items from Granola through their own `claude` login. It
 is not a ticket source and never rides the poller: the poller polls every source on boot and on
 every registry rebuild and does not kill an in-flight fetch, and each of those would spend Claude
-usage. `services/orchestration/granola-round.ts` owns one timer, a single-flight flag, an abort
+usage. `modules/meetings/granola-round.service.ts` owns one timer, a single-flight flag, an abort
 controller per round and an in-memory status. Each round first runs `claude mcp list` and stops
 with no model call unless a Granola server is connected; its name becomes the only allowed tool
 (`--restricted` so the user's settings files, their allow rules and default mode, never apply,
@@ -3304,7 +3304,7 @@ builders pass ticket titles to `claude` as the `-p` argv element today:
 each prompt is ONE element of an argv array handed to `execFile` — no shell parses it, so no
 metacharacter in it can mean anything. A helper that shell-quoted a value, or an `sh -c`
 carve-out, would break the guarantee no matter how well the value was screened. The meeting
-notes prompt (`meeting-draft.ts#generateMeetingDrafts`) goes further and keeps its request text
+notes prompt (`meeting-draft.service.ts#generateMeetingDrafts`) goes further and keeps its request text
 out of argv entirely: it travels on stdin through `run()`'s `input` option. The Ask prompt
 (`ask-prompt.ts#buildAskPrompt`) sends titles and snippets on stdin the same way, so no argv
 element carries them (see [Ask](#ask)).
@@ -4797,7 +4797,7 @@ is a behavior change, not a refactor.
    and adds an `## Attached images` section that tells the session to Read each file first; Linear
    and group cards never get that section (`T-116-04`). Pasted meeting notes live under
    `~/.dispatch/meetings/<sha256 hex of the meeting id>.txt` (folder `0700`, files `0600`), written
-   and read by `services/orchestration/meeting-transcripts.ts`.
+   and read by `modules/meetings/meeting-transcripts.service.ts`.
 5. **tmux invocations (argv-exact).** Session name `dsp-<identifier>`;
    `new-session -d -s <name> -c <cwd> -x 200 -y 50 [-e KEY=VALUE ...]` with NO command argv (tmux runs
    its `default-shell` as a login shell, `SHELL-01`); the claude launch is `send-keys -l -t =<name>:

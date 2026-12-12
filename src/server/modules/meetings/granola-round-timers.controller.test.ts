@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, mock, test } from "node:test";
-import { isolateEnv } from "../test-support/fixtures.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const stubDir = path.join(env.root, "stub");
@@ -33,18 +33,18 @@ fs.writeFileSync(
 
 mock.timers.enable({ apis: ["setTimeout"] });
 
-const { store } = await import("../store/board.store.js");
+const { store } = await import("../../store/board.store.js");
 const { setOrchestrationConfig, getOrchestrationConfig } =
-  await import("../shared/config/index.js");
+  await import("../../shared/config/index.js");
 const {
   applyGranolaSettings,
   checkGranolaConnection,
   granolaStatus,
   runGranolaNow,
   stopGranolaRound,
-} = await import("../services/orchestration/granola-round.js");
+} = await import("./granola-round.service.js");
 const express = (await import("express")).default;
-const { meetingsRouter } = await import("./meetings.route.js");
+const { meetingsRouter } = await import("./meetings.controller.js");
 await store.load();
 setOrchestrationConfig({
   linearApiKey: "",

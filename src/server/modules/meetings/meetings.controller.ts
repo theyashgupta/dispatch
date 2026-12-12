@@ -2,40 +2,40 @@ import { Router, type Request, type Response } from "express";
 import {
   buildMeetingItems,
   localDate,
-} from "../services/orchestration/meeting-actions.js";
-import { generateMeetingDrafts } from "../services/orchestration/meeting-draft.js";
+} from "./utils/meeting-actions.js";
+import { generateMeetingDrafts } from "./meeting-draft.service.js";
 import {
   applyGranolaSettings,
   checkGranolaConnection,
   granolaSettings,
   granolaStatus,
   runGranolaNow,
-} from "../services/orchestration/granola-round.js";
-import { patchSourceConfig } from "../shared/config/index.js";
+} from "./granola-round.service.js";
+import { patchSourceConfig } from "../../shared/config/index.js";
 import {
   readTranscript,
   writeTranscript,
-} from "../services/orchestration/meeting-transcripts.js";
-import type { MeetingSourceConfig } from "../../shared/types.js";
-import { boardRepository as store } from "../store/board-repository.js";
+} from "./meeting-transcripts.service.js";
+import type { MeetingSourceConfig } from "../../../shared/types.js";
+import { boardRepository as store } from "../../store/board-repository.js";
 import {
   ConflictError,
   InternalError,
   NotFoundError,
   UpstreamError,
-} from "../shared/errors/index.js";
+} from "../../shared/errors/index.js";
 import {
   firstLine,
   httpErrorHandler,
   orFail,
   parseOrThrow,
-} from "../shared/http/index.js";
+} from "../../shared/http/index.js";
 import {
   createItemsBodySchema,
   draftManyBodySchema,
   granolaBodySchema,
   meetingIdSchema,
-} from "./meetings-schemas.js";
+} from "./dto/meetings.request.dto.js";
 
 export const meetingsRouter = Router();
 

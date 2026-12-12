@@ -117,7 +117,6 @@ src/server/routes/github-route.test.ts
 src/server/routes/github-schemas.test.ts
 src/server/routes/github-schemas.ts
 src/server/routes/github.route.ts
-src/server/routes/granola-round-timers.test.ts
 src/server/routes/hooks-errors-route.test.ts
 src/server/routes/hooks-route.test.ts
 src/server/routes/hooks.route.ts
@@ -135,11 +134,6 @@ src/server/routes/linear-route.test.ts
 src/server/routes/linear-state-map-route.test.ts
 src/server/routes/linear.route.ts
 src/server/routes/loop-engine-close-route.test.ts
-src/server/routes/meetings-errors-route.test.ts
-src/server/routes/meetings-route.test.ts
-src/server/routes/meetings-schemas.test.ts
-src/server/routes/meetings-schemas.ts
-src/server/routes/meetings.route.ts
 src/server/routes/parse-input.ts
 src/server/routes/playbooks-route.test.ts
 src/server/routes/playbooks-schemas.test.ts
@@ -313,10 +307,6 @@ src/server/services/orchestration/cleanup-scheduler.test.ts
 src/server/services/orchestration/cleanup-scheduler.ts
 src/server/services/orchestration/cleanup.test.ts
 src/server/services/orchestration/cleanup.ts
-src/server/services/orchestration/connector-call.test.ts
-src/server/services/orchestration/connector-call.ts
-src/server/services/orchestration/connector-list.test.ts
-src/server/services/orchestration/connector-list.ts
 src/server/services/orchestration/create-worktrees.test.ts
 src/server/services/orchestration/default-identity-registry.test.ts
 src/server/services/orchestration/default-identity-watch.test.ts
@@ -335,10 +325,6 @@ src/server/services/orchestration/github-token.test.ts
 src/server/services/orchestration/github-token.ts
 src/server/services/orchestration/github.test.ts
 src/server/services/orchestration/github.ts
-src/server/services/orchestration/granola-actions.test.ts
-src/server/services/orchestration/granola-actions.ts
-src/server/services/orchestration/granola-round.test.ts
-src/server/services/orchestration/granola-round.ts
 src/server/services/orchestration/group-cost.test.ts
 src/server/services/orchestration/group-cost.ts
 src/server/services/orchestration/group-launch.test.ts
@@ -361,10 +347,6 @@ src/server/services/orchestration/loop-progress-reader.test.ts
 src/server/services/orchestration/loop-progress-reader.ts
 src/server/services/orchestration/loop-progress-store.test.ts
 src/server/services/orchestration/loop-settings-launch.test.ts
-src/server/services/orchestration/meeting-actions.test.ts
-src/server/services/orchestration/meeting-actions.ts
-src/server/services/orchestration/meeting-draft.ts
-src/server/services/orchestration/meeting-transcripts.ts
 src/server/services/orchestration/memory-governor.test.ts
 src/server/services/orchestration/memory-governor.ts
 src/server/services/orchestration/memory-wait.test.ts

@@ -12,19 +12,19 @@ import {
   groupByMeeting,
   nextRunDelay,
   roundSince,
-} from "./granola-actions.js";
-import { connectorLoaded, runConnectorCall } from "./connector-call.js";
+} from "./utils/granola-actions.js";
+import { connectorLoaded, runConnectorCall } from "./connector-call.service.js";
 import {
   mcpToolPrefix,
   parseMcpList,
   readMcpList,
   type ConnectorCheck,
-} from "./connector-list.js";
+} from "./connector-list.service.js";
 import {
   buildMeetingItems,
   localDate,
   parseActionItems,
-} from "./meeting-actions.js";
+} from "./utils/meeting-actions.js";
 import { getOrchestrationConfig } from "../../shared/config/index.js";
 
 export type GranolaRunResult = "started" | "running" | "disabled";

@@ -10,8 +10,8 @@ const env = isolateEnv();
 const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), "connector-stub-"));
 process.env.CONNECTOR_STUB_DIR = stubDir;
 const { mcpToolPrefix, parseMcpList, readMcpList } =
-  await import("./connector-list.js");
-const accounts = await import("./claude-accounts.js");
+  await import("./connector-list.service.js");
+const accounts = await import("../../services/orchestration/claude-accounts.js");
 
 after(() => {
   delete process.env.CONNECTOR_STUB_DIR;

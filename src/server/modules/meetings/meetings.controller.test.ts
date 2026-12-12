@@ -2,7 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { isolateEnv } from "../test-support/fixtures.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const stubDir = path.join(env.root, "stub");
@@ -57,10 +57,10 @@ fs.writeFileSync(
   { mode: 0o755 },
 );
 
-const { store } = await import("../store/board.store.js");
+const { store } = await import("../../store/board.store.js");
 const express = (await import("express")).default;
-const { meetingsRouter } = await import("./meetings.route.js");
-const { setOrchestrationConfig } = await import("../shared/config/index.js");
+const { meetingsRouter } = await import("./meetings.controller.js");
+const { setOrchestrationConfig } = await import("../../shared/config/index.js");
 setOrchestrationConfig({ linearApiKey: "" });
 await store.load();
 
@@ -434,11 +434,11 @@ test("a valid window is saved while off, and Analyze now answers 409 disabled wi
   assert.equal(fs.existsSync(path.join(stubDir, "argv.txt")), false);
 });
 
-const { MEETINGS_DIR } = await import("../shared/config/index.js");
+const { MEETINGS_DIR } = await import("../../shared/config/index.js");
 const { localDate, meetingId } =
-  await import("../services/orchestration/meeting-actions.js");
+  await import("./utils/meeting-actions.js");
 const { transcriptPath: transcriptFile } =
-  await import("../services/orchestration/meeting-transcripts.js");
+  await import("./meeting-transcripts.service.js");
 
 function readTranscriptRoute(id: string): Promise<Response> {
   return fetch(

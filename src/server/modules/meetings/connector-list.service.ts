@@ -1,6 +1,6 @@
 import { run } from "../../shared/exec/index.js";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
-import { managedClaudeEnv } from "./claude-accounts.js";
+import { managedClaudeEnv } from "../../services/orchestration/claude-accounts.js";
 
 export type ConnectorCheck =
   | { state: "connected"; server: string }
