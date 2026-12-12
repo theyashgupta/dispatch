@@ -398,6 +398,7 @@ const feWebBoundaryPolicies = {
         element: {
           type: [
             "bootstrap",
+            "server-module",
             "routes",
             ...serviceTypes,
             "adapters",
