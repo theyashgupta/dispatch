@@ -1,5 +1,6 @@
 export {
   clearLinearApiKey,
+  getChatSettings,
   getClaudeAccountsSettings,
   getCrossSessionInbound,
   getHooksRuntime,
@@ -12,6 +13,7 @@ export {
   setSourceEnabled,
   updateActiveClaudeAccountId,
   updateArchiveRetentionDays,
+  updateChatSettings,
   updateClaudeAccountsSettings,
   updateClaudeArgs,
   updateCleanupDelayDays,
@@ -27,6 +29,7 @@ export {
 } from "./config-holder.js";
 export {
   PAUSE_TOOL_NAMES,
+  vaultSettingsJson,
   writeHookSettings,
   writeLoopSettings,
 } from "./hook-settings.js";

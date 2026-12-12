@@ -1,4 +1,38 @@
+import type { ChatRow } from "../store/board-db.js";
 import type { BoardRepository } from "../store/board-repository.js";
+
+/**
+ * Build the chat members of a fake repository over a map, with the rows that each write put.
+ *
+ * @remarks `putChat` resolves on a later tick, as the store queue does, so a caller that reads back
+ * before the write settles sees the old row.
+ */
+export function fakeChatTable(): Pick<
+  BoardRepository,
+  "listChats" | "getChat" | "putChat"
+> & { rows: Map<string, ChatRow>; writes: ChatRow[] } {
+  const rows = new Map<string, ChatRow>();
+  const writes: ChatRow[] = [];
+  return {
+    rows,
+    writes,
+    listChats: () => [...rows.values()].map((r) => structuredClone(r)),
+    getChat: (id) => {
+      const row = rows.get(id);
+      return row && structuredClone(row);
+    },
+    putChat: (row) => {
+      const copy = structuredClone(row);
+      writes.push(copy);
+      return new Promise((resolve) =>
+        setImmediate(() => {
+          rows.set(copy.id, copy);
+          resolve();
+        }),
+      );
+    },
+  };
+}
 
 /**
  * Build a `BoardRepository` for a unit test from the members the test fakes.

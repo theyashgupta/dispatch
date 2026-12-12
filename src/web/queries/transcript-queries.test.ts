@@ -483,3 +483,28 @@ test("a review chat reads its transcript, streams and sends under /api/pr-review
   });
   assert.equal(calls[1]?.url, "/api/pr-reviews/acme__api__12/input");
 });
+
+test("a chat reads its transcript, streams and sends under /api/chats, keyed outside chats", async () => {
+  const owner = { chatId: "c 1" };
+  assert.deepEqual(transcriptKeys.pages(owner, "chat:c 1"), [
+    "chat-session",
+    "c 1",
+    "transcript",
+    "chat:c 1",
+  ]);
+  assert.equal(
+    transcriptStreamUrl(owner, "g1", 4),
+    "/api/chats/c%201/transcript/stream?generation=g1&since=4",
+  );
+  serve(() => [200, page([1], false)]);
+  await getTranscriptPage(owner);
+  assert.equal(calls[0]?.url, "/api/chats/c%201/transcript");
+  serve(() => [409, { error: "memory-pressure", reason: "low memory" }]);
+  assert.deepEqual(await postSessionInput(owner, "x"), {
+    ok: false,
+    status: 409,
+    error: "memory-pressure",
+    reason: "low memory",
+  });
+  assert.equal(calls[1]?.url, "/api/chats/c%201/input");
+});

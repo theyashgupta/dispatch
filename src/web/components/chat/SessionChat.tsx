@@ -37,6 +37,7 @@ export interface SessionChatStream {
   answerError: { requestId: string; text: string } | null;
   onAnswer: (requestId: string, answer: StreamAnswer) => void;
   notice: string | null;
+  noticeLabel?: string;
   stop: { pending: boolean; onStop: () => void } | null;
   hint: string | null;
   terminalAction: TerminalAction | null;
@@ -73,7 +74,13 @@ interface SessionChatProps {
   notice?: ReactNode;
   notes?: ReactNode;
   preset?: { text: string } | null;
+  empty?: { title: string; description: string };
 }
+
+const TRANSCRIPT_EMPTY = {
+  title: "No conversation yet",
+  description: "Messages show here once Claude writes its transcript.",
+};
 
 export function SessionChat({
   sessionId,
@@ -100,6 +107,7 @@ export function SessionChat({
   notice = null,
   notes = null,
   preset = null,
+  empty = TRANSCRIPT_EMPTY,
 }: SessionChatProps) {
   const [sent, setSent] = useState<{
     text: string;
@@ -218,11 +226,9 @@ export function SessionChat({
         <Empty className="flex-auto">
           <EmptyHeader>
             <EmptyTitle className="text-base font-semibold">
-              No conversation yet
+              {empty.title}
             </EmptyTitle>
-            <EmptyDescription>
-              Messages show here once Claude writes its transcript.
-            </EmptyDescription>
+            <EmptyDescription>{empty.description}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
@@ -326,7 +332,9 @@ function StreamRequests({
   return (
     <>
       {stream.notice !== null && (
-        <PanelMutedNotice label="Interrupted">{stream.notice}</PanelMutedNotice>
+        <PanelMutedNotice label={stream.noticeLabel ?? "Interrupted"}>
+          {stream.notice}
+        </PanelMutedNotice>
       )}
       {request !== undefined && (
         <ChatRequestCard

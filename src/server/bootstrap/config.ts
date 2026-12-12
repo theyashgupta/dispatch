@@ -15,6 +15,12 @@ import type {
   UserProfile,
 } from "../../shared/types.js";
 import {
+  CHAT_IDLE_STOP_MINUTES_DEFAULT,
+  CHAT_IDLE_STOP_MINUTES_RANGE,
+  CHAT_PROCESS_CAP_DEFAULT,
+  CHAT_PROCESS_CAP_RANGE,
+} from "../../shared/chats.js";
+import {
   CLAUDE_ACCOUNTS_BOUNDS,
   CROSS_SESSION_INBOUND_VALUES,
   DEFAULT_CLAUDE_ARGS,
@@ -163,6 +169,20 @@ function readWholeDays(
     Number.isInteger(value) &&
     value >= 0 &&
     value <= max
+    ? value
+    : fallback;
+}
+
+/** Read a whole number in `[min, max]`, tolerantly defaulting anything else to `fallback`, as {@link readWholeDays}. */
+function readWholeInRange(
+  value: unknown,
+  range: { min: number; max: number },
+  fallback: number,
+): number {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= range.min &&
+    value <= range.max
     ? value
     : fallback;
 }
@@ -584,6 +604,16 @@ export function loadConfig(): Config {
       "archiveRetentionDays",
       ARCHIVE_RETENTION_MAX_DAYS,
       DEFAULT_ARCHIVE_RETENTION_DAYS,
+    ),
+    chatIdleStopMinutes: readWholeInRange(
+      parsed.chatIdleStopMinutes,
+      CHAT_IDLE_STOP_MINUTES_RANGE,
+      CHAT_IDLE_STOP_MINUTES_DEFAULT,
+    ),
+    chatProcessCap: readWholeInRange(
+      parsed.chatProcessCap,
+      CHAT_PROCESS_CAP_RANGE,
+      CHAT_PROCESS_CAP_DEFAULT,
     ),
     claudeArgs: readClaudeArgs(parsed),
     ...(activeClaudeAccountId !== undefined ? { activeClaudeAccountId } : {}),

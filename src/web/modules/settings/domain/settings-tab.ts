@@ -1,6 +1,7 @@
 export const SETTINGS_TABS = [
   "connections",
   "board",
+  "chats",
   "accounts",
   "playbooks",
   "appearance",

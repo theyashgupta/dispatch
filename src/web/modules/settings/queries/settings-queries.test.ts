@@ -3,6 +3,7 @@ import { afterEach, test } from "node:test";
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
 import {
   disablePush,
+  saveChatSettings,
   saveClaudeArgs,
   saveCleanupDelay,
   saveCrossSessionInbound,
@@ -11,6 +12,7 @@ import {
 } from "./settings-api.js";
 import { isPushSupported, refreshPushSubscription } from "@/queries/push-api";
 import {
+  chatSettingsQueryOptions,
   claudeArgsQueryOptions,
   cleanupDelayQueryOptions,
   crossSessionInboundQueryOptions,
@@ -21,6 +23,7 @@ import {
   profileQueryOptions,
   pushSubscriptionQueryOptions,
   readPushEnvironment,
+  saveChatSettingsMutationOptions,
   saveClaudeArgsMutationOptions,
   saveCleanupDelayMutationOptions,
   saveCrossSessionInboundMutationOptions,
@@ -67,6 +70,7 @@ const appearance = {
 test("settingsKeys has the documented shape", () => {
   assert.deepEqual(settingsKeys.all, ["settings"]);
   assert.deepEqual(settingsKeys.cleanupDelay, ["settings", "cleanup-delay"]);
+  assert.deepEqual(settingsKeys.chats, ["settings", "chats"]);
   assert.deepEqual(settingsKeys.terminal, ["settings", "terminal"]);
   assert.deepEqual(settingsKeys.claudeArgs, ["settings", "claude-args"]);
   assert.deepEqual(settingsKeys.crossSessionInbound, [
@@ -97,6 +101,15 @@ const reads = [
     url: "/api/config/cleanup-delay",
     body: { cleanupDelayDays: 7 },
     data: { cleanupDelayDays: 7 },
+  },
+  {
+    name: "chatSettingsQueryOptions",
+    key: chatSettingsQueryOptions().queryKey,
+    run: () => newClient().fetchQuery(chatSettingsQueryOptions()),
+    expectedKey: ["settings", "chats"],
+    url: "/api/config/chats",
+    body: { idleStopMinutes: 10, processCap: 2 },
+    data: { idleStopMinutes: 10, processCap: 2 },
   },
   {
     name: "terminalAppearanceQueryOptions",
@@ -152,6 +165,13 @@ const savers = [
     url: "/api/config/cleanup-delay",
     body: { cleanupDelayDays: 7 },
     fallback: "Couldn't save cleanup delay.",
+  },
+  {
+    name: "saveChatSettings",
+    call: () => saveChatSettings({ idleStopMinutes: 30, processCap: 3 }),
+    url: "/api/config/chats",
+    body: { idleStopMinutes: 30, processCap: 3 },
+    fallback: "Couldn't save chat settings.",
   },
   {
     name: "saveTerminalAppearance",
@@ -328,6 +348,17 @@ const writes = [
         client,
         saveCleanupDelayMutationOptions(client),
       ).mutate(7),
+  },
+  {
+    name: "chat settings",
+    key: settingsKeys.chats,
+    before: { idleStopMinutes: 10, processCap: 2 },
+    after: { idleStopMinutes: 10, processCap: 4 },
+    run: (client: QueryClient) =>
+      new MutationObserver(
+        client,
+        saveChatSettingsMutationOptions(client),
+      ).mutate({ idleStopMinutes: 10, processCap: 4 }),
   },
   {
     name: "Claude arguments",

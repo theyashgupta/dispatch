@@ -124,6 +124,19 @@ test("archiveRetentionDays reads a valid value and falls back to 30 on anything 
   assert.equal(loadConfig().archiveRetentionDays, 30);
 });
 
+test("the chat idle minutes and process cap read a value in range and fall back to the defaults", () => {
+  writeConfig({ chatIdleStopMinutes: 240, chatProcessCap: 1 });
+  assert.equal(loadConfig().chatIdleStopMinutes, 240);
+  assert.equal(loadConfig().chatProcessCap, 1);
+  for (const bad of [0, 241, 2.5, "10", null]) {
+    writeConfig({ chatIdleStopMinutes: bad, chatProcessCap: bad });
+    assert.equal(loadConfig().chatIdleStopMinutes, 10, `idle ${String(bad)}`);
+    assert.equal(loadConfig().chatProcessCap, 2, `cap ${String(bad)}`);
+  }
+  writeConfig({ chatProcessCap: 7 });
+  assert.equal(loadConfig().chatProcessCap, 2);
+});
+
 test("sources.linear.enabled and pollIntervalMs are read when well formed", () => {
   writeConfig({
     sources: { linear: { apiKey: "k", enabled: false, pollIntervalMs: 15000 } },
