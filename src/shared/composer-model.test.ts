@@ -5,9 +5,11 @@ import {
   modelDisabledReason,
   modelEfforts,
   modelFailureCopy,
+  modelLockNote,
   modelResultCopy,
   TURN_RUNNING_REASON,
 } from "./composer-model.js";
+import { PAUSED_REASON, REQUEST_OPEN_REASON } from "./composer-state.js";
 
 const OPTIONS = [
   { value: "opus", label: "Opus 5.5", efforts: ["low", "high", "turbo"] },
@@ -57,6 +59,13 @@ test("modelDisabledReason puts the composer reason before a running turn", () =>
     }),
     TURN_RUNNING_REASON,
   );
+});
+
+test("modelLockNote drops only the open request reason", () => {
+  assert.equal(modelLockNote(REQUEST_OPEN_REASON), null);
+  assert.equal(modelLockNote(TURN_RUNNING_REASON), TURN_RUNNING_REASON);
+  assert.equal(modelLockNote(PAUSED_REASON), PAUSED_REASON);
+  assert.equal(modelLockNote(null), null);
 });
 
 test("modelResultCopy names each result", () => {
