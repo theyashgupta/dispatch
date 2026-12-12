@@ -81,7 +81,7 @@ export function ConfirmDialog({
       <AlertDialogContent
         onCloseAutoFocus={returnFocus}
         className={cn(
-          scrollBody && "flex max-h-[calc(100dvh-2rem)] flex-col",
+          scrollBody && "flex max-h-(--dialog-max-height) flex-col",
           contentClassName,
         )}
         aria-label={label}
