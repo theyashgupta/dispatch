@@ -1396,11 +1396,6 @@ export interface ClaudeAccountIdentity {
   email: string;
 }
 
-export interface ClaudeAccountIdentity {
-  id: string;
-  email: string;
-}
-
 export type SessionTurnState = "idle" | "busy" | "limit" | "unknown";
 
 export type ApplyChoice = "none" | "idle" | "all";
