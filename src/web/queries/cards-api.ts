@@ -86,6 +86,13 @@ function refusalReason(body: unknown): string {
   return typeof reason === "string" ? reason : "";
 }
 
+const ACCOUNT_REFUSALS: ReadonlySet<string> = new Set([
+  "account-unknown",
+  "account-folder-missing",
+  "account-signed-out",
+  "session-running",
+]);
+
 export type StartResult =
   | { ok: true }
   | { ok: false; error: string; variant?: string };
@@ -94,11 +101,11 @@ export type StartResult =
  * Starts a card's session: POST /api/cards/:id/start.
  *
  * @remarks
- * A 202 resolves `{ ok: true }`, a 400 resolves `{ ok: false, error, variant }` from the parsed
- * body (variant `config` or `playbook`), a 409 `memory-pressure` resolves variant `memory` with the
- * server's reason, and any other status throws. Each optional argument
- * reaches the body only when the caller supplies it (`newSession` only when `true`), so the
- * request stays byte-identical for callers that do not opt in.
+ * A 202 resolves `{ ok: true }`, a 400 resolves its error and `config` or `playbook` variant, a
+ * 409 `memory-pressure` resolves variant `memory` with the reason, a 409 account refusal resolves
+ * its code with variant `account`, another 409 with a code resolves that code, and any other status throws. Each optional argument reaches the
+ * body only when the caller supplies it (`newSession` only when `true`), so the request stays
+ * byte-identical for callers that do not opt in.
  */
 export async function startCard(
   id: string,
@@ -108,6 +115,7 @@ export async function startCard(
   playbook?: string,
   newSession?: boolean,
   inheritFrom?: string,
+  accountId?: string,
 ): Promise<StartResult> {
   const body = {
     extraDirection,
@@ -116,6 +124,7 @@ export async function startCard(
     playbook,
     newSession: newSession === true ? true : undefined,
     inheritFrom,
+    accountId,
   };
   const result = await http(`/api/cards/${encodeURIComponent(id)}/start`, {
     method: "POST",
@@ -139,6 +148,16 @@ export async function startCard(
   if (result.status === 409 && result.error === MEMORY_PRESSURE) {
     return { ok: false, error: refusalReason(result.body), variant: "memory" };
   }
+  if (
+    result.status === 409 &&
+    result.error !== null &&
+    ACCOUNT_REFUSALS.has(result.error)
+  ) {
+    return { ok: false, error: result.error, variant: "account" };
+  }
+  if (result.status === 409 && result.error !== null) {
+    return { ok: false, error: result.error };
+  }
   throw httpError("startCard", result);
 }
 
@@ -147,7 +166,7 @@ export type StartGroupResult =
   | {
       ok: false;
       error: string;
-      variant?: "config" | "playbook" | "ineligible" | "memory";
+      variant?: "config" | "playbook" | "ineligible" | "memory" | "account";
       ineligibleIds?: string[];
     };
 
@@ -155,10 +174,9 @@ export type StartGroupResult =
  * Creates and starts a multi-ticket group in one request: POST /api/cards/group.
  *
  * @remarks
- * A 202 carries the new `card`, a 400 resolves the error with its `config` or `playbook` variant,
- * and a 409 `memory-pressure` resolves variant `memory` with the server's reason. A 409 with
- * `ineligibleIds` resolves them, because the server is the source of truth for eligibility, and any
- * other 409 resolves its error without a variant. Any other status throws.
+ * A 202 carries the new `card`, a 400 resolves its `config` or `playbook` variant, and a 409
+ * resolves variant `memory` with the reason, variant `account` with an account refusal code, or the
+ * `ineligibleIds` the server rejected. Any other 409 resolves its error without a variant, and any other status throws.
  */
 export async function startGroup(
   board: BoardKey,
@@ -169,6 +187,7 @@ export async function startGroup(
     repos: { path: string; base: string }[];
     playbook?: string;
     extraDirection?: string;
+    accountId?: string;
   },
 ): Promise<StartGroupResult> {
   const result = await http<{ card: Card }>(
@@ -207,6 +226,9 @@ export async function startGroup(
         error: refusalReason(result.body),
         variant: "memory",
       };
+    }
+    if (failure.error !== undefined && ACCOUNT_REFUSALS.has(failure.error)) {
+      return { ok: false, error: failure.error, variant: "account" };
     }
     if (Array.isArray(failure.ineligibleIds)) {
       return {

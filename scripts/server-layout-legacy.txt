@@ -54,9 +54,6 @@ src/server/routes/accounts-schemas.test.ts
 src/server/routes/accounts-schemas.ts
 src/server/routes/accounts-switch-route.test.ts
 src/server/routes/accounts.route.ts
-src/server/routes/archive-errors-route.test.ts
-src/server/routes/archive-route.test.ts
-src/server/routes/archive.route.ts
 src/server/routes/board-claude-args.test.ts
 src/server/routes/board-cross-session-inbound.test.ts
 src/server/routes/board-errors-route.test.ts
@@ -117,7 +114,6 @@ src/server/routes/github-route.test.ts
 src/server/routes/github-schemas.test.ts
 src/server/routes/github-schemas.ts
 src/server/routes/github.route.ts
-src/server/routes/granola-round-timers.test.ts
 src/server/routes/hooks-errors-route.test.ts
 src/server/routes/hooks-route.test.ts
 src/server/routes/hooks.route.ts
@@ -135,16 +131,7 @@ src/server/routes/linear-route.test.ts
 src/server/routes/linear-state-map-route.test.ts
 src/server/routes/linear.route.ts
 src/server/routes/loop-engine-close-route.test.ts
-src/server/routes/meetings-errors-route.test.ts
-src/server/routes/meetings-route.test.ts
-src/server/routes/meetings-schemas.test.ts
-src/server/routes/meetings-schemas.ts
-src/server/routes/meetings.route.ts
 src/server/routes/parse-input.ts
-src/server/routes/playbooks-route.test.ts
-src/server/routes/playbooks-schemas.test.ts
-src/server/routes/playbooks-schemas.ts
-src/server/routes/playbooks.route.ts
 src/server/routes/pr-reviews-chat-route.test.ts
 src/server/routes/pr-reviews-route.test.ts
 src/server/routes/pr-reviews.route.ts
@@ -259,10 +246,6 @@ src/server/services/infra/attachments.test.ts
 src/server/services/infra/attachments.ts
 src/server/services/infra/kickoff.test.ts
 src/server/services/infra/kickoff.ts
-src/server/services/infra/playbooks-seed.test.ts
-src/server/services/infra/playbooks-when.test.ts
-src/server/services/infra/playbooks.test.ts
-src/server/services/infra/playbooks.ts
 src/server/services/infra/preflight.ts
 src/server/services/infra/remote-auth.ts
 src/server/services/infra/remote-wordlist.ts
@@ -274,8 +257,6 @@ src/server/services/orchestration/account-chain-state.test.ts
 src/server/services/orchestration/account-chain-state.ts
 src/server/services/orchestration/account-chain.test.ts
 src/server/services/orchestration/account-chain.ts
-src/server/services/orchestration/archive-delete.test.ts
-src/server/services/orchestration/archive-delete.ts
 src/server/services/orchestration/blocked-start.test.ts
 src/server/services/orchestration/blocked-start.ts
 src/server/services/orchestration/board-delete.test.ts
@@ -313,10 +294,6 @@ src/server/services/orchestration/cleanup-scheduler.test.ts
 src/server/services/orchestration/cleanup-scheduler.ts
 src/server/services/orchestration/cleanup.test.ts
 src/server/services/orchestration/cleanup.ts
-src/server/services/orchestration/connector-call.test.ts
-src/server/services/orchestration/connector-call.ts
-src/server/services/orchestration/connector-list.test.ts
-src/server/services/orchestration/connector-list.ts
 src/server/services/orchestration/create-worktrees.test.ts
 src/server/services/orchestration/default-identity-registry.test.ts
 src/server/services/orchestration/default-identity-watch.test.ts
@@ -335,10 +312,6 @@ src/server/services/orchestration/github-token.test.ts
 src/server/services/orchestration/github-token.ts
 src/server/services/orchestration/github.test.ts
 src/server/services/orchestration/github.ts
-src/server/services/orchestration/granola-actions.test.ts
-src/server/services/orchestration/granola-actions.ts
-src/server/services/orchestration/granola-round.test.ts
-src/server/services/orchestration/granola-round.ts
 src/server/services/orchestration/group-cost.test.ts
 src/server/services/orchestration/group-cost.ts
 src/server/services/orchestration/group-launch.test.ts
@@ -361,10 +334,6 @@ src/server/services/orchestration/loop-progress-reader.test.ts
 src/server/services/orchestration/loop-progress-reader.ts
 src/server/services/orchestration/loop-progress-store.test.ts
 src/server/services/orchestration/loop-settings-launch.test.ts
-src/server/services/orchestration/meeting-actions.test.ts
-src/server/services/orchestration/meeting-actions.ts
-src/server/services/orchestration/meeting-draft.ts
-src/server/services/orchestration/meeting-transcripts.ts
 src/server/services/orchestration/memory-governor.test.ts
 src/server/services/orchestration/memory-governor.ts
 src/server/services/orchestration/memory-wait.test.ts
@@ -378,7 +347,6 @@ src/server/services/orchestration/outbound-error.ts
 src/server/services/orchestration/pause-card.test.ts
 src/server/services/orchestration/pause-card.ts
 src/server/services/orchestration/pause-resume-input.test.ts
-src/server/services/orchestration/playbook-generate.ts
 src/server/services/orchestration/pr-merge.test.ts
 src/server/services/orchestration/pr-merge.ts
 src/server/services/orchestration/pr-review-cap-stop.test.ts
@@ -465,8 +433,6 @@ src/server/services/orchestration/ticket-generate.ts
 src/server/services/orchestration/token-connection.ts
 src/server/services/orchestration/tunnel.ts
 src/server/services/orchestration/uninstall.ts
-src/server/services/orchestration/unwind.test.ts
-src/server/services/orchestration/unwind.ts
 src/server/services/orchestration/update.ts
 src/server/services/orchestration/workspace-inventory.ts
 src/server/services/orchestration/workspaces.test.ts

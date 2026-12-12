@@ -588,6 +588,20 @@ const screens: {
     },
   },
   {
+    name: "start-dialog-account",
+    url: `${multiBoard}/#/boards/ORC`,
+    routes: (page) => mockAccounts(page, now),
+    ready: async (page) => {
+      await page.getByText("Plain todo ticket").first().click();
+      await page.keyboard.press("Meta+k");
+      await page.getByRole("option", { name: "Start", exact: true }).click();
+      await page.getByRole("button", { name: /^Account: Default/ }).click();
+      await expect(
+        page.getByRole("option", { name: /At its limit until/ }),
+      ).toBeVisible();
+    },
+  },
+  {
     name: "setup-wizard",
     url: `http://127.0.0.1:${seededPort + 1}/#/boards/LOCAL`,
     routes: (page) =>

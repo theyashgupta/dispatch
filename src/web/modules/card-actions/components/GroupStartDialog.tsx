@@ -12,6 +12,10 @@ import {
   PlaybookPickerSection,
   type PlaybookPickerModel,
 } from "./PlaybookPickerSection";
+import {
+  StartAccountSection,
+  type StartAccountSectionProps,
+} from "./StartAccountSection";
 import { StartFailureNotice } from "./StartFailureNotice";
 import { StartPromptField } from "./StartPromptField";
 import { ModalFieldLabel } from "./ModalFieldLabel";
@@ -30,6 +34,7 @@ interface GroupStartDialogProps {
   onTitleChange: (value: string) => void;
   titleRef: RefObject<HTMLInputElement | null>;
   workspace: WorkspacePickerModel;
+  account?: StartAccountSectionProps;
   playbook: PlaybookPickerModel;
   onEditPlaybooks: () => void;
   extraDirection: string;
@@ -49,6 +54,7 @@ export function GroupStartDialog({
   onTitleChange,
   titleRef,
   workspace,
+  account,
   playbook,
   onEditPlaybooks,
   extraDirection,
@@ -86,6 +92,7 @@ export function GroupStartDialog({
           />
         </Field>
         <WorkspacePickerSection workspace={workspace} />
+        {account && <StartAccountSection {...account} />}
         <PlaybookPickerSection
           playbook={playbook}
           onEditPlaybooks={onEditPlaybooks}

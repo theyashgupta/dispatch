@@ -64,7 +64,7 @@ import type { Column } from "./types.js";
  *     is why Parked is a consumed source rather than an excluded one.
  *
  * 17. Unwind (LOCAL-17) -> members to To Do or the Inbox, group card archived, owner
- *     `services/orchestration/unwind.ts#unwindGroup` -> `board.store.ts#unwindGroup`.
+ *     `modules/archive/unwind.service.ts#unwindGroup` -> `board.store.ts#unwindGroup`.
  * 18. Restore (LOCAL-17) -> the group's archived column, members mirror, all-or-nothing via
  *     `board.store.ts#restoreBlocker`; owner `board.store.ts#restoreGroup`.
  * 19. Reset (LOCAL-20) -> `inbox` from any column, every session detached, owner

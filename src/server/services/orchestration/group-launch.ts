@@ -3,11 +3,12 @@ import type { BoardKey, Card, Config } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import { getOrchestrationConfig } from "../../shared/config/index.js";
-import { playbookExists } from "../infra/playbooks.js";
+import { playbookExists } from "../../modules/playbooks/index.js";
 import { boardRefusal, mapBoardUnavailable } from "./boards.js";
 import { sessionStarter, startSession } from "./start-session.js";
 import { restatRepos } from "./workspaces.js";
 import { assertMemoryHeadroom } from "./memory-governor.js";
+import { chosenAccountRefusal } from "../../modules/accounts/index.js";
 
 interface GroupInput {
   title: string;
@@ -115,13 +116,22 @@ export type GroupStartOutcome = { ok: true } | { ok: false; reason: string };
 /**
  * Create a group from the start dialog and start its session in the background.
  *
- * @remarks The memory check runs before the group card exists, so a refusal leaves no group.
+ * @remarks The chosen account check and the memory check run before the group card exists, so a
+ * refusal leaves no group.
  */
 export async function createAndStartGroup(
   board: BoardKey,
   input: GroupInput,
-  opts: { extraDirection?: string; playbook?: string },
+  opts: {
+    extraDirection?: string;
+    playbook?: string;
+    accountId?: string | undefined;
+  },
 ): Promise<Card> {
+  if (opts.accountId !== undefined) {
+    const refusal = await chosenAccountRefusal(opts.accountId);
+    if (refusal !== null) throw new ConflictError(refusal);
+  }
   assertMemoryHeadroom(board);
   const card = await createGroup(board, input);
   void startGroup(
@@ -145,12 +155,14 @@ export function startGroup(
   opts: {
     extraDirection?: string | undefined;
     playbook?: string | undefined;
+    accountId?: string | undefined;
   },
   config: Config = requireOrchestrationConfig(),
   start: SessionStarter = startSession,
 ): Promise<GroupStartOutcome> {
   return start(cardId, opts.extraDirection ?? "", config, {
     playbook: opts.playbook,
+    ...(opts.accountId !== undefined ? { account: opts.accountId } : {}),
   }).then(
     (): GroupStartOutcome => {
       const error = store.getCard(cardId)?.startError;

@@ -6,7 +6,7 @@ import {
   MOVABLE_COLUMNS,
 } from "../../shared/orchestrator-limits.js";
 import { validateCommentBody } from "../../shared/comment-body.js";
-import { hasDispatchMarker } from "../services/infra/playbooks.js";
+import { hasDispatchMarker } from "../modules/playbooks/index.js";
 import {
   ATTACHMENT_NAME_RE,
   CARD_ID_RE,
@@ -211,6 +211,7 @@ export const createGroupBodySchema = z
       repos: z.unknown().optional(),
       playbook: optionalString,
       extraDirection: z.string().catch(""),
+      accountId: accountOrDefaultIdSchema.optional(),
     },
     "invalid-title",
   )

@@ -130,6 +130,37 @@ test("a group request trims the title and sends every member id", () => {
   );
 });
 
+test("a chosen account is sent with a card start", () => {
+  assert.equal(
+    buildStartCardRequest({ ...card, accountId: "team" }).accountId,
+    "team",
+  );
+});
+
+test("a card start with no chosen account has no account key", () => {
+  assert.equal("accountId" in buildStartCardRequest(card), false);
+});
+
+const group = {
+  title: "t",
+  memberIds: ["a"],
+  folder: "/w",
+  repos: [],
+  playbook: null,
+  extraDirection: "",
+};
+
+test("a chosen account is sent with a group start", () => {
+  assert.equal(
+    buildStartGroupRequest({ ...group, accountId: "team" }).accountId,
+    "team",
+  );
+});
+
+test("a group start with no chosen account has no account key", () => {
+  assert.equal("accountId" in buildStartGroupRequest(group), false);
+});
+
 test("a group request without a folder sends the empty string", () => {
   assert.equal(
     buildStartGroupRequest({

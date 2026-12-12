@@ -94,6 +94,8 @@
   --nav-width: 240px; /* sidebar, expanded */
   --nav-width-collapsed: 56px; /* sidebar, icons only; forced at or below 1023px */
   --page-header-height: 52px; /* per-page header row; swapped per breakpoint below */
+  /* A dialog with a scrolling body keeps 1rem of viewport above and below. */
+  --dialog-max-height: calc(100dvh - 2rem);
   --radius-sm: 4px; /* chips and badges, up to ~19-27px tall */
   --radius: 8px;
   --radius-lg: 12px; /* modal dialog, ~200px tall and above */

@@ -2,10 +2,10 @@
 paths:
   - "src/server/modules/ask/utils/ask-prompt.ts"
   - "src/server/services/domain/pr-review-findings.ts"
-  - "src/server/services/orchestration/meeting-actions.ts"
-  - "src/server/services/orchestration/meeting-draft.ts"
-  - "src/server/services/orchestration/granola-actions.ts"
-  - "src/server/services/orchestration/playbook-generate.ts"
+  - "src/server/modules/meetings/utils/meeting-actions.ts"
+  - "src/server/modules/meetings/meeting-draft.service.ts"
+  - "src/server/modules/meetings/utils/granola-actions.ts"
+  - "src/server/modules/playbooks/playbook-generate.service.ts"
   - "src/server/services/orchestration/ticket-generate.ts"
   - "src/server/services/orchestration/group-title-generate.ts"
   - "src/server/services/orchestration/pr-review-session.ts"
@@ -47,8 +47,8 @@ An LLM feature file never trusts the model output.
 
 ## Exemplars
 
-- `src/server/services/orchestration/meeting-actions.ts`: a pure prompt builder, a parser that drops bad sections, and limits as constants.
-- `src/server/services/orchestration/meeting-draft.ts`: one tool-less `claude -p` call with the prompt on stdin.
+- `src/server/modules/meetings/utils/meeting-actions.ts`: a pure prompt builder, a parser that drops bad sections, and limits as constants.
+- `src/server/modules/meetings/meeting-draft.service.ts`: one tool-less `claude -p` call with the prompt on stdin.
 
 ## Legacy modules
 

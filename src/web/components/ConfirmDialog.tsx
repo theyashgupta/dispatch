@@ -22,6 +22,7 @@ interface ConfirmDialogProps {
   descriptionClassName?: string;
   error?: ReactNode;
   children?: ReactNode;
+  scrollBody?: boolean;
   cancelLabel: string;
   confirmLabel: string;
   confirmVariant?: "primary" | "danger";
@@ -40,6 +41,7 @@ export function ConfirmDialog({
   descriptionClassName,
   error,
   children,
+  scrollBody = false,
   cancelLabel,
   confirmLabel,
   confirmVariant = "primary",
@@ -62,16 +64,26 @@ export function ConfirmDialog({
     document.addEventListener("mousedown", keepFocus, true);
     return () => document.removeEventListener("mousedown", keepFocus, true);
   }, []);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const hasError = Boolean(error);
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (hasError && body) body.scrollTop = body.scrollHeight;
+  }, [hasError]);
+  const errorAlert = error && <ErrorAlert>{error}</ErrorAlert>;
   return (
     <AlertDialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open && !pending) onClose();
       }}
     >
       <AlertDialogContent
         onCloseAutoFocus={returnFocus}
-        className={contentClassName}
+        className={cn(
+          scrollBody && "flex max-h-(--dialog-max-height) flex-col",
+          contentClassName,
+        )}
         aria-label={label}
         aria-labelledby={undefined}
       >
@@ -83,10 +95,31 @@ export function ConfirmDialog({
             {description}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {children}
-        {error && <ErrorAlert>{error}</ErrorAlert>}
+        {scrollBody ? (
+          <div
+            ref={bodyRef}
+            className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-1 py-1"
+          >
+            {children}
+            {errorAlert}
+          </div>
+        ) : (
+          <>
+            {children}
+            {errorAlert}
+          </>
+        )}
         <AlertDialogFooter>
-          <AlertDialogCancel ref={cancelRef} variant="secondary" size="md">
+          <AlertDialogCancel
+            ref={cancelRef}
+            variant="secondary"
+            size="md"
+            aria-disabled={pending || undefined}
+            className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+            onClick={(event) => {
+              if (pending) event.preventDefault();
+            }}
+          >
             {cancelLabel}
           </AlertDialogCancel>
           <LoadingButton
