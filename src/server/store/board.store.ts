@@ -3859,6 +3859,7 @@ class BoardStore extends EventEmitter {
           ttydPort: s.ttydPort,
           branch: s.branch,
           claudeAccountId: s.claudeAccountId,
+          ...(s.accountPinned ? { accountPinned: true } : {}),
         },
         sessionId,
         sessionId !== undefined,
