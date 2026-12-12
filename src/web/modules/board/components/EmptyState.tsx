@@ -44,7 +44,7 @@ export function EmptyState({
           </>
         )}
         <br />
-        Or click + above to draft one yourself.
+        Or click New ticket above to draft one yourself.
       </div>
       {waiting > 0 && (
         <Button

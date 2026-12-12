@@ -1,7 +1,14 @@
 import { useRef, type Ref } from "react";
-import { MAX_ATTACHMENTS } from "../../../../shared/types.js";
+import { MAX_ATTACHMENTS, type BoardKey } from "../../../../shared/types.js";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { CardActionDialog } from "./CardActionDialog";
@@ -13,6 +20,11 @@ import { PastedImageStrip } from "./PastedImageStrip";
 import { TicketReviewFields } from "./TicketReviewFields";
 
 export type TicketPhase = "prompt" | "generating" | "review";
+
+interface TicketBoardOption {
+  key: BoardKey;
+  name: string;
+}
 
 interface CreateTicketDialogProps {
   open: boolean;
@@ -42,6 +54,11 @@ interface CreateTicketDialogProps {
   onCancelGenerate: () => void;
   onAccept: () => void;
   onFromMeetingNotes: () => void;
+  boardSelect?: {
+    value: BoardKey;
+    options: readonly TicketBoardOption[];
+    onValueChange: (key: BoardKey) => void;
+  };
 }
 
 export function CreateTicketDialog({
@@ -72,6 +89,7 @@ export function CreateTicketDialog({
   onCancelGenerate,
   onAccept,
   onFromMeetingNotes,
+  boardSelect,
 }: CreateTicketDialogProps) {
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const generating = phase === "generating";
@@ -88,6 +106,42 @@ export function CreateTicketDialog({
     >
       <ModalBody>
         <div className="flex flex-col gap-4">
+          {boardSelect !== undefined && (
+            <Field className="gap-1">
+              <ModalFieldLabel htmlFor="create-ticket-board">
+                Board
+              </ModalFieldLabel>
+              <Select
+                value={boardSelect.value}
+                disabled={generating || accepting}
+                onValueChange={(next) => {
+                  const option = boardSelect.options.find(
+                    (o) => o.key === next,
+                  );
+                  if (option !== undefined)
+                    boardSelect.onValueChange(option.key);
+                }}
+              >
+                <SelectTrigger
+                  id="create-ticket-board"
+                  aria-label="Board"
+                  className="w-full"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent
+                  position="popper"
+                  className="max-w-(--radix-select-trigger-width)"
+                >
+                  {boardSelect.options.map((option) => (
+                    <SelectItem key={option.key} value={option.key}>
+                      {option.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          )}
           {phase !== "review" && (
             <Field className="gap-1">
               <ModalFieldLabel htmlFor="create-ticket-prompt">

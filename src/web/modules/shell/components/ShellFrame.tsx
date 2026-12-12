@@ -20,7 +20,6 @@ interface ShellFrameProps {
   counts: NavCounts;
   sync: SyncSnapshot;
   accountSlot?: ReactNode;
-  onOpenCreateTicket: () => void;
   carousel: boolean;
   boards: SidebarBoardsData;
   pageTitle: string;
@@ -50,7 +49,6 @@ export function ShellFrame({
   detail,
   children,
   onMobileOpenChange,
-  onOpenCreateTicket,
 }: ShellFrameProps) {
   const { isMobile, openMobile, setOpenMobile, state } = useSidebar();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
@@ -59,7 +57,7 @@ export function ShellFrame({
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
   const barHidden = !useBarVisible(isMobile ? column : null, route.page);
   const phoneSheetOpen = isMobile && openMobile;
-  const skipFocusReturn = useMenuFocusReturn(phoneSheetOpen);
+  useMenuFocusReturn(phoneSheetOpen);
 
   useEffect(() => {
     if (!isMobile) setOpenMobile(false);
@@ -102,11 +100,6 @@ export function ShellFrame({
           onNavigate(page);
           setOpenMobile(false);
         }}
-        onOpenCreateTicket={() => {
-          onOpenCreateTicket();
-          skipFocusReturn();
-          setOpenMobile(false);
-        }}
       />
       <div
         ref={setColumn}
@@ -129,7 +122,6 @@ export function ShellFrame({
           <BottomBar
             current={route.page}
             onNavigate={onNavigate}
-            onOpenCreateTicket={onOpenCreateTicket}
             hidden={barHidden}
           />
         ) : null}
