@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { Item } from "../../src/shared/types.js";
 import type { PrReviewSession } from "../../src/shared/pr-review.js";
 import {
+  at,
   DETAIL,
   DETAIL_URL,
   FINISHED,
@@ -235,6 +236,23 @@ test.describe("history entries at 1440", () => {
     await expect(page).not.toHaveURL(/pull-requests/);
   });
 
+  test("the back control shows the list when the history step does not land", async ({
+    page,
+  }) => {
+    await stubPullRequests(page, null, ITEMS);
+    await enterList(page, ITEMS);
+    await row12(page).click();
+    await expect(page).toHaveURL(ON_DETAIL);
+    await page.evaluate(() => {
+      window.history.go = () => undefined;
+    });
+    await backControl(page).click();
+    expect(page.url()).toMatch(ON_DETAIL);
+    await expect(page).toHaveURL(ON_LIST);
+    await expect(rows(page)).toHaveCount(ITEMS.length);
+    await expect(backControl(page)).toHaveCount(0);
+  });
+
   test("a second row opened in the pane goes back to the list in one step", async ({
     page,
   }) => {
@@ -306,10 +324,37 @@ test.describe("the highlight at 1440", () => {
   });
 });
 
+const REQUEST = {
+  id: "r1",
+  kind: "permission",
+  toolName: "Bash",
+  summary: "Run tests",
+  input: "{}",
+  canAllowSession: false,
+  at: at(1),
+};
+
+const POSTED: PrReviewSession = {
+  ...FINISHED,
+  posts: [
+    {
+      id: "post-1",
+      runId: "run-1",
+      headSha: DETAIL.headSha,
+      postedAt: at(1),
+      reviewUrl: "https://github.com/visual/app/pull/12#pullrequestreview-777",
+      inlineFindingIds: ["f2", "f3"],
+      bodyFindingIds: [],
+      body: "",
+    },
+  ],
+};
+
 const STATES: {
   name: string;
   session: PrReviewSession | null;
   merged?: boolean;
+  rowAfterBack?: string;
   ready: (page: Page) => Promise<void>;
 }[] = [
   {
@@ -320,6 +365,7 @@ const STATES: {
   {
     name: "while the review runs",
     session: RUNNING,
+    rowAfterBack: "Reviewing",
     ready: async (page) => {
       await expect(page.getByText("Findings · 2 so far")).toBeVisible();
     },
@@ -330,6 +376,15 @@ const STATES: {
     ready: async (page) => {
       await expect(
         page.getByLabel("Finding 1 of 5").locator("visible=true"),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: "after a post",
+    session: POSTED,
+    ready: async (page) => {
+      await expect(
+        page.getByText("Posted 2 comments to GitHub", { exact: true }),
       ).toBeVisible();
     },
   },
@@ -372,8 +427,20 @@ for (const width of [1440, 1024, 390, 320]) {
         await expect(
           page.getByRole("button", { name: /^Back$|^Back to the list$/ }),
         ).toHaveCount(0);
+        await page
+          .locator(
+            '[data-testid="pr-detail"] [data-slot="scroll-area-viewport"]',
+          )
+          .locator("visible=true")
+          .evaluate((el) => {
+            el.scrollTop = el.scrollHeight;
+          });
+        await expect(backControl(page)).toBeInViewport();
         await backControl(page).click();
         await expect(page).toHaveURL(ON_LIST);
+        if (state.rowAfterBack) {
+          await expect(row12(page)).toContainText(state.rowAfterBack);
+        }
         expect(writes.filter((url) => url.includes("/api/pr-reviews"))).toEqual(
           [],
         );
@@ -432,7 +499,7 @@ for (const width of [1440, 390]) {
       await expect(page).toHaveURL(ON_DETAIL);
     });
 
-    test("Escape while the start dialog loads never closes the detail", async ({
+    test("Escape while the start dialog loads closes only the dialog", async ({
       page,
     }) => {
       await openDetail(page, null);
@@ -443,10 +510,6 @@ for (const width of [1440, 390]) {
         await page.keyboard.press("Escape");
         await waitForDialogExit(page);
         await expect(page).toHaveURL(ON_DETAIL);
-        if ((await dialog.count()) > 0) {
-          await expect(dialog.getByRole("checkbox")).not.toHaveCount(0);
-          await page.keyboard.press("Escape");
-        }
         await expect(dialog).toHaveCount(0);
         await expect(page).toHaveURL(ON_DETAIL);
         await expect(backControl(page)).toHaveCount(1);
@@ -474,13 +537,85 @@ for (const width of [1440, 390]) {
       await closeChat.focus();
       await page.keyboard.press("Escape");
       await expect(page).toHaveURL(ON_DETAIL);
-      if (width >= 1024) {
-        await expect(closeChat).toHaveCount(0);
-        await expect(editor).toHaveCount(1);
-        await page.keyboard.press("Escape");
-        await expect(editor).toHaveCount(0);
-        await expect(page).toHaveURL(ON_DETAIL);
+      await expect(closeChat).toHaveCount(0);
+      await expect(editor).toHaveCount(1);
+      await page.keyboard.press("Escape");
+      await expect(editor).toHaveCount(0);
+      await expect(page).toHaveURL(ON_DETAIL);
+    });
+
+    test("Escape in the chat request panel leaves the panel, then closes the chat, then goes back", async ({
+      page,
+    }) => {
+      await stubPullRequests(page, RUNNING, ITEMS);
+      await page.route("**/api/pr-reviews/visual__app__12/stream", (route) =>
+        route.fulfill({
+          json: {
+            alive: true,
+            turn: "running",
+            queued: 0,
+            requests: [REQUEST],
+            terminal: false,
+            notice: null,
+          },
+        }),
+      );
+      await enterList(page, ITEMS);
+      await row12(page).click();
+      const toggle = page
+        .getByRole("button", { name: /^Chat,/ })
+        .locator("visible=true");
+      await expect(toggle).toBeVisible();
+      if ((await toggle.getAttribute("aria-expanded")) !== "true") {
+        await toggle.click();
       }
+      const closeChat = page
+        .getByRole("button", { name: "Close the chat" })
+        .locator("visible=true");
+      const panel = page
+        .locator("[data-request-panel]")
+        .locator("visible=true");
+      await panel.focus();
+      await expect(panel).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(
+        page
+          .getByRole("log", { name: "Session conversation" })
+          .locator("visible=true"),
+      ).toBeFocused();
+      await expect(page.locator("[data-request-open]")).toHaveCount(1);
+      await expect(closeChat).toHaveCount(1);
+      await expect(page).toHaveURL(ON_DETAIL);
+      await page.keyboard.press("Escape");
+      await expect(closeChat).toHaveCount(0);
+      await expect(page).toHaveURL(ON_DETAIL);
+      await page.keyboard.press("Escape");
+      await expect(page).toHaveURL(ON_LIST);
+    });
+
+    test("Escape closes only the merge dialog", async ({ page }) => {
+      await stubPullRequests(page, null, ITEMS, {
+        ...DETAIL,
+        merge: {
+          mergeableState: "unstable",
+          canMerge: true,
+          squashAllowed: true,
+        },
+      });
+      await enterList(page, ITEMS);
+      await row12(page).click();
+      await page
+        .getByRole("button", { name: "Squash and merge" })
+        .locator("visible=true")
+        .click();
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(page).toHaveURL(ON_DETAIL);
+      await expect(backControl(page)).toHaveCount(1);
+      await page.keyboard.press("Escape");
+      await expect(page).toHaveURL(ON_LIST);
     });
 
     test("Escape closes a chat menu before the comment edit", async ({

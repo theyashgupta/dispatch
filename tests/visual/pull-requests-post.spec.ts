@@ -126,6 +126,7 @@ test.describe("post a review, 1440", () => {
     await expect(dialog).toHaveAccessibleName(
       "Post 2 comments to visual/app#12?",
     );
+    await expect(dialog).toHaveAccessibleDescription(DETAIL.title);
     await expect(dialog.getByText("2 on lines", { exact: true })).toBeVisible();
     await expect(
       dialog.getByRole("button", { name: "Post 2 comments" }),
@@ -202,6 +203,67 @@ test.describe("post a review, 1440", () => {
     await expect(dialog).toBeHidden();
     expect(posts).toHaveLength(1);
     expect(posts[0]).toMatchObject({ findingIds: [], event: "APPROVE" });
+  });
+
+  test("a head that moved on GitHub shows an alert and blocks the post", async ({
+    page,
+  }) => {
+    const posts = await openDetail(page, FINISHED, {
+      preview: { ...PREVIEW, headMatches: false, headSha: "0123456789abcdef" },
+    });
+    await firstFinding(page);
+    const dialog = await openPost(page);
+    await expect(dialog.getByRole("alert")).toContainText(
+      /^Head moved to \w+ on GitHub\. Run the review again\.$/,
+    );
+    await expect(
+      dialog.getByRole("button", { name: "Post 2 comments" }),
+    ).toBeDisabled();
+    expect(posts).toHaveLength(0);
+  });
+
+  test("Cancel stays put while the post is pending", async ({ page }) => {
+    const posts = await openDetail(page, FINISHED);
+    await firstFinding(page);
+    const dialog = await openPost(page);
+    await dialog.getByRole("button", { name: "Post 2 comments" }).click();
+    const cancel = dialog.getByRole("button", { name: "Cancel" });
+    await expect(cancel).toHaveAttribute("aria-disabled", "true");
+    await cancel.dispatchEvent("click");
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toBeHidden();
+    expect(posts).toHaveLength(1);
+    await expect(
+      page.getByText("Posted 2 comments to GitHub", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("pressed Keep and pressed Dismiss have the same background", async ({
+    page,
+  }) => {
+    await openDetail(page, FINISHED);
+    await firstFinding(page);
+    await page.mouse.move(0, 0);
+    await page.addStyleTag({
+      content: "*, *::before, *::after { transition: none !important; }",
+    });
+    const pressedBackground = async (name: string) => {
+      const button = page
+        .getByRole("button", { name: new RegExp(`^${name}`), pressed: true })
+        .locator("visible=true");
+      for (let step = 0; step < 5 && (await button.count()) === 0; step++) {
+        await page.keyboard.press("ArrowRight");
+      }
+      await expect(button).toHaveCount(1);
+      return button.evaluate((el) => getComputedStyle(el).backgroundColor);
+    };
+    const kept = await pressedBackground("Keep");
+    expect(await pressedBackground("Dismiss")).toBe(kept);
+    const edit = await page
+      .getByRole("button", { name: /^Edit/ })
+      .locator("visible=true")
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(edit).not.toBe(kept);
   });
 
   test("a double press asks for one preview", async ({ page }) => {
@@ -360,31 +422,37 @@ test.describe("post a review, 320", () => {
     ).toBeLessThanOrEqual(320);
   });
 
-  test("a long error wraps inside the dialog", async ({ page }) => {
-    const message = "x".repeat(300);
-    await openDetail(
+  for (const height of [568, 480]) {
+    test(`a long error wraps inside the dialog at 320x${height}`, async ({
       page,
-      reviewed({ findings: FORTY, kept: FORTY.map((f) => f.id) }),
-      {
-        preview: FORTY_PREVIEW,
-        fails: () => true,
-        failure: { status: 500, json: { error: "github-error", message } },
-      },
-    );
-    const dialog = await openPost(page);
-    await dialog.getByRole("button", { name: "Post 40 comments" }).click();
-    const error = dialog.getByText(message);
-    await expect(error).toBeVisible();
-    const box = await dialog.boundingBox();
-    const text = await error.boundingBox();
-    expect(text!.x + text!.width).toBeLessThanOrEqual(box!.x + box!.width);
-    for (const name of ["Post 40 comments", "Cancel"]) {
-      await expect(dialog.getByRole("button", { name })).toBeInViewport({
-        ratio: 1,
-      });
-    }
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth),
-    ).toBeLessThanOrEqual(320);
-  });
+    }) => {
+      await page.setViewportSize({ width: 320, height });
+      const message = "x".repeat(300);
+      await openDetail(
+        page,
+        reviewed({ findings: FORTY, kept: FORTY.map((f) => f.id) }),
+        {
+          preview: FORTY_PREVIEW,
+          fails: () => true,
+          failure: { status: 500, json: { error: "github-error", message } },
+        },
+      );
+      const dialog = await openPost(page);
+      await dialog.getByRole("button", { name: "Post 40 comments" }).click();
+      const error = dialog.getByText(message);
+      await expect(error).toBeVisible();
+      await expect(error).toBeInViewport();
+      const box = await dialog.boundingBox();
+      const text = await error.boundingBox();
+      expect(text!.x + text!.width).toBeLessThanOrEqual(box!.x + box!.width);
+      for (const name of ["Post 40 comments", "Cancel"]) {
+        await expect(dialog.getByRole("button", { name })).toBeInViewport({
+          ratio: 1,
+        });
+      }
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(320);
+    });
+  }
 });
