@@ -3,10 +3,17 @@ import { afterEach, test } from "node:test";
 import { QueryClient } from "@tanstack/react-query";
 import type { ChatDetail, ChatSummary } from "../../../../shared/chats.js";
 import type { SupervisorState } from "../../../../shared/types.js";
-import { createChat, deleteChat, getChat, updateChat } from "./chats-api.js";
+import {
+  createChat,
+  deleteChat,
+  getChat,
+  getChatScratch,
+  updateChat,
+} from "./chats-api.js";
 import {
   CHATS_POLL_MS,
   chatQueryOptions,
+  chatScratchQueryOptions,
   chatsKeys,
   createChatMutationOptions,
   deleteChatMutationOptions,
@@ -137,6 +144,23 @@ test("getChat reads under /api/chats and throws on a failure", async () => {
   assert.equal(calls[0]?.url, "/api/chats/a%20b");
   reply(404, { error: "not-found" });
   await assert.rejects(getChat("gone"));
+});
+
+test("the scratch count reads only for an open dialog, never from an old cache, and throws on a failure", async () => {
+  assert.equal(chatScratchQueryOptions(null).enabled, false);
+  const options = chatScratchQueryOptions("a b");
+  assert.deepEqual(options.queryKey, ["chats", "scratch", "a b"]);
+  assert.equal(options.enabled, true);
+  assert.equal(options.staleTime, 0);
+  assert.equal(options.gcTime, 0);
+  reply(200, { files: 4 });
+  assert.deepEqual(await new QueryClient().fetchQuery(options), { files: 4 });
+  assert.equal(calls[0]?.url, "/api/chats/a%20b/scratch");
+  assert.equal(calls[0]?.init?.method, undefined);
+  reply(200, { files: null });
+  assert.deepEqual(await getChatScratch("c1"), { files: null });
+  reply(404, { error: "unknown-chat" });
+  await assert.rejects(getChatScratch("gone"));
 });
 
 test("createChat posts the request and returns the chat", async () => {

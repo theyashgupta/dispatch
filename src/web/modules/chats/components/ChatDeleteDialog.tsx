@@ -8,6 +8,7 @@ interface ChatDeleteDialogProps {
     folder: string;
     scratch: boolean;
     mark: ChatMark | null;
+    files: number | null;
   };
   pending: boolean;
   error: string | null;

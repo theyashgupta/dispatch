@@ -17,7 +17,6 @@ import {
   chatRecord,
   chatSettings,
   chatStreamTools,
-  chatTranscriptFile,
   insertChat,
   removeChat,
   requireChat,
@@ -121,35 +120,49 @@ export async function updateChat(
 }
 
 /**
- * Delete a chat: stop its process, then delete the record, the conversation file and the scratch folder.
+ * The scratch folder of a chat, or null for a picked folder or a scratch path outside its place.
  *
- * @remarks A picked folder is never touched. The scratch folder goes only when its real path is
- * the scratch folder of this chat id, so a changed record cannot point the delete at another folder.
- * A file that does not go is logged; the chat is gone from Dispatch either way.
+ * @remarks The path must be the scratch folder of this chat id under the real Dispatch folder,
+ * so a changed record cannot point a delete or a count at another folder.
  */
-export async function deleteChat(id: string): Promise<void> {
-  const chat = await removeChat(id);
-  const transcript = await chatTranscriptFile(chat).catch(() => null);
-  if (transcript !== null) {
-    await fsp.rm(transcript, { force: true }).catch((err: unknown) => {
-      console.warn(
-        `[chats] delete kept the conversation file: ${errCode(err)}`,
-      );
-    });
-  }
-  if (!chat.scratch) return;
+async function ownScratchFolder(chat: ChatRow): Promise<string | null> {
+  if (!chat.scratch) return null;
   const scratchRoot = await fsp
     .realpath(path.join(DISPATCH_DIR, "chats"))
     .catch(() => null);
-  if (scratchRoot === null || chat.folder !== path.join(scratchRoot, id)) {
+  return scratchRoot !== null && chat.folder === path.join(scratchRoot, chat.id)
+    ? chat.folder
+    : null;
+}
+
+/**
+ * Delete a chat: stop its process, then delete the record and the scratch folder.
+ *
+ * @remarks The Claude conversation file stays, so the CLI can still resume it.
+ */
+export async function deleteChat(id: string): Promise<void> {
+  const chat = await removeChat(id);
+  if (!chat.scratch) return;
+  const folder = await ownScratchFolder(chat);
+  if (folder === null) {
     console.warn("[chats] delete kept a scratch folder outside its place");
     return;
   }
   await fsp
-    .rm(chat.folder, { recursive: true, force: true })
+    .rm(folder, { recursive: true, force: true })
     .catch((err: unknown) => {
       console.warn(`[chats] delete kept the scratch folder: ${errCode(err)}`);
     });
+}
+
+/** The count of files in the scratch folder that a delete of the chat removes, or null when it removes none. */
+export async function chatScratchFiles(id: string): Promise<number | null> {
+  const folder = await ownScratchFolder(requireChat(id));
+  if (folder === null) return null;
+  const entries = await fsp
+    .readdir(folder, { recursive: true, withFileTypes: true })
+    .catch(() => null);
+  return entries?.filter((e) => e.isFile()).length ?? null;
 }
 
 /** The error code of a failed file call, never its message, which holds a path. */

@@ -177,6 +177,19 @@ test("GET /chats lists the chat and GET /chats/:id answers it or a 404", async (
   assert.equal((await call("GET", "/chats/not-a-uuid")).status, 400);
 });
 
+test("GET /chats/:id/scratch answers the file count of the scratch folder or a 404", async () => {
+  const folder = String((await call("GET", `/chats/${id}`)).json?.folder);
+  fs.writeFileSync(path.join(folder, "notes.md"), "x");
+  assert.deepEqual(await call("GET", `/chats/${id}/scratch`), {
+    status: 200,
+    json: { files: 1 },
+  });
+  assert.deepEqual(await call("GET", `/chats/${UNKNOWN}/scratch`), {
+    status: 404,
+    json: { error: "unknown-chat" },
+  });
+});
+
 test("GET /stream shows the request and POST /stream/requests/:requestId answers it", async () => {
   let requestId = "";
   await streamUntil(

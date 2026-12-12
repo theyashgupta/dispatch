@@ -17,6 +17,7 @@ import {
   createChat,
   deleteChat,
   getChat,
+  getChatScratch,
   updateChat,
   type CreateChatResult,
   type DeleteChatResult,
@@ -30,6 +31,7 @@ export const chatsKeys = {
   list: chatListKeys.list,
   detail: (id: string) => ["chats", "detail", id] as const,
   firstSend: (id: string) => ["chats", "first-send", id] as const,
+  scratch: (id: string) => ["chats", "scratch", id] as const,
 };
 
 /** True when a chat state changes on its own, so its reads must poll. */
@@ -96,6 +98,27 @@ export function chatQueryOptions(id: string) {
 /** Read one chat. */
 export function useChatQuery(id: string) {
   return useQuery(chatQueryOptions(id));
+}
+
+/**
+ * Build the query options that count the files of the scratch folder of the chat in the delete dialog.
+ *
+ * @remarks A null id reads nothing, so the count is read only while the dialog is open. No count
+ * is kept after the dialog closes, because Claude can write files before the next open.
+ */
+export function chatScratchQueryOptions(id: string | null) {
+  return queryOptions({
+    queryKey: chatsKeys.scratch(id ?? ""),
+    queryFn: () => getChatScratch(id ?? ""),
+    enabled: id !== null,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+/** Count the files of the scratch folder of the chat in the delete dialog. */
+export function useChatScratchQuery(id: string | null) {
+  return useQuery(chatScratchQueryOptions(id));
 }
 
 /** Read one chat and the list again, after a send or the end of a turn changed them. */

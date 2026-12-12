@@ -1,5 +1,6 @@
 export type {
   ChatDetail,
+  ChatScratch,
   ChatSettings,
   ChatSummary,
 } from "../../../../shared/chats.js";

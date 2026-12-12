@@ -74,27 +74,51 @@ test("a rename needs a title of 1 to the maximum characters after the trim", () 
   assert.equal(renameError("a".repeat(CHAT_TITLE_MAX + 1)), "too-long");
 });
 
-test("the delete text names the scratch folder as deleted, and a picked folder as kept with its path", () => {
-  const scratch = deleteChatCopy({
-    title: "Plan",
-    folder: "/data/chats/1",
-    scratch: true,
-    mark: null,
-  });
-  assert.equal(scratch.title, "Delete this chat?");
-  assert.match(scratch.description, /scratch folder with every file in it/);
-  assert.match(scratch.description, /cannot be undone/);
-  assert.doesNotMatch(scratch.description, /\/data\/chats\/1/);
+const scratchChat = (files?: number | null) => ({
+  title: "Plan",
+  folder: "/data/chats/1",
+  scratch: true,
+  mark: null,
+  ...(files === undefined ? {} : { files }),
+});
+
+test("the delete text of a scratch chat names the folder as deleted with its file count, and the conversation file as kept", () => {
+  const counted = deleteChatCopy(scratchChat(3));
+  assert.equal(counted.title, "Delete this chat?");
+  assert.equal(
+    counted.description,
+    'The chat "Plan" in Dispatch and its scratch folder with 3 files are deleted. This cannot be undone. The Claude conversation file stays.',
+  );
+  assert.match(
+    deleteChatCopy(scratchChat(1)).description,
+    /its scratch folder with 1 file are deleted\./,
+  );
+  const plain =
+    'The chat "Plan" in Dispatch and its scratch folder are deleted. This cannot be undone. The Claude conversation file stays.';
+  assert.equal(deleteChatCopy(scratchChat(0)).description, plain);
+  assert.equal(deleteChatCopy(scratchChat(null)).description, plain);
+  assert.equal(deleteChatCopy(scratchChat()).description, plain);
+  assert.doesNotMatch(plain, /\/data\/chats\/1|messages/);
+});
+
+test("the delete text of a picked folder keeps the folder with its path and the conversation file", () => {
   const picked = deleteChatCopy({
     title: "Plan",
     folder: "/work/app",
     scratch: false,
-    mark: "working",
+    mark: null,
+    files: null,
   });
-  assert.match(picked.description, /^Claude stops first\./);
-  assert.match(
+  assert.equal(
     picked.description,
-    /The folder \/work\/app and its files stay\.$/,
+    'The chat "Plan" in Dispatch is deleted. This cannot be undone. The Claude conversation file and the folder /work/app with its files stay.',
   );
-  assert.doesNotMatch(picked.description, /scratch/);
+});
+
+test("the delete text of a running chat says that Claude stops first", () => {
+  const running = deleteChatCopy({ ...scratchChat(2), mark: "working" });
+  assert.equal(
+    running.description,
+    'Claude stops first. The chat "Plan" in Dispatch and its scratch folder with 2 files are deleted. This cannot be undone. The Claude conversation file stays.',
+  );
 });

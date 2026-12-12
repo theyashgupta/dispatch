@@ -8,6 +8,7 @@ export {
 } from "./chats.request.dto.js";
 export type {
   ChatDetail,
+  ChatScratch,
   ChatSettings,
   ChatInputResponse,
   ChatInterruptResponse,

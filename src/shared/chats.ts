@@ -60,6 +60,10 @@ export interface ChatDetail extends ChatSummary {
   updatedAt: string;
 }
 
+export interface ChatScratch {
+  files: number | null;
+}
+
 export interface CreateChatRequest {
   folder?: string;
   trustFolder?: boolean;

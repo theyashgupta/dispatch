@@ -365,8 +365,8 @@ async function runningChatWithTranscript(
   return { id: chat.id, transcript };
 }
 
-test("a delete of a running scratch chat stops the process first, then removes the record, the conversation file and the scratch folder", async (t) => {
-  const { id, transcript } = await runningChatWithTranscript();
+test("a delete of a running scratch chat stops the process first, then removes the record and the scratch folder", async (t) => {
+  const { id } = await runningChatWithTranscript();
   const folder = svc.getChat(id).folder;
   fs.writeFileSync(path.join(folder, "notes.md"), "x");
   const seen: { rowAtStop: boolean; writesAtStop: number }[] = [];
@@ -404,7 +404,6 @@ test("a delete of a running scratch chat stops the process first, then removes t
     false,
     "no write of the chat after its stop began",
   );
-  assert.equal(fs.existsSync(transcript), false);
   assert.equal(fs.existsSync(folder), false);
   assert.throws(() => svc.getChat(id), { code: "unknown-chat" });
   assert.equal(
@@ -426,11 +425,70 @@ test("a send to a deleted chat is a 404 and starts nothing", async () => {
 test("a delete of a chat in a picked folder keeps the folder and each file in it", async () => {
   const picked = fs.realpathSync(fs.mkdtempSync(path.join(env.root, "keep-")));
   fs.writeFileSync(path.join(picked, "main.ts"), "code");
-  const { id, transcript } = await runningChatWithTranscript(picked);
+  const { id } = await runningChatWithTranscript(picked);
   await svc.deleteChat(id);
   assert.equal(fs.readFileSync(path.join(picked, "main.ts"), "utf8"), "code");
-  assert.equal(fs.existsSync(transcript), false);
   assert.equal(table.rows.has(id), false);
+});
+
+test("a delete keeps the Claude conversation file, so the CLI can still resume it", async () => {
+  const { id, transcript } = await runningChatWithTranscript();
+  assert.ok(transcript.startsWith(env.root));
+  await svc.deleteChat(id);
+  assert.equal(table.rows.has(id), false);
+  assert.equal(fs.readFileSync(transcript, "utf8"), "{}\n");
+});
+
+/** Put an idle chat row with this folder in the table, with no process. */
+function idleRow(id: string, folder: string, scratch: boolean): void {
+  table.rows.set(id, {
+    id,
+    title: "Idle",
+    folder,
+    scratch,
+    permissionMode: "ask",
+    state: "idle",
+    turnLost: false,
+    cost: 0,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    lastMessageAt: "2026-12-01T00:00:00.000Z",
+  });
+}
+
+/** Make the scratch folder of a chat id in its place and answer its real path. */
+function scratchOf(id: string): string {
+  const dir = path.join(DISPATCH_DIR, "chats", id);
+  fs.mkdirSync(dir, { recursive: true });
+  return fs.realpathSync(dir);
+}
+
+test("the scratch file count counts each file in the scratch folder and is null for a folder that a delete keeps", async () => {
+  const empty = "5d2a8b63-1c9f-4e4b-8f7a-3b8c6d9e2f14";
+  idleRow(empty, scratchOf(empty), true);
+  assert.equal(await svc.chatScratchFiles(empty), 0);
+  const full = "6e3b9c74-2d0a-4f5c-9a8b-4c9d7e0f3a25";
+  const fullDir = scratchOf(full);
+  idleRow(full, fullDir, true);
+  fs.mkdirSync(path.join(fullDir, "sub", "deep"), { recursive: true });
+  fs.writeFileSync(path.join(fullDir, "a.md"), "a");
+  fs.writeFileSync(path.join(fullDir, "sub", "b.md"), "b");
+  fs.writeFileSync(path.join(fullDir, "sub", "deep", "c.md"), "c");
+  assert.equal(await svc.chatScratchFiles(full), 3);
+  const picked = fs.realpathSync(fs.mkdtempSync(path.join(env.root, "cnt-")));
+  fs.writeFileSync(path.join(picked, "main.ts"), "code");
+  const pickedId = "7f4c0d85-3e1b-4a6d-8b9c-5d0e8f1a4b36";
+  idleRow(pickedId, picked, false);
+  assert.equal(await svc.chatScratchFiles(pickedId), null);
+  const odd = "4c1f7a52-0b8e-4d3a-9e6f-2a7b5c8d1e03";
+  idleRow(odd, picked, true);
+  assert.equal(await svc.chatScratchFiles(odd), null);
+  await assert.rejects(
+    svc.chatScratchFiles("00000000-0000-4000-8000-000000000000"),
+    { code: "unknown-chat" },
+  );
+  for (const id of [empty, full, pickedId, odd]) await svc.deleteChat(id);
+  assert.equal(fs.readFileSync(path.join(picked, "main.ts"), "utf8"), "code");
 });
 
 test("a delete keeps a folder that the record marks as scratch but that is not the scratch folder of the chat", async () => {

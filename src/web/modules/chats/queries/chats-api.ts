@@ -1,5 +1,6 @@
 import type {
   ChatDetail,
+  ChatScratch,
   CreateChatRequest,
   UpdateChatRequest,
 } from "../../../../shared/chats.js";
@@ -77,6 +78,15 @@ export async function deleteChat(id: string): Promise<DeleteChatResult> {
   } catch {
     return { ok: false, status: 0, error: null, reason: null };
   }
+}
+
+/** Count the files of the scratch folder that a delete removes: GET /api/chats/:id/scratch. */
+export async function getChatScratch(id: string): Promise<ChatScratch> {
+  const result = await http<ChatScratch>(
+    `/api/chats/${encodeURIComponent(id)}/scratch`,
+  );
+  if (!result.ok) throw httpError("getChatScratch", result);
+  return result.data;
 }
 
 /** Read one chat: GET /api/chats/:id. */

@@ -7,6 +7,7 @@ import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { chatMark } from "@/modules/chats/domain/chat-state";
 import type { ChatRefusal } from "@/modules/chats/queries/chats-api";
 import {
+  useChatScratchQuery,
   useDeleteChatMutation,
   useUpdateChatMutation,
 } from "@/modules/chats/queries/chats-queries";
@@ -36,6 +37,9 @@ export function useChatActions(activeId: string | null) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ChatRef | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const scratch = useChatScratchQuery(
+    deleteTarget?.scratch === true ? deleteTarget.id : null,
+  );
 
   const saveTitle = async (id: string, title: string) => {
     setRenamingId(null);
@@ -82,7 +86,11 @@ export function useChatActions(activeId: string | null) {
       deleteTarget === null
         ? null
         : {
-            chat: { ...deleteTarget, mark: chatMark(deleteTarget.state) },
+            chat: {
+              ...deleteTarget,
+              mark: chatMark(deleteTarget.state),
+              files: scratch.data?.files ?? null,
+            },
             pending: remove.isPending,
             error: deleteError,
             onClose: () => setDeleteTarget(null),

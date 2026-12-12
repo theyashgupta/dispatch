@@ -75,23 +75,28 @@ export function renameError(text: string): RenameError | null {
 /**
  * The text of the delete confirmation: what goes, that it is permanent, and what stays.
  *
- * @remarks A picked folder is named, so the person sees that their project files stay.
+ * @remarks `files` is null until the server counts the scratch folder, so the text then names the
+ * folder with no count.
  */
 export function deleteChatCopy(chat: {
   title: string;
   folder: string;
   scratch: boolean;
   mark: ChatMark | null;
+  files?: number | null;
 }): { title: string; description: string } {
   const stop = chat.mark === null ? "" : "Claude stops first. ";
+  const files = chat.files ?? 0;
+  const count =
+    files === 0 ? "" : ` with ${files} ${files === 1 ? "file" : "files"}`;
   const what = chat.scratch
-    ? `The chat "${chat.title}", its messages and its scratch folder with every file in it are deleted.`
-    : `The chat "${chat.title}" and its messages are deleted.`;
+    ? `The chat "${chat.title}" in Dispatch and its scratch folder${count} are deleted.`
+    : `The chat "${chat.title}" in Dispatch is deleted.`;
   const keep = chat.scratch
-    ? ""
-    : ` The folder ${chat.folder} and its files stay.`;
+    ? "The Claude conversation file stays."
+    : `The Claude conversation file and the folder ${chat.folder} with its files stay.`;
   return {
     title: "Delete this chat?",
-    description: `${stop}${what} This cannot be undone.${keep}`,
+    description: `${stop}${what} This cannot be undone. ${keep}`,
   };
 }

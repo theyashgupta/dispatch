@@ -25,6 +25,7 @@ import {
   setChatModel,
 } from "./chat-stream.service.js";
 import {
+  chatScratchFiles,
   createChat,
   deleteChat,
   getChat,
@@ -40,6 +41,7 @@ import {
   updateChatSchema,
   type ChatInputResponse,
   type ChatInterruptResponse,
+  type ChatScratch,
 } from "./dto/index.js";
 
 export const chatsRouter = Router({ caseSensitive: true });
@@ -88,6 +90,13 @@ chatsRouter.patch("/chats/:id", async (req, res) => {
 chatsRouter.delete("/chats/:id", async (req, res) => {
   await deleteChat(chatId(req.params));
   res.status(204).end();
+});
+
+chatsRouter.get("/chats/:id/scratch", async (req, res) => {
+  const body: ChatScratch = {
+    files: await chatScratchFiles(chatId(req.params)),
+  };
+  res.status(200).json(body);
 });
 
 chatsRouter.post("/chats/:id/input", async (req, res) => {
