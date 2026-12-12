@@ -18,7 +18,13 @@ interface MoveSessionAccountVars {
   cardId: string;
   accountId: string;
   sessionId?: string;
+  pin?: boolean;
 }
+
+const RECORDED_NOTE: SessionNote = {
+  tone: "info",
+  text: "Saved for the next Resume",
+};
 
 /**
  * Build the mutation options that move a session onto an account.
@@ -30,7 +36,7 @@ interface MoveSessionAccountVars {
 export function moveSessionAccountMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (vars: MoveSessionAccountVars) =>
-      moveSessionAccount(vars.cardId, vars.accountId, vars.sessionId),
+      moveSessionAccount(vars.cardId, vars.accountId, vars.sessionId, vars.pin),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ACCOUNTS_KEY }),
   };
 }
@@ -67,7 +73,12 @@ export function useSessionAccountMove() {
     const note = (next: SessionNote) =>
       setNotes((prev) => ({ ...prev, [key]: next }));
     moveOnce(vars, {
-      onSuccess: (result) => note(moveNote(result, movedText)),
+      onSuccess: (result) =>
+        note(
+          result.ok && result.outcome === "recorded"
+            ? RECORDED_NOTE
+            : moveNote(result, movedText),
+        ),
       onError: () => note(MOVE_FAILED_NOTE),
       onSettled: () => setPending(null),
     });
