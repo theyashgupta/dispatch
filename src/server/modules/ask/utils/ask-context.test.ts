@@ -1,7 +1,7 @@
-import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
+import { DEFAULT_BOARD_KEY } from "../../../../shared/board-key.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { Card, Item, Session } from "../../../shared/types.js";
+import type { Card, Item, Session } from "../../../../shared/types.js";
 import { buildAskContext } from "./ask-context.js";
 
 const META = {

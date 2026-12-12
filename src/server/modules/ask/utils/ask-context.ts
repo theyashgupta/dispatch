@@ -1,6 +1,6 @@
-import { isOpenItem } from "../../../shared/feed-items.js";
-import { sessionAlive } from "../../../shared/stream-session.js";
-import type { Card, Item } from "../../../shared/types.js";
+import { isOpenItem } from "../../../../shared/feed-items.js";
+import { sessionAlive } from "../../../../shared/stream-session.js";
+import type { Card, Item } from "../../../../shared/types.js";
 
 const RECORD_LINES = 250;
 const SESSION_LINES = 20;

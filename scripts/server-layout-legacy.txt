@@ -57,9 +57,6 @@ src/server/routes/accounts.route.ts
 src/server/routes/archive-errors-route.test.ts
 src/server/routes/archive-route.test.ts
 src/server/routes/archive.route.ts
-src/server/routes/ask-errors-route.test.ts
-src/server/routes/ask-route.test.ts
-src/server/routes/ask.route.ts
 src/server/routes/board-claude-args.test.ts
 src/server/routes/board-cross-session-inbound.test.ts
 src/server/routes/board-errors-route.test.ts
@@ -197,10 +194,6 @@ src/server/services/domain/account-selection.test.ts
 src/server/services/domain/account-selection.ts
 src/server/services/domain/account-state.test.ts
 src/server/services/domain/account-state.ts
-src/server/services/domain/ask-context.test.ts
-src/server/services/domain/ask-context.ts
-src/server/services/domain/ask-prompt.test.ts
-src/server/services/domain/ask-prompt.ts
 src/server/services/domain/blocked-by.test.ts
 src/server/services/domain/blocked-by.ts
 src/server/services/domain/board-workspace.test.ts
@@ -283,7 +276,6 @@ src/server/services/orchestration/account-chain.test.ts
 src/server/services/orchestration/account-chain.ts
 src/server/services/orchestration/archive-delete.test.ts
 src/server/services/orchestration/archive-delete.ts
-src/server/services/orchestration/ask.ts
 src/server/services/orchestration/blocked-start.test.ts
 src/server/services/orchestration/blocked-start.ts
 src/server/services/orchestration/board-delete.test.ts

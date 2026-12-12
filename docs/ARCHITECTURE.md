@@ -483,7 +483,7 @@ Mount prefix: `/api`.
 | ------ | ----------------- | ---- | ------------------------------------------------ |
 | GET    | `/api/workspaces` | User | Read the inventory of the workspaces of a board. |
 
-### `routes/ask.route.ts`
+### `modules/ask/ask.controller.ts`
 
 Mount prefix: `/api`.
 
@@ -3364,8 +3364,8 @@ instead of failing the response.
 
 ### Ask
 
-`POST /api/ask` (`routes/ask.route.ts`) answers a question about the board with headless
-`claude -p` (`services/orchestration/ask.ts` `askClaude`), modelled on `ticket-generate.ts`: fixed
+`POST /api/ask` (`modules/ask/ask.controller.ts`) answers a question about the board with headless
+`claude -p` (`modules/ask/ask.service.ts` `askClaude`), modelled on `ticket-generate.ts`: fixed
 flags `--output-format text`, `--tools ""`, `--strict-mcp-config`, `--no-session-persistence` and
 `--settings '{"disableAllHooks":true}'` (the user's own hooks and plugins would otherwise receive the
 whole board prompt), `cwd` the Dispatch data dir, a 180 s timeout with a 5 s kill escalation, and
