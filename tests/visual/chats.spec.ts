@@ -1030,4 +1030,173 @@ test.describe("keyboard", () => {
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/#\/chats(\?.*)?$/);
   });
+
+  for (const input of ["click", "keyboard"] as const) {
+    test(`the collapsed Chats icon opens the chat list by ${input}`, async ({
+      page,
+    }) => {
+      await page.clock.setFixedTime(now);
+      await page.addInitScript(() =>
+        localStorage.setItem("dsp.nav", "collapsed"),
+      );
+      await historyRoutes(page, HISTORY);
+      await page.goto(`${seeded}/#/chat`);
+      const chats = page
+        .getByRole("navigation", { name: "Primary" })
+        .getByRole("button", { name: "Chats", exact: true });
+      await expect(chats).toBeVisible();
+      await expect(chats).not.toHaveAttribute("aria-current", "page");
+      if (input === "click") {
+        await chats.click();
+      } else {
+        await tabTo(page, chats);
+        await page.keyboard.press("Enter");
+      }
+      await expect(page).toHaveURL(/#\/chats(\?.*)?$/);
+      await expect(chats).toHaveAttribute("aria-current", "page");
+    });
+  }
 });
+
+for (const theme of ["dark", "light"] as const) {
+  test.describe(`${theme} 1440 collapsed rail`, () => {
+    test.use({ colorScheme: theme, viewport: { width: 1440, height: 900 } });
+
+    for (const [name, url, ready] of [
+      [
+        "chat-rail-home",
+        `${seeded}/#/chat`,
+        (page: Page) =>
+          expect(page.getByText("What do you want to work on?")).toBeVisible(),
+      ],
+      [
+        "chat-rail-list",
+        `${seeded}/#/chats`,
+        (page: Page) =>
+          expect(
+            page.locator(".scroll-stable-y").getByTitle(PICKED_TITLE, {
+              exact: true,
+            }),
+          ).toBeVisible(),
+      ],
+    ] as const) {
+      test(name, async ({ page }) => {
+        await page.clock.install({ time: now });
+        await page.clock.setFixedTime(now);
+        await page.addInitScript((value) => {
+          localStorage.setItem("dsp.theme", value);
+          localStorage.setItem("dsp.nav", "collapsed");
+        }, theme);
+        await historyRoutes(page, HISTORY);
+        const accounts = page.waitForResponse("**/api/accounts");
+        await page.goto(url);
+        await accounts;
+        await expect(page.locator("div.z-9999")).toHaveCount(0);
+        await ready(page);
+        await expect(
+          page.locator('[role="status"][aria-live="polite"]:empty'),
+        ).toHaveCount(0);
+        await page.evaluate(() => document.fonts.ready);
+        await expectNoSideScroll(page);
+        await expect(page).toHaveScreenshot(`${name}-${theme}-1440.png`, {
+          mask: [
+            page.getByRole("button", { name: /^Claude account/ }),
+            page.locator('[role="status"][aria-live="polite"]'),
+          ],
+        });
+      });
+    }
+  });
+}
+
+for (const viewport of [
+  { width: 320, height: 568 },
+  { width: 390, height: 844 },
+]) {
+  test.describe(`phone reach ${viewport.width}x${viewport.height}`, () => {
+    test.use({ viewport });
+
+    test("the home composer and Send are in view, over the bottom bar", async ({
+      page,
+    }) => {
+      await page.clock.setFixedTime(now);
+      await historyRoutes(page, HISTORY);
+      await page.goto(`${seeded}/#/chat`);
+      await expect(
+        page.getByText("What do you want to work on?"),
+      ).toBeInViewport();
+      await expect(
+        page.getByRole("textbox", { name: "Message Claude" }),
+      ).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("button", { name: "Send" })).toBeInViewport({
+        ratio: 1,
+      });
+      await expect(page.locator('nav[aria-label="Primary"]')).toHaveCSS(
+        "height",
+        "64px",
+      );
+    });
+
+    test("an open approval keeps Allow once, Deny and Send in reach", async ({
+      page,
+    }) => {
+      await page.clock.setFixedTime(now);
+      await historyRoutes(page, CHATS);
+      await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+      const composer = page.getByRole("textbox", { name: "Message Claude" });
+      await expect(
+        page.getByRole("button", { name: "Allow once" }),
+      ).toBeVisible();
+      const bar = page.locator('nav[aria-label="Primary"]');
+      await expect(bar).toHaveJSProperty("inert", true);
+      await expect(bar).toHaveCSS("height", "0px");
+      for (const target of [
+        page.getByRole("button", { name: "Allow once" }),
+        page.getByRole("button", { name: "Deny" }),
+        page.getByRole("button", { name: "Send" }),
+      ]) {
+        await target.scrollIntoViewIfNeeded();
+        await expect(target).toBeInViewport({ ratio: 1 });
+        await expect(composer).toBeInViewport({ ratio: 1 });
+      }
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      const send = await page
+        .getByRole("button", { name: "Send" })
+        .boundingBox();
+      expect(
+        viewport.height - (send?.y ?? 0) - (send?.height ?? 0),
+      ).toBeLessThan(32);
+    });
+
+    test("a scroll down in an open chat leaves the bar on the home", async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.clock.setFixedTime(now);
+      await historyRoutes(page, CHATS);
+      await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+      const last = page.getByText("Want me to open a pull request?");
+      await expect(last).toBeVisible();
+      const scroller = last.locator(
+        "xpath=ancestor::*[contains(@class, 'scroll-stable-y')][1]",
+      );
+      for (const top of [0, 100_000]) {
+        await scroller.evaluate(async (el, value) => {
+          el.scrollTop = value;
+          await new Promise((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(done)),
+          );
+        }, top);
+      }
+      await page.evaluate(() => {
+        location.hash = "#/chat";
+      });
+      await expect(
+        page.getByText("What do you want to work on?"),
+      ).toBeVisible();
+      const bar = page.locator('nav[aria-label="Primary"]');
+      await expect(bar).toHaveJSProperty("inert", false);
+      await expect(bar).toHaveCSS("height", "64px");
+    });
+  });
+}
