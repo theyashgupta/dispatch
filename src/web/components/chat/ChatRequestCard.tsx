@@ -126,7 +126,7 @@ export function ChatRequestCard({
           step();
         }
       }}
-      className="flex max-h-[60dvh] flex-col gap-(--space-sm) rounded-2xl border border-(--col-needs-input) bg-card p-(--space-md) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className="flex max-h-112 flex-col gap-(--space-sm) rounded-2xl border border-(--col-needs-input) bg-card p-(--space-md) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
       <div className="flex min-w-0 items-start gap-(--space-sm)">
         <Icon
