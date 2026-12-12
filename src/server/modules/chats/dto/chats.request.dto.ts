@@ -13,6 +13,7 @@ import {
 
 const FOLDER_MAX = 4096;
 const ATTACHMENT_NAME_MAX = 255;
+const TITLE_INPUT_MAX = 1_000;
 
 /** The `:id` param of a chat route: a UUID. */
 export const chatParamsSchema = z.object(
@@ -69,6 +70,23 @@ export const createChatSchema = z
   });
 
 export type CreateChatInput = z.infer<typeof createChatSchema>;
+
+export const updateChatSchema = z
+  .strictObject(
+    {
+      title: z
+        .string("invalid-title")
+        .refine((t) => t.length <= TITLE_INPUT_MAX, "invalid-title")
+        .optional(),
+      pinned: z.boolean("invalid-pinned").optional(),
+    },
+    { error: "invalid-chat" },
+  )
+  .refine((b) => b.title !== undefined || b.pinned !== undefined, {
+    message: "invalid-chat",
+  });
+
+export type UpdateChatInput = z.infer<typeof updateChatSchema>;
 
 const CHAT_SETTINGS_CODE = "invalid-chat-settings";
 

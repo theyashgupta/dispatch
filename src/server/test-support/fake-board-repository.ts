@@ -9,7 +9,7 @@ import type { BoardRepository } from "../store/board-repository.js";
  */
 export function fakeChatTable(): Pick<
   BoardRepository,
-  "listChats" | "getChat" | "putChat"
+  "listChats" | "getChat" | "putChat" | "deleteChat"
 > & { rows: Map<string, ChatRow>; writes: ChatRow[] } {
   const rows = new Map<string, ChatRow>();
   const writes: ChatRow[] = [];
@@ -31,6 +31,13 @@ export function fakeChatTable(): Pick<
         }),
       );
     },
+    deleteChat: (id) =>
+      new Promise((resolve) =>
+        setImmediate(() => {
+          rows.delete(id);
+          resolve();
+        }),
+      ),
   };
 }
 

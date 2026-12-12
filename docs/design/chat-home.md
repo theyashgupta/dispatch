@@ -120,7 +120,7 @@ The link fields are on the chat only. The card record does not change. The card 
 
 History source: Dispatch records only. Claude conversations on disk that Dispatch did not start do not show. Reason: a file on disk has no folder choice, no account choice and no permission mode. An import can come later.
 
-Delete: the row goes, and the scratch folder goes when `scratch` is true. The Claude conversation file stays in the Claude folder, so the CLI can still resume it. A picked folder never changes.
+Delete: the process stops first. Then the row, the Claude conversation file and the scratch folder (when `scratch` is true) go. A delete is permanent. A picked folder never changes.
 
 ### Storage and resume after a restart
 
@@ -229,7 +229,7 @@ Routes:
 | `POST /chats`                                                                                | Make a chat and send the first message. Body: folder or scratch, permission mode, model choice, text, attachments, `fromCardId`. |
 | `GET /chats/:id`                                                                             | One chat.                                                                                                                        |
 | `PATCH /chats/:id`                                                                           | Title, pin.                                                                                                                      |
-| `DELETE /chats/:id`                                                                          | Stop the child, delete the row and the scratch folder.                                                                           |
+| `DELETE /chats/:id`                                                                          | Stop the child, delete the row, the conversation file and the scratch folder.                                                    |
 | `POST /chats/:id/input`                                                                      | Send a message.                                                                                                                  |
 | `GET /chats/:id/stream`, `POST /chats/:id/stream/answer`, `POST /chats/:id/stream/interrupt` | Stream state, approval answers, stop a turn.                                                                                     |
 | `GET /chats/:id/model`, `POST /chats/:id/model`                                              | Model list and choice.                                                                                                           |

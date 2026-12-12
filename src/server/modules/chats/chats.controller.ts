@@ -26,15 +26,18 @@ import {
 } from "./chat-stream.service.js";
 import {
   createChat,
+  deleteChat,
   getChat,
   listChats,
   readChatSettings,
   saveChatSettings,
+  updateChat,
 } from "./chats.service.js";
 import {
   chatParamsSchema,
   chatSettingsSchema,
   createChatSchema,
+  updateChatSchema,
   type ChatInputResponse,
   type ChatInterruptResponse,
 } from "./dto/index.js";
@@ -74,6 +77,17 @@ chatsRouter.post("/chats", async (req, res) => {
 
 chatsRouter.get("/chats/:id", (req, res) => {
   res.status(200).json(getChat(chatId(req.params)));
+});
+
+chatsRouter.patch("/chats/:id", async (req, res) => {
+  const id = chatId(req.params);
+  const input = parseOrThrow(updateChatSchema, req.body);
+  res.status(200).json(await updateChat(id, input));
+});
+
+chatsRouter.delete("/chats/:id", async (req, res) => {
+  await deleteChat(chatId(req.params));
+  res.status(204).end();
 });
 
 chatsRouter.post("/chats/:id/input", async (req, res) => {

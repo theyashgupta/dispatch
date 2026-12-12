@@ -56,7 +56,7 @@ Each folder has an `index.ts`. `docs/standards/backend-modules.md` has the targe
 ## Legacy modules
 
 `src/server/routes/parse-input.ts` keeps `parseBoardBody` (boards) and `canonicalCardParam` (store). They move with the boards and cards modules.
-`config/config-holder.ts` (547 lines) has setters for 12 modules. Do not add a setter for one module. Put it in that module.
+`config/config-holder.ts` (547 lines) has setters for 12 modules. Do not add a setter for one module. Put it in that module, and write the key with `patchConfig`. The exemplar is `saveChatSettings` in `modules/chats/chats.service.ts`.
 
 ## No pattern fits?
 

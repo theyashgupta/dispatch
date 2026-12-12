@@ -19,11 +19,6 @@ import {
   DEFAULT_USAGE_THRESHOLDS,
   type UsageThresholds,
 } from "../../../shared/usage-thresholds.js";
-import {
-  CHAT_IDLE_STOP_MINUTES_DEFAULT,
-  CHAT_PROCESS_CAP_DEFAULT,
-  type ChatSettings,
-} from "../../../shared/chats.js";
 import { writeHookSettings } from "./hook-settings.js";
 import { CONFIG_PATH } from "./paths.js";
 
@@ -279,9 +274,10 @@ function readConfigObject(): Record<string, unknown> {
 /**
  * Read `~/.dispatch/config.json`, merge the flat top-level keys in `patch`, and write it back
  * atomically at mode 0600, mutating the in-memory config the same way so the change is live.
- * @remarks Shared by every flat-key writer below; nested `sources` writers keep their own merge.
+ * @remarks Shared by every flat-key writer below and by the module setters, so a module keeps its
+ * own setter out of this file; nested `sources` writers keep their own merge.
  */
-function patchConfig(patch: Partial<Config>): void {
+export function patchConfig(patch: Partial<Config>): void {
   const next = { ...readConfigObject(), ...patch };
 
   writeFileAtomic.sync(CONFIG_PATH, JSON.stringify(next, null, 2) + "\n", {
@@ -328,24 +324,6 @@ export function updateWorkspaceRoot(workspaceRoot: string): void {
  */
 export function updateCleanupDelayDays(days: number): void {
   patchConfig({ cleanupDelayDays: days });
-}
-
-/** Persist the chat idle stop minutes and the chat process cap, and make them live; the route validated them. */
-export function updateChatSettings(settings: ChatSettings): void {
-  patchConfig({
-    chatIdleStopMinutes: settings.idleStopMinutes,
-    chatProcessCap: settings.processCap,
-  });
-}
-
-/** The chat settings that apply now, with the defaults for a key the config does not have. */
-export function getChatSettings(): ChatSettings {
-  return {
-    idleStopMinutes:
-      orchestrationConfig?.chatIdleStopMinutes ??
-      CHAT_IDLE_STOP_MINUTES_DEFAULT,
-    processCap: orchestrationConfig?.chatProcessCap ?? CHAT_PROCESS_CAP_DEFAULT,
-  };
 }
 
 /**

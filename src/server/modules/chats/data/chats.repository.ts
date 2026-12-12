@@ -24,6 +24,13 @@ export function putChatRow(row: ChatRow): Promise<void> {
 }
 
 /**
+ * Delete one chat row through the store writer.
+ */
+export function deleteChatRow(id: string): Promise<void> {
+  return boardRepository.deleteChat(id);
+}
+
+/**
  * Read every board, archived ones included.
  */
 export function listBoardRows(): Board[] {

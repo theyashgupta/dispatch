@@ -1817,6 +1817,20 @@ class BoardStore extends EventEmitter {
     return this.queue;
   }
 
+  /**
+   * Delete one chat row in the order of the single-writer queue.
+   *
+   * @remarks The delete goes after each write queued before it, so an earlier write cannot put the row back.
+   */
+  deleteChat(id: string): Promise<void> {
+    this.queue = this.queue
+      .then(() => this.db.deleteChat(id))
+      .catch((err: unknown) => {
+        console.error("[store] chat delete failed:", err);
+      });
+    return this.queue;
+  }
+
   /** Mark or clear a queued Linear state push for a card, so a poll keeps the card meanwhile. */
   setPushing(id: string, pushing: boolean): void {
     if (pushing) this.pushesInFlight.add(id);

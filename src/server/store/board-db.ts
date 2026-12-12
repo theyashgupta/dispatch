@@ -223,6 +223,8 @@ export interface BoardDb {
   getChat(id: string): ChatRow | undefined;
   /** Write or replace one chat row. */
   putChat(row: ChatRow): void;
+  /** Delete one chat row; a missing id is no error. */
+  deleteChat(id: string): void;
 }
 
 /**
@@ -351,6 +353,7 @@ export interface ChatRow {
   turnLost: boolean;
   resumeLost?: boolean;
   firstSendFailed?: { text: string; notice: string };
+  pinnedAt?: string;
   cost: number;
   createdAt: string;
   updatedAt: string;
@@ -1013,6 +1016,7 @@ export function openBoardDb(): BoardDb {
   );
   const selectChatById = db.prepare(`SELECT data FROM chats WHERE id = ?`);
   const selectChats = db.prepare(`SELECT data FROM chats`);
+  const deleteChatById = db.prepare(`DELETE FROM chats WHERE id = ?`);
   const selectPushSubscriptions = db.prepare(
     `SELECT endpoint, p256dh, auth, origin, created_at FROM push_subscriptions`,
   );
@@ -1288,6 +1292,9 @@ export function openBoardDb(): BoardDb {
     },
     putChat(row) {
       upsertChat.run({ id: row.id, data: JSON.stringify(row) });
+    },
+    deleteChat(id) {
+      deleteChatById.run(id);
     },
     addPushSubscription(sub) {
       evictExcessPushSubscriptions.run({ endpoint: sub.endpoint });

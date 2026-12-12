@@ -4,7 +4,10 @@ import {
 } from "../../../shared/board-key.js";
 import {
   chatCapRefusal,
+  CHAT_IDLE_STOP_MINUTES_DEFAULT,
+  CHAT_PROCESS_CAP_DEFAULT,
   CHAT_RESUME_LOST_NOTICE,
+  type ChatSettings,
 } from "../../../shared/chats.js";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
 import type {
@@ -32,7 +35,6 @@ import { parseClaudeArgs } from "../../services/domain/claude-args.js";
 import { modelChoiceArgs } from "../../services/domain/group-launch.js";
 import type { PolicyCheck } from "../../services/domain/orchestrator-policy.js";
 import {
-  getChatSettings,
   getOrchestrationConfig,
   vaultSettingsJson,
 } from "../../shared/config/index.js";
@@ -80,6 +82,7 @@ import {
   streamChildEnv,
 } from "../../shared/stream-launch.js";
 import {
+  deleteChatRow,
   getChatRow,
   listChatRows,
   putChatRow,
@@ -146,15 +149,28 @@ const lastActive = new Map<string, number>();
 const sending = new Map<string, number>();
 const stopping = new Map<string, Promise<void>>();
 const firstSends = new Map<string, { text: string; attachments: number }>();
+const deleted = new Set<string>();
 let admission: Promise<unknown> = Promise.resolve();
+
+/** The chat idle stop minutes and process cap that apply now, with the defaults for a key the config does not have. */
+export function chatSettings(): ChatSettings {
+  const config = getOrchestrationConfig();
+  return {
+    idleStopMinutes:
+      config?.chatIdleStopMinutes ?? CHAT_IDLE_STOP_MINUTES_DEFAULT,
+    processCap: config?.chatProcessCap ?? CHAT_PROCESS_CAP_DEFAULT,
+  };
+}
 
 /**
  * The record of a chat, from memory after the first read.
  *
  * @remarks The stream port reads records synchronously and writes them back to back without a wait, so
- * the record in memory is the truth and each write puts the whole row.
+ * the record in memory is the truth and each write puts the whole row. A deleted chat has no record,
+ * so a late port write or send cannot read the row back from the store and write it again.
  */
 export function chatRecord(id: string): ChatRow | undefined {
+  if (deleted.has(id)) return undefined;
   const cached = records.get(id);
   if (cached) return cached;
   const row = getChatRow(id);
@@ -178,6 +194,49 @@ function writeChat(id: string, change: (chat: ChatRow) => void): Promise<void> {
   change(chat);
   chat.updatedAt = new Date(chatStreamTools.now()).toISOString();
   return putChatRow({ ...chat });
+}
+
+/**
+ * Change a chat record that the person edits, and wait for the write.
+ *
+ * @remarks It goes through the record in memory, so the next port write keeps the change.
+ */
+export async function changeChat(
+  id: string,
+  change: (chat: ChatRow) => void,
+): Promise<void> {
+  requireChat(id);
+  await writeChat(id, change);
+}
+
+/**
+ * Stop the process of a chat, forget it in memory and delete its row, and answer the record as it was.
+ *
+ * @remarks The id is marked first, so a send, a launch or a port write during the stop finds no
+ * chat. The mark stays, because a chat id is never used again.
+ */
+export async function removeChat(id: string): Promise<ChatRow> {
+  const chat = { ...requireChat(id) };
+  deleted.add(id);
+  await stopChat(id);
+  records.delete(id);
+  lastActive.delete(id);
+  firstSends.delete(id);
+  await deleteChatRow(id);
+  return chat;
+}
+
+/** The transcript file of the conversation of a chat, or null when it has none on disk. */
+export function chatTranscriptFile(
+  chat: Pick<ChatRow, "claudeAccountId" | "claudeSessionId" | "folder">,
+): Promise<string | null> {
+  if (chat.claudeSessionId === undefined) return Promise.resolve(null);
+  return resolveTranscriptPath({
+    configDir: configDirOf(chat),
+    cwd: chat.folder,
+    claudeSessionId: chat.claudeSessionId,
+    exact: true,
+  });
 }
 
 /**
@@ -255,7 +314,7 @@ async function admitNow(selfId: string): Promise<void> {
     tried.add(victim);
     await stopChat(victim);
   };
-  const { processCap } = getChatSettings();
+  const { processCap } = chatSettings();
   while (liveChats(selfId).length >= processCap) {
     await stopOldest(refusal("chat-cap-reached", chatCapRefusal(processCap)));
   }
@@ -388,13 +447,7 @@ const chatStreamPort: StreamOwnerPort = {
  */
 async function checkResume(chat: ChatRow): Promise<void> {
   if (chat.claudeSessionId === undefined) return;
-  const found = await resolveTranscriptPath({
-    configDir: configDirOf(chat),
-    cwd: chat.folder,
-    claudeSessionId: chat.claudeSessionId,
-    exact: true,
-  });
-  if (found !== null) return;
+  if ((await chatTranscriptFile(chat)) !== null) return;
   void writeChat(chat.id, (c) => {
     delete c.claudeSessionId;
     c.resumeLost = true;
@@ -589,7 +642,7 @@ export function chatTranscriptPage(
  * Stop each chat process that was idle for the configured minutes, and answer their ids.
  */
 export function idleStopTick(now = chatStreamTools.now()): string[] {
-  const idleMs = getChatSettings().idleStopMinutes * 60_000;
+  const idleMs = chatSettings().idleStopMinutes * 60_000;
   const ids = idleChatsToStop(liveChats(), now, idleMs);
   for (const id of ids) void stopChat(id);
   return ids;
@@ -626,15 +679,7 @@ export async function startChats(): Promise<() => void> {
     return {
       live: streamStatus(chat.id, key).alive || streamLaunching(key),
       locate: async () => ({
-        path:
-          chat.claudeSessionId === undefined
-            ? null
-            : await resolveTranscriptPath({
-                configDir: configDirOf(chat),
-                cwd: chat.folder,
-                claudeSessionId: chat.claudeSessionId,
-                exact: true,
-              }),
+        path: await chatTranscriptFile(chat),
         sessionId: chat.claudeSessionId ?? null,
         cwd: chat.folder,
       }),
