@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import {
   CircleAlert,
   GitBranch,
@@ -38,6 +38,8 @@ interface PrListProps {
   onOpenSettings: () => void;
   onRetry: () => void;
   onCollapse?: () => void;
+  scrollRef: Ref<HTMLDivElement>;
+  onScroll?: () => void;
 }
 
 const EMPTY_ICON: Record<PrEmptyState["kind"], ReactNode> = {
@@ -63,6 +65,8 @@ export function PrList({
   onOpenSettings,
   onRetry,
   onCollapse,
+  scrollRef,
+  onScroll,
 }: PrListProps) {
   const pane = layout === "pane";
   return (
@@ -94,7 +98,7 @@ export function PrList({
       ) : null}
       {notice && <ErrorAlert>{notice}</ErrorAlert>}
       {partial && <PrPartialAlert />}
-      <PrListScroll>
+      <PrListScroll ref={scrollRef} onScroll={onScroll}>
         {!connected ? (
           <PrEmpty
             icon={<Unplug aria-hidden="true" />}

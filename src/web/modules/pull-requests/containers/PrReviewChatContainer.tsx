@@ -255,6 +255,7 @@ export function PrReviewChatContainer({
       working={status?.turn === "running"}
       live={live}
       preset={preset ?? unsentPreset}
+      escapeToLog
     />
   );
 }

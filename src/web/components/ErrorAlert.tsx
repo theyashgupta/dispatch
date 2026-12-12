@@ -8,7 +8,9 @@ interface ErrorAlertProps {
 export function ErrorAlert({ children }: ErrorAlertProps) {
   return (
     <Alert variant="destructive">
-      <AlertDescription className="font-semibold">{children}</AlertDescription>
+      <AlertDescription className="font-semibold wrap-anywhere">
+        {children}
+      </AlertDescription>
     </Alert>
   );
 }

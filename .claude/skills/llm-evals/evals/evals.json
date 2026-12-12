@@ -26,7 +26,7 @@
       "id": 4,
       "should_trigger": true,
       "prompt": "Add an LLM feature that writes a title for a group of cards.",
-      "expected_output": "New feature path. Copies the shape of meeting-actions.ts and meeting-draft.ts: pure builder, checked parser, one tool-less call through run with the prompt on stdin, and node:test tests with the CLI stub.",
+      "expected_output": "New feature path. Copies the shape of meeting-actions.ts and meeting-draft.service.ts: pure builder, checked parser, one tool-less call through run with the prompt on stdin, and node:test tests with the CLI stub.",
       "files": []
     },
     {

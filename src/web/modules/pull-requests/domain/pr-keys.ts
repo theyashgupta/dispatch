@@ -6,6 +6,10 @@ export const PR_SHORTCUTS = [
   { key: "Enter", label: "Open" },
 ] as const satisfies readonly ShortcutEntry[];
 
+export const PR_BACK_SHORTCUTS = [
+  { key: "Escape", label: "Back to pull requests" },
+] as const satisfies readonly ShortcutEntry[];
+
 export const PR_START_SHORTCUTS = [
   { key: "r", label: "Start review" },
 ] as const satisfies readonly ShortcutEntry[];
