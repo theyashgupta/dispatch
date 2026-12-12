@@ -5,6 +5,7 @@ import type { ChatEvent } from "../../../../shared/transcript-events.js";
 import {
   chatCard,
   chatMark,
+  chatNoticeLabel,
   chatSendFailureCopy,
   chatSessionId,
   firstSendPending,
@@ -77,6 +78,12 @@ test("chatCard marks a lost turn so the chat shows the lost turn notice", () => 
     chatCard({ id: "a", state: "idle", turnLost: true }, undefined).stateReason,
     "turn_lost",
   );
+});
+
+test("chatNoticeLabel says Not sent only for a failed first send", () => {
+  assert.equal(chatNoticeLabel({ firstSendFailed: true }), "Not sent");
+  assert.equal(chatNoticeLabel({}), undefined);
+  assert.equal(chatNoticeLabel(undefined), undefined);
 });
 
 test("chatSendFailureCopy shows the server message first", () => {

@@ -31,6 +31,7 @@ import type { ComposerModel } from "@/components/chat/ComposerModelControl";
 import {
   CHAT_EMPTY,
   chatCard,
+  chatNoticeLabel,
   chatSendFailureCopy,
   chatSessionId,
   firstSendPending,
@@ -158,7 +159,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
         });
     },
     notice: streamNotice(card, status),
-    ...(status?.firstSendFailed ? { noticeLabel: "Not sent" } : {}),
+    noticeLabel: chatNoticeLabel(status),
     stop: running
       ? {
           pending: interrupt.isPending,
