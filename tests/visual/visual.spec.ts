@@ -197,7 +197,7 @@ async function chatRequestRoutes(page: Page, requests: object[]) {
  * @remarks The model state is what the server reports for a terminal session launched with
  * `--model claude-sonnet-5-5 --effort high` from Settings (LOCAL-272).
  */
-async function terminalChatRoutes(page: Page) {
+async function terminalChatRoutes(page: Page, extra: object = {}) {
   const launched: SessionModelState = {
     model: "claude-sonnet-5-5",
     effort: "high",
@@ -227,6 +227,7 @@ async function terminalChatRoutes(page: Page) {
                   tmuxSession: "dsp-VIS-102",
                   sessionLost: false,
                   state: "idle",
+                  ...extra,
                 }
               : c,
           ),
@@ -414,6 +415,26 @@ const screens: {
       ).toBeVisible();
       await expect(
         page.getByText("Want me to open a pull request?"),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: "card-panel-chat-account",
+    maskSync: true,
+    url: `${seeded}/?card=${CHAT_CARD_ID}#/boards/LOCAL`,
+    routes: async (page) => {
+      await mockAccounts(page, now);
+      await terminalChatRoutes(page, { claudeAccountId: "a1" });
+    },
+    ready: async (page) => {
+      if ((page.viewportSize()?.width ?? 0) >= 768)
+        await page.getByRole("button", { name: "Enter fullscreen" }).click();
+      await expect(
+        page.getByRole("button", { name: /^Model: Claude Sonnet 5\.5/ }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Account: Default" }).click();
+      await expect(
+        page.getByRole("option", { name: /At its limit until/ }),
       ).toBeVisible();
     },
   },
