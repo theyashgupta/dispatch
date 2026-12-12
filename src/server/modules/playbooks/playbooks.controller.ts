@@ -1,11 +1,11 @@
 import { Router } from "express";
 import { z } from "zod";
-import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
+import { httpErrorHandler, parseOrThrow } from "../../shared/http/index.js";
 import {
   generateSchema,
   slugSchema,
   writeSchema,
-} from "./playbooks-schemas.js";
+} from "./dto/playbooks.request.dto.js";
 import {
   createPlaybook,
   updatePlaybook,
@@ -13,12 +13,12 @@ import {
   loadPlaybooks,
   loadPlaybooksForPicker,
   type PlaybookWriteResult,
-} from "../services/infra/playbooks.js";
+} from "./playbooks.service.js";
 import {
   generatePlaybookDraft,
   SourceUnreadableError,
-} from "../services/orchestration/playbook-generate.js";
-import { getOrchestrationConfig } from "../shared/config/index.js";
+} from "./playbook-generate.service.js";
+import { getOrchestrationConfig } from "../../shared/config/index.js";
 import {
   ConflictError,
   HttpError,
@@ -26,7 +26,7 @@ import {
   NotFoundError,
   UpstreamError,
   ValidationError,
-} from "../shared/errors/index.js";
+} from "../../shared/errors/index.js";
 
 /**
  * Playbook CRUD + read routes, mounted behind the single app-level gate hoisted in

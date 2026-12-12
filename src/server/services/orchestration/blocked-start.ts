@@ -7,7 +7,7 @@ import {
 import { isReadyBlocked } from "../domain/blocked-by.js";
 import { ValidationError } from "../../shared/errors/index.js";
 import { checkCap } from "../domain/orchestrator-policy.js";
-import { playbookExists } from "../infra/playbooks.js";
+import { playbookExists } from "../../modules/playbooks/playbooks.service.js";
 import {
   boardRefusal,
   dependencyDone,

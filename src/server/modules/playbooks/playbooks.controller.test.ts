@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import type { Server } from "node:http";
-import { isolateEnv, waitFor } from "../test-support/fixtures.js";
+import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const pidFile = path.join(env.root, "stub.pid");
@@ -25,8 +25,8 @@ exit 0
 const playbooksDir = path.join(env.dispatchDir, "playbooks");
 
 const express = (await import("express")).default;
-const { playbooksRouter } = await import("./playbooks.route.js");
-const { httpErrorHandler } = await import("../shared/http/index.js");
+const { playbooksRouter } = await import("./playbooks.controller.js");
+const { httpErrorHandler } = await import("../../shared/http/index.js");
 
 const app = express();
 app.use("/api", express.json({ limit: "5mb" }), playbooksRouter);

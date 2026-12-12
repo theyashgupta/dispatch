@@ -227,12 +227,12 @@ const LOOP_FORMAT_PATTERNS = new Set([
 const ROADMAP_TOOL_FILES = [
   /^src\/server\/test-support\/fake-claude-tui\.test\.ts$/,
   /^src\/shared\/session-states(\.test)?\.ts$/,
-  /^src\/server\/services\/infra\/playbooks\.ts$/,
+  /^src\/server\/modules\/playbooks\/playbooks\.service\.ts$/,
   /^src\/server\/bootstrap\/config\.ts$/,
   /^src\/server\/services\/domain\/cross-session-inbound(\.test)?\.ts$/,
   /^src\/server\/services\/orchestration\/(build-launch|start-session-reattach|steps)\.test\.ts$/,
   /^src\/web\/modules\/settings\/components\/CrossSessionInboundSection\.tsx$/,
-  /^src\/server\/services\/infra\/playbooks-seed\.test\.ts$/,
+  /^src\/server\/modules\/playbooks\/playbooks-seed\.service\.test\.ts$/,
   /^src\/web\/modules\/card-actions\/domain\/playbook-picker(\.test)?\.ts$/,
 ];
 

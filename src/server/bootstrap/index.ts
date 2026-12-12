@@ -56,7 +56,7 @@ import {
 } from "../shared/tmux/index.js";
 import { unregisterHookToken } from "../services/orchestration/hook-tokens.js";
 import { reapActivityThrottle } from "../services/orchestration/hook-events.js";
-import { seedPlaybooks } from "../services/infra/playbooks.js";
+import { seedPlaybooks } from "../modules/playbooks/playbooks.service.js";
 import { onItemsResolved, startEnabledPollers } from "../adapters/poller.js";
 import {
   startGranolaRound,

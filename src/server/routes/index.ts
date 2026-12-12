@@ -14,7 +14,7 @@ import { hooksRouter } from "./hooks.route.js";
 import { setupRouter } from "./setup.route.js";
 import { updateRouter } from "./update.route.js";
 import { imagesRouter } from "./images.route.js";
-import { playbooksRouter } from "./playbooks.route.js";
+import { playbooksRouter } from "../modules/playbooks/playbooks.controller.js";
 import { remoteRouter } from "./remote.route.js";
 import { vaultRouter } from "../modules/vault/index.js";
 import { archiveRouter } from "../modules/archive/index.js";
