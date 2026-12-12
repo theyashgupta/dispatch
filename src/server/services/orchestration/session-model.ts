@@ -123,10 +123,11 @@ export async function dropUnofferedModel(
   accountId: string,
   accountName: string,
 ): Promise<void> {
+  modelNotes.delete(sessionId);
   const session = store
     .getCard(cardId)
     ?.sessions?.find((s) => s.id === sessionId);
-  const model = session?.modelChoice?.model;
+  const model = session?.modelChoice?.model ?? session?.launchModel?.model;
   if (!session || model === undefined) return;
   const offered = modelTools.accountModelList(canonicalAccountId(accountId));
   if (!offered || offered.some((o) => o.value === model)) return;
@@ -134,7 +135,9 @@ export async function dropUnofferedModel(
     [...(accountList(session) ?? []), ...settingsModelOptions()].find(
       (o) => o.value === model,
     )?.label ?? model;
-  await store.setSessionModelChoice(cardId, sessionId, { model: undefined });
+  if (session.modelChoice?.model !== undefined) {
+    await store.setSessionModelChoice(cardId, sessionId, { model: undefined });
+  }
   if (session.launchModel?.model === model) {
     await store.setSessionLaunchModel(cardId, sessionId, {
       ...session.launchModel,

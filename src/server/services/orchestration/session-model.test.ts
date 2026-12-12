@@ -256,3 +256,25 @@ void test("an unknown target list or a model the target offers keeps the choice 
   assert.equal("note" in sessionModelState(c), false);
   lists.clear();
 });
+
+void test("a launch model the target lacks is cleared when no choice is stored, and a later move that keeps the model clears the note", async () => {
+  live = undefined;
+  lists.set("acct-b", OPUS);
+  lists.set("acct-c", CLI);
+  const c = terminal({
+    claudeAccountId: "acct-a",
+    launchModel: { model: "claude-haiku-5-5", effort: "low" },
+  });
+  cards.set(c.id, c);
+  persisted.length = 0;
+  launched.length = 0;
+
+  await dropUnofferedModel(c.id, "s1", "acct-b", "Work");
+
+  assert.deepEqual(persisted, []);
+  assert.deepEqual(launched, [{ model: undefined, effort: "low" }]);
+  assert.match(sessionModelState(c).note ?? "", /is not on Work\./);
+  await dropUnofferedModel(c.id, "s1", "acct-c", "Side");
+  assert.equal("note" in sessionModelState(c), false);
+  lists.clear();
+});
