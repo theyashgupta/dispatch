@@ -5,7 +5,7 @@ import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import { getOrchestrationConfig } from "../../shared/config/index.js";
 import { playbookExists } from "../infra/playbooks.js";
 import { boardRefusal, mapBoardUnavailable } from "./boards.js";
-import { startSession } from "./start-session.js";
+import { sessionStarter, startSession } from "./start-session.js";
 import { restatRepos } from "./workspaces.js";
 import { assertMemoryHeadroom } from "./memory-governor.js";
 
@@ -124,7 +124,12 @@ export async function createAndStartGroup(
 ): Promise<Card> {
   assertMemoryHeadroom(board);
   const card = await createGroup(board, input);
-  void startGroup(card.id, opts);
+  void startGroup(
+    card.id,
+    opts,
+    requireOrchestrationConfig(),
+    sessionStarter.start,
+  );
   return card;
 }
 
