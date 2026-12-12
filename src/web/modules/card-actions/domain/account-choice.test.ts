@@ -72,7 +72,10 @@ test("only a threshold limit says the start moves to another account", () => {
   const until = new Date(now.getTime() + 60_000).toISOString();
   const [threshold, provider] = accountOptions(
     [
-      account("a", "limited", { limitedUntil: until, limitSource: "threshold" }),
+      account("a", "limited", {
+        limitedUntil: until,
+        limitSource: "threshold",
+      }),
       account("b", "limited", { limitedUntil: until }),
     ],
     now,
