@@ -661,8 +661,16 @@ test("the start mutation resolves the variant on a 400", async () => {
   );
 });
 
-test("the start mutation rejects on a 409", async () => {
-  reply(409, { error: "busy" }, "Conflict");
+test("the start mutation resolves another 409 with its code, so the dialog stays open", async () => {
+  reply(409, { error: "a session start is already in progress" }, "Conflict");
+  assert.deepEqual(
+    await run(startCardMutationOptions(), { id: "c1", extraDirection: "" }),
+    { ok: false, error: "a session start is already in progress" },
+  );
+});
+
+test("the start mutation rejects on a 409 with no code", async () => {
+  reply(409, {}, "Conflict");
   await assert.rejects(
     run(startCardMutationOptions(), { id: "c1", extraDirection: "" }),
     new Error("startCard failed: 409 Conflict"),

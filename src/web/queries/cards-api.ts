@@ -103,7 +103,7 @@ export type StartResult =
  * @remarks
  * A 202 resolves `{ ok: true }`, a 400 resolves its error and `config` or `playbook` variant, a
  * 409 `memory-pressure` resolves variant `memory` with the reason, a 409 account refusal resolves
- * its code with variant `account`, and any other status throws. Each optional argument reaches the
+ * its code with variant `account`, another 409 with a code resolves that code, and any other status throws. Each optional argument reaches the
  * body only when the caller supplies it (`newSession` only when `true`), so the request stays
  * byte-identical for callers that do not opt in.
  */
@@ -154,6 +154,9 @@ export async function startCard(
     ACCOUNT_REFUSALS.has(result.error)
   ) {
     return { ok: false, error: result.error, variant: "account" };
+  }
+  if (result.status === 409 && result.error !== null) {
+    return { ok: false, error: result.error };
   }
   throw httpError("startCard", result);
 }
