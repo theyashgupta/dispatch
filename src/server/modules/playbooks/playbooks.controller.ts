@@ -1,11 +1,16 @@
 import { Router } from "express";
-import { z } from "zod";
 import { httpErrorHandler, parseOrThrow } from "../../shared/http/index.js";
 import {
   generateSchema,
+  pickerQuerySchema,
   slugSchema,
   writeSchema,
-} from "./dto/playbooks.request.dto.js";
+  type PlaybookDeleteResponse,
+  type PlaybookGenerateResponse,
+  type PlaybookWriteResponse,
+  type PlaybooksListResponse,
+  type PlaybooksPickerResponse,
+} from "./dto/index.js";
 import {
   createPlaybook,
   updatePlaybook,
@@ -64,20 +69,17 @@ function writeFailed(): never {
 
 playbooksRouter.get("/playbooks", async (_req, res) => {
   const playbooks = await loadPlaybooks();
-  res.status(200).json({ playbooks });
+  res.status(200).json({ playbooks } satisfies PlaybooksListResponse);
 });
-
-const pickerQuerySchema = z.object(
-  { review: z.enum(["colleague", "own"], "invalid review").optional() },
-  "invalid review",
-);
 
 playbooksRouter.get("/playbooks/picker", async (req, res) => {
   const { review } = parseOrThrow(pickerQuerySchema, req.query);
   try {
     const { valid, invalid } = await loadPlaybooksForPicker(review);
     const lastUsed = getOrchestrationConfig()?.lastUsedPlaybook ?? null;
-    res.status(200).json({ valid, invalid, lastUsed });
+    res
+      .status(200)
+      .json({ valid, invalid, lastUsed } satisfies PlaybooksPickerResponse);
   } catch {
     throw new InternalError("playbook-picker-failed");
   }
@@ -87,7 +89,9 @@ playbooksRouter.post("/playbooks", async (req, res) => {
   const input = parseOrThrow(writeSchema, req.body);
   const result = await createPlaybook(input).catch(writeFailed);
   if (!result.ok) throw toHttpError(result.error);
-  res.status(200).json({ playbook: result.playbook });
+  res
+    .status(200)
+    .json({ playbook: result.playbook } satisfies PlaybookWriteResponse);
 });
 
 playbooksRouter.put("/playbooks/:slug", async (req, res) => {
@@ -95,14 +99,16 @@ playbooksRouter.put("/playbooks/:slug", async (req, res) => {
   const input = parseOrThrow(writeSchema, req.body);
   const result = await updatePlaybook(slug, input).catch(writeFailed);
   if (!result.ok) throw toHttpError(result.error);
-  res.status(200).json({ playbook: result.playbook });
+  res
+    .status(200)
+    .json({ playbook: result.playbook } satisfies PlaybookWriteResponse);
 });
 
 playbooksRouter.delete("/playbooks/:slug", async (req, res) => {
   const slug = parseOrThrow(slugSchema, req.params.slug);
   const result = await deletePlaybook(slug).catch(writeFailed);
   if (!result.ok) throw toHttpError(result.error);
-  res.status(200).json({ ok: true });
+  res.status(200).json({ ok: true } satisfies PlaybookDeleteResponse);
 });
 
 /**
@@ -125,7 +131,7 @@ playbooksRouter.post("/playbooks/generate", async (req, res) => {
   generateInFlight = true;
   try {
     const draft = await generatePlaybookDraft({ direction, sourcePaths });
-    res.status(200).json({ draft });
+    res.status(200).json({ draft } satisfies PlaybookGenerateResponse);
   } catch (err) {
     if (err instanceof SourceUnreadableError) {
       throw new ValidationError("source-unreadable");

@@ -6,7 +6,7 @@ import {
   MOVABLE_COLUMNS,
 } from "../../shared/orchestrator-limits.js";
 import { validateCommentBody } from "../../shared/comment-body.js";
-import { hasDispatchMarker } from "../modules/playbooks/playbooks.service.js";
+import { hasDispatchMarker } from "../modules/playbooks/index.js";
 import {
   ATTACHMENT_NAME_RE,
   CARD_ID_RE,

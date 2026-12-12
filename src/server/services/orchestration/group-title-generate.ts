@@ -1,7 +1,7 @@
 import { run } from "../../shared/exec/index.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
-import { hasDispatchMarker } from "../../modules/playbooks/playbooks.service.js";
+import { hasDispatchMarker } from "../../modules/playbooks/index.js";
 import { managedClaudeEnv } from "./claude-accounts.js";
 
 const PHRASE_HEADER = "## Phrase";

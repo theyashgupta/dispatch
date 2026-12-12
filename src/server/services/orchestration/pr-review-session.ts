@@ -109,7 +109,7 @@ import {
   writeLoopSettings,
 } from "../../shared/config/index.js";
 import { substitutePlaybookBody } from "../infra/kickoff.js";
-import { loadPlaybooks } from "../../modules/playbooks/playbooks.service.js";
+import { loadPlaybooks } from "../../modules/playbooks/index.js";
 import { getActiveAccountId, resolveLaunchAccount } from "./claude-accounts.js";
 import { doneStopTools } from "./done-stop.js";
 import {

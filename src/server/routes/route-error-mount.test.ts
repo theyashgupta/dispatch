@@ -23,7 +23,7 @@ const routers = {
   items: (await import("./items.route.js")).itemsRouter,
   linear: (await import("./linear.route.js")).linearRouter,
   meetings: (await import("../modules/meetings/index.js")).meetingsRouter,
-  playbooks: (await import("../modules/playbooks/playbooks.controller.js")).playbooksRouter,
+  playbooks: (await import("../modules/playbooks/index.js")).playbooksRouter,
   prReviews: (await import("./pr-reviews.route.js")).prReviewsRouter,
   profile: (await import("./profile.route.js")).profileRouter,
   push: (await import("../modules/push/index.js")).pushRouter,

@@ -19,7 +19,7 @@ const { store } = await import("../../store/board.store.js");
 const { tempRepoWithWorkspace } =
   await import("../../test-support/git-fixtures.js");
 const { setOrchestrationConfig } = await import("../../shared/config/index.js");
-const { seedPlaybooks } = await import("../../modules/playbooks/playbooks.service.js");
+const { seedPlaybooks } = await import("../../modules/playbooks/index.js");
 const { setBoardPolicy } = await import("./boards.js");
 const { sessionStarter } = await import("./start-session.js");
 const { RETRY_MS, startUnblockedCards } = await import("./blocked-start.js");

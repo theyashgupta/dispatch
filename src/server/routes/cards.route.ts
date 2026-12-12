@@ -36,7 +36,7 @@ import { resetCard } from "../services/orchestration/reset.js";
 import { runClaude } from "../services/orchestration/run-claude.js";
 import { moveOrQueue } from "../services/orchestration/session-account-apply.js";
 import { editorPath, launchEditor } from "../adapters/editors.js";
-import { hasDispatchMarker } from "../modules/playbooks/playbooks.service.js";
+import { hasDispatchMarker } from "../modules/playbooks/index.js";
 import {
   ConflictError,
   HttpError,

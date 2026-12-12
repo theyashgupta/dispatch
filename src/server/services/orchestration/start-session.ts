@@ -12,7 +12,10 @@ import {
 } from "../../store/board-repository.js";
 import { hasSession } from "../../shared/tmux/index.js";
 import { registerHookToken } from "./hook-tokens.js";
-import { loadPlaybooks, playbookExists } from "../../modules/playbooks/playbooks.service.js";
+import {
+  loadPlaybooks,
+  playbookExists,
+} from "../../modules/playbooks/index.js";
 import {
   getOrchestrationConfig,
   updateLastUsedPlaybook,
