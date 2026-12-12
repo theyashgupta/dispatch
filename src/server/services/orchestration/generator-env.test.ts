@@ -15,7 +15,8 @@ process.env.GENERATE_STUB_LOG = logFile;
 process.env.GENERATE_STUB_OUT = outFile;
 const { generatePlaybookDraft } = await import("./playbook-generate.js");
 const { generateGroupTitlePhrase } = await import("./group-title-generate.js");
-const { generateMeetingDrafts } = await import("./meeting-draft.js");
+const { generateMeetingDrafts } =
+  await import("../../modules/meetings/index.js");
 const { syncCardToLinear } = await import("./linear-sync.js");
 const { setOrchestrationConfig } = await import("../../shared/config/index.js");
 const accounts = await import("./claude-accounts.js");

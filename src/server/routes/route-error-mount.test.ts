@@ -22,7 +22,7 @@ const routers = {
   images: (await import("./images.route.js")).imagesRouter,
   items: (await import("./items.route.js")).itemsRouter,
   linear: (await import("./linear.route.js")).linearRouter,
-  meetings: (await import("./meetings.route.js")).meetingsRouter,
+  meetings: (await import("../modules/meetings/index.js")).meetingsRouter,
   playbooks: (await import("./playbooks.route.js")).playbooksRouter,
   prReviews: (await import("./pr-reviews.route.js")).prReviewsRouter,
   profile: (await import("./profile.route.js")).profileRouter,

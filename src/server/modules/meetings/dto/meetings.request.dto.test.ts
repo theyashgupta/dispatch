@@ -6,8 +6,8 @@ import {
   draftManyBodySchema,
   granolaBodySchema,
   meetingIdSchema,
-} from "./meetings-schemas.js";
-import { MARKER_ERROR } from "../shared/http/index.js";
+} from "./meetings.request.dto.js";
+import { MARKER_ERROR } from "../../../shared/http/index.js";
 
 function firstCode(schema: z.ZodType, input: unknown): string | undefined {
   const result = schema.safeParse(input);

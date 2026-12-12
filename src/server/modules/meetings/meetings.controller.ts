@@ -1,41 +1,43 @@
 import { Router, type Request, type Response } from "express";
-import {
-  buildMeetingItems,
-  localDate,
-} from "../services/orchestration/meeting-actions.js";
-import { generateMeetingDrafts } from "../services/orchestration/meeting-draft.js";
+import { createMeetingItems } from "./meetings.service.js";
+import { generateMeetingDrafts } from "./meeting-draft.service.js";
 import {
   applyGranolaSettings,
   checkGranolaConnection,
   granolaSettings,
   granolaStatus,
   runGranolaNow,
-} from "../services/orchestration/granola-round.js";
-import { patchSourceConfig } from "../shared/config/index.js";
+} from "./granola-round.service.js";
+import { patchSourceConfig } from "../../shared/config/index.js";
 import {
   readTranscript,
   writeTranscript,
-} from "../services/orchestration/meeting-transcripts.js";
-import type { MeetingSourceConfig } from "../../shared/types.js";
-import { boardRepository as store } from "../store/board-repository.js";
+} from "./meeting-transcripts.service.js";
+import type { MeetingSourceConfig } from "../../../shared/types.js";
 import {
   ConflictError,
   InternalError,
   NotFoundError,
   UpstreamError,
-} from "../shared/errors/index.js";
+} from "../../shared/errors/index.js";
 import {
   firstLine,
   httpErrorHandler,
   orFail,
   parseOrThrow,
-} from "../shared/http/index.js";
+} from "../../shared/http/index.js";
 import {
   createItemsBodySchema,
   draftManyBodySchema,
   granolaBodySchema,
   meetingIdSchema,
-} from "./meetings-schemas.js";
+  type CreateItemsResponse,
+  type DraftManyResponse,
+  type GranolaCheckResponse,
+  type GranolaRunResponse,
+  type GranolaStatusResponse,
+  type TranscriptResponse,
+} from "./dto/index.js";
 
 export const meetingsRouter = Router();
 
@@ -69,7 +71,7 @@ async function draftManyHandler(req: Request, res: Response): Promise<void> {
         title,
         description,
       })),
-    });
+    } satisfies DraftManyResponse);
   } catch (err) {
     if (controller.signal.aborted) return;
     console.warn("[meetings/draft-many] generation failed:", firstLine(err));
@@ -95,28 +97,14 @@ async function createItemsHandler(req: Request, res: Response): Promise<void> {
 
   const { items, counts } = await orFail(
     "create-failed",
-    async () => {
-      const now = new Date();
-      const items = buildMeetingItems({
-        feed: "paste",
-        meeting,
-        meetingDate: localDate(now),
-        drafts: valid,
-        now: now.toISOString(),
-        ...(notes !== undefined ? { transcript: "paste" as const } : {}),
-      });
-      const counts = await store.upsertItems("meeting", items, {
-        kind: "append",
-      });
-      return { items, counts };
-    },
+    () => createMeetingItems(meeting, notes, valid),
     "[meetings/items] create failed:",
   );
   const result = {
     created: counts.inserted,
     updated: counts.updated,
     ids: items.map((i) => i.id),
-  };
+  } satisfies CreateItemsResponse;
   if (notes !== undefined) {
     try {
       await writeTranscript(items[0].meta.meetingId, notes);
@@ -142,7 +130,7 @@ async function readTranscriptHandler(
     "[meetings/transcript] read failed:",
   );
   if (text === null) throw new NotFoundError("not-found");
-  res.json({ text });
+  res.json({ text } satisfies TranscriptResponse);
 }
 
 meetingsRouter.get("/meetings/transcript", readTranscriptHandler);
@@ -167,11 +155,11 @@ async function putGranolaHandler(req: Request, res: Response): Promise<void> {
     },
     "[meetings/granola] settings failed:",
   );
-  res.json(status);
+  res.json(status satisfies GranolaStatusResponse);
 }
 
 meetingsRouter.get("/meetings/granola", (_req, res) => {
-  res.json(granolaStatus());
+  res.json(granolaStatus() satisfies GranolaStatusResponse);
 });
 meetingsRouter.put("/meetings/granola", putGranolaHandler);
 meetingsRouter.post("/meetings/granola/check", async (_req, res) => {
@@ -180,12 +168,12 @@ meetingsRouter.post("/meetings/granola/check", async (_req, res) => {
     checkGranolaConnection,
     "[meetings/granola] check failed:",
   );
-  res.json(check);
+  res.json(check satisfies GranolaCheckResponse);
 });
 meetingsRouter.post("/meetings/granola/run", (_req, res) => {
   const result = runGranolaNow();
   if (result !== "started") throw new ConflictError(result);
-  res.status(202).json({ running: true });
+  res.status(202).json({ running: true } satisfies GranolaRunResponse);
 });
 
 meetingsRouter.use(httpErrorHandler);

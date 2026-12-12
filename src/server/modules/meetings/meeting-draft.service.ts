@@ -1,12 +1,12 @@
 import { run } from "../../shared/exec/index.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
-import { managedClaudeEnv } from "./claude-accounts.js";
+import { managedClaudeEnv } from "../../services/orchestration/claude-accounts.js";
 import {
   buildPastePrompt,
   parseActionItems,
   type ActionDraft,
-} from "./meeting-actions.js";
+} from "./utils/index.js";
 
 export interface MeetingDraftInput {
   meeting: string;

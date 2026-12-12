@@ -1,5 +1,9 @@
 import { resolveBinaryPath } from "../../shared/binary/index.js";
-import { boardRepository as store } from "../../store/board-repository.js";
+import {
+  getSourceCursors,
+  setSourceCursors,
+  upsertItems,
+} from "./data/index.js";
 import {
   DEFAULT_GRANOLA_WINDOW_HOURS,
   type GranolaCheckResult,
@@ -12,19 +16,19 @@ import {
   groupByMeeting,
   nextRunDelay,
   roundSince,
-} from "./granola-actions.js";
-import { connectorLoaded, runConnectorCall } from "./connector-call.js";
+} from "./utils/index.js";
+import { connectorLoaded, runConnectorCall } from "./connector-call.service.js";
 import {
   mcpToolPrefix,
   parseMcpList,
   readMcpList,
   type ConnectorCheck,
-} from "./connector-list.js";
+} from "./connector-list.service.js";
 import {
   buildMeetingItems,
   localDate,
   parseActionItems,
-} from "./meeting-actions.js";
+} from "./utils/index.js";
 import { getOrchestrationConfig } from "../../shared/config/index.js";
 
 export type GranolaRunResult = "started" | "running" | "disabled";
@@ -57,7 +61,7 @@ export function granolaSettings(): { enabled: boolean; windowHours: number } {
  * The polledAt of the last successful round, if any.
  */
 function polledAt(): string | undefined {
-  return store.getSourceCursors("meeting")[CURSOR_KEY]?.polledAt;
+  return getSourceCursors("meeting")[CURSOR_KEY]?.polledAt;
 }
 
 /**
@@ -163,7 +167,7 @@ async function runRound(round: AbortController): Promise<void> {
       return;
     }
     const server = check.server;
-    const entry = store.getSourceCursors("meeting")[CURSOR_KEY];
+    const entry = getSourceCursors("meeting")[CURSOR_KEY];
     const { since, until } = roundSince(
       entry,
       granolaSettings().windowHours,
@@ -191,9 +195,9 @@ async function runRound(round: AbortController): Promise<void> {
       buildMeetingItems({ feed: "granola", ...group, now: now.toISOString() }),
     );
     if (items.length > 0) {
-      await store.upsertItems("meeting", items, { kind: "append" });
+      await upsertItems("meeting", items, { kind: "append" });
     }
-    await store.setSourceCursors("meeting", {
+    await setSourceCursors("meeting", {
       [CURSOR_KEY]: {
         cursor: until.toISOString(),
         polledAt: now.toISOString(),
@@ -251,7 +255,7 @@ export function applyGranolaSettings(previous: {
     const windowChanged = now.windowHours !== previous.windowHours;
     if (windowChanged) {
       await abortRound();
-      await store.setSourceCursors("meeting", {});
+      await setSourceCursors("meeting", {});
     }
     if (!now.enabled) {
       await stopGranolaRound();

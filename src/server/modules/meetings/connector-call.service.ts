@@ -1,7 +1,7 @@
 import { run } from "../../shared/exec/index.js";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
-import { managedClaudeEnv } from "./claude-accounts.js";
-import { mcpToolPrefix } from "./connector-list.js";
+import { managedClaudeEnv } from "../../services/orchestration/claude-accounts.js";
+import { mcpToolPrefix } from "./connector-list.service.js";
 
 const KILL_GRACE_MS = 5_000;
 

@@ -2,7 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { isolateEnv } from "../test-support/fixtures.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const stubDir = path.join(env.root, "stub");
@@ -57,11 +57,11 @@ fs.writeFileSync(
   { mode: 0o755 },
 );
 
-const { store } = await import("../store/board.store.js");
+const { store } = await import("../../store/board.store.js");
 const express = (await import("express")).default;
-const { meetingsRouter } = await import("./meetings.route.js");
-const { httpErrorHandler } = await import("../shared/http/index.js");
-const { setOrchestrationConfig } = await import("../shared/config/index.js");
+const { meetingsRouter } = await import("./meetings.controller.js");
+const { httpErrorHandler } = await import("../../shared/http/index.js");
+const { setOrchestrationConfig } = await import("../../shared/config/index.js");
 setOrchestrationConfig({ linearApiKey: "" });
 await store.load();
 
@@ -77,13 +77,12 @@ after(() => {
   env.cleanup();
 });
 
-const { MEETINGS_DIR } = await import("../shared/config/index.js");
+const { MEETINGS_DIR } = await import("../../shared/config/index.js");
 assert.ok(
   MEETINGS_DIR.startsWith(env.root),
   "MEETINGS_DIR escaped the temp root",
 );
-const { transcriptPath } =
-  await import("../services/orchestration/meeting-transcripts.js");
+const { transcriptPath } = await import("./meeting-transcripts.service.js");
 const configFile = path.join(env.dispatchDir, "config.json");
 
 function setMode(mode: string): void {
