@@ -14,7 +14,9 @@ const calls: string[] = [];
 
 function reply(status: number, body: unknown): void {
   globalThis.fetch = (url: string | URL | Request) => {
-    calls.push(String(url));
+    calls.push(
+      typeof url === "string" ? url : url instanceof URL ? url.href : url.url,
+    );
     return Promise.resolve(new Response(JSON.stringify(body), { status }));
   };
 }

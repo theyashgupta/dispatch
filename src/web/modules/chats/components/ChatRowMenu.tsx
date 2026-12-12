@@ -34,12 +34,12 @@ export function ChatRowMenu({
           if (!renaming.current) return;
           renaming.current = false;
           event.preventDefault();
+          onRename();
         }}
       >
         <DropdownMenuItem
           onSelect={() => {
             renaming.current = true;
-            onRename();
           }}
         >
           Rename

@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { Ellipsis } from "lucide-react";
-import { ListGroup, RowTime } from "@/components/ListGroup";
+import { ListGroup } from "@/components/ListGroup";
 import { ListItemRow } from "@/components/ListItemRow";
 import { Button } from "@/components/ui/button";
 import {
@@ -114,7 +114,9 @@ export function ChatList({
                       Needs you
                     </span>
                   ) : null}
-                  <RowTime>{chat.age}</RowTime>
+                  <span className="shrink-0 text-right text-sm whitespace-nowrap text-muted-foreground">
+                    {chat.age}
+                  </span>
                   <span
                     onClick={(event) => event.stopPropagation()}
                     onKeyDown={(event) => event.stopPropagation()}
