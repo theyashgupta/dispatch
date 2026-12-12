@@ -42,7 +42,6 @@ export interface AppSidebarProps {
   carousel: boolean;
   boards: SidebarBoardsData;
   onNavigate: (page: Page) => void;
-  onOpenCreateTicket: () => void;
 }
 
 export function AppSidebar({
@@ -55,7 +54,6 @@ export function AppSidebar({
   carousel,
   boards,
   onNavigate,
-  onOpenCreateTicket,
 }: AppSidebarProps) {
   const { state, isMobile, toggleSidebar } = useSidebar();
   const collapsed = state === "collapsed" && !isMobile;
@@ -170,7 +168,6 @@ export function AppSidebar({
           collapsed={collapsed}
           canToggle={canToggle}
           onNavigate={onNavigate}
-          onOpenCreateTicket={onOpenCreateTicket}
         />
       </nav>
     </Sidebar>

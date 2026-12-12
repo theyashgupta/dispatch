@@ -68,6 +68,9 @@ const PAGE_HEADER_VIEWS: Partial<Record<Page, ComponentType>> = {
     import("@/modules/archive").then((m) => ({ default: m.ArchiveHeaderView })),
   ),
   ask: AskHeaderView,
+  board: lazy(() =>
+    import("@/modules/board").then((m) => ({ default: m.BoardHeaderView })),
+  ),
   boards: lazy(() =>
     import("@/modules/boards").then((m) => ({ default: m.BoardsHeaderView })),
   ),
