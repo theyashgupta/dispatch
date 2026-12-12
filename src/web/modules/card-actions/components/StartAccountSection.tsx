@@ -88,7 +88,7 @@ export function StartAccountSection({
             id="start-account"
             aria-label={`Account: ${name}${sourceText === null ? "" : `, ${sourceText}`}`}
             aria-describedby={hint === null ? undefined : "start-account-hint"}
-            className="flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-1 text-base whitespace-nowrap transition-[color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 dark:bg-card dark:hover:bg-input/50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='text-'])]:text-muted-foreground"
+            className="flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-1 text-base whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 dark:bg-card dark:hover:bg-input/50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='text-'])]:text-muted-foreground"
           >
             <span className="flex min-w-0 flex-1 items-center gap-2">
               <span className="min-w-0 truncate">{name}</span>
