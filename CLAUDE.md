@@ -24,6 +24,7 @@ This file names where the rules are. It does not repeat them.
 | `src/web/modules/*/queries/**`, `src/web/queries/**` | `web-queries.md` |
 | `src/web/components/ui/**` | `web-ui.md` |
 | `src/server/modules/**` | `backend-modules.md` |
+| `src/server/shared/**` | `backend-shared.md` |
 | Module controller, service, `data/`, `dto/`, `types/` and `utils/` | `backend-controller.md`, `backend-service.md`, `backend-data.md`, `backend-dto.md`, `backend-types-utils.md` |
 | `src/server/routes/`, `services/`, `adapters/` and `sources/`, `store/` (legacy) | `backend-legacy-routes.md`, `backend-legacy-services.md`, `backend-legacy-adapters.md`, `backend-legacy-store.md` |
 | Prompt builders, CLI calls and output parsers of the LLM features | `llm-features.md` |

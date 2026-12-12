@@ -10,7 +10,7 @@ import {
   paneTerminal,
   sendKeys,
   sessionEnvHas,
-} from "../../adapters/tmux.js";
+} from "../../shared/tmux/index.js";
 import {
   closedEngineText,
   ENGINE_FILE,
@@ -25,7 +25,7 @@ import {
 } from "../domain/supervisor-plan.js";
 import { isPrdModel } from "../domain/prd-progress.js";
 import { unsentBoxText } from "../domain/supervisor-state.js";
-import { readTranscriptTail } from "../../adapters/transcript.js";
+import { readTranscriptTail } from "../../shared/claude/index.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
 import { withCardLock } from "./card-lock.js";
 import { endJob, type EndJobTools } from "./end-job.js";

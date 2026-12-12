@@ -6,10 +6,11 @@ import path from "node:path";
 import { isolateTmuxEnv } from "../../test-support/fixtures.js";
 
 const env = await isolateTmuxEnv();
-const { run } = await import("../../adapters/exec.js");
+const { run } = await import("../../shared/exec/index.js");
 const { branchExists, worktreeAddNewBranch } =
-  await import("../../adapters/git.js");
-const { TMUX_SERVER_ARGS, hasSession } = await import("../../adapters/tmux.js");
+  await import("../../shared/git/index.js");
+const { TMUX_SERVER_ARGS, hasSession } =
+  await import("../../shared/tmux/index.js");
 const { pauseTools } = await import("./pause-card.js");
 const {
   cleanupWorkspace,

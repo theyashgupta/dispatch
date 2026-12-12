@@ -31,7 +31,7 @@ const { recordTurnEvent } = await import("./session-turn.js");
 const { removeAccountAndLogout, listAccountSessions } =
   await import("./claude-account-ops.js");
 const { withCardLock } = await import("./card-lock.js");
-const { setHooksRuntime } = await import("../infra/config-holder.js");
+const { setHooksRuntime } = await import("../../shared/config/index.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 
 const CANCELLED_PANE = fs.readFileSync(

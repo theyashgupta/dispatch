@@ -5,16 +5,16 @@ import { isolateEnv } from "../../test-support/fixtures.js";
 const env = isolateEnv();
 process.env.TMUX_TMPDIR = env.root;
 delete process.env.TMUX;
-const { run } = await import("../../adapters/exec.js");
-const { TMUX_SERVER_ARGS } = await import("../../adapters/tmux.js");
-const { resolveBinaryPath } = await import("../../adapters/resolve-binary.js");
-const { readProcessTable } = await import("../../adapters/process-tree.js");
+const { run } = await import("../../shared/exec/index.js");
+const { TMUX_SERVER_ARGS } = await import("../../shared/tmux/index.js");
+const { resolveBinaryPath } = await import("../../shared/binary/index.js");
+const { readProcessTable } = await import("../../shared/exec/index.js");
 const { pauseCard, unpauseCard } = await import("./pause-card.js");
 const { sendConfirmed } = await import("./supervisor-send.js");
 const { probeResume, probeTools } = await import("./resume-probe.js");
 const { RESUME_PROBE_LINE } = await import("../../../shared/dispatch-lines.js");
 const { paneAtPrompt, paneTerminal, paneTtyCooked } =
-  await import("../../adapters/tmux.js");
+  await import("../../shared/tmux/index.js");
 const { actionTools, runActions } = await import("./supervisor-actions.js");
 const { paneReady } = await import("../domain/supervisor-state.js");
 const { setupSupervisedBoard, startSupervised, stopSupervisedTmux } =

@@ -5,11 +5,11 @@ import path from "node:path";
 import type { Config } from "../../../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
-import { ConflictError, ValidationError } from "../domain/errors.js";
+import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
-const { setOrchestrationConfig } = await import("../infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../../shared/config/index.js");
 const { createGroup, startGroup, requireOrchestrationConfig } =
   await import("./group-launch.js");
 

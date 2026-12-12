@@ -1,5 +1,5 @@
-import { run } from "../../adapters/exec.js";
-import { DISPATCH_DIR } from "../infra/paths.js";
+import { run } from "../../shared/exec/index.js";
+import { DISPATCH_DIR } from "../../shared/config/index.js";
 import { managedClaudeEnv } from "./claude-accounts.js";
 import { mcpToolPrefix } from "./connector-list.js";
 

@@ -4,7 +4,7 @@ import {
   clearLinearApiKey,
   getOrchestrationConfig,
   updateLinearApiKey,
-} from "../services/infra/config-holder.js";
+} from "../shared/config/index.js";
 import { checkSourceKey, rebuildSources } from "../adapters/source-gateway.js";
 import { startEnabledPollers } from "../adapters/poller.js";
 import type { ItemSourceId, SourceConnection } from "../../shared/types.js";
@@ -26,9 +26,8 @@ import {
   UpstreamError,
   ValidationError,
   ConflictError,
-} from "../services/domain/errors.js";
-import { httpErrorHandler } from "./error-handler.js";
-import { parseOrThrow } from "./parse-input.js";
+} from "../shared/errors/index.js";
+import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
 
 /**
  * Source connection surface: status with the account behind the stored key, replace key, disable, disconnect.

@@ -14,7 +14,7 @@ const { sessionTerminalRouter } = await import("./session-terminal.route.js");
 const { streamTools } = await import("../services/orchestration/cleanup.js");
 const { streamTerminalTools } =
   await import("../services/orchestration/stream-terminal.js");
-const { setHooksRuntime } = await import("../services/infra/config-holder.js");
+const { setHooksRuntime } = await import("../shared/config/index.js");
 const { recordTurnEvent } =
   await import("../services/orchestration/session-turn.js");
 await store.load();

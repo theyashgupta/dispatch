@@ -11,7 +11,7 @@ const { fakeBoardRepository } =
 const { sessionModelRouter } = await import("./session-model.route.js");
 const { modelTools } =
   await import("../services/orchestration/session-model.js");
-const { ConflictError } = await import("../services/domain/errors.js");
+const { ConflictError } = await import("../shared/errors/index.js");
 
 const cards = new Map<string, Card>();
 const persisted: unknown[] = [];

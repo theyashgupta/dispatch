@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Card, Config } from "../../../shared/types.js";
-import { run } from "../../adapters/exec.js";
+import { run } from "../../shared/exec/index.js";
 import { steps, withRepoLock, type SagaContext } from "./steps.js";
 
 async function initRepo(repo: string, withRemote = true): Promise<void> {

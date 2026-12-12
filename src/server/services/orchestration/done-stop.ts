@@ -5,8 +5,8 @@ import {
   findWorktreeProcesses,
   terminatePids,
 } from "../../adapters/worktree-processes.js";
-import { hasSession } from "../../adapters/tmux.js";
-import { ConflictError } from "../domain/errors.js";
+import { hasSession } from "../../shared/tmux/index.js";
+import { ConflictError } from "../../shared/errors/index.js";
 import { actionableCard } from "./card-target.js";
 import { killSessionProcesses, streamTools } from "./cleanup.js";
 

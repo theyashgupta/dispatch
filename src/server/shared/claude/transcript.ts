@@ -1,6 +1,6 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { CLAUDE_SESSION_ID } from "../../shared/claude-session-id.js";
+import { CLAUDE_SESSION_ID } from "../../../shared/claude-session-id.js";
 
 const TAIL_BYTES = 256 * 1024;
 const SESSION_ID = /^[\w-]{1,256}$/;

@@ -1,5 +1,5 @@
-import { preSeedTrust } from "../adapters/claude-trust.js";
-import { writeLoopSettings } from "../services/infra/hook-settings.js";
+import { preSeedTrust } from "./claude/index.js";
+import { writeLoopSettings } from "./config/index.js";
 import type { LaunchAccount } from "../services/orchestration/claude-accounts.js";
 
 export const STREAM_ARGS = [

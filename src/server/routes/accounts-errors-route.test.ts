@@ -5,9 +5,9 @@ import path from "node:path";
 import { isolateEnv } from "../test-support/fixtures.js";
 
 const env = isolateEnv();
-const configHolder = await import("../services/infra/config-holder.js");
+const configHolder = await import("../shared/config/index.js");
 const { accountsRouter } = await import("./accounts.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 const express = (await import("express")).default;
 
 configHolder.setOrchestrationConfig({ linearApiKey: "", port: 4700 });

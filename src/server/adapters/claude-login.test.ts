@@ -13,8 +13,8 @@ import { isolateEnv } from "../test-support/fixtures.js";
 const hostPath = process.env.PATH ?? "";
 const env = isolateEnv();
 const login = await import("./claude-login.js");
-const { spawnPiped } = await import("./exec.js");
-const { resolveBinaryPath } = await import("./resolve-binary.js");
+const { spawnPiped } = await import("../shared/exec/index.js");
+const { resolveBinaryPath } = await import("../shared/binary/index.js");
 
 function fakeLoginOutput(): Promise<string> {
   return new Promise((resolve) => {

@@ -1,8 +1,8 @@
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ClaudeUsageWindow } from "../../shared/types.js";
-import { run } from "./exec.js";
+import type { ClaudeUsageWindow } from "../../../shared/types.js";
+import { run } from "../exec/index.js";
 
 const USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 const USAGE_TIMEOUT_MS = 10_000;

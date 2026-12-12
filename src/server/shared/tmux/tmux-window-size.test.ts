@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isolateEnv } from "../test-support/fixtures.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 process.env.TMUX_TMPDIR = env.root;
 delete process.env.TMUX;
 const tmux = await import("./tmux.js");
-const { run } = await import("./exec.js");
-const { resolveBinaryPath } = await import("./resolve-binary.js");
+const { run } = await import("../exec/index.js");
+const { resolveBinaryPath } = await import("../binary/index.js");
 const hasTmux = (await resolveBinaryPath("tmux")) !== null;
 
 const CLIENT_LABEL = `dspc-${process.pid}`;

@@ -28,14 +28,13 @@ const { stopPollers } = await import("../adapters/poller.js");
 const { resolveEditors } = await import("../adapters/editors.js");
 const { invalidateWorkflow } =
   await import("../services/orchestration/linear-outbound.js");
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
 const { sessionStarter } =
   await import("../services/orchestration/start-session.js");
-const { ATTACHMENTS_DIR } = await import("../services/infra/paths.js");
+const { ATTACHMENTS_DIR } = await import("../shared/config/index.js");
 const express = (await import("express")).default;
 const { cardsRouter } = await import("./cards.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 const { recordMemory } = await import("../test-support/memory-fixtures.js");
 
 await store.load();

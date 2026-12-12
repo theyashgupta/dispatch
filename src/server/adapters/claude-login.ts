@@ -1,4 +1,4 @@
-import { spawnPiped } from "./exec.js";
+import { spawnPiped } from "../shared/exec/index.js";
 
 export interface LoginExit {
   code: number | null;

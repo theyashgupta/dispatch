@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isolateTmuxEnv } from "../test-support/fixtures.js";
+import { isolateTmuxEnv } from "../../test-support/fixtures.js";
 
 const env = await isolateTmuxEnv();
 const tmux = await import("./tmux.js");
-const { run } = await import("./exec.js");
+const { run } = await import("../exec/index.js");
 
 const showEnv = async (target: string): Promise<string> =>
   (

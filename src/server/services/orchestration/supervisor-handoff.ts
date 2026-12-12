@@ -6,9 +6,9 @@ import {
 } from "../../../shared/dispatch-lines.js";
 import type { BoardPolicy, Card, Session } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { sleep } from "../../adapters/exec.js";
-import { capturePane, sendKeys, sendLiteral } from "../../adapters/tmux.js";
-import { newestJsonl, readTranscriptTail } from "../../adapters/transcript.js";
+import { sleep } from "../../shared/exec/index.js";
+import { capturePane, sendKeys, sendLiteral } from "../../shared/tmux/index.js";
+import { newestJsonl, readTranscriptTail } from "../../shared/claude/index.js";
 import {
   ENGINE_FILE,
   loopFilePath,

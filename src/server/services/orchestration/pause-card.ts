@@ -8,8 +8,8 @@ import type {
   PausedBy,
   Session,
 } from "../../../shared/types.js";
-import { sleep } from "../../adapters/exec.js";
 import {
+  sleep,
   readElapsed,
   readProcessTable,
   signalSafe,
@@ -17,17 +17,17 @@ import {
   stopBelowJob,
   treeOf,
   type TreeSignal,
-} from "../../adapters/process-tree.js";
+} from "../../shared/exec/index.js";
 import {
   paneTerminal,
   panePidsBySession,
   sendKeys,
   sendLiteral,
   sessionEnvHas,
-} from "../../adapters/tmux.js";
+} from "../../shared/tmux/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { ConflictError, NotFoundError } from "../domain/errors.js";
-import { DISPATCH_DIR } from "../infra/paths.js";
+import { ConflictError, NotFoundError } from "../../shared/errors/index.js";
+import { DISPATCH_DIR } from "../../shared/config/index.js";
 import { withCardLock } from "./card-lock.js";
 import { SHELL_SESSION_ENV } from "./steps.js";
 import { record } from "./supervisor-record.js";

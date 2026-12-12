@@ -21,24 +21,26 @@ import {
   DEFAULT_CLAUDE_ARGS,
   type SupervisorState,
 } from "../../../shared/types.js";
-import { hasAcceptedTrust } from "../../adapters/claude-trust.js";
 import { readMemory } from "../../adapters/memory-sampler.js";
-import { resolveBinaryPath } from "../../adapters/resolve-binary.js";
-import { resolveTranscriptPath } from "../../adapters/transcript.js";
+import { resolveBinaryPath } from "../../shared/binary/index.js";
+import {
+  hasAcceptedTrust,
+  resolveTranscriptPath,
+} from "../../shared/claude/index.js";
 import { buildClaudeLaunch } from "../../services/domain/claude-launch.js";
 import { parseClaudeArgs } from "../../services/domain/claude-args.js";
-import {
-  ConflictError,
-  HttpError,
-  NotFoundError,
-} from "../../services/domain/errors.js";
 import { modelChoiceArgs } from "../../services/domain/group-launch.js";
 import type { PolicyCheck } from "../../services/domain/orchestrator-policy.js";
 import {
   getChatSettings,
   getOrchestrationConfig,
-} from "../../services/infra/config-holder.js";
-import { vaultSettingsJson } from "../../services/infra/hook-settings.js";
+  vaultSettingsJson,
+} from "../../shared/config/index.js";
+import {
+  ConflictError,
+  HttpError,
+  NotFoundError,
+} from "../../shared/errors/index.js";
 import {
   getActiveAccountId,
   resolveLaunchAccount,

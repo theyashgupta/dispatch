@@ -6,8 +6,8 @@ import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../shared/types.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
-const paths = await import("../infra/paths.js");
-const configHolder = await import("../infra/config-holder.js");
+const paths = await import("../../shared/config/index.js");
+const configHolder = await import("../../shared/config/index.js");
 const accounts = await import("./claude-accounts.js");
 
 configHolder.setOrchestrationConfig({ linearApiKey: "", port: 4700 });

@@ -21,7 +21,7 @@ void test("isolateEnv clears the loop shell variables a fake claude inherits and
     for (const key of Object.keys(LOOP_SHELL_VARS)) {
       assert.equal(process.env[key], undefined, `${key} is cleared`);
     }
-    const { run } = await import("../adapters/exec.js");
+    const { run } = await import("../shared/exec/index.js");
     const { stdout } = await run("claude", ["auth", "status"]);
     assert.equal(
       (JSON.parse(stdout) as { email: string }).email,

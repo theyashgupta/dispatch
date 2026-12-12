@@ -13,7 +13,7 @@ const { invalidateWorkflow } =
   await import("../services/orchestration/linear-outbound.js");
 const express = (await import("express")).default;
 const { linearRouter } = await import("./linear.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 
 const app = express();
 app.use("/api", express.json(), linearRouter);

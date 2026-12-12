@@ -15,7 +15,7 @@ import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
 const env = isolateEnv();
 const fake = installFakeTmux(env);
 const accounts = await import("../services/orchestration/claude-accounts.js");
-const { setHooksRuntime } = await import("../services/infra/config-holder.js");
+const { setHooksRuntime } = await import("../shared/config/index.js");
 const { recordTurnEvent } =
   await import("../services/orchestration/session-turn.js");
 const { store } = await import("../store/board.store.js");

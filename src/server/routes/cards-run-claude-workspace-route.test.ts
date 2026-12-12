@@ -27,7 +27,7 @@ fs.writeFileSync(path.join(env.binDir, "ps"), "#!/bin/sh\necho '4242 4242'\n", {
 const { store } = await import("../store/board.store.js");
 const express = (await import("express")).default;
 const { cardsRouter } = await import("./cards.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 
 void test("POST /cards/:id/run-claude refuses a missing workspace folder with workspace-missing and moves the card to Needs input", async () => {
   await store.load();

@@ -7,7 +7,7 @@ import {
   granolaBodySchema,
   meetingIdSchema,
 } from "./meetings-schemas.js";
-import { MARKER_ERROR } from "./schema-primitives.js";
+import { MARKER_ERROR } from "../shared/http/index.js";
 
 function firstCode(schema: z.ZodType, input: unknown): string | undefined {
   const result = schema.safeParse(input);

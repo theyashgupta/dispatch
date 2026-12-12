@@ -10,7 +10,7 @@ import type { BoardKey } from "../../../shared/types.js";
 isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const { applyHookEvent } = await import("./hook-events.js");
-const { setHooksRuntime } = await import("../infra/config-holder.js");
+const { setHooksRuntime } = await import("../../shared/config/index.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 
 async function cardWithSession(title: string) {

@@ -1,5 +1,5 @@
-import { run } from "./exec.js";
-import { listPrsForBranch, type PrProbeResult } from "./gh.js";
+import { run } from "../shared/exec/index.js";
+import { listPrsForBranch, type PrProbeResult } from "../shared/git/index.js";
 import type { ProbeFailureCategory } from "../../shared/types.js";
 
 /** Ceiling on `gh pr list` subprocesses in flight at once, across every repo/session (PRLINK-05). */

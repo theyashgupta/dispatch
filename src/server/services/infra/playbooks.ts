@@ -4,7 +4,7 @@ import type { Dirent } from "node:fs";
 import { createHash } from "node:crypto";
 import writeFileAtomic from "write-file-atomic";
 import type { InvalidPlaybook, Playbook } from "../../../shared/types.js";
-import { DISPATCH_DIR } from "./paths.js";
+import { DISPATCH_DIR } from "../../shared/config/index.js";
 import { hasDispatchMarker } from "../../../shared/marker-key.js";
 import type { ReviewPlaybookCase } from "../../../shared/pr-review.js";
 

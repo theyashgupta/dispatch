@@ -8,7 +8,7 @@ import {
 } from "../../shared/calendar-permission.js";
 import type { CalendarErrorCode } from "../../shared/types.js";
 import { CalendarReadError } from "../sources/calendar/calendar-events.js";
-import { run, sleep } from "./exec.js";
+import { run, sleep } from "../shared/exec/index.js";
 
 const KILL_ESCALATION_MS = 5_000;
 const ANSWER_GRACE_MS = 2_000;

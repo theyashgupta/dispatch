@@ -13,7 +13,7 @@ import {
   currentBranch,
   gitCommonDir,
   isMainCheckout,
-} from "../../adapters/git.js";
+} from "../../shared/git/index.js";
 
 /**
  * Normalize a user-supplied folder path to a canonical absolute form BEFORE any validate/persist/

@@ -6,7 +6,7 @@ import {
   sendKeys,
   sendLiteral,
   sessionEnvHas,
-} from "../../adapters/tmux.js";
+} from "../../shared/tmux/index.js";
 import { floorReleasable } from "../domain/floor-release.js";
 import { withCardLock } from "./card-lock.js";
 import { stopStream, streamBusy, streamStatus } from "./stream-session.js";

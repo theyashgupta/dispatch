@@ -2,8 +2,8 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { isTestProcess } from "../../shared/test-process.js";
-import { run } from "./exec.js";
+import { isTestProcess } from "../../../shared/test-process.js";
+import { run } from "../exec/index.js";
 
 const HOME_DATA_DIR = path.join(os.homedir(), ".dispatch");
 

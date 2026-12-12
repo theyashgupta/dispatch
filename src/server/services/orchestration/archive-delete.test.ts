@@ -11,7 +11,7 @@ const { store } = await import("../../store/board.store.js");
 const { openBoardDb } = await import("../../store/board-db.js");
 const { unwindGroup } = await import("./unwind.js");
 const { deleteArchivedGroup } = await import("./archive-delete.js");
-const { branchExists } = await import("../../adapters/git.js");
+const { branchExists } = await import("../../shared/git/index.js");
 const { tempRepoWithWorkspace, addWorktree } =
   await import("../../test-support/git-fixtures.js");
 

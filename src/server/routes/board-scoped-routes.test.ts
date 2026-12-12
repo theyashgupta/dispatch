@@ -31,8 +31,7 @@ const { eventsRouter } = await import("./events.route.js");
 const { archiveRouter } = await import("./archive.route.js");
 const { workspacesRouter } = await import("./workspaces.route.js");
 const { itemsRouter } = await import("./items.route.js");
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
 const { unwindGroup } = await import("../services/orchestration/unwind.js");
 
 function key(value: string): BoardKey {

@@ -4,8 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isolateEnv } from "../../test-support/fixtures.js";
-import { run } from "../../adapters/exec.js";
-import { branchExists, worktreeAddNewBranch } from "../../adapters/git.js";
+import { run } from "../../shared/exec/index.js";
+import { branchExists, worktreeAddNewBranch } from "../../shared/git/index.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import type { LoopProgress } from "../../../shared/types.js";
 

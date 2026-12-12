@@ -60,9 +60,8 @@ fs.writeFileSync(
 const { store } = await import("../store/board.store.js");
 const express = (await import("express")).default;
 const { meetingsRouter } = await import("./meetings.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
 setOrchestrationConfig({ linearApiKey: "" });
 await store.load();
 
@@ -78,7 +77,7 @@ after(() => {
   env.cleanup();
 });
 
-const { MEETINGS_DIR } = await import("../services/infra/paths.js");
+const { MEETINGS_DIR } = await import("../shared/config/index.js");
 assert.ok(
   MEETINGS_DIR.startsWith(env.root),
   "MEETINGS_DIR escaped the temp root",

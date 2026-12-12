@@ -19,10 +19,10 @@ Object.assign(process.env, identity);
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
-const { setOrchestrationConfig } = await import("../infra/config-holder.js");
-const { run } = await import("../../adapters/exec.js");
+const { setOrchestrationConfig } = await import("../../shared/config/index.js");
+const { run } = await import("../../shared/exec/index.js");
 const { BoardConflictError, BoardNotFoundError, BoardValidationError } =
-  await import("../domain/errors.js");
+  await import("../../shared/errors/index.js");
 const { archiveBoard, createBoard, getBoard } = await import("./boards.js");
 const { initBoardRepository } = await import("./board-repository-init.js");
 

@@ -12,11 +12,11 @@ const { writeFakeClaudeTui } =
   await import("../test-support/fake-claude-tui.js");
 writeFakeClaudeTui(env.binDir);
 const { store } = await import("../store/board.store.js");
-const { run } = await import("../adapters/exec.js");
-const { TMUX_SERVER_ARGS } = await import("../adapters/tmux.js");
+const { run } = await import("../shared/exec/index.js");
+const { TMUX_SERVER_ARGS } = await import("../shared/tmux/index.js");
 const { killTtyd } = await import("../adapters/ttyd.js");
 const { reconcileSessions } = await import("./reconcile.js");
-const { setHooksRuntime } = await import("../services/infra/config-holder.js");
+const { setHooksRuntime } = await import("../shared/config/index.js");
 const { removeOrchestratorCardsOnUpgrade } =
   await import("../services/orchestration/done-stop.js");
 const { resumeLostAtBoot } =

@@ -11,8 +11,11 @@ import type {
   Card,
 } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { BoardConflictError, BoardNotFoundError } from "../domain/errors.js";
-import { ATTACHMENTS_DIR, attachmentsDir } from "../infra/paths.js";
+import {
+  BoardConflictError,
+  BoardNotFoundError,
+} from "../../shared/errors/index.js";
+import { ATTACHMENTS_DIR, attachmentsDir } from "../../shared/config/index.js";
 import {
   assertNoSessionsRunning,
   getBoard,

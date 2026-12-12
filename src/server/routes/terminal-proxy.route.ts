@@ -1,7 +1,7 @@
 import { Router } from "express";
 import type { ErrorRequestHandler, Request, Response } from "express";
 import { z } from "zod";
-import { parseOrThrow } from "./parse-input.js";
+import { parseOrThrow } from "../shared/http/index.js";
 import {
   httpForward,
   resolveLiveTtydPort,
@@ -10,12 +10,12 @@ import {
   sessionMarkdownPath,
   sessionScrollback,
 } from "../services/orchestration/terminal.js";
-import { WEB_DIST_DIR } from "../services/infra/paths.js";
+import { WEB_DIST_DIR } from "../shared/config/index.js";
 import {
   HttpError,
   NotFoundError,
   UpstreamError,
-} from "../services/domain/errors.js";
+} from "../shared/errors/index.js";
 
 /**
  * Lines of tmux history one scrollback seed may carry, matching the web client's xterm

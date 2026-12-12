@@ -6,16 +6,13 @@ import {
   CHAT_FOLDER_UNTRUSTED,
   CHAT_FOLDER_UNTRUSTED_REASON,
 } from "../../../shared/chats.js";
+import { checkedInput } from "../../services/orchestration/session-input.js";
 import {
-  ConflictError,
-  ValidationError,
-} from "../../services/domain/errors.js";
-import {
+  DISPATCH_DIR,
   getChatSettings,
   updateChatSettings,
-} from "../../services/infra/config-holder.js";
-import { DISPATCH_DIR } from "../../services/infra/paths.js";
-import { checkedInput } from "../../services/orchestration/session-input.js";
+} from "../../shared/config/index.js";
+import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import {
   admitChat,
   assertNewChatModel,

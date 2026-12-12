@@ -458,7 +458,7 @@ const reminderCases = [
   {
     name: "remind: a test that TIMING_FILES lists is silent",
     payload: {
-      ...edit("src/server/adapters/exec.test.ts", "performance.now()"),
+      ...edit("src/server/shared/exec/exec.test.ts", "performance.now()"),
       session_id: "r2",
     },
   },

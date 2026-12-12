@@ -10,7 +10,7 @@ const { doneStopTools } =
   await import("../services/orchestration/done-stop.js");
 const express = (await import("express")).default;
 const { cardsRouter } = await import("./cards.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 
 await store.load();
 

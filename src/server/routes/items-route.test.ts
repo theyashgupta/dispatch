@@ -10,8 +10,7 @@ const { store } = await import("../store/board.store.js");
 const express = (await import("express")).default;
 const { itemsRouter } = await import("./items.route.js");
 const { boardRouter } = await import("./board.route.js");
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
 setOrchestrationConfig({ linearApiKey: "" });
 await store.load();
 

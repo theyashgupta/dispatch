@@ -6,9 +6,9 @@ import {
   hasSession,
   sendKeys,
   sendLiteral,
-} from "../../adapters/tmux.js";
-import { sleep } from "../../adapters/exec.js";
-import { readTranscriptTail } from "../../adapters/transcript.js";
+} from "../../shared/tmux/index.js";
+import { sleep } from "../../shared/exec/index.js";
+import { readTranscriptTail } from "../../shared/claude/index.js";
 import { inputBoxText, paneReady } from "../domain/supervisor-state.js";
 import { record, rootOf } from "./supervisor-record.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";

@@ -1,6 +1,6 @@
 import { RESUME_PROBE_LINE } from "../../../shared/dispatch-lines.js";
 import type { Card, Session } from "../../../shared/types.js";
-import { sleep } from "../../adapters/exec.js";
+import { sleep } from "../../shared/exec/index.js";
 import {
   capturePane,
   hasSession,
@@ -8,7 +8,7 @@ import {
   paneTerminal,
   paneTtyCooked,
   sessionEnvHas,
-} from "../../adapters/tmux.js";
+} from "../../shared/tmux/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { paneBusy, paneDialog } from "../domain/supervisor-state.js";
 import { withCardLock } from "./card-lock.js";

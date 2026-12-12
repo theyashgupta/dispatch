@@ -1,5 +1,5 @@
-import { signalSafe } from "../../adapters/process-tree.js";
-import type { paneTerminal } from "../../adapters/tmux.js";
+import { signalSafe } from "../../shared/exec/index.js";
+import type { paneTerminal } from "../../shared/tmux/index.js";
 import { waitFor } from "./supervisor-send.js";
 
 export interface EndJobTools {

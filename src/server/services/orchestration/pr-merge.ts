@@ -5,7 +5,7 @@ import { pollNow } from "../../adapters/poller.js";
 import { fetchPrState, mergePr } from "../../adapters/source-gateway.js";
 import { boardRepository } from "../../store/board-repository.js";
 import { readReviewSession } from "../../store/review.store.js";
-import { ConflictError } from "../domain/errors.js";
+import { ConflictError } from "../../shared/errors/index.js";
 import { githubToken } from "./github.js";
 import { holdReviewLocks, stopReview } from "./pr-review-session.js";
 

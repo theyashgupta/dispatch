@@ -11,7 +11,8 @@ import {
   type StartError,
 } from "../../../shared/types.js";
 import { isLoopCard } from "../../../shared/running-group.js";
-import { run, sleep } from "../../adapters/exec.js";
+import { run, sleep } from "../../shared/exec/index.js";
+import { resolveBinaryPath } from "../../shared/binary/index.js";
 import {
   branchExists,
   fetchBase,
@@ -24,7 +25,7 @@ import {
   worktreeRemove,
   worktreePrune,
   branchDelete,
-} from "../../adapters/git.js";
+} from "../../shared/git/index.js";
 import {
   capturePane,
   hasSession,
@@ -37,15 +38,14 @@ import {
   sendKeys,
   sendLiteral,
   wrapWithPtyShim,
-} from "../../adapters/tmux.js";
-import { preSeedTrust } from "../../adapters/claude-trust.js";
+} from "../../shared/tmux/index.js";
+import { preSeedTrust } from "../../shared/claude/index.js";
 import {
   getActiveAccountId,
   resolveLaunchAccount,
   type LaunchAccount,
 } from "./claude-accounts.js";
 import { buildClaudeLaunch, shellQuote } from "../domain/claude-launch.js";
-import { resolveBinaryPath } from "../../adapters/resolve-binary.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { buildKickoff } from "../infra/kickoff.js";
 import { parseClaudeArgs } from "../domain/claude-args.js";
@@ -53,11 +53,11 @@ import {
   getCrossSessionInbound,
   getHooksRuntime,
   getOrchestrationConfig,
-} from "../infra/config-holder.js";
+  hookSettingsPath,
+  writeLoopSettings,
+} from "../../shared/config/index.js";
 import { recordNewestConversation } from "./resume-target.js";
 import { newHookTokenValue, registerHookToken } from "./hook-tokens.js";
-import { hookSettingsPath } from "../infra/paths.js";
-import { writeLoopSettings } from "../infra/hook-settings.js";
 import {
   prepareAccountDir,
   STREAM_ARGS,

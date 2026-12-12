@@ -21,7 +21,7 @@ const { store } = await import("../../store/board.store.js");
 const { upsertAccount, accountDir } = await import("./claude-accounts.js");
 const { listAccountSessions } = await import("./claude-account-ops.js");
 const { forgetUsage, refreshUsage } = await import("./claude-usage.js");
-const { setHooksRuntime } = await import("../infra/config-holder.js");
+const { setHooksRuntime } = await import("../../shared/config/index.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 
 const ACCOUNT_A = "11111111-1111-4111-8111-111111111111";

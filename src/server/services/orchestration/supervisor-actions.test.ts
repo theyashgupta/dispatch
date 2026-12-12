@@ -7,8 +7,8 @@ import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
-const { capturePane } = await import("../../adapters/tmux.js");
-const { resolveBinaryPath } = await import("../../adapters/resolve-binary.js");
+const { capturePane } = await import("../../shared/tmux/index.js");
+const { resolveBinaryPath } = await import("../../shared/binary/index.js");
 const { runActions, actionTools } = await import("./supervisor-actions.js");
 const { loopFilePath } = await import("../domain/loop-progress.js");
 const { initialPlanMemory, planActions } =

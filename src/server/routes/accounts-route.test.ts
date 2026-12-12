@@ -6,7 +6,7 @@ import express from "express";
 import { isolateEnv } from "../test-support/fixtures.js";
 
 const env = isolateEnv();
-const configHolder = await import("../services/infra/config-holder.js");
+const configHolder = await import("../shared/config/index.js");
 const accounts = await import("../services/orchestration/claude-accounts.js");
 const { accountsRouter } = await import("./accounts.route.js");
 const { emptyChainState, writeChainState } =
@@ -434,7 +434,7 @@ void test("login: managedDefault validates, moves the home login under the offer
   fs.writeFileSync(loggedOut, '{"loggedIn":false,"authMethod":"none"}');
   process.env.FAKE_CLAUDE_IDENTITY_FILE = loggedOut;
   const ops = await import("../services/orchestration/claude-account-ops.js");
-  const { readClaudeIdentity } = await import("../adapters/claude-cli.js");
+  const { readClaudeIdentity } = await import("../shared/claude/index.js");
   ops.cacheHomeIdentity(await readClaudeIdentity());
   const offline = await call("GET", "/accounts");
   assert.equal(offline.body.managedDefaultOffer, false);

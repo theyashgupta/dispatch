@@ -5,12 +5,15 @@ import {
   SESSION_INPUT_MAX,
 } from "../../shared/orchestrator-limits.js";
 import { SESSION_ATTACHMENTS_MAX } from "../../shared/session-attachments.js";
-import { NotFoundError } from "../services/domain/errors.js";
+import { NotFoundError } from "../shared/errors/index.js";
 import { userSendInput } from "../services/orchestration/session-input.js";
 import { boardRepository } from "../store/board-repository.js";
-import { httpErrorHandler } from "./error-handler.js";
-import { canonicalCardParam, parseOrThrow } from "./parse-input.js";
-import { unknownFieldError } from "./schema-primitives.js";
+import {
+  httpErrorHandler,
+  parseOrThrow,
+  unknownFieldError,
+} from "../shared/http/index.js";
+import { canonicalCardParam } from "./parse-input.js";
 
 const ATTACHMENT_NAME_INPUT_MAX = 255;
 

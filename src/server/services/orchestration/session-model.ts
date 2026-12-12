@@ -7,7 +7,7 @@ import {
 import { KEYLESS_STATES } from "../../../shared/session-input-rules.js";
 import type { Card, Session } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { ConflictError, ValidationError } from "../domain/errors.js";
+import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import { withCardBusy } from "./session-input.js";
 import {
   setStreamModel,

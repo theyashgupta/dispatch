@@ -9,7 +9,7 @@ import type {
 
 const env = isolateEnv();
 const { store } = await import("../store/board.store.js");
-const { resolveBinaryPath } = await import("../adapters/resolve-binary.js");
+const { resolveBinaryPath } = await import("../shared/binary/index.js");
 const { stopPollers } = await import("../adapters/poller.js");
 const express = (await import("express")).default;
 const { apiRouter } = await import("./index.js");

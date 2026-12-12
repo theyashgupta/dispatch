@@ -6,7 +6,7 @@ import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 const env = isolateEnv();
 const { store, redactCard } = await import("../../store/board.store.js");
 const { applyHookEvent } = await import("./hook-events.js");
-const { setHooksRuntime } = await import("../infra/config-holder.js");
+const { setHooksRuntime } = await import("../../shared/config/index.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 await store.load();
 after(() => env.cleanup());

@@ -1,5 +1,5 @@
 import type { ErrorRequestHandler } from "express";
-import { HttpError, InternalError } from "../services/domain/errors.js";
+import { HttpError, InternalError } from "../errors/index.js";
 
 /**
  * Turn a typed `HttpError` into its status and the `{ error: code, ...details }` body.

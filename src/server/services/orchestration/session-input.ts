@@ -13,7 +13,7 @@ import {
   MODE_CHARACTERS,
 } from "../../../shared/session-input-rules.js";
 import { saveUploads, UploadsRefusedError } from "../infra/session-uploads.js";
-import { ConflictError, ValidationError } from "../domain/errors.js";
+import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import type {
   UserContent,
   UserContentBlock,

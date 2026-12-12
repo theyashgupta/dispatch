@@ -1,5 +1,5 @@
 import type { BoardKey } from "../../../shared/types.js";
-import { sleep } from "../../adapters/exec.js";
+import { sleep } from "../../shared/exec/index.js";
 import type { PolicyCheck } from "../domain/orchestrator-policy.js";
 import { releaseFinished } from "./floor-release.js";
 import { memoryCheck } from "./memory-governor.js";

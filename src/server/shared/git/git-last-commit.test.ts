@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { run } from "./exec.js";
+import { run } from "../exec/index.js";
 import { lastCommitAt } from "./git.js";
 
 void test("a repo reports its HEAD committer time in ms", async () => {

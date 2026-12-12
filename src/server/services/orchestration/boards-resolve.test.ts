@@ -9,7 +9,7 @@ import type { BoardKey } from "../../../shared/types.js";
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const { BoardConflictError, BoardNotFoundError } =
-  await import("../domain/errors.js");
+  await import("../../shared/errors/index.js");
 const { mapBoardUnavailable, resolveBoard, resolveBoardForCreate } =
   await import("./boards.js");
 after(() => env.cleanup());

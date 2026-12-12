@@ -9,7 +9,7 @@ import {
   TURN_LOST_NOTICE,
   type StreamStatus,
 } from "../../src/shared/stream-session.js";
-import { projectsDirOf } from "../../src/server/adapters/transcript.js";
+import { projectsDirOf } from "../../src/server/shared/claude/index.js";
 import { writeFakeClaudeStream } from "../../src/server/test-support/fake-claude-stream.js";
 import {
   MINUTE,
