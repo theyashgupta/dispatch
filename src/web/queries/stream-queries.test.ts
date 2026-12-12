@@ -153,6 +153,29 @@ test("the model key carries the card and the session, apart from the stream key"
   assert.notDeepEqual(modelKeys.card("c1"), streamKeys.card("c1"));
 });
 
+test("a new account on the session reads the model state again, a prefix refresh still reaches it", async () => {
+  const state = (model: string) => ({
+    model,
+    effort: "high",
+    options: [],
+    source: "cli",
+    busy: false,
+  });
+  const client = new QueryClient();
+  serve(200, state("opus"));
+  await client.fetchQuery(sessionModelQueryOptions("c1", "s1", "a1"));
+  serve(200, { ...state("sonnet"), note: "opus is not on Team." });
+  const moved = sessionModelQueryOptions("c1", "s1", "a2");
+  assert.equal(client.getQueryData(moved.queryKey), undefined);
+  assert.equal((await client.fetchQuery(moved)).note, "opus is not on Team.");
+  assert.equal(calls.length, 2);
+  assert.deepEqual(moved.queryKey.slice(0, 4), modelKeys.card("c1"));
+  assert.deepEqual(
+    sessionModelQueryOptions("c1", "s1").queryKey,
+    modelKeys.session("c1", "s1"),
+  );
+});
+
 test("the model query polls only while the session is busy", () => {
   const interval = sessionModelQueryOptions("c1", "s1").refetchInterval;
   assert.equal(typeof interval, "function");

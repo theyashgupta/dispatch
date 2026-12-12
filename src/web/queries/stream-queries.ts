@@ -34,8 +34,13 @@ export const streamKeys = {
 
 export const modelKeys = {
   card: (owner: ChatOwner) => [...chatOwnerKey(owner), "model"] as const,
-  session: (owner: ChatOwner, sessionId: string) =>
-    [...chatOwnerKey(owner), "model", sessionId] as const,
+  session: (owner: ChatOwner, sessionId: string, accountId?: string) =>
+    [
+      ...chatOwnerKey(owner),
+      "model",
+      sessionId,
+      ...(accountId === undefined ? [] : [accountId]),
+    ] as const,
 };
 
 /**
@@ -112,12 +117,17 @@ export function useStreamTerminalMutation() {
 /**
  * Build the query options for the model state of a card session.
  *
- * @remarks The key carries the session, so a session switch never shows another session's model. It
- * polls only while the server reports a busy session, so the control unlocks when the turn ends.
+ * @remarks The key carries the session and its account, so a session switch never shows another
+ * session's model and a move, also one queued to the turn end, reads the new account's model state.
+ * It polls only while the server reports a busy session, so the control unlocks when the turn ends.
  */
-export function sessionModelQueryOptions(owner: ChatOwner, sessionId: string) {
+export function sessionModelQueryOptions(
+  owner: ChatOwner,
+  sessionId: string,
+  accountId?: string,
+) {
   return queryOptions({
-    queryKey: modelKeys.session(owner, sessionId),
+    queryKey: modelKeys.session(owner, sessionId, accountId),
     queryFn: () => getSessionModel(owner),
     staleTime: MODEL_STALE_MS,
     refetchInterval: (query) =>
@@ -130,14 +140,23 @@ export function sessionModelQueryOptions(owner: ChatOwner, sessionId: string) {
 export function useSessionModelQuery(
   card: Pick<
     Card,
-    "id" | "activeSessionId" | "tmuxSession" | "sessionRuntime" | "sessionLost"
+    | "id"
+    | "activeSessionId"
+    | "tmuxSession"
+    | "sessionRuntime"
+    | "sessionLost"
+    | "claudeAccountId"
   >,
   shown: boolean,
   owner: ChatOwner = card.id,
 ) {
   const visible = useDocumentVisible();
   return useQuery({
-    ...sessionModelQueryOptions(owner, card.activeSessionId ?? ""),
+    ...sessionModelQueryOptions(
+      owner,
+      card.activeSessionId ?? "",
+      card.claudeAccountId,
+    ),
     enabled:
       card.activeSessionId != null && shown && visible && hasLiveSession(card),
   });
