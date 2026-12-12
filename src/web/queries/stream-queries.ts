@@ -136,7 +136,23 @@ export function sessionModelQueryOptions(
   });
 }
 
-/** Read the model state of a card's live session while its chat is shown on a visible page. */
+/**
+ * Whether the model state of a chat owner's session can be read.
+ *
+ * @remarks A card route answers for a stopped session too, from the stored choice, so a model drop
+ * note reaches a stopped card session. A review or chat owner still needs a live session.
+ */
+export function canReadSessionModel(
+  card: Parameters<typeof hasLiveSession>[0],
+  owner: ChatOwner,
+): boolean {
+  return (
+    card.activeSessionId != null &&
+    (typeof owner === "string" || hasLiveSession(card))
+  );
+}
+
+/** Read the model state of a chat owner's session while its chat is shown on a visible page. */
 export function useSessionModelQuery(
   card: Pick<
     Card,
@@ -157,8 +173,7 @@ export function useSessionModelQuery(
       card.activeSessionId ?? "",
       card.claudeAccountId,
     ),
-    enabled:
-      card.activeSessionId != null && shown && visible && hasLiveSession(card),
+    enabled: shown && visible && canReadSessionModel(card, owner),
   });
 }
 

@@ -12,6 +12,7 @@ import {
   setStreamTerminal,
 } from "./stream-api.js";
 import {
+  canReadSessionModel,
   modelKeys,
   sessionModelQueryOptions,
   STREAM_POLL_MS,
@@ -173,6 +174,25 @@ test("a new account on the session reads the model state again, a prefix refresh
   assert.deepEqual(
     sessionModelQueryOptions("c1", "s1").queryKey,
     modelKeys.session("c1", "s1"),
+  );
+});
+
+test("a stopped card session reads its model state, a stopped review or chat does not", () => {
+  const stopped = {
+    activeSessionId: "s1",
+    tmuxSession: "dsp-1",
+    sessionLost: true,
+  };
+  assert.equal(canReadSessionModel(stopped, "c1"), true);
+  assert.equal(canReadSessionModel(stopped, { reviewId: "r1" }), false);
+  assert.equal(canReadSessionModel(stopped, { chatId: "x1" }), false);
+  assert.equal(
+    canReadSessionModel({ ...stopped, sessionLost: false }, { chatId: "x1" }),
+    true,
+  );
+  assert.equal(
+    canReadSessionModel({ activeSessionId: undefined }, "c1"),
+    false,
   );
 });
 
