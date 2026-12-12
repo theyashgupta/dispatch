@@ -381,8 +381,9 @@ deny(
  * runner, the vault-guard PreToolUse hook, the four settings files (`hook-settings.json` holding
  * `inbound`, plus one loop file per inbound value), and the vault store scaffold. The vault
  * modes are sealed first, so a later write that throws cannot skip them. Regenerating every boot
- * self-heals manual edits or moves and keeps the script paths in the settings current. Atomic writes via write-file-atomic (repo standard); all three scripts must
- * be executable for claude to spawn them. `write-file-atomic`'s `mode` option is create-only, so
+ * self-heals manual edits or moves and keeps the script paths in the settings current. Atomic
+ * writes via write-file-atomic (repo standard); all three scripts must be executable for claude
+ * to spawn them. `write-file-atomic`'s `mode` option is create-only, so
  * each executable write is followed by an explicit `chmod`.
  */
 export async function installHookArtifacts(
