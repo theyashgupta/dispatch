@@ -27,6 +27,8 @@ import {
   panelKey,
   pickOption,
   stepReady,
+  stepTooLong,
+  ANSWER_TOO_LONG,
   type QuestionDraft,
 } from "../../../shared/question-steps.js";
 
@@ -85,7 +87,8 @@ export function ChatRequestCard({
   const questions = request.questions ?? [];
   const q = request.kind === "question" ? questions.at(draft.step) : undefined;
   const last = draft.step >= questions.length - 1;
-  const ready = q !== undefined && stepReady(draft, q);
+  const tooLong = q !== undefined && stepTooLong(draft, q);
+  const ready = q !== undefined && stepReady(draft, q) && !tooLong;
   const step = () => {
     const next = advance(draft, questions);
     onDraft(next.draft);
@@ -189,6 +192,11 @@ export function ChatRequestCard({
           onPick={(option) => onDraft(pickOption(draft, q, option))}
           onOther={onLeave}
         />
+      )}
+      {tooLong && (
+        <div role="alert" className="text-sm text-destructive-text">
+          {ANSWER_TOO_LONG}
+        </div>
       )}
       {request.kind !== "question" && (
         <Textarea

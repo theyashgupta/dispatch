@@ -1,7 +1,6 @@
 import {
   hasLiveSession,
   isStreamCard,
-  STREAM_ANSWER_MAX,
   STREAM_DENY_MESSAGE_MAX,
   TURN_LOST_NOTICE,
   type StreamAnswer,
@@ -109,7 +108,7 @@ export function questionAnswer(
       : [other === "" ? (chosen[0] ?? "") : other];
     const text = parts.filter((p) => p !== "").join(", ");
     if (text === "") return null;
-    answers[q.question] = text.slice(0, STREAM_ANSWER_MAX);
+    answers[q.question] = text;
   }
   return { choice: "answer", answers };
 }

@@ -14,6 +14,7 @@ export const EMPTY_DRAFT: QuestionDraft = { step: 0, picks: {}, others: {} };
 
 export const OTHER_FILES_REFUSAL =
   "Files can't go with an answer. Remove them to answer.";
+export const ANSWER_TOO_LONG = `This answer is too long. It can be at most ${STREAM_ANSWER_MAX.toLocaleString("en-US")} characters.`;
 export const OTHER_LENGTH_REFUSAL = `An answer can be at most ${STREAM_ANSWER_MAX.toLocaleString("en-US")} characters.`;
 
 function without<T>(
@@ -74,16 +75,32 @@ export function stepReady(draft: QuestionDraft, q: QuestionItem): boolean {
 }
 
 /**
+ * Whether the picks and the typed answer of a question join to more than the server takes.
+ *
+ * @remarks The server refuses an answer over the cap, so the panel blocks it instead of cutting it.
+ */
+export function stepTooLong(draft: QuestionDraft, q: QuestionItem): boolean {
+  const answer = questionAnswer([q], draft.picks, draft.others);
+  return (
+    answer?.choice === "answer" &&
+    (answer.answers[q.question]?.length ?? 0) > STREAM_ANSWER_MAX
+  );
+}
+
+/**
  * The next draft and, on the last step, the answer to send.
  *
- * @remarks A step without a pick or a typed answer does not move, so Enter never sends a partial answer.
+ * @remarks A step without a pick or a typed answer, or with a joined answer over the cap, does not
+ * move, so Enter never sends a partial or cut answer.
  */
 export function advance(
   draft: QuestionDraft,
   questions: readonly QuestionItem[],
 ): { draft: QuestionDraft; answer: StreamAnswer | null } {
   const q = questions.at(draft.step);
-  if (q === undefined || !stepReady(draft, q)) return { draft, answer: null };
+  if (q === undefined || !stepReady(draft, q) || stepTooLong(draft, q)) {
+    return { draft, answer: null };
+  }
   if (draft.step < questions.length - 1) {
     return { draft: { ...draft, step: draft.step + 1 }, answer: null };
   }

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { STREAM_ANSWER_MAX } from "./stream-session.js";
 import {
   advance,
+  ANSWER_TOO_LONG,
   back,
   EMPTY_DRAFT,
   OTHER_FILES_REFUSAL,
@@ -12,6 +13,7 @@ import {
   pickOption,
   setOther,
   stepReady,
+  stepTooLong,
 } from "./question-steps.js";
 
 const db = {
@@ -67,6 +69,27 @@ test("a step moves on only with a pick or a typed answer", () => {
   });
   assert.equal(back(last.draft).step, 0);
   assert.equal(back(EMPTY_DRAFT), EMPTY_DRAFT);
+});
+
+test("a joined answer over the cap blocks the step and keeps the draft", () => {
+  const typed = "x".repeat(STREAM_ANSWER_MAX - 2);
+  const draft = setOther(
+    pickOption(EMPTY_DRAFT, checks, "lint"),
+    checks,
+    typed,
+  );
+  assert.equal(stepReady(draft, checks), true);
+  assert.equal(stepTooLong(draft, checks), true);
+  assert.deepEqual(advance(draft, [checks]), { draft, answer: null });
+  assert.deepEqual(draft.picks, { "Which checks?": ["lint"] });
+  assert.equal(draft.others["Which checks?"], typed);
+  const fits = setOther(draft, checks, "x".repeat(STREAM_ANSWER_MAX - 6));
+  assert.equal(stepTooLong(fits, checks), false);
+  assert.deepEqual(advance(fits, [checks]).answer, {
+    choice: "answer",
+    answers: { "Which checks?": `lint, ${"x".repeat(STREAM_ANSWER_MAX - 6)}` },
+  });
+  assert.match(ANSWER_TOO_LONG, /2,000/);
 });
 
 test("a step outside the questions sends nothing", () => {
