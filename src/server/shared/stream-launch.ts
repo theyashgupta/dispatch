@@ -1,6 +1,5 @@
 import { preSeedTrust } from "./claude/index.js";
 import { writeLoopSettings } from "./config/index.js";
-import type { LaunchAccount } from "../services/orchestration/claude-accounts.js";
 
 export const STREAM_ARGS = [
   "-p",
@@ -36,7 +35,7 @@ export function streamChildEnv(
 
 /** Seed trust and the loop settings into a Dispatch-owned account dir, as the tmux launch does. */
 export async function prepareAccountDir(
-  account: LaunchAccount,
+  account: { configDir?: string; external?: boolean },
   cwd: string,
 ): Promise<void> {
   if (account.external === true) return;
