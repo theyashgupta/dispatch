@@ -1,6 +1,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { CROSS_SESSION_INBOUND_VALUES } from "../../../shared/types.js";
 
@@ -54,4 +55,15 @@ void test("every settings file keeps the hooks and the deny rule", async () => {
     assert.deepEqual(matchers, ["AskUserQuestion|ExitPlanMode", "Bash"], file);
     assert.equal(settings.permissions.deny.length, 1, file);
   }
+});
+
+void test("the start step sets a widened vault folder and file back to the sealed modes", async () => {
+  await installHookArtifacts("accept");
+  const vaultDir = path.join(env.dispatchDir, "vault");
+  const values = path.join(vaultDir, "values.env");
+  fs.chmodSync(values, 0o666);
+  fs.chmodSync(vaultDir, 0o777);
+  await installHookArtifacts("accept");
+  assert.equal(fs.statSync(values).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(vaultDir).mode & 0o777, 0o700);
 });
