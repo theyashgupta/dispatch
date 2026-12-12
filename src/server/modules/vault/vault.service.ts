@@ -412,15 +412,10 @@ export async function importFromEnvVault(): Promise<ImportResult> {
 /**
  * Ensure a fresh install has a working, empty vault store before the first key is ever created.
  *
- * @remarks Guards on `VAULT_METADATA_PATH`, not `VAULT_DIR` or a degraded `readMetadata()` call,
- * because the directory is recreated on every mutation (not a reliable "already populated"
- * signal) and a metadata-file read degrades a missing file to `[]` indistinguishably from a
- * genuinely empty store, so only a direct existence check can tell "never written" from "written
- * empty" apart. Also skips the write when either sibling file exists without `vault.json`
- * (a corrupted or partially deleted store, Pitfall 2): `writeStore([], [])` is a full overwrite,
- * not a merge, so scaffolding over a populated `values.env` would silently destroy it. The guard
- * runs before any write, so a store a prior boot already populated is never wiped. Only `ENOENT`
- * counts as missing: any other stat error logs one warning and skips the write.
+ * @remarks `writeStore([], [], [])` is a full overwrite, not a merge, so it runs only when
+ * `vault.json`, `values.env` and `schema.keys` are all missing. Only `ENOENT` counts as missing:
+ * any other stat error, such as a vault folder the process cannot search, logs one warning and
+ * skips the write.
  */
 export async function ensureVaultScaffold(): Promise<void> {
   for (const file of [
