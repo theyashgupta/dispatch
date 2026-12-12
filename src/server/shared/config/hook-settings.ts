@@ -19,13 +19,39 @@ export const PAUSE_TOOL_NAMES = new Set(["AskUserQuestion", "ExitPlanMode"]);
 const LOOP_SETTINGS = { idleCompaction: false, promptSuggestionEnabled: false };
 
 /**
+ * Build the vault deny rule and the Bash vault guard that each Claude session of Dispatch gets.
+ *
+ * @remarks The deny rule covers the Read tool and the guard covers Bash (T-105-03, T-105-06). The
+ * rule keeps a double leading slash, because `VAULT_VALUES_PATH` carries one and a single slash is a
+ * silent no-op on the installed CLI.
+ */
+export function vaultGuardSettings() {
+  return {
+    permissions: { deny: [`Read(/${VAULT_VALUES_PATH})`] },
+    bashGuard: {
+      matcher: "Bash",
+      hooks: [{ type: "command", command: VAULT_GUARD_PATH, timeout: 5 }],
+    },
+  };
+}
+
+/**
+ * Build the `--settings` layer of a session with no Dispatch status hooks: the vault rules only.
+ */
+export function vaultSettingsJson(): string {
+  const vault = vaultGuardSettings();
+  return JSON.stringify({
+    permissions: vault.permissions,
+    hooks: { PreToolUse: [vault.bashGuard] },
+  });
+}
+
+/**
  * Build the `--settings` layer for one inbound value: status hooks, vault deny rule, Bash guard.
  *
  * @remarks The `PreToolUse` pause matcher derives from {@link PAUSE_TOOL_NAMES}, so the enter and
- * flip-back branches in hook-events cannot drift from it. The deny rule covers the Read tool and
- * the guard covers Bash (T-105-03, T-105-06). The rule keeps a double leading slash, because
- * `VAULT_VALUES_PATH` carries one and a single slash is a silent no-op on the installed CLI.
- * A loop file sets `idleCompaction` and `promptSuggestionEnabled` to false, because a compaction
+ * flip-back branches in hook-events cannot drift from it. The vault rules come from
+ * {@link vaultGuardSettings}. A loop file sets `idleCompaction` and `promptSuggestionEnabled` to false, because a compaction
  * while idle froze loop sessions and a suggested `/ship` line sat unsent in a loop prompt box
  * (LOCAL-184).
  * @see docs/ARCHITECTURE.md#hooks-status-channel
@@ -35,10 +61,9 @@ export function hookSettingsJson(inbound: CrossSessionInbound): string {
   const entry = [
     { hooks: [{ type: "command", command: HOOK_SCRIPT_PATH, timeout: 5 }] },
   ];
+  const vault = vaultGuardSettings();
   const settings = {
-    permissions: {
-      deny: [`Read(/${VAULT_VALUES_PATH})`],
-    },
+    permissions: vault.permissions,
     crossSessionInbound: inbound,
     hooks: {
       SessionStart: entry,
@@ -49,10 +74,7 @@ export function hookSettingsJson(inbound: CrossSessionInbound): string {
       PostToolUseFailure: entry,
       PreToolUse: [
         { matcher: [...PAUSE_TOOL_NAMES].join("|"), hooks: entry[0].hooks },
-        {
-          matcher: "Bash",
-          hooks: [{ type: "command", command: VAULT_GUARD_PATH, timeout: 5 }],
-        },
+        vault.bashGuard,
       ],
     },
     ...LOOP_SETTINGS,

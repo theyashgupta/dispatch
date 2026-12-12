@@ -787,6 +787,8 @@ export interface SessionFields {
   ttydPort?: number;
   /** The Claude account the session launched on; absent means the home login. */
   claudeAccountId?: string;
+  /** True when the user chose the account, so the automatic move never moves the session. */
+  accountPinned?: true;
 }
 
 /**
@@ -1304,6 +1306,8 @@ export interface Config {
   cleanupDelayDays?: number;
   /** Days an archived group survives before the automatic sweep deletes it; absent resolves to {@link DEFAULT_ARCHIVE_RETENTION_DAYS}, `0` means never. */
   archiveRetentionDays?: number;
+  chatIdleStopMinutes?: number;
+  chatProcessCap?: number;
   /**
    * Extra CLI arguments passed to `claude` every time a session starts, resumes, or restarts;
    * absent resolves to {@link DEFAULT_CLAUDE_ARGS}. An explicit empty string means "no extra
@@ -1729,6 +1733,7 @@ export interface BoardPolicy {
   memoryFloorMb: number;
   swapCeilingMb: number;
   sessionRuntime: "tmux" | "stream";
+  defaultAccountId: string | null;
 }
 
 export interface Board {

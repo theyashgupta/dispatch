@@ -1,0 +1,108 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { SESSION_INPUT_MAX } from "../../../../shared/orchestrator-limits.js";
+import {
+  chatParamsSchema,
+  chatSettingsSchema,
+  createChatSchema,
+} from "./chats.request.dto.js";
+
+/** The first error code of a create body, or null when it parses. */
+function codeOf(body: unknown): string | null {
+  const result = createChatSchema.safeParse(body);
+  return result.success ? null : (result.error.issues[0]?.message ?? null);
+}
+
+const OK = { permissionMode: "ask", text: "hello" };
+
+test("a minimal create body parses with no folder", () => {
+  assert.equal(codeOf(OK), null);
+  assert.equal(
+    codeOf({
+      ...OK,
+      folder: "/tmp",
+      trustFolder: true,
+      permissionMode: "skip",
+      modelChoice: { model: "claude-opus-5-5", effort: "high" },
+      attachments: [{ name: "a.png", data: "AA==" }],
+    }),
+    null,
+  );
+});
+
+test("each field refuses a bad value with its own code", () => {
+  assert.equal(codeOf({ ...OK, folder: "  " }), "invalid-folder");
+  assert.equal(codeOf({ ...OK, folder: "x".repeat(4097) }), "invalid-folder");
+  assert.equal(codeOf({ ...OK, trustFolder: "yes" }), "invalid-trust-folder");
+  assert.equal(
+    codeOf({ ...OK, permissionMode: "yolo" }),
+    "invalid-permission-mode",
+  );
+  assert.equal(
+    codeOf({ ...OK, modelChoice: { model: "a b" } }),
+    "invalid-model",
+  );
+  assert.equal(
+    codeOf({ ...OK, modelChoice: { effort: "max!" } }),
+    "invalid-effort",
+  );
+  assert.equal(
+    codeOf({ ...OK, text: "x".repeat(SESSION_INPUT_MAX + 1) }),
+    "invalid-text",
+  );
+  assert.equal(codeOf({ ...OK, text: "   " }), "invalid-text");
+  assert.equal(
+    codeOf({ ...OK, attachments: [{ name: "", data: "" }] }),
+    "invalid-attachment",
+  );
+  assert.equal(codeOf({ ...OK, extra: 1 }), "invalid-chat");
+});
+
+test("an attachment alone is a valid first message", () => {
+  assert.equal(
+    codeOf({ ...OK, text: "", attachments: [{ name: "a.txt", data: "AA==" }] }),
+    null,
+  );
+});
+
+test("the folder error comes before the text error", () => {
+  assert.equal(codeOf({ ...OK, folder: "", text: "" }), "invalid-folder");
+});
+
+test("the chat settings take whole numbers in range and refuse the rest with one code", () => {
+  const ok = { idleStopMinutes: 1, processCap: 6 };
+  assert.equal(chatSettingsSchema.safeParse(ok).success, true);
+  assert.equal(
+    chatSettingsSchema.safeParse({ idleStopMinutes: 240, processCap: 1 })
+      .success,
+    true,
+  );
+  for (const bad of [
+    { ...ok, idleStopMinutes: 0 },
+    { ...ok, idleStopMinutes: 241 },
+    { ...ok, processCap: 7 },
+    { ...ok, processCap: 1.5 },
+    { ...ok, extra: true },
+    {},
+  ]) {
+    const result = chatSettingsSchema.safeParse(bad);
+    assert.equal(
+      result.success ? null : result.error.issues[0]?.message,
+      "invalid-chat-settings",
+      JSON.stringify(bad),
+    );
+  }
+});
+
+test("a chat id must be a UUID", () => {
+  assert.equal(
+    chatParamsSchema.safeParse({ id: "1b4e28ba-2fa1-4d2b-8f5c-3c1b6a9e0d11" })
+      .success,
+    true,
+  );
+  const bad = chatParamsSchema.safeParse({ id: "../etc" });
+  assert.equal(
+    bad.success ? null : bad.error.issues[0]?.message,
+    "unknown-chat",
+  );
+});

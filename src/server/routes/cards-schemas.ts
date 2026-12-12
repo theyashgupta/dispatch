@@ -118,7 +118,9 @@ export const moveBodySchema = z.object(
 /**
  * The `POST /cards/:id/start` body; every field is optional and a wrong type reads as absent.
  *
- * @remarks The one exception is `crossSessionInbound`: a value outside the known list answers 400.
+ * @remarks The exceptions are `crossSessionInbound` and `accountId`: a value outside the known list
+ * or a malformed account id answers 400, because a start must never run on another account than
+ * the one the user chose.
  */
 export const startBodySchema = z
   .preprocess(
@@ -136,6 +138,7 @@ export const startBodySchema = z
         .optional()
         .transform((v) => v === true),
       inheritFrom: optionalString,
+      accountId: accountOrDefaultIdSchema.optional(),
     }),
   )
   .transform(withWorkspace);

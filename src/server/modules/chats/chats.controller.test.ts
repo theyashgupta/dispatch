@@ -1,0 +1,352 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import type { Server } from "node:http";
+import { chatCapRefusal } from "../../../shared/chats.js";
+import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
+
+const env = isolateEnv();
+const express = (await import("express")).default;
+const { fakeBoardRepository, fakeChatTable } =
+  await import("../../test-support/fake-board-repository.js");
+const { setBoardRepository } = await import("../../store/board-repository.js");
+const { writeFakeClaudeStreamBin } =
+  await import("../../test-support/fake-claude-stream.js");
+const { CLAUDE_HOME_DIR, setOrchestrationConfig } =
+  await import("../../shared/config/index.js");
+const stream = await import("../../services/orchestration/stream-session.js");
+const { projectsDirOf } = await import("../../shared/claude/index.js");
+const streamSvc = await import("./chat-stream.service.js");
+const { chatsRouter } = await import("./chats.controller.js");
+const { httpErrorHandler } = await import("../../shared/http/index.js");
+
+const table = fakeChatTable();
+setBoardRepository(fakeBoardRepository(table));
+const claude = writeFakeClaudeStreamBin(env.binDir);
+const scenarioFile = path.join(env.root, "scenario.json");
+process.env.FAKE_CLAUDE_STREAM_SCENARIO = scenarioFile;
+fs.writeFileSync(
+  scenarioFile,
+  JSON.stringify({
+    turns: [
+      [
+        { type: "ask", tool: "Bash", input: { command: "ls" } },
+        { type: "result", cost: 0.1 },
+      ],
+      [{ type: "wait" }],
+      [{ type: "wait" }],
+      [],
+    ],
+  }),
+);
+Object.assign(streamSvc.chatStreamTools, {
+  resolveClaude: () => Promise.resolve(claude),
+  resolveAccount: (id: string) => Promise.resolve({ id }),
+  prepareAccountDir: () => Promise.resolve(),
+  memoryCheck: () => Promise.resolve({ ok: true }),
+});
+setOrchestrationConfig({ linearApiKey: "", chatProcessCap: 1 });
+const stopChats = await streamSvc.startChats();
+
+const app = express();
+app.use("/api", express.json({ limit: "20mb" }), chatsRouter);
+app.use(httpErrorHandler);
+const server: Server = await new Promise((resolve) => {
+  const s = app.listen(0, "127.0.0.1", () => resolve(s));
+});
+const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+
+after(async () => {
+  await Promise.all(
+    [...table.rows.keys()].map((id) =>
+      stream.stopStream(streamSvc.chatKey(id)),
+    ),
+  );
+  stopChats();
+  server.close();
+  env.cleanup();
+});
+
+/** Call a chat route and answer the status and the parsed body. */
+async function call(
+  method: "GET" | "POST",
+  route: string,
+  body?: unknown,
+): Promise<{ status: number; json: Record<string, unknown> | null }> {
+  const res = await fetch(base + route, {
+    method,
+    headers: body === undefined ? {} : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  return {
+    status: res.status,
+    json: text === "" ? null : (JSON.parse(text) as Record<string, unknown>),
+  };
+}
+
+/** Poll the stream route until `probe` holds. */
+function streamUntil(
+  id: string,
+  probe: (s: Record<string, unknown>) => boolean,
+  label: string,
+): Promise<void> {
+  return waitFor(
+    async () => probe((await call("GET", `/chats/${id}/stream`)).json ?? {}),
+    5_000,
+    label,
+  );
+}
+
+let id = "";
+const UNKNOWN = "00000000-0000-4000-8000-000000000000";
+const FAKE_SID = "00000000-0000-4000-8000-000000000001";
+
+test("GET /config/chats answers the defaults and PUT stores a value in range", async () => {
+  const put = async (body: unknown) => {
+    const res = await fetch(`${base}/config/chats`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, json: (await res.json()) as unknown };
+  };
+  setOrchestrationConfig({ linearApiKey: "" });
+  assert.deepEqual(await call("GET", "/config/chats"), {
+    status: 200,
+    json: { idleStopMinutes: 10, processCap: 2 },
+  });
+  for (const body of [
+    {},
+    { idleStopMinutes: 0, processCap: 2 },
+    { idleStopMinutes: 241, processCap: 2 },
+    { idleStopMinutes: 10, processCap: 0 },
+    { idleStopMinutes: 10, processCap: 7 },
+    { idleStopMinutes: 1.5, processCap: 2 },
+    { idleStopMinutes: "10", processCap: 2 },
+    { idleStopMinutes: 10, processCap: 2, extra: 1 },
+  ]) {
+    assert.deepEqual(
+      await put(body),
+      { status: 400, json: { error: "invalid-chat-settings" } },
+      JSON.stringify(body),
+    );
+  }
+  assert.deepEqual(await put({ idleStopMinutes: 240, processCap: 1 }), {
+    status: 200,
+    json: { idleStopMinutes: 240, processCap: 1 },
+  });
+  assert.deepEqual((await call("GET", "/config/chats")).json, {
+    idleStopMinutes: 240,
+    processCap: 1,
+  });
+});
+
+test("POST /chats refuses a bad body with the field code", async () => {
+  assert.deepEqual(
+    await call("POST", "/chats", { permissionMode: "yolo", text: "x" }),
+    { status: 400, json: { error: "invalid-permission-mode" } },
+  );
+});
+
+test("POST /chats makes the chat and sends the first message", async () => {
+  const res = await call("POST", "/chats", {
+    permissionMode: "ask",
+    text: "List the files",
+  });
+  assert.equal(res.status, 200);
+  id = String(res.json?.id);
+  assert.equal(res.json?.title, "List the files");
+  assert.equal(res.json?.scratch, true);
+  assert.equal("claudeSessionId" in (res.json ?? {}), false);
+});
+
+test("GET /chats lists the chat and GET /chats/:id answers it or a 404", async () => {
+  const list = await call("GET", "/chats");
+  assert.equal(list.status, 200);
+  assert.deepEqual(
+    (list.json as unknown as { id: string }[]).map((c) => c.id),
+    [id],
+  );
+  assert.equal((await call("GET", `/chats/${id}`)).json?.permissionMode, "ask");
+  assert.deepEqual(await call("GET", `/chats/${UNKNOWN}`), {
+    status: 404,
+    json: { error: "unknown-chat" },
+  });
+  assert.equal((await call("GET", "/chats/not-a-uuid")).status, 400);
+});
+
+test("GET /stream shows the request and POST /stream/requests/:requestId answers it", async () => {
+  let requestId = "";
+  await streamUntil(
+    id,
+    (s) => {
+      const [first] = (s.requests ?? []) as { id: string }[];
+      requestId = first?.id ?? "";
+      return requestId !== "";
+    },
+    "approval request",
+  );
+  assert.deepEqual(
+    await call("POST", `/chats/${id}/stream/requests/${requestId}`, {
+      choice: "allow_once",
+    }),
+    { status: 204, json: null },
+  );
+  assert.equal(
+    (
+      await call("POST", `/chats/${id}/stream/requests/${requestId}`, {
+        choice: "allow_once",
+      })
+    ).status,
+    404,
+  );
+  await streamUntil(id, (s) => s.alive === true && s.turn === "idle", "idle");
+});
+
+test("POST /input sends and POST /stream/interrupt stops the turn", async () => {
+  assert.deepEqual(
+    await call("POST", `/chats/${id}/input`, { text: "Go on" }),
+    {
+      status: 200,
+      json: { result: "confirmed" },
+    },
+  );
+  await streamUntil(id, (s) => s.turn === "running", "running");
+  assert.deepEqual(await call("POST", `/chats/${id}/stream/interrupt`), {
+    status: 200,
+    json: { interrupted: true },
+  });
+  await streamUntil(id, (s) => s.turn === "idle", "interrupted");
+});
+
+test("a send over the cap answers 409 with the cap sentence as message and reason", async () => {
+  await call("POST", `/chats/${id}/input`, { text: "keep working" });
+  await streamUntil(id, (s) => s.turn === "running", "running again");
+  assert.deepEqual(
+    await call("POST", "/chats", { permissionMode: "ask", text: "another" }),
+    {
+      status: 409,
+      json: {
+        error: "chat-cap-reached",
+        reason: chatCapRefusal(1),
+        message: chatCapRefusal(1),
+      },
+    },
+  );
+  await call("POST", `/chats/${id}/stream/interrupt`);
+  await streamUntil(id, (s) => s.turn === "idle", "idle again");
+});
+
+test("GET and POST /model answer the model state and apply a choice", async () => {
+  const state = await call("GET", `/chats/${id}/model`);
+  assert.equal(state.status, 200);
+  assert.ok(Array.isArray(state.json?.options));
+  assert.deepEqual(
+    await call("POST", `/chats/${id}/model`, { effort: "high" }),
+    {
+      status: 200,
+      json: { result: "applied" },
+    },
+  );
+  assert.equal(
+    (await call("POST", `/chats/${id}/model`, { effort: "nope" })).status,
+    400,
+  );
+});
+
+test("POST /chats and POST /model refuse the same model value that is not offered", async () => {
+  const rows = table.rows.size;
+  assert.deepEqual(
+    await call("POST", "/chats", {
+      permissionMode: "ask",
+      modelChoice: { model: "sonnet" },
+      text: "x",
+    }),
+    { status: 400, json: { error: "invalid-model" } },
+  );
+  assert.equal(table.rows.size, rows);
+  assert.deepEqual(
+    await call("POST", `/chats/${id}/model`, { model: "sonnet" }),
+    { status: 400, json: { error: "invalid-model" } },
+  );
+});
+
+test("GET /transcript reads the conversation file of the chat and /transcript/stream opens an event stream", async () => {
+  const chat = (await call("GET", `/chats/${id}`)).json ?? {};
+  const dir = projectsDirOf(CLAUDE_HOME_DIR, String(chat.folder));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(
+    path.resolve(
+      import.meta.dirname,
+      "../../test-support/fixtures/transcripts/full-session.jsonl",
+    ),
+    path.join(dir, `${FAKE_SID}.jsonl`),
+  );
+  const page = await call("GET", `/chats/${id}/transcript`);
+  assert.equal(page.status, 200);
+  assert.equal(page.json?.found, true);
+  assert.equal(page.json?.sessionId, FAKE_SID);
+  assert.ok(((page.json?.events ?? []) as unknown[]).length > 0);
+  const sse = await fetch(
+    `${base}/chats/${id}/transcript/stream?generation=g1`,
+  );
+  assert.equal(sse.status, 200);
+  assert.match(sse.headers.get("content-type") ?? "", /text\/event-stream/);
+  await sse.body?.cancel();
+  assert.equal((await call("GET", `/chats/${UNKNOWN}/transcript`)).status, 404);
+});
+
+test("POST /chats keeps the chat when the launch fails with a plain error, with a fixed notice", async (t) => {
+  t.mock.method(console, "warn", () => undefined);
+  const saved = streamSvc.chatStreamTools.resolveAccount;
+  streamSvc.chatStreamTools.resolveAccount = () =>
+    Promise.reject(new Error("Claude account x is no longer registered"));
+  try {
+    const created = await call("POST", "/chats", {
+      permissionMode: "ask",
+      text: "x",
+    });
+    assert.equal(created.status, 200);
+    const chat = created.json as { id: string; firstSendFailed?: boolean };
+    assert.equal(chat.firstSendFailed, true);
+    assert.equal(
+      streamSvc.chatStreamStatus(chat.id).notice,
+      "Your message was not sent: Claude did not start. Send it again to retry.",
+    );
+    const stream = await call("GET", `/chats/${chat.id}/stream`);
+    assert.equal(
+      (stream.json as { firstSendFailed?: boolean }).firstSendFailed,
+      true,
+    );
+  } finally {
+    streamSvc.chatStreamTools.resolveAccount = saved;
+  }
+});
+
+test("a second send while Claude is missing answers the typed 409, not a 500", async (t) => {
+  t.mock.method(console, "warn", () => undefined);
+  const saved = streamSvc.chatStreamTools.resolveClaude;
+  streamSvc.chatStreamTools.resolveClaude = () => Promise.resolve(null);
+  try {
+    const created = await call("POST", "/chats", {
+      permissionMode: "ask",
+      text: "x",
+    });
+    assert.equal(created.status, 200);
+    assert.equal(created.json?.firstSendFailed, true);
+    const missing = "Claude Code is not installed or not on PATH";
+    assert.deepEqual(
+      await call("POST", `/chats/${String(created.json?.id)}/input`, {
+        text: "again",
+      }),
+      {
+        status: 409,
+        json: { error: "claude-missing", reason: missing, message: missing },
+      },
+    );
+  } finally {
+    streamSvc.chatStreamTools.resolveClaude = saved;
+  }
+});

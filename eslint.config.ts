@@ -191,6 +191,15 @@ const boundaryFiles = [
     category: "module-controller",
     pattern: "src/server/modules/**/*.controller.ts",
   },
+  {
+    category: "chats-controller",
+    pattern: "src/server/modules/chats/chats.controller.ts",
+  },
+  {
+    category: "session-routes",
+    pattern:
+      "src/server/routes/session-{input,model,stream,transcript}.route.ts",
+  },
 ];
 
 /**
@@ -323,6 +332,16 @@ const boundariesConfig = {
             disallow: { file: { categories: "adapters-subprocess" } },
             message:
               "A controller must not import exec, git or tmux. Call a service (.claude/rules/backend-controller.md).",
+          },
+          {
+            from: "server-module",
+            disallow: "routes",
+            message:
+              "A module must not import src/server/routes. Move the code into the module or into src/server/shared (.claude/rules/backend-modules.md).",
+          },
+          {
+            from: { file: { categories: "chats-controller" } },
+            allow: { file: { categories: "session-routes" } },
           },
           {
             from: "adapters",
