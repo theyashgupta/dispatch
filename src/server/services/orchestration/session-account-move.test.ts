@@ -13,6 +13,7 @@ const state = fake.state;
 const { store } = await import("../../store/board.store.js");
 const { upsertAccount, accountDir } = await import("./claude-accounts.js");
 const { moveSessionAccount } = await import("./session-account-move.js");
+const { modelTools, sessionModelState } = await import("./session-model.js");
 const { recordTurnEvent } = await import("./session-turn.js");
 const { withCardLock } = await import("./card-lock.js");
 const { accountEnvLine } = await import("../domain/claude-launch.js");
@@ -468,6 +469,55 @@ void test("the shell line builder quotes the folder and refuses a control byte",
   );
   for (const bad of ["/a\x15b", "/a\x04", "/a\tb", "/a\x7f", "/a\x1b[A"]) {
     assert.throws(() => accountEnvLine(bad), /control character/);
+  }
+});
+
+void test("a move to an account that lacks the chosen model relaunches with no --model and notes it, an offered model stays on the launch line", async () => {
+  const saved = modelTools.accountModelList;
+  modelTools.accountModelList = (id) =>
+    id === ACCOUNT_B
+      ? [{ value: "claude-opus-5-5", label: "Opus 5.5", efforts: ["high"] }]
+      : undefined;
+  const launchLine = () =>
+    calls()
+      .map((c) => c.at(-1) ?? "")
+      .find((l) => l.includes("'--resume'")) ?? "";
+  try {
+    const dropped = await sessionCard("model-drop");
+    await store.setSessionModelChoice(dropped.cardId, dropped.sessionId, {
+      model: "claude-haiku-5-5",
+      effort: "high",
+    });
+    fake.reset();
+    assert.equal(await moveSessionAccount(dropped.cardId, ACCOUNT_B), "moved");
+    assert.doesNotMatch(launchLine(), /--model/);
+    assert.match(launchLine(), /'--effort' 'high'/);
+    const card = store.getCard(dropped.cardId)!;
+    assert.equal(
+      card.sessions?.find((x) => x.id === dropped.sessionId)?.modelChoice
+        ?.model,
+      undefined,
+    );
+    const state = sessionModelState(card);
+    assert.match(
+      state.note ?? "",
+      /^claude-haiku-5-5 is not on .+\. This session uses the default model of the account\.$/,
+    );
+    assert.notEqual(state.model, "claude-haiku-5-5");
+
+    const kept = await sessionCard("model-kept");
+    await store.setSessionModelChoice(kept.cardId, kept.sessionId, {
+      model: "claude-opus-5-5",
+    });
+    fake.reset();
+    assert.equal(await moveSessionAccount(kept.cardId, ACCOUNT_B), "moved");
+    assert.match(launchLine(), /'--model' 'claude-opus-5-5'/);
+    assert.equal(
+      "note" in sessionModelState(store.getCard(kept.cardId)!),
+      false,
+    );
+  } finally {
+    modelTools.accountModelList = saved;
   }
 });
 

@@ -36,6 +36,7 @@ const { recordTurnEvent } = await import("./session-turn.js");
 const { removeAccountAndLogout, listAccountSessions } =
   await import("./claude-account-ops.js");
 const { withCardLock } = await import("./card-lock.js");
+const { resumeSession } = await import("./resume-session.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 
@@ -783,6 +784,58 @@ void test("a stopped terminal session records the account for its next start, an
   );
   const bare = await store.createLocalCard(DEFAULT_BOARD_KEY, "rec-bare", "");
   assert.equal(await moveOrQueue(bare.id, ACCOUNT_A), "no-session");
+});
+
+void test("a recorded change on a stopped terminal session is the account Resume launches on", async () => {
+  const card = await sessionCard("rec-resume", undefined, "default");
+  await store.setClaudeSessionId(card.cardId, card.sessionId, "conv-rec");
+  await store.markSessionLost(card.cardId, card.sessionId);
+  assert.equal(await moveOrQueue(card.cardId, ACCOUNT_B), "recorded");
+  fake.reset();
+  fs.writeFileSync(path.join(fake.state, "dead.dsp-rec-resume"), "");
+  fs.writeFileSync(path.join(fake.state, "at-prompt"), "");
+  await resumeSession(card.cardId);
+  const log = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
+  assert.ok(log.includes(`CLAUDE_CONFIG_DIR=${accountDir(ACCOUNT_B)}`), log);
+  assert.match(log, /send-keys\t-l\t.*\/claude' '--(continue|resume)'/);
+  assert.equal(
+    sessionOf(card.cardId, card.sessionId)?.claudeAccountId,
+    ACCOUNT_B,
+  );
+});
+
+void test("a removed account leaves its running session alone, and Resume then fails with the removed account copy", async () => {
+  const gone = "66666666-6666-4666-8666-666666666666";
+  await upsertAccount({
+    id: gone,
+    email: "gone@example.com",
+    orgId: "org",
+    orgName: "Org",
+    subscriptionType: "max",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    lastLoginAt: "2026-10-01T00:00:00.000Z",
+  });
+  fs.mkdirSync(accountDir(gone), { recursive: true });
+  const running = await sessionCard("rm-running", BUSY_PANE, gone);
+  fake.reset();
+  fs.writeFileSync(path.join(fake.state, "pane.dsp-rm-running"), BUSY_PANE);
+  assert.deepEqual(await removeAccountAndLogout(gone), { ok: true });
+  const log = path.join(fake.state, "calls.log");
+  const calls = fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "";
+  assert.doesNotMatch(calls, /kill-session|send-keys/);
+  assert.equal(store.getCard(running.cardId)?.sessionLost, false);
+  assert.equal(
+    sessionOf(running.cardId, running.sessionId)?.claudeAccountId,
+    gone,
+  );
+
+  await store.markSessionLost(running.cardId, running.sessionId);
+  fs.writeFileSync(path.join(fake.state, "dead.dsp-rm-running"), "");
+  await resumeSession(running.cardId);
+  assert.equal(
+    store.getCard(running.cardId)?.resumeError,
+    "Resume failed: The account of this session was removed from Dispatch. Pick another account in the composer.",
+  );
 });
 
 void test("a queued change survives a store reload and the sweep runs it, and each session keeps its account", async () => {
