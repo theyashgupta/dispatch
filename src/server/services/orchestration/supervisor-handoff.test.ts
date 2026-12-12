@@ -6,8 +6,8 @@ import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
-const { resolveBinaryPath } = await import("../../adapters/resolve-binary.js");
-const { sendKeys, sendLiteral } = await import("../../adapters/tmux.js");
+const { resolveBinaryPath } = await import("../../shared/binary/index.js");
+const { sendKeys, sendLiteral } = await import("../../shared/tmux/index.js");
 const {
   checkHandoffCancel,
   checkHandoffThreshold,

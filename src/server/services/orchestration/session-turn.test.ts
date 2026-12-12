@@ -10,7 +10,7 @@ import {
   resolveTurnState,
   turnStateOf,
 } from "./session-turn.js";
-import { setHooksRuntime } from "../infra/config-holder.js";
+import { setHooksRuntime } from "../../shared/config/index.js";
 
 const PANES = new URL("../../test-support/fixtures/panes/", import.meta.url);
 const pane = (name: string): string =>

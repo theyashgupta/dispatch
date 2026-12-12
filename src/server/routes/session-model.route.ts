@@ -2,15 +2,18 @@ import { Router } from "express";
 import { z } from "zod";
 import { CARD_ID_MAX } from "../../shared/orchestrator-limits.js";
 import { MODEL_VALUE, SESSION_EFFORTS } from "../../shared/session-model.js";
-import { NotFoundError } from "../services/domain/errors.js";
+import { NotFoundError } from "../shared/errors/index.js";
 import {
   sessionModelState,
   setSessionModel,
 } from "../services/orchestration/session-model.js";
 import { boardRepository } from "../store/board-repository.js";
-import { httpErrorHandler } from "./error-handler.js";
-import { canonicalCardParam, parseOrThrow } from "./parse-input.js";
-import { unknownFieldError } from "./schema-primitives.js";
+import {
+  httpErrorHandler,
+  parseOrThrow,
+  unknownFieldError,
+} from "../shared/http/index.js";
+import { canonicalCardParam } from "./parse-input.js";
 
 export const sessionModelRouter = Router({ caseSensitive: true });
 sessionModelRouter.param("cardId", canonicalCardParam);

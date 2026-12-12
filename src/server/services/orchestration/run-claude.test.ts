@@ -12,12 +12,12 @@ import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import type { Config } from "../../../shared/types.js";
 
 const env = await isolateTmuxEnv();
-const tmux = await import("../../adapters/tmux.js");
+const tmux = await import("../../shared/tmux/index.js");
 const { store } = await import("../../store/board.store.js");
 const { launchClaude } = await import("./steps.js");
 const { runClaude } = await import("./run-claude.js");
 const { setHooksRuntime, setOrchestrationConfig } =
-  await import("../infra/config-holder.js");
+  await import("../../shared/config/index.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 
 void test(

@@ -1,5 +1,5 @@
 import readline from "node:readline";
-import { spawnPiped } from "./exec.js";
+import { spawnPiped } from "../shared/exec/index.js";
 
 export interface StreamExit {
   code: number | null;

@@ -43,7 +43,7 @@ import {
   NotFoundError,
   UpstreamError,
   ValidationError,
-} from "../services/domain/errors.js";
+} from "../shared/errors/index.js";
 import { generateTicketDraft } from "../services/orchestration/ticket-generate.js";
 import {
   generateGroupTitlePhrase,
@@ -58,7 +58,7 @@ import {
   moveLinearState,
   postComment,
 } from "../services/orchestration/linear-outbound.js";
-import { attachmentsDir } from "../services/infra/paths.js";
+import { attachmentsDir } from "../shared/config/index.js";
 import { enabledSource } from "../adapters/source-gateway.js";
 import {
   attachmentParamsSchema,
@@ -81,9 +81,12 @@ import {
   syncBodySchema,
   unwindBodySchema,
 } from "./cards-schemas.js";
-import { httpErrorHandler } from "./error-handler.js";
-import { canonicalCardParam, parseOrThrow } from "./parse-input.js";
-import { forceBodySchema } from "./schema-primitives.js";
+import {
+  httpErrorHandler,
+  parseOrThrow,
+  forceBodySchema,
+} from "../shared/http/index.js";
+import { canonicalCardParam } from "./parse-input.js";
 import {
   listBoardCards,
   resolveBoard,

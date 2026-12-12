@@ -21,7 +21,7 @@ const chain = await import("./account-chain.js");
 const state = await import("./account-chain-state.js");
 const { recordChainEvent } = await import("./account-chain-records.js");
 const { setOrchestrationConfig, updateClaudeAccountsSettings } =
-  await import("../infra/config-holder.js");
+  await import("../../shared/config/index.js");
 setOrchestrationConfig({ linearApiKey: "", port: 4700 });
 
 const ID_A = "11111111-1111-4111-8111-111111111111";

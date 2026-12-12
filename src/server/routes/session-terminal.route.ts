@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { CARD_ID_MAX } from "../../shared/orchestrator-limits.js";
-import { NotFoundError } from "../services/domain/errors.js";
+import { NotFoundError } from "../shared/errors/index.js";
 import {
   chatMoveCandidates,
   moveCardsToChat,
@@ -13,8 +13,8 @@ import {
 } from "../services/orchestration/stream-terminal.js";
 import { boardRepository } from "../store/board-repository.js";
 import { parseBoardKeyParam } from "./boards-schemas.js";
-import { httpErrorHandler } from "./error-handler.js";
-import { canonicalCardParam, parseOrThrow } from "./parse-input.js";
+import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
+import { canonicalCardParam } from "./parse-input.js";
 
 export const sessionTerminalRouter = Router({ caseSensitive: true });
 sessionTerminalRouter.param("cardId", canonicalCardParam);

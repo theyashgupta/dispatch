@@ -40,7 +40,7 @@ import {
 import { parseProfile } from "../../shared/profile.js";
 import { parseStateMap } from "../../shared/linear-state-map.js";
 import { StartupError } from "./binary-check.js";
-import { CONFIG_PATH, DISPATCH_DIR } from "../services/infra/paths.js";
+import { CONFIG_PATH, DISPATCH_DIR } from "../shared/config/index.js";
 
 const DEFAULT_PORT = 4700;
 const DEFAULT_WORKSPACE_ROOT = path.join(os.homedir(), "dispatch-workspaces");

@@ -1,7 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { z } from "zod";
 import type { MemorySample } from "../../shared/types.js";
-import { run } from "./exec.js";
+import { run } from "../shared/exec/index.js";
 
 const BYTES_PER_MB = 1024 * 1024;
 const UNIT_MB: Record<string, number> = { K: 1 / 1024, M: 1, G: 1024 };

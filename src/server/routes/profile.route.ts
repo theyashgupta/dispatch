@@ -1,11 +1,13 @@
 import { Router } from "express";
-import { httpErrorHandler } from "./error-handler.js";
-import { parseOrThrow } from "./parse-input.js";
-import { fromResult } from "./schema-primitives.js";
+import {
+  httpErrorHandler,
+  parseOrThrow,
+  fromResult,
+} from "../shared/http/index.js";
 import {
   getOrchestrationConfig,
   updateProfile,
-} from "../services/infra/config-holder.js";
+} from "../shared/config/index.js";
 import { parseProfile } from "../../shared/profile.js";
 
 /**

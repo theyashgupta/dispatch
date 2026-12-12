@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { run } from "./exec.js";
+import { run } from "../shared/exec/index.js";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -56,7 +56,7 @@ const dataDir = (overrides: Record<string, string>) =>
 
 const serverArgs = (overrides: Record<string, string>) =>
   exportInChild<string[]>(
-    "src/server/adapters/tmux.ts",
+    "src/server/shared/tmux/tmux.ts",
     "TMUX_SERVER_ARGS",
     overrides,
   );

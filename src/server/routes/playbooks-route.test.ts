@@ -26,7 +26,7 @@ const playbooksDir = path.join(env.dispatchDir, "playbooks");
 
 const express = (await import("express")).default;
 const { playbooksRouter } = await import("./playbooks.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 
 const app = express();
 app.use("/api", express.json({ limit: "5mb" }), playbooksRouter);

@@ -8,12 +8,11 @@ import {
 } from "../../shared/usage-thresholds.js";
 
 const env = isolateEnv();
-const { CONFIG_PATH } = await import("../services/infra/paths.js");
+const { CONFIG_PATH } = await import("../shared/config/index.js");
 const express = (await import("express")).default;
 const { boardRouter } = await import("./board.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
-const { setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
+const { setOrchestrationConfig } = await import("../shared/config/index.js");
 setOrchestrationConfig({ linearApiKey: "" });
 
 const app = express();

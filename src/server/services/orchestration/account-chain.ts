@@ -9,7 +9,7 @@ import {
 } from "../../../shared/types.js";
 import { SWITCH_NOW_REASON } from "../../../shared/account-chain.js";
 import { ALL_BOARDS } from "../../../shared/board-key.js";
-import { readClaudeIdentity } from "../../adapters/claude-cli.js";
+import { readClaudeIdentity } from "../../shared/claude/index.js";
 import type { UsageCaller } from "../../adapters/usage-request-log.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import {
@@ -35,7 +35,7 @@ import { shouldWarnLoginExpiry } from "../domain/login-expiry.js";
 import {
   getClaudeAccountsSettings,
   updateClaudeAccountsSettings,
-} from "../infra/config-holder.js";
+} from "../../shared/config/index.js";
 import {
   emptyChainState,
   readChainState,

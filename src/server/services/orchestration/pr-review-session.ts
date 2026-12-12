@@ -69,15 +69,19 @@ import {
   worktreePrune,
   worktreeRegistered,
   worktreeRemove,
-} from "../../adapters/git.js";
-import { capturePane, hasSession, sendKeys } from "../../adapters/tmux.js";
+} from "../../shared/git/index.js";
+import {
+  capturePane,
+  hasSession,
+  sendKeys,
+  parseStatusLine,
+} from "../../shared/tmux/index.js";
 import { killTtyd } from "../../adapters/ttyd.js";
 import {
   isInsideRoot,
   resolveTranscriptPath,
-} from "../../adapters/transcript.js";
-import { resolveBinaryPath } from "../../adapters/resolve-binary.js";
-import { parseStatusLine } from "../../adapters/markers/status-line.js";
+} from "../../shared/claude/index.js";
+import { resolveBinaryPath } from "../../shared/binary/index.js";
 import { buildClaudeLaunch } from "../domain/claude-launch.js";
 import { groupLaunchArgs } from "../domain/group-launch.js";
 import { parseClaudeArgs } from "../domain/claude-args.js";
@@ -98,10 +102,12 @@ import {
   ConflictError,
   NotFoundError,
   ValidationError,
-} from "../domain/errors.js";
-import { getOrchestrationConfig } from "../infra/config-holder.js";
-import { CLAUDE_HOME_DIR } from "../infra/paths.js";
-import { writeLoopSettings } from "../infra/hook-settings.js";
+} from "../../shared/errors/index.js";
+import {
+  getOrchestrationConfig,
+  CLAUDE_HOME_DIR,
+  writeLoopSettings,
+} from "../../shared/config/index.js";
 import { substitutePlaybookBody } from "../infra/kickoff.js";
 import { loadPlaybooks } from "../infra/playbooks.js";
 import { getActiveAccountId, resolveLaunchAccount } from "./claude-accounts.js";

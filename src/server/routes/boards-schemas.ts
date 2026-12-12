@@ -8,8 +8,8 @@ import {
 import { TEAM_KEY_RE } from "../../shared/orchestrator-limits.js";
 import type { BoardKey } from "../../shared/types.js";
 import { hasControlByte } from "../services/domain/claude-launch.js";
-import { BoardValidationError } from "../services/domain/errors.js";
-import { fieldsOf, intText } from "./schema-primitives.js";
+import { BoardValidationError } from "../shared/errors/index.js";
+import { fieldsOf, intText } from "../shared/http/index.js";
 
 const INVALID_BOARD = "invalid-board";
 const CHECK_COMMAND_MAX = 500;

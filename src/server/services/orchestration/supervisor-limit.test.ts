@@ -10,7 +10,7 @@ import type { SessionMoveOutcome } from "./session-account-move.js";
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
-const { resolveBinaryPath } = await import("../../adapters/resolve-binary.js");
+const { resolveBinaryPath } = await import("../../shared/binary/index.js");
 const { CREDITS_OPTION } = await import("../domain/limit-surface.js");
 const { answerLimit, escapeLimit, moveOrWait } =
   await import("./supervisor-limit.js");

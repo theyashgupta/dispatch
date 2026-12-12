@@ -13,7 +13,7 @@ import {
   type TicketSource,
 } from "../../adapters/source-gateway.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { getOrchestrationConfig } from "../infra/config-holder.js";
+import { getOrchestrationConfig } from "../../shared/config/index.js";
 import { outboundErrorCopy } from "./outbound-error.js";
 
 export type OutboundOutcome =

@@ -11,9 +11,9 @@ import type {
 } from "../../../shared/types.js";
 
 const env = isolateEnv();
-const { run } = await import("../../adapters/exec.js");
-const { TMUX_SERVER_ARGS } = await import("../../adapters/tmux.js");
-const { resolveBinaryPath } = await import("../../adapters/resolve-binary.js");
+const { run } = await import("../../shared/exec/index.js");
+const { TMUX_SERVER_ARGS } = await import("../../shared/tmux/index.js");
+const { resolveBinaryPath } = await import("../../shared/binary/index.js");
 const { setBoardRepository } = await import("../../store/board-repository.js");
 const { fakeBoardRepository } =
   await import("../../test-support/fake-board-repository.js");

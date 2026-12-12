@@ -18,10 +18,9 @@ import {
   HttpError,
   NotFoundError,
   UpstreamError,
-} from "../services/domain/errors.js";
-import { httpErrorHandler } from "./error-handler.js";
+} from "../shared/errors/index.js";
+import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
 import { targetSchema } from "./github-schemas.js";
-import { parseOrThrow } from "./parse-input.js";
 
 /**
  * Pull request detail for the Pull Requests page.

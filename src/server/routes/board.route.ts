@@ -13,7 +13,7 @@ import {
   NotFoundError,
   UpstreamError,
   ValidationError,
-} from "../services/domain/errors.js";
+} from "../shared/errors/index.js";
 import {
   getCrossSessionInbound,
   getOrchestrationConfig,
@@ -25,7 +25,7 @@ import {
   updateTerminalAppearance,
   updateSourceFilters,
   updateUsageThresholds,
-} from "../services/infra/config-holder.js";
+} from "../shared/config/index.js";
 import {
   getSourceCapabilities,
   listSourceOptions,
@@ -54,8 +54,7 @@ import {
   usageThresholdsBodySchema,
   workspacePathSchema,
 } from "./board-schemas.js";
-import { httpErrorHandler } from "./error-handler.js";
-import { parseOrThrow } from "./parse-input.js";
+import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
 import {
   isBoardRepository,
   resolveBoard,

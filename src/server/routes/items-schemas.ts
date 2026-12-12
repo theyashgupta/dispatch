@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ITEM_STATES } from "../../shared/types.js";
-import { fieldsOf } from "./schema-primitives.js";
+import { fieldsOf } from "../shared/http/index.js";
 
 const PROMOTE_CONTEXT_MAX = 8000;
 const MAX_SNOOZE_MS = Date.UTC(9999, 11, 31, 23, 59, 59);

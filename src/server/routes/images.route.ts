@@ -1,10 +1,9 @@
 import { Router } from "express";
-import { httpErrorHandler } from "./error-handler.js";
+import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
 import { z } from "zod";
-import { parseOrThrow } from "./parse-input.js";
 import { fetchLinearImage, ImageProxyError } from "../adapters/image-proxy.js";
 import { isLinearUploadUrl } from "../../shared/linear-asset-url.js";
-import { InternalError, UpstreamError } from "../services/domain/errors.js";
+import { InternalError, UpstreamError } from "../shared/errors/index.js";
 
 /**
  * Loopback-gated inline-image proxy behind the shared `/api` guard.

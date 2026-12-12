@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { WEB_DIST_DIR } from "../services/infra/paths.js";
+import { WEB_DIST_DIR } from "../shared/config/index.js";
 
 /**
  * Always-mounted express page router serving the built markdown viewer (`viewer.html` and its

@@ -2,8 +2,11 @@ import { reviewBranch } from "../../../shared/pr-rows.js";
 import type { Card } from "../../../shared/types.js";
 import { fenceUntrusted } from "../../../shared/untrusted.js";
 import { attachmentLinks, withAbsoluteAttachments } from "./attachments.js";
-import { attachmentsDir } from "./paths.js";
-import { VAULT_RUN_PATH, VAULT_SCHEMA_PATH } from "./paths.js";
+import {
+  attachmentsDir,
+  VAULT_RUN_PATH,
+  VAULT_SCHEMA_PATH,
+} from "../../shared/config/index.js";
 
 /**
  * Describe the workspace layout for any repo count (N ≥ 1): a comma-joined list of `<name>/`

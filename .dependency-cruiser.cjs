@@ -49,6 +49,14 @@ module.exports = {
       to: { path: "^src/server/store/board\\.store\\.ts$" },
     },
     {
+      name: "shared-no-module",
+      severity: "error",
+      comment:
+        "A src/server/shared file does not import a module, also not through its index.ts. Move the function to the module or keep it in shared (.claude/rules/backend-shared.md).",
+      from: { path: "^src/server/shared/" },
+      to: { path: "^src/server/modules/" },
+    },
+    {
       name: "test-support-in-tests-only",
       severity: "error",
       comment:

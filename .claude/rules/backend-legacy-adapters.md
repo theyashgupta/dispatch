@@ -23,13 +23,13 @@ Do not add a file here. The `PreToolUse` hook and `scripts/server-layout.test.mj
 
 - A new adapter or provider file for two or more modules -> `src/server/shared/`.
 - A new adapter or provider file for one module -> that module.
-- External I/O for one module only -> a service of that module, through `adapters/exec.ts`.
+- External I/O for one module only -> a service of that module, through `shared/exec/exec.ts`.
 - A business decision -> a service.
 - A store write -> `data/` of a module, or the store writer.
 
 ## Conventions
 
-- Run each subprocess through `adapters/exec.ts`: `run()` to capture and wait, `runInherit()` for foreground streams.
+- Run each subprocess through `shared/exec/exec.ts`: `run()` to capture and wait, `runInherit()` for foreground streams.
 - Pass the arguments as an array. Do not use a shell. Do not build a command string.
 - Import `node:child_process` only in the four named files of `docs/standards/code-review-rules.md`. Lint enforces this.
 - The one typed shell line is SHELL-01 in `code-review-rules.md`. Do not add a second one.
@@ -39,13 +39,12 @@ Do not add a file here. The `PreToolUse` hook and `scripts/server-layout.test.mj
 
 ## Exemplars
 
-- `src/server/adapters/exec.ts`: the argv-only subprocess chokepoint with `run` and `runInherit`.
+- `src/server/shared/exec/exec.ts`: the argv-only subprocess chokepoint with `run` and `runInherit`.
 - `src/server/adapters/memory-sampler.test.ts`: a macOS-only test with a skip on other platforms.
 
 ## Legacy modules
 
 Each file in these folders is legacy. `scripts/server-layout-legacy.txt` lists each path.
-`adapters/image-proxy.ts` imports `services/infra/config-holder.ts`. It is a named exception. Do not copy it.
 
 ## No pattern fits?
 

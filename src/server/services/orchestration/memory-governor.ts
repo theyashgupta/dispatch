@@ -7,7 +7,7 @@ import type {
   MemorySample,
   SystemMemory,
 } from "../../../shared/types.js";
-import { ConflictError } from "../domain/errors.js";
+import { ConflictError } from "../../shared/errors/index.js";
 import { admitStart } from "../domain/memory-admission.js";
 import {
   IDLE_RUN,

@@ -45,7 +45,7 @@ const {
   readPermission,
   EVENTS_SCRIPT,
 } = await import("./calendar-mac.js");
-const { run } = await import("./exec.js");
+const { run } = await import("../shared/exec/index.js");
 
 after(() => env.cleanup());
 

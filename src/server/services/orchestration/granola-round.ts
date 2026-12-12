@@ -1,4 +1,4 @@
-import { resolveBinaryPath } from "../../adapters/resolve-binary.js";
+import { resolveBinaryPath } from "../../shared/binary/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import {
   DEFAULT_GRANOLA_WINDOW_HOURS,
@@ -25,7 +25,7 @@ import {
   localDate,
   parseActionItems,
 } from "./meeting-actions.js";
-import { getOrchestrationConfig } from "../infra/config-holder.js";
+import { getOrchestrationConfig } from "../../shared/config/index.js";
 
 export type GranolaRunResult = "started" | "running" | "disabled";
 

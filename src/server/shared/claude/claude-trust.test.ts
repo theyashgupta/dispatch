@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { isolateEnv } from "../test-support/fixtures.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const { preSeedTrust } = await import("./claude-trust.js");

@@ -10,7 +10,7 @@ const { store } = await import("../store/board.store.js");
 const { LOOP_PROGRESS } = await import("../test-support/supervised-session.js");
 const express = (await import("express")).default;
 const { boardsRouter } = await import("./boards.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 const { groupCost } = await import("../services/orchestration/group-cost.js");
 
 const BRD_A = parseBoardKey("BRDA") as BoardKey;

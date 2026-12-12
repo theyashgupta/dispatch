@@ -16,13 +16,13 @@ fs.writeFileSync(
   path.join(env.home, ".zshrc"),
   '/bin/sh -c \'read -r -t 3 line && printf "%s" "$line" > "$HOME/swallowed"\'\n',
 );
-const tmux = await import("../../adapters/tmux.js");
+const tmux = await import("../../shared/tmux/index.js");
 const { store } = await import("../../store/board.store.js");
 const { launchClaude, setLaunchAccountOf, steps } = await import("./steps.js");
-const { projectsDirOf } = await import("../../adapters/transcript.js");
+const { projectsDirOf } = await import("../../shared/claude/index.js");
 const { setHooksRuntime, setOrchestrationConfig } =
-  await import("../infra/config-holder.js");
-const { hookSettingsPath } = await import("../infra/paths.js");
+  await import("../../shared/config/index.js");
+const { hookSettingsPath } = await import("../../shared/config/index.js");
 const { upsertAccount } = await import("./claude-accounts.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 const HOSTILE_ARG = "be terse; $(id) `id` && echo pwned | cat";

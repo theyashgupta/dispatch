@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { killSession, listSessions } from "../../adapters/tmux.js";
+import { killSession, listSessions } from "../../shared/tmux/index.js";
 import { findDspTtydOrphans, killTtydPids } from "../../adapters/ttyd.js";
 import {
   BACKUP_SLOTS,
@@ -22,10 +22,10 @@ import {
   VAULT_RUN_PATH,
   VAULT_SCHEMA_PATH,
   VAULT_VALUES_PATH,
-} from "../infra/paths.js";
+} from "../../shared/config/index.js";
 import { CROSS_SESSION_INBOUND_VALUES } from "../../../shared/types.js";
 import { worktreePath } from "../domain/workspace-paths.js";
-import { run } from "../../adapters/exec.js";
+import { run } from "../../shared/exec/index.js";
 import { continueSession } from "./pause-card.js";
 
 /**

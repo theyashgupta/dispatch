@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
-import { ConflictError } from "../domain/errors.js";
+import { ConflictError } from "../../shared/errors/index.js";
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");

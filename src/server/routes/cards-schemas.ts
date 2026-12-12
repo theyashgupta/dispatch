@@ -21,7 +21,7 @@ import {
   boundedText,
   fieldsOf,
   fromResult,
-} from "./schema-primitives.js";
+} from "../shared/http/index.js";
 
 const MAX_DIRECTION_LEN = 10000;
 const MAX_GROUP_TITLE_MEMBERS = 50;

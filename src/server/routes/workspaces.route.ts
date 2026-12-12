@@ -1,11 +1,10 @@
 import { Router } from "express";
-import { httpErrorHandler } from "./error-handler.js";
+import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
 import { z } from "zod";
-import { parseOrThrow } from "./parse-input.js";
 import { buildInventory } from "../services/orchestration/workspace-inventory.js";
 import { resolveBoard } from "../services/orchestration/boards.js";
 import { parseBoardParam } from "./boards-schemas.js";
-import { InternalError } from "../services/domain/errors.js";
+import { InternalError } from "../shared/errors/index.js";
 
 export const workspacesRouter = Router();
 

@@ -5,7 +5,8 @@ import { isolateEnv } from "../../test-support/fixtures.js";
 
 isolateEnv();
 const accounts = await import("./claude-accounts.js");
-const { CLAUDE_ACCOUNTS_REGISTRY_PATH } = await import("../infra/paths.js");
+const { CLAUDE_ACCOUNTS_REGISTRY_PATH } =
+  await import("../../shared/config/index.js");
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const record = {

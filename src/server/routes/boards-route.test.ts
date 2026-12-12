@@ -17,8 +17,8 @@ const { store } = await import("../store/board.store.js");
 const express = (await import("express")).default;
 const { boardsRouter } = await import("./boards.route.js");
 const { getOrchestrationConfig, setOrchestrationConfig, updateWorkspaceRoot } =
-  await import("../services/infra/config-holder.js");
-const { CONFIG_PATH } = await import("../services/infra/paths.js");
+  await import("../shared/config/index.js");
+const { CONFIG_PATH } = await import("../shared/config/index.js");
 const { LOOP_PROGRESS } = await import("../test-support/supervised-session.js");
 const { rebuildSources } = await import("../adapters/source-gateway.js");
 const { getWorkflow, invalidateWorkflow } =

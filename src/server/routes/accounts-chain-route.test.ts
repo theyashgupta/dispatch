@@ -11,7 +11,7 @@ import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
 process.env.DISPATCH_USAGE_URL = "http://127.0.0.1:1/usage";
 const env = isolateEnv();
 installFakeTmux(env);
-const configHolder = await import("../services/infra/config-holder.js");
+const configHolder = await import("../shared/config/index.js");
 const accounts = await import("../services/orchestration/claude-accounts.js");
 const { store } = await import("../store/board.store.js");
 const chainState =

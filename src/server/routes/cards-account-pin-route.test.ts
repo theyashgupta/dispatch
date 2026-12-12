@@ -14,10 +14,10 @@ const fake = installFakeTmux(env);
 const accounts = await import("../services/orchestration/claude-accounts.js");
 const chain = await import("../services/orchestration/account-chain.js");
 const { setHooksRuntime, setOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+  await import("../shared/config/index.js");
 const { store } = await import("../store/board.store.js");
 const { cardsRouter } = await import("./cards.route.js");
-const { httpErrorHandler } = await import("./error-handler.js");
+const { httpErrorHandler } = await import("../shared/http/index.js");
 setOrchestrationConfig({ linearApiKey: "", port: 4700 });
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 

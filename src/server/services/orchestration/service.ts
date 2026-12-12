@@ -3,14 +3,14 @@ import net from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import writeFileAtomic from "write-file-atomic";
-import { run } from "../../adapters/exec.js";
+import { run } from "../../shared/exec/index.js";
 import {
   CONFIG_PATH,
   SERVICE_ERR_LOG_PATH,
   SERVICE_LABEL,
   SERVICE_LOG_PATH,
   SERVICE_PLIST_PATH,
-} from "../infra/paths.js";
+} from "../../shared/config/index.js";
 import { detectInstallMode } from "./update.js";
 
 const DEFAULT_PORT = 4700;

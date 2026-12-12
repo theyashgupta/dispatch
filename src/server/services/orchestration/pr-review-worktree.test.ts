@@ -5,7 +5,7 @@ import { after, test } from "node:test";
 import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
-const { run } = await import("../../adapters/exec.js");
+const { run } = await import("../../shared/exec/index.js");
 const { prReviewTools } = await import("./pr-review-session.js");
 const { saveUploads } = await import("../infra/session-uploads.js");
 

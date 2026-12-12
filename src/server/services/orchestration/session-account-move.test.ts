@@ -16,8 +16,8 @@ const { moveSessionAccount } = await import("./session-account-move.js");
 const { recordTurnEvent } = await import("./session-turn.js");
 const { withCardLock } = await import("./card-lock.js");
 const { accountEnvLine } = await import("../domain/claude-launch.js");
-const { resolveBinaryPath } = await import("../../adapters/resolve-binary.js");
-const { setHooksRuntime } = await import("../infra/config-holder.js");
+const { resolveBinaryPath } = await import("../../shared/binary/index.js");
+const { setHooksRuntime } = await import("../../shared/config/index.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 
 const END_OF_OPTIONS = "-".repeat(2);

@@ -6,11 +6,11 @@ import { after, test } from "node:test";
 import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
-const { VAPID_KEYS_PATH } = await import("../../services/infra/paths.js");
+const { VAPID_KEYS_PATH } = await import("../../shared/config/index.js");
 const { store } = await import("../../store/board.store.js");
 const express = (await import("express")).default;
 const { pushRouter } = await import("./push.controller.js");
-const { httpErrorHandler } = await import("../../routes/error-handler.js");
+const { httpErrorHandler } = await import("../../shared/http/index.js");
 
 const app = express();
 app.use("/api", express.json(), pushRouter);

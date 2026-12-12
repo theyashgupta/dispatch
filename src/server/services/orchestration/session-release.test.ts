@@ -10,7 +10,7 @@ import {
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 
 const env = await isolateTmuxEnv();
-const tmux = await import("../../adapters/tmux.js");
+const tmux = await import("../../shared/tmux/index.js");
 const { store } = await import("../../store/board.store.js");
 const { launchClaude } = await import("./steps.js");
 const { runClaude } = await import("./run-claude.js");
@@ -18,7 +18,7 @@ const { releaseIfDue } = await import("./session-release.js");
 const { withCardLock } = await import("./card-lock.js");
 const { READY } = await import("./steps.js");
 const { footer } = await import("./session-account-move.js");
-const { setHooksRuntime } = await import("../infra/config-holder.js");
+const { setHooksRuntime } = await import("../../shared/config/index.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 
 const DONE_LINE = "DISPATCH_STATUS: DONE - shipped";

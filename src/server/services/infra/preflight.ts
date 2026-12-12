@@ -5,11 +5,11 @@ import type {
   PreflightReport,
   PrerequisiteStatus,
 } from "../../../shared/types.js";
-import { run, runInherit } from "../../adapters/exec.js";
+import { run, runInherit } from "../../shared/exec/index.js";
 import {
   resolveBinaryPath,
   resolveWithPrefixes,
-} from "../../adapters/resolve-binary.js";
+} from "../../shared/binary/index.js";
 import { probeStorageHealth } from "../../store/board-db.js";
 
 /** The four binaries Dispatch needs at runtime (spec + BOARD-05). */

@@ -1,11 +1,11 @@
 import { Router } from "express";
-import { httpErrorHandler } from "./error-handler.js";
+import { httpErrorHandler } from "../shared/http/index.js";
 import {
   checkForUpdate,
   detectInstallMode,
   runUpdate,
 } from "../services/orchestration/update.js";
-import { InternalError, ValidationError } from "../services/domain/errors.js";
+import { InternalError, ValidationError } from "../shared/errors/index.js";
 
 /**
  * Update-flow surface behind the shared `/api` loopback guard.

@@ -9,14 +9,14 @@ import type { Config } from "../../shared/types.js";
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "dispatch-connection-"));
 process.env.HOME = home;
 process.env.DISPATCH_DIR = path.join(home, ".dispatch");
-const { CONFIG_PATH } = await import("../services/infra/paths.js");
+const { CONFIG_PATH } = await import("../shared/config/index.js");
 assert.ok(CONFIG_PATH.startsWith(home), "CONFIG_PATH escaped the temp HOME");
 fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
 
 const express = (await import("express")).default;
 const { connectionRouter } = await import("./connection.route.js");
 const { setOrchestrationConfig, getOrchestrationConfig } =
-  await import("../services/infra/config-holder.js");
+  await import("../shared/config/index.js");
 const { rebuildSources, sourceState } =
   await import("../adapters/source-gateway.js");
 const { stopPollers } = await import("../adapters/poller.js");

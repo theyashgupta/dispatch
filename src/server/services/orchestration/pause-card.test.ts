@@ -11,13 +11,14 @@ import type {
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { fakeBoardRepository } from "../../test-support/fake-board-repository.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
-import { ConflictError, NotFoundError } from "../domain/errors.js";
-import { run, spawnPiped } from "../../adapters/exec.js";
+import { ConflictError, NotFoundError } from "../../shared/errors/index.js";
 import {
+  run,
+  spawnPiped,
   parseProcessTable,
   signalTree,
   stopBelowJob,
-} from "../../adapters/process-tree.js";
+} from "../../shared/exec/index.js";
 
 isolateEnv();
 const { store } = await import("../../store/board.store.js");

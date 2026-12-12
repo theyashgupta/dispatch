@@ -18,7 +18,7 @@ const { recordMemory } = await import("../../test-support/memory-fixtures.js");
 const { store } = await import("../../store/board.store.js");
 const { tempRepoWithWorkspace } =
   await import("../../test-support/git-fixtures.js");
-const { setOrchestrationConfig } = await import("../infra/config-holder.js");
+const { setOrchestrationConfig } = await import("../../shared/config/index.js");
 const { seedPlaybooks } = await import("../infra/playbooks.js");
 const { setBoardPolicy } = await import("./boards.js");
 const { sessionStarter } = await import("./start-session.js");

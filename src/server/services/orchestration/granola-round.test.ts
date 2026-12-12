@@ -86,7 +86,7 @@ fs.writeFileSync(
 
 const { store } = await import("../../store/board.store.js");
 const { setOrchestrationConfig, getOrchestrationConfig } =
-  await import("../infra/config-holder.js");
+  await import("../../shared/config/index.js");
 const {
   applyGranolaSettings,
   checkGranolaConnection,
