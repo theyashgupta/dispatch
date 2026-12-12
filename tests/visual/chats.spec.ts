@@ -1168,33 +1168,48 @@ for (const viewport of [
       ).toBeLessThan(32);
     });
 
-    test("a scroll down in an open chat leaves the bar on the home", async ({
+    test("a bar hidden by a scroll on the home shows again after an open chat", async ({
       page,
     }) => {
       await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.clock.setFixedTime(now);
       await historyRoutes(page, CHATS);
-      await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
-      const last = page.getByText("Want me to open a pull request?");
-      await expect(last).toBeVisible();
-      const scroller = last.locator(
-        "xpath=ancestor::*[contains(@class, 'scroll-stable-y')][1]",
+      await page.goto(`${seeded}/#/chat`);
+      const heading = page.getByText("What do you want to work on?");
+      await expect(heading).toBeVisible();
+      const bar = page.locator('nav[aria-label="Primary"]');
+      await expect(bar).toHaveJSProperty("inert", false);
+      const scroller = heading.locator(
+        "xpath=ancestor::*[contains(@class, 'overflow-y-auto')][1]",
       );
-      for (const top of [0, 100_000]) {
-        await scroller.evaluate(async (el, value) => {
-          el.scrollTop = value;
-          await new Promise((done) =>
-            requestAnimationFrame(() => requestAnimationFrame(done)),
-          );
-        }, top);
-      }
+      await scroller.evaluate((el) => {
+        el.style.justifyContent = "flex-start";
+      });
+      await heading.locator("..").evaluate((el) => {
+        el.style.minHeight = "3000px";
+      });
+      await expect(async () => {
+        for (const top of [80, 400]) {
+          await scroller.evaluate(async (el, value) => {
+            el.scrollTop = value;
+            await new Promise((done) =>
+              requestAnimationFrame(() => requestAnimationFrame(done)),
+            );
+          }, top);
+        }
+        expect(await bar.evaluate((el) => el.hasAttribute("inert"))).toBe(true);
+      }).toPass();
+      await expect(bar).toHaveCSS("height", "0px");
+      await page.evaluate((id) => {
+        location.hash = `#/chat/${id}`;
+      }, CHAT_ID);
+      await expect(
+        page.getByText("Want me to open a pull request?"),
+      ).toBeVisible();
       await page.evaluate(() => {
         location.hash = "#/chat";
       });
-      await expect(
-        page.getByText("What do you want to work on?"),
-      ).toBeVisible();
-      const bar = page.locator('nav[aria-label="Primary"]');
+      await expect(heading).toBeVisible();
       await expect(bar).toHaveJSProperty("inert", false);
       await expect(bar).toHaveCSS("height", "64px");
     });
