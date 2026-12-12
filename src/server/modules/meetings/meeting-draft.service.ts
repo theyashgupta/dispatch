@@ -6,7 +6,7 @@ import {
   buildPastePrompt,
   parseActionItems,
   type ActionDraft,
-} from "./utils/meeting-actions.js";
+} from "./utils/index.js";
 
 export interface MeetingDraftInput {
   meeting: string;

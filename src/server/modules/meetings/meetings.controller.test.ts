@@ -435,8 +435,7 @@ test("a valid window is saved while off, and Analyze now answers 409 disabled wi
 });
 
 const { MEETINGS_DIR } = await import("../../shared/config/index.js");
-const { localDate, meetingId } =
-  await import("./utils/meeting-actions.js");
+const { localDate, meetingId } = await import("./utils/index.js");
 const { transcriptPath: transcriptFile } =
   await import("./meeting-transcripts.service.js");
 

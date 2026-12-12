@@ -55,7 +55,7 @@ On 2026-09-30, ticket 18 moved `kickoff.ts` and `playbooks.ts` to `infra/`, and 
 1. `BoardRepository` in `src/server/store/board-repository.ts` declares the public methods that code outside the store calls.
 2. `board.store.ts` matches `BoardRepository`. The typed default target in `board-repository.ts` makes the compiler check this. The store stays the single writer of board state.
 3. Services and routes get the store through `boardRepository`. `bootstrap/index.ts` sets it with `setBoardRepository(store)`.
-4. `items.ts`, `mapping.ts` and `claude-sessions.ts` stay direct, because no service test mocks them. Only `items.ts` has importers outside the store. The exception: `routes/cards-schemas.ts`, `modules/meetings/dto/meetings.request.dto.ts` and `modules/meetings/utils/meeting-actions.ts` import the `ITEM_*_MAX` constants from `store/items.js`. These files import constants only. They do not call the store.
+4. `items.ts`, `mapping.ts` and `claude-sessions.ts` stay direct, because no service test mocks them. Only `items.ts` has importers outside the store. The exception: `routes/cards-schemas.ts` imports the `ITEM_*_MAX` constants from `store/items.js`. This file imports constants only. It does not call the store.
 5. The ruling above stays in force for every other store module.
 
 ## Exec-chokepoint rulings
