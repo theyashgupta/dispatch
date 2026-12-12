@@ -81,7 +81,7 @@ for (const order of [
     execFileSync(
       process.execPath,
       [script, ...order.flatMap((from) => [from, moves[from]])],
-      { cwd: dir, stdio: "pipe" },
+      { cwd: dir, stdio: ["ignore", "pipe", "inherit"] },
     );
 
     assert.match(

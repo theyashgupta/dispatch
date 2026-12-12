@@ -9,7 +9,9 @@ import ts from "typescript";
  * @remarks
  * Usage: `node scripts/move-files.mjs <from> <to> [<from> <to> ...]`, paths relative to the
  * repository root. The import rewrite is the TypeScript language service rename (the same edit an
- * editor makes), so a move changes import paths only and no other text.
+ * editor makes), so a move changes import paths only and no other text. The host reports the new
+ * folders as present because `git mv` runs after all edits, and an import of a file that already
+ * moved into a folder not yet on disk would otherwise not resolve and keep its old path.
  */
 function main(args) {
   if (args.length === 0 || args.length % 2 !== 0) {
@@ -27,14 +29,6 @@ function main(args) {
   const texts = new Map(config.fileNames.map((f) => [f, ts.sys.readFile(f)]));
   const versions = new Map();
   const moved = new Set();
-  /**
-   * Folders that only the in-memory moves create.
-   *
-   * @remarks
-   * `git mv` runs after all edits, so a new folder is not on disk yet. Without this set an import
-   * of a file that already moved into a new folder does not resolve, and the rename of its
-   * importer keeps the path from the old folder.
-   */
   const newDirs = new Set();
   const host = {
     getCompilationSettings: () => config.options,
