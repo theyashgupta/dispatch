@@ -100,6 +100,7 @@ export function ChatRequestCard({
     <section
       ref={panel}
       tabIndex={-1}
+      data-request-panel=""
       aria-label={TITLES[request.kind]}
       onKeyDown={(e) => {
         if (
@@ -110,11 +111,6 @@ export function ChatRequestCard({
           e.altKey
         )
           return;
-        if (e.key === "Escape") {
-          e.preventDefault();
-          onLeave();
-          return;
-        }
         if (q === undefined || pending) return;
         const key = panelKey(e.key, q.options.length);
         if (key?.kind === "pick") {
@@ -123,7 +119,8 @@ export function ChatRequestCard({
         } else if (
           key?.kind === "send" &&
           (e.target === e.currentTarget ||
-            (e.target as HTMLElement).dataset.slot === "toggle-group-item")
+            ((e.target as HTMLElement).dataset.slot === "toggle-group-item" &&
+              ready))
         ) {
           e.preventDefault();
           step();

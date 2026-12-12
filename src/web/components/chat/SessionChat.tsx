@@ -145,6 +145,14 @@ export function SessionChat({
   const inputBox = useRef<HTMLDivElement>(null);
   const focusInput = () => inputBox.current?.querySelector("textarea")?.focus();
   const requestId = request?.id;
+  const [seenId, setSeenId] = useState(requestId);
+  if (requestId !== seenId) {
+    setSeenId(requestId);
+    if (requestId === undefined) {
+      setKept({ id: "", draft: EMPTY_DRAFT });
+      setSentTo(null);
+    }
+  }
   useEffect(() => {
     if (requestId === undefined && document.activeElement === document.body) {
       inputBox.current?.querySelector("textarea")?.focus();
@@ -225,7 +233,25 @@ export function SessionChat({
           working={working}
         />
       )}
-      <div className="mx-auto flex w-full max-w-184 flex-col gap-(--space-sm) px-(--space-lg) pt-(--space-sm) pb-(--space-md) @5xl/chat:max-w-6xl">
+      <div
+        data-request-open={request === null ? undefined : ""}
+        onKeyDown={(e) => {
+          if (
+            request === null ||
+            e.key !== "Escape" ||
+            !e.currentTarget.contains(e.target as Node)
+          ) {
+            return;
+          }
+          e.preventDefault();
+          const panel = e.currentTarget.querySelector<HTMLElement>(
+            "[data-request-panel]",
+          );
+          if (panel?.contains(e.target as Node) === true) focusInput();
+          else panel?.focus();
+        }}
+        className="mx-auto flex w-full max-w-184 flex-col gap-(--space-sm) px-(--space-lg) pt-(--space-sm) pb-(--space-md) @5xl/chat:max-w-6xl"
+      >
         {shown !== null && (
           <StreamRequests
             stream={shown}
