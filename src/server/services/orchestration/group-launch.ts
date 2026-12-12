@@ -3,7 +3,7 @@ import type { BoardKey, Card, Config } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import { getOrchestrationConfig } from "../../shared/config/index.js";
-import { playbookExists } from "../infra/playbooks.js";
+import { playbookExists } from "../../modules/playbooks/index.js";
 import { boardRefusal, mapBoardUnavailable } from "./boards.js";
 import { sessionStarter, startSession } from "./start-session.js";
 import { restatRepos } from "./workspaces.js";

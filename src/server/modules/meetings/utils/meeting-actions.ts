@@ -5,7 +5,7 @@ import {
   ITEM_TITLE_MAX,
 } from "../../../../shared/orchestrator-limits.js";
 import { hasDispatchMarker } from "../../../../shared/marker-key.js";
-import { slugify } from "../../../services/infra/playbooks.js";
+import { slugify } from "../../playbooks/index.js";
 
 export type MeetingFeed = "paste" | "granola";
 

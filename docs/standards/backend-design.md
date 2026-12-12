@@ -245,7 +245,7 @@ This list has 157 server test files. Each path is relative to `src/server/`. The
 - `modules/meetings/meetings.controller.test.ts`
 - `modules/meetings/dto/meetings.request.dto.test.ts`
 - `routes/or-fail.test.ts`
-- `routes/playbooks-schemas.test.ts`
+- `modules/playbooks/dto/playbooks.request.dto.test.ts`
 - `routes/profile-errors-route.test.ts`
 - `routes/profile-route.test.ts`
 - `modules/push/push.controller.test.ts`

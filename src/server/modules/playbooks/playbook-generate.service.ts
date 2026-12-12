@@ -3,8 +3,8 @@ import path from "node:path";
 import { run } from "../../shared/exec/index.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
-import { managedClaudeEnv } from "./claude-accounts.js";
-import { isWithinHome } from "./workspaces.js";
+import { managedClaudeEnv } from "../../services/orchestration/claude-accounts.js";
+import { isWithinHome } from "../../services/orchestration/workspaces.js";
 
 const MAX_FILE_BYTES = 100 * 1024;
 const MAX_TOTAL_BYTES = 256 * 1024;

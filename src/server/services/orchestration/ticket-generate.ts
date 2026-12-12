@@ -1,7 +1,7 @@
 import { run } from "../../shared/exec/index.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
-import { hasDispatchMarker } from "../infra/playbooks.js";
+import { hasDispatchMarker } from "../../modules/playbooks/index.js";
 import { managedClaudeEnv } from "./claude-accounts.js";
 import type { DecodedImage } from "../infra/attachments.js";
 
@@ -34,7 +34,7 @@ ${direction}`;
  * subprocess spawn) so a scratchpad/verify script can assert its shape/footgun guards without
  * invoking `claude`. Splits on the first anchored, case-sensitive occurrence of each header (Title
  * before Description), trims both sections, and throws a plain `Error` — the caller maps every
- * throw to the same 502 `generate-failed` surface `playbooks.route.ts` already uses — when either
+ * throw to the same 502 `generate-failed` surface `playbooks.controller.ts` already uses — when either
  * header is missing, either section is empty after trim, or either field carries the
  * `DISPATCH_STATUS:` marker (the parse-time half of the footgun defense; the accept-time route
  * guard in `cards.route.ts` is the other half, covering a user's State-3 edit).
@@ -117,7 +117,7 @@ export function extractResultText(stdout: string): string {
 
 /**
  * Generate a ticket draft (title + description) via a headless `claude -p` subprocess, mirroring
- * `playbook-generate.ts`'s invocation contract EXACTLY (same binary resolution, `--tools ""` —
+ * `playbook-generate.service.ts`'s invocation contract EXACTLY (same binary resolution, `--tools ""` —
  * which is what lets `-p` skip the interactive trust dialog entirely, verified live on claude
  * 2.1.212, rather than needing `preSeedTrust` plumbing — `--strict-mcp-config`,
  * `--no-session-persistence`, 150s timeout, 10MB maxBuffer, `cwd: DISPATCH_DIR`). The prompt is the

@@ -36,7 +36,7 @@ import { resetCard } from "../services/orchestration/reset.js";
 import { runClaude } from "../services/orchestration/run-claude.js";
 import { moveOrQueue } from "../services/orchestration/session-account-apply.js";
 import { editorPath, launchEditor } from "../adapters/editors.js";
-import { hasDispatchMarker } from "../services/infra/playbooks.js";
+import { hasDispatchMarker } from "../modules/playbooks/index.js";
 import {
   ConflictError,
   HttpError,
@@ -479,7 +479,7 @@ cardsRouter.post("/cards/group", createGroupHandler);
 
 /**
  * Module-level single-flight guard for `POST /cards/draft`, deliberately its OWN state — NEVER
- * shared with `playbooks.route.ts`'s `generateInFlight` (mirrors that file's precedent exactly,
+ * shared with `playbooks.controller.ts`'s `generateInFlight` (mirrors that file's precedent exactly,
  * but the two draft-generation surfaces are unrelated features a user could legitimately have
  * open at once). Rejects a concurrent call with 409 rather than fanning out parallel `claude -p`
  * subprocesses (a denial-of-service concern for this endpoint, per the phase's threat register).
@@ -541,7 +541,7 @@ interface GroupTitleRun {
  * Module-level single-flight state for `POST /cards/group-title` (`ORCH-05`), DELIBERATELY its OWN
  * state — never shared with `draftInFlight` above: the two draft-generation surfaces (a local
  * ticket draft, a group title phrase) are unrelated features a user could legitimately have open
- * at once, mirroring that precedent's own split from `playbooks.route.ts`'s `generateInFlight`.
+ * at once, mirroring that precedent's own split from `playbooks.controller.ts`'s `generateInFlight`.
  * A concurrent call for a DIFFERENT member set still gets a 409 rather than fanning out parallel
  * `claude -p` subprocesses; a concurrent call for the SAME member set JOINS the run in flight.
  *

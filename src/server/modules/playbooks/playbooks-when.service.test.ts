@@ -6,7 +6,7 @@ import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const { loadPlaybooks, loadPlaybooksForPicker, updatePlaybook, seedPlaybooks } =
-  await import("./playbooks.js");
+  await import("./playbooks.service.js");
 after(() => env.cleanup());
 
 const playbooksDir = path.join(env.dispatchDir, "playbooks");
