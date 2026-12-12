@@ -315,6 +315,7 @@ const historyScreens: {
     ready: async (page) => {
       const nav = await openNav(page);
       await expect(nav.getByRole("group", { name: "Pinned" })).toBeVisible();
+      await expect(nav.getByRole("group", { name: "Recent" })).toBeVisible();
       for (const day of ["Today", "Yesterday", "Previous 7 days", "Older"]) {
         await expect(nav.getByText(day, { exact: true })).toHaveCount(0);
       }

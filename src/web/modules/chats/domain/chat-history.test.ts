@@ -156,11 +156,11 @@ test("8 chats over 5 day groups show in the sidebar as one flat list with no day
   assert.equal(shown.hidden, 0);
   assert.deepEqual(sections(sidebarSections(shown.chats)), [
     ["Pinned", ["p"]],
-    [null, ["t1", "t2", "y1", "y2", "w1", "w2", "old"]],
+    ["Recent", ["t1", "t2", "y1", "y2", "w1", "w2", "old"]],
   ]);
 });
 
-test("the pinned chats show below Pinned in list order, and a list with no pin has only the unlabeled section", () => {
+test("with one or more pinned chats, the pinned chats show below Pinned in list order and the other chats below Recent", () => {
   const list = [
     chat("b", local(10), local(5)),
     chat("a", local(1), local(4)),
@@ -168,11 +168,15 @@ test("the pinned chats show below Pinned in list order, and a list with no pin h
   ];
   assert.deepEqual(sections(sidebarSections(list)), [
     ["Pinned", ["b", "a"]],
-    [null, ["x"]],
+    ["Recent", ["x"]],
   ]);
-  assert.deepEqual(sections(sidebarSections([chat("x", local(10))])), [
-    [null, ["x"]],
-  ]);
+});
+
+test("with no pinned chat, the chats show in one section with no label", () => {
+  assert.deepEqual(
+    sections(sidebarSections([chat("x", local(10)), chat("y", local(9))])),
+    [[null, ["x", "y"]]],
+  );
   assert.deepEqual(sidebarSections([]), []);
 });
 

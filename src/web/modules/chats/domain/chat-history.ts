@@ -78,22 +78,27 @@ export function sidebarChats<T extends { id: string; mark: ChatMark | null }>(
 }
 
 export interface SidebarSection<T> {
-  name: "Pinned" | null;
+  name: "Pinned" | "Recent" | null;
   chats: T[];
 }
 
 /**
- * The sections of the sidebar chat list: the pinned chats under "Pinned", then the other chats with no label.
+ * The sections of the sidebar chat list: the pinned chats under "Pinned", then the other chats under "Recent".
  *
  * @remarks The sidebar has no day labels, so a short list of chats from many days stays short. The day
- * groups stay on the chat list page.
+ * groups stay on the chat list page. With no pinned chat the other chats get no label, because no row
+ * can read as pinned.
  */
 export function sidebarSections<T extends { pinnedAt?: string }>(
   chats: readonly T[],
 ): SidebarSection<T>[] {
+  const pinned = chats.filter((c) => c.pinnedAt !== undefined);
   const sections: SidebarSection<T>[] = [
-    { name: "Pinned", chats: chats.filter((c) => c.pinnedAt !== undefined) },
-    { name: null, chats: chats.filter((c) => c.pinnedAt === undefined) },
+    { name: "Pinned", chats: pinned },
+    {
+      name: pinned.length > 0 ? "Recent" : null,
+      chats: chats.filter((c) => c.pinnedAt === undefined),
+    },
   ];
   return sections.filter((section) => section.chats.length > 0);
 }
