@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState, type RefObject } from "react";
 import type { BoardKey } from "../../../../shared/types.js";
+import { startRefusalText } from "../../../../shared/memory-refusal.js";
 import type { StartAccountSectionProps } from "@/modules/card-actions/components/StartAccountSection";
 import { accountRefusalCopy } from "@/modules/card-actions/domain/account-choice";
 import { usePlaybookPicker, type PlaybookPicker } from "./use-playbook-picker";
@@ -130,7 +131,9 @@ export function useStartFlow(input: StartFlowInput): StartFlow {
     if (result.variant === "account") {
       setFailure({
         variant: null,
-        text: accountRefusalCopy(result.error, accountName) ?? result.error,
+        text:
+          accountRefusalCopy(result.error, accountName) ??
+          startRefusalText(result),
       });
       account.refresh();
       return;

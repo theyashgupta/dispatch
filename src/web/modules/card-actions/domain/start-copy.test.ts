@@ -8,31 +8,31 @@ const members = [
   { id: "c", identifier: "G-6" },
 ];
 
-test("a config refusal keeps the config variant and the server text", () => {
+test("a config refusal keeps the config variant and the server text as a sentence", () => {
   assert.deepEqual(startFailure({ error: "repo gone", variant: "config" }), {
     variant: "config",
-    text: "repo gone",
+    text: "Repo gone.",
   });
 });
 
 test("a playbook refusal keeps the playbook variant for its own copy", () => {
   assert.deepEqual(startFailure({ error: "x", variant: "playbook" }), {
     variant: "playbook",
-    text: "x",
+    text: "X.",
   });
 });
 
-test("a plain 400 shows the server text with no variant", () => {
+test("a plain 400 shows the server text as a sentence with no variant", () => {
   assert.deepEqual(startFailure({ error: "stub validation error" }), {
     variant: null,
-    text: "stub validation error",
+    text: "Stub validation error.",
   });
 });
 
-test("an unknown variant shows the server text with no variant", () => {
+test("an unknown variant shows the server text as a sentence with no variant", () => {
   assert.deepEqual(startFailure({ error: "x", variant: "other" }), {
     variant: null,
-    text: "x",
+    text: "X.",
   });
 });
 
@@ -83,7 +83,7 @@ test("an ineligible refusal with no matching member shows the server text", () =
 test("a group refusal that is not ineligible maps like a card refusal", () => {
   assert.deepEqual(
     groupStartFailure({ error: "x", variant: "config" }, members),
-    { variant: "config", text: "x" },
+    { variant: "config", text: "X." },
   );
 });
 
@@ -110,16 +110,23 @@ test("a group memory refusal reads as the group memory sentence with no variant"
   );
 });
 
-test("an account refusal passes its code through with no variant", () => {
+test("a coded refusal with no own copy never shows the raw code", () => {
   const refusal = { error: "account-signed-out", variant: "account" };
-  const passed = { variant: null, text: "account-signed-out" };
-  assert.deepEqual(startFailure(refusal), passed);
-  assert.deepEqual(groupStartFailure(refusal, members), passed);
+  const generic = {
+    variant: null,
+    text: "Can't start this card. Try again.",
+  };
+  assert.deepEqual(startFailure(refusal), generic);
+  assert.deepEqual(groupStartFailure(refusal, members), generic);
+  assert.deepEqual(
+    groupStartFailure({ error: "board-busy" }, members),
+    generic,
+  );
 });
 
-test("a group refusal with another code and no variant shows the server text", () => {
-  assert.deepEqual(groupStartFailure({ error: "board-busy" }, members), {
+test("a paused card refusal reads as the paused sentence", () => {
+  assert.deepEqual(startFailure({ error: "card-paused" }), {
     variant: null,
-    text: "board-busy",
+    text: "Can't start: this loop is paused. Resume the loop first.",
   });
 });
