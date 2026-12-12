@@ -1,24 +1,37 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { SessionModelChoice } from "../../../shared/session-model.js";
+import type {
+  SessionModelChoice,
+  SessionModelOption,
+} from "../../../shared/session-model.js";
 import type { Card, Session } from "../../../shared/types.js";
 import { setBoardRepository } from "../../store/board-repository.js";
 import { fakeBoardRepository } from "../../test-support/fake-board-repository.js";
 import {
+  dropUnofferedModel,
   modelTools,
   sessionModelState,
   setSessionModel,
 } from "./session-model.js";
 
 const persisted: SessionModelChoice[] = [];
+const launched: unknown[] = [];
+const cards = new Map<string, Card>();
 setBoardRepository(
   fakeBoardRepository({
+    getCard: (id) => cards.get(id),
     setSessionModelChoice: (_id, _sid, choice) => {
       persisted.push(choice as SessionModelChoice);
       return Promise.resolve(true);
     },
+    setSessionLaunchModel: (_id, _sid, value) => {
+      launched.push(value);
+      return Promise.resolve(true);
+    },
   }),
 );
+const lists = new Map<string, SessionModelOption[]>();
+modelTools.accountModelList = (id) => lists.get(id);
 
 const streamChoices: SessionModelChoice[] = [];
 modelTools.setStreamModel = (_c, _s, choice) => {
@@ -171,4 +184,75 @@ void test("a terminal session is refused while working, in a keyless state, paus
     "no-live-session",
   );
   assert.deepEqual(persisted, []);
+});
+
+const OPUS = [
+  { value: "claude-opus-5-5", label: "Opus 5.5", efforts: ["low", "high"] },
+];
+
+void test("with no live child the state offers the list a child on the session's account reported", () => {
+  live = undefined;
+  lists.set("acct-a", CLI);
+  const onA = { claudeAccountId: "acct-a" };
+  assert.deepEqual(
+    [
+      sessionModelState(stream(onA)).options,
+      sessionModelState(stream(onA)).source,
+    ],
+    [CLI, "cli"],
+  );
+  assert.deepEqual(
+    [
+      sessionModelState(terminal(onA)).options,
+      sessionModelState(terminal(onA)).source,
+    ],
+    [CLI, "cli"],
+  );
+  assert.equal(
+    sessionModelState(stream({ claudeAccountId: "acct-b" })).source,
+    "settings",
+  );
+  live = { models: OPUS, model: null, effort: null };
+  assert.deepEqual(sessionModelState(stream(onA)).options, OPUS);
+  live = undefined;
+  lists.clear();
+});
+
+void test("a move to an account that lacks the stored model clears it, keeps the effort, and notes it until the next pick", async () => {
+  live = undefined;
+  lists.set("acct-a", CLI);
+  lists.set("acct-b", OPUS);
+  const c = terminal({
+    claudeAccountId: "acct-a",
+    modelChoice: { model: "claude-haiku-5-5", effort: "low" },
+    launchModel: { model: "claude-haiku-5-5", effort: "low" },
+  });
+  cards.set(c.id, c);
+  persisted.length = 0;
+  launched.length = 0;
+
+  await dropUnofferedModel(c.id, "s1", "acct-b", "Work");
+
+  assert.deepEqual(persisted, [{ model: undefined }]);
+  assert.deepEqual(launched, [{ model: undefined, effort: "low" }]);
+  assert.equal(
+    sessionModelState(c).note,
+    "Haiku 5.5 is not on Work. This session uses the default model of the account.",
+  );
+  assert.equal(await setSessionModel(c, { effort: "high" }), "saved");
+  assert.equal("note" in sessionModelState(c), false);
+  lists.clear();
+});
+
+void test("an unknown target list or a model the target offers keeps the choice and adds no note", async () => {
+  lists.set("acct-b", OPUS);
+  const c = terminal({ modelChoice: { model: "claude-opus-5-5" } });
+  cards.set(c.id, c);
+  persisted.length = 0;
+  await dropUnofferedModel(c.id, "s1", "acct-unknown", "Other");
+  await dropUnofferedModel(c.id, "s1", "acct-b", "Work");
+  await dropUnofferedModel("C-missing", "s1", "acct-b", "Work");
+  assert.deepEqual(persisted, []);
+  assert.equal("note" in sessionModelState(c), false);
+  lists.clear();
 });

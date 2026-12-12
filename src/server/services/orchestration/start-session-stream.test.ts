@@ -164,7 +164,7 @@ void test("a board default change leaves a running session on its account", asyn
   assert.equal(activeOf(next.id)?.claudeAccountId, ID_B);
 });
 
-void test("a new session on a card keeps the account of the card session over the board default", async () => {
+void test("a new session on a card keeps the account of the card session over the board default, and its pin", async () => {
   await boardDefault(ID_B);
   const card = await newCard("new session");
   await startSession(card.id, "", streamConfig, { account: ID_A });
@@ -173,7 +173,31 @@ void test("a new session on a card keeps the account of the card session over th
   const second = activeOf(card.id);
   assert.notEqual(second?.id, first);
   assert.equal(second?.claudeAccountId, ID_A);
-  assert.equal(second?.accountPinned, undefined);
+  assert.equal(second?.accountPinned, true);
+
+  const unpinned = await newCard("new session unpinned");
+  await startSession(unpinned.id, "", streamConfig);
+  await startSession(unpinned.id, "", streamConfig, { newSession: true });
+  assert.equal(activeOf(unpinned.id)?.claudeAccountId, ID_B);
+  assert.equal(activeOf(unpinned.id)?.accountPinned, undefined);
+});
+
+void test("a pinned card session keeps its account at its limit on the next start, an unpinned one gives way", async () => {
+  await boardDefault(null);
+  const pinned = await newCard("pinned limited");
+  await startSession(pinned.id, "", streamConfig, { account: ID_A });
+  const free = await newCard("unpinned limited");
+  await startSession(free.id, "", streamConfig);
+  await store.setSessionAccount(free.id, activeOf(free.id)!.id, ID_A);
+  setLaunchAccountOf((id) => Promise.resolve(id === ID_A ? ID_B : id));
+  try {
+    await startSession(pinned.id, "", streamConfig, { newSession: true });
+    assert.equal(activeOf(pinned.id)?.claudeAccountId, ID_A);
+    await startSession(free.id, "", streamConfig, { newSession: true });
+    assert.equal(activeOf(free.id)?.claudeAccountId, ID_B);
+  } finally {
+    setLaunchAccountOf((id) => Promise.resolve(id));
+  }
 });
 
 void test("a chosen account that is removed, folderless or signed out is refused before the start", async () => {
