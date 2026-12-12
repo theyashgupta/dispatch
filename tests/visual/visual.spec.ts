@@ -95,8 +95,62 @@ const doneSessionRoutes =
 
 const CHAT_CARD_ID = "v-prog";
 
+const APPROVAL_REQUEST = {
+  id: "req-1",
+  kind: "permission",
+  toolName: "Bash",
+  summary: "Open a pull request",
+  input: "gh pr create --fill",
+  canAllowSession: true,
+  sessionRule: "Bash(gh pr create:*)",
+  at: "2026-10-01T11:59:00.000Z",
+};
+
+const DB_QUESTION = {
+  question: "Which database should the cache use?",
+  header: "Database",
+  options: ["Postgres", "SQLite", "Redis"],
+  descriptions: [
+    "The shared server the app already uses",
+    "A local file beside the worktree, no server to run",
+    "Fast, but one more service to start and watch",
+  ],
+  multiSelect: false,
+};
+
+const CHECKS_QUESTION = {
+  question: "Which checks should run before the merge?",
+  header: "Checks",
+  options: ["Lint", "Unit tests", "Visual suite", "End to end"],
+  descriptions: [
+    "Format, oxlint and ESLint",
+    "The node:test pass",
+    "Playwright screenshots in both themes",
+    "The tmux scenarios, about ten minutes",
+  ],
+  multiSelect: true,
+};
+
+/** A question request for the seeded chat card. */
+function questionRequest(questions: object[]) {
+  return {
+    id: "req-q",
+    kind: "question",
+    toolName: "AskUserQuestion",
+    summary: "Question",
+    input: "",
+    questions,
+    canAllowSession: false,
+    at: "2026-10-01T11:59:00.000Z",
+  };
+}
+
 /** Turn the seeded chat card into a live stream session with one open permission request. */
-async function chatApprovalRoutes(page: Page) {
+const chatApprovalRoutes = (page: Page) =>
+  chatRequestRoutes(page, [APPROVAL_REQUEST]);
+
+/** Turn the seeded chat card into a live stream session with the given open requests. */
+async function chatRequestRoutes(page: Page, requests: object[]) {
   await page.route(
     (url) => url.pathname === "/api/stream",
     (route) => route.abort(),
@@ -131,18 +185,7 @@ async function chatApprovalRoutes(page: Page) {
           queued: 0,
           terminal: false,
           notice: null,
-          requests: [
-            {
-              id: "req-1",
-              kind: "permission",
-              toolName: "Bash",
-              summary: "Open a pull request",
-              input: "gh pr create --fill",
-              canAllowSession: true,
-              sessionRule: "Bash(gh pr create:*)",
-              at: "2026-10-01T11:59:00.000Z",
-            },
-          ],
+          requests,
         },
       }),
   );
@@ -386,6 +429,51 @@ const screens: {
         page.getByText("Can the fix cover it too?", { exact: false }),
       ).toBeVisible();
       await expect(page.getByText("pasted_content")).toHaveCount(0);
+    },
+  },
+  {
+    name: "card-panel-chat-question",
+    maskSync: true,
+    url: `${seeded}/?card=v-prog#/boards/LOCAL`,
+    widths: [1440, 390],
+    routes: (page) => chatRequestRoutes(page, [questionRequest([DB_QUESTION])]),
+    ready: async (page) => {
+      await expect(page.getByRole("radio", { name: /SQLite/ })).toBeVisible();
+      await expect(
+        page.getByRole("region", { name: "Claude asks a question" }),
+      ).toBeFocused();
+    },
+  },
+  {
+    name: "card-panel-chat-questions",
+    maskSync: true,
+    url: `${seeded}/?card=v-prog#/boards/LOCAL`,
+    widths: [1440, 390],
+    routes: (page) =>
+      chatRequestRoutes(page, [
+        questionRequest([DB_QUESTION, CHECKS_QUESTION]),
+        APPROVAL_REQUEST,
+      ]),
+    ready: async (page) => {
+      await page.getByRole("radio", { name: /Postgres/ }).click();
+      await expect(page.getByText("1 more waiting")).toBeVisible();
+      await expect(page.getByText("1/2")).toBeVisible();
+    },
+  },
+  {
+    name: "card-panel-chat-multi",
+    maskSync: true,
+    url: `${seeded}/?card=v-prog#/boards/LOCAL`,
+    widths: [1440, 390],
+    routes: (page) =>
+      chatRequestRoutes(page, [questionRequest([CHECKS_QUESTION])]),
+    ready: async (page) => {
+      await page.keyboard.press("1");
+      await page.keyboard.press("3");
+      await expect(
+        page.getByRole("button", { name: /Visual suite/, pressed: true }),
+      ).toBeVisible();
+      await expect(page.getByPlaceholder("Type your own answer")).toBeVisible();
     },
   },
   {

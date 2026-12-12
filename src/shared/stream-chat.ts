@@ -91,21 +91,25 @@ export function denyAnswer(message: string): StreamAnswer {
  * The answer to a question request, keyed by question text, or null while a question has no pick.
  *
  * @remarks Several picks of a multi-select question join with ", ", the form Claude's own picker sends.
+ * A typed answer replaces the pick of a single-select question and joins the picks of a multi-select one.
  */
 export function questionAnswer(
   questions: readonly QuestionItem[],
   picks: Readonly<Record<string, readonly string[]>>,
+  others: Readonly<Record<string, string>> = {},
 ): StreamAnswer | null {
   const answers: Record<string, string> = {};
   for (const q of questions) {
     const chosen = (picks[q.question] ?? []).filter((p) =>
       q.options.includes(p),
     );
-    if (chosen.length === 0) return null;
-    const ordered = q.multiSelect
-      ? q.options.filter((o) => chosen.includes(o))
-      : chosen.slice(0, 1);
-    answers[q.question] = ordered.join(", ").slice(0, STREAM_ANSWER_MAX);
+    const other = others[q.question]?.trim() ?? "";
+    const parts = q.multiSelect
+      ? [...q.options.filter((o) => chosen.includes(o)), other]
+      : [other === "" ? (chosen[0] ?? "") : other];
+    const text = parts.filter((p) => p !== "").join(", ");
+    if (text === "") return null;
+    answers[q.question] = text.slice(0, STREAM_ANSWER_MAX);
   }
   return { choice: "answer", answers };
 }

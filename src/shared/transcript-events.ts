@@ -20,6 +20,8 @@ export interface QuestionItem {
   question: string;
   options: string[];
   multiSelect: boolean;
+  header?: string;
+  descriptions?: string[];
 }
 
 export type ToolDetail =
