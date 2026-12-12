@@ -119,7 +119,7 @@ export async function listAccountSummaries(): Promise<ClaudeAccountSummary[]> {
   const hasFolder = await Promise.all(
     accounts.map((a) =>
       a.id === DEFAULT_CLAUDE_ACCOUNT_ID
-        ? true
+        ? Promise.resolve(true)
         : fs.promises.access(accountDir(a.id)).then(
             () => true,
             () => false,
