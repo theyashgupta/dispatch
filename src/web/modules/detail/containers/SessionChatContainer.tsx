@@ -13,6 +13,12 @@ import {
   UNCONFIRMED_NOTE,
 } from "../../../../shared/composer-state.js";
 import {
+  accountResultNote,
+  composerAccountView,
+  pendingAccountLine,
+  type ComposerAccountNote,
+} from "../../../../shared/composer-account.js";
+import {
   modelDisabledReason,
   modelFailureCopy,
   modelResultCopy,
@@ -34,8 +40,11 @@ import {
   SessionChat,
   type SessionChatStream,
 } from "@/components/chat/SessionChat";
+import type { ComposerAccount } from "@/components/chat/ComposerAccountControl";
 import type { ComposerModel } from "@/components/chat/ComposerModelControl";
 import type { MoveToChatBarProps } from "@/components/chat/MoveToChatBar";
+import { useAccountsQuery } from "@/queries/accounts-queries";
+import { useMoveSessionAccountMutation } from "@/queries/session-account-queries";
 import {
   useRefreshSessionModel,
   useMoveToChatMutation,
@@ -102,6 +111,13 @@ export function SessionChatContainer({
   const [modelNote, setModelNote] = useState<{
     sessionId: string | undefined;
     note: ComposerModel["note"];
+  }>({ sessionId, note: null });
+
+  const accounts = useAccountsQuery().data?.accounts;
+  const moveAccount = useMoveSessionAccountMutation();
+  const [accountNote, setAccountNote] = useState<{
+    sessionId: string | undefined;
+    note: ComposerAccountNote | null;
   }>({ sessionId, note: null });
 
   const [answered, setAnswered] = useState<{
@@ -213,7 +229,11 @@ export function SessionChatContainer({
             busy: modelState.busy,
           }),
           pending: chooseModel.isPending,
-          note: modelNote.sessionId === sessionId ? modelNote.note : null,
+          note:
+            (modelNote.sessionId === sessionId ? modelNote.note : null) ??
+            (modelState.note === undefined
+              ? null
+              : { text: modelState.note, error: false }),
           onOpen: () => {
             void refreshModel(card.id);
           },
@@ -231,6 +251,61 @@ export function SessionChatContainer({
                     ? { text: modelResultCopy(result.result), error: false }
                     : { text: modelFailureCopy(result), error: true },
                 });
+              });
+          },
+        };
+
+  const accountView = composerAccountView({
+    accounts,
+    accountId: card.claudeAccountId,
+    pendingId: card.pendingClaudeAccountId,
+    now: new Date(),
+  });
+  const account: ComposerAccount | null =
+    accountView.hidden || sessionId === undefined
+      ? null
+      : {
+          options: accountView.options,
+          selectedId: accountView.selectedId,
+          selectedName: accountView.selectedName,
+          pending: moveAccount.isPending,
+          notes: [
+            ...(accountView.pendingName === null
+              ? []
+              : [
+                  {
+                    text: pendingAccountLine(
+                      accountView.pendingName,
+                      card.pendingClaudeAccountId === card.claudeAccountId,
+                    ),
+                    error: false,
+                  },
+                ]),
+            ...(accountNote.sessionId === sessionId && accountNote.note !== null
+              ? [accountNote.note]
+              : []),
+          ],
+          onPick: (id) => {
+            const pickedIn = sessionId;
+            const name =
+              accountView.options.find((o) => o.id === id)?.name ?? "";
+            setAccountNote({ sessionId: pickedIn, note: null });
+            void moveAccount
+              .mutateAsync({
+                cardId: card.id,
+                accountId: id,
+                sessionId: pickedIn,
+                pin: true,
+              })
+              .catch(
+                () => ({ ok: false, error: "failed", message: "" }) as const,
+              )
+              .then((result) => {
+                setAccountNote({
+                  sessionId: pickedIn,
+                  note: accountResultNote(result, name, isStream),
+                });
+                void refreshModel(card.id);
               });
           },
         };
@@ -283,6 +358,7 @@ export function SessionChatContainer({
       notes={notes}
       stream={stream}
       model={model}
+      account={account}
       localAnswers={localAnswers}
       working={isStream ? status?.turn === "running" : card.state === "working"}
       live={live}
