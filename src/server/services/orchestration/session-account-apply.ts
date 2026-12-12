@@ -459,14 +459,19 @@ export async function moveOrQueue(
   const pending = target?.pendingClaudeAccountId;
   const pinId = opts.pin === true ? target?.id : undefined;
   const wasPinned = target?.accountPinned === true;
+  const chainRef =
+    pinId === undefined
+      ? undefined
+      : automaticQueued.get(refKey(cardId, pinId));
   if (pinId !== undefined) {
     automaticQueued.delete(refKey(cardId, pinId));
     await store.setAccountPinned(cardId, pinId, true, { keepPending: true });
   }
   const unpin = async (): Promise<void> => {
-    if (pinId !== undefined && !wasPinned) {
-      await store.setAccountPinned(cardId, pinId, false);
-    }
+    if (pinId === undefined) return;
+    if (chainRef !== undefined)
+      automaticQueued.set(refKey(cardId, pinId), chainRef);
+    if (!wasPinned) await store.setAccountPinned(cardId, pinId, false);
   };
   let outcome: SessionMoveOutcome | "recorded";
   try {

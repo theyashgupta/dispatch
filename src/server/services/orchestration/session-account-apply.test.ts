@@ -22,6 +22,7 @@ const {
   upsertAccount,
   accountDir,
   registryDisplayNames,
+  setAccountLabel,
 } = await import("./claude-accounts.js");
 const {
   applyAccountChoice,
@@ -932,6 +933,38 @@ void test("a pinned change the move refuses keeps the pin the session had", asyn
   assert.equal(pinned(), true);
 });
 
+void test("a pinned change the move refuses leaves a chain-queued move marked as the chain's", async () => {
+  await restoreAccountA();
+  const card = await sessionCard("pin-chain-refused", BUSY_PANE, ACCOUNT_A);
+  const chain = await applyAutomaticMove(
+    ACCOUNT_A,
+    ACCOUNT_B,
+    (r) => r.cardId === card.cardId,
+  );
+  assert.deepEqual(chain.queued, [card]);
+  fs.writeFileSync(
+    path.join(fake.state, "pane.dsp-pin-chain-refused"),
+    NO_STOP_LIMIT_PANE,
+  );
+  assert.equal(
+    await moveOrQueue(card.cardId, ACCOUNT_B, undefined, { pin: true }),
+    "limit-unknown",
+  );
+  const session = () => sessionOf(card.cardId, card.sessionId);
+  assert.deepEqual(
+    [session()?.accountPinned, session()?.pendingClaudeAccountId],
+    [undefined, ACCOUNT_B],
+  );
+  await store.setAccountPinned(card.cardId, card.sessionId, true, {
+    keepPending: true,
+  });
+  await runPendingMove(card.cardId, card.sessionId);
+  assert.deepEqual(
+    [session()?.claudeAccountId, session()?.pendingClaudeAccountId],
+    [ACCOUNT_A, undefined],
+  );
+});
+
 void test("a pinned pick of the account the session already runs on pins it", async () => {
   const card = await sessionCard("pin-same", undefined, ACCOUNT_B);
   assert.equal(
@@ -1030,6 +1063,39 @@ void test("a recorded change drops a model the account lacks, and Resume keeps t
     effort: "high",
   });
   await store.markSessionLost(card.cardId, card.sessionId);
+  const keptSpace = path.join(env.root, "ws-kept");
+  fs.mkdirSync(keptSpace, { recursive: true });
+  const keptCard = await store.createLocalCard(
+    DEFAULT_BOARD_KEY,
+    "rec-model-kept",
+    "",
+  );
+  await store.completeStart(keptCard.id, undefined, {
+    workspacePath: keptSpace,
+    tmuxSession: "dsp-rec-model-kept",
+    branch: "rec-model-kept",
+    claudeAccountId: "default",
+  });
+  const kept = {
+    cardId: keptCard.id,
+    sessionId: store.getCard(keptCard.id)!.activeSessionId!,
+  };
+  await store.setClaudeSessionId(kept.cardId, kept.sessionId, "conv-kept");
+  await store.setSessionModelChoice(kept.cardId, kept.sessionId, {
+    model: "claude-sonnet-5-5",
+  });
+  await store.markSessionLost(kept.cardId, kept.sessionId);
+  const source = projectsDirOf(path.join(env.home, ".claude"), workspace);
+  fs.mkdirSync(source, { recursive: true });
+  const transcript = [0, 1, 2]
+    .map((i) =>
+      JSON.stringify({ type: "user", uuid: `u-${i}`, sessionId: "conv-model" }),
+    )
+    .join("\n");
+  fs.writeFileSync(path.join(source, "conv-model.jsonl"), `${transcript}\n`);
+  const keptSource = projectsDirOf(path.join(env.home, ".claude"), keptSpace);
+  fs.mkdirSync(keptSource, { recursive: true });
+  fs.writeFileSync(path.join(keptSource, "conv-kept.jsonl"), "");
   const list = mock.method(modelTools, "accountModelList", (id: string) =>
     id === ACCOUNT_B
       ? [{ value: "claude-sonnet-5-5", label: "Sonnet", efforts: [] }]
@@ -1037,6 +1103,7 @@ void test("a recorded change drops a model the account lacks, and Resume keeps t
   );
   try {
     assert.equal(await moveOrQueue(card.cardId, ACCOUNT_B), "recorded");
+    assert.equal(await moveOrQueue(kept.cardId, ACCOUNT_B), "recorded");
   } finally {
     list.mock.restore();
   }
@@ -1048,24 +1115,25 @@ void test("a recorded change drops a model the account lacks, and Resume keeps t
     sessionModelState(store.getCard(card.cardId)!).note ?? "",
     /^fake-opus is not on .+\. This session uses the default model of the account\.$/,
   );
-  const projects = projectsDirOf(accountDir(ACCOUNT_B), workspace);
-  fs.mkdirSync(projects, { recursive: true });
-  const transcriptFile = path.join(projects, "conv-model.jsonl");
-  const transcript = [0, 1, 2]
-    .map((i) =>
-      JSON.stringify({ type: "user", uuid: `u-${i}`, sessionId: "conv-model" }),
-    )
-    .join("\n");
-  fs.writeFileSync(transcriptFile, `${transcript}\n`);
-  fake.reset();
-  fs.writeFileSync(path.join(fake.state, "dead.dsp-rec-model"), "");
-  fs.writeFileSync(path.join(fake.state, "at-prompt"), "");
-  await resumeSession(card.cardId);
-  const log = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
+  const resume = async (title: string, cardId: string) => {
+    fake.reset();
+    fs.writeFileSync(path.join(fake.state, `dead.dsp-${title}`), "");
+    fs.writeFileSync(path.join(fake.state, "at-prompt"), "");
+    await resumeSession(cardId);
+    return fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
+  };
+  const keptLog = await resume("rec-model-kept", kept.cardId);
+  assert.match(keptLog, /'--resume' 'conv-kept'/);
+  assert.match(keptLog, /'--model' 'claude-sonnet-5-5'/);
+  const log = await resume("rec-model", card.cardId);
   assert.ok(log.includes(`CLAUDE_CONFIG_DIR=${accountDir(ACCOUNT_B)}`), log);
   assert.match(log, /'--resume' 'conv-model'/);
   assert.doesNotMatch(log, /--model/);
-  assert.equal(fs.readFileSync(transcriptFile, "utf8"), `${transcript}\n`);
+  const reached = path.join(
+    projectsDirOf(accountDir(ACCOUNT_B), workspace),
+    "conv-model.jsonl",
+  );
+  assert.equal(fs.readFileSync(reached, "utf8"), `${transcript}\n`);
 });
 
 void test("the model note, the Resume refusal, the dropped change event and the event feed carry no email and no token", async () => {
@@ -1087,6 +1155,8 @@ void test("the model note, the Resume refusal, the dropped change event and the 
     lastLoginAt: "2026-10-01T00:00:00.000Z",
   });
   fs.mkdirSync(accountDir(scan), { recursive: true });
+  await setAccountLabel(ACCOUNT_A, "Work");
+  await setAccountLabel(scan, "Scan");
   const texts: string[] = [];
 
   const model = await sessionCard("scan-model", undefined, "default");
@@ -1115,12 +1185,18 @@ void test("the model note, the Resume refusal, the dropped change event and the 
   const refusal = store.getCard(lost.cardId)?.resumeError;
   assert.ok(refusal);
   texts.push(refusal);
-  const feed = store.listEvents(DEFAULT_BOARD_KEY, null, 500);
-  assert.ok(feed.some((e) => (e.type as string) === "account_change_dropped"));
+  const feed = [model, queued, lost].flatMap((c) =>
+    store.listEvents(DEFAULT_BOARD_KEY, c.cardId, 50),
+  );
+  for (const type of ["account_moved", "account_change_dropped"]) {
+    assert.ok(
+      feed.some((e) => (e.type as string) === type),
+      type,
+    );
+  }
   texts.push(JSON.stringify(feed));
 
   const text = texts.join("\n");
-  assert.match(text, /\*\*\*@example\.com/);
-  assert.doesNotMatch(text, /\b(1111|2222|scan|gone|nodir)@example\.com/);
+  assert.doesNotMatch(text, /@example\.com/);
   assert.doesNotMatch(text, /sk-ant/);
 });
