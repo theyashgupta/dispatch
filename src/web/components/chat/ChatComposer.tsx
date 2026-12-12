@@ -357,7 +357,7 @@ export function ChatComposer({
           <div
             className={cn(
               "flex min-w-0 flex-1 items-center gap-(--space-xs)",
-              controls !== null && "flex-wrap",
+              (controls !== null || account !== null) && "flex-wrap",
             )}
           >
             <ComposerAttachButton

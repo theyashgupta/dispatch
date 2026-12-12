@@ -49,7 +49,7 @@ export function ComposerAccountControl({
           <span className="min-w-0 truncate text-foreground @max-md/chat:sr-only">
             {account.selectedName}
           </span>
-          <ChevronDown aria-hidden="true" />
+          <ChevronDown aria-hidden="true" className="@max-md/chat:hidden" />
         </Button>
       </PopoverTrigger>
       <PopoverContent

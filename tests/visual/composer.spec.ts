@@ -291,6 +291,39 @@ test("the control keeps its account while the accounts list refetches", async ({
   await expect(page.getByText("Removed account")).toHaveCount(0);
 });
 
+for (const width of [390, 320]) {
+  test.describe(`at ${width} px with the account control`, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    for (const state of ["working", "needs_input"]) {
+      test(`the ${state} status label is not cut and the row stays on screen`, async ({
+        page,
+      }) => {
+        await page.route("**/api/accounts", (route) =>
+          route.request().method() === "GET"
+            ? route.fulfill({ json: accountsBody(now) })
+            : route.fallback(),
+        );
+        await boot(page, model, { claudeAccountId: "a1", state });
+        await expect(accountTrigger(page)).toBeVisible();
+        const row = page
+          .getByRole("button", { name: "Send" })
+          .locator("xpath=ancestor::div[.//textarea][1]");
+        const clip = row.getByTestId("session-lamp").locator("xpath=..");
+        expect(
+          await clip.evaluate((el) => el.scrollWidth - el.clientWidth),
+        ).toBeLessThanOrEqual(0);
+        const overflow = await row.evaluate((el) =>
+          Array.from(el.querySelectorAll("button"))
+            .map((b) => b.getBoundingClientRect())
+            .filter((r) => r.left < 0 || r.right > window.innerWidth).length,
+        );
+        expect(overflow).toBe(0);
+      });
+    }
+  });
+}
+
 const longList: SessionModelState = {
   ...model,
   options: Array.from({ length: 24 }, (_, i) => ({
