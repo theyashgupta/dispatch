@@ -7,6 +7,7 @@ import readline from "node:readline";
 const scenario = JSON.parse(fs.readFileSync(process.env.FAKE_CLAUDE_STREAM_SCENARIO, "utf8"));
 const logFile = process.env.FAKE_CLAUDE_STREAM_LOG;
 const log = (entry) => { if (logFile) fs.appendFileSync(logFile, JSON.stringify(entry) + "\n"); };
+if (process.argv[2] === "auth") process.exit(0);
 log({ argv: process.argv.slice(2), pid: process.pid, configDir: process.env.CLAUDE_CONFIG_DIR ?? null });
 const models = scenario.modelsByConfigDir?.[process.env.CLAUDE_CONFIG_DIR ?? ""] ?? scenario.models;
 
@@ -18,6 +19,7 @@ let total = scenario.startCost ?? 0;
 let seq = 0;
 let interrupt = null;
 const open = new Map();
+const openTasks = [];
 
 function waitForInterrupt(ms) {
   return new Promise((resolve) => {
@@ -74,7 +76,15 @@ async function runTurn(steps) {
       const parent = "toolu_task_" + ++seq;
       emit({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: parent, name: "Task", input: { description: "sub" } }] }, session_id: sessionId, parent_tool_use_id: null });
       emit({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: step.text ?? "subagent work" }] }, session_id: sessionId, parent_tool_use_id: parent });
-      emit({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: parent, content: "done" }] }, session_id: sessionId, parent_tool_use_id: null });
+      if (step.open) {
+        openTasks.push(parent);
+        log({ subagent: "open", id: parent });
+      } else emit({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: parent, content: "done" }] }, session_id: sessionId, parent_tool_use_id: null });
+    } else if (step.type === "subagent_done") {
+      for (const parent of openTasks.splice(0)) {
+        log({ subagent: "done", id: parent });
+        emit({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: parent, content: "done" }] }, session_id: sessionId, parent_tool_use_id: null });
+      }
     } else if (step.type === "rate_limit") {
       emit({ type: "rate_limit_event", rate_limit_info: { status: step.status } });
     } else if (step.type === "crash") {
@@ -140,14 +150,15 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
  * runs on the n-th user message written while no turn runs and a mid-turn message is dropped. Steps are
  * `text`, `message` (partial frames in the CLI order, `usage` counts sent by `message_start` and by
  * the one `message_delta` at the end), `subagent` (a Task tool use, one frame with its
- * `parent_tool_use_id` and the tool result), `ask` (`noWait` goes on with the request open), `wait`
- * (until interrupt or `ms`; `interruptCost` adds to the total, `silent` sends no result),
+ * `parent_tool_use_id` and the tool result; `open` holds the result until a `subagent_done`
+ * step), `ask` (`noWait` goes on with the request open), `wait` (until interrupt or `ms`; `interruptCost` adds to the total, `silent` sends no result),
  * `rate_limit`, `result` (`cost` adds to the total, `error` and
  * `text` set `is_error` and the result text) and `crash`. `models` is the `initialize` response list,
  * `modelsByConfigDir` replaces it for the `CLAUDE_CONFIG_DIR` it names, and
  * `setModelError` makes `set_model` answer an error with that text.
- * `FAKE_CLAUDE_STREAM_LOG` gets one line per spawn with the argv and `CLAUDE_CONFIG_DIR`, and every
- * stdin line.
+ * `FAKE_CLAUDE_STREAM_LOG` gets one line per spawn with the argv and `CLAUDE_CONFIG_DIR`, every
+ * stdin line, and one line when an `open` subagent starts and when it is done. An `auth` command
+ * (a sign out) exits at once, so account removal never waits on a stream that never closes.
  */
 export function writeFakeClaudeStream(binDir: string): string {
   const script = path.join(binDir, "fake-claude-stream.mjs");
