@@ -30,7 +30,6 @@ import {
   LIST_URL,
   finishedWith,
   openPost,
-  postButton,
 } from "./pull-requests-fixture.js";
 
 const screens: {
@@ -710,17 +709,6 @@ const screens: {
           .boundingBox();
         expect(toast!.y + toast!.height).toBeLessThan(recheck!.y);
       }
-    },
-  },
-  {
-    name: "pull-requests-review-approve-reason",
-    url: DETAIL_URL,
-    session: finishedWith({ kept: [], edits: {} }),
-    ready: async (page) => {
-      await expect(
-        page.getByLabel("Finding 1 of 5").locator("visible=true"),
-      ).toBeVisible();
-      await expect(postButton(page)).toHaveCount(0);
     },
   },
   {

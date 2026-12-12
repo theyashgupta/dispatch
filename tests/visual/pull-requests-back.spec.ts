@@ -462,6 +462,47 @@ for (const width of [1440, 1024, 390, 320]) {
   });
 }
 
+test.describe("the back control position at 1440", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("the back control has the same top before a review, in a review and with the merge button", async ({
+    page,
+  }) => {
+    const cases = [
+      { session: null, detail: DETAIL, ready: startButton },
+      {
+        session: FINISHED,
+        detail: DETAIL,
+        ready: (p: Page) => p.getByLabel("Finding 1 of 5"),
+      },
+      {
+        session: null,
+        detail: {
+          ...DETAIL,
+          merge: {
+            mergeableState: "blocked",
+            canMerge: true,
+            squashAllowed: true,
+          },
+        },
+        ready: (p: Page) => p.getByTestId("pr-merge-reason"),
+      },
+    ];
+    const tops: number[] = [];
+    for (const { session, detail, ready } of cases) {
+      await page.goto("about:blank");
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await stubPullRequests(page, session, ITEMS, detail);
+      await page.goto(LIST_URL);
+      await row12(page).click();
+      await expect(ready(page).locator("visible=true")).toBeVisible();
+      const box = await backControl(page).boundingBox();
+      tops.push(box!.y);
+    }
+    expect(tops).toEqual([tops[0], tops[0], tops[0]]);
+  });
+});
+
 for (const width of [1440, 390]) {
   test.describe(`Escape order at ${width}`, () => {
     test.use({ viewport: { width, height: 900 } });

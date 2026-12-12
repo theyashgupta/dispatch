@@ -66,6 +66,11 @@ export function PrDetail({
       </Kbd>
     </Button>
   );
+  const backBar = back && (
+    <div className="flex flex-none items-center overflow-x-auto border-b border-border bg-(--surface-column) px-4 py-2.5 md:px-6">
+      {back}
+    </div>
+  );
   const goneAlert = gone && (
     <Alert role="status" data-testid="pr-gone">
       {gone === "merged" ? (
@@ -86,8 +91,8 @@ export function PrDetail({
       className="flex h-full min-h-0 min-w-0 flex-col"
       data-testid="pr-detail"
     >
+      {backBar}
       <div className="@container flex flex-none flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-(--surface-column) px-4 py-2.5 md:px-6">
-        {back}
         {strip}
         <span className="flex-1" />
         {merge}
@@ -108,11 +113,7 @@ export function PrDetail({
     </div>
   ) : (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
-      {back && (
-        <div className="flex flex-none items-center overflow-x-auto border-b border-border bg-(--surface-column) px-4 py-2.5 md:px-6">
-          {back}
-        </div>
-      )}
+      {backBar}
       <DetailScroll testId="pr-detail">
         <div className="@container flex flex-wrap items-start gap-3">
           <div className="flex min-w-0 grow basis-64 flex-col gap-1">
