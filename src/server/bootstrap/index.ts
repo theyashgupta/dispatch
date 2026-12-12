@@ -44,7 +44,10 @@ import {
   setHooksRuntime,
   setOrchestrationConfig,
 } from "../shared/config/index.js";
-import { checkHooksCapability, installHookArtifacts } from "../modules/vault/hook-setup.service.js";
+import {
+  checkHooksCapability,
+  installHookArtifacts,
+} from "../modules/vault/index.js";
 import { installPtyShim } from "./pty-shim-setup.js";
 import {
   ensureHyperlinksTerminalFeature,

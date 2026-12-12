@@ -6,7 +6,7 @@ import {
   pushoverStartLine,
   type PushoverName,
 } from "./utils/index.js";
-import { envVaultPresence } from "../vault/vault.service.js";
+import { envVaultPresence } from "../vault/index.js";
 
 /**
  * Read the Pushover presence states and tell the store which names are empty.

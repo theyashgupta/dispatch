@@ -30,7 +30,7 @@ const routers = {
   remote: (await import("./remote.route.js")).remoteRouter,
   setup: (await import("./setup.route.js")).setupRouter,
   update: (await import("./update.route.js")).updateRouter,
-  vault: (await import("../modules/vault/vault.controller.js")).vaultRouter,
+  vault: (await import("../modules/vault/index.js")).vaultRouter,
   viewer: (await import("./viewer.route.js")).viewerRouter,
   workspaces: (await import("./workspaces.route.js")).workspacesRouter,
 };

@@ -1,9 +1,7 @@
-import fs from "node:fs";
 import { Router, type Request, type Response } from "express";
 import type { z } from "zod";
-import { vaultKeyUsers } from "../../adapters/source-gateway.js";
 import {
-  listKeys,
+  listVault,
   createKey,
   setValue,
   editPurpose,
@@ -12,10 +10,6 @@ import {
   readCurrent,
   importFromEnvVault,
 } from "./vault.service.js";
-import {
-  ENV_VAULT_SCHEMA_PATH,
-  ENV_VAULT_VALUES_PATH,
-} from "../../shared/config/index.js";
 import {
   HttpError,
   NotFoundError,
@@ -32,7 +26,12 @@ import {
   nameBodySchema,
   nameSchema,
   setValueBodySchema,
-} from "./dto/vault.request.dto.js";
+  type VaultDeleteResponse,
+  type VaultImportResponse,
+  type VaultKeyResponse,
+  type VaultListResponse,
+  type VaultValueResponse,
+} from "./dto/index.js";
 
 /**
  * Vault CRUD routes, mounted behind the single app-level gate hoisted in `bootstrap/index.ts`
@@ -66,16 +65,7 @@ function parseKeyBody<T>(schema: z.ZodType<T>, body: unknown, name: string): T {
 }
 
 vaultRouter.get("/vault", async (_req, res) => {
-  const body = await orFail("vault-read-failed", async () => {
-    const envVaultAvailable =
-      fs.existsSync(ENV_VAULT_SCHEMA_PATH) ||
-      fs.existsSync(ENV_VAULT_VALUES_PATH);
-    const keys = (await listKeys()).map((k) => ({
-      ...k,
-      usedBy: vaultKeyUsers(k.name),
-    }));
-    return { keys, envVaultAvailable };
-  });
+  const body: VaultListResponse = await orFail("vault-read-failed", listVault);
   res.status(200).json(body);
 });
 
@@ -84,7 +74,7 @@ vaultRouter.post("/vault/import", async (_req, res) => {
     "vault-import-failed",
     importFromEnvVault,
   );
-  res.status(200).json({ imported, skipped });
+  res.status(200).json({ imported, skipped } satisfies VaultImportResponse);
 });
 
 vaultRouter.post("/vault", async (req, res) => {
@@ -102,7 +92,7 @@ vaultRouter.post("/vault", async (req, res) => {
       },
     );
   }
-  res.status(200).json({ key: result.key });
+  res.status(200).json({ key: result.key } satisfies VaultKeyResponse);
 });
 
 vaultRouter.put("/vault/:name/value", async (req, res) => {
@@ -112,7 +102,7 @@ vaultRouter.put("/vault/:name/value", async (req, res) => {
     setValue(name, value),
   );
   if (!result.ok) throw new NotFoundError(result.error, { name });
-  res.status(200).json({ key: result.key });
+  res.status(200).json({ key: result.key } satisfies VaultKeyResponse);
 });
 
 /**
@@ -123,7 +113,7 @@ function readValueRoute(read: typeof readPrevious) {
     const name = parseOrThrow(nameSchema, req.params.name);
     const result = await orFail("vault-read-failed", () => read(name));
     if (!result.ok) throw new NotFoundError(result.error, { name });
-    res.status(200).json({ value: result.value });
+    res.status(200).json({ value: result.value } satisfies VaultValueResponse);
   };
 }
 
@@ -137,14 +127,14 @@ vaultRouter.patch("/vault/:name", async (req, res) => {
     editPurpose(name, purpose),
   );
   if (!result.ok) throw new NotFoundError(result.error, { name });
-  res.status(200).json({ key: result.key });
+  res.status(200).json({ key: result.key } satisfies VaultKeyResponse);
 });
 
 vaultRouter.delete("/vault/:name", async (req, res) => {
   const name = parseOrThrow(nameSchema, req.params.name);
   const result = await orFail("vault-write-failed", () => deleteKey(name));
   if (!result.ok) throw new NotFoundError(result.error, { name });
-  res.status(200).json({ ok: true });
+  res.status(200).json({ ok: true } satisfies VaultDeleteResponse);
 });
 
 vaultRouter.use(httpErrorHandler);
