@@ -5,9 +5,12 @@ import type { BoardKey, Card } from "../../../../shared/types.js";
 import { switcherItems, type SwitcherItem } from "./board-switcher.js";
 import {
   buildCommands,
+  chatCommands,
+  CHATS_GROUP,
   commandsInGroup,
   filterCommands,
   groupCommands,
+  visibleCommands,
   type CommandContext,
 } from "./commands.js";
 
@@ -372,5 +375,87 @@ test("a live stream card offers the session command without a tmux name", () => 
       }),
     ).includes("open-terminal"),
     false,
+  );
+});
+
+const chats = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({
+    id: `c${i}`,
+    title: i === 0 ? "Fix the login bug" : `Chat number ${i}`,
+  }));
+
+function withChats(count: number) {
+  const { context, calls } = ctx();
+  const commands = [
+    ...buildCommands(context, nav, null, twoBoards),
+    ...chatCommands(chats(count), (id) => calls.push(`chat ${id}`)),
+  ];
+  return { commands, calls };
+}
+
+const chatIds = (commands: readonly { id: string }[]) =>
+  commands.filter((c) => c.id.startsWith("chat:")).map((c) => c.id);
+
+test("each chat becomes one Chats command labelled with its title that opens the chat", () => {
+  const { commands, calls } = withChats(2);
+  const entries = commands.filter((c) => c.group === CHATS_GROUP);
+  assert.deepEqual(
+    entries.map((c) => [c.id, c.label]),
+    [
+      ["chat:c0", "Fix the login bug"],
+      ["chat:c1", "Chat number 1"],
+    ],
+  );
+  void entries[1]?.run();
+  assert.deepEqual(calls, ["chat c1"]);
+});
+
+test("a title with markup stays the label text unchanged", () => {
+  const [command] = chatCommands([{ id: "x", title: "<b>x</b>" }], () => {});
+  assert.equal(command?.label, "<b>x</b>");
+});
+
+test("outside the Chats group an empty query lists no chat command", () => {
+  const { commands } = withChats(3);
+  for (const query of ["", "  "]) {
+    const shown = visibleCommands(commands, null, query);
+    assert.deepEqual(chatIds(shown), []);
+    assert.equal(shown.length, commands.length - 3);
+    assert.deepEqual(chatIds(visibleCommands(commands, "Boards", query)), []);
+  }
+});
+
+test("outside the Chats group a query that matches a chat title lists that chat", () => {
+  const { commands } = withChats(3);
+  assert.deepEqual(chatIds(visibleCommands(commands, null, "LOGIN")), [
+    "chat:c0",
+  ]);
+});
+
+test("inside the Chats group an empty query lists every chat and no other command", () => {
+  const { commands } = withChats(3);
+  assert.deepEqual(
+    visibleCommands(commands, CHATS_GROUP, "").map((c) => c.id),
+    ["chat:c0", "chat:c1", "chat:c2"],
+  );
+});
+
+test("inside the Chats group a query with no title match lists nothing", () => {
+  const { commands } = withChats(3);
+  assert.deepEqual(visibleCommands(commands, CHATS_GROUP, "settings"), []);
+});
+
+test("200 chats stay out of the default palette and all list in the Chats group", () => {
+  const { commands } = withChats(200);
+  assert.deepEqual(chatIds(visibleCommands(commands, null, "")), []);
+  assert.equal(visibleCommands(commands, CHATS_GROUP, "").length, 200);
+  assert.equal(visibleCommands(commands, null, "number 19").length, 11);
+});
+
+test("the chats come after the Boards group as one Chats section", () => {
+  const { commands } = withChats(2);
+  assert.deepEqual(
+    groupCommands(visibleCommands(commands, null, "o")).map((s) => s.heading),
+    [undefined, "Boards", "Chats"],
   );
 });

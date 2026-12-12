@@ -5,8 +5,14 @@ import type { ChatRow } from "./chats.schema.js";
 
 const env = isolateEnv();
 const { store } = await import("../../../store/board.store.js");
-const { boardFolders, getChatRow, listBoardRows, listChatRows, putChatRow } =
-  await import("./chats.repository.js");
+const {
+  boardFolders,
+  deleteChatRow,
+  getChatRow,
+  listBoardRows,
+  listChatRows,
+  putChatRow,
+} = await import("./chats.repository.js");
 const { DEFAULT_BOARD_KEY } = await import("../../../../shared/board-key.js");
 await store.load();
 after(() => env.cleanup());
@@ -31,6 +37,18 @@ test("a put row reads back by id and in the list, and a second put replaces it",
   assert.deepEqual(getChatRow(ROW.id), ROW);
   await putChatRow({ ...ROW, title: "Renamed", cost: 1.5 });
   assert.deepEqual(listChatRows(), [{ ...ROW, title: "Renamed", cost: 1.5 }]);
+});
+
+test("a delete queued after a put removes the row, and a delete of a missing id is no error", async () => {
+  const id = "2b4e28ba-2fa1-4d2b-8f5c-3c1b6a9e0d12";
+  void putChatRow({ ...ROW, id });
+  await deleteChatRow(id);
+  assert.equal(getChatRow(id), undefined);
+  await deleteChatRow(id);
+  assert.equal(
+    listChatRows().some((r) => r.id === id),
+    false,
+  );
 });
 
 test("the board reads answer the boards and the stored folders of a board", async () => {

@@ -41,6 +41,12 @@ export interface ChatSummary {
   scratch: boolean;
   state: SupervisorState;
   lastMessageAt: string;
+  pinnedAt?: string;
+}
+
+export interface UpdateChatRequest {
+  title?: string;
+  pinned?: boolean;
 }
 
 export interface ChatDetail extends ChatSummary {
@@ -52,6 +58,10 @@ export interface ChatDetail extends ChatSummary {
   cost: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ChatScratch {
+  files: number | null;
 }
 
 export interface CreateChatRequest {

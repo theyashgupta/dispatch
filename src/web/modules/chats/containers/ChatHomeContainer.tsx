@@ -25,10 +25,8 @@ import {
   untrustedFolder,
 } from "@/modules/chats/domain/chat-home";
 import { chatSendFailureCopy } from "@/modules/chats/domain/chat-state";
-import {
-  useChatsQuery,
-  useCreateChatMutation,
-} from "@/modules/chats/queries/chats-queries";
+import { useCreateChatMutation } from "@/modules/chats/queries/chats-queries";
+import { useChatListQuery } from "@/queries/chat-list-queries";
 import {
   useFolderBrowser,
   useWorkspaceFoldersQuery,
@@ -41,7 +39,7 @@ export function ChatHomeContainer() {
   const { appStore } = useRouteContext({ from: "__root__" });
   const boardKey = useAppStore(appStore, (s) => s.board);
   const workspaces = useWorkspaceFoldersQuery(boardKey).data?.folders ?? [];
-  const chats = useChatsQuery().data ?? [];
+  const chats = useChatListQuery().data ?? [];
   const browser = useFolderBrowser();
   const create = useCreateChatMutation();
   const [folder, setFolder] = useState<string | null>(null);

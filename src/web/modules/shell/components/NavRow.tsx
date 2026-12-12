@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Page } from "../../../../shared/route.js";
 import { Badge } from "@/components/ui/badge";
 import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
@@ -22,6 +23,7 @@ interface NavRowProps {
   neutral?: boolean;
   spokenLabel?: string;
   dot?: "accent" | "live" | "muted" | null;
+  icon?: ReactNode;
   onNavigate: (page: Page) => void;
 }
 
@@ -34,10 +36,10 @@ export function NavRow({
   neutral = false,
   spokenLabel,
   dot,
+  icon = <NavIcon page={page} />,
   onNavigate,
 }: NavRowProps) {
   const tone = dot === undefined ? navRailDot(count, neutral) : dot;
-  const icon = <NavIcon page={page} />;
   return (
     <SidebarMenuItem>
       <SidebarMenuButton

@@ -341,3 +341,86 @@ test("low memory stops an idle chat first, then refuses with the reason when no 
   assert.equal(svc.chatStreamStatus(idle).alive, false);
   assert.equal(svc.chatStreamStatus(id).alive, false);
 });
+
+/** A promise and the call that resolves it. */
+function gate(): { wait: Promise<void>; open: () => void } {
+  let open = (): void => {};
+  const wait = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { wait, open };
+}
+
+test("a delete that starts while a send launches stops the new process, and the send is refused", async (t) => {
+  scenario([[{ type: "result" }]]);
+  const id = await newChat();
+  const key = svc.chatKey(id);
+  const launch = gate();
+  t.mock.method(svc.chatStreamTools, "prepareAccountDir", () => launch.wait);
+  const send = svc.sendChatInput(id, "hi", []);
+  await waitFor(
+    () => Promise.resolve(stream.streamLaunching(key)),
+    5_000,
+    "launch in flight",
+  );
+  const refused = assert.rejects(send, { code: "session-busy" });
+  const remove = svc.removeChat(id);
+  launch.open();
+  await remove;
+  await refused;
+  assert.equal(launches().length, 1);
+  assert.equal(stream.streamStatus(id, key).alive, false);
+  assert.equal(stream.streamLaunching(key), false);
+  assert.equal(table.rows.has(id), false);
+});
+
+test("a send that passed the chat check before a delete reaches the launch after the stop and is refused", async (t) => {
+  scenario([[{ type: "result" }]]);
+  const id = await newChat();
+  const key = svc.chatKey(id);
+  const rowDelete = gate();
+  const realDelete = table.deleteChat;
+  let sendSettledAtRowDelete: boolean | null = null;
+  let sendSettled = false;
+  t.mock.method(table, "deleteChat", async (rowId: string) => {
+    sendSettledAtRowDelete = sendSettled;
+    await rowDelete.wait;
+    return realDelete(rowId);
+  });
+  const send = svc.sendChatInput(id, "hi", []);
+  void send.catch(() => {}).finally(() => (sendSettled = true));
+  const remove = svc.removeChat(id);
+  await assert.rejects(send, { code: "unknown-session" });
+  rowDelete.open();
+  await remove;
+  assert.equal(sendSettledAtRowDelete, false);
+  assert.equal(launches().length, 0);
+  assert.equal(stream.streamLaunching(key), false);
+  assert.equal(table.rows.has(id), false);
+});
+
+test("a delete that fails keeps the writes of the process made during the stop", async (t) => {
+  scenario([
+    [
+      { type: "wait", ms: 100 },
+      { type: "result", cost: 0.5 },
+    ],
+  ]);
+  const id = await newChat();
+  const key = svc.chatKey(id);
+  await svc.sendChatInput(id, "hi", []);
+  await running(id);
+  t.mock.method(svc.chatStreamTools, "stopStream", async () => {
+    await waitFor(
+      () => Promise.resolve(stream.streamStatus(id, key).turn === "idle"),
+      5_000,
+      "turn end during the stop",
+    );
+    throw new Error("stuck");
+  });
+  await assert.rejects(svc.removeChat(id), { code: "chat-delete-failed" });
+  for (const chat of [svc.chatRecord(id), table.rows.get(id)]) {
+    assert.equal(chat?.state, "idle");
+    assert.equal(chat?.cost, 0.5);
+  }
+});

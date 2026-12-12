@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CHAT_TITLE_MAX } from "../../../../shared/chats.js";
-import { chatTitle } from "./chat-title.js";
+import { chatTitle, renamedTitle } from "./chat-title.js";
 
 test("the title is the first line with text, trimmed", () => {
   assert.equal(
@@ -39,3 +39,28 @@ for (const [name, char] of [
     assert.equal(chatTitle(`${char} \nSecond line`), "Second line");
   });
 }
+
+test("a rename is trimmed and cleaned like the automatic title", () => {
+  assert.equal(renamedTitle("  Trip plan  "), "Trip plan");
+  assert.equal(renamedTitle("Tab\there"), "Tab here");
+  assert.equal(renamedTitle("Fix​ the bug"), "Fix the bug");
+  assert.equal(renamedTitle("<b>bold</b> & co"), "<b>bold</b> & co");
+});
+
+test("a rename to nothing, to only spaces or invisible characters, or with a line break is refused", () => {
+  for (const text of ["", "   ", "​‍", "one\ntwo", "one\rtwo"]) {
+    assert.equal(renamedTitle(text), null, JSON.stringify(text));
+  }
+});
+
+test("a rename of the title maximum is kept and one character more is refused", () => {
+  assert.equal(
+    renamedTitle("a".repeat(CHAT_TITLE_MAX)),
+    "a".repeat(CHAT_TITLE_MAX),
+  );
+  assert.equal(renamedTitle("a".repeat(CHAT_TITLE_MAX + 1)), null);
+  assert.equal(
+    renamedTitle(`  ${"a".repeat(CHAT_TITLE_MAX)}  `),
+    "a".repeat(CHAT_TITLE_MAX),
+  );
+});

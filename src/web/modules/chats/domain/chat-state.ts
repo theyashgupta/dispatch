@@ -1,12 +1,10 @@
-import type { ChatDetail, ChatSummary } from "../../../../shared/chats.js";
+import type { ChatDetail } from "../../../../shared/chats.js";
 import { sendFailureCopy } from "../../../../shared/composer-state.js";
 import type { StreamStatus } from "../../../../shared/stream-session.js";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
 import type { Card, SupervisorState } from "../../../../shared/types.js";
 
 export type ChatMark = "working" | "needs-you";
-
-export const RECENT_CHATS_MAX = 20;
 
 export const CHAT_EMPTY = {
   title: "No messages yet",
@@ -25,13 +23,6 @@ export function chatMark(state: SupervisorState): ChatMark | null {
     return "needs-you";
   }
   return null;
-}
-
-/** The chats the sidebar lists, newest message first. */
-export function recentChats(chats: readonly ChatSummary[]): ChatSummary[] {
-  return [...chats]
-    .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt))
-    .slice(0, RECENT_CHATS_MAX);
 }
 
 /**

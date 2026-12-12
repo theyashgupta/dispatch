@@ -21,7 +21,7 @@ import type { AppStore } from "@/lib/app-store";
 import type { BoardKey } from "../../shared/types.js";
 import { AccountChipView, AccountsHeaderView } from "@/modules/accounts";
 import { AskHeaderView } from "@/modules/ask";
-import { RecentChatsView } from "@/modules/chats";
+import { ChatListHeaderView, RecentChatsView } from "@/modules/chats";
 import {
   CleanupView,
   CreateTicketView,
@@ -74,6 +74,7 @@ const PAGE_HEADER_VIEWS: Partial<Record<Page, ComponentType>> = {
   boards: lazy(() =>
     import("@/modules/boards").then((m) => ({ default: m.BoardsHeaderView })),
   ),
+  chats: ChatListHeaderView,
   meetings: lazy(() =>
     import("@/modules/meetings").then((m) => ({
       default: m.MeetingsHeaderView,

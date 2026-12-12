@@ -3,13 +3,21 @@ import { afterEach, test } from "node:test";
 import { QueryClient } from "@tanstack/react-query";
 import type { ChatDetail, ChatSummary } from "../../../../shared/chats.js";
 import type { SupervisorState } from "../../../../shared/types.js";
-import { createChat, getChat, listChats } from "./chats-api.js";
+import {
+  createChat,
+  deleteChat,
+  getChat,
+  getChatScratch,
+  updateChat,
+} from "./chats-api.js";
 import {
   CHATS_POLL_MS,
   chatQueryOptions,
+  chatScratchQueryOptions,
   chatsKeys,
-  chatsQueryOptions,
   createChatMutationOptions,
+  deleteChatMutationOptions,
+  updateChatMutationOptions,
 } from "./chats-queries.js";
 
 const realFetch = globalThis.fetch;
@@ -22,7 +30,9 @@ function reply(status: number, body: unknown): void {
         typeof url === "string" ? url : url instanceof URL ? url.href : url.url,
       init,
     });
-    return Promise.resolve(new Response(JSON.stringify(body), { status }));
+    return Promise.resolve(
+      new Response(status === 204 ? null : JSON.stringify(body), { status }),
+    );
   };
 }
 
@@ -62,22 +72,100 @@ test("chatsKeys keep the list and each chat under the chats root", () => {
   assert.deepEqual(chatsKeys.detail("c1"), ["chats", "detail", "c1"]);
 });
 
-test("the list polls while a chat works or waits for the user, and stops when all are idle", () => {
-  const interval = intervalOf(chatsQueryOptions());
-  assert.equal(interval({ state: { data: undefined } }), false);
-  assert.equal(
-    interval({ state: { data: [summary("idle"), summary("working")] } }),
-    CHATS_POLL_MS,
-  );
-  assert.equal(
-    interval({ state: { data: [summary("permission_prompt")] } }),
-    CHATS_POLL_MS,
-  );
-  assert.equal(interval({ state: { data: [summary("idle")] } }), false);
+test("updateChat patches the chat and returns a refusal as data", async () => {
+  reply(200, DETAIL);
+  assert.deepEqual(await updateChat("a b", { title: "New" }), {
+    ok: true,
+    chat: DETAIL,
+  });
+  assert.equal(calls[0]?.url, "/api/chats/a%20b");
+  assert.equal(calls[0]?.init?.method, "PATCH");
+  assert.equal(calls[0]?.init?.body, JSON.stringify({ title: "New" }));
+  reply(400, { error: "invalid-title", reason: "Too long" });
+  assert.deepEqual(await updateChat("c1", { title: "x" }), {
+    ok: false,
+    status: 400,
+    error: "invalid-title",
+    reason: "Too long",
+  });
 });
 
-test("the list retries a failed read once only", () => {
-  assert.equal(chatsQueryOptions().retry, 1);
+test("deleteChat sends DELETE, counts a 404 as done, and returns another failure as data", async () => {
+  reply(204, null);
+  assert.deepEqual(await deleteChat("c1"), { ok: true });
+  assert.equal(calls[0]?.init?.method, "DELETE");
+  reply(404, { error: "unknown-chat" });
+  assert.deepEqual(await deleteChat("c1"), { ok: true });
+  reply(500, { error: "boom" });
+  assert.equal((await deleteChat("c1")).ok, false);
+});
+
+test("an accepted change goes into the detail cache and the list reads again; a refusal writes nothing", async () => {
+  const client = new QueryClient();
+  client.setQueryData(chatsKeys.list, [summary("idle")]);
+  const options = updateChatMutationOptions(client);
+  await options.onSuccess({ ok: false, status: 400, error: "x", reason: null });
+  assert.equal(client.getQueryData(chatsKeys.detail("c1")), undefined);
+  await options.onSuccess({ ok: true, chat: { ...DETAIL, title: "New" } });
+  assert.equal(
+    client.getQueryData<ChatDetail>(chatsKeys.detail("c1"))?.title,
+    "New",
+  );
+  assert.equal(client.getQueryState(chatsKeys.list)?.isInvalidated, true);
+});
+
+test("a deleted chat leaves the list cache and the detail cache at once", async () => {
+  const client = new QueryClient();
+  client.setQueryData(chatsKeys.list, [
+    summary("idle"),
+    { ...summary("idle"), id: "c2" },
+  ]);
+  client.setQueryData(chatsKeys.detail("c1"), DETAIL);
+  await deleteChatMutationOptions(client).onSuccess({ ok: true }, "c1");
+  assert.deepEqual(
+    client.getQueryData<ChatSummary[]>(chatsKeys.list)?.map((c) => c.id),
+    ["c2"],
+  );
+  assert.equal(client.getQueryData(chatsKeys.detail("c1")), undefined);
+});
+
+test("a deleted chat leaves the page before its detail cache goes, and a refused delete does not leave", async () => {
+  const client = new QueryClient();
+  client.setQueryData(chatsKeys.detail("c1"), DETAIL);
+  const seen: unknown[] = [];
+  const options = deleteChatMutationOptions(client, async (id) => {
+    await Promise.resolve();
+    seen.push(id, client.getQueryData(chatsKeys.detail(id)));
+  });
+  await options.onSuccess(
+    { ok: false, status: 500, error: "chat-delete-failed", reason: null },
+    "c1",
+  );
+  assert.deepEqual(seen, []);
+  await options.onSuccess({ ok: true }, "c1");
+  assert.deepEqual(seen, ["c1", DETAIL]);
+  assert.equal(client.getQueryData(chatsKeys.detail("c1")), undefined);
+});
+
+test("a deleted chat leaves the caches also when leaving the page fails", async () => {
+  const client = new QueryClient();
+  client.setQueryData(chatsKeys.list, [
+    summary("idle"),
+    { ...summary("idle"), id: "c2" },
+  ]);
+  client.setQueryData(chatsKeys.detail("c1"), DETAIL);
+  const options = deleteChatMutationOptions(client, () =>
+    Promise.reject(new Error("navigation failed")),
+  );
+  await assert.rejects(
+    options.onSuccess({ ok: true }, "c1"),
+    /navigation failed/,
+  );
+  assert.deepEqual(
+    client.getQueryData<ChatSummary[]>(chatsKeys.list)?.map((c) => c.id),
+    ["c2"],
+  );
+  assert.equal(client.getQueryData(chatsKeys.detail("c1")), undefined);
 });
 
 test("one chat polls while it works and stops when it is idle", () => {
@@ -89,15 +177,29 @@ test("one chat polls while it works and stops when it is idle", () => {
   );
 });
 
-test("listChats and getChat read under /api/chats and throw on a failure", async () => {
-  reply(200, [summary("idle")]);
-  assert.equal((await listChats()).length, 1);
-  assert.equal(calls[0]?.url, "/api/chats");
+test("getChat reads under /api/chats and throws on a failure", async () => {
   reply(200, DETAIL);
   assert.equal((await getChat("a b")).id, "c1");
-  assert.equal(calls[1]?.url, "/api/chats/a%20b");
+  assert.equal(calls[0]?.url, "/api/chats/a%20b");
   reply(404, { error: "not-found" });
   await assert.rejects(getChat("gone"));
+});
+
+test("the scratch count reads only for an open dialog, never from an old cache, and throws on a failure", async () => {
+  assert.equal(chatScratchQueryOptions(null).enabled, false);
+  const options = chatScratchQueryOptions("a b");
+  assert.deepEqual(options.queryKey, ["chats", "scratch", "a b"]);
+  assert.equal(options.enabled, true);
+  assert.equal(options.staleTime, 0);
+  assert.equal(options.gcTime, 0);
+  reply(200, { files: 4 });
+  assert.deepEqual(await new QueryClient().fetchQuery(options), { files: 4 });
+  assert.equal(calls[0]?.url, "/api/chats/a%20b/scratch");
+  assert.equal(calls[0]?.init?.method, undefined);
+  reply(200, { files: null });
+  assert.deepEqual(await getChatScratch("c1"), { files: null });
+  reply(404, { error: "unknown-chat" });
+  await assert.rejects(getChatScratch("gone"));
 });
 
 test("createChat posts the request and returns the chat", async () => {

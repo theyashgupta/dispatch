@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { ChatSummary } from "../../../../shared/chats.js";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
 import {
   chatCard,
@@ -9,20 +8,7 @@ import {
   chatSendFailureCopy,
   chatSessionId,
   firstSendPending,
-  recentChats,
-  RECENT_CHATS_MAX,
 } from "./chat-state.js";
-
-function summary(id: string, lastMessageAt: string): ChatSummary {
-  return {
-    id,
-    title: id,
-    folder: "/tmp",
-    scratch: true,
-    state: "idle",
-    lastMessageAt,
-  };
-}
 
 test("chatSessionId prefixes the chat id", () => {
   assert.equal(chatSessionId("a1"), "chat:a1");
@@ -34,16 +20,6 @@ test("chatMark shows working, needs you for a prompt or a question, else nothing
   assert.equal(chatMark("needs_input"), "needs-you");
   assert.equal(chatMark("idle"), null);
   assert.equal(chatMark("stale"), null);
-});
-
-test("recentChats sorts newest first and keeps at most 20", () => {
-  const chats = Array.from({ length: 25 }, (_, i) =>
-    summary(`c${i}`, new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString()),
-  );
-  const listed = recentChats(chats);
-  assert.equal(listed.length, RECENT_CHATS_MAX);
-  assert.equal(listed[0]?.id, "c24");
-  assert.equal(listed.at(-1)?.id, "c5");
 });
 
 test("chatCard is a live stream session that is never lost", () => {

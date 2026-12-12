@@ -15,8 +15,9 @@ const { fakeBoardRepository, fakeChatTable } =
 const { setBoardRepository } = await import("../../store/board-repository.js");
 const { writeFakeClaudeStreamBin } =
   await import("../../test-support/fake-claude-stream.js");
-const { DISPATCH_DIR, setOrchestrationConfig } =
+const { CLAUDE_HOME_DIR, DISPATCH_DIR, setOrchestrationConfig } =
   await import("../../shared/config/index.js");
+const { projectsDirOf } = await import("../../shared/claude/index.js");
 const stream = await import("../../services/orchestration/stream-session.js");
 const streamSvc = await import("./chat-stream.service.js");
 const svc = await import("./chats.service.js");
@@ -26,6 +27,7 @@ const boardRepos: string[] = [];
 setBoardRepository(
   fakeBoardRepository({
     ...table,
+    deleteChat: (id) => table.deleteChat(id),
     listBoards: () => [],
     getWorkspaceFolders: () => ({ folders: boardRepos, lastUsed: null }),
   }),
@@ -336,4 +338,289 @@ test("the list has the newest message first, and an unknown chat is a 404", () =
     name: "NotFoundError",
     code: "unknown-chat",
   });
+});
+
+/** Make a chat with a running first turn and a conversation file on disk, and answer its id and file. */
+async function runningChatWithTranscript(
+  folder?: string,
+): Promise<{ id: string; transcript: string }> {
+  const chat = await svc.createChat({
+    ...(folder === undefined ? {} : { folder }),
+    permissionMode: "ask",
+    text: "Delete me later",
+  });
+  await waitFor(
+    () =>
+      Promise.resolve(
+        streamSvc.chatStreamStatus(chat.id).turn === "running" &&
+          streamSvc.chatRecord(chat.id)?.claudeSessionId !== undefined,
+      ),
+    5_000,
+    "running turn with a session id",
+  );
+  const sid = streamSvc.chatRecord(chat.id)?.claudeSessionId ?? "";
+  const dir = projectsDirOf(CLAUDE_HOME_DIR, chat.folder);
+  fs.mkdirSync(dir, { recursive: true });
+  const transcript = path.join(dir, `${sid}.jsonl`);
+  fs.writeFileSync(transcript, "{}\n");
+  return { id: chat.id, transcript };
+}
+
+test("a delete of a running scratch chat stops the process first, then removes the record and the scratch folder", async (t) => {
+  const { id } = await runningChatWithTranscript();
+  const folder = svc.getChat(id).folder;
+  fs.writeFileSync(path.join(folder, "notes.md"), "x");
+  const seen: { rowAtStop: boolean; writesAtStop: number }[] = [];
+  const realStop = streamSvc.chatStreamTools.stopStream;
+  let lateWrite: Promise<string> = Promise.resolve("not called");
+  t.mock.method(streamSvc.chatStreamTools, "stopStream", (key: string) => {
+    seen.push({
+      rowAtStop: table.rows.has(id),
+      writesAtStop: table.writes.length,
+    });
+    return realStop(key).then(() => {
+      setImmediate(() => {
+        lateWrite = streamSvc
+          .changeChat(id, (c) => {
+            c.title = "late write from another tab";
+          })
+          .then(
+            () => "written",
+            (err: { code?: string }) => err.code ?? "error",
+          );
+      });
+    });
+  });
+  await svc.deleteChat(id);
+  assert.deepEqual(
+    seen.map((s) => s.rowAtStop),
+    [true],
+  );
+  assert.equal(stream.streamStatus(id, streamSvc.chatKey(id)).alive, false);
+  assert.equal(await lateWrite, "unknown-chat");
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(table.rows.has(id), false);
+  assert.equal(
+    table.writes.slice(seen[0]?.writesAtStop).some((w) => w.id === id),
+    false,
+    "no write of the chat after its stop began",
+  );
+  assert.equal(fs.existsSync(folder), false);
+  assert.throws(() => svc.getChat(id), { code: "unknown-chat" });
+  assert.equal(
+    svc.listChats().some((c) => c.id === id),
+    false,
+  );
+});
+
+test("a delete whose stop leaves the process alive fails, keeps the row and the scratch folder, and a retry deletes", async (t) => {
+  const { id } = await runningChatWithTranscript();
+  const folder = svc.getChat(id).folder;
+  const stop = t.mock.method(streamSvc.chatStreamTools, "stopStream", () =>
+    Promise.reject(new Error("stuck")),
+  );
+  await assert.rejects(svc.deleteChat(id), {
+    status: 500,
+    code: "chat-delete-failed",
+  });
+  assert.equal(table.rows.has(id), true);
+  assert.equal(fs.existsSync(folder), true);
+  assert.equal(svc.getChat(id).id, id);
+  stop.mock.restore();
+  await svc.deleteChat(id);
+  assert.equal(table.rows.has(id), false);
+  assert.equal(fs.existsSync(folder), false);
+});
+
+test("a delete whose row write fails keeps the scratch folder and the chat, and a retry deletes", async (t) => {
+  const chat = await svc.createChat({ permissionMode: "ask", text: "x" });
+  await stream.stopStream(streamSvc.chatKey(chat.id));
+  const write = t.mock.method(table, "deleteChat", () =>
+    Promise.reject(new Error("disk full")),
+  );
+  await assert.rejects(svc.deleteChat(chat.id), /disk full/);
+  assert.equal(fs.existsSync(chat.folder), true);
+  assert.equal(table.rows.has(chat.id), true);
+  assert.equal(svc.getChat(chat.id).id, chat.id);
+  write.mock.restore();
+  await svc.deleteChat(chat.id);
+  assert.equal(table.rows.has(chat.id), false);
+  assert.equal(fs.existsSync(chat.folder), false);
+});
+
+test("a send to a deleted chat is a 404 and starts nothing", async () => {
+  const chat = await svc.createChat({ permissionMode: "ask", text: "x" });
+  await svc.deleteChat(chat.id);
+  await assert.rejects(streamSvc.sendChatInput(chat.id, "again", []), {
+    code: "unknown-chat",
+  });
+  assert.equal(stream.streamLaunching(streamSvc.chatKey(chat.id)), false);
+  await assert.rejects(svc.deleteChat(chat.id), { code: "unknown-chat" });
+});
+
+test("a delete of a chat in a picked folder keeps the folder and each file in it", async () => {
+  const picked = fs.realpathSync(fs.mkdtempSync(path.join(env.root, "keep-")));
+  fs.writeFileSync(path.join(picked, "main.ts"), "code");
+  const { id } = await runningChatWithTranscript(picked);
+  await svc.deleteChat(id);
+  assert.equal(fs.readFileSync(path.join(picked, "main.ts"), "utf8"), "code");
+  assert.equal(table.rows.has(id), false);
+});
+
+test("a delete keeps the Claude conversation file, so the CLI can still resume it", async () => {
+  const { id, transcript } = await runningChatWithTranscript();
+  assert.ok(transcript.startsWith(env.root));
+  await svc.deleteChat(id);
+  assert.equal(table.rows.has(id), false);
+  assert.equal(fs.readFileSync(transcript, "utf8"), "{}\n");
+});
+
+/** Put an idle chat row with this folder in the table, with no process. */
+function idleRow(id: string, folder: string, scratch: boolean): void {
+  table.rows.set(id, {
+    id,
+    title: "Idle",
+    folder,
+    scratch,
+    permissionMode: "ask",
+    state: "idle",
+    turnLost: false,
+    cost: 0,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    lastMessageAt: "2026-12-01T00:00:00.000Z",
+  });
+}
+
+/** Make the scratch folder of a chat id in its place and answer its real path. */
+function scratchOf(id: string): string {
+  const dir = path.join(DISPATCH_DIR, "chats", id);
+  fs.mkdirSync(dir, { recursive: true });
+  return fs.realpathSync(dir);
+}
+
+test("the scratch file count counts each file in the scratch folder and is null for a folder that a delete keeps", async () => {
+  const empty = "5d2a8b63-1c9f-4e4b-8f7a-3b8c6d9e2f14";
+  idleRow(empty, scratchOf(empty), true);
+  assert.equal(await svc.chatScratchFiles(empty), 0);
+  const full = "6e3b9c74-2d0a-4f5c-9a8b-4c9d7e0f3a25";
+  const fullDir = scratchOf(full);
+  idleRow(full, fullDir, true);
+  fs.mkdirSync(path.join(fullDir, "sub", "deep"), { recursive: true });
+  fs.writeFileSync(path.join(fullDir, "a.md"), "a");
+  fs.writeFileSync(path.join(fullDir, "sub", "b.md"), "b");
+  fs.writeFileSync(path.join(fullDir, "sub", "deep", "c.md"), "c");
+  assert.equal(await svc.chatScratchFiles(full), 3);
+  const picked = fs.realpathSync(fs.mkdtempSync(path.join(env.root, "cnt-")));
+  fs.writeFileSync(path.join(picked, "main.ts"), "code");
+  const pickedId = "7f4c0d85-3e1b-4a6d-8b9c-5d0e8f1a4b36";
+  idleRow(pickedId, picked, false);
+  assert.equal(await svc.chatScratchFiles(pickedId), null);
+  const odd = "4c1f7a52-0b8e-4d3a-9e6f-2a7b5c8d1e03";
+  idleRow(odd, picked, true);
+  assert.equal(await svc.chatScratchFiles(odd), null);
+  await assert.rejects(
+    svc.chatScratchFiles("00000000-0000-4000-8000-000000000000"),
+    { code: "unknown-chat" },
+  );
+  for (const id of [empty, full, pickedId, odd]) await svc.deleteChat(id);
+  assert.equal(fs.readFileSync(path.join(picked, "main.ts"), "utf8"), "code");
+});
+
+test("a delete keeps a folder that the record marks as scratch but that is not the scratch folder of the chat", async () => {
+  const other = fs.realpathSync(fs.mkdtempSync(path.join(env.root, "other-")));
+  const id = "9b4e28ba-2fa1-4d2b-8f5c-3c1b6a9e0d19";
+  table.rows.set(id, {
+    id,
+    title: "Odd",
+    folder: other,
+    scratch: true,
+    permissionMode: "ask",
+    state: "idle",
+    turnLost: false,
+    cost: 0,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    lastMessageAt: "2026-12-01T00:00:00.000Z",
+  });
+  await svc.deleteChat(id);
+  assert.equal(fs.statSync(other).isDirectory(), true);
+  assert.equal(table.rows.has(id), false);
+});
+
+test("a link in the place of the scratch folder is not counted and a delete keeps the folder it points to", async () => {
+  const target = fs.realpathSync(fs.mkdtempSync(path.join(env.root, "lnk-")));
+  fs.writeFileSync(path.join(target, "keep.md"), "keep");
+  const id = "3a9d6e41-8c2b-4f7e-9d1a-6b4c2e8f0a57";
+  const link = path.join(DISPATCH_DIR, "chats", id);
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  fs.symlinkSync(target, link, "dir");
+  idleRow(id, path.join(fs.realpathSync(path.dirname(link)), id), true);
+  assert.equal(await svc.chatScratchFiles(id), null);
+  await svc.deleteChat(id);
+  assert.equal(table.rows.has(id), false);
+  assert.equal(fs.readFileSync(path.join(target, "keep.md"), "utf8"), "keep");
+  assert.equal(fs.lstatSync(link).isSymbolicLink(), true);
+  const gone = "2b8c5d30-7a1f-4e6d-8c09-5a3b1d7e9f46";
+  idleRow(gone, path.join(fs.realpathSync(path.dirname(link)), gone), true);
+  assert.equal(await svc.chatScratchFiles(gone), 0);
+  await svc.deleteChat(gone);
+});
+
+test("a rename trims the title, a same-title rename changes nothing in the order, and a bad title is refused", async () => {
+  const chat = await svc.createChat({ permissionMode: "ask", text: "Old" });
+  const order = () => svc.listChats().map((c) => c.id);
+  assert.equal(
+    (await svc.updateChat(chat.id, { title: "  New name " })).title,
+    "New name",
+  );
+  const before = order();
+  assert.equal(
+    (await svc.updateChat(chat.id, { title: "New name" })).title,
+    "New name",
+  );
+  assert.deepEqual(order(), before);
+  for (const title of ["", "  ", "two\nlines", "a".repeat(81)]) {
+    await assert.rejects(svc.updateChat(chat.id, { title }), {
+      name: "ValidationError",
+      code: "invalid-title",
+    });
+  }
+  assert.equal(svc.getChat(chat.id).title, "New name");
+  assert.equal(
+    (await svc.updateChat(chat.id, { title: "a".repeat(80) })).title.length,
+    80,
+  );
+  await assert.rejects(
+    svc.updateChat("00000000-0000-4000-8000-000000000000", { pinned: true }),
+    { code: "unknown-chat" },
+  );
+});
+
+test("pinned chats list first by newest pin, a repeat pin keeps its place, a message does not move a pin, and unpin goes back to date order", async (t) => {
+  const a = await svc.createChat({ permissionMode: "ask", text: "Pin A" });
+  await stream.stopStream(streamSvc.chatKey(a.id));
+  const b = await svc.createChat({ permissionMode: "ask", text: "Pin B" });
+  let clock = Date.parse("2030-01-01T00:00:00.000Z");
+  t.mock.method(streamSvc.chatStreamTools, "now", () => (clock += 1_000));
+  await svc.updateChat(a.id, { pinned: true });
+  await svc.updateChat(b.id, { pinned: true });
+  const top = () =>
+    svc
+      .listChats()
+      .slice(0, 2)
+      .map((c) => c.id);
+  assert.deepEqual(top(), [b.id, a.id]);
+  const pinTime = svc.listChats()[1]?.pinnedAt;
+  await svc.updateChat(a.id, { pinned: true });
+  assert.equal(svc.listChats()[1]?.pinnedAt, pinTime);
+  assert.deepEqual(top(), [b.id, a.id]);
+  await streamSvc.changeChat(a.id, (c) => {
+    c.lastMessageAt = "2031-01-01T00:00:00.000Z";
+  });
+  assert.deepEqual(top(), [b.id, a.id]);
+  const unpinned = await svc.updateChat(b.id, { pinned: false });
+  assert.equal(unpinned.pinnedAt, undefined);
+  assert.equal(svc.listChats()[0]?.id, a.id);
+  assert.equal(svc.listChats()[1]?.pinnedAt, undefined);
 });

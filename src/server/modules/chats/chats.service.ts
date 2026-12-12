@@ -5,20 +5,20 @@ import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import {
   CHAT_FOLDER_UNTRUSTED,
   CHAT_FOLDER_UNTRUSTED_REASON,
+  CHAT_TITLE_MAX,
 } from "../../../shared/chats.js";
 import { checkedInput } from "../../services/orchestration/session-input.js";
-import {
-  DISPATCH_DIR,
-  getChatSettings,
-  updateChatSettings,
-} from "../../shared/config/index.js";
+import { DISPATCH_DIR, patchConfig } from "../../shared/config/index.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import {
   admitChat,
   assertNewChatModel,
+  changeChat,
   chatRecord,
+  chatSettings,
   chatStreamTools,
   insertChat,
+  removeChat,
   requireChat,
   sendChatInput,
 } from "./chat-stream.service.js";
@@ -33,11 +33,14 @@ import type {
   ChatSettings,
   ChatSummary,
   CreateChatInput,
+  UpdateChatInput,
 } from "./dto/index.js";
-import { chatTitle } from "./utils/index.js";
+import { chatOrder, chatTitle, renamedTitle } from "./utils/index.js";
 
 const ROOT_FOLDER_REFUSAL =
   "A chat cannot run in the root folder of the disk. Pick a project folder.";
+
+const TITLE_REFUSAL = `A chat title needs 1 to ${CHAT_TITLE_MAX} characters on one line.`;
 
 /** The list view of a chat record. */
 function toSummary(chat: ChatRow): ChatSummary {
@@ -48,6 +51,7 @@ function toSummary(chat: ChatRow): ChatSummary {
     scratch: chat.scratch,
     state: chat.state,
     lastMessageAt: chat.lastMessageAt,
+    ...(chat.pinnedAt === undefined ? {} : { pinnedAt: chat.pinnedAt }),
   };
 }
 
@@ -68,21 +72,113 @@ function toDetail(chat: ChatRow): ChatDetail {
 
 /** The chat idle stop minutes and process cap that apply now. */
 export function readChatSettings(): ChatSettings {
-  return getChatSettings();
+  return chatSettings();
 }
 
 /** Store the chat settings; the idle timer and the next admission read them at once. */
 export function saveChatSettings(settings: ChatSettings): ChatSettings {
-  updateChatSettings(settings);
-  return getChatSettings();
+  patchConfig({
+    chatIdleStopMinutes: settings.idleStopMinutes,
+    chatProcessCap: settings.processCap,
+  });
+  return chatSettings();
 }
 
-/** Every chat, the newest message first. */
+/** Every chat in list order: the pinned chats, then the newest message first. */
 export function listChats(): ChatSummary[] {
-  return listChatRows()
-    .map((row) => chatRecord(row.id) ?? row)
-    .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt))
-    .map(toSummary);
+  return chatOrder(
+    listChatRows().flatMap((row) => chatRecord(row.id) ?? []),
+  ).map(toSummary);
+}
+
+/**
+ * Rename a chat, pin it or unpin it, and answer the chat.
+ *
+ * @remarks A second pin keeps the first pin time, so the pin order does not change on a repeat.
+ */
+export async function updateChat(
+  id: string,
+  input: UpdateChatInput,
+): Promise<ChatDetail> {
+  requireChat(id);
+  const title =
+    input.title === undefined ? undefined : renamedTitle(input.title);
+  if (title === null) {
+    throw new ValidationError("invalid-title", {
+      reason: TITLE_REFUSAL,
+      message: TITLE_REFUSAL,
+    });
+  }
+  await changeChat(id, (c) => {
+    if (title !== undefined) c.title = title;
+    if (input.pinned === true) {
+      c.pinnedAt ??= new Date(chatStreamTools.now()).toISOString();
+    }
+    if (input.pinned === false) delete c.pinnedAt;
+  });
+  return getChat(id);
+}
+
+/**
+ * The scratch folder of a chat, or null for a picked folder or a scratch path outside its place.
+ *
+ * @remarks The path must be the scratch folder of this chat id under the real Dispatch folder,
+ * and a real folder, not a link, so a changed record or a planted link cannot point a delete or a
+ * count at another folder. A missing folder still counts as owned, because nothing is there to follow.
+ */
+async function ownScratchFolder(chat: ChatRow): Promise<string | null> {
+  if (!chat.scratch) return null;
+  const scratchRoot = await fsp
+    .realpath(path.join(DISPATCH_DIR, "chats"))
+    .catch(() => null);
+  if (scratchRoot === null || chat.folder !== path.join(scratchRoot, chat.id)) {
+    return null;
+  }
+  const stat = await fsp
+    .lstat(chat.folder)
+    .catch((err: unknown) => (errCode(err) === "ENOENT" ? "missing" : null));
+  return stat === "missing" || stat?.isDirectory() === true
+    ? chat.folder
+    : null;
+}
+
+/**
+ * Delete a chat: stop its process, then delete the record and the scratch folder.
+ *
+ * @remarks The Claude conversation file stays, so the CLI can still resume it.
+ */
+export async function deleteChat(id: string): Promise<void> {
+  const chat = await removeChat(id);
+  if (!chat.scratch) return;
+  const folder = await ownScratchFolder(chat);
+  if (folder === null) {
+    console.warn("[chats] delete kept a scratch folder outside its place");
+    return;
+  }
+  await fsp
+    .rm(folder, { recursive: true, force: true })
+    .catch((err: unknown) => {
+      console.warn(`[chats] delete kept the scratch folder: ${errCode(err)}`);
+    });
+}
+
+/**
+ * The count of files in the scratch folder that a delete of the chat removes, or null when a delete keeps the folder.
+ *
+ * @remarks A folder that a delete removes but that cannot be read counts 0, so null means only that the folder stays.
+ */
+export async function chatScratchFiles(id: string): Promise<number | null> {
+  const folder = await ownScratchFolder(requireChat(id));
+  if (folder === null) return null;
+  const entries = await fsp
+    .readdir(folder, { recursive: true, withFileTypes: true })
+    .catch(() => null);
+  return entries?.filter((e) => e.isFile()).length ?? 0;
+}
+
+/** The error code of a failed file call, never its message, which holds a path. */
+function errCode(err: unknown): string {
+  return (err as NodeJS.ErrnoException | null)?.code ?? "unknown";
 }
 
 /** One chat, or the typed 404 `unknown-chat`. */

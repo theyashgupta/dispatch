@@ -5,6 +5,7 @@ import {
   chatParamsSchema,
   chatSettingsSchema,
   createChatSchema,
+  updateChatSchema,
 } from "./chats.request.dto.js";
 
 /** The first error code of a create body, or null when it parses. */
@@ -92,6 +93,22 @@ test("the chat settings take whole numbers in range and refuse the rest with one
       JSON.stringify(bad),
     );
   }
+});
+
+test("a chat change takes a title, a pin state or both, and refuses each bad value with its code", () => {
+  const code = (body: unknown) => {
+    const result = updateChatSchema.safeParse(body);
+    return result.success ? null : (result.error.issues[0]?.message ?? null);
+  };
+  assert.equal(code({ title: "New name" }), null);
+  assert.equal(code({ pinned: true }), null);
+  assert.equal(code({ title: "", pinned: false }), null);
+  assert.equal(code({}), "invalid-chat");
+  assert.equal(code({ title: 3 }), "invalid-title");
+  assert.equal(code({ title: "x".repeat(1_001) }), "invalid-title");
+  assert.equal(code({ pinned: "yes" }), "invalid-pinned");
+  assert.equal(code({ title: "a", folder: "/" }), "invalid-chat");
+  assert.equal(code(null), "invalid-chat");
 });
 
 test("a chat id must be a UUID", () => {

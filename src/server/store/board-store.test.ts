@@ -1014,3 +1014,34 @@ void test("putChat writes the row in queue order with no board change broadcast"
   assert.equal(store.getChat(row.id)?.title, "Renamed");
   assert.equal(changes, 0);
 });
+
+void test("a failed deleteChat rejects for the caller, and the next chat write still runs", async (t) => {
+  const { store } = await import("./board.store.js");
+  await store.load();
+  const row = {
+    id: "chat-store-2",
+    title: "Chat",
+    folder: "/tmp/chat-store-2",
+    scratch: true,
+    permissionMode: "ask" as const,
+    state: "idle" as const,
+    turnLost: false,
+    cost: 0,
+    createdAt: "2026-12-12T00:00:00.000Z",
+    updatedAt: "2026-12-12T00:00:00.000Z",
+    lastMessageAt: "2026-12-12T00:00:00.000Z",
+  };
+  await store.putChat(row);
+  const db = (store as unknown as { db: { deleteChat: (id: string) => void } })
+    .db;
+  const failing = t.mock.method(db, "deleteChat", () => {
+    throw new Error("disk full");
+  });
+  await assert.rejects(store.deleteChat(row.id), /disk full/);
+  failing.mock.restore();
+  assert.equal(store.getChat(row.id)?.title, "Chat");
+  await store.putChat({ ...row, title: "After" });
+  assert.equal(store.getChat(row.id)?.title, "After");
+  await store.deleteChat(row.id);
+  assert.equal(store.getChat(row.id), undefined);
+});
