@@ -8,7 +8,7 @@ process.env.DISPATCH_CLEANUP_TICK_MS = "300";
 isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const { openBoardDb } = await import("../../store/board-db.js");
-const { unwindGroup } = await import("./unwind.js");
+const { unwindGroup } = await import("../../modules/archive/unwind.service.js");
 const { runArchiveSweep, startCleanupScheduler } =
   await import("./cleanup-scheduler.js");
 const { tempRepoWithWorkspace, addWorktree } =

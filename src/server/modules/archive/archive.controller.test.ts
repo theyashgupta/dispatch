@@ -1,21 +1,21 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { isolateEnv } from "../test-support/fixtures.js";
-import { startedGroup } from "../test-support/group-fixtures.js";
-import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
+import { startedGroup } from "../../test-support/group-fixtures.js";
+import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 
 isolateEnv();
-const { store } = await import("../store/board.store.js");
-const { CONFIG_PATH } = await import("../shared/config/index.js");
-const { setOrchestrationConfig } = await import("../shared/config/index.js");
+const { store } = await import("../../store/board.store.js");
+const { CONFIG_PATH } = await import("../../shared/config/index.js");
+const { setOrchestrationConfig } = await import("../../shared/config/index.js");
 setOrchestrationConfig({ linearApiKey: "" });
 const express = (await import("express")).default;
-const { cardsRouter } = await import("./cards.route.js");
-const { archiveRouter } = await import("./archive.route.js");
-const { boardRouter } = await import("./board.route.js");
-const { openBoardDb } = await import("../store/board-db.js");
+const { cardsRouter } = await import("../../routes/cards.route.js");
+const { archiveRouter } = await import("./archive.controller.js");
+const { boardRouter } = await import("../../routes/board.route.js");
+const { openBoardDb } = await import("../../store/board-db.js");
 const { tempRepoWithWorkspace, addWorktree } =
-  await import("../test-support/git-fixtures.js");
+  await import("../../test-support/git-fixtures.js");
 const fs = await import("node:fs");
 const path = await import("node:path");
 

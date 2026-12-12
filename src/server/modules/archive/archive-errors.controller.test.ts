@@ -3,19 +3,19 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isolateEnv } from "../test-support/fixtures.js";
-import { startedGroup } from "../test-support/group-fixtures.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
+import { startedGroup } from "../../test-support/group-fixtures.js";
 
 const env = isolateEnv();
-const { store } = await import("../store/board.store.js");
-const { setOrchestrationConfig } = await import("../shared/config/index.js");
+const { store } = await import("../../store/board.store.js");
+const { setOrchestrationConfig } = await import("../../shared/config/index.js");
 setOrchestrationConfig({ linearApiKey: "" });
 const express = (await import("express")).default;
-const { cardsRouter } = await import("./cards.route.js");
-const { archiveRouter } = await import("./archive.route.js");
-const { httpErrorHandler } = await import("../shared/http/index.js");
+const { cardsRouter } = await import("../../routes/cards.route.js");
+const { archiveRouter } = await import("./archive.controller.js");
+const { httpErrorHandler } = await import("../../shared/http/index.js");
 const { tempRepoWithWorkspace, addWorktree } =
-  await import("../test-support/git-fixtures.js");
+  await import("../../test-support/git-fixtures.js");
 
 const app = express();
 app.use("/api", express.json(), cardsRouter, archiveRouter);
@@ -97,7 +97,7 @@ test("delete answers 409 back on the board with blocked false for a live group",
   const { g } = await archivedGroup();
   const row = structuredClone(store.getArchived(g.id)!);
   assert.equal((await call("POST", `/archive/${g.id}/restore`)).status, 200);
-  const { openBoardDb } = await import("../store/board-db.js");
+  const { openBoardDb } = await import("../../store/board-db.js");
   openBoardDb().upsertArchive(row);
   try {
     const res = await call("DELETE", `/archive/${g.id}`, { force: true });

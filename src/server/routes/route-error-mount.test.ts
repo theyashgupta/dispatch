@@ -10,7 +10,7 @@ const { store } = await import("../store/board.store.js");
 const { stopPollers } = await import("../adapters/poller.js");
 const routers = {
   accounts: (await import("./accounts.route.js")).accountsRouter,
-  archive: (await import("./archive.route.js")).archiveRouter,
+  archive: (await import("../modules/archive/archive.controller.js")).archiveRouter,
   ask: (await import("../modules/ask/index.js")).askRouter,
   board: (await import("./board.route.js")).boardRouter,
   calendar: (await import("./calendar.route.js")).calendarRouter,

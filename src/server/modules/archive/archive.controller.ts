@@ -2,16 +2,16 @@ import { Router } from "express";
 import {
   boardRepository as store,
   redactArchivedGroup,
-} from "../store/board-repository.js";
-import { deleteArchivedGroup } from "../services/orchestration/archive-delete.js";
+} from "../../store/board-repository.js";
+import { deleteArchivedGroup } from "./archive-delete.service.js";
 import {
   ConflictError,
   HttpError,
   NotFoundError,
-} from "../shared/errors/index.js";
-import { httpErrorHandler, forceBodySchema } from "../shared/http/index.js";
-import { resolveBoard } from "../services/orchestration/boards.js";
-import { parseBoardParam } from "./boards-schemas.js";
+} from "../../shared/errors/index.js";
+import { httpErrorHandler, forceBodySchema } from "../../shared/http/index.js";
+import { resolveBoard } from "../../services/orchestration/boards.js";
+import { parseBoardParam } from "../../routes/boards-schemas.js";
 
 /**
  * The archive surface (LOCAL-17): list, restore and hard-delete unwound groups.

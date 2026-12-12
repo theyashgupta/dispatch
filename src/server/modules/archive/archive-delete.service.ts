@@ -4,7 +4,7 @@ import {
   dirtyRepos,
   killSessionProcesses,
   removeWorkspaceFiles,
-} from "./cleanup.js";
+} from "../../services/orchestration/cleanup.js";
 
 export type ArchiveDeleteOutcome =
   | "deleted"

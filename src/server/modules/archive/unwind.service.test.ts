@@ -6,8 +6,8 @@ import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 
 isolateEnv();
 const { store } = await import("../../store/board.store.js");
-const { unwindGroup } = await import("./unwind.js");
-const { streamTools } = await import("./cleanup.js");
+const { unwindGroup } = await import("./unwind.service.js");
+const { streamTools } = await import("../../services/orchestration/cleanup.js");
 
 void test("unwindGroup resolves the group from a member id and archives it", async () => {
   const { g, a, b } = await startedGroup(store);
