@@ -1,4 +1,4 @@
-import type { ChainAccountState } from "../../../../shared/types.js";
+import type { ChainAccountState } from "./types.js";
 
 export type ChoiceRefusal =
   | "account-unknown"
@@ -20,6 +20,7 @@ export interface StartAccountInput {
 
 export interface StartAccountPick {
   accountId: string;
+  source: "card" | "board" | "global";
   warning?: string;
 }
 
@@ -58,16 +59,14 @@ export function pickStartAccount(input: StartAccountInput): StartAccountPick {
   const { sessionAccount, boardDefault, active, isUsable } = input;
   const sessionGone = sessionAccount !== undefined && !isUsable(sessionAccount);
   if (sessionAccount !== undefined && !sessionGone) {
-    return { accountId: sessionAccount };
+    return { accountId: sessionAccount, source: "card" };
   }
   if (boardDefault !== null && isUsable(boardDefault)) {
-    return sessionGone
-      ? { accountId: boardDefault, warning: SESSION_ACCOUNT_GONE }
-      : { accountId: boardDefault };
+    const board = { accountId: boardDefault, source: "board" } as const;
+    return sessionGone ? { ...board, warning: SESSION_ACCOUNT_GONE } : board;
   }
-  if (sessionGone) return { accountId: active, warning: SESSION_ACCOUNT_GONE };
-  if (boardDefault !== null) {
-    return { accountId: active, warning: BOARD_DEFAULT_GONE };
-  }
-  return { accountId: active };
+  const global = { accountId: active, source: "global" } as const;
+  if (sessionGone) return { ...global, warning: SESSION_ACCOUNT_GONE };
+  if (boardDefault !== null) return { ...global, warning: BOARD_DEFAULT_GONE };
+  return global;
 }

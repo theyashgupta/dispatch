@@ -57,6 +57,7 @@ export function GroupStartContainer({
           repos: picks.repos,
           playbook: picks.playbook,
           extraDirection,
+          accountId: picks.accountId,
         }),
       ),
     toFailure: (refusal) => groupStartFailure(refusal, members),
@@ -105,6 +106,7 @@ export function GroupStartContainer({
       }}
       titleRef={titleRef}
       workspace={flow.workspace.view}
+      account={flow.account}
       playbook={flow.playbook.view}
       onEditPlaybooks={onEditPlaybooks}
       extraDirection={extraDirection}

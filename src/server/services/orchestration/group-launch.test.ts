@@ -10,8 +10,12 @@ import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const { setOrchestrationConfig } = await import("../../shared/config/index.js");
-const { createGroup, startGroup, requireOrchestrationConfig } =
-  await import("./group-launch.js");
+const {
+  createAndStartGroup,
+  createGroup,
+  startGroup,
+  requireOrchestrationConfig,
+} = await import("./group-launch.js");
 
 await store.load();
 const CONFIG = { linearApiKey: "k" } as Config;
@@ -199,6 +203,36 @@ void test("startGroup starts the session with the direction, config and playbook
     ["card-1", "go", CONFIG, { playbook: "pb" }],
     ["card-2", "", CONFIG, { playbook: undefined }],
   ]);
+});
+
+void test("startGroup gives the chosen account to the session starter", () => {
+  const calls: unknown[][] = [];
+  void startGroup("card-3", { accountId: "default" }, CONFIG, (...args) => {
+    calls.push(args);
+    return Promise.resolve();
+  });
+  assert.deepEqual(calls, [
+    ["card-3", "", CONFIG, { playbook: undefined, account: "default" }],
+  ]);
+});
+
+void test("createAndStartGroup refuses a chosen account that cannot run and mints no group", async () => {
+  const a = await local("acct-a");
+  const b = await local("acct-b");
+  const before = groupCount();
+  await assert.rejects(
+    createAndStartGroup(
+      DEFAULT_BOARD_KEY,
+      { title: "grp", memberIds: [a, b], workspace },
+      { accountId: "99999999-0000-4000-8000-000000000009" },
+    ),
+    (err: unknown) =>
+      err instanceof ConflictError &&
+      err.status === 409 &&
+      err.code === "account-unknown",
+  );
+  assert.equal(groupCount(), before);
+  assert.equal(store.getCard(a)?.groupId, undefined);
 });
 
 void test("startGroup resolves a failure for a thrown start and for a start error left on the card", async () => {
