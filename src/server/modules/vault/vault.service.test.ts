@@ -6,7 +6,7 @@ import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const { createKey, clearValue, listKeys, readCurrent, readPrevious, setValue } =
-  await import("./vault.js");
+  await import("./vault.service.js");
 
 after(() => env.cleanup());
 

@@ -61,6 +61,8 @@ src/server/
 | A service does not import a controller or `src/server/routes/`.                                                      | depcruise `module-service-no-http`                                           |
 | A service file or a file in `data/`, `dto/`, `types/` or `utils/` does not import express or child_process.          | oxlint `no-restricted-imports`                                               |
 | No import cycle.                                                                                                     | depcruise `no-circular`                                                      |
+| A module file does not import web code, `bootstrap/` or `routes/`. Web code does not import a module.                | ESLint `boundaries` element `server-module`                                  |
+| A controller does not import `exec`, `git` or `tmux`.                                                                | ESLint `boundaries` file category `module-controller`                        |
 
 The rules that no check can enforce are in the `backend-*.md` rule files of `.claude/rules/`, one file for each layer and one for each legacy folder.
 

@@ -1,11 +1,11 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { isolateEnv } from "../test-support/fixtures.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
 
 isolateEnv();
-const { rebuildSources } = await import("../adapters/source-gateway.js");
+const { rebuildSources } = await import("../../adapters/source-gateway.js");
 const express = (await import("express")).default;
-const { vaultRouter } = await import("./vault.route.js");
+const { vaultRouter } = await import("./vault.controller.js");
 
 rebuildSources({ linearApiKey: "k", sources: { linear: { apiKey: "k" } } });
 const app = express();

@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { isolateEnv } from "../test-support/fixtures.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
-const { installHookArtifacts } = await import("./hook-setup.js");
+const { installHookArtifacts } = await import("./hook-setup.service.js");
 
 void test.after(() => env.cleanup());
 
