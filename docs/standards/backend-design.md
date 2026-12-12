@@ -150,8 +150,8 @@ This list has 157 server test files. Each path is relative to `src/server/`. The
 
 #### domain (4)
 
-- `services/domain/ask-context.test.ts`
-- `services/domain/ask-prompt.test.ts`
+- `modules/ask/utils/ask-context.test.ts`
+- `modules/ask/utils/ask-prompt.test.ts`
 - `services/domain/claude-launch.test.ts` (crosses layers)
 - `services/domain/workspace-inventory.test.ts`
 
@@ -202,8 +202,8 @@ This list has 157 server test files. Each path is relative to `src/server/`. The
 - `routes/accounts-schemas.test.ts`
 - `routes/archive-errors-route.test.ts` (crosses layers)
 - `routes/archive-route.test.ts` (crosses layers)
-- `routes/ask-errors-route.test.ts`
-- `routes/ask-route.test.ts`
+- `modules/ask/ask-errors.controller.test.ts`
+- `modules/ask/ask.controller.test.ts`
 - `routes/board-claude-args.test.ts`
 - `routes/board-errors-route.test.ts`
 - `routes/board-route.test.ts`
