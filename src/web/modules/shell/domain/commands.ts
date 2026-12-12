@@ -12,6 +12,8 @@ import type { SwitcherItem } from "./board-switcher.js";
 
 export const BOARDS_GROUP = "Boards";
 
+export const CHATS_GROUP = "Chats";
+
 export interface Command {
   id: string;
   label: string;
@@ -163,6 +165,37 @@ export function filterCommands(
 ): Command[] {
   const q = query.trim().toLowerCase();
   return commands.filter((c) => c.label.toLowerCase().includes(q));
+}
+
+/** One "Chats" command for each chat, labelled with the chat title. */
+export function chatCommands(
+  chats: readonly { id: string; title: string }[],
+  openChat: (id: string) => void,
+): Command[] {
+  return chats.map((chat) => ({
+    id: `chat:${chat.id}`,
+    label: chat.title,
+    group: CHATS_GROUP,
+    run: () => openChat(chat.id),
+  }));
+}
+
+/**
+ * The commands the palette lists for its group and query.
+ *
+ * @remarks Chat commands show on an empty query only inside the Chats group, so a long chat history does not flood the default palette.
+ */
+export function visibleCommands(
+  commands: readonly Command[],
+  group: string | null,
+  query: string,
+): Command[] {
+  const scoped = commandsInGroup(commands, group);
+  const listed =
+    query.trim() === "" && group !== CHATS_GROUP
+      ? scoped.filter((command) => command.group !== CHATS_GROUP)
+      : scoped;
+  return filterCommands(listed, query);
 }
 
 export function commandsInGroup(

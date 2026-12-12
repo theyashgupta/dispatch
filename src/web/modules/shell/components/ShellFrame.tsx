@@ -21,6 +21,7 @@ interface ShellFrameProps {
   sync: SyncSnapshot;
   accountSlot?: ReactNode;
   chatsSlot?: ReactNode;
+  onSearchChats: () => void;
   carousel: boolean;
   boards: SidebarBoardsData;
   pageTitle: string;
@@ -41,6 +42,7 @@ export function ShellFrame({
   sync,
   accountSlot,
   chatsSlot,
+  onSearchChats,
   carousel,
   boards,
   pageTitle,
@@ -87,6 +89,10 @@ export function ShellFrame({
         sync={sync}
         accountSlot={accountSlot}
         chatsSlot={chatsSlot}
+        onSearchChats={() => {
+          setOpenMobile(false);
+          onSearchChats();
+        }}
         carousel={carousel}
         boards={{
           ...boards,

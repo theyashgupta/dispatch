@@ -1,6 +1,40 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { INITIAL_PALETTE, paletteReducer, rowAt } from "./palette-state.js";
+import {
+  INITIAL_PALETTE,
+  paletteCopy,
+  paletteReducer,
+  rowAt,
+} from "./palette-state.js";
+
+test("the Chats group has its own placeholder and no-result text", () => {
+  assert.deepEqual(paletteCopy("Chats"), {
+    label: "Search chats",
+    placeholder: "Search chats",
+    empty: "No chat has that title",
+  });
+});
+
+test("outside the Chats group the palette keeps the command and ticket copy", () => {
+  for (const group of [null, "Boards"]) {
+    assert.deepEqual(paletteCopy(group), {
+      label: "Search commands and tickets",
+      placeholder: "Type a command or a ticket",
+      empty: "No matching commands or tickets",
+    });
+  }
+});
+
+test("opening in the Chats group keeps the group across a query", () => {
+  const scoped = paletteReducer(INITIAL_PALETTE, {
+    type: "open-group",
+    group: "Chats",
+  });
+  assert.equal(
+    paletteReducer(scoped, { type: "query", query: "login" }).group,
+    "Chats",
+  );
+});
 
 test("a query change resets the highlight to the first row", () => {
   const moved = { ...INITIAL_PALETTE, query: "in", highlight: 3 };

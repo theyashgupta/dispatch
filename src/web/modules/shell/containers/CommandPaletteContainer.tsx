@@ -6,7 +6,8 @@ import {
 } from "../../../../shared/search.js";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { CommandPalette } from "@/modules/shell/components/CommandPalette";
-import type { Command } from "@/modules/shell/domain/commands";
+import { chatCommands, type Command } from "@/modules/shell/domain/commands";
+import { useChatListQuery } from "@/queries/chat-list-queries";
 import { useSearchCardsQuery } from "@/queries/search-queries";
 
 const SEARCH_DEBOUNCE_MS = 150;
@@ -16,6 +17,7 @@ export interface CommandPaletteContainerProps {
   initialGroup?: string;
   onClose: (ran: boolean) => void;
   onOpenCard: (result: CardSearchResult) => void;
+  onOpenChat: (id: string) => void;
 }
 
 export function CommandPaletteContainer({
@@ -23,9 +25,11 @@ export function CommandPaletteContainer({
   initialGroup,
   onClose,
   onOpenCard,
+  onOpenChat,
 }: CommandPaletteContainerProps) {
   const { appStore } = useRouteContext({ from: "__root__" });
   const board = useAppStore(appStore, (s) => s.board);
+  const chats = useChatListQuery().data ?? [];
   const [typed, setTyped] = useState("");
   const [debounced, setDebounced] = useState("");
   const query = typed.trim();
@@ -44,7 +48,7 @@ export function CommandPaletteContainer({
 
   return (
     <CommandPalette
-      commands={commands}
+      commands={[...commands, ...chatCommands(chats, onOpenChat)]}
       initialGroup={initialGroup}
       results={current ? (search.data?.results ?? []) : []}
       searchFailed={current && search.isError}
