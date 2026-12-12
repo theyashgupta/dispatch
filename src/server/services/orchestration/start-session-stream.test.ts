@@ -33,6 +33,30 @@ streamTools.start = (_cardId, sessionId) => {
 };
 streamTools.stop = () => Promise.resolve();
 
+const accounts = await import("./claude-accounts.js");
+const { setLaunchAccountOf } = await import("./steps.js");
+const { startCardFromDialog } = await import("./start-session.js");
+const chainState = await import("./account-chain-state.js");
+
+const ID_A = "a1a1a1a1-0000-4000-8000-000000000001";
+const ID_B = "b2b2b2b2-0000-4000-8000-000000000002";
+const ID_GONE = "c3c3c3c3-0000-4000-8000-000000000003";
+for (const [id, email] of [
+  [ID_A, "start-a@example.com"],
+  [ID_B, "start-b@example.com"],
+] as const) {
+  await accounts.upsertAccount({
+    id,
+    email,
+    orgId: `org-${id}`,
+    orgName: "Org",
+    subscriptionType: "max",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    lastLoginAt: "2026-12-01T00:00:00.000Z",
+  });
+  await accounts.materializeConfigDir(id);
+}
+
 void test("a stream start completes without a tmux name, keeps its launch model and effort, and a second start spawns nothing", async () => {
   await store.load();
   const board = store.getBoard(DEFAULT_BOARD_KEY);
@@ -66,30 +90,6 @@ void test("a stream start completes without a tmux name, keeps its launch model 
   assert.deepEqual(started, [session?.id], "no second process");
   assert.equal(store.getCard(card.id)?.sessions?.length, 1);
 });
-
-const accounts = await import("./claude-accounts.js");
-const { setLaunchAccountOf } = await import("./steps.js");
-const { startCardFromDialog } = await import("./start-session.js");
-const chainState = await import("./account-chain-state.js");
-
-const ID_A = "a1a1a1a1-0000-4000-8000-000000000001";
-const ID_B = "b2b2b2b2-0000-4000-8000-000000000002";
-const ID_GONE = "c3c3c3c3-0000-4000-8000-000000000003";
-for (const [id, email] of [
-  [ID_A, "start-a@example.com"],
-  [ID_B, "start-b@example.com"],
-] as const) {
-  await accounts.upsertAccount({
-    id,
-    email,
-    orgId: `org-${id}`,
-    orgName: "Org",
-    subscriptionType: "max",
-    createdAt: "2026-12-01T00:00:00.000Z",
-    lastLoginAt: "2026-12-01T00:00:00.000Z",
-  });
-  await accounts.materializeConfigDir(id);
-}
 
 /** Set the board default account of the default board. */
 async function boardDefault(id: string | null): Promise<void> {
