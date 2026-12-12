@@ -17,6 +17,20 @@ const guardWrites = (page: Page) =>
     route.request().method() === "GET" ? route.fallback() : route.abort(),
   );
 
+/**
+ * Answer every read that can deliver a board with a 500, and return the undo.
+ *
+ * @remarks
+ * The stream sends a board snapshot on connect, and that frame fills the board query before a failed GET can surface its error.
+ */
+const failBoardReads = async (page: Page, board: string) => {
+  const reads = new RegExp(`/api/(board|stream)\\?(.*&)?board=${board}(&|$)`);
+  await page.route(reads, (route) =>
+    route.fulfill({ status: 500, json: { error: "boom" } }),
+  );
+  return () => page.unroute(reads);
+};
+
 const barHeightVar = (page: Page) =>
   page.evaluate(() =>
     getComputedStyle(document.documentElement)
@@ -55,9 +69,7 @@ test("toasts and floating bars clear the bottom bar through its height variable"
     time: Date.parse(process.env.DISPATCH_VISUAL_NOW ?? ""),
   });
   await guardWrites(page);
-  await page.route("**/api/board?*board=ORC*", (route) =>
-    route.fulfill({ status: 500, json: { error: "boom" } }),
-  );
+  const restoreBoardReads = await failBoardReads(page, "ORC");
 
   await page.goto(`${multiBoard}/#/boards/ORC`);
   await expect(bar).toBeVisible();
@@ -79,7 +91,7 @@ test("toasts and floating bars clear the bottom bar through its height variable"
     barBox.y,
   );
 
-  await page.unroute("**/api/board?*board=ORC*");
+  await restoreBoardReads();
   await page.goto(`${multiBoard}/#/boards/ORC`);
   await page.reload();
   await expect(bar).toBeVisible();

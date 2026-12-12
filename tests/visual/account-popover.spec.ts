@@ -83,7 +83,7 @@ test("the popover shows every account, active first", async ({ page }) => {
   ).toEqual(["a1", "a2", "a3"]);
 
   const active = popover.getByRole("region", {
-    name: "active.person@example.com",
+    name: "Default",
   });
   await expect(active.getByText("Active", { exact: true })).toBeVisible();
   await expect(active.getByRole("progressbar")).toHaveCount(3);
@@ -97,7 +97,7 @@ test("the popover shows every account, active first", async ({ page }) => {
   );
 
   const limited = popover.getByRole("region", {
-    name: "limited.person@example.com",
+    name: "Team",
   });
   await expect(limited.getByText("Active", { exact: true })).toHaveCount(0);
   await expect(limited.getByRole("progressbar")).toHaveCount(2);
@@ -106,23 +106,19 @@ test("the popover shows every account, active first", async ({ page }) => {
   );
   await expect(
     limited.getByRole("button", {
-      name: "Switch to limited.person@example.com",
+      name: "Switch to Team",
     }),
   ).toBeVisible();
 
   const expired = popover.getByRole("region", {
-    name: "expired.person@example.com",
+    name: "ex***@example.com",
   });
   await expect(expired.getByRole("progressbar")).toHaveCount(0);
   await expect(expired.getByTestId("account-state-line")).toHaveText(
     "Login expired, sign in again",
   );
 
-  for (const email of [
-    "active.person@example.com",
-    "limited.person@example.com",
-    "expired.person@example.com",
-  ]) {
+  for (const email of ["Default", "Team", "ex***@example.com"]) {
     await expect(
       popover.getByRole("button", { name: `Refresh usage for ${email}` }),
     ).toBeVisible();
@@ -184,13 +180,11 @@ test("switching opens the confirmation for the chosen account", async ({
       : route.fallback(),
   );
   await openPopover(page);
-  await page
-    .getByRole("button", { name: "Switch to limited.person@example.com" })
-    .click();
+  await page.getByRole("button", { name: "Switch to Team" }).click();
   await expect(page.locator("#account-popover")).toBeHidden();
   const dialog = page.getByTestId("account-switch-dialog");
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("limited.person@example.com");
+  await expect(dialog).toContainText("Team");
   const put = page.waitForRequest(
     (r) => r.method() === "PUT" && r.url().endsWith("/api/accounts/active"),
   );
@@ -218,9 +212,7 @@ for (const [code, message] of [
         : route.fallback(),
     );
     await openPopover(page);
-    await page
-      .getByRole("button", { name: "Switch to limited.person@example.com" })
-      .click();
+    await page.getByRole("button", { name: "Switch to Team" }).click();
     const dialog = page.getByTestId("account-switch-dialog");
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Switch account" }).click();
@@ -244,13 +236,13 @@ test("refresh disables the button while one request runs", async ({ page }) => {
   await openPopover(page);
   const popover = page.locator("#account-popover");
   const refresh = popover.getByRole("button", {
-    name: "Refresh usage for limited.person@example.com",
+    name: "Refresh usage for Team",
   });
   await refresh.click();
   await expect(refresh).toBeDisabled();
   await expect(
     popover.getByRole("button", {
-      name: "Refresh usage for active.person@example.com",
+      name: "Refresh usage for Default",
     }),
   ).toBeEnabled();
   await expect(refresh).toBeEnabled();
@@ -267,7 +259,7 @@ test("a refused refresh shows one alert line", async ({ page }) => {
   const popover = page.locator("#account-popover");
   await popover
     .getByRole("button", {
-      name: "Refresh usage for active.person@example.com",
+      name: "Refresh usage for Default",
     })
     .click();
   const alert = page.locator("#account-popover [role=alert]");
@@ -382,13 +374,11 @@ for (const rail of RAIL_STATES) {
         dotBox.y + dotBox.height <= textBox.y,
     ).toBe(true);
     await expect(chip).toHaveAccessibleName(
-      new RegExp(
-        `^Claude account active\\.person@example\\.com, ${rail.percent}% used`,
-      ),
+      new RegExp(`^Claude account Default, ${rail.percent}% used`),
     );
     await expect(chip).toHaveAttribute(
       "title",
-      new RegExp(`^active\\.person@example\\.com: ${rail.percent}% used`),
+      new RegExp(`^Default: ${rail.percent}% used`),
     );
     await expect(page.locator("[data-slot=sidebar-footer]")).toHaveScreenshot(
       `collapsed-rail-${rail.name}.png`,
