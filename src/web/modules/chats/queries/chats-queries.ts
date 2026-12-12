@@ -63,7 +63,7 @@ export function useUpdateChatMutation() {
  *
  * @remarks `leave` runs first, so a page that shows the chat goes away before its detail cache does
  * and never reads the deleted chat again. Then the chat leaves the list cache at once, so no row
- * shows a deleted chat until the next read.
+ * shows a deleted chat until the next read, also when `leave` fails.
  */
 export function deleteChatMutationOptions(
   queryClient: QueryClient,
@@ -73,12 +73,15 @@ export function deleteChatMutationOptions(
     mutationFn: (id: string) => deleteChat(id),
     onSuccess: async (result: DeleteChatResult, id: string) => {
       if (!result.ok) return;
-      await leave?.(id);
-      queryClient.setQueryData<ChatSummary[]>(chatsKeys.list, (list) =>
-        list?.filter((c) => c.id !== id),
-      );
-      queryClient.removeQueries({ queryKey: chatsKeys.detail(id) });
-      await queryClient.invalidateQueries({ queryKey: chatsKeys.list });
+      try {
+        await leave?.(id);
+      } finally {
+        queryClient.setQueryData<ChatSummary[]>(chatsKeys.list, (list) =>
+          list?.filter((c) => c.id !== id),
+        );
+        queryClient.removeQueries({ queryKey: chatsKeys.detail(id) });
+        await queryClient.invalidateQueries({ queryKey: chatsKeys.list });
+      }
     },
   };
 }

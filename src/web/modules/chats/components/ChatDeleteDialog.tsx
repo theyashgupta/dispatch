@@ -11,6 +11,7 @@ interface ChatDeleteDialogProps {
     files: number | null;
   };
   pending: boolean;
+  confirmDisabled: boolean;
   error: string | null;
   onClose: () => void;
   onDelete: () => void;
@@ -19,6 +20,7 @@ interface ChatDeleteDialogProps {
 export function ChatDeleteDialog({
   chat,
   pending,
+  confirmDisabled,
   error,
   onClose,
   onDelete,
@@ -35,6 +37,7 @@ export function ChatDeleteDialog({
       confirmLabel="Delete chat"
       confirmVariant="danger"
       pending={pending}
+      confirmDisabled={confirmDisabled}
       onClose={onClose}
       onConfirm={onDelete}
     />

@@ -188,13 +188,17 @@ export function requireChat(id: string): ChatRow {
 
 /**
  * Change the record in memory now, then write the whole row to the store.
+ *
+ * @remarks During a delete the change stays in memory only, so a delete that fails can write it and
+ * a delete that passes writes no row again.
  */
 function writeChat(id: string, change: (chat: ChatRow) => void): Promise<void> {
-  const chat = chatRecord(id);
+  const removing = deleted.has(id);
+  const chat = removing ? records.get(id) : chatRecord(id);
   if (!chat) return Promise.resolve();
   change(chat);
   chat.updatedAt = new Date(chatStreamTools.now()).toISOString();
-  return putChatRow({ ...chat });
+  return removing ? Promise.resolve() : putChatRow({ ...chat });
 }
 
 /**
@@ -213,9 +217,9 @@ export async function changeChat(
 /**
  * Stop the process of a chat, forget it in memory and delete its row, and answer the record as it was.
  *
- * @remarks The id is marked first, so a send, a launch or a port write during the stop finds no
- * chat. A process that is still alive after the stop, or a failed row delete, clears the mark and
- * throws, so the chat stays usable and a second delete can try again.
+ * @remarks The id is marked first, so a send or a launch during the stop finds no chat and a port
+ * write changes only the record in memory. A process that is still alive after the stop, or a
+ * failed row delete, clears the mark, writes the record and throws, so a second delete can try again.
  */
 export async function removeChat(id: string): Promise<ChatRow> {
   const chat = { ...requireChat(id) };
@@ -229,6 +233,9 @@ export async function removeChat(id: string): Promise<ChatRow> {
     await deleteChatRow(id);
   } catch (err) {
     deleted.delete(id);
+    await writeChat(id, () => {}).catch((writeErr: unknown) => {
+      console.warn(`[chats] kept record write failed: ${String(writeErr)}`);
+    });
     throw err;
   }
   records.delete(id);

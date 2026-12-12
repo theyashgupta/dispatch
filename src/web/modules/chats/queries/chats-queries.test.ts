@@ -147,6 +147,27 @@ test("a deleted chat leaves the page before its detail cache goes, and a refused
   assert.equal(client.getQueryData(chatsKeys.detail("c1")), undefined);
 });
 
+test("a deleted chat leaves the caches also when leaving the page fails", async () => {
+  const client = new QueryClient();
+  client.setQueryData(chatsKeys.list, [
+    summary("idle"),
+    { ...summary("idle"), id: "c2" },
+  ]);
+  client.setQueryData(chatsKeys.detail("c1"), DETAIL);
+  const options = deleteChatMutationOptions(client, () =>
+    Promise.reject(new Error("navigation failed")),
+  );
+  await assert.rejects(
+    options.onSuccess({ ok: true }, "c1"),
+    /navigation failed/,
+  );
+  assert.deepEqual(
+    client.getQueryData<ChatSummary[]>(chatsKeys.list)?.map((c) => c.id),
+    ["c2"],
+  );
+  assert.equal(client.getQueryData(chatsKeys.detail("c1")), undefined);
+});
+
 test("one chat polls while it works and stops when it is idle", () => {
   const interval = intervalOf(chatQueryOptions("c1"));
   assert.equal(interval({ state: { data: DETAIL } }), CHATS_POLL_MS);
