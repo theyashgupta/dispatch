@@ -354,7 +354,7 @@ void test("the default sink writes the activity row to the board with the accoun
   assert.deepEqual(parseChainReason(row?.reason ?? null), {
     trigger: "surface",
     from: "Default",
-    to: "work@example.com",
+    to: "wo***@example.com",
     sessions: 2,
   });
   assert.equal(row?.source, "accounts");

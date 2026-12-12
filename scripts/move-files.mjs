@@ -9,7 +9,9 @@ import ts from "typescript";
  * @remarks
  * Usage: `node scripts/move-files.mjs <from> <to> [<from> <to> ...]`, paths relative to the
  * repository root. The import rewrite is the TypeScript language service rename (the same edit an
- * editor makes), so a move changes import paths only and no other text.
+ * editor makes), so a move changes import paths only and no other text. The host reports the new
+ * folders as present because `git mv` runs after all edits, and an import of a file that already
+ * moved into a folder not yet on disk would otherwise not resolve and keep its old path.
  */
 function main(args) {
   if (args.length === 0 || args.length % 2 !== 0) {
@@ -27,6 +29,7 @@ function main(args) {
   const texts = new Map(config.fileNames.map((f) => [f, ts.sys.readFile(f)]));
   const versions = new Map();
   const moved = new Set();
+  const newDirs = new Set();
   const host = {
     getCompilationSettings: () => config.options,
     getScriptFileNames: () => [...texts.keys()],
@@ -42,7 +45,7 @@ function main(args) {
     fileExists: (f) => texts.has(f) || (!moved.has(f) && ts.sys.fileExists(f)),
     readFile: (f) => texts.get(f) ?? ts.sys.readFile(f),
     readDirectory: ts.sys.readDirectory,
-    directoryExists: ts.sys.directoryExists,
+    directoryExists: (d) => newDirs.has(d) || ts.sys.directoryExists(d),
     getDirectories: ts.sys.getDirectories,
   };
   const service = ts.createLanguageService(host);
@@ -75,6 +78,13 @@ function main(args) {
     }
     texts.set(to, texts.get(from));
     texts.delete(from);
+    for (
+      let d = path.dirname(to);
+      !newDirs.has(d) && !ts.sys.directoryExists(d);
+      d = path.dirname(d)
+    ) {
+      newDirs.add(d);
+    }
     moved.add(from);
     versions.set(to, (versions.get(from) ?? 0) + 1);
     if (changed.delete(from)) changed.add(to);

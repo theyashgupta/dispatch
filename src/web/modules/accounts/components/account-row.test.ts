@@ -27,7 +27,7 @@ function account(
 ): ClaudeAccountSummary {
   return {
     id: "acct-1",
-    email: "dev@example.com",
+    displayName: "de***@example.com",
     orgName: "Example Org",
     subscriptionType: "max",
     isDefault: false,
@@ -45,6 +45,7 @@ function render(
   extra: Partial<ClaudeAccountSummary> = {},
   active = false,
   thresholds: UsageThresholds = DEFAULT_USAGE_THRESHOLDS,
+  email?: string,
 ): string {
   return renderToStaticMarkup(
     createElement(AccountRow, {
@@ -57,9 +58,45 @@ function render(
       onRelogin: () => {},
       onRemove: () => {},
       onRemoveDuplicate: () => {},
+      email,
+      onLabel: () => {},
     }),
   );
 }
+
+void test("a row shows the display name, the full email under it and a label field", () => {
+  const html = render(
+    { displayName: "Work", label: "Work" },
+    false,
+    DEFAULT_USAGE_THRESHOLDS,
+    "dev@example.com",
+  );
+  assert.match(textOf(html), /Work/);
+  assert.match(html, /data-testid="account-email"[^>]*>dev@example\.com</);
+  assert.match(html, /aria-label="Label for Work"/);
+  assert.match(html, /maxLength="64"/);
+  assert.match(html, /value="Work"/);
+});
+
+void test("a label with markup renders as text", () => {
+  const html = render({
+    displayName: "<b>x</b>",
+    label: "<b>x</b>",
+  });
+  assert.equal(html.includes("<b>x</b>"), false);
+  assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/);
+});
+
+void test("the home Default row has no label field, a managed Default row has one", () => {
+  assert.doesNotMatch(
+    render({ id: "default", displayName: "Default", isDefault: true }),
+    /Label for/,
+  );
+  assert.match(
+    render({ displayName: "Default", isDefault: true, managedDefault: true }),
+    /Label for Default/,
+  );
+});
 
 void test("a needs-login row shows the badge with Re-login and Switch buttons", () => {
   const text = textOf(render({ state: "needs-login" }));
