@@ -80,6 +80,7 @@ interface SessionChatProps {
   notes?: ReactNode;
   preset?: { text: string } | null;
   empty?: { title: string; description: string };
+  escapeToLog?: boolean;
 }
 
 const TRANSCRIPT_EMPTY = {
@@ -114,6 +115,7 @@ export function SessionChat({
   notes = null,
   preset = null,
   empty = TRANSCRIPT_EMPTY,
+  escapeToLog = false,
 }: SessionChatProps) {
   const [sent, setSent] = useState<{
     text: string;
@@ -157,6 +159,7 @@ export function SessionChat({
           onAnswer: answerOnce,
         };
   const inputBox = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const focusInput = () => inputBox.current?.querySelector("textarea")?.focus();
   const requestId = request?.id;
   const [seenId, setSeenId] = useState(requestId);
@@ -210,7 +213,7 @@ export function SessionChat({
     }
   };
   return (
-    <div className="@container/chat flex min-h-0 flex-auto flex-col">
+    <div ref={root} className="@container/chat flex min-h-0 flex-auto flex-col">
       {formatNote !== null && (
         <div className="border-b border-border px-(--space-lg) py-(--space-xs) text-xs text-muted-foreground">
           {formatNote}
@@ -247,6 +250,7 @@ export function SessionChat({
           live={live}
           localAnswers={localAnswers}
           working={working}
+          focusable={escapeToLog}
         />
       )}
       <div
@@ -263,8 +267,12 @@ export function SessionChat({
           const panel = e.currentTarget.querySelector<HTMLElement>(
             "[data-request-panel]",
           );
-          if (panel?.contains(e.target as Node) === true) focusInput();
-          else panel?.focus();
+          if (panel?.contains(e.target as Node) === true) {
+            leaveRequest(
+              inputBox.current,
+              escapeToLog && asking === null ? root.current : null,
+            );
+          } else panel?.focus();
         }}
         className="mx-auto flex min-h-0 w-full max-w-184 flex-col gap-(--space-sm) px-(--space-lg) pt-(--space-sm) pb-(--space-md) @5xl/chat:max-w-6xl"
       >
@@ -341,6 +349,15 @@ export function SessionChat({
       </div>
     </div>
   );
+}
+
+function leaveRequest(
+  inputBox: HTMLElement | null,
+  chat: HTMLElement | null,
+): void {
+  const input = inputBox?.querySelector("textarea");
+  if (input && !input.disabled) input.focus();
+  else chat?.querySelector<HTMLElement>('[role="log"]')?.focus();
 }
 
 interface StreamRequestsProps {

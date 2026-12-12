@@ -158,25 +158,56 @@ export function bulkDecision(
   };
 }
 
-/**
- * True when Post opens the confirm: something to post or an approval to give, and nothing in the way.
- *
- * @remarks The Post button and the `p` key both read it, so the key works exactly when the button does.
- */
-export function canPost(input: {
-  toPost: number;
-  approvable: boolean;
-  blocked: boolean;
-  locked: boolean;
-}): boolean {
-  return (
-    (input.toPost > 0 || input.approvable) && !input.blocked && !input.locked
-  );
+function comments(count: number): string {
+  return `${count} ${count === 1 ? "comment" : "comments"}`;
 }
 
-export const CONFIRM_SHORTCUTS = [
-  { key: "Escape", label: "Back to the findings" },
-] as const satisfies readonly ShortcutEntry[];
+/**
+ * The label of the post button, or null when the button does not show.
+ *
+ * @remarks The button and the `p` key both read it, so the key works exactly when the button shows. After a post of the run, only new kept findings bring the button back, so a lone Approve does not show.
+ */
+export function postButtonLabel(input: {
+  toPost: number;
+  approvable: boolean;
+  posted: boolean;
+  editing: boolean;
+  locked: boolean;
+}): string | null {
+  if (input.editing || input.locked) return null;
+  if (input.toPost > 0) return `Post ${comments(input.toPost)}`;
+  return input.approvable && !input.posted ? "Approve" : null;
+}
+
+/** The title, confirm label and count line of the post dialog. */
+export function postDialogCopy(input: {
+  where: string;
+  inline: number;
+  body: number;
+  approve: boolean;
+}): { title: string; confirm: string; counts: string } {
+  const count = input.inline + input.body;
+  const counts = [
+    input.inline > 0 &&
+      `${input.inline} on ${input.inline === 1 ? "a line" : "lines"}`,
+    input.body > 0 && `${input.body} in the review body`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  if (!input.approve)
+    return {
+      title: `Post ${comments(count)} to ${input.where}?`,
+      confirm: `Post ${comments(count)}`,
+      counts,
+    };
+  if (count === 0)
+    return { title: `Approve ${input.where}?`, confirm: "Approve", counts };
+  return {
+    title: `Approve ${input.where} and post ${comments(count)}?`,
+    confirm: `Approve and post ${count}`,
+    counts,
+  };
+}
 
 export const WIDE_STRIP_MAX = 12;
 

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { z } from "zod";
-import { buildPastePrompt } from "../../src/server/services/orchestration/meeting-actions.js";
+import { buildPastePrompt } from "../../src/server/modules/meetings/utils/meeting-actions.js";
 import type { CaseRun } from "../framework/runner.js";
 import type { CaseScore } from "../framework/scorecard.js";
 

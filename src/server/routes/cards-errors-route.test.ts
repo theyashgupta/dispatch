@@ -5,6 +5,7 @@ import { after, afterEach, test, type TestContext } from "node:test";
 import type { Server } from "node:http";
 import type { BoardKey, Card, Config } from "../../shared/types.js";
 import { isolateEnv, waitFor } from "../test-support/fixtures.js";
+import { startedGroup } from "../test-support/group-fixtures.js";
 import { issue } from "../test-support/fake-source.js";
 import {
   linearFixture,
@@ -1485,4 +1486,41 @@ test("POST /cards/:id/sync-linear answers each guard in order, then 502 on a Lin
     502,
     err("sync-failed"),
   );
+});
+
+test("unwind route: 404 unknown, 409 plain ticket, 400 bad destination, 409 saga in flight, 200 with a redacted summary", async () => {
+  const { g, a } = await startedGroup(store);
+  assert.equal(
+    (await call("POST", "/cards/LOCAL-none/unwind", {})).status,
+    404,
+  );
+  const plain = await store.createLocalCard(DEFAULT_BOARD_KEY, "plain", "");
+  assert.equal(
+    (await call("POST", `/cards/${plain.id}/unwind`, {})).status,
+    409,
+  );
+  assert.equal(
+    (await call("POST", `/cards/${g.id}/unwind`, { to: "done" })).status,
+    400,
+  );
+  assert.equal(
+    (await call("POST", `/cards/${g.id}/unwind`, { to: null })).status,
+    400,
+    "an explicit null is not the default",
+  );
+  store.beginStart(g.id);
+  assert.equal((await call("POST", `/cards/${g.id}/unwind`, {})).status, 409);
+  store.endStart(g.id);
+  assert.equal(store.getCard(a.id)?.groupId, g.id, "refusals changed nothing");
+
+  const ok = await call("POST", `/cards/${a.id}/unwind`, { to: "inbox" });
+  assert.equal(ok.status, 200);
+  const archived = (
+    JSON.parse(ok.text) as { archived: Record<string, unknown> }
+  ).archived;
+  assert.equal(archived.id, g.id);
+  assert.equal(archived.destination, "inbox");
+  assert.equal("card" in archived, false);
+  assert.ok(!ok.text.includes("hookToken"));
+  assert.equal(store.getCard(a.id)?.column, "inbox");
 });

@@ -71,7 +71,7 @@ async function runModel(values: Record<string, unknown>): Promise<void> {
   if (refusal !== undefined) fail(refusal);
   const model = String(values.model);
   const { generateMeetingDrafts } =
-    await import("../src/server/services/orchestration/meeting-draft.js");
+    await import("../src/server/modules/meetings/meeting-draft.service.js");
   const golden = loadGoldenSet(GOLDEN_DIR, meetingCaseSchema);
   const paths =
     typeof values.path === "string" ? values.path.split(",") : undefined;

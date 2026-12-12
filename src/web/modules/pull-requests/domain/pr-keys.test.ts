@@ -6,7 +6,12 @@ import {
   resolveShortcut,
   type ShortcutEvent,
 } from "../../../../shared/shortcuts.js";
-import { PR_SHORTCUTS, PR_START_SHORTCUTS, nextCursorKey } from "./pr-keys.js";
+import {
+  PR_BACK_SHORTCUTS,
+  PR_SHORTCUTS,
+  PR_START_SHORTCUTS,
+  nextCursorKey,
+} from "./pr-keys.js";
 
 const OPEN = { modalOpen: false, menuOpen: false, inScope: true };
 
@@ -105,6 +110,41 @@ test("nextCursorKey lands on the first key for k when nothing lies before a hidd
 
 test("nextCursorKey falls back to the first key for a cursor missing from the list", () => {
   assert.equal(nextCursorKey(KEYS, all, "zz", 1), "a");
+});
+
+test("the detail binds Escape to Back to pull requests and nothing else", () => {
+  const bindings = bindShortcuts(PR_BACK_SHORTCUTS, { Escape: () => {} });
+  assert.equal(
+    resolveShortcut(press("Escape"), bindings, OPEN)?.label,
+    "Back to pull requests",
+  );
+  assert.equal(resolveShortcut(press("j"), bindings, OPEN), null);
+});
+
+test("Escape does not go back from a field, a dialog or with a modifier", () => {
+  const bindings = bindShortcuts(PR_BACK_SHORTCUTS, { Escape: () => {} });
+  for (const tagName of ["INPUT", "TEXTAREA", "SELECT"]) {
+    assert.equal(
+      resolveShortcut(press("Escape", { target: { tagName } }), bindings, OPEN),
+      null,
+    );
+  }
+  assert.equal(
+    resolveShortcut(
+      press("Escape", { target: { isContentEditable: true } }),
+      bindings,
+      OPEN,
+    ),
+    null,
+  );
+  assert.equal(
+    resolveShortcut(press("Escape"), bindings, { ...OPEN, modalOpen: true }),
+    null,
+  );
+  assert.equal(
+    resolveShortcut(press("Escape", { altKey: true }), bindings, OPEN),
+    null,
+  );
 });
 
 test("the start screen binds r to Start review and nothing else", () => {

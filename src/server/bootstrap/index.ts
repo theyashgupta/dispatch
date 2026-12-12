@@ -61,7 +61,7 @@ import { onItemsResolved, startEnabledPollers } from "../adapters/poller.js";
 import {
   startGranolaRound,
   stopGranolaRound,
-} from "../services/orchestration/granola-round.js";
+} from "../modules/meetings/index.js";
 import { startArtifactDetectionLoop } from "../adapters/artifact-detect.js";
 import {
   buildRegistry,
