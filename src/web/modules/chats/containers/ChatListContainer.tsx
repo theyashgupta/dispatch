@@ -68,6 +68,7 @@ export function ChatListContainer() {
       <ChatList
         groups={groups}
         renamingId={actions.renamingId}
+        pinningIds={actions.pinningIds}
         onOpen={go}
         onNewChat={() => go()}
         onRename={actions.startRename}

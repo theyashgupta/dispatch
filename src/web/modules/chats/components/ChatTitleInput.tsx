@@ -11,8 +11,8 @@ import {
 interface ChatTitleInputProps {
   title: string;
   className?: string;
-  onSave: (title: string) => void;
-  onCancel: () => void;
+  onSave: (title: string, keyboard: boolean) => void;
+  onCancel: (keyboard: boolean) => void;
 }
 
 export function ChatTitleInput({
@@ -26,7 +26,7 @@ export function ChatTitleInput({
   const done = useRef(false);
   const errorId = useId();
 
-  function save() {
+  function save(keyboard: boolean) {
     const next = value.trim();
     const problem = renameError(next);
     if (problem !== null) {
@@ -34,8 +34,8 @@ export function ChatTitleInput({
       return;
     }
     done.current = true;
-    if (next === title) onCancel();
-    else onSave(next);
+    if (next === title) onCancel(keyboard);
+    else onSave(next, keyboard);
   }
 
   return (
@@ -59,19 +59,19 @@ export function ChatTitleInput({
           if (event.nativeEvent.isComposing) return;
           if (event.key === "Enter") {
             event.preventDefault();
-            save();
+            save(true);
           } else if (event.key === "Escape") {
             event.preventDefault();
             done.current = true;
-            onCancel();
+            onCancel(true);
           }
         }}
         onBlur={() => {
           if (done.current) return;
-          if (renameError(value) === null) save();
+          if (renameError(value) === null) save(false);
           else {
             done.current = true;
-            onCancel();
+            onCancel(false);
           }
         }}
       />

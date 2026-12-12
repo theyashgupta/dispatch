@@ -394,6 +394,33 @@ test("PATCH /chats/:id renames and pins a chat, and refuses a bad body or title 
   );
 });
 
+test("DELETE /chats/:id answers 500 and keeps the chat and its scratch folder when the stop or the row delete fails", async (t) => {
+  const list = (await (await fetch(`${base}/chats`)).json()) as {
+    id: string;
+    folder: string;
+  }[];
+  const target = list[0]?.id ?? "";
+  const folder = list[0]?.folder ?? "";
+  await streamSvc.chatStreamTools.stopStream(streamSvc.chatKey(target));
+  const launch = await call("POST", `/chats/${target}/input`, { text: "x" });
+  assert.equal(launch.status, 200);
+  const stop = t.mock.method(streamSvc.chatStreamTools, "stopStream", () =>
+    Promise.reject(new Error("stuck")),
+  );
+  const failed = { status: 500, json: { error: "chat-delete-failed" } };
+  assert.deepEqual(await call("DELETE", `/chats/${target}`), failed);
+  assert.equal((await call("GET", `/chats/${target}`)).status, 200);
+  assert.equal(fs.existsSync(folder), true);
+  stop.mock.restore();
+  const write = t.mock.method(table, "deleteChat", () =>
+    Promise.reject(new Error("disk full")),
+  );
+  assert.deepEqual(await call("DELETE", `/chats/${target}`), failed);
+  assert.equal(table.rows.has(target), true);
+  assert.equal(fs.existsSync(folder), true);
+  write.mock.restore();
+});
+
 test("DELETE /chats/:id answers 204, then the chat is a 404 and out of the list", async () => {
   const list = (await (await fetch(`${base}/chats`)).json()) as {
     id: string;

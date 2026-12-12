@@ -88,7 +88,12 @@ chatsRouter.patch("/chats/:id", async (req, res) => {
 });
 
 chatsRouter.delete("/chats/:id", async (req, res) => {
-  await deleteChat(chatId(req.params));
+  const id = chatId(req.params);
+  await orFail(
+    "chat-delete-failed",
+    () => deleteChat(id),
+    "[chats] delete failed:",
+  );
   res.status(204).end();
 });
 

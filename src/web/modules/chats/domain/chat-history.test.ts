@@ -96,9 +96,15 @@ test("the delete text of a scratch chat names the folder as deleted with its fil
   const plain =
     'The chat "Plan" in Dispatch and its scratch folder are deleted. This cannot be undone. The Claude conversation file stays.';
   assert.equal(deleteChatCopy(scratchChat(0)).description, plain);
-  assert.equal(deleteChatCopy(scratchChat(null)).description, plain);
   assert.equal(deleteChatCopy(scratchChat()).description, plain);
   assert.doesNotMatch(plain, /\/data\/chats\/1|messages/);
+});
+
+test("the delete text of a scratch chat whose folder the delete keeps says only the chat is deleted and the folder stays", () => {
+  assert.equal(
+    deleteChatCopy(scratchChat(null)).description,
+    'The chat "Plan" in Dispatch is deleted. This cannot be undone. The Claude conversation file and the folder /data/chats/1 with its files stay.',
+  );
 });
 
 test("the delete text of a picked folder keeps the folder with its path and the conversation file", () => {

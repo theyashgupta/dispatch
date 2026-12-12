@@ -27,6 +27,7 @@ const boardRepos: string[] = [];
 setBoardRepository(
   fakeBoardRepository({
     ...table,
+    deleteChat: (id) => table.deleteChat(id),
     listBoards: () => [],
     getWorkspaceFolders: () => ({ folders: boardRepos, lastUsed: null }),
   }),
@@ -412,6 +413,41 @@ test("a delete of a running scratch chat stops the process first, then removes t
   );
 });
 
+test("a delete whose stop leaves the process alive fails, keeps the row and the scratch folder, and a retry deletes", async (t) => {
+  const { id } = await runningChatWithTranscript();
+  const folder = svc.getChat(id).folder;
+  const stop = t.mock.method(streamSvc.chatStreamTools, "stopStream", () =>
+    Promise.reject(new Error("stuck")),
+  );
+  await assert.rejects(svc.deleteChat(id), {
+    status: 500,
+    code: "chat-delete-failed",
+  });
+  assert.equal(table.rows.has(id), true);
+  assert.equal(fs.existsSync(folder), true);
+  assert.equal(svc.getChat(id).id, id);
+  stop.mock.restore();
+  await svc.deleteChat(id);
+  assert.equal(table.rows.has(id), false);
+  assert.equal(fs.existsSync(folder), false);
+});
+
+test("a delete whose row write fails keeps the scratch folder and the chat, and a retry deletes", async (t) => {
+  const chat = await svc.createChat({ permissionMode: "ask", text: "x" });
+  await stream.stopStream(streamSvc.chatKey(chat.id));
+  const write = t.mock.method(table, "deleteChat", () =>
+    Promise.reject(new Error("disk full")),
+  );
+  await assert.rejects(svc.deleteChat(chat.id), /disk full/);
+  assert.equal(fs.existsSync(chat.folder), true);
+  assert.equal(table.rows.has(chat.id), true);
+  assert.equal(svc.getChat(chat.id).id, chat.id);
+  write.mock.restore();
+  await svc.deleteChat(chat.id);
+  assert.equal(table.rows.has(chat.id), false);
+  assert.equal(fs.existsSync(chat.folder), false);
+});
+
 test("a send to a deleted chat is a 404 and starts nothing", async () => {
   const chat = await svc.createChat({ permissionMode: "ask", text: "x" });
   await svc.deleteChat(chat.id);
@@ -510,6 +546,25 @@ test("a delete keeps a folder that the record marks as scratch but that is not t
   await svc.deleteChat(id);
   assert.equal(fs.statSync(other).isDirectory(), true);
   assert.equal(table.rows.has(id), false);
+});
+
+test("a link in the place of the scratch folder is not counted and a delete keeps the folder it points to", async () => {
+  const target = fs.realpathSync(fs.mkdtempSync(path.join(env.root, "lnk-")));
+  fs.writeFileSync(path.join(target, "keep.md"), "keep");
+  const id = "3a9d6e41-8c2b-4f7e-9d1a-6b4c2e8f0a57";
+  const link = path.join(DISPATCH_DIR, "chats", id);
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  fs.symlinkSync(target, link, "dir");
+  idleRow(id, path.join(fs.realpathSync(path.dirname(link)), id), true);
+  assert.equal(await svc.chatScratchFiles(id), null);
+  await svc.deleteChat(id);
+  assert.equal(table.rows.has(id), false);
+  assert.equal(fs.readFileSync(path.join(target, "keep.md"), "utf8"), "keep");
+  assert.equal(fs.lstatSync(link).isSymbolicLink(), true);
+  const gone = "2b8c5d30-7a1f-4e6d-8c09-5a3b1d7e9f46";
+  idleRow(gone, path.join(fs.realpathSync(path.dirname(link)), gone), true);
+  assert.equal(await svc.chatScratchFiles(gone), 0);
+  await svc.deleteChat(gone);
 });
 
 test("a rename trims the title, a same-title rename changes nothing in the order, and a bad title is refused", async () => {

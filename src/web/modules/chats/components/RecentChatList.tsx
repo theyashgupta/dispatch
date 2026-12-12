@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { Ellipsis } from "lucide-react";
 import {
   SidebarGroupLabel,
@@ -25,6 +26,7 @@ interface RecentChatListProps {
   hidden: number;
   activeId: string | null;
   renamingId: string | null;
+  pinningIds: ReadonlySet<string>;
   onOpen: (id: string) => void;
   onShowAll: () => void;
   onRename: (id: string) => void;
@@ -42,6 +44,7 @@ export function RecentChatList({
   hidden,
   activeId,
   renamingId,
+  pinningIds,
   onOpen,
   onShowAll,
   onRename,
@@ -51,6 +54,7 @@ export function RecentChatList({
   onDelete,
 }: RecentChatListProps) {
   const { setOpenMobile } = useSidebar();
+  const refocusId = useRef<string | null>(null);
   if (groups.length === 0) return null;
   return (
     <>
@@ -69,8 +73,14 @@ export function RecentChatList({
                   <ChatTitleInput
                     title={chat.title}
                     className="px-1 py-0.5"
-                    onSave={(title) => onSaveTitle(chat.id, title)}
-                    onCancel={onCancelRename}
+                    onSave={(title, keyboard) => {
+                      if (keyboard) refocusId.current = chat.id;
+                      onSaveTitle(chat.id, title);
+                    }}
+                    onCancel={(keyboard) => {
+                      if (keyboard) refocusId.current = chat.id;
+                      onCancelRename();
+                    }}
                   />
                 ) : (
                   <>
@@ -106,6 +116,13 @@ export function RecentChatList({
                     <ChatRowMenu
                       trigger={
                         <SidebarMenuAction
+                          ref={(el) => {
+                            if (el === null || refocusId.current !== chat.id) {
+                              return;
+                            }
+                            refocusId.current = null;
+                            el.focus();
+                          }}
                           showOnHover
                           aria-label={`Actions for ${chat.title}`}
                         >
@@ -113,6 +130,7 @@ export function RecentChatList({
                         </SidebarMenuAction>
                       }
                       pinned={chat.pinned}
+                      pinPending={pinningIds.has(chat.id)}
                       onRename={() => onRename(chat.id)}
                       onTogglePin={() => onTogglePin(chat.id)}
                       onDelete={() => onDelete(chat.id)}

@@ -48,6 +48,7 @@ export function RecentChatsContainer() {
         hidden={hidden}
         activeId={activeId}
         renamingId={actions.renamingId}
+        pinningIds={actions.pinningIds}
         onOpen={(id) =>
           void router.navigate({
             href: pageLocation({ page: "chat", id }, boardKey),

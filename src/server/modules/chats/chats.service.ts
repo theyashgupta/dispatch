@@ -123,14 +123,21 @@ export async function updateChat(
  * The scratch folder of a chat, or null for a picked folder or a scratch path outside its place.
  *
  * @remarks The path must be the scratch folder of this chat id under the real Dispatch folder,
- * so a changed record cannot point a delete or a count at another folder.
+ * and a real folder, not a link, so a changed record or a planted link cannot point a delete or a
+ * count at another folder. A missing folder still counts as owned, because nothing is there to follow.
  */
 async function ownScratchFolder(chat: ChatRow): Promise<string | null> {
   if (!chat.scratch) return null;
   const scratchRoot = await fsp
     .realpath(path.join(DISPATCH_DIR, "chats"))
     .catch(() => null);
-  return scratchRoot !== null && chat.folder === path.join(scratchRoot, chat.id)
+  if (scratchRoot === null || chat.folder !== path.join(scratchRoot, chat.id)) {
+    return null;
+  }
+  const stat = await fsp
+    .lstat(chat.folder)
+    .catch((err: unknown) => (errCode(err) === "ENOENT" ? "missing" : null));
+  return stat === "missing" || stat?.isDirectory() === true
     ? chat.folder
     : null;
 }
@@ -155,14 +162,18 @@ export async function deleteChat(id: string): Promise<void> {
     });
 }
 
-/** The count of files in the scratch folder that a delete of the chat removes, or null when it removes none. */
+/**
+ * The count of files in the scratch folder that a delete of the chat removes, or null when a delete keeps the folder.
+ *
+ * @remarks A folder that a delete removes but that cannot be read counts 0, so null means only that the folder stays.
+ */
 export async function chatScratchFiles(id: string): Promise<number | null> {
   const folder = await ownScratchFolder(requireChat(id));
   if (folder === null) return null;
   const entries = await fsp
     .readdir(folder, { recursive: true, withFileTypes: true })
     .catch(() => null);
-  return entries?.filter((e) => e.isFile()).length ?? null;
+  return entries?.filter((e) => e.isFile()).length ?? 0;
 }
 
 /** The error code of a failed file call, never its message, which holds a path. */

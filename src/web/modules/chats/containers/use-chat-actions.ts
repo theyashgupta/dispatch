@@ -25,16 +25,21 @@ function refusalText(refusal: ChatRefusal): string {
 /**
  * The rename, pin and delete state and handlers of the chat rows of one region.
  *
- * @remarks A delete of the chat that is open moves the page to the chat home, so the page never
- * shows a chat that is gone.
+ * @remarks A delete of the chat that is open moves the page to the chat home before the cache drops
+ * the chat, so the page never shows a chat that is gone or a failed load. A second pin of a chat
+ * is refused until the first one is done, because it reads the pin state from the list.
  */
 export function useChatActions(activeId: string | null) {
   const router = useRouter();
   const { appStore } = useRouteContext({ from: "__root__" });
   const boardKey = useAppStore(appStore, (s) => s.board);
   const update = useUpdateChatMutation();
-  const remove = useDeleteChatMutation();
+  const remove = useDeleteChatMutation(async (id) => {
+    if (id !== activeId) return;
+    await router.navigate({ href: pageLocation({ page: "chat" }, boardKey) });
+  });
   const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [pinningIds, setPinningIds] = useState<ReadonlySet<string>>(new Set());
   const [deleteTarget, setDeleteTarget] = useState<ChatRef | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const scratch = useChatScratchQuery(
@@ -47,12 +52,16 @@ export function useChatActions(activeId: string | null) {
     if (!result.ok) toast.error(`Rename failed. ${refusalText(result)}`);
   };
 
+  const pinDone = (id: string) =>
+    setPinningIds((ids) => new Set([...ids].filter((p) => p !== id)));
+
   const togglePin = async (chat: ChatRef) => {
+    if (pinningIds.has(chat.id)) return;
     const pinned = chat.pinnedAt === undefined;
-    const result = await update.mutateAsync({
-      id: chat.id,
-      request: { pinned },
-    });
+    setPinningIds((ids) => new Set(ids).add(chat.id));
+    const result = await update
+      .mutateAsync({ id: chat.id, request: { pinned } })
+      .finally(() => pinDone(chat.id));
     if (!result.ok) {
       toast.error(`${pinned ? "Pin" : "Unpin"} failed. ${refusalText(result)}`);
     }
@@ -67,13 +76,11 @@ export function useChatActions(activeId: string | null) {
       return;
     }
     setDeleteTarget(null);
-    if (deleteTarget.id === activeId) {
-      void router.navigate({ href: pageLocation({ page: "chat" }, boardKey) });
-    }
   };
 
   return {
     renamingId,
+    pinningIds,
     startRename: setRenamingId,
     cancelRename: () => setRenamingId(null),
     saveTitle: (id: string, title: string) => void saveTitle(id, title),
@@ -89,7 +96,7 @@ export function useChatActions(activeId: string | null) {
             chat: {
               ...deleteTarget,
               mark: chatMark(deleteTarget.state),
-              files: scratch.data?.files ?? null,
+              files: scratch.data === undefined ? 0 : scratch.data.files,
             },
             pending: remove.isPending,
             error: deleteError,

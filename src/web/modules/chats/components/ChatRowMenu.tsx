@@ -10,6 +10,7 @@ import {
 interface ChatRowMenuProps {
   trigger: ReactNode;
   pinned: boolean;
+  pinPending?: boolean;
   onRename: () => void;
   onTogglePin: () => void;
   onDelete: () => void;
@@ -18,6 +19,7 @@ interface ChatRowMenuProps {
 export function ChatRowMenu({
   trigger,
   pinned,
+  pinPending = false,
   onRename,
   onTogglePin,
   onDelete,
@@ -42,7 +44,7 @@ export function ChatRowMenu({
         >
           Rename
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onTogglePin}>
+        <DropdownMenuItem disabled={pinPending} onSelect={onTogglePin}>
           {pinned ? "Unpin" : "Pin"}
         </DropdownMenuItem>
         <DropdownMenuSeparator />

@@ -75,8 +75,9 @@ export function renameError(text: string): RenameError | null {
 /**
  * The text of the delete confirmation: what goes, that it is permanent, and what stays.
  *
- * @remarks `files` is null until the server counts the scratch folder, so the text then names the
- * folder with no count.
+ * @remarks `files` is 0 or absent until the server counts the scratch folder, so the text then names
+ * the folder with no count. A null count means the delete keeps the scratch folder, so the text
+ * keeps it as it keeps a picked folder.
  */
 export function deleteChatCopy(chat: {
   title: string;
@@ -86,13 +87,14 @@ export function deleteChatCopy(chat: {
   files?: number | null;
 }): { title: string; description: string } {
   const stop = chat.mark === null ? "" : "Claude stops first. ";
+  const removesFolder = chat.scratch && chat.files !== null;
   const files = chat.files ?? 0;
   const count =
     files === 0 ? "" : ` with ${files} ${files === 1 ? "file" : "files"}`;
-  const what = chat.scratch
+  const what = removesFolder
     ? `The chat "${chat.title}" in Dispatch and its scratch folder${count} are deleted.`
     : `The chat "${chat.title}" in Dispatch is deleted.`;
-  const keep = chat.scratch
+  const keep = removesFolder
     ? "The Claude conversation file stays."
     : `The Claude conversation file and the folder ${chat.folder} with its files stay.`;
   return {

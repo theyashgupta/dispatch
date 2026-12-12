@@ -41,6 +41,7 @@ import {
 import {
   ConflictError,
   HttpError,
+  InternalError,
   NotFoundError,
 } from "../../shared/errors/index.js";
 import {
@@ -213,16 +214,26 @@ export async function changeChat(
  * Stop the process of a chat, forget it in memory and delete its row, and answer the record as it was.
  *
  * @remarks The id is marked first, so a send, a launch or a port write during the stop finds no
- * chat. The mark stays, because a chat id is never used again.
+ * chat. A process that is still alive after the stop, or a failed row delete, clears the mark and
+ * throws, so the chat stays usable and a second delete can try again.
  */
 export async function removeChat(id: string): Promise<ChatRow> {
   const chat = { ...requireChat(id) };
+  const key = chatKey(id);
   deleted.add(id);
-  await stopChat(id);
+  try {
+    await stopChat(id);
+    if (streamStatus(id, key).alive || streamLaunching(key)) {
+      throw new InternalError("chat-delete-failed");
+    }
+    await deleteChatRow(id);
+  } catch (err) {
+    deleted.delete(id);
+    throw err;
+  }
   records.delete(id);
   lastActive.delete(id);
   firstSends.delete(id);
-  await deleteChatRow(id);
   return chat;
 }
 

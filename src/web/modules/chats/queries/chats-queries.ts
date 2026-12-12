@@ -61,13 +61,19 @@ export function useUpdateChatMutation() {
 /**
  * Build the mutation options that delete a chat.
  *
- * @remarks The chat leaves the list cache at once, so no row shows a deleted chat until the next read.
+ * @remarks `leave` runs first, so a page that shows the chat goes away before its detail cache does
+ * and never reads the deleted chat again. Then the chat leaves the list cache at once, so no row
+ * shows a deleted chat until the next read.
  */
-export function deleteChatMutationOptions(queryClient: QueryClient) {
+export function deleteChatMutationOptions(
+  queryClient: QueryClient,
+  leave?: (id: string) => Promise<void> | void,
+) {
   return {
     mutationFn: (id: string) => deleteChat(id),
     onSuccess: async (result: DeleteChatResult, id: string) => {
       if (!result.ok) return;
+      await leave?.(id);
       queryClient.setQueryData<ChatSummary[]>(chatsKeys.list, (list) =>
         list?.filter((c) => c.id !== id),
       );
@@ -77,10 +83,12 @@ export function deleteChatMutationOptions(queryClient: QueryClient) {
   };
 }
 
-/** Delete a chat. */
-export function useDeleteChatMutation() {
+/** Delete a chat; `leave` runs after the delete and before the cache drops the chat. */
+export function useDeleteChatMutation(
+  leave?: (id: string) => Promise<void> | void,
+) {
   const queryClient = useQueryClient();
-  return useMutation(deleteChatMutationOptions(queryClient));
+  return useMutation(deleteChatMutationOptions(queryClient, leave));
 }
 
 /** Build the query options that read one chat, polled every 2 s while it works or waits for the user. */

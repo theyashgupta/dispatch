@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { Ellipsis } from "lucide-react";
 import { ListGroup, RowTime } from "@/components/ListGroup";
 import { ListItemRow } from "@/components/ListItemRow";
@@ -27,6 +28,7 @@ export interface ChatListRow {
 interface ChatListProps {
   groups: readonly ChatGroup<ChatListRow>[];
   renamingId: string | null;
+  pinningIds: ReadonlySet<string>;
   onOpen: (id: string) => void;
   onNewChat: () => void;
   onRename: (id: string) => void;
@@ -39,6 +41,7 @@ interface ChatListProps {
 export function ChatList({
   groups,
   renamingId,
+  pinningIds,
   onOpen,
   onNewChat,
   onRename,
@@ -47,6 +50,7 @@ export function ChatList({
   onTogglePin,
   onDelete,
 }: ChatListProps) {
+  const refocusId = useRef<string | null>(null);
   if (groups.length === 0) {
     return (
       <Empty className="gap-2 border p-8">
@@ -87,8 +91,14 @@ export function ChatList({
                 chat.id === renamingId ? (
                   <ChatTitleInput
                     title={chat.title}
-                    onSave={(title) => onSaveTitle(chat.id, title)}
-                    onCancel={onCancelRename}
+                    onSave={(title, keyboard) => {
+                      if (keyboard) refocusId.current = chat.id;
+                      onSaveTitle(chat.id, title);
+                    }}
+                    onCancel={(keyboard) => {
+                      if (keyboard) refocusId.current = chat.id;
+                      onCancelRename();
+                    }}
                   />
                 ) : (
                   <span title={chat.title}>{chat.title}</span>
@@ -112,6 +122,13 @@ export function ChatList({
                     <ChatRowMenu
                       trigger={
                         <Button
+                          ref={(el) => {
+                            if (el === null || refocusId.current !== chat.id) {
+                              return;
+                            }
+                            refocusId.current = null;
+                            el.focus();
+                          }}
                           variant="ghost"
                           size="icon-sm"
                           aria-label={`Actions for ${chat.title}`}
@@ -120,6 +137,7 @@ export function ChatList({
                         </Button>
                       }
                       pinned={chat.pinned}
+                      pinPending={pinningIds.has(chat.id)}
                       onRename={() => onRename(chat.id)}
                       onTogglePin={() => onTogglePin(chat.id)}
                       onDelete={() => onDelete(chat.id)}
