@@ -75,7 +75,10 @@ export function StartAccountSection({
   if (options.length <= 1) return null;
   const selected = options.find((o) => o.id === selectedId);
   const name = selected?.name ?? selectedId;
-  const hint = note ?? selected?.disabledReason ?? null;
+  const reason = [selected?.disabledReason, selected?.preselectNote]
+    .filter((part) => part != null)
+    .join(". ");
+  const hint = note ?? (reason === "" ? null : reason);
   return (
     <Field className="flex-none gap-1">
       <ModalFieldLabel htmlFor="start-account">Account</ModalFieldLabel>

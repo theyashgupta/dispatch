@@ -8,7 +8,11 @@ export interface AccountOption {
   id: string;
   name: string;
   disabledReason: string | null;
+  preselectNote?: string;
 }
+
+export const THRESHOLD_MOVE_NOTE =
+  "With no pick, the start moves to the account with the most room, if one has room.";
 
 export type AccountSourceLabel = "This card" | "Board default" | "Global";
 
@@ -51,16 +55,29 @@ function disabledReason(
   return null;
 }
 
-/** Turn the account list into the options of the start dialog's account control, in the given order. */
+/**
+ * Turn the account list into the options of the start dialog's account control, in the given order.
+ *
+ * @remarks Only a limit from the user's threshold gets a preselect note, because the server swaps a
+ * preselected account at its limit for the chain account with the most room only in that case.
+ */
 export function accountOptions(
   accounts: readonly ClaudeAccountSummary[],
   now: Date,
 ): AccountOption[] {
-  return accounts.map((account) => ({
-    id: account.id,
-    name: account.displayName,
-    disabledReason: disabledReason(account, now),
-  }));
+  return accounts.map((account) => {
+    const reason = disabledReason(account, now);
+    const moves =
+      reason !== null &&
+      account.state === "limited" &&
+      account.limitSource === "threshold";
+    return {
+      id: account.id,
+      name: account.displayName,
+      disabledReason: reason,
+      ...(moves ? { preselectNote: THRESHOLD_MOVE_NOTE } : {}),
+    };
+  });
 }
 
 /**

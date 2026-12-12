@@ -36,6 +36,14 @@ test("a preselect that cannot run shows its reason under the trigger", () => {
   assert.doesNotMatch(section(options), /start-account-hint/);
 });
 
+test("a preselect at a threshold limit says where the start goes", () => {
+  const moved = options.map((o) =>
+    o.id === "a2" ? { ...o, preselectNote: "With no pick, it moves" } : o,
+  );
+  const out = section(moved, "Global", { selectedId: "a2" });
+  assert.match(out, />At its limit until 3:00 PM\. With no pick, it moves</);
+});
+
 test("a dropped pick note wins over the reason", () => {
   const out = section(options, "Global", {
     selectedId: "a3",

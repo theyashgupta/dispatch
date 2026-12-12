@@ -12,6 +12,7 @@ import {
   preselectAccount,
   SIGNED_OUT_REASON,
   startAccountChoice,
+  THRESHOLD_MOVE_NOTE,
 } from "./account-choice.js";
 
 const now = new Date("2026-12-12T10:00:00Z");
@@ -65,6 +66,19 @@ test("signed out wins over a missing folder", () => {
     now,
   );
   assert.equal(option?.disabledReason, SIGNED_OUT_REASON);
+});
+
+test("only a threshold limit says the start moves to another account", () => {
+  const until = new Date(now.getTime() + 60_000).toISOString();
+  const [threshold, provider] = accountOptions(
+    [
+      account("a", "limited", { limitedUntil: until, limitSource: "threshold" }),
+      account("b", "limited", { limitedUntil: until }),
+    ],
+    now,
+  );
+  assert.equal(threshold?.preselectNote, THRESHOLD_MOVE_NOTE);
+  assert.equal(provider !== undefined && "preselectNote" in provider, false);
 });
 
 test("a limit later the same day names its end time", () => {
