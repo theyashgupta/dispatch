@@ -26,7 +26,7 @@ void test("viewAccountId reads the id from in-flight and done views only", () =>
       state: "done",
       account: {
         id: "z",
-        email: "e",
+        displayName: "e",
         orgName: "",
         subscriptionType: "",
         isDefault: false,

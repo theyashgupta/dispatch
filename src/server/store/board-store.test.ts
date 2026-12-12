@@ -100,11 +100,11 @@ void test("recordResumeFailure carries an account reason into resumeError, else 
   await store.recordResumeFailure(
     created.id,
     undefined,
-    "Claude account a@example.com has no config directory; re-login from Settings, Accounts",
+    "Claude account a***@example.com has no config directory; re-login from Settings, Accounts",
   );
   assert.equal(
     store.getCard(created.id)?.resumeError,
-    "Resume failed: Claude account a@example.com has no config directory; re-login from Settings, Accounts",
+    "Resume failed: Claude account a***@example.com has no config directory; re-login from Settings, Accounts",
   );
   await store.recordResumeFailure(created.id);
   assert.match(

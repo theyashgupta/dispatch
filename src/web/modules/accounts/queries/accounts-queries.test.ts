@@ -3,9 +3,11 @@ import { afterEach, test } from "node:test";
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
 import {
   cancelLogin,
+  getAccountIdentities,
   getLoginState,
   refreshAccountUsage,
   removeAccount,
+  setAccountLabel,
   setActiveAccount,
   setChainOrder,
   setChainSettings,
@@ -17,10 +19,12 @@ import {
 import { accountsKeys } from "@/queries/accounts-queries";
 import {
   LOGIN_POLL_MS,
+  accountIdentitiesQueryOptions,
   cancelLoginMutationOptions,
   loginStateQueryOptions,
   refreshAccountUsageMutationOptions,
   removeAccountMutationOptions,
+  setAccountLabelMutationOptions,
   setActiveAccountMutationOptions,
   setChainOrderMutationOptions,
   setChainSettingsMutationOptions,
@@ -134,6 +138,51 @@ test("setActiveAccount reads any other status as a switch failure", async () => 
     ok: false,
     error: "Couldn't switch the Claude account.",
   });
+});
+
+test("accountIdentitiesQueryOptions reads the full emails, a failure reads as none", async () => {
+  const options = accountIdentitiesQueryOptions();
+  assert.deepEqual(options.queryKey, ["accounts", "identities"]);
+  reply(200, { accounts: [{ id: "a1", email: "a@example.com" }] });
+  assert.deepEqual(await newClient().fetchQuery(options), [
+    { id: "a1", email: "a@example.com" },
+  ]);
+  assert.equal(calls[0]?.url, "/api/accounts/identities");
+  reply(500, {});
+  assert.deepEqual(await getAccountIdentities(), []);
+});
+
+test("setAccountLabel sends the label in the body and reads the refusals", async () => {
+  reply(200, { label: "Work" });
+  assert.deepEqual(await setAccountLabel("a b", "Work"), { ok: true });
+  assert.equal(calls[0]?.url, "/api/accounts/a%20b/label");
+  assert.equal(calls[0]?.init?.method, "PUT");
+  assert.equal(calls[0]?.init?.body, JSON.stringify({ label: "Work" }));
+  reply(400, { error: "label-too-long" });
+  assert.deepEqual(await setAccountLabel("a", "x"), {
+    ok: false,
+    error: "Use 64 characters or fewer for a label.",
+  });
+  reply(404, { error: "not-found" });
+  assert.deepEqual(await setAccountLabel("a", null), {
+    ok: false,
+    error: "Couldn't save the label.",
+  });
+});
+
+test("an accepted label marks the list and the emails stale, a refusal does not", async () => {
+  const client = newClient();
+  client.setQueryData(accountsKeys.list, { accounts: [] });
+  client.setQueryData(["accounts", "identities"], []);
+  const options = setAccountLabelMutationOptions(client);
+  await options.onSuccess({ ok: false });
+  assert.equal(client.getQueryState(accountsKeys.list)?.isInvalidated, false);
+  await options.onSuccess({ ok: true });
+  assert.equal(client.getQueryState(accountsKeys.list)?.isInvalidated, true);
+  assert.equal(
+    client.getQueryState(["accounts", "identities"])?.isInvalidated,
+    true,
+  );
 });
 
 test("refreshAccountUsage resolves the usage on a 200", async () => {

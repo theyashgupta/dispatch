@@ -55,12 +55,13 @@ void test("GET /accounts lists Default first with the CLI identity and no token 
   assert.equal(body.activeId, "default");
   const list = body.accounts as {
     id: string;
-    email: string;
+    displayName: string;
     isDefault: boolean;
   }[];
   assert.equal(list.length, 1);
   assert.equal(list[0].id, "default");
-  assert.equal(list[0].email, "home@example.com");
+  assert.equal(list[0].displayName, "Default");
+  assert.doesNotMatch(JSON.stringify(body), /home@example\.com/);
   assert.equal(list[0].isDefault, true);
   assert.doesNotMatch(JSON.stringify(body), /accessToken|refreshToken|sk-ant-/);
 });
@@ -307,11 +308,11 @@ void test("login: a good code lands in done and the account is listed; a duplica
   const done = await waitForState("done");
   const account = done.account as {
     id: string;
-    email: string;
+    displayName: string;
     isDefault: boolean;
   };
   assert.equal(account.id, accountId);
-  assert.equal(account.email, "second@example.com");
+  assert.equal(account.displayName, "se***@example.com");
   assert.equal(account.isDefault, false);
   const listed = await call("GET", "/accounts");
   assert.equal(
@@ -744,4 +745,170 @@ void test("usage: a manual refresh inside a Retry-After window is refused withou
   assert.equal(manual.status, 429);
   assert.equal(calls(), 1);
   domain.forgetUsage("default");
+});
+
+const LABEL_A = "4a4a4a4a-0000-4000-8000-00000000000a";
+const LABEL_B = "4b4b4b4b-0000-4000-8000-00000000000b";
+
+/** Register a fake account for the label and masking tests. */
+async function seedLabelAccount(id: string, email: string): Promise<void> {
+  await accounts.upsertAccount({
+    id,
+    email,
+    orgId: `org-${id}`,
+    orgName: "Org",
+    subscriptionType: "max",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    lastLoginAt: "2026-12-01T00:00:00.000Z",
+  });
+  await accounts.materializeConfigDir(id);
+}
+
+/** The display name and label of one account in GET /accounts. */
+async function listed(id: string) {
+  const { body } = await call("GET", "/accounts");
+  return (
+    body.accounts as { id: string; displayName: string; label?: string }[]
+  ).find((a) => a.id === id);
+}
+
+void test("PUT /accounts/:id/label stores, cleans, refuses and clears a label", async () => {
+  await seedLabelAccount(LABEL_A, "label-alpha@example.com");
+  try {
+    assert.equal((await listed(LABEL_A))?.displayName, "la***@example.com");
+
+    const saved = await call("PUT", `/accounts/${LABEL_A}/label`, {
+      label: "  Work\nlaptop ",
+    });
+    assert.deepEqual(saved, { status: 200, body: { label: "Work laptop" } });
+    assert.equal((await listed(LABEL_A))?.label, "Work laptop");
+    assert.equal((await listed(LABEL_A))?.displayName, "Work laptop");
+
+    const long = await call("PUT", `/accounts/${LABEL_A}/label`, {
+      label: "x".repeat(200),
+    });
+    assert.equal(long.status, 400);
+    assert.equal(long.body.error, "label-too-long");
+    assert.equal((await listed(LABEL_A))?.label, "Work laptop");
+
+    const markup = "<img src=x onerror=alert(1)>";
+    await call("PUT", `/accounts/${LABEL_A}/label`, { label: markup });
+    assert.equal((await listed(LABEL_A))?.label, markup, "stored as text");
+
+    const empty = await call("PUT", `/accounts/${LABEL_A}/label`, {
+      label: "   ",
+    });
+    assert.deepEqual(empty.body, { label: null });
+    assert.equal((await listed(LABEL_A))?.label, undefined);
+
+    await call("PUT", `/accounts/${LABEL_A}/label`, { label: "Again" });
+    await call("PUT", `/accounts/${LABEL_A}/label`, { label: null });
+    assert.equal((await listed(LABEL_A))?.label, undefined);
+
+    assert.equal(
+      (await call("PUT", `/accounts/${LABEL_A}/label`, { label: 5 })).status,
+      400,
+    );
+    assert.equal(
+      (await call("PUT", "/accounts/default/label", { label: "x" })).status,
+      400,
+    );
+    assert.equal(
+      (await call("PUT", `/accounts/${LABEL_B}/label`, { label: "x" })).status,
+      404,
+    );
+  } finally {
+    await accounts.removeAccount(LABEL_A);
+  }
+});
+
+void test("a label survives a new login of the same account", async () => {
+  await seedLabelAccount(LABEL_A, "label-alpha@example.com");
+  try {
+    await call("PUT", `/accounts/${LABEL_A}/label`, { label: "Kept" });
+    await seedLabelAccount(LABEL_A, "label-alpha@example.com");
+    assert.equal((await listed(LABEL_A))?.label, "Kept");
+  } finally {
+    await accounts.removeAccount(LABEL_A);
+  }
+});
+
+void test("two accounts with the same label or masked email get a stable id suffix", async () => {
+  await seedLabelAccount(LABEL_A, "same-one@example.com");
+  await seedLabelAccount(LABEL_B, "same-two@example.com");
+  try {
+    assert.equal(
+      (await listed(LABEL_A))?.displayName,
+      "sa***@example.com (4a4a)",
+    );
+    assert.equal(
+      (await listed(LABEL_B))?.displayName,
+      "sa***@example.com (4b4b)",
+    );
+    await call("PUT", `/accounts/${LABEL_A}/label`, { label: "Team" });
+    await call("PUT", `/accounts/${LABEL_B}/label`, { label: "Team" });
+    assert.equal((await listed(LABEL_A))?.displayName, "Team (4a4a)");
+    assert.equal((await listed(LABEL_B))?.displayName, "Team (4b4b)");
+  } finally {
+    await accounts.removeAccount(LABEL_A);
+    await accounts.removeAccount(LABEL_B);
+  }
+});
+
+void test("only GET /accounts/identities answers with a full email", async () => {
+  const emails = ["leak-alpha@example.com", "leak-bravo@example.com"];
+  await seedLabelAccount(LABEL_A, emails[0]);
+  await seedLabelAccount(LABEL_B, emails[1]);
+  const logged: string[] = [];
+  const originals = {
+    log: console.log,
+    warn: console.warn,
+    error: console.error,
+  };
+  for (const key of ["log", "warn", "error"] as const) {
+    console[key] = (...args: unknown[]) => {
+      logged.push(args.map(String).join(" "));
+    };
+  }
+  try {
+    const seen = [
+      JSON.stringify((await call("GET", "/accounts")).body),
+      JSON.stringify((await call("GET", "/accounts/login")).body),
+      JSON.stringify(
+        (
+          await call("PUT", `/accounts/${LABEL_A}/label`, {
+            label: "x".repeat(65),
+          })
+        ).body,
+      ),
+    ];
+    fs.rmSync(accounts.accountDir(LABEL_B), { recursive: true, force: true });
+    await assert.rejects(
+      accounts.resolveLaunchAccount(LABEL_B),
+      (err: Error) => {
+        seen.push(err.message);
+        return /le\*\*\*@example\.com \(4b4b\) has no config directory/.test(
+          err.message,
+        );
+      },
+    );
+    seen.push(...logged);
+    for (const email of emails) {
+      for (const text of seen) assert.equal(text.includes(email), false, text);
+    }
+
+    const identities = await call("GET", "/accounts/identities");
+    assert.equal(identities.status, 200);
+    const rows = identities.body.accounts as { id: string; email: string }[];
+    assert.deepEqual(
+      rows
+        .filter((r) => r.id === LABEL_A || r.id === LABEL_B)
+        .map((r) => r.email),
+      emails,
+    );
+  } finally {
+    Object.assign(console, originals);
+    await accounts.removeAccount(LABEL_A);
+    await accounts.removeAccount(LABEL_B);
+  }
 });
