@@ -128,6 +128,8 @@ const SESSION_INPUT_BODY_LIMIT =
  * `dist/web` when running the emitted `dist/server/bootstrap/index.js` and `src/web`
  * in dev — the sibling `../../web` shape is identical in both layouts and independent of cwd.
  */
+const BODY_TOO_LARGE =
+  "The request is too large. Send fewer or smaller files.";
 const webRoot = fileURLToPath(new URL("../../web", import.meta.url));
 
 /**
@@ -230,18 +232,19 @@ const jsonBodyErrorHandler: express.ErrorRequestHandler = (
  * the whole `/api` mount deliberately: every `/api` route shares the one `express.json` parser, so
  * a vault-only handler would leave the identical leak on `/api/cards` and every other route.
  */
-const apiJsonParseErrorHandler: express.ErrorRequestHandler = (
+export const apiJsonParseErrorHandler: express.ErrorRequestHandler = (
   err,
   _req,
   res,
   next,
 ) => {
   const shaped = err as { type?: unknown } | undefined;
-  if (
-    shaped?.type === "entity.parse.failed" ||
-    shaped?.type === "entity.too.large"
-  ) {
+  if (shaped?.type === "entity.parse.failed") {
     res.status(400).json({ error: "malformed-body" });
+    return;
+  }
+  if (shaped?.type === "entity.too.large") {
+    res.status(413).json({ error: "too-large", reason: BODY_TOO_LARGE });
     return;
   }
   next(err);
