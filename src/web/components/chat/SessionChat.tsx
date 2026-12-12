@@ -282,10 +282,13 @@ export function SessionChat({
         {move !== null && <MoveToChatBar {...move} />}
         {notes}
         {notice}
-        {notice != null && account !== null && (
+        {notice != null && (account !== null || model?.note != null) && (
           <div className="flex flex-col items-start gap-(--space-xs)">
-            <ComposerAccountControl account={account} />
-            {account.notes.map((note, i) => (
+            {account !== null && <ComposerAccountControl account={account} />}
+            {[
+              ...(model?.note != null ? [model.note] : []),
+              ...(account?.notes ?? []),
+            ].map((note, i) => (
               <div
                 key={i}
                 role={note.error ? "alert" : "status"}

@@ -240,10 +240,10 @@ export function ChatComposer({
           ...(refusal !== null ? [{ text: refusal, error: true }] : []),
           ...refusals.map((text) => ({ text, error: true })),
           ...(feedback !== null ? [feedback] : []),
-          ...(model?.note != null ? [model.note] : []),
           ...(lockNote !== null ? [{ text: lockNote, error: false }] : []),
         ]
       : []),
+    ...(model?.note != null ? [model.note] : []),
     ...(account?.notes ?? []),
     ...(terminalError !== null ? [{ text: terminalError, error: true }] : []),
   ];

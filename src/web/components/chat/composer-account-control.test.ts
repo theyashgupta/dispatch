@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ComposerState } from "../../../shared/composer-state.js";
 import { ChatComposer } from "./ChatComposer.js";
+import type { ComposerModel } from "./ComposerModelControl.js";
 import { SessionChat } from "./SessionChat.js";
 import {
   ComposerAccountControl,
@@ -91,7 +92,24 @@ test("the composer has no account control without an account", () => {
   assert.doesNotMatch(out, /Account:/);
 });
 
-const chat = (notice: string | null, withAccount = true) =>
+const DROP_NOTE =
+  "Opus is not on Team. This session uses the default model of the account.";
+
+const modelWithNote: ComposerModel = {
+  providers: [],
+  selection: { providerId: "claude", modelId: "" },
+  disabledReason: "Session ended",
+  pending: false,
+  note: { text: DROP_NOTE, error: false },
+  onPick: () => undefined,
+  onOpen: () => undefined,
+};
+
+const chat = (
+  notice: string | null,
+  withAccount = true,
+  model: ComposerModel | null = null,
+) =>
   renderToStaticMarkup(
     createElement(SessionChat, {
       sessionId: "s1",
@@ -110,6 +128,7 @@ const chat = (notice: string | null, withAccount = true) =>
       onSend: () => Promise.resolve(true),
       live: false,
       notice,
+      model,
       account: withAccount
         ? {
             ...account,
@@ -123,6 +142,17 @@ const chat = (notice: string | null, withAccount = true) =>
         : null,
     }),
   );
+
+test("the model drop note shows with the input locked, in the composer and under a notice", () => {
+  for (const notice of [null, "Session stopped notice"]) {
+    for (const withAccount of [true, false]) {
+      assert.match(
+        chat(notice, withAccount, modelWithNote),
+        new RegExp(`role="status"[^>]*>${DROP_NOTE.replace(/\./g, "\\.")}<`),
+      );
+    }
+  }
+});
 
 test("a notice that hides the composer keeps the account control and its note", () => {
   const out = chat("Session stopped notice");
