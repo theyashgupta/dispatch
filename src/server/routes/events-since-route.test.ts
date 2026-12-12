@@ -111,12 +111,13 @@ test("an account row stored with a full email reads with names and masks", async
       assert.equal(res.status, 200);
       const rows = ((await res.json()) as { events: ActivityEvent[] }).events;
       assert.equal(
-        rows.find((e) => e.type === "account_moved")?.reason,
+        rows.find((e) => (e.type as string) === "account_moved")?.reason,
         "Work to go***@example.com, session action",
       );
       assert.deepEqual(
         JSON.parse(
-          rows.find((e) => e.type === "account_failover")?.reason ?? "null",
+          rows.find((e) => (e.type as string) === "account_failover")?.reason ??
+            "null",
         ),
         { trigger: "surface", from: "Default", to: "Work", sessions: 1 },
       );

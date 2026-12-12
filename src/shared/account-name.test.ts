@@ -32,7 +32,10 @@ test("a stored text names each known email and masks an unknown one", () => {
     ["a@example.com", 'Team "A"'],
   ]);
   assert.equal(
-    maskStoredEmails("work@example.com to gone@example.com, session action", names),
+    maskStoredEmails(
+      "work@example.com to gone@example.com, session action",
+      names,
+    ),
     "Work to go***@example.com, session action",
   );
   assert.equal(

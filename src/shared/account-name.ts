@@ -37,7 +37,10 @@ export function maskStoredEmails(
   names: ReadonlyMap<string, string>,
 ): string {
   const swap = (value: string): string =>
-    value.replace(EMAIL_PATTERN, (email) => names.get(email) ?? maskEmail(email));
+    value.replace(
+      EMAIL_PATTERN,
+      (email) => names.get(email) ?? maskEmail(email),
+    );
   if (swap(text) === text) return text;
   if (!text.startsWith("{")) return swap(text);
   try {
