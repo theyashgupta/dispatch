@@ -45,7 +45,6 @@ Do not add a file here. The `PreToolUse` hook and `scripts/server-layout.test.mj
 ## Legacy modules
 
 Each file in these folders is legacy. `scripts/server-layout-legacy.txt` lists each path.
-`adapters/image-proxy.ts` imports `shared/config/config-holder.ts`. It is a named exception. Do not copy it.
 
 ## No pattern fits?
 

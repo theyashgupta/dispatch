@@ -108,10 +108,8 @@ const webTypes = [...newWebTypes, "lib", "web"];
  * `shared-component`; and every frontend element comes before the `web`
  * catch-all, which keeps the web root entry files, the viewer and styles.
  *
- * `exec.ts`/`git.ts`/`tmux.ts` classify as `server-shared` and
- * `image-proxy.ts` as plain `adapters` here. Their transport-narrowing
- * and config-consumer carve-out are enforced
- * via `boundaryFiles`' file-category descriptors below (`settings["boundaries/files"]`),
+ * `exec.ts`/`git.ts`/`tmux.ts` classify as `server-shared` here. Their
+ * transport-narrowing is enforced via `boundaryFiles`' file-category descriptors below (`settings["boundaries/files"]`),
  * not via a separate element type. This replaces the two `mode: "file"`
  * element descriptors that lived here through Phase 56 (deprecated syntax in
  * eslint-plugin-boundaries 7.x); see `boundaryFiles`'s JSDoc for why the
@@ -160,9 +158,8 @@ const boundaryElements = [
  * File-category descriptors (`settings["boundaries/files"]`, the
  * non-deprecated replacement for the `mode: "file"` element descriptors this
  * config used through Phase 56). A file's category is independent of its
- * element type: `exec.ts`/`git.ts`/`tmux.ts` classify as `server-shared`,
- * `image-proxy.ts` as `adapters` (see `boundaryElements`), and each
- * carries one of these categories, so policies below select on `file: { categories: ... }`
+ * element type: `exec.ts`/`git.ts`/`tmux.ts` classify as `server-shared`
+ * (see `boundaryElements`) and carry one of these categories, so policies below select on `file: { categories: ... }`
  * instead of a dedicated element `type`.
  *
  * A naive `mode: "file"` -> `partialMatch: false` element-descriptor swap was
@@ -172,8 +169,7 @@ const boundaryElements = [
  * them. This file-category migration is the correct replacement; the
  * narrowing/carve-out policies that key off these categories live in
  * `boundariesConfig` below (routes' subprocess disallow, the subprocess
- * self-plus-shared-only narrowing, and the config-consumer
- * services-plus-shared-only carve-out), with `checkInternals` enabled so
+ * self-plus-shared-only narrowing), with `checkInternals` enabled so
  * intra-`adapters` imports are actually evaluated against them.
  * @see docs/standards/architecture.md#gap-list — `mode:"file"` element-descriptor migration
  */
@@ -183,12 +179,12 @@ const boundaryFiles = [
     pattern: "src/server/shared/{exec,git,tmux}/*.ts",
   },
   {
-    category: "adapters-config-consumer",
-    pattern: "src/server/adapters/image-proxy.ts",
-  },
-  {
     category: "platform-data-dir",
     pattern: "src/server/store/data-dir.ts",
+  },
+  {
+    category: "server-module",
+    pattern: "src/server/modules/**",
   },
 ];
 
@@ -204,6 +200,7 @@ const boundaryFiles = [
  * `server-shared` (`src/server/shared/`) imports only itself and `src/shared`.
  * Its one store edge is `store/data-dir.ts`, the platform data folder, via
  * the `platform-data-dir` file category (.claude/rules/backend-shared.md).
+ * It imports no file of `src/server/modules/` (the `server-module` category).
  *
  * The subprocess adapters (exec/git/tmux) carry the `adapters-subprocess`
  * file category (see `boundaryFiles`) so backend-design.md's transport rule —
@@ -221,15 +218,6 @@ const boundaryFiles = [
  * fine-grained frontend import direction is enforced separately by
  * `feWebBoundariesConfig` below. The three service elements share one allow
  * list here; `.dependency-cruiser.cjs` enforces their direction at error.
- *
- * `adapters/image-proxy.ts` carries the `adapters-config-consumer` file
- * category (see `boundaryFiles`) and gets a trailing allow policy below to
- * import the service elements: it is an adapter-tier file (external Linear-CDN I/O per
- * docs/standards/architecture.md's correction row) that reads orchestration
- * config directly from `shared/config/config-holder.ts`, unlike every other
- * adapter which receives config as an injected parameter. Never widen the
- * general adapters to services allow from this precedent; the carve-out
- * stays scoped to the file category.
  */
 const boundariesConfig = {
   files: ["src/**/*.{ts,tsx}"],
@@ -334,20 +322,16 @@ const boundariesConfig = {
             allow: { file: { categories: "platform-data-dir" } },
           },
           {
+            from: "server-shared",
+            disallow: { file: { categories: "server-module" } },
+            message:
+              "A src/server/shared file does not import a module, also not through its index.ts. Move the function to the module or keep it in shared (.claude/rules/backend-shared.md).",
+          },
+          {
             from: { file: { categories: "adapters-subprocess" } },
             disallow: { element: { type: ["adapters", "sources", "store"] } },
             message:
               "The subprocess adapters (exec/git/tmux) may only import themselves and shared — backend-design.md transport rule.",
-          },
-          {
-            from: { file: { categories: "adapters-config-consumer" } },
-            disallow: { element: { type: ["adapters", "sources", "store"] } },
-            message:
-              "image-proxy may only import services (config-holder) and shared — the config-consumer carve-out stays narrow.",
-          },
-          {
-            from: { file: { categories: "adapters-config-consumer" } },
-            allow: { element: { type: serviceTypes } },
           },
           { from: "sources", allow: ["sources", "shared"] },
           { from: "store", allow: ["store", "shared"] },
@@ -507,9 +491,7 @@ const feWebBoundaryPolicies = {
  * needs no allow-rule: `watcher` and `ttyd` both classify as the general
  * `adapters` element, `adapters -> store` is already allowed, and `store` has
  * no reverse edge back to `adapters` — this is a documented invariant, not an
- * unenforced gap (@see docs/ARCHITECTURE.md#preserved-import-edges). The
- * `adapters-config-consumer` (image-proxy) carve-out is pre-existing and
- * survives the flip unchanged.
+ * unenforced gap (@see docs/ARCHITECTURE.md#preserved-import-edges).
  */
 const feWebBoundariesConfig = {
   files: ["src/web/**/*.{ts,tsx}"],

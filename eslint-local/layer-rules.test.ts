@@ -146,6 +146,7 @@ const fixtures: Record<string, string> = {
   "../server/routes/layer-fixture-shared-http.ts": `import * as t0 from "../shared/http/index.js";\n\nexport const linked = t0;\n`,
   "../server/shared/exec/layer-fixture-store.ts": `import * as t0 from "../../store/board-repository.js";\n\nexport const linked = t0;\n`,
   "../server/shared/config/layer-fixture-feature.ts": `import * as t0 from "../../services/orchestration/boards.js";\n\nexport const linked = t0;\n`,
+  "../server/shared/config/layer-fixture-module.ts": `import * as t0 from "../../modules/push/index.js";\n\nexport const linked = t0;\n`,
   "../server/shared/config/layer-fixture-data-dir.ts": `import * as t0 from "../../store/data-dir.js";\n\nexport const linked = t0;\n`,
   "lib/server-shared-import.ts": `import * as t0 from "../../server/shared/config/index.js";\n\nexport const linked = t0;\n`,
   "modules/fixture-a/components/ShadowClass.tsx": `export function ShadowClass() {\n  return <div className="hover:shadow-[0_6px_16px_black]" />;\n}\n`,
@@ -320,6 +321,8 @@ const red: Record<string, string> = {
   "../server/shared/config/layer-fixture-feature.ts":
     "A src/server/shared file imports only src/server/shared and src/shared. Move a function that needs a feature or the store to its feature (.claude/rules/backend-shared.md).",
   "lib/server-shared-import.ts": "Frontend must not import backend code.",
+  "../server/shared/config/layer-fixture-module.ts":
+    "A src/server/shared file does not import a module, also not through its index.ts. Move the function to the module or keep it in shared (.claude/rules/backend-shared.md).",
   "routes/StrayRoute.tsx":
     "A route imports a module only through its index.ts barrel (docs/standards/frontend-architecture.md, Import matrix).",
   "modules/fixture-a/container-barrel.ts": `A module barrel imports only these layers of its own module: view, query ${doc}`,
