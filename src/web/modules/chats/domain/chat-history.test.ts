@@ -7,6 +7,7 @@ import {
   renameError,
   SIDEBAR_CHAT_LIMIT,
   sidebarChats,
+  sidebarSections,
 } from "./chat-history.js";
 import type { ChatMark } from "./chat-state.js";
 
@@ -95,49 +96,84 @@ test("3 pinned chats show first, then the 5 newest of 10 recent chats", () => {
   assert.equal(result.hidden, 5);
 });
 
-test("a chat that needs you at place 30 takes the place of the oldest chat that is not pinned", () => {
+test("a chat that needs you at place 30 shows after the first 8 chats and pushes no chat out", () => {
   const list = [row(100, null, local(9)), ...rows(40)];
   list[30] = row(29, "needs-you");
   const result = sidebarChats(list, null);
-  assert.deepEqual(ids(result), ["c100", ...range(0, 6), "c29"]);
-  assert.equal(result.hidden, 33);
+  assert.deepEqual(ids(result), ["c100", ...range(0, 7), "c29"]);
+  assert.equal(result.hidden, 32);
 });
 
-test("the open chat at place 50 always shows, in its place of the list", () => {
+test("the open chat at place 50 shows after the first 8 chats, in its place of the list", () => {
   const result = sidebarChats(rows(60), "c50");
-  assert.deepEqual(ids(result), [...range(0, 7), "c50"]);
-  assert.equal(result.hidden, 52);
+  assert.deepEqual(ids(result), [...range(0, 8), "c50"]);
+  assert.equal(result.hidden, 51);
 });
 
-test("9 running chats all show, past the limit, and no other chat shows", () => {
+test("the first 8 chats and each running chat after them show", () => {
   const list = rows(30).map((c, i) =>
     i % 3 === 2 && i < 27 ? { ...c, mark: "working" as const } : c,
   );
   const result = sidebarChats(list, null);
-  assert.deepEqual(
-    ids(result),
-    list.filter((c) => c.mark !== null).map((c) => c.id),
-  );
-  assert.equal(result.chats.length, 9);
-  assert.equal(result.hidden, 21);
+  assert.deepEqual(ids(result), [
+    ...range(0, 8),
+    ...["c8", "c11", "c14", "c17", "c20", "c23", "c26"],
+  ]);
+  assert.equal(result.hidden, 15);
 });
 
-test("the shown chats keep the list order and their group labels", () => {
+const pins = (n: number) =>
+  Array.from({ length: n }, (_, i) => row(100 + i, null, local(9)));
+
+test("the first 8 chats show plus each later chat that needs you: 9 pins and one chat that needs you give 9 rows, the 9th pin is hidden by the limit", () => {
+  const result = sidebarChats([...pins(9), row(0, "needs-you")], null);
+  assert.deepEqual(ids(result), [...range(100, 108), "c0"]);
+  assert.equal(result.hidden, 1);
+});
+
+test("the first 8 chats show plus each later chat that needs you: 8 pins and one chat that needs you give 9 rows with all 8 pins", () => {
+  const result = sidebarChats([...pins(8), row(0, "needs-you")], null);
+  assert.deepEqual(ids(result), [...range(100, 108), "c0"]);
+  assert.equal(result.hidden, 0);
+});
+
+const sections = (r: { name: string | null; chats: { id: string }[] }[]) =>
+  r.map((s) => [s.name, s.chats.map((c) => c.id)]);
+
+test("8 chats over 5 day groups show in the sidebar as one flat list with no day label", () => {
   const list = [
     chat("p", local(1), local(9)),
-    ...["a", "b", "c", "d", "e", "f"].map((id) => chat(id, local(10))),
-    chat("y", local(9)),
-    chat("w", local(5)),
+    chat("t1", local(10, 11)),
+    chat("t2", local(10, 9)),
+    chat("y1", local(9, 15)),
+    chat("y2", local(9, 10)),
+    chat("w1", local(6)),
+    chat("w2", local(4)),
     chat("old", local(1)),
   ].map((c) => ({ ...c, mark: null as ChatMark | null }));
-  list[9] = { ...list[9], mark: "needs-you" };
+  assert.equal(chatGroups(list, NOW).groups.length, 5);
   const shown = sidebarChats(list, null);
-  assert.deepEqual(names(chatGroups(shown.chats, NOW)), [
+  assert.equal(shown.hidden, 0);
+  assert.deepEqual(sections(sidebarSections(shown.chats)), [
     ["Pinned", ["p"]],
-    ["Today", ["a", "b", "c", "d", "e", "f"]],
-    ["Older", ["old"]],
+    [null, ["t1", "t2", "y1", "y2", "w1", "w2", "old"]],
   ]);
-  assert.equal(shown.hidden, 2);
+});
+
+test("the pinned chats show below Pinned in list order, and a list with no pin has only the unlabeled section", () => {
+  const list = [
+    chat("b", local(10), local(5)),
+    chat("a", local(1), local(4)),
+    chat("x", local(10)),
+  ];
+  assert.deepEqual(sections(sidebarSections(list)), [
+    ["Pinned", ["b", "a"]],
+    [null, ["x"]],
+  ]);
+  assert.deepEqual(sections(sidebarSections([chat("x", local(10))])), [
+    [null, ["x"]],
+  ]);
+  assert.deepEqual(sidebarSections([]), []);
 });
 
 test("a rename needs a title of 1 to the maximum characters after the trim", () => {

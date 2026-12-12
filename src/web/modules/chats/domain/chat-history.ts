@@ -62,23 +62,40 @@ export const SIDEBAR_CHAT_LIMIT = 8;
 /**
  * The chats that the sidebar shows, in the order of the list, and the count of the chats it leaves out.
  *
- * @remarks A chat with a mark and the open chat always show. The other chats fill the free places in
- * list order, so a marked chat takes the place of the oldest chat that is not pinned. When the marked
- * chats pass the limit, all of them show and no other chat does.
+ * @remarks The first `SIDEBAR_CHAT_LIMIT` chats show, plus each later chat that needs you, runs or is
+ * open. So a marked or open chat never pushes a pinned chat out, and the sidebar then shows more rows
+ * than the limit.
  */
 export function sidebarChats<T extends { id: string; mark: ChatMark | null }>(
   chats: readonly T[],
   activeId: string | null,
 ): { chats: T[]; hidden: number } {
-  const kept = (chat: T) => chat.mark !== null || chat.id === activeId;
-  let free = Math.max(0, SIDEBAR_CHAT_LIMIT - chats.filter(kept).length);
-  const shown = chats.filter((chat) => {
-    if (kept(chat)) return true;
-    if (free === 0) return false;
-    free -= 1;
-    return true;
-  });
+  const shown = chats.filter(
+    (chat, i) =>
+      i < SIDEBAR_CHAT_LIMIT || chat.mark !== null || chat.id === activeId,
+  );
   return { chats: shown, hidden: chats.length - shown.length };
+}
+
+export interface SidebarSection<T> {
+  name: "Pinned" | null;
+  chats: T[];
+}
+
+/**
+ * The sections of the sidebar chat list: the pinned chats under "Pinned", then the other chats with no label.
+ *
+ * @remarks The sidebar has no day labels, so a short list of chats from many days stays short. The day
+ * groups stay on the chat list page.
+ */
+export function sidebarSections<T extends { pinnedAt?: string }>(
+  chats: readonly T[],
+): SidebarSection<T>[] {
+  const sections: SidebarSection<T>[] = [
+    { name: "Pinned", chats: chats.filter((c) => c.pinnedAt !== undefined) },
+    { name: null, chats: chats.filter((c) => c.pinnedAt === undefined) },
+  ];
+  return sections.filter((section) => section.chats.length > 0);
 }
 
 export type RenameError = "empty" | "too-long";

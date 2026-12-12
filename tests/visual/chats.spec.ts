@@ -314,14 +314,9 @@ const historyScreens: {
     widths: WIDTHS,
     ready: async (page) => {
       const nav = await openNav(page);
-      for (const group of [
-        "Pinned",
-        "Today",
-        "Yesterday",
-        "Previous 7 days",
-        "Older",
-      ]) {
-        await expect(nav.getByRole("group", { name: group })).toBeVisible();
+      await expect(nav.getByRole("group", { name: "Pinned" })).toBeVisible();
+      for (const day of ["Today", "Yesterday", "Previous 7 days", "Older"]) {
+        await expect(nav.getByText(day, { exact: true })).toHaveCount(0);
       }
       await expect(nav.getByTitle(LONG_TITLE, { exact: true })).toBeVisible();
       const markup = nav.getByTitle(MARKUP_TITLE, { exact: true });
@@ -690,6 +685,29 @@ for (const width of [320, 1440]) {
     }
   });
 }
+
+test("8 chats over 5 day groups keep Create board in view in the sidebar at 1440", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.setFixedTime(now);
+  const minutesAgo = [30, 60, 60 * 25, 60 * 26, 3 * DAY, 5 * DAY, 30 * DAY];
+  await historyRoutes(page, [
+    historyChat(210, "Pinned weekly sync", 60 * DAY, { pinnedAt: at(DAY) }),
+    ...minutesAgo.map((ago, i) =>
+      historyChat(200 + i, `Chat ${i + 1} of the spread`, ago),
+    ),
+  ]);
+  await page.goto(`${seeded}/#/chat`);
+  const nav = page.getByRole("navigation", { name: "Primary" });
+  await expect(
+    nav.getByTitle("Chat 7 of the spread", { exact: true }),
+  ).toBeVisible();
+  await expect(nav.getByText("Yesterday", { exact: true })).toHaveCount(0);
+  await expect(
+    nav.getByRole("button", { name: "Create board" }),
+  ).toBeInViewport({ ratio: 1 });
+});
 
 for (const motion of ["reduce", "no-preference"] as const) {
   test.describe(`390 palette, motion ${motion}`, () => {

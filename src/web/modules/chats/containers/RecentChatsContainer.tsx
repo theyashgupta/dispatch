@@ -7,7 +7,10 @@ import { pageLocation, parseRoute } from "../../../../shared/route.js";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { ChatDeleteDialog } from "@/modules/chats/components/ChatDeleteDialog";
 import { RecentChatList } from "@/modules/chats/components/RecentChatList";
-import { chatGroups, sidebarChats } from "@/modules/chats/domain/chat-history";
+import {
+  sidebarChats,
+  sidebarSections,
+} from "@/modules/chats/domain/chat-history";
 import { chatMark } from "@/modules/chats/domain/chat-state";
 import { useChatListQuery } from "@/queries/chat-list-queries";
 import { useChatActions } from "./use-chat-actions";
@@ -28,12 +31,10 @@ export function RecentChatsContainer() {
       title: c.title,
       mark: chatMark(c.state),
       pinned: c.pinnedAt !== undefined,
-      lastMessageAt: c.lastMessageAt,
       ...(c.pinnedAt === undefined ? {} : { pinnedAt: c.pinnedAt }),
     })),
     activeId,
   );
-  const { groups } = chatGroups(shown.chats, new Date());
   const withChat = (
     id: string,
     run: (chat: (typeof chats)[number]) => void,
@@ -44,7 +45,7 @@ export function RecentChatsContainer() {
   return (
     <>
       <RecentChatList
-        groups={groups}
+        sections={sidebarSections(shown.chats)}
         hidden={shown.hidden}
         activeId={activeId}
         renamingId={actions.renamingId}
