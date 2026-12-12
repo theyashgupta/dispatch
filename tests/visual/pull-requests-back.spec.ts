@@ -244,11 +244,20 @@ test.describe("history entries at 1440", () => {
     await row12(page).click();
     await expect(page).toHaveURL(ON_DETAIL);
     await page.evaluate(() => {
-      window.history.go = () => undefined;
+      const calls = { go: 0 };
+      Object.assign(window, { goCalls: calls });
+      window.history.go = () => {
+        calls.go++;
+      };
     });
     await backControl(page).click();
     expect(page.url()).toMatch(ON_DETAIL);
     await expect(page).toHaveURL(ON_LIST);
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { goCalls: { go: number } }).goCalls.go,
+      ),
+    ).toBeGreaterThan(0);
     await expect(rows(page)).toHaveCount(ITEMS.length);
     await expect(backControl(page)).toHaveCount(0);
   });
