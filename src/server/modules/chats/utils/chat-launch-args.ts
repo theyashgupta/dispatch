@@ -17,8 +17,8 @@ function withoutFlags(
 ): string[] {
   const kept: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
-    const arg = args[i]!;
-    if (!names.has(arg.split("=", 1)[0]!)) kept.push(arg);
+    const arg = args[i];
+    if (!names.has(arg.split("=", 1)[0])) kept.push(arg);
     else if (
       arg !== DEFAULT_CLAUDE_ARGS &&
       !arg.includes("=") &&

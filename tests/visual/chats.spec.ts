@@ -44,7 +44,7 @@ const CHATS: ChatSummary[] = [
 ];
 
 const DETAIL: ChatDetail = {
-  ...CHATS[0]!,
+  ...CHATS[0],
   permissionMode: "ask",
   turnLost: false,
   cost: 0.42,

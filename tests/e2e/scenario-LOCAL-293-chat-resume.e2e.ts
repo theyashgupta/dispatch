@@ -211,7 +211,7 @@ void test(
     );
     assert.equal((await chatOf(sb, id)).state, "working");
     assert.equal(launches().length, 1);
-    assert.equal(resumedIdOf(launches()[0]!), "none");
+    assert.equal(resumedIdOf(launches()[0]), "none");
 
     note("restart the service while the turn runs");
     await sb.stopServer();
@@ -237,7 +237,7 @@ void test(
     await send(page, "Continue.");
     await page.getByText("Resumed reply.").first().waitFor({ timeout: 30_000 });
     assert.equal(launches().length, 2);
-    assert.equal(resumedIdOf(launches()[1]!), SESSION_ID);
+    assert.equal(resumedIdOf(launches()[1]), SESSION_ID);
     await waitFor(
       async () => !(await chatOf(sb, id)).turnLost,
       20_000,

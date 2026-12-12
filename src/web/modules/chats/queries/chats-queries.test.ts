@@ -17,7 +17,11 @@ const calls: { url: string; init?: RequestInit }[] = [];
 
 function reply(status: number, body: unknown): void {
   globalThis.fetch = (url: string | URL | Request, init?: RequestInit) => {
-    calls.push({ url: String(url), init });
+    calls.push({
+      url:
+        typeof url === "string" ? url : url instanceof URL ? url.href : url.url,
+      init,
+    });
     return Promise.resolve(new Response(JSON.stringify(body), { status }));
   };
 }
