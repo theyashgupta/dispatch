@@ -146,10 +146,11 @@ const chat = (
 test("the model drop note shows with the input locked, in the composer and under a notice", () => {
   for (const notice of [null, "Session stopped notice"]) {
     for (const withAccount of [true, false]) {
-      assert.match(
-        chat(notice, withAccount, modelWithNote),
-        new RegExp(`role="status"[^>]*>${DROP_NOTE.replace(/\./g, "\\.")}<`),
-      );
+      const out = chat(notice, withAccount, modelWithNote);
+      const end = out.indexOf(`>${DROP_NOTE}<`);
+      assert.ok(end > 0);
+      const tag = out.slice(out.lastIndexOf("<", end), end);
+      assert.ok(tag.includes('role="status"'), tag);
     }
   }
 });
