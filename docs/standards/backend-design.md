@@ -168,7 +168,7 @@ This list has 157 server test files. Each path is relative to `src/server/`. The
 
 #### orchestration (26)
 
-- `services/orchestration/archive-delete.test.ts` (crosses layers)
+- `modules/archive/archive-delete.service.test.ts` (crosses layers)
 - `services/orchestration/claude-accounts.test.ts`
 - `services/orchestration/claude-login.test.ts`
 - `services/orchestration/cleanup-scheduler.test.ts` (crosses layers)
@@ -192,7 +192,7 @@ This list has 157 server test files. Each path is relative to `src/server/`. The
 - `services/orchestration/steps.test.ts` (crosses layers)
 - `services/orchestration/terminal.test.ts` (crosses layers)
 - `services/orchestration/ticket-generate.test.ts`
-- `services/orchestration/unwind.test.ts`
+- `modules/archive/unwind.service.test.ts`
 - `services/orchestration/workspaces.test.ts` (crosses layers)
 
 #### route (69)
@@ -200,8 +200,8 @@ This list has 157 server test files. Each path is relative to `src/server/`. The
 - `routes/accounts-errors-route.test.ts`
 - `routes/accounts-route.test.ts`
 - `routes/accounts-schemas.test.ts`
-- `routes/archive-errors-route.test.ts` (crosses layers)
-- `routes/archive-route.test.ts` (crosses layers)
+- `modules/archive/archive-errors.controller.test.ts` (crosses layers)
+- `modules/archive/archive.controller.test.ts` (crosses layers)
 - `modules/ask/ask-errors.controller.test.ts`
 - `modules/ask/ask.controller.test.ts`
 - `routes/board-claude-args.test.ts`

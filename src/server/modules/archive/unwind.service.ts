@@ -1,9 +1,17 @@
-import { boardRepository as store } from "../../store/board-repository.js";
-import type {
-  ArchivedGroup,
-  UnwindDestination,
-} from "../../../shared/types.js";
-import { killSessionProcesses, streamTools } from "./cleanup.js";
+import {
+  beginCleanup,
+  endCleanup,
+  getCard,
+  isCleaningUp,
+  isStarting,
+  unwindStoredGroup,
+  type ArchivedGroup,
+} from "./data/index.js";
+import type { UnwindDestination } from "../../../shared/types.js";
+import {
+  killSessionProcesses,
+  streamTools,
+} from "../../services/orchestration/cleanup.js";
 
 export type UnwindOutcome =
   | { ok: true; row: ArchivedGroup }
@@ -22,33 +30,33 @@ export async function unwindGroup(
   cardId: string,
   destination: UnwindDestination,
 ): Promise<UnwindOutcome> {
-  const card = store.getCard(cardId);
+  const card = getCard(cardId);
   if (!card)
     return { ok: false, status: 404, error: `unknown card id: ${cardId}` };
   const group =
     card.source === "group"
       ? card
       : card.groupId != null
-        ? store.getCard(card.groupId)
+        ? getCard(card.groupId)
         : undefined;
   if (!group || group.source !== "group") {
     return { ok: false, status: 409, error: "only a group can be unwound" };
   }
-  if (store.isStarting(group.id)) {
+  if (isStarting(group.id)) {
     return {
       ok: false,
       status: 409,
       error: "a start or resume is in flight for this group",
     };
   }
-  if (store.isCleaningUp(group.id)) {
+  if (isCleaningUp(group.id)) {
     return {
       ok: false,
       status: 409,
       error: "cleanup is in flight for this group",
     };
   }
-  store.beginCleanup(group.id);
+  beginCleanup(group.id);
   try {
     const names = (group.sessions ?? []).map((s) => s.tmuxSession);
     if (names.length === 0) names.push(group.tmuxSession);
@@ -56,11 +64,11 @@ export async function unwindGroup(
     for (const s of group.sessions ?? []) {
       if (s.runtime === "stream") await streamTools.stop(s.id);
     }
-    const result = await store.unwindGroup(group.id, destination);
+    const result = await unwindStoredGroup(group.id, destination);
     return result.ok
       ? result
       : { ok: false, status: 409, error: result.reason };
   } finally {
-    store.endCleanup(group.id);
+    endCleanup(group.id);
   }
 }

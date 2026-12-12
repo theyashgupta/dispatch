@@ -1,10 +1,18 @@
-import { boardRepository as store } from "../../store/board-repository.js";
-import type { ArchivedGroup } from "../../../shared/types.js";
+import {
+  beginCleanup,
+  deleteArchived,
+  endCleanup,
+  getArchived,
+  getCard,
+  isCleaningUp,
+  recordArchiveDeleteBlocked,
+  type ArchivedGroup,
+} from "./data/index.js";
 import {
   dirtyRepos,
   killSessionProcesses,
   removeWorkspaceFiles,
-} from "./cleanup.js";
+} from "../../services/orchestration/cleanup.js";
 
 export type ArchiveDeleteOutcome =
   | "deleted"
@@ -29,15 +37,15 @@ export async function deleteArchivedGroup(
   archiveId: string,
   force: boolean,
 ): Promise<ArchiveDeleteOutcome> {
-  const row = store.getArchived(archiveId);
+  const row = getArchived(archiveId);
   if (!row) return "missing";
-  if (store.getCard(archiveId)) return "restored";
-  if (store.isCleaningUp(archiveId)) return "busy";
-  store.beginCleanup(archiveId);
+  if (getCard(archiveId)) return "restored";
+  if (isCleaningUp(archiveId)) return "busy";
+  beginCleanup(archiveId);
   try {
     return await deleteFiles(archiveId, row, force);
   } finally {
-    store.endCleanup(archiveId);
+    endCleanup(archiveId);
   }
 }
 
@@ -60,11 +68,11 @@ async function deleteFiles(
               `${b.repo}: ${b.count} uncommitted change${b.count === 1 ? "" : "s"}`,
           )
           .join(", ");
-        await store.recordArchiveDeleteBlocked(archiveId, reason);
+        await recordArchiveDeleteBlocked(archiveId, reason);
         return "blocked";
       }
       if (nonOrphanError) {
-        await store.recordArchiveDeleteBlocked(
+        await recordArchiveDeleteBlocked(
           archiveId,
           "Preflight failed. A worktree could not be checked.",
         );
@@ -79,13 +87,13 @@ async function deleteFiles(
     failures.push(...removed.failures);
   }
   if (failures.length > 0) {
-    await store.recordArchiveDeleteBlocked(
+    await recordArchiveDeleteBlocked(
       archiveId,
       `Cleanup incomplete: ${failures.join(", ")}`,
     );
     return "failed";
   }
-  return (await store.deleteArchived(archiveId)) ? "deleted" : "missing";
+  return (await deleteArchived(archiveId)) ? "deleted" : "missing";
 }
 
 /** One entry per workspace the archived card owns: its session records, or the flat legacy fields. */
