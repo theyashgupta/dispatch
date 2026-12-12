@@ -168,27 +168,36 @@ export function usePrBackKey(options: {
 }
 
 const PASS_FRAMES = 10;
-const passesLeft = new WeakMap<Event, number>();
+const PASS_MAX_MS = 300;
+const passes = new WeakMap<Event, { left: number; since: number }>();
 
 /**
  * Send an Escape that the detail sheet got while a dialog is open on to that dialog, one frame later.
  *
  * @remarks Radix gives Escape only to the top layer, and a dialog that just opened becomes the top layer one update after it shows.
  * An Escape in that gap reaches the sheet, so the sheet sends it again each frame until the dialog takes it, for at most ten frames.
+ * A frame waits while the tab is hidden, so a replay older than 300 ms is dropped.
  */
 export function passEscapeToDialog(event: KeyboardEvent): void {
-  const left = passesLeft.get(event) ?? PASS_FRAMES;
-  const target = event.target;
-  if (left === 0 || target === null) return;
+  const { left, since } = passes.get(event) ?? {
+    left: PASS_FRAMES,
+    since: event.timeStamp,
+  };
+  if (left === 0) return;
   requestAnimationFrame(() => {
-    if (document.querySelector(MODAL_SELECTOR) === null) return;
+    if (
+      performance.now() - since > PASS_MAX_MS ||
+      document.querySelector(MODAL_SELECTOR) === null
+    ) {
+      return;
+    }
     const again = new KeyboardEvent("keydown", {
       key: "Escape",
       bubbles: true,
       cancelable: true,
     });
-    passesLeft.set(again, left - 1);
-    target.dispatchEvent(again);
+    passes.set(again, { left: left - 1, since });
+    (document.activeElement ?? document.body).dispatchEvent(again);
   });
 }
 

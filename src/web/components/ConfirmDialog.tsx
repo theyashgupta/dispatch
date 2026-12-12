@@ -75,7 +75,7 @@ export function ConfirmDialog({
     <AlertDialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open && !pending) onClose();
       }}
     >
       <AlertDialogContent

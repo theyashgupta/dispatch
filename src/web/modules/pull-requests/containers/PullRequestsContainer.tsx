@@ -121,6 +121,7 @@ export function PullRequestsContainer({
   }, [board?.syncedAt, disconnected, refetchConnection]);
   useEffect(() => {
     leaving.current = false;
+    clearTimeout(backFallback.current);
   }, [selectedKey]);
   useEffect(() => () => clearTimeout(backFallback.current), []);
   const listSteps = () => router.history.location.state.prListSteps;
@@ -139,10 +140,13 @@ export function PullRequestsContainer({
       replaceWithList();
       return;
     }
+    const before = historyIndex();
     router.history.go(-steps);
     clearTimeout(backFallback.current);
     backFallback.current = setTimeout(() => {
-      if (leaving.current) replaceWithList();
+      if (!leaving.current) return;
+      if (historyIndex() === before) replaceWithList();
+      else leaving.current = false;
     }, BACK_FALLBACK_MS);
   }
 
