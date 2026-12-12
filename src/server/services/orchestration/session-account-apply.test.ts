@@ -1027,6 +1027,53 @@ void test("a change on a stopped session while its card starts or provisions is 
   assert.deepEqual(movedEvents(card.cardId), []);
 });
 
+void test("a start that begins while a change is recorded keeps the account and gets the change queued", async () => {
+  await restoreAccountA();
+  const card = await sessionCard("rec-start-late", undefined, ACCOUNT_A);
+  await store.setSessionModelChoice(card.cardId, card.sessionId, {
+    model: "fake-opus",
+  });
+  await store.markSessionLost(card.cardId, card.sessionId);
+  const list = mock.method(modelTools, "accountModelList", () => {
+    store.beginStart(card.cardId);
+    return undefined;
+  });
+  try {
+    assert.equal(await moveOrQueue(card.cardId, ACCOUNT_B), "queued");
+  } finally {
+    list.mock.restore();
+    store.endStart(card.cardId);
+  }
+  const session = sessionOf(card.cardId, card.sessionId);
+  assert.deepEqual(
+    [session?.claudeAccountId, session?.pendingClaudeAccountId],
+    [ACCOUNT_A, ACCOUNT_B],
+  );
+  assert.deepEqual(movedEvents(card.cardId), []);
+});
+
+void test("a pinned change that throws after the account was written keeps the pin", async () => {
+  await restoreAccountA();
+  const card = await sessionCard("pin-throw-late", undefined, ACCOUNT_A);
+  await store.markSessionLost(card.cardId, card.sessionId);
+  const event = mock.method(store, "recordAccountEvent", () =>
+    Promise.reject(new Error("event write failed")),
+  );
+  try {
+    await assert.rejects(
+      moveOrQueue(card.cardId, ACCOUNT_B, undefined, { pin: true }),
+      /event write failed/,
+    );
+  } finally {
+    event.mock.restore();
+  }
+  const session = sessionOf(card.cardId, card.sessionId);
+  assert.deepEqual(
+    [session?.claudeAccountId, session?.accountPinned],
+    [ACCOUNT_B, true],
+  );
+});
+
 void test("a session whose tmux comes back while the change is recorded gets the change queued", async () => {
   await restoreAccountA();
   const card = await sessionCard("rec-back", undefined, ACCOUNT_A);

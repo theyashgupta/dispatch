@@ -418,14 +418,17 @@ async function recordStoppedAccount(
     }
     const account = await resolveLaunchAccount(accountId).catch(() => null);
     if (account == null) return "account";
-    if (
-      store.isStarting(cardId) ||
-      store.getCard(cardId)?.provisioningStep != null
-    ) {
-      return "busy";
-    }
-    await setMovedAccount(cardId, session, account.id, "session action");
-    return "recorded";
+    const free = () =>
+      !store.isStarting(cardId) &&
+      store.getCard(cardId)?.provisioningStep == null;
+    const written = await setMovedAccount(
+      cardId,
+      session,
+      account.id,
+      "session action",
+      free,
+    );
+    return written ? "recorded" : "busy";
   });
 }
 
@@ -444,7 +447,8 @@ const REFUSALS = new Set<string>([
  * `Stop` hook or on the 30 s sweep. Any outcome that settles the session drops its older queued
  * move unless a newer one was queued during the move, and an unknown account is refused before it
  * can be queued. `pin` marks the user's choice before the move starts, so a chain run during the
- * move leaves the session alone; a refusal restores the pin the session had.
+ * move leaves the session alone; a refusal, or a throw before the account was written, restores the
+ * pin the session had.
  */
 export async function moveOrQueue(
   cardId: string,
@@ -463,18 +467,19 @@ export async function moveOrQueue(
     pinId === undefined
       ? undefined
       : automaticQueued.get(refKey(cardId, pinId));
-  if (pinId !== undefined) {
-    automaticQueued.delete(refKey(cardId, pinId));
-    await store.setAccountPinned(cardId, pinId, true, { keepPending: true });
-  }
   const unpin = async (): Promise<void> => {
     if (pinId === undefined) return;
-    if (chainRef !== undefined)
+    if (chainRef !== undefined && pendingOf(cardId, pinId) !== undefined) {
       automaticQueued.set(refKey(cardId, pinId), chainRef);
+    }
     if (!wasPinned) await store.setAccountPinned(cardId, pinId, false);
   };
   let outcome: SessionMoveOutcome | "recorded";
   try {
+    if (pinId !== undefined) {
+      automaticQueued.delete(refKey(cardId, pinId));
+      await store.setAccountPinned(cardId, pinId, true, { keepPending: true });
+    }
     const moved = await moveAnySession(
       cardId,
       accountId,
@@ -486,20 +491,24 @@ export async function moveOrQueue(
         ? await recordStoppedAccount(cardId, targetId, accountId)
         : moved;
   } catch (err) {
-    await unpin();
+    const written =
+      targetId !== undefined &&
+      canonicalAccountId(sessionOf(cardId, targetId)?.claudeAccountId) ===
+        canonicalAccountId(accountId);
+    if (!written) await unpin();
     throw err;
   }
-  if (REFUSALS.has(outcome)) await unpin();
-  if (outcome === "recorded" || settles(outcome)) {
-    if (
-      targetId !== undefined &&
-      pending !== undefined &&
-      pendingOf(cardId, targetId) === pending
-    ) {
-      await store.setPendingAccount(cardId, targetId, undefined);
-    }
-    return outcome;
+  const settled = outcome === "recorded" || settles(outcome);
+  if (
+    settled &&
+    targetId !== undefined &&
+    pending !== undefined &&
+    pendingOf(cardId, targetId) === pending
+  ) {
+    await store.setPendingAccount(cardId, targetId, undefined);
   }
+  if (REFUSALS.has(outcome)) await unpin();
+  if (settled) return outcome;
   if (outcome !== "busy") return outcome;
   if (targetId === undefined) return "no-session";
   await store.setPendingAccount(cardId, targetId, accountId);

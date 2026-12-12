@@ -124,25 +124,32 @@ async function warnLimitUnknown(
  * `account_moved` event.
  *
  * @remarks The store updates the session in place, so the old account is read first. A restart of
- * a stale session on its own account is no change, so it records no event.
+ * a stale session on its own account is no change, so it records no event. `free` is checked
+ * again after each await and right before the write; a false answer writes nothing and returns
+ * false.
  */
 export async function setMovedAccount(
   cardId: string,
   session: Session,
   toId: string,
   cause: MoveCause,
-): Promise<void> {
+  free: () => boolean = () => true,
+): Promise<boolean> {
   const fromId = session.claudeAccountId;
+  const changed = canonicalAccountId(fromId) !== canonicalAccountId(toId);
   const to = await accountLabel(toId);
-  await dropUnofferedModel(cardId, session.id, toId, to);
-  await store.setSessionAccount(cardId, session.id, toId);
-  if (canonicalAccountId(fromId) === canonicalAccountId(toId)) return;
   const from = await accountLabel(fromId ?? DEFAULT_CLAUDE_ACCOUNT_ID);
+  if (!free()) return false;
+  if (changed) await dropUnofferedModel(cardId, session.id, toId, to);
+  if (!free()) return false;
+  await store.setSessionAccount(cardId, session.id, toId);
+  if (!changed) return true;
   await store.recordAccountEvent(
     "account_moved",
     `${from} to ${to}, ${cause}`,
     cardId,
   );
+  return true;
 }
 
 /**
