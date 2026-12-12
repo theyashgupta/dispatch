@@ -378,6 +378,39 @@ export async function ensureVaultScaffold(): Promise<void> {
   await writeStore([], [], []);
 }
 
+const SEALED_MODES: readonly (readonly [string, number])[] = [
+  [VAULT_DIR, 0o700],
+  [VAULT_VALUES_PATH, 0o600],
+  [VAULT_PREVIOUS_PATH, 0o600],
+  [VAULT_METADATA_PATH, 0o600],
+  [VAULT_SCHEMA_PATH, 0o600],
+];
+
+/**
+ * Set the sealed mode again on the vault folder and on each sealed file whose mode is wider.
+ *
+ * @remarks `writeStore` sets these modes only when a value changes, so a mode widened by hand would
+ * stay open until the next write. It reads the file metadata only, never the content. A failure
+ * logs the path and the error code and never throws, so it cannot stop the start.
+ */
+export async function sealVaultModes(): Promise<void> {
+  for (const [file, sealed] of SEALED_MODES) {
+    try {
+      const { mode } = await fsp.stat(file);
+      if ((mode & 0o777 & ~sealed) !== 0) {
+        await fsp.chmod(file, sealed);
+      }
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT") {
+        console.warn(
+          `[vault] could not set the sealed mode of ${file}: ${code ?? "unknown error"}`,
+        );
+      }
+    }
+  }
+}
+
 /**
  * Set (or rotate) a key's value. Setting a value on an already-filled key IS the rotate, purpose
  * and createdAt stay untouched, only updatedAt, filled and hasPrevious move, this is what makes
