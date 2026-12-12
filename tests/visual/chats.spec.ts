@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { ChatDetail, ChatSummary } from "../../src/shared/chats.js";
 import type { SessionModelState } from "../../src/shared/session-model.js";
 import { settingsModelOptions } from "../../src/shared/session-model.js";
@@ -82,7 +82,7 @@ const MODEL: SessionModelState = {
 };
 
 /** Serve the chat list, and the open chat with its fixture transcript and one open approval request. */
-async function chatRoutes(page: Page) {
+async function chatRoutes(page: Page, chats: readonly ChatSummary[] = CHATS) {
   const mapper = createTranscriptMapper({ cwd: FOLDER });
   const events = readFileSync(
     join(import.meta.dirname, "fixtures/chat-session.jsonl"),
@@ -94,7 +94,7 @@ async function chatRoutes(page: Page) {
     .flatMap((line) => mapper.push(line));
   const base = `/api/chats/${CHAT_ID}`;
   const json: Record<string, unknown> = {
-    "/api/chats": CHATS,
+    "/api/chats": chats,
     [base]: DETAIL,
     [`${base}/stream`]: STATUS,
     [`${base}/model`]: MODEL,
@@ -124,6 +124,290 @@ async function chatRoutes(page: Page) {
         : route.abort(),
   );
 }
+
+const DAY = 60 * 24;
+const LONG_TITLE =
+  "Compare the caching options of the image proxy and pick one for the mobile app";
+const MARKUP_TITLE = "<b>x</b> shows as text in the title";
+const NEEDS_YOU_TITLE = "Why the export job retries twice";
+const SCRATCH_TITLE = "Draft the release notes for the export fix";
+const PICKED_TITLE = "Plan the migration of the settings table";
+const FLAKY_TITLE = "Review the flaky upload test";
+
+/** One chat of the history seed, idle in the picked folder `/work/app` unless `extra` says otherwise. */
+function historyChat(
+  n: number,
+  title: string,
+  minutesAgo: number,
+  extra: Partial<ChatSummary> = {},
+): ChatSummary {
+  return {
+    id: `aaaaaaaa-0000-4000-8000-${String(n).padStart(12, "0")}`,
+    title,
+    folder: "/work/app",
+    scratch: false,
+    state: "idle",
+    lastMessageAt: at(minutesAgo),
+    ...extra,
+  };
+}
+
+const HISTORY: ChatSummary[] = [
+  historyChat(1, "Weekly sync notes", 40 * DAY, { pinnedAt: at(2 * DAY) }),
+  historyChat(2, NEEDS_YOU_TITLE, 5, {
+    id: CHAT_ID,
+    state: "permission_prompt",
+  }),
+  historyChat(3, LONG_TITLE, 45),
+  historyChat(4, MARKUP_TITLE, 90, {
+    state: "working",
+    scratch: true,
+    folder: "/work/scratch/4",
+  }),
+  historyChat(5, SCRATCH_TITLE, 20 * 60, {
+    scratch: true,
+    folder: "/work/scratch/5",
+  }),
+  historyChat(6, PICKED_TITLE, 3 * DAY, { folder: "/work/api" }),
+  historyChat(7, FLAKY_TITLE, 5 * DAY),
+  historyChat(8, "Rename the board columns", 30 * DAY),
+  historyChat(9, "Sketch the onboarding copy", 60 * DAY),
+];
+
+const MANY: ChatSummary[] = Array.from({ length: 200 }, (_, i) =>
+  historyChat(100 + i, `Chat ${i + 1} about the sync worker`, 30 + i * 180),
+);
+
+/**
+ * Serve the chat routes with `chats` as the list and 3 scratch files, and record each chat write.
+ *
+ * @remarks The write handler is registered after the catch-all, because the last registered route
+ * runs first and the catch-all aborts every write.
+ */
+async function historyRoutes(page: Page, chats: readonly ChatSummary[]) {
+  const writes: string[] = [];
+  await chatRoutes(page, chats);
+  await page.route("**/api/**", (route) =>
+    route.request().method() === "GET" ? route.fallback() : route.abort(),
+  );
+  await page.route(
+    (url) => /^\/api\/chats\/[^/]+(\/scratch)?$/.test(url.pathname),
+    (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith("/scratch")) {
+        return route.fulfill({ json: { files: 3 } });
+      }
+      if (request.method() === "GET") return route.fallback();
+      const body = request.postData() ?? "";
+      writes.push(`${request.method()} ${path} ${body}`.trim());
+      if (request.method() === "DELETE") return route.fulfill({ status: 204 });
+      const chat = chats.find((c) => path.endsWith(c.id));
+      return route.fulfill({
+        json: { ...DETAIL, ...chat, ...(JSON.parse(body) as object) },
+      });
+    },
+  );
+  return writes;
+}
+
+/** Open the mobile navigation sheet below 768 px, and return the primary navigation. */
+async function openNav(page: Page) {
+  if ((page.viewportSize()?.width ?? 0) < 768) {
+    await page.getByRole("button", { name: "Open navigation" }).click();
+  }
+  return page.getByRole("navigation", { name: "Primary" });
+}
+
+/** Open the row menu of one sidebar chat with the pointer. */
+async function openRowMenu(page: Page, title: string) {
+  const nav = await openNav(page);
+  await nav.getByRole("button", { name: `Actions for ${title}` }).click();
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+}
+
+/** Open the delete dialog of one sidebar chat and wait for its full text. */
+async function openDelete(page: Page, title: string, text: string) {
+  await openRowMenu(page, title);
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(
+    page.getByRole("alertdialog").getByText(text, { exact: false }),
+  ).toBeVisible();
+}
+
+/** Open the palette from the "Search chats" row and type a query. */
+async function searchChats(page: Page, query: string) {
+  const nav = await openNav(page);
+  await nav.getByRole("button", { name: "Search chats" }).click();
+  await page.getByRole("combobox", { name: "Search chats" }).fill(query);
+}
+
+/** Fail when the document scrolls sideways. */
+async function expectNoSideScroll(page: Page) {
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth <=
+        document.documentElement.clientWidth,
+    ),
+  ).toBe(true);
+}
+
+/** Press Tab until `target` has the focus, with no pointer. */
+async function tabTo(page: Page, target: Locator) {
+  for (let i = 0; i < 200; i += 1) {
+    await page.keyboard.press("Tab");
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+  }
+  await expect(target).toBeFocused();
+}
+
+const historyScreens: {
+  name: string;
+  url: string;
+  chats: readonly ChatSummary[];
+  widths: number[];
+  ready: (page: Page) => Promise<void>;
+}[] = [
+  {
+    name: "chat-history-sidebar",
+    url: `${seeded}/#/chat`,
+    chats: HISTORY,
+    widths: WIDTHS,
+    ready: async (page) => {
+      const nav = await openNav(page);
+      for (const group of [
+        "Pinned",
+        "Today",
+        "Yesterday",
+        "Previous 7 days",
+        "Older",
+      ]) {
+        await expect(nav.getByRole("group", { name: group })).toBeVisible();
+      }
+      await expect(nav.getByTitle(LONG_TITLE, { exact: true })).toBeVisible();
+      const markup = nav.getByTitle(MARKUP_TITLE, { exact: true });
+      await expect(markup).toHaveText(MARKUP_TITLE);
+      await expect(markup.locator("b")).toHaveCount(0);
+      await expect(
+        nav.getByRole("button", { name: /^Why the export job.*Needs you$/ }),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: "chat-history-row-menu",
+    url: `${seeded}/#/chat`,
+    chats: HISTORY,
+    widths: [390, 1440],
+    ready: (page) => openRowMenu(page, NEEDS_YOU_TITLE),
+  },
+  {
+    name: "chat-history-rename",
+    url: `${seeded}/#/chat`,
+    chats: HISTORY,
+    widths: [390, 1440],
+    ready: async (page) => {
+      await openRowMenu(page, PICKED_TITLE);
+      await page.getByRole("menuitem", { name: "Rename" }).click();
+      await expect(
+        page.getByRole("textbox", { name: "Chat title" }),
+      ).toBeFocused();
+    },
+  },
+  {
+    name: "chat-delete-scratch",
+    url: `${seeded}/#/chat`,
+    chats: HISTORY,
+    widths: [390, 1440],
+    ready: (page) =>
+      openDelete(
+        page,
+        SCRATCH_TITLE,
+        `The chat "${SCRATCH_TITLE}" in Dispatch and its scratch folder with 3 files are deleted. This cannot be undone. The Claude conversation file stays.`,
+      ),
+  },
+  {
+    name: "chat-delete-folder",
+    url: `${seeded}/#/chat`,
+    chats: HISTORY,
+    widths: [390, 1440],
+    ready: (page) =>
+      openDelete(
+        page,
+        PICKED_TITLE,
+        `The chat "${PICKED_TITLE}" in Dispatch is deleted. This cannot be undone. The Claude conversation file and the folder /work/api with its files stay.`,
+      ),
+  },
+  {
+    name: "chat-palette-chats",
+    url: `${seeded}/#/chat`,
+    chats: HISTORY,
+    widths: [390, 1440],
+    ready: async (page) => {
+      await searchChats(page, "export");
+      await expect(page.getByRole("option")).toHaveText([
+        NEEDS_YOU_TITLE,
+        SCRATCH_TITLE,
+      ]);
+    },
+  },
+  {
+    name: "chat-palette-chats-empty",
+    url: `${seeded}/#/chat`,
+    chats: HISTORY,
+    widths: [390, 1440],
+    ready: async (page) => {
+      await searchChats(page, "kubernetes");
+      await expect(page.getByText("No chat has that title")).toBeVisible();
+    },
+  },
+  {
+    name: "chat-list-empty",
+    url: `${seeded}/#/chats`,
+    chats: [],
+    widths: WIDTHS,
+    ready: (page) => expect(page.getByText("No chats yet")).toBeVisible(),
+  },
+  {
+    name: "chat-list-one",
+    url: `${seeded}/#/chats`,
+    chats: [HISTORY[5]],
+    widths: WIDTHS,
+    ready: (page) =>
+      expect(
+        page.locator(".scroll-stable-y").getByTitle(PICKED_TITLE, {
+          exact: true,
+        }),
+      ).toBeVisible(),
+  },
+  {
+    name: "chat-list-many",
+    url: `${seeded}/#/chats`,
+    chats: MANY,
+    widths: WIDTHS,
+    ready: (page) =>
+      expect(
+        page.locator(".scroll-stable-y").getByTitle(MANY[0].title, {
+          exact: true,
+        }),
+      ).toBeVisible(),
+  },
+  {
+    name: "chat-page-actions",
+    url: `${seeded}/#/chat/${CHAT_ID}`,
+    chats: CHATS,
+    widths: [390, 1440],
+    ready: async (page) => {
+      await expect(
+        page.getByRole("button", { name: "Allow once" }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Chat actions" }).click();
+      await expect(
+        page.getByRole("menuitem", { name: "Rename" }),
+      ).toBeVisible();
+    },
+  },
+];
 
 const screens: {
   name: string;
@@ -259,4 +543,257 @@ for (const theme of ["dark", "light"] as const) {
       }
     });
   }
+
+  for (const width of WIDTHS) {
+    test.describe(`${theme} ${width} history`, () => {
+      test.use({ colorScheme: theme, viewport: { width, height: 900 } });
+
+      for (const screen of historyScreens) {
+        if (!screen.widths.includes(width)) continue;
+        test(screen.name, async ({ page }) => {
+          await page.clock.install({ time: now });
+          await page.clock.setFixedTime(now);
+          await page.addInitScript((value) => {
+            localStorage.setItem("dsp.theme", value);
+          }, theme);
+          await historyRoutes(page, screen.chats);
+          const accounts = page.waitForResponse("**/api/accounts");
+          await page.goto(screen.url);
+          await accounts;
+          await expect(page.locator("div.z-9999")).toHaveCount(0);
+          await screen.ready(page);
+          await expect(
+            page.locator('[role="status"][aria-live="polite"]:empty'),
+          ).toHaveCount(0);
+          await page.evaluate(() => document.fonts.ready);
+          await expectNoSideScroll(page);
+          await expect(page).toHaveScreenshot(
+            `${screen.name}-${theme}-${width}.png`,
+            {
+              mask: [
+                page.getByRole("button", { name: /^Claude account/ }),
+                page.locator('[role="status"][aria-live="polite"]'),
+              ],
+            },
+          );
+        });
+      }
+    });
+  }
 }
+
+for (const width of [320, 1440]) {
+  test(`200 chats scroll inside the page at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.clock.setFixedTime(now);
+    await historyRoutes(page, MANY);
+    await page.goto(`${seeded}/#/chats`);
+    const scroller = page.locator(".scroll-stable-y", {
+      has: page.getByRole("button", { name: /^Today \d+$/ }),
+    });
+    await expect(
+      scroller.getByTitle(MANY[0].title, { exact: true }),
+    ).toBeVisible();
+    const heading = page.getByRole("heading", { level: 1 }).first();
+    const before = await heading.boundingBox();
+    expect(
+      await scroller.evaluate((el) => el.scrollHeight > el.clientHeight),
+    ).toBe(true);
+    await scroller.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(
+      scroller.getByTitle(MANY[199].title, { exact: true }),
+    ).toBeInViewport();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    expect(await heading.boundingBox()).toEqual(before);
+    await expectNoSideScroll(page);
+    const shift = await page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          let sum = 0;
+          const observer = new PerformanceObserver((list) => {
+            const entries = list.getEntries() as unknown as {
+              value: number;
+              sources: { node: Node | null }[];
+            }[];
+            for (const entry of entries) {
+              const inPage = entry.sources.some((source) => {
+                const node = source.node;
+                const element =
+                  node instanceof Element
+                    ? node
+                    : (node?.parentElement ?? null);
+                return element?.closest('[data-slot="sidebar"]') === null;
+              });
+              if (inPage) sum += entry.value;
+            }
+          });
+          observer.observe({ type: "layout-shift", buffered: true });
+          setTimeout(() => {
+            observer.disconnect();
+            resolve(sum);
+          }, 300);
+        }),
+    );
+    expect(shift).toBe(0);
+    if (width === 1440) {
+      await expect(
+        page
+          .getByRole("navigation", { name: "Primary" })
+          .getByRole("button", { name: "Show all chats" }),
+      ).toBeVisible();
+    }
+  });
+}
+
+test.describe("keyboard", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("a sidebar chat row renames, cancels and opens delete", async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(now);
+    const writes = await historyRoutes(page, HISTORY);
+    await page.goto(`${seeded}/#/chat`);
+    const nav = page.getByRole("navigation", { name: "Primary" });
+    const input = nav.getByRole("textbox", { name: "Chat title" });
+    const picked = nav.getByRole("button", {
+      name: `Actions for ${PICKED_TITLE}`,
+    });
+    await expect(picked).toBeAttached();
+
+    await tabTo(page, picked);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem", { name: "Rename" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(input).toBeFocused();
+    await page.keyboard.type("Plan the settings table move");
+    const patch = page.waitForRequest((r) => r.method() === "PATCH");
+    await page.keyboard.press("Enter");
+    await patch;
+    await expect(input).toHaveCount(0);
+    expect(writes).toEqual([
+      `PATCH /api/chats/${HISTORY[5].id} {"title":"Plan the settings table move"}`,
+    ]);
+
+    writes.length = 0;
+    const flaky = nav.getByRole("button", {
+      name: `Actions for ${FLAKY_TITLE}`,
+    });
+    await tabTo(page, flaky);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem", { name: "Rename" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(input).toBeFocused();
+    await page.keyboard.type("A title that is not saved");
+    await page.keyboard.press("Escape");
+    await expect(input).toHaveCount(0);
+    await expect(nav.getByTitle(FLAKY_TITLE, { exact: true })).toBeVisible();
+    await page.waitForTimeout(300);
+    expect(writes).toEqual([]);
+
+    const scratch = nav.getByRole("button", {
+      name: `Actions for ${SCRATCH_TITLE}`,
+    });
+    await tabTo(page, scratch);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("End");
+    await expect(page.getByRole("menuitem", { name: "Delete" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("alertdialog");
+    await expect(
+      dialog.getByText("its scratch folder with 3 files are deleted", {
+        exact: false,
+      }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(writes).toEqual([]);
+  });
+
+  test("the chat page header renames and cancels", async ({ page }) => {
+    await page.clock.setFixedTime(now);
+    const writes = await historyRoutes(page, CHATS);
+    await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+    await expect(
+      page.getByRole("button", { name: "Allow once" }),
+    ).toBeVisible();
+    const trigger = page.getByRole("button", { name: "Chat actions" });
+    const input = page.getByRole("textbox", { name: "Chat title" });
+
+    await tabTo(page, trigger);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem", { name: "Rename" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.soft(input).toBeFocused();
+    await input.focus();
+    await page.keyboard.type("Share link expiry on main");
+    const patch = page.waitForRequest((r) => r.method() === "PATCH");
+    await page.keyboard.press("Enter");
+    await patch;
+    await expect(input).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    expect(writes).toEqual([
+      `PATCH /api/chats/${CHAT_ID} {"title":"Share link expiry on main"}`,
+    ]);
+
+    writes.length = 0;
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem", { name: "Rename" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.soft(input).toBeFocused();
+    await input.focus();
+    await page.keyboard.type("A title that is not saved");
+    await page.keyboard.press("Escape");
+    await expect(input).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await page.waitForTimeout(300);
+    expect(writes).toEqual([]);
+  });
+
+  test("the chat page header opens delete", async ({ page }) => {
+    await page.clock.setFixedTime(now);
+    const writes = await historyRoutes(page, CHATS);
+    await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+    await expect(
+      page.getByRole("button", { name: "Allow once" }),
+    ).toBeVisible();
+    await tabTo(page, page.getByRole("button", { name: "Chat actions" }));
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("End");
+    await expect(page.getByRole("menuitem", { name: "Delete" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("alertdialog");
+    await expect(
+      dialog.getByText(
+        `Claude stops first. The chat "${CHATS[0].title}" in Dispatch is deleted.`,
+        { exact: false },
+      ),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(writes).toEqual([]);
+  });
+
+  test("the palette Chats group opens a chat with Enter", async ({ page }) => {
+    await page.clock.setFixedTime(now);
+    await historyRoutes(page, HISTORY);
+    await page.goto(`${seeded}/#/chat`);
+    const search = page
+      .getByRole("navigation", { name: "Primary" })
+      .getByRole("button", { name: "Search chats" });
+    await expect(search).toBeVisible();
+    await tabTo(page, search);
+    await page.keyboard.press("Enter");
+    const box = page.getByRole("combobox", { name: "Search chats" });
+    await expect(box).toBeFocused();
+    await page.keyboard.type("retries");
+    await expect(page.getByRole("option")).toHaveText([NEEDS_YOU_TITLE]);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`#/chat/${CHAT_ID}`));
+    await expect(box).toHaveCount(0);
+  });
+});
