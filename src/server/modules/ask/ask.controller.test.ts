@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import type { Server } from "node:http";
-import { isolateEnv } from "../test-support/fixtures.js";
-import { writeStubClaude } from "../test-support/stub-claude.js";
-import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
+import { writeStubClaude } from "../../test-support/stub-claude.js";
+import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 
 const env = isolateEnv();
 writeStubClaude(env.binDir);
@@ -18,12 +18,12 @@ process.env.ASK_STUB_ARGV = argvFile;
 const configDirFile = path.join(env.root, "stub.configdir");
 process.env.ASK_STUB_CONFIG_DIR = configDirFile;
 
-const { store } = await import("../store/board.store.js");
+const { store } = await import("../../store/board.store.js");
 const express = (await import("express")).default;
-const { askRouter } = await import("./ask.route.js");
-const { askClaude, AskError } =
-  await import("../services/orchestration/ask.js");
-const accounts = await import("../services/orchestration/claude-accounts.js");
+const { askRouter } = await import("./ask.controller.js");
+const { askClaude, AskError } = await import("./ask.service.js");
+const accounts =
+  await import("../../services/orchestration/claude-accounts.js");
 
 await store.load();
 await store.createLocalCard(DEFAULT_BOARD_KEY, "Fix the flaky login test", "");

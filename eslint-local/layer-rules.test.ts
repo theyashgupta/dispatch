@@ -157,6 +157,8 @@ const fixtures: Record<string, string> = {
   "../server/services/orchestration/layer-fixture-into-module.ts": `import * as t0 from "../../modules/vault/vault.service.js";\n\nexport const linked = t0;\n`,
   "lib/server-shared-import.ts": `import * as t0 from "../../server/shared/config/index.js";\n\nexport const linked = t0;\n`,
   "lib/server-module-import.ts": `import * as t0 from "../../server/modules/vault/index.js";\n\nexport const linked = t0;\n`,
+  "../server/modules/ask/layer-fixture-web.service.ts": `import * as t0 from "../../../web/lib/utils.js";\n\nexport const linked = t0;\n`,
+  "lib/server-ask-service-import.ts": `import * as t0 from "../../server/modules/ask/ask.service.js";\n\nexport const linked = t0;\n`,
   "modules/fixture-a/components/ShadowClass.tsx": `export function ShadowClass() {\n  return <div className="hover:shadow-[0_6px_16px_black]" />;\n}\n`,
   "modules/fixture-a/components/ExtraboldClass.tsx": `export function ExtraboldClass() {\n  return <div className="font-extrabold" />;\n}\n`,
   "modules/fixture-a/domain/weight-template.ts": `export const weight = (size: string) => \`text-\${size} font-[800]\`;\n`,
@@ -386,6 +388,9 @@ const red: Record<string, string> = {
     "A src/server/shared file imports only src/server/shared and src/shared. Move a function that needs a feature or the store to its feature (.claude/rules/backend-shared.md).",
   "lib/server-shared-import.ts": "Frontend must not import backend code.",
   "lib/server-module-import.ts": "Frontend must not import backend code.",
+  "../server/modules/ask/layer-fixture-web.service.ts":
+    "Backend must not import frontend code.",
+  "lib/server-ask-service-import.ts": "Frontend must not import backend code.",
   "routes/StrayRoute.tsx":
     "A route imports a module only through its index.ts barrel (docs/standards/frontend-architecture.md, Import matrix).",
   "modules/fixture-a/container-barrel.ts": `A module barrel imports only these layers of its own module: view, query ${doc}`,
