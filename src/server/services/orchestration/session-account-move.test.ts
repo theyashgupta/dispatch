@@ -428,6 +428,24 @@ void test("a pane that never clears still gets the launch line after about 3 s, 
   assert.ok(polls.length > 3, String(polls.length));
 });
 
+void test("five moves resume one conversation on every launch line, end on the last account, and record one row each", async () => {
+  const { cardId, sessionId, s } = await sessionCard("move-trips");
+  const trips = [ACCOUNT_A, "default", ACCOUNT_A, "default", ACCOUNT_A];
+  for (const target of trips) {
+    fake.reset();
+    assert.equal(await moveSessionAccount(cardId, target, sessionId), "moved");
+    assert.deepEqual(
+      calls(),
+      moveCalls(s, target === "default" ? undefined : accountDir(target)),
+    );
+  }
+  assert.equal(accountOf(cardId, sessionId), ACCOUNT_A);
+  const rows = store
+    .listEvents(DEFAULT_BOARD_KEY, cardId, 50)
+    .filter((e) => String(e.type) === "account_moved");
+  assert.equal(rows.length, 5);
+});
+
 void test("a move records one account_moved row naming both accounts and the cause; a refusal records none", async () => {
   const moved = await sessionCard("move-event");
   const refused = await sessionCard("move-event-busy");

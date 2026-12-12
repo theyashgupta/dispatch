@@ -84,6 +84,9 @@ void test(
         .map((i) => JSON.stringify({ type: "system", uuid: `kept-${i}` }))
         .join("\n");
       fs.appendFileSync(s.transcript, `${kept}\n`);
+      const source = projectsDirOf(path.join(env.home, ".claude"), s.root);
+      fs.mkdirSync(source, { recursive: true });
+      fs.writeFileSync(path.join(source, `${CONV}.jsonl`), `${kept}\n`);
       await onTeam(false);
 
       assert.equal(
@@ -103,9 +106,6 @@ void test(
       ]);
       await store.markSessionLost(s.card().id, s.session().id);
       assert.equal(await moveOrQueue(s.card().id, TEAM), "recorded");
-      const projects = projectsDirOf(accountDir(TEAM), s.root);
-      fs.mkdirSync(projects, { recursive: true });
-      fs.writeFileSync(path.join(projects, `${CONV}.jsonl`), `${kept}\n`);
       await resumeSession(s.card().id);
       assert.equal(s.card().resumeError ?? null, null);
       await onTeam(true);
@@ -121,6 +121,13 @@ void test(
         .filter((e) => (e.type as string) === "account_moved");
       assert.equal(moved.length, 3);
       assert.ok(fs.readFileSync(s.transcript, "utf8").startsWith(`${kept}\n`));
+      assert.equal(
+        fs.readFileSync(
+          path.join(projectsDirOf(accountDir(TEAM), s.root), `${CONV}.jsonl`),
+          "utf8",
+        ),
+        `${kept}\n`,
+      );
     } finally {
       killTtyd(s.name);
     }

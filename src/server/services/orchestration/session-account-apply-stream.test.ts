@@ -419,15 +419,14 @@ void test("an idle chat moves at once and a stopped one moves with no child, eac
 });
 
 void test("five round trips end on the last account with one conversation id, and the transcript keeps its entries", async () => {
-  const projects = projectsDirOf(accountDir(ACCOUNT_A), env.root);
+  const projects = projectsDirOf(path.join(env.home, ".claude"), env.root);
   fs.mkdirSync(projects, { recursive: true });
-  const transcriptFile = path.join(projects, `${CONV}.jsonl`);
   const transcript = [0, 1, 2]
     .map((i) =>
       JSON.stringify({ type: "user", uuid: `trip-${i}`, sessionId: CONV }),
     )
     .join("\n");
-  fs.writeFileSync(transcriptFile, `${transcript}\n`);
+  fs.writeFileSync(path.join(projects, `${CONV}.jsonl`), `${transcript}\n`);
   await withRealStream(async () => {
     const c = await liveChat("stream-trips", [[{ type: "text", text: "a" }]]);
     await c.send("start");
@@ -448,7 +447,11 @@ void test("five round trips end on the last account with one conversation id, an
     assert.equal(c.session().claudeSessionId, CONV);
     await stream.stopStream(c.sessionId);
   });
-  assert.equal(fs.readFileSync(transcriptFile, "utf8"), `${transcript}\n`);
+  const reached = path.join(
+    projectsDirOf(accountDir(ACCOUNT_B), env.root),
+    `${CONV}.jsonl`,
+  );
+  assert.equal(fs.readFileSync(reached, "utf8"), `${transcript}\n`);
 });
 
 void test("a change while a subagent is open is queued, the child runs until the subagent ends, and the move runs at the turn end", async () => {
@@ -543,7 +546,10 @@ void test("removing the target of a queued chat change drops it with the named e
 
 void test("a message sent with a change on an idle chat is delivered once, and the chat ends on the new account", async () => {
   await withRealStream(async () => {
-    const c = await liveChat("stream-race", [[{ type: "text", text: "a" }]]);
+    const c = await liveChat("stream-race", [
+      [{ type: "text", text: "a" }],
+      [{ type: "wait", ms: 400 }],
+    ]);
     await c.send("one");
     await c.idle();
     const [outcome] = await Promise.all([
@@ -554,13 +560,21 @@ void test("a message sent with a change on an idle chat is delivered once, and t
     await c.idle();
     if (outcome === "queued") await c.turnEnd();
     assert.equal(c.session().claudeAccountId, ACCOUNT_B);
-    const delivered = c
-      .entries()
-      .filter(
-        (e) =>
-          typeof e.stdin === "string" && e.stdin.includes("racing message"),
-      );
-    assert.equal(delivered.length, 1);
+    const entries = c.entries();
+    const at = entries.flatMap((e, i) =>
+      typeof e.stdin === "string" && e.stdin.includes("racing message")
+        ? [i]
+        : [],
+    );
+    assert.equal(at.length, 1);
+    const child = entries
+      .slice(0, at[0])
+      .filter((e) => Array.isArray(e.argv))
+      .at(-1);
+    assert.equal(
+      child?.configDir,
+      accountDir(outcome === "moved" ? ACCOUNT_B : ACCOUNT_A),
+    );
     c.script([[{ type: "text", text: "after" }]]);
     await c.send("next");
     await c.idle();
