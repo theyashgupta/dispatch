@@ -100,7 +100,7 @@ export function StartAccountSection({
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          className="w-72 max-w-[calc(100vw-20px)] p-0"
+          className="w-72 max-w-(--radix-popover-content-available-width) p-0"
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             const content = e.currentTarget;
