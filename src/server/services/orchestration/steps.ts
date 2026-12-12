@@ -42,6 +42,7 @@ import {
 import { preSeedTrust } from "../../shared/claude/index.js";
 import {
   accountLabel,
+  registryDisplayNames,
   resolveLaunchAccount,
   type LaunchAccount,
 } from "./claude-accounts.js";
@@ -1025,7 +1026,8 @@ async function prepareStreamStart(
  *
  * @remarks Only a picked account gives way to the chain when it is at its limit; a chosen account
  * is the user's decision and stays, and so does the usable account of a pinned active session. A
- * pick that skipped a removed or unusable account, pinned or not, adds a card warning.
+ * pick that skipped a removed or unusable account adds a card warning, which names a pinned
+ * account the registry still lists.
  */
 async function startAccountOf(ctx: SagaContext): Promise<string> {
   if (ctx.requestedAccountId !== undefined) return ctx.requestedAccountId;
@@ -1047,7 +1049,7 @@ async function startAccountOf(ctx: SagaContext): Promise<string> {
         .defaultAccountId ?? null,
   });
   const launchId = await launchAccountOf(pick.accountId);
-  if (pinnedId !== undefined) {
+  if (pinnedId !== undefined && (await registryDisplayNames()).has(pinnedId)) {
     ctx.warnings.push(
       `${await accountLabel(pinnedId)} can no longer run. Started on ${await accountLabel(launchId)}.`,
     );

@@ -20,7 +20,7 @@ const { steps, streamTools, relaunchStream, setLaunchAccountOf } =
   await import("./steps.js");
 const { setHooksRuntime, setOrchestrationConfig } =
   await import("../../shared/config/index.js");
-const { accountDir, registryDisplayNames, upsertAccount } =
+const { accountDir, setAccountLabel, upsertAccount } =
   await import("./claude-accounts.js");
 
 after(() => {
@@ -277,6 +277,9 @@ void test("a start with no chosen account keeps the account of a pinned session 
     await step("starting claude").run(removed);
     assert.equal(removed.accountPinned, undefined);
     assert.equal(asked.length, 1);
+    assert.deepEqual(removed.warnings, [
+      "The account of this session is no longer available, so the session started on another account",
+    ]);
 
     const folderless = "88888888-8888-4888-8888-888888888888";
     await upsertAccount({
@@ -288,15 +291,15 @@ void test("a start with no chosen account keeps the account of a pinned session 
       createdAt: "2026-12-01T00:00:00.000Z",
       lastLoginAt: "2026-12-01T00:00:00.000Z",
     });
-    const name = (await registryDisplayNames()).get(folderless);
+    await setAccountLabel(folderless, "Side");
     const refused = await cardOn(folderless, true);
     await step("starting claude").run(refused);
     assert.equal(refused.claudeAccountId, "default");
     assert.equal(refused.accountPinned, undefined);
     assert.deepEqual(refused.warnings, [
-      `${name} can no longer run. Started on Default.`,
+      "Side can no longer run. Started on Default.",
     ]);
-    assert.doesNotMatch(refused.warnings.join(" "), /folderless@example\.com/);
+    assert.doesNotMatch(refused.warnings.join(" "), /@example\.com/);
   } finally {
     setLaunchAccountOf((id) => Promise.resolve(id));
   }
