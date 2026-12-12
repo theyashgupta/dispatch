@@ -37,3 +37,13 @@ test("purpose errors map to their copy and unknown codes to the fallback", () =>
     "Couldn't update purpose, try again.",
   );
 });
+
+test("an unreadable vault maps to the restart copy in each map", () => {
+  for (const copy of [
+    vaultAddErrorCopy,
+    vaultValueErrorCopy,
+    vaultPurposeErrorCopy,
+  ]) {
+    assert.match(copy("vault-unreadable"), /can't read the vault folder/);
+  }
+});

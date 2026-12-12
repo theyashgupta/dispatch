@@ -352,36 +352,67 @@ test("POST /vault/import answers 500 vault-import-failed when the metadata is ma
   }
 });
 
-test("each route answers 500 vault-unreadable when the vault folder cannot be read", {
-  skip: process.getuid?.() === 0,
-}, async (t) => {
-  await call("POST", "/vault", { name: "LOCKED", purpose: "p", value: "v" });
-  const dir = path.dirname(paths.VAULT_METADATA_PATH);
-  fs.chmodSync(dir, 0o000);
-  t.after(() => fs.chmodSync(dir, 0o700));
-  t.mock.method(console, "warn", () => {});
-  const unreadable = err("vault-unreadable");
-  await expectBody("GET", "/vault", undefined, 500, unreadable);
-  await expectBody("GET", "/vault/LOCKED/value", undefined, 500, unreadable);
-  await expectBody("GET", "/vault/LOCKED/previous", undefined, 500, unreadable);
-  await expectBody("PUT", "/vault/LOCKED/value", { value: "w" }, 500, unreadable);
-  await expectBody("PATCH", "/vault/LOCKED", { purpose: "q" }, 500, unreadable);
-  await expectBody("DELETE", "/vault/LOCKED", undefined, 500, unreadable);
-  await expectBody("POST", "/vault/import", undefined, 500, unreadable);
-});
+test(
+  "each route answers 500 vault-unreadable when the vault folder cannot be read",
+  {
+    skip: process.getuid?.() === 0,
+  },
+  async (t) => {
+    await call("POST", "/vault", { name: "LOCKED", purpose: "p", value: "v" });
+    fs.mkdirSync(path.dirname(paths.ENV_VAULT_SCHEMA_PATH), {
+      recursive: true,
+    });
+    fs.writeFileSync(paths.ENV_VAULT_SCHEMA_PATH, "ONE=  # first\n");
+    t.after(() => fs.rmSync(paths.ENV_VAULT_SCHEMA_PATH, { force: true }));
+    const dir = path.dirname(paths.VAULT_METADATA_PATH);
+    fs.chmodSync(dir, 0o000);
+    t.after(() => fs.chmodSync(dir, 0o700));
+    t.mock.method(console, "warn", () => {});
+    const unreadable = err("vault-unreadable");
+    await expectBody("GET", "/vault", undefined, 500, unreadable);
+    await expectBody("GET", "/vault/LOCKED/value", undefined, 500, unreadable);
+    await expectBody(
+      "GET",
+      "/vault/LOCKED/previous",
+      undefined,
+      500,
+      unreadable,
+    );
+    await expectBody(
+      "PUT",
+      "/vault/LOCKED/value",
+      { value: "w" },
+      500,
+      unreadable,
+    );
+    await expectBody(
+      "PATCH",
+      "/vault/LOCKED",
+      { purpose: "q" },
+      500,
+      unreadable,
+    );
+    await expectBody("DELETE", "/vault/LOCKED", undefined, 500, unreadable);
+    await expectBody("POST", "/vault/import", undefined, 500, unreadable);
+  },
+);
 
-test("a value write answers 500 vault-unreadable when values.env cannot be read", {
-  skip: process.getuid?.() === 0,
-}, async (t) => {
-  await call("POST", "/vault", { name: "HALF", purpose: "p", value: "v" });
-  fs.chmodSync(paths.VAULT_VALUES_PATH, 0o000);
-  t.after(() => fs.chmodSync(paths.VAULT_VALUES_PATH, 0o600));
-  t.mock.method(console, "warn", () => {});
-  await expectBody(
-    "PUT",
-    "/vault/HALF/value",
-    { value: "w" },
-    500,
-    err("vault-unreadable"),
-  );
-});
+test(
+  "a value write answers 500 vault-unreadable when values.env cannot be read",
+  {
+    skip: process.getuid?.() === 0,
+  },
+  async (t) => {
+    await call("POST", "/vault", { name: "HALF", purpose: "p", value: "v" });
+    fs.chmodSync(paths.VAULT_VALUES_PATH, 0o000);
+    t.after(() => fs.chmodSync(paths.VAULT_VALUES_PATH, 0o600));
+    t.mock.method(console, "warn", () => {});
+    await expectBody(
+      "PUT",
+      "/vault/HALF/value",
+      { value: "w" },
+      500,
+      err("vault-unreadable"),
+    );
+  },
+);

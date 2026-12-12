@@ -97,36 +97,45 @@ void test("the start step sets a widened vault folder and file back to the seale
 });
 
 for (const mode of [0o600, 0o000]) {
-  void test(`a start keeps each key and value when the vault folder is ${mode.toString(8).padStart(4, "0")}`, {
-    skip: asRoot,
-  }, async (t) => {
-    await storeKeys();
-    const before = await storedState();
-    closeVaultFolder(t, mode);
-    await installHookArtifacts("accept");
-    assert.equal(fs.statSync(vaultDir).mode & 0o777, 0o700);
-    assert.deepEqual(await storedState(), before);
-  });
+  void test(
+    `a start keeps each key and value when the vault folder is ${mode.toString(8).padStart(4, "0")}`,
+    {
+      skip: asRoot,
+    },
+    async (t) => {
+      await storeKeys();
+      const before = await storedState();
+      closeVaultFolder(t, mode);
+      await installHookArtifacts("accept");
+      assert.equal(fs.statSync(vaultDir).mode & 0o777, 0o700);
+      assert.deepEqual(await storedState(), before);
+    },
+  );
 }
 
-void test("a start that cannot set the vault folder mode empties no file", {
-  skip: asRoot,
-}, async (t) => {
-  await storeKeys();
-  const before = await storedState();
-  const chmod = fsp.chmod.bind(fsp);
-  t.mock.method(fsp, "chmod", (file: string, mode: number) =>
-    file.startsWith(vaultDir)
-      ? Promise.reject(Object.assign(new Error("denied"), { code: "EPERM" }))
-      : chmod(file, mode),
-  );
-  const warn = t.mock.method(console, "warn", () => {});
-  closeVaultFolder(t, 0o600);
-  await installHookArtifacts("accept");
-  const lines = warn.mock.calls.map((c) => String(c.arguments[0]));
-  assert.ok(lines.some((l) => l.includes(vaultDir) && /EPERM/.test(l)));
-  assert.ok(lines.some((l) => /EACCES/.test(l)));
-  assert.ok(lines.every((l) => !l.includes("-value") && !l.includes("-old")));
-  fs.chmodSync(vaultDir, 0o700);
-  assert.deepEqual(await storedState(), before);
-});
+void test(
+  "a start that cannot set the vault folder mode empties no file",
+  {
+    skip: asRoot,
+  },
+  async (t) => {
+    await storeKeys();
+    const before = await storedState();
+    const chmod = fsp.chmod.bind(fsp);
+    t.mock.method(fsp, "chmod", (file: string, mode: number) =>
+      file === vaultDir || file.startsWith(vaultDir + path.sep)
+        ? Promise.reject(Object.assign(new Error("denied"), { code: "EPERM" }))
+        : chmod(file, mode),
+    );
+    const warn = t.mock.method(console, "warn", () => {});
+    closeVaultFolder(t, 0o600);
+    await installHookArtifacts("accept");
+    assert.equal(fs.statSync(vaultDir).mode & 0o777, 0o600);
+    fs.chmodSync(vaultDir, 0o700);
+    assert.deepEqual(await storedState(), before);
+    const lines = warn.mock.calls.map((c) => String(c.arguments[0]));
+    assert.ok(lines.some((l) => l.includes(vaultDir) && /EPERM/.test(l)));
+    assert.ok(lines.some((l) => /scaffold skipped.*EACCES/.test(l)));
+    assert.ok(lines.every((l) => !l.includes("-value") && !l.includes("-old")));
+  },
+);
