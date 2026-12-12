@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouteContext } from "@tanstack/react-router";
+import { DEFAULT_BOARD_KEY } from "../../../../shared/board-key.js";
+import type { BoardKey } from "../../../../shared/types.js";
 import {
   CreateTicketDialog,
   type TicketPhase,
@@ -9,26 +11,30 @@ import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { useDialogClose } from "@/components/ui/hooks/use-dialog-close";
 import { closeOverlay } from "@/components/ui/hooks/overlay-return";
 import { usePastedImages } from "@/modules/card-actions/hooks/use-pasted-images";
+import { useBoardListQuery } from "@/queries/board-list-queries";
 import {
   useCreateLocalTicketMutation,
   useGenerateTicketDraftMutation,
 } from "@/queries/cards-queries";
 
 interface CreateTicketContainerProps {
+  board: BoardKey | null;
   onClose: () => void;
   onFromMeetingNotes: () => void;
 }
 
 export function CreateTicketContainer({
+  board,
   onClose,
   onFromMeetingNotes,
 }: CreateTicketContainerProps) {
-  const { appStore } = useRouteContext({ from: "__root__" });
   const { open, requestClose, onOpenChange } = useDialogClose(onClose);
-  const draftMutation = useGenerateTicketDraftMutation();
-  const createMutation = useCreateLocalTicketMutation(
-    useAppStore(appStore, (s) => s.board),
+  const [chosenBoard, setChosenBoard] = useState(DEFAULT_BOARD_KEY);
+  const boardOptions = (useBoardListQuery().data?.boards ?? []).filter(
+    (option) => !option.archived,
   );
+  const draftMutation = useGenerateTicketDraftMutation();
+  const createMutation = useCreateLocalTicketMutation(board ?? chosenBoard);
   const titleRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -139,16 +145,27 @@ export function CreateTicketContainer({
       onCancelGenerate={() => abortControllerRef.current?.abort()}
       onAccept={() => void handleAccept()}
       onFromMeetingNotes={onFromMeetingNotes}
+      boardSelect={
+        board === null && boardOptions.length > 1
+          ? {
+              value: chosenBoard,
+              options: boardOptions,
+              onValueChange: setChosenBoard,
+            }
+          : undefined
+      }
     />
   );
 }
 
 export function CreateTicketRequestContainer() {
   const { appStore } = useRouteContext({ from: "__root__" });
-  const open = useAppStore(appStore, (s) => s.createTicketOpen);
+  const open = useAppStore(appStore, (s) => s.createTicket !== null);
+  const board = useAppStore(appStore, (s) => s.createTicket?.board ?? null);
   if (!open) return null;
   return (
     <CreateTicketContainer
+      board={board}
       onClose={() => closeOverlay(appStore, appStore.closeCreateTicket)}
       onFromMeetingNotes={() => {
         appStore.getState().overlayReturn?.focus();

@@ -35,7 +35,7 @@ export interface AppState {
   cleanupCardId: string | null;
   resetCardId: string | null;
   syncCardId: string | null;
-  createTicketOpen: boolean;
+  createTicket: { board: BoardKey | null } | null;
   meetingNotesOpen: boolean;
   overlayReturn: HTMLElement | null;
   setupWizard: SetupChecks | null;
@@ -63,7 +63,7 @@ const DEFAULT_STATE: AppState = {
   cleanupCardId: null,
   resetCardId: null,
   syncCardId: null,
-  createTicketOpen: false,
+  createTicket: null,
   meetingNotesOpen: false,
   overlayReturn: null,
   setupWizard: null,
@@ -248,8 +248,9 @@ export function createAppStore(initial: Partial<AppState> = {}) {
     closeReset: (): void => set({ resetCardId: null }),
     openSync: (id: string): void => set({ syncCardId: id }),
     closeSync: (): void => set({ syncCardId: null }),
-    openCreateTicket: (): void => set({ createTicketOpen: true }),
-    closeCreateTicket: (): void => set({ createTicketOpen: false }),
+    openCreateTicket: (board: BoardKey | null): void =>
+      set({ createTicket: { board } }),
+    closeCreateTicket: (): void => set({ createTicket: null }),
     openMeetingNotes: (): void => set({ meetingNotesOpen: true }),
     closeMeetingNotes: (): void => set({ meetingNotesOpen: false }),
     setOverlayReturn: (el: HTMLElement | null): void =>
