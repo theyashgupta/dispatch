@@ -36,7 +36,7 @@ export function ComposerAccountControl({
         <Button
           variant="ghost"
           size="sm"
-          className="max-w-32 min-w-0 gap-1.5 text-xs data-[state=open]:bg-accent sm:max-w-48"
+          className="max-w-32 min-w-0 shrink gap-1.5 text-xs data-[state=open]:bg-accent sm:max-w-48"
           disabled={account.pending}
           aria-label={`Account: ${account.selectedName}`}
           title={`Account: ${account.selectedName}`}
@@ -46,7 +46,7 @@ export function ComposerAccountControl({
           ) : (
             <UserRound aria-hidden="true" className="size-4" />
           )}
-          <span className="min-w-0 truncate text-foreground">
+          <span className="min-w-0 truncate text-foreground @max-md/chat:sr-only">
             {account.selectedName}
           </span>
           <ChevronDown aria-hidden="true" />
