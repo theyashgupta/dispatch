@@ -90,6 +90,20 @@ void test("the state reads the live child first, then the stored choice, then th
   assert.deepEqual(sessionModelState({ id: "C-none" } as Card).model, null);
 });
 
+void test("a stopped terminal session left in working is not busy", () => {
+  live = undefined;
+  const working = { state: "working" as const };
+  assert.equal(sessionModelState(terminal(working)).busy, true);
+  assert.equal(
+    sessionModelState(terminal(working, { sessionLost: true })).busy,
+    false,
+  );
+  assert.equal(
+    sessionModelState(terminal({ ...working, tmuxSession: undefined })).busy,
+    false,
+  );
+});
+
 void test("a terminal session shows the model and effort it was launched with", () => {
   live = undefined;
   const launched = { model: "claude-sonnet-5-5", effort: "high" };

@@ -82,7 +82,10 @@ export function sessionModelState(card: Card): SessionModelState {
     ...stored,
     options: known ?? settingsModelOptions(),
     source: known ? "cli" : "settings",
-    busy: session?.state === "working",
+    busy:
+      session?.state === "working" &&
+      session.tmuxSession != null &&
+      card.sessionLost !== true,
     ...noted,
   };
 }
