@@ -1,4 +1,7 @@
-import { memoryRefusalCopy } from "../../../../shared/memory-refusal.js";
+import {
+  memoryRefusalCopy,
+  startRefusalText,
+} from "../../../../shared/memory-refusal.js";
 
 export const NETWORK_FAILURE_COPY = "Couldn't reach the server. Try again.";
 
@@ -30,21 +33,15 @@ export interface Refusal {
 /**
  * Map a refused start to the failure the dialog shows.
  *
- * @remarks Only a `config` and a `playbook` variant get their own copy, from `START_FAILURE_COPY`, and a `memory` variant reads as the memory sentence. Any other refusal shows the server text as is.
+ * @remarks Only a `config` and a `playbook` variant get their own copy, from `START_FAILURE_COPY`. The text comes from `startRefusalText`, so the dialog and the retry toasts never show a raw code.
  */
 export function startFailure(result: Refusal): StartFailure {
-  if (result.variant === "memory") {
-    return {
-      variant: null,
-      text: memoryRefusalCopy("start", result.error),
-    };
-  }
   return {
     variant:
       result.variant === "config" || result.variant === "playbook"
         ? result.variant
         : null,
-    text: result.error,
+    text: startRefusalText(result),
   };
 }
 

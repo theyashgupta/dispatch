@@ -11,6 +11,7 @@ export interface StartCardRequest {
   playbook: string | undefined;
   newSession: boolean;
   inheritFrom: string | undefined;
+  accountId?: string;
 }
 
 export interface StartGroupRequest {
@@ -20,6 +21,7 @@ export interface StartGroupRequest {
   repos: RepoChoice[];
   playbook: string | undefined;
   extraDirection: string;
+  accountId?: string;
 }
 
 /**
@@ -47,7 +49,7 @@ export function canStart(input: {
 /**
  * Build the request that starts one card.
  *
- * @remarks A session to build on is sent only for a new session on a card that has an active one.
+ * @remarks A session to build on is sent only for a new session on a card that has an active one. The account key is left out when none is chosen, so the server applies its own precedence.
  */
 export function buildStartCardRequest(input: {
   cardId: string;
@@ -58,6 +60,7 @@ export function buildStartCardRequest(input: {
   newSession: boolean;
   inherit: boolean;
   activeSessionId: string | undefined;
+  accountId?: string;
 }): StartCardRequest {
   return {
     id: input.cardId,
@@ -68,10 +71,11 @@ export function buildStartCardRequest(input: {
     newSession: input.newSession,
     inheritFrom:
       input.inherit && input.newSession ? input.activeSessionId : undefined,
+    ...(input.accountId !== undefined && { accountId: input.accountId }),
   };
 }
 
-/** Build the request that creates and starts a group. */
+/** Build the request that creates and starts a group, with the account key only when one is chosen. */
 export function buildStartGroupRequest(input: {
   title: string;
   memberIds: string[];
@@ -79,6 +83,7 @@ export function buildStartGroupRequest(input: {
   repos: RepoChoice[];
   playbook: string | null;
   extraDirection: string;
+  accountId?: string;
 }): StartGroupRequest {
   return {
     title: input.title.trim(),
@@ -87,5 +92,6 @@ export function buildStartGroupRequest(input: {
     repos: input.repos,
     playbook: input.playbook ?? undefined,
     extraDirection: input.extraDirection,
+    ...(input.accountId !== undefined && { accountId: input.accountId }),
   };
 }

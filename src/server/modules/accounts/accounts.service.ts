@@ -12,7 +12,7 @@ import {
   pickStartAccount,
   type ChoiceRefusal,
   type StartAccountPick,
-} from "./utils/index.js";
+} from "../../../shared/start-account.js";
 
 async function knownIds(): Promise<Set<string>> {
   const ids = new Set((await readRegistry()).map((a) => a.id));
