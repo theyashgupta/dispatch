@@ -1,6 +1,6 @@
 ---
 paths:
-  - "src/server/services/domain/ask-prompt.ts"
+  - "src/server/modules/ask/utils/ask-prompt.ts"
   - "src/server/services/domain/pr-review-findings.ts"
   - "src/server/services/orchestration/meeting-actions.ts"
   - "src/server/services/orchestration/meeting-draft.ts"
