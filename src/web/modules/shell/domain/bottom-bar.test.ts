@@ -11,7 +11,7 @@ test("an open chat has no bar, the chat home and other pages have one", () => {
   assert.equal(routeHasBottomBar({ page: "chat" }), true);
   assert.equal(routeHasBottomBar({ page: "chat", id: "" }), true);
   assert.equal(routeHasBottomBar({ page: "chats" }), true);
-  assert.equal(routeHasBottomBar({ page: "pr", id: "abc" }), true);
+  assert.equal(routeHasBottomBar({ page: "pull-requests", id: "abc" }), true);
 });
 
 test("the slots read Today, Inbox, Board in order", () => {
