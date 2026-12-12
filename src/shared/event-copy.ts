@@ -104,6 +104,8 @@ export function describeEvent(
       return event.reason
         ? `Claude account moved: ${event.reason}`
         : "Claude account moved";
+    case "account_change_dropped":
+      return event.reason ?? "Queued account change dropped";
     case "account_login_changed":
       return "home Claude login changed";
     case "account_login_failed":

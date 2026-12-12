@@ -41,7 +41,10 @@ import {
 } from "../../shared/tmux/index.js";
 import { preSeedTrust } from "../../shared/claude/index.js";
 import { resolveLaunchAccount, type LaunchAccount } from "./claude-accounts.js";
-import { startAccountFor } from "../../modules/accounts/index.js";
+import {
+  chosenAccountRefusal,
+  startAccountFor,
+} from "../../modules/accounts/index.js";
 import { buildClaudeLaunch, shellQuote } from "../domain/claude-launch.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { buildKickoff } from "../infra/kickoff.js";
@@ -158,6 +161,8 @@ export interface SagaContext {
   requestedAccountId?: string;
   /** The Claude account the REPL launched on, set by the start-claude step for `completeStart`. */
   claudeAccountId?: string;
+  /** Set when the start keeps the pinned account of the card's session, so the new session is pinned too. */
+  accountPinned?: true;
   hookSilent?: boolean;
   launchArgv?: string[];
   /**
@@ -1015,14 +1020,23 @@ async function prepareStreamStart(
  * The account id a start launches on: the user's choice as is, else the precedence pick.
  *
  * @remarks Only a picked account gives way to the chain when it is at its limit; a chosen account
- * is the user's decision and stays. A pick that skipped a removed account adds a card warning.
+ * is the user's decision and stays, and so does the usable account of a pinned active session. A
+ * pick that skipped a removed account adds a card warning.
  */
 async function startAccountOf(ctx: SagaContext): Promise<string> {
   if (ctx.requestedAccountId !== undefined) return ctx.requestedAccountId;
   const card = store.getCard(ctx.card.id) ?? ctx.card;
+  const active = card.sessions?.find((s) => s.id === card.activeSessionId);
+  if (
+    active?.accountPinned === true &&
+    active.claudeAccountId !== undefined &&
+    (await chosenAccountRefusal(active.claudeAccountId)) === null
+  ) {
+    ctx.accountPinned = true;
+    return active.claudeAccountId;
+  }
   const pick = await startAccountFor({
-    sessionAccount: card.sessions?.find((s) => s.id === card.activeSessionId)
-      ?.claudeAccountId,
+    sessionAccount: active?.claudeAccountId,
     boardDefault:
       store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY)?.policy
         .defaultAccountId ?? null,

@@ -10,20 +10,26 @@ import { boardRepository as store } from "../../store/board-repository.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import { withCardBusy } from "./session-input.js";
 import {
+  accountModelList,
   setStreamModel,
   streamBusy,
   streamModelState,
 } from "./stream-session.js";
+import { canonicalAccountId } from "./claude-accounts.js";
 
 export const modelTools: {
   setStreamModel: typeof setStreamModel;
   streamBusy: typeof streamBusy;
   streamModelState: typeof streamModelState;
+  accountModelList: typeof accountModelList;
 } = {
   setStreamModel,
   streamBusy,
   streamModelState,
+  accountModelList,
 };
+
+const modelNotes = new Map<string, string>();
 
 function activeSession(card: Card): Session | undefined {
   return card.sessions?.find((s) => s.id === card.activeSessionId);
@@ -34,12 +40,23 @@ function onStream(session: Session): boolean {
   return session.runtime === "stream" && session.tmuxSession == null;
 }
 
+/** The model list a child on the session's account reported, undefined when none ran on it. */
+function accountList(
+  session: Session | undefined,
+): SessionModelState["options"] | undefined {
+  return session && modelTools.accountModelList(sessionAccount(session));
+}
+
+const sessionAccount = (session: Session): string =>
+  canonicalAccountId(session.claudeAccountId);
+
 /**
  * The model state the composer shows for the card's active session.
  *
- * @remarks The options are the list the live stream child reported, else the Settings list. A
- * terminal session falls back to the flags it launched with, read before the status-line meter,
- * whose value is a display name and not a model id.
+ * @remarks The options are the list the live stream child reported, else the list a child on the
+ * session's account reported, else the Settings list. A terminal session falls back to the flags it
+ * launched with, read before the status-line meter, whose value is a display name and not a model
+ * id.
  */
 export function sessionModelState(card: Card): SessionModelState {
   const session = activeSession(card);
@@ -52,34 +69,82 @@ export function sessionModelState(card: Card): SessionModelState {
     effort:
       session?.modelChoice?.effort ?? session?.launchModel?.effort ?? null,
   };
+  const note = session && modelNotes.get(session.id);
+  const noted = note === undefined ? {} : { note };
   if (session && onStream(session)) {
-    return streamSessionModelState(session.id, stored);
+    return {
+      ...streamSessionModelState(session.id, stored, accountList(session)),
+      ...noted,
+    };
   }
+  const known = accountList(session);
   return {
     ...stored,
-    options: settingsModelOptions(),
-    source: "settings",
+    options: known ?? settingsModelOptions(),
+    source: known ? "cli" : "settings",
     busy: session?.state === "working",
+    ...noted,
   };
 }
 
 /**
  * The model state of a stream session: what its live child reported, else the stored choice.
  *
- * @remarks The options are the list the live child reported, else the Settings list.
+ * @remarks The options are the list the live child reported, else `known` (the list of the
+ * session's account), else the Settings list.
  */
 export function streamSessionModelState(
   sessionId: string,
   stored: Pick<SessionModelState, "model" | "effort">,
+  known?: SessionModelState["options"],
 ): SessionModelState {
   const live = modelTools.streamModelState(sessionId);
+  const options = live?.models ?? known;
   return {
     model: live?.model ?? stored.model,
     effort: live?.effort ?? stored.effort,
-    options: live?.models ?? settingsModelOptions(),
-    source: live?.models ? "cli" : "settings",
+    options: options ?? settingsModelOptions(),
+    source: options ? "cli" : "settings",
     busy: modelTools.streamBusy(sessionId),
   };
+}
+
+/**
+ * Clear the stored model of a session that now runs on `accountId` when that account does not offer
+ * it, and keep a note for the composer.
+ *
+ * @remarks The effort stays. An account no child has run on since the service started has no known
+ * list, so the choice is kept and the CLI decides. The stored model is cleared before a relaunch
+ * builds its argv, so no `--model` flag of the old account goes out.
+ */
+export async function dropUnofferedModel(
+  cardId: string,
+  sessionId: string,
+  accountId: string,
+  accountName: string,
+): Promise<void> {
+  const session = store
+    .getCard(cardId)
+    ?.sessions?.find((s) => s.id === sessionId);
+  const model = session?.modelChoice?.model;
+  if (!session || model === undefined) return;
+  const offered = modelTools.accountModelList(canonicalAccountId(accountId));
+  if (!offered || offered.some((o) => o.value === model)) return;
+  const label =
+    [...(accountList(session) ?? []), ...settingsModelOptions()].find(
+      (o) => o.value === model,
+    )?.label ?? model;
+  await store.setSessionModelChoice(cardId, sessionId, { model: undefined });
+  if (session.launchModel?.model === model) {
+    await store.setSessionLaunchModel(cardId, sessionId, {
+      ...session.launchModel,
+      model: undefined,
+    });
+  }
+  modelNotes.set(
+    sessionId,
+    `${label} is not on ${accountName}. This session uses the default model of the account.`,
+  );
 }
 
 /** Throw `invalid-model` when the choice names a model the state does not offer. */
@@ -157,9 +222,12 @@ export async function setSessionModel(
     if (onStream(session)) {
       if (card.sessionLost === true) throw new ConflictError("no-live-session");
       await modelTools.setStreamModel(card.id, session.id, choice);
+      modelNotes.delete(session.id);
       return "applied";
     }
     assertTerminalAccepts(card, session);
-    return switchTerminal(card, session, choice);
+    const result = await switchTerminal(card, session, choice);
+    modelNotes.delete(session.id);
+    return result;
   });
 }

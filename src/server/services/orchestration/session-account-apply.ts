@@ -30,6 +30,7 @@ import { CONTINUE_PROMPT } from "../domain/limit-surface.js";
 import { withCardLock } from "./card-lock.js";
 import { streamTools } from "./cleanup.js";
 import { sweepQueuedChatMoves } from "./move-to-chat.js";
+import { dropUnofferedModel } from "./session-model.js";
 
 const PENDING_SWEEP_MS = 30_000;
 
@@ -107,6 +108,7 @@ async function moveStreamSession(
       session.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT_ID,
     );
     const to = await accountLabel(account.id);
+    await dropUnofferedModel(cardId, sessionId, account.id, to);
     await store.setSessionAccount(cardId, sessionId, account.id);
     await streamTools.stop(sessionId);
     await store.recordAccountEvent(
@@ -385,29 +387,85 @@ export async function clearAutomaticPendingMoves(): Promise<void> {
 }
 
 /**
- * Move one session now, or queue the move when the session is busy.
+ * Record a new account on a terminal session whose tmux session is gone, for its next Resume.
+ *
+ * @remarks Only the user's own move records: the header apply and the chain keep `no-session`, so
+ * they never retag a stopped session. A tmux session that came back during the call answers
+ * `busy`.
+ */
+async function recordStoppedAccount(
+  cardId: string,
+  sessionId: string,
+  accountId: string,
+): Promise<SessionMoveOutcome | "recorded"> {
+  return withCardLock(cardId, async () => {
+    const session = sessionOf(cardId, sessionId);
+    if (!session || isChatStream(session)) return "no-session";
+    if (
+      session.tmuxSession != null &&
+      (await hasSession(`=${session.tmuxSession}`))
+    ) {
+      return "busy";
+    }
+    if (
+      canonicalAccountId(session.claudeAccountId) ===
+        canonicalAccountId(accountId) &&
+      session.claudeAccountStale !== true
+    ) {
+      return "same";
+    }
+    const account = await resolveLaunchAccount(accountId).catch(() => null);
+    if (account == null) return "account";
+    const from = await accountLabel(
+      session.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT_ID,
+    );
+    const to = await accountLabel(account.id);
+    await dropUnofferedModel(cardId, sessionId, account.id, to);
+    await store.setSessionAccount(cardId, sessionId, account.id);
+    await store.recordAccountEvent(
+      "account_moved",
+      `${from} to ${to}, session action`,
+      cardId,
+    );
+    return "recorded";
+  });
+}
+
+/**
+ * Move one session now, queue the move when the session is busy, or record it when the session is
+ * stopped.
  *
  * @remarks `sessionId` defaults to the active session. The queued move runs on the session's next
  * `Stop` hook or on the 30 s sweep. Any outcome that settles the session drops its older queued
  * move unless a newer one was queued during the move, and an unknown account is refused before it
- * can be queued.
+ * can be queued. `pin` marks the user's choice so the chain leaves the session on it.
  */
 export async function moveOrQueue(
   cardId: string,
   accountId: string,
   sessionId?: string,
-): Promise<SessionMoveOutcome | "queued"> {
+  opts: { pin?: boolean } = {},
+): Promise<SessionMoveOutcome | "queued" | "recorded"> {
   if (!(await isKnownAccount(accountId))) return "account";
   const targetId = sessionId ?? store.getCard(cardId)?.activeSessionId;
   const pending =
     targetId === undefined ? undefined : pendingOf(cardId, targetId);
-  const outcome = await moveAnySession(
+  const moved = await moveAnySession(
     cardId,
     accountId,
     sessionId,
     "session action",
   );
-  if (settles(outcome)) {
+  const outcome =
+    moved === "no-session" && targetId !== undefined
+      ? await recordStoppedAccount(cardId, targetId, accountId)
+      : moved;
+  const pin = async (id: string): Promise<void> => {
+    if (opts.pin === true) {
+      await store.setAccountPinned(cardId, id, true, { keepPending: true });
+    }
+  };
+  if (outcome === "recorded" || settles(outcome)) {
     if (
       targetId !== undefined &&
       pending !== undefined &&
@@ -415,11 +473,18 @@ export async function moveOrQueue(
     ) {
       await store.setPendingAccount(cardId, targetId, undefined);
     }
+    if (
+      targetId !== undefined &&
+      (outcome === "moved" || outcome === "recorded")
+    ) {
+      await pin(targetId);
+    }
     return outcome;
   }
-  if (outcome !== "busy") return outcome;
+  if (outcome !== "busy" || moved !== "busy") return outcome;
   if (targetId === undefined) return "no-session";
   await store.setPendingAccount(cardId, targetId, accountId);
+  await pin(targetId);
   automaticQueued.delete(refKey(cardId, targetId));
   return "queued";
 }

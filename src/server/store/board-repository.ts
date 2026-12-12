@@ -221,6 +221,7 @@ export interface BoardRepository {
     id: string,
     sessionId: string,
     pinned: boolean,
+    opts?: { keepPending?: boolean },
   ): Promise<void>;
   clearPendingAccountsFor(accountId: string): Promise<void>;
   clearPendingAccountsExcept(accountId: string): Promise<void>;

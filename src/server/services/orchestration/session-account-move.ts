@@ -29,6 +29,7 @@ import {
   resolveLaunchAccount,
 } from "./claude-accounts.js";
 import { withCardLock } from "./card-lock.js";
+import { dropUnofferedModel } from "./session-model.js";
 import { forgetTurnState, paneTurnState, turnStateOf } from "./session-turn.js";
 import {
   awaitReplReady,
@@ -319,6 +320,7 @@ export async function moveSessionAccount(
       session.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT_ID,
     );
     const to = await accountLabel(account.id);
+    await dropUnofferedModel(card.id, session.id, account.id, to);
     await store.setSessionAccount(card.id, session.id, account.id);
     await store.recordAccountEvent(
       "account_moved",
@@ -332,6 +334,8 @@ export async function moveSessionAccount(
       attempted ? ["--resume", attempted] : [],
       existingHooks({ ...card, hookToken: session.hookToken }),
       card,
+      undefined,
+      sessionOf(card.id, session.id)?.modelChoice,
     );
     await typeLaunchLine(tmuxSession, argv);
     await recordLaunchModel(card.id, session.id, argv);

@@ -706,7 +706,7 @@ export function resolveLaunchAccount(id: string): Promise<LaunchAccount> {
     const accounts = await readRegistry();
     if (!accounts.some((a) => a.id === id)) {
       throw new Error(
-        `Claude account ${id} is no longer registered; pick another account in the header`,
+        "The account of this session was removed from Dispatch. Pick another account in the composer.",
       );
     }
     const dir = accountDir(id);

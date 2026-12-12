@@ -2330,21 +2330,25 @@ class BoardStore extends EventEmitter {
    * Pin or unpin a session so automatic account moves leave it on its account.
    *
    * @remarks A pin also drops the session's queued move, so a move queued before the pin never
-   * runs.
+   * runs. `keepPending` keeps it, for a pin that comes with a user's own move, whose queued target
+   * is the user's choice too.
    */
   setAccountPinned(
     id: string,
     sessionId: string,
     pinned: boolean,
+    opts: { keepPending?: boolean } = {},
   ): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
       if (card?.sessions?.some((s) => s.id === sessionId)) {
         this.setActiveSession(
           card,
-          pinned
-            ? { accountPinned: true, pendingClaudeAccountId: undefined }
-            : { accountPinned: undefined },
+          !pinned
+            ? { accountPinned: undefined }
+            : opts.keepPending === true
+              ? { accountPinned: true }
+              : { accountPinned: true, pendingClaudeAccountId: undefined },
           sessionId,
         );
       }

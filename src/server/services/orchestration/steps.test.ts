@@ -313,7 +313,7 @@ void test("starting claude resolves the account the start asked for, not the act
   } as unknown as SagaContext;
   await assert.rejects(
     stepNamed("starting claude").run(ctx),
-    new RegExp(`${missing} is no longer registered`),
+    /^Error: The account of this session was removed from Dispatch\. Pick another account in the composer\.$/,
   );
   assert.equal(await tmux.hasSession(`=${tmuxSession}`), false);
 });
@@ -344,7 +344,7 @@ void test("starting claude keeps a chosen account and never asks the chain to sw
   try {
     await assert.rejects(
       stepNamed("starting claude").run(ctx),
-      new RegExp(`${limited} is no longer registered`),
+      /was removed from Dispatch/,
     );
     assert.deepEqual(asked, []);
   } finally {

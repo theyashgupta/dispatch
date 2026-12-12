@@ -159,6 +159,7 @@ export const sessionAccountBodySchema = z.object(
       .string("invalid sessionId")
       .refine((id) => id !== "", "invalid sessionId")
       .optional(),
+    pin: z.boolean("invalid-pin").optional(),
   },
   "invalid-id",
 );

@@ -1817,7 +1817,8 @@ export type AccountEventType =
   | "account_failover"
   | "account_return"
   | "account_chain_exhausted"
-  | "account_login_expiring";
+  | "account_login_expiring"
+  | "account_change_dropped";
 
 export type AccountActivityEvent = Omit<ActivityEvent, "type"> & {
   type: AccountEventType;

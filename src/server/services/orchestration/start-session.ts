@@ -308,7 +308,9 @@ export async function startSession(
         branch: sessionName,
         tmuxSession: ctx.stream ? undefined : session,
         claudeAccountId: ctx.claudeAccountId,
-        ...(opts?.account !== undefined ? { accountPinned: true } : {}),
+        ...(opts?.account !== undefined || ctx.accountPinned === true
+          ? { accountPinned: true }
+          : {}),
       });
       if (ctx.launchArgv) {
         await recordLaunchModel(
