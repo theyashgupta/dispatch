@@ -153,8 +153,12 @@ export function SessionChat({
       setSentTo(null);
     }
   }
+  const lastRequestId = useRef(requestId);
   useEffect(() => {
-    if (requestId === undefined && document.activeElement === document.body) {
+    const closed =
+      lastRequestId.current !== undefined && requestId === undefined;
+    lastRequestId.current = requestId;
+    if (closed && document.activeElement === document.body) {
       inputBox.current?.querySelector("textarea")?.focus();
     }
   }, [requestId]);
