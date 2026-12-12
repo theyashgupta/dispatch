@@ -13,7 +13,12 @@ export function chatTitle(text: string): string {
   const line =
     text
       .split("\n")
-      .map((l) => l.replace(INVISIBLE, "").trim())
+      .map((l) =>
+        l
+          .replace(/[\t\v\f\r]/g, " ")
+          .replace(INVISIBLE, "")
+          .trim(),
+      )
       .find((l) => l !== "") ?? "";
   return line === "" ? FALLBACK_TITLE : line.slice(0, CHAT_TITLE_MAX);
 }

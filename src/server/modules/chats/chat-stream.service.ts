@@ -368,6 +368,7 @@ const chatStreamPort: StreamOwnerPort = {
     const first = firstSends.get(id);
     if (first === undefined) return Promise.resolve();
     firstSends.delete(id);
+    console.warn(`[chats] first send failed: Claude ${how}`);
     return keepFailedFirstSend(
       id,
       first.text,

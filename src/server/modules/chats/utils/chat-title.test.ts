@@ -18,6 +18,11 @@ test("a message with no text gets the fixed title", () => {
   assert.equal(chatTitle(" \n "), "New chat");
 });
 
+test("a tab or a carriage return becomes a space, not nothing", () => {
+  assert.equal(chatTitle("Tab\there"), "Tab here");
+  assert.equal(chatTitle("Line one\r\nLine two"), "Line one");
+});
+
 for (const [name, char] of [
   ["NUL", "\u0000"],
   ["zero-width space", "​"],
