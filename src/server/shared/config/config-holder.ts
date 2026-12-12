@@ -19,6 +19,11 @@ import {
   DEFAULT_USAGE_THRESHOLDS,
   type UsageThresholds,
 } from "../../../shared/usage-thresholds.js";
+import {
+  CHAT_IDLE_STOP_MINUTES_DEFAULT,
+  CHAT_PROCESS_CAP_DEFAULT,
+  type ChatSettings,
+} from "../../../shared/chats.js";
 import { writeHookSettings } from "./hook-settings.js";
 import { CONFIG_PATH } from "./paths.js";
 
@@ -323,6 +328,24 @@ export function updateWorkspaceRoot(workspaceRoot: string): void {
  */
 export function updateCleanupDelayDays(days: number): void {
   patchConfig({ cleanupDelayDays: days });
+}
+
+/** Persist the chat idle stop minutes and the chat process cap, and make them live; the route validated them. */
+export function updateChatSettings(settings: ChatSettings): void {
+  patchConfig({
+    chatIdleStopMinutes: settings.idleStopMinutes,
+    chatProcessCap: settings.processCap,
+  });
+}
+
+/** The chat settings that apply now, with the defaults for a key the config does not have. */
+export function getChatSettings(): ChatSettings {
+  return {
+    idleStopMinutes:
+      orchestrationConfig?.chatIdleStopMinutes ??
+      CHAT_IDLE_STOP_MINUTES_DEFAULT,
+    processCap: orchestrationConfig?.chatProcessCap ?? CHAT_PROCESS_CAP_DEFAULT,
+  };
 }
 
 /**

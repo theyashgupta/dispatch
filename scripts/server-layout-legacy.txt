@@ -183,11 +183,6 @@ src/server/routes/terminal-proxy-errors-route.test.ts
 src/server/routes/terminal-proxy.route.ts
 src/server/routes/update-errors-route.test.ts
 src/server/routes/update.route.ts
-src/server/routes/vault-errors-route.test.ts
-src/server/routes/vault-route.test.ts
-src/server/routes/vault-schemas.test.ts
-src/server/routes/vault-schemas.ts
-src/server/routes/vault.route.ts
 src/server/routes/viewer-errors-route.test.ts
 src/server/routes/viewer-page-errors-route.test.ts
 src/server/routes/viewer-page.route.ts
@@ -280,9 +275,6 @@ src/server/services/infra/remote-auth.ts
 src/server/services/infra/remote-wordlist.ts
 src/server/services/infra/session-uploads.test.ts
 src/server/services/infra/session-uploads.ts
-src/server/services/infra/vault-clear.test.ts
-src/server/services/infra/vault-pushover.test.ts
-src/server/services/infra/vault.ts
 src/server/services/orchestration/account-chain-records.test.ts
 src/server/services/orchestration/account-chain-records.ts
 src/server/services/orchestration/account-chain-state.test.ts

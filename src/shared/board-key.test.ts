@@ -54,6 +54,7 @@ void test("the default policy has the D-6 values and the supervisor off only on 
     memoryFloorMb: 1024,
     swapCeilingMb: 8192,
     sessionRuntime: "tmux",
+    defaultAccountId: null,
   });
   const acme = parseBoardKey("ACME");
   assert.ok(acme);

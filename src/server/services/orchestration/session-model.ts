@@ -83,7 +83,7 @@ export function streamSessionModelState(
 }
 
 /** Throw `invalid-model` when the choice names a model the state does not offer. */
-function assertOffered(
+export function assertOffered(
   state: SessionModelState,
   choice: SessionModelChoice,
 ): void {

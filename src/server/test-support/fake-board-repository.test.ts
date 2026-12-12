@@ -1,8 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Card } from "../../shared/types.js";
-import { fakeBoardRepository } from "./fake-board-repository.js";
+import { fakeBoardRepository, fakeChatTable } from "./fake-board-repository.js";
+import type { ChatRow } from "../store/board-db.js";
 import { ALL_BOARDS } from "../../shared/board-key.js";
+
+test("the chat table fake keeps a put row after the write settles", async () => {
+  const table = fakeChatTable();
+  const row = { id: "x", title: "t" } as ChatRow;
+  const write = table.putChat(row);
+  assert.equal(table.getChat("x"), undefined);
+  await write;
+  assert.deepEqual(table.getChat("x"), row);
+  assert.deepEqual(table.listChats(), [row]);
+  assert.equal(table.writes.length, 1);
+});
 
 test("an overridden member is used", () => {
   const card = { id: "c1" } as Card;

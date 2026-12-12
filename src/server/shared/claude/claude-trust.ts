@@ -40,6 +40,36 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+/** The `.claude.json` that Claude Code reads for an account config dir, else the home file. */
+function claudeJsonOf(configDir?: string): string {
+  return configDir
+    ? path.join(configDir, ".claude.json")
+    : path.join(os.homedir(), ".claude.json");
+}
+
+/**
+ * True when `.claude.json` already has `hasTrustDialogAccepted: true` for `workspacePath`, the
+ * same exact key that {@link preSeedTrust} writes. Never throws.
+ *
+ * @remarks A parent folder that is trusted does not count, so a miss asks the person one time
+ * more than Claude Code would, and never trusts a folder silently.
+ */
+export async function hasAcceptedTrust(
+  workspacePath: string,
+  configDir?: string,
+): Promise<boolean> {
+  try {
+    const parsed: unknown = JSON.parse(
+      await fs.readFile(claudeJsonOf(configDir), "utf8"),
+    );
+    if (!isPlainObject(parsed) || !isPlainObject(parsed.projects)) return false;
+    const entry = parsed.projects[workspacePath];
+    return isPlainObject(entry) && entry.hasTrustDialogAccepted === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Pre-seed `hasTrustDialogAccepted: true` for `workspacePath` (exact absolute path, no
  * trailing slash) in the `.claude.json` Claude Code will read: the one inside `configDir` for an
@@ -50,9 +80,7 @@ export function preSeedTrust(
   workspacePath: string,
   configDir?: string,
 ): Promise<boolean> {
-  const claudeJsonPath = configDir
-    ? path.join(configDir, ".claude.json")
-    : path.join(os.homedir(), ".claude.json");
+  const claudeJsonPath = claudeJsonOf(configDir);
 
   return withSeedLock(async () => {
     for (let attempt = 1; attempt <= MAX_SEED_ATTEMPTS; attempt++) {

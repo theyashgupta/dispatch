@@ -4,7 +4,7 @@ export {
   logoutClaudeConfigDir,
   readClaudeIdentity,
 } from "./claude-cli.js";
-export { preSeedTrust } from "./claude-trust.js";
+export { hasAcceptedTrust, preSeedTrust } from "./claude-trust.js";
 export {
   fetchUsage,
   mapUsageResponse,

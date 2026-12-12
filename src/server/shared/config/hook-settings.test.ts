@@ -6,9 +6,10 @@ import { isolateEnv } from "../../test-support/fixtures.js";
 import { CROSS_SESSION_INBOUND_VALUES } from "../../../shared/types.js";
 
 const env = isolateEnv();
-const { hookSettingsJson, writeLoopSettings } =
+const { hookSettingsJson, vaultSettingsJson, writeLoopSettings } =
   await import("./hook-settings.js");
-const { hookSettingsPath, VAULT_VALUES_PATH } = await import("./paths.js");
+const { hookSettingsPath, VAULT_GUARD_PATH, VAULT_VALUES_PATH } =
+  await import("./paths.js");
 after(() => env.cleanup());
 
 interface Parsed {
@@ -32,6 +33,21 @@ void test("every value carries its own crossSessionInbound and the same hooks an
   assert.deepEqual(base.permissions.deny, [
     `Read(//${VAULT_VALUES_PATH.slice(1)})`,
   ]);
+});
+
+void test("the card layer and the vault-only layer carry the same vault deny rule and Bash guard", () => {
+  const card = parse(hookSettingsJson("accept")) as Parsed & {
+    hooks: { PreToolUse: { matcher: string }[] };
+  };
+  const vault = JSON.parse(vaultSettingsJson()) as {
+    permissions: { deny: string[] };
+    hooks: { PreToolUse: { matcher: string; hooks: { command: string }[] }[] };
+  };
+  assert.deepEqual(vault.permissions, card.permissions);
+  assert.deepEqual(vault.hooks.PreToolUse, [
+    card.hooks.PreToolUse.find((h) => h.matcher === "Bash"),
+  ]);
+  assert.equal(vault.hooks.PreToolUse[0]?.hooks[0]?.command, VAULT_GUARD_PATH);
 });
 
 void test("hookSettingsPath names the file of its value", () => {

@@ -1,3 +1,4 @@
+import type { ChatSettings } from "../../../../shared/chats.js";
 import type {
   CrossSessionInbound,
   TerminalAppearance,
@@ -49,6 +50,37 @@ export async function saveCleanupDelay(
     return { ok: false, error: result.error ?? "Couldn't save cleanup delay." };
   }
   throw httpError("saveCleanupDelay", result);
+}
+
+/** Read the chat settings: GET /api/config/chats. Throws on any non-2xx. */
+export async function getChatSettings(): Promise<ChatSettings> {
+  const result = await http<ChatSettings>("/api/config/chats");
+  if (!result.ok) {
+    throw httpError("getChatSettings", result);
+  }
+  return result.data;
+}
+
+/**
+ * Persist the chat settings: PUT /api/config/chats.
+ *
+ * @remarks Follows `saveCleanupDelay`'s 200, 400, throw split.
+ */
+export async function saveChatSettings(
+  settings: ChatSettings,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const result = await http("/api/config/chats", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(settings),
+  });
+  if (result.ok) {
+    return { ok: true };
+  }
+  if (result.status === 400) {
+    return { ok: false, error: result.error ?? "Couldn't save chat settings." };
+  }
+  throw httpError("saveChatSettings", result);
 }
 
 /**

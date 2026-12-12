@@ -1,0 +1,132 @@
+import { Router } from "express";
+import {
+  httpErrorHandler,
+  orFail,
+  parseOrThrow,
+} from "../../shared/http/index.js";
+import { inputBodySchema } from "../../routes/session-input.route.js";
+import { choiceBodySchema } from "../../routes/session-model.route.js";
+import {
+  answerSchema,
+  requestIdSchema,
+} from "../../routes/session-stream.route.js";
+import {
+  pageQuerySchema,
+  serveTranscriptStream,
+} from "../../routes/session-transcript.route.js";
+import {
+  answerChat,
+  chatModelState,
+  chatStreamStatus,
+  chatTranscriptKey,
+  chatTranscriptPage,
+  interruptChat,
+  sendChatInput,
+  setChatModel,
+} from "./chat-stream.service.js";
+import {
+  createChat,
+  getChat,
+  listChats,
+  readChatSettings,
+  saveChatSettings,
+} from "./chats.service.js";
+import {
+  chatParamsSchema,
+  chatSettingsSchema,
+  createChatSchema,
+  type ChatInputResponse,
+  type ChatInterruptResponse,
+} from "./dto/index.js";
+
+export const chatsRouter = Router({ caseSensitive: true });
+
+/** The chat id of a chat route. */
+function chatId(params: unknown): string {
+  return parseOrThrow(chatParamsSchema, params).id;
+}
+
+chatsRouter.get("/config/chats", (_req, res) => {
+  res.status(200).json(readChatSettings());
+});
+
+chatsRouter.put("/config/chats", (req, res) => {
+  const settings = parseOrThrow(chatSettingsSchema, req.body);
+  res.status(200).json(saveChatSettings(settings));
+});
+
+chatsRouter.get("/chats", (_req, res) => {
+  res.status(200).json(listChats());
+});
+
+chatsRouter.post("/chats", async (req, res) => {
+  const input = parseOrThrow(createChatSchema, req.body);
+  res
+    .status(200)
+    .json(
+      await orFail(
+        "chat-create-failed",
+        () => createChat(input),
+        "[chats] create failed:",
+      ),
+    );
+});
+
+chatsRouter.get("/chats/:id", (req, res) => {
+  res.status(200).json(getChat(chatId(req.params)));
+});
+
+chatsRouter.post("/chats/:id/input", async (req, res) => {
+  const id = chatId(req.params);
+  const { text, attachments } = parseOrThrow(inputBodySchema, req.body);
+  const body: ChatInputResponse = {
+    result: await orFail(
+      "chat-send-failed",
+      () => sendChatInput(id, text, attachments ?? []),
+      "[chats] send failed:",
+    ),
+  };
+  res.status(200).json(body);
+});
+
+chatsRouter.get("/chats/:id/stream", (req, res) => {
+  res.status(200).json(chatStreamStatus(chatId(req.params)));
+});
+
+chatsRouter.post("/chats/:id/stream/requests/:requestId", async (req, res) => {
+  const params = req.params as { id?: unknown; requestId?: unknown };
+  const id = chatId({ id: params.id });
+  const requestId = parseOrThrow(requestIdSchema, params.requestId);
+  const answer = parseOrThrow(answerSchema, req.body);
+  await answerChat(id, requestId, answer);
+  res.status(204).end();
+});
+
+chatsRouter.post("/chats/:id/stream/interrupt", async (req, res) => {
+  const body: ChatInterruptResponse = {
+    interrupted: await interruptChat(chatId(req.params)),
+  };
+  res.status(200).json(body);
+});
+
+chatsRouter.get("/chats/:id/model", (req, res) => {
+  res.status(200).json(chatModelState(chatId(req.params)));
+});
+
+chatsRouter.post("/chats/:id/model", async (req, res) => {
+  const id = chatId(req.params);
+  const choice = parseOrThrow(choiceBodySchema, req.body);
+  res.status(200).json({ result: await setChatModel(id, choice) });
+});
+
+chatsRouter.get("/chats/:id/transcript", async (req, res) => {
+  const id = chatId(req.params);
+  const { before, limit } = parseOrThrow(pageQuerySchema, req.query);
+  res.status(200).json(await chatTranscriptPage(id, { before, limit }));
+});
+
+chatsRouter.get("/chats/:id/transcript/stream", (req, res) => {
+  serveTranscriptStream(req, res, chatTranscriptKey(chatId(req.params)));
+});
+
+chatsRouter.use(httpErrorHandler);

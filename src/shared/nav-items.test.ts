@@ -3,14 +3,15 @@ import assert from "node:assert/strict";
 import { PAGES, parseRoute, type Page } from "./route.js";
 import { NAV_ITEMS, navGroups, sidebarNavItems } from "./nav-items.js";
 
-test("every route page except settings, boards, board settings and board has exactly one nav row", () => {
+test("every route page except settings, boards, board settings, board and chat has exactly one nav row", () => {
   for (const page of PAGES) {
     const rows = NAV_ITEMS.filter((item) => item.page === page).length;
     const noNavRow =
       page === "settings" ||
       page === "boards" ||
       page === "board-settings" ||
-      page === "board";
+      page === "board" ||
+      page === "chat";
     assert.equal(rows, noNavRow ? 0 : 1, page);
   }
 });

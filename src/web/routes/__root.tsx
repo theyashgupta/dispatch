@@ -21,6 +21,7 @@ import type { AppStore } from "@/lib/app-store";
 import type { BoardKey } from "../../shared/types.js";
 import { AccountChipView, AccountsHeaderView } from "@/modules/accounts";
 import { AskHeaderView } from "@/modules/ask";
+import { RecentChatsView } from "@/modules/chats";
 import {
   CleanupView,
   CreateTicketView,
@@ -263,6 +264,7 @@ function RootComponent() {
     <ShellView
       headerViews={PAGE_HEADER_VIEWS}
       accountSlot={<AccountChipView />}
+      chatsSlot={<RecentChatsView />}
       content={<Outlet />}
       detail={<DetailPanelView />}
     >

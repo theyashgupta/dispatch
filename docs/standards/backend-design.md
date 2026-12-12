@@ -164,7 +164,7 @@ This list has 157 server test files. Each path is relative to `src/server/`. The
 - `services/infra/config-linear-fields.test.ts`
 - `services/infra/kickoff.test.ts`
 - `services/infra/ttl-cache.test.ts`
-- `services/infra/vault-clear.test.ts`
+- `modules/vault/vault.service.test.ts`
 
 #### orchestration (26)
 
@@ -259,9 +259,9 @@ This list has 157 server test files. Each path is relative to `src/server/`. The
 - `routes/sse-profile.test.ts`
 - `routes/terminal-proxy-errors-route.test.ts`
 - `routes/update-errors-route.test.ts`
-- `routes/vault-errors-route.test.ts`
-- `routes/vault-route.test.ts`
-- `routes/vault-schemas.test.ts`
+- `modules/vault/vault-errors.controller.test.ts`
+- `modules/vault/vault.controller.test.ts`
+- `modules/vault/dto/vault.request.dto.test.ts`
 - `routes/viewer-errors-route.test.ts`
 - `routes/viewer-page-errors-route.test.ts`
 - `routes/workspaces-errors-route.test.ts`

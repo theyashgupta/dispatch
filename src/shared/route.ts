@@ -15,6 +15,7 @@ export const PAGES = [
   "calendar",
   "workspaces",
   "ask",
+  "chat",
   "flow",
   "boards",
   "board-settings",

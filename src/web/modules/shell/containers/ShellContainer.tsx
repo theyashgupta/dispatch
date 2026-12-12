@@ -96,6 +96,7 @@ import { refreshPushSubscription } from "@/queries/push-api";
 export interface ShellContainerProps {
   headerViews: Partial<Record<Page, ComponentType>>;
   accountSlot: ReactNode;
+  chatsSlot?: ReactNode;
   content: ReactNode;
   detail: ReactNode;
   children?: ReactNode;
@@ -121,6 +122,7 @@ const PANEL_FREE_PAGES: ReadonlySet<Page> = new Set([
   "vault",
   "archive",
   "ask",
+  "chat",
   "flow",
   "boards",
   "board-settings",
@@ -141,6 +143,7 @@ const PAGE_TITLES: Record<Page, string> = {
   calendar: "Calendar",
   workspaces: "Workspaces",
   ask: "Ask",
+  chat: "Chat",
   flow: "Flow",
   boards: "Boards",
   "board-settings": "Board settings",
@@ -155,6 +158,7 @@ function useCommittedRoute(): Route {
 export function ShellContainer({
   headerViews,
   accountSlot,
+  chatsSlot,
   content,
   detail,
   children,
@@ -489,6 +493,7 @@ export function ShellContainer({
           noSource: (board.enabledSources ?? []).length === 0,
         }}
         accountSlot={accountSlot}
+        chatsSlot={chatsSlot}
         carousel={carousel}
         boards={{
           items: boardItems,

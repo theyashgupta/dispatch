@@ -4,6 +4,7 @@ import { boardRepository as store } from "../../store/board-repository.js";
 import { ALL_BOARDS, defaultBoardPolicy } from "../../../shared/board-key.js";
 import type {
   BoardKey,
+  BoardPolicy,
   MemorySample,
   SystemMemory,
 } from "../../../shared/types.js";
@@ -184,8 +185,19 @@ export async function memoryPauseStep(memory = systemMemory()): Promise<void> {
   }
 }
 
+/**
+ * Check the latest reading against a memory floor and a swap ceiling that the caller gives.
+ *
+ * @remarks A chat has no board, so it passes the policy values instead of a board key.
+ */
+export function memoryCheckFor(
+  policy: Pick<BoardPolicy, "memoryFloorMb" | "swapCeilingMb">,
+): PolicyCheck {
+  return admitStart(systemMemory(), policy);
+}
+
 export function memoryCheck(boardKey: BoardKey): PolicyCheck {
-  return admitStart(systemMemory(), boardPolicy(boardKey));
+  return memoryCheckFor(boardPolicy(boardKey));
 }
 
 /** Throw the 409 `memory-pressure` with its reason when a board has no memory headroom for a loop start. */

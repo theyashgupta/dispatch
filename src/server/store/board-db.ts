@@ -19,7 +19,10 @@ import type {
   Item,
   OrchestrationEvent,
   SourceCursor,
+  SupervisorState,
 } from "../../shared/types.js";
+import type { ChatPermissionMode } from "../../shared/chats.js";
+import type { SessionModelChoice } from "../../shared/session-model.js";
 
 export const BOARD_DB_PATH = path.join(DISPATCH_DATA_DIR, "board.db");
 
@@ -214,6 +217,12 @@ export interface BoardDb {
    * {@link BoardDb.addPushSubscription}.
    */
   listPushSubscriptions(): PushSubscriptionRow[];
+  /** Every chat row, in no set order. */
+  listChats(): ChatRow[];
+  /** One chat row by id, or undefined. */
+  getChat(id: string): ChatRow | undefined;
+  /** Write or replace one chat row. */
+  putChat(row: ChatRow): void;
 }
 
 /**
@@ -327,6 +336,25 @@ export interface PushSubscriptionRow {
   auth: string;
   origin: string;
   createdAt: string;
+}
+
+export interface ChatRow {
+  id: string;
+  title: string;
+  folder: string;
+  scratch: boolean;
+  permissionMode: ChatPermissionMode;
+  modelChoice?: SessionModelChoice;
+  claudeAccountId?: string;
+  claudeSessionId?: string;
+  state: SupervisorState;
+  turnLost: boolean;
+  resumeLost?: boolean;
+  firstSendFailed?: { text: string; notice: string };
+  cost: number;
+  createdAt: string;
+  updatedAt: string;
+  lastMessageAt: string;
 }
 
 /** Slot path for the Nth snapshot backup in the `.bak.N` chain. */
@@ -868,6 +896,10 @@ export function openBoardDb(): BoardDb {
       data        TEXT NOT NULL,
       archived_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS chats (
+      id   TEXT PRIMARY KEY,
+      data TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS push_subscriptions (
       endpoint   TEXT PRIMARY KEY,
       p256dh     TEXT NOT NULL,
@@ -975,6 +1007,12 @@ export function openBoardDb(): BoardDb {
   const selectArchive = db.prepare(
     `SELECT data FROM archive ORDER BY archived_at DESC, id ASC`,
   );
+  const upsertChat = db.prepare(
+    `INSERT INTO chats (id, data) VALUES (@id, @data)
+     ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
+  );
+  const selectChatById = db.prepare(`SELECT data FROM chats WHERE id = ?`);
+  const selectChats = db.prepare(`SELECT data FROM chats`);
   const selectPushSubscriptions = db.prepare(
     `SELECT endpoint, p256dh, auth, origin, created_at FROM push_subscriptions`,
   );
@@ -1239,6 +1277,17 @@ export function openBoardDb(): BoardDb {
     listArchive() {
       const rows = selectArchive.all() as { data: string }[];
       return rows.map((r) => JSON.parse(r.data) as ArchivedGroup);
+    },
+    listChats() {
+      const rows = selectChats.all() as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as ChatRow);
+    },
+    getChat(id) {
+      const row = selectChatById.get(id) as { data: string } | undefined;
+      return row ? (JSON.parse(row.data) as ChatRow) : undefined;
+    },
+    putChat(row) {
+      upsertChat.run({ id: row.id, data: JSON.stringify(row) });
     },
     addPushSubscription(sub) {
       evictExcessPushSubscriptions.run({ endpoint: sub.endpoint });

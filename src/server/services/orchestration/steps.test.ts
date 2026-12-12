@@ -318,7 +318,7 @@ void test("starting claude resolves the account the start asked for, not the act
   assert.equal(await tmux.hasSession(`=${tmuxSession}`), false);
 });
 
-void test("starting claude launches on the account the chain gives for a limited one", async () => {
+void test("starting claude keeps a chosen account and never asks the chain to swap it", async () => {
   await store.load();
   const card = await store.createLocalCard(
     DEFAULT_BOARD_KEY,
@@ -344,9 +344,9 @@ void test("starting claude launches on the account the chain gives for a limited
   try {
     await assert.rejects(
       stepNamed("starting claude").run(ctx),
-      new RegExp(`${headroom} is no longer registered`),
+      new RegExp(`${limited} is no longer registered`),
     );
-    assert.deepEqual(asked, [limited]);
+    assert.deepEqual(asked, []);
   } finally {
     setLaunchAccountOf((id) => Promise.resolve(id));
   }

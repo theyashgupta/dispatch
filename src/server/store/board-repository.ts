@@ -41,7 +41,7 @@ import type {
   WorkflowState,
   SessionRuntime,
 } from "../../shared/types.js";
-import type { PushSubscriptionRow } from "./board-db.js";
+import type { ChatRow, PushSubscriptionRow } from "./board-db.js";
 import {
   store,
   type DeleteBoardResult,
@@ -135,6 +135,9 @@ export interface BoardRepository {
   addPushSubscription(sub: PushSubscriptionRow): boolean;
   removePushSubscription(endpoint: string): boolean;
   listPushSubscriptions(): PushSubscriptionRow[];
+  listChats(): ChatRow[];
+  getChat(id: string): ChatRow | undefined;
+  putChat(row: ChatRow): Promise<void>;
   setPushing(id: string, pushing: boolean): void;
   isStarting(id: string): boolean;
   beginStart(id: string): void;

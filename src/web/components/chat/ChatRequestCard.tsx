@@ -217,6 +217,7 @@ export function ChatRequestCard({
             <Button
               variant="primary"
               size="sm"
+              className="@max-sm/chat:grow"
               disabled={pending}
               onClick={() => send({ choice: "allow_once" })}
             >
@@ -226,6 +227,7 @@ export function ChatRequestCard({
               <Button
                 variant="secondary"
                 size="sm"
+                className="@max-sm/chat:grow"
                 disabled={pending}
                 onClick={() => send({ choice: "allow_session" })}
               >
@@ -235,6 +237,7 @@ export function ChatRequestCard({
             <Button
               variant="secondary"
               size="sm"
+              className="@max-sm/chat:grow"
               disabled={pending}
               onClick={() => send(denyAnswer(message))}
             >

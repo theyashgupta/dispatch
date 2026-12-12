@@ -149,7 +149,14 @@ const fixtures: Record<string, string> = {
   "../server/shared/config/layer-fixture-feature.ts": `import * as t0 from "../../services/orchestration/boards.js";\n\nexport const linked = t0;\n`,
   "../server/shared/config/layer-fixture-module.ts": `import * as t0 from "../../modules/push/index.js";\n\nexport const linked = t0;\n`,
   "../server/shared/config/layer-fixture-data-dir.ts": `import * as t0 from "../../store/data-dir.js";\n\nexport const linked = t0;\n`,
+  "../server/modules/vault/layer-fixture-web.service.ts": `import * as t0 from "../../../web/lib/utils.js";\n\nexport const linked = t0;\n`,
+  "../server/modules/vault/layer-fixture-exec.controller.ts": `import * as t0 from "../../shared/exec/index.js";\n\nexport const linked = t0;\n`,
+  "../server/modules/vault/layer-fixture-routes.controller.ts": `import * as t0 from "../../routes/session-input.route.js";\n\nexport const linked = t0;\n`,
+  "../server/modules/vault/layer-fixture-green.service.ts": `import * as t0 from "../push/index.js";\n\nexport const linked = t0;\n`,
+  "../server/modules/vault/layer-fixture-out.service.ts": `import * as t0 from "../push/push.service.js";\n\nexport const linked = t0;\n`,
+  "../server/services/orchestration/layer-fixture-into-module.ts": `import * as t0 from "../../modules/vault/vault.service.js";\n\nexport const linked = t0;\n`,
   "lib/server-shared-import.ts": `import * as t0 from "../../server/shared/config/index.js";\n\nexport const linked = t0;\n`,
+  "lib/server-module-import.ts": `import * as t0 from "../../server/modules/vault/index.js";\n\nexport const linked = t0;\n`,
   "modules/fixture-a/components/ShadowClass.tsx": `export function ShadowClass() {\n  return <div className="hover:shadow-[0_6px_16px_black]" />;\n}\n`,
   "modules/fixture-a/components/ExtraboldClass.tsx": `export function ExtraboldClass() {\n  return <div className="font-extrabold" />;\n}\n`,
   "modules/fixture-a/domain/weight-template.ts": `export const weight = (size: string) => \`text-\${size} font-[800]\`;\n`,
@@ -230,7 +237,7 @@ async function lintFixtures(): Promise<{
         results.map((result) => [path.relative(web, result.filePath), result]),
       ),
       oxlint: lintWithOxlint(files.map((file) => path.relative(root, file))),
-      depcruise: depcruiseRules(DEPCRUISE_FIXTURE),
+      depcruise: depcruiseRules(Object.keys(DEPCRUISE_FIXTURES)),
     };
   } finally {
     for (const file of createdFiles) fs.rmSync(file, { force: true });
@@ -239,17 +246,26 @@ async function lintFixtures(): Promise<{
   }
 }
 
-const DEPCRUISE_FIXTURE = "src/server/shared/config/layer-fixture-module.ts";
+const DEPCRUISE_FIXTURES: Record<string, string[]> = {
+  "src/server/shared/config/layer-fixture-module.ts": ["shared-no-module"],
+  "src/server/modules/vault/layer-fixture-out.service.ts": [
+    "module-entry-only",
+  ],
+  "src/server/services/orchestration/layer-fixture-into-module.ts": [
+    "legacy-through-module-entry",
+  ],
+  "src/server/modules/vault/layer-fixture-green.service.ts": [],
+};
 
 /**
- * Lists the dependency-cruiser rule names that one file breaks.
+ * Lists the dependency-cruiser rule names that each of the files breaks.
  *
- * @remarks Only this file is cruised, so the run stays under a second.
+ * @remarks Only these files are cruised as roots, so the run stays short.
  */
-function depcruiseRules(file: string): string[] {
+function depcruiseRules(files: string[]): Map<string, string[]> {
   const run = spawnSync(
     path.join(root, "node_modules/.bin/depcruise"),
-    ["--config", ".dependency-cruiser.cjs", "--output-type", "json", file],
+    ["--config", ".dependency-cruiser.cjs", "--output-type", "json", ...files],
     { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   );
   if (run.status !== 0) {
@@ -258,9 +274,11 @@ function depcruiseRules(file: string): string[] {
   const parsed = JSON.parse(run.stdout) as {
     summary: { violations: { from: string; rule: { name: string } }[] };
   };
-  return parsed.summary.violations
-    .filter((violation) => violation.from === file)
-    .map((violation) => violation.rule.name);
+  const rules = new Map(files.map((file): [string, string[]] => [file, []]));
+  for (const violation of parsed.summary.violations) {
+    rules.get(violation.from)?.push(violation.rule.name);
+  }
+  return rules;
 }
 
 const {
@@ -269,9 +287,13 @@ const {
   depcruise: depcruiseResults,
 } = await lintFixtures();
 
-void test(`${DEPCRUISE_FIXTURE} fails depcruise shared-no-module`, () => {
-  assert.deepEqual(depcruiseResults, ["shared-no-module"]);
-});
+for (const [file, expected] of Object.entries(DEPCRUISE_FIXTURES)) {
+  const verdict =
+    expected.length === 0 ? "passes" : `fails ${expected.join(", ")}`;
+  void test(`${file} ${verdict} in depcruise`, () => {
+    assert.deepEqual(depcruiseResults.get(file), expected);
+  });
+}
 
 void test("every fixture parses and reports no rule-less message", () => {
   for (const [rel, result] of results) {
@@ -324,6 +346,7 @@ for (const rel of [
   "../server/services/layer-fixture-green.ts",
   "../server/routes/layer-fixture-shared-http.ts",
   "../server/shared/config/layer-fixture-data-dir.ts",
+  "../server/modules/vault/layer-fixture-green.service.ts",
 ]) {
   void test(`${rel} passes ${RULE}`, () => {
     assert.deepEqual(boundaryMessages(rel), []);
@@ -351,11 +374,18 @@ const transportDash = String.fromCharCode(0x2014);
 const red: Record<string, string> = {
   "../server/services/layer-fixture-red.ts":
     "Backend must not import frontend code.",
+  "../server/modules/vault/layer-fixture-web.service.ts":
+    "Backend must not import frontend code.",
+  "../server/modules/vault/layer-fixture-exec.controller.ts":
+    "A controller must not import exec, git or tmux. Call a service (.claude/rules/backend-controller.md).",
+  "../server/modules/vault/layer-fixture-routes.controller.ts":
+    "A module must not import src/server/routes. Move the code into the module or into src/server/shared (.claude/rules/backend-modules.md).",
   "../server/routes/layer-fixture-subprocess.ts": `Routes must not import the subprocess adapters (exec/git/tmux) directly ${transportDash} backend-design.md transport rule.`,
   "../server/shared/exec/layer-fixture-store.ts": `The subprocess adapters (exec/git/tmux) may only import themselves and shared ${transportDash} backend-design.md transport rule.`,
   "../server/shared/config/layer-fixture-feature.ts":
     "A src/server/shared file imports only src/server/shared and src/shared. Move a function that needs a feature or the store to its feature (.claude/rules/backend-shared.md).",
   "lib/server-shared-import.ts": "Frontend must not import backend code.",
+  "lib/server-module-import.ts": "Frontend must not import backend code.",
   "routes/StrayRoute.tsx":
     "A route imports a module only through its index.ts barrel (docs/standards/frontend-architecture.md, Import matrix).",
   "modules/fixture-a/container-barrel.ts": `A module barrel imports only these layers of its own module: view, query ${doc}`,

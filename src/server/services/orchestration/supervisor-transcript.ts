@@ -9,7 +9,7 @@ import { accountDir } from "./claude-accounts.js";
 import { rootOf } from "./supervisor-record.js";
 
 /** The Claude config folder of the account a session runs on. */
-export function configDirOf(session: Session): string {
+export function configDirOf(session: Pick<Session, "claudeAccountId">): string {
   const account = session.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT_ID;
   if (account !== DEFAULT_CLAUDE_ACCOUNT_ID) {
     try {

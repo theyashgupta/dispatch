@@ -258,7 +258,7 @@ export async function withCardBusy<T>(
 }
 
 /** Decode the uploads and check the text, before any lock is taken. */
-function checkedInput(
+export function checkedInput(
   text: string,
   uploads: SessionAttachmentUpload[],
 ): Attachment[] {

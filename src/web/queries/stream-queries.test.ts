@@ -273,3 +273,25 @@ test("a review chat polls its status and reads its model under /api/pr-reviews, 
   await getSessionModel(owner);
   assert.equal(calls[4]?.url, "/api/pr-reviews/acme__api__12/model");
 });
+
+test("a chat polls its status, answers and reads its model under /api/chats, keyed outside chats", async () => {
+  const owner = { chatId: "c1" };
+  assert.deepEqual(streamKeys.status(owner, "chat:c1"), [
+    "chat-session",
+    "c1",
+    "stream",
+    "chat:c1",
+  ]);
+  serve(200, STATUS);
+  await getStreamStatus(owner);
+  assert.equal(calls[0]?.url, "/api/chats/c1/stream");
+  serve(204);
+  await postStreamAnswer(owner, "req-1", { choice: "allow_once" });
+  assert.equal(calls[1]?.url, "/api/chats/c1/stream/requests/req-1");
+  serve(200, { interrupted: true });
+  await postStreamInterrupt(owner);
+  assert.equal(calls[2]?.url, "/api/chats/c1/stream/interrupt");
+  serve(200, { result: "applied" });
+  await postSessionModel(owner, { effort: "low" });
+  assert.equal(calls[3]?.url, "/api/chats/c1/model");
+});

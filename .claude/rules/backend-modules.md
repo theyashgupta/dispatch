@@ -50,6 +50,8 @@ The standard is `docs/standards/backend-modules.md`. The checks are `npm run dep
 
 `routes/`, `services/`, `adapters/`, `sources/` and `store/` are legacy folders. Each has its own rule file `backend-legacy-*.md`.
 Do not add a feature to a legacy folder when a module owns the feature. Add the code to the module.
+ESLint `boundaries` gives the element `server-module` to each module folder. Its allow list in `eslint.config.ts` names the legacy folders `services`, `adapters` and `store` for a short time only. Each module move removes the legacy entries that no module file imports after the move.
+`chats/chats.controller.ts` can import four `routes/session-*.route.ts` files for a short time only. The sessions move (move 17) removes this exception. `docs/standards/backend-modules.md` names the files.
 
 ## No pattern fits?
 

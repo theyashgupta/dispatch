@@ -1348,9 +1348,9 @@ test("an exit after a clean turn end keeps the run, and an exit in a turn fails 
   const id = await startLive(17);
   const key = `review:${id}`;
   const status = async () => (await svc.getReview(id)).runs.at(-1)?.status;
-  await svc.reviewStreamPort.exited!(id, key, false);
+  await svc.reviewStreamPort.exited!(id, key, false, "exited (code 1)");
   assert.equal(await status(), "running");
-  await svc.reviewStreamPort.exited!(id, key, true);
+  await svc.reviewStreamPort.exited!(id, key, true, "exited (code 1)");
   assert.equal(await status(), "failed");
   await svc.stopReview(id, "user");
 });
@@ -1847,7 +1847,7 @@ test("BT-20: the output token limit reaches the final sandboxed stream launch in
     return;
   }
   const { sandboxReviewLaunch } = await import("./pr-review-sandbox.js");
-  const { streamChildEnv } = await import("./steps.js");
+  const { streamChildEnv } = await import("../../shared/stream-launch.js");
   const { run } = await import("../../shared/exec/index.js");
   const base = fs.realpathSync(fs.mkdtempSync(path.join(env.root, "bt20-")));
   const worktree = path.join(base, "wt");

@@ -20,6 +20,7 @@ interface ShellFrameProps {
   counts: NavCounts;
   sync: SyncSnapshot;
   accountSlot?: ReactNode;
+  chatsSlot?: ReactNode;
   carousel: boolean;
   boards: SidebarBoardsData;
   pageTitle: string;
@@ -39,6 +40,7 @@ export function ShellFrame({
   counts,
   sync,
   accountSlot,
+  chatsSlot,
   carousel,
   boards,
   pageTitle,
@@ -84,6 +86,7 @@ export function ShellFrame({
         counts={counts}
         sync={sync}
         accountSlot={accountSlot}
+        chatsSlot={chatsSlot}
         carousel={carousel}
         boards={{
           ...boards,

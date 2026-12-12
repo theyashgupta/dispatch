@@ -20,6 +20,7 @@ const {
   assertMemoryHeadroom,
   governorTools,
   memoryCheck,
+  memoryCheckFor,
   memoryEmitter,
   memoryPauseStep,
   recordSample,
@@ -170,6 +171,26 @@ test("the gate admits a stale reading even past both thresholds", () => {
       JSON.stringify(e.details) ===
         '{"reason":"free memory 10 MB is below the 1024 MB floor"}',
   );
+});
+
+test("the policy check uses the floor and the ceiling that the caller gives", () => {
+  recordSample({
+    ...sample,
+    freeMb: 500,
+    swapUsedMb: 100,
+    at: new Date().toISOString(),
+  });
+  assert.deepEqual(memoryCheckFor({ memoryFloorMb: 400, swapCeilingMb: 200 }), {
+    ok: true,
+  });
+  assert.deepEqual(memoryCheckFor({ memoryFloorMb: 600, swapCeilingMb: 200 }), {
+    ok: false,
+    reason: "free memory 500 MB is below the 600 MB floor",
+  });
+  assert.deepEqual(memoryCheckFor({ memoryFloorMb: 400, swapCeilingMb: 50 }), {
+    ok: false,
+    reason: "swap used 100 MB is above the 50 MB ceiling",
+  });
 });
 
 function loopCard(id: string, createdAt: string, over: Partial<Card> = {}) {

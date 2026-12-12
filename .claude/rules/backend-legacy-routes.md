@@ -37,7 +37,7 @@ Do not add a file here. The `PreToolUse` hook and `scripts/server-layout.test.mj
 ## Exemplars
 
 - `src/server/modules/push/push.controller.ts`: the target shape of a route file.
-- `src/server/routes/vault.route.ts` with `vault-schemas.ts`: a legacy route with a zod parse for each input.
+- `src/server/routes/meetings.route.ts` with `meetings-schemas.ts`: a legacy route with a zod parse for each input.
 
 ## Legacy modules
 
