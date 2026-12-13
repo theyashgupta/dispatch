@@ -490,6 +490,7 @@ export function reviewStartAccount(
         PrReviewSession,
         "claudeAccountId" | "pendingClaudeAccountId" | "accountPinned"
       >
+    | null
     | undefined,
 ): string | undefined {
   return (
