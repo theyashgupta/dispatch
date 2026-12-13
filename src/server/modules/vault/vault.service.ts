@@ -469,7 +469,12 @@ export async function ensureVaultScaffold(): Promise<void> {
       }
     }
   }
-  await writeStore([], [], []);
+  try {
+    await writeStore([], [], []);
+  } catch (err) {
+    if (!(err instanceof VaultUnreadableError)) throw err;
+    console.warn(`[vault] scaffold skipped, ${err.path}: ${err.code}`);
+  }
 }
 
 const SEALED_MODES: readonly (readonly [string, number])[] = [

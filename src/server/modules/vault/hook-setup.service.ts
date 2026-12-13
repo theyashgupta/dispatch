@@ -8,7 +8,6 @@ import {
   HOOK_SCRIPT_PATH,
   VAULT_RUN_PATH,
   VAULT_GUARD_PATH,
-  VAULT_DIR,
   VAULT_VALUES_PATH,
   VAULT_PREVIOUS_PATH,
 } from "../../shared/config/index.js";
@@ -68,7 +67,6 @@ const VAULT_RUN_SCRIPT = `#!/bin/sh
 # Usage: vault-run --keys NAME[,NAME...] <the POSIX end-of-options separator> <command> [args...]
 
 VALUES="${VAULT_VALUES_PATH}"
-VAULT_DIR="${VAULT_DIR}"
 OLD_IFS="$IFS"
 DASH="-"
 SEP="$DASH$DASH"
@@ -110,7 +108,7 @@ unreadable() {
   exit 4
 }
 
-if [ -d "$VAULT_DIR" ] && [ ! -x "$VAULT_DIR" ]; then
+if [ -d "\${VALUES%/*}" ] && [ ! -x "\${VALUES%/*}" ]; then
   unreadable
 fi
 [ -f "$VALUES" ] || {

@@ -161,6 +161,30 @@ void test("a start does not change the mode of a sealed file link target", async
   assert.equal(fs.statSync(target).mode & 0o777, 0o644);
 });
 
+void test("a start with only a linked previous file warns and does not throw", async (t) => {
+  await storeKeys();
+  const moved = path.join(env.root, "vault-aside");
+  fs.renameSync(vaultDir, moved);
+  t.after(() => {
+    fs.rmSync(vaultDir, { recursive: true, force: true });
+    fs.renameSync(moved, vaultDir);
+  });
+  fs.mkdirSync(vaultDir, { mode: 0o700 });
+  const target = path.join(env.root, "outside-previous");
+  fs.writeFileSync(target, "OUTSIDE\n");
+  fs.symlinkSync(target, path.join(vaultDir, "previous.env"));
+  const warn = t.mock.method(console, "warn", () => {});
+  await installHookArtifacts("accept");
+  assert.equal(fs.readFileSync(target, "utf8"), "OUTSIDE\n");
+  assert.equal(fs.readdirSync(vaultDir).length, 1);
+  const lines = warn.mock.calls.map((c) => String(c.arguments[0]));
+  assert.ok(
+    lines.some((l) =>
+      /scaffold skipped.*previous\.env: symbolic link$/.test(l),
+    ),
+  );
+});
+
 /** Run the generated runner for one key and return its exit code and error text. */
 async function runVault(): Promise<{ code: unknown; stderr: string }> {
   try {
