@@ -7,6 +7,7 @@ import {
   folderChoices,
   folderLabel,
   homeModelState,
+  homeSendHeld,
   PERMISSION_LABELS,
   SCRATCH_FOLDER_LABEL,
   TRUST_FOLDER_TITLE,
@@ -177,6 +178,26 @@ test("untrustedFolder answers the folder of a trust refusal only", () => {
     null,
   );
   assert.equal(untrustedFolder({ ok: true }), null);
+});
+
+test("the home holds Send for a chat about a ticket until the card and its board folders load", () => {
+  const loaded = {
+    fromCardId: "c1",
+    folderPicked: false,
+    cardLoading: false,
+    foldersLoading: false,
+  };
+  assert.equal(homeSendHeld({ ...loaded, cardLoading: true }), true);
+  assert.equal(homeSendHeld({ ...loaded, foldersLoading: true }), true);
+  assert.equal(homeSendHeld(loaded), false);
+  assert.equal(
+    homeSendHeld({ ...loaded, foldersLoading: true, folderPicked: true }),
+    false,
+  );
+  assert.equal(
+    homeSendHeld({ ...loaded, fromCardId: undefined, foldersLoading: true }),
+    false,
+  );
 });
 
 test("the trust question names the folder in the agreed text", () => {

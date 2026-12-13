@@ -20,6 +20,7 @@ import {
   createChatRequest,
   folderChoices,
   homeModelState,
+  homeSendHeld,
   TRUST_FOLDER_TITLE,
   trustFolderBody,
   untrustedFolder,
@@ -46,10 +47,10 @@ export function ChatHomeContainer({ fromCardId }: ChatHomeContainerProps) {
   const router = useRouter();
   const { appStore } = useRouteContext({ from: "__root__" });
   const boardKey = useAppStore(appStore, (s) => s.board);
-  const fromCard = useFromCardQuery(fromCardId ?? null).data?.card ?? null;
-  const workspaces =
-    useWorkspaceFoldersQuery(fromCard?.boardKey ?? boardKey).data?.folders ??
-    [];
+  const fromCardQuery = useFromCardQuery(fromCardId ?? null);
+  const fromCard = fromCardQuery.data?.card ?? null;
+  const foldersQuery = useWorkspaceFoldersQuery(fromCard?.boardKey ?? boardKey);
+  const workspaces = foldersQuery.data?.folders ?? [];
   const chats = useChatListQuery().data ?? [];
   const browser = useFolderBrowser();
   const create = useCreateChatMutation();
@@ -119,7 +120,15 @@ export function ChatHomeContainer({ fromCardId }: ChatHomeContainerProps) {
       composer={
         <ChatComposer
           state={ENABLED}
-          pending={create.isPending}
+          pending={
+            create.isPending ||
+            homeSendHeld({
+              fromCardId,
+              folderPicked: pickedFolder !== null,
+              cardLoading: fromCardQuery.isLoading,
+              foldersLoading: foldersQuery.isLoading,
+            })
+          }
           feedback={feedback}
           placeholder="Ask Claude anything, or describe a task"
           model={model}
