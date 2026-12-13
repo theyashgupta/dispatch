@@ -582,6 +582,28 @@ const MOVE_SCENARIOS: Record<number, object[]> = {
   48: [{}],
   49: [{}],
   50: [{}],
+  51: [
+    {
+      turns: [
+        SLOW_TURN,
+        [
+          { type: "text", text: "late" },
+          { type: "result", cost: 0.1 },
+        ],
+      ],
+    },
+  ],
+  52: [
+    {
+      turns: [
+        [
+          { type: "rate_limit", status: "rejected" },
+          { type: "wait", ms: 800 },
+          { type: "result", error: true, text: "usage limit", cost: 0.05 },
+        ],
+      ],
+    },
+  ],
 };
 const moveLaunches: {
   reviewId: string;
@@ -822,6 +844,66 @@ test("a pick while the review waits on a usage limit moves it at once and sends 
     ],
   );
   await svc.stopReview(idOf(46), "user");
+});
+
+test("a pick during a turn that hits a usage limit is queued and the turn end moves it with the continue prompt", async () => {
+  await startPr(52);
+  await waitFor(() => Promise.resolve(busy(52)), 5000, "turn runs");
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(await svc.moveReviewAccount(idOf(52), ACCOUNT_B), "queued");
+  assert.equal(alive(52), true);
+  await waitFor(
+    () => Promise.resolve(childGot(52, 1, "Continue.")),
+    5000,
+    "continue prompt on the new child",
+  );
+  assert.deepEqual(
+    launchesOf(52).map((l) => [l.accountId, l.resumeId]),
+    [
+      [ACCOUNT_A, undefined],
+      [ACCOUNT_B, CLAUDE_SID],
+    ],
+  );
+  assert.notEqual(
+    (await svc.getReview(idOf(52))).runs.at(-1)?.status,
+    "failed",
+  );
+  await svc.stopReview(idOf(52), "user");
+});
+
+test("a send right at the turn end with a pick queued is refused or answered, and the run never fails", async () => {
+  await startPr(51);
+  await waitFor(() => Promise.resolve(busy(51)), 5000, "turn runs");
+  assert.equal(await svc.moveReviewAccount(idOf(51), ACCOUNT_B), "queued");
+  while (busy(51)) await new Promise((r) => setImmediate(r));
+  const sent = await stream.sendStream(idOf(51), keyOf(51), "one more").then(
+    () => true,
+    (err: { status?: number }) => {
+      assert.equal(err.status, 409);
+      return false;
+    },
+  );
+  await waitFor(
+    async () =>
+      (await svc.getReview(idOf(51))).claudeAccountId === ACCOUNT_B &&
+      !busy(51),
+    5000,
+    "pick applied",
+  );
+  if (sent) {
+    await waitFor(
+      () =>
+        Promise.resolve(
+          childGot(51, 0, "one more") || childGot(51, 1, "one more"),
+        ),
+      5000,
+      "a child got the message",
+    );
+  }
+  const session = await svc.getReview(idOf(51));
+  assert.equal(session.pendingClaudeAccountId, undefined);
+  assert.notEqual(session.runs.at(-1)?.status, "failed");
+  await svc.stopReview(idOf(51), "user");
 });
 
 test("a queued pick that the turn end cannot apply stays in the store and the next launch applies it", async () => {
