@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouteContext } from "@tanstack/react-router";
+import { toast } from "sonner";
 import { DEFAULT_BOARD_KEY } from "../../../../shared/board-key.js";
 import type { BoardKey } from "../../../../shared/types.js";
 import {
   CreateTicketDialog,
   type TicketPhase,
 } from "@/modules/card-actions/components/CreateTicketDialog";
-import { acceptErrorCopy } from "@/modules/card-actions/domain/ticket-copy";
+import {
+  acceptErrorCopy,
+  DRAFT_FAILED_COPY,
+} from "@/modules/card-actions/domain/ticket-copy";
+import {
+  useMakeTicketMutation,
+  useTicketDraftQuery,
+} from "@/modules/card-actions/queries/chat-ticket-queries";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { useDialogClose } from "@/components/ui/hooks/use-dialog-close";
 import { closeOverlay } from "@/components/ui/hooks/overlay-return";
@@ -19,34 +27,55 @@ import {
 
 interface CreateTicketContainerProps {
   board: BoardKey | null;
+  defaultBoard?: BoardKey;
+  fromChat?: { id: string; title: string };
   onClose: () => void;
   onFromMeetingNotes: () => void;
+  onOpenTicket?: (cardId: string) => void;
 }
 
 export function CreateTicketContainer({
   board,
+  defaultBoard = DEFAULT_BOARD_KEY,
+  fromChat,
   onClose,
   onFromMeetingNotes,
+  onOpenTicket,
 }: CreateTicketContainerProps) {
   const { open, requestClose, onOpenChange } = useDialogClose(onClose);
-  const [chosenBoard, setChosenBoard] = useState(DEFAULT_BOARD_KEY);
+  const [chosenBoard, setChosenBoard] = useState(defaultBoard);
   const boardOptions = (useBoardListQuery().data?.boards ?? []).filter(
     (option) => !option.archived,
   );
   const draftMutation = useGenerateTicketDraftMutation();
   const createMutation = useCreateLocalTicketMutation(board ?? chosenBoard);
+  const makeTicketMutation = useMakeTicketMutation();
+  const chatDraft = useTicketDraftQuery(fromChat?.id ?? null);
   const titleRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
-  const [phase, setPhase] = useState<TicketPhase>("prompt");
+  const [phase, setPhase] = useState<TicketPhase>(
+    fromChat === undefined ? "prompt" : "review",
+  );
   const [prompt, setPrompt] = useState("");
   const [generateFailed, setGenerateFailed] = useState(false);
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(fromChat?.title ?? "");
   const [description, setDescription] = useState("");
   const [draftNotice, setDraftNotice] = useState(false);
   const [editedSinceGenerate, setEditedSinceGenerate] = useState(false);
   const [acceptError, setAcceptError] = useState<string | null>(null);
   const [accepting, setAccepting] = useState(false);
+  const [linkChat, setLinkChat] = useState(true);
+  const [edited, setEdited] = useState(false);
+  const [seeded, setSeeded] = useState(false);
+
+  if (!seeded && chatDraft.data !== undefined) {
+    setSeeded(true);
+    if (!edited) {
+      setTitle(chatDraft.data.title);
+      setDescription(chatDraft.data.description);
+    }
+  }
 
   const pasted = usePastedImages();
   const imagePayload = pasted.images.map((img) => img.base64);
@@ -93,6 +122,30 @@ export function CreateTicketContainer({
     setAccepting(true);
     titleRef.current?.focus();
     setAcceptError(null);
+    if (fromChat !== undefined) {
+      const made = await makeTicketMutation.mutateAsync({
+        id: fromChat.id,
+        request: {
+          board: board ?? chosenBoard,
+          title: trimmedTitle,
+          description: trimmedDescription,
+          link: linkChat,
+        },
+      });
+      if (made.ok) {
+        requestClose();
+        toast("Ticket created", {
+          action: {
+            label: "Open ticket",
+            onClick: () => onOpenTicket?.(made.cardId),
+          },
+        });
+        return;
+      }
+      setAcceptError(acceptErrorCopy(made.error));
+      setAccepting(false);
+      return;
+    }
     const result = await createMutation.mutateAsync({
       title: trimmedTitle,
       description: trimmedDescription,
@@ -125,12 +178,14 @@ export function CreateTicketContainer({
       description={description}
       onTitleChange={(value) => {
         setTitle(value);
-        setEditedSinceGenerate(true);
+        setEdited(true);
+        setEditedSinceGenerate(fromChat === undefined);
         setDraftNotice(false);
       }}
       onDescriptionChange={(value) => {
         setDescription(value);
-        setEditedSinceGenerate(true);
+        setEdited(true);
+        setEditedSinceGenerate(fromChat === undefined);
         setDraftNotice(false);
       }}
       titleRef={titleRef}
@@ -154,6 +209,19 @@ export function CreateTicketContainer({
             }
           : undefined
       }
+      fromChat={
+        fromChat === undefined
+          ? undefined
+          : {
+              link: linkChat,
+              onLinkChange: setLinkChat,
+              notice: chatDraft.isPending
+                ? "Reading the chat."
+                : chatDraft.isError
+                  ? DRAFT_FAILED_COPY
+                  : null,
+            }
+      }
     />
   );
 }
@@ -162,10 +230,21 @@ export function CreateTicketRequestContainer() {
   const { appStore } = useRouteContext({ from: "__root__" });
   const open = useAppStore(appStore, (s) => s.createTicket !== null);
   const board = useAppStore(appStore, (s) => s.createTicket?.board ?? null);
+  const storeBoard = useAppStore(appStore, (s) => s.board);
+  const chatId = useAppStore(appStore, (s) => s.createTicket?.fromChat?.id);
+  const chatTitle = useAppStore(
+    appStore,
+    (s) => s.createTicket?.fromChat?.title ?? "",
+  );
   if (!open) return null;
   return (
     <CreateTicketContainer
       board={board}
+      defaultBoard={chatId === undefined ? DEFAULT_BOARD_KEY : storeBoard}
+      {...(chatId === undefined
+        ? {}
+        : { fromChat: { id: chatId, title: chatTitle } })}
+      onOpenTicket={appStore.openPushCard}
       onClose={() => closeOverlay(appStore, appStore.closeCreateTicket)}
       onFromMeetingNotes={() => {
         appStore.getState().overlayReturn?.focus();

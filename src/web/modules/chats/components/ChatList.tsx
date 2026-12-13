@@ -35,6 +35,7 @@ interface ChatListProps {
   onSaveTitle: (id: string, title: string) => void;
   onCancelRename: () => void;
   onTogglePin: (id: string) => void;
+  onMakeTicket: (id: string) => void;
   onDelete: (id: string) => void;
 }
 
@@ -48,6 +49,7 @@ export function ChatList({
   onSaveTitle,
   onCancelRename,
   onTogglePin,
+  onMakeTicket,
   onDelete,
 }: ChatListProps) {
   const refocusId = useRef<string | null>(null);
@@ -142,6 +144,7 @@ export function ChatList({
                       pinPending={pinningIds.has(chat.id)}
                       onRename={() => onRename(chat.id)}
                       onTogglePin={() => onTogglePin(chat.id)}
+                      onMakeTicket={() => onMakeTicket(chat.id)}
                       onDelete={() => onDelete(chat.id)}
                     />
                   </span>

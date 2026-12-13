@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 import type { ChatPermissionMode } from "../../../../shared/chats.js";
 import type { SessionModelChoice } from "../../../../shared/session-model.js";
@@ -24,8 +24,12 @@ import {
   trustFolderBody,
   untrustedFolder,
 } from "@/modules/chats/domain/chat-home";
+import { ticketPrefill } from "@/modules/chats/domain/chat-links";
 import { chatSendFailureCopy } from "@/modules/chats/domain/chat-state";
-import { useCreateChatMutation } from "@/modules/chats/queries/chats-queries";
+import {
+  useCreateChatMutation,
+  useFromCardQuery,
+} from "@/modules/chats/queries/chats-queries";
 import { useChatListQuery } from "@/queries/chat-list-queries";
 import {
   useFolderBrowser,
@@ -34,15 +38,45 @@ import {
 
 const ENABLED = { enabled: true } as const;
 
-export function ChatHomeContainer() {
+interface ChatHomeContainerProps {
+  fromCardId?: string;
+}
+
+export function ChatHomeContainer({ fromCardId }: ChatHomeContainerProps) {
   const router = useRouter();
   const { appStore } = useRouteContext({ from: "__root__" });
   const boardKey = useAppStore(appStore, (s) => s.board);
-  const workspaces = useWorkspaceFoldersQuery(boardKey).data?.folders ?? [];
+  const fromCard = useFromCardQuery(fromCardId ?? null).data?.card ?? null;
+  const workspaces =
+    useWorkspaceFoldersQuery(fromCard?.boardKey ?? boardKey).data?.folders ??
+    [];
   const chats = useChatListQuery().data ?? [];
   const browser = useFolderBrowser();
   const create = useCreateChatMutation();
-  const [folder, setFolder] = useState<string | null>(null);
+  const [pickedFolder, setPickedFolder] = useState<{
+    folder: string | null;
+  } | null>(null);
+  const folder =
+    pickedFolder === null
+      ? fromCard === null
+        ? null
+        : (workspaces[0] ?? null)
+      : pickedFolder.folder;
+  const setFolder = (next: string | null) => setPickedFolder({ folder: next });
+  const fromTitle = fromCard?.title;
+  const fromDescription = fromCard?.description ?? null;
+  const preset = useMemo(
+    () =>
+      fromTitle === undefined
+        ? null
+        : {
+            text: ticketPrefill({
+              title: fromTitle,
+              description: fromDescription,
+            }),
+          },
+    [fromTitle, fromDescription],
+  );
   const [permissionMode, setPermissionMode] =
     useState<ChatPermissionMode>("ask");
   const [modelChoice, setModelChoice] = useState<SessionModelChoice>({});
@@ -89,6 +123,7 @@ export function ChatHomeContainer() {
           feedback={feedback}
           placeholder="Ask Claude anything, or describe a task"
           model={model}
+          preset={preset}
           controls={
             <>
               <ChatFolderControl
@@ -115,6 +150,7 @@ export function ChatHomeContainer() {
                   trustFolder,
                   permissionMode,
                   modelChoice,
+                  fromCardId: fromCard?.id ?? null,
                 }),
               );
             let result = await send(folder, false);

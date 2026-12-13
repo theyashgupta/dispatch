@@ -2,6 +2,11 @@ import { NETWORK_FAILURE_COPY } from "./start-copy.js";
 
 export const GENERATE_FAILED_COPY = "Couldn't generate a ticket. Try again.";
 
+export const CHAT_GONE = "chat-gone";
+
+export const DRAFT_FAILED_COPY =
+  "Couldn't read the chat. Write the ticket here.";
+
 /**
  * Map the error code of a refused ticket save to the copy the dialog shows.
  *
@@ -17,6 +22,12 @@ export function acceptErrorCopy(error: string | null): string {
       return "The ticket can't contain the reserved DISPATCH_STATUS marker.";
     case "invalid-images":
       return "Only PNG, JPEG, GIF, and WebP images can be attached (up to 10, 10 MB each).";
+    case "invalid-board":
+    case "unknown-board":
+    case "board-archived":
+      return "This board is not available. Pick another board.";
+    case CHAT_GONE:
+      return "This chat was deleted.";
     default:
       return NETWORK_FAILURE_COPY;
   }

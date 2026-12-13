@@ -9,6 +9,7 @@ import {
   chatFolderText,
   PERMISSION_LABELS,
 } from "@/modules/chats/domain/chat-home";
+import { chatLinkLabel } from "@/modules/chats/domain/chat-links";
 import { useChatQuery } from "@/modules/chats/queries/chats-queries";
 import { ChatContainer } from "./ChatContainer";
 import { useChatActions } from "./use-chat-actions";
@@ -56,7 +57,13 @@ export function ChatPageContainer({ id }: ChatPageContainerProps) {
           onSaveTitle={(title) => actions.saveTitle(chat.id, title)}
           onCancelRename={actions.cancelRename}
           onTogglePin={() => actions.togglePin(chat)}
+          onMakeTicket={() => actions.makeTicket(chat)}
           onDelete={() => actions.askDelete(chat)}
+          links={chat.links.map((link) => ({
+            cardId: link.cardId,
+            label: chatLinkLabel(link),
+          }))}
+          onOpenLink={appStore.openPushCard}
         />
       }
     >

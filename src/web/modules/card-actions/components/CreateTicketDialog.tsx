@@ -1,7 +1,9 @@
 import { useRef, type Ref } from "react";
 import { MAX_ATTACHMENTS, type BoardKey } from "../../../../shared/types.js";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Field } from "@/components/ui/field";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -59,6 +61,11 @@ interface CreateTicketDialogProps {
     options: readonly TicketBoardOption[];
     onValueChange: (key: BoardKey) => void;
   };
+  fromChat?: {
+    link: boolean;
+    onLinkChange: (link: boolean) => void;
+    notice: string | null;
+  };
 }
 
 export function CreateTicketDialog({
@@ -90,6 +97,7 @@ export function CreateTicketDialog({
   onAccept,
   onFromMeetingNotes,
   boardSelect,
+  fromChat,
 }: CreateTicketDialogProps) {
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const generating = phase === "generating";
@@ -100,6 +108,7 @@ export function CreateTicketDialog({
       onCancel={onCancel}
       title="New ticket"
       onOpenAutoFocus={(event) => {
+        if (promptRef.current === null) return;
         event.preventDefault();
         promptRef.current?.focus();
       }}
@@ -179,6 +188,11 @@ export function CreateTicketDialog({
             </span>
           )}
           {phase !== "review" && generateFailed && <GenerateFailedAlert />}
+          {fromChat?.notice != null && (
+            <span className="text-base text-muted-foreground">
+              {fromChat.notice}
+            </span>
+          )}
           {phase === "review" && (
             <TicketReviewFields
               title={title}
@@ -191,6 +205,19 @@ export function CreateTicketDialog({
               generateFailed={generateFailed}
               acceptError={acceptError}
             />
+          )}
+          {fromChat !== undefined && (
+            <Label className="cursor-pointer gap-2 text-base font-normal">
+              <Checkbox
+                checked={fromChat.link}
+                disabled={accepting}
+                onCheckedChange={(checked) =>
+                  fromChat.onLinkChange(checked === true)
+                }
+                className="cursor-pointer"
+              />
+              Add a link to this chat
+            </Label>
           )}
         </div>
       </ModalBody>
@@ -248,15 +275,17 @@ export function CreateTicketDialog({
             >
               Cancel
             </Button>
-            <Button
-              variant="secondary"
-              size="md"
-              className="px-2"
-              disabled={accepting}
-              onClick={onRegenerate}
-            >
-              Regenerate
-            </Button>
+            {fromChat === undefined && (
+              <Button
+                variant="secondary"
+                size="md"
+                className="px-2"
+                disabled={accepting}
+                onClick={onRegenerate}
+              >
+                Regenerate
+              </Button>
+            )}
             <Button
               variant="primary"
               size="md"
@@ -266,7 +295,7 @@ export function CreateTicketDialog({
               onClick={onAccept}
             >
               {accepting && <Spinner aria-hidden="true" />}
-              Accept ticket
+              {fromChat === undefined ? "Accept ticket" : "Create ticket"}
             </Button>
           </>
         )}

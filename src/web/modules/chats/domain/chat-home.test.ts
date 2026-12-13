@@ -98,6 +98,25 @@ test("homeModelState offers the Settings models and is never busy", () => {
   assert.equal(homeModelState({}).model, null);
 });
 
+test("createChatRequest sends the card of a chat about a ticket, and no card otherwise", () => {
+  const base = {
+    text: "hi",
+    attachments: [],
+    folder: null,
+    permissionMode: "ask" as const,
+    modelChoice: {},
+  };
+  assert.deepEqual(createChatRequest({ ...base, fromCardId: "card-1" }), {
+    text: "hi",
+    fromCardId: "card-1",
+    permissionMode: "ask",
+  });
+  assert.equal(
+    "fromCardId" in createChatRequest({ ...base, fromCardId: null }),
+    false,
+  );
+});
+
 test("createChatRequest leaves out the scratch folder, an empty model choice and no attachments", () => {
   assert.deepEqual(
     createChatRequest({

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { acceptErrorCopy } from "./ticket-copy.js";
+import { acceptErrorCopy, CHAT_GONE } from "./ticket-copy.js";
 
 test("each validation code has its own copy", () => {
   assert.equal(
@@ -19,6 +19,13 @@ test("each validation code has its own copy", () => {
     acceptErrorCopy("invalid-images"),
     "Only PNG, JPEG, GIF, and WebP images can be attached (up to 10, 10 MB each).",
   );
+  for (const code of ["invalid-board", "unknown-board", "board-archived"]) {
+    assert.equal(
+      acceptErrorCopy(code),
+      "This board is not available. Pick another board.",
+    );
+  }
+  assert.equal(acceptErrorCopy(CHAT_GONE), "This chat was deleted.");
 });
 
 test("an unknown code or no code reads as a network failure", () => {

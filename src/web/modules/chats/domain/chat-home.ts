@@ -105,9 +105,11 @@ export function createChatRequest(input: {
   trustFolder?: boolean;
   permissionMode: ChatPermissionMode;
   modelChoice: SessionModelChoice;
+  fromCardId?: string | null;
 }): CreateChatRequest {
   return {
     text: input.text,
+    ...(input.fromCardId == null ? {} : { fromCardId: input.fromCardId }),
     permissionMode: input.permissionMode,
     ...(input.folder === null ? {} : { folder: input.folder }),
     ...(input.folder !== null && input.trustFolder === true

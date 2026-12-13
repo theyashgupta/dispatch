@@ -14,7 +14,10 @@ interface ChatHeaderProps {
   onSaveTitle: (title: string) => void;
   onCancelRename: () => void;
   onTogglePin: () => void;
+  onMakeTicket: () => void;
   onDelete: () => void;
+  links: { cardId: string; label: string }[];
+  onOpenLink: (cardId: string) => void;
 }
 
 export function ChatHeader({
@@ -27,7 +30,10 @@ export function ChatHeader({
   onSaveTitle,
   onCancelRename,
   onTogglePin,
+  onMakeTicket,
   onDelete,
+  links,
+  onOpenLink,
 }: ChatHeaderProps) {
   const inputBox = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -78,9 +84,25 @@ export function ChatHeader({
           pinned={pinned}
           onRename={onRename}
           onTogglePin={onTogglePin}
+          onMakeTicket={onMakeTicket}
           onDelete={onDelete}
         />
       </div>
+      {links.length > 0 && (
+        <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-(--space-sm) text-xs">
+          {links.map((link) => (
+            <Button
+              key={link.cardId}
+              variant="link"
+              className="min-h-6 max-w-full truncate text-xs"
+              title={link.label}
+              onClick={() => onOpenLink(link.cardId)}
+            >
+              {link.label}
+            </Button>
+          ))}
+        </p>
+      )}
       <p className="m-0 flex min-w-0 flex-wrap gap-x-(--space-sm) text-xs text-muted-foreground">
         <span className="min-w-0 truncate" title={folder}>
           Folder: {folder}
