@@ -5,6 +5,7 @@ import {
   type CreateChatRequest,
 } from "../../../../shared/chats.js";
 import type { SessionAttachmentUpload } from "../../../../shared/session-attachments.js";
+import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../../shared/types.js";
 import {
   settingsModelOptions,
   type SessionModelChoice,
@@ -93,6 +94,20 @@ export function homeModelState(choice: SessionModelChoice): SessionModelState {
 }
 
 /**
+ * The account the home composer shows: the pick, else the active account, else none while the list loads.
+ *
+ * @remarks Only a pick goes in the create request, so a chat with no pick follows the active account.
+ */
+export function homeAccountId(
+  accounts: readonly { id: string; inUse: boolean }[] | undefined,
+  picked: string | null,
+): string | undefined {
+  if (picked !== null) return picked;
+  if (accounts === undefined) return undefined;
+  return accounts.find((a) => a.inUse)?.id ?? DEFAULT_CLAUDE_ACCOUNT_ID;
+}
+
+/**
  * The body of the request that makes a chat.
  *
  * @remarks A scratch chat sends no folder, so the server makes the folder. An empty model choice is
@@ -105,10 +120,12 @@ export function createChatRequest(input: {
   trustFolder?: boolean;
   permissionMode: ChatPermissionMode;
   modelChoice: SessionModelChoice;
+  accountId?: string | null;
 }): CreateChatRequest {
   return {
     text: input.text,
     permissionMode: input.permissionMode,
+    ...(input.accountId == null ? {} : { accountId: input.accountId }),
     ...(input.folder === null ? {} : { folder: input.folder }),
     ...(input.folder !== null && input.trustFolder === true
       ? { trustFolder: true }

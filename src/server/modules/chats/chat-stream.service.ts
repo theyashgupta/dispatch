@@ -442,8 +442,8 @@ function writePick(id: string, accountId: string, name: string): Promise<void> {
     const note = unofferedModelNote(c.modelChoice?.model, accountId, name);
     setModelNote(chatKey(id), note);
     if (note !== undefined && c.modelChoice) {
-      const { model: _dropped, ...rest } = c.modelChoice;
-      c.modelChoice = rest;
+      c.modelChoice = { ...c.modelChoice };
+      delete c.modelChoice.model;
     }
   });
 }

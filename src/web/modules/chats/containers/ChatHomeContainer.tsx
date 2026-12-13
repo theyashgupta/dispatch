@@ -8,6 +8,9 @@ import {
   pickToChoice,
 } from "../../../../shared/model-picker.js";
 import { pageLocation } from "../../../../shared/route.js";
+import { composerAccountView } from "../../../../shared/composer-account.js";
+import type { ComposerAccount } from "@/components/chat/ComposerAccountControl";
+import { useAccountsQuery } from "@/queries/accounts-queries";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { ComposerModel } from "@/components/chat/ComposerModelControl";
@@ -19,6 +22,7 @@ import { ChatPermissionControl } from "@/modules/chats/components/ChatPermission
 import {
   createChatRequest,
   folderChoices,
+  homeAccountId,
   homeModelState,
   TRUST_FOLDER_TITLE,
   trustFolderBody,
@@ -64,6 +68,25 @@ export function ChatHomeContainer() {
         },
       });
     });
+  const accounts = useAccountsQuery().data?.accounts;
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const accountView = composerAccountView({
+    accounts,
+    sessionId: "new",
+    accountId: homeAccountId(accounts, accountId),
+    pendingId: undefined,
+    now: new Date(),
+  });
+  const account: ComposerAccount | null = accountView.hidden
+    ? null
+    : {
+        options: accountView.options,
+        selectedId: accountView.selectedId,
+        selectedName: accountView.selectedName,
+        pending: false,
+        notes: [],
+        onPick: setAccountId,
+      };
   const choices = folderChoices(workspaces, chats, folder);
   const modelState = homeModelState(modelChoice);
 
@@ -89,6 +112,7 @@ export function ChatHomeContainer() {
           feedback={feedback}
           placeholder="Ask Claude anything, or describe a task"
           model={model}
+          account={account}
           controls={
             <>
               <ChatFolderControl
@@ -115,6 +139,7 @@ export function ChatHomeContainer() {
                   trustFolder,
                   permissionMode,
                   modelChoice,
+                  accountId,
                 }),
               );
             let result = await send(folder, false);
