@@ -1,6 +1,6 @@
 import type { SessionAttachmentUpload } from "./session-attachments.js";
 import type { SessionModelChoice } from "./session-model.js";
-import type { SupervisorState } from "./types.js";
+import type { BoardKey, SupervisorState } from "./types.js";
 
 export type ChatPermissionMode = "ask" | "skip";
 
@@ -42,6 +42,15 @@ export interface ChatSummary {
   state: SupervisorState;
   lastMessageAt: string;
   pinnedAt?: string;
+  fromCardId?: string;
+  ticketIds?: string[];
+}
+
+export interface ChatCardLink {
+  cardId: string;
+  board: BoardKey;
+  title: string;
+  kind: "from" | "ticket";
 }
 
 export interface UpdateChatRequest {
@@ -58,6 +67,24 @@ export interface ChatDetail extends ChatSummary {
   cost: number;
   createdAt: string;
   updatedAt: string;
+  links: ChatCardLink[];
+}
+
+export interface TicketDraft {
+  title: string;
+  description: string;
+}
+
+export interface MakeTicketRequest {
+  board: BoardKey;
+  title: string;
+  description: string;
+  link: boolean;
+}
+
+export interface MakeTicketResponse {
+  cardId: string;
+  board: BoardKey;
 }
 
 export interface ChatScratch {
@@ -71,6 +98,7 @@ export interface CreateChatRequest {
   modelChoice?: SessionModelChoice;
   text: string;
   attachments?: SessionAttachmentUpload[];
+  fromCardId?: string;
 }
 
 export const CHAT_FOLDER_UNTRUSTED = "folder-untrusted";

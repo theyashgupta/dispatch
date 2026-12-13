@@ -354,6 +354,8 @@ export interface ChatRow {
   resumeLost?: boolean;
   firstSendFailed?: { text: string; notice: string };
   pinnedAt?: string;
+  fromCardId?: string;
+  ticketIds?: string[];
   cost: number;
   createdAt: string;
   updatedAt: string;

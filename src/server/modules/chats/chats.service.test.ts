@@ -7,6 +7,8 @@ import {
   CHAT_FOLDER_UNTRUSTED_REASON,
   chatCapRefusal,
 } from "../../../shared/chats.js";
+import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
+import type { Board, BoardKey, Card } from "../../../shared/types.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
@@ -24,12 +26,28 @@ const svc = await import("./chats.service.js");
 
 const table = fakeChatTable();
 const boardRepos: string[] = [];
+const cards = new Map<string, Card>();
 setBoardRepository(
   fakeBoardRepository({
     ...table,
     deleteChat: (id) => table.deleteChat(id),
     listBoards: () => [],
     getWorkspaceFolders: () => ({ folders: boardRepos, lastUsed: null }),
+    getCard: (id) => cards.get(id),
+    getBoard: (key) =>
+      key === DEFAULT_BOARD_KEY
+        ? ({ key, archived: false } as Board)
+        : undefined,
+    createLocalCard: (boardKey, title, description) => {
+      const card = {
+        id: `local-${cards.size + 1}`,
+        boardKey,
+        title,
+        description,
+      } as Card;
+      cards.set(card.id, card);
+      return Promise.resolve(card);
+    },
   }),
 );
 const claude = writeFakeClaudeStreamBin(env.binDir);
@@ -623,4 +641,115 @@ test("pinned chats list first by newest pin, a repeat pin keeps its place, a mes
   assert.equal(unpinned.pinnedAt, undefined);
   assert.equal(svc.listChats()[0]?.id, a.id);
   assert.equal(svc.listChats()[1]?.pinnedAt, undefined);
+});
+
+test("a chat made from a card keeps the card, two tickets both list, and a deleted card drops out of the links", async () => {
+  cards.set("local-from", {
+    id: "local-from",
+    boardKey: DEFAULT_BOARD_KEY,
+    title: "Source",
+  } as Card);
+  const rows = table.rows.size;
+  await assert.rejects(
+    svc.createChat({ permissionMode: "ask", text: "x", fromCardId: "nope" }),
+    { name: "ValidationError", code: "unknown-card" },
+  );
+  assert.equal(table.rows.size, rows);
+
+  const chat = await svc.createChat({
+    permissionMode: "ask",
+    text: "From a card",
+    fromCardId: "local-from",
+  });
+  assert.equal(chat.fromCardId, "local-from");
+  const ticket = (title: string, link: boolean) =>
+    svc.makeChatTicket(chat.id, {
+      board: DEFAULT_BOARD_KEY,
+      title,
+      description: "Body",
+      link,
+    });
+  const one = await ticket("One", true);
+  const two = await ticket("Two", false);
+  assert.notEqual(one.cardId, two.cardId);
+  assert.equal(one.board, DEFAULT_BOARD_KEY);
+  assert.equal(
+    cards.get(one.cardId)?.description,
+    'Body\n\nFrom the Dispatch chat "From a card".',
+  );
+  assert.equal(cards.get(two.cardId)?.description, "Body");
+
+  const ids = [one.cardId, two.cardId];
+  assert.deepEqual(svc.getChat(chat.id).ticketIds, ids);
+  assert.deepEqual(
+    svc.listChats().find((c) => c.id === chat.id)?.ticketIds,
+    ids,
+  );
+  assert.deepEqual(table.rows.get(chat.id)?.ticketIds, ids);
+  const link = (cardId: string, title: string, kind: "from" | "ticket") => ({
+    cardId,
+    board: DEFAULT_BOARD_KEY,
+    title,
+    kind,
+  });
+  assert.deepEqual(svc.getChat(chat.id).links, [
+    link("local-from", "Source", "from"),
+    link(one.cardId, "One", "ticket"),
+    link(two.cardId, "Two", "ticket"),
+  ]);
+
+  cards.delete(one.cardId);
+  cards.delete("local-from");
+  assert.deepEqual(svc.getChat(chat.id).links, [
+    link(two.cardId, "Two", "ticket"),
+  ]);
+  assert.deepEqual(svc.getChat(chat.id).ticketIds, ids);
+
+  await assert.rejects(
+    svc.makeChatTicket(chat.id, {
+      board: "NOPE" as BoardKey,
+      title: "T",
+      description: "B",
+      link: false,
+    }),
+    { name: "ValidationError", code: "unknown-board" },
+  );
+});
+
+test("the ticket draft reads the first message and the last answer from the transcript, and an unknown chat is a 404", async () => {
+  const { id, transcript } = await runningChatWithTranscript();
+  const line = (n: number, type: "user" | "assistant", content: unknown) =>
+    JSON.stringify({
+      parentUuid: null,
+      isSidechain: false,
+      type,
+      uuid: `00000000-0000-4000-8000-00000000010${n}`,
+      timestamp: `2026-12-01T10:00:0${n}.000Z`,
+      sessionId: "00000000-0000-4000-8000-000000000000",
+      message: { role: type, content },
+    });
+  fs.writeFileSync(
+    transcript,
+    [
+      line(1, "user", "Find the bug"),
+      line(2, "assistant", [{ type: "text", text: "Looking" }]),
+      line(3, "assistant", [{ type: "text", text: "The bug is in auth." }]),
+    ].join("\n") + "\n",
+  );
+  const chat = svc.getChat(id);
+  assert.deepEqual(await svc.chatTicketDraft(id), {
+    title: chat.title,
+    description: `Find the bug\n\nLast answer from Claude:\nThe bug is in auth.\n\nFolder: ${chat.folder}`,
+  });
+  await assert.rejects(
+    svc.chatTicketDraft("00000000-0000-4000-8000-000000000000"),
+    { name: "NotFoundError", code: "unknown-chat" },
+  );
+});
+
+test("a chat with no card links answers an empty link list and no link fields", async () => {
+  const chat = await svc.createChat({ permissionMode: "ask", text: "Plain" });
+  assert.deepEqual(chat.links, []);
+  assert.equal("fromCardId" in chat, false);
+  assert.equal("ticketIds" in chat, false);
 });
