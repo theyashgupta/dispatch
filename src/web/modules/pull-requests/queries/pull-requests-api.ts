@@ -148,16 +148,20 @@ const MOVE_OUTCOMES = ["moved", "same", "queued"] as const;
 /**
  * Give the text of a refused account move.
  *
- * @remarks A refusal with a sentence instead of a code shows that sentence, so a reason from the server is not lost.
+ * @remarks The server message comes first because it names the account; the local copy covers a refusal without one.
  */
-function moveRefusal(error: string): MoveSessionAccountResult {
-  const sentence = error.includes(" ")
-    ? `${error.charAt(0).toUpperCase()}${error.slice(1)}`
-    : null;
+function moveRefusal(error: string, body?: unknown): MoveSessionAccountResult {
+  const message =
+    typeof body === "object" &&
+    body !== null &&
+    "message" in body &&
+    typeof body.message === "string"
+      ? body.message
+      : null;
   return {
     ok: false,
     error,
-    message: MOVE_MESSAGES[error] ?? sentence ?? "Couldn't move the review.",
+    message: message ?? MOVE_MESSAGES[error] ?? "Couldn't move the review.",
   };
 }
 
@@ -180,7 +184,7 @@ export async function moveReviewAccount(
   );
   if (!result.ok) {
     if (result.status === 404) return moveRefusal("not-found");
-    return moveRefusal(result.error ?? "failed");
+    return moveRefusal(result.error ?? "failed", result.body);
   }
   const outcome = MOVE_OUTCOMES.find((known) => known === result.data?.outcome);
   return outcome === undefined

@@ -609,12 +609,14 @@ test("a refused or unknown account move resolves a refusal with a message", asyn
     assert.ok(result.message.length > 0, error);
     assert.ok(!result.message.includes("-"), error);
   }
-  reply(409, { error: "the account is signed out" });
-  const sentence = await options.mutationFn(vars);
-  assert.deepEqual(sentence, {
+  reply(409, {
+    error: "account-signed-out",
+    message: "Team is signed out. Sign in again in Settings, Accounts.",
+  });
+  assert.deepEqual(await options.mutationFn(vars), {
     ok: false,
-    error: "the account is signed out",
-    message: "The account is signed out",
+    error: "account-signed-out",
+    message: "Team is signed out. Sign in again in Settings, Accounts.",
   });
 });
 

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { DEFAULT_BOARD_KEY } from "../../../../shared/board-key.js";
 import { useDialogClose } from "@/components/ui/hooks/use-dialog-close";
 import { StartDialog } from "@/modules/card-actions/components/StartDialog";
-import { accountRefusalCopy } from "@/modules/card-actions/domain/account-choice";
 import {
   buildReviewStartPick,
   type ReviewStartPick,
@@ -50,9 +49,7 @@ export function ReviewStartContainer({
     () => setTouched(true),
     { account: reviewAccount },
   );
-  const [submittedName, setSubmittedName] = useState("");
-  const accountRefusal =
-    refusal === null ? null : accountRefusalCopy(refusal, submittedName);
+  const accountRefusal = refusal?.startsWith("account-") ? refusal : null;
   const refreshAccounts = useRef(account.refresh);
   useEffect(() => {
     refreshAccounts.current = account.refresh;
@@ -115,14 +112,11 @@ export function ReviewStartContainer({
       }
       account={account.view}
       startRef={startRef}
-      failure={
-        error === null ? null : { variant: null, text: accountRefusal ?? error }
-      }
+      failure={error === null ? null : { variant: null, text: error }}
       pending={pending}
       canStart={canStart}
       onStart={() => {
         if (pinned === null || pending) return;
-        setSubmittedName(account.selectedName);
         onStart(
           buildReviewStartPick({
             clonePath: pinned,
