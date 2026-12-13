@@ -1,8 +1,10 @@
+import { AccountPicker } from "@/components/AccountPicker";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import type { DefaultAccountView } from "@/modules/boards/domain/default-account";
 import type { SelectOption } from "@/modules/boards/domain/loop-models";
 import {
   crossSessionInboundFromSelect,
@@ -24,10 +26,12 @@ interface PolicyFormProps {
   errors: PolicyFormErrors;
   loopOptions: readonly SelectOption[];
   playbookOptions: readonly SelectOption[];
+  account: DefaultAccountView | null;
   dirty: boolean;
   pending: boolean;
   readOnly: boolean;
   onChange: (patch: Partial<PolicyFormValues>) => void;
+  onAccountPick: (id: string) => void;
   onSubmit: () => void;
 }
 
@@ -36,10 +40,12 @@ export function PolicyForm({
   errors,
   loopOptions,
   playbookOptions,
+  account,
   dirty,
   pending,
   readOnly,
   onChange,
+  onAccountPick,
   onSubmit,
 }: PolicyFormProps) {
   return (
@@ -86,6 +92,28 @@ export function PolicyForm({
           options={loopOptions}
           onChange={(loopModel) => onChange({ loopModel })}
         />
+        {account !== null && (
+          <Field>
+            <Label htmlFor="policy-default-account">Default account</Label>
+            <AccountPicker
+              id="policy-default-account"
+              label="Default account"
+              options={account.options}
+              selectedId={account.selectedId}
+              name={account.name}
+              sourceText={null}
+              hintId={
+                account.hint === null ? null : "policy-default-account-hint"
+              }
+              onPick={onAccountPick}
+            />
+            {account.hint !== null && (
+              <FieldDescription id="policy-default-account-hint">
+                {account.hint}
+              </FieldDescription>
+            )}
+          </Field>
+        )}
         <SelectField
           id="policy-group-playbook"
           label="Group playbook"

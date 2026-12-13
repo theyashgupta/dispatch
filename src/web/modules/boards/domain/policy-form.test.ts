@@ -474,3 +474,29 @@ test("the chat move toast adds the refused count only when one stayed", () => {
     "Moved 1 to chat. 1 stayed in the terminal.",
   );
 });
+
+test("the payload sends the default account only when it changed", () => {
+  const work = "0a0a0a0a-0000-4000-8000-000000000001";
+  const stored = { ...saved, defaultAccountId: work };
+  assert.equal("defaultAccountId" in policyPayload(stored, stored), false);
+  assert.equal(
+    policyPayload({ ...stored, defaultAccountId: null }, stored)
+      .defaultAccountId,
+    null,
+  );
+  assert.equal(
+    policyPayload({ ...saved, defaultAccountId: work }, saved).defaultAccountId,
+    work,
+  );
+  assert.equal(
+    policyFormValues(defaultBoardPolicy(DEFAULT_BOARD_KEY)).defaultAccountId,
+    null,
+  );
+});
+
+test("a refused default account reads as plain text", () => {
+  assert.equal(
+    policyRefusalText("unknown-defaultAccountId", null),
+    "the default account is no longer in Dispatch, pick another account",
+  );
+});
