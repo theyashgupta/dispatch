@@ -2,11 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SESSION_INPUT_MAX } from "../../../../shared/orchestrator-limits.js";
 import { DEFAULT_BOARD_KEY } from "../../../../shared/board-key.js";
-import {
-  chatHeaderLinks,
-  chatLinkLabel,
-  ticketPrefill,
-} from "./chat-links.js";
+import { chatHeaderLinks, chatLinkLabel, ticketPrefill } from "./chat-links.js";
 
 test("a link names its kind and the card title", () => {
   assert.equal(
