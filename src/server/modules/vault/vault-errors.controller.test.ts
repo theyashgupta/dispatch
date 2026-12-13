@@ -429,6 +429,7 @@ test("a value write and read answer 500 vault-unreadable when values.env is a sy
   t.after(() => {
     fs.rmSync(values, { force: true });
     fs.writeFileSync(values, saved, { mode: 0o600 });
+    fs.rmSync(target, { force: true });
   });
   t.mock.method(console, "warn", () => {});
   const unreadable = err("vault-unreadable");

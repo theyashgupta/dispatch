@@ -253,7 +253,10 @@ test("a dangling link in place of the values file stays missing", async (t) => {
   const target = path.join(env.root, "dangling-target");
   fs.rmSync(values);
   fs.symlinkSync(target, values);
-  t.after(() => fs.writeFileSync(values, saved, { mode: 0o600 }));
+  t.after(() => {
+    fs.rmSync(values, { force: true });
+    fs.writeFileSync(values, saved, { mode: 0o600 });
+  });
   assert.deepEqual(await readCurrent("DANGLING"), {
     ok: false,
     error: "not-found",
