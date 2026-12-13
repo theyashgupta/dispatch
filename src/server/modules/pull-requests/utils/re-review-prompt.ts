@@ -107,10 +107,7 @@ export function buildReReviewPrompt(
     `Changed files after the base: ${ctx.changedFiles.length}`,
     ...(inline
       ? []
-      : [
-          `Context file: ${ctx.contextPath}`,
-          `Output file: ${ctx.outputPath}`,
-        ]),
+      : [`Context file: ${ctx.contextPath}`, `Output file: ${ctx.outputPath}`]),
     "",
     "## Check each thread",
     "Do these steps for each thread:",
