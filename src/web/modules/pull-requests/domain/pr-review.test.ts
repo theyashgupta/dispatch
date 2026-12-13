@@ -34,6 +34,8 @@ import {
   startRefusal,
   reviewChatCard,
   restartRequest,
+  showsReviewAccount,
+  reviewStartAccount,
 } from "./pr-review.js";
 import {
   hasLiveSession,
@@ -340,6 +342,60 @@ test("the chat of a failed run reads as stopped until a new turn runs", () => {
   assert.equal(
     chatStatus(reviewChatCard(session([run()]), "idle"))?.label,
     "Idle",
+  );
+});
+
+test("the chat card carries the review's account, pending account and pin", () => {
+  const card = reviewChatCard(
+    session([run()], {
+      claudeAccountId: "a2",
+      pendingClaudeAccountId: "a3",
+      accountPinned: true,
+    }),
+    "running",
+  );
+  assert.equal(card.claudeAccountId, "a2");
+  assert.equal(card.pendingClaudeAccountId, "a3");
+  assert.equal(card.accountPinned, true);
+  const plain = reviewChatCard(session([run()]), "idle");
+  for (const key of [
+    "claudeAccountId",
+    "pendingClaudeAccountId",
+    "accountPinned",
+  ]) {
+    assert.equal(key in plain, false, key);
+  }
+});
+
+test("the chat account control hides only on a stopped review", () => {
+  assert.equal(showsReviewAccount(session([run()])), true);
+  assert.equal(
+    showsReviewAccount(session([run()], { state: "starting" })),
+    true,
+  );
+  assert.equal(
+    showsReviewAccount(session([run()], { state: "stopped" })),
+    false,
+  );
+});
+
+test("the review start preselects a queued pick, else the pinned account, else none", () => {
+  assert.equal(reviewStartAccount(undefined), undefined);
+  assert.equal(
+    reviewStartAccount({ claudeAccountId: "a1", accountPinned: undefined }),
+    undefined,
+  );
+  assert.equal(
+    reviewStartAccount({ claudeAccountId: "a1", accountPinned: true }),
+    "a1",
+  );
+  assert.equal(
+    reviewStartAccount({
+      claudeAccountId: "a1",
+      pendingClaudeAccountId: "a4",
+      accountPinned: true,
+    }),
+    "a4",
   );
 });
 

@@ -742,6 +742,11 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
   };
 }
 
+/** The account the live child of a session was launched on, or undefined with no child. */
+export function streamAccountId(sessionId: string): string | undefined {
+  return streams.get(sessionId)?.accountId;
+}
+
 /** True while the child of a session is being started. */
 export function streamLaunching(sessionId: string): boolean {
   return launching.has(sessionId);

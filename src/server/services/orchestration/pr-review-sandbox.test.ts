@@ -273,6 +273,31 @@ void test("a relaunch keeps a real projects folder for --resume and drops a plan
   assert.ok(fs.existsSync(elsewhere));
 });
 
+void test("a relaunch from another account's config dir links that dir and keeps the transcript", async () => {
+  const dir = path.join(home, "moved-config");
+  const accountA = path.join(home, "acct-a");
+  const accountB = path.join(home, "acct-b");
+  for (const source of [accountA, accountB]) {
+    fs.mkdirSync(source, { recursive: true });
+    fs.writeFileSync(path.join(source, "settings.json"), "{}\n");
+  }
+  const transcript = path.join(dir, "projects", "-wt", "s1.jsonl");
+  const worktree = path.join(home, "wt");
+  await prepareReviewConfig({ dir, sourceDir: accountA, worktree });
+  assert.equal(
+    fs.readlinkSync(path.join(dir, "settings.json")),
+    path.join(accountA, "settings.json"),
+  );
+  fs.mkdirSync(path.dirname(transcript), { recursive: true });
+  fs.writeFileSync(transcript, "{}\n");
+  await prepareReviewConfig({ dir, sourceDir: accountB, worktree });
+  assert.equal(
+    fs.readlinkSync(path.join(dir, "settings.json")),
+    path.join(accountB, "settings.json"),
+  );
+  assert.equal(fs.readFileSync(transcript, "utf8"), "{}\n");
+});
+
 void test("the review login token is refused when it is missing, expires within 30 minutes or has no expiry", async () => {
   const configDir = path.join(home, "account-a");
   fs.mkdirSync(configDir, { recursive: true });

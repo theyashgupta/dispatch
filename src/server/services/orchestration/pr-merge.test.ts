@@ -154,6 +154,64 @@ test("a merge during Run again is refused before GitHub, and the lock is free af
   assert.deepEqual(calls, [`merge 12 ${SHA}`, "resolve acme/api#12", "poll"]);
 });
 
+test("a merge during an account move of the review is refused before GitHub, and a merge after the move runs", async () => {
+  const accounts = await import("./claude-accounts.js");
+  const { writeReviewSession } = await import("../../store/review.store.js");
+  const fs = await import("node:fs");
+  const ACCOUNT_B = "44444444-4444-4444-8444-444444444444";
+  await accounts.upsertAccount({
+    id: ACCOUNT_B,
+    email: "b@example.com",
+    orgId: "org",
+    orgName: "Org",
+    subscriptionType: "max",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    lastLoginAt: "2026-12-01T00:00:00.000Z",
+  });
+  fs.mkdirSync(accounts.accountDir(ACCOUNT_B), { recursive: true });
+  await writeReviewSession({
+    id: "acme__api__14",
+    owner: "acme",
+    repo: "api",
+    number: 14,
+    author: "mchen",
+    isMine: false,
+    repoPath: "/repo",
+    worktreePath: "/repo-14",
+    runtime: "stream",
+    state: "live",
+    latestHeadSha: SHA,
+    runs: [],
+    posts: [],
+  });
+  let release = () => {};
+  let stopping = false;
+  const stopStream = review.prReviewTools.stopStream;
+  review.prReviewTools.stopStream = () => {
+    stopping = true;
+    return new Promise<void>((resolve) => {
+      release = resolve;
+    });
+  };
+  try {
+    const moving = review.moveReviewAccount("acme__api__14", ACCOUNT_B);
+    for (let i = 0; !stopping && i < 1000; i++) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    assert.equal(stopping, true, "the move reached the stop of the child");
+    await assert.rejects(squashMerge("acme", "api", 14, SHA), {
+      code: "review-busy",
+    });
+    assert.deepEqual(calls, []);
+    release();
+    assert.equal(await moving, "moved");
+  } finally {
+    review.prReviewTools.stopStream = stopStream;
+  }
+  await squashMerge("acme", "api", 14, SHA);
+  assert.deepEqual(calls, [`merge 14 ${SHA}`, "resolve acme/api#14", "poll"]);
+});
+
 test("a GitHub refusal reaches the caller and nothing is stopped or resolved", async () => {
   session = { id: "acme__api__12", state: "live" };
   tools.merge = () => Promise.reject(new Error("Head branch was modified"));
