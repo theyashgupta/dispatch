@@ -35,6 +35,7 @@ import {
   reviewChatCard,
   restartRequest,
   showsReviewAccount,
+  reviewStartAccount,
 } from "./pr-review.js";
 import {
   hasLiveSession,
@@ -375,6 +376,26 @@ test("the chat account control hides only on a stopped review", () => {
   assert.equal(
     showsReviewAccount(session([run()], { state: "stopped" })),
     false,
+  );
+});
+
+test("the review start preselects a queued pick, else the pinned account, else none", () => {
+  assert.equal(reviewStartAccount(undefined), undefined);
+  assert.equal(
+    reviewStartAccount({ claudeAccountId: "a1", accountPinned: undefined }),
+    undefined,
+  );
+  assert.equal(
+    reviewStartAccount({ claudeAccountId: "a1", accountPinned: true }),
+    "a1",
+  );
+  assert.equal(
+    reviewStartAccount({
+      claudeAccountId: "a1",
+      pendingClaudeAccountId: "a4",
+      accountPinned: true,
+    }),
+    "a4",
   );
 });
 

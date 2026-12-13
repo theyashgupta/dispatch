@@ -31,6 +31,7 @@ import {
   parseCapUsd,
   REVIEW_MODELS,
   reviewScreen,
+  reviewStartAccount,
   startHelperText,
   startRefusal,
 } from "@/modules/pull-requests/domain/pr-review";
@@ -283,9 +284,7 @@ export function PrDetailContainer({
               ? `Couldn't read the local clones of ${row.owner}/${row.name}.`
               : null),
           refusal: error === null ? null : refusal,
-          reviewAccount: session?.accountPinned
-            ? session.claudeAccountId
-            : undefined,
+          reviewAccount: reviewStartAccount(session),
           onFolderChange: () => clones.refetch(),
           onStart: (picked) => void startPicked(picked),
           onClose: () => {

@@ -478,6 +478,26 @@ export function showsReviewAccount(
   return session.state !== "stopped";
 }
 
+/**
+ * The account the review start dialog preselects as the review's own, or undefined for none.
+ *
+ * @remarks It mirrors the server start: a queued pick that never ran wins over the stored pick.
+ * An unpinned review has no account of its own, so the dialog falls back to the active account.
+ */
+export function reviewStartAccount(
+  session:
+    | Pick<
+        PrReviewSession,
+        "claudeAccountId" | "pendingClaudeAccountId" | "accountPinned"
+      >
+    | undefined,
+): string | undefined {
+  return (
+    session?.pendingClaudeAccountId ??
+    (session?.accountPinned === true ? session.claudeAccountId : undefined)
+  );
+}
+
 /** The GitHub link of the last post of a run, or null when it has none or the url is not a web url. */
 export function postedReviewUrl(
   session: PrReviewSession,
