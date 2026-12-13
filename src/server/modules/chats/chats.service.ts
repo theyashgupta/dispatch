@@ -254,7 +254,8 @@ export async function chatTicketDraft(id: string): Promise<TicketDraft> {
  * Make a ticket on a board from a chat, and keep the card id on the chat.
  *
  * @remarks The checks run on the final description, because the link line holds the chat title. A
- * second call makes a second card, so each ticket shows in the links.
+ * second call makes a second card, so each ticket shows in the links. A failed chat write after the
+ * card exists still answers the card, because a refusal makes the person retry into a duplicate.
  */
 export async function makeChatTicket(
   id: string,
@@ -279,6 +280,10 @@ export async function makeChatTicket(
   });
   await changeChat(id, (c) => {
     c.ticketIds = [...(c.ticketIds ?? []), card.id];
+  }).catch((err: unknown) => {
+    console.warn(
+      `[chats] ticket ${card.id} made, chat link not kept: ${errCode(err)}`,
+    );
   });
   return { cardId: card.id, board: input.board };
 }

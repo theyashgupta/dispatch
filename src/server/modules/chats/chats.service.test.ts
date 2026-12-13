@@ -28,9 +28,14 @@ const svc = await import("./chats.service.js");
 const table = fakeChatTable();
 const boardRepos: string[] = [];
 const cards = new Map<string, Card>();
+let failChatWrites = false;
 setBoardRepository(
   fakeBoardRepository({
     ...table,
+    putChat: (row) =>
+      failChatWrites
+        ? Promise.reject(new Error("disk full"))
+        : table.putChat(row),
     deleteChat: (id) => table.deleteChat(id),
     listBoards: () => [],
     getWorkspaceFolders: () => ({ folders: boardRepos, lastUsed: null }),
@@ -715,6 +720,28 @@ test("a chat made from a card keeps the card, two tickets both list, and a delet
     }),
     { name: "ValidationError", code: "unknown-board" },
   );
+});
+
+test("a made ticket answers its card when the chat write after it fails, so a retry makes no second card", async (t) => {
+  const chat = await svc.createChat({ permissionMode: "ask", text: "Keep" });
+  const warn = t.mock.method(console, "warn", () => {});
+  const before = cards.size;
+  failChatWrites = true;
+  try {
+    const made = await svc.makeChatTicket(chat.id, {
+      board: DEFAULT_BOARD_KEY,
+      title: "Saved",
+      description: "Body",
+      link: false,
+    });
+    assert.equal(cards.size, before + 1);
+    assert.equal(cards.get(made.cardId)?.title, "Saved");
+    assert.equal(made.board, DEFAULT_BOARD_KEY);
+  } finally {
+    failChatWrites = false;
+  }
+  assert.equal(warn.mock.callCount(), 1);
+  assert.doesNotMatch(String(warn.mock.calls[0]?.arguments[0]), /disk full/);
 });
 
 test("the ticket draft of a chat longer than one page reads the first message and the last answer, and an unknown chat is a 404", async () => {
