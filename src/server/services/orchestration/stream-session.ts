@@ -40,6 +40,7 @@ export interface StreamLaunch {
   argv: string[];
   env: Record<string, string>;
   cwd: string;
+  accountId?: string;
 }
 
 export type StreamLauncher = (
@@ -94,6 +95,7 @@ export interface StreamOwnerPort {
 interface LiveStream {
   cardId: string;
   sessionId: string;
+  accountId: string | undefined;
   port: StreamOwnerPort;
   proc: ClaudeStreamProcess;
   turn: "idle" | "running";
@@ -127,6 +129,7 @@ const launching = new Map<string, Promise<LiveStream>>();
 const notices = new Map<string, string>();
 const exitNotices = new Map<string, string>();
 const unsent = new Map<string, string>();
+const accountModels = new Map<string, SessionModelOption[]>();
 const stoppingIds = new Set<string>();
 let shuttingDown = false;
 let launcher: StreamLauncher | null = null;
@@ -326,6 +329,9 @@ function onLine(entry: LiveStream, line: string): void {
       break;
     case "models":
       entry.models = frame.models.length > 0 ? frame.models : null;
+      if (entry.models !== null && entry.accountId !== undefined) {
+        accountModels.set(entry.accountId, entry.models);
+      }
       break;
     case "request": {
       if (frame.requestId === "") {
@@ -452,6 +458,7 @@ function spawnLive(
   const entry: LiveStream = {
     cardId,
     sessionId,
+    accountId: launch.accountId,
     port: portOf(sessionId),
     proc: spawnClaudeStream(
       launch.argv,
@@ -644,6 +651,18 @@ export function streamModelState(
   return entry
     ? { models: entry.models, model: entry.model, effort: entry.effort }
     : undefined;
+}
+
+/**
+ * The model list the last stream child on an account reported, or undefined when none ran on it.
+ *
+ * @remarks Keyed by the account the child was spawned on, because a move writes the new account
+ * to the session before the old child stops.
+ */
+export function accountModelList(
+  accountId: string,
+): SessionModelOption[] | undefined {
+  return accountModels.get(accountId);
 }
 
 /**

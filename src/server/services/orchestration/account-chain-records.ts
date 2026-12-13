@@ -9,7 +9,7 @@ import {
 import type { AccountEventType } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { sendPush } from "../../modules/push/index.js";
-import { accountLabel } from "./session-account-move.js";
+import { accountLabel } from "./claude-accounts.js";
 
 export type ChainEvent =
   | {

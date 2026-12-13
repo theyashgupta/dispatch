@@ -12,7 +12,7 @@ export const NO_STOP_LIMIT_PANE =
 /**
  * Put a fake `tmux` and `ps` on the isolated PATH and return the directory that drives them.
  *
- * @remarks State files in the returned `state` directory steer the fakes: `pane` or `pane.<name>` is the capture, `legacy` hides the shell marker, `dead.<name>` ends one tmux session, `stuck` stops a `/exit` from returning the shell, and `at-prompt` puts the shell in the foreground from the start, `cooked` puts the pane tty in cooked mode as rc code does. A typed `--resume` or bare `--dangerously-skip-permissions` launch line blanks the pane for one capture and then restores it unless `sticky` exists, a `--resume` of a `missing-` id shows the no-conversation error, a `C-l` key blanks the pane to a bare prompt until the next launch line restores it unless `no-clear` exists, a `launched` file is the screen a launch line leaves behind in place of the pane it found, and the file that `FAKE_TRUST_PROBE` names is copied to `trust-at-launch` at the launch. Each key send (not a literal one) moves the first `next.<name>.<n>` file to `pane.<name>`, so a test scripts how a pane answers its keys.
+ * @remarks State files in the returned `state` directory steer the fakes: `pane` or `pane.<name>` is the capture, `legacy` hides the shell marker, `dead.<name>` ends one tmux session, `dead-once.<name>` answers one `has-session` as gone and then lets the session come back, `stuck` stops a `/exit` from returning the shell, and `at-prompt` puts the shell in the foreground from the start, `cooked` puts the pane tty in cooked mode as rc code does. A typed `--resume` or bare `--dangerously-skip-permissions` launch line blanks the pane for one capture and then restores it unless `sticky` exists, a `--resume` of a `missing-` id shows the no-conversation error, a `C-l` key blanks the pane to a bare prompt until the next launch line restores it unless `no-clear` exists, a `launched` file is the screen a launch line leaves behind in place of the pane it found, and the file that `FAKE_TRUST_PROBE` names is copied to `trust-at-launch` at the launch. Each key send (not a literal one) moves the first `next.<name>.<n>` file to `pane.<name>`, so a test scripts how a pane answers its keys.
  */
 export function installFakeTmux(env: Pick<IsolatedEnv, "root" | "binDir">): {
   state: string;
@@ -32,7 +32,9 @@ for a in "$@"; do [ "$prev" = "-t" ] && target="$a"; prev="$a"; done
 name="\${target#=}"; name="\${name%:}"
 pid=$(printf '%s' "$name" | cksum | cut -d' ' -f1)
 case "$1" in
-  has-session) [ -f "$state/dead.$name" ] && exit 1 ;;
+  has-session)
+    if [ -f "$state/dead-once.$name" ]; then rm "$state/dead-once.$name"; exit 1; fi
+    [ -f "$state/dead.$name" ] && exit 1 ;;
   show-environment)
     if [ "$4" = DISPATCH_SHELL_SESSION ] && [ ! -f "$state/legacy" ]; then
       echo "DISPATCH_SHELL_SESSION=1"

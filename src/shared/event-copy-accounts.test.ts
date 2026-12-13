@@ -31,6 +31,19 @@ test("each account activity kind has its own feed label", () => {
     "home Claude login changed",
   );
   assert.equal(
+    describeEvent(
+      at(
+        "account_change_dropped",
+        "Queued account change to Work dropped: the account was removed.",
+      ),
+    ),
+    "Queued account change to Work dropped: the account was removed.",
+  );
+  assert.equal(
+    describeEvent(at("account_change_dropped", null)),
+    "Queued account change dropped",
+  );
+  assert.equal(
     describeEvent(at("account_login_failed", "home-login")),
     "Claude login failed: home-login",
   );

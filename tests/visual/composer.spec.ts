@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionModelState } from "../../src/shared/session-model.js";
 import type { TranscriptPage } from "../../src/shared/transcript-events.js";
+import { accountsBody } from "./accounts-fixture.js";
 
 const base = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -44,6 +45,7 @@ const model: SessionModelState = {
 const boot = async (
   page: Page,
   state: SessionModelState = model,
+  extra: object = {},
   requests: object[] = [],
 ) => {
   const posts: unknown[] = [];
@@ -68,7 +70,7 @@ const boot = async (
           ...body,
           cards: body.cards.map((card) =>
             card.id === cardId
-              ? { ...card, sessionRuntime: "stream", state: "idle" }
+              ? { ...card, sessionRuntime: "stream", state: "idle", ...extra }
               : card,
           ),
         },
@@ -192,6 +194,136 @@ test("Cmd+Shift+M opens and closes the model picker", async ({ page }) => {
   await page.keyboard.press("Meta+Shift+M");
   await expect(picker(page)).toBeHidden();
 });
+
+/**
+ * Open the seeded card with three accounts, two of them named Team, and record each account change.
+ *
+ * @remarks The accounts route is set before `boot`, so the catch-all passes its GET through to it.
+ */
+const bootAccounts = async (page: Page) => {
+  const body = accountsBody(now);
+  body.accounts = body.accounts.map((a) =>
+    a.id === "a3"
+      ? { ...a, displayName: "Team", state: "available" }
+      : a.id === "a2"
+        ? { ...a, state: "available", limitedUntil: null }
+        : a,
+  );
+  await page.route("**/api/accounts", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: body })
+      : route.fallback(),
+  );
+  await boot(page, model, { claudeAccountId: "a1" });
+  const posts: unknown[] = [];
+  await page.route(
+    (u) => u.pathname === `/api/cards/${cardId}/session/account`,
+    (route) => {
+      posts.push(route.request().postDataJSON());
+      return route.fulfill({ json: { outcome: "moved" } });
+    },
+  );
+  return posts;
+};
+
+const accountTrigger = (page: Page) =>
+  page.getByRole("button", { name: /^Account:/ });
+
+const accountRows = (page: Page) =>
+  page.locator("[cmdk-item]").filter({ hasText: /^(Default|Team)$/ });
+
+const openAccounts = async (page: Page) => {
+  await accountTrigger(page).click();
+  await expect(accountRows(page)).toHaveCount(3);
+};
+
+test("Esc closes the account list and returns focus to its button", async ({
+  page,
+}) => {
+  const posts = await bootAccounts(page);
+  await openAccounts(page);
+  await page.keyboard.press("Escape");
+  await expect(accountRows(page)).toHaveCount(0);
+  await expect(accountTrigger(page)).toBeFocused();
+  expect(posts).toEqual([]);
+});
+
+test("a click outside closes the account list without a change", async ({
+  page,
+}) => {
+  const posts = await bootAccounts(page);
+  await openAccounts(page);
+  const target = await page.getByText("Fixed and pushed.").boundingBox();
+  if (!target) throw new Error("no bounding box for the message");
+  await page.mouse.click(target.x + 4, target.y + target.height / 2);
+  await expect(accountRows(page)).toHaveCount(0);
+  expect(posts).toEqual([]);
+});
+
+test("two accounts with one display name both show, and each row sends its own id", async ({
+  page,
+}) => {
+  const posts = await bootAccounts(page);
+  await openAccounts(page);
+  const teams = page.getByRole("option", { name: "Team" });
+  await expect(teams).toHaveCount(2);
+  await teams.nth(1).click();
+  await expect(accountRows(page)).toHaveCount(0);
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0]).toMatchObject({ accountId: "a3", pin: true });
+});
+
+test("the control keeps its account while the accounts list refetches", async ({
+  page,
+}) => {
+  const posts = await bootAccounts(page);
+  await page.route("**/api/accounts", () => undefined);
+  const refetch = page.waitForRequest(
+    (r) => new URL(r.url()).pathname === "/api/accounts",
+  );
+  await openAccounts(page);
+  await page.getByRole("option", { name: "Team" }).first().click();
+  await expect.poll(() => posts.length).toBe(1);
+  await refetch;
+  await expect(
+    page.getByRole("button", { name: "Account: Default" }),
+  ).toBeVisible();
+  await expect(page.getByText("Removed account")).toHaveCount(0);
+});
+
+for (const width of [390, 320]) {
+  test.describe(`at ${width} px with the account control`, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    for (const state of ["working", "needs_input"]) {
+      test(`the ${state} status label is not cut and the row stays on screen`, async ({
+        page,
+      }) => {
+        await page.route("**/api/accounts", (route) =>
+          route.request().method() === "GET"
+            ? route.fulfill({ json: accountsBody(now) })
+            : route.fallback(),
+        );
+        await boot(page, model, { claudeAccountId: "a1", state });
+        await expect(accountTrigger(page)).toBeVisible();
+        const row = page
+          .getByRole("button", { name: "Send" })
+          .locator("xpath=ancestor::div[.//textarea][1]");
+        const clip = row.getByTestId("session-lamp").locator("xpath=..");
+        expect(
+          await clip.evaluate((el) => el.scrollWidth - el.clientWidth),
+        ).toBeLessThanOrEqual(0);
+        const overflow = await row.evaluate(
+          (el) =>
+            Array.from(el.querySelectorAll("button"))
+              .map((b) => b.getBoundingClientRect())
+              .filter((r) => r.left < 0 || r.right > window.innerWidth).length,
+        );
+        expect(overflow).toBe(0);
+      });
+    }
+  });
+}
 
 const longList: SessionModelState = {
   ...model,
@@ -410,7 +542,7 @@ test("text typed during a successful send stays alone in the input", async ({
 test("Escape in a permission request keeps the card chat and the request open", async ({
   page,
 }) => {
-  await boot(page, model, [
+  await boot(page, model, {}, [
     {
       id: "req-1",
       kind: "permission",

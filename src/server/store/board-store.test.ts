@@ -87,6 +87,49 @@ void test("redactCard leaves the field absent when no session carries an account
     card([{ id: "s1", createdAt: "x", updatedAt: "x" }], "s1"),
   );
   assert.equal("claudeAccountId" in wire, false);
+  assert.equal("pendingClaudeAccountId" in wire, false);
+  assert.equal("accountPinned" in wire, false);
+});
+
+void test("redactCard surfaces the queued account change and the pin of the active session only", () => {
+  const wire = redactCard(
+    card(
+      [
+        {
+          id: "s1",
+          createdAt: "2026-09-01T00:00:00.000Z",
+          updatedAt: "2026-09-01T00:00:00.000Z",
+          pendingClaudeAccountId: "other",
+          accountPinned: false,
+        },
+        {
+          id: "s2",
+          createdAt: "2026-09-02T00:00:00.000Z",
+          updatedAt: "2026-09-02T00:00:00.000Z",
+          claudeAccountId: "default",
+          pendingClaudeAccountId: "acct-b",
+          accountPinned: true,
+        },
+      ],
+      "s2",
+    ),
+  );
+  assert.equal(wire.pendingClaudeAccountId, "acct-b");
+  assert.equal(wire.accountPinned, true);
+  const unpinned = redactCard(
+    card(
+      [
+        {
+          id: "s1",
+          createdAt: "x",
+          updatedAt: "x",
+          accountPinned: false,
+        },
+      ],
+      "s1",
+    ),
+  );
+  assert.equal("accountPinned" in unpinned, false);
 });
 
 void test("recordResumeFailure carries an account reason into resumeError, else the fixed copy", async () => {

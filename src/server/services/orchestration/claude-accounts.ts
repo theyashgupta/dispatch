@@ -556,6 +556,17 @@ export async function registryDisplayNames(): Promise<Map<string, string>> {
 }
 
 /**
+ * Name an account for an activity row: "Default" for the home login, else its display name.
+ *
+ * @remarks Falls back to the id for an account the registry no longer lists. Never reads a path
+ * or a token.
+ */
+export async function accountLabel(id: string): Promise<string> {
+  if (id === DEFAULT_CLAUDE_ACCOUNT_ID) return "Default";
+  return (await registryDisplayNames()).get(id) ?? id;
+}
+
+/**
  * The display name of each known account, keyed by its exact email.
  *
  * @remarks The home login counts only while no record is the managed default, because a managed
@@ -706,7 +717,7 @@ export function resolveLaunchAccount(id: string): Promise<LaunchAccount> {
     const accounts = await readRegistry();
     if (!accounts.some((a) => a.id === id)) {
       throw new Error(
-        `Claude account ${id} is no longer registered; pick another account in the header`,
+        "The account of this session was removed from Dispatch. Pick another account in the composer.",
       );
     }
     const dir = accountDir(id);

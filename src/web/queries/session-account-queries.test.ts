@@ -46,6 +46,54 @@ test("a 200 same resolves the same outcome and omits an absent session id", asyn
   assert.equal(calls[0]?.init?.body, JSON.stringify({ accountId: "acc" }));
 });
 
+test("a pin goes last in the body, and no pin sends no key", async () => {
+  reply(200, { outcome: "moved" });
+  await moveSessionAccount("c", "acc", "s1", true);
+  await moveSessionAccount("c", "acc", undefined, true);
+  await moveSessionAccount("c", "acc", "s1", false);
+  assert.deepEqual(
+    calls.map((c) => c.init?.body),
+    [
+      JSON.stringify({ accountId: "acc", sessionId: "s1", pin: true }),
+      JSON.stringify({ accountId: "acc", pin: true }),
+      JSON.stringify({ accountId: "acc", sessionId: "s1" }),
+    ],
+  );
+});
+
+test("a 200 recorded resolves the recorded outcome", async () => {
+  reply(200, { outcome: "recorded" });
+  assert.deepEqual(await moveSessionAccount("c", "acc", "s1", true), {
+    ok: true,
+    outcome: "recorded",
+  });
+});
+
+test("a 2xx with an unknown outcome or no body is never a move", async () => {
+  for (const body of [{ outcome: "teleported" }, {}, null]) {
+    reply(200, body);
+    assert.deepEqual(await moveSessionAccount("c", "acc"), {
+      ok: false,
+      error: "unconfirmed",
+      message: "Dispatch did not confirm the account change. Reload to check.",
+    });
+  }
+});
+
+test("the mutation options send the pin", async () => {
+  const client = new QueryClient();
+  reply(202, { outcome: "queued" });
+  const result = await new MutationObserver(
+    client,
+    moveSessionAccountMutationOptions(client),
+  ).mutate({ cardId: "c", accountId: "acc", sessionId: "s1", pin: true });
+  assert.deepEqual(result, { ok: true, outcome: "queued" });
+  assert.equal(
+    calls[0]?.init?.body,
+    JSON.stringify({ accountId: "acc", sessionId: "s1", pin: true }),
+  );
+});
+
 test("a 202 resolves queued", async () => {
   reply(202, { outcome: "queued" });
   assert.deepEqual(await moveSessionAccount("c", "acc"), {

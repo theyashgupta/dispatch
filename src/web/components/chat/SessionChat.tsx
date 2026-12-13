@@ -25,6 +25,10 @@ import {
 } from "../../../shared/question-steps.js";
 import type { TerminalAction } from "../../../shared/stream-chat.js";
 import { ChatComposer } from "./ChatComposer";
+import {
+  ComposerAccountControl,
+  type ComposerAccount,
+} from "./ComposerAccountControl";
 import type { ComposerModel } from "./ComposerModelControl";
 import { ChatRequestCard } from "./ChatRequestCard";
 import { ChatMessageList } from "./ChatMessageList";
@@ -67,6 +71,7 @@ interface SessionChatProps {
   onOpenTerminal?: () => void;
   stream?: SessionChatStream | null;
   model?: ComposerModel | null;
+  account?: ComposerAccount | null;
   localAnswers?: Readonly<Record<string, StreamAnswer>>;
   working?: boolean;
   live: boolean;
@@ -101,6 +106,7 @@ export function SessionChat({
   onOpenTerminal,
   stream = null,
   model = null,
+  account = null,
   localAnswers,
   working = false,
   live,
@@ -284,6 +290,27 @@ export function SessionChat({
         {move !== null && <MoveToChatBar {...move} />}
         {notes}
         {notice}
+        {notice != null && (account !== null || model?.note != null) && (
+          <div className="flex flex-col items-start gap-(--space-xs)">
+            {account !== null && <ComposerAccountControl account={account} />}
+            {[
+              ...(model?.note != null ? [model.note] : []),
+              ...(account?.notes ?? []),
+            ].map((note, i) => (
+              <div
+                key={i}
+                role={note.error ? "alert" : "status"}
+                className={
+                  note.error
+                    ? "text-xs text-destructive-text"
+                    : "text-xs text-muted-foreground"
+                }
+              >
+                {note.text}
+              </div>
+            ))}
+          </div>
+        )}
         {notice == null && (
           <div ref={inputBox} className="contents">
             <ChatComposer
@@ -314,6 +341,7 @@ export function SessionChat({
               }
               terminalError={stream?.terminalError}
               model={model}
+              account={account}
               preset={preset}
             />
           </div>

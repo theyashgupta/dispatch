@@ -39,6 +39,7 @@ interface StartFlowInput {
   preferredFolder?: string | null;
   focusRef: RefObject<HTMLElement | null>;
   cardAccount?: string;
+  cardPinned?: boolean;
   send: (picks: {
     folder: string | null;
     repos: RepoChoice[];
@@ -77,6 +78,7 @@ export function useStartFlow(input: StartFlowInput): StartFlow {
     preferredFolder,
     focusRef,
     cardAccount,
+    cardPinned = false,
     send,
     toFailure,
     onStarted,
@@ -89,7 +91,7 @@ export function useStartFlow(input: StartFlowInput): StartFlow {
     tag: playbookTag,
     preferred: preferredPlaybook,
   });
-  const account = useStartAccount(board, cardAccount, clearFailure);
+  const account = useStartAccount(board, cardAccount, cardPinned, clearFailure);
 
   const startableWith = (picked: Picked) =>
     open &&

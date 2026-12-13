@@ -24,11 +24,12 @@ import {
   type LimitSurface,
 } from "../domain/limit-surface.js";
 import {
+  accountLabel,
   canonicalAccountId,
-  registryDisplayNames,
   resolveLaunchAccount,
 } from "./claude-accounts.js";
 import { withCardLock } from "./card-lock.js";
+import { dropUnofferedModel } from "./session-model.js";
 import { forgetTurnState, paneTurnState, turnStateOf } from "./session-turn.js";
 import {
   awaitReplReady,
@@ -119,14 +120,36 @@ async function warnLimitUnknown(
 }
 
 /**
- * Name an account for an activity row: "Default" for the home login, else its display name.
+ * Put a session on `toId`: drop a model the account lacks, store the account, and record one
+ * `account_moved` event.
  *
- * @remarks Falls back to the id for an account the registry no longer lists. Never reads a path
- * or a token.
+ * @remarks The store updates the session in place, so the old account is read first. A restart of
+ * a stale session on its own account is no change, so it records no event. `free` is checked
+ * again after each await and right before the write; a false answer writes nothing and returns
+ * false.
  */
-export async function accountLabel(id: string): Promise<string> {
-  if (id === DEFAULT_CLAUDE_ACCOUNT_ID) return "Default";
-  return (await registryDisplayNames()).get(id) ?? id;
+export async function setMovedAccount(
+  cardId: string,
+  session: Session,
+  toId: string,
+  cause: MoveCause,
+  free: () => boolean = () => true,
+): Promise<boolean> {
+  const fromId = session.claudeAccountId;
+  const changed = canonicalAccountId(fromId) !== canonicalAccountId(toId);
+  const to = await accountLabel(toId);
+  const from = await accountLabel(fromId ?? DEFAULT_CLAUDE_ACCOUNT_ID);
+  if (!free()) return false;
+  if (changed) await dropUnofferedModel(cardId, session.id, toId, to);
+  if (!free()) return false;
+  await store.setSessionAccount(cardId, session.id, toId);
+  if (!changed) return true;
+  await store.recordAccountEvent(
+    "account_moved",
+    `${from} to ${to}, ${cause}`,
+    cardId,
+  );
+  return true;
 }
 
 /**
@@ -315,16 +338,7 @@ export async function moveSessionAccount(
     if (session.workspacePath && account.external !== true) {
       await preSeedTrust(session.workspacePath, account.configDir);
     }
-    const from = await accountLabel(
-      session.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT_ID,
-    );
-    const to = await accountLabel(account.id);
-    await store.setSessionAccount(card.id, session.id, account.id);
-    await store.recordAccountEvent(
-      "account_moved",
-      `${from} to ${to}, ${cause}`,
-      card.id,
-    );
+    await setMovedAccount(card.id, session, account.id, cause);
 
     const attempted = session.claudeSessionId;
     const { argv } = await buildLaunch(
@@ -332,6 +346,8 @@ export async function moveSessionAccount(
       attempted ? ["--resume", attempted] : [],
       existingHooks({ ...card, hookToken: session.hookToken }),
       card,
+      undefined,
+      sessionOf(card.id, session.id)?.modelChoice,
     );
     await typeLaunchLine(tmuxSession, argv);
     await recordLaunchModel(card.id, session.id, argv);

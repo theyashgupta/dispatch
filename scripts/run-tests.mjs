@@ -8,6 +8,7 @@ const TIMING_FILES = [
   "src/server/adapters/markers/watcher-pane-sink.test.ts",
   "src/server/adapters/markers/watcher-scope.test.ts",
   "src/server/adapters/poller.test.ts",
+  "src/server/bootstrap/account-move-tmux.test.ts",
   "src/server/bootstrap/boot-orchestrator-cards-tmux.test.ts",
   "src/server/bootstrap/boot-resume-tmux.test.ts",
   "src/server/routes/session-input-route.test.ts",
