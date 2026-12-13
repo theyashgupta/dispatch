@@ -12,6 +12,10 @@ import {
   draftFailedCopy,
 } from "@/modules/card-actions/domain/ticket-copy";
 import {
+  draftFields,
+  ticketBoard,
+} from "@/modules/card-actions/domain/ticket-fields";
+import {
   useMakeTicketMutation,
   useTicketDraftQuery,
 } from "@/modules/card-actions/queries/chat-ticket-queries";
@@ -43,10 +47,10 @@ export function CreateTicketContainer({
   onOpenTicket,
 }: CreateTicketContainerProps) {
   const { open, requestClose, onOpenChange } = useDialogClose(onClose);
-  const [chosenBoard, setChosenBoard] = useState(defaultBoard);
-  const boardOptions = (useBoardListQuery().data?.boards ?? []).filter(
-    (option) => !option.archived,
-  );
+  const [pickedBoard, setPickedBoard] = useState(defaultBoard);
+  const boards = useBoardListQuery().data?.boards;
+  const boardOptions = (boards ?? []).filter((option) => !option.archived);
+  const chosenBoard = ticketBoard(pickedBoard, boards);
   const draftMutation = useGenerateTicketDraftMutation();
   const createMutation = useCreateLocalTicketMutation(board ?? chosenBoard);
   const makeTicketMutation = useMakeTicketMutation();
@@ -71,10 +75,9 @@ export function CreateTicketContainer({
 
   if (!seeded && chatDraft.data !== undefined) {
     setSeeded(true);
-    if (!edited) {
-      setTitle(chatDraft.data.title);
-      setDescription(chatDraft.data.description);
-    }
+    const fields = draftFields({ title, description }, chatDraft.data, edited);
+    setTitle(fields.title);
+    setDescription(fields.description);
   }
 
   const pasted = usePastedImages();
@@ -205,7 +208,7 @@ export function CreateTicketContainer({
           ? {
               value: chosenBoard,
               options: boardOptions,
-              onValueChange: setChosenBoard,
+              onValueChange: setPickedBoard,
             }
           : undefined
       }
