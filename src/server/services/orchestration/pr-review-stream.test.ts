@@ -529,7 +529,7 @@ function setActive(id: string): void {
     linearApiKey: "",
     port: 4700,
     activeClaudeAccountId: id,
-  } as Parameters<typeof setOrchestrationConfig>[0]);
+  });
 }
 
 const SLOW_TURN = [
