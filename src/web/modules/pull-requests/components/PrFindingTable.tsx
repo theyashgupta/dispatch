@@ -55,13 +55,13 @@ export function PrFindingTable({
           <TableHead className="w-9">
             <span className="sr-only">Severity</span>
           </TableHead>
-          <TableHead className="hidden w-56 text-xs text-muted-foreground md:table-cell">
+          <TableHead className="hidden w-56 text-xs text-muted-foreground @3xl:table-cell">
             Where
           </TableHead>
           <TableHead className="text-xs text-muted-foreground">
             Comment
           </TableHead>
-          <TableHead className="w-28 text-xs text-muted-foreground md:w-64">
+          <TableHead className="w-36 text-xs text-muted-foreground @xl:w-64">
             Decision
           </TableHead>
         </TableRow>
@@ -83,7 +83,7 @@ export function PrFindingTable({
                   </span>
                 </span>
               </TableCell>
-              <TableCell className="hidden md:table-cell" />
+              <TableCell className="hidden @3xl:table-cell" />
               <TableCell>
                 <Button
                   size="sm"
@@ -115,11 +115,11 @@ export function PrFindingTable({
                   <TableCell>
                     <PrSeverity severity={finding.severity} iconOnly />
                   </TableCell>
-                  <TableCell title={where} className="hidden md:table-cell">
+                  <TableCell title={where} className="hidden @3xl:table-cell">
                     {location}
                   </TableCell>
                   <TableCell>
-                    <span title={where} className="block md:hidden">
+                    <span title={where} className="block @3xl:hidden">
                       {location}
                     </span>
                     <span className="flex min-w-0 items-center gap-2">
@@ -173,7 +173,7 @@ export function PrFindingTable({
                             className="h-7 px-2"
                           >
                             <Icon aria-hidden="true" />
-                            <span className="hidden md:inline">{label}</span>
+                            <span className="hidden @xl:inline">{label}</span>
                           </ToggleGroupItem>
                         ))}
                       </ToggleGroup>
