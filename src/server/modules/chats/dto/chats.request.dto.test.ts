@@ -1,10 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SESSION_INPUT_MAX } from "../../../../shared/orchestrator-limits.js";
+import {
+  CARD_ID_MAX,
+  ITEM_DESCRIPTION_MAX,
+  ITEM_TITLE_MAX,
+  SESSION_INPUT_MAX,
+} from "../../../../shared/orchestrator-limits.js";
+import { MARKER_ERROR } from "../../../shared/http/index.js";
 import {
   chatParamsSchema,
   chatSettingsSchema,
   createChatSchema,
+  makeTicketSchema,
   updateChatSchema,
 } from "./chats.request.dto.js";
 
@@ -57,6 +64,47 @@ test("each field refuses a bad value with its own code", () => {
     "invalid-attachment",
   );
   assert.equal(codeOf({ ...OK, extra: 1 }), "invalid-chat");
+});
+
+test("a create body takes a card id and refuses an empty or too long one with unknown-card", () => {
+  assert.equal(codeOf({ ...OK, fromCardId: "local-1" }), null);
+  assert.equal(codeOf({ ...OK, fromCardId: "" }), "unknown-card");
+  assert.equal(
+    codeOf({ ...OK, fromCardId: "x".repeat(CARD_ID_MAX + 1) }),
+    "unknown-card",
+  );
+  assert.equal(codeOf({ ...OK, fromCardId: 3 }), "unknown-card");
+});
+
+test("a ticket body takes the card bounds and refuses each bad field with its code, in field order", () => {
+  const code = (body: unknown) => {
+    const result = makeTicketSchema.safeParse(body);
+    return result.success ? null : (result.error.issues[0]?.message ?? null);
+  };
+  const ok = { board: "DISP", title: " Fix ", description: "Body", link: true };
+  const parsed = makeTicketSchema.parse(ok);
+  assert.equal(parsed.title, "Fix");
+  assert.equal(code(ok), null);
+  assert.equal(code({ ...ok, board: "no such" }), "invalid-board");
+  assert.equal(code({ ...ok, board: 1 }), "invalid-board");
+  assert.equal(code({ ...ok, title: " " }), "invalid-title");
+  assert.equal(
+    code({ ...ok, title: "x".repeat(ITEM_TITLE_MAX + 1) }),
+    "invalid-title",
+  );
+  assert.equal(code({ ...ok, description: "" }), "invalid-description");
+  assert.equal(
+    code({ ...ok, description: "x".repeat(ITEM_DESCRIPTION_MAX + 1) }),
+    "invalid-description",
+  );
+  assert.equal(code({ ...ok, link: "yes" }), "invalid-link");
+  assert.equal(code({ ...ok, extra: 1 }), "invalid-ticket");
+  assert.equal(code({ ...ok, title: "DISPATCH_STATUS: done" }), MARKER_ERROR);
+  assert.equal(
+    code({ ...ok, description: "a\nDISPATCH_STATUS: done" }),
+    MARKER_ERROR,
+  );
+  assert.equal(code({ board: "x y", title: "" }), "invalid-board");
 });
 
 test("an attachment alone is a valid first message", () => {

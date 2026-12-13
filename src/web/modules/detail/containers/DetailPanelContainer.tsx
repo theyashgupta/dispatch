@@ -128,6 +128,7 @@ import {
 } from "@/modules/detail/domain/panel-layout";
 import { terminalTabDisabledReason } from "../../../../shared/stream-chat.js";
 import { moveBoardTargets } from "@/modules/detail/domain/panel-actions";
+import { chatFromCardLocation } from "@/modules/detail/domain/card-chats";
 import { useFocusReturn } from "@/modules/detail/hooks/use-focus-return";
 import { usePanelHistory } from "@/modules/detail/hooks/use-panel-history";
 import {
@@ -144,6 +145,7 @@ import { CardTimelineContainer } from "./CardTimelineContainer";
 import { canBeBlocked } from "../../../../shared/blocked-by.js";
 import { BlockedByFieldContainer } from "./BlockedByFieldContainer";
 import { LinearSectionContainer } from "./LinearSectionContainer";
+import { LinkedChatsContainer } from "./LinkedChatsContainer";
 import { SessionChatContainer } from "./SessionChatContainer";
 
 function tabLamp(card: CardModel) {
@@ -220,6 +222,14 @@ export function DetailPanelContainer() {
     });
     void router.navigate({
       href: pageLocation({ page: "ask", id: question }, boardKey),
+    });
+  };
+  const onOpenChatRequest = (target: CardModel) => {
+    void router.navigate({
+      href: chatFromCardLocation(
+        target.id,
+        target.boardKey ?? DEFAULT_BOARD_KEY,
+      ),
     });
   };
   const onUnwindRequest = (id: string, to: UnwindDestination) => {
@@ -745,6 +755,7 @@ export function DetailPanelContainer() {
       {c != null && (c.source ?? "linear") === "linear" && (
         <LinearSectionContainer key={c.id} card={c} />
       )}
+      {c && <LinkedChatsContainer key={c.id} cardId={c.id} />}
       {c && (
         <CardTimelineContainer
           board={c.boardKey ?? DEFAULT_BOARD_KEY}
@@ -796,6 +807,7 @@ export function DetailPanelContainer() {
                 onResetRequest={onResetRequest}
                 onSyncRequest={onSyncRequest}
                 onAskRequest={onAskRequest}
+                onOpenChatRequest={hydrating ? undefined : onOpenChatRequest}
                 moveBoards={moveBoards}
                 onMoveBoard={hydrating ? undefined : onMoveBoard}
                 reviewHeader={reviewHeader}

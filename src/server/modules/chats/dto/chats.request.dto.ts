@@ -1,10 +1,19 @@
 import { z } from "zod";
+import { parseBoardKey } from "../../../../shared/board-key.js";
 import {
   CHAT_IDLE_STOP_MINUTES_RANGE,
   CHAT_PERMISSION_MODES,
   CHAT_PROCESS_CAP_RANGE,
 } from "../../../../shared/chats.js";
-import { SESSION_INPUT_MAX } from "../../../../shared/orchestrator-limits.js";
+import { hasDispatchMarker } from "../../../../shared/marker-key.js";
+import {
+  CARD_ID_MAX,
+  ITEM_DESCRIPTION_MAX,
+  ITEM_TITLE_MAX,
+  SESSION_INPUT_MAX,
+} from "../../../../shared/orchestrator-limits.js";
+import type { BoardKey } from "../../../../shared/types.js";
+import { MARKER_ERROR, boundedText } from "../../../shared/http/index.js";
 import { SESSION_ATTACHMENTS_MAX } from "../../../../shared/session-attachments.js";
 import {
   MODEL_VALUE,
@@ -62,6 +71,11 @@ export const createChatSchema = z
         .array(attachmentSchema, "invalid-attachment")
         .max(SESSION_ATTACHMENTS_MAX, "invalid-attachment")
         .optional(),
+      fromCardId: z
+        .string("unknown-card")
+        .min(1, "unknown-card")
+        .max(CARD_ID_MAX, "unknown-card")
+        .optional(),
     },
     { error: "invalid-chat" },
   )
@@ -87,6 +101,30 @@ export const updateChatSchema = z
   });
 
 export type UpdateChatInput = z.infer<typeof updateChatSchema>;
+
+export const makeTicketSchema = z
+  .strictObject(
+    {
+      board: z.string("invalid-board").transform((raw, ctx): BoardKey => {
+        const key = parseBoardKey(raw);
+        if (key === null) {
+          ctx.addIssue({ code: "custom", message: "invalid-board" });
+          return z.NEVER;
+        }
+        return key;
+      }),
+      title: boundedText(ITEM_TITLE_MAX, "invalid-title"),
+      description: boundedText(ITEM_DESCRIPTION_MAX, "invalid-description"),
+      link: z.boolean("invalid-link"),
+    },
+    { error: "invalid-ticket" },
+  )
+  .refine(
+    (b) => !hasDispatchMarker(b.title) && !hasDispatchMarker(b.description),
+    { message: MARKER_ERROR },
+  );
+
+export type MakeTicketInput = z.infer<typeof makeTicketSchema>;
 
 const CHAT_SETTINGS_CODE = "invalid-chat-settings";
 

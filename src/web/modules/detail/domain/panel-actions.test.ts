@@ -72,6 +72,19 @@ test("a Done card that still holds a workspace lists Clean up now after the othe
   );
 });
 
+test("Open a chat leads the menu for a card with no live session and a handler", () => {
+  const withChat = { ...both, openChat: true };
+  assert.deepEqual(moreMenuItems(card({ column: "todo" }), withChat), [
+    "chat",
+    "inbox",
+  ]);
+  assert.deepEqual(moreMenuItems(card({ column: "todo" }), both), ["inbox"]);
+  assert.equal(
+    moreMenuItems(card({ tmuxSession: "t" }), withChat).includes("chat"),
+    false,
+  );
+});
+
 test("Start shows for a To Do card with a handler only", () => {
   assert.equal(showStartButton({ column: "todo" }, true), true);
   assert.equal(

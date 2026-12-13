@@ -1,5 +1,9 @@
 import { ChatHomeContainer } from "@/modules/chats/containers/ChatHomeContainer";
 
-export function ChatHomeView() {
-  return <ChatHomeContainer />;
+interface ChatHomeViewProps {
+  fromCardId?: string;
+}
+
+export function ChatHomeView({ fromCardId }: ChatHomeViewProps) {
+  return <ChatHomeContainer key={fromCardId} fromCardId={fromCardId} />;
 }

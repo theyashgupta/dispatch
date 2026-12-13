@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Server } from "node:http";
 import { chatCapRefusal } from "../../../shared/chats.js";
+import type { Board, BoardKey, Card } from "../../../shared/types.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
@@ -22,7 +23,33 @@ const { chatsRouter } = await import("./chats.controller.js");
 const { httpErrorHandler } = await import("../../shared/http/index.js");
 
 const table = fakeChatTable();
-setBoardRepository(fakeBoardRepository(table));
+const cards = new Map<string, Card>();
+const boards = new Map<string, Board>([
+  ["LOCAL", { key: "LOCAL", archived: false } as Board],
+  ["OLD", { key: "OLD", archived: true } as Board],
+]);
+setBoardRepository(
+  fakeBoardRepository(
+    Object.assign(table, {
+      getCard: (cardId: string) => cards.get(cardId),
+      getBoard: (key: string) => boards.get(key),
+      createLocalCard: (
+        boardKey: BoardKey,
+        title: string,
+        description: string,
+      ) => {
+        const card = {
+          id: `local-${cards.size + 1}`,
+          boardKey,
+          title,
+          description,
+        } as Card;
+        cards.set(card.id, card);
+        return Promise.resolve(card);
+      },
+    }),
+  ),
+);
 const claude = writeFakeClaudeStreamBin(env.binDir);
 const scenarioFile = path.join(env.root, "scenario.json");
 process.env.FAKE_CLAUDE_STREAM_SCENARIO = scenarioFile;
@@ -148,6 +175,19 @@ test("POST /chats refuses a bad body with the field code", async () => {
     await call("POST", "/chats", { permissionMode: "yolo", text: "x" }),
     { status: 400, json: { error: "invalid-permission-mode" } },
   );
+});
+
+test("POST /chats refuses an unknown card with unknown-card and makes no chat", async () => {
+  const rows = table.rows.size;
+  assert.deepEqual(
+    await call("POST", "/chats", {
+      permissionMode: "ask",
+      text: "x",
+      fromCardId: "local-404",
+    }),
+    { status: 400, json: { error: "unknown-card" } },
+  );
+  assert.equal(table.rows.size, rows);
 });
 
 test("POST /chats makes the chat and sends the first message", async () => {
@@ -392,6 +432,88 @@ test("PATCH /chats/:id renames and pins a chat, and refuses a bad body or title 
     (await call("PATCH", "/chats/not-a-uuid", { pinned: true })).json?.error,
     "unknown-chat",
   );
+});
+
+test("GET /chats/:id/ticket-draft answers the chat title and a description that ends with the folder, or a 404", async () => {
+  const chat = (await call("GET", `/chats/${id}`)).json ?? {};
+  const draft = await call("GET", `/chats/${id}/ticket-draft`);
+  assert.equal(draft.status, 200);
+  assert.equal(draft.json?.title, chat.title);
+  assert.ok(
+    String(draft.json?.description).endsWith(`Folder: ${String(chat.folder)}`),
+  );
+  assert.deepEqual(await call("GET", `/chats/${UNKNOWN}/ticket-draft`), {
+    status: 404,
+    json: { error: "unknown-chat" },
+  });
+});
+
+test("POST /chats/:id/ticket makes a card, answers 201 and lists the card on the chat", async () => {
+  const body = {
+    board: "LOCAL",
+    title: "Fix it",
+    description: "Body",
+    link: true,
+  };
+  const made = await call("POST", `/chats/${id}/ticket`, body);
+  assert.equal(made.status, 201);
+  const cardId = String(made.json?.cardId);
+  assert.deepEqual(made.json, { cardId, board: "LOCAL" });
+  const chat = (await call("GET", `/chats/${id}`)).json ?? {};
+  assert.equal(
+    cards.get(cardId)?.description,
+    `Body\n\nFrom the Dispatch chat "${String(chat.title)}".`,
+  );
+  assert.deepEqual(chat.ticketIds, [cardId]);
+  assert.deepEqual(chat.links, [
+    { cardId, board: "LOCAL", title: "Fix it", kind: "ticket" },
+  ]);
+});
+
+test("POST /chats/:id/ticket refuses a bad body, a marker, an unknown board and an unknown chat with their codes", async () => {
+  const ok = {
+    board: "LOCAL",
+    title: "Fix it",
+    description: "Body",
+    link: false,
+  };
+  const cardsBefore = cards.size;
+  const cases: [unknown, number, string][] = [
+    [{ ...ok, board: "NOPE" }, 400, "unknown-board"],
+    [{ ...ok, board: "no such" }, 400, "invalid-board"],
+    [{ ...ok, board: "OLD" }, 409, "board-archived"],
+    [{ ...ok, title: " " }, 400, "invalid-title"],
+    [{ ...ok, description: "" }, 400, "invalid-description"],
+    [{ ...ok, link: "yes" }, 400, "invalid-link"],
+    [
+      { ...ok, title: "DISPATCH_STATUS: done" },
+      400,
+      "content contains the DISPATCH_STATUS marker",
+    ],
+    [
+      { ...ok, description: "x\nDISPATCH_STATUS: done" },
+      400,
+      "content contains the DISPATCH_STATUS marker",
+    ],
+    [
+      { ...ok, description: "x".repeat(20_000), link: true },
+      400,
+      "invalid-description",
+    ],
+  ];
+  for (const [body, status, error] of cases) {
+    const res = await call("POST", `/chats/${id}/ticket`, body);
+    assert.deepEqual(
+      { status: res.status, error: res.json?.error },
+      { status, error },
+      JSON.stringify(body).slice(0, 80),
+    );
+  }
+  assert.deepEqual(await call("POST", `/chats/${UNKNOWN}/ticket`, ok), {
+    status: 404,
+    json: { error: "unknown-chat" },
+  });
+  assert.equal(cards.size, cardsBefore);
 });
 
 test("DELETE /chats/:id answers 500 and keeps the chat and its scratch folder when the stop or the row delete fails", async (t) => {

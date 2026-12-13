@@ -41,7 +41,8 @@ export function MoveToChatDialog({
           </AlertDialogTitle>
           <AlertDialogDescription>
             New sessions on this board start in chat. These sessions still run
-            in the terminal. Nothing moves unless you choose Move to chat.
+            in the terminal. Nothing moves unless you choose Switch to chat
+            view.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <ul className="flex max-h-60 list-disc flex-col gap-(--space-xs) overflow-y-auto pl-(--space-lg) text-sm">
@@ -63,7 +64,7 @@ export function MoveToChatDialog({
               onMove();
             }}
           >
-            Move to chat
+            Switch to chat view
           </LoadingButton>
         </AlertDialogFooter>
       </AlertDialogContent>

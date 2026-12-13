@@ -1,6 +1,8 @@
 export {
   boardFolders,
   deleteChatRow,
+  getBoardRow,
+  getCardRow,
   getChatRow,
   listBoardRows,
   listChatRows,

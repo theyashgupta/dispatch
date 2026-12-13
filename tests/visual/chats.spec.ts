@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { DEFAULT_BOARD_KEY } from "../../src/shared/board-key.js";
 import type { ChatDetail, ChatSummary } from "../../src/shared/chats.js";
 import type { SessionModelState } from "../../src/shared/session-model.js";
 import { settingsModelOptions } from "../../src/shared/session-model.js";
@@ -50,6 +51,7 @@ const DETAIL: ChatDetail = {
   cost: 0.42,
   createdAt: at(60),
   updatedAt: at(1),
+  links: [],
 };
 
 const STATUS: StreamStatus = {
@@ -1234,3 +1236,379 @@ for (const viewport of [
     });
   });
 }
+
+const TODO_CARD = "v-todo";
+const TODO_TITLE = "Todo ticket";
+const REVIEW_CARD = "v-review";
+const REVIEW_TITLE = "Ticket in review";
+
+const DRAFT = {
+  title: DETAIL.title,
+  description: `Find why the share link expiry test fails on main.\n\nLast answer from Claude:\nThe test reads the server clock, so it fails after midnight UTC.\n\nFolder: ${FOLDER}`,
+};
+
+const LINKED: ChatDetail = {
+  ...DETAIL,
+  fromCardId: TODO_CARD,
+  ticketIds: [REVIEW_CARD],
+  links: [
+    {
+      cardId: TODO_CARD,
+      board: DEFAULT_BOARD_KEY,
+      title: TODO_TITLE,
+      kind: "from",
+    },
+    {
+      cardId: REVIEW_CARD,
+      board: DEFAULT_BOARD_KEY,
+      title: REVIEW_TITLE,
+      kind: "ticket",
+    },
+  ],
+};
+
+const LINKED_CHATS: ChatSummary[] = [
+  { ...CHATS[0], fromCardId: TODO_CARD },
+  CHATS[1],
+  { ...CHATS[2], ticketIds: [TODO_CARD] },
+];
+
+/**
+ * Serve the chat routes with the card links, the ticket draft and the ticket create, and record each write.
+ *
+ * @remarks The event stream stays open, because an aborted stream shows "Disconnected, reconnecting" after a
+ * timer. The routes are registered after the catch-all, because the last registered route runs first.
+ */
+async function linkRoutes(page: Page, detail: ChatDetail = DETAIL) {
+  const writes: { path: string; body: unknown }[] = [];
+  await chatRoutes(page, LINKED_CHATS);
+  await page.route("**/api/**", (route) =>
+    route.request().method() === "GET" ? route.fallback() : route.abort(),
+  );
+  await page.route(
+    (url) => url.pathname === `/api/chats/${CHAT_ID}`,
+    (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ json: detail })
+        : route.abort(),
+  );
+  await page.route(
+    (url) => url.pathname === `/api/chats/${CHAT_ID}/ticket-draft`,
+    (route) => route.fulfill({ json: DRAFT }),
+  );
+  await page.route(
+    (url) =>
+      url.pathname === `/api/chats/${CHAT_ID}/ticket` ||
+      url.pathname === "/api/chats",
+    (route) => {
+      const request = route.request();
+      if (request.method() === "GET") return route.fallback();
+      const path = new URL(request.url()).pathname;
+      writes.push({ path, body: request.postDataJSON() as unknown });
+      return path === "/api/chats"
+        ? route.abort()
+        : route.fulfill({
+            status: 201,
+            json: { cardId: REVIEW_CARD, board: "LOCAL" },
+          });
+    },
+  );
+  await page.route(
+    (url) => url.pathname.startsWith("/api/workspace-folders"),
+    (route) =>
+      route.fulfill({
+        json: { folders: [FOLDER, "/Users/visual/code/api"], lastUsed: null },
+      }),
+  );
+  await page.route(
+    (url) => url.pathname === "/api/stream",
+    () => undefined,
+  );
+  return writes;
+}
+
+/** Open the header menu of the open chat and choose Make a ticket, then wait for the draft. */
+async function openMakeTicket(page: Page) {
+  await page.getByRole("button", { name: "Chat actions" }).click();
+  await page.getByRole("menuitem", { name: "Make a ticket" }).click();
+  const dialog = page.getByRole("dialog", { name: "New ticket" });
+  await expect(dialog.getByLabel("Description")).toHaveValue(DRAFT.description);
+  await expect(dialog.getByText("Reading the chat.")).toHaveCount(0);
+  return dialog;
+}
+
+/** Wait until the open card panel shows the title of the card. */
+async function expectCardPanel(page: Page, title: string) {
+  await expect(
+    page.getByRole("heading", { level: 1, name: title, exact: true }),
+  ).toBeVisible();
+}
+
+const linkScreens: {
+  name: string;
+  url: string;
+  detail?: ChatDetail;
+  ready: (page: Page) => Promise<void>;
+}[] = [
+  {
+    name: "chat-make-ticket",
+    url: `${seeded}/#/chat/${CHAT_ID}`,
+    ready: async (page) => {
+      const dialog = await openMakeTicket(page);
+      await expect(dialog.getByLabel("Title")).toHaveValue(DRAFT.title);
+      await expect(
+        dialog.getByRole("checkbox", { name: "Add a link to this chat" }),
+      ).toBeChecked();
+      await expect(
+        dialog.getByRole("button", { name: "Regenerate" }),
+      ).toHaveCount(0);
+      await expect(
+        dialog.getByRole("button", { name: "Create ticket" }),
+      ).toBeEnabled();
+    },
+  },
+  {
+    name: "chat-ticket-toast",
+    url: `${seeded}/#/chat/${CHAT_ID}`,
+    ready: async (page) => {
+      const dialog = await openMakeTicket(page);
+      await dialog.getByRole("button", { name: "Create ticket" }).click();
+      await expect(dialog).toBeHidden();
+      await expect(page.getByText("Ticket created")).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Open ticket" }),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: "chat-header-links",
+    url: `${seeded}/#/chat/${CHAT_ID}`,
+    detail: LINKED,
+    ready: async (page) => {
+      await expect(
+        page.getByRole("button", { name: `From ticket ${TODO_TITLE}` }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: `Ticket ${REVIEW_TITLE}` }),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: "chat-home-from-ticket",
+    url: `${seeded}/#/chat?from=${TODO_CARD}`,
+    ready: async (page) => {
+      await expect(
+        page.getByRole("textbox", { name: "Message Claude" }),
+      ).toHaveValue(`${TODO_TITLE}\n\nDescription for ${TODO_TITLE}.`);
+      await expect(page.getByRole("button", { name: /^Folder/ })).toHaveText(
+        /app/,
+      );
+    },
+  },
+  {
+    name: "card-detail-chats",
+    url: `${seeded}/?card=${TODO_CARD}#/boards/LOCAL`,
+    ready: async (page) => {
+      await expectCardPanel(page, TODO_TITLE);
+      const chats = page.getByRole("list", { name: "Linked chats" });
+      await expect(
+        chats.getByRole("button", { name: CHATS[0].title }),
+      ).toBeVisible();
+      await expect(
+        chats.getByRole("button", { name: CHATS[2].title }),
+      ).toBeVisible();
+      await expect(
+        chats.getByRole("button", { name: CHATS[1].title }),
+      ).toHaveCount(0);
+    },
+  },
+  {
+    name: "card-detail-open-chat-menu",
+    url: `${seeded}/?card=${TODO_CARD}#/boards/LOCAL`,
+    ready: async (page) => {
+      await expectCardPanel(page, TODO_TITLE);
+      await page.getByRole("button", { name: "More", exact: true }).click();
+      await expect(
+        page.getByRole("menuitem", { name: "Open a chat" }),
+      ).toBeVisible();
+    },
+  },
+];
+
+for (const theme of ["dark", "light"] as const) {
+  for (const width of [390, 1440]) {
+    test.describe(`${theme} ${width} chat and ticket`, () => {
+      test.use({ colorScheme: theme, viewport: { width, height: 900 } });
+
+      for (const screen of linkScreens) {
+        test(screen.name, async ({ page }) => {
+          await page.clock.install({ time: now });
+          await page.clock.setFixedTime(now);
+          await page.addInitScript((value) => {
+            localStorage.setItem("dsp.theme", value);
+          }, theme);
+          await linkRoutes(page, screen.detail);
+          await page.goto(screen.url);
+          await expect(page.locator("div.z-9999")).toHaveCount(0);
+          await screen.ready(page);
+          await expect(
+            page.getByText("Disconnected, reconnecting"),
+          ).toHaveCount(0);
+          await page.evaluate(() => document.fonts.ready);
+          await expectNoSideScroll(page);
+          await expect(page).toHaveScreenshot(
+            `${screen.name}-${theme}-${width}.png`,
+            {
+              mask: [
+                page.getByRole("button", { name: /^Claude account/ }),
+                page.locator('[role="status"][aria-live="polite"]'),
+              ],
+            },
+          );
+        });
+      }
+    });
+  }
+}
+
+test.describe("chat and ticket flows", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("Create sends the edited ticket with the link, and Open ticket opens the card over the chat", async ({
+    page,
+  }) => {
+    const writes = await linkRoutes(page);
+    await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+    const dialog = await openMakeTicket(page);
+    await dialog.getByLabel("Title").fill("Fix the share link expiry");
+    await dialog
+      .getByRole("checkbox", { name: "Add a link to this chat" })
+      .click();
+    await dialog.getByRole("button", { name: "Create ticket" }).click();
+    await expect(dialog).toBeHidden();
+    expect(writes).toEqual([
+      {
+        path: `/api/chats/${CHAT_ID}/ticket`,
+        body: {
+          board: "LOCAL",
+          title: "Fix the share link expiry",
+          description: DRAFT.description,
+          link: false,
+        },
+      },
+    ]);
+    await page.getByRole("button", { name: "Open ticket" }).click();
+    await expectCardPanel(page, REVIEW_TITLE);
+    await expect(page).toHaveURL(new RegExp(`#/chat/${CHAT_ID}`));
+    await expect(page.getByText("Disconnected, reconnecting")).toHaveCount(0);
+  });
+
+  test("the board select starts on the board of the page, and Create sends that board", async ({
+    page,
+  }) => {
+    const multiBoard = `http://127.0.0.1:${Number(process.env.DISPATCH_VISUAL_PORT) + 3}`;
+    const writes = await linkRoutes(page);
+    await page.goto(`${multiBoard}/#/chat/${CHAT_ID}?board=ORC`);
+    const dialog = await openMakeTicket(page);
+    await expect(dialog.getByRole("combobox", { name: "Board" })).toHaveText(
+      "Operations",
+    );
+    await dialog.getByRole("button", { name: "Create ticket" }).click();
+    await expect.poll(() => writes.length).toBe(1);
+    expect(writes[0].body).toMatchObject({ board: "ORC" });
+  });
+
+  test("a chat header link opens the card panel", async ({ page }) => {
+    await linkRoutes(page, LINKED);
+    await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+    await page
+      .getByRole("button", { name: `From ticket ${TODO_TITLE}` })
+      .click();
+    await expectCardPanel(page, TODO_TITLE);
+  });
+
+  test("a sidebar row opens Make a ticket for its chat", async ({ page }) => {
+    await linkRoutes(page);
+    await page.goto(`${seeded}/#/chat`);
+    await openRowMenu(page, CHATS[0].title);
+    await page.getByRole("menuitem", { name: "Make a ticket" }).click();
+    await expect(
+      page.getByRole("dialog", { name: "New ticket" }).getByLabel("Title"),
+    ).toHaveValue(DRAFT.title);
+  });
+
+  test("Open a chat in the card menu opens the chat home with the ticket, and Send names the card", async ({
+    page,
+  }) => {
+    const writes = await linkRoutes(page);
+    await page.goto(`${seeded}/?card=${TODO_CARD}#/boards/LOCAL`);
+    await expectCardPanel(page, TODO_TITLE);
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Open a chat" }).click();
+    await expect(page).toHaveURL(new RegExp(`#/chat\\?from=${TODO_CARD}$`));
+    const input = page.getByRole("textbox", { name: "Message Claude" });
+    await expect(input).toHaveValue(
+      `${TODO_TITLE}\n\nDescription for ${TODO_TITLE}.`,
+    );
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect.poll(() => writes.length).toBe(1);
+    expect(writes[0].body).toMatchObject({
+      fromCardId: TODO_CARD,
+      folder: FOLDER,
+      text: `${TODO_TITLE}\n\nDescription for ${TODO_TITLE}.`,
+    });
+  });
+
+  test("a chat home link to an unknown card opens an empty home", async ({
+    page,
+  }) => {
+    await linkRoutes(page);
+    await page.goto(`${seeded}/#/chat?from=no-such-card`);
+    await expect(
+      page.getByRole("textbox", { name: "Message Claude" }),
+    ).toHaveValue("");
+    await expect(page.getByRole("button", { name: /^Folder/ })).toHaveText(
+      /Scratch folder/,
+    );
+  });
+
+  for (const width of [390, 1440]) {
+    test(`a card menu page link at ${width} leaves the panel, and one Back returns to the board`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await linkRoutes(page);
+      await page.goto(`${seeded}/?card=${TODO_CARD}#/boards/LOCAL`);
+      await expectCardPanel(page, TODO_TITLE);
+      await page.getByRole("button", { name: "More", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Open a chat" }).click();
+      await expect(page).toHaveURL(new RegExp(`#/chat\\?from=${TODO_CARD}$`));
+      await expect(
+        page.getByRole("textbox", { name: "Message Claude" }),
+      ).toHaveValue(`${TODO_TITLE}\n\nDescription for ${TODO_TITLE}.`);
+      await page.goBack();
+      await expect(page).toHaveURL(/#\/boards\/LOCAL/);
+
+      await page.goto(`${seeded}/?card=${TODO_CARD}#/boards/LOCAL`);
+      await expectCardPanel(page, TODO_TITLE);
+      if (width === 390) {
+        await page.getByRole("button", { name: "More", exact: true }).click();
+        await page.getByRole("menuitem", { name: "Ask about this" }).click();
+      } else {
+        await page.getByRole("button", { name: "Ask about this" }).click();
+      }
+      await expect(page).toHaveURL(/#\/ask/);
+    });
+  }
+
+  test("a chat row in the card detail opens the chat", async ({ page }) => {
+    await linkRoutes(page);
+    await page.goto(`${seeded}/?card=${TODO_CARD}#/boards/LOCAL`);
+    await expectCardPanel(page, TODO_TITLE);
+    await page
+      .getByRole("list", { name: "Linked chats" })
+      .getByRole("button", { name: CHATS[0].title })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`#/chat/${CHAT_ID}`));
+  });
+});
