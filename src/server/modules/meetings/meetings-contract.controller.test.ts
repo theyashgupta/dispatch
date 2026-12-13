@@ -701,13 +701,15 @@ void test("contract: a valid Granola write answers the status, saves the config,
   assert.equal(fs.existsSync(path.join(stubDir, "argv.txt")), false);
 });
 
-void test("contract: a Granola write with no body, an array or an empty object changes nothing", async () => {
+void test("contract: a Granola write with no body, an array or an empty object answers 400 no-fields", async () => {
+  const before = fs.readFileSync(configFile, "utf8");
   for (const body of [undefined, [], {}]) {
     assert.deepEqual(await call("PUT", "/meetings/granola", body), {
-      status: 200,
-      text: OFF_72,
+      status: 400,
+      text: err("no-fields"),
     });
   }
+  assert.equal(fs.readFileSync(configFile, "utf8"), before);
 });
 
 void test("contract: a Granola write answers 500 settings-failed when the config cannot be read", async (t) => {

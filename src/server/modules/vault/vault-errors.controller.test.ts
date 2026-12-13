@@ -416,3 +416,31 @@ test(
     );
   },
 );
+
+test("a value write and read answer 500 vault-unreadable when values.env is a symbolic link", async (t) => {
+  await call("POST", "/vault", { name: "LINKED", purpose: "p", value: "v" });
+  const values = paths.VAULT_VALUES_PATH;
+  const saved = fs.readFileSync(values);
+  const target = path.join(env.root, "outside-values");
+  fs.writeFileSync(target, "OUTSIDE\n");
+  fs.chmodSync(target, 0o644);
+  fs.rmSync(values);
+  fs.symlinkSync(target, values);
+  t.after(() => {
+    fs.rmSync(values, { force: true });
+    fs.writeFileSync(values, saved, { mode: 0o600 });
+    fs.rmSync(target, { force: true });
+  });
+  t.mock.method(console, "warn", () => {});
+  const unreadable = err("vault-unreadable");
+  await expectBody(
+    "PUT",
+    "/vault/LINKED/value",
+    { value: "w" },
+    500,
+    unreadable,
+  );
+  await expectBody("GET", "/vault/LINKED/value", undefined, 500, unreadable);
+  assert.equal(fs.readFileSync(target, "utf8"), "OUTSIDE\n");
+  assert.equal(fs.statSync(target).mode & 0o777, 0o644);
+});
