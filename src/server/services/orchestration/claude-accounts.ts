@@ -695,6 +695,9 @@ export function removeAccount(
   });
 }
 
+export const REMOVED_ACCOUNT_MESSAGE =
+  "The account of this session was removed from Dispatch. Pick another account in the composer.";
+
 /**
  * Prove an account pointer can be launched on: `default` resolves to the managed default when one
  * exists and otherwise always can; an added id must be in the
@@ -716,9 +719,7 @@ export function resolveLaunchAccount(id: string): Promise<LaunchAccount> {
   return serialized(async () => {
     const accounts = await readRegistry();
     if (!accounts.some((a) => a.id === id)) {
-      throw new Error(
-        "The account of this session was removed from Dispatch. Pick another account in the composer.",
-      );
+      throw new Error(REMOVED_ACCOUNT_MESSAGE);
     }
     const dir = accountDir(id);
     if (!fs.existsSync(dir)) {

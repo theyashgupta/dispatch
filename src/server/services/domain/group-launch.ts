@@ -56,6 +56,20 @@ export function launchModelOf(argv: string[]): {
 }
 
 /**
+ * Launch arguments that leave the model to the account default: `--effort` only, and no configured
+ * `--model` or `--effort`.
+ */
+export function accountDefaultModelArgs(input: {
+  effort: string;
+  claudeArgs: string[];
+}): { leadingArgs: string[]; claudeArgs: string[] } {
+  return {
+    leadingArgs: ["--effort", input.effort],
+    claudeArgs: withoutFlags(input.claudeArgs, OWNED_FLAGS),
+  };
+}
+
+/**
  * Apply a session's composer model choice to launch arguments.
  *
  * @remarks Only the flag the choice sets leaves both lists, so a model-only choice keeps the

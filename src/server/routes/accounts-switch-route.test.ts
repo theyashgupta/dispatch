@@ -233,3 +233,39 @@ void test("PUT /accounts/active waits for a chain task in flight, so a manual sw
   assert.equal(body.activeId, ID_A);
   await call("PUT", "/accounts/active", { id: "default" });
 });
+
+void test("PUT /accounts/active moves a pinned review to the new account and counts it as moved", async () => {
+  const { readReviewSession, writeReviewSession } =
+    await import("../store/review.store.js");
+  const id = "acme__api__70";
+  await writeReviewSession({
+    id,
+    owner: "acme",
+    repo: "api",
+    number: 70,
+    author: "mchen",
+    isMine: false,
+    repoPath: "/repo",
+    worktreePath: "/repo-70",
+    runtime: "stream",
+    state: "live",
+    latestHeadSha: "a".repeat(40),
+    claudeAccountId: "default",
+    runs: [],
+    posts: [],
+  });
+  const { status, body } = await call("PUT", "/accounts/active", {
+    id: ID_A,
+    applyToRunning: "idle",
+  });
+  assert.equal(status, 200);
+  assert.deepEqual(body.moved, [{ cardId: id, sessionId: `review:${id}` }]);
+  assert.equal((await readReviewSession(id))?.claudeAccountId, ID_A);
+  await call("PUT", "/accounts/active", {
+    id: "default",
+    applyToRunning: "none",
+  });
+  const stored = await readReviewSession(id);
+  assert.ok(stored);
+  await writeReviewSession({ ...stored, state: "stopped" });
+});

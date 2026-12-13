@@ -422,7 +422,15 @@ export function startHelperText(input: {
  * A failed last run reads as stopped between turns, since the session stays live after the failure.
  */
 export function reviewChatCard(
-  session: Pick<PrReviewSession, "id" | "state" | "runs">,
+  session: Pick<
+    PrReviewSession,
+    | "id"
+    | "state"
+    | "runs"
+    | "claudeAccountId"
+    | "pendingClaudeAccountId"
+    | "accountPinned"
+  >,
   turn: "idle" | "running" | undefined,
 ): Pick<
   Card,
@@ -434,6 +442,9 @@ export function reviewChatCard(
   | "sessionLost"
   | "stateReason"
   | "paused"
+  | "claudeAccountId"
+  | "pendingClaudeAccountId"
+  | "accountPinned"
 > {
   return {
     id: session.id,
@@ -446,7 +457,46 @@ export function reviewChatCard(
         : lastRun(session)?.status === "failed"
           ? "stopped"
           : "idle",
+    ...(session.claudeAccountId !== undefined && {
+      claudeAccountId: session.claudeAccountId,
+    }),
+    ...(session.pendingClaudeAccountId !== undefined && {
+      pendingClaudeAccountId: session.pendingClaudeAccountId,
+    }),
+    ...(session.accountPinned === true && { accountPinned: true }),
   };
+}
+
+/**
+ * Whether the review chat shows its account control.
+ *
+ * @remarks A stopped review has no stream session, so a pick could only be refused; the start dialog chooses its account instead.
+ */
+export function showsReviewAccount(
+  session: Pick<PrReviewSession, "state">,
+): boolean {
+  return session.state !== "stopped";
+}
+
+/**
+ * The account the review start dialog preselects as the review's own, or undefined for none.
+ *
+ * @remarks It mirrors the server start: a queued pick that never ran wins over the stored pick.
+ * An unpinned review has no account of its own, so the dialog falls back to the active account.
+ */
+export function reviewStartAccount(
+  session:
+    | Pick<
+        PrReviewSession,
+        "claudeAccountId" | "pendingClaudeAccountId" | "accountPinned"
+      >
+    | null
+    | undefined,
+): string | undefined {
+  return (
+    session?.pendingClaudeAccountId ??
+    (session?.accountPinned === true ? session.claudeAccountId : undefined)
+  );
 }
 
 /** The GitHub link of the last post of a run, or null when it has none or the url is not a web url. */

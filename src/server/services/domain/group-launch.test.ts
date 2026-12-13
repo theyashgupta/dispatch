@@ -1,10 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  accountDefaultModelArgs,
   groupLaunchArgs,
   launchModelOf,
   modelChoiceArgs,
 } from "./group-launch.js";
+
+void test("the account default model sends only the effort and drops both flags from Settings", () => {
+  assert.deepEqual(
+    accountDefaultModelArgs({
+      effort: "low",
+      claudeArgs: ["--model", "sonnet", "--effort=max", "--verbose"],
+    }),
+    { leadingArgs: ["--effort", "low"], claudeArgs: ["--verbose"] },
+  );
+});
 
 void test("a null loop model leaves the configured arguments and adds nothing", () => {
   const claudeArgs = ["--model", "sonnet", "--verbose"];

@@ -116,6 +116,9 @@ export interface PrReviewSession {
   state: ReviewSessionState;
   latestHeadSha: string;
   stoppedReason?: "user" | "merged" | "closed" | "lost";
+  claudeAccountId?: string;
+  pendingClaudeAccountId?: string;
+  accountPinned?: boolean;
   runs: ReviewRun[];
   posts: ReviewPost[];
 }
@@ -139,6 +142,7 @@ export interface StartReviewRequest {
   clonePath?: string;
   extraRepos?: ReviewExtraRepo[];
   mode?: ReviewRunKind;
+  accountId?: string;
 }
 
 export interface ReviewExtraRepo {

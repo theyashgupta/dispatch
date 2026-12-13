@@ -131,13 +131,14 @@ export async function dropUnofferedModel(
     .getCard(cardId)
     ?.sessions?.find((s) => s.id === sessionId);
   const model = session?.modelChoice?.model ?? session?.launchModel?.model;
-  if (!session || model === undefined) return;
-  const offered = modelTools.accountModelList(canonicalAccountId(accountId));
-  if (!offered || offered.some((o) => o.value === model)) return;
-  const label =
-    [...(accountList(session) ?? []), ...settingsModelOptions()].find(
-      (o) => o.value === model,
-    )?.label ?? model;
+  if (!session) return;
+  const note = unofferedModelNote(
+    model,
+    accountId,
+    accountName,
+    accountList(session),
+  );
+  if (note === undefined) return;
   if (session.modelChoice?.model !== undefined) {
     await store.setSessionModelChoice(cardId, sessionId, { model: undefined });
   }
@@ -147,10 +148,40 @@ export async function dropUnofferedModel(
       model: undefined,
     });
   }
-  modelNotes.set(
-    sessionId,
-    `${label} is not on ${accountName}. This session uses the default model of the account.`,
-  );
+  modelNotes.set(sessionId, note);
+}
+
+/**
+ * The composer note for a model that `accountId` does not offer, or undefined when it offers the
+ * model, no model is set or no child has run on the account yet.
+ */
+export function unofferedModelNote(
+  model: string | undefined,
+  accountId: string,
+  accountName: string,
+  known?: SessionModelState["options"],
+): string | undefined {
+  if (model === undefined) return undefined;
+  const offered = modelTools.accountModelList(canonicalAccountId(accountId));
+  if (!offered || offered.some((o) => o.value === model)) return undefined;
+  const label =
+    [...(known ?? []), ...settingsModelOptions()].find((o) => o.value === model)
+      ?.label ?? model;
+  return `${label} is not on ${accountName}. This session uses the default model of the account.`;
+}
+
+/** Keep or clear the composer note of a stream session that no card owns, such as a review chat. */
+export function setModelNote(
+  sessionId: string,
+  note: string | undefined,
+): void {
+  if (note === undefined) modelNotes.delete(sessionId);
+  else modelNotes.set(sessionId, note);
+}
+
+/** The composer note of a session, or undefined when it has none. */
+export function modelNote(sessionId: string): string | undefined {
+  return modelNotes.get(sessionId);
 }
 
 /** Throw `invalid-model` when the choice names a model the state does not offer. */

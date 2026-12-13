@@ -8,6 +8,8 @@ import {
   accountRefusalCopy,
   droppedPickNote,
   preselectAccount,
+  preselectReviewAccount,
+  reviewAccountOptions,
   startAccountChoice,
 } from "./account-choice.js";
 
@@ -152,6 +154,82 @@ test("a pick while the control is hidden sends no account", () => {
     assert.equal(choice.picked, null);
     assert.equal(choice.accountId, undefined);
   }
+});
+
+test("a review preselects its stored account, else the active account", () => {
+  assert.deepEqual(preselectReviewAccount("board", "active"), {
+    accountId: "board",
+    source: "This review",
+  });
+  assert.deepEqual(preselectReviewAccount(undefined, "active"), {
+    accountId: "active",
+    source: "Active account",
+  });
+});
+
+test("a review start ignores the board default and keeps a stored account that cannot run", () => {
+  const signedOut = options.map((o) =>
+    o.id === "card" ? { ...o, disabledReason: SIGNED_OUT_REASON } : o,
+  );
+  assert.deepEqual(
+    startAccountChoice({ ...choiceInput, review: { account: undefined } }),
+    {
+      picked: null,
+      selectedId: "active",
+      sourceText: "Active account",
+      accountId: undefined,
+    },
+  );
+  assert.deepEqual(
+    startAccountChoice({
+      ...choiceInput,
+      options: signedOut,
+      review: { account: "card" },
+    }),
+    {
+      picked: null,
+      selectedId: "card",
+      sourceText: "This review",
+      accountId: undefined,
+    },
+  );
+});
+
+test("a pick on a review start is sent", () => {
+  assert.equal(
+    startAccountChoice({
+      ...choiceInput,
+      picked: "board",
+      review: { account: "card" },
+    }).accountId,
+    "board",
+  );
+});
+
+test("the review options carry no threshold note", () => {
+  const now = new Date("2026-01-01T12:00:00Z");
+  const limited = reviewAccountOptions(
+    [
+      {
+        id: "a2",
+        displayName: "Team",
+        orgName: "",
+        subscriptionType: "",
+        isDefault: false,
+        buckets: [],
+        usage: { status: "unavailable", windows: [], fetchedAt: null },
+        position: 0,
+        state: "limited",
+        limitSource: "threshold",
+        limitedUntil: "2026-01-01T13:00:00Z",
+        inUse: false,
+      },
+    ],
+    now,
+  );
+  assert.equal(limited.length, 1);
+  assert.equal(limited[0]?.preselectNote, undefined);
+  assert.notEqual(limited[0]?.disabledReason, null);
 });
 
 test("each account refusal names the account and uses no long dash", () => {

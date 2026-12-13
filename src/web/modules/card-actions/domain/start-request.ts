@@ -75,6 +75,25 @@ export function buildStartCardRequest(input: {
   };
 }
 
+export interface ReviewStartPick {
+  clonePath: string;
+  extraRepos: RepoChoice[];
+  accountId?: string;
+}
+
+/** Build what the review start dialog sends: the pull request's clone, the other ticked repos, and the account key only when one is chosen. */
+export function buildReviewStartPick(input: {
+  clonePath: string;
+  chosen: RepoChoice[];
+  accountId?: string;
+}): ReviewStartPick {
+  return {
+    clonePath: input.clonePath,
+    extraRepos: input.chosen.filter((r) => r.path !== input.clonePath),
+    ...(input.accountId !== undefined && { accountId: input.accountId }),
+  };
+}
+
 /** Build the request that creates and starts a group, with the account key only when one is chosen. */
 export function buildStartGroupRequest(input: {
   title: string;

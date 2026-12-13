@@ -39,6 +39,8 @@ import type {
 } from "../../../shared/session-model.js";
 import {
   DEFAULT_CLAUDE_ARGS,
+  type AccountApplyResult,
+  type ApplyChoice,
   type BoardKey,
   type SupervisorState,
 } from "../../../shared/types.js";
@@ -101,7 +103,10 @@ import {
 } from "../../shared/claude/index.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
 import { buildClaudeLaunch } from "../domain/claude-launch.js";
-import { groupLaunchArgs } from "../domain/group-launch.js";
+import {
+  accountDefaultModelArgs,
+  groupLaunchArgs,
+} from "../domain/group-launch.js";
 import { parseClaudeArgs } from "../domain/claude-args.js";
 import { parseFindingsFile } from "../domain/pr-review-findings.js";
 import { outputUsdPerToken, usageCostUsd } from "../domain/model-pricing.js";
@@ -118,6 +123,7 @@ import {
 } from "../domain/pr-review-post.js";
 import {
   ConflictError,
+  HttpError,
   NotFoundError,
   ValidationError,
 } from "../../shared/errors/index.js";
@@ -138,7 +144,16 @@ import {
   trimComments,
   type ThreadCheck,
 } from "../../modules/pull-requests/index.js";
-import { getActiveAccountId, resolveLaunchAccount } from "./claude-accounts.js";
+import {
+  accountLabel,
+  canonicalAccountId,
+  getActiveAccountId,
+  REMOVED_ACCOUNT_MESSAGE,
+  resolveLaunchAccount,
+} from "./claude-accounts.js";
+import { chosenAccountRefusal } from "../../modules/accounts/index.js";
+import type { ChoiceRefusal } from "../../../shared/start-account.js";
+import { CONTINUE_PROMPT } from "../domain/limit-surface.js";
 import { doneStopTools } from "./done-stop.js";
 import {
   discoverBoardRepos,
@@ -156,6 +171,7 @@ import {
   startStream,
   sendStream,
   stopStream,
+  streamAccountId,
   streamBusy,
   streamLaunching,
   streamStatus,
@@ -165,8 +181,12 @@ import {
 import { setTranscriptOwner } from "./session-transcript.js";
 import { streamSendInput, type InputResult } from "./session-input.js";
 import {
+  modelNote,
+  modelTools,
+  setModelNote,
   setOwnerStreamModel,
   streamSessionModelState,
+  unofferedModelNote,
 } from "./session-model.js";
 import {
   assertSandboxAvailable,
@@ -194,6 +214,8 @@ function reviewMaxOutputTokens(budgetUsd: number): number {
   return Math.min(32_000, Math.max(8192, tokens));
 }
 
+export const ACCOUNT_DEFAULT_MODEL = "default";
+
 /**
  * Build the claude launch of a review session with no GitHub credential.
  *
@@ -212,10 +234,16 @@ export function reviewLaunch(input: {
   addDirs?: readonly string[];
   budgetUsd?: number;
 }): { argv: string[]; env: Record<string, string> } {
-  const args = groupLaunchArgs({
-    loopModel: `${input.model}:${input.effort}`,
-    claudeArgs: input.claudeArgs,
-  });
+  const args =
+    input.model === ACCOUNT_DEFAULT_MODEL
+      ? accountDefaultModelArgs({
+          effort: input.effort,
+          claudeArgs: input.claudeArgs,
+        })
+      : groupLaunchArgs({
+          loopModel: `${input.model}:${input.effort}`,
+          claudeArgs: input.claudeArgs,
+        });
   const base = buildClaudeLaunch({
     claudePath: input.claudePath,
     claudeArgs: [
@@ -277,6 +305,7 @@ async function launchReviewClaude(input: {
   resumeId?: string;
   budgetUsd: number;
   contextDirs: readonly string[];
+  accountId: string;
 }): Promise<StreamLaunch> {
   assertSandboxAvailable();
   const contextDirs = (
@@ -284,7 +313,7 @@ async function launchReviewClaude(input: {
       input.contextDirs.map((dir) => fsp.realpath(dir).catch(() => null)),
     )
   ).filter((dir) => dir !== null);
-  const account = await resolveLaunchAccount(getActiveAccountId());
+  const account = await resolveLaunchAccount(input.accountId);
   if (account.external !== true) {
     await writeLoopSettings(account.configDir);
   }
@@ -916,18 +945,330 @@ async function failExitedRun(id: string, midTurn: boolean): Promise<void> {
   });
 }
 
+const limitedReviews = new Set<string>();
+
+/** True while a turn of the review runs, a question is open or its child is being started. */
+function reviewBusy(id: string): boolean {
+  const key = reviewKey(id);
+  return prReviewTools.streamBusy(key) || streamLaunching(key);
+}
+
+/**
+ * The account a review runs on now: the launch account of its live child, else the picked account,
+ * else the active account.
+ *
+ * @remarks The live child comes first because an unpinned review keeps the account it launched on
+ * until its child stops, even when the active account changed since.
+ */
+function effectiveAccount(session: PrReviewSession): string {
+  return (
+    streamAccountId(reviewKey(session.id)) ??
+    canonicalAccountId(session.claudeAccountId ?? getActiveAccountId())
+  );
+}
+
+/**
+ * A review session as the web reads it: the provisional turn cost, and the effective account in
+ * `claudeAccountId` with `accountPinned` true when the person picked one.
+ */
+export function reviewView(session: PrReviewSession): PrReviewSession {
+  return {
+    ...withTurnCost(session),
+    claudeAccountId: effectiveAccount(session),
+    accountPinned: session.claudeAccountId !== undefined,
+  };
+}
+
+/**
+ * The typed 409 for an account a review cannot run on; the message names the account.
+ *
+ * @remarks A launch refuses a removed account that the review already stored, so its copy points to
+ * the chat composer; a pick of an unknown account gets the plain copy.
+ */
+async function accountRefusal(
+  accountId: string,
+  refusal: ChoiceRefusal,
+  stored: boolean,
+): Promise<ConflictError> {
+  if (refusal === "account-unknown") {
+    return new ConflictError(refusal, {
+      message: stored
+        ? REMOVED_ACCOUNT_MESSAGE
+        : "Dispatch no longer knows this account. Pick another account.",
+    });
+  }
+  const name = await accountLabel(canonicalAccountId(accountId));
+  return new ConflictError(refusal, {
+    message:
+      refusal === "account-signed-out"
+        ? `${name} is signed out. Sign in again in Settings, Accounts, or pick another account.`
+        : `The folder of ${name} is missing. Sign in again in Settings, Accounts, or pick another account.`,
+  });
+}
+
+/** Throw the typed 409 of {@link accountRefusal} when a review cannot run on the account. */
+async function assertUsableAccount(
+  accountId: string,
+  stored = false,
+): Promise<void> {
+  const refusal = await chosenAccountRefusal(accountId);
+  if (refusal !== null) throw await accountRefusal(accountId, refusal, stored);
+}
+
+/**
+ * Pin a review to an account and clear its queued pick; `dropModel` also moves a chat or run model
+ * the account does not offer to the account default and keeps the composer note.
+ *
+ * @remarks The default is stored as a chat choice because an empty choice falls back to the run
+ * model, which the account does not offer either.
+ */
+async function writeAccount(
+  id: string,
+  accountId: string,
+  dropModel: boolean,
+): Promise<PrReviewSession> {
+  const name = dropModel ? await accountLabel(accountId) : "";
+  return updateSession(id, (s) => {
+    const model = s.modelChoice?.model ?? lastRun(s)?.model;
+    const note =
+      dropModel && model !== ACCOUNT_DEFAULT_MODEL
+        ? unofferedModelNote(
+            model,
+            accountId,
+            name,
+            modelTools.accountModelList(effectiveAccount(s)),
+          )
+        : undefined;
+    if (dropModel) setModelNote(reviewKey(id), note);
+    return {
+      ...s,
+      claudeAccountId: accountId,
+      pendingClaudeAccountId: undefined,
+      ...(note !== undefined && {
+        modelChoice: { ...s.modelChoice, model: ACCOUNT_DEFAULT_MODEL },
+      }),
+    };
+  });
+}
+
+/** Drop the queued pick of a review whose account can no longer run, so it stays where it is. */
+function dropPending(id: string): Promise<PrReviewSession> {
+  return updateSession(id, (s) => ({
+    ...s,
+    pendingClaudeAccountId: undefined,
+  }));
+}
+
+/**
+ * Apply a queued pick before a launch, so a pick survives a restart, a refused turn end apply and a
+ * child that exited on its own.
+ */
+async function applyPendingAtLaunch(
+  session: PrReviewSession,
+): Promise<PrReviewSession> {
+  const pending = session.pendingClaudeAccountId;
+  if (pending === undefined) return session;
+  if ((await chosenAccountRefusal(pending)) !== null) {
+    return dropPending(session.id);
+  }
+  return writeAccount(session.id, pending, true);
+}
+
+/** Send the continue prompt to a review that a move took out of its usage limit wait. */
+async function continueAfterLimit(id: string): Promise<void> {
+  await prReviewTools.sendStream(id, reviewKey(id), CONTINUE_PROMPT, true);
+}
+
+/**
+ * True when a move takes a live child out of its usage limit wait on a run that is still open, so
+ * the move ends with the continue prompt.
+ *
+ * @remarks A capped or failed run gets no prompt, since a continue would start a paid turn that the
+ * run does not allow.
+ */
+function continuesAfterMove(session: PrReviewSession): boolean {
+  const status = lastRun(session)?.status;
+  return (
+    limitedReviews.has(session.id) &&
+    prReviewTools.streamAlive(reviewKey(session.id)) &&
+    status !== undefined &&
+    OPEN_RUN.has(status)
+  );
+}
+
+/**
+ * Apply the pick queued during a turn once the turn ended, and stop the idle child.
+ *
+ * @remarks It takes the `run:` lock without a wait: a send, Run again or Recheck that holds it starts
+ * a turn, so the pick waits for that turn end or the next launch. `stopStream` starts right after the
+ * busy check with no await between them, so a send cannot write to the child that stops.
+ */
+async function applyQueuedAccount(id: string): Promise<void> {
+  if (
+    known.get(id)?.pendingClaudeAccountId === undefined ||
+    inFlight.has(`run:${id}`)
+  ) {
+    return;
+  }
+  await once(`run:${id}`, "review-busy", "", async () => {
+    const session = await getReview(id);
+    const pending = session.pendingClaudeAccountId;
+    if (pending === undefined || reviewBusy(id)) return;
+    if ((await chosenAccountRefusal(pending)) !== null) {
+      await dropPending(id);
+      return;
+    }
+    if (reviewBusy(id)) return;
+    const resume = continuesAfterMove(session);
+    const stopped = prReviewTools.stopStream(reviewKey(id));
+    await writeAccount(id, pending, true);
+    await stopped;
+    if (resume) await continueAfterLimit(id);
+  });
+}
+
+type ReviewMoveOutcome = "moved" | "queued" | "same";
+
+/**
+ * Pin a review to the account the person picked in its chat: now when no turn runs, else at the
+ * turn end.
+ *
+ * @remarks It holds both review locks, so a start, Run again, Recheck or merge never runs during
+ * it. A review whose turn ended on a usage limit moves at once and gets the continue prompt, as a
+ * card stream session does; a limit inside a running turn queues the pick like any turn.
+ */
+export async function moveReviewAccount(
+  id: string,
+  accountId: string,
+): Promise<ReviewMoveOutcome> {
+  return holdReviewLocks(id, async (): Promise<ReviewMoveOutcome> => {
+    const session = await getReview(id);
+    if (session.runtime !== "stream") {
+      throw new ConflictError("no-session", {
+        message: "This review has no chat session to move.",
+      });
+    }
+    assertLive(session);
+    await assertUsableAccount(accountId);
+    const target = canonicalAccountId(accountId);
+    if (target === effectiveAccount(session)) {
+      await writeAccount(id, target, false);
+      return "same";
+    }
+    if (reviewBusy(id)) {
+      await updateSession(id, (s) => ({
+        ...s,
+        pendingClaudeAccountId: target,
+      }));
+      return "queued";
+    }
+    const resume = continuesAfterMove(session);
+    const stopped = prReviewTools.stopStream(reviewKey(id));
+    await writeAccount(id, target, true);
+    await stopped;
+    if (resume) await continueAfterLimit(id);
+    return "moved";
+  });
+}
+
+/**
+ * Move one pinned review for a header switch under its locks: now when idle, queued under `all`
+ * when busy, else `busy`.
+ */
+async function switchReview(
+  id: string,
+  target: string,
+  choice: ApplyChoice,
+): Promise<"moved" | "queued" | "busy" | "none"> {
+  const session = await getReview(id);
+  if (
+    session.runtime !== "stream" ||
+    session.state !== "live" ||
+    session.claudeAccountId === undefined ||
+    canonicalAccountId(session.claudeAccountId) === target
+  ) {
+    return "none";
+  }
+  if (reviewBusy(id)) {
+    if (choice !== "all") return "busy";
+    await updateSession(id, (s) => ({ ...s, pendingClaudeAccountId: target }));
+    return "queued";
+  }
+  const resume = continuesAfterMove(session);
+  const stopped = prReviewTools.stopStream(reviewKey(id));
+  await writeAccount(id, target, true);
+  await stopped;
+  if (resume) await continueAfterLimit(id);
+  return "moved";
+}
+
+/**
+ * Apply a header account switch to the pinned reviews: move the idle ones, and queue the busy ones
+ * under `all`.
+ *
+ * @remarks The switch is a direct command, so it moves a pinned review as it moves a pinned card
+ * session; an unpinned review follows the active account at its next launch. A review whose locks
+ * are held is skipped as `busy` and never waited for. A queued pick to another account is dropped
+ * first, so a stale target never fires later.
+ */
+export async function applyReviewAccountChoice(
+  choice: ApplyChoice,
+  targetId: string,
+): Promise<AccountApplyResult> {
+  const target = canonicalAccountId(targetId);
+  const result: AccountApplyResult = { moved: [], queued: [], skipped: [] };
+  for (const review of await listReviews()) {
+    const pending = review.pendingClaudeAccountId;
+    if (pending !== undefined && canonicalAccountId(pending) !== target) {
+      await dropPending(review.id);
+    }
+    if (
+      choice === "none" ||
+      review.state !== "live" ||
+      review.claudeAccountId === undefined ||
+      canonicalAccountId(review.claudeAccountId) === target
+    ) {
+      continue;
+    }
+    const ref = { cardId: review.id, sessionId: reviewKey(review.id) };
+    if (
+      inFlight.has(`start:${review.id}`) ||
+      inFlight.has(`run:${review.id}`)
+    ) {
+      result.skipped.push({ ...ref, reason: "busy" });
+      continue;
+    }
+    try {
+      const outcome = await holdReviewLocks(review.id, () =>
+        switchReview(review.id, target, choice),
+      );
+      if (outcome === "moved") result.moved.push(ref);
+      else if (outcome === "queued") result.queued.push(ref);
+      else if (outcome === "busy")
+        result.skipped.push({ ...ref, reason: "busy" });
+    } catch (err) {
+      console.warn(
+        `[pr-review] account switch of ${review.id} failed: ${(err as Error).message}`,
+      );
+      result.skipped.push({ ...ref, reason: "error" });
+    }
+  }
+  return result;
+}
+
 /**
  * Build the stream launch of a review on the model of its chat or of its last run.
  *
  * @remarks The CLI budget is what is left of the last run's cap, because the CLI counts the spend of
  * one process and a process can start in the middle of a run. A capped run gets no process even with
- * cap left by Dispatch's count, since the CLI's own count stopped it.
+ * cap left by Dispatch's count, since the CLI's own count stopped it. A picked account that can no
+ * longer run refuses the launch instead of a silent fall back to another account.
  */
 async function reviewStreamLaunch(
   id: string,
   resumeId?: string,
 ): Promise<StreamLaunch> {
-  const session = await getReview(id);
+  const session = await applyPendingAtLaunch(await getReview(id));
   const run = lastRun(session);
   if (!run) throw new NotFoundError("unknown-run");
   const budgetUsd = run.capUsd - run.costUsd;
@@ -936,7 +1277,11 @@ async function reviewStreamLaunch(
       message: `This run reached its $${run.capUsd.toFixed(2)} spend cap. Raise the cap or run the review again.`,
     });
   }
-  return prReviewTools.launch({
+  if (session.claudeAccountId !== undefined) {
+    await assertUsableAccount(session.claudeAccountId, true);
+  }
+  const accountId = session.claudeAccountId ?? getActiveAccountId();
+  const launch = await prReviewTools.launch({
     reviewId: id,
     cwd: session.worktreePath,
     model: session.modelChoice?.model ?? run.model,
@@ -944,7 +1289,9 @@ async function reviewStreamLaunch(
     resumeId,
     budgetUsd,
     contextDirs: (session.extraWorktrees ?? []).map((e) => e.worktreePath),
+    accountId,
   });
+  return { ...launch, accountId: canonicalAccountId(accountId) };
 }
 
 export const reviewStreamPort: StreamOwnerPort = {
@@ -962,7 +1309,15 @@ export const reviewStreamPort: StreamOwnerPort = {
     };
   },
   isStarting: (id) => known.get(id)?.state === "starting",
-  setState: (id, _key, state) => reviewTurnState(id, state),
+  setState: async (id, _key, state) => {
+    if (state === "usage_limit_wait") limitedReviews.add(id);
+    else limitedReviews.delete(id);
+    try {
+      await reviewTurnState(id, state);
+    } finally {
+      if (TURN_END.has(state)) await applyQueuedAccount(id);
+    }
+  },
   addCost: (id, _key, delta) => addReviewCost(id, delta),
   setModelChoice: (id, _key, choice) =>
     updateSession(id, (s) => ({
@@ -1097,14 +1452,29 @@ export function sendReviewInput(
   );
 }
 
-/** The model state the review chat composer shows: the live child, the chat choice, else the last run. */
+/**
+ * The model state the review chat composer shows: the live child, the chat choice, else the last run.
+ *
+ * @remarks With no live child the options are the list a child on the review's account reported, so
+ * a move shows the models of the new account before its first launch. The account default shows as
+ * no model, since no list offers it as an option.
+ */
 export async function reviewModelState(id: string): Promise<SessionModelState> {
   const session = await streamReview(id);
   const run = lastRun(session);
-  return streamSessionModelState(reviewKey(id), {
-    model: session.modelChoice?.model ?? run?.model ?? null,
-    effort: session.modelChoice?.effort ?? run?.effort ?? null,
-  });
+  const note = modelNote(reviewKey(id));
+  const model = session.modelChoice?.model ?? run?.model ?? null;
+  return {
+    ...streamSessionModelState(
+      reviewKey(id),
+      {
+        model: model === ACCOUNT_DEFAULT_MODEL ? null : model,
+        effort: session.modelChoice?.effort ?? run?.effort ?? null,
+      },
+      modelTools.accountModelList(effectiveAccount(session)),
+    ),
+    ...(note !== undefined && { note }),
+  };
 }
 
 /** Apply a model or effort choice to the review chat, or keep it for the next launch. */
@@ -1113,7 +1483,9 @@ export async function setReviewModel(
   choice: SessionModelChoice,
 ): Promise<SessionModelResult> {
   const state = await reviewModelState(id);
-  return setOwnerStreamModel(id, reviewKey(id), state, choice);
+  const result = await setOwnerStreamModel(id, reviewKey(id), state, choice);
+  setModelNote(reviewKey(id), undefined);
+  return result;
 }
 
 const watchers = new Map<
@@ -1887,7 +2259,10 @@ async function launch(
     await prReviewTools.stopStream(key).catch(() => {});
     await prReviewTools.removeContextWorktrees(session).catch(() => {});
     if (await isStopped(session.id).catch(() => false)) return;
-    const message = (err as { stderr?: string }).stderr || String(err);
+    const detail = err instanceof HttpError ? err.details?.message : undefined;
+    const message =
+      (err as { stderr?: string }).stderr ||
+      (typeof detail === "string" ? detail : String(err));
     await updateRun(session.id, run.id, (r) => {
       r.status = "failed";
       r.error = message.slice(0, 2000);
@@ -1946,6 +2321,21 @@ export function reviewWorktreePath(
   return resolved;
 }
 
+/**
+ * The account a start pins: the start pick, else the last chat pick, queued or stored.
+ *
+ * @remarks It reads the record at write time, so a pick that landed while the start ran is kept. A
+ * queued pick is newer than the stored one, so it wins.
+ */
+async function startAccount(
+  id: string,
+  req: StartReviewRequest,
+): Promise<string | undefined> {
+  if (req.accountId !== undefined) return canonicalAccountId(req.accountId);
+  const fresh = await readReviewSession(id);
+  return fresh?.pendingClaudeAccountId ?? fresh?.claudeAccountId;
+}
+
 async function start(
   id: string,
   req: StartReviewRequest,
@@ -1965,6 +2355,7 @@ async function start(
   if (!reReviewing && !playbook) {
     throw new ValidationError("unknown-playbook");
   }
+  if (req.accountId !== undefined) await assertUsableAccount(req.accountId);
   prReviewTools.assertSandboxAvailable();
   const pr = await prReviewTools.prState(req.owner, req.repo, req.number);
   if (pr.state !== "open") {
@@ -2037,11 +2428,13 @@ async function start(
     ...(scope ? { ...reReviewFields(scope), startedAt } : {}),
   });
   await serial(id, async () => {
+    session.claudeAccountId = await startAccount(id, req);
     await writeReviewSession(session);
     await createReviewRun(id, run);
   });
   session.runs = [...session.runs, run];
   remember(session);
+  setModelNote(reviewKey(id), undefined);
   void launch(session, run, {
     boardKey: clone.boardKey,
     playbookBody: playbook?.body ?? "",

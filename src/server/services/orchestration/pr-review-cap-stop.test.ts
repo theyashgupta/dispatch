@@ -12,6 +12,19 @@ const svc = await import("./pr-review-session.js");
 const stream = await import("./stream-session.js");
 const { doneStopTools } = await import("./done-stop.js");
 const { insideReviews } = await import("../../store/review.store.js");
+const accounts = await import("./claude-accounts.js");
+
+const ACCOUNT_B = "44444444-4444-4444-8444-444444444444";
+await accounts.upsertAccount({
+  id: ACCOUNT_B,
+  email: "b@example.com",
+  orgId: "org",
+  orgName: "Org",
+  subscriptionType: "max",
+  createdAt: "2026-12-01T00:00:00.000Z",
+  lastLoginAt: "2026-12-01T00:00:00.000Z",
+});
+fs.mkdirSync(accounts.accountDir(ACCOUNT_B), { recursive: true });
 
 const script = writeFakeClaudeStream(env.binDir);
 after(async () => {
@@ -96,6 +109,15 @@ const SCENARIOS: Record<number, object[]> = {
     },
   ],
   26: [{ turns: [[MESSAGE_USD_030, { type: "wait" }]] }],
+  28: [
+    { turns: [[MESSAGE_USD_030, { type: "result", cost: 0.3 }]] },
+    {
+      startCost: 0.3,
+      turns: [
+        [MESSAGE_USD_080, { type: "wait", ms: 3000, interruptCost: 0.4 }],
+      ],
+    },
+  ],
   27: [
     { turns: [[MESSAGE_USD_030, { type: "wait" }]] },
     {
@@ -109,8 +131,12 @@ const SCENARIOS: Record<number, object[]> = {
     },
   ],
 };
-const launches: { reviewId: string; resumeId?: string; budgetUsd: number }[] =
-  [];
+const launches: {
+  reviewId: string;
+  resumeId?: string;
+  budgetUsd: number;
+  accountId?: string;
+}[] = [];
 
 Object.assign(svc.prReviewTools, {
   prState: () =>
@@ -142,6 +168,7 @@ Object.assign(svc.prReviewTools, {
     reviewId: string;
     resumeId?: string;
     budgetUsd: number;
+    accountId: string;
   }) => {
     const number = Number(input.reviewId.split("__").at(-1));
     const nth = launches.filter((l) => l.reviewId === input.reviewId).length;
@@ -347,6 +374,40 @@ void test("a cap stop with no result after the interrupt counts the running cost
   assert.ok(session.costCountedAt !== undefined);
   near((await lastRun(25)).costUsd, 1.1);
   assert.equal(await turnCost(25), 0);
+});
+
+void test("a move keeps the run cap: the relaunch gets what is left, a usage frame past the cap still caps the run, and a capped run refuses a launch", async () => {
+  await start(28, 1);
+  await waitFor(
+    async () =>
+      (await svc.getReview(idOf(28))).cost === 0.3 &&
+      !svc.prReviewTools.streamBusy(keyOf(28)),
+    5000,
+    "first turn counted",
+  );
+  assert.equal(await svc.moveReviewAccount(idOf(28), ACCOUNT_B), "moved");
+  assert.equal(svc.prReviewTools.streamAlive(keyOf(28)), false);
+  near((await lastRun(28)).capUsd, 1);
+  await stream.sendStream(idOf(28), keyOf(28), "go on");
+  const relaunch = launches.filter((l) => l.reviewId === idOf(28))[1];
+  assert.equal(relaunch?.accountId, ACCOUNT_B);
+  assert.equal(relaunch?.resumeId, CLAUDE_SID);
+  near(relaunch?.budgetUsd ?? 0, 0.7);
+  await waitFor(
+    async () => (await lastRun(28)).status === "capped",
+    5000,
+    "capped after the move",
+  );
+  assert.equal(interrupted(28, 1), true);
+  await waitFor(
+    () => Promise.resolve(!svc.prReviewTools.streamAlive(keyOf(28))),
+    3000,
+    "child stopped",
+  );
+  await assert.rejects(stream.sendStream(idOf(28), keyOf(28), "more"), {
+    code: "cap-reached",
+  });
+  assert.equal(launches.filter((l) => l.reviewId === idOf(28)).length, 2);
 });
 
 void test("a restart in the middle of a turn counts the turn once, from the transcript", async () => {
