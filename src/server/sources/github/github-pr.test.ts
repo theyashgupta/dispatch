@@ -431,6 +431,70 @@ test("fetchReviewThreads joins GraphQL threads with REST comments in GraphQL ord
   assert.ok(seen.some((s) => s.path === restPath));
 });
 
+test("fetchReviewThreads adds the REST replies after the first 20 comments of a thread by creation time", async () => {
+  const at = (i: number) => `2026-12-01T00:00:${String(i).padStart(2, "0")}Z`;
+  const thread = Array.from({ length: 25 }, (_, i) => ({
+    id: 100 + i,
+    ...(i > 0 ? { in_reply_to_id: 100 } : {}),
+    user: { login: i === 24 ? "mchen" : "dispatch", type: "User" },
+    body: `c${String(i)}`,
+    created_at: at(i),
+  }));
+  const other = { id: 900, user: { login: "x" }, created_at: at(1) };
+  const stray = {
+    id: 901,
+    in_reply_to_id: 900,
+    user: { login: "x" },
+    created_at: at(30),
+  };
+  fakeGithub((url) =>
+    url.pathname === "/graphql"
+      ? threadsPage(
+          [
+            threadNode(
+              "T1",
+              thread.slice(0, 20).map((c) => String(c.id)),
+            ),
+            threadNode("T2", ["900"]),
+          ],
+          null,
+        )
+      : [...thread.slice(20).reverse(), stray, other, ...thread.slice(0, 20)],
+  );
+  const { threads } = await fetchReviewThreads("t", "acme", "api", 12);
+  assert.deepEqual(
+    threads[0]?.comments.map((c) => c.id),
+    thread.map((c) => c.id),
+  );
+  assert.equal(threads[0]?.comments.at(-1)?.author, "mchen");
+  assert.deepEqual(
+    threads[1]?.comments.map((c) => c.id),
+    [900, 901],
+  );
+});
+
+test("fetchReviewThreads fails the whole read when the top comment of a thread is not in REST", async () => {
+  fakeGithub((url) =>
+    url.pathname === "/graphql"
+      ? threadsPage(
+          [threadNode("T1", ["12"]), threadNode("T2", ["13", "14"])],
+          null,
+        )
+      : [
+          { id: 12, user: { login: "a" } },
+          { id: 14, in_reply_to_id: 13, user: { login: "b" } },
+        ],
+  );
+  await assert.rejects(
+    fetchReviewThreads("t", "acme", "api", 12),
+    (err: unknown) =>
+      err instanceof GitHubRequestError &&
+      err.status === 502 &&
+      err.providerMessage ===
+        "GitHub returned an incomplete comment list. Try the re-review again.",
+  );
+});
+
 test("fetchReviewThreads stops after 3 pages and flags the rest as truncated", async () => {
   let n = 0;
   const seen = fakeGithub((url) => {

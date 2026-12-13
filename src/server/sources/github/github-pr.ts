@@ -402,9 +402,11 @@ interface RawRestComment {
  * Read the review threads of a pull request, each with its comments in thread order.
  *
  * @remarks GraphQL gives the thread state but not the review id of a comment on github.com, so the
- * comment fields come from REST and join on the comment id; a comment REST does not return is
- * dropped. Paging stops at 3 pages of 100 threads and sets `truncated` when more remain.
- * @throws GitHubRequestError with status 502 when GraphQL answers an `errors` array.
+ * comment fields come from REST and join on the comment id. GraphQL lists 20 comments of a thread,
+ * so each later REST reply to the top comment is added by `created_at`. Paging stops at 3 pages of
+ * 100 threads and sets `truncated` when more remain.
+ * @throws GitHubRequestError with status 502 when GraphQL answers an `errors` array, or when the
+ * top comment of a thread is not in REST, so no thread loses its first comment or goes missing.
  */
 export async function fetchReviewThreads(
   token: string,
@@ -444,31 +446,49 @@ export async function fetchReviewThreads(
     `${repoPath(owner, repo)}/pulls/${number}/comments`,
   );
   const byId = new Map(rest.map((c) => [c.id, c]));
-  const threads = nodes.map((t) => ({
-    id: t.id,
-    isResolved: t.isResolved,
-    isOutdated: t.isOutdated,
-    path: t.path,
-    line: t.line,
-    originalLine: t.originalLine,
-    comments: (t.comments?.nodes ?? []).flatMap((n) => {
-      const c = byId.get(Number(n.fullDatabaseId));
-      if (!c) return [];
-      return [
-        {
-          id: c.id,
-          reviewId: c.pull_request_review_id ?? null,
-          originalCommit: c.original_commit_id ?? "",
-          author: c.user?.login ?? "",
-          isBot: c.user?.type === "Bot",
-          body: (c.body ?? "").slice(0, COMMENT_MAX),
-          createdAt: c.created_at ?? "",
-          inReplyTo: c.in_reply_to_id ?? null,
-        },
-      ];
-    }),
-  }));
+  const byAge = [...rest].sort(
+    (a, b) =>
+      (a.created_at ?? "").localeCompare(b.created_at ?? "") || a.id - b.id,
+  );
+  const threads = nodes.map((t) => {
+    const ids = (t.comments?.nodes ?? []).map((n) => Number(n.fullDatabaseId));
+    const [first] = ids;
+    const top = first === undefined ? undefined : byId.get(first);
+    if (first !== undefined && !top) {
+      throw new GitHubRequestError(
+        502,
+        "GitHub returned an incomplete comment list. Try the re-review again.",
+      );
+    }
+    const joined = ids.flatMap((id) => byId.get(id) ?? []);
+    const seen = new Set(ids);
+    const late = top
+      ? byAge.filter((c) => c.in_reply_to_id === top.id && !seen.has(c.id))
+      : [];
+    return {
+      id: t.id,
+      isResolved: t.isResolved,
+      isOutdated: t.isOutdated,
+      path: t.path,
+      line: t.line,
+      originalLine: t.originalLine,
+      comments: [...joined, ...late].map(toThreadComment),
+    };
+  });
   return { threads, truncated };
+}
+
+function toThreadComment(c: RawRestComment): RawThreadComment {
+  return {
+    id: c.id,
+    reviewId: c.pull_request_review_id ?? null,
+    originalCommit: c.original_commit_id ?? "",
+    author: c.user?.login ?? "",
+    isBot: c.user?.type === "Bot",
+    body: (c.body ?? "").slice(0, COMMENT_MAX),
+    createdAt: c.created_at ?? "",
+    inReplyTo: c.in_reply_to_id ?? null,
+  };
 }
 
 /**

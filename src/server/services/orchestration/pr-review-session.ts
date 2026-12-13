@@ -2757,7 +2757,8 @@ async function assertPostable(id: string, preview: PostPreview): Promise<void> {
  *
  * @remarks Each reply is saved right after GitHub accepts it, and a retry skips each saved thread,
  * so no thread gets a second reply. On the first failed reply it stops and answers the thread ids
- * it did not post.
+ * it did not post. It reads the head again after the replies, so a push during the replies never
+ * gets a review or an Approve of the old head.
  */
 export function postReReview(
   id: string,
@@ -2940,6 +2941,11 @@ async function postReReviewHeld(
   if (!withReview) return { post, failed: [] };
   let answer: Awaited<ReturnType<typeof prReviewTools.postReview>>;
   try {
+    const now = await prReviewTools.prState(owner, repo, number);
+    if (now.state !== "open" || now.headSha !== run.headSha) {
+      const error = now.state !== "open" ? "pr-not-open" : "head-moved";
+      return { post, failed: [], error };
+    }
     answer = await prReviewTools.postReview(owner, repo, number, payload);
   } catch (err: unknown) {
     if (done.length === 0) throw err;

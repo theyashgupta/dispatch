@@ -190,14 +190,21 @@ function reviewThreadsAnswer(state, body) {
   };
 }
 
-/** One thread comment in the REST shape of GET /pulls/:n/comments. */
+/**
+ * One thread comment in the REST shape of GET /pulls/:n/comments.
+ *
+ * @remarks GitHub sets `in_reply_to_id` on each reply, so a comment after the first one replies to
+ * the first comment when the fixture gives no `inReplyTo`.
+ */
 function restComment(pr, thread, c) {
+  const top = thread.comments[0];
+  const inReplyTo = c.inReplyTo ?? (c === top ? undefined : top.id);
   return {
     id: c.id,
     pull_request_review_id: c.reviewId ?? null,
     original_commit_id: c.commit,
     commit_id: pr.headSha ?? `sha-${pr.number}`,
-    ...(c.inReplyTo ? { in_reply_to_id: c.inReplyTo } : {}),
+    ...(inReplyTo ? { in_reply_to_id: inReplyTo } : {}),
     user: { login: c.author, type: c.bot ? "Bot" : "User" },
     body: c.body,
     created_at: c.createdAt ?? "2026-09-25T09:00:00Z",

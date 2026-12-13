@@ -2490,6 +2490,61 @@ test("a re-review post sends the replies one by one, then one review, stops at t
   }
 });
 
+test("a re-review post sends no review when the head moves or the pull request closes during the replies, and a retry posts the review only", async () => {
+  const run = await runOf(ID42);
+  const postThreadReply = tools.postThreadReply;
+  const head = atHead(c3);
+  const reviews = posted.length;
+  const sentReplies = replies.length;
+  let during: () => void = () => {};
+  tools.postThreadReply = async (...args) => {
+    const answer = await postThreadReply(...args);
+    during();
+    return answer;
+  };
+  try {
+    during = () => {
+      pr = { ...pr, headSha: "e".repeat(40) };
+    };
+    const request = {
+      runId: run.id,
+      replies: [{ threadId: "PRRT_b2", body: "Thanks" }],
+      findingIds: [],
+      summary: "1 thread checked.",
+    };
+    const moved = await svc.postReReview(ID42, request);
+    assert.deepEqual(moved, {
+      post: moved.post,
+      failed: [],
+      error: "head-moved",
+    });
+    assert.deepEqual(moved.post?.replyThreadIds, ["PRRT_b2"]);
+    assert.equal(moved.post?.reviewUrl, "");
+    assert.equal(posted.length, reviews);
+    during = () => {
+      pr = { ...pr, state: "closed" };
+    };
+    pr = { ...pr, headSha: c3 };
+    const closed = await svc.postReReview(ID42, {
+      ...request,
+      replies: [{ threadId: "PRRT_o", body: "Thanks" }],
+    });
+    pr = { ...pr, state: "open" };
+    assert.equal(closed.error, "pr-not-open");
+    assert.equal(posted.length, reviews);
+    during = () => {};
+    const retry = await svc.postReReview(ID42, request);
+    assert.deepEqual(retry.failed, []);
+    assert.equal(retry.error, undefined);
+    assert.equal(posted.length, reviews + 1);
+    assert.equal(posted.at(-1)?.body, "1 thread checked.");
+    assert.equal(replies.length, sentReplies + 2);
+  } finally {
+    tools.postThreadReply = postThreadReply;
+    head.restore();
+  }
+});
+
 test("a re-review Approve is refused while a thread of the user is not handled, and a verdict of the user allows it once", async () => {
   const run = await runOf(ID42);
   const head = atHead(c3);
