@@ -83,7 +83,10 @@ import {
 } from "../../shared/claude/index.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
 import { buildClaudeLaunch } from "../domain/claude-launch.js";
-import { groupLaunchArgs } from "../domain/group-launch.js";
+import {
+  accountDefaultModelArgs,
+  groupLaunchArgs,
+} from "../domain/group-launch.js";
 import { parseClaudeArgs } from "../domain/claude-args.js";
 import { parseFindingsFile } from "../domain/pr-review-findings.js";
 import { outputUsdPerToken, usageCostUsd } from "../domain/model-pricing.js";
@@ -181,6 +184,8 @@ function reviewMaxOutputTokens(budgetUsd: number): number {
   return Math.min(32_000, Math.max(8192, tokens));
 }
 
+export const ACCOUNT_DEFAULT_MODEL = "default";
+
 /**
  * Build the claude launch of a review session with no GitHub credential.
  *
@@ -199,10 +204,16 @@ export function reviewLaunch(input: {
   addDirs?: readonly string[];
   budgetUsd?: number;
 }): { argv: string[]; env: Record<string, string> } {
-  const args = groupLaunchArgs({
-    loopModel: `${input.model}:${input.effort}`,
-    claudeArgs: input.claudeArgs,
-  });
+  const args =
+    input.model === ACCOUNT_DEFAULT_MODEL
+      ? accountDefaultModelArgs({
+          effort: input.effort,
+          claudeArgs: input.claudeArgs,
+        })
+      : groupLaunchArgs({
+          loopModel: `${input.model}:${input.effort}`,
+          claudeArgs: input.claudeArgs,
+        });
   const base = buildClaudeLaunch({
     claudePath: input.claudePath,
     claudeArgs: [
@@ -960,8 +971,11 @@ async function assertUsableAccount(
 }
 
 /**
- * Pin a review to an account and clear its queued pick; `dropModel` also clears a chat model the
- * account does not offer and keeps the composer note.
+ * Pin a review to an account and clear its queued pick; `dropModel` also moves a chat or run model
+ * the account does not offer to the account default and keeps the composer note.
+ *
+ * @remarks The default is stored as a chat choice because an empty choice falls back to the run
+ * model, which the account does not offer either.
  */
 async function writeAccount(
   id: string,
@@ -970,21 +984,23 @@ async function writeAccount(
 ): Promise<PrReviewSession> {
   const name = dropModel ? await accountLabel(accountId) : "";
   return updateSession(id, (s) => {
-    const note = dropModel
-      ? unofferedModelNote(
-          s.modelChoice?.model,
-          accountId,
-          name,
-          modelTools.accountModelList(effectiveAccount(s)),
-        )
-      : undefined;
+    const model = s.modelChoice?.model ?? lastRun(s)?.model;
+    const note =
+      dropModel && model !== ACCOUNT_DEFAULT_MODEL
+        ? unofferedModelNote(
+            model,
+            accountId,
+            name,
+            modelTools.accountModelList(effectiveAccount(s)),
+          )
+        : undefined;
     if (dropModel) setModelNote(reviewKey(id), note);
     return {
       ...s,
       claudeAccountId: accountId,
       pendingClaudeAccountId: undefined,
       ...(note !== undefined && {
-        modelChoice: { ...s.modelChoice, model: undefined },
+        modelChoice: { ...s.modelChoice, model: ACCOUNT_DEFAULT_MODEL },
       }),
     };
   });
@@ -1311,17 +1327,19 @@ export function sendReviewInput(
  * The model state the review chat composer shows: the live child, the chat choice, else the last run.
  *
  * @remarks With no live child the options are the list a child on the review's account reported, so
- * a move shows the models of the new account before its first launch.
+ * a move shows the models of the new account before its first launch. The account default shows as
+ * no model, since no list offers it as an option.
  */
 export async function reviewModelState(id: string): Promise<SessionModelState> {
   const session = await streamReview(id);
   const run = lastRun(session);
   const note = modelNote(reviewKey(id));
+  const model = session.modelChoice?.model ?? run?.model ?? null;
   return {
     ...streamSessionModelState(
       reviewKey(id),
       {
-        model: session.modelChoice?.model ?? run?.model ?? null,
+        model: model === ACCOUNT_DEFAULT_MODEL ? null : model,
         effort: session.modelChoice?.effort ?? run?.effort ?? null,
       },
       modelTools.accountModelList(effectiveAccount(session)),

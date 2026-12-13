@@ -582,6 +582,7 @@ const MOVE_SCENARIOS: Record<number, object[]> = {
   48: [{}],
   49: [{}],
   50: [{}],
+  53: [{}],
   51: [
     {
       turns: [
@@ -969,9 +970,10 @@ test("a move to an account that does not offer the chat model drops the model, k
     );
     assert.equal(await svc.moveReviewAccount(idOf(49), ACCOUNT_B), "moved");
     const session = await svc.getReview(idOf(49));
-    assert.deepEqual(session.modelChoice, { effort: "low" });
+    assert.deepEqual(session.modelChoice, { model: "default", effort: "low" });
     const state = await svc.reviewModelState(idOf(49));
     assert.match(state.note ?? "", /Model A is not on /);
+    assert.equal(state.model, null);
     assert.deepEqual(
       state.options.map((o) => o.value),
       ["model-b"],
@@ -981,12 +983,45 @@ test("a move to an account that does not offer the chat model drops the model, k
       reviewId: idOf(49),
       accountId: ACCOUNT_B,
       resumeId: CLAUDE_SID,
-      model: "claude-opus-5-5",
+      model: "default",
       effort: "low",
     });
   } finally {
     modelTools.accountModelList = realList;
     await svc.stopReview(idOf(49), "user");
+  }
+});
+
+test("a run model the new account does not offer relaunches on the account default, and an unknown list keeps it", async () => {
+  const realList = modelTools.accountModelList;
+  modelTools.accountModelList = (id) =>
+    id === ACCOUNT_B
+      ? [{ value: "model-b", label: "Model B", efforts: ["high"] }]
+      : undefined;
+  try {
+    await startPr(53);
+    await idle(53);
+    assert.equal(await svc.moveReviewAccount(idOf(53), ACCOUNT_C), "moved");
+    assert.equal((await svc.getReview(idOf(53))).modelChoice, undefined);
+    assert.equal((await svc.reviewModelState(idOf(53))).note, undefined);
+    await stream.sendStream(idOf(53), keyOf(53), "go on");
+    await idle(53);
+    assert.equal(await svc.moveReviewAccount(idOf(53), ACCOUNT_B), "moved");
+    const state = await svc.reviewModelState(idOf(53));
+    assert.match(state.note ?? "", /is not on /);
+    assert.match(state.note ?? "", /default model of the account/);
+    await stream.sendStream(idOf(53), keyOf(53), "go on");
+    assert.deepEqual(
+      launchesOf(53).map((l) => [l.accountId, l.model, l.effort]),
+      [
+        [ACCOUNT_A, "claude-opus-5-5", "high"],
+        [ACCOUNT_C, "claude-opus-5-5", "high"],
+        [ACCOUNT_B, "default", "high"],
+      ],
+    );
+  } finally {
+    modelTools.accountModelList = realList;
+    await svc.stopReview(idOf(53), "user");
   }
 });
 
