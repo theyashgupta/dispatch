@@ -82,16 +82,6 @@ export function parseRoute(hash: string): Route {
 }
 
 /**
- * Serializes the route worth remembering for a later load: the parsed hash, minus an Ask id.
- *
- * @remarks An Ask id is a one-shot prefilled question, so a later load must never re-fill it.
- */
-export function rememberedHash(hash: string): string {
-  const route = parseRoute(hash);
-  return routeHash(route.page === "ask" ? { page: route.page } : route);
-}
-
-/**
  * Serializes a route to the hash `parseRoute` reads back, always with the leading `#/`.
  *
  * @remarks A keyed page with a board becomes `#/boards/<key>/...`; without one it keeps its legacy
@@ -141,16 +131,13 @@ export function switchBoardLocation(
 }
 
 /**
- * Decides the hash the app should show on first load: the current hash wins with its query, then
- * the remembered route, then the board.
+ * Decides the hash the app should show on first load: the current hash with its query, else the chat home.
  *
- * @remarks Every stored value is re-parsed and re-serialized, so a stale or corrupt entry can
- * only ever redirect to a page that exists.
+ * @remarks A bare entry that opens a push card goes to the board instead, because the chat home
+ * closes the card panel. The current hash is re-parsed, so an unknown page can only redirect to a
+ * page that exists.
  */
-export function initialHash(
-  currentHash: string,
-  storedRoute: string | null,
-): string {
+export function initialHash(currentHash: string, openingCard = false): string {
   if (currentHash !== "" && currentHash !== "#" && currentHash !== "#/") {
     const query = currentHash.indexOf("?");
     return query === -1
@@ -158,14 +145,12 @@ export function initialHash(
       : routeHash(parseRoute(currentHash.slice(0, query))) +
           currentHash.slice(query);
   }
-  if (storedRoute != null && storedRoute !== "") {
-    return routeHash(parseRoute(storedRoute));
-  }
-  return "#/board";
+  return openingCard ? "#/board" : "#/chat";
 }
 
-/** Map an unmatched pathname to the canonical page path, or `/board` when it is already canonical. */
+/** Map an unmatched pathname to the canonical page path: `/chat` for the root, `/board` when it is already canonical. */
 export function notFoundTarget(pathname: string): string {
+  if (pathname === "/") return "/chat";
   const target = routeHash(parseRoute(`#${pathname}`)).slice(1);
   return target === pathname ? "/board" : target;
 }
