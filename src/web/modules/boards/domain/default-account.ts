@@ -4,7 +4,10 @@ import {
   SIGNED_OUT_REASON,
   type AccountOption,
 } from "../../../../shared/account-options.js";
-import type { ClaudeAccountSummary } from "../../../../shared/types.js";
+import {
+  DEFAULT_CLAUDE_ACCOUNT_ID,
+  type ClaudeAccountSummary,
+} from "../../../../shared/types.js";
 import type { PolicyFormValues } from "./policy-form.js";
 
 export const ACTIVE_ACCOUNT_OPTION = "__active__";
@@ -31,6 +34,22 @@ function showsField(
 }
 
 /**
+ * Give the listed account id that a stored id points to, or null when the list does not have it.
+ *
+ * @remarks
+ * After the Default login moves to a managed account, the list has no `default` entry, but the server still resolves a stored `default` to the managed default account.
+ */
+function listedId(
+  id: string,
+  accounts: readonly ClaudeAccountSummary[],
+): string | null {
+  if (accounts.some((a) => a.id === id)) return id;
+  return id === DEFAULT_CLAUDE_ACCOUNT_ID
+    ? (accounts.find((a) => a.managedDefault === true)?.id ?? null)
+    : null;
+}
+
+/**
  * Clear a default account that the loaded list no longer has, so the field shows the active account.
  *
  * @remarks
@@ -42,7 +61,7 @@ export function knownDefaultAccount(
 ): PolicyFormValues {
   const id = values.defaultAccountId;
   if (!showsField(accounts) || id === null) return values;
-  return accounts.some((a) => a.id === id)
+  return listedId(id, accounts) !== null
     ? values
     : { ...values, defaultAccountId: null };
 }
@@ -75,10 +94,13 @@ export function defaultAccountView(input: {
           : null,
     })),
   ];
-  const selectedId = input.value ?? ACTIVE_ACCOUNT_OPTION;
+  const selectedId =
+    input.value === null
+      ? ACTIVE_ACCOUNT_OPTION
+      : (listedId(input.value, input.accounts) ?? input.value);
   const selected = options.find((o) => o.id === selectedId);
   const gone =
-    input.stored !== null && !input.accounts.some((a) => a.id === input.stored);
+    input.stored !== null && listedId(input.stored, input.accounts) === null;
   return {
     options,
     selectedId,

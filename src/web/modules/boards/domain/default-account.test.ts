@@ -160,3 +160,23 @@ test("a pick maps to the stored id, and the active option maps to null", () => {
   assert.equal(defaultAccountFromPick(WORK), WORK);
   assert.equal(defaultAccountFromPick("default"), "default");
 });
+
+test("a stored default resolves to the managed default account once Default moved", () => {
+  const moved = [
+    account(WORK, "Default", { isDefault: true, managedDefault: true }),
+    account(TEAM, "Team"),
+  ];
+  const stored = { ...saved, defaultAccountId: "default" };
+  assert.equal(knownDefaultAccount(stored, moved), stored);
+  const got = defaultAccountView({
+    accounts: moved,
+    stored: "default",
+    value: "default",
+    now: NOW,
+  });
+  assert.equal(got?.selectedId, WORK);
+  assert.equal(got?.name, "Default");
+  assert.equal(got?.hint, null);
+  const none = [account(WORK, "Work"), account(TEAM, "Team")];
+  assert.equal(knownDefaultAccount(stored, none).defaultAccountId, null);
+});
