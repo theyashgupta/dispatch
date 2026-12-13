@@ -48,10 +48,6 @@ export interface ReReviewPostRequest {
   event?: "COMMENT" | "APPROVE";
 }
 
-export interface SetVerdictRequest {
-  verdict: ThreadVerdictKind | null;
-}
-
 export interface EffectiveVerdict {
   verdict: ThreadVerdictKind | null;
   proven: boolean;
