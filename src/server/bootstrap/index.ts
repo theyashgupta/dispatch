@@ -14,8 +14,7 @@ import {
 } from "../routes/remote-auth-gate.js";
 import { sweepStrayTunnels } from "../adapters/cloudflared.js";
 import { disableTunnel } from "../services/orchestration/tunnel.js";
-import { stopAskRuns } from "../modules/ask/index.js";
-import { stopAllStreams } from "../services/orchestration/stream-session.js";
+import { stopChildren } from "./shutdown.js";
 import { terminalProxyRouter } from "../routes/terminal-proxy.route.js";
 import { viewerPageRouter } from "../routes/viewer-page.route.js";
 import { httpErrorHandler } from "../shared/http/index.js";
@@ -58,10 +57,7 @@ import { unregisterHookToken } from "../services/orchestration/hook-tokens.js";
 import { reapActivityThrottle } from "../services/orchestration/hook-events.js";
 import { seedPlaybooks } from "../modules/playbooks/index.js";
 import { onItemsResolved, startEnabledPollers } from "../adapters/poller.js";
-import {
-  startGranolaRound,
-  stopGranolaRound,
-} from "../modules/meetings/index.js";
+import { startGranolaRound } from "../modules/meetings/index.js";
 import { startArtifactDetectionLoop } from "../adapters/artifact-detect.js";
 import {
   buildRegistry,
@@ -278,7 +274,6 @@ function handleUpgrade(
   terminalProxyUpgrade(req, socket, head);
 }
 
-const SHUTDOWN_WAIT_MS = 6_000;
 let stopLoopProgressReader: (() => void) | undefined;
 let stopSupervisorPass: (() => void) | undefined;
 
@@ -287,8 +282,8 @@ let stopSupervisorPass: (() => void) | undefined;
  * subprocess (ttyd, tmux, git) is either deliberately detached-to-survive or short-lived-and-
  * awaited, so nothing else needed a "clean up before I die" hook until cloudflared. Scoped
  * NARROWLY to `disableTunnel()` (kills cloudflared + clears the token) and a running Granola round,
- * and the stream-json claude children, which exit waits for (at most 6 s) so they are gone first;
- * a stream turn cut here shows as lost at the next boot. It does NOT tear down
+ * and the claude children of Ask runs and stream sessions, which exit waits for (at most 8 s) so
+ * they are gone first; a stream turn cut here shows as lost at the next boot. It does NOT tear down
  * ttyd/tmux sessions, which intentionally survive a backend restart.
  * @remarks T-74-03: `disableTunnel()`'s `clearToken()` call is synchronous, so the token stops
  * validating immediately even though cloudflared's own default 30s grace period means the OS
@@ -301,11 +296,7 @@ function shutdown(signal: NodeJS.Signals): void {
   stopLoopProgressReader?.();
   stopSupervisorPass?.();
   disableTunnel();
-  stopAskRuns();
-  setTimeout(() => process.exit(0), SHUTDOWN_WAIT_MS).unref();
-  void Promise.all([stopGranolaRound(), stopAllStreams()]).finally(() =>
-    process.exit(0),
-  );
+  void stopChildren().finally(() => process.exit(0));
 }
 
 /** Options for {@link main}; `desiredPort` overrides the configured port (the CLI's `--port`). */

@@ -453,6 +453,7 @@ function spawnLive(
   launch: StreamLaunch,
   resumed = false,
 ): LiveStream {
+  if (shuttingDown) throw new ConflictError("session-busy");
   if (streams.has(sessionId)) throw new ConflictError("stream-running");
   const session = findSession(cardId, sessionId);
   const entry: LiveStream = {
