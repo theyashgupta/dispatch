@@ -8,6 +8,7 @@ import {
   chatCapRefusal,
 } from "../../../shared/chats.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
+import { TRANSCRIPT_PAGE_MAX } from "../../../shared/transcript-events.js";
 import type { Board, BoardKey, Card } from "../../../shared/types.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 
@@ -716,24 +717,29 @@ test("a chat made from a card keeps the card, two tickets both list, and a delet
   );
 });
 
-test("the ticket draft reads the first message and the last answer from the transcript, and an unknown chat is a 404", async () => {
+test("the ticket draft of a chat longer than one page reads the first message and the last answer, and an unknown chat is a 404", async () => {
   const { id, transcript } = await runningChatWithTranscript();
   const line = (n: number, type: "user" | "assistant", content: unknown) =>
     JSON.stringify({
       parentUuid: null,
       isSidechain: false,
       type,
-      uuid: `00000000-0000-4000-8000-00000000010${n}`,
-      timestamp: `2026-12-01T10:00:0${n}.000Z`,
+      uuid: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+      timestamp: new Date(Date.UTC(2026, 11, 1) + n * 1_000).toISOString(),
       sessionId: "00000000-0000-4000-8000-000000000000",
       message: { role: type, content },
     });
+  const steps = Array.from({ length: TRANSCRIPT_PAGE_MAX + 100 }, (_, i) =>
+    line(i + 2, "assistant", [{ type: "text", text: `Step ${i}` }]),
+  );
   fs.writeFileSync(
     transcript,
     [
       line(1, "user", "Find the bug"),
-      line(2, "assistant", [{ type: "text", text: "Looking" }]),
-      line(3, "assistant", [{ type: "text", text: "The bug is in auth." }]),
+      ...steps,
+      line(steps.length + 2, "assistant", [
+        { type: "text", text: "The bug is in auth." },
+      ]),
     ].join("\n") + "\n",
   );
   const chat = svc.getChat(id);

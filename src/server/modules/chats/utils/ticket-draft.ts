@@ -24,9 +24,8 @@ type TextEvent = Extract<ChatEvent, { type: "user" | "assistant" }>;
  * The ticket draft of a chat: its title, and a description from the first message, the last answer and the folder.
  *
  * @remarks The description keeps room for the chat link line, so the default create with the link on fits
- * `ITEM_DESCRIPTION_MAX`. A short message gives its unused half of the room to the answer. Events with a
- * `parent` belong to a subagent and are skipped. `failedText` is the first message of a chat whose first
- * send failed, which no transcript holds.
+ * `ITEM_DESCRIPTION_MAX`. Events with a `parent` belong to a subagent and are skipped. `failedText` is the
+ * first message of a chat whose first send failed, which no transcript holds.
  */
 export function ticketDraft(
   chat: { title: string; folder: string; failedText?: string },
