@@ -51,6 +51,7 @@ interface PanelHeaderProps {
   onResetRequest?: (id: string) => void;
   onSyncRequest?: (id: string) => void;
   onAskRequest?: (card: CardModel) => void;
+  onOpenChatRequest?: (card: CardModel) => void;
   moveBoards?: { key: BoardKey; name: string }[];
   onMoveBoard?: (id: string, board: BoardKey) => void;
   reviewHeader?: ReviewHeader | null;
@@ -77,6 +78,7 @@ export function PanelHeader({
   onResetRequest,
   onSyncRequest,
   onAskRequest,
+  onOpenChatRequest,
   moveBoards,
   onMoveBoard,
   reviewHeader,
@@ -250,6 +252,9 @@ export function PanelHeader({
               onMoveBoard={onMoveBoard}
               onAsk={
                 compact && onAskRequest ? () => onAskRequest(c) : undefined
+              }
+              onOpenChat={
+                onOpenChatRequest ? () => onOpenChatRequest(c) : undefined
               }
               onOpenCode={
                 compact && canCode

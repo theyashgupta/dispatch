@@ -41,7 +41,7 @@ export function MoveToChatBar({
           ) : (
             <MessageSquare aria-hidden="true" />
           )}
-          Move to chat
+          Switch to chat view
         </Button>
       </div>
       {queued && (

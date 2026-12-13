@@ -1,4 +1,4 @@
-import type { Board, BoardKey } from "../../../../shared/types.js";
+import type { Board, BoardKey, Card } from "../../../../shared/types.js";
 import { boardRepository } from "../../../store/board-repository.js";
 import type { ChatRow } from "./chats.schema.js";
 
@@ -35,6 +35,20 @@ export function deleteChatRow(id: string): Promise<void> {
  */
 export function listBoardRows(): Board[] {
   return boardRepository.listBoards();
+}
+
+/**
+ * Read one board, or undefined when no board has that key.
+ */
+export function getBoardRow(key: BoardKey): Board | undefined {
+  return boardRepository.getBoard(key);
+}
+
+/**
+ * Read one card, or undefined when no card has that id.
+ */
+export function getCardRow(id: string): Card | undefined {
+  return boardRepository.getCard(id);
 }
 
 /**

@@ -234,6 +234,7 @@ Routes:
 | `GET /chats/:id/stream`, `POST /chats/:id/stream/answer`, `POST /chats/:id/stream/interrupt` | Stream state, approval answers, stop a turn.                                                                                     |
 | `GET /chats/:id/model`, `POST /chats/:id/model`                                              | Model list and choice.                                                                                                           |
 | `GET /chats/:id/transcript`, `GET /chats/:id/transcript/stream`                              | The messages.                                                                                                                    |
+| `GET /chats/:id/ticket-draft`                                                                | The ticket title and description from the transcript, with no model call.                                                        |
 | `POST /chats/:id/ticket`                                                                     | Make a ticket on a board.                                                                                                        |
 
 These routes copy the PR review chat routes. The web list polls while a chat works, the same as the PR review list.

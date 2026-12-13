@@ -1,0 +1,38 @@
+[
+  {
+    "id": "handled/empty-cart-guard",
+    "path": "handled",
+    "source": "hand-written",
+    "context": {
+      "repo": "lumen-labs/tidepool",
+      "number": 412,
+      "headSha": "33ae3bd721ede6824d0714a29a2cfde52ad2252b",
+      "newBase": "106b4f4963f92f4fdeaa438add9a06aa70330993",
+      "threads": [
+        {
+          "id": "PRRT_handled01",
+          "origin": "dispatch",
+          "author": "orrin-vale",
+          "path": "src/cart/total.ts",
+          "line": 12,
+          "outdated": false,
+          "diffBase": "106b4f4963f92f4fdeaa438add9a06aa70330993",
+          "comments": "orrin-vale: cartTotal reads items[0].price with no check. An empty cart throws a TypeError here. Return 0 when the list is empty.\n\nmaren-holt: Good catch, I will add a guard.",
+          "previousVerdict": "not-handled"
+        }
+      ],
+      "diffs": {
+        "PRRT_handled01": "commit 33ae3bd721ede6824d0714a29a2cfde52ad2252b\n    Return 0 for an empty cart\n\ndiff --git a/src/cart/total.ts b/src/cart/total.ts\n--- a/src/cart/total.ts\n+++ b/src/cart/total.ts\n@@ -10,6 +10,9 @@ export function cartTotal(items: CartItem[]): number {\n+  if (items.length === 0) {\n+    return 0;\n+  }\n   const currency = items[0].price.currency;\n   let sum = 0;\n   for (const item of items) {"
+      },
+      "newDiff": "commit 33ae3bd721ede6824d0714a29a2cfde52ad2252b\n    Return 0 for an empty cart\n\ndiff --git a/src/cart/total.ts b/src/cart/total.ts\n--- a/src/cart/total.ts\n+++ b/src/cart/total.ts\n@@ -10,6 +10,9 @@ export function cartTotal(items: CartItem[]): number {\n+  if (items.length === 0) {\n+    return 0;\n+  }\n   const currency = items[0].price.currency;\n   let sum = 0;\n   for (const item of items) {",
+      "changedFiles": ["src/cart/total.ts"],
+      "ranges": {
+        "PRRT_handled01": ["33ae3bd721ede6824d0714a29a2cfde52ad2252b"]
+      }
+    },
+    "expected": {
+      "verdicts": { "PRRT_handled01": "handled" },
+      "proven": { "PRRT_handled01": true }
+    }
+  }
+]

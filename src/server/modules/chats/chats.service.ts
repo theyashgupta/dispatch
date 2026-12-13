@@ -7,9 +7,14 @@ import {
   CHAT_FOLDER_UNTRUSTED_REASON,
   CHAT_TITLE_MAX,
 } from "../../../shared/chats.js";
+import { hasDispatchMarker } from "../../../shared/marker-key.js";
+import { ITEM_DESCRIPTION_MAX } from "../../../shared/orchestrator-limits.js";
+import { TRANSCRIPT_PAGE_MAX } from "../../../shared/transcript-events.js";
 import { checkedInput } from "../../services/orchestration/session-input.js";
+import { createTicket } from "../../services/orchestration/ticket-create.js";
 import { DISPATCH_DIR, patchConfig } from "../../shared/config/index.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
+import { MARKER_ERROR } from "../../shared/http/index.js";
 import {
   admitChat,
   assertNewChatModel,
@@ -17,6 +22,7 @@ import {
   chatRecord,
   chatSettings,
   chatStreamTools,
+  chatTranscriptPage,
   insertChat,
   removeChat,
   requireChat,
@@ -24,18 +30,30 @@ import {
 } from "./chat-stream.service.js";
 import {
   boardFolders,
+  getBoardRow,
+  getCardRow,
   listBoardRows,
   listChatRows,
   type ChatRow,
 } from "./data/index.js";
 import type {
+  ChatCardLink,
   ChatDetail,
   ChatSettings,
   ChatSummary,
   CreateChatInput,
+  MakeTicketInput,
+  MakeTicketResponse,
+  TicketDraft,
   UpdateChatInput,
 } from "./dto/index.js";
-import { chatOrder, chatTitle, renamedTitle } from "./utils/index.js";
+import {
+  chatOrder,
+  chatTitle,
+  linkedDescription,
+  renamedTitle,
+  ticketDraft,
+} from "./utils/index.js";
 
 const ROOT_FOLDER_REFUSAL =
   "A chat cannot run in the root folder of the disk. Pick a project folder.";
@@ -52,13 +70,35 @@ function toSummary(chat: ChatRow): ChatSummary {
     state: chat.state,
     lastMessageAt: chat.lastMessageAt,
     ...(chat.pinnedAt === undefined ? {} : { pinnedAt: chat.pinnedAt }),
+    ...(chat.fromCardId === undefined ? {} : { fromCardId: chat.fromCardId }),
+    ...(chat.ticketIds?.length ? { ticketIds: [...chat.ticketIds] } : {}),
   };
+}
+
+/** The cards that a chat links to, with their board and title; a deleted card is left out. */
+function chatLinks(chat: ChatRow): ChatCardLink[] {
+  const refs = [
+    ...(chat.fromCardId === undefined
+      ? []
+      : [{ cardId: chat.fromCardId, kind: "from" as const }]),
+    ...(chat.ticketIds ?? []).map((cardId) => ({
+      cardId,
+      kind: "ticket" as const,
+    })),
+  ];
+  return refs.flatMap(({ cardId, kind }) => {
+    const card = getCardRow(cardId);
+    return card
+      ? [{ cardId, board: card.boardKey, title: card.title, kind }]
+      : [];
+  });
 }
 
 /** The detail view of a chat record; the Claude session id stays on the server. */
 function toDetail(chat: ChatRow): ChatDetail {
   return {
     ...toSummary(chat),
+    links: chatLinks(chat),
     permissionMode: chat.permissionMode,
     ...(chat.modelChoice ? { modelChoice: chat.modelChoice } : {}),
     ...(chat.claudeAccountId ? { claudeAccountId: chat.claudeAccountId } : {}),
@@ -187,6 +227,68 @@ export function getChat(id: string): ChatDetail {
 }
 
 /**
+ * The ticket draft of a chat, read from the first and the last page of its transcript with no model call.
+ *
+ * @remarks The tail page alone does not hold the first message of a long chat.
+ */
+export async function chatTicketDraft(id: string): Promise<TicketDraft> {
+  const chat = requireChat(id);
+  const head = await chatTranscriptPage(id, {
+    before: TRANSCRIPT_PAGE_MAX,
+    limit: TRANSCRIPT_PAGE_MAX,
+  });
+  const tail = await chatTranscriptPage(id, { limit: TRANSCRIPT_PAGE_MAX });
+  return ticketDraft(
+    {
+      title: chat.title,
+      folder: chat.folder,
+      ...(chat.firstSendFailed
+        ? { failedText: chat.firstSendFailed.text }
+        : {}),
+    },
+    [...head.events, ...tail.events],
+  );
+}
+
+/**
+ * Make a ticket on a board from a chat, and keep the card id on the chat.
+ *
+ * @remarks The checks run on the final description, because the link line holds the chat title. A
+ * second call makes a second card, so each ticket shows in the links. A failed chat write after the
+ * card exists still answers the card, because a refusal makes the person retry into a duplicate.
+ */
+export async function makeChatTicket(
+  id: string,
+  input: MakeTicketInput,
+): Promise<MakeTicketResponse> {
+  const chat = requireChat(id);
+  const board = getBoardRow(input.board);
+  if (!board) throw new ValidationError("unknown-board");
+  if (board.archived) throw new ConflictError("board-archived");
+  const fullDescription = input.link
+    ? linkedDescription(input.description, chat.title)
+    : input.description;
+  if (hasDispatchMarker(fullDescription)) {
+    throw new ValidationError(MARKER_ERROR);
+  }
+  if (fullDescription.length > ITEM_DESCRIPTION_MAX) {
+    throw new ValidationError("invalid-description");
+  }
+  const card = await createTicket(input.board, {
+    title: input.title,
+    fullDescription,
+  });
+  await changeChat(id, (c) => {
+    c.ticketIds = [...(c.ticketIds ?? []), card.id];
+  }).catch((err: unknown) => {
+    console.warn(
+      `[chats] ticket ${card.id} made, chat link not kept: ${errCode(err)}`,
+    );
+  });
+  return { cardId: card.id, board: input.board };
+}
+
+/**
  * The real path of a folder that the person picked, or the typed 400 `invalid-folder`.
  *
  * @remarks The root check runs on the real path, so a link to `/` is refused too.
@@ -252,6 +354,9 @@ async function scratchFolder(id: string): Promise<string> {
  */
 export async function createChat(input: CreateChatInput): Promise<ChatDetail> {
   checkedInput(input.text, input.attachments ?? []);
+  if (input.fromCardId !== undefined && !getCardRow(input.fromCardId)) {
+    throw new ValidationError("unknown-card");
+  }
   const id = randomUUID();
   if (input.modelChoice) assertNewChatModel(id, input.modelChoice);
   const picked =
@@ -269,6 +374,7 @@ export async function createChat(input: CreateChatInput): Promise<ChatDetail> {
     scratch: picked === undefined,
     permissionMode: input.permissionMode,
     ...(input.modelChoice ? { modelChoice: input.modelChoice } : {}),
+    ...(input.fromCardId === undefined ? {} : { fromCardId: input.fromCardId }),
     state: "idle",
     turnLost: false,
     cost: 0,

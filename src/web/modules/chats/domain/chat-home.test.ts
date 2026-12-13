@@ -7,6 +7,7 @@ import {
   folderChoices,
   folderLabel,
   homeModelState,
+  homeSendHeld,
   PERMISSION_LABELS,
   SCRATCH_FOLDER_LABEL,
   TRUST_FOLDER_TITLE,
@@ -98,6 +99,25 @@ test("homeModelState offers the Settings models and is never busy", () => {
   assert.equal(homeModelState({}).model, null);
 });
 
+test("createChatRequest sends the card of a chat about a ticket, and no card otherwise", () => {
+  const base = {
+    text: "hi",
+    attachments: [],
+    folder: null,
+    permissionMode: "ask" as const,
+    modelChoice: {},
+  };
+  assert.deepEqual(createChatRequest({ ...base, fromCardId: "card-1" }), {
+    text: "hi",
+    fromCardId: "card-1",
+    permissionMode: "ask",
+  });
+  assert.equal(
+    "fromCardId" in createChatRequest({ ...base, fromCardId: null }),
+    false,
+  );
+});
+
 test("createChatRequest leaves out the scratch folder, an empty model choice and no attachments", () => {
   assert.deepEqual(
     createChatRequest({
@@ -158,6 +178,26 @@ test("untrustedFolder answers the folder of a trust refusal only", () => {
     null,
   );
   assert.equal(untrustedFolder({ ok: true }), null);
+});
+
+test("the home holds Send for a chat about a ticket until the card and its board folders load", () => {
+  const loaded = {
+    fromCardId: "c1",
+    folderPicked: false,
+    cardLoading: false,
+    foldersLoading: false,
+  };
+  assert.equal(homeSendHeld({ ...loaded, cardLoading: true }), true);
+  assert.equal(homeSendHeld({ ...loaded, foldersLoading: true }), true);
+  assert.equal(homeSendHeld(loaded), false);
+  assert.equal(
+    homeSendHeld({ ...loaded, foldersLoading: true, folderPicked: true }),
+    false,
+  );
+  assert.equal(
+    homeSendHeld({ ...loaded, fromCardId: undefined, foldersLoading: true }),
+    false,
+  );
 });
 
 test("the trust question names the folder in the agreed text", () => {

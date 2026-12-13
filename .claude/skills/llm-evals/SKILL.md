@@ -33,8 +33,9 @@ The rules are in `.claude/rules/llm-features.md`. That file lists the LLM featur
 ## Step 4: prove the change
 
 1. Run the unit tests of the feature. Stub the CLI with `src/server/test-support/stub-claude.ts`.
-2. The eval suites are in `evals/` at the repo root. One suite exists: `meeting-actions`. For a feature with no suite, the unit tests are the proof.
-3. Do not run a model without the word of the user. Each model run costs money on the account.
+2. The eval suites are in `evals/` at the repo root. Two suites exist: `meeting-actions` and `re-review`. Select a suite with `--suite <name>`. The default is `meeting-actions`. For a feature with no suite, the unit tests are the proof.
+3. `--stub` runs a suite with a fixed stub answer and no model. Use it to test the suite and the checks. A stub scorecard is not a baseline.
+4. Do not run a model without the word of the user. Each model run costs money on the account.
 
 ### The eval framework
 
@@ -48,10 +49,11 @@ The rules are in `.claude/rules/llm-features.md`. That file lists the LLM featur
 | Suite: exact checks and prompt hash | `evals/meeting-actions/suite.ts`                                                       |
 | Golden set                          | `evals/meeting-actions/golden/` (`manifest.json` plus one file for each decision path) |
 | Baseline                            | `evals/meeting-actions/baseline.scorecard.json`                                        |
+| Suite `re-review`                   | `evals/re-review/suite.ts`, golden set in `evals/re-review/golden/`, no baseline yet   |
 
 ### Scoring
 
-1. Exact checks decide pass or fail: `parse`, `count`, `owner`, `dueDate`, `noInvented`.
+1. Exact checks decide pass or fail. `meeting-actions`: `parse`, `count`, `owner`, `dueDate`, `noInvented`. `re-review`: `parse`, `verdict`, `proofInRange`, `noUnknownThread`, `newOnChangedFiles`.
 2. A judge result is only a signal in the `signal` field. It never changes pass or fail.
 
 ### Golden set

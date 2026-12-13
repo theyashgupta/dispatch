@@ -13,6 +13,7 @@ interface ChatRowMenuProps {
   pinPending?: boolean;
   onRename: () => void;
   onTogglePin: () => void;
+  onMakeTicket: () => void;
   onDelete: () => void;
 }
 
@@ -22,6 +23,7 @@ export function ChatRowMenu({
   pinPending = false,
   onRename,
   onTogglePin,
+  onMakeTicket,
   onDelete,
 }: ChatRowMenuProps) {
   const renaming = useRef(false);
@@ -46,6 +48,9 @@ export function ChatRowMenu({
         </DropdownMenuItem>
         <DropdownMenuItem disabled={pinPending} onSelect={onTogglePin}>
           {pinned ? "Unpin" : "Pin"}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onMakeTicket}>
+          Make a ticket
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onSelect={onDelete}>

@@ -13,6 +13,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as BoardChar123IdChar125RouteImport } from './routes/board.{-$id}'
 import { Route as BoardsIndexRouteImport } from './routes/boards.index'
+import { Route as ChatChar123IdChar125RouteImport } from './routes/chat.{-$id}'
 import { Route as InboxChar123IdChar125RouteImport } from './routes/inbox.{-$id}'
 import { Route as PullRequestsChar123IdChar125RouteImport } from './routes/pull-requests.{-$id}'
 import { Route as BoardsKeyIndexRouteImport } from './routes/boards.$key.index'
@@ -26,7 +27,6 @@ const ArchiveChar123IdChar125LazyRouteImport =
 const AskChar123IdChar125LazyRouteImport = createFileRoute('/ask/{-$id}')()
 const CalendarChar123IdChar125LazyRouteImport =
   createFileRoute('/calendar/{-$id}')()
-const ChatChar123IdChar125LazyRouteImport = createFileRoute('/chat/{-$id}')()
 const ChatsChar123IdChar125LazyRouteImport = createFileRoute('/chats/{-$id}')()
 const FlowChar123IdChar125LazyRouteImport = createFileRoute('/flow/{-$id}')()
 const MeetingsChar123IdChar125LazyRouteImport =
@@ -81,12 +81,11 @@ const CalendarChar123IdChar125LazyRoute =
   } as any).lazy(() =>
     import('./routes/calendar.{-$id}.lazy').then((d) => d.Route),
   )
-const ChatChar123IdChar125LazyRoute =
-  ChatChar123IdChar125LazyRouteImport.update({
-    id: '/chat/{-$id}',
-    path: '/chat/{-$id}',
-    getParentRoute: () => rootRouteImport,
-  } as any).lazy(() => import('./routes/chat.{-$id}.lazy').then((d) => d.Route))
+const ChatChar123IdChar125Route = ChatChar123IdChar125RouteImport.update({
+  id: '/chat/{-$id}',
+  path: '/chat/{-$id}',
+  getParentRoute: () => rootRouteImport,
+} as any).lazy(() => import('./routes/chat.{-$id}.lazy').then((d) => d.Route))
 const ChatsChar123IdChar125LazyRoute =
   ChatsChar123IdChar125LazyRouteImport.update({
     id: '/chats/{-$id}',
@@ -195,13 +194,13 @@ const BoardsKeyInboxChar123IdChar125Route =
 
 export interface FileRoutesByFullPath {
   '/board/{-$id}': typeof BoardChar123IdChar125Route
+  '/chat/{-$id}': typeof ChatChar123IdChar125Route
   '/inbox/{-$id}': typeof InboxChar123IdChar125Route
   '/pull-requests/{-$id}': typeof PullRequestsChar123IdChar125Route
   '/accounts/{-$id}': typeof AccountsChar123IdChar125LazyRoute
   '/archive/{-$id}': typeof ArchiveChar123IdChar125LazyRoute
   '/ask/{-$id}': typeof AskChar123IdChar125LazyRoute
   '/calendar/{-$id}': typeof CalendarChar123IdChar125LazyRoute
-  '/chat/{-$id}': typeof ChatChar123IdChar125LazyRoute
   '/chats/{-$id}': typeof ChatsChar123IdChar125LazyRoute
   '/flow/{-$id}': typeof FlowChar123IdChar125LazyRoute
   '/meetings/{-$id}': typeof MeetingsChar123IdChar125LazyRoute
@@ -218,13 +217,13 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/board/{-$id}': typeof BoardChar123IdChar125Route
+  '/chat/{-$id}': typeof ChatChar123IdChar125Route
   '/inbox/{-$id}': typeof InboxChar123IdChar125Route
   '/pull-requests/{-$id}': typeof PullRequestsChar123IdChar125Route
   '/accounts/{-$id}': typeof AccountsChar123IdChar125LazyRoute
   '/archive/{-$id}': typeof ArchiveChar123IdChar125LazyRoute
   '/ask/{-$id}': typeof AskChar123IdChar125LazyRoute
   '/calendar/{-$id}': typeof CalendarChar123IdChar125LazyRoute
-  '/chat/{-$id}': typeof ChatChar123IdChar125LazyRoute
   '/chats/{-$id}': typeof ChatsChar123IdChar125LazyRoute
   '/flow/{-$id}': typeof FlowChar123IdChar125LazyRoute
   '/meetings/{-$id}': typeof MeetingsChar123IdChar125LazyRoute
@@ -242,13 +241,13 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/board/{-$id}': typeof BoardChar123IdChar125Route
+  '/chat/{-$id}': typeof ChatChar123IdChar125Route
   '/inbox/{-$id}': typeof InboxChar123IdChar125Route
   '/pull-requests/{-$id}': typeof PullRequestsChar123IdChar125Route
   '/accounts/{-$id}': typeof AccountsChar123IdChar125LazyRoute
   '/archive/{-$id}': typeof ArchiveChar123IdChar125LazyRoute
   '/ask/{-$id}': typeof AskChar123IdChar125LazyRoute
   '/calendar/{-$id}': typeof CalendarChar123IdChar125LazyRoute
-  '/chat/{-$id}': typeof ChatChar123IdChar125LazyRoute
   '/chats/{-$id}': typeof ChatsChar123IdChar125LazyRoute
   '/flow/{-$id}': typeof FlowChar123IdChar125LazyRoute
   '/meetings/{-$id}': typeof MeetingsChar123IdChar125LazyRoute
@@ -267,13 +266,13 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/board/{-$id}'
+    | '/chat/{-$id}'
     | '/inbox/{-$id}'
     | '/pull-requests/{-$id}'
     | '/accounts/{-$id}'
     | '/archive/{-$id}'
     | '/ask/{-$id}'
     | '/calendar/{-$id}'
-    | '/chat/{-$id}'
     | '/chats/{-$id}'
     | '/flow/{-$id}'
     | '/meetings/{-$id}'
@@ -290,13 +289,13 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/board/{-$id}'
+    | '/chat/{-$id}'
     | '/inbox/{-$id}'
     | '/pull-requests/{-$id}'
     | '/accounts/{-$id}'
     | '/archive/{-$id}'
     | '/ask/{-$id}'
     | '/calendar/{-$id}'
-    | '/chat/{-$id}'
     | '/chats/{-$id}'
     | '/flow/{-$id}'
     | '/meetings/{-$id}'
@@ -313,13 +312,13 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/board/{-$id}'
+    | '/chat/{-$id}'
     | '/inbox/{-$id}'
     | '/pull-requests/{-$id}'
     | '/accounts/{-$id}'
     | '/archive/{-$id}'
     | '/ask/{-$id}'
     | '/calendar/{-$id}'
-    | '/chat/{-$id}'
     | '/chats/{-$id}'
     | '/flow/{-$id}'
     | '/meetings/{-$id}'
@@ -337,13 +336,13 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   BoardChar123IdChar125Route: typeof BoardChar123IdChar125Route
+  ChatChar123IdChar125Route: typeof ChatChar123IdChar125Route
   InboxChar123IdChar125Route: typeof InboxChar123IdChar125Route
   PullRequestsChar123IdChar125Route: typeof PullRequestsChar123IdChar125Route
   AccountsChar123IdChar125LazyRoute: typeof AccountsChar123IdChar125LazyRoute
   ArchiveChar123IdChar125LazyRoute: typeof ArchiveChar123IdChar125LazyRoute
   AskChar123IdChar125LazyRoute: typeof AskChar123IdChar125LazyRoute
   CalendarChar123IdChar125LazyRoute: typeof CalendarChar123IdChar125LazyRoute
-  ChatChar123IdChar125LazyRoute: typeof ChatChar123IdChar125LazyRoute
   ChatsChar123IdChar125LazyRoute: typeof ChatsChar123IdChar125LazyRoute
   FlowChar123IdChar125LazyRoute: typeof FlowChar123IdChar125LazyRoute
   MeetingsChar123IdChar125LazyRoute: typeof MeetingsChar123IdChar125LazyRoute
@@ -407,7 +406,7 @@ declare module '@tanstack/react-router' {
       id: '/chat/{-$id}'
       path: '/chat/{-$id}'
       fullPath: '/chat/{-$id}'
-      preLoaderRoute: typeof ChatChar123IdChar125LazyRouteImport
+      preLoaderRoute: typeof ChatChar123IdChar125RouteImport
       parentRoute: typeof rootRouteImport
     }
     '/chats/{-$id}': {
@@ -513,13 +512,13 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   BoardChar123IdChar125Route: BoardChar123IdChar125Route,
+  ChatChar123IdChar125Route: ChatChar123IdChar125Route,
   InboxChar123IdChar125Route: InboxChar123IdChar125Route,
   PullRequestsChar123IdChar125Route: PullRequestsChar123IdChar125Route,
   AccountsChar123IdChar125LazyRoute: AccountsChar123IdChar125LazyRoute,
   ArchiveChar123IdChar125LazyRoute: ArchiveChar123IdChar125LazyRoute,
   AskChar123IdChar125LazyRoute: AskChar123IdChar125LazyRoute,
   CalendarChar123IdChar125LazyRoute: CalendarChar123IdChar125LazyRoute,
-  ChatChar123IdChar125LazyRoute: ChatChar123IdChar125LazyRoute,
   ChatsChar123IdChar125LazyRoute: ChatsChar123IdChar125LazyRoute,
   FlowChar123IdChar125LazyRoute: FlowChar123IdChar125LazyRoute,
   MeetingsChar123IdChar125LazyRoute: MeetingsChar123IdChar125LazyRoute,

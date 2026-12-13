@@ -33,6 +33,7 @@ interface RecentChatListProps {
   onSaveTitle: (id: string, title: string) => void;
   onCancelRename: () => void;
   onTogglePin: (id: string) => void;
+  onMakeTicket: (id: string) => void;
   onDelete: (id: string) => void;
 }
 
@@ -51,6 +52,7 @@ export function RecentChatList({
   onSaveTitle,
   onCancelRename,
   onTogglePin,
+  onMakeTicket,
   onDelete,
 }: RecentChatListProps) {
   const { setOpenMobile } = useSidebar();
@@ -139,6 +141,7 @@ export function RecentChatList({
                       pinPending={pinningIds.has(chat.id)}
                       onRename={() => onRename(chat.id)}
                       onTogglePin={() => onTogglePin(chat.id)}
+                      onMakeTicket={() => onMakeTicket(chat.id)}
                       onDelete={() => onDelete(chat.id)}
                     />
                   </>

@@ -4,6 +4,7 @@ import {
   Ellipsis,
   Eraser,
   MessageCircleQuestion,
+  MessageSquare,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -40,6 +41,7 @@ interface PanelMoreMenuProps {
   moveBoards?: { key: BoardKey; name: string }[];
   onMoveBoard?: (id: string, board: BoardKey) => void;
   onAsk?: () => void;
+  onOpenChat?: () => void;
   onOpenCode?: () => void;
   onOpenCursor?: () => void;
 }
@@ -54,6 +56,7 @@ export function PanelMoreMenu({
   moveBoards,
   onMoveBoard,
   onAsk,
+  onOpenChat,
   onOpenCode,
   onOpenCursor,
 }: PanelMoreMenuProps) {
@@ -76,8 +79,15 @@ export function PanelMoreMenu({
     reset: onResetRequest != null,
     cleanup: onCleanupRequest != null,
     moveBoard: onMoveBoard != null && (moveBoards?.length ?? 0) > 0,
+    openChat: onOpenChat != null,
   });
   const tools: ReactNode[] = [
+    items.includes("chat") && (
+      <DropdownMenuItem key="chat" onSelect={onOpenChat}>
+        <MessageSquare aria-hidden="true" />
+        Open a chat
+      </DropdownMenuItem>
+    ),
     onAsk && (
       <DropdownMenuItem key="ask" onSelect={onAsk}>
         <MessageCircleQuestion aria-hidden="true" />

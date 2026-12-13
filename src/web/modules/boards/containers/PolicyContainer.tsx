@@ -3,6 +3,11 @@ import { toast } from "sonner";
 import type { Board } from "../../../../shared/types.js";
 import { MoveToChatDialog } from "@/modules/boards/components/MoveToChatDialog";
 import { PolicyForm } from "@/modules/boards/components/PolicyForm";
+import {
+  defaultAccountFromPick,
+  defaultAccountView,
+  knownDefaultAccount,
+} from "@/modules/boards/domain/default-account";
 import { loopModelOptions } from "@/modules/boards/domain/loop-models";
 import {
   chatMovedText,
@@ -24,11 +29,13 @@ import {
   useFetchChatMoves,
   useSavePolicyMutation,
 } from "@/modules/boards/queries/boards-queries";
+import { useAccountsQuery } from "@/queries/accounts-queries";
 import { usePlaybookPickerQuery } from "@/queries/playbook-picker-queries";
 
 export function PolicyContainer({ board }: { board: Board }) {
   const save = useSavePolicyMutation(board.key);
   const playbookNames = usePlaybookPickerQuery().data?.valid.map((p) => p.name);
+  const accounts = useAccountsQuery().data?.accounts;
   const [edited, setEdited] = useState<PolicyFormValues | null>(null);
   const [serverErrors, setServerErrors] = useState<PolicyFormErrors>({});
   const fetchChatMoves = useFetchChatMoves();
@@ -36,13 +43,13 @@ export function PolicyContainer({ board }: { board: Board }) {
   const [movable, setMovable] = useState<ChatMoveSession[] | null>(null);
 
   const saved = policyFormValues(board.policy);
-  const values = listedModels(edited ?? saved);
+  const values = knownDefaultAccount(listedModels(edited ?? saved), accounts);
   const errors = validatePolicyForm(values);
 
   async function submit(): Promise<void> {
     if (Object.keys(errors).length > 0) return;
     const turnedStream = runtimeTurnedStream(saved, values);
-    const result = await save.mutateAsync(policyPayload(values));
+    const result = await save.mutateAsync(policyPayload(values, saved));
     if (result.ok) {
       setEdited(null);
       setServerErrors({});
@@ -73,10 +80,19 @@ export function PolicyContainer({ board }: { board: Board }) {
     const result = await chatMoves.mutateAsync(cardIds);
     setMovable(null);
     if (!result.ok) {
-      toast.error("Move to chat failed. Try again from each card.");
+      toast.error("Switch to chat view failed. Try again from each card.");
       return;
     }
     toast.success(chatMovedText(result.moved.length, result.refused.length));
+  }
+
+  function change(patch: Partial<PolicyFormValues>): void {
+    setEdited({ ...values, ...patch });
+    const next = { ...serverErrors };
+    for (const key of Object.keys(patch)) {
+      delete next[key as keyof PolicyFormErrors];
+    }
+    setServerErrors(next);
   }
 
   return (
@@ -89,17 +105,19 @@ export function PolicyContainer({ board }: { board: Board }) {
           playbookNames,
           values.groupPlaybook,
         )}
+        account={defaultAccountView({
+          accounts,
+          stored: saved.defaultAccountId,
+          value: values.defaultAccountId,
+          now: new Date(),
+        })}
         dirty={isPolicyDirty(values, saved)}
         pending={save.isPending}
         readOnly={board.archived}
-        onChange={(patch) => {
-          setEdited({ ...values, ...patch });
-          const next = { ...serverErrors };
-          for (const key of Object.keys(patch)) {
-            delete next[key as keyof PolicyFormErrors];
-          }
-          setServerErrors(next);
-        }}
+        onChange={change}
+        onAccountPick={(id) =>
+          change({ defaultAccountId: defaultAccountFromPick(id) })
+        }
         onSubmit={() => void submit()}
       />
       {movable !== null && (
