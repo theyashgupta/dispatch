@@ -16,10 +16,18 @@
  *             checks?: [{ name, status?, conclusion?, url? }],
  *             statuses?: [{ context, state, url? }], mergeable?: boolean,
  *             reviewDecision?: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED",
- *             rollup?: "SUCCESS" | "FAILURE" | "PENDING" }] }
+ *             rollup?: "SUCCESS" | "FAILURE" | "PENDING",
+ *             threads?: [{ id, resolved?, outdated?, path, line?, originalLine?,
+ *                          comments: [{ id, reviewId?, commit, author, bot?, body, createdAt?,
+ *                                       inReplyTo? }] }],
+ *             failReplies?: number[] }] }
  * A token is valid when auth is true and, if state.token is set, the bearer equals it. Reviews and
- * merges are recorded; a merge sets the PR merged and closed. It binds 127.0.0.1 only and refuses
- * ports 4700 and 4710.
+ * merges are recorded; a merge sets the PR merged and closed. A review POST answers a numeric id.
+ * GraphQL `reviewThreads` pages the threads with first and after (the cursor is an index string).
+ * GET /comments serves reviewComments, then each thread comment in REST shape. A reply POST to
+ * /comments/:id/replies answers 422 when :id is not the first comment of a thread, 500 when :id is
+ * in failReplies, else appends the reply to the thread in the state file. It binds 127.0.0.1 only
+ * and refuses ports 4700 and 4710.
  */
 import {
   appendFileSync,
@@ -127,6 +135,79 @@ function findPr(state, owner, repo, number) {
   );
 }
 
+/**
+ * Answer the GraphQL review thread query with one page of the PR's threads.
+ *
+ * @remarks The page size comes from the `first:` literal in the query text, so a QA step sees the
+ * same page size the app asks for.
+ */
+function reviewThreadsAnswer(state, body) {
+  const v = body?.variables ?? {};
+  const pr = findPr(state, v.owner, v.name, v.number);
+  if (!pr) {
+    return {
+      data: { repository: { pullRequest: null } },
+      errors: [
+        {
+          type: "NOT_FOUND",
+          message: `Could not resolve to a PullRequest with the number of ${v.number}.`,
+        },
+      ],
+    };
+  }
+  const first = Number(
+    /reviewThreads\(\s*first:\s*(\d+)/.exec(body.query)?.[1] ?? 100,
+  );
+  const start = v.after ? Number(v.after) : 0;
+  const all = pr.threads ?? [];
+  const end = Math.min(start + first, all.length);
+  return {
+    data: {
+      repository: {
+        pullRequest: {
+          reviewThreads: {
+            pageInfo: {
+              hasNextPage: end < all.length,
+              endCursor: end > start ? String(end) : null,
+            },
+            nodes: all.slice(start, end).map((t) => ({
+              id: t.id,
+              isResolved: t.resolved === true,
+              isOutdated: t.outdated === true,
+              path: t.path,
+              line: t.line ?? null,
+              originalLine: t.originalLine ?? t.line ?? null,
+              comments: {
+                nodes: t.comments
+                  .slice(0, 20)
+                  .map((c) => ({ fullDatabaseId: String(c.id) })),
+              },
+            })),
+          },
+        },
+      },
+    },
+  };
+}
+
+/** One thread comment in the REST shape of GET /pulls/:n/comments. */
+function restComment(pr, thread, c) {
+  return {
+    id: c.id,
+    pull_request_review_id: c.reviewId ?? null,
+    original_commit_id: c.commit,
+    commit_id: pr.headSha ?? `sha-${pr.number}`,
+    ...(c.inReplyTo ? { in_reply_to_id: c.inReplyTo } : {}),
+    user: { login: c.author, type: c.bot ? "Bot" : "User" },
+    body: c.body,
+    created_at: c.createdAt ?? "2026-09-25T09:00:00Z",
+    path: thread.path,
+    line: thread.outdated ? null : (thread.line ?? null),
+    original_line: thread.originalLine ?? thread.line ?? null,
+    html_url: `https://github.com/${pr.owner}/${pr.repo}/pull/${pr.number}#discussion_r${c.id}`,
+  };
+}
+
 /** Answer one request from the current state as [status, body, headers]. */
 function answer(state, method, url, body, bearer) {
   if (!state.auth || (state.token && bearer !== state.token)) {
@@ -140,6 +221,13 @@ function answer(state, method, url, body, bearer) {
     ];
   }
   const path = url.pathname;
+  if (
+    method === "POST" &&
+    path === "/graphql" &&
+    String(body?.query ?? "").includes("reviewThreads")
+  ) {
+    return [200, reviewThreadsAnswer(state, body), {}];
+  }
   if (method === "POST" && path === "/graphql") {
     const q = String(body?.variables?.q ?? "");
     const repos = new Set(
@@ -272,7 +360,50 @@ function answer(state, method, url, body, bearer) {
     ];
   }
   if (method === "GET" && rest === "/comments") {
-    return [200, pr.reviewComments ?? [], {}];
+    const all = [
+      ...(pr.reviewComments ?? []),
+      ...(pr.threads ?? []).flatMap((t) =>
+        t.comments.map((c) => restComment(pr, t, c)),
+      ),
+    ];
+    const perPage = Number(url.searchParams.get("per_page") ?? 30);
+    const page = Number(url.searchParams.get("page") ?? 1);
+    return [200, all.slice((page - 1) * perPage, page * perPage), {}];
+  }
+  const reply = /^\/comments\/(\d+)\/replies$/.exec(rest);
+  if (method === "POST" && reply) {
+    const commentId = Number(reply[1]);
+    const thread = (pr.threads ?? []).find(
+      (t) => t.comments[0]?.id === commentId,
+    );
+    if (!thread) {
+      return [422, { message: "Validation Failed" }, {}];
+    }
+    if ((pr.failReplies ?? []).includes(commentId)) {
+      return [500, { message: "The fake refuses this reply" }, {}];
+    }
+    const id =
+      Math.max(
+        0,
+        ...(pr.threads ?? []).flatMap((t) => t.comments.map((c) => c.id)),
+      ) + 1;
+    thread.comments.push({
+      id,
+      commit: thread.comments[0].commit,
+      author: state.login,
+      body: String(body?.body ?? ""),
+      createdAt: new Date().toISOString(),
+      inReplyTo: commentId,
+    });
+    writeState(state);
+    return [
+      201,
+      {
+        id,
+        html_url: `https://github.com/${pr.owner}/${pr.repo}/pull/${pr.number}#discussion_r${id}`,
+      },
+      {},
+    ];
   }
   if (method === "GET" && rest === "/reviews") {
     return [200, pr.reviews ?? [], {}];
