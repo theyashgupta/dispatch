@@ -9,6 +9,19 @@ export function chatLinkLabel(link: Pick<ChatCardLink, "kind" | "title">) {
 }
 
 /**
+ * The links of the chat header, each with its label and a list key.
+ *
+ * @remarks The key holds the kind, because one card can be both the source and a ticket of a chat.
+ */
+export function chatHeaderLinks(links: ChatCardLink[]) {
+  return links.map((link) => ({
+    key: `${link.kind}:${link.cardId}`,
+    cardId: link.cardId,
+    label: chatLinkLabel(link),
+  }));
+}
+
+/**
  * The text the chat home input starts with for a chat about a ticket.
  *
  * @remarks A ticket with no description gives the title alone, so the input has no trailing blank lines.

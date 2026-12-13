@@ -16,7 +16,7 @@ interface ChatHeaderProps {
   onTogglePin: () => void;
   onMakeTicket: () => void;
   onDelete: () => void;
-  links: { cardId: string; label: string }[];
+  links: { key: string; cardId: string; label: string }[];
   onOpenLink: (cardId: string) => void;
 }
 
@@ -92,7 +92,7 @@ export function ChatHeader({
         <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-(--space-sm) text-xs">
           {links.map((link) => (
             <Button
-              key={link.cardId}
+              key={link.key}
               variant="link"
               className="min-h-6 max-w-full truncate text-xs"
               title={link.label}
