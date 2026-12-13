@@ -89,8 +89,11 @@ const made: string[] = [];
 let seq = 0;
 
 /** Write the scenario the next fake claude process reads. */
-function scenario(turns: unknown[][]): void {
-  fs.writeFileSync(scenarioFile, JSON.stringify({ sessionId: SID, turns }));
+function scenario(turns: unknown[][], extra: object = {}): void {
+  fs.writeFileSync(
+    scenarioFile,
+    JSON.stringify({ sessionId: SID, turns, ...extra }),
+  );
 }
 
 /** The claude argv of each process started since the log was cleared. */
@@ -631,6 +634,124 @@ test("the header switch moves an idle chat with a pick, queues a busy one under 
   assert.equal(svc.chatRecord(idle)?.pickedAccountId, ACCOUNT_C);
   assert.equal(svc.chatRecord(free)?.pickedAccountId, undefined);
   assert.equal(svc.chatStreamStatus(idle).alive, false);
+});
+
+test("a move to an account that does not offer the model of the chat drops the model, sets the note and launches with no model flag", async (t) => {
+  const haiku = "claude-haiku-5-5";
+  const cliModel = (value: string, displayName: string) => ({
+    value,
+    displayName,
+    supportedEffortLevels: ["low"],
+  });
+  const opus = cliModel("claude-opus-5-5", "Opus 5.5");
+  scenario([[{ type: "result" }]], {
+    modelsByConfigDir: {
+      [accounts.accountDir(ACCOUNT_A)]: [cliModel(haiku, "Haiku 5.5"), opus],
+      [accounts.accountDir(ACCOUNT_B)]: [opus],
+    },
+  });
+  t.mock.method(svc.chatStreamTools, "resolveAccount", (id: string) => {
+    resolved.push(id);
+    return Promise.resolve({ id, configDir: accounts.accountDir(id) });
+  });
+  const probe = await newChat({ pickedAccountId: ACCOUNT_B });
+  await svc.sendChatInput(probe, "hi", []);
+  await idleAlive(probe);
+  await waitFor(
+    () => Promise.resolve(stream.accountModelList(ACCOUNT_B) !== undefined),
+    5_000,
+    "model list of account B",
+  );
+  const id = await newChat({ modelChoice: { model: haiku } });
+  await svc.sendChatInput(id, "hi", []);
+  await idleAlive(id);
+  assert.equal(launches().at(-1)?.includes(haiku), true);
+  seedTranscript(id);
+  assert.equal(await svc.moveChatAccount(id, ACCOUNT_B), "moved");
+  await stopped(id);
+  assert.equal(svc.chatRecord(id)?.modelChoice?.model, undefined);
+  assert.equal(table.rows.get(id)?.modelChoice?.model, undefined);
+  const state = svc.chatModelState(id);
+  assert.equal(state.model, null);
+  assert.equal(
+    state.note,
+    `${haiku} is not on ${await accounts.accountLabel(ACCOUNT_B)}. This session uses the default model of the account.`,
+  );
+  fs.rmSync(logFile, { force: true });
+  await svc.sendChatInput(id, "next", []);
+  await idleAlive(id);
+  const [argv] = launches();
+  assert.equal(argv.includes("--model"), false);
+  assert.equal(argv.includes(haiku), false);
+  assert.equal(argv[argv.indexOf("--resume") + 1], SID);
+  assert.equal(resolved.at(-1), ACCOUNT_B);
+});
+
+test("a chat whose turn ended on a usage limit moves at once and sends the continue prompt on the new account", async () => {
+  scenario([
+    [
+      { type: "rate_limit", status: "rejected" },
+      { type: "result", error: true, text: "usage limit" },
+    ],
+  ]);
+  const id = await newChat();
+  await svc.sendChatInput(id, "hi", []);
+  await waitFor(
+    () => Promise.resolve(svc.chatRecord(id)?.state === "usage_limit_wait"),
+    5_000,
+    "usage limit wait",
+  );
+  assert.equal(svc.chatStreamStatus(id).alive, true);
+  seedTranscript(id);
+  scenario([[{ type: "result" }]]);
+  assert.equal(await svc.moveChatAccount(id, ACCOUNT_B), "moved");
+  const lines = () =>
+    fs.readFileSync(logFile, "utf8").split("\n").filter(Boolean);
+  const afterSecondLaunch = () => {
+    const all = lines();
+    const second = all
+      .map((l, i) => [l, i] as const)
+      .filter(([l]) => l.includes('"argv"'))[1]?.[1];
+    return second === undefined ? [] : all.slice(second + 1);
+  };
+  await waitFor(
+    () =>
+      Promise.resolve(
+        afterSecondLaunch().some(
+          (l) => l.includes('"stdin"') && l.includes("Continue."),
+        ),
+      ),
+    5_000,
+    "continue prompt on the new child",
+  );
+  const argv = launches()[1];
+  assert.equal(argv[argv.indexOf("--resume") + 1], SID);
+  assert.deepEqual(resolved, [ACCOUNT_A, ACCOUNT_B]);
+});
+
+test("a send during the stop of a move waits for the stop and resumes the conversation on the new account", async (t) => {
+  scenario([[{ type: "result" }]]);
+  const id = await newChat();
+  await svc.sendChatInput(id, "hi", []);
+  await idleAlive(id);
+  seedTranscript(id);
+  const entered = gate();
+  const release = gate();
+  t.mock.method(svc.chatStreamTools, "stopStream", async (key: string) => {
+    entered.open();
+    await release.wait;
+    return realStop(key);
+  });
+  const move = svc.moveChatAccount(id, ACCOUNT_B);
+  await entered.wait;
+  const send = svc.sendChatInput(id, "next", []);
+  release.open();
+  assert.equal(await move, "moved");
+  assert.equal(await send, "confirmed");
+  await idleAlive(id);
+  assert.deepEqual(resolved, [ACCOUNT_A, ACCOUNT_B]);
+  const argv = launches()[1];
+  assert.equal(argv[argv.indexOf("--resume") + 1], SID);
 });
 
 test("a header switch to another account drops a queued pick, so a stale target never fires", async () => {
