@@ -54,11 +54,6 @@ export interface EffectiveVerdict {
   byUser: boolean;
 }
 
-/** True for the id of a Dispatch finding that was posted in a review body, not on a line. */
-export function isBodyItem(threadId: string): boolean {
-  return threadId.startsWith(BODY_ITEM_PREFIX);
-}
-
 /**
  * The verdict of one thread after the choice of the user.
  *

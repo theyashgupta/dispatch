@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   effectiveVerdict,
-  isBodyItem,
   reReviewApproveBlock,
   type ThreadVerdict,
 } from "./pr-re-review.js";
@@ -12,11 +11,6 @@ const verdict = (
   v: ThreadVerdict["verdict"],
   proven = true,
 ): ThreadVerdict => ({ threadId, verdict: v, reason: "r", proven });
-
-test("a body item id starts with body:", () => {
-  assert.equal(isBodyItem("body:f3"), true);
-  assert.equal(isBodyItem("PRRT_1"), false);
-});
 
 test("the verdict of the user wins and counts as proven", () => {
   const verdicts = [verdict("t1", "not-handled")];
