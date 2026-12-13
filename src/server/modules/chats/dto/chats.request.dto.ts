@@ -10,10 +10,25 @@ import {
   MODEL_VALUE,
   SESSION_EFFORTS,
 } from "../../../../shared/session-model.js";
+import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../../shared/types.js";
 
 const FOLDER_MAX = 4096;
 const ATTACHMENT_NAME_MAX = 255;
 const TITLE_INPUT_MAX = 1_000;
+
+/** An account id: `default` or a registry id. The service refuses an id that Dispatch does not know. */
+const accountIdSchema = z.union(
+  [
+    z.literal(DEFAULT_CLAUDE_ACCOUNT_ID, "invalid-account"),
+    z.guid("invalid-account"),
+  ],
+  "invalid-account",
+);
+
+export const chatAccountSchema = z.strictObject(
+  { accountId: accountIdSchema },
+  { error: "invalid-account" },
+);
 
 /** The `:id` param of a chat route: a UUID. */
 export const chatParamsSchema = z.object(
@@ -55,6 +70,7 @@ export const createChatSchema = z
       trustFolder: z.boolean("invalid-trust-folder").optional(),
       permissionMode: z.enum(CHAT_PERMISSION_MODES, "invalid-permission-mode"),
       modelChoice: modelChoiceSchema.optional(),
+      accountId: accountIdSchema.optional(),
       text: z
         .string("invalid-text")
         .refine((t) => t.length <= SESSION_INPUT_MAX, "invalid-text"),

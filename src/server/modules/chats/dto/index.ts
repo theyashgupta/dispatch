@@ -1,4 +1,5 @@
 export {
+  chatAccountSchema,
   chatParamsSchema,
   chatSettingsSchema,
   createChatSchema,
@@ -7,6 +8,7 @@ export {
   type UpdateChatInput,
 } from "./chats.request.dto.js";
 export type {
+  ChatAccountResponse,
   ChatDetail,
   ChatScratch,
   ChatSettings,

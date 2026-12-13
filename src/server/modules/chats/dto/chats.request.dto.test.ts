@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SESSION_INPUT_MAX } from "../../../../shared/orchestrator-limits.js";
 import {
+  chatAccountSchema,
   chatParamsSchema,
   chatSettingsSchema,
   createChatSchema,
@@ -122,4 +123,19 @@ test("a chat id must be a UUID", () => {
     bad.success ? null : bad.error.issues[0]?.message,
     "unknown-chat",
   );
+});
+
+test("an account id is default or an id shape, in the create body and the account body", () => {
+  const id = "a7777777-7777-4777-8777-777777777777";
+  assert.equal(codeOf({ ...OK, accountId: "default" }), null);
+  assert.equal(codeOf({ ...OK, accountId: id }), null);
+  assert.equal(codeOf({ ...OK, accountId: "../x" }), "invalid-account");
+  const account = (body: unknown) => {
+    const r = chatAccountSchema.safeParse(body);
+    return r.success ? null : (r.error.issues[0]?.message ?? null);
+  };
+  assert.equal(account({ accountId: id }), null);
+  assert.equal(account({ accountId: 7 }), "invalid-account");
+  assert.equal(account({}), "invalid-account");
+  assert.equal(account({ accountId: id, more: 1 }), "invalid-account");
 });

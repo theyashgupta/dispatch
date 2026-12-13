@@ -21,6 +21,7 @@ import {
   chatTranscriptKey,
   chatTranscriptPage,
   interruptChat,
+  moveChatAccount,
   sendChatInput,
   setChatModel,
 } from "./chat-stream.service.js";
@@ -35,10 +36,12 @@ import {
   updateChat,
 } from "./chats.service.js";
 import {
+  chatAccountSchema,
   chatParamsSchema,
   chatSettingsSchema,
   createChatSchema,
   updateChatSchema,
+  type ChatAccountResponse,
   type ChatInputResponse,
   type ChatInterruptResponse,
   type ChatScratch,
@@ -145,6 +148,15 @@ chatsRouter.post("/chats/:id/model", async (req, res) => {
   const id = chatId(req.params);
   const choice = parseOrThrow(choiceBodySchema, req.body);
   res.status(200).json({ result: await setChatModel(id, choice) });
+});
+
+chatsRouter.post("/chats/:id/account", async (req, res) => {
+  const id = chatId(req.params);
+  const { accountId } = parseOrThrow(chatAccountSchema, req.body);
+  const body: ChatAccountResponse = {
+    outcome: await moveChatAccount(id, accountId),
+  };
+  res.status(body.outcome === "queued" ? 202 : 200).json(body);
 });
 
 chatsRouter.get("/chats/:id/transcript", async (req, res) => {

@@ -12,3 +12,7 @@ export interface ChatInputResponse {
 export interface ChatInterruptResponse {
   interrupted: boolean;
 }
+
+export interface ChatAccountResponse {
+  outcome: "moved" | "queued" | "same";
+}
