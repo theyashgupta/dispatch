@@ -7,6 +7,7 @@ import {
   CHAT_IDLE_STOP_MINUTES_DEFAULT,
   CHAT_PROCESS_CAP_DEFAULT,
   CHAT_RESUME_LOST_NOTICE,
+  type ChatDetail,
   type ChatSettings,
 } from "../../../shared/chats.js";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
@@ -22,8 +23,15 @@ import type {
 } from "../../../shared/stream-session.js";
 import {
   DEFAULT_CLAUDE_ARGS,
+  type AccountApplyResult,
+  type ApplyChoice,
   type SupervisorState,
 } from "../../../shared/types.js";
+import { CONTINUE_PROMPT } from "../../services/domain/limit-surface.js";
+import {
+  assertUsableAccount,
+  chosenAccountRefusal,
+} from "../accounts/index.js";
 import { readMemory } from "../../adapters/memory-sampler.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
 import {
@@ -45,6 +53,8 @@ import {
   NotFoundError,
 } from "../../shared/errors/index.js";
 import {
+  accountLabel,
+  canonicalAccountId,
   getActiveAccountId,
   resolveLaunchAccount,
 } from "../../services/orchestration/claude-accounts.js";
@@ -58,8 +68,11 @@ import {
 } from "../../services/orchestration/session-input.js";
 import {
   assertOffered,
+  modelNote,
+  setModelNote,
   setOwnerStreamModel,
   streamSessionModelState,
+  unofferedModelNote,
 } from "../../services/orchestration/session-model.js";
 import {
   ownedTranscriptPage,
@@ -70,6 +83,7 @@ import {
   interruptStream,
   setStreamOwner,
   stopStream,
+  streamAccountId,
   streamBusy,
   streamLaunching,
   streamStatus,
@@ -128,10 +142,11 @@ async function chatMemoryCheck(fresh: boolean): Promise<PolicyCheck> {
  * @remarks An account that does not resolve counts as no trust: the person confirms, and the
  * launch then fails on the account as a failed first send.
  */
-async function claudeTrusts(folder: string): Promise<boolean> {
-  const account = await resolveLaunchAccount(getActiveAccountId()).catch(
-    () => null,
-  );
+async function claudeTrusts(
+  folder: string,
+  accountId = getActiveAccountId(),
+): Promise<boolean> {
+  const account = await resolveLaunchAccount(accountId).catch(() => null);
   return account !== null && hasAcceptedTrust(folder, account.configDir);
 }
 
@@ -151,7 +166,15 @@ const sending = new Map<string, number>();
 const stopping = new Map<string, Promise<void>>();
 const firstSends = new Map<string, { text: string; attachments: number }>();
 const deleted = new Set<string>();
+const moves = new Map<string, Promise<unknown>>();
+const limited = new Set<string>();
 let admission: Promise<unknown> = Promise.resolve();
+
+const TURN_END = new Set<SupervisorState>([
+  "idle",
+  "api_error",
+  "usage_limit_wait",
+]);
 
 /** The chat idle stop minutes and process cap that apply now, with the defaults for a key the config does not have. */
 export function chatSettings(): ChatSettings {
@@ -241,6 +264,7 @@ export async function removeChat(id: string): Promise<ChatRow> {
   records.delete(id);
   lastActive.delete(id);
   firstSends.delete(id);
+  limited.delete(id);
   return chat;
 }
 
@@ -355,18 +379,249 @@ export function admitChat(selfId: string): Promise<void> {
 }
 
 /**
+ * True while a turn of the chat runs, a question is open, its child starts, a message waits or a send is in flight.
+ */
+function chatBusy(id: string): boolean {
+  const key = chatKey(id);
+  return (
+    streamLaunching(key) ||
+    streamBusy(key) ||
+    streamStatus(id, key).queued > 0 ||
+    (sending.get(id) ?? 0) > 0
+  );
+}
+
+/**
+ * The account a chat runs on now: the launch account of its live child, else the picked account,
+ * else the active account.
+ */
+function effectiveAccount(chat: ChatRow): string {
+  return (
+    streamAccountId(chatKey(chat.id)) ??
+    canonicalAccountId(chat.pickedAccountId ?? getActiveAccountId())
+  );
+}
+
+/** The account fields of a chat as the web reads them: the effective account, the queued pick and the pin. */
+export function chatAccountView(
+  chat: ChatRow,
+): Pick<
+  ChatDetail,
+  "claudeAccountId" | "pendingClaudeAccountId" | "accountPinned"
+> {
+  return {
+    claudeAccountId: effectiveAccount(chat),
+    ...(chat.pendingClaudeAccountId === undefined
+      ? {}
+      : { pendingClaudeAccountId: chat.pendingClaudeAccountId }),
+    accountPinned: chat.pickedAccountId !== undefined,
+  };
+}
+
+/** Run account changes of one chat one at a time. */
+function serialMove<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  const run = (moves.get(id) ?? Promise.resolve()).then(fn);
+  const settled = run.catch(() => undefined);
+  moves.set(id, settled);
+  void settled.then(() => {
+    if (moves.get(id) === settled) moves.delete(id);
+  });
+  return run;
+}
+
+/**
+ * Pin a chat to an account and clear its queued pick; a model the account does not offer goes back
+ * to the account default with a composer note.
+ *
+ * @remarks The change runs on the record in memory before the first await, so a launch that follows
+ * reads the new account.
+ */
+function writePick(id: string, accountId: string, name: string): Promise<void> {
+  return writeChat(id, (c) => {
+    c.pickedAccountId = accountId;
+    delete c.pendingClaudeAccountId;
+    const note = unofferedModelNote(c.modelChoice?.model, accountId, name);
+    setModelNote(chatKey(id), note);
+    if (note !== undefined && c.modelChoice) {
+      c.modelChoice = { ...c.modelChoice };
+      delete c.modelChoice.model;
+    }
+  });
+}
+
+/**
+ * Pin an idle chat to an account and stop its child, so the next message resumes the conversation
+ * on that account; a chat that waited on a usage limit gets the continue prompt.
+ *
+ * @remarks The busy check and the stop run with no await between them, so no send reaches the
+ * child that stops, and the caller checks busy right before the call. A child still alive on the
+ * old account after the stop throws, so the caller never reports a move that did not happen.
+ */
+async function moveNow(id: string, accountId: string, name: string) {
+  const resume = limited.has(id) && streamStatus(id, chatKey(id)).alive;
+  const written = writePick(id, accountId, name);
+  const stopped = stopChat(id);
+  await Promise.all([written, stopped]);
+  const live = streamAccountId(chatKey(id));
+  if (live !== undefined && live !== canonicalAccountId(accountId)) {
+    throw new InternalError("chat-move-stop-failed");
+  }
+  if (resume) {
+    await sendChatInput(id, CONTINUE_PROMPT, []).catch((err: unknown) => {
+      console.warn(`[chats] continue after a move failed: ${String(err)}`);
+    });
+  }
+}
+
+export type ChatMoveOutcome = "moved" | "queued" | "same";
+
+/**
+ * Pin a chat to the account the person picked: now when no turn runs, else at the turn end.
+ *
+ * @remarks A pick of the account the chat runs on still pins it and cancels a queued pick.
+ */
+export function moveChatAccount(
+  id: string,
+  accountId: string,
+): Promise<ChatMoveOutcome> {
+  requireChat(id);
+  return serialMove(id, async () => {
+    await assertUsableAccount(accountId);
+    const target = canonicalAccountId(accountId);
+    const name = await accountLabel(target);
+    const chat = requireChat(id);
+    if (target === effectiveAccount(chat)) {
+      await writePick(id, target, name);
+      return "same";
+    }
+    if (chatBusy(id)) {
+      await writeChat(id, (c) => {
+        c.pendingClaudeAccountId = target;
+      });
+      return "queued";
+    }
+    await moveNow(id, target, name);
+    return "moved";
+  });
+}
+
+/**
+ * Apply the pick queued during a turn once the turn ended; a pick of an account that can no
+ * longer run is dropped.
+ */
+function applyQueuedPick(id: string): Promise<void> {
+  return serialMove(id, async () => {
+    const pending = chatRecord(id)?.pendingClaudeAccountId;
+    if (pending === undefined || chatBusy(id)) return;
+    if ((await chosenAccountRefusal(pending)) !== null) {
+      await writeChat(id, (c) => {
+        delete c.pendingClaudeAccountId;
+      });
+      return;
+    }
+    const name = await accountLabel(pending);
+    if (chatBusy(id) || chatRecord(id)?.pendingClaudeAccountId !== pending) {
+      return;
+    }
+    await moveNow(id, pending, name);
+  });
+}
+
+/**
+ * Apply a queued pick before a launch, so the pick survives a restart and a child that exited on
+ * its own.
+ */
+async function applyPendingAtLaunch(id: string): Promise<void> {
+  const pending = chatRecord(id)?.pendingClaudeAccountId;
+  if (pending === undefined) return;
+  if ((await chosenAccountRefusal(pending)) !== null) {
+    await writeChat(id, (c) => {
+      delete c.pendingClaudeAccountId;
+    });
+    return;
+  }
+  await writePick(id, pending, await accountLabel(pending));
+}
+
+/**
+ * Apply a header account switch to the chats with a pick: move the idle ones, and queue the busy
+ * ones under `all`.
+ *
+ * @remarks The switch is a direct command, so it moves a pinned chat as it moves a pinned card
+ * session; a chat with no pick follows the active account at its next launch. A queued pick to
+ * another account is dropped first, so a stale target never fires later.
+ */
+export async function applyChatAccountChoice(
+  choice: ApplyChoice,
+  targetId: string,
+): Promise<AccountApplyResult> {
+  const target = canonicalAccountId(targetId);
+  const result: AccountApplyResult = { moved: [], queued: [], skipped: [] };
+  const name = await accountLabel(target);
+  for (const row of listChatRows()) {
+    const chat = chatRecord(row.id);
+    if (!chat) continue;
+    const pending = chat.pendingClaudeAccountId;
+    if (pending !== undefined && canonicalAccountId(pending) !== target) {
+      await writeChat(chat.id, (c) => {
+        delete c.pendingClaudeAccountId;
+      });
+    }
+    if (
+      choice === "none" ||
+      chat.pickedAccountId === undefined ||
+      canonicalAccountId(chat.pickedAccountId) === target
+    ) {
+      continue;
+    }
+    const ref = { cardId: chat.id, sessionId: chatKey(chat.id) };
+    try {
+      const outcome = await serialMove(chat.id, async () => {
+        if (!chatRecord(chat.id)) return "none";
+        if (chatBusy(chat.id)) {
+          if (choice !== "all") return "busy";
+          await writeChat(chat.id, (c) => {
+            c.pendingClaudeAccountId = target;
+          });
+          return "queued";
+        }
+        await moveNow(chat.id, target, name);
+        return "moved";
+      });
+      if (outcome === "moved") result.moved.push(ref);
+      else if (outcome === "queued") result.queued.push(ref);
+      else if (outcome === "busy") {
+        result.skipped.push({ ...ref, reason: "busy" });
+      }
+    } catch (err) {
+      console.warn(`[chats] account switch failed: ${String(err)}`);
+      result.skipped.push({ ...ref, reason: "error" });
+    }
+  }
+  return result;
+}
+
+/**
  * Build the stream launch of a chat on its account, after the admission.
  *
- * @remarks A chat keeps the account it first ran on, because its conversation file is in that account's folder.
+ * @remarks A chat with a pick runs on it, else on the active account. Each account folder links the
+ * shared `projects` folder, so the conversation resumes on any account. `claudeAccountId` records
+ * the launch account, so the transcript lookup reads the folder that the last child wrote. A
+ * picked account that can no longer run refuses the launch instead of a silent fall back.
  */
 async function chatLaunch(
   id: string,
   resumeId: string | undefined,
 ): Promise<StreamLaunch> {
-  const chat = requireChat(id);
+  requireChat(id);
   await admitChat(id);
+  await applyPendingAtLaunch(id);
+  const chat = requireChat(id);
+  if (chat.pickedAccountId !== undefined) {
+    await assertUsableAccount(chat.pickedAccountId, true);
+  }
   const account = await chatStreamTools.resolveAccount(
-    chat.claudeAccountId ?? getActiveAccountId(),
+    chat.pickedAccountId ?? getActiveAccountId(),
   );
   await chatStreamTools.prepareAccountDir(account, chat.folder);
   const claudePath = await chatStreamTools.resolveClaude();
@@ -405,6 +660,7 @@ async function chatLaunch(
     argv: [...base.argv, ...STREAM_ARGS],
     env: streamChildEnv(base.env),
     cwd: chat.folder,
+    accountId: canonicalAccountId(account.id),
   };
 }
 
@@ -424,10 +680,21 @@ const chatStreamPort: StreamOwnerPort = {
   isStarting: () => false,
   setState(id, _key, state) {
     lastActive.set(id, chatStreamTools.now());
-    return writeChat(id, (c) => {
+    if (state === "usage_limit_wait") limited.add(id);
+    else limited.delete(id);
+    const written = writeChat(id, (c) => {
       c.state = state;
       if (state === "working") c.turnLost = false;
     });
+    if (
+      TURN_END.has(state) &&
+      chatRecord(id)?.pendingClaudeAccountId !== undefined
+    ) {
+      void applyQueuedPick(id).catch((err: unknown) => {
+        console.warn(`[chats] queued account change failed: ${String(err)}`);
+      });
+    }
+    return written;
   },
   addCost: (id, _key, delta) =>
     writeChat(id, (c) => {
@@ -611,10 +878,14 @@ export function interruptChat(id: string): Promise<boolean> {
 /** The model state of a chat: the live child, else the stored choice. */
 export function chatModelState(id: string): SessionModelState {
   const chat = requireChat(id);
-  return streamSessionModelState(chatKey(id), {
-    model: chat.modelChoice?.model ?? null,
-    effort: chat.modelChoice?.effort ?? null,
-  });
+  const note = modelNote(chatKey(id));
+  return {
+    ...streamSessionModelState(chatKey(id), {
+      model: chat.modelChoice?.model ?? null,
+      effort: chat.modelChoice?.effort ?? null,
+    }),
+    ...(note === undefined ? {} : { note }),
+  };
 }
 
 /**

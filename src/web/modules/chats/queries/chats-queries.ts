@@ -14,11 +14,13 @@ import type { SupervisorState } from "../../../../shared/types.js";
 import { chatMark } from "@/modules/chats/domain/chat-state";
 import { getCard } from "@/queries/cards-api";
 import { chatListKeys } from "@/queries/chat-list-queries";
+import { modelKeys } from "@/queries/stream-queries";
 import {
   createChat,
   deleteChat,
   getChat,
   getChatScratch,
+  moveChatAccount,
   updateChat,
   type CreateChatResult,
   type DeleteChatResult,
@@ -214,4 +216,29 @@ export function useChatFirstSend(id: string): {
 export function useCreateChatMutation() {
   const queryClient = useQueryClient();
   return useMutation(createChatMutationOptions(queryClient));
+}
+
+/** Build the mutation options that move a chat onto an account, then read the chat and its model again. */
+export function moveChatAccountMutationOptions(queryClient: QueryClient) {
+  return {
+    mutationFn: (vars: { id: string; accountId: string }) =>
+      moveChatAccount(vars.id, vars.accountId),
+    onSettled: (
+      _result: unknown,
+      _error: unknown,
+      vars: { id: string; accountId: string },
+    ) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: chatsKeys.detail(vars.id) }),
+        queryClient.invalidateQueries({
+          queryKey: modelKeys.card({ chatId: vars.id }),
+        }),
+      ]),
+  };
+}
+
+/** Move a chat onto an account; a refusal resolves as typed data. */
+export function useMoveChatAccountMutation() {
+  const queryClient = useQueryClient();
+  return useMutation(moveChatAccountMutationOptions(queryClient));
 }

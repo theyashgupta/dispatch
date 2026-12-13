@@ -348,6 +348,8 @@ export interface ChatRow {
   permissionMode: ChatPermissionMode;
   modelChoice?: SessionModelChoice;
   claudeAccountId?: string;
+  pickedAccountId?: string;
+  pendingClaudeAccountId?: string;
   claudeSessionId?: string;
   state: SupervisorState;
   turnLost: boolean;

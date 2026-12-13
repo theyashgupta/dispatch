@@ -19,6 +19,8 @@ const { CLAUDE_HOME_DIR, setOrchestrationConfig } =
 const stream = await import("../../services/orchestration/stream-session.js");
 const { projectsDirOf } = await import("../../shared/claude/index.js");
 const streamSvc = await import("./chat-stream.service.js");
+const accounts =
+  await import("../../services/orchestration/claude-accounts.js");
 const { chatsRouter } = await import("./chats.controller.js");
 const { httpErrorHandler } = await import("../../shared/http/index.js");
 
@@ -562,4 +564,57 @@ test("DELETE /chats/:id answers 204, then the chat is a 404 and out of the list"
   );
   assert.equal((await call("DELETE", `/chats/${target}`)).status, 404);
   assert.equal((await call("DELETE", `/chats/${UNKNOWN}`)).status, 404);
+});
+
+test("POST /chats/:id/account moves a chat, answers same on a repeat, and refuses a bad body, an unknown account or chat", async () => {
+  const account = "a7777777-7777-4777-8777-777777777777";
+  await accounts.upsertAccount({
+    id: account,
+    email: "route-person@example.com",
+    orgId: "org",
+    orgName: "Org",
+    subscriptionType: "max",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    lastLoginAt: "2026-12-01T00:00:00.000Z",
+  });
+  fs.mkdirSync(accounts.accountDir(account), { recursive: true });
+  const chat = "1b4e28ba-2fa1-4d2b-8f5c-00000000aaaa";
+  await streamSvc.insertChat({
+    id: chat,
+    title: "t",
+    folder: env.root,
+    scratch: false,
+    permissionMode: "ask",
+    state: "idle",
+    turnLost: false,
+    cost: 0,
+    createdAt: "2026-12-12T00:00:00.000Z",
+    updatedAt: "2026-12-12T00:00:00.000Z",
+    lastMessageAt: "2026-12-12T00:00:00.000Z",
+  });
+  const route = `/chats/${chat}/account`;
+  assert.deepEqual(await call("POST", route, { accountId: account }), {
+    status: 200,
+    json: { outcome: "moved" },
+  });
+  assert.deepEqual(await call("POST", route, { accountId: account }), {
+    status: 200,
+    json: { outcome: "same" },
+  });
+  const detail = (await call("GET", `/chats/${chat}`)).json;
+  assert.equal(detail?.claudeAccountId, account);
+  assert.equal(detail?.accountPinned, true);
+  assert.equal(JSON.stringify(detail).includes("route-person"), false);
+  assert.deepEqual(await call("POST", route, { accountId: "../x" }), {
+    status: 400,
+    json: { error: "invalid-account" },
+  });
+  const unknown = await call("POST", route, { accountId: UNKNOWN });
+  assert.equal(unknown.status, 409);
+  assert.equal(unknown.json?.error, "account-unknown");
+  assert.equal(
+    (await call("POST", `/chats/${UNKNOWN}/account`, { accountId: account }))
+      .status,
+    404,
+  );
 });

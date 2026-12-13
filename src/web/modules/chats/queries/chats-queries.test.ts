@@ -8,6 +8,7 @@ import {
   deleteChat,
   getChat,
   getChatScratch,
+  moveChatAccount,
   updateChat,
 } from "./chats-api.js";
 import {
@@ -18,6 +19,7 @@ import {
   chatsKeys,
   createChatMutationOptions,
   deleteChatMutationOptions,
+  moveChatAccountMutationOptions,
   updateChatMutationOptions,
 } from "./chats-queries.js";
 
@@ -301,4 +303,48 @@ test("a refused chat writes nothing to the cache", async () => {
   );
   assert.equal(client.getQueryData(chatsKeys.detail("c1")), undefined);
   assert.equal(client.getQueryData(chatsKeys.firstSend("c1")), undefined);
+});
+
+test("moveChatAccount posts the account and answers the outcome, the server sentence of a refusal, or unconfirmed", async () => {
+  reply(202, { outcome: "queued" });
+  assert.deepEqual(await moveChatAccount("c 1", "a1"), {
+    ok: true,
+    outcome: "queued",
+  });
+  assert.equal(calls[0]?.url, "/api/chats/c%201/account");
+  assert.equal(calls[0]?.init?.body, JSON.stringify({ accountId: "a1" }));
+  reply(409, {
+    error: "account-signed-out",
+    message:
+      "Team is signed out. Sign in again in Settings, Accounts, or pick another account.",
+  });
+  assert.deepEqual(await moveChatAccount("c1", "a2"), {
+    ok: false,
+    error: "account-signed-out",
+    message:
+      "Team is signed out. Sign in again in Settings, Accounts, or pick another account.",
+  });
+  reply(200, { outcome: "teleported" });
+  assert.deepEqual(await moveChatAccount("c1", "a2"), {
+    ok: false,
+    error: "unconfirmed",
+    message: "Couldn't move the chat.",
+  });
+});
+
+test("a chat account move reads the chat and its model again when it settles", async () => {
+  const client = new QueryClient();
+  const seen: unknown[] = [];
+  client.invalidateQueries = (filters) => {
+    seen.push(filters?.queryKey);
+    return Promise.resolve();
+  };
+  await moveChatAccountMutationOptions(client).onSettled(null, null, {
+    id: "c1",
+    accountId: "a1",
+  });
+  assert.deepEqual(seen, [
+    chatsKeys.detail("c1"),
+    ["chat-session", "c1", "model"],
+  ]);
 });

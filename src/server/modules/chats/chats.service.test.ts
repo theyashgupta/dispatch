@@ -24,6 +24,8 @@ const { projectsDirOf } = await import("../../shared/claude/index.js");
 const stream = await import("../../services/orchestration/stream-session.js");
 const streamSvc = await import("./chat-stream.service.js");
 const svc = await import("./chats.service.js");
+const accounts =
+  await import("../../services/orchestration/claude-accounts.js");
 
 const table = fakeChatTable();
 const boardRepos: string[] = [];
@@ -647,6 +649,107 @@ test("pinned chats list first by newest pin, a repeat pin keeps its place, a mes
   assert.equal(unpinned.pinnedAt, undefined);
   assert.equal(svc.listChats()[0]?.id, a.id);
   assert.equal(svc.listChats()[1]?.pinnedAt, undefined);
+});
+
+const PICKED = "e5555555-5555-4555-8555-555555555555";
+const PICKED_EMAIL = "picked-person@example.com";
+await accounts.upsertAccount({
+  id: PICKED,
+  email: PICKED_EMAIL,
+  orgId: "org",
+  orgName: "Org",
+  subscriptionType: "max",
+  createdAt: "2026-12-01T00:00:00.000Z",
+  lastLoginAt: "2026-12-01T00:00:00.000Z",
+});
+fs.mkdirSync(accounts.accountDir(PICKED), { recursive: true });
+
+test("a create with a picked account pins the chat and checks the folder trust on that account", async (t) => {
+  const trustedOn: (string | undefined)[] = [];
+  t.mock.method(
+    streamSvc.chatStreamTools,
+    "claudeTrusts",
+    (_f: string, a?: string) => {
+      trustedOn.push(a);
+      return Promise.resolve(true);
+    },
+  );
+  const folder = fs.mkdtempSync(path.join(env.root, "picked-"));
+  const chat = await svc.createChat({
+    permissionMode: "ask",
+    text: "hi",
+    folder,
+    accountId: PICKED,
+  });
+  assert.equal(chat.accountPinned, true);
+  assert.equal(chat.claudeAccountId, PICKED);
+  assert.equal(table.rows.get(chat.id)?.pickedAccountId, PICKED);
+  assert.deepEqual(trustedOn, [PICKED]);
+});
+
+test("a create with no pick stores no account and reads as not pinned", async () => {
+  const chat = await svc.createChat({ permissionMode: "ask", text: "hi" });
+  assert.equal(chat.accountPinned, false);
+  assert.equal(table.rows.get(chat.id)?.pickedAccountId, undefined);
+});
+
+test("a create with an account Dispatch does not know is refused before a record exists", async () => {
+  const before = table.rows.size;
+  await assert.rejects(
+    svc.createChat({
+      permissionMode: "ask",
+      text: "hi",
+      accountId: "f6666666-6666-4666-8666-666666666666",
+    }),
+    { code: "account-unknown" },
+  );
+  assert.equal(table.rows.size, before);
+});
+
+test("a create with a signed-out account is refused with its name before a record exists", async () => {
+  const chainState =
+    await import("../../services/orchestration/account-chain-state.js");
+  await chainState.writeChainState({
+    ...chainState.emptyChainState(),
+    accounts: {
+      [PICKED]: { state: "needs-login", buckets: [], limitedUntil: null },
+    },
+  });
+  const before = table.rows.size;
+  try {
+    await assert.rejects(
+      svc.createChat({ permissionMode: "ask", text: "hi", accountId: PICKED }),
+      (err: Error & { code?: string; details?: { message?: string } }) => {
+        const sentence = err.details?.message ?? "";
+        const tail =
+          " is signed out. Sign in again in Settings, Accounts, or pick another account.";
+        return (
+          err.code === "account-signed-out" &&
+          sentence.endsWith(tail) &&
+          sentence.length > tail.length &&
+          !sentence.includes(PICKED_EMAIL)
+        );
+      },
+    );
+    assert.equal(table.rows.size, before);
+  } finally {
+    await chainState.writeChainState(chainState.emptyChainState());
+  }
+});
+
+test("the chat list and the chat detail hold no email and the list holds no account field", async () => {
+  const chat = await svc.createChat({
+    permissionMode: "ask",
+    text: "hi",
+    accountId: PICKED,
+  });
+  const list = JSON.stringify(svc.listChats());
+  const detail = JSON.stringify(svc.getChat(chat.id));
+  for (const body of [list, detail]) {
+    assert.equal(body.includes(PICKED_EMAIL), false);
+    assert.equal(body.includes("@"), false);
+  }
+  assert.equal(list.includes("ccount"), false);
 });
 
 test("a chat made from a card keeps the card, two tickets both list, and a deleted card drops out of the links", async () => {

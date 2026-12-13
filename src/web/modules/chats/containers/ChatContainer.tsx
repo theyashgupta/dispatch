@@ -9,6 +9,13 @@ import {
   UNCONFIRMED_NOTE,
 } from "../../../../shared/composer-state.js";
 import {
+  accountResultNote,
+  composerAccountView,
+  type ComposerAccountNote,
+} from "../../../../shared/composer-account.js";
+import type { ComposerAccount } from "@/components/chat/ComposerAccountControl";
+import { useAccountsQuery } from "@/queries/accounts-queries";
+import {
   modelDisabledReason,
   modelFailureCopy,
   modelResultCopy,
@@ -38,6 +45,7 @@ import {
 } from "@/modules/chats/domain/chat-state";
 import {
   useChatFirstSend,
+  useMoveChatAccountMutation,
   useRefreshChat,
 } from "@/modules/chats/queries/chats-queries";
 import {
@@ -95,6 +103,11 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     useState<SessionChatStream["answerError"]>(null);
   const [answers, setAnswers] = useState<Record<string, StreamAnswer>>({});
   const [modelNote, setModelNote] = useState<ComposerModel["note"]>(null);
+  const accounts = useAccountsQuery().data?.accounts;
+  const moveAccount = useMoveChatAccountMutation();
+  const [accountNote, setAccountNote] = useState<ComposerAccountNote | null>(
+    null,
+  );
   const composer = composerState(card, status);
 
   const lastTurn = useRef(status?.turn);
@@ -207,9 +220,42 @@ export function ChatContainer({ chat }: ChatContainerProps) {
           },
         };
 
+  const accountView = composerAccountView({
+    accounts,
+    sessionId,
+    accountId: chat.claudeAccountId,
+    pendingId: chat.pendingClaudeAccountId,
+    now: new Date(),
+  });
+  const account: ComposerAccount | null = accountView.hidden
+    ? null
+    : {
+        options: accountView.options,
+        selectedId: accountView.selectedId,
+        selectedName: accountView.selectedName,
+        pending: moveAccount.isPending,
+        notes: [
+          ...(accountView.pendingLine === null
+            ? []
+            : [{ text: accountView.pendingLine, error: false }]),
+          ...(accountNote === null ? [] : [accountNote]),
+        ],
+        onPick: (id) => {
+          const name = accountView.options.find((o) => o.id === id)?.name ?? "";
+          setAccountNote(null);
+          setModelNote(null);
+          void moveAccount
+            .mutateAsync({ id: chat.id, accountId: id })
+            .then((result) => {
+              setAccountNote(accountResultNote(result, name, true));
+            });
+        },
+      };
+
   return (
     <SessionChat
       sessionId={sessionId}
+      account={account}
       load={
         transcript.data !== undefined
           ? "success"

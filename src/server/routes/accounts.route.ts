@@ -29,6 +29,7 @@ import {
 import { getClaudeAccountsSettings } from "../shared/config/index.js";
 import { applyAccountChoice } from "../services/orchestration/session-account-apply.js";
 import { applyReviewAccountChoice } from "../services/orchestration/pr-review-session.js";
+import { applyChatAccountChoice } from "../modules/chats/index.js";
 import {
   cancelLogin,
   getLoginView,
@@ -114,10 +115,13 @@ accountsRouter.put("/accounts/active", async (req, res) => {
     const reviews = await orFail("accounts-apply-failed", () =>
       applyReviewAccountChoice(applyToRunning, id),
     );
+    const chats = await orFail("accounts-apply-failed", () =>
+      applyChatAccountChoice(applyToRunning, id),
+    );
     const applied = {
-      moved: [...cards.moved, ...reviews.moved],
-      queued: [...cards.queued, ...reviews.queued],
-      skipped: [...cards.skipped, ...reviews.skipped],
+      moved: [...cards.moved, ...reviews.moved, ...chats.moved],
+      queued: [...cards.queued, ...reviews.queued, ...chats.queued],
+      skipped: [...cards.skipped, ...reviews.skipped, ...chats.skipped],
     };
     return { ok: true as const, applied };
   });
