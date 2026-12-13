@@ -446,7 +446,8 @@ test("a blank or over-long comment and a cap out of range are refused with the r
 const accounts = await import("../services/orchestration/claude-accounts.js");
 const chainState =
   await import("../services/orchestration/account-chain-state.js");
-const { writeReviewSession } = await import("../store/review.store.js");
+const { insideReviews, writeReviewSession } =
+  await import("../store/review.store.js");
 const ACCOUNT_A = "11111111-1111-4111-8111-111111111111";
 const ACCOUNT_B = "44444444-4444-4444-8444-444444444444";
 const ACCOUNT_OUT = "77777777-7777-4777-8777-777777777777";
@@ -679,4 +680,30 @@ test("a move and Run again refuse each other with a typed 409, and each works af
   } finally {
     Object.assign(prReviewTools, tools);
   }
+});
+
+test("the account route refuses a stopped review with the Run again 409 and writes nothing", async () => {
+  assert.equal((await call("POST", `/pr-reviews/${PICKED}/stop`)).status, 200);
+  const file = insideReviews(PICKED, "session.json");
+  const before = fs.readFileSync(file, "utf8");
+  assert.deepEqual(
+    await call("POST", `/pr-reviews/${PICKED}/account`, {
+      accountId: ACCOUNT_A,
+    }),
+    {
+      status: 409,
+      json: {
+        error: "session-not-live",
+        message: "The review session is not running.",
+      },
+    },
+  );
+  assert.deepEqual(await call("POST", `/pr-reviews/${PICKED}/run-again`), {
+    status: 409,
+    json: {
+      error: "session-not-live",
+      message: "The review session is not running.",
+    },
+  });
+  assert.equal(fs.readFileSync(file, "utf8"), before);
 });

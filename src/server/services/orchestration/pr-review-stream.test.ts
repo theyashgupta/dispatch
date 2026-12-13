@@ -503,7 +503,7 @@ test("BT-273-05: a child that dies while a question is open fails the waiting ru
 const accounts = await import("./claude-accounts.js");
 const { modelTools } = await import("./session-model.js");
 const { setOrchestrationConfig } = await import("../../shared/config/index.js");
-const { readReviewSession, writeReviewSession } =
+const { readReviewSession, writeReviewRun, writeReviewSession } =
   await import("../../store/review.store.js");
 
 const ACCOUNT_A = "11111111-1111-4111-8111-111111111111";
@@ -583,6 +583,16 @@ const MOVE_SCENARIOS: Record<number, object[]> = {
   49: [{}],
   50: [{}],
   53: [{}],
+  54: [
+    {
+      turns: [
+        [
+          { type: "rate_limit", status: "rejected" },
+          { type: "result", error: true, text: "usage limit", cost: 0.05 },
+        ],
+      ],
+    },
+  ],
   51: [
     {
       turns: [
@@ -1025,22 +1035,51 @@ test("a run model the new account does not offer relaunches on the account defau
   }
 });
 
-test("a start pick is stored before the first launch, a start with no pick keeps it, and a start drops a queued pick", async () => {
+test("a start pick is stored before the first launch, a start with no pick keeps it, and a queued pick wins at the next start", async () => {
   await startPr(50, ACCOUNT_C);
   await idle(50);
   assert.equal((await svc.getReview(idOf(50))).claudeAccountId, ACCOUNT_C);
   await svc.stopReview(idOf(50), "user");
+  await startPr(50);
+  await idle(50);
+  assert.equal((await svc.getReview(idOf(50))).claudeAccountId, ACCOUNT_C);
+  await svc.stopReview(idOf(50), "user");
+
   const stopped = await readReviewSession(idOf(50));
   assert.ok(stopped);
   await writeReviewSession({ ...stopped, pendingClaudeAccountId: ACCOUNT_B });
   await startPr(50);
   await idle(50);
   const restarted = await svc.getReview(idOf(50));
-  assert.equal(restarted.claudeAccountId, ACCOUNT_C);
+  assert.equal(restarted.claudeAccountId, ACCOUNT_B);
   assert.equal(restarted.pendingClaudeAccountId, undefined);
   assert.deepEqual(
     launchesOf(50).map((l) => l.accountId),
-    [ACCOUNT_C, ACCOUNT_C],
+    [ACCOUNT_C, ACCOUNT_C, ACCOUNT_B],
   );
   await svc.stopReview(idOf(50), "user");
+  await assert.rejects(svc.moveReviewAccount(idOf(50), ACCOUNT_C), {
+    code: "session-not-live",
+  });
+  assert.equal((await readReviewSession(idOf(50)))?.claudeAccountId, ACCOUNT_B);
+});
+
+test("a move of a child in a usage limit wait on a capped run sends no continue prompt", async () => {
+  await startPr(54);
+  await idle(54);
+  await waitFor(
+    async () =>
+      (await svc.getReview(idOf(54))).runs.at(-1)?.status === "waiting",
+    5000,
+    "turn end written",
+  );
+  const run = (await svc.getReview(idOf(54))).runs.at(-1);
+  assert.ok(run);
+  await writeReviewRun(idOf(54), { ...run, status: "capped" });
+  assert.equal(await svc.moveReviewAccount(idOf(54), ACCOUNT_B), "moved");
+  assert.equal(alive(54), false);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(launchesOf(54).length, 1);
+  assert.equal(alive(54), false);
+  await svc.stopReview(idOf(54), "user");
 });

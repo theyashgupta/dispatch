@@ -1031,13 +1031,24 @@ async function applyPendingAtLaunch(
 
 /** Send the continue prompt to a review that a move took out of its usage limit wait. */
 async function continueAfterLimit(id: string): Promise<void> {
-  await prReviewTools
-    .sendStream(id, reviewKey(id), CONTINUE_PROMPT, true)
-    .catch((err: unknown) =>
-      console.warn(
-        `[pr-review] continue after the account move of ${id} failed: ${(err as Error).message}`,
-      ),
-    );
+  await prReviewTools.sendStream(id, reviewKey(id), CONTINUE_PROMPT, true);
+}
+
+/**
+ * True when a move takes a live child out of its usage limit wait on a run that is still open, so
+ * the move ends with the continue prompt.
+ *
+ * @remarks A capped or failed run gets no prompt, since a continue would start a paid turn that the
+ * run does not allow.
+ */
+function continuesAfterMove(session: PrReviewSession): boolean {
+  const status = lastRun(session)?.status;
+  return (
+    limitedReviews.has(session.id) &&
+    prReviewTools.streamAlive(reviewKey(session.id)) &&
+    status !== undefined &&
+    OPEN_RUN.has(status)
+  );
 }
 
 /**
@@ -1054,23 +1065,21 @@ async function applyQueuedAccount(id: string): Promise<void> {
   ) {
     return;
   }
-  let limited = false;
-  const moved = await once(`run:${id}`, "review-busy", "", async () => {
+  await once(`run:${id}`, "review-busy", "", async () => {
     const session = await getReview(id);
     const pending = session.pendingClaudeAccountId;
-    if (pending === undefined || reviewBusy(id)) return false;
+    if (pending === undefined || reviewBusy(id)) return;
     if ((await chosenAccountRefusal(pending)) !== null) {
       await dropPending(id);
-      return false;
+      return;
     }
-    if (reviewBusy(id)) return false;
-    limited = limitedReviews.has(id);
+    if (reviewBusy(id)) return;
+    const resume = continuesAfterMove(session);
     const stopped = prReviewTools.stopStream(reviewKey(id));
     await writeAccount(id, pending, true);
     await stopped;
-    return true;
+    if (resume) await continueAfterLimit(id);
   });
-  if (moved && limited) await continueAfterLimit(id);
 }
 
 type ReviewMoveOutcome = "moved" | "queued" | "same";
@@ -1087,44 +1096,34 @@ export async function moveReviewAccount(
   id: string,
   accountId: string,
 ): Promise<ReviewMoveOutcome> {
-  let limited = false;
-  const outcome = await holdReviewLocks(
-    id,
-    async (): Promise<ReviewMoveOutcome> => {
-      const session = await getReview(id);
-      if (session.runtime !== "stream") {
-        throw new ConflictError("no-session", {
-          message: "This review has no chat session to move.",
-        });
-      }
-      if (session.state === "starting") {
-        throw new ConflictError("review-busy", {
-          message: "The review is starting. Try again.",
-        });
-      }
-      await assertUsableAccount(accountId);
-      const target = canonicalAccountId(accountId);
-      if (target === effectiveAccount(session)) {
-        await writeAccount(id, target, false);
-        return "same";
-      }
-      if (reviewBusy(id)) {
-        await updateSession(id, (s) => ({
-          ...s,
-          pendingClaudeAccountId: target,
-        }));
-        return "queued";
-      }
-      limited =
-        limitedReviews.has(id) && prReviewTools.streamAlive(reviewKey(id));
-      const stopped = prReviewTools.stopStream(reviewKey(id));
-      await writeAccount(id, target, true);
-      await stopped;
-      return "moved";
-    },
-  );
-  if (outcome === "moved" && limited) await continueAfterLimit(id);
-  return outcome;
+  return holdReviewLocks(id, async (): Promise<ReviewMoveOutcome> => {
+    const session = await getReview(id);
+    if (session.runtime !== "stream") {
+      throw new ConflictError("no-session", {
+        message: "This review has no chat session to move.",
+      });
+    }
+    assertLive(session);
+    await assertUsableAccount(accountId);
+    const target = canonicalAccountId(accountId);
+    if (target === effectiveAccount(session)) {
+      await writeAccount(id, target, false);
+      return "same";
+    }
+    if (reviewBusy(id)) {
+      await updateSession(id, (s) => ({
+        ...s,
+        pendingClaudeAccountId: target,
+      }));
+      return "queued";
+    }
+    const resume = continuesAfterMove(session);
+    const stopped = prReviewTools.stopStream(reviewKey(id));
+    await writeAccount(id, target, true);
+    await stopped;
+    if (resume) await continueAfterLimit(id);
+    return "moved";
+  });
 }
 
 /**
@@ -1764,6 +1763,21 @@ export function reviewWorktreePath(
   return resolved;
 }
 
+/**
+ * The account a start pins: the start pick, else the last chat pick, queued or stored.
+ *
+ * @remarks It reads the record at write time, so a pick that landed while the start ran is kept. A
+ * queued pick is newer than the stored one, so it wins.
+ */
+async function startAccount(
+  id: string,
+  req: StartReviewRequest,
+): Promise<string | undefined> {
+  if (req.accountId !== undefined) return canonicalAccountId(req.accountId);
+  const fresh = await readReviewSession(id);
+  return fresh?.pendingClaudeAccountId ?? fresh?.claudeAccountId;
+}
+
 async function start(
   id: string,
   req: StartReviewRequest,
@@ -1823,10 +1837,6 @@ async function start(
     runtime: "stream",
     state: "starting",
     latestHeadSha: pr.headSha,
-    claudeAccountId:
-      req.accountId === undefined
-        ? existing?.claudeAccountId
-        : canonicalAccountId(req.accountId),
     runs: existing?.runs ?? [],
     posts: existing?.posts ?? [],
   };
@@ -1839,6 +1849,7 @@ async function start(
     costAtStartUsd: 0,
   });
   await serial(id, async () => {
+    session.claudeAccountId = await startAccount(id, req);
     await writeReviewSession(session);
     await createReviewRun(id, run);
   });
