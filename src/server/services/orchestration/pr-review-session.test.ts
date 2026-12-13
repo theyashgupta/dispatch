@@ -366,6 +366,7 @@ test("start makes no card, launches claude on the stream in the PR worktree and 
     resumeId: undefined,
     budgetUsd: 3,
     contextDirs: [],
+    accountId: "default",
   });
   const run = await lastRun();
   assert.equal(run.status, "running");
