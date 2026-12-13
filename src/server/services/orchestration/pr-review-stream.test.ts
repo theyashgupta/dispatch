@@ -499,3 +499,431 @@ test("BT-273-05: a child that dies while a question is open fails the waiting ru
   );
   assert.match((await run()).error ?? "", /Run the review again/);
 });
+
+const accounts = await import("./claude-accounts.js");
+const { modelTools } = await import("./session-model.js");
+const { setOrchestrationConfig } = await import("../../shared/config/index.js");
+const { readReviewSession, writeReviewSession } =
+  await import("../../store/review.store.js");
+
+const ACCOUNT_A = "11111111-1111-4111-8111-111111111111";
+const ACCOUNT_B = "44444444-4444-4444-8444-444444444444";
+const ACCOUNT_C = "55555555-5555-4555-8555-555555555555";
+const ACCOUNT_D = "66666666-6666-4666-8666-666666666666";
+for (const id of [ACCOUNT_A, ACCOUNT_B, ACCOUNT_C, ACCOUNT_D]) {
+  await accounts.upsertAccount({
+    id,
+    email: `${id.slice(0, 4)}@example.com`,
+    orgId: "org",
+    orgName: "Org",
+    subscriptionType: "max",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    lastLoginAt: "2026-12-01T00:00:00.000Z",
+  });
+  fs.mkdirSync(accounts.accountDir(id), { recursive: true });
+}
+
+/** Make `id` the active account, as a switch in the header does. */
+function setActive(id: string): void {
+  setOrchestrationConfig({
+    linearApiKey: "",
+    port: 4700,
+    activeClaudeAccountId: id,
+  } as Parameters<typeof setOrchestrationConfig>[0]);
+}
+
+const SLOW_TURN = [
+  { type: "text", text: "reviewing" },
+  { type: "wait", ms: 800 },
+  { type: "result", cost: 0.1 },
+];
+const MOVE_SCENARIOS: Record<number, object[]> = {
+  40: [{ turns: [SLOW_TURN] }],
+  41: [
+    {
+      turns: [
+        [
+          { type: "ask", tool: "Bash", input: { command: "ls" } },
+          { type: "result", cost: 0.1 },
+        ],
+      ],
+    },
+  ],
+  42: [{ turns: [[QUESTION, { type: "result", cost: 0.1 }]] }],
+  43: [{ turns: [SLOW_TURN] }],
+  44: [
+    {
+      turns: [
+        [
+          { type: "text", text: "reviewing" },
+          { type: "wait", ms: 500 },
+          { type: "result", cost: 0.1 },
+        ],
+        [
+          { type: "text", text: "the tests" },
+          { type: "wait", ms: 300 },
+          { type: "result", cost: 0.2 },
+        ],
+      ],
+    },
+  ],
+  45: [{}],
+  46: [
+    {
+      turns: [
+        [
+          { type: "rate_limit", status: "rejected" },
+          { type: "result", error: true, text: "usage limit", cost: 0.05 },
+        ],
+      ],
+    },
+  ],
+  47: [{ turns: [SLOW_TURN] }],
+  48: [{}],
+  49: [{}],
+  50: [{}],
+};
+const moveLaunches: {
+  reviewId: string;
+  accountId: string;
+  resumeId?: string;
+  model: string;
+  effort: string;
+}[] = [];
+const baseLaunch = svc.prReviewTools.launch;
+Object.assign(svc.prReviewTools, {
+  launch: (input: Parameters<typeof baseLaunch>[0]) => {
+    const number = Number(input.reviewId.split("__").at(-1));
+    if (!(number in MOVE_SCENARIOS)) return baseLaunch(input);
+    const nth = moveLaunches.filter(
+      (l) => l.reviewId === input.reviewId,
+    ).length;
+    const scenario = path.join(
+      cwd,
+      `move-${String(number)}-${String(nth)}.json`,
+    );
+    fs.writeFileSync(
+      scenario,
+      JSON.stringify({
+        sessionId: CLAUDE_SID,
+        ...MOVE_SCENARIOS[number]?.[nth],
+      }),
+    );
+    moveLaunches.push({
+      reviewId: input.reviewId,
+      accountId: input.accountId,
+      resumeId: input.resumeId,
+      model: input.model,
+      effort: input.effort,
+    });
+    return Promise.resolve({
+      argv: fakeStreamArgv(script),
+      env: {
+        ...process.env,
+        FAKE_CLAUDE_STREAM_SCENARIO: scenario,
+        FAKE_CLAUDE_STREAM_LOG: `${scenario}.log`,
+      },
+      cwd,
+    });
+  },
+});
+
+const idOf = (number: number) => `acme__api__${String(number)}`;
+const keyOf = (number: number) => `review:${idOf(number)}`;
+const launchesOf = (number: number) =>
+  moveLaunches.filter((l) => l.reviewId === idOf(number));
+const alive = (number: number) => svc.prReviewTools.streamAlive(keyOf(number));
+const busy = (number: number) => svc.prReviewTools.streamBusy(keyOf(number));
+
+/** Start a review of pull request `number`, with an account pick when `accountId` is given. */
+function startPr(number: number, accountId?: string) {
+  return svc.startReview({
+    owner: "acme",
+    repo: "api",
+    number,
+    playbook: "Colleague review",
+    model: "claude-opus-5-5",
+    effort: "high",
+    capUsd: 5,
+    ...(accountId !== undefined && { accountId }),
+  });
+}
+
+/** Wait until the review is live with a child that runs no turn. */
+function idle(number: number): Promise<void> {
+  return waitFor(
+    async () =>
+      (await svc.getReview(idOf(number))).state === "live" &&
+      alive(number) &&
+      !busy(number),
+    5000,
+    "idle child",
+  );
+}
+
+/** Wait until the queued pick of a review is applied and its child stopped. */
+function applied(number: number, accountId: string): Promise<void> {
+  return waitFor(
+    async () =>
+      (await svc.getReview(idOf(number))).claudeAccountId === accountId &&
+      !alive(number),
+    5000,
+    "pick applied at the turn end",
+  );
+}
+
+/** True when the log of the `nth` child of a review shows a user message that holds `text`. */
+function childGot(number: number, nth: number, text: string): boolean {
+  const log = path.join(cwd, `move-${String(number)}-${String(nth)}.json.log`);
+  return (
+    fs.existsSync(log) &&
+    fs.readFileSync(log, "utf8").includes(JSON.stringify(text).slice(1, -1))
+  );
+}
+
+test("a pick during an answer, a tool call or an open question is queued and the next launch uses it", async () => {
+  setActive(ACCOUNT_A);
+  const cases: [number, Parameters<typeof stream.answerStream>[3] | null][] = [
+    [40, null],
+    [41, { choice: "allow_once" }],
+    [42, { choice: "answer", answers: { "Review the tests too?": "Yes" } }],
+  ];
+  for (const [number, answer] of cases) {
+    await startPr(number);
+    await waitFor(() => Promise.resolve(busy(number)), 5000, "turn runs");
+    assert.equal(
+      await svc.moveReviewAccount(idOf(number), ACCOUNT_B),
+      "queued",
+    );
+    const queued = await svc.getReview(idOf(number));
+    assert.equal(queued.pendingClaudeAccountId, ACCOUNT_B);
+    assert.equal(queued.claudeAccountId, undefined);
+    assert.equal(alive(number), true);
+    if (answer !== null) {
+      await waitFor(
+        () =>
+          Promise.resolve(
+            stream.streamStatus(idOf(number), keyOf(number)).requests.length ===
+              1,
+          ),
+        5000,
+        "request open",
+      );
+      const [request] = stream.streamStatus(
+        idOf(number),
+        keyOf(number),
+      ).requests;
+      await stream.answerStream(
+        idOf(number),
+        keyOf(number),
+        request.id,
+        answer,
+      );
+    }
+    await applied(number, ACCOUNT_B);
+    assert.equal(
+      (await svc.getReview(idOf(number))).pendingClaudeAccountId,
+      undefined,
+    );
+    await stream.sendStream(idOf(number), keyOf(number), "go on");
+    assert.deepEqual(
+      launchesOf(number).map((l) => [l.accountId, l.resumeId]),
+      [
+        [ACCOUNT_A, undefined],
+        [ACCOUNT_B, CLAUDE_SID],
+      ],
+    );
+    await svc.stopReview(idOf(number), "user");
+  }
+});
+
+test("two picks during one turn apply the last one once", async () => {
+  await startPr(43);
+  await waitFor(() => Promise.resolve(busy(43)), 5000, "turn runs");
+  assert.equal(await svc.moveReviewAccount(idOf(43), ACCOUNT_B), "queued");
+  assert.equal(await svc.moveReviewAccount(idOf(43), ACCOUNT_C), "queued");
+  assert.equal(
+    (await svc.getReview(idOf(43))).pendingClaudeAccountId,
+    ACCOUNT_C,
+  );
+  await applied(43, ACCOUNT_C);
+  await stream.sendStream(idOf(43), keyOf(43), "go on");
+  assert.deepEqual(
+    launchesOf(43).map((l) => l.accountId),
+    [ACCOUNT_A, ACCOUNT_C],
+  );
+  await svc.stopReview(idOf(43), "user");
+});
+
+test("a message held at the turn end with a pick queued runs its turn on the old child, then the pick applies", async () => {
+  await startPr(44);
+  await waitFor(() => Promise.resolve(busy(44)), 5000, "turn runs");
+  assert.equal(await svc.moveReviewAccount(idOf(44), ACCOUNT_B), "queued");
+  assert.equal(
+    await stream.sendStream(idOf(44), keyOf(44), "check the tests too"),
+    "queued",
+  );
+  await applied(44, ACCOUNT_B);
+  const session = await svc.getReview(idOf(44));
+  assert.ok(Math.abs((session.cost ?? 0) - 0.3) < 1e-9);
+  assert.equal(session.runs.at(-1)?.status, "waiting");
+  assert.equal(childGot(44, 0, "check the tests too"), true);
+  assert.equal(launchesOf(44).length, 1);
+  await svc.stopReview(idOf(44), "user");
+});
+
+test("an unpinned review shows the account of its live child, a pick of the new active account moves it, and a review with no child records the pick", async () => {
+  setActive(ACCOUNT_A);
+  await startPr(45);
+  await idle(45);
+  setActive(ACCOUNT_B);
+  const before = svc.reviewView(await svc.getReview(idOf(45)));
+  assert.equal(before.claudeAccountId, ACCOUNT_A);
+  assert.equal(before.accountPinned, false);
+
+  assert.equal(await svc.moveReviewAccount(idOf(45), ACCOUNT_B), "moved");
+  assert.equal(alive(45), false);
+  const moved = svc.reviewView(await svc.getReview(idOf(45)));
+  assert.equal(moved.claudeAccountId, ACCOUNT_B);
+  assert.equal(moved.accountPinned, true);
+
+  assert.equal(await svc.moveReviewAccount(idOf(45), ACCOUNT_C), "moved");
+  assert.equal((await readReviewSession(idOf(45)))?.claudeAccountId, ACCOUNT_C);
+  await stream.sendStream(idOf(45), keyOf(45), "go on");
+  assert.deepEqual(
+    launchesOf(45).map((l) => [l.accountId, l.resumeId]),
+    [
+      [ACCOUNT_A, undefined],
+      [ACCOUNT_C, CLAUDE_SID],
+    ],
+  );
+  await idle(45);
+  assert.equal(await svc.moveReviewAccount(idOf(45), ACCOUNT_C), "same");
+  assert.equal(alive(45), true);
+  assert.equal(launchesOf(45).length, 2);
+  await svc.stopReview(idOf(45), "user");
+  setActive(ACCOUNT_A);
+});
+
+test("a pick while the review waits on a usage limit moves it at once and sends the continue prompt on the new account", async () => {
+  await startPr(46);
+  await idle(46);
+  assert.equal(await svc.moveReviewAccount(idOf(46), ACCOUNT_B), "moved");
+  await waitFor(
+    () => Promise.resolve(childGot(46, 1, "Continue.")),
+    5000,
+    "continue prompt on the new child",
+  );
+  assert.deepEqual(
+    launchesOf(46).map((l) => [l.accountId, l.resumeId]),
+    [
+      [ACCOUNT_A, undefined],
+      [ACCOUNT_B, CLAUDE_SID],
+    ],
+  );
+  await svc.stopReview(idOf(46), "user");
+});
+
+test("a queued pick that the turn end cannot apply stays in the store and the next launch applies it", async () => {
+  await startPr(47);
+  await waitFor(() => Promise.resolve(busy(47)), 5000, "turn runs");
+  assert.equal(await svc.moveReviewAccount(idOf(47), ACCOUNT_B), "queued");
+  await svc.holdReviewLocks(idOf(47), async () => {
+    await waitFor(() => Promise.resolve(!busy(47)), 5000, "turn ended");
+    await new Promise((r) => setTimeout(r, 200));
+  });
+  assert.equal(alive(47), true);
+  const stored = await readReviewSession(idOf(47));
+  assert.equal(stored?.pendingClaudeAccountId, ACCOUNT_B);
+  assert.equal(stored?.claudeAccountId, undefined);
+
+  await stream.stopStream(keyOf(47));
+  await stream.sendStream(idOf(47), keyOf(47), "go on");
+  assert.deepEqual(
+    launchesOf(47).map((l) => l.accountId),
+    [ACCOUNT_A, ACCOUNT_B],
+  );
+  const reloaded = await readReviewSession(idOf(47));
+  assert.equal(reloaded?.claudeAccountId, ACCOUNT_B);
+  assert.equal(reloaded?.pendingClaudeAccountId, undefined);
+  await svc.stopReview(idOf(47), "user");
+});
+
+test("a picked account that was removed refuses the launch, and a pick of another account launches again", async () => {
+  await startPr(48, ACCOUNT_D);
+  await idle(48);
+  assert.equal(launchesOf(48)[0]?.accountId, ACCOUNT_D);
+  assert.deepEqual(await accounts.removeAccount(ACCOUNT_D), { ok: true });
+  await stream.stopStream(keyOf(48));
+  await assert.rejects(stream.sendStream(idOf(48), keyOf(48), "go on"), {
+    code: "account-unknown",
+    details: { message: accounts.REMOVED_ACCOUNT_MESSAGE },
+  });
+  assert.equal(launchesOf(48).length, 1);
+  await assert.rejects(svc.moveReviewAccount(idOf(48), ACCOUNT_D), {
+    code: "account-unknown",
+  });
+  assert.equal(await svc.moveReviewAccount(idOf(48), ACCOUNT_B), "moved");
+  await stream.sendStream(idOf(48), keyOf(48), "go on");
+  assert.equal(launchesOf(48)[1]?.accountId, ACCOUNT_B);
+  await svc.stopReview(idOf(48), "user");
+});
+
+test("a move to an account that does not offer the chat model drops the model, keeps the effort and sets the note", async () => {
+  const realList = modelTools.accountModelList;
+  modelTools.accountModelList = (id) =>
+    id === ACCOUNT_A
+      ? [{ value: "model-a", label: "Model A", efforts: ["low", "high"] }]
+      : id === ACCOUNT_B
+        ? [{ value: "model-b", label: "Model B", efforts: ["low", "high"] }]
+        : undefined;
+  try {
+    await startPr(49);
+    await idle(49);
+    await stream.stopStream(keyOf(49));
+    assert.equal(
+      await svc.setReviewModel(idOf(49), { model: "model-a", effort: "low" }),
+      "applied",
+    );
+    assert.equal(await svc.moveReviewAccount(idOf(49), ACCOUNT_B), "moved");
+    const session = await svc.getReview(idOf(49));
+    assert.deepEqual(session.modelChoice, { effort: "low" });
+    const state = await svc.reviewModelState(idOf(49));
+    assert.match(state.note ?? "", /Model A is not on /);
+    assert.deepEqual(
+      state.options.map((o) => o.value),
+      ["model-b"],
+    );
+    await stream.sendStream(idOf(49), keyOf(49), "go on");
+    assert.deepEqual(launchesOf(49)[1], {
+      reviewId: idOf(49),
+      accountId: ACCOUNT_B,
+      resumeId: CLAUDE_SID,
+      model: "claude-opus-5-5",
+      effort: "low",
+    });
+  } finally {
+    modelTools.accountModelList = realList;
+    await svc.stopReview(idOf(49), "user");
+  }
+});
+
+test("a start pick is stored before the first launch, a start with no pick keeps it, and a start drops a queued pick", async () => {
+  await startPr(50, ACCOUNT_C);
+  await idle(50);
+  assert.equal((await svc.getReview(idOf(50))).claudeAccountId, ACCOUNT_C);
+  await svc.stopReview(idOf(50), "user");
+  const stopped = await readReviewSession(idOf(50));
+  assert.ok(stopped);
+  await writeReviewSession({ ...stopped, pendingClaudeAccountId: ACCOUNT_B });
+  await startPr(50);
+  await idle(50);
+  const restarted = await svc.getReview(idOf(50));
+  assert.equal(restarted.claudeAccountId, ACCOUNT_C);
+  assert.equal(restarted.pendingClaudeAccountId, undefined);
+  assert.deepEqual(
+    launchesOf(50).map((l) => l.accountId),
+    [ACCOUNT_C, ACCOUNT_C],
+  );
+  await svc.stopReview(idOf(50), "user");
+});
