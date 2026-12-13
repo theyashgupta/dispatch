@@ -19,13 +19,18 @@ export function panelHistoryPushed(
  * Leave the takeover entry: the panel calls `history.back()` itself when `back` is true.
  *
  * @remarks The back the panel causes fires a popstate too, so the counter records it for
- * {@link panelHistoryPopped} to ignore.
+ * {@link panelHistoryPopped} to ignore. After a navigation from the panel a newer entry is on top,
+ * and a back would undo that navigation, so the panel entry stays.
  */
-export function panelHistoryLeft(state: PanelHistoryState): {
+export function panelHistoryLeft(
+  state: PanelHistoryState,
+  navigatedAway = false,
+): {
   state: PanelHistoryState;
   back: boolean;
 } {
   if (!state.pushed) return { state, back: false };
+  if (navigatedAway) return { state: { ...state, pushed: false }, back: false };
   return {
     state: { pushed: false, pendingBack: state.pendingBack + 1 },
     back: true,

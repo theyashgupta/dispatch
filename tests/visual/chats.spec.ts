@@ -1572,6 +1572,35 @@ test.describe("chat and ticket flows", () => {
     );
   });
 
+  for (const width of [390, 1440]) {
+    test(`a card menu page link at ${width} leaves the panel, and one Back returns to the board`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await linkRoutes(page);
+      await page.goto(`${seeded}/?card=${TODO_CARD}#/boards/LOCAL`);
+      await expectCardPanel(page, TODO_TITLE);
+      await page.getByRole("button", { name: "More", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Open a chat" }).click();
+      await expect(page).toHaveURL(new RegExp(`#/chat\\?from=${TODO_CARD}$`));
+      await expect(
+        page.getByRole("textbox", { name: "Message Claude" }),
+      ).toHaveValue(`${TODO_TITLE}\n\nDescription for ${TODO_TITLE}.`);
+      await page.goBack();
+      await expect(page).toHaveURL(/#\/boards\/LOCAL/);
+
+      await page.goto(`${seeded}/?card=${TODO_CARD}#/boards/LOCAL`);
+      await expectCardPanel(page, TODO_TITLE);
+      if (width === 390) {
+        await page.getByRole("button", { name: "More", exact: true }).click();
+        await page.getByRole("menuitem", { name: "Ask about this" }).click();
+      } else {
+        await page.getByRole("button", { name: "Ask about this" }).click();
+      }
+      await expect(page).toHaveURL(/#\/ask/);
+    });
+  }
+
   test("a chat row in the card detail opens the chat", async ({ page }) => {
     await linkRoutes(page);
     await page.goto(`${seeded}/?card=${TODO_CARD}#/boards/LOCAL`);
