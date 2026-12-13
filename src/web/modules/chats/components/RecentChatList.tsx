@@ -9,7 +9,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
-import type { ChatGroup } from "@/modules/chats/domain/chat-history";
+import type { SidebarSection } from "@/modules/chats/domain/chat-history";
 import type { ChatMark } from "@/modules/chats/domain/chat-state";
 import { ChatRowMenu } from "./ChatRowMenu";
 import { ChatTitleInput } from "./ChatTitleInput";
@@ -22,7 +22,7 @@ export interface RecentChatRow {
 }
 
 interface RecentChatListProps {
-  groups: readonly ChatGroup<RecentChatRow>[];
+  sections: readonly SidebarSection<RecentChatRow>[];
   hidden: number;
   activeId: string | null;
   renamingId: string | null;
@@ -40,7 +40,7 @@ const ROW_CLASS =
   "font-medium text-base text-muted-foreground hover:text-muted-foreground data-[active=true]:hover:text-(--accent-text)";
 
 export function RecentChatList({
-  groups,
+  sections,
   hidden,
   activeId,
   renamingId,
@@ -55,19 +55,25 @@ export function RecentChatList({
 }: RecentChatListProps) {
   const { setOpenMobile } = useSidebar();
   const refocusId = useRef<string | null>(null);
-  if (groups.length === 0) return null;
+  if (sections.length === 0) return null;
   return (
     <>
       <SidebarGroupLabel className="h-auto rounded-none pt-2 pb-1 font-medium text-muted-foreground">
         Chats
       </SidebarGroupLabel>
-      {groups.map((group) => (
-        <div key={group.name} role="group" aria-label={group.name}>
-          <p className="m-0 px-2 pt-1 pb-0.5 text-xs text-muted-foreground">
-            {group.name}
-          </p>
+      {sections.map((section) => (
+        <div
+          key={section.name ?? "recent"}
+          role={section.name === null ? undefined : "group"}
+          aria-label={section.name ?? undefined}
+        >
+          {section.name === null ? null : (
+            <p className="m-0 px-2 pt-1 pb-0.5 text-xs text-muted-foreground">
+              {section.name}
+            </p>
+          )}
           <SidebarMenu className="gap-0">
-            {group.chats.map((chat) => (
+            {section.chats.map((chat) => (
               <SidebarMenuItem key={chat.id}>
                 {chat.id === renamingId ? (
                   <ChatTitleInput

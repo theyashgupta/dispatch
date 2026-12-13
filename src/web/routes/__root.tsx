@@ -142,6 +142,13 @@ export const Route = createRootRouteWithContext<{
   search: { middlewares: [retainSearchParams(["board"])] },
   beforeLoad: async ({ context, search, cause, location }) => {
     const { queryClient, appStore } = context;
+    if (location.pathname === "/") {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error
+      throw redirect({
+        href: notFoundTarget("/") + location.searchStr,
+        replace: true,
+      });
+    }
     const { param, stripSearchBoard } = resolveBoardParam(
       location.pathname,
       search.board,
