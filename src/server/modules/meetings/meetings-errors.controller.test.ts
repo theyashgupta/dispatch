@@ -431,10 +431,34 @@ test("the Granola settings route answers 400 for a bad enabled or window, enable
   assert.equal(fs.readFileSync(configFile, "utf8"), before);
 });
 
-test("the Granola settings route takes an empty or array body as no change", async () => {
-  for (const body of [undefined, [], {}]) {
-    const res = await call("PUT", "/meetings/granola", body);
+test("the Granola settings route answers 400 no-fields for a body without a usable field", async () => {
+  const before = fs.readFileSync(configFile, "utf8");
+  for (const body of [undefined, [], {}, { other: true }]) {
+    await expectBody("PUT", "/meetings/granola", body, 400, err("no-fields"));
+  }
+  assert.equal(fs.readFileSync(configFile, "utf8"), before);
+});
+
+test("an empty Granola entry in config.json reads as not set and stays in the file", async () => {
+  const original = fs.readFileSync(configFile, "utf8");
+  const onDisk = JSON.parse(original) as Record<string, unknown>;
+  fs.writeFileSync(
+    configFile,
+    JSON.stringify({ ...onDisk, sources: { meeting: {} } }, null, 2) + "\n",
+  );
+  const before = fs.readFileSync(configFile, "utf8");
+  setOrchestrationConfig({ linearApiKey: "", sources: { meeting: {} } });
+  try {
+    const res = await call("GET", "/meetings/granola");
     assert.equal(res.status, 200);
+    const status = JSON.parse(res.text) as Record<string, unknown>;
+    assert.equal(status.enabled, false);
+    assert.equal(status.windowHours, 48);
+    await expectBody("PUT", "/meetings/granola", {}, 400, err("no-fields"));
+    assert.equal(fs.readFileSync(configFile, "utf8"), before);
+  } finally {
+    fs.writeFileSync(configFile, original);
+    setOrchestrationConfig({ linearApiKey: "" });
   }
 });
 
