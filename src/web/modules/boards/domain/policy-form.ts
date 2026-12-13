@@ -11,7 +11,9 @@ import {
   type SelectOption,
 } from "./loop-models.js";
 
-export type PolicyPayload = Omit<BoardPolicy, "defaultAccountId">;
+export type PolicyPayload = Omit<BoardPolicy, "defaultAccountId"> & {
+  defaultAccountId?: string | null;
+};
 
 export interface PolicyFormValues {
   concurrencyCap: string;
@@ -27,6 +29,7 @@ export interface PolicyFormValues {
   memoryFloorMb: string;
   swapCeilingMb: string;
   sessionRuntime: BoardPolicy["sessionRuntime"];
+  defaultAccountId: string | null;
 }
 
 export type PolicyFormErrors = Partial<
@@ -146,6 +149,7 @@ export function policyFormValues(policy: BoardPolicy): PolicyFormValues {
     memoryFloorMb: String(policy.memoryFloorMb),
     swapCeilingMb: String(policy.swapCeilingMb),
     sessionRuntime: policy.sessionRuntime,
+    defaultAccountId: policy.defaultAccountId,
   };
 }
 
@@ -239,12 +243,15 @@ export function isPolicyDirty(
 }
 
 /**
- * Build the body of the policy save: the thirteen policy fields and nothing else.
+ * Build the body of the policy save: the thirteen policy fields, plus the default account when it changed.
  *
  * @remarks
- * The route uses a strict schema, so a retired key in the body is refused. `usageLimit` is `wait` or `stop`, so the body never holds a usage credits value.
+ * The route keeps the stored default account when the key is absent, so an unchanged default is never sent and never refused while the account list is unknown. The route uses a strict schema, so a retired key in the body is refused.
  */
-export function policyPayload(values: PolicyFormValues): PolicyPayload {
+export function policyPayload(
+  values: PolicyFormValues,
+  saved: PolicyFormValues = values,
+): PolicyPayload {
   return {
     concurrencyCap: Number(values.concurrencyCap),
     loopModel: storedLoopModel(values.loopModel),
@@ -259,6 +266,9 @@ export function policyPayload(values: PolicyFormValues): PolicyPayload {
     memoryFloorMb: Number(values.memoryFloorMb),
     swapCeilingMb: Number(values.swapCeilingMb),
     sessionRuntime: values.sessionRuntime,
+    ...(values.defaultAccountId === saved.defaultAccountId
+      ? {}
+      : { defaultAccountId: values.defaultAccountId }),
   };
 }
 
@@ -286,6 +296,8 @@ const POLICY_REFUSALS: Record<string, string> = {
   "invalid-crossSessionInbound":
     "messages from other sessions has to be refuse, accept or hold",
   "invalid-sessionRuntime": "the session runtime has to be terminal or chat",
+  "unknown-defaultAccountId":
+    "the default account is no longer in Dispatch, pick another account",
   "invalid-policy": "the policy has a field that is not valid",
   "unknown-field": "the request has a field that is not allowed",
   "invalid-body": "the request is not valid",
