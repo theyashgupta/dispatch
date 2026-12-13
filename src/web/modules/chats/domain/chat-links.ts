@@ -1,4 +1,5 @@
 import type { ChatCardLink } from "../../../../shared/chats.js";
+import { SESSION_INPUT_MAX } from "../../../../shared/orchestrator-limits.js";
 
 /** The text of one card link in the chat header. */
 export function chatLinkLabel(link: Pick<ChatCardLink, "kind" | "title">) {
@@ -11,11 +12,14 @@ export function chatLinkLabel(link: Pick<ChatCardLink, "kind" | "title">) {
  * The text the chat home input starts with for a chat about a ticket.
  *
  * @remarks A ticket with no description gives the title alone, so the input has no trailing blank lines.
+ * The end of a long description is cut, because the input and the server refuse a longer text.
  */
 export function ticketPrefill(card: {
   title: string;
   description: string | null;
 }): string {
   const description = card.description?.trim() ?? "";
-  return description === "" ? card.title : `${card.title}\n\n${description}`;
+  const text =
+    description === "" ? card.title : `${card.title}\n\n${description}`;
+  return text.slice(0, SESSION_INPUT_MAX);
 }

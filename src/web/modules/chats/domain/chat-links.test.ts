@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { SESSION_INPUT_MAX } from "../../../../shared/orchestrator-limits.js";
 import { chatLinkLabel, ticketPrefill } from "./chat-links.js";
 
 test("a link names its kind and the card title", () => {
@@ -18,6 +19,13 @@ test("the prefill is the title, a blank line and the description", () => {
     ticketPrefill({ title: "Fix the sync", description: "It fails.\n" }),
     "Fix the sync\n\nIt fails.",
   );
+});
+
+test("a long description is cut so the prefill fits the chat input", () => {
+  const title = "T".repeat(300);
+  const text = ticketPrefill({ title, description: "d".repeat(20_000) });
+  assert.equal(text.length, SESSION_INPUT_MAX);
+  assert.ok(text.startsWith(`${title}\n\nd`));
 });
 
 test("a ticket with no description gives the title alone", () => {
