@@ -73,7 +73,7 @@ export function PolicyContainer({ board }: { board: Board }) {
     const result = await chatMoves.mutateAsync(cardIds);
     setMovable(null);
     if (!result.ok) {
-      toast.error("Move to chat failed. Try again from each card.");
+      toast.error("Switch to chat view failed. Try again from each card.");
       return;
     }
     toast.success(chatMovedText(result.moved.length, result.refused.length));
