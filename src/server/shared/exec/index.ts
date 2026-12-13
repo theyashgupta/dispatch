@@ -1,4 +1,10 @@
-export { run, runInherit, sleep, spawnPiped } from "./exec.js";
+export {
+  run,
+  runInherit,
+  sleep,
+  spawnPiped,
+  stopOwnedChildren,
+} from "./exec.js";
 export {
   parseProcessTable,
   readElapsed,

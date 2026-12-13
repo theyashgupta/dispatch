@@ -10,6 +10,7 @@
     "src/web/gallery-main.tsx",
     "src/web/gallery.html",
     "src/**/*.test.ts",
+    "src/server/test-support/shutdown-child.ts",
     "eslint-local/**/*.test.ts",
     "src/web/vite-env.d.ts",
     "src/web/components/ui/**/*.{ts,tsx}!"

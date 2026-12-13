@@ -9,6 +9,7 @@ import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 
 const ASK_TIMEOUT_MS = 180_000;
 const stopAll = new AbortController();
+const running = new Set<Promise<unknown>>();
 
 type AskFailure = "timeout" | "empty" | "exit";
 
@@ -34,10 +35,12 @@ export async function askClaude(
   timeoutMs = ASK_TIMEOUT_MS,
 ): Promise<string> {
   const claudePath = await claudeBinaryPath();
+  if (stopAll.signal.aborted) throw new AskError("exit");
   const runSignal = AbortSignal.any([signal, stopAll.signal]);
   let stdout: string;
+  let pending: Promise<{ stdout: string }> | undefined;
   try {
-    ({ stdout } = await run(
+    pending = run(
       claudePath,
       [
         "-p",
@@ -55,14 +58,19 @@ export async function askClaude(
         timeout: timeoutMs,
         maxBuffer: 10 * 1024 * 1024,
         killEscalationMs: 5_000,
+        stopAtShutdown: true,
         env: managedClaudeEnv(),
         signal: runSignal,
         input: prompt,
       },
-    ));
+    );
+    running.add(pending);
+    ({ stdout } = await pending);
   } catch (err) {
     const timedOut = (err as { killed?: boolean }).killed === true;
     throw new AskError(timedOut ? "timeout" : "exit");
+  } finally {
+    if (pending) running.delete(pending);
   }
   const answer = stdout.trim();
   if (answer === "") throw new AskError("empty");
@@ -70,10 +78,14 @@ export async function askClaude(
 }
 
 /**
- * Abort every running Ask child; the server calls it on shutdown so no claude outlives it.
+ * Abort every running Ask child and resolve once each has exited, for server shutdown.
+ *
+ * @remarks An aborted run settles only after its child exits, which can take the 5 s kill
+ * escalation for a child that ignores SIGTERM.
  */
-export function stopAskRuns(): void {
+export async function stopAskRuns(): Promise<void> {
   stopAll.abort();
+  await Promise.allSettled(running);
 }
 
 /**

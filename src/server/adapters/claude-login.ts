@@ -65,6 +65,7 @@ export function spawnClaudeLogin(
 ): LoginProcess {
   const child = spawnPiped(claudePath, ["auth", "login"], {
     env: { CLAUDE_CONFIG_DIR: configDir },
+    stopAtShutdown: true,
   });
 
   let buffer = "";

@@ -21,6 +21,9 @@ export interface ExecResult {
  */
 const perfExec = process.env.DISPATCH_PERF_EXEC === "1";
 const perfCalls: { cmd: string; shape: string; ms: number }[] = [];
+const shuttingDown = new AbortController();
+const owned = new Set<ChildProcess>();
+const OWNED_KILL_GRACE_MS = 5_000;
 
 /**
  * Arm SIGTERM→grace→SIGKILL escalation for one child: schedule a `SIGKILL` `graceMs` after each
@@ -88,17 +91,27 @@ export async function run(
     input?: string;
     onStdout?: (chunk: string) => void;
     onStderr?: (chunk: string) => void;
+    stopAtShutdown?: boolean;
   } = {},
 ): Promise<ExecResult> {
   const t0 = perfExec ? performance.now() : 0;
   const shape = perfExec ? [cmd, ...args.slice(0, 2)].join(" ") : "";
-  const { killEscalationMs, env, input, onStdout, onStderr, ...execOpts } =
-    opts;
+  const {
+    killEscalationMs,
+    env,
+    input,
+    onStdout,
+    onStderr,
+    stopAtShutdown,
+    ...execOpts
+  } = opts;
+  if (stopAtShutdown === true) refuseAtShutdown(cmd);
   const pending = execFileP(cmd, args, {
     ...execOpts,
     ...(env ? { env: { ...process.env, ...env } } : {}),
     encoding: "utf8",
   });
+  if (stopAtShutdown === true) own(pending.child);
   if (onStdout !== undefined) pending.child.stdout?.on("data", onStdout);
   if (onStderr !== undefined) pending.child.stderr?.on("data", onStderr);
   if (input !== undefined) {
@@ -215,9 +228,11 @@ export function spawnPiped(
     cwd?: string;
     env?: Record<string, string>;
     replaceEnv?: boolean;
+    stopAtShutdown?: boolean;
   } = {},
 ): ChildProcess {
-  return spawn(cmd, args, {
+  if (opts.stopAtShutdown === true) refuseAtShutdown(cmd);
+  const child = spawn(cmd, args, {
     ...(opts.cwd ? { cwd: opts.cwd } : {}),
     env: opts.env
       ? opts.replaceEnv
@@ -226,4 +241,47 @@ export function spawnPiped(
       : process.env,
     stdio: ["pipe", "pipe", "pipe"],
   });
+  if (opts.stopAtShutdown === true) own(child);
+  return child;
+}
+
+/** Throw instead of a spawn once {@link stopOwnedChildren} has run, so no child starts after it. */
+function refuseAtShutdown(cmd: string): void {
+  if (shuttingDown.signal.aborted) {
+    throw Object.assign(
+      new Error(`${cmd} not started: the server is stopping`),
+      {
+        stderr: "",
+        stdout: "",
+        code: "ESHUTDOWN",
+        killed: false,
+      },
+    );
+  }
+}
+
+/** Track a child until it exits, so {@link stopOwnedChildren} can end it. */
+function own(child: ChildProcess): void {
+  owned.add(child);
+  void childExit(child).then(() => owned.delete(child));
+}
+
+/**
+ * End each child started with `stopAtShutdown` and resolve when all have exited, for server
+ * shutdown; a later start with the flag throws.
+ *
+ * @remarks SIGTERM first, then SIGKILL after 5 s, because a claude child can ignore SIGTERM.
+ */
+export async function stopOwnedChildren(): Promise<void> {
+  shuttingDown.abort();
+  const children = [...owned];
+  for (const child of children) child.kill("SIGTERM");
+  const timer = setTimeout(() => {
+    for (const child of children) child.kill("SIGKILL");
+  }, OWNED_KILL_GRACE_MS);
+  try {
+    await Promise.all(children.map(childExit));
+  } finally {
+    clearTimeout(timer);
+  }
 }

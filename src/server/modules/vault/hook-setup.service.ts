@@ -103,10 +103,19 @@ case "$CMD_BASENAME" in
     ;;
 esac
 
+unreadable() {
+  echo "vault-run: cannot read $VALUES, see Settings, Vault" >&2
+  exit 4
+}
+
+if [ -d "\${VALUES%/*}" ] && [ ! -x "\${VALUES%/*}" ]; then
+  unreadable
+fi
 [ -f "$VALUES" ] || {
   echo "vault-run: no vault configured yet, see Settings, Vault" >&2
   exit 1
 }
+[ -r "$VALUES" ] || unreadable
 
 IFS=,
 for k in $KEYS; do
