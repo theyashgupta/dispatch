@@ -40,8 +40,16 @@ test("the draft read encodes the chat id and throws on a failure", async () => {
     description: "D",
   });
   assert.equal(calls[0]?.url, "/api/chats/a%2Fb/ticket-draft");
-  reply(404, { error: "not-found" });
-  await assert.rejects(getTicketDraft("c1"));
+  reply(500, { error: "boom" });
+  await assert.rejects(getTicketDraft("c1"), (err: Error) => {
+    assert.notEqual(err.message, CHAT_GONE);
+    return true;
+  });
+});
+
+test("the draft read of a deleted chat rejects with chat-gone", async () => {
+  reply(404, { error: "unknown-chat" });
+  await assert.rejects(getTicketDraft("c1"), { message: CHAT_GONE });
 });
 
 test("the draft query is never cached, so each open reads the last answer", () => {

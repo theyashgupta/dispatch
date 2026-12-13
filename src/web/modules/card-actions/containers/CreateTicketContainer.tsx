@@ -9,7 +9,7 @@ import {
 } from "@/modules/card-actions/components/CreateTicketDialog";
 import {
   acceptErrorCopy,
-  DRAFT_FAILED_COPY,
+  draftFailedCopy,
 } from "@/modules/card-actions/domain/ticket-copy";
 import {
   useMakeTicketMutation,
@@ -218,7 +218,7 @@ export function CreateTicketContainer({
               notice: chatDraft.isPending
                 ? "Reading the chat."
                 : chatDraft.isError
-                  ? DRAFT_FAILED_COPY
+                  ? draftFailedCopy(chatDraft.error)
                   : null,
             }
       }

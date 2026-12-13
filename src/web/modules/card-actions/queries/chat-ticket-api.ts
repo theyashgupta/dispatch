@@ -10,11 +10,16 @@ export type MakeTicketResult =
   | ({ ok: true } & MakeTicketResponse)
   | { ok: false; error: string | null };
 
-/** Read the ticket draft of a chat: GET /api/chats/:id/ticket-draft. */
+/**
+ * Read the ticket draft of a chat: GET /api/chats/:id/ticket-draft.
+ *
+ * @remarks A 404 rejects with the message `chat-gone`, so the dialog can tell a deleted chat from a failed read.
+ */
 export async function getTicketDraft(id: string): Promise<TicketDraft> {
   const result = await http<TicketDraft>(
     `/api/chats/${encodeURIComponent(id)}/ticket-draft`,
   );
+  if (!result.ok && result.status === 404) throw new Error(CHAT_GONE);
   if (!result.ok) throw httpError("getTicketDraft", result);
   return result.data;
 }
