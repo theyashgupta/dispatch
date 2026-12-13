@@ -131,10 +131,16 @@ test("meetingIdSchema accepts the meetingId shape and refuses everything else", 
   }
 });
 
-test("granolaBodySchema takes a missing or array body as no change", () => {
-  for (const input of [undefined, [], {}]) {
-    assert.deepEqual(granolaBodySchema.safeParse(input).data, {});
+test("granolaBodySchema answers no-fields for a body without a usable field", () => {
+  for (const input of [undefined, [], {}, { other: true }]) {
+    assert.equal(firstCode(granolaBodySchema, input), "no-fields");
   }
+  assert.deepEqual(granolaBodySchema.safeParse({ enabled: false }).data, {
+    enabled: false,
+  });
+  assert.deepEqual(granolaBodySchema.safeParse({ windowHours: 24 }).data, {
+    windowHours: 24,
+  });
   assert.deepEqual(
     granolaBodySchema.safeParse({ enabled: true, windowHours: 168 }).data,
     { enabled: true, windowHours: 168 },

@@ -1,6 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BOTTOM_BAR_SLOTS, nextBarState } from "./bottom-bar.js";
+import {
+  BOTTOM_BAR_SLOTS,
+  nextBarState,
+  routeHasBottomBar,
+} from "./bottom-bar.js";
+
+test("an open chat has no bar, the chat home and other pages have one", () => {
+  assert.equal(routeHasBottomBar({ page: "chat", id: "abc" }), false);
+  assert.equal(routeHasBottomBar({ page: "chat" }), true);
+  assert.equal(routeHasBottomBar({ page: "chat", id: "" }), true);
+  assert.equal(routeHasBottomBar({ page: "chats" }), true);
+  assert.equal(routeHasBottomBar({ page: "pull-requests", id: "abc" }), true);
+});
 
 test("the slots read Today, Inbox, Board in order", () => {
   assert.deepEqual(

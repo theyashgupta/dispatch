@@ -8,6 +8,7 @@ import { PageHeader } from "@/modules/shell/components/PageHeader";
 import { TopBar } from "@/modules/shell/components/TopBar";
 import type { SidebarBoardsData } from "./SidebarBoards";
 import type { NavCounts, NavItem } from "../../../../shared/nav-items.js";
+import { routeHasBottomBar } from "@/modules/shell/domain/bottom-bar";
 import type { SyncSnapshot } from "@/modules/shell/domain/sync-status";
 import { useBarVisible } from "@/modules/shell/hooks/use-bar-visible";
 import { usePublishedHeight } from "@/modules/shell/hooks/use-published-height";
@@ -59,7 +60,12 @@ export function ShellFrame({
   const [chrome, setChrome] = useState<HTMLDivElement | null>(null);
   usePublishedHeight(chrome, root, "--chrome-top");
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
-  const barHidden = !useBarVisible(isMobile ? column : null, route.page);
+  const routeBar = routeHasBottomBar(route);
+  const barVisible = useBarVisible(
+    isMobile && routeBar ? column : null,
+    route.page,
+  );
+  const barHidden = !routeBar || !barVisible;
   const phoneSheetOpen = isMobile && openMobile;
   const afterSheetClose = useRef<(() => void) | null>(null);
   useMenuFocusReturn(phoneSheetOpen, afterSheetClose);

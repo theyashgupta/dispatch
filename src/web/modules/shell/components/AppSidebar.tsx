@@ -110,7 +110,15 @@ export function AppSidebar({
                 collapsed={collapsed}
                 onNavigate={onNavigate}
               />
-              {collapsed ? null : (
+              {collapsed ? (
+                <NavRow
+                  page="chats"
+                  label="Chats"
+                  active={current === "chats"}
+                  collapsed
+                  onNavigate={onNavigate}
+                />
+              ) : (
                 <NavRow
                   page="chats"
                   label="Search chats"
@@ -123,12 +131,10 @@ export function AppSidebar({
             </SidebarMenu>
             {collapsed ? null : chatsSlot}
           </SidebarGroup>
-          {navGroups(pageItems).map((entry, index) => (
+          {navGroups(pageItems).map((entry) => (
             <SidebarGroup key={entry.group} className="p-0">
               {collapsed ? (
-                index > 0 ? (
-                  <SidebarSeparator className="mx-1 my-2 bg-border data-[orientation=horizontal]:w-auto" />
-                ) : null
+                <SidebarSeparator className="mx-1 my-2 bg-border data-[orientation=horizontal]:w-auto" />
               ) : entry.items.length > 1 ? (
                 <SidebarGroupLabel className="h-auto rounded-none pt-2 pb-1 font-medium text-muted-foreground">
                   {entry.group}
