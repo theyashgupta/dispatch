@@ -7,6 +7,7 @@ import type {
   PrReviewSession,
   ReviewClones,
 } from "../../../../shared/pr-review.js";
+import type { MoveSessionAccountResult } from "../../../../shared/session-account-view.js";
 import { http, httpError } from "@/lib/http";
 import {
   providerFailure,
@@ -125,6 +126,66 @@ export async function sendPrReview<T>(
   });
   if (!result?.ok) return providerFailure(result);
   return { ok: true, data: result.data };
+}
+
+const MOVE_MESSAGES: Record<string, string> = {
+  "not-found": "That review or account no longer exists.",
+  "no-session": "This review has no session to move.",
+  "review-busy":
+    "The review is busy. Try again when the start, run or merge ends.",
+  account: "That account can't run. Pick another account.",
+  "account-unknown":
+    "Dispatch no longer knows this account. Pick another account.",
+  "account-folder-missing":
+    "This account's folder is missing. Sign in again in Settings, Accounts, or pick another account.",
+  "account-signed-out":
+    "This account is signed out. Sign in again in Settings, Accounts, or pick another account.",
+  unconfirmed: "Dispatch did not confirm the account change. Reload to check.",
+};
+
+const MOVE_OUTCOMES = ["moved", "same", "queued"] as const;
+
+/**
+ * Give the text of a refused account move.
+ *
+ * @remarks A refusal with a sentence instead of a code shows that sentence, so a reason from the server is not lost.
+ */
+function moveRefusal(error: string): MoveSessionAccountResult {
+  const sentence = error.includes(" ")
+    ? `${error.charAt(0).toUpperCase()}${error.slice(1)}`
+    : null;
+  return {
+    ok: false,
+    error,
+    message: MOVE_MESSAGES[error] ?? sentence ?? "Couldn't move the review.",
+  };
+}
+
+/**
+ * Move a review's session onto an account: POST /api/pr-reviews/:id/account.
+ *
+ * @remarks A refusal, or a 2xx with an outcome this client does not know, resolves `{ ok: false, error, message }` and never throws, so an unknown answer never reads as a move.
+ */
+export async function moveReviewAccount(
+  id: string,
+  accountId: string,
+): Promise<MoveSessionAccountResult> {
+  const result = await http<{ outcome?: string } | null>(
+    `${REVIEWS}/${encodeURIComponent(id)}/account`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ accountId }),
+    },
+  );
+  if (!result.ok) {
+    if (result.status === 404) return moveRefusal("not-found");
+    return moveRefusal(result.error ?? "failed");
+  }
+  const outcome = MOVE_OUTCOMES.find((known) => known === result.data?.outcome);
+  return outcome === undefined
+    ? moveRefusal("unconfirmed")
+    : { ok: true, outcome };
 }
 
 /** List the local clones of a repository and the kept choice: GET /api/pr-review-clones?owner=&repo=. Throws on any non-2xx. */

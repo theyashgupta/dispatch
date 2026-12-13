@@ -422,7 +422,15 @@ export function startHelperText(input: {
  * A failed last run reads as stopped between turns, since the session stays live after the failure.
  */
 export function reviewChatCard(
-  session: Pick<PrReviewSession, "id" | "state" | "runs">,
+  session: Pick<
+    PrReviewSession,
+    | "id"
+    | "state"
+    | "runs"
+    | "claudeAccountId"
+    | "pendingClaudeAccountId"
+    | "accountPinned"
+  >,
   turn: "idle" | "running" | undefined,
 ): Pick<
   Card,
@@ -434,6 +442,9 @@ export function reviewChatCard(
   | "sessionLost"
   | "stateReason"
   | "paused"
+  | "claudeAccountId"
+  | "pendingClaudeAccountId"
+  | "accountPinned"
 > {
   return {
     id: session.id,
@@ -446,6 +457,13 @@ export function reviewChatCard(
         : lastRun(session)?.status === "failed"
           ? "stopped"
           : "idle",
+    ...(session.claudeAccountId !== undefined && {
+      claudeAccountId: session.claudeAccountId,
+    }),
+    ...(session.pendingClaudeAccountId !== undefined && {
+      pendingClaudeAccountId: session.pendingClaudeAccountId,
+    }),
+    ...(session.accountPinned === true && { accountPinned: true }),
   };
 }
 

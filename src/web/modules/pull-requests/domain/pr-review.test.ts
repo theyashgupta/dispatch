@@ -343,6 +343,28 @@ test("the chat of a failed run reads as stopped until a new turn runs", () => {
   );
 });
 
+test("the chat card carries the review's account, pending account and pin", () => {
+  const card = reviewChatCard(
+    session([run()], {
+      claudeAccountId: "a2",
+      pendingClaudeAccountId: "a3",
+      accountPinned: true,
+    }),
+    "running",
+  );
+  assert.equal(card.claudeAccountId, "a2");
+  assert.equal(card.pendingClaudeAccountId, "a3");
+  assert.equal(card.accountPinned, true);
+  const plain = reviewChatCard(session([run()]), "idle");
+  for (const key of [
+    "claudeAccountId",
+    "pendingClaudeAccountId",
+    "accountPinned",
+  ]) {
+    assert.equal(key in plain, false, key);
+  }
+});
+
 test("the start helper names the case, file, head and what the spend cap does", () => {
   assert.equal(
     startHelperText({

@@ -25,9 +25,11 @@ import {
   getReviewPlaybooks,
   listPrReviews,
   mergePullRequest,
+  moveReviewAccount,
   sendPrReview,
 } from "./pull-requests-api.js";
 import { pollSource } from "@/queries/source-poll-api";
+import { modelKeys } from "@/queries/stream-queries";
 import { chatOwnerKey } from "@/queries/transcript-queries";
 import {
   anyRunActive,
@@ -451,6 +453,35 @@ export function usePrReviewCallMutation<T>() {
     },
     onSettled: (result) => afterReviewAction(client, result),
   });
+}
+
+/**
+ * Build the mutation options that move a review's session onto an account.
+ *
+ * @remarks The review answer carries the account and the pending account, and the model state depends on the account, so both read again after the call settles, also after a refusal.
+ */
+export function moveReviewAccountMutationOptions(client: QueryClient) {
+  return {
+    mutationFn: (vars: { id: string; accountId: string }) =>
+      moveReviewAccount(vars.id, vars.accountId),
+    onSettled: (
+      _result: unknown,
+      _error: unknown,
+      vars: { id: string; accountId: string },
+    ) =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: prReviewKeys.session(vars.id) }),
+        client.invalidateQueries({
+          queryKey: modelKeys.card({ reviewId: vars.id }),
+        }),
+      ]),
+  };
+}
+
+/** Move a review's session onto an account. */
+export function useMoveReviewAccountMutation() {
+  const client = useQueryClient();
+  return useMutation(moveReviewAccountMutationOptions(client));
 }
 
 export interface MergeTarget {
