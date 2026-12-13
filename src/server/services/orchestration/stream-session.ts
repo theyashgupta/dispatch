@@ -453,6 +453,7 @@ function spawnLive(
   launch: StreamLaunch,
   resumed = false,
 ): LiveStream {
+  if (shuttingDown) throw new ConflictError("session-busy");
   if (streams.has(sessionId)) throw new ConflictError("stream-running");
   const session = findSession(cardId, sessionId);
   const entry: LiveStream = {
@@ -739,6 +740,11 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
         : notice,
     unsent: unsent.get(sessionId) ?? null,
   };
+}
+
+/** The account the live child of a session was launched on, or undefined with no child. */
+export function streamAccountId(sessionId: string): string | undefined {
+  return streams.get(sessionId)?.accountId;
 }
 
 /** True while the child of a session is being started. */

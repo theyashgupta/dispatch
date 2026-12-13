@@ -31,6 +31,7 @@ import {
   finishedWith,
   openPost,
 } from "./pull-requests-fixture.js";
+import { mockAccounts } from "./accounts-fixture.js";
 
 const screens: {
   name: string;
@@ -39,6 +40,7 @@ const screens: {
   items?: Item[];
   detail?: PrDetail;
   clones?: ReviewClones;
+  accounts?: true;
   wideOnly?: boolean;
   ready: (page: Page) => Promise<void>;
 }[] = [
@@ -132,6 +134,53 @@ const screens: {
       await expect(
         dialog.getByRole("button", { name: "Start", exact: true }),
       ).toBeDisabled();
+    },
+  },
+  {
+    name: "pull-requests-detail-dialog-account",
+    url: DETAIL_URL,
+    accounts: true,
+    ready: async (page) => {
+      const dialog = await openStartDialog(page);
+      await expect(
+        dialog.getByRole("button", {
+          name: "Account: Default, Active account",
+        }),
+      ).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: "Start", exact: true }),
+      ).toBeFocused();
+    },
+  },
+  {
+    name: "pull-requests-review-chat-account",
+    url: DETAIL_URL,
+    session: {
+      ...RUNNING,
+      claudeAccountId: "a1",
+      pendingClaudeAccountId: "a2",
+      accountPinned: true,
+    },
+    accounts: true,
+    ready: async (page) => {
+      const toggle = page
+        .getByRole("button", { name: /^Chat, / })
+        .locator("visible=true");
+      if ((await toggle.getAttribute("aria-expanded")) !== "true")
+        await toggle.click();
+      await expect(
+        page.getByText("I am checking the cap now.").locator("visible=true"),
+      ).toBeVisible();
+      await expect(
+        page
+          .getByRole("button", { name: "Account: Default" })
+          .locator("visible=true"),
+      ).toBeVisible();
+      await expect(
+        page
+          .getByText("Moves to Team after this turn.")
+          .locator("visible=true"),
+      ).toBeVisible();
     },
   },
   {
@@ -748,6 +797,7 @@ const shoot = async (
     screen.detail,
     screen.clones,
   );
+  if (screen.accounts) await mockAccounts(page, now);
   const accounts = page.waitForResponse("**/api/accounts");
   await page.goto(screen.url);
   await accounts;

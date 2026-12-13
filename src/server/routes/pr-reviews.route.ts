@@ -13,6 +13,8 @@ import {
   REVIEW_TEXT_MAX,
   SESSION_ID_PATTERN,
 } from "../../shared/pr-review.js";
+import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../shared/types.js";
+import { isAccountId } from "../services/orchestration/claude-accounts.js";
 import {
   decideFindings,
   dismissFinding,
@@ -21,18 +23,19 @@ import {
   getReview,
   listClones,
   listReviews,
+  moveReviewAccount,
   postFindings,
   previewPost,
   recheckFinding,
   reviewChatKey,
   reviewModelState,
+  reviewView,
   runAgain,
   sendReviewInput,
   setCap,
   setReviewModel,
   startReview,
   stopReview,
-  withTurnCost,
 } from "../services/orchestration/pr-review-session.js";
 import {
   answerStream,
@@ -88,6 +91,10 @@ const paramsSchema = z.object(
   INVALID,
 );
 
+const accountIdSchema = z
+  .string(INVALID)
+  .refine((id) => id === DEFAULT_CLAUDE_ACCOUNT_ID || isAccountId(id), INVALID);
+
 /** The start body: the pull request, a review playbook name, the model, the effort, the cap, the clone and the context repositories. */
 const startSchema = z.strictObject(
   {
@@ -115,7 +122,13 @@ const startSchema = z.strictObject(
       )
       .max(10, INVALID)
       .optional(),
+    accountId: accountIdSchema.optional(),
   },
+  INVALID,
+);
+
+const accountBodySchema = z.strictObject(
+  { accountId: accountIdSchema },
   INVALID,
 );
 
@@ -204,7 +217,7 @@ function findingParams(params: unknown) {
 }
 
 prReviewsRouter.get("/pr-reviews", async (_req, res) => {
-  res.status(200).json((await listReviews()).map(withTurnCost));
+  res.status(200).json((await listReviews()).map(reviewView));
 });
 
 prReviewsRouter.get("/pr-review-clones", async (req, res) => {
@@ -214,28 +227,35 @@ prReviewsRouter.get("/pr-review-clones", async (req, res) => {
 
 prReviewsRouter.get("/pr-reviews/:id", async (req, res) => {
   const { id } = parseOrThrow(paramsSchema, req.params);
-  res.status(200).json(withTurnCost(await getReview(id)));
+  res.status(200).json(reviewView(await getReview(id)));
 });
 
 prReviewsRouter.post("/pr-reviews", async (req, res) => {
   const body = parseReviewBody(startSchema, req.body);
-  res.status(201).json(await startReview(body).catch(typed));
+  res.status(201).json(reviewView(await startReview(body).catch(typed)));
 });
 
 prReviewsRouter.post("/pr-reviews/:id/run-again", async (req, res) => {
   const { id } = parseOrThrow(paramsSchema, req.params);
-  res.status(200).json(await runAgain(id).catch(typed));
+  res.status(200).json(reviewView(await runAgain(id).catch(typed)));
 });
 
 prReviewsRouter.post("/pr-reviews/:id/stop", async (req, res) => {
   const { id } = parseOrThrow(paramsSchema, req.params);
-  res.status(200).json(await stopReview(id, "user").catch(typed));
+  res.status(200).json(reviewView(await stopReview(id, "user").catch(typed)));
 });
 
 prReviewsRouter.post("/pr-reviews/:id/cap", async (req, res) => {
   const { id } = parseOrThrow(paramsSchema, req.params);
   const { capUsd } = parseReviewBody(capBodySchema, req.body);
-  res.status(200).json(await setCap(id, capUsd).catch(typed));
+  res.status(200).json(reviewView(await setCap(id, capUsd).catch(typed)));
+});
+
+prReviewsRouter.post("/pr-reviews/:id/account", async (req, res) => {
+  const { id } = parseOrThrow(paramsSchema, req.params);
+  const { accountId } = parseReviewBody(accountBodySchema, req.body);
+  const outcome = await moveReviewAccount(id, accountId).catch(typed);
+  res.status(outcome === "queued" ? 202 : 200).json({ outcome });
 });
 
 prReviewsRouter.post(
@@ -257,7 +277,9 @@ prReviewsRouter.post(
   async (req, res) => {
     const { id, runId } = findingParams(req.params);
     const body = parseOrThrow(decideSchema, req.body);
-    res.status(200).json(await decideFindings(id, runId, body).catch(typed));
+    res
+      .status(200)
+      .json(reviewView(await decideFindings(id, runId, body).catch(typed)));
   },
 );
 
@@ -268,7 +290,11 @@ prReviewsRouter.post(
     const { dismissed } = parseOrThrow(dismissSchema, req.body);
     res
       .status(200)
-      .json(await dismissFinding(id, runId, findingId, dismissed).catch(typed));
+      .json(
+        reviewView(
+          await dismissFinding(id, runId, findingId, dismissed).catch(typed),
+        ),
+      );
   },
 );
 
@@ -280,7 +306,9 @@ prReviewsRouter.put(
     res
       .status(200)
       .json(
-        await editFindingComment(id, runId, findingId, comment).catch(typed),
+        reviewView(
+          await editFindingComment(id, runId, findingId, comment).catch(typed),
+        ),
       );
   },
 );

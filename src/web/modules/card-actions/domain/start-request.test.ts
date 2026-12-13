@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  buildReviewStartPick,
   buildStartCardRequest,
   buildStartGroupRequest,
   canStart,
@@ -159,6 +160,32 @@ test("a chosen account is sent with a group start", () => {
 
 test("a group start with no chosen account has no account key", () => {
   assert.equal("accountId" in buildStartGroupRequest(group), false);
+});
+
+const review = {
+  clonePath: "/w/app",
+  chosen: [
+    { path: "/w/app", base: "main" },
+    { path: "/w/web", base: "dev" },
+  ],
+};
+
+test("a review start with no chosen account has no account key", () => {
+  assert.deepEqual(buildReviewStartPick(review), {
+    clonePath: "/w/app",
+    extraRepos: [{ path: "/w/web", base: "dev" }],
+  });
+  assert.equal(
+    "accountId" in buildReviewStartPick({ ...review, accountId: undefined }),
+    false,
+  );
+});
+
+test("a review start sends the chosen account", () => {
+  assert.equal(
+    buildReviewStartPick({ ...review, accountId: "team" }).accountId,
+    "team",
+  );
 });
 
 test("a group request without a folder sends the empty string", () => {
