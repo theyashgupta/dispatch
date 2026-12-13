@@ -8,13 +8,16 @@ import {
   fetchPrFiles,
   fetchPrState,
   fetchReviewComments,
+  fetchReviewThreads,
   postReview,
+  postThreadReply,
   mapPrDetail,
   mergePr,
   mergeChecks,
   PATCH_MAX,
   type RawPull,
 } from "./github-pr.js";
+import { GitHubRequestError } from "./github.source.js";
 
 afterEach(() => mock.restoreAll());
 
@@ -300,8 +303,11 @@ test("fetchReviewComments keeps review bodies that have text and every inline co
   ]);
 });
 
-test("postReview sends the payload once and answers the review url", async () => {
-  const seen = fakeGithub(() => ({ html_url: "https://github.com/r/1" }));
+test("postReview sends the payload once and answers the review url and id", async () => {
+  const seen = fakeGithub(() => ({
+    html_url: "https://github.com/r/1",
+    id: 9,
+  }));
   const payload = {
     commit_id: "s",
     event: "COMMENT" as const,
@@ -310,9 +316,257 @@ test("postReview sends the payload once and answers the review url", async () =>
   };
   assert.deepEqual(await postReview("t", "acme", "api", 12, payload), {
     url: "https://github.com/r/1",
+    id: 9,
   });
   assert.deepEqual(seen, [
     { path: "/repos/acme/api/pulls/12/reviews", method: "POST", body: payload },
+  ]);
+});
+
+test("postReview answers id 0 when GitHub sends no id", async () => {
+  fakeGithub(() => ({ html_url: "https://github.com/r/1" }));
+  const payload = {
+    commit_id: "s",
+    event: "APPROVE" as const,
+    body: "",
+    comments: [],
+  };
+  assert.deepEqual(await postReview("t", "acme", "api", 12, payload), {
+    url: "https://github.com/r/1",
+    id: 0,
+  });
+});
+
+const threadNode = (id: string, commentIds: string[]) => ({
+  id,
+  isResolved: false,
+  isOutdated: true,
+  path: "src/a.ts",
+  line: null,
+  originalLine: 7,
+  comments: { nodes: commentIds.map((c) => ({ fullDatabaseId: c })) },
+});
+
+const threadsPage = (nodes: unknown[], endCursor: string | null) => ({
+  data: {
+    repository: {
+      pullRequest: {
+        reviewThreads: {
+          pageInfo: { hasNextPage: endCursor !== null, endCursor },
+          nodes,
+        },
+      },
+    },
+  },
+});
+
+test("fetchReviewThreads joins GraphQL threads with REST comments in GraphQL order", async () => {
+  const seen = fakeGithub((url) =>
+    url.pathname === "/graphql"
+      ? threadsPage([threadNode("T1", ["12", "11", "99"])], null)
+      : [
+          {
+            id: 11,
+            pull_request_review_id: null,
+            original_commit_id: "c2",
+            in_reply_to_id: 12,
+            user: { login: "mchen", type: "User" },
+            body: "x".repeat(2500),
+            created_at: "2026-12-02T00:00:00Z",
+          },
+          {
+            id: 12,
+            pull_request_review_id: 501,
+            original_commit_id: "c1",
+            user: { login: "coderabbitai[bot]", type: "Bot" },
+            body: "Check null",
+            created_at: "2026-12-01T00:00:00Z",
+          },
+        ],
+  );
+  const { threads, truncated } = await fetchReviewThreads(
+    "t",
+    "acme",
+    "api",
+    12,
+  );
+  assert.equal(truncated, false);
+  assert.equal(threads.length, 1);
+  const [thread] = threads;
+  assert.deepEqual(
+    { ...thread, comments: thread?.comments.map((c) => c.id) },
+    {
+      id: "T1",
+      isResolved: false,
+      isOutdated: true,
+      path: "src/a.ts",
+      line: null,
+      originalLine: 7,
+      comments: [12, 11],
+    },
+  );
+  assert.deepEqual(thread?.comments[0], {
+    id: 12,
+    reviewId: 501,
+    originalCommit: "c1",
+    author: "coderabbitai[bot]",
+    isBot: true,
+    body: "Check null",
+    createdAt: "2026-12-01T00:00:00Z",
+    inReplyTo: null,
+  });
+  assert.equal(thread?.comments[1]?.isBot, false);
+  assert.equal(thread?.comments[1]?.inReplyTo, 12);
+  assert.equal(thread?.comments[1]?.reviewId, null);
+  assert.equal(thread?.comments[1]?.body.length, 2000);
+  const graphql = seen.find((s) => s.path === "/graphql");
+  assert.ok(graphql);
+  assert.deepEqual((graphql.body as { variables: unknown }).variables, {
+    owner: "acme",
+    name: "api",
+    number: 12,
+    after: null,
+  });
+  const restPath = "/repos/acme/api/pulls/12/comments?per_page=100&page=1";
+  assert.ok(seen.some((s) => s.path === restPath));
+});
+
+test("fetchReviewThreads adds the REST replies after the first 20 comments of a thread by creation time", async () => {
+  const at = (i: number) => `2026-12-01T00:00:${String(i).padStart(2, "0")}Z`;
+  const thread = Array.from({ length: 25 }, (_, i) => ({
+    id: 100 + i,
+    ...(i > 0 ? { in_reply_to_id: 100 } : {}),
+    user: { login: i === 24 ? "mchen" : "dispatch", type: "User" },
+    body: `c${String(i)}`,
+    created_at: at(i),
+  }));
+  const other = { id: 900, user: { login: "x" }, created_at: at(1) };
+  const stray = {
+    id: 901,
+    in_reply_to_id: 900,
+    user: { login: "x" },
+    created_at: at(30),
+  };
+  fakeGithub((url) =>
+    url.pathname === "/graphql"
+      ? threadsPage(
+          [
+            threadNode(
+              "T1",
+              thread.slice(0, 20).map((c) => String(c.id)),
+            ),
+            threadNode("T2", ["900"]),
+          ],
+          null,
+        )
+      : [...thread.slice(20).reverse(), stray, other, ...thread.slice(0, 20)],
+  );
+  const { threads } = await fetchReviewThreads("t", "acme", "api", 12);
+  assert.deepEqual(
+    threads[0]?.comments.map((c) => c.id),
+    thread.map((c) => c.id),
+  );
+  assert.equal(threads[0]?.comments.at(-1)?.author, "mchen");
+  assert.deepEqual(
+    threads[1]?.comments.map((c) => c.id),
+    [900, 901],
+  );
+});
+
+test("fetchReviewThreads fails the whole read when the top comment of a thread is not in REST", async () => {
+  fakeGithub((url) =>
+    url.pathname === "/graphql"
+      ? threadsPage(
+          [threadNode("T1", ["12"]), threadNode("T2", ["13", "14"])],
+          null,
+        )
+      : [
+          { id: 12, user: { login: "a" } },
+          { id: 14, in_reply_to_id: 13, user: { login: "b" } },
+        ],
+  );
+  await assert.rejects(
+    fetchReviewThreads("t", "acme", "api", 12),
+    (err: unknown) =>
+      err instanceof GitHubRequestError &&
+      err.status === 502 &&
+      err.providerMessage ===
+        "GitHub returned an incomplete comment list. Try the re-review again.",
+  );
+});
+
+test("fetchReviewThreads stops after 30 pages and flags the rest as truncated", async () => {
+  let n = 0;
+  const seen = fakeGithub((url) => {
+    if (url.pathname !== "/graphql") return [];
+    n += 1;
+    return threadsPage([threadNode(`T${n}`, [])], String(n));
+  });
+  const { threads, truncated } = await fetchReviewThreads(
+    "t",
+    "acme",
+    "api",
+    12,
+  );
+  assert.equal(truncated, true);
+  assert.equal(threads.length, 30);
+  assert.equal(threads.at(-1)?.id, "T30");
+  const cursors = seen
+    .filter((s) => s.path === "/graphql")
+    .map((s) => (s.body as { variables: { after: unknown } }).variables);
+  assert.deepEqual(
+    cursors.slice(0, 3).map((v) => v.after),
+    [null, "1", "2"],
+  );
+  assert.equal(cursors.length, 30);
+});
+
+test("fetchReviewThreads reads a short last page as not truncated", async () => {
+  let n = 0;
+  fakeGithub((url) => {
+    if (url.pathname !== "/graphql") return [];
+    n += 1;
+    return threadsPage([threadNode(`T${n}`, [])], n < 4 ? String(n) : null);
+  });
+  const { threads, truncated } = await fetchReviewThreads(
+    "t",
+    "acme",
+    "api",
+    12,
+  );
+  assert.equal(threads.length, 4);
+  assert.equal(truncated, false);
+});
+
+test("fetchReviewThreads throws GitHubRequestError on a GraphQL errors array", async () => {
+  fakeGithub(() => ({
+    data: null,
+    errors: [{ message: "Could not resolve to a PullRequest" }],
+  }));
+  await assert.rejects(
+    fetchReviewThreads("t", "acme", "api", 12),
+    (err: unknown) =>
+      err instanceof GitHubRequestError &&
+      err.status === 502 &&
+      err.providerMessage === "Could not resolve to a PullRequest",
+  );
+});
+
+test("postThreadReply posts the body to the replies path of the top-level comment", async () => {
+  const seen = fakeGithub(() => ({
+    id: 77,
+    html_url: "https://github.com/c/77",
+  }));
+  assert.deepEqual(
+    await postThreadReply("t", "acme", "api", 12, 501, "Fixed in abc"),
+    { id: 77, url: "https://github.com/c/77" },
+  );
+  assert.deepEqual(seen, [
+    {
+      path: "/repos/acme/api/pulls/12/comments/501/replies",
+      method: "POST",
+      body: { body: "Fixed in abc" },
+    },
   ]);
 });
 

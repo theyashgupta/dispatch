@@ -96,6 +96,18 @@ test("a run update, a post and a run file land in their own files", async () => 
     ),
     '{\n  "n": 1\n}\n',
   );
+  await reviews.writeRunFile(session.id, R2, "re-review.json", { n: 2 });
+  assert.equal(
+    reviews.reviewFile(session.id, R2, "re-review.json"),
+    path.join(reviews.reviewRunDir(session.id, R2), "re-review.json"),
+  );
+  assert.equal(
+    fs.readFileSync(
+      reviews.reviewFile(session.id, R2, "re-review.json"),
+      "utf8",
+    ),
+    '{\n  "n": 2\n}\n',
+  );
 });
 
 test("an unknown session reads as null", async () => {

@@ -443,6 +443,119 @@ test("a blank or over-long comment and a cap out of range are refused with the r
   }
 });
 
+test("the re-review routes validate each body, and a re-review start with no open thread answers 409 nothing-to-re-review", async () => {
+  prReviewTools.reviewThreads = () =>
+    Promise.resolve({ threads: [], truncated: false });
+  const noPlaybook = { ...start, playbook: undefined };
+  for (const body of [{ ...start, mode: "again" }, noPlaybook]) {
+    assert.deepEqual(
+      await call("POST", "/pr-reviews", body),
+      { status: 400, json: { error: "invalid review" } },
+      JSON.stringify(body),
+    );
+  }
+  assert.deepEqual(
+    await call("POST", "/pr-reviews", {
+      ...noPlaybook,
+      number: 77,
+      mode: "re-review",
+    }),
+    {
+      status: 409,
+      json: {
+        error: "nothing-to-re-review",
+        message:
+          "This pull request has no open review threads. Nothing to re-review.",
+      },
+    },
+  );
+  const verdict = `/pr-reviews/${ID}/runs/mihx1a2b-0a1b2c/threads/PRRT_1/verdict`;
+  for (const body of [
+    {},
+    { verdict: "fixed" },
+    { verdict: "handled", extra: 1 },
+  ]) {
+    assert.deepEqual(
+      await call("PUT", verdict, body),
+      { status: 400, json: { error: "invalid review" } },
+      JSON.stringify(body),
+    );
+  }
+  assert.equal(
+    (
+      await call(
+        "PUT",
+        `/pr-reviews/${ID}/runs/mihx1a2b-0a1b2c/threads/${"x".repeat(201)}/verdict`,
+        { verdict: "handled" },
+      )
+    ).status,
+    400,
+  );
+  assert.deepEqual(await call("PUT", verdict, { verdict: null }), {
+    status: 404,
+    json: { error: "unknown-run" },
+  });
+  const post = `/pr-reviews/${ID}/re-review/post`;
+  const runId = "mihx1a2b-0a1b2c";
+  for (const body of [
+    { runId: "r", replies: [], findingIds: [] },
+    { runId, findingIds: [] },
+    { runId, replies: [], findingIds: [], event: "REQUEST_CHANGES" },
+    {
+      runId,
+      replies: [
+        { threadId: "PRRT_1", body: "a" },
+        { threadId: "PRRT_1", body: "b" },
+      ],
+      findingIds: [],
+    },
+  ]) {
+    assert.deepEqual(
+      await call("POST", post, body),
+      { status: 400, json: { error: "invalid review" } },
+      JSON.stringify(body),
+    );
+  }
+  for (const empty of ["  ", "​"]) {
+    assert.deepEqual(
+      await call("POST", post, {
+        runId,
+        replies: [{ threadId: "PRRT_1", body: empty }],
+        findingIds: [],
+      }),
+      {
+        status: 400,
+        json: { error: "invalid review", message: "A reply is empty." },
+      },
+    );
+  }
+  assert.deepEqual(
+    await call("POST", post, {
+      runId,
+      replies: [{ threadId: "PRRT_1", body: "y".repeat(2001) }],
+      findingIds: [],
+    }),
+    {
+      status: 400,
+      json: {
+        error: "invalid review",
+        message: "A reply can have at most 2000 characters.",
+      },
+    },
+  );
+  assert.deepEqual(
+    await call("POST", post, { runId, replies: [], findingIds: [] }),
+    { status: 404, json: { error: "unknown-run" } },
+  );
+  assert.deepEqual(await call("POST", `/pr-reviews/${ID}/re-review`), {
+    status: 409,
+    json: {
+      error: "session-not-live",
+      message: "The review session is not running.",
+    },
+  });
+});
+
 const accounts = await import("../services/orchestration/claude-accounts.js");
 const chainState =
   await import("../services/orchestration/account-chain-state.js");

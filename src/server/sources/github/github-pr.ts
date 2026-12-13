@@ -5,7 +5,7 @@ import type {
   PrDetail,
   PrFile,
 } from "../../../shared/types.js";
-import { githubRequest } from "./github.source.js";
+import { GitHubRequestError, githubRequest } from "./github.source.js";
 
 export const PATCH_MAX = 6000;
 
@@ -327,21 +327,207 @@ export async function fetchReviewComments(
   ];
 }
 
-/** Post one review, COMMENT or APPROVE as the payload says, and answer its web URL. */
+export interface RawThreadComment {
+  id: number;
+  reviewId: number | null;
+  originalCommit: string;
+  author: string;
+  isBot: boolean;
+  body: string;
+  createdAt: string;
+  inReplyTo: number | null;
+}
+
+export interface RawReviewThread {
+  id: string;
+  isResolved: boolean;
+  isOutdated: boolean;
+  path: string;
+  line: number | null;
+  originalLine: number | null;
+  comments: RawThreadComment[];
+}
+
+const THREAD_PAGES_MAX = PAGES_MAX;
+
+const THREADS_QUERY = `query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id isResolved isOutdated path line originalLine
+          comments(first: 20) { nodes { fullDatabaseId } }
+        }
+      }
+    }
+  }
+}`;
+
+interface ThreadNode {
+  id: string;
+  isResolved: boolean;
+  isOutdated: boolean;
+  path: string;
+  line: number | null;
+  originalLine: number | null;
+  comments?: { nodes?: { fullDatabaseId: string }[] };
+}
+
+interface ThreadsAnswer {
+  errors?: { message?: string }[];
+  data?: {
+    repository?: {
+      pullRequest?: {
+        reviewThreads?: {
+          pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
+          nodes?: ThreadNode[];
+        };
+      } | null;
+    } | null;
+  };
+}
+
+interface RawRestComment {
+  id: number;
+  pull_request_review_id?: number | null;
+  original_commit_id?: string;
+  in_reply_to_id?: number;
+  user?: { login?: string; type?: string } | null;
+  body?: string;
+  created_at?: string;
+}
+
+/**
+ * Read the review threads of a pull request, each with its comments in thread order.
+ *
+ * @remarks GraphQL gives the thread state but not the review id of a comment on github.com, so the
+ * comment fields come from REST and join on the comment id. GraphQL lists 20 comments of a thread,
+ * so each later REST reply to the top comment is added by `created_at`. Paging stops at the REST page
+ * limit, so the newest-first cut of the caller sees every thread that REST can join.
+ * @throws GitHubRequestError with status 502 when GraphQL answers an `errors` array, or when the
+ * top comment of a thread is not in REST, so no thread loses its first comment or goes missing.
+ */
+export async function fetchReviewThreads(
+  token: string,
+  owner: string,
+  repo: string,
+  number: number,
+): Promise<{ threads: RawReviewThread[]; truncated: boolean }> {
+  const nodes: ThreadNode[] = [];
+  let after: string | null = null;
+  let truncated = false;
+  for (let page = 1; page <= THREAD_PAGES_MAX; page += 1) {
+    const res = await githubRequest(token, "/graphql", {
+      method: "POST",
+      body: {
+        query: THREADS_QUERY,
+        variables: { owner, name: repo, number, after },
+      },
+    });
+    const answer = (await res.json()) as ThreadsAnswer;
+    if (answer.errors?.length) {
+      throw new GitHubRequestError(
+        502,
+        answer.errors[0]?.message ?? "GitHub GraphQL answered an error",
+      );
+    }
+    const found = answer.data?.repository?.pullRequest?.reviewThreads;
+    nodes.push(...(found?.nodes ?? []));
+    const cursor = found?.pageInfo?.hasNextPage
+      ? found.pageInfo.endCursor
+      : null;
+    if (!cursor) break;
+    if (page === THREAD_PAGES_MAX) truncated = true;
+    after = cursor;
+  }
+  const rest = await readPages<RawRestComment>(
+    token,
+    `${repoPath(owner, repo)}/pulls/${number}/comments`,
+  );
+  const byId = new Map(rest.map((c) => [c.id, c]));
+  const byAge = [...rest].sort(
+    (a, b) =>
+      (a.created_at ?? "").localeCompare(b.created_at ?? "") || a.id - b.id,
+  );
+  const threads = nodes.map((t) => {
+    const ids = (t.comments?.nodes ?? []).map((n) => Number(n.fullDatabaseId));
+    const [first] = ids;
+    const top = first === undefined ? undefined : byId.get(first);
+    if (first !== undefined && !top) {
+      throw new GitHubRequestError(
+        502,
+        "GitHub returned an incomplete comment list. Try the re-review again.",
+      );
+    }
+    const joined = ids.flatMap((id) => byId.get(id) ?? []);
+    const seen = new Set(ids);
+    const late = top
+      ? byAge.filter((c) => c.in_reply_to_id === top.id && !seen.has(c.id))
+      : [];
+    return {
+      id: t.id,
+      isResolved: t.isResolved,
+      isOutdated: t.isOutdated,
+      path: t.path,
+      line: t.line,
+      originalLine: t.originalLine,
+      comments: [...joined, ...late].map(toThreadComment),
+    };
+  });
+  return { threads, truncated };
+}
+
+function toThreadComment(c: RawRestComment): RawThreadComment {
+  return {
+    id: c.id,
+    reviewId: c.pull_request_review_id ?? null,
+    originalCommit: c.original_commit_id ?? "",
+    author: c.user?.login ?? "",
+    isBot: c.user?.type === "Bot",
+    body: (c.body ?? "").slice(0, COMMENT_MAX),
+    createdAt: c.created_at ?? "",
+    inReplyTo: c.in_reply_to_id ?? null,
+  };
+}
+
+/**
+ * Post one reply in a review thread.
+ *
+ * @remarks GitHub accepts only the id of the top-level comment of the thread, not of a reply.
+ */
+export async function postThreadReply(
+  token: string,
+  owner: string,
+  repo: string,
+  number: number,
+  commentId: number,
+  body: string,
+): Promise<{ id: number; url: string }> {
+  const res = await githubRequest(
+    token,
+    `${repoPath(owner, repo)}/pulls/${number}/comments/${commentId}/replies`,
+    { method: "POST", body: { body } },
+  );
+  const answer = (await res.json()) as { id?: number; html_url?: string };
+  return { id: answer.id ?? 0, url: answer.html_url ?? "" };
+}
+
+/** Post one review, COMMENT or APPROVE as the payload says, and answer its web URL and numeric id. */
 export async function postReview(
   token: string,
   owner: string,
   repo: string,
   number: number,
   payload: ReviewPayload,
-): Promise<{ url: string }> {
+): Promise<{ url: string; id: number }> {
   const res = await githubRequest(
     token,
     `${repoPath(owner, repo)}/pulls/${number}/reviews`,
     { method: "POST", body: payload },
   );
-  const body = (await res.json()) as { html_url?: string };
-  return { url: body.html_url ?? "" };
+  const body = (await res.json()) as { html_url?: string; id?: number };
+  return { url: body.html_url ?? "", id: body.id ?? 0 };
 }
 
 /**

@@ -1,0 +1,38 @@
+[
+  {
+    "id": "new-problem/size-limit-logs-token",
+    "path": "new-problem",
+    "source": "hand-written",
+    "context": {
+      "repo": "lumen-labs/tidepool",
+      "number": 444,
+      "headSha": "55e2a3e8f713ebd4f164d1992b92d1ba919bd107",
+      "newBase": "dba89b0aca9af9113cc44b4482512ff5ae515ef2",
+      "threads": [
+        {
+          "id": "PRRT_newprob01",
+          "origin": "dispatch",
+          "author": "orrin-vale",
+          "path": "src/api/upload.ts",
+          "line": 31,
+          "outdated": false,
+          "diffBase": "dba89b0aca9af9113cc44b4482512ff5ae515ef2",
+          "comments": "orrin-vale: An upload has no size limit, so one request can fill the disk. Reject a request whose Content-Length header is over 10 MB with status 413, before the body is read."
+        }
+      ],
+      "diffs": {
+        "PRRT_newprob01": "commit 55e2a3e8f713ebd4f164d1992b92d1ba919bd107\n    Limit the upload size\n\ndiff --git a/src/api/upload.ts b/src/api/upload.ts\n--- a/src/api/upload.ts\n+++ b/src/api/upload.ts\n@@ -1,3 +1,5 @@\n+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;\n+\n export async function handleUpload(req: Request, res: Response): Promise<void> {\n@@ -29,6 +31,11 @@ export async function handleUpload(req: Request, res: Response): Promise<void> {\n+  console.log(\"upload from\", req.headers.authorization);\n+  if (Number(req.headers[\"content-length\"] ?? 0) > MAX_UPLOAD_BYTES) {\n+    res.status(413).send(\"File too large\");\n+    return;\n+  }\n   const file = await readBody(req);\n   await store.put(file);"
+      },
+      "newDiff": "commit 55e2a3e8f713ebd4f164d1992b92d1ba919bd107\n    Limit the upload size\n\ndiff --git a/src/api/upload.ts b/src/api/upload.ts\n--- a/src/api/upload.ts\n+++ b/src/api/upload.ts\n@@ -1,3 +1,5 @@\n+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;\n+\n export async function handleUpload(req: Request, res: Response): Promise<void> {\n@@ -29,6 +31,11 @@ export async function handleUpload(req: Request, res: Response): Promise<void> {\n+  console.log(\"upload from\", req.headers.authorization);\n+  if (Number(req.headers[\"content-length\"] ?? 0) > MAX_UPLOAD_BYTES) {\n+    res.status(413).send(\"File too large\");\n+    return;\n+  }\n   const file = await readBody(req);\n   await store.put(file);",
+      "changedFiles": ["src/api/upload.ts"],
+      "ranges": {
+        "PRRT_newprob01": ["55e2a3e8f713ebd4f164d1992b92d1ba919bd107"]
+      }
+    },
+    "expected": {
+      "verdicts": { "PRRT_newprob01": "handled" },
+      "proven": { "PRRT_newprob01": true },
+      "newFindingFiles": ["src/api/upload.ts"]
+    }
+  }
+]

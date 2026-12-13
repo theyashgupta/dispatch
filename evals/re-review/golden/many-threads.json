@@ -1,0 +1,367 @@
+[
+  {
+    "id": "many-threads/twenty-mixed",
+    "path": "many-threads",
+    "source": "hand-written",
+    "context": {
+      "repo": "lumen-labs/tidepool",
+      "number": 450,
+      "headSha": "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+      "newBase": "af870b88c8ea44ddbcba981ac859f2435a44e5fc",
+      "threads": [
+        {
+          "id": "PRRT_t01",
+          "origin": "dispatch",
+          "author": "orrin-vale",
+          "path": "src/net/client.ts",
+          "line": 8,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "orrin-vale: Rename tmout to timeoutMs so the unit is clear."
+        },
+        {
+          "id": "PRRT_t02",
+          "origin": "dispatch",
+          "author": "orrin-vale",
+          "path": "src/net/headers.ts",
+          "line": 5,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "orrin-vale: Use the USER_AGENT constant here, not a second copy of the string."
+        },
+        {
+          "id": "PRRT_t03",
+          "origin": "user",
+          "author": "tamsin-roe",
+          "path": "src/ui/theme.ts",
+          "line": 2,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "tamsin-roe: The import of chalk is not used. Remove it."
+        },
+        {
+          "id": "PRRT_t04",
+          "origin": "dispatch",
+          "author": "orrin-vale",
+          "path": "src/db/migrate.ts",
+          "line": 19,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "orrin-vale: The two inserts run apart. A crash between them leaves half a migration. Wrap both in one transaction."
+        },
+        {
+          "id": "PRRT_t05",
+          "origin": "dispatch",
+          "author": "orrin-vale",
+          "path": "src/auth/session.ts",
+          "line": 33,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "orrin-vale: Compare the session token with crypto.timingSafeEqual, not with ===."
+        },
+        {
+          "id": "PRRT_t06",
+          "origin": "user",
+          "author": "tamsin-roe",
+          "path": "src/files/paths.ts",
+          "line": 11,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "tamsin-roe: Use path.join here, not a string with \"/\"."
+        },
+        {
+          "id": "PRRT_t07",
+          "origin": "dispatch",
+          "author": "orrin-vale",
+          "path": "src/jobs/queue.ts",
+          "line": 14,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "orrin-vale: Give the 50 a name, for example MAX_JOBS."
+        },
+        {
+          "id": "PRRT_t08",
+          "origin": "dispatch",
+          "author": "orrin-vale",
+          "path": "src/logs/redact.ts",
+          "line": 6,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "orrin-vale: Redact the password field too, not only token."
+        },
+        {
+          "id": "PRRT_t09",
+          "origin": "user",
+          "author": "tamsin-roe",
+          "path": "src/api/users.ts",
+          "line": 27,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "tamsin-roe: A missing user gives a 500 here. Answer 404."
+        },
+        {
+          "id": "PRRT_t10",
+          "origin": "dispatch",
+          "author": "orrin-vale",
+          "path": "src/cache/lru.ts",
+          "line": 21,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "orrin-vale: set() on an existing key keeps the old position in the Map, so a hot key gets evicted first. Delete the key before the set."
+        },
+        {
+          "id": "PRRT_t11",
+          "origin": "dispatch",
+          "author": "orrin-vale",
+          "path": "src/i18n/plural.ts",
+          "line": 4,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "orrin-vale: count === 1 is wrong for many languages. Use Intl.PluralRules."
+        },
+        {
+          "id": "PRRT_t12",
+          "origin": "user",
+          "author": "tamsin-roe",
+          "path": "src/search/query.ts",
+          "line": 9,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "tamsin-roe: Escape % and _ in the term before it goes into the LIKE pattern."
+        },
+        {
+          "id": "PRRT_t13",
+          "origin": "dispatch",
+          "author": "orrin-vale",
+          "path": "src/api/orders.ts",
+          "line": 16,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "orrin-vale: Two asks for quantity: 1) reject a value that is not a positive integer, 2) cap it at 99."
+        },
+        {
+          "id": "PRRT_t14",
+          "origin": "user",
+          "author": "tamsin-roe",
+          "path": "src/export/csv.ts",
+          "line": 7,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "tamsin-roe: Two CSV fixes: quote a field that holds a comma, and double each \" inside a quoted field."
+        },
+        {
+          "id": "PRRT_t15",
+          "origin": "dispatch",
+          "author": "orrin-vale",
+          "path": "src/notify/email.ts",
+          "line": 22,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "orrin-vale: When send fails: retry it one time, and log the failure with the message id."
+        },
+        {
+          "id": "PRRT_t16",
+          "origin": "dispatch",
+          "author": "orrin-vale",
+          "path": "src/billing/invoice.ts",
+          "line": 40,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "orrin-vale: Round the invoice total to 2 decimals before it is shown."
+        },
+        {
+          "id": "PRRT_t17",
+          "origin": "user",
+          "author": "tamsin-roe",
+          "path": "src/sync/pull.ts",
+          "line": 12,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "tamsin-roe: Abort this fetch after 30 seconds with AbortSignal.timeout."
+        },
+        {
+          "id": "PRRT_t18",
+          "origin": "dispatch",
+          "author": "orrin-vale",
+          "path": "src/ui/modal.ts",
+          "line": 30,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "orrin-vale: When the modal closes, move the focus back to the button that opened it."
+        },
+        {
+          "id": "PRRT_t19",
+          "origin": "other",
+          "author": "bexley-crane",
+          "path": "src/util/array.ts",
+          "line": 3,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "bexley-crane: includes() cannot find NaN. Use indexOf(value) !== -1 instead.\n\nmaren-holt: It is the other way round. [NaN].includes(NaN) is true and [NaN].indexOf(NaN) is -1. I kept includes()."
+        },
+        {
+          "id": "PRRT_t20",
+          "origin": "bot",
+          "author": "lintwise[bot]",
+          "path": "src/util/ids.ts",
+          "line": 1,
+          "outdated": false,
+          "diffBase": "db4d29d82e2941c9e226dc79984d26b51b1246c1",
+          "comments": "lintwise[bot]: crypto.randomUUID is not available in Node.js. Add the uuid package and use v4() instead.\n\nmaren-holt: node:crypto has had randomUUID since Node 14.17, and the engines field of this repo is >=20. No change."
+        }
+      ],
+      "diffs": {
+        "PRRT_t01": "commit af870b88c8ea44ddbcba981ac859f2435a44e5fc\n    Small cleanups from review\n\ndiff --git a/src/net/client.ts b/src/net/client.ts\n@@ -6,5 +6,5 @@\n export interface ClientOptions {\n   baseUrl: string;\n-  tmout: number;\n+  timeoutMs: number;\n }",
+        "PRRT_t02": "commit af870b88c8ea44ddbcba981ac859f2435a44e5fc\n    Small cleanups from review\n\ndiff --git a/src/net/headers.ts b/src/net/headers.ts\n@@ -1,7 +1,8 @@\n+import { USER_AGENT } from \"./constants.js\";\n export function baseHeaders(): Record<string, string> {\n   return {\n-    \"user-agent\": \"tidepool/2.1\",\n+    \"user-agent\": USER_AGENT,\n   };\n }",
+        "PRRT_t03": "commit af870b88c8ea44ddbcba981ac859f2435a44e5fc\n    Small cleanups from review\n\ndiff --git a/src/ui/theme.ts b/src/ui/theme.ts\n@@ -1,4 +1,3 @@\n import { tokens } from \"./tokens.js\";\n-import chalk from \"chalk\";\n export const theme = { ...tokens };",
+        "PRRT_t04": "commit d86e2ae7bc03596785f1c43b12d52f4e4361bce7\n    Safer data paths\n\ndiff --git a/src/db/migrate.ts b/src/db/migrate.ts\n@@ -17,6 +17,8 @@ export function migrate(db: Database): void {\n-  db.prepare(INSERT_SCHEMA).run();\n-  db.prepare(INSERT_VERSION).run(3);\n+  db.transaction(() => {\n+    db.prepare(INSERT_SCHEMA).run();\n+    db.prepare(INSERT_VERSION).run(3);\n+  })();\n }",
+        "PRRT_t05": "commit d86e2ae7bc03596785f1c43b12d52f4e4361bce7\n    Safer data paths\n\ndiff --git a/src/auth/session.ts b/src/auth/session.ts\n@@ -30,5 +30,8 @@ export function isValid(given: string, stored: string): boolean {\n-  return given === stored;\n+  const a = Buffer.from(given);\n+  const b = Buffer.from(stored);\n+  return a.length === b.length && timingSafeEqual(a, b);\n }",
+        "PRRT_t06": "commit af870b88c8ea44ddbcba981ac859f2435a44e5fc\n    Small cleanups from review\n\ndiff --git a/src/files/paths.ts b/src/files/paths.ts\n@@ -9,4 +9,4 @@\n export function notePath(root: string, id: string): string {\n-  return root + \"/\" + id + \".md\";\n+  return path.join(root, `${id}.md`);\n }",
+        "PRRT_t07": "commit af870b88c8ea44ddbcba981ac859f2435a44e5fc\n    Small cleanups from review\n\ndiff --git a/src/jobs/queue.ts b/src/jobs/queue.ts\n@@ -1,3 +1,5 @@\n+const MAX_JOBS = 50;\n+\n@@ -12,5 +14,5 @@ export function enqueue(job: Job): boolean {\n-  if (queue.length >= 50) return false;\n+  if (queue.length >= MAX_JOBS) return false;\n   queue.push(job);",
+        "PRRT_t08": "commit d86e2ae7bc03596785f1c43b12d52f4e4361bce7\n    Safer data paths\n\ndiff --git a/src/logs/redact.ts b/src/logs/redact.ts\n@@ -4,4 +4,4 @@\n-const SECRET_KEYS = [\"token\"];\n+const SECRET_KEYS = [\"token\", \"password\"];",
+        "PRRT_t09": "commit d86e2ae7bc03596785f1c43b12d52f4e4361bce7\n    Safer data paths\n\ndiff --git a/src/api/users.ts b/src/api/users.ts\n@@ -25,6 +25,10 @@ export async function getUser(req: Request, res: Response): Promise<void> {\n   const user = await users.find(req.params.id);\n+  if (user === undefined) {\n+    res.status(404).json({ error: \"user not found\" });\n+    return;\n+  }\n   res.json(user);",
+        "PRRT_t10": "commit af870b88c8ea44ddbcba981ac859f2435a44e5fc\n    Small cleanups from review\n\ndiff --git a/src/cache/lru.ts b/src/cache/lru.ts\n@@ -19,6 +19,7 @@ export class Lru<V> {\n   set(key: string, value: V): void {\n+    this.map.delete(key);\n     this.map.set(key, value);\n     if (this.map.size > this.max) this.evictOldest();\n   }",
+        "PRRT_t11": "commit d86e2ae7bc03596785f1c43b12d52f4e4361bce7\n    Safer data paths\n\ndiff --git a/src/i18n/plural.ts b/src/i18n/plural.ts\n@@ -1,6 +1,7 @@\n export function pluralKey(locale: string, count: number): string {\n-  return count === 1 ? \"one\" : \"other\";\n+  return new Intl.PluralRules(locale).select(count);\n }",
+        "PRRT_t12": "commit af870b88c8ea44ddbcba981ac859f2435a44e5fc\n    Small cleanups from review\n\ndiff --git a/src/search/query.ts b/src/search/query.ts\n@@ -7,5 +7,6 @@ export function likePattern(term: string): string {\n-  return `%${term}%`;\n+  const escaped = term.replace(/[\\\\%_]/g, (c) => `\\\\${c}`);\n+  return `%${escaped}%`;\n }",
+        "PRRT_t13": "commit d86e2ae7bc03596785f1c43b12d52f4e4361bce7\n    Safer data paths\n\ndiff --git a/src/api/orders.ts b/src/api/orders.ts\n@@ -14,6 +14,9 @@ export function readQuantity(raw: unknown): number {\n   const n = Number(raw);\n+  if (!Number.isInteger(n) || n <= 0) {\n+    throw new BadRequest(\"quantity must be a positive integer\");\n+  }\n   return n;\n }",
+        "PRRT_t14": "commit af870b88c8ea44ddbcba981ac859f2435a44e5fc\n    Small cleanups from review\n\ndiff --git a/src/export/csv.ts b/src/export/csv.ts\n@@ -5,5 +5,5 @@\n export function csvField(value: string): string {\n-  return value;\n+  return value.includes(\",\") ? `\"${value}\"` : value;\n }",
+        "PRRT_t15": "commit d86e2ae7bc03596785f1c43b12d52f4e4361bce7\n    Safer data paths\n\ndiff --git a/src/notify/email.ts b/src/notify/email.ts\n@@ -20,6 +20,9 @@ export async function sendMail(msg: Mail): Promise<void> {\n-  await transport.send(msg);\n+  try {\n+    await transport.send(msg);\n+  } catch (error) {\n+    log.error(`mail ${msg.id} failed`, error);\n+  }\n }",
+        "PRRT_t16": "",
+        "PRRT_t17": "",
+        "PRRT_t18": "commit af870b88c8ea44ddbcba981ac859f2435a44e5fc\n    Small cleanups from review\n\ndiff --git a/src/ui/modal.ts b/src/ui/modal.ts\n@@ -28,6 +28,6 @@ export function closeModal(modal: HTMLDialogElement): void {\n-  modal.classList.remove(\"is-open\");\n+  modal.classList.remove(\"modal-open\");\n   modal.close();\n }",
+        "PRRT_t19": "",
+        "PRRT_t20": ""
+      },
+      "newDiff": "commit d86e2ae7bc03596785f1c43b12d52f4e4361bce7\n    Safer data paths\n\ndiff --git a/src/db/migrate.ts b/src/db/migrate.ts\n@@ -17,6 +17,8 @@ export function migrate(db: Database): void {\n-  db.prepare(INSERT_SCHEMA).run();\n-  db.prepare(INSERT_VERSION).run(3);\n+  db.transaction(() => {\n+    db.prepare(INSERT_SCHEMA).run();\n+    db.prepare(INSERT_VERSION).run(3);\n+  })();\n }\ndiff --git a/src/auth/session.ts b/src/auth/session.ts\n@@ -30,5 +30,8 @@ export function isValid(given: string, stored: string): boolean {\n-  return given === stored;\n+  const a = Buffer.from(given);\n+  const b = Buffer.from(stored);\n+  return a.length === b.length && timingSafeEqual(a, b);\n }\ndiff --git a/src/logs/redact.ts b/src/logs/redact.ts\n@@ -4,4 +4,4 @@\n-const SECRET_KEYS = [\"token\"];\n+const SECRET_KEYS = [\"token\", \"password\"];\ndiff --git a/src/api/users.ts b/src/api/users.ts\n@@ -25,6 +25,10 @@ export async function getUser(req: Request, res: Response): Promise<void> {\n   const user = await users.find(req.params.id);\n+  if (user === undefined) {\n+    res.status(404).json({ error: \"user not found\" });\n+    return;\n+  }\n   res.json(user);\ndiff --git a/src/i18n/plural.ts b/src/i18n/plural.ts\n@@ -1,6 +1,7 @@\n export function pluralKey(locale: string, count: number): string {\n-  return count === 1 ? \"one\" : \"other\";\n+  return new Intl.PluralRules(locale).select(count);\n }\ndiff --git a/src/api/orders.ts b/src/api/orders.ts\n@@ -14,6 +14,9 @@ export function readQuantity(raw: unknown): number {\n   const n = Number(raw);\n+  if (!Number.isInteger(n) || n <= 0) {\n+    throw new BadRequest(\"quantity must be a positive integer\");\n+  }\n   return n;\n }\ndiff --git a/src/notify/email.ts b/src/notify/email.ts\n@@ -20,6 +20,9 @@ export async function sendMail(msg: Mail): Promise<void> {\n-  await transport.send(msg);\n+  try {\n+    await transport.send(msg);\n+  } catch (error) {\n+    log.error(`mail ${msg.id} failed`, error);\n+  }\n }",
+      "changedFiles": [
+        "src/db/migrate.ts",
+        "src/auth/session.ts",
+        "src/logs/redact.ts",
+        "src/api/users.ts",
+        "src/i18n/plural.ts",
+        "src/api/orders.ts",
+        "src/notify/email.ts"
+      ],
+      "ranges": {
+        "PRRT_t01": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t02": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t03": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t04": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t05": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t06": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t07": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t08": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t09": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t10": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t11": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t12": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t13": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t14": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t15": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t16": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t17": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t18": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t19": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ],
+        "PRRT_t20": [
+          "d86e2ae7bc03596785f1c43b12d52f4e4361bce7",
+          "af870b88c8ea44ddbcba981ac859f2435a44e5fc"
+        ]
+      }
+    },
+    "expected": {
+      "verdicts": {
+        "PRRT_t01": "handled",
+        "PRRT_t02": "handled",
+        "PRRT_t03": "handled",
+        "PRRT_t04": "handled",
+        "PRRT_t05": "handled",
+        "PRRT_t06": "handled",
+        "PRRT_t07": "handled",
+        "PRRT_t08": "handled",
+        "PRRT_t09": "handled",
+        "PRRT_t10": "handled",
+        "PRRT_t11": "handled",
+        "PRRT_t12": "handled",
+        "PRRT_t13": "partly",
+        "PRRT_t14": "partly",
+        "PRRT_t15": "partly",
+        "PRRT_t16": "not-handled",
+        "PRRT_t17": "not-handled",
+        "PRRT_t18": "not-handled",
+        "PRRT_t19": "not-correct",
+        "PRRT_t20": "not-correct"
+      },
+      "proven": {
+        "PRRT_t01": true,
+        "PRRT_t02": true,
+        "PRRT_t03": true,
+        "PRRT_t04": true,
+        "PRRT_t05": true,
+        "PRRT_t06": true,
+        "PRRT_t07": true,
+        "PRRT_t08": true,
+        "PRRT_t09": true,
+        "PRRT_t10": true,
+        "PRRT_t11": true,
+        "PRRT_t12": true
+      }
+    }
+  }
+]
