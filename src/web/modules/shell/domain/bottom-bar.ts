@@ -1,4 +1,4 @@
-import type { Page } from "../../../../shared/route.js";
+import type { Page, Route } from "../../../../shared/route.js";
 
 interface BottomBarSlot {
   label: string;
@@ -14,6 +14,15 @@ export const BOTTOM_BAR_SLOTS: readonly BottomBarSlot[] = [
 export interface BarState {
   visible: boolean;
   anchor: number;
+}
+
+/**
+ * Return whether the route has a bottom bar on a phone.
+ *
+ * @remarks An open chat hides the bar so its composer sits on the bottom edge. The menu button keeps every page one sheet away.
+ */
+export function routeHasBottomBar(route: Route): boolean {
+  return route.page !== "chat" || !route.id;
 }
 
 const BAR_SCROLL_THRESHOLD = 8;

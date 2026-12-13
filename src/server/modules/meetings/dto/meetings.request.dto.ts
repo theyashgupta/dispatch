@@ -118,14 +118,26 @@ export const meetingIdSchema = z
   .string("invalid-meeting-id")
   .refine((id) => isMeetingId(id), "invalid-meeting-id");
 
-/** The `PUT /meetings/granola` body, where a missing or array body means no change. */
+/**
+ * The `PUT /meetings/granola` body, with at least one of `enabled` and `windowHours`.
+ *
+ * @remarks A body without a usable field fails with `no-fields`, so the route never writes an
+ * empty `sources.meeting` block to config.json.
+ */
 export const granolaBodySchema = z.preprocess(
   fieldsOf,
-  z.object(
-    {
-      enabled: z.boolean("invalid-enabled").optional(),
-      windowHours: z.literal(GRANOLA_WINDOW_HOURS, "invalid-window").optional(),
-    },
-    "invalid-enabled",
-  ),
+  z
+    .object(
+      {
+        enabled: z.boolean("invalid-enabled").optional(),
+        windowHours: z
+          .literal(GRANOLA_WINDOW_HOURS, "invalid-window")
+          .optional(),
+      },
+      "invalid-enabled",
+    )
+    .refine(
+      (body) => body.enabled !== undefined || body.windowHours !== undefined,
+      "no-fields",
+    ),
 );

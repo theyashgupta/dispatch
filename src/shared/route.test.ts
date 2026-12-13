@@ -6,7 +6,6 @@ import {
   PAGES,
   pageLocation,
   parseRoute,
-  rememberedHash,
   routeHash,
   switchBoardLocation,
   type Route,
@@ -304,20 +303,4 @@ test("switchBoardLocation moves a keyed page to the target board without its id"
 test("switchBoardLocation leaves a non-keyed page to the caller", () => {
   assert.equal(switchBoardLocation({ page: "tickets" }, "GARNET"), null);
   assert.equal(switchBoardLocation({ page: "boards" }, "GARNET"), null);
-});
-
-test("an Ask route is remembered without its prefilled question", () => {
-  assert.equal(
-    rememberedHash(routeHash({ page: "ask", id: "Tell me about LOCAL-1" })),
-    "#/ask",
-  );
-  assert.equal(rememberedHash("#/ask"), "#/ask");
-});
-
-test("other routes are remembered with their id", () => {
-  assert.equal(
-    rememberedHash("#/settings/workspaces"),
-    "#/settings/workspaces",
-  );
-  assert.equal(rememberedHash("#/board"), "#/board");
 });

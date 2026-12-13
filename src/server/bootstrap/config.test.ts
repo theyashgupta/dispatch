@@ -280,6 +280,13 @@ test("a bad enabled and an unlisted window are ignored, the window defaults to 4
   assert.deepEqual(loadConfig().sources?.meeting, { windowHours: 48 });
 });
 
+test("an empty sources.meeting block reads as not set and stays on disk", () => {
+  writeConfig({ sources: { linear: { apiKey: "k" }, meeting: {} } });
+  const before = fs.readFileSync(configPath, "utf8");
+  assert.deepEqual(loadConfig().sources?.meeting, { windowHours: 48 });
+  assert.equal(fs.readFileSync(configPath, "utf8"), before);
+});
+
 test("the flat key migration keeps sources.meeting on disk", () => {
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
   fs.writeFileSync(
