@@ -1,12 +1,15 @@
 import {
+  accountOptions,
   FOLDER_MISSING_REASON,
   SIGNED_OUT_REASON,
   type AccountOption,
 } from "../../../../shared/account-options.js";
 import { pickStartAccount } from "../../../../shared/start-account.js";
+import type { ClaudeAccountSummary } from "../../../../shared/types.js";
 
 export type AccountSourceLabel =
   | "This card"
+  | "This review"
   | "Board default"
   | "Active account";
 
@@ -44,6 +47,36 @@ export function preselectAccount(input: {
 }
 
 /**
+ * Pick the account the review start dialog shows first: the review's stored account, else the active one.
+ *
+ * @remarks A review launch uses its stored account even when that account cannot run, and then refuses, so the preselect never falls through to the active account.
+ */
+export function preselectReviewAccount(
+  reviewAccount: string | undefined,
+  activeId: string,
+): { accountId: string; source: AccountSourceLabel } {
+  return reviewAccount === undefined
+    ? { accountId: activeId, source: "Active account" }
+    : { accountId: reviewAccount, source: "This review" };
+}
+
+/**
+ * Turn the account list into the options of the review start dialog.
+ *
+ * @remarks A review start never moves to the account with the most room, so no option gets the threshold note.
+ */
+export function reviewAccountOptions(
+  accounts: readonly ClaudeAccountSummary[],
+  now: Date,
+): AccountOption[] {
+  return accountOptions(accounts, now).map((option) => ({
+    id: option.id,
+    name: option.name,
+    disabledReason: option.disabledReason,
+  }));
+}
+
+/**
  * Resolve what the account control shows and what the start request sends.
  *
  * @remarks A pick whose option is gone or disabled, or a pick while the control is hidden, counts as no pick, so nothing pins a session out of sight. Only a live pick goes into the request, because with no account key the server runs the same precedence as the preselect.
@@ -54,6 +87,7 @@ export function startAccountChoice(input: {
   cardAccount: string | undefined;
   boardDefault: string | null;
   activeId: string;
+  review?: { account: string | undefined };
 }): {
   picked: string | null;
   selectedId: string;
@@ -76,7 +110,10 @@ export function startAccountChoice(input: {
       accountId: live,
     };
   }
-  const preselect = preselectAccount(input);
+  const preselect =
+    input.review === undefined
+      ? preselectAccount(input)
+      : preselectReviewAccount(input.review.account, input.activeId);
   return {
     picked: null,
     selectedId: preselect.accountId,

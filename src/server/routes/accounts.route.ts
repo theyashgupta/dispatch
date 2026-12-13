@@ -28,6 +28,7 @@ import {
 } from "../services/orchestration/account-chain.js";
 import { getClaudeAccountsSettings } from "../shared/config/index.js";
 import { applyAccountChoice } from "../services/orchestration/session-account-apply.js";
+import { applyReviewAccountChoice } from "../services/orchestration/pr-review-session.js";
 import {
   cancelLogin,
   getLoginView,
@@ -107,9 +108,17 @@ accountsRouter.put("/accounts/active", async (req, res) => {
     if (!result.ok) return result;
     await noteManualSwitch();
     void refreshUsageManually(getActiveAccountId()).catch(() => undefined);
-    const applied = await orFail("accounts-apply-failed", () =>
+    const cards = await orFail("accounts-apply-failed", () =>
       applyAccountChoice(applyToRunning, id),
     );
+    const reviews = await orFail("accounts-apply-failed", () =>
+      applyReviewAccountChoice(applyToRunning, id),
+    );
+    const applied = {
+      moved: [...cards.moved, ...reviews.moved],
+      queued: [...cards.queued, ...reviews.queued],
+      skipped: [...cards.skipped, ...reviews.skipped],
+    };
     return { ok: true as const, applied };
   });
   if (!outcome.ok) {

@@ -19,9 +19,11 @@ import {
   mergePullRequest,
   sendPrReview,
 } from "./pull-requests-api.js";
+import { modelKeys } from "@/queries/stream-queries";
 import { transcriptKeys } from "@/queries/transcript-queries";
 import {
   dropReviewChat,
+  moveReviewAccountMutationOptions,
   reviewClonesQueryOptions,
   githubReposQueryOptions,
   pollAfterRecheck,
@@ -573,4 +575,66 @@ test("a start or a stop drops the cached review chat, other actions keep it", ()
     }),
   );
   assert.equal(client.getQueryData(key), undefined);
+});
+
+test("the account move posts the account to the review route and reads each outcome", async () => {
+  const options = moveReviewAccountMutationOptions(newClient());
+  for (const outcome of ["moved", "queued", "same"] as const) {
+    reply(outcome === "queued" ? 202 : 200, { outcome });
+    assert.deepEqual(
+      await options.mutationFn({ id: "o__r__7", accountId: "a2" }),
+      { ok: true, outcome },
+    );
+  }
+  assert.equal(calls[0]?.url, "/api/pr-reviews/o__r__7/account");
+  assert.equal(calls[0]?.init?.method, "POST");
+  assert.equal(calls[0]?.init?.body, JSON.stringify({ accountId: "a2" }));
+});
+
+test("a refused or unknown account move resolves a refusal with a message", async () => {
+  const options = moveReviewAccountMutationOptions(newClient());
+  const vars = { id: "o__r__7", accountId: "a2" };
+  for (const [status, body, error] of [
+    [409, { error: "review-busy" }, "review-busy"],
+    [409, { error: "no-session" }, "no-session"],
+    [409, { error: "account-signed-out" }, "account-signed-out"],
+    [404, { error: "not-found" }, "not-found"],
+    [200, { outcome: "teleported" }, "unconfirmed"],
+  ] as const) {
+    reply(status, body);
+    const result = await options.mutationFn(vars);
+    assert.equal(result.ok, false, error);
+    if (result.ok) continue;
+    assert.equal(result.error, error);
+    assert.ok(result.message.length > 0, error);
+    assert.ok(!result.message.includes("-"), error);
+  }
+  reply(409, {
+    error: "account-signed-out",
+    message: "Team is signed out. Sign in again in Settings, Accounts.",
+  });
+  assert.deepEqual(await options.mutationFn(vars), {
+    ok: false,
+    error: "account-signed-out",
+    message: "Team is signed out. Sign in again in Settings, Accounts.",
+  });
+});
+
+test("the account move reads the review and its model state again when it settles", async () => {
+  const client = newClient();
+  const review = prReviewKeys.session("o__r__7");
+  const model = modelKeys.session(
+    { reviewId: "o__r__7" },
+    "review:o__r__7",
+    "a1",
+  );
+  const other = prReviewKeys.session("o__r__8");
+  for (const key of [review, model, other]) client.setQueryData(key, {});
+  await moveReviewAccountMutationOptions(client).onSettled(undefined, null, {
+    id: "o__r__7",
+    accountId: "a2",
+  });
+  assert.equal(client.getQueryState(review)?.isInvalidated, true);
+  assert.equal(client.getQueryState(model)?.isInvalidated, true);
+  assert.equal(client.getQueryState(other)?.isInvalidated, false);
 });
