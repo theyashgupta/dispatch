@@ -38,7 +38,10 @@ import {
 } from "@/components/chat/SessionChat";
 import type { ComposerAccount } from "@/components/chat/ComposerAccountControl";
 import type { ComposerModel } from "@/components/chat/ComposerModelControl";
-import { reviewChatCard } from "@/modules/pull-requests/domain/pr-review";
+import {
+  reviewChatCard,
+  showsReviewAccount,
+} from "@/modules/pull-requests/domain/pr-review";
 import {
   useMoveReviewAccountMutation,
   useRefreshPrReview,
@@ -223,38 +226,40 @@ export function PrReviewChatContainer({
     pendingId: card.pendingClaudeAccountId,
     now: new Date(),
   });
-  const account: ComposerAccount | null = accountView.hidden
-    ? null
-    : {
-        options: accountView.options,
-        selectedId: accountView.selectedId,
-        selectedName: accountView.selectedName,
-        pending: moveAccount.isPending,
-        notes: [
-          ...(accountView.pendingLine === null
-            ? []
-            : [{ text: accountView.pendingLine, error: false }]),
-          ...(accountNote === null ? [] : [accountNote]),
-        ],
-        onPick: (id) => {
-          const name = accountView.options.find((o) => o.id === id)?.name ?? "";
-          setAccountNote(null);
-          setModelNote(null);
-          void moveAccount
-            .mutateAsync({ id: session.id, accountId: id })
-            .catch(
-              () =>
-                ({
-                  ok: false,
-                  error: "failed",
-                  message: MOVE_FAILED_NOTE.text,
-                }) as const,
-            )
-            .then((result) => {
-              setAccountNote(accountResultNote(result, name, true));
-            });
-        },
-      };
+  const account: ComposerAccount | null =
+    accountView.hidden || !showsReviewAccount(session)
+      ? null
+      : {
+          options: accountView.options,
+          selectedId: accountView.selectedId,
+          selectedName: accountView.selectedName,
+          pending: moveAccount.isPending,
+          notes: [
+            ...(accountView.pendingLine === null
+              ? []
+              : [{ text: accountView.pendingLine, error: false }]),
+            ...(accountNote === null ? [] : [accountNote]),
+          ],
+          onPick: (id) => {
+            const name =
+              accountView.options.find((o) => o.id === id)?.name ?? "";
+            setAccountNote(null);
+            setModelNote(null);
+            void moveAccount
+              .mutateAsync({ id: session.id, accountId: id })
+              .catch(
+                () =>
+                  ({
+                    ok: false,
+                    error: "failed",
+                    message: MOVE_FAILED_NOTE.text,
+                  }) as const,
+              )
+              .then((result) => {
+                setAccountNote(accountResultNote(result, name, true));
+              });
+          },
+        };
 
   return (
     <SessionChat

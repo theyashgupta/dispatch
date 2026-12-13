@@ -467,6 +467,17 @@ export function reviewChatCard(
   };
 }
 
+/**
+ * Whether the review chat shows its account control.
+ *
+ * @remarks A stopped review has no stream session, so a pick could only be refused; the start dialog chooses its account instead.
+ */
+export function showsReviewAccount(
+  session: Pick<PrReviewSession, "state">,
+): boolean {
+  return session.state !== "stopped";
+}
+
 /** The GitHub link of the last post of a run, or null when it has none or the url is not a web url. */
 export function postedReviewUrl(
   session: PrReviewSession,

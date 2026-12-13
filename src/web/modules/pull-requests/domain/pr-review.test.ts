@@ -34,6 +34,7 @@ import {
   startRefusal,
   reviewChatCard,
   restartRequest,
+  showsReviewAccount,
 } from "./pr-review.js";
 import {
   hasLiveSession,
@@ -363,6 +364,18 @@ test("the chat card carries the review's account, pending account and pin", () =
   ]) {
     assert.equal(key in plain, false, key);
   }
+});
+
+test("the chat account control hides only on a stopped review", () => {
+  assert.equal(showsReviewAccount(session([run()])), true);
+  assert.equal(
+    showsReviewAccount(session([run()], { state: "starting" })),
+    true,
+  );
+  assert.equal(
+    showsReviewAccount(session([run()], { state: "stopped" })),
+    false,
+  );
 });
 
 test("the start helper names the case, file, head and what the spend cap does", () => {
