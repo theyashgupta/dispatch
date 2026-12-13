@@ -45,6 +45,12 @@ import {
 } from "@/modules/pull-requests/queries/pull-requests-queries";
 import { PrReviewContainer } from "./PrReviewContainer";
 
+interface ReviewStartPicked {
+  clonePath: string;
+  extraRepos: ReviewExtraRepo[];
+  accountId?: string;
+}
+
 export type StartDialogSlot = (props: {
   title: string;
   repository: string;
@@ -53,11 +59,10 @@ export type StartDialogSlot = (props: {
   kept: string | null;
   pending: boolean;
   error: string | null;
+  refusal: string | null;
+  reviewAccount: string | undefined;
   onFolderChange: () => Promise<unknown>;
-  onStart: (picked: {
-    clonePath: string;
-    extraRepos: ReviewExtraRepo[];
-  }) => void;
+  onStart: (picked: ReviewStartPicked) => void;
   onClose: () => void;
 }) => ReactNode;
 
@@ -87,6 +92,7 @@ export function PrDetailContainer({
   const [effort, setEffort] = useState("high");
   const [capText, setCapText] = useState(DEFAULT_CAP_TEXT);
   const [error, setError] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [mergeSha, setMergeSha] = useState<string | null>(null);
   const [mergeError, setMergeError] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -207,10 +213,8 @@ export function PrDetailContainer({
     setDialogOpen(true);
   }
 
-  async function startPicked(picked: {
-    clonePath: string;
-    extraRepos: ReviewExtraRepo[];
-  }) {
+  async function startPicked(picked: ReviewStartPicked) {
+    setRefusal(null);
     const settings =
       reviewing && run
         ? {
@@ -246,11 +250,16 @@ export function PrDetailContainer({
         ...(picked.extraRepos.length === 0
           ? {}
           : { extraRepos: picked.extraRepos }),
+        ...(picked.accountId !== undefined && { accountId: picked.accountId }),
       }),
       {
         onSuccess: (outcome) => {
-          if (outcome.ok) setDialogOpen(false);
-          else setError(reviewFailureText(outcome));
+          if (outcome.ok) {
+            setDialogOpen(false);
+            return;
+          }
+          setError(reviewFailureText(outcome));
+          setRefusal(outcome.error);
         },
       },
     );
@@ -273,6 +282,10 @@ export function PrDetailContainer({
             (clones.isError
               ? `Couldn't read the local clones of ${row.owner}/${row.name}.`
               : null),
+          refusal: error === null ? null : refusal,
+          reviewAccount: session?.accountPinned
+            ? session.claudeAccountId
+            : undefined,
           onFolderChange: () => clones.refetch(),
           onStart: (picked) => void startPicked(picked),
           onClose: () => {
