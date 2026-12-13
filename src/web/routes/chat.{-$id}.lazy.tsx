@@ -7,5 +7,10 @@ export const Route = createLazyFileRoute("/chat/{-$id}")({
 
 function ChatRoute() {
   const { id } = Route.useParams();
-  return id === undefined ? <ChatHomeView /> : <ChatView id={id} />;
+  const { from } = Route.useSearch();
+  return id === undefined ? (
+    <ChatHomeView fromCardId={from} />
+  ) : (
+    <ChatView id={id} />
+  );
 }

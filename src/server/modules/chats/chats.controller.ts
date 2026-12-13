@@ -27,10 +27,12 @@ import {
 } from "./chat-stream.service.js";
 import {
   chatScratchFiles,
+  chatTicketDraft,
   createChat,
   deleteChat,
   getChat,
   listChats,
+  makeChatTicket,
   readChatSettings,
   saveChatSettings,
   updateChat,
@@ -40,11 +42,13 @@ import {
   chatParamsSchema,
   chatSettingsSchema,
   createChatSchema,
+  makeTicketSchema,
   updateChatSchema,
   type ChatAccountResponse,
   type ChatInputResponse,
   type ChatInterruptResponse,
   type ChatScratch,
+  type MakeTicketResponse,
 } from "./dto/index.js";
 
 export const chatsRouter = Router({ caseSensitive: true });
@@ -105,6 +109,17 @@ chatsRouter.get("/chats/:id/scratch", async (req, res) => {
     files: await chatScratchFiles(chatId(req.params)),
   };
   res.status(200).json(body);
+});
+
+chatsRouter.get("/chats/:id/ticket-draft", async (req, res) => {
+  res.status(200).json(await chatTicketDraft(chatId(req.params)));
+});
+
+chatsRouter.post("/chats/:id/ticket", async (req, res) => {
+  const id = chatId(req.params);
+  const input = parseOrThrow(makeTicketSchema, req.body);
+  const body: MakeTicketResponse = await makeChatTicket(id, input);
+  res.status(201).json(body);
 });
 
 chatsRouter.post("/chats/:id/input", async (req, res) => {

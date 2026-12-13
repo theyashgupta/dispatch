@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import type { ChatSummary } from "../../../../shared/chats.js";
 import { pageLocation } from "../../../../shared/route.js";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
+import { openOverlay } from "@/components/ui/hooks/overlay-return";
 import { chatMark } from "@/modules/chats/domain/chat-state";
 import type { ChatRefusal } from "@/modules/chats/queries/chats-api";
 import {
@@ -96,6 +97,10 @@ export function useChatActions(activeId: string | null) {
     cancelRename: () => setRenamingId(null),
     saveTitle: (id: string, title: string) => void saveTitle(id, title),
     togglePin: (chat: ChatRef) => void togglePin(chat),
+    makeTicket: (chat: ChatRef) =>
+      openOverlay(appStore, () =>
+        appStore.openCreateTicket(null, { id: chat.id, title: chat.title }),
+      ),
     askDelete: (chat: ChatRef) => {
       setDeleteError(null);
       setDeleteTarget(chat);

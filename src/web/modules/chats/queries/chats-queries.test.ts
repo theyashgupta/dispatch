@@ -15,6 +15,7 @@ import {
   CHATS_POLL_MS,
   chatQueryOptions,
   chatScratchQueryOptions,
+  fromCardQueryOptions,
   chatsKeys,
   createChatMutationOptions,
   deleteChatMutationOptions,
@@ -61,6 +62,7 @@ const DETAIL: ChatDetail = {
   cost: 0,
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-01T00:00:00Z",
+  links: [],
 };
 
 type Interval = (query: { state: { data: unknown } }) => number | false;
@@ -185,6 +187,16 @@ test("getChat reads under /api/chats and throws on a failure", async () => {
   assert.equal(calls[0]?.url, "/api/chats/a%20b");
   reply(404, { error: "not-found" });
   await assert.rejects(getChat("gone"));
+});
+
+test("the card of a new chat reads only for a card id, and an unknown card reads as null", async () => {
+  assert.equal(fromCardQueryOptions(null).enabled, false);
+  const options = fromCardQueryOptions("c 1");
+  assert.deepEqual(options.queryKey, ["chats", "from-card", "c 1"]);
+  assert.equal(options.retry, false);
+  reply(400, { error: "unknown-card" });
+  assert.equal(await new QueryClient().fetchQuery(options), null);
+  assert.equal(calls[0]?.url, "/api/cards/c%201");
 });
 
 test("the scratch count reads only for an open dialog, never from an old cache, and throws on a failure", async () => {

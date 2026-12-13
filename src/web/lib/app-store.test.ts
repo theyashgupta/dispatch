@@ -413,6 +413,11 @@ test("openCreateTicket keeps the board of the request, or null to ask for one", 
   assert.deepEqual(store.getState().createTicket, { board: "ORC" });
   store.openCreateTicket(null);
   assert.deepEqual(store.getState().createTicket, { board: null });
+  store.openCreateTicket(null, { id: "chat-1", title: "Fix the sync" });
+  assert.deepEqual(store.getState().createTicket, {
+    board: null,
+    fromChat: { id: "chat-1", title: "Fix the sync" },
+  });
   store.closeCreateTicket();
   assert.equal(store.getState().createTicket, null);
 });

@@ -126,7 +126,7 @@ export function streamActionFailureCopy(failure: {
   return "That didn't work. Try again.";
 }
 
-/** Whether the chat offers Move to chat: a live terminal session that is not a stream session and not paused. */
+/** Whether the chat offers Switch to chat view: a live terminal session that is not a stream session and not paused. */
 export function moveToChatAvailable(
   card: StreamCard & Pick<Card, "sessions" | "activeSessionId">,
 ): boolean {
@@ -155,7 +155,7 @@ const MOVE_REFUSALS: Record<string, string> = {
 };
 
 /**
- * The copy under Move to chat when the server refuses the move.
+ * The copy under Switch to chat view when the server refuses the move.
  *
  * @remarks It does not reuse `streamActionFailureCopy`, which reads every 409 as a busy turn.
  */

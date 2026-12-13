@@ -34,6 +34,15 @@ test("a card switch in takeover keeps the new card open", () => {
   assert.equal(panelHistoryPopped(echo.state).close, true);
 });
 
+test("leaving after a navigation from the panel calls no back, so the next user back still counts", () => {
+  const left = panelHistoryLeft(
+    panelHistoryPushed(INITIAL_PANEL_HISTORY),
+    true,
+  );
+  assert.equal(left.back, false);
+  assert.deepEqual(left.state, INITIAL_PANEL_HISTORY);
+});
+
 test("leaving without a pushed entry calls no back", () => {
   const left = panelHistoryLeft(INITIAL_PANEL_HISTORY);
   assert.equal(left.back, false);

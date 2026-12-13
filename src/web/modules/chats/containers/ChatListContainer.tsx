@@ -75,6 +75,7 @@ export function ChatListContainer() {
         onSaveTitle={actions.saveTitle}
         onCancelRename={actions.cancelRename}
         onTogglePin={(id) => withChat(id, actions.togglePin)}
+        onMakeTicket={(id) => withChat(id, actions.makeTicket)}
         onDelete={(id) => withChat(id, actions.askDelete)}
       />
       {actions.deleteDialog && <ChatDeleteDialog {...actions.deleteDialog} />}

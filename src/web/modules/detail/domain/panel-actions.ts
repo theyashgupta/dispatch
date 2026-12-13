@@ -1,8 +1,10 @@
 import type { Card } from "../../../../shared/types.js";
 import { isDemoteEligible } from "../../../../shared/demote-eligibility.js";
 import { isResetEligible } from "../../../../shared/reset-eligibility.js";
+import { hasLiveSession } from "../../../../shared/stream-session.js";
 
 export type MoreMenuItemId =
+  | "chat"
   | "inbox"
   | "sync"
   | "unwind"
@@ -22,9 +24,11 @@ export function moreMenuItems(
     reset: boolean;
     cleanup: boolean;
     moveBoard?: boolean;
+    openChat?: boolean;
   },
 ): MoreMenuItemId[] {
   const items: MoreMenuItemId[] = [];
+  if (handlers.openChat === true && !hasLiveSession(card)) items.push("chat");
   if (card.column === "todo" && isDemoteEligible(card)) items.push("inbox");
   if (card.source === "local") items.push("sync");
   const unwindIdentifier =

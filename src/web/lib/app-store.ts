@@ -35,7 +35,10 @@ export interface AppState {
   cleanupCardId: string | null;
   resetCardId: string | null;
   syncCardId: string | null;
-  createTicket: { board: BoardKey | null } | null;
+  createTicket: {
+    board: BoardKey | null;
+    fromChat?: { id: string; title: string };
+  } | null;
   meetingNotesOpen: boolean;
   overlayReturn: HTMLElement | null;
   setupWizard: SetupChecks | null;
@@ -248,8 +251,13 @@ export function createAppStore(initial: Partial<AppState> = {}) {
     closeReset: (): void => set({ resetCardId: null }),
     openSync: (id: string): void => set({ syncCardId: id }),
     closeSync: (): void => set({ syncCardId: null }),
-    openCreateTicket: (board: BoardKey | null): void =>
-      set({ createTicket: { board } }),
+    openCreateTicket: (
+      board: BoardKey | null,
+      fromChat?: { id: string; title: string },
+    ): void =>
+      set({
+        createTicket: fromChat === undefined ? { board } : { board, fromChat },
+      }),
     closeCreateTicket: (): void => set({ createTicket: null }),
     openMeetingNotes: (): void => set({ meetingNotesOpen: true }),
     closeMeetingNotes: (): void => set({ meetingNotesOpen: false }),

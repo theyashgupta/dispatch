@@ -108,6 +108,24 @@ export function homeAccountId(
 }
 
 /**
+ * Whether the chat home holds Send for a chat about a ticket while the card or its board folders load.
+ *
+ * @remarks A Send before the folders load starts a scratch chat, not a chat in the board folder.
+ */
+export function homeSendHeld(input: {
+  fromCardId: string | undefined;
+  folderPicked: boolean;
+  cardLoading: boolean;
+  foldersLoading: boolean;
+}): boolean {
+  return (
+    input.fromCardId !== undefined &&
+    !input.folderPicked &&
+    (input.cardLoading || input.foldersLoading)
+  );
+}
+
+/**
  * The body of the request that makes a chat.
  *
  * @remarks A scratch chat sends no folder, so the server makes the folder. An empty model choice is
@@ -121,9 +139,11 @@ export function createChatRequest(input: {
   permissionMode: ChatPermissionMode;
   modelChoice: SessionModelChoice;
   accountId?: string | null;
+  fromCardId?: string | null;
 }): CreateChatRequest {
   return {
     text: input.text,
+    ...(input.fromCardId == null ? {} : { fromCardId: input.fromCardId }),
     permissionMode: input.permissionMode,
     ...(input.accountId == null ? {} : { accountId: input.accountId }),
     ...(input.folder === null ? {} : { folder: input.folder }),

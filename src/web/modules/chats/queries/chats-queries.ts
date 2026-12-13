@@ -12,6 +12,7 @@ import type {
 } from "../../../../shared/chats.js";
 import type { SupervisorState } from "../../../../shared/types.js";
 import { chatMark } from "@/modules/chats/domain/chat-state";
+import { getCard } from "@/queries/cards-api";
 import { chatListKeys } from "@/queries/chat-list-queries";
 import { modelKeys } from "@/queries/stream-queries";
 import {
@@ -34,6 +35,7 @@ export const chatsKeys = {
   detail: (id: string) => ["chats", "detail", id] as const,
   firstSend: (id: string) => ["chats", "first-send", id] as const,
   scratch: (id: string) => ["chats", "scratch", id] as const,
+  fromCard: (id: string) => ["chats", "from-card", id] as const,
 };
 
 /** True when a chat state changes on its own, so its reads must poll. */
@@ -132,6 +134,26 @@ export function chatScratchQueryOptions(id: string | null) {
 /** Count the files of the scratch folder of the chat in the delete dialog. */
 export function useChatScratchQuery(id: string | null) {
   return useQuery(chatScratchQueryOptions(id));
+}
+
+/**
+ * Build the query options that read the card a new chat starts from, or read nothing for no card.
+ *
+ * @remarks An unknown card reads as null and a failed read does not retry, so the home stays empty.
+ */
+export function fromCardQueryOptions(id: string | null) {
+  return queryOptions({
+    queryKey: chatsKeys.fromCard(id ?? ""),
+    queryFn: () => getCard(id ?? ""),
+    enabled: id !== null,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Read the card a new chat starts from. */
+export function useFromCardQuery(id: string | null) {
+  return useQuery(fromCardQueryOptions(id));
 }
 
 /** Read one chat and the list again, after a send or the end of a turn changed them. */
