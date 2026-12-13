@@ -923,13 +923,23 @@ export function reviewView(session: PrReviewSession): PrReviewSession {
   };
 }
 
-/** The typed 409 for an account a review cannot run on; the message names the account. */
+/**
+ * The typed 409 for an account a review cannot run on; the message names the account.
+ *
+ * @remarks A launch refuses a removed account that the review already stored, so its copy points to
+ * the chat composer; a pick of an unknown account gets the plain copy.
+ */
 async function accountRefusal(
   accountId: string,
   refusal: ChoiceRefusal,
+  stored: boolean,
 ): Promise<ConflictError> {
   if (refusal === "account-unknown") {
-    return new ConflictError(refusal, { message: REMOVED_ACCOUNT_MESSAGE });
+    return new ConflictError(refusal, {
+      message: stored
+        ? REMOVED_ACCOUNT_MESSAGE
+        : "Dispatch no longer knows this account. Pick another account.",
+    });
   }
   const name = await accountLabel(canonicalAccountId(accountId));
   return new ConflictError(refusal, {
@@ -941,9 +951,12 @@ async function accountRefusal(
 }
 
 /** Throw the typed 409 of {@link accountRefusal} when a review cannot run on the account. */
-async function assertUsableAccount(accountId: string): Promise<void> {
+async function assertUsableAccount(
+  accountId: string,
+  stored = false,
+): Promise<void> {
   const refusal = await chosenAccountRefusal(accountId);
-  if (refusal !== null) throw await accountRefusal(accountId, refusal);
+  if (refusal !== null) throw await accountRefusal(accountId, refusal, stored);
 }
 
 /**
@@ -1044,15 +1057,15 @@ async function applyQueuedAccount(id: string): Promise<void> {
   if (moved && limited) await continueAfterLimit(id);
 }
 
-export type ReviewMoveOutcome = "moved" | "queued" | "same";
+type ReviewMoveOutcome = "moved" | "queued" | "same";
 
 /**
  * Pin a review to the account the person picked in its chat: now when no turn runs, else at the
  * turn end.
  *
  * @remarks It holds both review locks, so a start, Run again, Recheck or merge never runs during
- * it. A review that waits on a usage limit moves at once and gets the continue prompt, as a card
- * stream session does.
+ * it. A review whose turn ended on a usage limit moves at once and gets the continue prompt, as a
+ * card stream session does; a limit inside a running turn queues the pick like any turn.
  */
 export async function moveReviewAccount(
   id: string,
@@ -1079,15 +1092,15 @@ export async function moveReviewAccount(
         await writeAccount(id, target, false);
         return "same";
       }
-      limited =
-        limitedReviews.has(id) && prReviewTools.streamAlive(reviewKey(id));
-      if (!limited && reviewBusy(id)) {
+      if (reviewBusy(id)) {
         await updateSession(id, (s) => ({
           ...s,
           pendingClaudeAccountId: target,
         }));
         return "queued";
       }
+      limited =
+        limitedReviews.has(id) && prReviewTools.streamAlive(reviewKey(id));
       const stopped = prReviewTools.stopStream(reviewKey(id));
       await writeAccount(id, target, true);
       await stopped;
@@ -1120,7 +1133,7 @@ async function reviewStreamLaunch(
     });
   }
   if (session.claudeAccountId !== undefined) {
-    await assertUsableAccount(session.claudeAccountId);
+    await assertUsableAccount(session.claudeAccountId, true);
   }
   const accountId = session.claudeAccountId ?? getActiveAccountId();
   const launch = await prReviewTools.launch({
