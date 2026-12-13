@@ -53,6 +53,29 @@ function unreadable(file: string, err: unknown): VaultUnreadableError {
   return new VaultUnreadableError(file, codeOf(err) ?? "unknown error");
 }
 
+const SEALED_FILES = [
+  VAULT_VALUES_PATH,
+  VAULT_PREVIOUS_PATH,
+  VAULT_METADATA_PATH,
+  VAULT_SCHEMA_PATH,
+];
+
+/**
+ * Refuse a sealed file that is a symbolic link to a file that exists.
+ *
+ * @remarks A read, `write-file-atomic` and `chmod` all follow a link, so a link would take vault
+ * content or a mode change out of the vault folder. A dangling link stays missing.
+ */
+async function refuseLink(file: string): Promise<void> {
+  const isLink = await fsp.lstat(file).then(
+    (stats) => stats.isSymbolicLink(),
+    () => false,
+  );
+  if (isLink && (await isPresent(file))) {
+    throw new VaultUnreadableError(file, "symbolic link");
+  }
+}
+
 const SCHEMA_HEADER = `# =============================================================================
 # Dispatch vault schema, readable by Claude.
 # This file lists key NAMES and what they are for. It never holds values.
@@ -72,6 +95,7 @@ const SCHEMA_HEADER = `# =======================================================
  * surfaces the corruption as a 500 instead.
  */
 async function readMetadata(): Promise<VaultKeySummary[]> {
+  await refuseLink(VAULT_METADATA_PATH);
   let raw: string;
   try {
     raw = await fsp.readFile(VAULT_METADATA_PATH, "utf8");
@@ -114,8 +138,13 @@ async function readEnvLines(file: string): Promise<string[]> {
   return raw.split("\n").filter((line) => line.length > 0);
 }
 
-const readValueLines = () => readEnvLines(VAULT_VALUES_PATH);
-const readPreviousLines = () => readEnvLines(VAULT_PREVIOUS_PATH);
+async function readSealedLines(file: string): Promise<string[]> {
+  await refuseLink(file);
+  return readEnvLines(file);
+}
+
+const readValueLines = () => readSealedLines(VAULT_VALUES_PATH);
+const readPreviousLines = () => readSealedLines(VAULT_PREVIOUS_PATH);
 
 const isLineFor = (name: string) => (line: string) =>
   line.startsWith(`${name}=`);
@@ -201,6 +230,7 @@ async function writeStore(
   valueLines: string[],
   previousLines: string[],
 ): Promise<void> {
+  for (const file of SEALED_FILES) await refuseLink(file);
   await fsp.mkdir(VAULT_DIR, { recursive: true, mode: 0o700 });
   fs.chmodSync(VAULT_DIR, 0o700);
 
@@ -444,10 +474,7 @@ export async function ensureVaultScaffold(): Promise<void> {
 
 const SEALED_MODES: readonly (readonly [string, number])[] = [
   [VAULT_DIR, 0o700],
-  [VAULT_VALUES_PATH, 0o600],
-  [VAULT_PREVIOUS_PATH, 0o600],
-  [VAULT_METADATA_PATH, 0o600],
-  [VAULT_SCHEMA_PATH, 0o600],
+  ...SEALED_FILES.map((file) => [file, 0o600] as const),
 ];
 
 /**
@@ -460,6 +487,7 @@ const SEALED_MODES: readonly (readonly [string, number])[] = [
 export async function sealVaultModes(): Promise<void> {
   for (const [file, sealed] of SEALED_MODES) {
     try {
+      if (file !== VAULT_DIR) await refuseLink(file);
       const { mode } = await fsp.stat(file);
       if ((mode & 0o777) !== sealed) {
         await fsp.chmod(file, sealed);
@@ -624,7 +652,7 @@ async function readStoredValue(
   name: string,
 ): Promise<VaultPreviousResult> {
   assertVaultName(name);
-  const line = (await readEnvLines(file)).find(isLineFor(name));
+  const line = (await readSealedLines(file)).find(isLineFor(name));
   if (line === undefined) {
     return { ok: false, error: "not-found" };
   }

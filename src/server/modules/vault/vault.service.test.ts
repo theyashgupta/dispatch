@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { after, test } from "node:test";
+import { after, test, type TestContext } from "node:test";
 import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
@@ -181,3 +181,85 @@ test(
     assert.match(String(warn.mock.calls[0]?.arguments[0]), /EACCES$/);
   },
 );
+
+/** Put a link to a file outside the vault in place of a sealed file, and put the file back after the test. */
+function linkOut(
+  t: TestContext,
+  file: string,
+): { target: string; isIntact: () => boolean } {
+  const saved = fs.readFileSync(file);
+  const target = path.join(env.root, `outside-${path.basename(file)}`);
+  fs.writeFileSync(target, "OUTSIDE\n");
+  fs.chmodSync(target, 0o644);
+  fs.rmSync(file);
+  fs.symlinkSync(target, file);
+  t.after(() => {
+    fs.rmSync(file, { force: true });
+    fs.writeFileSync(file, saved, { mode: 0o600 });
+    fs.rmSync(target, { force: true });
+  });
+  return {
+    target,
+    isIntact: () =>
+      fs.lstatSync(file).isSymbolicLink() &&
+      fs.readFileSync(target, "utf8") === "OUTSIDE\n" &&
+      modeOf(target) === 0o644,
+  };
+}
+
+for (const sealed of sealedFiles) {
+  test(`a write refuses ${path.basename(sealed)} as a symbolic link and changes no file`, async (t) => {
+    await sealedVault("LINKED");
+    const others = sealedFiles.filter((file) => file !== sealed);
+    const snapshot = () =>
+      others.map((file) => fs.readFileSync(file, "base64"));
+    const before = snapshot();
+    const link = linkOut(t, sealed);
+    const warn = t.mock.method(console, "warn", () => {});
+    await assert.rejects(setValue("LINKED", "linked-value"), {
+      name: "VaultUnreadableError",
+    });
+    assert.ok(link.isIntact());
+    assert.deepEqual(snapshot(), before);
+    assert.equal(warn.mock.callCount(), 1);
+    const message = String(warn.mock.calls[0]?.arguments[0]);
+    assert.ok(message.includes(sealed));
+    assert.doesNotMatch(message, /sealed-value|linked-value|OUTSIDE/);
+  });
+}
+
+test("a read refuses the values file as a symbolic link", async (t) => {
+  await sealedVault("LINK_READ");
+  linkOut(t, sealedFiles[0]);
+  await assert.rejects(readCurrent("LINK_READ"), {
+    name: "VaultUnreadableError",
+  });
+});
+
+test("sealVaultModes does not change the mode of a symbolic link target", async (t) => {
+  await sealedVault("LINK_SEAL");
+  const link = linkOut(t, sealedFiles[0]);
+  const warn = t.mock.method(console, "warn", () => {});
+  await sealVaultModes();
+  assert.ok(link.isIntact());
+  assert.equal(warn.mock.callCount(), 1);
+  assert.ok(String(warn.mock.calls[0]?.arguments[0]).includes(sealedFiles[0]));
+});
+
+test("a dangling link in place of the values file stays missing", async (t) => {
+  await sealedVault("DANGLING");
+  const values = sealedFiles[0];
+  const saved = fs.readFileSync(values);
+  const target = path.join(env.root, "dangling-target");
+  fs.rmSync(values);
+  fs.symlinkSync(target, values);
+  t.after(() => fs.writeFileSync(values, saved, { mode: 0o600 }));
+  assert.deepEqual(await readCurrent("DANGLING"), {
+    ok: false,
+    error: "not-found",
+  });
+  assert.equal((await setValue("DANGLING", "fresh")).ok, true);
+  assert.equal(fs.existsSync(target), false);
+  assert.equal(fs.lstatSync(values).isSymbolicLink(), false);
+  assert.deepEqual(await readCurrent("DANGLING"), { ok: true, value: "fresh" });
+});

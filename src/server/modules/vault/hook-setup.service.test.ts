@@ -8,9 +8,10 @@ import { CROSS_SESSION_INBOUND_VALUES } from "../../../shared/types.js";
 
 const env = isolateEnv();
 const { installHookArtifacts } = await import("./hook-setup.service.js");
+const { run } = await import("../../shared/exec/index.js");
 const { createKey, listKeys, readCurrent, setValue } =
   await import("./vault.service.js");
-const { HOOK_SETTINGS_PATH, hookSettingsPath } =
+const { HOOK_SETTINGS_PATH, VAULT_RUN_PATH, hookSettingsPath } =
   await import("../../shared/config/index.js");
 after(() => env.cleanup());
 
@@ -139,3 +140,95 @@ void test(
     assert.ok(lines.every((l) => !l.includes("-value") && !l.includes("-old")));
   },
 );
+
+void test("a start does not change the mode of a sealed file link target", async (t) => {
+  await storeKeys();
+  const values = path.join(vaultDir, "values.env");
+  const saved = fs.readFileSync(values);
+  const target = path.join(env.root, "outside-start");
+  fs.writeFileSync(target, "OUTSIDE\n");
+  fs.chmodSync(target, 0o644);
+  fs.rmSync(values);
+  fs.symlinkSync(target, values);
+  t.after(() => {
+    fs.rmSync(values, { force: true });
+    fs.writeFileSync(values, saved, { mode: 0o600 });
+  });
+  t.mock.method(console, "warn", () => {});
+  await installHookArtifacts("accept");
+  assert.equal(fs.lstatSync(values).isSymbolicLink(), true);
+  assert.equal(fs.readFileSync(target, "utf8"), "OUTSIDE\n");
+  assert.equal(fs.statSync(target).mode & 0o777, 0o644);
+});
+
+/** Run the generated runner for one key and return its exit code and error text. */
+async function runVault(): Promise<{ code: unknown; stderr: string }> {
+  try {
+    await run("sh", [
+      VAULT_RUN_PATH,
+      "--keys",
+      "KEEP_A",
+      "-".repeat(2),
+      "true",
+    ]);
+    return { code: 0, stderr: "" };
+  } catch (err) {
+    const { code, stderr } = err as { code?: unknown; stderr?: string };
+    return { code, stderr: stderr ?? "" };
+  }
+}
+
+void test("the runner runs the command when the key is set", async () => {
+  await storeKeys();
+  assert.deepEqual(await runVault(), { code: 0, stderr: "" });
+});
+
+void test(
+  "the runner stops with a clear message when the values file cannot be read",
+  { skip: asRoot },
+  async (t) => {
+    await storeKeys();
+    const values = path.join(vaultDir, "values.env");
+    fs.chmodSync(values, 0o000);
+    t.after(() => fs.chmodSync(values, 0o600));
+    const { code, stderr } = await runVault();
+    assert.equal(code, 4);
+    assert.equal(
+      stderr,
+      `vault-run: cannot read ${values}, see Settings, Vault\n`,
+    );
+  },
+);
+
+void test(
+  "the runner stops with a clear message when the vault folder cannot be searched",
+  { skip: asRoot },
+  async (t) => {
+    await storeKeys();
+    closeVaultFolder(t, 0o000);
+    const { code, stderr } = await runVault();
+    assert.equal(code, 4);
+    assert.match(
+      stderr,
+      /^vault-run: cannot read .*values\.env, see Settings, Vault\n$/,
+    );
+  },
+);
+
+void test("the runner still reports a missing or dangling values file as no vault", async (t) => {
+  await storeKeys();
+  const values = path.join(vaultDir, "values.env");
+  const saved = fs.readFileSync(values);
+  t.after(() => {
+    fs.rmSync(values, { force: true });
+    fs.writeFileSync(values, saved, { mode: 0o600 });
+  });
+  const missing = {
+    code: 1,
+    stderr: "vault-run: no vault configured yet, see Settings, Vault\n",
+  };
+  fs.rmSync(values);
+  assert.deepEqual(await runVault(), missing);
+  fs.symlinkSync(path.join(env.root, "no-such-file"), values);
+  assert.deepEqual(await runVault(), missing);
+});

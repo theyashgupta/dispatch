@@ -8,6 +8,7 @@ import {
   HOOK_SCRIPT_PATH,
   VAULT_RUN_PATH,
   VAULT_GUARD_PATH,
+  VAULT_DIR,
   VAULT_VALUES_PATH,
   VAULT_PREVIOUS_PATH,
 } from "../../shared/config/index.js";
@@ -67,6 +68,7 @@ const VAULT_RUN_SCRIPT = `#!/bin/sh
 # Usage: vault-run --keys NAME[,NAME...] <the POSIX end-of-options separator> <command> [args...]
 
 VALUES="${VAULT_VALUES_PATH}"
+VAULT_DIR="${VAULT_DIR}"
 OLD_IFS="$IFS"
 DASH="-"
 SEP="$DASH$DASH"
@@ -103,10 +105,19 @@ case "$CMD_BASENAME" in
     ;;
 esac
 
+unreadable() {
+  echo "vault-run: cannot read $VALUES, see Settings, Vault" >&2
+  exit 4
+}
+
+if [ -d "$VAULT_DIR" ] && [ ! -x "$VAULT_DIR" ]; then
+  unreadable
+fi
 [ -f "$VALUES" ] || {
   echo "vault-run: no vault configured yet, see Settings, Vault" >&2
   exit 1
 }
+[ -r "$VALUES" ] || unreadable
 
 IFS=,
 for k in $KEYS; do
