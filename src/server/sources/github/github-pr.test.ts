@@ -495,7 +495,7 @@ test("fetchReviewThreads fails the whole read when the top comment of a thread i
   );
 });
 
-test("fetchReviewThreads stops after 3 pages and flags the rest as truncated", async () => {
+test("fetchReviewThreads stops after 30 pages and flags the rest as truncated", async () => {
   let n = 0;
   const seen = fakeGithub((url) => {
     if (url.pathname !== "/graphql") return [];
@@ -509,17 +509,16 @@ test("fetchReviewThreads stops after 3 pages and flags the rest as truncated", a
     12,
   );
   assert.equal(truncated, true);
-  assert.deepEqual(
-    threads.map((t) => t.id),
-    ["T1", "T2", "T3"],
-  );
+  assert.equal(threads.length, 30);
+  assert.equal(threads.at(-1)?.id, "T30");
   const cursors = seen
     .filter((s) => s.path === "/graphql")
     .map((s) => (s.body as { variables: { after: unknown } }).variables);
   assert.deepEqual(
-    cursors.map((v) => v.after),
+    cursors.slice(0, 3).map((v) => v.after),
     [null, "1", "2"],
   );
+  assert.equal(cursors.length, 30);
 });
 
 test("fetchReviewThreads reads a short last page as not truncated", async () => {
@@ -527,7 +526,7 @@ test("fetchReviewThreads reads a short last page as not truncated", async () => 
   fakeGithub((url) => {
     if (url.pathname !== "/graphql") return [];
     n += 1;
-    return threadsPage([threadNode(`T${n}`, [])], n < 3 ? String(n) : null);
+    return threadsPage([threadNode(`T${n}`, [])], n < 4 ? String(n) : null);
   });
   const { threads, truncated } = await fetchReviewThreads(
     "t",
@@ -535,7 +534,7 @@ test("fetchReviewThreads reads a short last page as not truncated", async () => 
     "api",
     12,
   );
-  assert.equal(threads.length, 3);
+  assert.equal(threads.length, 4);
   assert.equal(truncated, false);
 });
 

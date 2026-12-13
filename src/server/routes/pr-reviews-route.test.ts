@@ -514,17 +514,19 @@ test("the re-review routes validate each body, and a re-review start with no ope
       JSON.stringify(body),
     );
   }
-  assert.deepEqual(
-    await call("POST", post, {
-      runId,
-      replies: [{ threadId: "PRRT_1", body: "  " }],
-      findingIds: [],
-    }),
-    {
-      status: 400,
-      json: { error: "invalid review", message: "A reply is empty." },
-    },
-  );
+  for (const empty of ["  ", "​"]) {
+    assert.deepEqual(
+      await call("POST", post, {
+        runId,
+        replies: [{ threadId: "PRRT_1", body: empty }],
+        findingIds: [],
+      }),
+      {
+        status: 400,
+        json: { error: "invalid review", message: "A reply is empty." },
+      },
+    );
+  }
   assert.deepEqual(
     await call("POST", post, {
       runId,

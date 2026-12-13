@@ -348,7 +348,7 @@ export interface RawReviewThread {
   comments: RawThreadComment[];
 }
 
-const THREAD_PAGES_MAX = 3;
+const THREAD_PAGES_MAX = PAGES_MAX;
 
 const THREADS_QUERY = `query($owner: String!, $name: String!, $number: Int!, $after: String) {
   repository(owner: $owner, name: $name) {
@@ -403,8 +403,8 @@ interface RawRestComment {
  *
  * @remarks GraphQL gives the thread state but not the review id of a comment on github.com, so the
  * comment fields come from REST and join on the comment id. GraphQL lists 20 comments of a thread,
- * so each later REST reply to the top comment is added by `created_at`. Paging stops at 3 pages of
- * 100 threads and sets `truncated` when more remain.
+ * so each later REST reply to the top comment is added by `created_at`. Paging stops at the REST page
+ * limit, so the newest-first cut of the caller sees every thread that REST can join.
  * @throws GitHubRequestError with status 502 when GraphQL answers an `errors` array, or when the
  * top comment of a thread is not in REST, so no thread loses its first comment or goes missing.
  */

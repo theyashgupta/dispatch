@@ -148,7 +148,7 @@ const replySchema = z.strictObject(
     body: z
       .string(INVALID)
       .trim()
-      .min(1, "A reply is empty.")
+      .refine((text) => !/^[\s\p{Cf}]*$/u.test(text), "A reply is empty.")
       .max(
         REPLY_MAX,
         `A reply can have at most ${String(REPLY_MAX)} characters.`,
