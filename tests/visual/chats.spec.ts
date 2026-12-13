@@ -1503,6 +1503,21 @@ test.describe("chat and ticket flows", () => {
     await expect(page.getByText("Disconnected, reconnecting")).toHaveCount(0);
   });
 
+  test("the board select starts on the board of the page, and Create sends that board", async ({
+    page,
+  }) => {
+    const multiBoard = `http://127.0.0.1:${Number(process.env.DISPATCH_VISUAL_PORT) + 3}`;
+    const writes = await linkRoutes(page);
+    await page.goto(`${multiBoard}/#/chat/${CHAT_ID}?board=ORC`);
+    const dialog = await openMakeTicket(page);
+    await expect(dialog.getByRole("combobox", { name: "Board" })).toHaveText(
+      "Operations",
+    );
+    await dialog.getByRole("button", { name: "Create ticket" }).click();
+    await expect.poll(() => writes.length).toBe(1);
+    expect(writes[0].body).toMatchObject({ board: "ORC" });
+  });
+
   test("a chat header link opens the card panel", async ({ page }) => {
     await linkRoutes(page, LINKED);
     await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
