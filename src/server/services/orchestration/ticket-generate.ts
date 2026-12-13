@@ -150,6 +150,7 @@ export async function generateTicketDraft(
     maxBuffer: 10 * 1024 * 1024,
     signal,
     killEscalationMs: 5_000,
+    stopAtShutdown: true,
     env: managedClaudeEnv(),
   };
   if (images.length > 0) {

@@ -210,7 +210,7 @@ void test("contract: an Ask timeout answers 504", async (t) => {
 void test("contract: stopAskRuns ends a running child, the request answers 502 and later questions fail", async (t) => {
   t.mock.method(console, "error", () => undefined);
   const { pending, pid } = await startSleeping();
-  stopAskRuns();
+  await stopAskRuns();
   assert.deepEqual(await pending, {
     status: 502,
     text: '{"error":"ask-failed"}',
