@@ -7,6 +7,12 @@ import type { StreamAnswer } from "../../../../shared/stream-session.js";
 import { chatEvents } from "../../../../shared/chat-merge.js";
 import { chatStatus, formatNotice } from "../../../../shared/chat-view.js";
 import {
+  accountResultNote,
+  composerAccountView,
+  type ComposerAccountNote,
+} from "../../../../shared/composer-account.js";
+import { MOVE_FAILED_NOTE } from "../../../../shared/session-account-view.js";
+import {
   composerState,
   sendFailureCopy,
   UNCONFIRMED_NOTE,
@@ -30,9 +36,17 @@ import {
   SessionChat,
   type SessionChatStream,
 } from "@/components/chat/SessionChat";
+import type { ComposerAccount } from "@/components/chat/ComposerAccountControl";
 import type { ComposerModel } from "@/components/chat/ComposerModelControl";
-import { reviewChatCard } from "@/modules/pull-requests/domain/pr-review";
-import { useRefreshPrReview } from "@/modules/pull-requests/queries/pull-requests-queries";
+import {
+  reviewChatCard,
+  showsReviewAccount,
+} from "@/modules/pull-requests/domain/pr-review";
+import {
+  useMoveReviewAccountMutation,
+  useRefreshPrReview,
+} from "@/modules/pull-requests/queries/pull-requests-queries";
+import { useAccountsQuery } from "@/queries/accounts-queries";
 import {
   useRefreshSessionModel,
   useRefreshStreamStatus,
@@ -104,6 +118,11 @@ export function PrReviewChatContainer({
     useState<SessionChatStream["answerError"]>(null);
   const [answers, setAnswers] = useState<Record<string, StreamAnswer>>({});
   const [modelNote, setModelNote] = useState<ComposerModel["note"]>(null);
+  const accounts = useAccountsQuery().data?.accounts;
+  const moveAccount = useMoveReviewAccountMutation();
+  const [accountNote, setAccountNote] = useState<ComposerAccountNote | null>(
+    null,
+  );
   const composer = gone
     ? {
         enabled: false,
@@ -176,7 +195,11 @@ export function PrReviewChatContainer({
             busy: modelState.busy,
           }),
           pending: chooseModel.isPending,
-          note: modelNote,
+          note:
+            modelNote ??
+            (modelState.note === undefined
+              ? null
+              : { text: modelState.note, error: false }),
           onOpen: () => {
             void refreshModel(owner);
           },
@@ -192,6 +215,48 @@ export function PrReviewChatContainer({
                     ? { text: modelResultCopy(result.result), error: false }
                     : { text: modelFailureCopy(result), error: true },
                 );
+              });
+          },
+        };
+
+  const accountView = composerAccountView({
+    accounts,
+    sessionId,
+    accountId: card.claudeAccountId,
+    pendingId: card.pendingClaudeAccountId,
+    now: new Date(),
+  });
+  const account: ComposerAccount | null =
+    accountView.hidden || !showsReviewAccount(session)
+      ? null
+      : {
+          options: accountView.options,
+          selectedId: accountView.selectedId,
+          selectedName: accountView.selectedName,
+          pending: moveAccount.isPending,
+          notes: [
+            ...(accountView.pendingLine === null
+              ? []
+              : [{ text: accountView.pendingLine, error: false }]),
+            ...(accountNote === null ? [] : [accountNote]),
+          ],
+          onPick: (id) => {
+            const name =
+              accountView.options.find((o) => o.id === id)?.name ?? "";
+            setAccountNote(null);
+            setModelNote(null);
+            void moveAccount
+              .mutateAsync({ id: session.id, accountId: id })
+              .catch(
+                () =>
+                  ({
+                    ok: false,
+                    error: "failed",
+                    message: MOVE_FAILED_NOTE.text,
+                  }) as const,
+              )
+              .then((result) => {
+                setAccountNote(accountResultNote(result, name, true));
               });
           },
         };
@@ -251,6 +316,7 @@ export function PrReviewChatContainer({
       }
       stream={stream}
       model={model}
+      account={account}
       localAnswers={answers}
       working={status?.turn === "running"}
       live={live}

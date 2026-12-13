@@ -282,6 +282,22 @@ test("a model id the CLI listed for the chat reaches the next review launch whol
   assert.ok(!MODEL_VALUE.test("claude-opus-5-5:high"));
 });
 
+test("the account default model launches with the effort and no model flag", () => {
+  const launch = reviewLaunch({
+    claudePath: "/bin/claude",
+    claudeArgs: ["--model", "sonnet"],
+    model: "default",
+    effort: "low",
+    ghConfigDir: path.join(env.root, "gh-empty"),
+  });
+  const claude = launch.argv.indexOf("/bin/claude");
+  assert.deepEqual(launch.argv.slice(claude + 1, claude + 3), [
+    "--effort",
+    "low",
+  ]);
+  assert.ok(!launch.argv.includes("--model"));
+});
+
 test("start refuses an unknown playbook, the wrong case, a closed PR and a repo with no clone", async () => {
   const code = (p: Promise<unknown>) =>
     p.then(
@@ -366,6 +382,7 @@ test("start makes no card, launches claude on the stream in the PR worktree and 
     resumeId: undefined,
     budgetUsd: 3,
     contextDirs: [],
+    accountId: "default",
   });
   const run = await lastRun();
   assert.equal(run.status, "running");

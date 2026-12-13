@@ -118,6 +118,8 @@ test("every input is validated before the service runs", async () => {
     { ...start, extra: 1 },
     { ...start, clonePath: "" },
     { ...start, clonePath: 1 },
+    { ...start, accountId: "" },
+    { ...start, accountId: "not-an-account" },
     { ...start, extraRepos: [{ path: "/repo/web" }] },
     { ...start, extraRepos: [{ path: "/repo/web", base: "" }] },
     { ...start, extraRepos: [{ path: "", base: "main" }] },
@@ -439,4 +441,269 @@ test("a blank or over-long comment and a cap out of range are refused with the r
       `start ${String(capUsd)}`,
     );
   }
+});
+
+const accounts = await import("../services/orchestration/claude-accounts.js");
+const chainState =
+  await import("../services/orchestration/account-chain-state.js");
+const { insideReviews, writeReviewSession } =
+  await import("../store/review.store.js");
+const ACCOUNT_A = "11111111-1111-4111-8111-111111111111";
+const ACCOUNT_B = "44444444-4444-4444-8444-444444444444";
+const ACCOUNT_OUT = "77777777-7777-4777-8777-777777777777";
+for (const id of [ACCOUNT_A, ACCOUNT_B, ACCOUNT_OUT]) {
+  await accounts.upsertAccount({
+    id,
+    email: `${id.slice(0, 4)}@example.com`,
+    orgId: "org",
+    orgName: "Org",
+    subscriptionType: "max",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    lastLoginAt: "2026-12-01T00:00:00.000Z",
+  });
+  fs.mkdirSync(accounts.accountDir(id), { recursive: true });
+}
+await chainState.writeChainState({
+  ...chainState.emptyChainState(),
+  accounts: {
+    [ACCOUNT_OUT]: { state: "needs-login", buckets: [], limitedUntil: null },
+  },
+});
+const PICKED = "acme__api__30";
+
+test("a start pick of a signed-out account answers 409 with its name, and a valid pick is stored and shown", async () => {
+  const name = await accounts.accountLabel(ACCOUNT_OUT);
+  const refused = await call("POST", "/pr-reviews", {
+    ...start,
+    number: 30,
+    accountId: ACCOUNT_OUT,
+  });
+  assert.deepEqual(refused, {
+    status: 409,
+    json: {
+      error: "account-signed-out",
+      message: `${name} is signed out. Sign in again in Settings, Accounts, or pick another account.`,
+    },
+  });
+  assert.equal((await call("GET", `/pr-reviews/${PICKED}`)).status, 404);
+
+  const res = await call("POST", "/pr-reviews", {
+    ...start,
+    number: 30,
+    accountId: ACCOUNT_A,
+  });
+  assert.equal(res.status, 201);
+  const session = res.json as PrReviewSession;
+  assert.equal(session.claudeAccountId, ACCOUNT_A);
+  assert.equal(session.accountPinned, true);
+  await waitFor(
+    async () =>
+      ((await call("GET", `/pr-reviews/${PICKED}`)).json as PrReviewSession)
+        .state === "live",
+    3000,
+    "live",
+  );
+});
+
+test("the account route answers the outcome only and refuses with typed 409s", async () => {
+  const route = `/pr-reviews/${PICKED}/account`;
+  for (const body of [
+    {},
+    { accountId: "" },
+    { accountId: "not-an-account" },
+    { accountId: ACCOUNT_B, extra: 1 },
+  ]) {
+    assert.deepEqual(
+      await call("POST", route, body),
+      { status: 400, json: { error: "invalid review" } },
+      JSON.stringify(body),
+    );
+  }
+  assert.equal(
+    (
+      await call("POST", "/pr-reviews/acme__api__98/account", {
+        accountId: ACCOUNT_B,
+      })
+    ).status,
+    404,
+  );
+  const signedOut = await call("POST", route, { accountId: ACCOUNT_OUT });
+  assert.equal(signedOut.status, 409);
+  assert.deepEqual(Object.keys(signedOut.json as object).sort(), [
+    "error",
+    "message",
+  ]);
+  assert.equal(
+    (signedOut.json as { error: string }).error,
+    "account-signed-out",
+  );
+
+  assert.deepEqual(await call("POST", route, { accountId: ACCOUNT_B }), {
+    status: 200,
+    json: { outcome: "moved" },
+  });
+  assert.deepEqual(await call("POST", route, { accountId: ACCOUNT_B }), {
+    status: 200,
+    json: { outcome: "same" },
+  });
+  const streamBusy = prReviewTools.streamBusy;
+  prReviewTools.streamBusy = () => true;
+  try {
+    assert.deepEqual(await call("POST", route, { accountId: ACCOUNT_A }), {
+      status: 202,
+      json: { outcome: "queued" },
+    });
+  } finally {
+    prReviewTools.streamBusy = streamBusy;
+  }
+  const view = (await call("GET", `/pr-reviews/${PICKED}`))
+    .json as PrReviewSession;
+  assert.equal(view.claudeAccountId, ACCOUNT_B);
+  assert.equal(view.pendingClaudeAccountId, ACCOUNT_A);
+  assert.equal(view.accountPinned, true);
+  const listed = (
+    (await call("GET", "/pr-reviews")).json as PrReviewSession[]
+  ).find((s) => s.id === PICKED);
+  assert.equal(listed?.claudeAccountId, ACCOUNT_B);
+
+  await writeReviewSession({
+    id: "acme__api__31",
+    owner: "acme",
+    repo: "api",
+    number: 31,
+    author: "mchen",
+    isMine: false,
+    repoPath: "/repo",
+    worktreePath: "/repo-31",
+    runtime: "tmux",
+    state: "live",
+    latestHeadSha: SHA,
+    runs: [],
+    posts: [],
+  });
+  assert.deepEqual(
+    await call("POST", "/pr-reviews/acme__api__31/account", {
+      accountId: ACCOUNT_B,
+    }),
+    {
+      status: 409,
+      json: {
+        error: "no-session",
+        message: "This review has no chat session to move.",
+      },
+    },
+  );
+});
+
+test("a move and Run again refuse each other with a typed 409, and each works after the other", async () => {
+  const session = (await call("GET", `/pr-reviews/${PICKED}`))
+    .json as PrReviewSession;
+  fs.writeFileSync(
+    session.runs[0].findingsPath,
+    JSON.stringify({ version: 1, headSha: SHA, status: "done", findings: [] }),
+  );
+  await waitFor(
+    async () =>
+      ((await call("GET", `/pr-reviews/${PICKED}`)).json as PrReviewSession)
+        .runs[0].status === "done",
+    3000,
+    "run done",
+  );
+  const tools = {
+    updateWorktree: prReviewTools.updateWorktree,
+    stopStream: prReviewTools.stopStream,
+    prState: prReviewTools.prState,
+  };
+  let release = () => {};
+  let stopping = false;
+  Object.assign(prReviewTools, {
+    updateWorktree: () => Promise.resolve(SHA),
+    stopStream: () => {
+      stopping = true;
+      return new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    },
+  });
+  try {
+    const moving = call("POST", `/pr-reviews/${PICKED}/account`, {
+      accountId: ACCOUNT_A,
+    });
+    await waitFor(
+      () => Promise.resolve(stopping),
+      3000,
+      "move stops the child",
+    );
+    const blocked = await call("POST", `/pr-reviews/${PICKED}/run-again`);
+    assert.equal(blocked.status, 409);
+    assert.equal((blocked.json as { error: string }).error, "run-in-progress");
+    release();
+    assert.deepEqual(await moving, { status: 200, json: { outcome: "moved" } });
+    prReviewTools.stopStream = tools.stopStream;
+
+    let open = () => {};
+    let reading = false;
+    Object.assign(prReviewTools, {
+      prState: () => {
+        reading = true;
+        return new Promise((resolve) => {
+          open = () =>
+            resolve({
+              state: "open",
+              headSha: SHA,
+              author: "mchen",
+              base: "main",
+            });
+        });
+      },
+    });
+    const again = call("POST", `/pr-reviews/${PICKED}/run-again`);
+    await waitFor(
+      () => Promise.resolve(reading),
+      3000,
+      "Run again reads the PR",
+    );
+    const refused = await call("POST", `/pr-reviews/${PICKED}/account`, {
+      accountId: ACCOUNT_B,
+    });
+    assert.equal(refused.status, 409);
+    assert.equal((refused.json as { error: string }).error, "review-busy");
+    open();
+    prReviewTools.prState = tools.prState;
+    assert.equal((await again).status, 200);
+    assert.deepEqual(
+      await call("POST", `/pr-reviews/${PICKED}/account`, {
+        accountId: ACCOUNT_B,
+      }),
+      { status: 200, json: { outcome: "moved" } },
+    );
+  } finally {
+    Object.assign(prReviewTools, tools);
+  }
+});
+
+test("the account route refuses a stopped review with the Run again 409 and writes nothing", async () => {
+  assert.equal((await call("POST", `/pr-reviews/${PICKED}/stop`)).status, 200);
+  const file = insideReviews(PICKED, "session.json");
+  const before = fs.readFileSync(file, "utf8");
+  assert.deepEqual(
+    await call("POST", `/pr-reviews/${PICKED}/account`, {
+      accountId: ACCOUNT_A,
+    }),
+    {
+      status: 409,
+      json: {
+        error: "session-not-live",
+        message: "The review session is not running.",
+      },
+    },
+  );
+  assert.deepEqual(await call("POST", `/pr-reviews/${PICKED}/run-again`), {
+    status: 409,
+    json: {
+      error: "session-not-live",
+      message: "The review session is not running.",
+    },
+  });
+  assert.equal(fs.readFileSync(file, "utf8"), before);
 });
