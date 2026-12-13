@@ -4,6 +4,7 @@ import {
   isOrchestratorModel,
   normalizeOrchestratorModel,
 } from "../../shared/orchestrator-models.js";
+import { THREAD_VERDICTS } from "../../shared/pr-re-review.js";
 import {
   CONFIRM_ID_PATTERN,
   isPrNumber,
@@ -22,14 +23,17 @@ import {
   listClones,
   listReviews,
   postFindings,
+  postReReview,
   previewPost,
   recheckFinding,
+  reReview,
   reviewChatKey,
   reviewModelState,
   runAgain,
   sendReviewInput,
   setCap,
   setReviewModel,
+  setThreadVerdict,
   startReview,
   stopReview,
   withTurnCost,
@@ -59,6 +63,12 @@ const runIdSchema = z.string(INVALID).refine(isRunId, INVALID);
 
 const findingIdSchema = z.string(INVALID).min(1, INVALID).max(200, INVALID);
 
+const threadIdSchema = z.string(INVALID).min(1, INVALID).max(200, INVALID);
+
+const REPLY_MAX = 2000;
+
+const THREADS_MAX = 300;
+
 const CAP_RANGE = `The spend cap must be more than $0 and at most $${String(REVIEW_CAP_MAX_USD)}.`;
 
 const capSchema = z
@@ -84,38 +94,92 @@ const paramsSchema = z.object(
     id: z.string(INVALID).regex(SESSION_ID_PATTERN, INVALID),
     runId: runIdSchema.optional(),
     findingId: findingIdSchema.optional(),
+    threadId: threadIdSchema.optional(),
   },
   INVALID,
 );
 
-/** The start body: the pull request, a review playbook name, the model, the effort, the cap, the clone and the context repositories. */
-const startSchema = z.strictObject(
-  {
-    owner: repoPartSchema,
-    repo: repoPartSchema,
-    number: z.number(INVALID).refine(isPrNumber, INVALID),
-    playbook: z.string(INVALID).min(1, INVALID).max(200, INVALID),
-    model: z
-      .string(INVALID)
-      .refine(isOrchestratorModel, INVALID)
-      .transform(normalizeOrchestratorModel),
-    effort: z.enum(["low", "medium", "high", "xhigh", "max"], INVALID),
-    capUsd: capSchema,
-    clonePath: folderSchema.optional(),
-    extraRepos: z
-      .array(
-        z.strictObject(
-          {
-            path: folderSchema,
-            base: z.string(INVALID).min(1, INVALID).max(255, INVALID),
-          },
+/**
+ * The start body: the pull request, a review playbook name, the model, the effort, the cap, the clone, the context repositories and the mode.
+ *
+ * @remarks A re-review uses no playbook, so only a full review needs one.
+ */
+const startSchema = z
+  .strictObject(
+    {
+      owner: repoPartSchema,
+      repo: repoPartSchema,
+      number: z.number(INVALID).refine(isPrNumber, INVALID),
+      playbook: z.string(INVALID).min(1, INVALID).max(200, INVALID).optional(),
+      mode: z.enum(["review", "re-review"], INVALID).optional(),
+      model: z
+        .string(INVALID)
+        .refine(isOrchestratorModel, INVALID)
+        .transform(normalizeOrchestratorModel),
+      effort: z.enum(["low", "medium", "high", "xhigh", "max"], INVALID),
+      capUsd: capSchema,
+      clonePath: folderSchema.optional(),
+      extraRepos: z
+        .array(
+          z.strictObject(
+            {
+              path: folderSchema,
+              base: z.string(INVALID).min(1, INVALID).max(255, INVALID),
+            },
+            INVALID,
+          ),
           INVALID,
-        ),
-        INVALID,
-      )
-      .max(10, INVALID)
-      .optional(),
+        )
+        .max(10, INVALID)
+        .optional(),
+    },
+    INVALID,
+  )
+  .refine(
+    (body) => body.mode === "re-review" || body.playbook !== undefined,
+    INVALID,
+  )
+  .transform((body) => ({ ...body, playbook: body.playbook ?? "" }));
+
+/** One reply of a re-review post: the thread and the text. */
+const replySchema = z.strictObject(
+  {
+    threadId: threadIdSchema,
+    body: z
+      .string(INVALID)
+      .trim()
+      .min(1, "A reply is empty.")
+      .max(
+        REPLY_MAX,
+        `A reply can have at most ${String(REPLY_MAX)} characters.`,
+      ),
   },
+  INVALID,
+);
+
+/** The re-review post body: the run, the replies, the new findings, an optional summary and the review type. */
+const reReviewPostSchema = z.strictObject(
+  {
+    runId: runIdSchema,
+    replies: z
+      .array(replySchema, INVALID)
+      .max(THREADS_MAX, INVALID)
+      .refine(
+        (list) => new Set(list.map((r) => r.threadId)).size === list.length,
+        INVALID,
+      ),
+    findingIds: z
+      .array(findingIdSchema, INVALID)
+      .max(200, INVALID)
+      .refine((ids) => new Set(ids).size === ids.length, INVALID),
+    summary: z.string(INVALID).max(REVIEW_TEXT_MAX, INVALID).optional(),
+    event: z.enum(["COMMENT", "APPROVE"], INVALID).optional(),
+  },
+  INVALID,
+);
+
+const verdictSchema = z.strictObject(
+  { verdict: z.enum(THREAD_VERDICTS, INVALID).nullable() },
   INVALID,
 );
 
@@ -226,6 +290,35 @@ prReviewsRouter.post("/pr-reviews/:id/run-again", async (req, res) => {
   const { id } = parseOrThrow(paramsSchema, req.params);
   res.status(200).json(await runAgain(id).catch(typed));
 });
+
+prReviewsRouter.post("/pr-reviews/:id/re-review", async (req, res) => {
+  const { id } = parseOrThrow(paramsSchema, req.params);
+  res.status(200).json(await reReview(id).catch(typed));
+});
+
+prReviewsRouter.post("/pr-reviews/:id/re-review/post", async (req, res) => {
+  const { id } = parseOrThrow(paramsSchema, req.params);
+  const body = parseReviewBody(reReviewPostSchema, req.body);
+  res.status(200).json(await postReReview(id, body).catch(typed));
+});
+
+prReviewsRouter.put(
+  "/pr-reviews/:id/runs/:runId/threads/:threadId/verdict",
+  async (req, res) => {
+    const p = parseOrThrow(paramsSchema, req.params);
+    const { verdict } = parseOrThrow(verdictSchema, req.body);
+    res
+      .status(200)
+      .json(
+        await setThreadVerdict(
+          p.id,
+          p.runId ?? "",
+          p.threadId ?? "",
+          verdict,
+        ).catch(typed),
+      );
+  },
+);
 
 prReviewsRouter.post("/pr-reviews/:id/stop", async (req, res) => {
   const { id } = parseOrThrow(paramsSchema, req.params);

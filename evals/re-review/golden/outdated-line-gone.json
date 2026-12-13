@@ -1,0 +1,37 @@
+[
+  {
+    "id": "outdated-line-gone/date-helper-removed",
+    "path": "outdated-line-gone",
+    "source": "hand-written",
+    "context": {
+      "repo": "lumen-labs/tidepool",
+      "number": 430,
+      "headSha": "a26c964139a055ae4c874c2b2f9b2413bf5a9a59",
+      "newBase": "d57fa82feb0d959ef27d8d025f24003122bc1f6b",
+      "threads": [
+        {
+          "id": "PRRT_outdated01",
+          "origin": "dispatch",
+          "author": "orrin-vale",
+          "path": "src/legacy/format-date.ts",
+          "line": null,
+          "outdated": true,
+          "diffBase": "d57fa82feb0d959ef27d8d025f24003122bc1f6b",
+          "comments": "orrin-vale: This hand-written formatter builds the date from getHours and getMinutes and ignores the time zone of the user. Use Intl.DateTimeFormat with the user time zone instead."
+        }
+      ],
+      "diffs": {
+        "PRRT_outdated01": "commit a26c964139a055ae4c874c2b2f9b2413bf5a9a59\n    Replace the legacy date formatter with Intl\n\ndiff --git a/src/legacy/format-date.ts b/src/legacy/format-date.ts\ndeleted file mode 100644\n--- a/src/legacy/format-date.ts\n+++ /dev/null\n@@ -1,5 +0,0 @@\n-export function formatDate(d: Date): string {\n-  const h = String(d.getHours()).padStart(2, \"0\");\n-  const m = String(d.getMinutes()).padStart(2, \"0\");\n-  return `${d.getDate()}/${d.getMonth() + 1} ${h}:${m}`;\n-}\ndiff --git a/src/shared/dates.ts b/src/shared/dates.ts\nnew file mode 100644\n--- /dev/null\n+++ b/src/shared/dates.ts\n@@ -0,0 +1,7 @@\n+export function formatDate(d: Date, timeZone: string): string {\n+  return new Intl.DateTimeFormat(\"en-GB\", {\n+    dateStyle: \"short\",\n+    timeStyle: \"short\",\n+    timeZone,\n+  }).format(d);\n+}"
+      },
+      "newDiff": "commit a26c964139a055ae4c874c2b2f9b2413bf5a9a59\n    Replace the legacy date formatter with Intl\n\ndiff --git a/src/legacy/format-date.ts b/src/legacy/format-date.ts\ndeleted file mode 100644\n--- a/src/legacy/format-date.ts\n+++ /dev/null\n@@ -1,5 +0,0 @@\n-export function formatDate(d: Date): string {\n-  const h = String(d.getHours()).padStart(2, \"0\");\n-  const m = String(d.getMinutes()).padStart(2, \"0\");\n-  return `${d.getDate()}/${d.getMonth() + 1} ${h}:${m}`;\n-}\ndiff --git a/src/shared/dates.ts b/src/shared/dates.ts\nnew file mode 100644\n--- /dev/null\n+++ b/src/shared/dates.ts\n@@ -0,0 +1,7 @@\n+export function formatDate(d: Date, timeZone: string): string {\n+  return new Intl.DateTimeFormat(\"en-GB\", {\n+    dateStyle: \"short\",\n+    timeStyle: \"short\",\n+    timeZone,\n+  }).format(d);\n+}",
+      "changedFiles": ["src/legacy/format-date.ts", "src/shared/dates.ts"],
+      "ranges": {
+        "PRRT_outdated01": ["a26c964139a055ae4c874c2b2f9b2413bf5a9a59"]
+      }
+    },
+    "expected": {
+      "verdicts": { "PRRT_outdated01": "handled" },
+      "proven": { "PRRT_outdated01": true }
+    }
+  }
+]

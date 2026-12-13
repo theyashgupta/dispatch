@@ -88,6 +88,12 @@ export interface ReviewPost {
   replyThreadIds?: string[];
 }
 
+export interface ReReviewPostResult {
+  post: ReviewPost | null;
+  failed: string[];
+  error?: string;
+}
+
 export type ReviewSessionState = "starting" | "live" | "stopped";
 
 export interface PrReviewSession {

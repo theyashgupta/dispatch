@@ -1,0 +1,21 @@
+{
+  "version": "1.0.0",
+  "paths": [
+    "handled",
+    "partly",
+    "not-handled",
+    "not-correct",
+    "outdated-line-gone",
+    "force-push",
+    "bot-thread",
+    "no-proof",
+    "new-problem",
+    "many-threads"
+  ],
+  "notes": [
+    {
+      "version": "1.0.0",
+      "change": "First set: 10 hand-written fictional pull requests, one for each decision path, 29 threads in all (one case with 20 threads). Traps: a previous verdict to not copy, a sha from before a force push, a \"done\" reply with no commit. No real person, repository or comment text."
+    }
+  ]
+}

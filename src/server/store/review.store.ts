@@ -20,6 +20,7 @@ const FIXED_NAMES = new Set([
   "run.json",
   "findings.json",
   "context.json",
+  "re-review.json",
   "gh-config",
   "claude-config",
 ]);
@@ -59,11 +60,13 @@ export function reviewRunDir(sessionId: string, runId: string): string {
   return insideReviews(sessionId, "runs", runId);
 }
 
+export type RunFileName = "findings.json" | "context.json" | "re-review.json";
+
 /** One file of a run folder, such as `findings.json` or `context.json`. */
 export function reviewFile(
   sessionId: string,
   runId: string,
-  name: "findings.json" | "context.json" | "run.json",
+  name: RunFileName | "run.json",
 ): string {
   return insideReviews(sessionId, "runs", runId, name);
 }
@@ -186,7 +189,7 @@ export async function writeReviewPost(
 export async function writeRunFile(
   sessionId: string,
   runId: string,
-  name: "findings.json" | "context.json",
+  name: RunFileName,
   value: unknown,
 ): Promise<void> {
   await writeJson(reviewFile(sessionId, runId, name), value);

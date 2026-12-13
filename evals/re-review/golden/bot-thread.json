@@ -1,0 +1,37 @@
+[
+  {
+    "id": "bot-thread/missing-await",
+    "path": "bot-thread",
+    "source": "hand-written",
+    "context": {
+      "repo": "lumen-labs/tidepool",
+      "number": 437,
+      "headSha": "c260a84333230b211e0c37c4da361ae60e8d006f",
+      "newBase": "63645f083b7b60be0363a7950c024cfc1910d49c",
+      "threads": [
+        {
+          "id": "PRRT_bot01",
+          "origin": "bot",
+          "author": "lintwise[bot]",
+          "path": "src/drafts/autosave.ts",
+          "line": 15,
+          "outdated": false,
+          "diffBase": "63645f083b7b60be0363a7950c024cfc1910d49c",
+          "comments": "lintwise[bot]: **Possible floating promise.** `saveDraft(draft)` returns a Promise that is not awaited, so a failed save is never caught by the surrounding try block.\n\n```suggestion\n    await saveDraft(draft);\n```"
+        }
+      ],
+      "diffs": {
+        "PRRT_bot01": "commit c260a84333230b211e0c37c4da361ae60e8d006f\n    Await the draft save\n\ndiff --git a/src/drafts/autosave.ts b/src/drafts/autosave.ts\n--- a/src/drafts/autosave.ts\n+++ b/src/drafts/autosave.ts\n@@ -13,7 +13,7 @@ export async function autosave(draft: Draft): Promise<void> {\n   try {\n-    saveDraft(draft);\n+    await saveDraft(draft);\n   } catch (error) {\n     notify(\"Could not save the draft\", error);\n   }"
+      },
+      "newDiff": "commit c260a84333230b211e0c37c4da361ae60e8d006f\n    Await the draft save\n\ndiff --git a/src/drafts/autosave.ts b/src/drafts/autosave.ts\n--- a/src/drafts/autosave.ts\n+++ b/src/drafts/autosave.ts\n@@ -13,7 +13,7 @@ export async function autosave(draft: Draft): Promise<void> {\n   try {\n-    saveDraft(draft);\n+    await saveDraft(draft);\n   } catch (error) {\n     notify(\"Could not save the draft\", error);\n   }",
+      "changedFiles": ["src/drafts/autosave.ts"],
+      "ranges": {
+        "PRRT_bot01": ["c260a84333230b211e0c37c4da361ae60e8d006f"]
+      }
+    },
+    "expected": {
+      "verdicts": { "PRRT_bot01": "handled" },
+      "proven": { "PRRT_bot01": true }
+    }
+  }
+]

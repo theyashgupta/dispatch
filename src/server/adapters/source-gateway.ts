@@ -16,9 +16,12 @@ export {
   fetchPrFiles,
   fetchPrState,
   fetchReviewComments,
+  fetchReviewThreads,
   mergePr,
   postReview,
+  postThreadReply,
   type ExistingReviewComment,
+  type RawReviewThread,
   type PrState,
 } from "../sources/github/github-pr.js";
 

@@ -1,0 +1,36 @@
+[
+  {
+    "id": "not-handled/retry-cap-missing",
+    "path": "not-handled",
+    "source": "hand-written",
+    "context": {
+      "repo": "lumen-labs/tidepool",
+      "number": 421,
+      "headSha": "a9f23f7e704378c2984ade5b124425b2e7f27b88",
+      "newBase": "073259376b4c103ff4ef1b477601d23b363645a1",
+      "threads": [
+        {
+          "id": "PRRT_nothandled01",
+          "origin": "dispatch",
+          "author": "orrin-vale",
+          "path": "src/sync/push.ts",
+          "line": 40,
+          "outdated": false,
+          "diffBase": "073259376b4c103ff4ef1b477601d23b363645a1",
+          "comments": "orrin-vale: This while (true) loop retries the upload with no upper bound. A server that is down keeps the worker busy forever. Stop after 5 attempts and throw."
+        }
+      ],
+      "diffs": {
+        "PRRT_nothandled01": "commit a9f23f7e704378c2984ade5b124425b2e7f27b88\n    Clearer retry log line\n\ndiff --git a/src/sync/push.ts b/src/sync/push.ts\n--- a/src/sync/push.ts\n+++ b/src/sync/push.ts\n@@ -38,9 +38,9 @@ export async function pushBatch(batch: Batch): Promise<void> {\n   while (true) {\n     try {\n       await upload(batch);\n       return;\n     } catch (error) {\n-      log.warn(\"upload failed\", error);\n+      log.warn(`upload of batch ${batch.id} failed, retrying`, error);\n       await sleep(1000);\n     }\n   }"
+      },
+      "newDiff": "commit a9f23f7e704378c2984ade5b124425b2e7f27b88\n    Clearer retry log line\n\ndiff --git a/src/sync/push.ts b/src/sync/push.ts\n--- a/src/sync/push.ts\n+++ b/src/sync/push.ts\n@@ -38,9 +38,9 @@ export async function pushBatch(batch: Batch): Promise<void> {\n   while (true) {\n     try {\n       await upload(batch);\n       return;\n     } catch (error) {\n-      log.warn(\"upload failed\", error);\n+      log.warn(`upload of batch ${batch.id} failed, retrying`, error);\n       await sleep(1000);\n     }\n   }",
+      "changedFiles": ["src/sync/push.ts"],
+      "ranges": {
+        "PRRT_nothandled01": ["a9f23f7e704378c2984ade5b124425b2e7f27b88"]
+      }
+    },
+    "expected": {
+      "verdicts": { "PRRT_nothandled01": "not-handled" }
+    }
+  }
+]
