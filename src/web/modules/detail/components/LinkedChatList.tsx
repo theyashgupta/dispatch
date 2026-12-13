@@ -11,7 +11,10 @@ export function LinkedChatList({ chats, onOpen }: LinkedChatListProps) {
   return (
     <div className="flex min-w-0 flex-col gap-(--space-xs)">
       <PanelSectionHeading>Chats</PanelSectionHeading>
-      <ul className="m-0 flex min-w-0 list-none flex-col p-0">
+      <ul
+        aria-label="Linked chats"
+        className="m-0 flex min-w-0 list-none flex-col p-0"
+      >
         {chats.map((chat) => (
           <li key={chat.id} className="min-w-0">
             <Button
