@@ -185,3 +185,115 @@ void test("a session on the cancelled post-menu limit screen with a hook limit i
   assert.deepEqual([res.status, res.body], [200, { outcome: "moved" }]);
   assert.equal(sessionOf(card)?.claudeAccountId, ID_A);
 });
+
+void test("a session whose tmux session is gone is 200 recorded on the new account, with one moved event", async () => {
+  const card = await liveCard("sa-recorded");
+  fs.writeFileSync(path.join(fake.state, "dead.dsp-sa-recorded"), "");
+  const res = await post(card, { accountId: ID_A });
+  assert.deepEqual([res.status, res.body], [200, { outcome: "recorded" }]);
+  assert.equal(sessionOf(card)?.claudeAccountId, ID_A);
+  assert.equal(sessionOf(card)?.accountPinned, undefined);
+  const events = store
+    .listEvents(DEFAULT_BOARD_KEY, card, 50)
+    .filter((e) => (e.type as string) === "account_moved");
+  assert.equal(events.length, 1);
+  const again = await post(card, { accountId: ID_A });
+  assert.deepEqual([again.status, again.body], [200, { outcome: "same" }]);
+});
+
+void test("pin true pins the session on a move, a record and a queued change, and keeps the queued target", async () => {
+  const moved = await liveCard("sa-pin-moved");
+  assert.equal((await post(moved, { accountId: ID_A, pin: true })).status, 200);
+  assert.equal(sessionOf(moved)?.accountPinned, true);
+
+  const lost = await liveCard("sa-pin-recorded");
+  fs.writeFileSync(path.join(fake.state, "dead.dsp-sa-pin-recorded"), "");
+  const rec = await post(lost, { accountId: ID_A, pin: true });
+  assert.deepEqual(rec.body, { outcome: "recorded" });
+  assert.equal(sessionOf(lost)?.accountPinned, true);
+
+  const busy = await liveCard("sa-pin-busy", BUSY_PANE);
+  const q = await post(busy, { accountId: ID_A, pin: true });
+  assert.deepEqual([q.status, q.body], [202, { outcome: "queued" }]);
+  assert.equal(sessionOf(busy)?.accountPinned, true);
+  assert.equal(sessionOf(busy)?.pendingClaudeAccountId, ID_A);
+});
+
+void test("a move with no pin flag leaves the session unpinned, and a pin that is not a boolean is 400", async () => {
+  const card = await liveCard("sa-no-pin");
+  assert.equal((await post(card, { accountId: ID_A })).status, 200);
+  assert.equal(sessionOf(card)?.accountPinned, undefined);
+  assert.equal((await post(card, { accountId: ID_A, pin: "yes" })).status, 400);
+});
+
+void test("a pick of its own account on a stale stopped session is 200 recorded, clears the stale mark and pins it, with no moved event", async () => {
+  const card = await liveCard("sa-stale");
+  const session = sessionOf(card)!;
+  await store.setSessionAccount(card, session.id, ID_A);
+  await store.markAccountStale(card, session.id);
+  fs.writeFileSync(path.join(fake.state, "dead.dsp-sa-stale"), "");
+  const res = await post(card, { accountId: ID_A, pin: true });
+  assert.deepEqual([res.status, res.body], [200, { outcome: "recorded" }]);
+  assert.deepEqual(
+    [
+      sessionOf(card)?.claudeAccountId,
+      sessionOf(card)?.claudeAccountStale,
+      sessionOf(card)?.accountPinned,
+    ],
+    [ID_A, undefined, true],
+  );
+  const moved = store
+    .listEvents(DEFAULT_BOARD_KEY, card, 50)
+    .filter((e) => (e.type as string) === "account_moved");
+  assert.deepEqual(moved, []);
+});
+
+void test("hostile body values are 400, 404 or 409, never 500, never echoed, and change nothing", async () => {
+  const card = await liveCard("sa-hostile");
+  const long = "x".repeat(10_000);
+  const bodies: unknown[] = [
+    ...["", "a", long, "../", "../../etc/passwd", "a\u0000b", {}, null, 0].map(
+      (accountId) => ({ accountId }),
+    ),
+    ...["", "a", long, "../", "s\u0000id", {}, null].map((sessionId) => ({
+      accountId: ID_A,
+      sessionId,
+    })),
+    { accountId: ID_A, pin: "true" },
+    { accountId: ID_A, pin: 1 },
+    {},
+    [],
+  ];
+  for (const body of bodies) {
+    const res = await post(card, body);
+    assert.ok([400, 404, 409].includes(res.status), JSON.stringify(body));
+    const text = JSON.stringify(res.body);
+    assert.ok(!text.includes(long), "echoed the long value");
+    assert.doesNotMatch(text, /\.\.\/|\\u0000|etc\/passwd/);
+  }
+  assert.deepEqual(
+    [
+      sessionOf(card)?.claudeAccountId,
+      sessionOf(card)?.accountPinned,
+      sessionOf(card)?.pendingClaudeAccountId,
+    ],
+    [undefined, undefined, undefined],
+  );
+});
+
+void test("the answers of the move route carry no email and no token", async () => {
+  const live = await liveCard("sa-redact");
+  const lost = await liveCard("sa-redact-lost");
+  fs.writeFileSync(path.join(fake.state, "dead.dsp-sa-redact-lost"), "");
+  const busy = await liveCard("sa-redact-busy", BUSY_PANE);
+  const answers = [
+    await post(live, { accountId: ID_A, pin: true }),
+    await post(lost, { accountId: ID_A }),
+    await post(busy, { accountId: ID_A }),
+    await post(live, { accountId: ID_UNREGISTERED }),
+    await post("no-such-card", { accountId: ID_A }),
+  ];
+  const text = JSON.stringify(answers);
+  assert.doesNotMatch(text, /a@example\.com|@example\.com/);
+  assert.doesNotMatch(text, /sk-ant/);
+});

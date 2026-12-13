@@ -277,7 +277,9 @@ void test("resolveLaunchAccount: default passes no dir, a registered account wit
   );
   await assert.rejects(
     accounts.resolveLaunchAccount("33333333-3333-4333-8333-333333333333"),
-    /no longer registered/,
+    (err: Error) =>
+      err.message ===
+      "The account of this session was removed from Dispatch. Pick another account in the composer.",
   );
   await assert.rejects(accounts.resolveLaunchAccount("../x"), /not a valid/);
 });
@@ -309,7 +311,7 @@ void test("materializeConfigDir tolerates two concurrent calls for the same acco
       accounts.removeAccount(ID_B),
       accounts.resolveLaunchAccount(ID_B),
     ]),
-    /no longer registered/,
+    /was removed from Dispatch/,
   );
 });
 

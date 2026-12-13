@@ -37,6 +37,10 @@ import {
   type ComposerAttachment,
 } from "./ComposerAttachments";
 import {
+  ComposerAccountControl,
+  type ComposerAccount,
+} from "./ComposerAccountControl";
+import {
   ComposerModelControl,
   type ComposerModel,
 } from "./ComposerModelControl";
@@ -62,6 +66,7 @@ interface ChatComposerProps {
   terminal?: ComposerTerminal | null;
   terminalError?: string | null;
   model?: ComposerModel | null;
+  account?: ComposerAccount | null;
   preset?: { text: string } | null;
   controls?: ReactNode;
   placeholder?: string;
@@ -81,6 +86,7 @@ export function ChatComposer({
   terminal = null,
   terminalError = null,
   model = null,
+  account = null,
   preset = null,
   controls = null,
   placeholder = "Reply to Claude",
@@ -234,10 +240,11 @@ export function ChatComposer({
           ...(refusal !== null ? [{ text: refusal, error: true }] : []),
           ...refusals.map((text) => ({ text, error: true })),
           ...(feedback !== null ? [feedback] : []),
-          ...(model?.note != null ? [model.note] : []),
           ...(lockNote !== null ? [{ text: lockNote, error: false }] : []),
         ]
       : []),
+    ...(model?.note != null ? [model.note] : []),
+    ...(account?.notes ?? []),
     ...(terminalError !== null ? [{ text: terminalError, error: true }] : []),
   ];
 
@@ -350,7 +357,7 @@ export function ChatComposer({
           <div
             className={cn(
               "flex min-w-0 flex-1 items-center gap-(--space-xs)",
-              controls !== null && "flex-wrap",
+              (controls !== null || account !== null) && "flex-wrap",
             )}
           >
             <ComposerAttachButton
@@ -358,6 +365,7 @@ export function ChatComposer({
               onPick={(files) => void addFiles(files)}
             />
             {controls}
+            {account !== null && <ComposerAccountControl account={account} />}
             {model !== null && <ComposerModelControl model={model} />}
             {status !== null && (
               <span className="flex min-w-0 overflow-hidden px-(--space-xs) @max-sm/chat:[&>*>span:last-child]:sr-only">

@@ -25,6 +25,7 @@ import {
   listAccounts,
   readChainOrder,
   readRegistry,
+  registryDisplayNames,
   registryEmailNames,
   removeAccount,
 } from "./claude-accounts.js";
@@ -262,11 +263,26 @@ export async function removeAccountAndLogout(
       }
     }
   }
+  const name = (await registryDisplayNames()).get(id) ?? id;
   await logoutClaudeConfigDir(accountDir(id));
   const result = await removeAccount(id);
   if (result.ok) {
     forgetUsage(id);
+    const dropped = store
+      .listCards(ALL_BOARDS)
+      .flatMap((card) =>
+        (card.sessions ?? [])
+          .filter((s) => s.pendingClaudeAccountId === id)
+          .map(() => card.id),
+      );
     await store.clearPendingAccountsFor(id);
+    for (const cardId of dropped) {
+      await store.recordAccountEvent(
+        "account_change_dropped",
+        `Queued account change to ${name} dropped: the account was removed.`,
+        cardId,
+      );
+    }
     await forgetChainAccount(id);
   }
   return result;

@@ -292,18 +292,20 @@ cardsRouter.post("/cards/:id/run-claude", async (req, res) => {
 });
 
 cardsRouter.post("/cards/:id/session/account", async (req, res) => {
-  const { accountId, sessionId } = parseOrThrow(
+  const { accountId, sessionId, pin } = parseOrThrow(
     sessionAccountBodySchema,
     req.body,
   );
   if (!store.getCard(req.params.id)) throw new NotFoundError("not-found");
-  const outcome = await moveOrQueue(req.params.id, accountId, sessionId);
+  const outcome = await moveOrQueue(req.params.id, accountId, sessionId, {
+    pin,
+  });
   if (outcome === "account") throw new NotFoundError("not-found");
   if (outcome === "queued") {
     res.status(202).json({ outcome });
     return;
   }
-  if (outcome === "moved" || outcome === "same") {
+  if (outcome === "moved" || outcome === "same" || outcome === "recorded") {
     res.status(200).json({ outcome });
     return;
   }

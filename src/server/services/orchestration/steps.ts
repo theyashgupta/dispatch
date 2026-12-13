@@ -40,8 +40,16 @@ import {
   wrapWithPtyShim,
 } from "../../shared/tmux/index.js";
 import { preSeedTrust } from "../../shared/claude/index.js";
-import { resolveLaunchAccount, type LaunchAccount } from "./claude-accounts.js";
-import { startAccountFor } from "../../modules/accounts/index.js";
+import {
+  accountLabel,
+  registryDisplayNames,
+  resolveLaunchAccount,
+  type LaunchAccount,
+} from "./claude-accounts.js";
+import {
+  chosenAccountRefusal,
+  startAccountFor,
+} from "../../modules/accounts/index.js";
 import { buildClaudeLaunch, shellQuote } from "../domain/claude-launch.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { buildKickoff } from "../infra/kickoff.js";
@@ -158,6 +166,7 @@ export interface SagaContext {
   requestedAccountId?: string;
   /** The Claude account the REPL launched on, set by the start-claude step for `completeStart`. */
   claudeAccountId?: string;
+  accountPinned?: true;
   hookSilent?: boolean;
   launchArgv?: string[];
   /**
@@ -934,6 +943,7 @@ async function buildStreamLaunch(
     argv: [...launch.argv, ...STREAM_ARGS],
     env: streamChildEnv(launch.env),
     cwd,
+    accountId: account.id,
   };
 }
 
@@ -1015,20 +1025,36 @@ async function prepareStreamStart(
  * The account id a start launches on: the user's choice as is, else the precedence pick.
  *
  * @remarks Only a picked account gives way to the chain when it is at its limit; a chosen account
- * is the user's decision and stays. A pick that skipped a removed account adds a card warning.
+ * is the user's decision and stays, and so does the usable account of a pinned active session. A
+ * pick that skipped a removed or unusable account adds a card warning, which names a pinned
+ * account the registry still lists.
  */
 async function startAccountOf(ctx: SagaContext): Promise<string> {
   if (ctx.requestedAccountId !== undefined) return ctx.requestedAccountId;
   const card = store.getCard(ctx.card.id) ?? ctx.card;
+  const active = card.sessions?.find((s) => s.id === card.activeSessionId);
+  const pinnedId =
+    active?.accountPinned === true ? active.claudeAccountId : undefined;
+  if (
+    pinnedId !== undefined &&
+    (await chosenAccountRefusal(pinnedId)) === null
+  ) {
+    ctx.accountPinned = true;
+    return pinnedId;
+  }
   const pick = await startAccountFor({
-    sessionAccount: card.sessions?.find((s) => s.id === card.activeSessionId)
-      ?.claudeAccountId,
+    sessionAccount: active?.claudeAccountId,
     boardDefault:
       store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY)?.policy
         .defaultAccountId ?? null,
   });
-  if (pick.warning !== undefined) ctx.warnings.push(pick.warning);
-  return launchAccountOf(pick.accountId);
+  const launchId = await launchAccountOf(pick.accountId);
+  if (pinnedId !== undefined && (await registryDisplayNames()).has(pinnedId)) {
+    ctx.warnings.push(
+      `${await accountLabel(pinnedId)} can no longer run. Started on ${await accountLabel(launchId)}.`,
+    );
+  } else if (pick.warning !== undefined) ctx.warnings.push(pick.warning);
+  return launchId;
 }
 
 /**

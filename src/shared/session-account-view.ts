@@ -19,7 +19,7 @@ export interface SessionNote {
 }
 
 export type MoveSessionAccountResult =
-  | { ok: true; outcome: "moved" | "same" | "queued" }
+  | { ok: true; outcome: "moved" | "same" | "queued" | "recorded" }
   | { ok: false; error: string; message: string };
 
 export const MOVE_FAILED_NOTE: SessionNote = {

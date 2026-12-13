@@ -16,10 +16,12 @@ const savedNodeEnv = process.env.NODE_ENV;
 process.env.NODE_ENV = "production";
 process.env.DISPATCH_SERVER_ONLY = "secret";
 const { store } = await import("../../store/board.store.js");
-const { steps, streamTools, relaunchStream } = await import("./steps.js");
+const { steps, streamTools, relaunchStream, setLaunchAccountOf } =
+  await import("./steps.js");
 const { setHooksRuntime, setOrchestrationConfig } =
   await import("../../shared/config/index.js");
-const { accountDir, upsertAccount } = await import("./claude-accounts.js");
+const { accountDir, setAccountLabel, upsertAccount } =
+  await import("./claude-accounts.js");
 
 after(() => {
   if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
@@ -190,6 +192,7 @@ void test("a relaunch resumes the conversation on the account the session record
   await store.setSessionAccount(ctx.card.id, sessionId, moved);
   const second = await relaunchStream(ctx.card.id, sessionId, undefined);
   assert.equal(second.env.CLAUDE_CONFIG_DIR, accountDir(moved));
+  assert.deepEqual([first.accountId, second.accountId], ["default", moved]);
   assert.ok(!second.argv.includes("--resume"));
 });
 
@@ -223,4 +226,81 @@ void test("a relaunch passes the session's model choice instead of the configure
     "high",
   ]);
   assert.equal(after.argv.filter((a) => a === "--model").length, 1);
+});
+
+const PINNED = "66666666-6666-4666-8666-666666666666";
+await upsertAccount({
+  id: PINNED,
+  email: "pinned@example.com",
+  orgId: "org-p",
+  orgName: "Org P",
+  subscriptionType: "pro",
+  createdAt: "2026-12-01T00:00:00.000Z",
+  lastLoginAt: "2026-12-01T00:00:00.000Z",
+});
+fs.mkdirSync(accountDir(PINNED), { recursive: true, mode: 0o700 });
+
+/** A start context whose card has an active session on `accountId`, pinned when `pinned` is set. */
+async function cardOn(accountId: string, pinned: boolean) {
+  const ctx = await setup("stream", "auto");
+  await store.completeStart(ctx.card.id, undefined, {
+    workspacePath: ctx.workspacePath,
+    branch: ctx.sessionName,
+    tmuxSession: undefined,
+    claudeAccountId: accountId,
+    ...(pinned ? { accountPinned: true as const } : {}),
+  });
+  return ctx;
+}
+
+void test("a start with no chosen account keeps the account of a pinned session and never asks the chain", async () => {
+  const asked: string[] = [];
+  setLaunchAccountOf((id) => {
+    asked.push(id);
+    return Promise.resolve("default");
+  });
+  try {
+    const pinned = await cardOn(PINNED, true);
+    await step("starting claude").run(pinned);
+    assert.equal(pinned.claudeAccountId, PINNED);
+    assert.equal(pinned.accountPinned, true);
+    assert.deepEqual(asked, []);
+
+    const free = await cardOn(PINNED, false);
+    await step("starting claude").run(free);
+    assert.deepEqual(asked, [PINNED]);
+    assert.equal(free.claudeAccountId, "default");
+    assert.equal(free.accountPinned, undefined);
+
+    asked.length = 0;
+    const removed = await cardOn("77777777-7777-4777-8777-777777777777", true);
+    await step("starting claude").run(removed);
+    assert.equal(removed.accountPinned, undefined);
+    assert.equal(asked.length, 1);
+    assert.deepEqual(removed.warnings, [
+      "The account of this session is no longer available, so the session started on another account",
+    ]);
+
+    const folderless = "88888888-8888-4888-8888-888888888888";
+    await upsertAccount({
+      id: folderless,
+      email: "folderless@example.com",
+      orgId: "org-f",
+      orgName: "Org F",
+      subscriptionType: "pro",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      lastLoginAt: "2026-12-01T00:00:00.000Z",
+    });
+    await setAccountLabel(folderless, "Side");
+    const refused = await cardOn(folderless, true);
+    await step("starting claude").run(refused);
+    assert.equal(refused.claudeAccountId, "default");
+    assert.equal(refused.accountPinned, undefined);
+    assert.deepEqual(refused.warnings, [
+      "Side can no longer run. Started on Default.",
+    ]);
+    assert.doesNotMatch(refused.warnings.join(" "), /@example\.com/);
+  } finally {
+    setLaunchAccountOf((id) => Promise.resolve(id));
+  }
 });

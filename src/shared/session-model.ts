@@ -22,6 +22,7 @@ export interface SessionModelState {
   options: SessionModelOption[];
   source: "cli" | "settings";
   busy: boolean;
+  note?: string;
 }
 
 export interface SessionModelChoice {

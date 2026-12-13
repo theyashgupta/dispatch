@@ -440,6 +440,37 @@ const OPUS = {
   supportedEffortLevels: ["low", "high"],
 };
 
+void test("the model list is kept for the account the launch names, not the account the record names", async () => {
+  const s = await streamCard(
+    "model-account",
+    [[{ type: "text", text: "hi" }]],
+    false,
+    0,
+    {
+      models: [{ value: "claude-sonnet-5-5", displayName: "Sonnet 5.5" }],
+    },
+  );
+  await store.setSessionAccount(s.cardId, s.sessionId, "record-account");
+  assert.equal(stream.accountModelList("launch-account"), undefined);
+  await stream.startStream(
+    s.cardId,
+    s.sessionId,
+    { ...s.launch(), accountId: "launch-account" },
+    "hello",
+  );
+  await waitFor(
+    () => Promise.resolve(stream.streamModelState(s.sessionId)?.models != null),
+    5_000,
+    "model list",
+  );
+  assert.deepEqual(stream.accountModelList("launch-account"), [
+    { value: "claude-sonnet-5-5", label: "Sonnet 5.5", efforts: [] },
+  ]);
+  assert.equal(stream.accountModelList("record-account"), undefined);
+  await stream.stopStream(s.sessionId);
+  assert.equal(stream.accountModelList("launch-account")?.length, 1);
+});
+
 void test("the child's model list and model are kept, and a choice goes out as set_model and an /effort turn", async () => {
   const s = await streamCard(
     "model",

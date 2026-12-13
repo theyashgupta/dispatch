@@ -32,7 +32,8 @@ const DONE_CARD_ID = "v-done";
 const CLEANUP_DUE_AT = Date.parse("2026-10-08T12:00:00.000Z");
 
 const doneSessionRoutes =
-  (kind: "running" | "stopped") => async (page: Page) => {
+  (kind: "running" | "stopped", extra: object = {}) =>
+  async (page: Page) => {
     const sessionId = `${DONE_CARD_ID}-session`;
     const live = { tmuxSession: "dsp-VIS-107", ttydPort: 7681 };
     const summary = {
@@ -84,6 +85,7 @@ const doneSessionRoutes =
                           sessionLost: true,
                           workspacePath: "/tmp/dispatch-visual/vis-107",
                         }),
+                    ...extra,
                   }
                 : c,
             ),
@@ -197,7 +199,7 @@ async function chatRequestRoutes(page: Page, requests: object[]) {
  * @remarks The model state is what the server reports for a terminal session launched with
  * `--model claude-sonnet-5-5 --effort high` from Settings (LOCAL-272).
  */
-async function terminalChatRoutes(page: Page) {
+async function terminalChatRoutes(page: Page, extra: object = {}) {
   const launched: SessionModelState = {
     model: "claude-sonnet-5-5",
     effort: "high",
@@ -227,6 +229,7 @@ async function terminalChatRoutes(page: Page) {
                   tmuxSession: "dsp-VIS-102",
                   sessionLost: false,
                   state: "idle",
+                  ...extra,
                 }
               : c,
           ),
@@ -418,6 +421,26 @@ const screens: {
     },
   },
   {
+    name: "card-panel-chat-account",
+    maskSync: true,
+    url: `${seeded}/?card=${CHAT_CARD_ID}#/boards/LOCAL`,
+    routes: async (page) => {
+      await mockAccounts(page, now);
+      await terminalChatRoutes(page, { claudeAccountId: "a1" });
+    },
+    ready: async (page) => {
+      if ((page.viewportSize()?.width ?? 0) >= 768)
+        await page.getByRole("button", { name: "Enter fullscreen" }).click();
+      await expect(
+        page.getByRole("button", { name: /^Model: Claude Sonnet 5\.5/ }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Account: Default" }).click();
+      await expect(
+        page.getByRole("option", { name: /At its limit until/ }),
+      ).toBeVisible();
+    },
+  },
+  {
     name: "card-panel-chat-pasted-image",
     maskSync: true,
     url: `${seeded}/?card=${CHAT_CARD_ID}#/boards/LOCAL`,
@@ -499,6 +522,23 @@ const screens: {
         page.getByRole("button", { name: "Restart session" }),
       ).toBeVisible();
       await expect(page.getByText("Cleanup on Oct 8, 2026")).toBeVisible();
+    },
+  },
+  {
+    name: "card-panel-lost-account",
+    maskSync: true,
+    url: `${seeded}/?card=${DONE_CARD_ID}#/boards/LOCAL`,
+    routes: async (page) => {
+      await mockAccounts(page, now);
+      await doneSessionRoutes("stopped", { claudeAccountId: "a1" })(page);
+    },
+    ready: async (page) => {
+      await expect(
+        page.getByRole("button", { name: "Restart session" }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Account: Default" }),
+      ).toBeVisible();
     },
   },
   {

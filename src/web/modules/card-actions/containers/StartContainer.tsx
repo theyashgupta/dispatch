@@ -51,6 +51,7 @@ export function StartContainer({
     preferredFolder: card.reviewPr?.repoPath ?? null,
     focusRef: textareaRef,
     cardAccount: card.claudeAccountId,
+    cardPinned: card.accountPinned === true,
     send: (picks) =>
       start.mutateAsync(
         buildStartCardRequest({

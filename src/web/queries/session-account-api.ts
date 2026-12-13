@@ -7,7 +7,10 @@ const MESSAGES: Record<string, string> = {
   legacy: "This session predates account tracking and cannot move.",
   "limit-unknown":
     "Dispatch found no safe way to leave the usage limit screen. Try again after the limit clears.",
+  unconfirmed: "Dispatch did not confirm the account change. Reload to check.",
 };
+
+const OUTCOMES = ["moved", "same", "queued", "recorded"] as const;
 
 function refusal(error: string): MoveSessionAccountResult {
   return {
@@ -21,23 +24,27 @@ function refusal(error: string): MoveSessionAccountResult {
  * Move a card's session onto an account: POST /api/cards/:id/session/account.
  *
  * @remarks
- * A refusal resolves `{ ok: false, error, message }` with a human message per code and never
- * throws. 202 means the session is busy and moves when its turn ends. The restart of a stale
- * session is the same call with the session's own account id.
+ * A refusal, or a 2xx with an outcome this client does not know (`unconfirmed`), resolves
+ * `{ ok: false, error, message }` and never throws, so an unknown answer never reads as a move.
+ * 202 means the session is busy and moves when its turn ends. The restart of a stale session is
+ * the same call with the session's own account id.
  */
 export async function moveSessionAccount(
   cardId: string,
   accountId: string,
   sessionId?: string,
+  pin = false,
 ): Promise<MoveSessionAccountResult> {
   const result = await http<{ outcome?: string } | null>(
     `/api/cards/${encodeURIComponent(cardId)}/session/account`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(
-        sessionId === undefined ? { accountId } : { accountId, sessionId },
-      ),
+      body: JSON.stringify({
+        accountId,
+        ...(sessionId !== undefined && { sessionId }),
+        ...(pin && { pin: true }),
+      }),
     },
   );
   if (!result.ok) {
@@ -47,11 +54,6 @@ export async function moveSessionAccount(
     }
     return refusal(result.status === 409 ? "conflict" : "failed");
   }
-  if (result.data?.outcome === "queued") {
-    return { ok: true, outcome: "queued" };
-  }
-  return {
-    ok: true,
-    outcome: result.data?.outcome === "same" ? "same" : "moved",
-  };
+  const outcome = OUTCOMES.find((known) => known === result.data?.outcome);
+  return outcome === undefined ? refusal("unconfirmed") : { ok: true, outcome };
 }
