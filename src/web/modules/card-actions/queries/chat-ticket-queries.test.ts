@@ -16,7 +16,10 @@ const calls: { url: string; init?: RequestInit }[] = [];
 
 function reply(status: number, body: unknown): void {
   globalThis.fetch = (url: string | URL | Request, init?: RequestInit) => {
-    calls.push({ url: String(url), init });
+    calls.push({
+      url: url instanceof Request ? url.url : url.toString(),
+      init,
+    });
     return Promise.resolve(new Response(JSON.stringify(body), { status }));
   };
 }
@@ -70,7 +73,9 @@ test("make a ticket posts the request and resolves the card", async () => {
   });
   assert.equal(calls[0]?.url, "/api/chats/c1/ticket");
   assert.equal(calls[0]?.init?.method, "POST");
-  assert.deepEqual(JSON.parse(String(calls[0]?.init?.body)), REQUEST);
+  const body = calls[0]?.init?.body;
+  assert.equal(typeof body, "string");
+  assert.deepEqual(JSON.parse(body as string), REQUEST);
 });
 
 test("make a ticket resolves a 400 or 409 code, a 404 as chat-gone and other failures as no code", async () => {
