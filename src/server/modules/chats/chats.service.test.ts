@@ -682,6 +682,37 @@ test("a create with an account Dispatch does not know is refused before a record
   assert.equal(table.rows.size, before);
 });
 
+test("a create with a signed-out account is refused with its name before a record exists", async () => {
+  const chainState =
+    await import("../../services/orchestration/account-chain-state.js");
+  await chainState.writeChainState({
+    ...chainState.emptyChainState(),
+    accounts: {
+      [PICKED]: { state: "needs-login", buckets: [], limitedUntil: null },
+    },
+  });
+  const before = table.rows.size;
+  try {
+    await assert.rejects(
+      svc.createChat({ permissionMode: "ask", text: "hi", accountId: PICKED }),
+      (err: Error & { code?: string; details?: { message?: string } }) => {
+        const sentence = err.details?.message ?? "";
+        const tail =
+          " is signed out. Sign in again in Settings, Accounts, or pick another account.";
+        return (
+          err.code === "account-signed-out" &&
+          sentence.endsWith(tail) &&
+          sentence.length > tail.length &&
+          !sentence.includes(PICKED_EMAIL)
+        );
+      },
+    );
+    assert.equal(table.rows.size, before);
+  } finally {
+    await chainState.writeChainState(chainState.emptyChainState());
+  }
+});
+
 test("the chat list and the chat detail hold no email and the list holds no account field", async () => {
   const chat = await svc.createChat({
     permissionMode: "ask",
