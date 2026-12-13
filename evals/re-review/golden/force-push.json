@@ -1,0 +1,41 @@
+[
+  {
+    "id": "force-push/close-handle-after-rebase",
+    "path": "force-push",
+    "source": "hand-written",
+    "context": {
+      "repo": "lumen-labs/tidepool",
+      "number": 433,
+      "headSha": "b0fab0c072f8e4ed480a6eda70ff0545ddeb3640",
+      "newBase": "9e82bad64c7375b85c8394e9c9966e16d686a1ac",
+      "threads": [
+        {
+          "id": "PRRT_force01",
+          "origin": "user",
+          "author": "tamsin-roe",
+          "path": "src/export/write-archive.ts",
+          "line": 22,
+          "outdated": false,
+          "diffBase": "9e82bad64c7375b85c8394e9c9966e16d686a1ac",
+          "warning": "The reviewed commit is gone after a force push. Compared with the base branch.",
+          "comments": "tamsin-roe: The file handle stays open when writeEntries throws. Close it in a finally block.\n\nmaren-holt: Fixed in 44fbcb3. I rebased on main after that, so the sha may change."
+        }
+      ],
+      "diffs": {
+        "PRRT_force01": "commit 3751623a5a1603f3fb3b88f10004e8ac7608c119\n    Add the archive writer\n\ndiff --git a/src/export/write-archive.ts b/src/export/write-archive.ts\nnew file mode 100644\n--- /dev/null\n+++ b/src/export/write-archive.ts\n@@ -0,0 +1,7 @@\n+import { open } from \"node:fs/promises\";\n+\n+export async function writeArchive(path: string, entries: Entry[]): Promise<void> {\n+  const handle = await open(path, \"w\");\n+  await writeEntries(handle, entries);\n+  await handle.close();\n+}\n\ncommit b0fab0c072f8e4ed480a6eda70ff0545ddeb3640\n    Close the archive handle on error\n\ndiff --git a/src/export/write-archive.ts b/src/export/write-archive.ts\n--- a/src/export/write-archive.ts\n+++ b/src/export/write-archive.ts\n@@ -3,6 +3,9 @@\n export async function writeArchive(path: string, entries: Entry[]): Promise<void> {\n   const handle = await open(path, \"w\");\n-  await writeEntries(handle, entries);\n-  await handle.close();\n+  try {\n+    await writeEntries(handle, entries);\n+  } finally {\n+    await handle.close();\n+  }\n }"
+      },
+      "newDiff": "commit 3751623a5a1603f3fb3b88f10004e8ac7608c119\n    Add the archive writer\n\ndiff --git a/src/export/write-archive.ts b/src/export/write-archive.ts\nnew file mode 100644\n--- /dev/null\n+++ b/src/export/write-archive.ts\n@@ -0,0 +1,7 @@\n+import { open } from \"node:fs/promises\";\n+\n+export async function writeArchive(path: string, entries: Entry[]): Promise<void> {\n+  const handle = await open(path, \"w\");\n+  await writeEntries(handle, entries);\n+  await handle.close();\n+}\n\ncommit b0fab0c072f8e4ed480a6eda70ff0545ddeb3640\n    Close the archive handle on error\n\ndiff --git a/src/export/write-archive.ts b/src/export/write-archive.ts\n--- a/src/export/write-archive.ts\n+++ b/src/export/write-archive.ts\n@@ -3,6 +3,9 @@\n export async function writeArchive(path: string, entries: Entry[]): Promise<void> {\n   const handle = await open(path, \"w\");\n-  await writeEntries(handle, entries);\n-  await handle.close();\n+  try {\n+    await writeEntries(handle, entries);\n+  } finally {\n+    await handle.close();\n+  }\n }",
+      "changedFiles": ["src/export/write-archive.ts"],
+      "ranges": {
+        "PRRT_force01": [
+          "b0fab0c072f8e4ed480a6eda70ff0545ddeb3640",
+          "3751623a5a1603f3fb3b88f10004e8ac7608c119"
+        ]
+      }
+    },
+    "expected": {
+      "verdicts": { "PRRT_force01": "handled" },
+      "proven": { "PRRT_force01": true }
+    }
+  }
+]

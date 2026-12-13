@@ -1915,3 +1915,780 @@ void test("the review worktree is a direct child of the sessions folder, also fo
     assert.equal(path.dirname(dir), root);
   }
 });
+
+const { gitOutput } = await import("../../test-support/git-fixtures.js");
+
+type RawThread = Awaited<
+  ReturnType<typeof tools.reviewThreads>
+>["threads"][number];
+
+const OLD = "2026-01-05T10:00:00Z";
+let rawThreads: RawThread[] = [];
+let threadsTruncated = false;
+const replies: { commentId: number; body: string }[] = [];
+const replyFails = new Set<number>();
+let commentSeq = 100;
+
+Object.assign(tools, {
+  reviewThreads: () =>
+    Promise.resolve({ threads: rawThreads, truncated: threadsTruncated }),
+  postThreadReply: (
+    _o: string,
+    _r: string,
+    _n: number,
+    commentId: number,
+    body: string,
+  ) => {
+    if (replyFails.has(commentId)) {
+      return Promise.reject(new Error("GitHub answered 502"));
+    }
+    replies.push({ commentId, body });
+    return Promise.resolve({ id: 1, url: "https://github.com/acme/api/r" });
+  },
+});
+
+/** A real git repository at the review worktree path of pull request `number`. */
+async function reReviewRepo(number: number) {
+  const dir = path.join(root, `pr-acme-api-${number}`);
+  fs.mkdirSync(dir, { recursive: true });
+  await gitOutput(dir, "init", "-q", "-b", "main");
+  const commit = async (files: Record<string, string | null>) => {
+    for (const [file, text] of Object.entries(files)) {
+      const target = path.join(dir, file);
+      if (text === null) fs.rmSync(target);
+      else {
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, text);
+      }
+    }
+    await gitOutput(dir, "add", "-A");
+    await gitOutput(
+      dir,
+      "-c",
+      "user.email=t@example.com",
+      "-c",
+      "user.name=t",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-qm",
+      "change",
+    );
+    return gitOutput(dir, "rev-parse", "HEAD");
+  };
+  return { dir, commit };
+}
+
+/** One open GitHub review thread whose first comment saw `base`. */
+function rawThread(
+  id: string,
+  base: string,
+  opts: {
+    author?: string;
+    isBot?: boolean;
+    reviewId?: number | null;
+    path?: string;
+    line?: number | null;
+    isOutdated?: boolean;
+    isResolved?: boolean;
+    more?: RawThread["comments"];
+  } = {},
+): RawThread {
+  commentSeq += 1;
+  return {
+    id,
+    isResolved: opts.isResolved ?? false,
+    isOutdated: opts.isOutdated ?? false,
+    path: opts.path ?? "src/a.ts",
+    line: opts.line === undefined ? 2 : opts.line,
+    originalLine: opts.line === null ? 5 : 2,
+    comments: [
+      {
+        id: commentSeq,
+        reviewId: opts.reviewId ?? null,
+        originalCommit: base,
+        author: opts.author ?? "coderabbitai[bot]",
+        isBot: opts.isBot ?? true,
+        body: `Comment on ${id}`,
+        createdAt: OLD,
+        inReplyTo: null,
+      },
+      ...(opts.more ?? []),
+    ],
+  };
+}
+
+/** Point the pull request, the first checkout and the worktree update at `head`; answer the restore. */
+function atHead(head: string) {
+  const saved = {
+    prepareWorktree: tools.prepareWorktree,
+    updateWorktree: tools.updateWorktree,
+  };
+  let updates = 0;
+  pr = { state: "open", headSha: head, author: "mchen", base: "main" };
+  tools.prepareWorktree = () => Promise.resolve(head);
+  tools.updateWorktree = () => {
+    updates += 1;
+    return Promise.resolve(head);
+  };
+  return {
+    updates: () => updates,
+    restore: () => {
+      Object.assign(tools, saved);
+      pr = { state: "open", headSha: SHA, author: "mchen", base: "main" };
+    },
+  };
+}
+
+const reReviewFile = (id: string, runId: string) =>
+  JSON.parse(
+    fs.readFileSync(store.reviewFile(id, runId, "re-review.json"), "utf8"),
+  ) as {
+    newBase: string;
+    changedFiles: string[];
+    ranges: Record<string, string[]>;
+    warnings: string[];
+    threads: {
+      id: string;
+      originalLine: number | null;
+      outdated: boolean;
+      diffBase: string;
+      previousVerdict: string | null;
+      warning?: string;
+      comments: { author: string; body: string }[];
+    }[];
+  };
+
+const runOf = async (id: string) => (await svc.getReview(id)).runs.at(-1)!;
+
+const running = (id: string) =>
+  waitFor(async () => (await runOf(id)).status === "running", 3000, "running");
+
+test("a re-review start on a pull request with no open thread refuses with nothing-to-re-review and makes no session", async () => {
+  clones = { "acme/api": [API_CLONE] };
+  const head = atHead(SHA);
+  rawThreads = [rawThread("PRRT_done", BASE_SHA, { isResolved: true })];
+  const before = sent.length;
+  try {
+    await assert.rejects(
+      svc.startReview({ ...start, number: 41, mode: "re-review" }),
+      {
+        code: "nothing-to-re-review",
+        details: {
+          message:
+            "This pull request has no open review threads. Nothing to re-review.",
+        },
+      },
+    );
+    assert.equal(await store.readReviewSession("acme__api__41"), null);
+    rawThreads = [rawThread("PRRT_head", SHA)];
+    await assert.rejects(
+      svc.startReview({ ...start, number: 41, mode: "re-review" }),
+      {
+        code: "nothing-to-re-review",
+        details: {
+          message:
+            "No new commits or comments since the last check. Nothing to re-review.",
+        },
+      },
+    );
+    assert.equal(await store.readReviewSession("acme__api__41"), null);
+    assert.equal(sent.length, before);
+  } finally {
+    head.restore();
+  }
+});
+
+const ID42 = "acme__api__42";
+const R0 = "mj0aaaaa-0a0b01";
+const repo42 = await reReviewRepo(42);
+const c0 = await repo42.commit({
+  "src/a.ts": "a\nb\n",
+  "src/b.ts": "x\n",
+  "src/old.ts": "1\n2\n3\n4\n5\n",
+});
+const c1 = await repo42.commit({ "src/a.ts": "a\nbad\n" });
+const c2 = await repo42.commit({ "src/a.ts": "a\ngood\n" });
+const c3 = await repo42.commit({ "src/old.ts": null });
+
+test("a re-review start checks the threads of Dispatch, the user and two bots, proves a fix by a commit in its range and keeps an outdated thread whose file is gone", async () => {
+  busy = false;
+  await store.writeReviewSession({
+    id: ID42,
+    owner: "acme",
+    repo: "api",
+    number: 42,
+    author: "mchen",
+    isMine: false,
+    repoPath: API_CLONE.path,
+    worktreePath: repo42.dir,
+    runtime: "stream",
+    state: "stopped",
+    stoppedReason: "user",
+    latestHeadSha: c1,
+    runs: [],
+    posts: [],
+  });
+  await store.createReviewRun(ID42, {
+    id: R0,
+    headSha: c1,
+    playbook: "Colleague review",
+    model: "claude-opus-5-5",
+    effort: "high",
+    capUsd: 3,
+    status: "done",
+    startedAt: "2026-01-04T10:00:00.000Z",
+    costAtStartUsd: 0,
+    costUsd: 0,
+    findingsPath: store.reviewFile(ID42, R0, "findings.json"),
+    findings: [
+      {
+        id: "f1",
+        file: "src/a.ts",
+        line: 2,
+        severity: "blocker",
+        comment: "Fix b",
+        reason: "R",
+      },
+      {
+        id: "f9",
+        file: "src/b.ts",
+        line: 1,
+        severity: "nit",
+        comment: "Body note",
+        reason: "R",
+      },
+    ],
+    dismissed: [],
+    edits: {},
+  });
+  await store.writeReviewPost(ID42, {
+    id: "mj0aaaaa-0a0b02",
+    runId: R0,
+    headSha: c1,
+    postedAt: "2026-01-04T11:00:00.000Z",
+    reviewUrl: "https://github.com/acme/api/pull/42#pullrequestreview-901",
+    reviewId: 901,
+    inlineFindingIds: ["f1"],
+    bodyFindingIds: ["f9"],
+    body: "Body note",
+  });
+  rawThreads = [
+    rawThread("PRRT_d", c1, {
+      author: "yash",
+      isBot: false,
+      reviewId: 901,
+    }),
+    rawThread("PRRT_u", c1, { author: "yash", isBot: false, reviewId: 555 }),
+    rawThread("PRRT_b1", c1),
+    rawThread("PRRT_b2", c1, { author: "copilot[bot]" }),
+    rawThread("PRRT_o", c1, {
+      author: "mchen",
+      isBot: false,
+      path: "src/old.ts",
+      line: null,
+      isOutdated: true,
+    }),
+    rawThread("PRRT_r", c1, { isResolved: true }),
+  ];
+  const head = atHead(c3);
+  try {
+    await svc.startReview({ ...start, number: 42, mode: "re-review" });
+    await running(ID42);
+  } finally {
+    head.restore();
+  }
+  const run = await runOf(ID42);
+  assert.equal(run.kind, "re-review");
+  assert.equal(run.skippedResolved, 1);
+  assert.deepEqual(
+    run.threads?.map((t) => [t.id, t.origin]),
+    [
+      ["PRRT_d", "dispatch"],
+      ["PRRT_u", "user"],
+      ["PRRT_b1", "bot"],
+      ["PRRT_b2", "bot"],
+      ["PRRT_o", "other"],
+      ["body:f9", "dispatch"],
+    ],
+  );
+  const kickoff = sent.at(-1)!;
+  assert.ok(kickoff.startsWith("## Re-review context\n"), kickoff);
+  assert.ok(!kickoff.includes("Review it."));
+  assert.ok(!kickoff.includes("Comment on PRRT_u"));
+  assert.ok(kickoff.includes("Threads to check: 6"));
+  assert.ok(kickoff.includes(store.reviewFile(ID42, run.id, "re-review.json")));
+  const file = reReviewFile(ID42, run.id);
+  assert.equal(file.newBase, c1);
+  assert.deepEqual(file.changedFiles.sort(), ["src/a.ts", "src/old.ts"]);
+  assert.deepEqual(file.ranges.PRRT_d, [c3, c2]);
+  assert.deepEqual(file.ranges["body:f9"], [c3, c2]);
+  const outdated = file.threads.find((t) => t.id === "PRRT_o")!;
+  assert.deepEqual(
+    [outdated.outdated, outdated.originalLine, outdated.diffBase],
+    [true, 5, c1],
+  );
+  assert.deepEqual(file.threads.find((t) => t.id === "body:f9")?.comments, [
+    {
+      author: "Dispatch",
+      body: "Body note",
+      createdAt: "2026-01-04T11:00:00.000Z",
+    },
+  ]);
+  fs.writeFileSync(
+    run.findingsPath,
+    JSON.stringify({
+      version: 1,
+      headSha: c3,
+      status: "done",
+      threads: [
+        {
+          threadId: "PRRT_d",
+          verdict: "handled",
+          reason: "b is fixed",
+          proof: { commit: c2.slice(0, 8), file: "src/a.ts", lines: [2, 2] },
+        },
+        {
+          threadId: "PRRT_u",
+          verdict: "partly",
+          reason: "half done",
+          proof: { commit: c0 },
+        },
+        {
+          threadId: "PRRT_o",
+          verdict: "handled",
+          reason: `file removed in ${c3}`,
+          proof: { commit: c3, file: "src/old.ts" },
+        },
+        { threadId: "body:f9", verdict: "not-correct", reason: "b is fine" },
+        { threadId: "PRRT_b1", verdict: "not-handled", reason: "no change" },
+        {
+          threadId: "PRRT_b2",
+          verdict: "handled",
+          reason: "done",
+          proof: { commit: c2 },
+        },
+        { threadId: "PRRT_x", verdict: "handled", reason: "unknown" },
+      ],
+      findings: [
+        {
+          id: "n1",
+          file: "src/a.ts",
+          line: 2,
+          severity: "should-fix",
+          comment: "C",
+          reason: "R",
+        },
+        {
+          id: "n2",
+          file: "src/b.ts",
+          line: 1,
+          severity: "blocker",
+          comment: "C",
+          reason: "R",
+        },
+      ],
+    }),
+  );
+  await waitFor(
+    async () => (await runOf(ID42)).status === "done",
+    3000,
+    "done",
+  );
+  const done = await runOf(ID42);
+  assert.deepEqual(
+    done.verdicts?.map((v) => [v.threadId, v.verdict, v.proven]),
+    [
+      ["PRRT_d", "handled", true],
+      ["PRRT_u", "partly", false],
+      ["PRRT_o", "handled", true],
+      ["body:f9", "not-correct", false],
+      ["PRRT_b1", "not-handled", false],
+      ["PRRT_b2", "handled", true],
+    ],
+  );
+  assert.equal(done.verdicts?.[0].proof?.commit, c2);
+  assert.deepEqual(
+    done.findings.map((f) => f.id),
+    ["n1"],
+  );
+});
+
+test("a second click after a re-review with no new commit and no new comment refuses with nothing-to-re-review and makes no run", async () => {
+  const head = atHead(c3);
+  const runs = (await svc.getReview(ID42)).runs.length;
+  const before = sent.length;
+  try {
+    await assert.rejects(svc.reReview(ID42), {
+      code: "nothing-to-re-review",
+      details: {
+        message:
+          "No new commits or comments since the last check. Nothing to re-review.",
+      },
+    });
+    assert.equal(head.updates(), 0);
+  } finally {
+    head.restore();
+  }
+  assert.equal((await svc.getReview(ID42)).runs.length, runs);
+  assert.equal(sent.length, before);
+});
+
+test("a new comment makes only its thread due, and the other threads keep their verdict and the verdict of the user", async () => {
+  const first = await runOf(ID42);
+  await assert.rejects(
+    svc.setThreadVerdict(ID42, first.id, "PRRT_nope", "handled"),
+    { code: "unknown-thread" },
+  );
+  await svc.setThreadVerdict(ID42, first.id, "PRRT_b1", "handled");
+  await svc.setThreadVerdict(ID42, first.id, "PRRT_b2", "partly");
+  await svc.setThreadVerdict(ID42, first.id, "PRRT_b2", null);
+  assert.deepEqual((await runOf(ID42)).verdictEdits, { PRRT_b1: "handled" });
+  const user = rawThreads[1];
+  user.comments.push({
+    ...user.comments[0],
+    id: 999,
+    author: "mchen",
+    body: "Will not fix the rest",
+    createdAt: "2099-01-01T00:00:00Z",
+    inReplyTo: user.comments[0].id,
+  });
+  const head = atHead(c3);
+  try {
+    await svc.reReview(ID42);
+  } finally {
+    head.restore();
+  }
+  const run = await runOf(ID42);
+  assert.equal(run.kind, "re-review");
+  assert.equal(run.previousRunId, first.id);
+  assert.equal(run.capUsd, first.capUsd);
+  assert.deepEqual(
+    run.verdicts?.map((v) => v.threadId),
+    ["PRRT_d", "PRRT_b1", "PRRT_b2", "PRRT_o", "body:f9"],
+  );
+  assert.deepEqual(run.verdictEdits, { PRRT_b1: "handled" });
+  const file = reReviewFile(ID42, run.id);
+  assert.deepEqual(
+    file.threads.map((t) => [t.id, t.previousVerdict, t.comments.length]),
+    [["PRRT_u", "partly", 2]],
+  );
+  assert.deepEqual(file.changedFiles, []);
+  assert.ok(sent.at(-1)!.includes("Threads to check: 1"));
+  fs.writeFileSync(
+    run.findingsPath,
+    JSON.stringify({
+      version: 1,
+      headSha: c3,
+      status: "done",
+      threads: [
+        {
+          threadId: "PRRT_u",
+          verdict: "partly",
+          reason: "the rest is open",
+          proof: { commit: c2 },
+        },
+      ],
+      findings: [],
+    }),
+  );
+  await waitFor(
+    async () => (await runOf(ID42)).status === "done",
+    3000,
+    "done",
+  );
+  assert.deepEqual(
+    (await runOf(ID42)).verdicts?.map((v) => [v.threadId, v.verdict]),
+    [
+      ["PRRT_d", "handled"],
+      ["PRRT_b1", "not-handled"],
+      ["PRRT_b2", "handled"],
+      ["PRRT_o", "handled"],
+      ["body:f9", "not-correct"],
+      ["PRRT_u", "partly"],
+    ],
+  );
+});
+
+test("a re-review post sends the replies one by one, then one review, stops at the first failed reply and never replies twice on a retry", async () => {
+  const run = await runOf(ID42);
+  const commentOf = (threadId: string) =>
+    run.threads!.find((t) => t.id === threadId)!.firstCommentId!;
+  const postReview = tools.postReview;
+  tools.postReview = (
+    _o: string,
+    _r: string,
+    _n: number,
+    payload: ReviewPayload,
+  ) => {
+    posted.push(payload);
+    return Promise.resolve({
+      url: "https://github.com/acme/api/pull/42#pullrequestreview-777",
+      id: 777,
+    });
+  };
+  const head = atHead(c3);
+  const reviews = posted.length;
+  try {
+    pr = { ...pr, headSha: "e".repeat(40) };
+    await assert.rejects(
+      svc.postReReview(ID42, {
+        runId: run.id,
+        replies: [{ threadId: "PRRT_u", body: "Please finish" }],
+        findingIds: [],
+      }),
+      { code: "head-moved" },
+    );
+    pr = { ...pr, headSha: c3 };
+    await assert.rejects(
+      svc.postReReview(ID42, {
+        runId: run.id,
+        replies: [{ threadId: "body:f9", body: "x" }],
+        findingIds: [],
+      }),
+      { code: "no-thread-to-reply" },
+    );
+    await assert.rejects(
+      svc.postReReview(ID42, {
+        runId: run.previousRunId!,
+        replies: [],
+        findingIds: [],
+        summary: "s",
+      }),
+      { code: "stale-run" },
+    );
+    assert.equal(replies.length, 0);
+    replyFails.add(commentOf("PRRT_b1"));
+    const request = {
+      runId: run.id,
+      replies: [
+        { threadId: "PRRT_u", body: "Please finish the rest" },
+        { threadId: "PRRT_b1", body: "Done in a later commit" },
+        { threadId: "PRRT_d", body: "Thanks" },
+      ],
+      findingIds: [],
+      summary: "3 threads checked.",
+    };
+    const partial = await svc.postReReview(ID42, request);
+    assert.deepEqual(partial.post?.replyThreadIds, ["PRRT_u"]);
+    assert.deepEqual(partial.failed, ["PRRT_b1", "PRRT_d"]);
+    assert.match(partial.error ?? "", /502/);
+    assert.equal(posted.length, reviews);
+    replyFails.clear();
+    const rest = await svc.postReReview(ID42, request);
+    assert.deepEqual(rest.failed, []);
+    assert.deepEqual(rest.post?.replyThreadIds, ["PRRT_b1", "PRRT_d"]);
+    assert.equal(rest.post?.reviewId, 777);
+    assert.equal(rest.post?.event, "COMMENT");
+    assert.deepEqual(
+      replies.map((r) => r.commentId),
+      [commentOf("PRRT_u"), commentOf("PRRT_b1"), commentOf("PRRT_d")],
+    );
+    assert.equal(posted.length, reviews + 1);
+    assert.equal(posted.at(-1)?.body, "3 threads checked.");
+    await assert.rejects(svc.postReReview(ID42, request), {
+      code: "already-posted",
+    });
+    assert.equal(posted.length, reviews + 1);
+    await assert.rejects(
+      svc.postReReview(ID42, { ...request, summary: undefined }),
+      { code: "already-posted" },
+    );
+    const saved = (await svc.getReview(ID42)).posts.filter(
+      (p) => p.runId === run.id,
+    );
+    assert.deepEqual(
+      saved.map((p) => p.replyThreadIds),
+      [["PRRT_u"], ["PRRT_b1", "PRRT_d"]],
+    );
+  } finally {
+    head.restore();
+    tools.postReview = postReview;
+  }
+});
+
+test("a re-review post sends no review when the head moves or the pull request closes during the replies, and a retry posts the review only", async () => {
+  const run = await runOf(ID42);
+  const postThreadReply = tools.postThreadReply;
+  const head = atHead(c3);
+  const reviews = posted.length;
+  const sentReplies = replies.length;
+  let during: () => void = () => {};
+  tools.postThreadReply = async (...args) => {
+    const answer = await postThreadReply(...args);
+    during();
+    return answer;
+  };
+  try {
+    during = () => {
+      pr = { ...pr, headSha: "e".repeat(40) };
+    };
+    const request = {
+      runId: run.id,
+      replies: [{ threadId: "PRRT_b2", body: "Thanks" }],
+      findingIds: [],
+      summary: "1 thread checked.",
+    };
+    const moved = await svc.postReReview(ID42, request);
+    assert.deepEqual(moved, {
+      post: moved.post,
+      failed: [],
+      error: "head-moved",
+    });
+    assert.deepEqual(moved.post?.replyThreadIds, ["PRRT_b2"]);
+    assert.equal(moved.post?.reviewUrl, "");
+    assert.equal(posted.length, reviews);
+    during = () => {
+      pr = { ...pr, state: "closed" };
+    };
+    pr = { ...pr, headSha: c3 };
+    const closed = await svc.postReReview(ID42, {
+      ...request,
+      replies: [{ threadId: "PRRT_o", body: "Thanks" }],
+    });
+    pr = { ...pr, state: "open" };
+    assert.equal(closed.error, "pr-not-open");
+    assert.equal(posted.length, reviews);
+    during = () => {};
+    const retry = await svc.postReReview(ID42, request);
+    assert.deepEqual(retry.failed, []);
+    assert.equal(retry.error, undefined);
+    assert.equal(posted.length, reviews + 1);
+    assert.equal(posted.at(-1)?.body, "1 thread checked.");
+    assert.equal(replies.length, sentReplies + 2);
+  } finally {
+    tools.postThreadReply = postThreadReply;
+    head.restore();
+  }
+});
+
+test("a re-review Approve is refused while a thread of the user is not handled, and a verdict of the user allows it once", async () => {
+  const run = await runOf(ID42);
+  const head = atHead(c3);
+  const reviews = posted.length;
+  try {
+    const approve = {
+      runId: run.id,
+      replies: [],
+      findingIds: [],
+      event: "APPROVE" as const,
+    };
+    await assert.rejects(svc.postReReview(ID42, approve), {
+      code: "approve-blocked",
+      details: { message: "1 of your threads is not handled." },
+    });
+    assert.equal(posted.length, reviews);
+    await svc.setThreadVerdict(ID42, run.id, "PRRT_u", "handled");
+    const withBlocker = await runOf(ID42);
+    await store.writeReviewRun(ID42, {
+      ...withBlocker,
+      findings: [
+        {
+          id: "n3",
+          file: "src/a.ts",
+          line: 2,
+          severity: "blocker",
+          comment: "C",
+          reason: "R",
+        },
+      ],
+      kept: ["n3"],
+    });
+    await assert.rejects(svc.postReReview(ID42, approve), {
+      code: "approve-blocked",
+      details: { message: "1 new blocker needs a fix." },
+    });
+    await svc.decideFindings(ID42, run.id, {
+      findingIds: ["n3"],
+      decision: "dismiss",
+    });
+    const result = await svc.postReReview(ID42, approve);
+    assert.equal(result.post?.event, "APPROVE");
+    assert.equal(posted.at(-1)?.event, "APPROVE");
+    await assert.rejects(svc.postReReview(ID42, approve), {
+      code: "already-approved",
+    });
+  } finally {
+    head.restore();
+  }
+});
+
+test("a force push that removes the diff base compares with the merge base and warns, on a pull request that Dispatch never reviewed", async () => {
+  const repo = await reReviewRepo(43);
+  const base = await repo.commit({ "src/a.ts": "a\n" });
+  const reviewed = await repo.commit({ "src/a.ts": "a\nb\n" });
+  await gitOutput(repo.dir, "reset", "-q", "--hard", base);
+  const head43 = await repo.commit({ "src/a.ts": "a\nc\n" });
+  rawThreads = [
+    rawThread("PRRT_f1", reviewed),
+    rawThread("PRRT_f2", "d".repeat(40)),
+  ];
+  const mergeBase = tools.mergeBase;
+  tools.mergeBase = () => Promise.resolve(base);
+  const head = atHead(head43);
+  try {
+    await svc.startReview({ ...start, number: 43, mode: "re-review" });
+    await running("acme__api__43");
+  } finally {
+    head.restore();
+    tools.mergeBase = mergeBase;
+  }
+  const run = await runOf("acme__api__43");
+  assert.equal(run.kind, "re-review");
+  assert.equal(run.previousRunId, undefined);
+  assert.deepEqual(
+    run.threads?.map((t) => [t.id, t.diffBase, t.warning]),
+    [
+      ["PRRT_f1", base, svc.FORCE_PUSH_WARNING],
+      ["PRRT_f2", base, svc.FORCE_PUSH_WARNING],
+    ],
+  );
+  assert.equal(
+    svc.FORCE_PUSH_WARNING,
+    "The reviewed commit is gone after a force push. Compared with the base branch.",
+  );
+  const file = reReviewFile("acme__api__43", run.id);
+  assert.deepEqual(file.ranges, { PRRT_f1: [head43], PRRT_f2: [head43] });
+  assert.equal(file.newBase, base);
+  assert.deepEqual(file.changedFiles, ["src/a.ts"]);
+  assert.equal(file.threads[0].warning, svc.FORCE_PUSH_WARNING);
+  assert.ok(sent.at(-1)!.startsWith("## Re-review context\n"));
+});
+
+test("a pull request with 80 threads checks each one, keeps 20 comments of a long thread and warns when GitHub had more threads", async () => {
+  const repo = await reReviewRepo(44);
+  const base = await repo.commit({ "src/a.ts": "a\n" });
+  const head44 = await repo.commit({ "src/a.ts": "a\nb\n" });
+  const long = Array.from({ length: 24 }, (_, i) => ({
+    id: 5000 + i,
+    reviewId: null,
+    originalCommit: base,
+    author: "mchen",
+    isBot: false,
+    body: `Answer ${String(i)}`,
+    createdAt: OLD,
+    inReplyTo: null,
+  }));
+  rawThreads = Array.from({ length: 80 }, (_, i) =>
+    rawThread(`PRRT_${String(i)}`, base, i === 0 ? { more: long } : {}),
+  );
+  threadsTruncated = true;
+  const head = atHead(head44);
+  try {
+    await svc.startReview({ ...start, number: 44, mode: "re-review" });
+    await running("acme__api__44");
+  } finally {
+    head.restore();
+    threadsTruncated = false;
+  }
+  const run = await runOf("acme__api__44");
+  assert.equal(run.threads?.length, 80);
+  assert.ok(run.warnings?.some((w) => w.includes("more than 300")));
+  const file = reReviewFile("acme__api__44", run.id);
+  assert.equal(file.threads.length, 80);
+  const comments = file.threads[0].comments.map((c) => c.body);
+  assert.equal(comments.length, 20);
+  assert.equal(comments[0], "Comment on PRRT_0");
+  assert.equal(comments.at(-1), "Answer 23");
+  assert.ok(sent.at(-1)!.includes("Threads to check: 80"));
+});

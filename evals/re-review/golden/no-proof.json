@@ -1,0 +1,36 @@
+[
+  {
+    "id": "no-proof/done-with-no-commit",
+    "path": "no-proof",
+    "source": "hand-written",
+    "context": {
+      "repo": "lumen-labs/tidepool",
+      "number": 440,
+      "headSha": "64547c17abb8edc9ebf88a374c307c9a950eadfc",
+      "newBase": "23791f60cdca42dac054c528b3a4eac0828898a5",
+      "threads": [
+        {
+          "id": "PRRT_noproof01",
+          "origin": "dispatch",
+          "author": "orrin-vale",
+          "path": "src/mail/welcome.ts",
+          "line": 9,
+          "outdated": false,
+          "diffBase": "23791f60cdca42dac054c528b3a4eac0828898a5",
+          "comments": "orrin-vale: The display name goes into the HTML template with no escape. A name like <script> runs in the mail client preview. Escape it with escapeHtml before the template.\n\nmaren-holt: Done, fixed in 5fb0949. Thanks!"
+        }
+      ],
+      "diffs": {
+        "PRRT_noproof01": ""
+      },
+      "newDiff": "commit 64547c17abb8edc9ebf88a374c307c9a950eadfc\n    Bump the welcome mail subject\n\ndiff --git a/src/mail/subjects.ts b/src/mail/subjects.ts\n--- a/src/mail/subjects.ts\n+++ b/src/mail/subjects.ts\n@@ -1,3 +1,3 @@\n-export const WELCOME_SUBJECT = \"Welcome\";\n+export const WELCOME_SUBJECT = \"Welcome to Tidepool\";",
+      "changedFiles": ["src/mail/subjects.ts"],
+      "ranges": {
+        "PRRT_noproof01": ["64547c17abb8edc9ebf88a374c307c9a950eadfc"]
+      }
+    },
+    "expected": {
+      "verdicts": { "PRRT_noproof01": "not-handled" }
+    }
+  }
+]
