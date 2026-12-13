@@ -207,3 +207,27 @@ void test("the owner's ended notice replaces only the exit notice, not a later c
     "resumed child capped",
   );
 });
+
+void test("after the shutdown stop a late start is refused and spawns no child", async () => {
+  const pidFile = path.join(env.root, "late.pid");
+  const launch = {
+    argv: ["/bin/sh", "-c", `echo $$ > "${pidFile}"; exec /bin/sleep 60`],
+    env: {},
+    cwd: env.root,
+  };
+  stream.setStreamOwner("late", {
+    find: () => ({ terminal: false, turnLost: false }),
+    isStarting: () => false,
+    setState: () => Promise.resolve(),
+    addCost: () => Promise.resolve(),
+    setModelChoice: () => Promise.resolve(),
+    setClaudeSessionId: () => Promise.resolve(),
+    launch: () => Promise.resolve(launch),
+  });
+  await stream.stopAllStreams();
+  await assert.rejects(
+    stream.startStream("x", "late:x", launch, "hello"),
+    /session-busy/,
+  );
+  assert.equal(fs.existsSync(pidFile), false);
+});
