@@ -29,6 +29,8 @@ import type {
 } from "../../../shared/session-model.js";
 import {
   DEFAULT_CLAUDE_ARGS,
+  type AccountApplyResult,
+  type ApplyChoice,
   type BoardKey,
   type SupervisorState,
 } from "../../../shared/types.js";
@@ -1124,6 +1126,91 @@ export async function moveReviewAccount(
     if (resume) await continueAfterLimit(id);
     return "moved";
   });
+}
+
+/**
+ * Move one pinned review for a header switch under its locks: now when idle, queued under `all`
+ * when busy, else `busy`.
+ */
+async function switchReview(
+  id: string,
+  target: string,
+  choice: ApplyChoice,
+): Promise<"moved" | "queued" | "busy" | "none"> {
+  const session = await getReview(id);
+  if (
+    session.runtime !== "stream" ||
+    session.state !== "live" ||
+    session.claudeAccountId === undefined ||
+    canonicalAccountId(session.claudeAccountId) === target
+  ) {
+    return "none";
+  }
+  if (reviewBusy(id)) {
+    if (choice !== "all") return "busy";
+    await updateSession(id, (s) => ({ ...s, pendingClaudeAccountId: target }));
+    return "queued";
+  }
+  const resume = continuesAfterMove(session);
+  const stopped = prReviewTools.stopStream(reviewKey(id));
+  await writeAccount(id, target, true);
+  await stopped;
+  if (resume) await continueAfterLimit(id);
+  return "moved";
+}
+
+/**
+ * Apply a header account switch to the pinned reviews: move the idle ones, and queue the busy ones
+ * under `all`.
+ *
+ * @remarks The switch is a direct command, so it moves a pinned review as it moves a pinned card
+ * session; an unpinned review follows the active account at its next launch. A review whose locks
+ * are held is skipped as `busy` and never waited for. A queued pick to another account is dropped
+ * first, so a stale target never fires later.
+ */
+export async function applyReviewAccountChoice(
+  choice: ApplyChoice,
+  targetId: string,
+): Promise<AccountApplyResult> {
+  const target = canonicalAccountId(targetId);
+  const result: AccountApplyResult = { moved: [], queued: [], skipped: [] };
+  for (const review of await listReviews()) {
+    const pending = review.pendingClaudeAccountId;
+    if (pending !== undefined && canonicalAccountId(pending) !== target) {
+      await dropPending(review.id);
+    }
+    if (
+      choice === "none" ||
+      review.state !== "live" ||
+      review.claudeAccountId === undefined ||
+      canonicalAccountId(review.claudeAccountId) === target
+    ) {
+      continue;
+    }
+    const ref = { cardId: review.id, sessionId: reviewKey(review.id) };
+    if (
+      inFlight.has(`start:${review.id}`) ||
+      inFlight.has(`run:${review.id}`)
+    ) {
+      result.skipped.push({ ...ref, reason: "busy" });
+      continue;
+    }
+    try {
+      const outcome = await holdReviewLocks(review.id, () =>
+        switchReview(review.id, target, choice),
+      );
+      if (outcome === "moved") result.moved.push(ref);
+      else if (outcome === "queued") result.queued.push(ref);
+      else if (outcome === "busy")
+        result.skipped.push({ ...ref, reason: "busy" });
+    } catch (err) {
+      console.warn(
+        `[pr-review] account switch of ${review.id} failed: ${(err as Error).message}`,
+      );
+      result.skipped.push({ ...ref, reason: "error" });
+    }
+  }
+  return result;
 }
 
 /**

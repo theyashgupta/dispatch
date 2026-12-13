@@ -583,6 +583,21 @@ const MOVE_SCENARIOS: Record<number, object[]> = {
   49: [{}],
   50: [{}],
   53: [{}],
+  55: [{}],
+  56: [
+    {
+      turns: [
+        [
+          { type: "text", text: "reviewing" },
+          { type: "wait", ms: 6000 },
+          { type: "result", cost: 0.1 },
+        ],
+      ],
+    },
+  ],
+  57: [{}],
+  58: [{}],
+  59: [{}],
   54: [
     {
       turns: [
@@ -1082,4 +1097,89 @@ test("a move of a child in a usage limit wait on a capped run sends no continue 
   assert.equal(launchesOf(54).length, 1);
   assert.equal(alive(54), false);
   await svc.stopReview(idOf(54), "user");
+});
+
+test("a header switch moves idle pinned reviews, skips or queues busy ones, and leaves unpinned and stopped reviews alone", async () => {
+  setActive(ACCOUNT_A);
+  const refOf = (number: number) => ({
+    cardId: idOf(number),
+    sessionId: keyOf(number),
+  });
+  await startPr(55, ACCOUNT_C);
+  await idle(55);
+  await startPr(57);
+  await idle(57);
+  await startPr(58, ACCOUNT_C);
+  await idle(58);
+  await svc.stopReview(idOf(58), "user");
+  await startPr(56, ACCOUNT_C);
+  await waitFor(() => Promise.resolve(busy(56)), 5000, "turn runs");
+  const unpinned = await readReviewSession(idOf(57));
+  assert.ok(unpinned);
+  await writeReviewSession({
+    ...unpinned,
+    pendingClaudeAccountId: ACCOUNT_C,
+  });
+
+  assert.deepEqual(await svc.applyReviewAccountChoice("none", ACCOUNT_B), {
+    moved: [],
+    queued: [],
+    skipped: [],
+  });
+  assert.equal(
+    (await svc.getReview(idOf(57))).pendingClaudeAccountId,
+    undefined,
+  );
+  assert.equal((await svc.getReview(idOf(55))).claudeAccountId, ACCOUNT_C);
+  assert.equal(alive(55), true);
+
+  assert.deepEqual(await svc.applyReviewAccountChoice("idle", ACCOUNT_B), {
+    moved: [refOf(55)],
+    queued: [],
+    skipped: [{ ...refOf(56), reason: "busy" }],
+  });
+  assert.equal((await svc.getReview(idOf(55))).claudeAccountId, ACCOUNT_B);
+  assert.equal(alive(55), false);
+  const busyReview = await svc.getReview(idOf(56));
+  assert.equal(busyReview.claudeAccountId, ACCOUNT_C);
+  assert.equal(busyReview.pendingClaudeAccountId, undefined);
+  assert.equal(alive(56), true);
+  assert.equal((await svc.getReview(idOf(57))).claudeAccountId, undefined);
+  assert.equal(alive(57), true);
+  assert.equal((await svc.getReview(idOf(58))).claudeAccountId, ACCOUNT_C);
+
+  assert.deepEqual(await svc.applyReviewAccountChoice("all", ACCOUNT_A), {
+    moved: [refOf(55)],
+    queued: [refOf(56)],
+    skipped: [],
+  });
+  assert.equal((await svc.getReview(idOf(55))).claudeAccountId, ACCOUNT_A);
+  assert.equal(
+    (await svc.getReview(idOf(56))).pendingClaudeAccountId,
+    ACCOUNT_A,
+  );
+  assert.equal((await svc.getReview(idOf(58))).claudeAccountId, ACCOUNT_C);
+  await waitFor(
+    async () =>
+      (await svc.getReview(idOf(56))).claudeAccountId === ACCOUNT_A &&
+      !alive(56),
+    8000,
+    "queued switch applied at the turn end",
+  );
+  for (const number of [55, 56, 57]) await svc.stopReview(idOf(number), "user");
+});
+
+test("a header switch skips a pinned review whose locks are held, without a wait", async () => {
+  await startPr(59, ACCOUNT_C);
+  await idle(59);
+  await svc.holdReviewLocks(idOf(59), async () => {
+    assert.deepEqual(await svc.applyReviewAccountChoice("idle", ACCOUNT_B), {
+      moved: [],
+      queued: [],
+      skipped: [{ cardId: idOf(59), sessionId: keyOf(59), reason: "busy" }],
+    });
+  });
+  assert.equal((await svc.getReview(idOf(59))).claudeAccountId, ACCOUNT_C);
+  assert.equal(alive(59), true);
+  await svc.stopReview(idOf(59), "user");
 });
