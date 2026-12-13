@@ -519,6 +519,21 @@ test("a pick on an idle chat moves it now and the next message resumes the same 
   );
 });
 
+test("a move whose stop fails refuses instead of answering moved while the child runs on the old account", async () => {
+  scenario([[{ type: "result" }]]);
+  const id = await newChat();
+  await svc.sendChatInput(id, "hi", []);
+  await idleAlive(id);
+  svc.chatStreamTools.stopStream = () => Promise.reject(new Error("stuck"));
+  await assert.rejects(svc.moveChatAccount(id, ACCOUNT_B), {
+    code: "chat-move-stop-failed",
+  });
+  assert.equal(
+    svc.chatAccountView(svc.chatRecord(id)!).claudeAccountId,
+    ACCOUNT_A,
+  );
+});
+
 test("a pick on a chat with no process is recorded and the next send uses it", async () => {
   scenario([[{ type: "result" }]]);
   const id = await newChat();

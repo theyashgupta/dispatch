@@ -264,6 +264,7 @@ export async function removeChat(id: string): Promise<ChatRow> {
   records.delete(id);
   lastActive.delete(id);
   firstSends.delete(id);
+  limited.delete(id);
   return chat;
 }
 
@@ -453,13 +454,18 @@ function writePick(id: string, accountId: string, name: string): Promise<void> {
  * on that account; a chat that waited on a usage limit gets the continue prompt.
  *
  * @remarks The busy check and the stop run with no await between them, so no send reaches the
- * child that stops. The caller checks busy right before the call.
+ * child that stops, and the caller checks busy right before the call. A child still alive on the
+ * old account after the stop throws, so the caller never reports a move that did not happen.
  */
 async function moveNow(id: string, accountId: string, name: string) {
   const resume = limited.has(id) && streamStatus(id, chatKey(id)).alive;
   const written = writePick(id, accountId, name);
   const stopped = stopChat(id);
   await Promise.all([written, stopped]);
+  const live = streamAccountId(chatKey(id));
+  if (live !== undefined && live !== canonicalAccountId(accountId)) {
+    throw new InternalError("chat-move-stop-failed");
+  }
   if (resume) {
     await sendChatInput(id, CONTINUE_PROMPT, []).catch((err: unknown) => {
       console.warn(`[chats] continue after a move failed: ${String(err)}`);
