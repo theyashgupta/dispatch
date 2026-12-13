@@ -848,6 +848,98 @@ for (const layout of BRIEFING_LAYOUTS) {
   }
 }
 
+/**
+ * List the overflowing titles, cut buttons and sideways scroll of the All table.
+ *
+ * @remarks It waits for the web fonts first, because a fallback font has other widths.
+ */
+const tableFaults = async (page: Page) => {
+  await page.evaluate(() => document.fonts.ready);
+  return page.locator('[data-slot="table-container"]').evaluate((container) => {
+    const edge = container.getBoundingClientRect().right;
+    const titles = [...container.querySelectorAll("th")].filter(
+      (th) => th.getClientRects().length > 0 && th.textContent?.trim(),
+    );
+    const shown = (name: string) =>
+      titles.some((th) => th.textContent?.trim() === name);
+    const wide = container.clientWidth >= 768;
+    return [
+      ...titles
+        .filter((th) => th.scrollWidth > th.clientWidth)
+        .map((th) => `title "${th.textContent?.trim()}" overflows its column`),
+      ...["Comment", "Decision"]
+        .filter((name) => !shown(name))
+        .map((name) => `title "${name}" does not show`),
+      ...(shown("Where") === wide
+        ? []
+        : [
+            `title "Where" is ${wide ? "hidden" : "shown"} at ${container.clientWidth} px`,
+          ]),
+      ...[...container.querySelectorAll("button")]
+        .filter((button) => button.getBoundingClientRect().right > edge + 0.5)
+        .map((button) => `button "${button.ariaLabel ?? ""}" is cut`),
+      ...(container.scrollWidth > container.clientWidth
+        ? ["the table scrolls sideways"]
+        : []),
+    ];
+  });
+};
+
+const ALL_LAYOUTS: { name: string; storage: Record<string, string> }[] = [
+  { name: "list-open", storage: {} },
+  { name: "list-collapsed", storage: { "dsp.pr.list.collapsed": "true" } },
+];
+
+for (const layout of ALL_LAYOUTS) {
+  for (const width of [390, 768, 1024, 1182, 1194, 1280, 1374, 1386]) {
+    test.describe(`${width} ${layout.name} all view`, () => {
+      test.use({ viewport: { width, height: 900 } });
+      test("each column title reads and each button is in view", async ({
+        page,
+      }) => {
+        await page.addInitScript((items: Record<string, string>) => {
+          for (const [key, value] of Object.entries(items)) {
+            localStorage.setItem(key, value);
+          }
+        }, layout.storage);
+        const screen = screens.find(
+          (s) => s.name === "pull-requests-review-all-40",
+        )!;
+        await stubPullRequests(page, screen.session!, ITEMS);
+        await page.goto(screen.url);
+        await screen.ready(page);
+        expect(await tableFaults(page)).toEqual([]);
+      });
+    });
+  }
+}
+
+for (const theme of ["dark", "light"] as const) {
+  test.describe(`${theme} 1024 list open all view`, () => {
+    test.use({ colorScheme: theme, viewport: { width: 1024, height: 900 } });
+    test("pull-requests-review-all-40-list-open", async ({ page }) => {
+      const screen = screens.find(
+        (s) => s.name === "pull-requests-review-all-40",
+      )!;
+      await shoot(
+        page,
+        {
+          ...screen,
+          ready: async (ready) => {
+            await screen.ready(ready);
+            expect(await tableFaults(ready)).toEqual([]);
+            await expect(
+              ready.getByText("Disconnected, reconnecting"),
+            ).toHaveCount(0);
+          },
+        },
+        `pull-requests-review-all-40-list-open-${theme}-1024.png`,
+        theme,
+      );
+    });
+  });
+}
+
 test.describe("dark 1440 merged while the review runs", () => {
   test.use({ colorScheme: "dark", viewport: { width: 1440, height: 900 } });
   test("the review stays cancellable and its chat sends nothing", async ({
