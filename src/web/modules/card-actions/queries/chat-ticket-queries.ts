@@ -6,6 +6,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import type { MakeTicketRequest } from "../../../../shared/chats.js";
+import { chatListKeys } from "@/queries/chat-list-queries";
 import { getTicketDraft, makeTicket } from "./chat-ticket-api.js";
 
 export const chatTicketKeys = {
@@ -43,9 +44,15 @@ export function makeTicketMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: ({ id, request }: { id: string; request: MakeTicketRequest }) =>
       makeTicket(id, request),
-    onSuccess: async (result: Awaited<ReturnType<typeof makeTicket>>) => {
-      if (result.ok)
-        await queryClient.invalidateQueries({ queryKey: ["chats"] });
+    onSuccess: async (
+      result: Awaited<ReturnType<typeof makeTicket>>,
+      { id }: { id: string },
+    ) => {
+      if (!result.ok) return;
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: chatListKeys.list }),
+        queryClient.invalidateQueries({ queryKey: ["chats", "detail", id] }),
+      ]);
     },
   };
 }

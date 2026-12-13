@@ -87,17 +87,23 @@ test("make a ticket resolves a 400 or 409 code, a 404 as chat-gone and other fai
   assert.deepEqual(await makeTicket("c1", REQUEST), { ok: false, error: null });
 });
 
-test("a made ticket marks the chat reads stale, and a refusal does not", async () => {
+test("a made ticket marks the list and that chat stale, and a refusal does not", async () => {
   const client = new QueryClient();
   client.setQueryData(["chats", "list"], []);
   client.setQueryData(["chats", "detail", "c1"], {});
+  client.setQueryData(["chats", "detail", "c2"], {});
+  client.setQueryData(["chats", "first-send", "c1"], "hi");
   const options = makeTicketMutationOptions(client);
-  await options.onSuccess({ ok: false, error: null });
+  const variables = { id: "c1", request: REQUEST };
+  await options.onSuccess({ ok: false, error: null }, variables);
   assert.equal(client.getQueryState(["chats", "list"])?.isInvalidated, false);
-  await options.onSuccess({ ok: true, cardId: "x", board: DEFAULT_BOARD_KEY });
-  assert.equal(client.getQueryState(["chats", "list"])?.isInvalidated, true);
-  assert.equal(
-    client.getQueryState(["chats", "detail", "c1"])?.isInvalidated,
-    true,
+  await options.onSuccess(
+    { ok: true, cardId: "x", board: DEFAULT_BOARD_KEY },
+    variables,
   );
+  const stale = (key: string[]) => client.getQueryState(key)?.isInvalidated;
+  assert.equal(stale(["chats", "list"]), true);
+  assert.equal(stale(["chats", "detail", "c1"]), true);
+  assert.equal(stale(["chats", "detail", "c2"]), false);
+  assert.equal(stale(["chats", "first-send", "c1"]), false);
 });
