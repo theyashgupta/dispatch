@@ -7,6 +7,7 @@ import type { SessionModelState } from "../../src/shared/session-model.js";
 import { settingsModelOptions } from "../../src/shared/session-model.js";
 import type { StreamStatus } from "../../src/shared/stream-session.js";
 import { createTranscriptMapper } from "../../src/server/services/domain/transcript-events.js";
+import { mockAccounts } from "./accounts-fixture.js";
 
 const seeded = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -1612,3 +1613,85 @@ test.describe("chat and ticket flows", () => {
     await expect(page).toHaveURL(new RegExp(`#/chat/${CHAT_ID}`));
   });
 });
+
+const accountScreens: {
+  name: string;
+  url: string;
+  text: RegExp | null;
+  open: boolean;
+}[] = [
+  {
+    name: "chat-home-account",
+    url: `${seeded}/#/chat`,
+    text: null,
+    open: false,
+  },
+  {
+    name: "chat-page-account",
+    url: `${seeded}/#/chat/${CHAT_ID}`,
+    text: /Want me to open a pull request\?/,
+    open: true,
+  },
+];
+
+for (const theme of ["dark", "light"] as const) {
+  for (const width of [320, 390, 1440]) {
+    test.describe(`${theme} ${width} account`, () => {
+      test.use({ colorScheme: theme, viewport: { width, height: 900 } });
+
+      for (const screen of accountScreens) {
+        test(screen.name, async ({ page }) => {
+          await page.clock.install({ time: now });
+          await page.clock.setFixedTime(now);
+          await page.addInitScript((value) => {
+            localStorage.setItem("dsp.theme", value);
+          }, theme);
+          await chatRoutes(page);
+          await page.route("**/api/**", (route) =>
+            route.request().method() === "GET"
+              ? route.fallback()
+              : route.abort(),
+          );
+          await page.route(`**/api/chats/${CHAT_ID}`, (route) =>
+            route.fulfill({
+              json: {
+                ...DETAIL,
+                claudeAccountId: "a1",
+                accountPinned: true,
+              } satisfies ChatDetail,
+            }),
+          );
+          await mockAccounts(page, now);
+          await page.goto(screen.url);
+          await expect(page.locator("div.z-9999")).toHaveCount(0);
+          await expect(
+            page.getByRole("textbox", { name: "Message Claude" }),
+          ).toBeVisible();
+          if (screen.text !== null) {
+            await expect(page.getByText(screen.text)).toBeVisible();
+          }
+          const trigger = page
+            .getByRole("button", { name: "Account: Default" })
+            .locator("visible=true");
+          await expect(trigger).toBeVisible();
+          if (screen.open) {
+            await trigger.click();
+            await expect(
+              page.getByRole("option", { name: /^Team/ }),
+            ).toBeVisible();
+          }
+          await page.evaluate(() => document.fonts.ready);
+          await expect(page).toHaveScreenshot(
+            `${screen.name}-${theme}-${width}.png`,
+            {
+              mask: [
+                page.getByRole("button", { name: /^Claude account/ }),
+                page.locator('[role="status"][aria-live="polite"]'),
+              ],
+            },
+          );
+        });
+      }
+    });
+  }
+}

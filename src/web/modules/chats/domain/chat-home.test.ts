@@ -6,6 +6,7 @@ import {
   createChatRequest,
   folderChoices,
   folderLabel,
+  homeAccountId,
   homeModelState,
   homeSendHeld,
   PERMISSION_LABELS,
@@ -206,4 +207,31 @@ test("the trust question names the folder in the agreed text", () => {
     trustFolderBody("/w/app"),
     "Claude can read and run files in /w/app. The project settings and hooks of this folder run in the chat.",
   );
+});
+
+test("createChatRequest sends the account only on a pick", () => {
+  const base = {
+    text: "hi",
+    attachments: [],
+    folder: null,
+    permissionMode: "ask" as const,
+    modelChoice: {},
+  };
+  assert.equal("accountId" in createChatRequest(base), false);
+  assert.equal(
+    "accountId" in createChatRequest({ ...base, accountId: null }),
+    false,
+  );
+  assert.equal(createChatRequest({ ...base, accountId: "a2" }).accountId, "a2");
+});
+
+test("the home account is the pick, else the account in use, else Default, and none while the list loads", () => {
+  const accounts = [
+    { id: "a1", inUse: false },
+    { id: "a2", inUse: true },
+  ];
+  assert.equal(homeAccountId(accounts, "a1"), "a1");
+  assert.equal(homeAccountId(accounts, null), "a2");
+  assert.equal(homeAccountId(undefined, null), undefined);
+  assert.equal(homeAccountId([{ id: "a1", inUse: false }], null), "default");
 });

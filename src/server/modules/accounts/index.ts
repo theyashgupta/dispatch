@@ -1,4 +1,5 @@
 export {
+  assertUsableAccount,
   chosenAccountRefusal,
   isKnownAccount,
   startAccountFor,

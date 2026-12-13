@@ -10,15 +10,18 @@ import {
 import { hasDispatchMarker } from "../../../shared/marker-key.js";
 import { ITEM_DESCRIPTION_MAX } from "../../../shared/orchestrator-limits.js";
 import { TRANSCRIPT_PAGE_MAX } from "../../../shared/transcript-events.js";
+import { canonicalAccountId } from "../../services/orchestration/claude-accounts.js";
 import { checkedInput } from "../../services/orchestration/session-input.js";
 import { createTicket } from "../../services/orchestration/ticket-create.js";
 import { DISPATCH_DIR, patchConfig } from "../../shared/config/index.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import { MARKER_ERROR } from "../../shared/http/index.js";
+import { assertUsableAccount } from "../accounts/index.js";
 import {
   admitChat,
   assertNewChatModel,
   changeChat,
+  chatAccountView,
   chatRecord,
   chatSettings,
   chatStreamTools,
@@ -101,7 +104,7 @@ function toDetail(chat: ChatRow): ChatDetail {
     links: chatLinks(chat),
     permissionMode: chat.permissionMode,
     ...(chat.modelChoice ? { modelChoice: chat.modelChoice } : {}),
-    ...(chat.claudeAccountId ? { claudeAccountId: chat.claudeAccountId } : {}),
+    ...chatAccountView(chat),
     turnLost: chat.turnLost,
     ...(chat.firstSendFailed ? { firstSendFailed: true } : {}),
     cost: chat.cost,
@@ -319,6 +322,7 @@ async function pickedFolder(folder: string): Promise<string> {
 async function assertFolderTrusted(
   folder: string,
   confirmed: boolean,
+  accountId: string | undefined,
 ): Promise<void> {
   if (confirmed) return;
   const keys = new Set([
@@ -330,7 +334,7 @@ async function assertFolderTrusted(
     stored.map((f) => fsp.realpath(f).catch(() => null)),
   );
   if (real.includes(folder)) return;
-  if (await chatStreamTools.claudeTrusts(folder)) return;
+  if (await chatStreamTools.claudeTrusts(folder, accountId)) return;
   throw new ConflictError(CHAT_FOLDER_UNTRUSTED, {
     folder,
     reason: CHAT_FOLDER_UNTRUSTED_REASON,
@@ -350,7 +354,8 @@ async function scratchFolder(id: string): Promise<string> {
  *
  * @remarks The checks and the admission run before the record and the scratch folder exist,
  * because a refused create has no record to remove. A failed first send is not an error here:
- * `sendChatInput` keeps it on the record.
+ * `sendChatInput` keeps it on the record. A picked account pins the chat; with no pick nothing is
+ * stored and each launch uses the active account.
  */
 export async function createChat(input: CreateChatInput): Promise<ChatDetail> {
   checkedInput(input.text, input.attachments ?? []);
@@ -359,10 +364,15 @@ export async function createChat(input: CreateChatInput): Promise<ChatDetail> {
   }
   const id = randomUUID();
   if (input.modelChoice) assertNewChatModel(id, input.modelChoice);
+  if (input.accountId !== undefined) await assertUsableAccount(input.accountId);
   const picked =
     input.folder === undefined ? undefined : await pickedFolder(input.folder);
   if (picked !== undefined) {
-    await assertFolderTrusted(picked, input.trustFolder === true);
+    await assertFolderTrusted(
+      picked,
+      input.trustFolder === true,
+      input.accountId,
+    );
   }
   await admitChat(id);
   const folder = picked ?? (await scratchFolder(id));
@@ -374,6 +384,9 @@ export async function createChat(input: CreateChatInput): Promise<ChatDetail> {
     scratch: picked === undefined,
     permissionMode: input.permissionMode,
     ...(input.modelChoice ? { modelChoice: input.modelChoice } : {}),
+    ...(input.accountId === undefined
+      ? {}
+      : { pickedAccountId: canonicalAccountId(input.accountId) }),
     ...(input.fromCardId === undefined ? {} : { fromCardId: input.fromCardId }),
     state: "idle",
     turnLost: false,

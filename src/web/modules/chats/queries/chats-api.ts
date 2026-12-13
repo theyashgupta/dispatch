@@ -4,6 +4,7 @@ import type {
   CreateChatRequest,
   UpdateChatRequest,
 } from "../../../../shared/chats.js";
+import type { MoveSessionAccountResult } from "../../../../shared/session-account-view.js";
 import { http, httpError } from "@/lib/http";
 
 export interface ChatRefusal {
@@ -115,5 +116,46 @@ export async function createChat(
     return result.ok ? { ok: true, chat: result.data } : refusalOf(result);
   } catch {
     return { ok: false, status: 0, error: null, reason: null };
+  }
+}
+
+const MOVE_OUTCOMES = ["moved", "same", "queued"] as const;
+
+const MOVE_FAILED = "Couldn't move the chat.";
+
+/**
+ * Move a chat onto an account: POST /api/chats/:id/account.
+ *
+ * @remarks A refusal, a lost request or a 2xx with an outcome this client does not know resolves
+ * `{ ok: false }` and never throws, so an unknown answer never reads as a move. The server message
+ * comes first because it names the account.
+ */
+export async function moveChatAccount(
+  id: string,
+  accountId: string,
+): Promise<MoveSessionAccountResult> {
+  try {
+    const result = await http<{ outcome?: string } | null>(
+      `/api/chats/${encodeURIComponent(id)}/account`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accountId }),
+      },
+    );
+    if (!result.ok) {
+      const refusal = refusalOf(result);
+      return {
+        ok: false,
+        error: refusal.error ?? "failed",
+        message: refusal.message ?? MOVE_FAILED,
+      };
+    }
+    const outcome = MOVE_OUTCOMES.find((o) => o === result.data?.outcome);
+    return outcome === undefined
+      ? { ok: false, error: "unconfirmed", message: MOVE_FAILED }
+      : { ok: true, outcome };
+  } catch {
+    return { ok: false, error: "failed", message: MOVE_FAILED };
   }
 }

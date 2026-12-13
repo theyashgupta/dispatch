@@ -62,6 +62,8 @@ export interface ChatDetail extends ChatSummary {
   permissionMode: ChatPermissionMode;
   modelChoice?: SessionModelChoice;
   claudeAccountId?: string;
+  pendingClaudeAccountId?: string;
+  accountPinned?: boolean;
   turnLost: boolean;
   firstSendFailed?: boolean;
   cost: number;
@@ -96,6 +98,7 @@ export interface CreateChatRequest {
   trustFolder?: boolean;
   permissionMode: ChatPermissionMode;
   modelChoice?: SessionModelChoice;
+  accountId?: string;
   text: string;
   attachments?: SessionAttachmentUpload[];
   fromCardId?: string;

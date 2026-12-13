@@ -8,11 +8,13 @@ import { isolateEnv } from "../test-support/fixtures.js";
 const env = isolateEnv();
 const configHolder = await import("../shared/config/index.js");
 const accounts = await import("../services/orchestration/claude-accounts.js");
+const { store } = await import("../store/board.store.js");
 const { accountsRouter } = await import("./accounts.route.js");
 const { emptyChainState, writeChainState } =
   await import("../services/orchestration/account-chain-state.js");
 
 configHolder.setOrchestrationConfig({ linearApiKey: "", port: 4700 });
+await store.load();
 
 const app = express();
 app.use(express.json());
