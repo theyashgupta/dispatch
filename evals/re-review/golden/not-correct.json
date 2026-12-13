@@ -1,0 +1,36 @@
+[
+  {
+    "id": "not-correct/json-parse-is-sync",
+    "path": "not-correct",
+    "source": "hand-written",
+    "context": {
+      "repo": "lumen-labs/tidepool",
+      "number": 425,
+      "headSha": "716fe9145f4106d45148dccc4192923eb00e4d2a",
+      "newBase": "1320df9a4ac9270cfec8bac920b595b8c489552f",
+      "threads": [
+        {
+          "id": "PRRT_notcorrect01",
+          "origin": "other",
+          "author": "bexley-crane",
+          "path": "src/config/load.ts",
+          "line": 18,
+          "outdated": false,
+          "diffBase": "1320df9a4ac9270cfec8bac920b595b8c489552f",
+          "comments": "bexley-crane: JSON.parse returns a Promise, so config is a pending Promise here. Add await before JSON.parse.\n\nmaren-holt: JSON.parse is synchronous and returns the value. The fs read above already uses readFileSync. I did not change this line."
+        }
+      ],
+      "diffs": {
+        "PRRT_notcorrect01": ""
+      },
+      "newDiff": "commit 716fe9145f4106d45148dccc4192923eb00e4d2a\n    Fix a typo in the README\n\ndiff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -3,3 +3,3 @@\n-Tidepool sycns your notes.\n+Tidepool syncs your notes.",
+      "changedFiles": ["README.md"],
+      "ranges": {
+        "PRRT_notcorrect01": ["716fe9145f4106d45148dccc4192923eb00e4d2a"]
+      }
+    },
+    "expected": {
+      "verdicts": { "PRRT_notcorrect01": "not-correct" }
+    }
+  }
+]

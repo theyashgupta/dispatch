@@ -2,6 +2,14 @@ import { constants as fsConstants, watch, type FSWatcher } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
+import { z } from "zod";
+import {
+  reReviewApproveBlock,
+  type ReReviewPostRequest,
+  type ReReviewThread,
+  type ThreadVerdict,
+  type ThreadVerdictKind,
+} from "../../../shared/pr-re-review.js";
 import {
   isBaseBranch,
   isPrNumber,
@@ -13,9 +21,11 @@ import {
   type PostPreview,
   type PostReviewRequest,
   type PrReviewSession,
+  type ReReviewPostResult,
   type ReviewClones,
   type ReviewExtraRepo,
   type ReviewExtraWorktree,
+  type ReviewFinding,
   type ReviewPost,
   type ReviewRun,
   type StartReviewRequest,
@@ -54,17 +64,25 @@ import {
   fetchPrFiles,
   fetchPrState,
   fetchReviewComments,
+  fetchReviewThreads,
   postReview,
+  postThreadReply,
+  type RawReviewThread,
 } from "../../adapters/source-gateway.js";
 import {
   branchDelete,
+  changedFiles,
+  commitExists,
   fetchBase,
+  fetchCommit,
   fetchPullHead,
   fetchPullHeadSha,
   gitCommonDir,
   headSha,
+  isAncestor,
   mergeBase,
   resetHardTo,
+  revList,
   revParseVerify,
   worktreeAddDetached,
   worktreeAddExistingBranch,
@@ -116,6 +134,16 @@ import {
 } from "../../shared/config/index.js";
 import { substitutePlaybookBody } from "../infra/kickoff.js";
 import { loadPlaybooks } from "../../modules/playbooks/index.js";
+import {
+  bodyItems,
+  buildReReviewPrompt,
+  isDue,
+  lastChecks,
+  parseReReviewFile,
+  toReReviewThreads,
+  trimComments,
+  type ThreadCheck,
+} from "../../modules/pull-requests/index.js";
 import {
   accountLabel,
   canonicalAccountId,
@@ -416,12 +444,22 @@ export const prReviewTools = {
     fetchPrFiles(await githubToken(), owner, repo, number),
   reviewComments: async (owner: string, repo: string, number: number) =>
     fetchReviewComments(await githubToken(), owner, repo, number),
+  reviewThreads: async (owner: string, repo: string, number: number) =>
+    fetchReviewThreads(await githubToken(), owner, repo, number),
   postReview: async (
     owner: string,
     repo: string,
     number: number,
     payload: Parameters<typeof postReview>[4],
   ) => postReview(await githubToken(), owner, repo, number, payload),
+  postThreadReply: async (
+    owner: string,
+    repo: string,
+    number: number,
+    commentId: number,
+    body: string,
+  ) =>
+    postThreadReply(await githubToken(), owner, repo, number, commentId, body),
   resolvePrItem: (
     owner: string,
     repo: string,
@@ -439,6 +477,11 @@ export const prReviewTools = {
   fetchBase,
   revParseVerify,
   mergeBase,
+  commitExists,
+  fetchCommit,
+  isAncestor,
+  revList,
+  changedFiles,
   waitForMemory,
   assertSandboxAvailable,
   loadPlaybooks,
@@ -1448,20 +1491,108 @@ async function readOwnFile(file: string): Promise<string | null> {
   }
 }
 
-/** Read the findings file of a run into its record; an invalid file keeps the last valid list. */
+type FindingsRead =
+  | {
+      ok: true;
+      status: "running" | "done";
+      findings: ReviewFinding[];
+      reReview?: { verdicts: ThreadVerdict[]; due: ReadonlySet<string> };
+    }
+  | { ok: false; error: string };
+
+const reReviewFileSchema = z.object({
+  threads: z.array(z.object({ id: z.string() })),
+  ranges: z.record(z.string(), z.array(z.string())),
+  changedFiles: z.array(z.string()),
+});
+
+/** Parse JSON text, or answer undefined when it is not JSON. */
+function jsonOrUndefined(text: string | null): unknown {
+  try {
+    return text === null ? undefined : JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Parse the findings file of a run with the parser of the run kind.
+ *
+ * @remarks A re-review run checks its file against the due threads, the ranges and the changed
+ * files that Dispatch wrote in `re-review.json` when the run started.
+ */
+async function parseRunFile(
+  id: string,
+  runId: string,
+  text: string,
+): Promise<FindingsRead> {
+  const session = known.get(id) ?? (await getReview(id));
+  if (session.runs.find((r) => r.id === runId)?.kind !== "re-review") {
+    const parsed = parseFindingsFile(text);
+    if (!parsed.ok) return parsed;
+    return {
+      ok: true,
+      status: parsed.file.status,
+      findings: parsed.file.findings,
+    };
+  }
+  const context = reReviewFileSchema.safeParse(
+    jsonOrUndefined(await readOwnFile(reviewFile(id, runId, "re-review.json"))),
+  );
+  if (!context.success) {
+    return { ok: false, error: "re-review.json is missing or not valid" };
+  }
+  const due = new Set(context.data.threads.map((t) => t.id));
+  const parsed = parseReReviewFile(text, {
+    threadIds: due,
+    ranges: new Map(
+      Object.entries(context.data.ranges).map(([threadId, shas]) => [
+        threadId,
+        new Set(shas),
+      ]),
+    ),
+    changedFiles: new Set(context.data.changedFiles),
+  });
+  if (!parsed.ok) return parsed;
+  return {
+    ok: true,
+    status: parsed.file.status,
+    findings: parsed.file.findings,
+    reReview: { verdicts: parsed.file.verdicts, due },
+  };
+}
+
+/**
+ * Read the findings file of a run into its record; an invalid file keeps the last valid list.
+ *
+ * @remarks A re-review keeps the verdicts it carried for the threads that were not due, because
+ * the session sees and answers only the due threads.
+ */
 async function readFindings(id: string, runId: string): Promise<void> {
   const text = await readOwnFile(reviewFile(id, runId, "findings.json"));
   if (text === null) return;
-  const parsed = parseFindingsFile(text);
+  const parsed = await parseRunFile(id, runId, text).catch(
+    (err: unknown): FindingsRead => ({
+      ok: false,
+      error: (err as Error).message,
+    }),
+  );
   await updateRun(id, runId, (run) => {
     if (!parsed.ok) {
       run.findingsError = parsed.error;
       return;
     }
-    run.findings = parsed.file.findings;
+    run.findings = parsed.findings;
+    if (parsed.reReview) {
+      const { verdicts, due } = parsed.reReview;
+      run.verdicts = [
+        ...(run.verdicts ?? []).filter((v) => !due.has(v.threadId)),
+        ...verdicts,
+      ];
+    }
     delete run.findingsError;
     if (
-      parsed.file.status === "done" &&
+      parsed.status === "done" &&
       (run.status === "running" ||
         run.status === "capped" ||
         run.status === "waiting")
@@ -1584,6 +1715,333 @@ async function writeContext(
   return reviewFile(session.id, run.id, "context.json");
 }
 
+export const FORCE_PUSH_WARNING =
+  "The reviewed commit is gone after a force push. Compared with the base branch.";
+
+const TRUNCATED_WARNING =
+  "This pull request has more than 300 open review threads. The re-review checks the 300 with the newest comments.";
+
+interface PreviousVerdict {
+  verdict: ThreadVerdict;
+  edit?: ThreadVerdictKind;
+}
+
+interface ReReviewScope {
+  threads: ReReviewThread[];
+  due: ReReviewThread[];
+  raw: ReadonlyMap<string, RawReviewThread>;
+  checks: ReadonlyMap<string, ThreadCheck>;
+  previous: ReadonlyMap<string, PreviousVerdict>;
+  skippedResolved: number;
+  truncated: boolean;
+  lastHead?: string;
+}
+
+/**
+ * The verdict and the user verdict of each thread from the latest finished re-review that gave it one.
+ *
+ * @remarks It counts the same runs as `lastChecks`, so a carried verdict always belongs to the last
+ * check of its thread.
+ */
+function previousVerdicts(
+  runs: readonly ReviewRun[],
+): Map<string, PreviousVerdict> {
+  const found = new Map<string, PreviousVerdict>();
+  const ordered = runs
+    .filter(
+      (r) =>
+        r.kind === "re-review" &&
+        (r.status === "done" || r.status === "capped"),
+    )
+    .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
+  for (const run of ordered) {
+    for (const verdict of run.verdicts ?? []) {
+      const edit = run.verdictEdits?.[verdict.threadId];
+      found.set(verdict.threadId, edit ? { verdict, edit } : { verdict });
+    }
+  }
+  return found;
+}
+
+/**
+ * The threads that need a check at `head`.
+ *
+ * @throws ConflictError `nothing-to-re-review` when no thread and no body item is due, so no run and
+ * no model message is made.
+ */
+function dueThreads(
+  scope: Pick<ReReviewScope, "threads" | "checks">,
+  head: string,
+): ReReviewThread[] {
+  if (scope.threads.length === 0) {
+    throw new ConflictError("nothing-to-re-review", {
+      message:
+        "This pull request has no open review threads. Nothing to re-review.",
+    });
+  }
+  const due = scope.threads.filter((t) =>
+    isDue(t, scope.checks.get(t.id), head),
+  );
+  if (due.length === 0) {
+    throw new ConflictError("nothing-to-re-review", {
+      message:
+        "No new commits or comments since the last check. Nothing to re-review.",
+    });
+  }
+  return due;
+}
+
+/**
+ * Read the open review threads and the body items of a pull request and find the due ones at `head`.
+ *
+ * @remarks It reads GitHub only, so a refusal costs no git work and no session write.
+ */
+async function reReviewScope(
+  target: Pick<PrReviewSession, "owner" | "repo" | "number" | "posts" | "runs">,
+  login: string,
+  head: string,
+): Promise<ReReviewScope> {
+  const read = await prReviewTools.reviewThreads(
+    target.owner,
+    target.repo,
+    target.number,
+  );
+  const open = toReReviewThreads(read.threads, { login, posts: target.posts });
+  const scope = {
+    threads: [...open.threads, ...bodyItems(target.posts, target.runs)],
+    raw: new Map(read.threads.map((t) => [t.id, t])),
+    checks: lastChecks(target.runs),
+    previous: previousVerdicts(target.runs),
+    skippedResolved: open.skippedResolved,
+    truncated: read.truncated || open.truncated,
+    lastHead: target.runs.at(-1)?.headSha,
+  };
+  return { ...scope, due: dueThreads(scope, head) };
+}
+
+/**
+ * The run fields of a new re-review: the thread snapshot, and the verdicts of the threads that are not due.
+ *
+ * @remarks A thread that is not due has no new commit and no new comment since its last check, so
+ * its last verdict and the verdict of the user still hold.
+ */
+function reReviewFields(
+  scope: ReReviewScope,
+): Pick<
+  ReviewRun,
+  "kind" | "threads" | "skippedResolved" | "verdicts" | "verdictEdits"
+> {
+  const due = new Set(scope.due.map((t) => t.id));
+  const verdicts: ThreadVerdict[] = [];
+  const verdictEdits: Record<string, ThreadVerdictKind> = {};
+  for (const thread of scope.threads) {
+    const previous = due.has(thread.id)
+      ? undefined
+      : scope.previous.get(thread.id);
+    if (!previous) continue;
+    verdicts.push(previous.verdict);
+    if (previous.edit) verdictEdits[thread.id] = previous.edit;
+  }
+  return {
+    kind: "re-review",
+    threads: scope.threads,
+    skippedResolved: scope.skippedResolved,
+    verdicts,
+    verdictEdits,
+  };
+}
+
+/**
+ * True when `sha` is in the worktree, after one fetch when it is not, and is an ancestor of `head`.
+ *
+ * @remarks A force push can remove the commit from the remote or move the branch off it, and both
+ * mean the reviewed lines are not in the history of the head.
+ */
+async function inHistory(
+  dir: string,
+  sha: string,
+  head: string,
+): Promise<boolean> {
+  const present =
+    (await prReviewTools.commitExists(dir, sha)) ||
+    (await prReviewTools.fetchCommit(dir, sha));
+  return present && prReviewTools.isAncestor(dir, sha, head);
+}
+
+interface DiffPlan {
+  due: ReReviewThread[];
+  ranges: Record<string, string[]>;
+  newBase: string;
+  changedFiles: string[];
+  warnings: string[];
+}
+
+/**
+ * The diff base and the commit range of each due thread, the base for new problems and its changed files.
+ *
+ * @remarks A diff base that is not in the history of the head falls back to the merge base of the
+ * pull request with a warning. Each sha is checked once, because many threads share a diff base.
+ * With no earlier run, the oldest diff base is the one with the longest range.
+ */
+async function planDiffs(
+  dir: string,
+  head: string,
+  mergeBase: string | null,
+  due: readonly ReReviewThread[],
+  lastHead: string | undefined,
+): Promise<DiffPlan> {
+  const history = new Map<string, Promise<boolean>>();
+  const rangeOf = new Map<string, Promise<string[]>>();
+  const memo = <T>(
+    map: Map<string, Promise<T>>,
+    key: string,
+    fn: () => Promise<T>,
+  ) => {
+    const hit = map.get(key);
+    if (hit) return hit;
+    const next = fn();
+    map.set(key, next);
+    return next;
+  };
+  const baseOf = async (sha: string) =>
+    (await memo(history, sha, () => inHistory(dir, sha, head)))
+      ? { base: sha, gone: false }
+      : { base: mergeBase ?? sha, gone: true };
+  const range = (base: string) =>
+    memo(rangeOf, base, () => prReviewTools.revList(dir, base, head));
+  const checked: ReReviewThread[] = [];
+  const ranges: Record<string, string[]> = {};
+  for (const thread of due) {
+    const { base, gone } = await baseOf(thread.diffBase);
+    checked.push(
+      gone
+        ? { ...thread, diffBase: base, warning: FORCE_PUSH_WARNING }
+        : thread,
+    );
+    ranges[thread.id] = await range(base);
+  }
+  const warnings: string[] = [];
+  let newBase = head;
+  if (lastHead !== undefined) {
+    const last = await baseOf(lastHead);
+    newBase = last.base;
+    if (last.gone) warnings.push(FORCE_PUSH_WARNING);
+  } else {
+    let longest = -1;
+    for (const thread of checked) {
+      const size = ranges[thread.id].length;
+      if (size > longest) {
+        longest = size;
+        newBase = thread.diffBase;
+      }
+    }
+  }
+  return {
+    due: checked,
+    ranges,
+    newBase,
+    changedFiles: await prReviewTools.changedFiles(dir, newBase, head),
+    warnings,
+  };
+}
+
+/** The comments of one thread for the context file: the first and the newest of a GitHub thread, or the text of a body item. */
+function contextComments(
+  thread: ReReviewThread,
+  raw: RawReviewThread | undefined,
+): { author: string; body: string; createdAt: string }[] {
+  if (!raw) {
+    return [
+      {
+        author: thread.author,
+        body: thread.firstComment,
+        createdAt: thread.lastCommentAt,
+      },
+    ];
+  }
+  return trimComments(raw.comments).map((c) => ({
+    author: c.author,
+    body: c.body,
+    createdAt: c.createdAt,
+  }));
+}
+
+/**
+ * Check the diff bases in the worktree at the run head, write `re-review.json` and answer the kickoff.
+ *
+ * @remarks The comments of other people go in the context file only, so the kickoff names the file
+ * and holds no comment text.
+ */
+async function prepareReReview(
+  session: PrReviewSession,
+  run: ReviewRun,
+  scope: ReReviewScope,
+): Promise<string> {
+  const plan = await planDiffs(
+    session.worktreePath,
+    run.headSha,
+    run.mergeBase ?? null,
+    scope.due,
+    scope.lastHead,
+  );
+  const checked = new Map(plan.due.map((t) => [t.id, t]));
+  const threads = scope.threads.map((t) => checked.get(t.id) ?? t);
+  const warnings = [
+    ...(run.warnings ?? []),
+    ...plan.warnings,
+    ...(scope.truncated ? [TRUNCATED_WARNING] : []),
+  ];
+  run.threads = threads;
+  run.warnings = warnings;
+  await updateRun(session.id, run.id, (r) => {
+    r.threads = threads;
+    r.warnings = warnings;
+  });
+  await writeRunFile(session.id, run.id, "re-review.json", {
+    version: 1,
+    repo: `${session.owner}/${session.repo}`,
+    number: session.number,
+    headSha: run.headSha,
+    newBase: plan.newBase,
+    worktreePath: session.worktreePath,
+    findingsPath: run.findingsPath,
+    warnings,
+    changedFiles: plan.changedFiles,
+    ranges: plan.ranges,
+    threads: plan.due.map((t) => {
+      const raw = scope.raw.get(t.id);
+      const previous = scope.previous.get(t.id);
+      return {
+        id: t.id,
+        origin: t.origin,
+        author: t.author,
+        path: t.path,
+        line: t.line,
+        originalLine: raw?.originalLine ?? t.line,
+        outdated: t.outdated,
+        diffBase: t.diffBase,
+        lastCheck: scope.checks.get(t.id)?.head ?? null,
+        previousVerdict: previous?.edit ?? previous?.verdict.verdict ?? null,
+        ...(t.warning ? { warning: t.warning } : {}),
+        comments: contextComments(t, raw),
+      };
+    }),
+  });
+  return buildReReviewPrompt(
+    {
+      repo: `${session.owner}/${session.repo}`,
+      number: session.number,
+      headSha: run.headSha,
+      newBase: plan.newBase,
+      contextPath: reviewFile(session.id, run.id, "re-review.json"),
+      outputPath: run.findingsPath,
+      threadCount: plan.due.length,
+      changedFiles: plan.changedFiles,
+    },
+    { inline: false },
+  );
+}
+
 function newRun(
   sessionId: string,
   fields: Pick<
@@ -1598,14 +2056,19 @@ function newRun(
     | "baseRef"
     | "mergeBase"
     | "warnings"
-  >,
+    | "kind"
+    | "threads"
+    | "skippedResolved"
+    | "verdicts"
+    | "verdictEdits"
+  > & { startedAt?: string },
 ): ReviewRun {
   const id = newId();
   return {
     ...fields,
     id,
     status: "starting",
-    startedAt: new Date().toISOString(),
+    startedAt: fields.startedAt ?? new Date().toISOString(),
     costUsd: 0,
     findingsPath: reviewFile(sessionId, id, "findings.json"),
     findings: [],
@@ -1697,7 +2160,11 @@ function extrasOf(session: PrReviewSession): ReviewExtraRepo[] {
   }));
 }
 
-/** Wait for memory, check out the head and the context worktrees, start claude and send the kickoff of a first run. */
+/**
+ * Wait for memory, check out the head and the context worktrees, start claude and send the kickoff of a first run.
+ *
+ * @remarks A first run that is a re-review sends the re-review kickoff and not the playbook.
+ */
 async function launch(
   session: PrReviewSession,
   run: ReviewRun,
@@ -1706,6 +2173,7 @@ async function launch(
     playbookBody: string;
     prBase: string;
     extras: readonly ReviewExtraRepo[];
+    reReview?: ReReviewScope;
   },
 ): Promise<void> {
   const { boardKey, playbookBody, prBase } = input;
@@ -1728,19 +2196,21 @@ async function launch(
     });
     await addContextWorktrees(session, run, input.extras);
     if (await ended()) return;
-    const contextPath = await writeContext(session, run, base.base);
+    const kickoff = input.reReview
+      ? await prepareReReview(session, run, input.reReview)
+      : substitutePlaybookBody(
+          playbookBody,
+          contextBlock(
+            session,
+            run,
+            await writeContext(session, run, base.base),
+            base.base,
+          ),
+        );
     const streamLaunch = await reviewStreamLaunch(session.id);
     if (await ended()) return;
     watchRun(session.id, run.id);
-    await prReviewTools.startStream(
-      session.id,
-      key,
-      streamLaunch,
-      substitutePlaybookBody(
-        playbookBody,
-        contextBlock(session, run, contextPath, base.base),
-      ),
-    );
+    await prReviewTools.startStream(session.id, key, streamLaunch, kickoff);
     await updateRun(session.id, run.id, (r) => {
       if (r.status === "starting") r.status = "running";
     });
@@ -1773,7 +2243,8 @@ async function launch(
  * Start a review session on a pull request and answer it while claude starts in the background.
  *
  * @remarks No card is made. The session starts as the playbook says and nothing else: Dispatch adds
- * the context block and the file rules only.
+ * the context block and the file rules only. With `mode: "re-review"` the first run is a re-review,
+ * which uses no playbook and refuses with `nothing-to-re-review` before any session write.
  */
 export async function startReview(
   req: StartReviewRequest,
@@ -1840,10 +2311,15 @@ async function start(
       message: "A review session for this pull request is already running.",
     });
   }
-  const playbook = (await prReviewTools.loadPlaybooks()).find(
-    (p) => p.name === req.playbook && p.review !== undefined,
-  );
-  if (!playbook) throw new ValidationError("unknown-playbook");
+  const reReviewing = req.mode === "re-review";
+  const playbook = reReviewing
+    ? undefined
+    : (await prReviewTools.loadPlaybooks()).find(
+        (p) => p.name === req.playbook && p.review !== undefined,
+      );
+  if (!reReviewing && !playbook) {
+    throw new ValidationError("unknown-playbook");
+  }
   if (req.accountId !== undefined) await assertUsableAccount(req.accountId);
   prReviewTools.assertSandboxAvailable();
   const pr = await prReviewTools.prState(req.owner, req.repo, req.number);
@@ -1855,11 +2331,26 @@ async function start(
   const isMine =
     login !== "" && login.toLowerCase() === pr.author.toLowerCase();
   if (
+    playbook &&
     playbook.review !== "both" &&
     playbook.review !== (isMine ? "own" : "colleague")
   ) {
     throw new ValidationError("playbook-case");
   }
+  const startedAt = new Date().toISOString();
+  const scope = reReviewing
+    ? await reReviewScope(
+        {
+          owner: req.owner,
+          repo: req.repo,
+          number: req.number,
+          posts: existing?.posts ?? [],
+          runs: existing?.runs ?? [],
+        },
+        login,
+        pr.headSha,
+      )
+    : undefined;
   const clone = await resolveClone(req);
   if (!clone.workspaceRoot) {
     throw new ConflictError("no-workspace-root", {
@@ -1894,11 +2385,12 @@ async function start(
   };
   const run = newRun(id, {
     headSha: pr.headSha,
-    playbook: playbook.name,
+    playbook: playbook?.name ?? req.playbook,
     model: req.model,
     effort: req.effort,
     capUsd: req.capUsd,
     costAtStartUsd: 0,
+    ...(scope ? { ...reReviewFields(scope), startedAt } : {}),
   });
   await serial(id, async () => {
     session.claudeAccountId = await startAccount(id, req);
@@ -1910,9 +2402,10 @@ async function start(
   setModelNote(reviewKey(id), undefined);
   void launch(session, run, {
     boardKey: clone.boardKey,
-    playbookBody: playbook.body,
+    playbookBody: playbook?.body ?? "",
     prBase: pr.base,
     extras,
+    reReview: scope,
   });
   return session;
 }
@@ -2101,8 +2594,8 @@ export function runAgain(id: string): Promise<PrReviewSession> {
   );
 }
 
-async function nextRun(id: string): Promise<PrReviewSession> {
-  const session = await getReview(id);
+/** The last run of a live session that no run or turn holds, or the typed refusal. */
+function idleLastRun(session: PrReviewSession): ReviewRun {
   assertLive(session);
   const previous = lastRun(session);
   if (!previous) throw new NotFoundError("unknown-run");
@@ -2111,11 +2604,26 @@ async function nextRun(id: string): Promise<PrReviewSession> {
       message: "Wait until the current run finishes.",
     });
   }
-  if (prReviewTools.streamBusy(reviewKey(id))) {
+  if (prReviewTools.streamBusy(reviewKey(session.id))) {
     throw new ConflictError("turn-running", {
       message: "Wait until Claude finishes its answer.",
     });
   }
+  return previous;
+}
+
+/** Mark a new run failed with the error that stopped its start. */
+async function failRun(id: string, runId: string, err: unknown): Promise<void> {
+  await updateRun(id, runId, (r) => {
+    r.status = "failed";
+    r.error = String(err).slice(0, 2000);
+    r.finishedAt = new Date().toISOString();
+  });
+}
+
+async function nextRun(id: string): Promise<PrReviewSession> {
+  const session = await getReview(id);
+  const previous = idleLastRun(session);
   const pr = await assertPrOpen(session);
   const base = await resolveBase(session.repoPath, pr.base);
   const sha = await prReviewTools.updateWorktree(
@@ -2159,17 +2667,102 @@ async function nextRun(id: string): Promise<PrReviewSession> {
       ].join("\n"),
     );
   } catch (err: unknown) {
-    await updateRun(id, run.id, (r) => {
-      r.status = "failed";
-      r.error = String(err).slice(0, 2000);
-      r.finishedAt = new Date().toISOString();
-    });
+    await failRun(id, run.id, err);
     throw err;
   }
   await updateRun(id, run.id, (r) => {
     if (r.status === "starting") r.status = "running";
   });
   return getReview(id);
+}
+
+/**
+ * Check each open review thread and body item against the commits after it, in the same session.
+ *
+ * @remarks The due check reads GitHub only and runs before the worktree moves, so a refusal makes
+ * no run and sends no message. The run starts at the time before the thread read, so a comment that
+ * comes during the git work makes its thread due again.
+ */
+export function reReview(id: string): Promise<PrReviewSession> {
+  return once(
+    `run:${id}`,
+    "run-in-progress",
+    "Wait until the current run finishes.",
+    () => nextReReview(id),
+  );
+}
+
+async function nextReReview(id: string): Promise<PrReviewSession> {
+  const session = await getReview(id);
+  const previous = idleLastRun(session);
+  const pr = await assertPrOpen(session);
+  const startedAt = new Date().toISOString();
+  const found = await reReviewScope(
+    session,
+    await prReviewTools.login(),
+    pr.headSha,
+  );
+  const base = await resolveBase(session.repoPath, pr.base);
+  const sha = await prReviewTools.updateWorktree(
+    session.worktreePath,
+    session.number,
+  );
+  const scope =
+    sha === pr.headSha ? found : { ...found, due: dueThreads(found, sha) };
+  const run = newRun(id, {
+    ...(await reviewMergeBase(session.worktreePath, base)),
+    headSha: sha,
+    previousRunId: previous.id,
+    playbook: previous.playbook,
+    model: previous.model,
+    effort: previous.effort,
+    capUsd: previous.capUsd,
+    costAtStartUsd: session.cost ?? 0,
+    ...reReviewFields(scope),
+    startedAt,
+  });
+  await updateSession(id, (s) => {
+    s.latestHeadSha = sha;
+  });
+  await createReviewRun(id, run);
+  try {
+    const kickoff = await prepareReReview(session, run, scope);
+    watchRun(id, run.id);
+    await prReviewTools.stopStream(reviewKey(id));
+    await sendToReview(session, kickoff);
+  } catch (err: unknown) {
+    await failRun(id, run.id, err);
+    throw err;
+  }
+  await updateRun(id, run.id, (r) => {
+    if (r.status === "starting") r.status = "running";
+  });
+  return getReview(id);
+}
+
+/**
+ * Set or clear the verdict of the user for one thread of a re-review run.
+ *
+ * @remarks A verdict of the user needs no proof, because it is the word of the user.
+ */
+export function setThreadVerdict(
+  id: string,
+  runId: string,
+  threadId: string,
+  verdict: ThreadVerdictKind | null,
+): Promise<PrReviewSession> {
+  return updateRun(id, runId, (run) => {
+    if (!run.threads?.some((t) => t.id === threadId)) {
+      throw new NotFoundError("unknown-thread");
+    }
+    const edits = Object.fromEntries(
+      Object.entries(run.verdictEdits ?? {}).filter(
+        ([key]) => key !== threadId,
+      ),
+    );
+    run.verdictEdits =
+      verdict === null ? edits : { ...edits, [threadId]: verdict };
+  });
 }
 
 function findingOf(run: ReviewRun, findingId: string) {
@@ -2443,24 +3036,7 @@ function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
         });
       }
       const preview = await previewPost(id, req);
-      if (!preview.prOpen) {
-        const session = await getReview(id);
-        const { owner, repo, number } = session;
-        if (session.state !== "stopped") await assertPrOpen(session);
-        else {
-          const { state } = await prReviewTools.prState(owner, repo, number);
-          if (state !== "open") await resolvePrItem(owner, repo, number, state);
-        }
-        throw new ConflictError("pr-not-open", {
-          message: "The pull request is no longer open.",
-        });
-      }
-      if (!preview.headMatches) {
-        throw new ConflictError("head-moved", {
-          message:
-            "The pull request has new commits since this run. Run the review again.",
-        });
-      }
+      await assertPostable(id, preview);
       const payload = buildReviewPayload(
         preview.headSha,
         preview,
@@ -2475,7 +3051,7 @@ function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
         throw new ValidationError("empty-review");
       }
       const session = await getReview(id);
-      const { url } = await prReviewTools.postReview(
+      const answer = await prReviewTools.postReview(
         session.owner,
         session.repo,
         session.number,
@@ -2486,7 +3062,8 @@ function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
         runId: req.runId,
         headSha: preview.headSha,
         postedAt: new Date().toISOString(),
-        reviewUrl: url,
+        reviewUrl: answer.url,
+        ...reviewIdOf(answer),
         inlineFindingIds: preview.inline.map((f) => f.findingId),
         bodyFindingIds: preview.body.map((f) => f.findingId),
         body: payload.body,
@@ -2497,6 +3074,250 @@ function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
       return post;
     },
   );
+}
+
+/**
+ * The `reviewId` field of a post from the answer of GitHub, or no field.
+ *
+ * @remarks The adapter answers 0 when GitHub sends no id, and a stored id stops the thread origin
+ * from reading the id from the review URL, so 0 is not stored.
+ */
+function reviewIdOf(answer: { id?: number }): { reviewId?: number } {
+  return answer.id !== undefined && answer.id > 0
+    ? { reviewId: answer.id }
+    : {};
+}
+
+/** Refuse with `pr-not-open` or `head-moved` before anything reaches GitHub. */
+async function assertPostable(id: string, preview: PostPreview): Promise<void> {
+  if (!preview.prOpen) {
+    const session = await getReview(id);
+    const { owner, repo, number } = session;
+    if (session.state !== "stopped") await assertPrOpen(session);
+    else {
+      const { state } = await prReviewTools.prState(owner, repo, number);
+      if (state !== "open") await resolvePrItem(owner, repo, number, state);
+    }
+    throw new ConflictError("pr-not-open", {
+      message: "The pull request is no longer open.",
+    });
+  }
+  if (!preview.headMatches) {
+    throw new ConflictError("head-moved", {
+      message:
+        "The pull request has new commits since this run. Run the review again.",
+    });
+  }
+}
+
+/**
+ * Post the replies and the review of a re-review run: one reply for each chosen thread, then one review.
+ *
+ * @remarks Each reply is saved right after GitHub accepts it, and a retry skips each saved thread,
+ * so no thread gets a second reply. On the first failed reply it stops and answers the thread ids
+ * it did not post. It reads the head again after the replies, so a push during the replies never
+ * gets a review or an Approve of the old head.
+ */
+export function postReReview(
+  id: string,
+  req: ReReviewPostRequest,
+): Promise<ReReviewPostResult> {
+  return once(
+    `post:${id}`,
+    "post-in-progress",
+    "A post of this review is already in progress.",
+    () => postReReviewHeld(id, req),
+  );
+}
+
+/** The run of a re-review post after the run guards, or the typed refusal. */
+function postableReReviewRun(
+  session: PrReviewSession,
+  runId: string,
+): ReviewRun {
+  const run = findRun(session, runId);
+  if (run.kind !== "re-review") {
+    throw new ValidationError("not-re-review", {
+      message: "This run is not a re-review.",
+    });
+  }
+  if (lastRun(session) !== run) {
+    throw new ConflictError("stale-run", {
+      message: "A newer run of this review exists. Post from that run.",
+    });
+  }
+  if (run.status !== "done") {
+    throw new ConflictError("run-not-finished", {
+      message: "The re-review did not finish. Run it again before you post.",
+    });
+  }
+  return run;
+}
+
+/**
+ * Refuse an Approve that GitHub or the re-review rule does not allow.
+ *
+ * @remarks The severities are those of each finding the user kept or posts now, so a kept blocker
+ * from an earlier post of the run still blocks.
+ */
+function assertReReviewApprove(
+  session: PrReviewSession,
+  run: ReviewRun,
+  findingIds: readonly string[],
+): void {
+  if (session.isMine) {
+    throw new ConflictError("approve-own", {
+      message: "GitHub does not let you approve your own pull request.",
+    });
+  }
+  if (session.posts.some((p) => p.runId === run.id && p.event === "APPROVE")) {
+    throw new ConflictError("already-approved", {
+      message: "This run already approved the pull request.",
+    });
+  }
+  const kept = new Set([...(run.kept ?? []), ...findingIds]);
+  const block = reReviewApproveBlock({
+    threads: run.threads ?? [],
+    verdicts: run.verdicts ?? [],
+    edits: run.verdictEdits ?? {},
+    keptNewSeverities: run.findings
+      .filter((f) => kept.has(f.id) && !run.dismissed.includes(f.id))
+      .map((f) => f.severity),
+  });
+  if (block !== null) {
+    throw new ConflictError("approve-blocked", { message: block });
+  }
+}
+
+async function postReReviewHeld(
+  id: string,
+  req: ReReviewPostRequest,
+): Promise<ReReviewPostResult> {
+  const session = await getReview(id);
+  const run = postableReReviewRun(session, req.runId);
+  const threads = new Map((run.threads ?? []).map((t) => [t.id, t]));
+  const replies = req.replies.map((reply) => {
+    const thread = threads.get(reply.threadId);
+    if (!thread) throw new NotFoundError("unknown-thread");
+    if (thread.firstCommentId === null) {
+      throw new ValidationError("no-thread-to-reply", {
+        message:
+          "A body item has no GitHub thread. Put its answer in the summary.",
+      });
+    }
+    return { ...reply, commentId: thread.firstCommentId };
+  });
+  const runPosts = session.posts.filter((p) => p.runId === run.id);
+  const replied = new Set(runPosts.flatMap((p) => p.replyThreadIds ?? []));
+  const posted = new Set(
+    runPosts.flatMap((p) => [...p.inlineFindingIds, ...p.bodyFindingIds]),
+  );
+  if (req.findingIds.some((f) => posted.has(f))) {
+    throw new ConflictError("already-posted", {
+      message:
+        "Some of these findings are already on GitHub. Reload the review and post the rest.",
+    });
+  }
+  if (req.event === "APPROVE") {
+    assertReReviewApprove(session, run, req.findingIds);
+  }
+  const toSend = replies.filter((r) => !replied.has(r.threadId));
+  const withReview =
+    req.findingIds.length > 0 ||
+    (req.summary ?? "").trim() !== "" ||
+    req.event === "APPROVE";
+  if (toSend.length === 0 && !withReview) {
+    if (replies.length > 0) {
+      throw new ConflictError("already-posted", {
+        message: "These replies are already on GitHub.",
+      });
+    }
+    throw new ValidationError("empty-review");
+  }
+  const preview = await previewPost(id, {
+    runId: run.id,
+    findingIds: req.findingIds,
+  });
+  await assertPostable(id, preview);
+  const event = req.event ?? "COMMENT";
+  const payload = buildReviewPayload(
+    preview.headSha,
+    preview,
+    req.summary,
+    event,
+  );
+  if (
+    toSend.length === 0 &&
+    payload.comments.length === 0 &&
+    event === "COMMENT" &&
+    runPosts.some((p) => p.reviewUrl !== "" && p.body === payload.body)
+  ) {
+    throw new ConflictError("already-posted", {
+      message: "This summary is already on GitHub.",
+    });
+  }
+  const { owner, repo, number } = session;
+  let post: ReviewPost | null = null;
+  const save = async (fields: Partial<ReviewPost>): Promise<ReviewPost> => {
+    const next: ReviewPost = {
+      ...(post ?? {
+        id: newId(),
+        runId: run.id,
+        headSha: preview.headSha,
+        postedAt: new Date().toISOString(),
+        reviewUrl: "",
+        inlineFindingIds: [],
+        bodyFindingIds: [],
+        body: "",
+      }),
+      ...fields,
+    };
+    await writeReviewPost(id, next);
+    post = next;
+    return next;
+  };
+  const done: string[] = [];
+  for (const [index, reply] of toSend.entries()) {
+    try {
+      await prReviewTools.postThreadReply(
+        owner,
+        repo,
+        number,
+        reply.commentId,
+        reply.body,
+      );
+    } catch (err: unknown) {
+      return {
+        post,
+        failed: toSend.slice(index).map((r) => r.threadId),
+        error: (err as Error).message,
+      };
+    }
+    done.push(reply.threadId);
+    await save({ replyThreadIds: [...done] });
+  }
+  if (!withReview) return { post, failed: [] };
+  let answer: Awaited<ReturnType<typeof prReviewTools.postReview>>;
+  try {
+    const now = await prReviewTools.prState(owner, repo, number);
+    if (now.state !== "open" || now.headSha !== run.headSha) {
+      const error = now.state !== "open" ? "pr-not-open" : "head-moved";
+      return { post, failed: [], error };
+    }
+    answer = await prReviewTools.postReview(owner, repo, number, payload);
+  } catch (err: unknown) {
+    if (done.length === 0) throw err;
+    return { post, failed: [], error: (err as Error).message };
+  }
+  const saved = await save({
+    reviewUrl: answer.url,
+    ...reviewIdOf(answer),
+    inlineFindingIds: preview.inline.map((f) => f.findingId),
+    bodyFindingIds: preview.body.map((f) => f.findingId),
+    body: payload.body,
+    event,
+  });
+  return { post: saved, failed: [] };
 }
 
 type StopReason = NonNullable<PrReviewSession["stoppedReason"]>;

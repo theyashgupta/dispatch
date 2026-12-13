@@ -1,5 +1,10 @@
 import type { ReviewEvent } from "./pr-review-payload.js";
 import type { DiffHunk } from "./transcript-events.js";
+import type {
+  ReReviewThread,
+  ThreadVerdict,
+  ThreadVerdictKind,
+} from "./pr-re-review.js";
 
 export const FINDING_SEVERITIES = ["blocker", "should-fix", "nit"] as const;
 
@@ -59,7 +64,14 @@ export interface ReviewRun {
   baseRef?: string | null;
   mergeBase?: string | null;
   warnings?: string[];
+  kind?: ReviewRunKind;
+  threads?: ReReviewThread[];
+  verdicts?: ThreadVerdict[];
+  verdictEdits?: Record<string, ThreadVerdictKind>;
+  skippedResolved?: number;
 }
+
+export type ReviewRunKind = "review" | "re-review";
 
 export interface ReviewPost {
   id: string;
@@ -72,6 +84,14 @@ export interface ReviewPost {
   body: string;
   confirmId?: string;
   event?: ReviewEvent;
+  reviewId?: number;
+  replyThreadIds?: string[];
+}
+
+export interface ReReviewPostResult {
+  post: ReviewPost | null;
+  failed: string[];
+  error?: string;
 }
 
 export type ReviewSessionState = "starting" | "live" | "stopped";
@@ -121,6 +141,7 @@ export interface StartReviewRequest {
   capUsd: number;
   clonePath?: string;
   extraRepos?: ReviewExtraRepo[];
+  mode?: ReviewRunKind;
   accountId?: string;
 }
 

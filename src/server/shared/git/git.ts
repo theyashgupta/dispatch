@@ -149,6 +149,99 @@ export async function mergeBase(
   }
 }
 
+const SHA_RE = /^[0-9a-f]{7,64}$/i;
+
+/** True for a commit id that is safe as a git argv value. */
+function isSha(sha: string): boolean {
+  return SHA_RE.test(sha);
+}
+
+/** True when the commit `sha` is in the object store of `dir`. */
+export async function commitExists(dir: string, sha: string): Promise<boolean> {
+  if (!isSha(sha)) return false;
+  try {
+    await run("git", ["cat-file", "-e", `${sha}^{commit}`], { cwd: dir });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Fetch one commit by id from `origin`, and answer false when the fetch fails.
+ *
+ * @remarks A commit that a force push removed can be gone from the remote, so a failed fetch is a
+ * normal answer and not an error.
+ */
+export async function fetchCommit(dir: string, sha: string): Promise<boolean> {
+  if (!isSha(sha)) return false;
+  try {
+    await run("git", ["fetch", END_OF_OPTIONS, "origin", sha], {
+      cwd: dir,
+      timeout: 60_000,
+      killEscalationMs: 5_000,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** True when the commit `ancestor` is an ancestor of `head` (or the same commit); false on any failure. */
+export async function isAncestor(
+  dir: string,
+  ancestor: string,
+  head: string,
+): Promise<boolean> {
+  if (!isSha(ancestor) || !isSha(head)) return false;
+  try {
+    await run("git", ["merge-base", "--is-ancestor", ancestor, head], {
+      cwd: dir,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The commits of `from..to`, newest first, or an empty list when git fails. */
+export async function revList(
+  dir: string,
+  from: string,
+  to: string,
+): Promise<string[]> {
+  if (!isSha(from) || !isSha(to)) return [];
+  try {
+    const { stdout } = await run(
+      "git",
+      ["rev-list", `${from}..${to}`, END_OF_OPTIONS],
+      { cwd: dir },
+    );
+    return stdout.split("\n").filter((line) => line !== "");
+  } catch {
+    return [];
+  }
+}
+
+/** The names of the files that `from..to` changed, or an empty list when git fails. */
+export async function changedFiles(
+  dir: string,
+  from: string,
+  to: string,
+): Promise<string[]> {
+  if (!isSha(from) || !isSha(to)) return [];
+  try {
+    const { stdout } = await run(
+      "git",
+      ["diff", "--name-only", "--no-renames", from, to, END_OF_OPTIONS],
+      { cwd: dir },
+    );
+    return stdout.split("\n").filter((line) => line !== "");
+  } catch {
+    return [];
+  }
+}
+
 /** The commit `HEAD` names in `dir`. */
 export async function headSha(dir: string): Promise<string> {
   return (await run("git", ["rev-parse", "HEAD"], { cwd: dir })).stdout.trim();

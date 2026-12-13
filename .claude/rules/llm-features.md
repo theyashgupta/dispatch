@@ -9,6 +9,8 @@ paths:
   - "src/server/services/orchestration/ticket-generate.ts"
   - "src/server/services/orchestration/group-title-generate.ts"
   - "src/server/services/orchestration/pr-review-session.ts"
+  - "src/server/modules/pull-requests/utils/re-review-prompt.ts"
+  - "src/server/modules/pull-requests/utils/re-review-verdicts.ts"
 ---
 
 # LLM feature layer (prompt builders, Claude CLI calls, output parsers)
