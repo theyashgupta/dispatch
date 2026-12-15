@@ -1,7 +1,4 @@
-import {
-  DEFAULT_BOARD_KEY,
-  defaultBoardPolicy,
-} from "../../../shared/board-key.js";
+import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import {
   chatCapRefusal,
   CHAT_IDLE_STOP_MINUTES_DEFAULT,
@@ -59,7 +56,7 @@ import {
   resolveLaunchAccount,
 } from "../../services/orchestration/claude-accounts.js";
 import {
-  memoryCheckFor,
+  memoryCheck,
   recordSample,
 } from "../../services/orchestration/memory-governor.js";
 import {
@@ -122,7 +119,7 @@ export function chatKey(id: string): string {
 }
 
 /**
- * Check the memory floor and the swap ceiling of the default board policy, on a new reading when `fresh`.
+ * Check the memory floor and the swap ceiling of the stored default board policy, on a new reading when `fresh`.
  *
  * @remarks A stop frees memory only after the sampler reads again, so the check after a stop takes its own reading.
  */
@@ -131,9 +128,7 @@ async function chatMemoryCheck(fresh: boolean): Promise<PolicyCheck> {
     const sample = await readMemory().catch(() => null);
     if (sample !== null) recordSample(sample);
   }
-  const { memoryFloorMb, swapCeilingMb } =
-    defaultBoardPolicy(DEFAULT_BOARD_KEY);
-  return memoryCheckFor({ memoryFloorMb, swapCeilingMb });
+  return memoryCheck(DEFAULT_BOARD_KEY);
 }
 
 /**
