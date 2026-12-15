@@ -7,7 +7,11 @@ import {
   CHAT_RESUME_LOST_NOTICE,
 } from "../../../shared/chats.js";
 import { TURN_LOST_NOTICE } from "../../../shared/stream-session.js";
-import { DEFAULT_CLAUDE_ARGS } from "../../../shared/types.js";
+import {
+  DEFAULT_BOARD_KEY,
+  defaultBoardPolicy,
+} from "../../../shared/board-key.js";
+import { DEFAULT_CLAUDE_ARGS, type Board } from "../../../shared/types.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 import type { ChatRow } from "./data/index.js";
 
@@ -24,9 +28,21 @@ const stream = await import("../../services/orchestration/stream-session.js");
 const accounts =
   await import("../../services/orchestration/claude-accounts.js");
 const svc = await import("./chat-stream.service.js");
+const { recordMemory } = await import("../../test-support/memory-fixtures.js");
 
 const table = fakeChatTable();
-setBoardRepository(fakeBoardRepository(table));
+let storedBoard: Board | undefined;
+const boardReads: string[] = [];
+setBoardRepository(
+  fakeBoardRepository(
+    Object.assign(table, {
+      getBoard: (key: string) => {
+        boardReads.push(key);
+        return storedBoard;
+      },
+    }),
+  ),
+);
 const claude = writeFakeClaudeStreamBin(env.binDir);
 const scenarioFile = path.join(env.root, "scenario.json");
 const logFile = path.join(env.root, "stream.log");
@@ -55,6 +71,7 @@ const resolved: string[] = [];
 let clock = 1_000_000;
 let memory: { ok: true } | { ok: false; reason: string } = { ok: true };
 const memoryReads: boolean[] = [];
+const realMemoryCheck = svc.chatStreamTools.memoryCheck;
 
 Object.assign(svc.chatStreamTools, {
   resolveClaude: () => Promise.resolve(claude),
@@ -169,6 +186,35 @@ afterEach(async () => {
 after(() => {
   stopChats();
   env.cleanup();
+});
+
+/** Store a default board whose policy has the given swap ceiling. */
+function storeSwapCeiling(swapCeilingMb: number): void {
+  storedBoard = {
+    key: DEFAULT_BOARD_KEY,
+    policy: { ...defaultBoardPolicy(DEFAULT_BOARD_KEY), swapCeilingMb },
+  } as Board;
+}
+
+test("a chat obeys the stored swap ceiling of the default board", async () => {
+  try {
+    recordMemory(4096, 9000);
+    boardReads.length = 0;
+    assert.equal((await realMemoryCheck(false)).ok, false);
+    storeSwapCeiling(40960);
+    assert.deepEqual(await realMemoryCheck(false), { ok: true });
+    assert.deepEqual(new Set(boardReads), new Set([DEFAULT_BOARD_KEY]));
+
+    recordMemory(4096, 6000);
+    storedBoard = undefined;
+    assert.deepEqual(await realMemoryCheck(false), { ok: true });
+    storeSwapCeiling(4096);
+    const lower = await realMemoryCheck(false);
+    assert.equal(lower.ok, false);
+    assert.match(lower.ok ? "" : lower.reason, /4096 MB ceiling/);
+  } finally {
+    storedBoard = undefined;
+  }
 });
 
 test("a send starts the child and a second send uses the same child", async () => {
