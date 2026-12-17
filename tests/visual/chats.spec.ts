@@ -1695,3 +1695,128 @@ for (const theme of ["dark", "light"] as const) {
     });
   }
 }
+
+const ACTIVITY_CASES: {
+  name: string;
+  state: ChatSummary["state"];
+  turn: StreamStatus["turn"];
+  activity: { minutesAgo: number; items: object[] };
+  text: RegExp;
+}[] = [
+  {
+    name: "chat-activity-working",
+    state: "working",
+    turn: "running",
+    activity: {
+      minutesAgo: 0,
+      items: [
+        {
+          kind: "status",
+          label: "Effecting",
+          detail: "4.7k tokens",
+          thinking: true,
+        },
+        {
+          kind: "tool",
+          label: "Bash · npm run build",
+          detail: "compiling example.test",
+        },
+      ],
+    },
+    text: /Running Bash · npm run build/,
+  },
+  {
+    name: "chat-activity-advising",
+    state: "working",
+    turn: "running",
+    activity: {
+      minutesAgo: 0,
+      items: [
+        {
+          kind: "status",
+          label: "Effecting",
+          detail: "4.7k tokens",
+          thinking: true,
+        },
+        { kind: "model", label: "Advising using Fable 5.2" },
+      ],
+    },
+    text: /Advising using Fable 5\.2/,
+  },
+  {
+    name: "chat-activity-quiet",
+    state: "working",
+    turn: "running",
+    activity: {
+      minutesAgo: 7,
+      items: [{ kind: "status", label: "Effecting" }],
+    },
+    text: /no output for \d+ min/,
+  },
+  {
+    name: "chat-activity-stopped",
+    state: "needs_input",
+    turn: "idle",
+    activity: { minutesAgo: 0, items: [] },
+    text: /Needs input/,
+  },
+];
+
+for (const theme of ["dark", "light"] as const) {
+  for (const width of [390, 1440]) {
+    test.describe(`${theme} ${width} activity line`, () => {
+      test.use({ colorScheme: theme, viewport: { width, height: 900 } });
+
+      for (const c of ACTIVITY_CASES) {
+        test(c.name, async ({ page }) => {
+          await page.clock.install({ time: now });
+          await page.clock.setFixedTime(now);
+          await page.addInitScript((value) => {
+            localStorage.setItem("dsp.theme", value);
+          }, theme);
+          await chatRoutes(page, [{ ...CHATS[0], state: c.state }]);
+          const base = `/api/chats/${CHAT_ID}`;
+          await page.route(
+            (url) => url.pathname === `${base}/stream`,
+            (route) =>
+              route.request().method() === "GET"
+                ? route.fulfill({
+                    json: { ...STATUS, turn: c.turn, requests: [] },
+                  })
+                : route.abort(),
+          );
+          await page.route(
+            (url) => url.pathname === `${base}/transcript/stream`,
+            (route) =>
+              route.fulfill({
+                contentType: "text/event-stream",
+                body: `event: activity\ndata: ${JSON.stringify({
+                  at: at(c.activity.minutesAgo),
+                  items: c.activity.items,
+                })}\n\n`,
+              }),
+          );
+          await page.route("**/api/**", (route) =>
+            route.request().method() === "GET"
+              ? route.fallback()
+              : route.abort(),
+          );
+          const accounts = page.waitForResponse("**/api/accounts");
+          await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+          await accounts;
+          await expect(page.getByText(c.text)).toBeVisible();
+          await page.evaluate(() => document.fonts.ready);
+          await expect(page).toHaveScreenshot(
+            `${c.name}-${theme}-${width}.png`,
+            {
+              mask: [
+                page.getByRole("button", { name: /^Claude account/ }),
+                page.locator('[role="status"][aria-live="polite"]'),
+              ],
+            },
+          );
+        });
+      }
+    });
+  }
+}
