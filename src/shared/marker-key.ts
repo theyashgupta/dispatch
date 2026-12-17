@@ -23,11 +23,6 @@ export const NEEDS_INPUT_MARKER_KIND = "NEEDS_INPUT";
  */
 export const NEEDS_INPUT_MARKER_PREFIX = `${NEEDS_INPUT_MARKER_KIND} `;
 
-/**
- * Prefix of the key a permission dialog stores; the newline keeps a printed status line from matching.
- *
- * @remarks The pane watcher reads it too, to leave a card alone while its dialog is open.
- */
 export const PERMISSION_MARKER_PREFIX = `${NEEDS_INPUT_MARKER_PREFIX}\npermission dialog `;
 
 /** The `Marker.kind` spelling for a done marker. */
