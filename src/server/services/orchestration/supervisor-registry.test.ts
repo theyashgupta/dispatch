@@ -1178,24 +1178,18 @@ for (const row of [
   );
 }
 
-void test(
-  "supervisor on: a background shell that ends with no new turn takes the card out of In progress",
-  { todo: "the end of a background task on an idle pane changes no state" },
-  async () => {
-    const { ids } = await ruleCard("rule-shell-ends", "on");
-    await playSteps(ids, [
-      PROMPT,
-      stopStep("The suite runs.", { background_tasks: [runningTask("shell")] }),
-    ]);
-    const next = await sampleMinutes(ids, IDLE_WITH_SHELL, Date.now());
-    assert.equal(columnOf(ids.cardId), "in_progress", "setup: shell runs");
-    await sampleMinutes(ids, IDLE_NO_SHELL, next);
-    await playSteps(ids, [
-      { watchdog: { status: "idle", pane: IDLE_NO_SHELL } },
-    ]);
-    assertRule(ids.cardId, false);
-  },
-);
+void test("supervisor on: a background shell that ends with no new turn takes the card out of In progress", async () => {
+  const { ids } = await ruleCard("rule-shell-ends", "on");
+  await playSteps(ids, [
+    PROMPT,
+    stopStep("The suite runs.", { background_tasks: [runningTask("shell")] }),
+  ]);
+  const next = await sampleMinutes(ids, IDLE_WITH_SHELL, Date.now());
+  assert.equal(columnOf(ids.cardId), "in_progress", "setup: shell runs");
+  await sampleMinutes(ids, IDLE_NO_SHELL, next);
+  await playSteps(ids, [{ watchdog: { status: "idle", pane: IDLE_NO_SHELL } }]);
+  assertRule(ids.cardId, false);
+});
 
 void test(
   "supervisor on: a loop that prints the promise and no DONE line takes the card out of In progress",

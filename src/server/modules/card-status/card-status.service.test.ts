@@ -570,6 +570,56 @@ void test("after a restart the stored pending work keeps the card, and without i
   assert.equal(card().column, "needs_input");
 });
 
+void test("a listed idle drops the pending shells only: a shell moves the card, a wake or an agent keeps it", async () => {
+  wire(["idle"]);
+  const listedIdle = (ref: { cardId: string; sessionId: string }) =>
+    sessionObserved(
+      ref,
+      { state: "idle", reason: "Session list: idle", listed: true },
+      factsSeq(ref),
+    );
+
+  const wake = await startedCard("listed-idle-wake");
+  await turnEnded(wake.ref, end("Text.", { tasks: [], wakes: [{ id: "w" }] }));
+  assert.equal(await listedIdle(wake.ref), false);
+  assert.equal(wake.card().column, "in_progress");
+
+  const agent = await startedCard("listed-idle-agent");
+  await turnEnded(
+    agent.ref,
+    end("Text.", { tasks: [{ id: "a", type: "agent" }] }),
+  );
+  assert.equal(await listedIdle(agent.ref), false);
+  assert.equal(agent.card().column, "in_progress");
+
+  const shell = await startedCard("listed-idle-shell");
+  await turnEnded(
+    shell.ref,
+    end("Text.", { tasks: [{ id: "s", type: "shell" }] }),
+  );
+  assert.equal(await observe(shell.ref, "idle"), false);
+  assert.equal(await listedIdle(shell.ref), true);
+  assert.equal(shell.card().column, "needs_input");
+  assert.equal(
+    shell.card().sessions?.find((s) => s.id === shell.ref.sessionId)
+      ?.pendingWork,
+    undefined,
+  );
+
+  const mixed = await startedCard("listed-idle-mixed");
+  await turnEnded(
+    mixed.ref,
+    end("Text.", {
+      tasks: [
+        { id: "s", type: "shell", description: "gone" },
+        { id: "a", type: "agent", description: "kept" },
+      ],
+    }),
+  );
+  assert.equal(await listedIdle(mixed.ref), false);
+  assert.equal(mixed.card().column, "in_progress");
+});
+
 void test("a Stop records the first background task and the count of wakes, and a new turn clears it", async () => {
   wire(["idle"]);
   const { ref, card } = await startedCard("pending-record");

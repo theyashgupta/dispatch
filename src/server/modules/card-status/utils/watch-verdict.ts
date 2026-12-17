@@ -9,6 +9,7 @@ import type { SessionFacts } from "./decide-column.js";
 export interface Verdict {
   state: "busy" | "idle" | "dialog" | "stopped";
   reason: string;
+  listed?: true;
 }
 
 export interface WatchReading {
@@ -65,7 +66,7 @@ export function verdictOf(reading: WatchReading): Verdict | null {
     if (entry.status === "busy")
       return { state: "busy", reason: "Session list: busy" };
     if (entry.status === "idle")
-      return { state: "idle", reason: "Session list: idle" };
+      return { state: "idle", reason: "Session list: idle", listed: true };
     return null;
   }
 

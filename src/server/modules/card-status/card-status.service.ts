@@ -429,9 +429,8 @@ function armCheck(
  * Apply a verdict of the watchdog, and return true when the card moved.
  *
  * @remarks The verdict is dropped when the facts changed since the reading, when the owner's idle
- * check runs or when a dialog waits. Only a move between In Progress and an attention column is
- * allowed, and the decision runs on a copy of the facts so a verdict never becomes a stored fact.
- * `mayHold` is false once the work of Dispatch has held the card for too long.
+ * check runs or when a dialog waits. The decision runs on a copy of the facts, and a listed idle drops
+ * the pending shells from it, because the list reads busy while a shell runs.
  */
 export function sessionObserved(
   ref: SessionRef,
@@ -452,6 +451,7 @@ export function sessionObserved(
     if (card === undefined) return false;
     const stored = card.sessions?.find((s) => s.id === ref.sessionId);
     const copy: SessionFacts = { ...facts };
+    let shellsEnded = false;
     if (facts.turn === "unknown" && stored?.pendingWork !== undefined)
       copy.pending = {
         tasks: [{ description: stored.pendingWork.description }],
@@ -488,6 +488,16 @@ export function sessionObserved(
           parts?.dispatchWorks(ref.cardId, ref.sessionId) === true,
       } satisfies Partial<SessionFacts>);
       if (verdict.state === "stopped") copy.pending = null;
+      else if (verdict.listed === true && copy.pending !== null) {
+        const tasks = copy.pending.tasks.filter((t) => t.type !== "shell");
+        if (tasks.length < copy.pending.tasks.length) {
+          shellsEnded = true;
+          copy.pending =
+            tasks.length + copy.pending.wakes.length > 0
+              ? { ...copy.pending, tasks }
+              : null;
+        }
+      }
     }
 
     const decision = decideColumn(card.column, copy);
@@ -520,6 +530,24 @@ export function sessionObserved(
     }
     facts.turn = copy.turn;
     facts.idle = copy.idle;
+    if (shellsEnded) {
+      facts.pending = copy.pending;
+      const first = copy.pending?.tasks[0];
+      await recordPendingWork(
+        ref,
+        copy.pending === null
+          ? undefined
+          : {
+              description: (
+                first?.description ??
+                first?.type ??
+                "background task"
+              ).slice(0, 120),
+              since: copy.pending.receivedAt,
+              wakes: copy.pending.wakes.length,
+            },
+      );
+    }
     console.log(
       `[card-status] watchdog moved card ${ref.cardId.slice(0, 8)} to ${decision.column}: ${verdict.state}`,
     );
