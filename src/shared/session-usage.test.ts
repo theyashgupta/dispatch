@@ -102,8 +102,17 @@ test("all supplied values include elapsed time and independent budget spend", ()
       "$0.00",
       "1m 1s",
       "main",
-      "/repo",
+      "repo",
       "Ask",
     ],
   );
+});
+
+test("the folder label keeps only the repository name and preserves the path for hover", () => {
+  for (const folder of ["/work/team/repo", "/work/team/repo/"]) {
+    const usage = { ...emptySessionUsage(), folder };
+    assert.deepEqual(statusBarView({ live: true, usage }).items, [
+      { kind: "folder", text: "repo", title: folder },
+    ]);
+  }
 });

@@ -96,7 +96,7 @@ function ContextValue({
           variant="ghost"
           size="sm"
           type="button"
-          className="h-6 px-1 text-xs font-normal focus-visible:-outline-offset-2"
+          className="h-6 justify-start px-1 text-left text-xs font-normal focus-visible:-outline-offset-2"
           aria-label={`Context details, ${item.text}`}
         >
           {value}
@@ -155,7 +155,7 @@ function Meter({ item }: { item: Item }) {
     return (
       <span
         className="max-w-[22ch] min-w-[6ch] truncate font-sans"
-        title={item.text}
+        title={item.title ?? item.text}
       >
         {item.text}
       </span>
@@ -220,7 +220,10 @@ export function StatusBar({ view }: StatusBarProps) {
               {values.map((item, i) => (
                 <Fragment key={item.kind + i}>
                   <dt className="text-muted-foreground">{labels[item.kind]}</dt>
-                  <dd className="text-right font-mono wrap-anywhere tabular-nums">
+                  <dd
+                    title={item.title}
+                    className="text-right font-mono wrap-anywhere tabular-nums"
+                  >
                     {item.text}
                     {item.resetsAt && (
                       <div className="text-xs text-muted-foreground">

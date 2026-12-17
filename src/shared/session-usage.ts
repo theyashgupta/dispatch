@@ -104,6 +104,7 @@ interface StatusItem {
     | "folder"
     | "permission";
   text: string;
+  title?: string;
   width?: number;
   level?: ReturnType<typeof contextLevel>;
   resetsAt?: string | null;
@@ -170,7 +171,10 @@ export function statusBarView({
       text: shortDuration(now - Date.parse(startedAt)),
     });
   if (branch) items.push({ kind: "branch", text: branch });
-  if (folder) items.push({ kind: "folder", text: folder });
+  if (folder) {
+    const name = folder.split("/").filter(Boolean).at(-1) ?? folder;
+    items.push({ kind: "folder", text: name, title: folder });
+  }
   if (permissionMode)
     items.push({ kind: "permission", text: permissionText(permissionMode) });
   return { reserved: live || items.length > 0, items };

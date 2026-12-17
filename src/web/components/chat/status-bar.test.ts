@@ -82,7 +82,7 @@ test("all items fit one row with reset information and a budget", () => {
     "$2.00 of $5.00",
     "1m 1s",
     "feat/a",
-    "/repo",
+    'title="/repo">repo</span>',
     "Plan",
     "tabular-nums",
     "font-mono",
@@ -146,4 +146,16 @@ test("the session places context below the composer and outside the wide items",
   assert.ok(composer >= 0 && context > composer && wide > context);
   assert.ok(html.indexOf('title="feature"') > wide);
   assert.ok(html.indexOf("More session values") > wide);
+});
+
+test("the context trigger aligns tokens with the start of the progress bar", () => {
+  for (const contextMax of [null, 200]) {
+    const html = render({ contextUsed: 112, contextMax, tokens });
+    const trigger = html.match(
+      /<button[^>]*aria-label="Context details[^>]*>/,
+    )?.[0];
+    assert.ok(trigger);
+    assert.match(trigger, /justify-start/);
+    assert.match(trigger, /text-left/);
+  }
 });
