@@ -275,10 +275,21 @@ void test("GET /accounts counts as switchable what a switch moves, and a session
   await review(72, "stopped");
 });
 
-void test("GET /accounts does not count a legacy terminal session as switchable", async () => {
-  await sessionCard("sw-count-legacy");
+void test("GET /accounts does not count a legacy terminal session as switchable, and the switch reports it as skipped", async () => {
+  await call("PUT", "/accounts/active", { id: "default" });
+  const legacy = await sessionCard("sw-count-legacy");
   fs.writeFileSync(path.join(fake.state, "legacy"), "");
   assert.deepEqual((await call("GET", "/accounts")).body.switchable, []);
+  const { body } = await call("PUT", "/accounts/active", { id: ID_A });
+  assert.deepEqual(body.skipped, [{ ...legacy, reason: "legacy" }]);
+});
+
+void test("PUT /accounts/active does not report a session whose terminal is gone as skipped", async () => {
+  await call("PUT", "/accounts/active", { id: "default" });
+  await sessionCard("sw-gone");
+  fs.writeFileSync(path.join(fake.state, "dead.dsp-sw-gone"), "");
+  const { body } = await call("PUT", "/accounts/active", { id: ID_A });
+  assert.deepEqual([body.moved, body.queued, body.skipped], [[], [], []]);
 });
 
 void test("PUT /accounts/active with applyToRunning answers 500 when the apply throws, and the pointer has already moved", async () => {
