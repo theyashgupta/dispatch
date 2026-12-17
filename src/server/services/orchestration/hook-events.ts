@@ -1,7 +1,13 @@
 import { createHash } from "node:crypto";
 import {
+  closePermissionWait,
   dialogOpened,
+  endQuestion,
   forgetCardStatus,
+  forgetPermissionWait,
+  isPauseMarker,
+  openPermissionWait,
+  permissionWaitOf,
   sessionActive,
   toolFinished,
   turnEnded,
@@ -21,14 +27,6 @@ import { runQueuedChatMove } from "./move-to-chat.js";
 import { runPendingMove } from "./session-account-apply.js";
 import { closeLoopOnDone } from "./supervisor-actions.js";
 import { forgetTurnState, recordTurnEvent } from "./session-turn.js";
-import {
-  closePermissionWait,
-  endQuestion,
-  forgetPermissionWait,
-  isPauseMarker,
-  openPermissionWait,
-  permissionWaitOf,
-} from "./supervisor-record.js";
 
 /**
  * Composite key for every per-session throttle/dedup map below (Phase 91, HOOK-01): a card owns

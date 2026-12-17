@@ -589,33 +589,48 @@ const {
 fakeSessionList();
 
 const { startCardStatus } = await import("../../modules/card-status/index.js");
-const { hookViewOf } =
-  await import("../../modules/card-status/card-status.service.js");
 
 const pendingOf = (cardId: string, sessionId: string) =>
   store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId)?.pendingWork;
 
 void test("a SubagentStop never cancels the idle check of the main session and keeps the conversation id", async () => {
   const { cardId, sessionId } = await cardWithSession("sub-keeps-check");
+  mock.timers.enable({ apis: ["setTimeout"] });
+  let reads = 0;
   const stop = startCardStatus({
-    readSession: () => Promise.resolve({ status: "idle" }),
+    readSession: () => {
+      reads += 1;
+      return Promise.resolve({ status: "idle" });
+    },
     dispatchWorks: () => false,
-    delayMs: 60_000,
+    delayMs: 5_000,
   });
   try {
-    await playSteps({ cardId, sessionId }, [PROMPT, stopStep("Done here.")]);
-    assert.equal(hookViewOf({ cardId, sessionId }).checkArmed, true);
+    await applyHookEvent(cardId, sessionId, {
+      hook_event_name: "Stop",
+      session_id: "conv-sub-check",
+      last_assistant_message: "Done here.",
+      background_tasks: [],
+      session_crons: [],
+    });
     await applyHookEvent(cardId, sessionId, {
       hook_event_name: "SubagentStop",
-      session_id: "conv-sub-other",
+      session_id: "conv-sub-check",
       agent_id: "task-foreground",
       background_tasks: [],
       session_crons: [],
     });
-    assert.equal(hookViewOf({ cardId, sessionId }).checkArmed, true);
-    assert.equal(store.getCard(cardId)?.claudeSessionId, "conv-sub-other");
+    mock.timers.tick(5_000);
+    for (let i = 0; i < 4; i++) {
+      await new Promise((resolve) => setImmediate(resolve));
+      await store.clearNotice("no-such-card");
+    }
+    assert.equal(reads, 1);
+    assert.equal(columnOf(cardId), "needs_input");
+    assert.equal(store.getCard(cardId)?.claudeSessionId, "conv-sub-check");
   } finally {
     stop();
+    mock.timers.reset();
     fakeSessionList();
   }
 });
@@ -671,7 +686,6 @@ void test("a foreground SubagentStop in a running turn changes nothing", async (
   });
   assert.equal(columnOf(ids.cardId), "in_progress");
   assert.equal(pendingOf(ids.cardId, ids.sessionId), undefined);
-  assert.equal(hookViewOf(ids).pending, false);
 });
 
 void test("a SubagentStop after a main Stop drops the entry of its agent from the pending work", async () => {

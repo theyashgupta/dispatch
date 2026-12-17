@@ -13,6 +13,15 @@ export {
   turnStarted,
 } from "./card-status.service.js";
 export {
+  closePermissionWait,
+  endQuestion,
+  forgetPermissionWait,
+  isPauseMarker,
+  openPermissionWait,
+  permissionWaitOf,
+  showRefusal,
+} from "./permission-wait.service.js";
+export {
   initialWatchdogMemory,
   runWatchdogTick,
   startCardWatchdog,
