@@ -1,8 +1,15 @@
 import { createHash } from "node:crypto";
 import {
+  closePermissionWait,
   dialogOpened,
+  endQuestion,
   forgetCardStatus,
+  forgetPermissionWait,
+  isPauseMarker,
+  openPermissionWait,
+  permissionWaitOf,
   sessionActive,
+  subagentEnded,
   toolFinished,
   turnEnded,
   turnStarted,
@@ -21,14 +28,6 @@ import { runQueuedChatMove } from "./move-to-chat.js";
 import { runPendingMove } from "./session-account-apply.js";
 import { closeLoopOnDone } from "./supervisor-actions.js";
 import { forgetTurnState, recordTurnEvent } from "./session-turn.js";
-import {
-  closePermissionWait,
-  endQuestion,
-  forgetPermissionWait,
-  isPauseMarker,
-  openPermissionWait,
-  permissionWaitOf,
-} from "./supervisor-record.js";
 
 /**
  * Composite key for every per-session throttle/dedup map below (Phase 91, HOOK-01): a card owns
@@ -295,8 +294,9 @@ async function reportToCardStatus(
  * SessionStart event goes to `store.startClaudeSession`, which sets the start order that ranks the
  * nodes; every other event only touches the node.
  * @remarks A payload with an `agent_id` comes from a subagent, which cannot show a dialog, so its
- * events never reach the card status module. A held question keeps the card: the main session
- * running a tool does not end the pause while {@link questionOpen} is true.
+ * events never reach {@link reportToCardStatus}. The one exception is `SubagentStop`, which only
+ * shrinks the pending work of an ended turn and never moves the card. A held question keeps the
+ * card: the main session running a tool does not end the pause while {@link questionOpen} is true.
  * @see docs/ARCHITECTURE.md#hooks-status-channel
  */
 export async function applyHookEvent(
@@ -415,6 +415,25 @@ export async function applyHookEvent(
 
   if (!fromSubagent && !dialogTail)
     await reportToCardStatus({ cardId, sessionId }, key, toolName, sid, body);
+
+  if (
+    event === "SubagentStop" &&
+    typeof body?.agent_id === "string" &&
+    body.agent_id.length >= 1 &&
+    body.agent_id.length <= 256
+  )
+    await subagentEnded(
+      { cardId, sessionId },
+      {
+        agentId: body.agent_id,
+        tasks: Array.isArray(body.background_tasks)
+          ? body.background_tasks
+          : undefined,
+        wakes: Array.isArray(body.session_crons)
+          ? body.session_crons
+          : undefined,
+      },
+    );
 
   if (event === "Stop") {
     void runPendingMove(cardId, sessionId)

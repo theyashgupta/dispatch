@@ -37,7 +37,7 @@ const {
   openPermissionWait,
   permissionWaitOf,
   showRefusal,
-} = await import("./supervisor-record.js");
+} = await import("../../modules/card-status/index.js");
 const { actionTools } = await import("./supervisor-actions.js");
 const { questionOpen } = await import("../../modules/questions/index.js");
 const { resumeLostAtBoot } = await import("./supervisor-boot.js");

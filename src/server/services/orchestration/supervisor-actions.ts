@@ -43,12 +43,12 @@ import {
   runHandoff,
 } from "./supervisor-handoff.js";
 import { answerLimit, escapeLimit, moveOrWait } from "./supervisor-limit.js";
+import { showRefusal } from "../../modules/card-status/index.js";
 import {
   continueText,
   markNeedsInput,
   record,
   rootOf,
-  showRefusal,
 } from "./supervisor-record.js";
 
 export interface ActionDeps extends EndJobTools {

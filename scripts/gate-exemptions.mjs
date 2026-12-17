@@ -62,11 +62,6 @@ export const GATE_EXEMPTIONS = {
       reason:
         "The unwind and the restore of a group write the column of each member. They move behind the card status module in their own change.",
     },
-    {
-      file: "src/server/services/orchestration/supervisor-record.ts",
-      reason:
-        "The permission wait writes the column until it moves under the card status module in its own change.",
-    },
   ],
   "error-status": [
     {
