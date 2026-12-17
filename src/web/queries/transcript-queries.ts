@@ -2,12 +2,15 @@ import { useEffect, useSyncExternalStore } from "react";
 import {
   hashKey,
   infiniteQueryOptions,
+  skipToken,
+  useQuery,
   useInfiniteQuery,
   useMutation,
   useQueryClient,
   type InfiniteData,
   type QueryClient,
 } from "@tanstack/react-query";
+import type { SessionActivity } from "../../shared/session-activity.js";
 import type { SessionAttachmentUpload } from "../../shared/session-attachments.js";
 import type {
   TranscriptDelta,
@@ -46,6 +49,25 @@ export const transcriptKeys = {
   pages: (owner: ChatOwner, sessionId: string) =>
     [...chatOwnerKey(owner), "transcript", sessionId] as const,
 };
+
+/** The cache key of the last live activity frame of a chat owner's session. */
+export function transcriptActivityKey(owner: ChatOwner, sessionId: string) {
+  return [...chatOwnerKey(owner), "activity", sessionId] as const;
+}
+
+/** Read the last live activity frame of a session, or null when the stream has none. */
+export function useTranscriptActivity(
+  owner: ChatOwner,
+  sessionId: string | undefined,
+): SessionActivity | null {
+  return (
+    useQuery<SessionActivity | null>({
+      queryKey: transcriptActivityKey(owner, sessionId ?? ""),
+      queryFn: skipToken,
+      staleTime: Infinity,
+    }).data ?? null
+  );
+}
 
 /**
  * Build the infinite query options for a card session's transcript, newest page first.
@@ -105,9 +127,12 @@ export function connectTranscriptStream(
   let disposed = false;
   let missed = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  const activityKey = transcriptActivityKey(cardId, sessionId);
+  const clearActivity = () => queryClient.setQueryData(activityKey, null);
 
   const reset = () => {
     missed = false;
+    clearActivity();
     source?.close();
     source = null;
     void queryClient
@@ -147,6 +172,13 @@ export function connectTranscriptStream(
     next.addEventListener("delta", (event) => {
       if (source === next) onDelta(event);
     });
+    next.addEventListener("activity", (event) => {
+      if (source !== next) return;
+      queryClient.setQueryData(
+        activityKey,
+        JSON.parse(event.data as string) as SessionActivity,
+      );
+    });
     next.addEventListener("reset", () => {
       if (source === next) reset();
     });
@@ -154,6 +186,7 @@ export function connectTranscriptStream(
       if (source !== next) return;
       next.close();
       source = null;
+      clearActivity();
     });
   };
 
@@ -182,6 +215,7 @@ export function connectTranscriptStream(
     unsubscribe();
     source?.close();
     source = null;
+    clearActivity();
   };
 }
 

@@ -204,6 +204,7 @@
   --motion-flow-pulse: 1s;
   --motion-node-breathe: 2.4s;
   --motion-status-pulse: 2.4s;
+  --motion-activity-spin: 3s;
   --easing-enter: var(--easing-standard);
   --easing-exit: ease-in;
   --motion-hover: var(--motion-fast);

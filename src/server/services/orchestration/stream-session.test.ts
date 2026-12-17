@@ -1023,3 +1023,121 @@ void test("a card chat that is stopped with a permission open leaves Needs input
   await stream.stopStream(s.sessionId);
   await column(s.cardId, "in_progress");
 });
+
+void test("a stream turn publishes live activity under the transcript key and clears it on exit", async () => {
+  const { subscribeActivity } =
+    await import("../../shared/session-activity.js");
+  const ev = (event: unknown, ms = 40) => ({
+    type: "raw",
+    ms,
+    frame: { type: "stream_event", event },
+  });
+  const start = (index: number, content_block: unknown) =>
+    ev({ type: "content_block_start", index, content_block });
+  const s = await streamCard("live-activity", [
+    [
+      start(0, { type: "thinking", thinking: "" }),
+      ev({ type: "message_delta", usage: { output_tokens: 4700 } }),
+      start(1, { type: "server_tool_use", id: "srv_1", name: "advisor" }),
+      start(2, { type: "advisor_tool_result" }),
+      start(3, { type: "tool_use", id: "tu_1", name: "Bash", input: {} }),
+      ev({
+        type: "content_block_delta",
+        index: 3,
+        delta: { type: "input_json_delta", partial_json: '{"command":"ls' },
+      }),
+      ev({
+        type: "content_block_delta",
+        index: 3,
+        delta: { type: "input_json_delta", partial_json: ' -1"}' },
+      }),
+      ev({ type: "content_block_stop", index: 3 }),
+      {
+        type: "raw",
+        ms: 40,
+        frame: {
+          type: "user",
+          message: {
+            content: [
+              { type: "tool_result", tool_use_id: "tu_1", is_error: true },
+            ],
+          },
+        },
+      },
+      { type: "crash", code: 2 },
+    ],
+  ]);
+  const seen: string[] = [];
+  const off = subscribeActivity(s.cardId, (a) =>
+    seen.push(
+      a.items.length === 0
+        ? "cleared"
+        : a.items
+            .map(
+              (i) =>
+                `${i.kind}:${i.label}${i.detail ? ` (${i.detail})` : ""}${i.thinking ? " thinking" : ""}`,
+            )
+            .join(" | "),
+    ),
+  );
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+  await waitFor(
+    () => Promise.resolve(seen.at(-1) === "cleared"),
+    5_000,
+    "activity cleared",
+  );
+  off();
+  assert.deepEqual(seen, [
+    "status:Working",
+    "status:Working thinking",
+    "status:Working (4.7k tokens) thinking",
+    "status:Working (4.7k tokens) | model:Advising",
+    "status:Working (4.7k tokens)",
+    "status:Working (4.7k tokens) | tool:Bash",
+    "status:Working (4.7k tokens) | tool:Bash · ls -1",
+    "status:Working (4.7k tokens)",
+    "cleared",
+  ]);
+});
+
+void test("a sibling stream cannot replace or clear the active session's activity", async () => {
+  const { publishActiveActivity, subscribeActivity } =
+    await import("../../shared/session-activity.js");
+  const s = await streamCard("sibling-activity", [
+    [
+      {
+        type: "raw",
+        frame: {
+          type: "stream_event",
+          event: { type: "message_delta", usage: { output_tokens: 4700 } },
+        },
+      },
+    ],
+  ]);
+  const active = await store.reserveNewSession(s.cardId, "active");
+  assert.ok(active);
+  await store.completeStart(s.cardId, active.sessionId, {
+    workspacePath: env.root,
+    branch: active.sessionName,
+  });
+  await store.setSessionRuntime(s.cardId, active.sessionId, "stream");
+  const activeId = store.getCard(s.cardId)?.activeSessionId;
+  assert.equal(activeId, active.sessionId);
+  const seen: string[] = [];
+  const off = subscribeActivity(s.cardId, ({ items }) => {
+    seen.push(items[0]?.detail ?? items[0]?.label ?? "cleared");
+  });
+  try {
+    publishActiveActivity(s.cardId, active.sessionId, activeId, {
+      items: [{ kind: "status", label: "Working", detail: "1k tokens" }],
+      at: new Date().toISOString(),
+    });
+    await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+    await s.state("idle");
+  } finally {
+    await stream.stopStream(s.sessionId);
+    off();
+    publishActiveActivity(s.cardId, active.sessionId, activeId, null);
+  }
+  assert.deepEqual(seen, ["1k tokens"]);
+});

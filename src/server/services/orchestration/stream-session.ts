@@ -8,7 +8,18 @@ import type {
   SessionModelChoice,
   SessionModelOption,
 } from "../../../shared/session-model.js";
+import type { SessionActivity } from "../../../shared/session-activity.js";
 import type { SupervisorState } from "../../../shared/types.js";
+import {
+  foldStreamActivity,
+  liveActivityItems,
+  newLiveTurn,
+  type LiveTurn,
+} from "../../modules/providers/index.js";
+import {
+  publishActiveActivity,
+  publishActivity,
+} from "../../shared/session-activity.js";
 import {
   spawnClaudeStream,
   type ClaudeStreamProcess,
@@ -144,6 +155,7 @@ interface LiveStream {
   model: string | null;
   effort: string | null;
   current: string | null;
+  live: LiveTurn;
 }
 
 export interface StreamModelState {
@@ -234,6 +246,31 @@ export function setStreamOwner(prefix: string, port: StreamOwnerPort): void {
 function portOf(sessionId: string): StreamOwnerPort {
   const colon = sessionId.indexOf(":");
   return (colon > 0 && ports.get(sessionId.slice(0, colon))) || cardPort;
+}
+
+/** Chat and review sessions have their own transcript keys, while card sessions share one. */
+function publishStreamActivity(
+  { cardId, sessionId }: LiveStream,
+  activity: SessionActivity | null,
+): void {
+  if (sessionId.includes(":")) {
+    publishActivity(sessionId, activity);
+    return;
+  }
+  publishActiveActivity(
+    cardId,
+    sessionId,
+    store.getCard(cardId)?.activeSessionId,
+    activity,
+  );
+}
+
+/** Publish the live activity of the running turn. */
+function publishLive(entry: LiveStream): void {
+  publishStreamActivity(entry, {
+    items: liveActivityItems(entry.live),
+    at: new Date().toISOString(),
+  });
 }
 
 /** Log a failed record write; a write never throws into the frame loop. */
@@ -404,6 +441,8 @@ function endTurn(
     logWrite("budget", entry.port.budgetEnded(entry.cardId, entry.sessionId));
   }
   entry.turn = "idle";
+  entry.live = newLiveTurn();
+  publishStreamActivity(entry, null);
   entry.current = null;
   entry.interrupted = false;
   entry.limited = false;
@@ -480,6 +519,19 @@ function onLine(entry: LiveStream, line: string): void {
     case "usage":
       if (entry.turn === "running") {
         entry.port.usage?.(entry.cardId, entry.sessionId, frame);
+        if (frame.from === "delta") {
+          entry.live.tokens += frame.usage.output_tokens ?? 0;
+          publishLive(entry);
+        }
+      }
+      break;
+    case "block_start":
+    case "block_delta":
+    case "block_stop":
+    case "tool_result":
+      if (entry.turn === "running") {
+        foldStreamActivity(entry.live, frame, new Date());
+        publishLive(entry);
       }
       break;
     case "result":
@@ -530,6 +582,7 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
   const midTurn = entry.turn === "running" || entry.requests.size > 0;
   entry.requests.clear();
   permissionWait(entry, null);
+  publishStreamActivity(entry, null);
   if (entry.stopping) return;
   const how =
     exit.error !== undefined
@@ -597,6 +650,7 @@ function spawnLive(
     model: session?.modelChoice?.model ?? null,
     effort: session?.modelChoice?.effort ?? null,
     current: null,
+    live: newLiveTurn(),
   };
   void entry.proc.exited.then((exit) => onExit(entry, exit));
   streams.set(sessionId, entry);
@@ -665,6 +719,8 @@ function writeMessage(
   }
   entry.turn = "running";
   entry.turnText = typed;
+  entry.live = newLiveTurn();
+  publishLive(entry);
   entry.current = textParts(content).join(" ");
   entry.files = files;
   notices.delete(entry.sessionId);
