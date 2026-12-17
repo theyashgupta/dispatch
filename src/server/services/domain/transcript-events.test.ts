@@ -627,7 +627,16 @@ void test("a mapper resumed between a boundary and its summary emits the summary
 });
 
 void test("a derived-from line with via clear maps to one context_cleared event, other derived-from lines to none", () => {
-  const mapper = createTranscriptMapper({ cwd: "/work/repo" });
+  const clearedFrom = (entry: object): string | null => {
+    const sessions = (entry as { sessions?: unknown }).sessions;
+    const first = Array.isArray(sessions)
+      ? (sessions[0] as { via?: string; id?: string })
+      : undefined;
+    return first?.via === "clear" && first.id !== "../x"
+      ? (first.id ?? null)
+      : null;
+  };
+  const mapper = createTranscriptMapper({ cwd: "/work/repo", clearedFrom });
   const derived = (sessions: unknown) =>
     JSON.stringify({
       type: "derived-from",
@@ -655,7 +664,11 @@ void test("a derived-from line with via clear maps to one context_cleared event,
     { type: "context_cleared", id: "cleared:old-1", seq: 0 },
   ]);
   assert.equal(mapper.format().unknownCount, 0);
-  const side = createTranscriptMapper({ cwd: "/work/repo", sidechain: true });
+  const side = createTranscriptMapper({
+    cwd: "/work/repo",
+    sidechain: true,
+    clearedFrom,
+  });
   assert.deepEqual(
     side.push(
       derived([{ type: "claude_code_session", id: "old-1", via: "clear" }]),

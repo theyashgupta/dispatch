@@ -154,19 +154,43 @@ export async function resolveTranscriptPath(input: {
   return input.exact ? null : newestJsonl(dir);
 }
 
+/** The file that `key` last showed with the session id it belonged to, and when its id first moved on. */
+export interface KeptFile {
+  sessionId: string | null;
+  file: string;
+  lostAt?: number;
+}
+
+const KEEP_GAP_MS = 30_000;
+
 /**
- * The file that was found, or the file that `key` showed before when the new one does not exist yet.
+ * The file that was found, or for a short gap the file that `key` showed before, each with its own session id.
  *
- * @remarks After a `/clear` the new conversation id arrives before its file, so a lookup by that id
- * finds nothing for a moment. Keeping the earlier file stops the timeline from going blank in that gap.
+ * @remarks After a `/clear` the new id arrives before its file. Reporting the earlier id with the earlier
+ * file keeps the cache from resetting twice, and the pin ends after `KEEP_GAP_MS` so a file that never
+ * appears cannot hold the old one. The new file cannot say yet that it comes from a clear, so the time limit
+ * stands in for that check.
  */
 export function keepLastFile(
-  memory: Map<string, string>,
+  memory: Map<string, KeptFile>,
   key: string,
   found: string | null,
-): string | null {
-  if (found !== null) memory.set(key, found);
-  return found ?? memory.get(key) ?? null;
+  sessionId: string | null,
+  now: number = Date.now(),
+): { path: string | null; sessionId: string | null } {
+  if (found !== null) {
+    memory.set(key, { sessionId, file: found });
+    return { path: found, sessionId };
+  }
+  const kept = memory.get(key);
+  if (kept === undefined || kept.sessionId === sessionId)
+    return { path: kept?.file ?? null, sessionId };
+  kept.lostAt ??= now;
+  if (now - kept.lostAt > KEEP_GAP_MS) {
+    memory.delete(key);
+    return { path: null, sessionId };
+  }
+  return { path: kept.file, sessionId: kept.sessionId };
 }
 
 interface ParsedEntry {

@@ -101,6 +101,7 @@ import {
 import { killTtyd } from "../../adapters/ttyd.js";
 import {
   isInsideRoot,
+  type KeptFile,
   keepLastFile,
   resolveTranscriptPath,
 } from "../../shared/claude/index.js";
@@ -1313,7 +1314,7 @@ export const reviewStreamPort: StreamOwnerPort = {
 
 setStreamOwner("review", reviewStreamPort);
 
-const shownFiles = new Map<string, string>();
+const shownFiles = new Map<string, KeptFile>();
 
 setTranscriptOwner("review", (key) => {
   const id = key.slice("review:".length);
@@ -1323,7 +1324,7 @@ setTranscriptOwner("review", (key) => {
   return {
     live: session.state !== "stopped",
     locate: async () => ({
-      path: keepLastFile(
+      ...keepLastFile(
         shownFiles,
         session.id,
         await resolveTranscriptPath({
@@ -1332,8 +1333,8 @@ setTranscriptOwner("review", (key) => {
           claudeSessionId: session.claudeSessionId,
           exact: true,
         }),
+        session.claudeSessionId ?? null,
       ),
-      sessionId: session.claudeSessionId ?? null,
       cwd: session.worktreePath,
       root,
     }),

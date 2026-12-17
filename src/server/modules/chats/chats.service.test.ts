@@ -146,6 +146,17 @@ test("an invalid folder is refused before the command check reads it", async () 
   );
 });
 
+test("an untrusted folder gives the trust error before the command check scans it", async (t) => {
+  t.mock.method(streamSvc.chatStreamTools, "claudeTrusts", () =>
+    Promise.resolve(false),
+  );
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(env.root, "cmd-")));
+  await assert.rejects(
+    svc.createChat({ folder: dir, permissionMode: "ask", text: "/nosuch" }),
+    { name: "ConflictError", code: CHAT_FOLDER_UNTRUSTED },
+  );
+});
+
 test("a picked folder that Claude does not trust and no board has is refused with its real path, unless confirmed", async (t) => {
   t.mock.method(streamSvc.chatStreamTools, "claudeTrusts", () =>
     Promise.resolve(false),

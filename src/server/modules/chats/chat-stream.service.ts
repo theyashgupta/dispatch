@@ -35,6 +35,7 @@ import { readMemory } from "../../adapters/memory-sampler.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
 import {
   hasAcceptedTrust,
+  type KeptFile,
   keepLastFile,
   resolveTranscriptPath,
 } from "../../shared/claude/index.js";
@@ -268,7 +269,7 @@ export async function removeChat(id: string): Promise<ChatRow> {
   return chat;
 }
 
-const shownFiles = new Map<string, string>();
+const shownFiles = new Map<string, KeptFile>();
 
 /** The transcript file of the conversation of a chat, or null when it has none on disk. */
 export function chatTranscriptFile(
@@ -974,8 +975,12 @@ export async function startChats(): Promise<() => void> {
     return {
       live: streamStatus(chat.id, key).alive || streamLaunching(key),
       locate: async () => ({
-        path: keepLastFile(shownFiles, chat.id, await chatTranscriptFile(chat)),
-        sessionId: chat.claudeSessionId ?? null,
+        ...keepLastFile(
+          shownFiles,
+          chat.id,
+          await chatTranscriptFile(chat),
+          chat.claudeSessionId ?? null,
+        ),
         cwd: chat.folder,
       }),
     };

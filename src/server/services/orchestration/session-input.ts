@@ -120,8 +120,9 @@ function assertKeysAllowed(card: Card, session: Session): void {
  * @remarks
  * Claude Code reads a first `!`, `#`, `&` or `@` as an input mode (a shell command, a memory write),
  * so such a text is refused before the send. A first `/` is a command: it passes only when the list
- * of `cwd` names it and the web does not run it as a client action, because the CLI sends an unknown command to the model as plain text. The check
- * runs on the line that is typed, so a leading control character cannot hide the mode key.
+ * of `cwd` names it and the web does not run it as a client action, because the CLI sends an unknown
+ * command to the model as plain text. The check runs on the line that is typed, so a leading control
+ * character cannot hide the mode key.
  */
 async function assertTypable(
   text: string,

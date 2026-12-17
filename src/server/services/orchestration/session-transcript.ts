@@ -212,7 +212,7 @@ function fresh(path: string | null, sessionId: string | null, cwd: string) {
     marks: [] as Mark[],
     earlier: null as EarlierFile[] | null,
     ino: null as number | null,
-    mapper: createTranscriptMapper({ cwd }),
+    mapper: createTranscriptMapper({ cwd, clearedFrom }),
     agents: new Map<string, AgentReader>(),
     events: [] as ChatEvent[],
     revs: new Map<string, number>(),
@@ -621,7 +621,11 @@ async function readOlder(
   const mark = [...cache.marks].reverse().find((m) => m.state.seq <= start);
   let index = files.findIndex((f) => f.path === mark?.file);
   if (mark === undefined || index < 0) return [];
-  const mapper = createTranscriptMapper({ cwd: cache.cwd, from: mark.state });
+  const mapper = createTranscriptMapper({
+    cwd: cache.cwd,
+    from: mark.state,
+    clearedFrom,
+  });
   const stop = end + transcriptLimits.resultSlack;
   const found = new Map<string, ChatEvent>();
   for (

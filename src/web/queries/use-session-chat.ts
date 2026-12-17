@@ -404,6 +404,15 @@ export function useSessionChat({
       command.item.name === "clear" &&
       attachments.length === 0
     ) {
+      if (command.args.trim() !== "") {
+        setFeedback({ text: "/clear takes no arguments", error: true });
+        return false;
+      }
+      if (clear.disabledReason !== null) {
+        setFeedback({ text: clear.disabledReason, error: true });
+        return false;
+      }
+      if (clear.pending) return false;
       setFeedback(null);
       clear.onRequest();
       return true;

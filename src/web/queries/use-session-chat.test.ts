@@ -65,6 +65,8 @@ const PAGE: TranscriptPage = {
   format: { unknownCount: 0, versions: [], testedVersion: "2.1.340" },
 };
 
+const NO_REQUEST: StreamStatus = { ...ASKING, requests: [] };
+
 const streamCard = {
   id: "card-1",
   activeSessionId: SESSION,
@@ -77,6 +79,7 @@ function read(
   client = new QueryClient({
     defaultOptions: { queries: { gcTime: Infinity, staleTime: Infinity } },
   }),
+  status: StreamStatus = ASKING,
 ): Output {
   const input: Input = {
     owner: "card-1",
@@ -92,7 +95,7 @@ function read(
     },
     ...over,
   };
-  client.setQueryData(streamKeys.status(input.owner, SESSION), ASKING);
+  client.setQueryData(streamKeys.status(input.owner, SESSION), status);
   client.setQueryData(modelKeys.session(input.owner, SESSION), MODEL);
   client.setQueryData(transcriptKeys.pages(input.owner, SESSION), {
     pages: [PAGE],
@@ -480,7 +483,23 @@ test("a typed clear goes through the clear request, not a plain send", async () 
     calls.push(1);
     return Promise.resolve(new Response("{}", { status: 200 }));
   };
-  const { chat } = read();
+  const { chat } = read(undefined, undefined, NO_REQUEST);
   assert.equal(await chat.onSend("/clear", []), true);
   assert.equal(calls.length, 0);
+});
+
+test("a typed clear with arguments is refused and sends nothing", async () => {
+  const calls: unknown[] = [];
+  globalThis.fetch = () => {
+    calls.push(1);
+    return Promise.resolve(new Response("{}", { status: 200 }));
+  };
+  const { chat } = read(undefined, undefined, NO_REQUEST);
+  assert.equal(await chat.onSend("/clear foo", []), false);
+  assert.equal(calls.length, 0);
+});
+
+test("a typed clear is refused while the composer takes no input", async () => {
+  const { chat } = read();
+  assert.equal(await chat.onSend("/clear", []), false);
 });

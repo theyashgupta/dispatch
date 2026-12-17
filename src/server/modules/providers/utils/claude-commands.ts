@@ -112,9 +112,9 @@ async function scan(base: string): Promise<CommandItem[]> {
 /**
  * The slash commands a chat offers: the built-in ones, then the user and project commands and skills.
  *
- * @remarks Names come from the folder listing only, never from a request. The project wins over the
- * user, and a name that a built-in command owns is skipped. A tmux card leaves out the commands that open an overlay
- * in the TUI, because the overlay waits for Escape. A `cwd` that is not absolute scans the user folder only.
+ * @remarks Names come from the folder listing only, never from a request, and a name that a built-in
+ * command owns is skipped. The project wins over the user, and a `cwd` that is not absolute scans the
+ * user folder only. A tmux card leaves out the commands that open an overlay, because the overlay waits for Escape.
  */
 export async function chatCommands(
   cwd: string,

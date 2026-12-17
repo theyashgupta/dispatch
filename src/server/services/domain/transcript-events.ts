@@ -13,7 +13,6 @@ import {
   type UserDecision,
 } from "../../../shared/transcript-events.js";
 import { shortDuration } from "../../../shared/chat-view.js";
-import { clearedFrom } from "../../modules/providers/index.js";
 
 const TEXT_MAX = 64 * 1024;
 const RESULT_MAX = 16 * 1024;
@@ -326,19 +325,15 @@ function messageText(content: unknown): string {
 /**
  * Build the stateful mapper of one transcript file from its JSONL lines to chat events.
  *
- * @remarks
- * `push` returns the events a line added plus the tool events it changed in place, so a cache can
- * bump the revision of each; an unknown line carries only its type and subtype, never its body.
- * `from` resumes at a `state()` taken before a line, so re-reading from that line repeats its seqs.
- * A boundary that still waits for its summary is part of that state, so a resume between the two
- * lines emits the summary with the seq of its boundary.
- * `sidechain` keeps sidechain lines and drops user texts, because a subagent's first prompt repeats
- * the prompt of the Task row.
+ * @remarks `push` returns the events a line added plus the tool events it changed in place, so a cache
+ * can bump the revision of each. `from` resumes at a `state()` taken before a line, and a boundary that waits
+ * for its summary is part of that state. `clearedFrom` comes from the caller because this file may import only `src/shared`.
  */
 export function createTranscriptMapper(opts: {
   cwd: string;
   from?: MapperState;
   sidechain?: boolean;
+  clearedFrom?: (entry: object) => string | null;
 }): TranscriptMapper {
   const prefix = opts.cwd === "" ? null : opts.cwd.replace(/\/+$/, "") + "/";
   const ids = new Set<string>();
@@ -732,7 +727,7 @@ export function createTranscriptMapper(opts: {
       return [];
     }
     if (type === "derived-from" && !opts.sidechain) {
-      const from = clearedFrom(entry);
+      const from = opts.clearedFrom?.(entry) ?? null;
       const event =
         from === null
           ? null
