@@ -19,6 +19,8 @@ import type { LaunchClaudeInput } from "./steps.js";
 
 const env = isolateEnv();
 const fake = installFakeTmux(env);
+const { assertRule, columnOf } =
+  await import("../../test-support/in-progress-rule.js");
 const { store } = await import("../../store/board.store.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
 const stream = await import("./stream-session.js");
@@ -417,9 +419,6 @@ void test("a session with a held question does not move to chat and gets no key"
   await runQueuedChatMove(c.id, c.sessionId);
   assert.equal(c.session().runtime, "stream");
 });
-
-const { assertRule, columnOf } =
-  await import("../../test-support/in-progress-rule.js");
 
 void test("a move to chat of a session whose turn ended takes the card out of In progress", async () => {
   const c = await terminalCard("rulemove");

@@ -10,6 +10,8 @@ import type { LaunchClaudeInput } from "./steps.js";
 
 const env = isolateEnv();
 const fake = installFakeTmux(env);
+const { assertRule, columnOf } =
+  await import("../../test-support/in-progress-rule.js");
 const { store } = await import("../../store/board.store.js");
 const { streamTools } = await import("./cleanup.js");
 const { continueInTerminal, returnToChat, streamTerminalTools } =
@@ -278,9 +280,6 @@ void test("ensureTerminal on a dead fork detaches the stream session instead of 
   assert.equal(c.session().tmuxSession, undefined);
   assert.notEqual(store.getCard(c.id)!.sessionLost, true);
 });
-
-const { assertRule, columnOf } =
-  await import("../../test-support/in-progress-rule.js");
 
 void test("an idle chat that continues in the terminal with no new prompt leaves In progress", async () => {
   const c = await chatCard("ruleterminal", "conv-7");

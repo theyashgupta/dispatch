@@ -40,7 +40,7 @@ async function call(
   };
 }
 
-void test("archive routes: list, restore (404 unknown, 409 blocked, 200), delete (404 unknown, 200)", async () => {
+void test("archive routes: list, restore (404 unknown, 409 blocked, 200 to Needs Input without a live session), delete (404 unknown, 200)", async () => {
   const { g, a } = await startedGroup(store);
   await unwindGroup(g.id, "todo");
   const list = await call("GET", "/archive");
@@ -57,7 +57,7 @@ void test("archive routes: list, restore (404 unknown, 409 blocked, 200), delete
   await store.moveCardManual(a.id, "todo");
   const restored = await call("POST", `/archive/${g.id}/restore`);
   assert.equal(restored.status, 200);
-  assert.equal(store.getCard(g.id)?.column, "in_progress");
+  assert.equal(store.getCard(g.id)?.column, "needs_input");
 
   await unwindGroup(g.id, "todo");
   assert.equal((await call("DELETE", "/archive/GROUP-none", {})).status, 404);

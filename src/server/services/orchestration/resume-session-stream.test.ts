@@ -8,6 +8,8 @@ import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 
 const env = isolateEnv();
 const fake = installFakeTmux(env);
+const { assertRule, columnOf } =
+  await import("../../test-support/in-progress-rule.js");
 const { store } = await import("../../store/board.store.js");
 const { reconnectTerminal, resumeSession } =
   await import("./resume-session.js");
@@ -72,9 +74,6 @@ void test("reconnect of a stream session whose fork died detaches the fork and k
     undefined,
   );
 });
-
-const { assertRule, columnOf } =
-  await import("../../test-support/in-progress-rule.js");
 
 void test("a manual resume of a lost stream card starts nothing and takes the card out of In progress", async () => {
   const { id, sessionId } = await streamCard("ruleresume");

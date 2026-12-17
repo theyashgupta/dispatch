@@ -14,6 +14,8 @@ import type { BoardKey } from "../../../shared/types.js";
 const env = await isolateTmuxEnv();
 const { projectsDirOf } = await import("../../shared/claude/index.js");
 const { killTtyd } = await import("../../adapters/ttyd.js");
+const { assertRule, columnOf } =
+  await import("../../test-support/in-progress-rule.js");
 const { store } = await import("../../store/board.store.js");
 const { reconnectTerminal, resumeSession } =
   await import("./resume-session.js");
@@ -587,9 +589,6 @@ void test("the boot resume sweep refuses a lost session whose workspace folder i
 });
 
 void test.after(() => env.cleanup());
-
-const { assertRule, columnOf } =
-  await import("../../test-support/in-progress-rule.js");
 
 for (const [name, freeMb, breakCard] of [
   [
