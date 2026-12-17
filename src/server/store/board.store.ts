@@ -3201,6 +3201,9 @@ class BoardStore extends EventEmitter {
         toCol: null,
         reason,
         source: "accounts",
+        boardKey:
+          (cardId === null ? undefined : this.cards.get(cardId)?.boardKey) ??
+          DEFAULT_BOARD_KEY,
       },
     ]);
   }
