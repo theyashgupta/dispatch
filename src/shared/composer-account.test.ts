@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   accountResultNote,
   composerAccountView,
+  markPickSeen,
   pickAfterSend,
   shownAccountNote,
 } from "./composer-account.js";
@@ -169,6 +170,53 @@ test("a note shows only in its session and on the account it left or the one it 
   assert.equal(shown("team", "s2"), null);
   assert.equal(
     shownAccountNote(null, { sessionId: "s1", accountId: "team" }),
+    null,
+  );
+});
+
+test("a success note leaves the old account once the control showed the picked one, a refusal note does not", () => {
+  const ok = { text: "The next message runs on Team.", error: false };
+  const refusal = { text: "Refused.", error: true };
+  const pick = (note: typeof ok, seenTarget: boolean) => ({
+    sessionId: "s1",
+    fromId: "default",
+    targetId: "team",
+    note,
+    seenTarget,
+  });
+  const session = (accountId: string) => ({ sessionId: "s1", accountId });
+  assert.equal(shownAccountNote(pick(ok, false), session("default")), ok);
+  assert.equal(shownAccountNote(pick(ok, true), session("default")), null);
+  assert.equal(shownAccountNote(pick(ok, true), session("team")), ok);
+  assert.equal(
+    shownAccountNote(pick(refusal, true), session("default")),
+    refusal,
+  );
+});
+
+test("a pick is marked seen only in its session on the picked account", () => {
+  const pick = {
+    sessionId: "s1",
+    fromId: "default",
+    targetId: "team",
+    note: null,
+  };
+  assert.equal(
+    markPickSeen(pick, { sessionId: "s1", accountId: "default" }),
+    pick,
+  );
+  assert.equal(
+    markPickSeen(pick, { sessionId: "s2", accountId: "team" }),
+    pick,
+  );
+  const seen = markPickSeen(pick, { sessionId: "s1", accountId: "team" });
+  assert.equal(seen?.seenTarget, true);
+  assert.equal(
+    markPickSeen(seen, { sessionId: "s1", accountId: "team" }),
+    seen,
+  );
+  assert.equal(
+    markPickSeen(null, { sessionId: "s1", accountId: "team" }),
     null,
   );
 });

@@ -4,6 +4,7 @@ import { chatStatus, formatNotice } from "../../shared/chat-view.js";
 import {
   accountResultNote,
   composerAccountView,
+  markPickSeen,
   pickAfterSend,
   shownAccountNote,
   type AccountPickNote,
@@ -264,6 +265,11 @@ export function useSessionChat({
     sessionId,
     accountId: accountView.selectedId,
   });
+  const seenPick = markPickSeen(accountPick, {
+    sessionId,
+    accountId: accountView.selectedId,
+  });
+  if (seenPick !== accountPick) setAccountPick(seenPick);
   const account: ComposerAccount | null =
     accountView.hidden || accountInput.hidden === true
       ? null

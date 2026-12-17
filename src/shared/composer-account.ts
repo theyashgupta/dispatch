@@ -27,6 +27,7 @@ export interface AccountPickNote {
   fromId: string;
   targetId: string;
   note: ComposerAccountNote | null;
+  seenTarget?: boolean;
 }
 
 export interface ComposerAccount {
@@ -149,16 +150,37 @@ export function accountResultNote(
 /**
  * Give the note of the last account pick while it still fits what the control shows, else null.
  *
- * @remarks The note fits on the account the session had at the pick and on the picked one. On any
- * other account a later switch moved the session, so the note would name the wrong account.
+ * @remarks A refusal fits on the account the session had at the pick and on the picked one. A
+ * success fits on the picked one, and on the old one only until the control has shown the picked
+ * one, so a switch back does not bring an old note back. On any other account a later switch moved
+ * the session, so the note would name the wrong account.
  */
 export function shownAccountNote(
   pick: AccountPickNote | null,
   session: { sessionId: string | undefined; accountId: string },
 ): ComposerAccountNote | null {
-  return pick !== null &&
-    pick.sessionId === session.sessionId &&
-    [pick.fromId, pick.targetId].includes(session.accountId)
-    ? pick.note
-    : null;
+  if (pick === null || pick.sessionId !== session.sessionId) return null;
+  if (session.accountId === pick.targetId) return pick.note;
+  const keepsFrom = pick.note?.error === true || pick.seenTarget !== true;
+  return keepsFrom && session.accountId === pick.fromId ? pick.note : null;
+}
+
+/**
+ * Mark the pick as seen once the control shows the picked account, else give the same pick.
+ *
+ * @remarks Returns the same object when nothing changes, so a state setter does not render again.
+ */
+export function markPickSeen(
+  pick: AccountPickNote | null,
+  session: { sessionId: string | undefined; accountId: string },
+): AccountPickNote | null {
+  if (
+    pick === null ||
+    pick.seenTarget === true ||
+    pick.sessionId !== session.sessionId ||
+    session.accountId !== pick.targetId
+  ) {
+    return pick;
+  }
+  return { ...pick, seenTarget: true };
 }
