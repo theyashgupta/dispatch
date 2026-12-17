@@ -2856,10 +2856,16 @@ managed dir. The user must add it there too.
 switch left each live session on its old account. A switch can now move a live session to a
 different account. The move keeps the conversation. The move occurs only at a safe point.
 
-**One service moves a session.** `session-account-move.ts#moveSessionAccount` is the only code that
-moves a session. The switch route, the one session route, the pending move, the stale restart and
-the continue action all call it. The service holds the Run Claude card lock
-(`run-claude.ts#withCardLock`) and does these steps in this order:
+**One path moves a session.** `session-account-apply.ts` selects the move by the runtime of the
+session. The switch route, the one session route, the pending move and the chain all use it. Each move
+holds the card lock (`card-lock.ts#withCardLock`).
+
+**A chat session.** A chat session has the stream runtime and no open terminal. The move records the
+new account and stops the Claude process. The next message starts Claude on the new account. The
+safe point is the end of the turn. A chat that waits on a usage limit moves at once and gets
+`Continue.`.
+
+**A terminal session.** `session-account-move.ts#moveSessionAccount` does these steps in this order:
 
 1. Refuse a session with no tmux session (`no-session`) or with no shell marker (`legacy`).
 2. Return `same` when the session is already on the account and is not stale. Else refuse an account
@@ -2898,11 +2904,25 @@ when no stop option shows. It never selects an option that matches `CREDITS_OPTI
 shows no stop option and no wait option, it sends no key and returns `limit-unknown`.
 
 **A busy session gets a pending move.** The service never interrupts a turn.
-`session-account-apply.ts#moveOrQueue` writes `pendingClaudeAccountId` on a busy session. The move
-runs on the next `Stop` hook of that session and on a 30 s sweep that uses the pane check. The
-pending move stays after a server restart. It clears when any move of that session settles (every
-outcome except `busy` and `limit-unknown`), when its target account is removed, and when a later
-switch selects a different account.
+`session-account-apply.ts#moveOrQueue` writes `pendingClaudeAccountId` on a busy session. The server
+tries the pending move at these times:
+
+- When a view change or another move releases the card lock. The server waits for the lock in the
+  background for a maximum of 10 s.
+- At the end of the turn: the `Stop` hook of a terminal, or the result of a chat turn.
+- Before a message of the user. The message goes in after the move ends. If the move is longer than
+  the wait, the server refuses the message with 409 `session-busy`.
+- At each launch: a start, a resume, Run Claude and a view change.
+- On a 30 s sweep.
+
+The pending move stays after a server restart. The outcomes `busy`, `limit-unknown` and
+`no-session` keep it. Each other outcome clears it. The removal of its target account clears it. A
+later switch to a different account also clears it, but a switch with `none` keeps it on a pinned
+session.
+
+**A view change holds the card lock.** `stream-terminal.ts` opens and closes the terminal of a chat
+under the card lock. Thus a view change and a move do not occur at the same time. The server refuses
+a view change of a paused card.
 
 **The apply choice.** `PUT /accounts/active` takes `applyToRunning`. An absent value means `all`, so
 a switch reaches every running session. `none` writes the pointer only. `idle` moves the idle and
