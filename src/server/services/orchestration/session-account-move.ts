@@ -2,6 +2,7 @@ import {
   DEFAULT_CLAUDE_ACCOUNT_ID,
   type Session,
 } from "../../../shared/types.js";
+import { questionOpen } from "../../modules/questions/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { preSeedTrust } from "../../shared/claude/index.js";
 import { sleep } from "../../shared/exec/index.js";
@@ -235,6 +236,7 @@ export async function sendContinuePrompt(
     pane === null ||
     !READY.test(footer(pane)) ||
     paneTurnState(pane) === "busy" ||
+    questionOpen(sessionId) ||
     parseLimitSurface(pane) !== null
   ) {
     return false;

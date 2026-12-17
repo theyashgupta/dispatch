@@ -3,7 +3,13 @@ import {
   type FindingSeverity,
   type PrReviewSession,
 } from "../../../../shared/pr-review.js";
-import { parsePrKey, prUrl, type PrRow } from "../../../../shared/pr-rows.js";
+import {
+  parsePrKey,
+  prKey,
+  prUrl,
+  type PrRow,
+} from "../../../../shared/pr-rows.js";
+import { samePrTarget, type PrTarget } from "./pr-query.js";
 import { lastRun, prReviewStatus } from "./pr-review.js";
 
 /**
@@ -39,12 +45,14 @@ export interface RowAction {
 }
 
 export interface NextStepRow {
+  step: NextStep;
+  stateText?: string;
   row: PrRow;
   action: RowAction;
 }
 
 export interface NextStepSection {
-  step: NextStep;
+  step: NextStep | "recent" | "url";
   label: string;
   rows: NextStepRow[];
 }
@@ -144,14 +152,23 @@ export function groupByNextStep(
     label,
     rows: placed
       .filter((p) => p.step === step)
-      .map(({ row, action }) => ({ row, action })),
+      .map(({ row, action }) => ({ row, action, step })),
   })).filter((section) => section.rows.length > 0);
 }
 
+/** Search the full list before filters can hide an existing row. */
+export function findListedPrRow(
+  rows: readonly PrRow[],
+  target: PrTarget,
+): PrRow | null {
+  return rows.find((row) => samePrTarget(row, target)) ?? null;
+}
+
 /**
- * Keep the rows whose title holds the query, or whose number it names.
+ * Keep rows whose title, repository or author contains the query, or whose number it names.
  *
- * @remarks The match ignores case and a leading "#", so "#14" and "14" both find pull request 14. An empty query keeps every row.
+ * @remarks Text matches ignore case. A leading "#" is optional for an exact number match,
+ * so "#14" and "14" both find pull request 14. An empty query keeps every row.
  */
 export function searchPrRows(rows: readonly PrRow[], query: string): PrRow[] {
   const q = query.trim().toLowerCase();
@@ -160,6 +177,8 @@ export function searchPrRows(rows: readonly PrRow[], query: string): PrRow[] {
   return rows.filter(
     (row) =>
       row.title.toLowerCase().includes(q) ||
+      row.repo.toLowerCase().includes(q) ||
+      row.author.toLowerCase().includes(q) ||
       (number !== undefined && String(row.number) === number),
   );
 }
@@ -221,16 +240,26 @@ export function pinnedRow(
   rows: readonly PrRow[],
   selectedKey: string | null,
   last: PrRow | null,
+  recent: readonly PrRow[] = [],
 ): PrRow | null {
   if (selectedKey === null) return null;
   const found =
     rows.find((row) => row.key === selectedKey) ??
+    recent.find((row) => row.key === selectedKey) ??
     (last?.key === selectedKey ? last : null);
   const pr = found ? null : parsePrKey(selectedKey);
   if (pr === null) return found;
+  return targetRow(pr, selectedKey);
+}
+
+/** A saved target can be opened even when its detail has left the cache. */
+export function targetRow(
+  pr: PrTarget,
+  key = prKey(pr.owner, pr.name, pr.number),
+): PrRow {
   const repo = `${pr.owner}/${pr.name}`;
   return {
-    key: selectedKey,
+    key,
     owner: pr.owner,
     name: pr.name,
     repo,

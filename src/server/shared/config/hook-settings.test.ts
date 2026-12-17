@@ -8,8 +8,13 @@ import { CROSS_SESSION_INBOUND_VALUES } from "../../../shared/types.js";
 const env = isolateEnv();
 const { hookSettingsJson, vaultSettingsJson, writeLoopSettings } =
   await import("./hook-settings.js");
-const { hookSettingsPath, VAULT_GUARD_PATH, VAULT_VALUES_PATH } =
-  await import("./paths.js");
+const {
+  hookSettingsPath,
+  HOOK_SCRIPT_PATH,
+  QUESTION_HOOK_SCRIPT_PATH,
+  VAULT_GUARD_PATH,
+  VAULT_VALUES_PATH,
+} = await import("./paths.js");
 after(() => env.cleanup());
 
 interface Parsed {
@@ -48,6 +53,24 @@ void test("the card layer and the vault-only layer carry the same vault deny rul
     card.hooks.PreToolUse.find((h) => h.matcher === "Bash"),
   ]);
   assert.equal(vault.hooks.PreToolUse[0]?.hooks[0]?.command, VAULT_GUARD_PATH);
+});
+
+void test("a question gets its own entry with a 12 hour limit and a status line, and the status entry stays", () => {
+  const { hooks } = parse(hookSettingsJson("accept")) as Parsed & {
+    hooks: { PreToolUse: { matcher: string; hooks: object[] }[] };
+  };
+  const [status, question] = hooks.PreToolUse;
+  assert.deepEqual(status, {
+    matcher: "AskUserQuestion|ExitPlanMode",
+    hooks: [{ type: "command", command: HOOK_SCRIPT_PATH, timeout: 5 }],
+  });
+  assert.equal(question?.matcher, "AskUserQuestion");
+  const [hook] = question.hooks as Record<string, unknown>[];
+  assert.equal(hook?.command, QUESTION_HOOK_SCRIPT_PATH);
+  assert.equal(hook.timeout, 12 * 60 * 60);
+  assert.match(String(hook.statusMessage), /Dispatch chat/);
+  const others = Object.entries(hooks).filter(([e]) => e !== "PreToolUse");
+  assert.equal(JSON.stringify(others).includes("question-hook"), false);
 });
 
 void test("hookSettingsPath names the file of its value", () => {

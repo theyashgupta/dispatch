@@ -1,5 +1,6 @@
 import type { SessionTurnState } from "../../../shared/types.js";
 import { capturePane } from "../../shared/tmux/index.js";
+import { questionOpen } from "../../modules/questions/index.js";
 import { parseLimitSurface } from "../domain/limit-surface.js";
 import { getHooksRuntime } from "../../shared/config/index.js";
 
@@ -102,7 +103,8 @@ export function resolveTurnState(
  * Resolve the turn state of a session whose pane runs Claude, given the pane text just captured.
  *
  * @remarks A limit signal goes out only when the pane itself enters a limit surface, so a hook
- * `limit` on an idle pane or a surface left on screen never signals again.
+ * `limit` on an idle pane or a surface left on screen never signals again. A held question reads as
+ * busy, because the turn waits for it under a normal input box.
  */
 export function turnStateOf(
   cardId: string,
@@ -115,6 +117,7 @@ export function turnStateOf(
     paneLimited.add(key);
     signalLimit(cardId, sessionId, pane);
   }
+  if (questionOpen(sessionId)) return "busy";
   return resolveTurnState(
     recordedTurnState(cardId, sessionId),
     pane,

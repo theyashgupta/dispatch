@@ -11,6 +11,7 @@ import {
   REQUEST_OPEN_REASON,
   sendFailureCopy,
   TERMINAL_FORK_REASON,
+  TERMINAL_QUESTION_REASON,
 } from "./composer-state.js";
 
 const LIVE = { activeSessionId: "s1", tmuxSession: "dsp-a" } as const;
@@ -180,4 +181,28 @@ test("a lost or paused stream card keeps the finished and paused reasons", () =>
     reason: PAUSED_REASON,
     permission: false,
   });
+});
+
+test("a terminal card refuses input while a question is open, with the place to answer", () => {
+  const card = { ...LIVE, state: "needs_input" as const };
+  const refused = (reason: string) => ({
+    enabled: false,
+    reason,
+    permission: false,
+  });
+  assert.deepEqual(
+    composerState(card, undefined, "terminal"),
+    refused(TERMINAL_QUESTION_REASON),
+  );
+  for (const mode of ["held", "checking"] as const) {
+    assert.deepEqual(
+      composerState(card, undefined, mode),
+      refused(REQUEST_OPEN_REASON),
+    );
+  }
+  assert.deepEqual(composerState(card), { enabled: true });
+  assert.deepEqual(
+    composerState({ ...card, paused: PAUSE }, undefined, "terminal"),
+    refused(PAUSED_REASON),
+  );
 });

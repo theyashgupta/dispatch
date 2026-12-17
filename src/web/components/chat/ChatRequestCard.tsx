@@ -4,6 +4,7 @@ import {
   MessageCircleQuestion,
   PenLine,
   ShieldQuestion,
+  SquareTerminal,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -56,6 +57,8 @@ interface ChatRequestCardProps {
   onDraft: (draft: QuestionDraft) => void;
   waiting: number;
   onLeave: () => void;
+  readOnly?: boolean;
+  onAnswerInTerminal?: () => void;
 }
 
 export function ChatRequestCard({
@@ -67,6 +70,8 @@ export function ChatRequestCard({
   onDraft,
   waiting,
   onLeave,
+  readOnly = false,
+  onAnswerInTerminal,
 }: ChatRequestCardProps) {
   const [message, setMessage] = useState("");
   const sent = useRef(false);
@@ -85,7 +90,10 @@ export function ChatRequestCard({
     onAnswer(choice);
   };
   const questions = request.questions ?? [];
-  const q = request.kind === "question" ? questions.at(draft.step) : undefined;
+  const q =
+    request.kind === "question" && !readOnly
+      ? questions.at(draft.step)
+      : undefined;
   const last = draft.step >= questions.length - 1;
   const tooLong = q !== undefined && stepTooLong(draft, q);
   const ready = q !== undefined && stepReady(draft, q) && !tooLong;
@@ -142,7 +150,7 @@ export function ChatRequestCard({
               {TITLES[request.kind]}
             </span>
             {q?.header !== undefined && <Badge tone="accent">{q.header}</Badge>}
-            {questions.length > 1 && (
+            {questions.length > 1 && !readOnly && (
               <span
                 className="text-xs text-muted-foreground tabular-nums"
                 aria-label={`Question ${String(draft.step + 1)} of ${String(questions.length)}`}
@@ -193,6 +201,7 @@ export function ChatRequestCard({
           onOther={onLeave}
         />
       )}
+      {readOnly && <ReadOnlyQuestions questions={questions} />}
       {tooLong && (
         <div role="alert" className="text-sm text-destructive-text">
           {ANSWER_TOO_LONG}
@@ -250,7 +259,7 @@ export function ChatRequestCard({
             )}
           </>
         )}
-        {request.kind === "question" && (
+        {request.kind === "question" && !readOnly && (
           <>
             {draft.step > 0 && (
               <Button
@@ -304,6 +313,17 @@ export function ChatRequestCard({
             </Button>
           </>
         )}
+        {onAnswerInTerminal !== undefined && (
+          <Button
+            variant={readOnly ? "primary" : "ghost"}
+            size="sm"
+            disabled={pending}
+            onClick={onAnswerInTerminal}
+          >
+            <SquareTerminal aria-hidden="true" />
+            Answer in terminal
+          </Button>
+        )}
         {pending && <Spinner aria-hidden={true} />}
       </div>
       {error !== null && (
@@ -312,6 +332,48 @@ export function ChatRequestCard({
         </div>
       )}
     </section>
+  );
+}
+
+function ReadOnlyQuestions({ questions }: { questions: QuestionItem[] }) {
+  return (
+    <>
+      <div className="min-h-0 overflow-y-auto">
+        {questions.map((q, i) => (
+          <div
+            key={i}
+            className="flex flex-col gap-(--space-xs) pb-(--space-sm)"
+          >
+            <div className="text-sm wrap-anywhere text-foreground">
+              {q.question}
+            </div>
+            <ul className="m-0 flex list-none flex-col gap-(--space-xs) p-0 text-sm">
+              {q.options.map((option, j) => (
+                <li
+                  key={j}
+                  className="flex min-w-0 items-start gap-(--space-sm) px-(--space-sm)"
+                >
+                  <Kbd aria-hidden="true" className="mt-0.5">
+                    {j + 1}
+                  </Kbd>
+                  <span className="flex min-w-0 flex-col">
+                    <span className="wrap-anywhere">{option}</span>
+                    {(q.descriptions?.[j] ?? "") !== "" && (
+                      <span className="text-xs wrap-anywhere text-muted-foreground">
+                        {q.descriptions?.[j]}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <div className="text-sm text-muted-foreground">
+        This question is open in the terminal. Answer it there.
+      </div>
+    </>
   );
 }
 

@@ -30,6 +30,7 @@ export interface DetectInput {
   tmuxAlive: boolean;
   atShellPrompt: boolean;
   paused: Card["paused"];
+  questionHeld: boolean;
   pane: string;
   contextPercent: number | null;
   engineSessionId: string | null;
@@ -392,7 +393,8 @@ export function initialMemory(
  *
  * @remarks No action state comes from a single text match (U2-06): handoff needs the engine file,
  * completion needs the progress model, a dialog needs two agreeing captures and idle needs three
- * equal samples 60 s apart. The caller stores the returned memory and passes it to the next call.
+ * equal samples 60 s apart. A held question is known from its hook, because its pane shows a normal
+ * input box. The caller stores the returned memory and passes it to the next call.
  */
 export function detectState(input: DetectInput): Detection {
   const { now, memory, transcript } = input;
@@ -466,6 +468,13 @@ export function detectState(input: DetectInput): Detection {
     );
   }
   let dialogMem = { dialogKey: dialog?.key ?? null };
+  if (input.questionHeld)
+    return done(
+      "needs_input",
+      "hook: a question waits for an answer in the chat",
+      {},
+      { ...dialogMem, lastGrowthAt: now, frozenSince: null, frozenBox: null },
+    );
 
   const transcriptLines = agentLines(
     inputAt >= 0 ? lines.slice(0, inputAt) : lines,

@@ -9,6 +9,7 @@ import {
   denyAnswer,
   moveRefusalCopy,
   moveToChatAvailable,
+  openQuestion,
   queuedHint,
   questionAnswer,
   streamActionFailureCopy,
@@ -17,8 +18,11 @@ import {
   TERMINAL_FINISHED_REASON,
   TERMINAL_STREAM_REASON,
   terminalAction,
+  terminalAsks,
+  terminalQuestion,
   terminalTabDisabledReason,
 } from "./stream-chat.js";
+import type { ChatEvent } from "./transcript-events.js";
 
 const STREAM = { sessionRuntime: "stream" } as const;
 const TMUX = { tmuxSession: "dsp-a" } as const;
@@ -253,4 +257,142 @@ test("a move refusal maps each code to its own sentence", () => {
     moveRefusalCopy({ status: 500, error: null }),
     "That didn't work. Try again.",
   );
+});
+
+const ASKS = { ...TMUX, column: "needs_input" } as const;
+const PAUSED = { at: "t", by: "user", sessionId: "s", pids: [] } as const;
+const ITEMS = [
+  { question: "Pick a color", options: ["Red", "Blue"], multiSelect: false },
+];
+const DONE = { text: "", isError: false, truncated: false };
+
+function asked(id: string, seq: number, over: object = {}): ChatEvent {
+  return {
+    id,
+    seq,
+    type: "tool",
+    name: "AskUserQuestion",
+    summary: "Question",
+    detail: { kind: "question", questions: ITEMS },
+    ...over,
+  };
+}
+
+const HELD: StreamRequest = {
+  ...REQUEST,
+  id: "hook:t1",
+  kind: "question",
+  toolName: "AskUserQuestion",
+  questions: ITEMS,
+  toolUseId: "t1",
+};
+
+test("a terminal card asks when its column or its session state is needs input", () => {
+  assert.equal(terminalAsks(ASKS), true);
+  assert.equal(terminalAsks({ ...ASKS, state: "working" }), true);
+  assert.equal(terminalAsks({ ...ASKS, state: "permission_prompt" }), true);
+  assert.equal(
+    terminalAsks({ ...TMUX, column: "in_progress", state: "needs_input" }),
+    true,
+  );
+  assert.equal(
+    terminalAsks({ ...TMUX, column: "in_progress", state: "working" }),
+    false,
+  );
+  for (const over of [
+    { state: "shell_prompt" as const },
+    { sessionLost: true },
+    { tmuxSession: undefined },
+    { paused: { ...PAUSED, pids: [] } },
+    STREAM,
+  ]) {
+    assert.equal(terminalAsks({ ...ASKS, ...over }), false);
+  }
+});
+
+test("the status of a terminal card polls only at needs input in a chat shown on a visible page", () => {
+  assert.equal(streamPollEnabled(ASKS, true, true), true);
+  assert.equal(streamPollEnabled(ASKS, false, true), false);
+  assert.equal(streamPollEnabled(ASKS, true, false), false);
+  for (const state of ["working", "idle", "permission_prompt"] as const) {
+    assert.equal(
+      streamPollEnabled({ ...TMUX, column: "in_progress", state }, true, true),
+      false,
+    );
+  }
+});
+
+test("the open question is the newest question with no result and no later message", () => {
+  assert.equal(openQuestion([]), null);
+  assert.equal(openQuestion([asked("t1", 1)])?.id, "t1");
+  assert.equal(
+    openQuestion([asked("t1", 1), asked("t2", 2, { result: DONE })]),
+    null,
+  );
+  assert.equal(
+    openQuestion([asked("t1", 1, { result: DONE }), asked("t2", 2)])?.id,
+    "t2",
+  );
+  assert.equal(
+    openQuestion([
+      asked("t1", 1),
+      { id: "u", seq: 2, type: "user", text: "go on" },
+    ]),
+    null,
+  );
+});
+
+test("a terminal question is live while held, else read only once a poll answered", () => {
+  const events = [asked("t1", 1, { at: "t" })];
+  const base = { events, requests: undefined, polled: false, answeredId: null };
+  assert.deepEqual(terminalQuestion(base), { mode: "checking" });
+  assert.deepEqual(terminalQuestion({ ...base, requests: [] }), {
+    mode: "checking",
+  });
+  assert.deepEqual(terminalQuestion({ ...base, requests: [HELD] }), {
+    mode: "held",
+    requests: [HELD],
+  });
+  assert.deepEqual(
+    terminalQuestion({ ...base, events: [], requests: [HELD] }),
+    { mode: "held", requests: [HELD] },
+  );
+  const open = terminalQuestion({ ...base, requests: [], polled: true });
+  assert.equal(open?.mode, "terminal");
+  const request = open?.mode === "terminal" ? open.requests[0] : undefined;
+  assert.equal(request?.id, "hook:t1");
+  assert.equal(request?.toolUseId, "t1");
+  assert.deepEqual(request?.questions, ITEMS);
+});
+
+test("an answered question shows no panel again, and an old held request is dropped", () => {
+  const polled = { requests: [], polled: true };
+  assert.equal(
+    terminalQuestion({
+      ...polled,
+      events: [asked("t1", 1)],
+      answeredId: "hook:t1",
+    }),
+    null,
+  );
+  for (const request of [HELD, { ...HELD, toolUseId: undefined }]) {
+    assert.equal(
+      terminalQuestion({
+        events: [asked("t1", 1, { result: DONE })],
+        requests: [request],
+        polled: true,
+        answeredId: null,
+      }),
+      null,
+    );
+  }
+  assert.equal(
+    terminalQuestion({ ...polled, events: [], answeredId: null }),
+    null,
+  );
+});
+
+test("move to chat hides while a question is open", () => {
+  assert.equal(moveToChatAvailable(ASKS, true), false);
+  assert.equal(moveToChatAvailable(ASKS, false), true);
 });

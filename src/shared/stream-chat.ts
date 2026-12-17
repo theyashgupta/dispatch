@@ -7,7 +7,8 @@ import {
   type StreamRequest,
   type StreamStatus,
 } from "./stream-session.js";
-import type { QuestionItem } from "./transcript-events.js";
+import { KEYLESS_STATES } from "./session-input-rules.js";
+import type { ChatEvent, QuestionItem } from "./transcript-events.js";
 import type { Card } from "./types.js";
 
 type StreamCard = Pick<
@@ -22,6 +23,10 @@ export interface SessionChatStream {
   answering: string | null;
   answerError: { requestId: string; text: string } | null;
   onAnswer: (requestId: string, answer: StreamAnswer) => void;
+  answerInTerminal: {
+    readOnly: boolean;
+    onOpen: (requestId: string) => void;
+  } | null;
   notice: string | null;
   noticeLabel?: string;
   stop: { pending: boolean; onStop: () => void } | null;
@@ -37,17 +42,121 @@ export const TERMINAL_FINISHED_REASON =
 export const TERMINAL_STREAM_REASON =
   "Chat session: use Continue in terminal to open one.";
 
+type TerminalAskCard = Pick<
+  Card,
+  | "tmuxSession"
+  | "sessionRuntime"
+  | "sessionLost"
+  | "sessions"
+  | "activeSessionId"
+  | "paused"
+  | "state"
+> &
+  Partial<Pick<Card, "column">>;
+
 /**
- * Whether the stream status should poll: a live stream card whose chat is on a visible page.
+ * Whether a live terminal card is at needs input, so a question can be open in it.
  *
- * @remarks A tmux card never polls, so it makes no new requests.
+ * @remarks The question hook moves only the column, and a session without hooks gets only the state,
+ * so either one counts.
  */
+export function terminalAsks(card: TerminalAskCard): boolean {
+  if (isStreamCard(card) || !hasLiveSession(card) || card.paused != null) {
+    return false;
+  }
+  if (card.state === "needs_input") return true;
+  return (
+    card.column === "needs_input" &&
+    (card.state === undefined ||
+      card.state === "permission_prompt" ||
+      !KEYLESS_STATES.has(card.state))
+  );
+}
+
+/** Whether the stream status should poll: a live stream card or an asking terminal card, shown on a visible page. */
 export function streamPollEnabled(
-  card: Pick<Card, "tmuxSession" | "sessionRuntime" | "sessionLost">,
+  card: TerminalAskCard,
   shown: boolean,
   visible: boolean,
 ): boolean {
-  return shown && visible && isStreamCard(card) && hasLiveSession(card);
+  return (
+    shown &&
+    visible &&
+    (isStreamCard(card) ? hasLiveSession(card) : terminalAsks(card))
+  );
+}
+
+/**
+ * The newest question of the transcript while it has no result, or null.
+ *
+ * @remarks A later user message closes it, because a session that stopped at a question and resumed
+ * never writes the result.
+ */
+export function openQuestion(
+  events: readonly ChatEvent[],
+): { id: string; at: string; questions: QuestionItem[] } | null {
+  for (const e of [...events].reverse()) {
+    if (e.type === "user" && e.parent === undefined) return null;
+    if (e.type === "tool" && e.detail.kind === "question") {
+      return e.result === undefined
+        ? { id: e.id, at: e.at ?? "", questions: e.detail.questions }
+        : null;
+    }
+  }
+  return null;
+}
+
+export type TerminalQuestion =
+  | { mode: "checking" }
+  | { mode: "held" | "terminal"; requests: StreamRequest[] };
+
+/**
+ * The open question of an asking terminal card: held for the chat, shown in the terminal, or not known yet.
+ *
+ * @remarks `polled` is true once a status arrived after the question did, so an older status never
+ * shows the read only panel for a question that the server holds.
+ */
+export function terminalQuestion({
+  events,
+  requests,
+  polled,
+  answeredId,
+}: {
+  events: readonly ChatEvent[];
+  requests: readonly StreamRequest[] | undefined;
+  polled: boolean;
+  answeredId: string | null;
+}): TerminalQuestion | null {
+  const closed = new Set(
+    events.flatMap((e) =>
+      e.type === "tool" && e.result !== undefined ? [e.id] : [],
+    ),
+  );
+  const held = (requests ?? []).filter(
+    (r) => !closed.has(r.toolUseId ?? r.id.replace(/^hook:/, "")),
+  );
+  if (held.length > 0) return { mode: "held", requests: held };
+  const open = openQuestion(events);
+  if (open === null) return null;
+  const id = `hook:${open.id}`;
+  if (id === answeredId) return null;
+  if (!polled) return { mode: "checking" };
+  return {
+    mode: "terminal",
+    requests: [
+      {
+        id,
+        kind: "question",
+        toolName: "AskUserQuestion",
+        summary: "",
+        input: "",
+        questions: open.questions,
+        canAllowSession: false,
+        toolUseId: open.id,
+        at: open.at,
+      },
+    ],
+  };
 }
 
 /** The notice above the composer: the status notice, else the lost-turn copy, else null. */
@@ -142,11 +251,16 @@ export function streamActionFailureCopy(failure: {
   return "That didn't work. Try again.";
 }
 
-/** Whether the chat offers Switch to chat view: a live terminal session that is not a stream session and not paused. */
+/**
+ * Whether the chat offers Switch to chat view: a live terminal session that is not a stream session
+ * and not paused, with no open question.
+ */
 export function moveToChatAvailable(
   card: StreamCard & Pick<Card, "sessions" | "activeSessionId">,
+  questionOpen = false,
 ): boolean {
   return (
+    !questionOpen &&
     !isStreamCard(card) &&
     hasLiveSession(card) &&
     card.tmuxSession != null &&

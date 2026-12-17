@@ -316,6 +316,31 @@ function shutdown(signal: NodeJS.Signals): void {
   void stopChildren().finally(() => process.exit(0));
 }
 
+/**
+ * Mount the JSON parsers and the API router.
+ *
+ * @remarks A route with its own body limit gets its parser before the shared 1 MB one, because the
+ * first parser that reads a body wins. The question route parses before its token check, so its
+ * limit stays near the 256 KiB input cap.
+ */
+export function mountApi(app: express.Express, router: express.Router): void {
+  app.post(
+    ["/api/cards", "/api/cards/draft"],
+    express.json({ limit: ATTACHMENT_BODY_LIMIT }),
+  );
+  app.post(
+    ["/api/sessions/:cardId/input", "/api/chats", "/api/chats/:id/input"],
+    express.json({ limit: SESSION_INPUT_BODY_LIMIT }),
+  );
+  app.post("/api/hook/question", express.json({ limit: "300kb" }));
+  app.use(
+    "/api",
+    express.json({ limit: "1mb" }),
+    apiJsonParseErrorHandler,
+    router,
+  );
+}
+
 /** Options for {@link main}; `desiredPort` overrides the configured port (the CLI's `--port`). */
 export interface MainOptions {
   desiredPort?: number;
@@ -460,20 +485,7 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   const app = express();
   app.use(frameGuardHeaders);
   app.use(remoteAuthRouter);
-  app.post(
-    ["/api/cards", "/api/cards/draft"],
-    express.json({ limit: ATTACHMENT_BODY_LIMIT }),
-  );
-  app.post(
-    ["/api/sessions/:cardId/input", "/api/chats", "/api/chats/:id/input"],
-    express.json({ limit: SESSION_INPUT_BODY_LIMIT }),
-  );
-  app.use(
-    "/api",
-    express.json({ limit: "1mb" }),
-    apiJsonParseErrorHandler,
-    apiRouter,
-  );
+  mountApi(app, apiRouter);
   app.use("/sessions", terminalProxyRouter);
   app.use("/viewer", viewerPageRouter);
 
