@@ -4,12 +4,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ComposerState } from "../../../shared/composer-state.js";
 import { ChatComposer } from "./ChatComposer.js";
-import type { ComposerModel } from "./ComposerModelControl.js";
+import type { ComposerAccount } from "../../../shared/composer-account.js";
+import type { ComposerModel } from "../../../shared/model-picker.js";
 import { SessionChat } from "./SessionChat.js";
-import {
-  ComposerAccountControl,
-  type ComposerAccount,
-} from "./ComposerAccountControl.js";
+import { ComposerAccountControl } from "./ComposerAccountControl.js";
 
 const account: ComposerAccount = {
   options: [

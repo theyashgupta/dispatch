@@ -6,14 +6,16 @@ import {
   pickerProviders,
   pickerSelection,
   pickToChoice,
+  type ComposerModel,
 } from "../../../../shared/model-picker.js";
 import { pageLocation } from "../../../../shared/route.js";
-import { composerAccountView } from "../../../../shared/composer-account.js";
-import type { ComposerAccount } from "@/components/chat/ComposerAccountControl";
+import {
+  composerAccountView,
+  type ComposerAccount,
+} from "../../../../shared/composer-account.js";
 import { useAccountsQuery } from "@/queries/accounts-queries";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import type { ComposerModel } from "@/components/chat/ComposerModelControl";
 import { FolderBrowserDialog } from "@/components/FolderBrowserDialog";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { ChatFolderControl } from "@/modules/chats/components/ChatFolderControl";

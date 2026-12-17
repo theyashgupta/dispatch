@@ -21,7 +21,7 @@ A hook never imports TanStack Query.
 ## Does NOT belong here
 
 - A `useQuery`, `useSuspenseQuery` or `useMutation` wrapper -> a `queries/` folder.
-- A hook that composes query and mutation hooks for containers -> `containers/use-<name>.ts`.
+- A hook that composes query and mutation hooks for containers -> `containers/use-<name>.ts`, or `src/web/queries/use-<name>.ts` when two or more modules use it.
 - An app-wide hook, for example a media query, shortcut or local storage hook -> `src/web/components/ui/hooks/`.
 - A pure function or a constant -> a `domain/` file.
 - JSX -> `components/`.
