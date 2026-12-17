@@ -1228,8 +1228,6 @@ void test("a card chat that waits for a permission holds the card when another s
 });
 
 const { permissionWaitOf } = await import("../../modules/card-status/index.js");
-const { hookViewOf } =
-  await import("../../modules/card-status/card-status.service.js");
 
 const saDELAY = 5_000;
 const saCONV = "conv-sub";
@@ -1251,8 +1249,11 @@ function subTest(name: string, fn: () => Promise<void>) {
   });
 }
 
+let saSeen = { reads: 0 };
+
 function saWire() {
   const seen = { reads: 0 };
+  saSeen = seen;
   saStop = startCardStatus({
     readSession: () => {
       seen.reads += 1;
@@ -1319,7 +1320,12 @@ const saMarker = (ids: saIds) =>
     ?.lastMarker;
 const saRows = (ids: saIds) =>
   store.listEvents(DEFAULT_BOARD_KEY, ids.cardId, 200).length;
-const saArmed = (ids: saIds) => hookViewOf(ids).checkArmed;
+/** Tell if an idle check is armed: it reads the session list once its delay passes. */
+async function saArmed(): Promise<boolean> {
+  const before = saSeen.reads;
+  await saPass(saDELAY);
+  return saSeen.reads > before;
+}
 
 /** The state of B1 to B8: a turn that ended with two agents and one wake. */
 async function saHostile(title: string) {
@@ -1345,7 +1351,7 @@ subTest("A1 a subagent end on a card with no turn is a no-op", async () => {
   assert.equal(saColumn(ids), before);
   assert.equal(saPending(ids), undefined);
   assert.equal(saRows(ids), eventRows);
-  assert.equal(saArmed(ids), false);
+  assert.equal(await saArmed(), false);
 });
 
 subTest(
@@ -1357,7 +1363,7 @@ subTest(
     await saSubStop(ids, { agent_id: "x", background_tasks: [] });
     assert.equal(saColumn(ids), "in_progress");
     assert.equal(saPending(ids), undefined);
-    assert.equal(saArmed(ids), false);
+    assert.equal(await saArmed(), false);
   },
 );
 
@@ -1375,7 +1381,7 @@ subTest(
     assert.equal(saColumn(ids), "in_progress");
     assert.equal(saPending(ids)?.agents, 1);
     assert.equal(saPending(ids)?.description, "second");
-    assert.equal(saArmed(ids), false);
+    assert.equal(await saArmed(), false);
     await saPass(saDELAY);
     assert.equal(seen.reads, 0);
   },
@@ -1391,7 +1397,7 @@ subTest(
     await saSubStop(ids, { agent_id: "a", background_tasks: [] });
     assert.equal(saPending(ids), undefined);
     assert.equal(saColumn(ids), "in_progress");
-    assert.equal(saArmed(ids), false);
+    assert.equal(await saArmed(), false);
     await saPass(saDELAY * 2);
     assert.equal(seen.reads, 0);
     assert.equal(saColumn(ids), "in_progress");
@@ -1491,9 +1497,8 @@ subTest(
 
     await saPrompt(ids);
     await saStopWith(ids, []);
-    assert.equal(saArmed(ids), true);
     await saSubStop(ids, { agent_id: longer, background_tasks: [] });
-    assert.equal(saArmed(ids), true);
+    assert.equal(await saArmed(), true);
   },
 );
 
@@ -1574,11 +1579,10 @@ subTest(
     await saStopWith(ids, [saAgent("a")]);
     await saSubStop(ids, { agent_id: "a", background_tasks: [] });
     assert.equal(saPending(ids), undefined);
-    assert.equal(saArmed(ids), false);
+    assert.equal(await saArmed(), false);
     await saPrompt(ids);
     assert.equal(saColumn(ids), "in_progress");
     await saStopWith(ids, [], [], "Report done.");
-    assert.equal(saArmed(ids), true);
     assert.equal(seen.reads, 0);
     await saPass(saDELAY);
     assert.equal(seen.reads, 1);
