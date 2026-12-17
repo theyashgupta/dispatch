@@ -57,7 +57,26 @@ test("accountsQueryOptions requests the account list", async () => {
   assert.equal(calls[0]?.url, "/api/accounts");
 });
 
-test("getAccounts passes the managed default offer through", async () => {
+test("a read that finds another active account marks the chats and the reviews stale", async () => {
+  const reads = [
+    ["chats", "detail", "c1"],
+    ["pr-reviews", "session", "r1"],
+  ];
+  const client = newClient();
+  const stale = () =>
+    reads.map((key) => client.getQueryState(key)?.isInvalidated);
+  for (const key of reads) client.setQueryData(key, {});
+  for (const activeId of ["a", "a"]) {
+    reply(200, { activeId, accounts: [], sessions: [] });
+    await client.fetchQuery(accountsQueryOptions());
+    assert.deepEqual(stale(), [false, false]);
+  }
+  reply(200, { activeId: "b", accounts: [], sessions: [] });
+  await client.fetchQuery(accountsQueryOptions());
+  assert.deepEqual(stale(), [true, true]);
+});
+
+test("getAccounts passes the managed default offer through",async () => {
   reply(200, {
     activeId: "a",
     accounts: [],
