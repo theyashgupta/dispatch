@@ -381,6 +381,7 @@ export function DetailPanelContainer() {
   const sessionAccount = sessionAccountView({
     sessionId: c?.activeSessionId,
     accountId: c?.claudeAccountId,
+    pendingAccountId: c?.pendingClaudeAccountId,
     accounts,
     sessions: accountsData?.sessions,
   });
