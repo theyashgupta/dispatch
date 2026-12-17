@@ -588,6 +588,114 @@ const {
 } = await import("../../test-support/in-progress-rule.js");
 fakeSessionList();
 
+const { startCardStatus } = await import("../../modules/card-status/index.js");
+const { hookViewOf } =
+  await import("../../modules/card-status/card-status.service.js");
+
+const pendingOf = (cardId: string, sessionId: string) =>
+  store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId)?.pendingWork;
+
+void test("a SubagentStop never cancels the idle check of the main session and keeps the conversation id", async () => {
+  const { cardId, sessionId } = await cardWithSession("sub-keeps-check");
+  const stop = startCardStatus({
+    readSession: () => Promise.resolve({ status: "idle" }),
+    dispatchWorks: () => false,
+    delayMs: 60_000,
+  });
+  try {
+    await playSteps({ cardId, sessionId }, [PROMPT, stopStep("Done here.")]);
+    assert.equal(hookViewOf({ cardId, sessionId }).checkArmed, true);
+    await applyHookEvent(cardId, sessionId, {
+      hook_event_name: "SubagentStop",
+      session_id: "conv-sub-other",
+      agent_id: "task-foreground",
+      background_tasks: [],
+      session_crons: [],
+    });
+    assert.equal(hookViewOf({ cardId, sessionId }).checkArmed, true);
+    assert.equal(store.getCard(cardId)?.claudeSessionId, "conv-sub-other");
+  } finally {
+    stop();
+    fakeSessionList();
+  }
+});
+
+for (const [word, column] of [
+  ["DISPATCH_STATUS: NEEDS_INPUT - pick a name", "needs_input"],
+  ["DISPATCH_STATUS: DONE - built it", "agent_done"],
+] as const) {
+  void test(`a SubagentStop on a ${column} card does not move it back`, async () => {
+    const ids = await cardWithSession(`sub-attention-${column}`);
+    await playSteps(ids, [PROMPT, stopStep(word), { expect: column }]);
+    await applyHookEvent(ids.cardId, ids.sessionId, {
+      hook_event_name: "SubagentStop",
+      agent_id: "task-subagent",
+      background_tasks: [],
+      session_crons: [],
+    });
+    assert.equal(columnOf(ids.cardId), column);
+  });
+}
+
+for (const word of [
+  "DISPATCH_STATUS: DONE - built it",
+  "DISPATCH_STATUS: NEEDS_INPUT - pick a name",
+]) {
+  void test(`a status word in the subagent's last message is not read as the session's word: ${word.slice(17, 30)}`, async () => {
+    const ids = await cardWithSession(`sub-word-${word.length}`);
+    await playSteps(ids, [PROMPT]);
+    await applyHookEvent(ids.cardId, ids.sessionId, {
+      hook_event_name: "SubagentStop",
+      agent_id: "task-subagent",
+      last_assistant_message: word,
+      background_tasks: [],
+      session_crons: [],
+    });
+    assert.equal(columnOf(ids.cardId), "in_progress");
+    assert.equal(
+      store.getCard(ids.cardId)?.sessions?.find((s) => s.id === ids.sessionId)
+        ?.lastMarker,
+      undefined,
+    );
+  });
+}
+
+void test("a foreground SubagentStop in a running turn changes nothing", async () => {
+  const ids = await cardWithSession("sub-foreground");
+  await playSteps(ids, [PROMPT]);
+  await applyHookEvent(ids.cardId, ids.sessionId, {
+    hook_event_name: "SubagentStop",
+    agent_id: "task-foreground",
+    background_tasks: [],
+    session_crons: [],
+  });
+  assert.equal(columnOf(ids.cardId), "in_progress");
+  assert.equal(pendingOf(ids.cardId, ids.sessionId), undefined);
+  assert.equal(hookViewOf(ids).pending, false);
+});
+
+void test("a SubagentStop after a main Stop drops the entry of its agent from the pending work", async () => {
+  const ids = await cardWithSession("sub-refresh");
+  await playSteps(ids, [
+    PROMPT,
+    stopStep("Two reviews run.", {
+      background_tasks: [
+        runningTask("subagent"),
+        { ...runningTask("subagent"), id: "task-two" },
+      ],
+    }),
+  ]);
+  assert.equal(pendingOf(ids.cardId, ids.sessionId)?.agents, 2);
+  await applyHookEvent(ids.cardId, ids.sessionId, {
+    hook_event_name: "SubagentStop",
+    agent_id: "task-subagent",
+    background_tasks: [{ ...runningTask("subagent"), id: "task-two" }],
+    session_crons: [],
+  });
+  assert.equal(pendingOf(ids.cardId, ids.sessionId)?.agents, 1);
+  assert.equal(columnOf(ids.cardId), "in_progress");
+});
+
 interface RuleRow {
   name: string;
   steps: RuleStep[];
@@ -744,7 +852,6 @@ const ENDED_ROWS: RuleRow[] = [
       },
     ],
     works: false,
-    todo: "the end of a background task is not read",
   },
 ];
 

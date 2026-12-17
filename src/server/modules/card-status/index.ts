@@ -6,6 +6,7 @@ export {
   paneOutputSeen,
   sessionActive,
   startCardStatus,
+  subagentEnded,
   supervisorStopped,
   toolFinished,
   turnEnded,

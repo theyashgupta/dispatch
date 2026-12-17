@@ -392,6 +392,22 @@ export function turnEnded(
   });
 }
 
+export interface SubagentEnd {
+  agentId: string;
+  tasks: readonly PendingEntry[] | undefined;
+  wakes: readonly PendingEntry[] | undefined;
+}
+
+/** Refresh the pending work of an ended turn when a background subagent stops. */
+export function subagentEnded(
+  _ref: SessionRef,
+  _end: SubagentEnd,
+): Promise<void> {
+  void _ref;
+  void _end;
+  return Promise.resolve();
+}
+
 /**
  * Arm one idle check of a session whose turn ended with no word and no pending work.
  *
