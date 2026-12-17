@@ -583,10 +583,8 @@ const createWorktrees: SagaStep = {
 
 /**
  * Poll a freshly-launched tmux session until the Claude REPL is interactive, accepting the trust
- * dialog once if it appears and throwing on the 30s budget. Extracted from `startClaude` so the
- * resume saga can reuse the identical readiness contract and the READY/TRUST_DIALOG signatures and
- * timeout budget stay single-sourced; on timeout it throws the same `StartStepError` the start
- * flow surfaces, keeping `startClaude`'s observable behaviour unchanged.
+ * dialog once if it appears. Account moves reserve part of the wait for recovery. Other starts
+ * use the full default timeout.
  * @remarks (`NEW-13`, Phase 96 R2) `capturePane`/`sendKeys` are pane-level targets and require the
  * TRAILING-COLON exact-match form (`=<name>:`), built once here rather than at each call site, so
  * a suffixed sibling session can never be silently prefix-matched once the exact session is gone.
@@ -599,9 +597,10 @@ const createWorktrees: SagaStep = {
 export async function awaitReplReady(
   session: string,
   copyConversation = false,
+  timeoutMs = READINESS_TIMEOUT_MS,
 ): Promise<{ copied: boolean }> {
   const paneTarget = `=${session}:`;
-  const deadline = Date.now() + READINESS_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
   let copied = false;
   let trustAccepted = false;
   let bypassAccepted = false;

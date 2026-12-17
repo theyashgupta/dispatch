@@ -129,6 +129,10 @@ export async function sendLine(
     });
     return { result: "unconfirmed", reason };
   };
+  const heldForMove = () =>
+    session.terminalMove !== undefined &&
+    session.terminalMove.phase !== "available";
+  if (heldForMove()) return report("dialog opened", text);
   if (name === undefined || !(await hasSession(`=${name}`)))
     return report("no tmux session", text);
   if (questionOpen(session.id)) return report("question open", text);
@@ -168,12 +172,14 @@ export async function sendLine(
   const enterIfReady = async () => {
     if (
       !paneReady(await capturePane(target).catch(() => "")) ||
+      heldForMove() ||
       questionOpen(session.id)
     )
       return false;
     await sendKeys(target, ["Enter"]);
     return true;
   };
+  if (heldForMove()) return report("dialog opened", line);
   await sendKeys(target, ["C-u"]);
   await sendLiteral(target, line);
   await sleep(timing.settleMs);

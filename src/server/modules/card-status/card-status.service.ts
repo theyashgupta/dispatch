@@ -131,6 +131,13 @@ async function move(
 ): Promise<boolean> {
   const card = findCard(ref.cardId);
   if (!card) return false;
+  const move = card.sessions?.find((s) => s.id === ref.sessionId)?.terminalMove;
+  if (
+    move &&
+    move.phase !== "available" &&
+    session.facts.waits?.kind !== "supervisor"
+  )
+    return false;
   const decision = decideColumn(card.column, session.facts);
   if (decision === null) return false;
   const { column, reason } = decision;
@@ -567,6 +574,8 @@ export function sessionObserved(
     if (card.activeSessionId != null && card.activeSessionId !== ref.sessionId)
       return false;
     const stored = card.sessions?.find((s) => s.id === ref.sessionId);
+    if (stored?.terminalMove && stored.terminalMove.phase !== "available")
+      return false;
     const dialogClosed =
       verdict.state !== "dialog" && facts.waits?.from === "watchdog";
     if (dialogClosed) facts.waits = null;

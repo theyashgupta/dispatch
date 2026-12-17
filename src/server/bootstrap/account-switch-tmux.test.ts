@@ -33,6 +33,7 @@ const {
   killSession,
   paneAtPrompt,
   hasSession,
+  sessionEnvHas,
 } = await import("../shared/tmux/index.js");
 const { run, sleep } = await import("../shared/exec/index.js");
 
@@ -710,7 +711,7 @@ void test(
 
 void test(
   "X03 the queued move explains background work and retries at Stop",
-  { ...real, todo: "the queued menu has no background task reason" },
+  real,
   async (t) => {
     const s = await start(t, "background-retry", { exitMenu: true });
     assert.equal(await moveOrQueue(s.cardId, B), "queued");
@@ -724,7 +725,7 @@ void test(
 
 void test(
   "X04 permission stays answerable and the queued move explains the wait",
-  { ...real, todo: "no permission reason is written on queue" },
+  real,
   async (t) => {
     const s = await start(t, "answer", { dialog, statusRows: [] });
     assert.equal(await moveOrQueue(s.cardId, B), "queued");
@@ -740,7 +741,7 @@ void test(
 
 void test(
   "X06 unknown output recovers the old conversation within 20 seconds",
-  { ...real, todo: "READY timeout alone is 30 seconds" },
+  real,
   async (t) => {
     const s = await start(
       t,
@@ -830,7 +831,7 @@ void test(
 
 void test(
   "X11 a late READY cannot leave the pane on the wrong account",
-  { ...real, todo: "late READY outlasts the recovery window" },
+  real,
   async (t) => {
     const s = await start(t, "suspend-start", {}, { warmingUpMs: 5000 });
     const seen: { ready?: boolean } = {};
@@ -860,9 +861,95 @@ void test(
       5000,
       "late READY",
     );
+    await sweepPendingMoves();
     assert.equal(seen.ready, false);
     assert.equal(s.session().state, "needs_input");
     await s.check([B, A], 0);
     assert.ok(Date.now() - began < 20000);
   },
 );
+
+for (const accept of [true, false]) {
+  void test(
+    `terminal move waits for the person to ${accept ? "confirm" : "cancel"}`,
+    real,
+    async (t) => {
+      const s = await start(
+        t,
+        "answer-owner-" + accept,
+        {},
+        { ownerDialog: {} },
+      );
+      assert.equal(await moveOrQueue(s.cardId, B), "not-started");
+      assert.equal(redactCard(s.card()).terminalMove?.accountId, B);
+      assert.deepEqual(
+        await post(cardsRouter, "/cards/" + s.cardId + "/session/account", {
+          accountId: B,
+          sessionId: s.sessionId,
+          inTerminal: true,
+        }),
+        [202, { outcome: "waiting" }],
+      );
+      await waitFor(
+        async () => (await s.pane()).includes("belongs to another account"),
+        5000,
+        "owner dialog",
+      );
+      const keys = s.keys();
+      const { supervisePane } =
+        await import("../services/orchestration/supervisor-registry.js");
+      const sample = async () =>
+        supervisePane({
+          cardId: s.cardId,
+          sessionId: s.sessionId,
+          tmuxSession: s.name,
+          pane: await s.pane(),
+        });
+      await sample();
+      await sweepPendingMoves();
+      await watchdogTwice(s, { status: "idle" });
+      assert.equal(s.card().column, "needs_input");
+      assert.match(s.card().statusReason ?? "", /Terminal tab/);
+      assert.deepEqual(s.keys(), keys);
+      assert.equal(s.moves().length, 0);
+      if (accept) {
+        await sendKeys(s.target, ["Down", "Down", "Enter"]);
+        await waitFor(
+          async () => (await s.pane()).includes("Go Back"),
+          5000,
+          "confirmation",
+        );
+        await sendKeys(s.target, ["Up", "Enter"]);
+        await waitFor(
+          async () => (await s.pane()).includes("shortcuts"),
+          5000,
+          "ready",
+        );
+      } else {
+        await sendKeys(s.target, ["Escape"]);
+        await waitFor(() => paneAtPrompt(s.target), 5000, "cancelled");
+      }
+      await sample();
+      await sweepPendingMoves();
+      assert.doesNotMatch(s.card().statusReason ?? "", /Terminal tab/);
+      assert.equal(
+        s.session().terminalMove?.phase,
+        accept ? undefined : "available",
+      );
+      assert.equal(s.session().claudeAccountId ?? A, accept ? B : A);
+      assert.equal(s.session().claudeSessionId, conv);
+      assert.equal(s.moves().length, accept ? 1 : 0);
+      assert.equal(s.launches().length, 3);
+      const retry = s.launches()[2];
+      assert.equal(retry.configDir, accountDir(B));
+      const argv = retry.argv as string[];
+      assert.equal(argv[argv.indexOf("--resume") + 1], conv);
+      if (!accept) {
+        assert.equal(
+          await sessionEnvHas("=" + s.name, "CLAUDE_CONFIG_DIR"),
+          false,
+        );
+      }
+    },
+  );
+}

@@ -62,3 +62,9 @@ export function isAccountCopyConfirmation(pane: string): boolean {
     lines.some((line) => /^Copy this session to .+\?$/.test(line))
   );
 }
+
+export function hasPermissionChoice(pane: string): boolean {
+  return /^\s*Allow this command\?\s*\n(?: *\d+\. .+\n)* *❯ +\d+\. /m.test(
+    pane.trim().split("\n").slice(-6).join("\n"),
+  );
+}

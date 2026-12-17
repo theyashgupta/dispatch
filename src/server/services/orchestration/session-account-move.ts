@@ -14,7 +14,11 @@ import {
   setSessionEnv,
 } from "../../shared/tmux/index.js";
 import { accountEnvLine } from "../domain/claude-launch.js";
-import { readComposerText } from "../../modules/providers/index.js";
+import { permissionDialog } from "../domain/supervisor-state.js";
+import {
+  hasPermissionChoice,
+  readComposerText,
+} from "../../modules/providers/index.js";
 import {
   CONTINUE_PROMPT,
   CREDITS_OPTION,
@@ -34,6 +38,7 @@ import {
   markNeedsInput,
   MOVE_FAILURE_PREFIX,
   RESTART_FAILURE_PREFIX,
+  TERMINAL_MOVE_PREFIX,
 } from "./supervisor-record.js";
 import {
   movableAccount,
@@ -60,6 +65,7 @@ import {
 } from "./steps.js";
 
 export type SessionMoveOutcome =
+  | "waiting"
   | "moved"
   | "busy"
   | "same"
@@ -74,6 +80,7 @@ export interface MoveSeen {
   leftLimit?: boolean;
   ready?: boolean;
   backgroundMenu?: boolean;
+  permission?: boolean;
   terminalEnded?: boolean;
 }
 
@@ -86,6 +93,10 @@ const BACKGROUND_EXIT_MENU = /Background work is running/;
 const LIMIT_CLEAR_MS = 10_000;
 const LIMIT_POLL_MS = 200;
 const COPY_CONVERSATION = false;
+/** Leave time for the previous account to resume after a stalled launch. */
+const MOVE_READY_MS = 10_000;
+const RECOVERY_SHELL_MS = 2_000;
+const RECOVERY_READY_MS = 4_000;
 const MAX_ESCAPES = 3;
 const FOOTER_LINES = 5;
 const LIMIT_TAIL_LINES = 15;
@@ -224,6 +235,13 @@ export function sessionOf(
   return store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId);
 }
 
+export function terminalMoveActive(session: Session | undefined): boolean {
+  return (
+    session?.terminalMove !== undefined &&
+    session.terminalMove.phase !== "available"
+  );
+}
+
 /**
  * Type `Continue.` into a session's Claude input and submit it; false when nothing was typed.
  *
@@ -239,6 +257,7 @@ export async function sendContinuePrompt(
   const paneTarget = `=${tmuxSession}:`;
   const pane = await capturePane(paneTarget).catch(() => null);
   if (
+    terminalMoveActive(sessionOf(cardId, sessionId)) ||
     pane === null ||
     !READY.test(footer(pane)) ||
     paneTurnState(pane) === "busy" ||
@@ -266,6 +285,7 @@ export async function continueAtLimit(
   if (tmuxSession === undefined) return "no-session";
   return withCardLock(cardId, async () => {
     const paneTarget = `=${tmuxSession}:`;
+    if (terminalMoveActive(sessionOf(cardId, sessionId))) return "busy";
     if (await paneAtPrompt(paneTarget)) return "none";
     const pane = await capturePane(paneTarget).catch(() => null);
     if (pane === null || paneTurnState(pane) !== "limit") return "none";
@@ -353,12 +373,13 @@ async function exitClaude(
 /** Each Escape can reveal another dialog. Only a verified shell can receive the old launch line. */
 async function recoverShell(tmuxSession: string): Promise<void> {
   const target = `=${tmuxSession}:`;
-  const deadline = Date.now() + EXIT_TIMEOUT_MS;
+  const deadline = Date.now() + RECOVERY_SHELL_MS;
   let previous: string | undefined;
   let escapes = 0;
   while (escapes < MAX_ESCAPES && Date.now() < deadline) {
     if (await paneAtPrompt(target)) break;
     const pane = await capturePane(target);
+    if (READY.test(footer(pane))) break;
     if (pane !== previous) {
       if (await paneAtPrompt(target)) break;
       await sendKeys(target, ["Escape"]);
@@ -376,7 +397,7 @@ async function launchOnAccount(
   session: Session,
   tmuxSession: string,
   account: LaunchAccount,
-  copy: boolean,
+  options: { copy?: boolean; inTerminal?: boolean; timeoutMs?: number } = {},
 ): Promise<{ argv: string[]; copied: boolean }> {
   const choice = session.modelChoice;
   const unavailable =
@@ -394,7 +415,12 @@ async function launchOnAccount(
   await pointShellAt(tmuxSession, account, session.workspacePath);
   await typeLaunchLine(tmuxSession, argv);
   forgetTurnState(card.id, session.id);
-  const { copied } = await awaitReplReady(tmuxSession, copy);
+  if (options.inTerminal) return { argv, copied: false };
+  const { copied } = await awaitReplReady(
+    tmuxSession,
+    options.copy,
+    options.timeoutMs ?? MOVE_READY_MS,
+  );
   markRelaunched(card.id, session.id);
   return { argv, copied };
 }
@@ -411,17 +437,15 @@ async function startFailed(
   const restart = fromId === canonicalAccountId(to.id);
   const message = `${restart ? RESTART_FAILURE_PREFIX : MOVE_FAILURE_PREFIX}${toName}.`;
   let text = `${message} Open the terminal to check the session.`;
+  let shell = false;
   try {
     await recoverShell(tmuxSession);
+    shell = true;
     const from = restart ? null : await movableAccount(fromId, true);
     if (from && session.claudeSessionId) {
-      const { argv } = await launchOnAccount(
-        card,
-        session,
-        tmuxSession,
-        from,
-        false,
-      );
+      const { argv } = await launchOnAccount(card, session, tmuxSession, from, {
+        timeoutMs: RECOVERY_READY_MS,
+      });
       await recordLaunchModel(card.id, session.id, argv);
       text = `${message} The move needs your answer in the terminal. Still on ${await accountLabel(from.id)}.`;
     } else if (from) {
@@ -432,6 +456,12 @@ async function startFailed(
     console.warn(
       `[account-move] could not resume on the previous account for card ${card.id}`,
     );
+  }
+  if (!restart && session.claudeSessionId) {
+    await store.setTerminalMove(card.id, session.id, {
+      accountId: to.id,
+      phase: shell ? "available" : "recovering",
+    });
   }
   await markNeedsInput(
     card,
@@ -459,6 +489,7 @@ export async function moveSessionAccount(
   cause: MoveCause = "session action",
   seen: MoveSeen = {},
   copyConversation = COPY_CONVERSATION,
+  inTerminal = false,
 ): Promise<SessionMoveOutcome> {
   const card = store.getCard(cardId);
   const targetId = sessionId ?? card?.activeSessionId;
@@ -471,6 +502,15 @@ export async function moveSessionAccount(
     if (!(await hasSession(sessionTarget))) return "no-session";
     if (!(await sessionEnvHas(sessionTarget, SHELL_SESSION_ENV)))
       return "legacy";
+    if (terminalMoveActive(session)) return "waiting";
+    if (
+      inTerminal &&
+      (!session.claudeSessionId ||
+        session.terminalMove?.accountId !== accountId)
+    )
+      return "not-started";
+    if (!inTerminal && session.terminalMove)
+      await store.setTerminalMove(cardId, session.id, undefined);
     const restart =
       canonicalAccountId(session.claudeAccountId) ===
       canonicalAccountId(accountId);
@@ -480,7 +520,12 @@ export async function moveSessionAccount(
 
     if (!(await paneAtPrompt(paneTarget))) {
       let pane = await capturePane(paneTarget);
+      if (hasPermissionChoice(pane) || permissionDialog(pane)) {
+        seen.permission = true;
+        return "busy";
+      }
       let turn = turnStateOf(card.id, session.id, pane);
+      if (turn === "limit" && inTerminal) return "busy";
       if (turn === "limit") {
         const cleared = await clearLimitSurface(paneTarget, pane);
         if (cleared === null) {
@@ -521,36 +566,46 @@ export async function moveSessionAccount(
     }
 
     const original = { ...session };
+    if (inTerminal) {
+      await store.setTerminalMove(card.id, session.id, {
+        accountId: account.id,
+        phase: "waiting",
+      });
+    }
     let launch;
     try {
-      launch = await launchOnAccount(
-        card,
-        original,
-        tmuxSession,
-        account,
-        copyConversation,
-      );
-    } catch {
+      launch = await launchOnAccount(card, original, tmuxSession, account, {
+        copy: copyConversation,
+        inTerminal,
+      });
+    } catch (err) {
+      if (inTerminal) {
+        await store.setTerminalMove(card.id, session.id, original.terminalMove);
+        if (await paneAtPrompt(paneTarget)) {
+          const from = await movableAccount(
+            canonicalAccountId(original.claudeAccountId),
+            true,
+          );
+          if (from)
+            await pointShellAt(tmuxSession, from, original.workspacePath);
+        }
+        throw err;
+      }
       seen.ready = false;
       return startFailed(card, original, tmuxSession, account);
     }
+    if (inTerminal) {
+      await markNeedsInput(
+        card,
+        session,
+        "resume_failed",
+        `${TERMINAL_MOVE_PREFIX}${await accountLabel(account.id)}.`,
+      );
+      return "waiting";
+    }
     await setMovedAccount(card.id, original, account.id, cause);
     await recordLaunchModel(card.id, session.id, launch.argv);
-    const current = store.getCard(card.id);
-    const live = current?.sessions?.find((s) => s.id === session.id);
-    const failureReason = current?.statusReason;
-    const retry =
-      live?.stateReason === "resume_failed" &&
-      isAccountChangeFailure(failureReason);
-    if (live && (live.state === "released" || retry)) {
-      await store.setSessionStateIfSession(card.id, live.id, "idle");
-    }
-    if (retry && failureReason !== undefined) {
-      await accountChangeRetried(
-        { cardId: card.id, sessionId: session.id },
-        failureReason,
-      );
-    }
+    await clearMoveFailure(card, session);
     if (launch.copied) {
       await store.recordAccountEvent(
         "account_moved",
@@ -559,5 +614,92 @@ export async function moveSessionAccount(
       );
     }
     return "moved";
+  });
+}
+
+async function clearMoveFailure(card: Card, session: Session): Promise<void> {
+  const current = store.getCard(card.id);
+  const live = current?.sessions?.find((s) => s.id === session.id);
+  const failureReason = current?.statusReason;
+  const retry =
+    live?.stateReason === "resume_failed" &&
+    isAccountChangeFailure(failureReason);
+  if (live && (live.state === "released" || retry)) {
+    await store.setSessionStateIfSession(card.id, live.id, "idle");
+  }
+  if (retry && failureReason !== undefined) {
+    await accountChangeRetried(
+      { cardId: card.id, sessionId: session.id },
+      failureReason,
+    );
+  }
+}
+
+/** Recheck under the lock because both pane samples and the pending sweep can see the same answer. */
+export async function reconcileTerminalMove(
+  cardId: string,
+  sessionId: string,
+): Promise<void> {
+  await withCardLock(cardId, async () => {
+    const card = store.getCard(cardId);
+    const session = sessionOf(cardId, sessionId);
+    const move = session?.terminalMove;
+    const name = session?.tmuxSession;
+    if (!card || !session || !name || !move || move.phase === "available")
+      return;
+    const target = `=${name}:`;
+    if (!(await hasSession(`=${name}`))) return;
+    const shell = await paneAtPrompt(target);
+    if (!shell) {
+      const pane = await capturePane(target);
+      if (
+        !READY.test(footer(pane)) ||
+        hasPermissionChoice(pane) ||
+        permissionDialog(pane) ||
+        (await paneAtPrompt(target))
+      )
+        return;
+      if (move.phase === "waiting") {
+        await setMovedAccount(
+          cardId,
+          session,
+          move.accountId,
+          "session action",
+        );
+        markRelaunched(cardId, sessionId);
+        await clearMoveFailure(card, session);
+        return;
+      }
+      if (paneTurnState(pane) !== "idle" || composerOf(pane) !== "") return;
+      if ((await exitClaude(name, {})) !== "exited") return;
+    } else {
+      await awaitShellPrompt(name, RECOVERY_SHELL_MS);
+    }
+    const from = await movableAccount(
+      canonicalAccountId(session.claudeAccountId),
+      true,
+    );
+    if (!from) return;
+    const text = `${MOVE_FAILURE_PREFIX}${await accountLabel(move.accountId)}.`;
+    if (move.phase === "recovering") {
+      await store.setTerminalMove(cardId, sessionId, {
+        ...move,
+        phase: "available",
+      });
+      const { argv } = await launchOnAccount(card, session, name, from);
+      await recordLaunchModel(cardId, sessionId, argv);
+    } else {
+      await pointShellAt(name, from, session.workspacePath);
+      await store.setTerminalMove(cardId, sessionId, {
+        ...move,
+        phase: "available",
+      });
+    }
+    await markNeedsInput(
+      card,
+      session,
+      "resume_failed",
+      `${text} Still on ${await accountLabel(from.id)}.`,
+    );
   });
 }

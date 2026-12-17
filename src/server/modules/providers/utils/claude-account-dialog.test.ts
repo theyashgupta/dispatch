@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  hasPermissionChoice,
   isAccountCopyConfirmation,
   readAccountCopyChoice,
 } from "./claude-account-dialog.js";
@@ -72,4 +73,12 @@ void test("the history sharing confirmation is active only at the bottom of the 
     false,
   );
   assert.equal(isAccountCopyConfirmation(DIALOG), false);
+});
+
+void test("a permission question requires a selected row", () => {
+  assert.equal(hasPermissionChoice("Allow this command?"), false);
+  assert.equal(
+    hasPermissionChoice("Allow this command?\n❯ 1. Yes\n  2. No"),
+    true,
+  );
 });

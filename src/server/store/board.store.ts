@@ -239,6 +239,8 @@ export function redactCard(card: Card): Card {
   if (activeAccount !== undefined) wireCard.claudeAccountId = activeAccount;
   if (activeSession?.pendingClaudeAccountId !== undefined)
     wireCard.pendingClaudeAccountId = activeSession.pendingClaudeAccountId;
+  if (activeSession?.terminalMove)
+    wireCard.terminalMove = activeSession.terminalMove;
   if (activeSession?.accountPinned === true) wireCard.accountPinned = true;
   if (activeSession?.contextPercent !== undefined)
     wireCard.contextPercent = activeSession.contextPercent;
@@ -282,6 +284,7 @@ export function redactCard(card: Card): Card {
       lastMarker: s.lastMarker,
       claudeAccountId: s.claudeAccountId,
       claudeAccountStale: s.claudeAccountStale,
+      ...(s.terminalMove && { terminalMove: s.terminalMove }),
       cleanupBlocked: s.cleanupBlocked,
       prs: s.prs,
       prsUnknown: s.prsUnknown,
@@ -2272,7 +2275,11 @@ class BoardStore extends EventEmitter {
       if (card?.sessions?.some((s) => s.id === sessionId)) {
         this.setActiveSession(
           card,
-          { claudeAccountId: accountId, claudeAccountStale: undefined },
+          {
+            claudeAccountId: accountId,
+            claudeAccountStale: undefined,
+            terminalMove: undefined,
+          },
           sessionId,
         );
       }
@@ -2327,6 +2334,27 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  setTerminalMove(
+    id: string,
+    sessionId: string,
+    terminalMove: Session["terminalMove"],
+  ): Promise<void> {
+    return this.enqueue(() => {
+      const card = this.cards.get(id);
+      if (card?.sessions?.some((s) => s.id === sessionId)) {
+        this.setActiveSession(
+          card,
+          {
+            terminalMove,
+            ...(terminalMove && { pendingClaudeAccountId: undefined }),
+          },
+          sessionId,
+        );
+      }
+      return [];
+    });
+  }
+
   /** Set or clear the account a session's queued move will take it to. */
   setPendingAccount(
     id: string,
@@ -2335,10 +2363,20 @@ class BoardStore extends EventEmitter {
   ): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
-      if (card?.sessions?.some((s) => s.id === sessionId)) {
+      const target = card?.sessions?.find((s) => s.id === sessionId);
+      if (card && target) {
+        if (
+          accountId &&
+          target.terminalMove &&
+          target.terminalMove.phase !== "available"
+        )
+          return [];
         this.setActiveSession(
           card,
-          { pendingClaudeAccountId: accountId },
+          {
+            pendingClaudeAccountId: accountId,
+            ...(accountId && { terminalMove: undefined }),
+          },
           sessionId,
         );
       }
@@ -3976,6 +4014,7 @@ class BoardStore extends EventEmitter {
           ttydPort: s.ttydPort,
           branch: s.branch,
           claudeAccountId: s.claudeAccountId,
+          terminalMove: undefined,
           ...(s.accountPinned ? { accountPinned: true } : {}),
           ...(s.replacedPendingAccountId !== undefined &&
           s.replacedPendingAccountId === target?.pendingClaudeAccountId

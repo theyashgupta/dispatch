@@ -256,6 +256,8 @@ export async function applyPendingAtLaunch(
   const read = () =>
     store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId);
   const session = read();
+  if (session?.terminalMove)
+    await store.setTerminalMove(cardId, sessionId, undefined);
   const pending = session?.pendingClaudeAccountId;
   if (session !== undefined && pending !== undefined) {
     const account = await movableAccount(pending);

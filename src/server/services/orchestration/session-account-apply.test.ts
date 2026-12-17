@@ -29,6 +29,7 @@ const {
   applyAutomaticMove,
   moveOrQueue,
   runPendingMove,
+  settleCardMove,
   startPendingMoveSweep,
   sweepPendingMoves,
 } = await import("./session-account-apply.js");
@@ -1412,4 +1413,51 @@ void test("a refused resume is skipped in a bulk move and leaves no queued retry
   const session = sessionOf(ref.cardId, ref.sessionId);
   assert.equal(session?.claudeAccountId, "default");
   assert.equal(session?.pendingClaudeAccountId, undefined);
+});
+
+void test("terminal requests refuse a legacy pane or a stream without moving or queuing", async () => {
+  const { cardId, sessionId } = await sessionCard("unsupported");
+  const retry = () =>
+    moveOrQueue(cardId, ACCOUNT_A, sessionId, { inTerminal: true });
+  fake.reset({ legacy: "" });
+  assert.equal(await retry(), "legacy");
+  await store.setSessionRuntime(cardId, sessionId, "stream");
+  assert.equal(await retry(), "legacy");
+  await store.detachSessionTerminal(cardId, sessionId);
+  assert.equal(await retry(), "no-session");
+  assert.equal(sessionOf(cardId, sessionId)?.claudeAccountId, "default");
+  assert.equal(sessionOf(cardId, sessionId)?.pendingClaudeAccountId, undefined);
+});
+
+void test("permission waits leave the dialog untouched and explain the queue", async () => {
+  const { cardId } = await sessionCard(
+    "permission-wait",
+    "Allow this command?\n❯ 1. Yes\n  2. No",
+  );
+  assert.equal(await moveOrQueue(cardId, ACCOUNT_A), "queued");
+  assert.match(store.getCard(cardId)?.statusReason ?? "", /permission/i);
+  assert.doesNotMatch(
+    fs.readFileSync(path.join(fake.state, "calls.log"), "utf8"),
+    /send-keys/,
+  );
+  assert.equal(await moveOrQueue(cardId, "default"), "same");
+  assert.equal(store.getCard(cardId)?.statusReason, undefined);
+});
+
+void test("an attached stream terminal keeps the dialog for the person and blocks chat input", async () => {
+  const { cardId, sessionId } = await sessionCard("stream-terminal");
+  await store.setSessionRuntime(cardId, sessionId, "stream");
+  await store.setClaudeSessionId(cardId, sessionId, "same-id");
+  await store.setTerminalMove(cardId, sessionId, {
+    accountId: ACCOUNT_A,
+    phase: "available",
+  });
+  fake.reset({ "at-prompt": "", "launch-once": "Waiting for an answer" });
+  assert.equal(
+    await moveOrQueue(cardId, ACCOUNT_A, sessionId, { inTerminal: true }),
+    "waiting",
+  );
+  await assert.rejects(settleCardMove(cardId, sessionId), /session-busy/);
+  assert.equal(sessionOf(cardId, sessionId)?.claudeAccountId, "default");
+  assert.equal(sessionOf(cardId, sessionId)?.terminalMove?.phase, "waiting");
 });

@@ -636,7 +636,8 @@ void test("unknown output times out and recovery sends only Escape before resumi
   fake.reset({ "at-prompt": "", "launch-once": "Unknown account screen" });
   const start = Date.now();
   assert.equal(await moveSessionAccount(ids.cardId, ACCOUNT_A), "not-started");
-  assert.ok(Date.now() - start >= 30_000);
+  const elapsed = Date.now() - start;
+  assert.ok(elapsed >= 10_000 && elapsed < 20_000);
   const sent = calls()
     .filter((c) => c[0] === "send-keys")
     .map((c) => c.at(-1));
@@ -667,6 +668,120 @@ void test("a dialog that ignores Escape keeps the old record and receives no she
   assert.equal(accountOf(ids.cardId, ids.sessionId), "default");
   assert.equal(card.claudeSessionId, "conv-1");
   assert.match(card.statusReason ?? "", /Open the terminal/);
+});
+
+void test("a terminal retry never answers even with copying enabled and commits once at READY", async () => {
+  const { cardId, sessionId, s } = await sessionCard("interactive");
+  const live = () => store.getCard(cardId)!.sessions![0];
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice });
+  assert.equal(await moveSessionAccount(cardId, ACCOUNT_A), "not-started");
+  assert.deepEqual(live().terminalMove, {
+    accountId: ACCOUNT_A,
+    phase: "available",
+  });
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice });
+  assert.equal(
+    await moveSessionAccount(
+      cardId,
+      ACCOUNT_A,
+      sessionId,
+      "session action",
+      {},
+      true,
+      true,
+    ),
+    "waiting",
+  );
+  const { sweepPendingMoves } = await import("./session-account-apply.js");
+  const { sendContinuePrompt } = await import("./session-account-move.js");
+  const sent = () =>
+    calls().filter((c) => c[0] === "send-keys" && c.includes(`=${s}:`));
+  const count = sent().length;
+  const { paneOutputSeen } = await import("../../modules/card-status/index.js");
+  assert.equal(await paneOutputSeen({ cardId, sessionId }), false);
+  await store.load();
+  assert.equal(live().terminalMove?.phase, "waiting");
+  const { watchdogTwice } =
+    await import("../../test-support/in-progress-rule.js");
+  await watchdogTwice({ cardId, sessionId }, { status: "idle" });
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+  await store.setPendingAccount(cardId, sessionId, ACCOUNT_B);
+  assert.equal(live().pendingClaudeAccountId, undefined);
+  assert.ok(sent()[count - 2].at(-1)?.includes("'--resume' 'conv-1'"));
+  await sweepPendingMoves();
+  assert.equal(live().claudeAccountId, "default");
+  assert.match(store.getCard(cardId)?.statusReason ?? "", /Terminal tab/);
+  fs.writeFileSync(path.join(state, "pane." + s), "? for shortcuts");
+  assert.equal(await sendContinuePrompt(cardId, sessionId), false);
+  assert.equal(sent().length, count);
+  await sweepPendingMoves();
+  await sweepPendingMoves();
+  assert.equal(live().terminalMove, undefined);
+  assert.equal(live().claudeAccountId, ACCOUNT_A);
+  assert.equal(live().state, "idle");
+  assert.equal(store.getCard(cardId)?.statusReason, undefined);
+  assert.equal(
+    store
+      .listEvents(DEFAULT_BOARD_KEY, cardId, 50)
+      .filter((e) => String(e.type) === "account_moved").length,
+    1,
+  );
+});
+
+void test("leaving the terminal dialog restores the old shell without a second launch", async () => {
+  const { cardId, sessionId } = await sessionCard("cancel-owner");
+  const { moveOrQueue, sweepPendingMoves } =
+    await import("./session-account-apply.js");
+  await store.setTerminalMove(cardId, sessionId, {
+    accountId: ACCOUNT_A,
+    phase: "available",
+  });
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice });
+  assert.equal(
+    await moveOrQueue(cardId, ACCOUNT_A, sessionId, { inTerminal: true }),
+    "waiting",
+  );
+  fs.writeFileSync(path.join(state, "at-prompt"), "");
+  await sweepPendingMoves();
+  assert.equal(accountOf(cardId, sessionId), "default");
+  assert.match(store.getCard(cardId)?.statusReason ?? "", /Did not move/);
+  assert.equal(
+    calls().filter((c) => c.at(-1)?.includes("'--resume'")).length,
+    1,
+  );
+  assert.ok(calls().some((c) => c.at(-1) === "unset CLAUDE_CONFIG_DIR"));
+  assert.equal(await moveOrQueue(cardId, "default", sessionId), "same");
+  assert.equal(store.getCard(cardId)?.sessions?.[0].terminalMove, undefined);
+});
+
+void test("a late ready target is exited and the previous conversation resumes once", async () => {
+  const { cardId, sessionId } = await sessionCard("late-owner");
+  const { reconcileTerminalMove } = await import("./session-account-move.js");
+  await store.setTerminalMove(cardId, sessionId, {
+    accountId: ACCOUNT_A,
+    phase: "recovering",
+  });
+  fake.reset();
+  await reconcileTerminalMove(cardId, sessionId);
+  await reconcileTerminalMove(cardId, sessionId);
+  assert.equal(accountOf(cardId, sessionId), "default");
+  assert.equal(calls().filter((c) => c.at(-1) === "/exit").length, 1);
+  assert.equal(
+    calls().filter((c) => c.at(-1)?.includes("'--resume' 'conv-1'")).length,
+    1,
+  );
+  assert.match(store.getCard(cardId)?.statusReason ?? "", /Still on Default/);
+});
+
+void test("a new launch clears the previous terminal option", async () => {
+  const { cardId, sessionId } = await sessionCard("fresh-launch");
+  const { applyPendingAtLaunch } = await import("./session-model.js");
+  await store.setTerminalMove(cardId, sessionId, {
+    accountId: ACCOUNT_A,
+    phase: "available",
+  });
+  assert.equal(await applyPendingAtLaunch(cardId, sessionId), "default");
+  assert.equal(store.getCard(cardId)?.sessions?.[0].terminalMove, undefined);
 });
 
 void test.after(() => env.cleanup());

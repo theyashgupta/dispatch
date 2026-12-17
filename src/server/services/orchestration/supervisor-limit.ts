@@ -19,6 +19,7 @@ import { canonicalAccountId } from "./claude-accounts.js";
 import { getUsage, usageLimitOf } from "./claude-usage.js";
 import {
   moveSessionAccount,
+  terminalMoveActive,
   sessionOf,
   type MoveSeen,
   type SessionMoveOutcome,
@@ -309,6 +310,7 @@ export async function moveOrWait(
     scheduleAfterReset(card, session, pane, "continue", deps, reason);
   };
   const current = sessionOf(card.id, session.id) ?? session;
+  if (terminalMoveActive(current)) return;
   if (current.accountPinned === true) return wait("pinned");
   const last = limitMoves.get(session.id);
   if (last !== undefined && deps.now() - last < MOVE_GUARD_MS)
@@ -328,6 +330,7 @@ export async function moveOrWait(
   let outcome = await tryMove(card, session, to, seen, io.move);
   if (
     outcome === "busy" &&
+    !terminalMoveActive(sessionOf(card.id, session.id)) &&
     !card.paused &&
     !paneReady(await capturePane(target).catch(() => ""))
   ) {
