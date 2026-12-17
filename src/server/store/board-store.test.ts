@@ -607,6 +607,41 @@ void test("flipBack stamps columnSince", async () => {
   assert.ok(Date.parse(stamped!) >= started);
 });
 
+void test("flipBack writes the event reason it is given, and agent responded by default", async () => {
+  const reasons = async (name: string, eventReason?: string) => {
+    const { store, cardId, sessionId } = await parkedCardWithSession(name);
+    await store.flipBack(cardId, sessionId, undefined, eventReason);
+    return store
+      .listEvents(DEFAULT_BOARD_KEY, cardId, 50)
+      .filter((e) => e.type === "move_auto")
+      .map((e) => e.reason);
+  };
+  assert.ok(
+    (await reasons("flip-reason", "invented reason")).includes(
+      "invented reason",
+    ),
+  );
+  assert.ok((await reasons("flip-default")).includes("agent responded"));
+});
+
+void test("setPendingWork stores the work on the session record and clears it with undefined", async () => {
+  const { store, cardId, sessionId } =
+    await parkedCardWithSession("pending-work");
+  const work = {
+    description: "run the suite",
+    since: "2026-01-01T00:00:00.000Z",
+    wakes: 1,
+  };
+  const stored = () =>
+    store.getCard(cardId)?.sessions?.find((x) => x.id === sessionId)
+      ?.pendingWork;
+  await store.setPendingWork(cardId, sessionId, work);
+  assert.deepEqual(stored(), work);
+  await store.setPendingWork("no-such-card", sessionId, work);
+  await store.setPendingWork(cardId, sessionId, undefined);
+  assert.equal(stored(), undefined);
+});
+
 void test("moveCardManual stamps columnSince only when the column changes", async () => {
   const { store, cardId } = await parkedCardWithSession("since-manual");
   const parkedSince = store.getCard(cardId)?.columnSince;

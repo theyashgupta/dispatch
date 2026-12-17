@@ -93,7 +93,7 @@ import {
 const IDENTIFIER_RE = /^[A-Za-z0-9]+-\d+$/;
 
 /** Trust dialog signatures (02-RESEARCH § "Pattern 3", captured on Claude Code v2.1.200). */
-const TRUST_DIALOG =
+export const TRUST_DIALOG =
   /Yes, I trust this folder|Do you trust the files in this folder/;
 const TRUST_NO_FOCUSED = /❯\s*(?:\d+\.\s*)?No, exit/;
 /**

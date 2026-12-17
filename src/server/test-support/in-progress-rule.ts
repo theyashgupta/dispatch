@@ -36,18 +36,19 @@ export function wirePaneStatus(): void {
 /**
  * Wire the idle check to a fake session list that answers at once, and return its stop function.
  *
- * @remarks `answers` gives one status for each read and repeats the last one.
+ * @remarks `answers` gives one status for each read and repeats the last one. A null answer is a
+ * read that failed or found no entry.
  */
 export function fakeSessionList(
-  answers: readonly string[] = ["idle"],
+  answers: readonly (string | null)[] = ["idle"],
   dispatchWorks: () => boolean = () => false,
 ): () => void {
   let reads = 0;
   return startCardStatus({
-    readSession: () =>
-      Promise.resolve({
-        status: answers[Math.min(reads++, answers.length - 1)],
-      }),
+    readSession: () => {
+      const status = answers[Math.min(reads++, answers.length - 1)];
+      return Promise.resolve(status === null ? null : { status });
+    },
     dispatchWorks,
     dialogWaits: (cardId, sessionId) =>
       permissionWaitOf(cardId, sessionId) !== undefined,

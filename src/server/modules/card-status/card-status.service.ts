@@ -6,11 +6,16 @@ import {
 } from "../../adapters/markers/parse.js";
 import { PAUSE_TOOL_NAMES } from "../../shared/config/index.js";
 import {
+  DONE_MARKER_PREFIX,
+  NEEDS_INPUT_MARKER_PREFIX,
+} from "../../../shared/marker-key.js";
+import {
   findCard,
   forgetMarker,
   forgetNotice,
   moveToAttention,
   moveToWork,
+  recordPendingWork,
 } from "./data/index.js";
 import type { ListedSession } from "./session-list.service.js";
 import {
@@ -21,6 +26,7 @@ import {
   type PendingEntry,
   type SessionFacts,
 } from "./utils/index.js";
+import type { Verdict } from "./utils/watch-verdict.js";
 
 const IDLE_DELAY_MS = 5_000;
 const HOLD_MS = 5 * 60_000;
@@ -52,6 +58,7 @@ interface Tracked {
   facts: SessionFacts;
   lastWord: { key: string; promptId: string | undefined } | null;
   check: NodeJS.Timeout | null;
+  seq: number;
 }
 
 const tracked = new Map<string, Tracked>();
@@ -76,6 +83,7 @@ function trackedOf(ref: SessionRef): Tracked {
       },
       lastWord: null,
       check: null,
+      seq: 0,
     };
     tracked.set(key, found);
   }
@@ -136,9 +144,18 @@ const stamped = (source: string): { key: string } => ({
   key: `${source}:${new Date().toISOString()}`,
 });
 
-/** Record that a turn runs again, which ends each dialog and each status word before it. */
-function turnRuns(session: Tracked, turn: "prompted" | "running"): void {
+/**
+ * Record that a turn runs again, which ends each dialog, each status word and the pending work before it.
+ *
+ * @remarks The facts change before the first await, so no other report sees the old turn.
+ */
+async function turnRuns(
+  ref: SessionRef,
+  session: Tracked,
+  turn: "prompted" | "running",
+): Promise<void> {
   cancelCheck(session);
+  session.seq += 1;
   session.lastWord = null;
   Object.assign(session.facts, {
     turn,
@@ -147,6 +164,12 @@ function turnRuns(session: Tracked, turn: "prompted" | "running"): void {
     idle: false,
     dispatchWorks: false,
   });
+  await recordPendingWork(ref, undefined);
+}
+
+/** Read the counter that tells a verdict that the facts of a session changed since the reading. */
+export function factsSeq(ref: SessionRef): number {
+  return tracked.get(keyOf(ref))?.seq ?? 0;
 }
 
 /**
@@ -156,7 +179,9 @@ function turnRuns(session: Tracked, turn: "prompted" | "running"): void {
  */
 export function sessionActive(cardId: string, sessionId: string): void {
   const session = tracked.get(keyOf({ cardId, sessionId }));
-  if (session !== undefined) cancelCheck(session);
+  if (session === undefined) return;
+  cancelCheck(session);
+  session.seq += 1;
 }
 
 /**
@@ -172,7 +197,7 @@ export function turnStarted(
   return inOrder(async () => {
     const session = trackedOf(ref);
     if (session.facts.waits?.kind === "dialog") return;
-    turnRuns(session, "prompted");
+    await turnRuns(ref, session, "prompted");
     await move(ref, session, stamped("turn"));
     if (isUserReply(prompt) && findCard(ref.cardId)?.notice !== undefined)
       await forgetNotice(ref.cardId);
@@ -218,7 +243,7 @@ export function toolFinished(
       !heldByPauseTool(ref)
     )
       return;
-    turnRuns(session, tool.pause ? "prompted" : "running");
+    await turnRuns(ref, session, tool.pause ? "prompted" : "running");
     await move(ref, session, stamped("tool"));
     if (tool.pause) await forgetNotice(ref.cardId);
     session.facts.turn = "running";
@@ -239,7 +264,7 @@ export function dialogOpened(
   return inOrder(async () => {
     const session = trackedOf(ref);
     const reason = `waiting on ${toolName}`;
-    turnRuns(session, "running");
+    await turnRuns(ref, session, "running");
     session.facts.waits = { kind: "dialog", reason };
     await move(ref, session, {
       key: markerKey({
@@ -278,6 +303,7 @@ export function turnEnded(
     const session = trackedOf(ref);
     const { facts } = session;
     cancelCheck(session);
+    session.seq += 1;
     if (
       marker !== null ||
       facts.waits?.kind === "dialog" ||
@@ -286,15 +312,29 @@ export function turnEnded(
       facts.waits = null;
     const tasks = end.tasks ?? [];
     const wakes = end.wakes ?? [];
+    const receivedAt = new Date().toISOString();
+    if (end.tasks !== undefined)
+      await recordPendingWork(
+        ref,
+        tasks.length > 0
+          ? {
+              description: (
+                tasks[0]?.description ??
+                tasks[0]?.type ??
+                "background task"
+              ).slice(0, 120),
+              since: receivedAt,
+              wakes: wakes.length,
+            }
+          : undefined,
+      );
     Object.assign(facts, {
       turn: "ended",
       word: marker,
       idle: false,
       endedReason: endedReason(end.text),
       pending:
-        tasks.length + wakes.length > 0
-          ? { tasks, wakes, receivedAt: new Date().toISOString() }
-          : null,
+        tasks.length + wakes.length > 0 ? { tasks, wakes, receivedAt } : null,
     } satisfies Partial<SessionFacts>);
 
     if (marker !== null) {
@@ -344,7 +384,10 @@ function armCheck(
 
   const checkIdle = async (): Promise<void> => {
     const listed = await wired.readSession(ref, claudeSessionId);
-    if (listed?.status !== "idle" && listed?.status !== "waiting") return;
+    if (listed?.status !== "idle" && listed?.status !== "waiting") {
+      if (session.check === timer) session.check = null;
+      return;
+    }
     await inOrder(async () => {
       if (session.check !== timer) return;
       session.check = null;
@@ -366,6 +409,108 @@ function armCheck(
   };
 }
 
+/**
+ * Apply a verdict of the watchdog, and return true when the card moved.
+ *
+ * @remarks The verdict is dropped when the facts changed since the reading, when the owner's idle
+ * check runs or when a dialog waits. Only a move between In Progress and an attention column is
+ * allowed, and the decision runs on a copy of the facts so a verdict never becomes a stored fact.
+ * `mayHold` is false once the work of Dispatch has held the card for too long.
+ */
+export function sessionObserved(
+  ref: SessionRef,
+  verdict: Verdict,
+  seq: number,
+  mayHold = true,
+): Promise<boolean> {
+  return inOrder(async () => {
+    const session = trackedOf(ref);
+    const { facts } = session;
+    if (
+      seq !== session.seq ||
+      session.check !== null ||
+      parts?.dialogWaits?.(ref.cardId, ref.sessionId) === true
+    )
+      return false;
+    const card = findCard(ref.cardId);
+    if (card === undefined) return false;
+    const stored = card.sessions?.find((s) => s.id === ref.sessionId);
+    const copy: SessionFacts = { ...facts };
+    if (facts.turn === "unknown" && stored?.pendingWork !== undefined)
+      copy.pending = {
+        tasks: [{ description: stored.pendingWork.description }],
+        wakes: Array.from({ length: stored.pendingWork.wakes }, () => ({})),
+        receivedAt: stored.pendingWork.since,
+      };
+    if (verdict.state === "busy") {
+      const marker = stored?.lastMarker;
+      const wordKept =
+        marker?.startsWith(NEEDS_INPUT_MARKER_PREFIX) === true ||
+        marker?.startsWith(DONE_MARKER_PREFIX) === true;
+      if (
+        facts.turn !== "ended" ||
+        facts.word !== null ||
+        facts.pending !== null ||
+        facts.waits !== null ||
+        wordKept
+      )
+        return false;
+      copy.turn = "running";
+    } else if (verdict.state === "dialog") {
+      copy.waits = { kind: "dialog", reason: verdict.reason };
+    } else {
+      Object.assign(copy, {
+        turn: "ended",
+        idle: true,
+        endedReason:
+          verdict.state === "stopped"
+            ? verdict.reason
+            : facts.endedReason || "Turn ended with no known status",
+        dispatchWorks:
+          verdict.state === "idle" &&
+          mayHold &&
+          parts?.dispatchWorks(ref.cardId, ref.sessionId) === true,
+      } satisfies Partial<SessionFacts>);
+      if (verdict.state === "stopped") copy.pending = null;
+    }
+
+    const decision = decideColumn(card.column, copy);
+    if (decision === null) return false;
+    const attention = (c: string): boolean =>
+      c === "needs_input" || c === "agent_done";
+    const allowed =
+      decision.column === "in_progress"
+        ? attention(card.column)
+        : card.column === "in_progress";
+    if (!allowed) return false;
+
+    if (decision.column === "in_progress") {
+      if (
+        !(await moveToWork(
+          ref.cardId,
+          ref.sessionId,
+          "watchdog: agent is busy",
+        ))
+      )
+        return false;
+    } else {
+      await moveToAttention(ref, {
+        column: decision.column,
+        reason: decision.reason,
+        key: stamped("watchdog").key,
+        again: false,
+        notice: noticeOf(card.notice, decision),
+      });
+    }
+    facts.turn = copy.turn;
+    facts.idle = copy.idle;
+    console.log(
+      `[card-status] watchdog moved card ${ref.cardId.slice(0, 8)} to ${decision.column}: ${verdict.state}`,
+    );
+    return true;
+  });
+}
+
 /** Report a status line that the pane watcher read. */
 export function paneMarkerSeen(
   ref: SessionRef,
@@ -378,6 +523,7 @@ export function paneMarkerSeen(
   return inOrder(async () => {
     const session = trackedOf(ref);
     cancelCheck(session);
+    session.seq += 1;
     const card = findCard(ref.cardId);
     const last = card?.sessions?.find(
       (s) => s.id === ref.sessionId,
@@ -406,7 +552,7 @@ export function paneOutputSeen(ref: SessionRef): Promise<boolean> {
   return inOrder(async () => {
     const session = trackedOf(ref);
     if (session.facts.waits?.kind === "dialog") return false;
-    turnRuns(session, "running");
+    await turnRuns(ref, session, "running");
     return move(ref, session, stamped("pane"));
   });
 }

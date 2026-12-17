@@ -589,6 +589,7 @@ export interface Session {
    * sibling's on any unrelated projection write.
    */
   lastMarker?: string;
+  pendingWork?: { description: string; since: string; wakes: number };
   /**
    * Epoch-ms deferred-teardown schedule for THIS session, the per-session home of
    * {@link Card.cleanupDueAt} — which is now a MIRROR of the active session's value only, written

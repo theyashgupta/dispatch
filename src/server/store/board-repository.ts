@@ -329,7 +329,13 @@ export interface BoardRepository {
     id: string,
     sessionId: string | undefined,
     reason?: string,
+    eventReason?: string,
   ): Promise<boolean>;
+  setPendingWork(
+    id: string,
+    sessionId: string | undefined,
+    value: NonNullable<Session["pendingWork"]> | undefined,
+  ): Promise<void>;
   listCards(scope: BoardScope): Card[];
   sessionsWithTmux(scope: BoardScope): {
     card: Card;
