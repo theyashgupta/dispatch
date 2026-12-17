@@ -972,7 +972,7 @@ const PANE_ROWS: PaneRow[] = [
     lastText: text,
     state: "idle" as const,
     works: false,
-    todo: IDLE_NO_PLAN,
+    todo: text.startsWith("**DISPATCH_STATUS: DONE") ? undefined : IDLE_NO_PLAN,
   })),
   {
     name: "a turn whose last character is a question mark and goes idle",
@@ -1006,7 +1006,6 @@ const PANE_ROWS: PaneRow[] = [
     pane: endedPane(DONE_LIST),
     state: "idle",
     works: false,
-    todo: IDLE_NO_PLAN,
   },
   {
     name: "a turn that ends with plain text after a question dialog",
@@ -1014,7 +1013,6 @@ const PANE_ROWS: PaneRow[] = [
     pane: endedPane("I will leave it as it is."),
     state: "idle",
     works: false,
-    todo: IDLE_NO_PLAN,
   },
   {
     name: "an open question dialog on an unchanged pane",
