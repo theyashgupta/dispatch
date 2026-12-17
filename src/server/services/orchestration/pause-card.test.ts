@@ -915,3 +915,126 @@ void test("pause of a loop card whose active session is released is 409 not-paus
   assert.equal(events.length, 0);
   assert.equal(cards.get("card-1")?.paused ?? null, null);
 });
+
+async function livePauseGroup() {
+  const { startedGroup } = await import("../../test-support/group-fixtures.js");
+  setBoardRepository(store);
+  const group = await startedGroup(store);
+  paneMap = new Map([[group.g.tmuxSession!, [SHELL]]]);
+  await store.setStatusReason(group.g.id, "previous");
+  return group;
+}
+
+void test("a user pause moves the whole group to Needs Input and unpause waits for a turn", async () => {
+  const { g, a, b } = await livePauseGroup();
+  await pauseCard(g.id, { by: "user", reason: "break" });
+  assert.equal(g.statusReason, "Paused by you");
+  for (const card of [g, a, b])
+    assert.equal(store.getCard(card.id)?.column, "needs_input");
+  const [event] = store.listEvents(DEFAULT_BOARD_KEY, g.id, 1);
+  assert.equal(event?.type, "status_needs_input");
+  assert.equal(event?.reason, "Paused by you");
+  await unpauseCard(g.id, { reason: "back" });
+  assert.equal(g.column, "needs_input");
+  const { turnStarted } = await import("../../modules/card-status/index.js");
+  await turnStarted({ cardId: g.id, sessionId: g.activeSessionId! }, "go");
+  assert.equal(g.column, "in_progress");
+});
+
+void test("a memory pause preserves the column and reason", async () => {
+  const { g } = await livePauseGroup();
+  await pauseCard(g.id, { by: "memory", reason: "pressure" });
+  assert.equal(g.column, "in_progress");
+  assert.equal(g.statusReason, "previous");
+});
+
+void test("a user pause that signals nothing restores the group and previous reason", async () => {
+  const { g, a, b } = await livePauseGroup();
+  let during;
+  pauseTools.stopBelowJob = () => {
+    during = g.column;
+    return Promise.resolve([]);
+  };
+  await refusal(pauseCard(g.id, { by: "user", reason: "break" }));
+  assert.equal(during, "needs_input");
+  assert.equal(g.paused, null);
+  assert.equal(g.statusReason, "previous");
+  for (const card of [g, a, b])
+    assert.equal(store.getCard(card.id)?.column, "in_progress");
+});
+
+void test("a thrown signal error rolls back a user pause", async () => {
+  const { g } = await livePauseGroup();
+  pauseTools.stopBelowJob = () => Promise.reject(new Error("signal failed"));
+  await assert.rejects(
+    pauseCard(g.id, { by: "user", reason: "break" }),
+    /signal failed/,
+  );
+  assert.equal(g.paused, null);
+  assert.equal(g.column, "in_progress");
+  assert.equal(g.statusReason, "previous");
+});
+
+for (const work of ["running", "pending", "idle"]) {
+  void test(
+    "unpause checks the paused session when it is " + work,
+    async () => {
+      const { turnStarted, turnEnded } =
+        await import("../../modules/card-status/index.js");
+      const { g, a, b } = await livePauseGroup();
+      const ref = { cardId: g.id, sessionId: g.activeSessionId! };
+      if (work !== "idle") await turnStarted(ref, "go");
+      if (work === "pending")
+        await turnEnded(ref, {
+          text: "Building",
+          promptId: undefined,
+          claudeSessionId: undefined,
+          tasks: [{ id: "builder", type: "agent" }],
+          wakes: [],
+        });
+      await pauseCard(g.id, { by: "user", reason: "break" });
+      assert.equal(g.column, "needs_input");
+      await unpauseCard(g.id, { reason: "back" });
+      assert.equal(g.paused, null);
+      for (const card of [g, a, b])
+        assert.equal(
+          store.getCard(card.id)?.column,
+          work === "idle" ? "needs_input" : "in_progress",
+        );
+      if (work !== "idle") assert.notEqual(g.statusReason, "Paused by you");
+    },
+  );
+}
+
+void test("unpause preserves a request for input that preceded the pause", async () => {
+  const { turnStarted } = await import("../../modules/card-status/index.js");
+  const { g } = await livePauseGroup();
+  await turnStarted({ cardId: g.id, sessionId: g.activeSessionId! }, "go");
+  await store.moveCardManual(g.id, "needs_input");
+  await pauseCard(g.id, { by: "user", reason: "break" });
+  await unpauseCard(g.id, { reason: "back" });
+  assert.equal(g.column, "needs_input");
+});
+
+void test("unpause restores the group when only a sibling has a running turn", async () => {
+  const { turnStarted } = await import("../../modules/card-status/index.js");
+  const { g, a, b } = await livePauseGroup();
+  const pausedId = g.activeSessionId!;
+  const sibling = await store.reserveNewSession(g.id, g.identifier);
+  assert.ok(sibling);
+  await store.completeStart(g.id, sibling.sessionId, {
+    workspacePath: "/tmp/pause-sibling",
+    branch: "pause-sibling",
+    tmuxSession: "dsp-pause-sibling",
+  });
+  await store.switchActiveSession(g.id, pausedId);
+  await turnStarted({ cardId: g.id, sessionId: sibling.sessionId }, "go");
+  await pauseCard(g.id, { by: "user", reason: "break" });
+  assert.equal(g.paused?.sessionId, pausedId);
+  assert.equal(g.column, "needs_input");
+  await unpauseCard(g.id, { reason: "back" });
+  assert.equal(g.paused, null);
+  for (const card of [g, a, b])
+    assert.equal(store.getCard(card.id)?.column, "in_progress");
+  assert.notEqual(g.statusReason, "Paused by you");
+});

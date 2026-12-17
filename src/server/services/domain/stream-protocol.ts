@@ -10,6 +10,10 @@ import {
   MODEL_VALUE,
   type SessionModelOption,
 } from "../../../shared/session-model.js";
+import {
+  readStreamActivity,
+  type StreamActivityEvent,
+} from "../../modules/providers/index.js";
 import type { QuestionItem } from "../../../shared/transcript-events.js";
 import type { SupervisorState } from "../../../shared/types.js";
 
@@ -64,6 +68,7 @@ export type StreamFrame =
       model: string | null;
       usage: Record<string, number>;
     }
+  | StreamActivityEvent
   | { kind: "other" };
 
 const USAGE_FIELDS = [
@@ -236,7 +241,9 @@ export function parseStreamLine(
         text: str(raw.result).slice(0, NOTICE_TEXT_MAX),
       };
     case "stream_event":
-      return partialUsage(raw.event);
+      return readStreamActivity(raw) ?? partialUsage(raw.event);
+    case "user":
+      return readStreamActivity(raw) ?? { kind: "other" };
     case "assistant": {
       const message = isObject(raw.message) ? raw.message : {};
       const id = str(message.id);

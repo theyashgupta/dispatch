@@ -2,6 +2,7 @@ export {
   accountChangeRetried,
   dialogOpened,
   forgetCardStatus,
+  forgetEndedProcess,
   paneMarkerGone,
   paneMarkerSeen,
   paneOutputSeen,
@@ -12,6 +13,15 @@ export {
   toolFinished,
   turnEnded,
   turnStarted,
+  settleCard,
+  resetCardStatus,
+  requestManualMove,
+  recordStart,
+  recordAttachment,
+  recordPause,
+  releasePause,
+  restoreArchivedGroup,
+  archiveGroup,
 } from "./card-status.service.js";
 export {
   closePermissionWait,

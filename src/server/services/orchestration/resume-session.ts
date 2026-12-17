@@ -1,3 +1,7 @@
+import {
+  settleCard,
+  forgetEndedProcess,
+} from "../../modules/card-status/index.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Card, ResumeTarget, Session } from "../../../shared/types.js";
@@ -63,13 +67,16 @@ function activeRuntime(card: Card): Session["runtime"] {
   return card.sessions?.find((s) => s.id === card.activeSessionId)?.runtime;
 }
 
-/** Clear the lost and stopped marks of a stream session; the next message starts its process. */
-async function reviveStream(cardId: string, sessionId: string): Promise<void> {
-  await store.reviveStreamSession(cardId, sessionId);
-  setTimeout(
-    () => void store.setStatusReason(cardId, null),
-    REATTACH_STATUS_CLEAR_MS,
-  );
+/**
+ * Forget the turn of a lost session.
+ *
+ * @remarks The replacement has no turn until it receives input, even if the lost process
+ * was working.
+ */
+async function forgetLostTurn(cardId: string, session: Session): Promise<void> {
+  await forgetEndedProcess(cardId, session.id);
+  if (session.state === "working")
+    await store.setSessionStateIfSession(cardId, session.id, "idle");
 }
 
 /** Relaunch a lost session in the background; the resume saga waits for memory when it is low. */
@@ -102,11 +109,10 @@ export async function reconnectTerminal(cardId: string): Promise<void> {
 }
 
 /**
- * Column-preserving Resume for a dead In Review session (REV-04): relaunch `claude --continue` in
- * the surviving `card.workspacePath` cwd and reattach its terminal, WITHOUT re-sending a kickoff
- * prompt and WITHOUT ever writing the card's column. Deliberately NOT the start saga — that path
- * forces the card to `in_progress` and injects a fresh kickoff, both of which would break the
- * "same conversation, same In Review column" contract. Reuses the start primitives (trust
+ * Resume the active session without sending a kickoff or changing In Review.
+ *
+ * @remarks A manual resume leaves an idle card waiting for input. The supervisor
+ * sends a continue prompt after a successful resume. Reuse the start primitives (trust
  * pre-seed, binary resolve, session spawn, readiness poll) minus the kickoff. The one-saga-per-card
  * guard (CR-01) is shared with Start so Resume can never race it. On an already-live session it
  * idempotently re-adopts. Fire-and-forget from the route (202 already sent); all state reaches the
@@ -152,7 +158,10 @@ export async function reconnectTerminal(cardId: string): Promise<void> {
  * onto the wrong record.
  * @see docs/ARCHITECTURE.md#in-review-lifecycle
  */
-export async function resumeSession(cardId: string): Promise<void> {
+export async function resumeSession(
+  cardId: string,
+  origin: "manual" | "supervisor" = "manual",
+): Promise<void> {
   if (
     store.isStarting(cardId) ||
     isBoardDeleting(store.getCard(cardId)?.boardKey)
@@ -162,6 +171,7 @@ export async function resumeSession(cardId: string): Promise<void> {
   let killTarget: string | null = null;
   let sessionId: string | undefined;
   let attempted: string | undefined;
+  let settleReason: string | undefined;
   try {
     const card = store.getCard(cardId);
     if (!card?.workspacePath || !card.activeSessionId) return;
@@ -180,11 +190,13 @@ export async function resumeSession(cardId: string): Promise<void> {
       ) {
         return;
       }
+      await forgetLostTurn(cardId, active);
+      settleReason = "Resumed, no prompt sent";
       if (!(await isFolder(card.workspacePath))) {
         await refuseMissingWorkspace(cardId, sessionId, card.workspacePath);
         return;
       }
-      await reviveStream(cardId, sessionId);
+      await store.reviveStreamSession(cardId, sessionId);
       return;
     }
 
@@ -193,15 +205,14 @@ export async function resumeSession(cardId: string): Promise<void> {
         registerHookToken(card.hookToken, cardId, card.activeSessionId);
       }
       await store.resumeSession(cardId, { session }, sessionId);
-      setTimeout(
-        () => void store.setStatusReason(cardId, null),
-        REATTACH_STATUS_CLEAR_MS,
-      );
+      settleReason = "Attached, no turn runs";
       await ensureTerminal(cardId, sessionId, session);
       return;
     }
 
     killTarget = null;
+    if (active) await forgetLostTurn(cardId, active);
+    settleReason = "Resumed, no prompt sent";
     if (!(await isFolder(card.workspacePath))) {
       await refuseMissingWorkspace(cardId, sessionId, card.workspacePath);
       return;
@@ -251,10 +262,6 @@ export async function resumeSession(cardId: string): Promise<void> {
     });
     if (hookSilent) await recordNewestConversation(cardId, sessionId);
     await store.resumeSession(cardId, { session }, sessionId);
-    setTimeout(
-      () => void store.setStatusReason(cardId, null),
-      REATTACH_STATUS_CLEAR_MS,
-    );
     await ensureTerminal(cardId, sessionId, session);
   } catch (err) {
     if (killTarget != null) {
@@ -277,8 +284,19 @@ export async function resumeSession(cardId: string): Promise<void> {
         ? err.stderr
         : undefined,
     );
+    if (sessionId) await forgetEndedProcess(cardId, sessionId);
     console.error(`[resume] failed for card ${cardId} (${step})`);
   } finally {
     store.endStart(cardId);
+    const after = store.getCard(cardId);
+    if (after?.resumeError) await settleCard(cardId, after.resumeError);
+    else if (origin === "manual" && settleReason)
+      await settleCard(cardId, settleReason, "user");
+    if (after?.statusReason === "Resumed, reattached") {
+      setTimeout(
+        () => void store.setStatusReason(cardId, null, "Resumed, reattached"),
+        REATTACH_STATUS_CLEAR_MS,
+      ).unref();
+    }
   }
 }

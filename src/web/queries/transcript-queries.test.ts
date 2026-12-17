@@ -13,6 +13,7 @@ import {
 import {
   connectTranscriptStream,
   transcriptKeys,
+  transcriptActivityKey,
   transcriptQueryOptions,
   transcriptStreamTiming,
 } from "./transcript-queries.js";
@@ -507,4 +508,31 @@ test("a chat reads its transcript, streams and sends under /api/chats, keyed out
     reason: "low memory",
   });
   assert.equal(calls[1]?.url, "/api/chats/c%201/input");
+});
+
+test("an activity frame is cached, and a reset, end or dispose clears it", () => {
+  const client = newClient();
+  const options = transcriptQueryOptions("c1", "s1");
+  client.setQueryData(options.queryKey, {
+    pages: [page([1], false, "g1", 3)],
+    pageParams: [undefined],
+  });
+  const dispose = connectTranscriptStream({
+    cardId: "c1",
+    sessionId: "s1",
+    queryClient: client,
+    eventSource: FakeSource,
+  });
+  const key = transcriptActivityKey("c1", "s1");
+  const frame = {
+    at: "2026-01-01T00:00:00.000Z",
+    items: [{ kind: "status", label: "Effecting" }],
+  };
+  FakeSource.all[0].emit("activity", frame);
+  assert.deepEqual(client.getQueryData(key), frame);
+  FakeSource.all[0].emit("end", 1);
+  assert.equal(client.getQueryData(key), null);
+  FakeSource.all[0].emit("activity", frame);
+  dispose();
+  assert.equal(client.getQueryData(key), null);
 });

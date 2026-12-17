@@ -1,6 +1,10 @@
 import type { Session, StatusChannel } from "../../../shared/types.js";
 import { store } from "../../store/board.store.js";
 import {
+  publishActiveActivity,
+  publishActivity,
+} from "../../shared/session-activity.js";
+import {
   capturePane,
   paneSize,
   parseStatusLine,
@@ -231,7 +235,10 @@ async function scanSession(
   const tmuxName = session.tmuxSession;
   if (!tmuxName) return;
 
-  if (card.column === "todo") return;
+  if (card.column === "todo") {
+    publishActivity(card.id, null);
+    return;
+  }
 
   let pane: string;
   try {
@@ -239,10 +246,19 @@ async function scanSession(
     warnedCaptures.delete(tmuxName);
     captureFailures.delete(tmuxName);
   } catch (err) {
-    if (store.isCleaningUp(card.id)) return;
+    if (store.isCleaningUp(card.id)) {
+      publishActivity(card.id, null);
+      return;
+    }
     const fails = (captureFailures.get(tmuxName) ?? 0) + 1;
     if (fails >= 3) {
       captureFailures.delete(tmuxName);
+      publishActiveActivity(
+        card.id,
+        session.id,
+        store.getCard(card.id)?.activeSessionId,
+        null,
+      );
       if (session.runtime === "stream") {
         await store.detachSessionTerminal(card.id, session.id);
       } else {

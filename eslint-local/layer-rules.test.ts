@@ -188,10 +188,10 @@ const fixtures: Record<string, string> = {
   "../server/modules/fixture/fixture.controller.ts": `declare const res: { sendStatus(code: number): void };\n\nres.sendStatus(403);\n`,
   "../server/services/fixture-repository.ts": `declare function setBoardRepository(repo: object): void;\n\nsetBoardRepository({});\n`,
   "../server/services/fixture-repository.test.ts": `declare function setBoardRepository(repo: object): void;\n\nsetBoardRepository({});\n`,
-  "../server/services/fixture-column.ts": `declare const store: { flipBack(id: string): void; applyMarker(id: string): void };\n\nstore.flipBack("a");\nstore.applyMarker("a");\n`,
-  "../server/services/fixture-column.test.ts": `declare const store: { flipBack(id: string): void; applyMarker(id: string): void };\n\nstore.flipBack("a");\nstore.applyMarker("a");\n`,
-  "../server/modules/card-status/fixture-column.service.ts": `declare const store: { flipBack(id: string): void; applyMarker(id: string): void };\n\nstore.flipBack("a");\nstore.applyMarker("a");\n`,
-  "../server/modules/card-status/data/fixture-column.repository.ts": `declare const store: { flipBack(id: string): void; applyMarker(id: string): void };\n\nstore.flipBack("a");\nstore.applyMarker("a");\n`,
+  "../server/services/fixture-column.ts": `declare const store: { flipBack(id: string): void; applyMarker(id: string): void; markCardPaused(id: string): void };\n\nstore.flipBack("a");\nstore.applyMarker("a");\nstore.markCardPaused("a");\n`,
+  "../server/services/fixture-column.test.ts": `declare const store: { flipBack(id: string): void; applyMarker(id: string): void; markCardPaused(id: string): void };\n\nstore.flipBack("a");\nstore.applyMarker("a");\nstore.markCardPaused("a");\n`,
+  "../server/modules/card-status/fixture-column.service.ts": `declare const store: { flipBack(id: string): void; applyMarker(id: string): void; markCardPaused(id: string): void };\n\nstore.flipBack("a");\nstore.applyMarker("a");\nstore.markCardPaused("a");\n`,
+  "../server/modules/card-status/data/fixture-column.repository.ts": `declare const store: { flipBack(id: string): void; applyMarker(id: string): void; markCardPaused(id: string): void };\n\nstore.flipBack("a");\nstore.applyMarker("a");\nstore.markCardPaused("a");\n`,
 };
 
 const plannedFiles = new Set([
@@ -660,8 +660,13 @@ const banned: Record<string, string[]> = {
   "../server/routes/fixture-status.route.ts": [statusSyntax],
   "../server/modules/fixture/fixture.controller.ts": [statusSyntax],
   "../server/services/fixture-repository.ts": [repositorySyntax],
-  "../server/services/fixture-column.ts": [columnSyntax, columnSyntax],
+  "../server/services/fixture-column.ts": [
+    columnSyntax,
+    columnSyntax,
+    columnSyntax,
+  ],
   "../server/modules/card-status/fixture-column.service.ts": [
+    columnSyntax,
     columnSyntax,
     columnSyntax,
   ],

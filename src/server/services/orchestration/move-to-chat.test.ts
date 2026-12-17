@@ -19,6 +19,8 @@ import type { LaunchClaudeInput } from "./steps.js";
 
 const env = isolateEnv();
 const fake = installFakeTmux(env);
+const { assertRule, columnOf } =
+  await import("../../test-support/in-progress-rule.js");
 const { store } = await import("../../store/board.store.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
 const stream = await import("./stream-session.js");
@@ -97,7 +99,7 @@ async function terminalCard(title: string, claudeId: string | null = "conv") {
 const pane = (title: string, text: string) =>
   fs.writeFileSync(path.join(fake.state, `pane.dsp-${title}`), text);
 
-void test("a move flips the runtime, kills the pane without typing, and keeps transcript, cost, column and account", async () => {
+void test("a move flips the runtime, kills the pane without typing, moves to Needs Input and keeps transcript, cost and account", async () => {
   const c = await terminalCard("move");
   await store.setTranscriptPath(c.id, c.sessionId, "/tmp/t.jsonl");
   await store.addSessionCost(c.id, c.sessionId, 2);
@@ -111,7 +113,7 @@ void test("a move flips the runtime, kills the pane without typing, and keeps tr
   assert.equal(c.card().tmuxSession, undefined);
   assert.equal(after.state, "idle");
   assert.notEqual(c.card().sessionLost, true);
-  assert.equal(c.card().column, before.column);
+  assert.equal(c.card().column, "needs_input");
   assert.equal(after.transcriptPath, "/tmp/t.jsonl");
   assert.equal(after.cost, 2);
   assert.equal(after.claudeAccountId, before.session.claudeAccountId);
@@ -418,18 +420,17 @@ void test("a session with a held question does not move to chat and gets no key"
   assert.equal(c.session().runtime, "stream");
 });
 
-const { assertRule, columnOf } =
-  await import("../../test-support/in-progress-rule.js");
+void test("a move to chat of a session whose turn ended takes the card out of In progress", async () => {
+  const c = await terminalCard("rulemove");
+  assert.equal(columnOf(c.id), "in_progress", "setup");
+  assert.equal(await moveToChat(c.id), "moved");
+  assert.equal(c.session().state, "idle");
+  assert.equal(stream.streamBusy(c.sessionId), false);
+  assertRule(c.id, false);
+});
 
-void test(
-  "a move to chat of a session whose turn ended takes the card out of In progress",
-  { todo: "the move to chat writes the session state only" },
-  async () => {
-    const c = await terminalCard("rulemove");
-    assert.equal(columnOf(c.id), "in_progress", "setup");
-    assert.equal(await moveToChat(c.id), "moved");
-    assert.equal(c.session().state, "idle");
-    assert.equal(stream.streamBusy(c.sessionId), false);
-    assertRule(c.id, false);
-  },
-);
+void test("moving a terminal to chat suppresses the push", async () => {
+  const { id } = await terminalCard("silent-chat");
+  await moveToChat(id);
+  assert.equal(store.getCard(id)?.notice?.repeat, true);
+});
