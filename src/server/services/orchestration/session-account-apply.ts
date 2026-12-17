@@ -521,6 +521,13 @@ export async function moveOrQueue(
       "session action",
       seen,
     );
+    if (seen.terminalEnded) {
+      if (targetId !== undefined && pendingOf(cardId, targetId) === pending) {
+        await store.setPendingAccount(cardId, targetId, accountId);
+        automaticQueued.delete(refKey(cardId, targetId));
+      }
+      return "no-session";
+    }
     outcome =
       moved === "no-session" && targetId !== undefined
         ? await recordStoppedAccount(cardId, targetId, accountId)

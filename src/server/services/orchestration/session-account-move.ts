@@ -74,6 +74,7 @@ export interface MoveSeen {
   leftLimit?: boolean;
   ready?: boolean;
   backgroundMenu?: boolean;
+  terminalEnded?: boolean;
 }
 
 const EXIT_COMMAND = "/exit";
@@ -482,13 +483,40 @@ export async function moveSessionAccount(
       let turn = turnStateOf(card.id, session.id, pane);
       if (turn === "limit") {
         const cleared = await clearLimitSurface(paneTarget, pane);
-        if (cleared === null) return warnLimitUnknown(card.id, paneTarget);
+        if (cleared === null) {
+          await markNeedsInput(
+            card,
+            session,
+            "resume_failed",
+            `${MOVE_FAILURE_PREFIX}${await accountLabel(account.id)}. The usage limit screen needs your answer in the terminal. Still on ${await accountLabel(canonicalAccountId(session.claudeAccountId))}.`,
+          );
+          return warnLimitUnknown(card.id, paneTarget);
+        }
         seen.leftLimit = true;
         pane = cleared;
         turn = paneTurnState(cleared);
       }
       if (turn !== "idle" || !READY.test(footer(pane))) return "busy";
-      const exited = await exitClaude(tmuxSession, seen);
+      const exited = await exitClaude(tmuxSession, seen).catch(
+        async (err: unknown) => {
+          if (await hasSession(sessionTarget)) throw err;
+          return "no-session" as const;
+        },
+      );
+      if (
+        exited === "no-session" ||
+        (exited === "busy" && !(await hasSession(sessionTarget)))
+      ) {
+        seen.terminalEnded = true;
+        const label = await accountLabel(account.id);
+        if (store.getCard(card.id)?.activeSessionId === session.id) {
+          await store.setStatusReason(
+            card.id,
+            `The terminal ended before the move to ${label}. Resume the session to continue.`,
+          );
+        }
+        return "no-session";
+      }
       if (exited !== "exited") return exited;
     }
 

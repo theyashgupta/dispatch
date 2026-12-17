@@ -92,6 +92,11 @@ if (process.env.FAKE_CLAUDE_ARGV_FILE) {
   fs.appendFileSync(process.env.FAKE_CLAUDE_ARGV_FILE, JSON.stringify(process.argv.slice(2)) + "\n");
 }
 
+if (process.env.FAKE_CLAUDE_LAUNCH_LOG) {
+  const launch = { pid: process.pid, argv: process.argv.slice(2), configDir: process.env.CLAUDE_CONFIG_DIR ?? null };
+  fs.appendFileSync(process.env.FAKE_CLAUDE_LAUNCH_LOG, JSON.stringify(launch) + "\n");
+}
+
 process.stdout._handle?.setBlocking?.(false);
 
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
@@ -202,10 +207,11 @@ function render() {
   const status = [...(statusOverride ?? scenario.statusRows ?? [])];
   if (isWarming()) status[0] = "warming up";
   const lines = [...(scenario.transcript ?? []), ...shown];
+  const menu = scenario.menuBelowBox ? status : lines;
   if (dialog) {
-    lines.push(dialog.title);
+    menu.push(dialog.title);
     dialog.rows.forEach((row, i) => {
-      lines.push((i === dialog.cursor ? "❯ " : "  ") + row);
+      menu.push((i === dialog.cursor ? "❯ " : "  ") + row);
     });
   } else {
     lines.push("");
@@ -539,7 +545,7 @@ function halt(phase) {
 
 function handleKey(key) {
   if (key === "ctrl-c" && !dialog?.owner) process.exit(0);
-  if (scenario.loginScreen && key === "esc") process.exit(0);
+  if ((scenario.loginScreen || scenario.escapeExits) && key === "esc") process.exit(0);
   if (scenario.logAllKeys && !dialog) logKey(key);
   if (isWarming()) return;
   if (dialog) {

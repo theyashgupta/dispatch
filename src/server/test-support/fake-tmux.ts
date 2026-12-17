@@ -44,6 +44,7 @@ case "$1" in
     ;;
   display-message) echo "$pid" ;;
   capture-pane)
+    [ -f "$state/ended.$name" ] && exit 1
     if [ -f "$state/typing-exit.$name" ]; then echo '❯ /exit'; exit 0; fi
     if [ -f "$state/pane.$name" ]; then cat "$state/pane.$name"; else cat "$state/pane"; fi
     if [ -f "$state/after.$name" ]; then mv "$state/after.$name" "$state/pane.$name"; fi
@@ -53,6 +54,10 @@ case "$1" in
     if [ "$2" = "-l" ] && [ "$lit" = "/exit" ]; then touch "$state/typing-exit.$name"; fi
     if [ "$lit" = "Enter" ] && [ -f "$state/typing-exit.$name" ] && [ ! -f "$state/stuck" ]; then
       rm "$state/typing-exit.$name"
+      if [ -f "$state/end-on-exit" ]; then
+        touch "$state/dead.$name" "$state/ended.$name"
+        exit 0
+      fi
       touch "$state/at-prompt.$pid"
     fi
     if [ "$lit" = "Escape" ] && [ -f "$state/dialog.$name" ] && [ ! -f "$state/stuck" ]; then

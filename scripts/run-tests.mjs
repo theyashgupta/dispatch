@@ -11,6 +11,7 @@ const TIMING_FILES = [
   "src/server/adapters/poller.test.ts",
   "src/server/bootstrap/account-move-stuck-tmux.test.ts",
   "src/server/bootstrap/account-move-tmux.test.ts",
+  "src/server/bootstrap/account-switch-tmux.test.ts",
   "src/server/bootstrap/boot-orchestrator-cards-tmux.test.ts",
   "src/server/bootstrap/boot-resume-tmux.test.ts",
   "src/server/bootstrap/shutdown.test.ts",
