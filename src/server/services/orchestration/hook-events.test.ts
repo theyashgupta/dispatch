@@ -525,3 +525,226 @@ void test("a Stop NEEDS_INPUT marker closes nothing", async () => {
   assert.equal(fs.existsSync(engine), true);
   assert.equal(closeRows(cardId).length, 0);
 });
+
+const RM = { command: "rm -rf build" };
+
+const noticed: (string | null | undefined)[] = [];
+store.on("activity", (e: { type: string; cardId?: string | null }) => {
+  if (e.type === "status_needs_input") noticed.push(e.cardId);
+});
+const needsInputEvents = (cardId: string): number =>
+  noticed.filter((id) => id === cardId).length;
+
+const ask = (extra: Record<string, unknown> = {}) => ({
+  hook_event_name: "PermissionRequest",
+  tool_name: "Bash",
+  tool_input: RM,
+  ...extra,
+});
+
+void test("a permission request moves the card to Needs input with one notice and the tool name", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-open");
+  await applyHookEvent(cardId, sessionId, ask());
+  const card = store.getCard(cardId)!;
+  assert.equal(card.column, "needs_input");
+  assert.equal(card.statusReason, "waiting on permission for Bash");
+  assert.equal(needsInputEvents(cardId), 1);
+});
+
+void test("the tool run that was approved moves the card back, another tool run does not", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-close");
+  await applyHookEvent(cardId, sessionId, ask());
+  for (const other of [
+    { tool_name: "Read", tool_input: { file_path: "/a" } },
+    { tool_name: "Bash", tool_input: { command: "ls" } },
+    { tool_name: "Bash", tool_input: RM, agent_id: "agent-1" },
+  ]) {
+    await applyHookEvent(cardId, sessionId, {
+      hook_event_name: "PostToolUse",
+      ...other,
+    });
+    assert.equal(store.getCard(cardId)?.column, "needs_input");
+  }
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PostToolUse",
+    tool_name: "Bash",
+    tool_input: RM,
+  });
+  assert.equal(store.getCard(cardId)?.column, "in_progress");
+});
+
+void test("a failed run of the approved tool and the end of the turn also move the card back", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-fail");
+  await applyHookEvent(cardId, sessionId, ask());
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PostToolUseFailure",
+    tool_name: "Bash",
+    tool_input: RM,
+  });
+  assert.equal(store.getCard(cardId)?.column, "in_progress");
+  await applyHookEvent(cardId, sessionId, ask());
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "Stop",
+    last_assistant_message: "I did not delete it.",
+  });
+  assert.equal(store.getCard(cardId)?.column, "in_progress");
+});
+
+void test("two permission requests in a row give two notices, a subagent request included", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-two");
+  await applyHookEvent(cardId, sessionId, ask());
+  await applyHookEvent(cardId, sessionId, ask({ agent_id: "agent-1" }));
+  assert.equal(needsInputEvents(cardId), 2);
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PostToolUse",
+    tool_name: "Bash",
+    tool_input: RM,
+  });
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+});
+
+void test("a pause tool gives one notice, from its PreToolUse event only", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-pause-tool");
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PreToolUse",
+    tool_name: "ExitPlanMode",
+    tool_use_id: "toolu_1",
+  });
+  await applyHookEvent(cardId, sessionId, ask({ tool_name: "ExitPlanMode" }));
+  assert.equal(needsInputEvents(cardId), 1);
+});
+
+void test("an answered question does not move a card that waits for a permission", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-in-question");
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PreToolUse",
+    tool_name: "AskUserQuestion",
+    tool_use_id: "toolu_q",
+  });
+  await applyHookEvent(cardId, sessionId, ask());
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PostToolUse",
+    tool_name: "AskUserQuestion",
+    tool_use_id: "toolu_q",
+  });
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+});
+
+void test("a text NEEDS_INPUT line after a permission request is not cleared by the tool run", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-text-marker");
+  await applyHookEvent(cardId, sessionId, ask());
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "Stop",
+    last_assistant_message: "DISPATCH_STATUS: NEEDS_INPUT - choose a name",
+  });
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PostToolUse",
+    tool_name: "Bash",
+    tool_input: RM,
+  });
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+  assert.equal(store.getCard(cardId)?.statusReason, "choose a name");
+});
+
+void test("a very long command and a tool name with control characters never reach the notice", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-control");
+  await applyHookEvent(
+    cardId,
+    sessionId,
+    ask({
+      tool_name: "Bash\u001b[2J",
+      tool_input: { command: `rm ${"a".repeat(200_000)}\u001b[31m` },
+    }),
+  );
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+  assert.equal(
+    store.getCard(cardId)?.statusReason,
+    "waiting on permission for a tool",
+  );
+});
+
+void test("a permission that ends while an older question is open leaves the card in Needs input until the answer", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-over-question");
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PreToolUse",
+    tool_name: "AskUserQuestion",
+    tool_use_id: "toolu_q",
+  });
+  const asked = store.getCard(cardId)?.statusReason;
+  await applyHookEvent(cardId, sessionId, ask({ agent_id: "agent-1" }));
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PostToolUse",
+    tool_name: "Bash",
+    tool_input: RM,
+    agent_id: "agent-1",
+  });
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+  assert.equal(store.getCard(cardId)?.statusReason, asked);
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PostToolUse",
+    tool_name: "AskUserQuestion",
+    tool_use_id: "toolu_q",
+  });
+  assert.equal(store.getCard(cardId)?.column, "in_progress");
+});
+
+void test("an answered permission puts the replaced marker back", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-marker");
+  await store.clearLastMarker(cardId, sessionId, "NEEDS_INPUT old line");
+  await applyHookEvent(cardId, sessionId, ask());
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PostToolUse",
+    tool_name: "Bash",
+    tool_input: RM,
+  });
+  assert.equal(store.getCard(cardId)?.column, "in_progress");
+  assert.equal(store.getCard(cardId)?.lastMarker, "NEEDS_INPUT old line");
+});
+
+async function secondSession(cardId: string, title: string) {
+  const reserved = await store.reserveNewSession(
+    cardId,
+    store.getCard(cardId)!.identifier,
+  );
+  const sessionId = reserved!.sessionId;
+  await store.completeStart(cardId, sessionId, {
+    workspacePath: `/tmp/ws-${title}`,
+    tmuxSession: `dsp-${title}`,
+    branch: title,
+  });
+  return sessionId;
+}
+
+const ranRm = {
+  hook_event_name: "PostToolUse",
+  tool_name: "Bash",
+  tool_input: RM,
+};
+
+void test("an answered question of one session does not block the answered permission of another", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-sibling-old");
+  for (const hook_event_name of ["PreToolUse", "PostToolUse"])
+    await applyHookEvent(cardId, sessionId, {
+      hook_event_name,
+      tool_name: "AskUserQuestion",
+      tool_use_id: "toolu_s",
+    });
+  const other = await secondSession(cardId, "perm-sibling-new");
+  await applyHookEvent(cardId, other, ask());
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+  await applyHookEvent(cardId, other, ranRm);
+  assert.equal(store.getCard(cardId)?.column, "in_progress");
+});
+
+void test("a card chat that waits for a permission holds the card when another session is answered", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-chat-sibling");
+  const other = await secondSession(cardId, "perm-chat-sibling-b");
+  await applyHookEvent(cardId, sessionId, ask());
+  await store.setSessionRuntime(cardId, sessionId, "stream");
+  await store.detachSessionTerminal(cardId, sessionId);
+  await store.setSessionStateIfSession(cardId, sessionId, "permission_prompt");
+  await applyHookEvent(cardId, other, ask());
+  await applyHookEvent(cardId, other, ranRm);
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+});
