@@ -3,6 +3,11 @@ import type { Column } from "../../shared/types.js";
 import { store } from "../store/board.store.js";
 import { applyHookEvent } from "../services/orchestration/hook-events.js";
 import { permissionWaitOf } from "../services/orchestration/supervisor-record.js";
+import {
+  initialWatchdogMemory,
+  runWatchdogTick,
+} from "../modules/card-status/card-watchdog.service.js";
+import { fakeWatchdogDeps, listWorkerIn } from "./fake-watchdog-deps.js";
 import { setPaneStatusSink } from "../adapters/markers/watcher.js";
 import {
   paneMarkerGone,
@@ -15,8 +20,19 @@ import {
 export type HookBody = NonNullable<Parameters<typeof applyHookEvent>[2]> &
   Record<string, unknown>;
 
+/**
+ * What the real world shows the watchdog: the status the session list gives for the session (none
+ * when the list has no entry), the text of its pane, or a pane that is gone.
+ */
+export interface WatchdogView {
+  status?: string;
+  pane?: string;
+  gone?: boolean;
+}
+
 export type RuleStep =
   | { event: HookBody }
+  | { watchdog: WatchdogView }
   | { drag: Column }
   | { expect: Column };
 
@@ -107,6 +123,39 @@ export function endedPane(text: string): string {
   return `⏺ ${text}\n✻ Worked for 6s · done 4:01 AM\n❯ \n  Opus 5.5 · high  │  ██░░░░░░░░   17%  174k/1.0M\n`;
 }
 
+/**
+ * Run the watchdog two ticks, 20 s apart, over one session with fake reads built from `view`.
+ *
+ * @remarks Two ticks are the streak the watchdog needs before it reports a verdict, as the real timer gives.
+ */
+export async function watchdogTwice(
+  ids: { cardId: string; sessionId: string },
+  view: WatchdogView,
+): Promise<void> {
+  const session = store
+    .getCard(ids.cardId)
+    ?.sessions?.find((s) => s.id === ids.sessionId);
+  const tmux = session?.tmuxSession ?? "";
+  if (view.gone !== true)
+    assert.ok(tmux, "setup: the session has a tmux session");
+  const { deps, world } = fakeWatchdogDeps();
+  if (view.gone !== true) {
+    if (view.status !== undefined)
+      listWorkerIn(world, "/folder-a", tmux, {
+        sessionId: "conv-rule",
+        status: view.status,
+      });
+    else {
+      world.pids?.set(tmux, [100]);
+      world.table?.set(100, [101]);
+    }
+  }
+  if (view.pane !== undefined) world.text.set(`=${tmux}:`, view.pane);
+  const memory = initialWatchdogMemory(0);
+  await runWatchdogTick(memory, deps, 0);
+  await runWatchdogTick(memory, deps, 20_000);
+}
+
 /** The live column of a card, or undefined for an unknown card. */
 export const columnOf = (cardId: string): Column | undefined =>
   store.getCard(cardId)?.column;
@@ -124,8 +173,8 @@ export async function playSteps(
     if ("event" in step) {
       await applyHookEvent(ids.cardId, ids.sessionId, step.event);
       if (step.event.hook_event_name === "Stop") await idleCheckSettled();
-    } else if ("drag" in step)
-      await store.moveCardManual(ids.cardId, step.drag);
+    } else if ("watchdog" in step) await watchdogTwice(ids, step.watchdog);
+    else if ("drag" in step) await store.moveCardManual(ids.cardId, step.drag);
     else assert.equal(columnOf(ids.cardId), step.expect, `setup step ${i}`);
   }
 }
