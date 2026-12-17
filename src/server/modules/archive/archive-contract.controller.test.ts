@@ -142,13 +142,13 @@ test("POST /archive/:id/restore answers 409 delete in progress while a delete ho
   }
 });
 
-test("POST /archive/:id/restore answers 200 with the group id and puts the group back", async () => {
+test("POST /archive/:id/restore answers 200 with the group id and restores to Needs Input without a live session", async () => {
   const { g } = await archivedGroup();
   assert.deepEqual(await call("POST", `/archive/${g.id}/restore`), {
     status: 200,
     text: JSON.stringify({ restored: g.id }),
   });
-  assert.equal(store.getCard(g.id)?.column, "in_progress");
+  assert.equal(store.getCard(g.id)?.column, "needs_input");
   assert.equal(store.getArchived(g.id), undefined);
 });
 

@@ -1,3 +1,4 @@
+import { requestManualMove } from "../../modules/card-status/index.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import type { Card, Column } from "../../../shared/types.js";
 import { isDemoteEligible } from "../../../shared/demote-eligibility.js";
@@ -59,7 +60,7 @@ export async function moveCard(id: string, column: Column): Promise<void> {
     manualMoveTransitionError(card, column);
   if (transitionError != null) throw new ConflictError(transitionError);
   const from = card.column;
-  void pushColumnChanges(await store.moveCardManual(id, column));
+  void pushColumnChanges(await requestManualMove(id, column));
   if (column === "done") {
     void startUnblockedCards(card.boardKey ?? DEFAULT_BOARD_KEY);
     if (from !== "done") {

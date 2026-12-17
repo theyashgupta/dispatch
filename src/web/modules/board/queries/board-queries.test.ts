@@ -341,3 +341,18 @@ test("the move cancels snapshot queries before it sends the request", async () =
   assert.deepEqual(order, ["cancel", "fetch"]);
   assert.deepEqual(cancelArgs[0], { queryKey: ["board-snapshot"] });
 });
+
+test("a refused drag keeps the server message and restores Needs Input", async () => {
+  const client = newClient();
+  client.setQueryData(
+    boardSnapshotKeys.detail(LOCAL, 20),
+    snapshotOf("needs_input"),
+  );
+  const message =
+    "No agent is working on this card. Send a prompt, and the card moves to In Progress by itself.";
+  reply(409, { error: message }, "Conflict");
+  const pending = moveWith(client);
+  assert.equal(columnIn(client, 20), "in_progress");
+  await assert.rejects(pending, { message });
+  assert.equal(columnIn(client, 20), "needs_input");
+});
