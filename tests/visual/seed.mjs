@@ -81,6 +81,24 @@ function boot(dir, stdio) {
   });
 }
 
+/**
+ * Write a fresh update-check cache that names this version as the latest.
+ *
+ * @remarks `GET /api/update` reads the npm registry when the cache is absent, so a release would put the update notice into the screenshots.
+ */
+function seedUpdateCache(dir) {
+  const { version } = JSON.parse(
+    readFileSync(join(import.meta.dirname, "../../package.json"), "utf8"),
+  );
+  writeFileSync(
+    join(dir, "update-check.json"),
+    JSON.stringify({
+      lastCheckedAt: new Date().toISOString(),
+      latestSeen: version,
+    }),
+  );
+}
+
 /** Poll `/api/board` until it answers 200. */
 async function waitReady() {
   const end = Date.now() + 30_000;
@@ -569,6 +587,7 @@ writeFileSync(
     mode: 0o600,
   },
 );
+seedUpdateCache(dir);
 
 if (kind !== "fresh") {
   const warm = boot(dir, "ignore");

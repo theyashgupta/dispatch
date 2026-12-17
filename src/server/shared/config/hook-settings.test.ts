@@ -164,3 +164,10 @@ void test("writeLoopSettings leaves a file that is not a JSON object as it is", 
     assert.equal(fs.readFileSync(path.join(dir, "settings.json"), "utf8"), raw);
   }
 });
+
+void test("the generated hook settings register SubagentStop with the same entry as Stop", () => {
+  const settings = parse(hookSettingsJson("accept")) as unknown as {
+    hooks: Record<string, unknown>;
+  };
+  assert.deepEqual(settings.hooks.SubagentStop, settings.hooks.Stop);
+});

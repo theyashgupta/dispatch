@@ -17,12 +17,14 @@ const {
   paneOutputSeen,
   sessionActive,
   startCardStatus,
+  subagentEnded,
   supervisorStopped,
   toolFinished,
   turnEnded,
   turnStarted,
 } = await import("./index.js");
-const { factsSeq, sessionObserved } = await import("./card-status.service.js");
+const { factsSeq, hookViewOf, sessionObserved } =
+  await import("./card-status.service.js");
 const { BACKGROUND_SHELL, CONTINUED_TURN } =
   await import("../../test-support/turn-end-events.js");
 
@@ -698,4 +700,127 @@ void test("a verdict of a session that is not the active one of its card is drop
   assert.notEqual(card().activeSessionId, ref.sessionId);
   assert.equal(await observe(ref, "stopped"), false);
   assert.equal(card().column, "in_progress");
+});
+
+const agent = (id: string, description = id): PendingEntry => ({
+  id,
+  type: "agent",
+  description,
+});
+const stored = (
+  card: () => ReturnType<typeof store.getCard>,
+  ref: { sessionId: string },
+) => card()?.sessions?.find((s) => s.id === ref.sessionId)?.pendingWork;
+
+void test("a subagent end during a running turn changes nothing", async () => {
+  const seen = wire(["idle"]);
+  const { ref, card } = await startedCard("sub-running");
+  await turnStarted(ref, "go");
+  await subagentEnded(ref, {
+    agentId: "a",
+    tasks: [agent("b")],
+    wakes: [],
+  });
+  await pass(DELAY);
+  assert.equal(card().column, "in_progress");
+  assert.equal(stored(card, ref), undefined);
+  assert.equal(hookViewOf(ref).pending, false);
+  assert.equal(seen.reads, 0);
+});
+
+void test("a subagent end removes its own entry, and never moves the card or arms the idle check", async () => {
+  const seen = wire(["idle"]);
+  const { ref, card } = await startedCard("sub-own");
+  await turnEnded(ref, end("It runs.", { tasks: [agent("a")] }));
+  assert.equal(stored(card, ref)?.agents, 1);
+  await subagentEnded(ref, { agentId: "a", tasks: [], wakes: [] });
+  assert.equal(stored(card, ref), undefined);
+  assert.equal(hookViewOf(ref).pending, false);
+  assert.equal(hookViewOf(ref).checkArmed, false);
+  await pass(DELAY * 2);
+  assert.equal(seen.reads, 0);
+  assert.equal(card().column, "in_progress");
+});
+
+void test("a subagent end keeps the other entries, and the card line names the next", async () => {
+  wire(["idle"]);
+  const { ref, card } = await startedCard("sub-others");
+  await turnEnded(
+    ref,
+    end("It runs.", { tasks: [agent("a", "first"), agent("b", "second")] }),
+  );
+  await subagentEnded(ref, {
+    agentId: "a",
+    tasks: [agent("b", "second")],
+    wakes: [],
+  });
+  assert.equal(stored(card, ref)?.description, "second");
+  assert.equal(stored(card, ref)?.agents, 1);
+});
+
+void test("a subagent end with no entry of its own keeps the pending work", async () => {
+  wire(["idle"]);
+  const { ref, card } = await startedCard("sub-internal");
+  await turnEnded(ref, end("It runs.", { tasks: [agent("b", "second")] }));
+  await subagentEnded(ref, {
+    agentId: "internal",
+    tasks: [agent("b", "second")],
+    wakes: [],
+  });
+  assert.equal(stored(card, ref)?.description, "second");
+  assert.equal(stored(card, ref)?.agents, 1);
+});
+
+void test("a subagent end with no list keeps the pending work", async () => {
+  wire(["idle"]);
+  const { ref, card } = await startedCard("sub-nolist");
+  await turnEnded(ref, end("It runs.", { tasks: [agent("a", "first")] }));
+  await subagentEnded(ref, { agentId: "a", tasks: undefined, wakes: [] });
+  assert.equal(stored(card, ref)?.description, "first");
+  assert.equal(hookViewOf(ref).pending, true);
+});
+
+void test("a second subagent end that still lists the first agent does not bring it back", async () => {
+  wire(["idle"]);
+  const { ref, card } = await startedCard("sub-shrink");
+  await turnEnded(
+    ref,
+    end("It runs.", { tasks: [agent("a", "first"), agent("b", "second")] }),
+  );
+  await subagentEnded(ref, {
+    agentId: "a",
+    tasks: [agent("b", "second")],
+    wakes: [],
+  });
+  await subagentEnded(ref, {
+    agentId: "b",
+    tasks: [agent("a", "first"), agent("b", "second")],
+    wakes: [],
+  });
+  assert.equal(stored(card, ref), undefined);
+  assert.equal(hookViewOf(ref).pending, false);
+});
+
+void test("a subagent end keeps only the wakes that the payload still lists", async () => {
+  wire(["idle"]);
+  const { ref, card } = await startedCard("sub-wakes");
+  await turnEnded(
+    ref,
+    end("It runs.", {
+      tasks: [agent("a"), agent("b")],
+      wakes: [{ id: "w1" }, { id: "w2" }],
+    }),
+  );
+  await subagentEnded(ref, {
+    agentId: "a",
+    tasks: [agent("b")],
+    wakes: [{ id: "w2" }, { id: "w3" }],
+  });
+  assert.equal(stored(card, ref)?.wakes, 1);
+  await subagentEnded(ref, {
+    agentId: "x",
+    tasks: [agent("b")],
+    wakes: undefined,
+  });
+  assert.equal(stored(card, ref)?.wakes, 1);
 });

@@ -17,11 +17,13 @@ const {
   paneMarkerSeen,
   paneOutputSeen,
   startCardStatus,
+  subagentEnded,
   supervisorStopped,
   toolFinished,
   turnEnded,
   turnStarted,
 } = await import("./index.js");
+const { factsSeq, hookViewOf } = await import("./card-status.service.js");
 const { parseLastMarker, sameMarkerKey } =
   await import("../../adapters/markers/parse.js");
 const { endedReason } = await import("./utils/index.js");
@@ -734,4 +736,150 @@ void test("X3b dispatchWorks throws", async () => {
   await turnStarted(ref, "again");
   await turnEnded(ref, end(DONE));
   assert.equal(card().column, "agent_done");
+});
+
+const sub = (id: string, description = id): PendingEntry => ({
+  id,
+  type: "agent",
+  description,
+});
+const pendingStored = (
+  card: () => ReturnType<typeof store.getCard>,
+  ref: { sessionId: string },
+) => card()?.sessions?.find((s) => s.id === ref.sessionId)?.pendingWork;
+const eventCount = (cardId: string) =>
+  store.listEvents(DEFAULT_BOARD_KEY, cardId, 200).length;
+
+void test("A5 two subagent ends fired together leave no pending work and no dead entry", async () => {
+  const seen = wire(["idle"]);
+  const { ref, card } = await startedCard("a5");
+  await turnEnded(ref, end("Runs.", { tasks: [sub("a"), sub("b")] }));
+  await Promise.all([
+    subagentEnded(ref, { agentId: "a", tasks: [sub("b")], wakes: [] }),
+    subagentEnded(ref, { agentId: "b", tasks: [sub("a")], wakes: [] }),
+  ]);
+  assert.equal(pendingStored(card, ref), undefined);
+  assert.equal(hookViewOf(ref).pending, false);
+  assert.equal(hookViewOf(ref).checkArmed, false);
+  await pass(DELAY * 2);
+  assert.equal(seen.reads, 0);
+  assert.equal(card().column, "in_progress");
+});
+
+void test("A6 payloads that still list the other agent and the agent itself never bring a dead entry back", async () => {
+  wire(["idle"]);
+  const { ref, card } = await startedCard("a6");
+  await turnEnded(ref, end("Runs.", { tasks: [sub("a"), sub("b", "bee")] }));
+  await subagentEnded(ref, {
+    agentId: "a",
+    tasks: [sub("a"), sub("b", "bee")],
+    wakes: [],
+  });
+  assert.equal(pendingStored(card, ref)?.agents, 1);
+  assert.equal(pendingStored(card, ref)?.description, "bee");
+  await subagentEnded(ref, {
+    agentId: "b",
+    tasks: [sub("a"), sub("b", "bee")],
+    wakes: [],
+  });
+  assert.equal(pendingStored(card, ref), undefined);
+  assert.equal(hookViewOf(ref).pending, false);
+  assert.equal(hookViewOf(ref).checkArmed, false);
+});
+
+void test("A7 a duplicate subagent end changes nothing: same count, same since, no new row", async () => {
+  wire(["idle"]);
+  const { ref, card } = await startedCard("a7");
+  await turnEnded(ref, end("Runs.", { tasks: [sub("a"), sub("b", "bee")] }));
+  await subagentEnded(ref, { agentId: "a", tasks: [sub("b")], wakes: [] });
+  const first = pendingStored(card, ref);
+  const rows = eventCount(ref.cardId);
+  await subagentEnded(ref, { agentId: "a", tasks: [sub("b")], wakes: [] });
+  assert.equal(pendingStored(card, ref)?.agents, 1);
+  assert.deepEqual(pendingStored(card, ref), first);
+  assert.equal(eventCount(ref.cardId), rows);
+  assert.equal(hookViewOf(ref).checkArmed, false);
+});
+
+async function hostile(title: string) {
+  wire(["idle"]);
+  const made = await startedCard(title);
+  await turnEnded(
+    made.ref,
+    end("Runs.", {
+      tasks: [sub("a"), sub("b", "bee")],
+      wakes: [{ id: "w1" }],
+    }),
+  );
+  assert.equal(pendingStored(made.card, made.ref)?.agents, 2);
+  assert.equal(pendingStored(made.card, made.ref)?.wakes, 1);
+  return made;
+}
+
+void test("B1 a subagent end with no lists is a no-op", async () => {
+  const { ref, card } = await hostile("b1");
+  await subagentEnded(ref, {
+    agentId: "a",
+    tasks: undefined,
+    wakes: undefined,
+  });
+  assert.equal(pendingStored(card, ref)?.agents, 2);
+  assert.equal(pendingStored(card, ref)?.wakes, 1);
+  assert.equal(hookViewOf(ref).checkArmed, false);
+});
+
+void test("B2 a subagent end with wakes but no tasks is a no-op as a whole", async () => {
+  const { ref, card } = await hostile("b2");
+  await subagentEnded(ref, { agentId: "a", tasks: undefined, wakes: [] });
+  assert.equal(pendingStored(card, ref)?.agents, 2);
+  assert.equal(pendingStored(card, ref)?.wakes, 1);
+});
+
+void test("B8 entries with no id are kept, because a subagent end cannot name them", async () => {
+  wire(["idle"]);
+  const { ref, card } = await startedCard("b8");
+  await turnEnded(
+    ref,
+    end("Runs.", {
+      tasks: [{ type: "agent", description: "review" }],
+      wakes: [{}],
+    }),
+  );
+  assert.equal(pendingStored(card, ref)?.agents, 1);
+  await subagentEnded(ref, {
+    agentId: "zzz",
+    tasks: [{ type: "agent" }],
+    wakes: [{}],
+  });
+  assert.equal(pendingStored(card, ref)?.agents, 1);
+  assert.equal(pendingStored(card, ref)?.wakes, 1);
+  assert.equal(hookViewOf(ref).pending, true);
+});
+
+void test("B9 a subagent end that removes nothing keeps the facts sequence", async () => {
+  wire(["idle"]);
+  const { ref, card } = await startedCard("b9");
+  await turnEnded(ref, end("Runs.", { tasks: [sub("a")] }));
+  const seq = factsSeq(ref);
+  const before = pendingStored(card, ref);
+  await subagentEnded(ref, { agentId: "zzz", tasks: [sub("a")], wakes: [] });
+  assert.equal(factsSeq(ref), seq);
+  assert.deepEqual(pendingStored(card, ref), before);
+});
+
+void test("D3 restart: after a restart the subagent end is skipped, and the next turn runs normally", async () => {
+  wire(["idle"]);
+  const { ref, card } = await startedCard("d3");
+  await turnEnded(ref, end("Runs.", { tasks: [sub("a")] }));
+  const before = pendingStored(card, ref);
+  assert.equal(before?.agents, 1);
+  forgetCardStatus(ref.cardId, ref.sessionId);
+  await subagentEnded(ref, { agentId: "a", tasks: [], wakes: [] });
+  assert.deepEqual(pendingStored(card, ref), before);
+  assert.equal(card().column, "in_progress");
+  assert.equal(hookViewOf(ref).turn, "unknown");
+  await turnStarted(ref, "again");
+  await turnEnded(ref, end("Done here.", { tasks: [] }));
+  assert.equal(pendingStored(card, ref), undefined);
+  assert.equal(hookViewOf(ref).checkArmed, true);
 });
