@@ -183,8 +183,8 @@ function heldByPauseTool(ref: SessionRef): boolean {
  * Report a finished tool of the main session.
  *
  * @remarks It moves the card only as proof that a dialog closed or that a turn runs after a seen
- * turn end, so a card that the user moved in the middle of a turn stays where it is. A pause tool that
- * ends, answered or failed, clears the notice, so the next dialog of it notifies again, and the notice goes after the move so no snapshot shows a
+ * turn end, so a card that the user moved in the middle of a turn stays where it is. The end of a pause
+ * tool clears the notice after the move, so the next dialog notifies again and no snapshot shows a
  * waiting card with a fresh notice.
  */
 export function toolFinished(

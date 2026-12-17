@@ -14,7 +14,6 @@ const at = (
 const bash = { tool_name: "Bash", tool_use_id: "toolu_invented_1" };
 const nothing = { background_tasks: [], session_crons: [] };
 
-/** The captured events of one turn that a Stop hook continued after its first turn end. */
 export const CONTINUED_TURN: HookBody[] = [
   at("prompt-1", "UserPromptSubmit", { prompt: "Say hello, then go on." }),
   at("prompt-1", "Stop", {
@@ -30,7 +29,6 @@ export const CONTINUED_TURN: HookBody[] = [
   }),
 ];
 
-/** The captured events of a turn that left a background shell, up to the turn that its end starts. */
 export const BACKGROUND_SHELL: HookBody[] = [
   at("prompt-2", "UserPromptSubmit", { prompt: "Run it in the background." }),
   at("prompt-2", "PostToolUse", bash),

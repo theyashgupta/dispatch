@@ -3,12 +3,6 @@ import {
   NEEDS_INPUT_MARKER_KIND,
 } from "../../../shared/marker-key.js";
 
-/**
- * One status line: the token, one of the two words, and a reason after a dash or a colon.
- *
- * @remarks Emphasis and code characters can wrap the line or the word, because agents format it. The
- * token and its colon stay together, so a guard that breaks `DISPATCH_STATUS:` still disarms a line.
- */
 const MARKER_RE =
   /^\s*(?:⏺\s*)?[*_`~]*DISPATCH_STATUS:[*_`~\s]*(NEEDS_INPUT|DONE)(?![A-Za-z0-9])[*_`~]*(?:\s*[—–:-]\s*(.*))?\s*$/i;
 

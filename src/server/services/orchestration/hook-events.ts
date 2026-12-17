@@ -90,7 +90,6 @@ export function reapActivityThrottle(
  */
 const preToolUseSeq = new Map<string, number>();
 
-/** The hook events that prove life of the main session, so they cancel its idle check. */
 const MAIN_EVENTS = new Set<unknown>([
   "SessionStart",
   "UserPromptSubmit",
