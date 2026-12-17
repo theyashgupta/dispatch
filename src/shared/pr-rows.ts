@@ -36,15 +36,11 @@ export interface PrRow {
 export interface PrFilters {
   mine: boolean;
   reviewRequested: boolean;
-  author: string;
-  repo: string;
 }
 
 export const NO_PR_FILTERS: PrFilters = {
   mine: false,
   reviewRequested: false,
-  author: "",
-  repo: "",
 };
 
 const PR_URL = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)\/?$/;
@@ -274,13 +270,6 @@ export function buildPrRows(
   );
 }
 
-export function prFilterOptions(
-  rows: readonly PrRow[],
-  field: "author" | "repo",
-): string[] {
-  return [...new Set(rows.map((row) => row[field]).filter(Boolean))].sort();
-}
-
 /**
  * Narrow the rows by every filter that is set.
  *
@@ -300,9 +289,7 @@ export function filterPrRows(
         (me !== null &&
           row.author !== "" &&
           row.author.toLowerCase() === me)) &&
-      (!filters.reviewRequested || row.reviewRequestedFromMe) &&
-      (filters.author === "" || row.author === filters.author) &&
-      (filters.repo === "" || row.repo === filters.repo),
+      (!filters.reviewRequested || row.reviewRequestedFromMe),
   );
 }
 
