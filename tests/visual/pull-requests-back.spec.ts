@@ -1,3 +1,4 @@
+import { permissionOptions } from "../../src/server/modules/providers/index.js";
 import { expect, test, type Page } from "@playwright/test";
 import type { Item } from "../../src/shared/types.js";
 import type { PrReviewSession } from "../../src/shared/pr-review.js";
@@ -341,6 +342,11 @@ test.describe("the highlight at 1440", () => {
 const REQUEST = {
   id: "r1",
   kind: "permission",
+  options: permissionOptions({
+    source: "stream",
+    canAllowSession: false,
+    tooLong: false,
+  }),
   toolName: "Bash",
   summary: "Run tests",
   input: "{}",

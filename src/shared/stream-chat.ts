@@ -299,3 +299,16 @@ export function moveRefusalCopy(failure: {
   }
   return "That didn't work. Try again.";
 }
+
+/** Keep layout whitespace while exposing characters that can hide or reorder a command. */
+export function visibleText(text: string): string {
+  return text.replace(
+    /[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu,
+    (char) =>
+      char === "\n" || char === "\t"
+        ? char
+        : "\\u{" +
+          char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0") +
+          "}",
+  );
+}

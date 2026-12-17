@@ -7,6 +7,7 @@ import {
 } from "./stream-session.js";
 import {
   denyAnswer,
+  visibleText,
   moveRefusalCopy,
   moveToChatAvailable,
   openQuestion,
@@ -395,4 +396,19 @@ test("an answered question shows no panel again, and an old held request is drop
 test("move to chat hides while a question is open", () => {
   assert.equal(moveToChatAvailable(ASKS, true), false);
   assert.equal(moveToChatAvailable(ASKS, false), true);
+});
+
+test("visibleText exposes controls and bidi marks but keeps tabs and line breaks", () => {
+  assert.equal(
+    visibleText("a\x1b\u202e\u0085\n\tb"),
+    "a\\u{001B}\\u{202E}\\u{0085}\n\tb",
+  );
+  for (const code of [
+    0, 13, 31, 127, 128, 159, 0x200e, 0x200f, 0x202a, 0x2066, 0x2069,
+  ]) {
+    assert.equal(
+      visibleText(String.fromCharCode(code)),
+      "\\u{" + code.toString(16).toUpperCase().padStart(4, "0") + "}",
+    );
+  }
 });

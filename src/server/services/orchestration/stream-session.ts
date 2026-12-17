@@ -8,7 +8,10 @@ import type {
   SessionModelOption,
 } from "../../../shared/session-model.js";
 import type { SessionActivity } from "../../../shared/session-activity.js";
-import type { SupervisorState } from "../../../shared/types.js";
+import {
+  DEFAULT_CLAUDE_ACCOUNT_ID,
+  type SupervisorState,
+} from "../../../shared/types.js";
 import {
   foldStreamActivity,
   liveActivityItems,
@@ -50,6 +53,7 @@ import {
   type StreamFrame,
   type UserContent,
 } from "../domain/stream-protocol.js";
+import { accountLabel } from "./claude-accounts.js";
 import { cardLocked } from "./card-lock.js";
 
 export interface StreamLaunch {
@@ -66,6 +70,7 @@ export type StreamLauncher = (
 ) => Promise<StreamLaunch>;
 
 export interface StreamRecord {
+  claudeAccountId?: string;
   cost?: number | null;
   modelChoice?: { model?: string; effort?: string };
   claudeSessionId?: string;
@@ -114,6 +119,8 @@ export interface StreamOwnerPort {
 }
 
 interface LiveStream {
+  cwd: string;
+  account: string;
   cardId: string;
   sessionId: string;
   accountId: string | undefined;
@@ -142,7 +149,6 @@ export interface StreamModelState {
 
 const HELD_MAX = 10;
 const HELD_BYTES_MAX = 20 * 1024 * 1024;
-const STOP_DENY = "Dispatch stopped this session.";
 const BUDGET_END = "error_max_budget_usd";
 export const CAP_REASON = "the spend cap was reached";
 
@@ -180,6 +186,7 @@ const cardPort: StreamOwnerPort = {
     return (
       s && {
         cost: s.cost,
+        claudeAccountId: s.claudeAccountId,
         modelChoice: s.modelChoice,
         claudeSessionId: s.claudeSessionId,
         terminal: s.tmuxSession != null,
@@ -557,6 +564,9 @@ function spawnLive(
     cardId,
     sessionId,
     accountId: launch.accountId,
+    cwd: launch.cwd,
+    account:
+      launch.accountId ?? session?.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT_ID,
     port: portOf(sessionId),
     proc: spawnClaudeStream(
       launch.argv,
@@ -577,6 +587,11 @@ function spawnLive(
     current: null,
     live: newLiveTurn(),
   };
+  void accountLabel(entry.account)
+    .then((label) => {
+      entry.account = label;
+    })
+    .catch(() => undefined);
   void entry.proc.exited.then((exit) => onExit(entry, exit));
   streams.set(sessionId, entry);
   notices.delete(sessionId);
@@ -800,7 +815,11 @@ export function answerStream(
       entry?.cardId === cardId ? entry.requests.get(requestId) : undefined;
     if (!entry || !pending) throw new NotFoundError("unknown-request");
     const line = answerLine(pending, answer);
-    if (line === null) throw new ValidationError("invalid-answer");
+    if (line === null) {
+      if (pending.view.kind === "permission" && answer.choice !== "answer")
+        throw new ConflictError("invalid-answer");
+      throw new ValidationError("invalid-answer");
+    }
     entry.proc.write(line);
     entry.requests.delete(requestId);
     syncRequestState(entry);
@@ -828,7 +847,13 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
     alive: entry !== undefined,
     turn: entry?.turn ?? "idle",
     queued: entry?.held.length ?? 0,
-    requests: entry ? [...entry.requests.values()].map((p) => p.view) : [],
+    requests: entry
+      ? [...entry.requests.values()].map(({ view }) =>
+          view.kind === "permission"
+            ? { ...view, folder: entry.cwd, account: entry.account }
+            : view,
+        )
+      : [],
     terminal: session?.terminal ?? false,
     notice:
       notice === undefined
@@ -866,7 +891,7 @@ export function streamBusy(sessionId: string): boolean {
 }
 
 /**
- * Deny open requests, end stdin, then SIGTERM and SIGKILL; resolves once the child exited.
+ * Drop open requests, end stdin, then SIGTERM and SIGKILL; resolves once the child exited.
  *
  * @remarks A stop with a reason also drops the message the turn runs on, because the caller stops
  * the child before Claude answers it, as the spend cap does right after a held message was written.
@@ -887,10 +912,6 @@ export async function stopStream(
       entry.current = null;
     }
     dropHeld(entry, why ?? "the session stopped");
-    for (const pending of entry.requests.values()) {
-      const line = answerLine(pending, { choice: "deny", message: STOP_DENY });
-      if (line !== null) entry.proc.write(line);
-    }
     entry.requests.clear();
     permissionWait(entry, null);
     await entry.proc.stop();

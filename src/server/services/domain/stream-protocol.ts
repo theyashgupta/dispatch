@@ -1,4 +1,5 @@
 import {
+  DEFAULT_AGENT_LABEL,
   STREAM_ANSWER_MAX,
   STREAM_DENY_MESSAGE_MAX,
   type StreamAnswer,
@@ -11,6 +12,7 @@ import {
   type SessionModelOption,
 } from "../../../shared/session-model.js";
 import {
+  permissionOptions,
   readStreamActivity,
   type StreamActivityEvent,
 } from "../../modules/providers/index.js";
@@ -19,6 +21,7 @@ import type { SupervisorState } from "../../../shared/types.js";
 
 type Json = Record<string, unknown>;
 
+const PERMISSION_INPUT_MAX = 256 * 1024;
 const INPUT_MAX = 8 * 1024;
 const FIELD_MAX = 8 * 1024;
 const PLAN_MAX = 64 * 1024;
@@ -431,16 +434,37 @@ export function toPendingRequest(
   const kind = kindOf(toolName);
   const questions = kind === "question" ? questionsOf(input) : undefined;
   const rules = kind === "permission" ? sessionRules(suggestions) : [];
+  const text = JSON.stringify(input);
+  const tooLong =
+    kind === "permission" && Buffer.byteLength(text) > PERMISSION_INPUT_MAX;
+  const canAllowSession = !tooLong && rules.length > 0;
   const view: StreamRequest = {
+    agent: DEFAULT_AGENT_LABEL,
     id: requestId,
     kind,
     toolName,
-    summary: summaryOf(kind, toolName, input, description, questions ?? []),
-    input: cap(JSON.stringify(input), INPUT_MAX),
+    summary: tooLong
+      ? ""
+      : summaryOf(kind, toolName, input, description, questions ?? []),
+    input:
+      kind !== "permission"
+        ? cap(text, INPUT_MAX)
+        : tooLong
+          ? "Too long to show. Deny it, then ask for a shorter step."
+          : text,
+    ...(kind === "permission"
+      ? {
+          options: permissionOptions({
+            source: "stream",
+            canAllowSession,
+            tooLong,
+          }),
+        }
+      : {}),
     ...(questions ? { questions } : {}),
     ...(kind === "plan" ? { plan: cap(str(input.plan), PLAN_MAX) } : {}),
-    canAllowSession: rules.length > 0,
-    ...(rules.length > 0
+    canAllowSession,
+    ...(canAllowSession
       ? { sessionRule: cap(ruleText(rules), FIELD_MAX) }
       : {}),
     ...(TOOL_USE_ID.test(toolUseId) ? { toolUseId } : {}),
@@ -464,6 +488,11 @@ export function answerDecision(
   answer: StreamAnswer,
 ): AnswerDecision | null {
   const { view, input, suggestions } = pending;
+  if (
+    view.kind === "permission" &&
+    !view.options?.some((option) => option.id === answer.choice)
+  )
+    return null;
   switch (answer.choice) {
     case "deny":
       return {

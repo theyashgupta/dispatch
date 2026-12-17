@@ -3,7 +3,20 @@ import type { Card, Session } from "./types.js";
 
 export type StreamRequestKind = "permission" | "question" | "plan";
 
+export const DEFAULT_AGENT_LABEL = "Claude";
+
+export interface RequestOption {
+  id: "allow_once" | "allow_session" | "deny";
+  label: string;
+  scope: "once" | "session";
+  kind: "allow" | "deny";
+}
+
 export interface StreamRequest {
+  options?: RequestOption[];
+  agent?: string;
+  folder?: string;
+  account?: string;
   id: string;
   kind: StreamRequestKind;
   toolName: string;

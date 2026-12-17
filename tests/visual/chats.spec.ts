@@ -1,3 +1,4 @@
+import { permissionOptions } from "../../src/server/modules/providers/index.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -66,6 +67,11 @@ const STATUS: StreamStatus = {
     {
       id: "req-1",
       kind: "permission",
+      options: permissionOptions({
+        source: "stream",
+        canAllowSession: true,
+        tooLong: false,
+      }),
       toolName: "Bash",
       summary: "Open a pull request",
       input: "gh pr create --fill",
@@ -1852,3 +1858,50 @@ for (const theme of ["dark", "light"] as const) {
     });
   }
 }
+
+test("a permission answer leaves the next request without a focused option", async ({
+  page,
+}) => {
+  await historyRoutes(page, CHATS);
+  const base = `/api/chats/${CHAT_ID}/stream`;
+  const first = STATUS.requests[0];
+  const requests = [
+    first,
+    { ...first, id: "req-2", summary: "Second command" },
+  ];
+  const answers: unknown[] = [];
+  await page.route(
+    (url) => url.pathname === base,
+    (route) => route.fulfill({ json: { ...STATUS, requests } }),
+  );
+  await page.route(
+    (url) => url.pathname.startsWith(base + "/requests/"),
+    async (route) => {
+      answers.push(route.request().postDataJSON());
+      requests.shift();
+      await route.fulfill({ status: 204 });
+    },
+  );
+  await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+  const panel = page.locator("[data-request-panel]");
+  await expect(panel).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(panel).toContainText(first.summary);
+  await panel.getByRole("button", { name: "Allow once" }).click();
+  await expect(panel).toContainText("Second command");
+  await expect(panel).toBeFocused();
+  for (const key of ["Enter", "Space"]) {
+    await page.keyboard.press(key);
+    await expect(panel).toBeFocused();
+  }
+  const reason = panel.getByRole("textbox");
+  await reason.fill("Leave the file alone");
+  await page.keyboard.press("Tab");
+  await expect(panel.getByRole("button", { name: "Allow once" })).toBeFocused();
+  await panel.getByRole("button", { name: "Deny" }).press("Enter");
+  await expect(panel).toHaveCount(0);
+  expect(answers).toEqual([
+    { choice: "allow_once" },
+    { choice: "deny", message: "Leave the file alone" },
+  ]);
+});

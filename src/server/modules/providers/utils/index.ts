@@ -7,3 +7,10 @@ export {
   type StreamActivityEvent,
 } from "./claude-stream-activity.js";
 export { readPaneActivity } from "./claude-pane-activity.js";
+export {
+  permissionCall,
+  permissionOptions,
+  permissionHookReply,
+  readPermissionHook,
+  type PermissionAsk,
+} from "./claude-permission-request.js";

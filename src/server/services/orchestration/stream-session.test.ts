@@ -150,6 +150,8 @@ void test("a permission request allows for the session with addRules only", asyn
   const [request] = s.status().requests;
   assert.equal(request?.kind, "permission");
   assert.equal(request?.canAllowSession, true);
+  assert.equal(request.folder, s.launch().cwd);
+  assert.equal(request.account, "Default");
   assert.equal(stream.streamBusy(s.sessionId), true);
   await assert.rejects(
     stream.answerStream(s.cardId, s.sessionId, request.id, {
@@ -322,7 +324,7 @@ void test("a crash sets idle with a notice and the next send resumes lazily", as
   await stream.stopStream(s.sessionId);
 });
 
-void test("stop denies open requests and writes no state or notice", async () => {
+void test("stop drops open permissions without answering and writes no state or notice", async () => {
   const s = await streamCard("stop", [
     [{ type: "ask", tool: "Bash", input: { command: "rm x" } }],
   ]);
@@ -333,7 +335,7 @@ void test("stop denies open requests and writes no state or notice", async () =>
   assert.equal(s.status().notice, null);
   assert.equal(stream.streamBusy(s.sessionId), false);
   const deny = s.stdin().find((f) => f.type === "control_response");
-  assert.equal(deny?.response?.response?.behavior, "deny");
+  assert.equal(deny, undefined);
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(s.session().state, "permission_prompt");
 });
@@ -1053,4 +1055,41 @@ void test("a sibling stream cannot replace or clear the active session's activit
     publishActiveActivity(s.cardId, active.sessionId, activeId, null);
   }
   assert.deepEqual(seen, ["1k tokens"]);
+});
+
+void test("a permission uses the session account label and rejects an unoffered approval", async () => {
+  const { upsertAccount, setAccountLabel } =
+    await import("./claude-accounts.js");
+  const id = "55555555-5555-4555-8555-555555555555";
+  const at = "2026-12-01T00:00:00.000Z";
+  await upsertAccount({
+    id,
+    email: "work@example.com",
+    orgId: "org",
+    orgName: "Team",
+    subscriptionType: "pro",
+    createdAt: at,
+    lastLoginAt: at,
+  });
+  await setAccountLabel(id, "Work");
+  const s = await streamCard("permission-account", [[RM]]);
+  await store.setSessionAccount(s.cardId, s.sessionId, id);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "list");
+  try {
+    await s.state("permission_prompt");
+    const [request] = s.status().requests;
+    await assert.rejects(
+      stream.answerStream(s.cardId, s.sessionId, request.id, {
+        choice: "allow_session",
+      }),
+      { name: "ConflictError", message: "invalid-answer" },
+    );
+    assert.equal(s.status().requests[0]?.account, "Work");
+    assert.equal(
+      s.stdin().some((f) => f.type === "control_response"),
+      false,
+    );
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
 });
