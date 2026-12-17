@@ -4112,10 +4112,9 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Only the original mark can roll back a failed signal. A successful pause replaces it with the signalled pids. */
   private readonly beforePause = new WeakMap<
     NonNullable<Card["paused"]>,
-    Pick<Card, "statusReason" | "columnSince">
+    Pick<Card, "statusReason" | "columnSince" | "notice">
   >();
 
   /**
@@ -4144,12 +4143,14 @@ class BoardStore extends EventEmitter {
       wrote = true;
       if (mark.by !== "user" || card.column !== "in_progress") return [];
       this.beforePause.set(mark, {
+        notice: card.notice,
         statusReason: card.statusReason,
         columnSince: card.columnSince,
       });
       card.column = "needs_input";
       card.columnSince = mark.at;
       card.statusReason = "Paused by you";
+      card.notice = { key: "user_pause", repeat: true };
       this.mirrorMemberColumn(card, card.column);
       return [
         this.event("status_needs_input", {
@@ -4171,7 +4172,11 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** A failed signal may undo only its own move. Ordinary unpause waits for new work. */
+  /**
+   * Clear the pause on a card.
+   *
+   * @remarks A failed signal may undo only its own move. Ordinary unpause waits for new work.
+   */
   clearCardPaused(
     id: string,
     failed?: NonNullable<Card["paused"]>,
@@ -4191,6 +4196,7 @@ class BoardStore extends EventEmitter {
       card.column = "in_progress";
       card.columnSince = previous.columnSince;
       card.statusReason = previous.statusReason;
+      card.notice = previous.notice;
       this.mirrorMemberColumn(card, card.column);
       return [
         this.event("move_auto", {

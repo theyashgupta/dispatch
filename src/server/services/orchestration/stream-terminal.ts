@@ -114,7 +114,7 @@ async function openTerminal(cardId: string): Promise<void> {
   } finally {
     store.endStart(cardId);
   }
-  await settleCard(cardId, "Moved to the terminal, no turn runs");
+  await settleCard(cardId, "Moved to the terminal, no turn runs", "user");
 }
 
 /**
@@ -139,5 +139,5 @@ async function closeTerminal(cardId: string): Promise<void> {
   await forgetEndedProcess(cardId, session.id);
   await applyPendingAtLaunch(cardId, session.id);
   await store.setSessionStateIfSession(cardId, session.id, "idle");
-  await settleCard(cardId, "Returned to chat, no turn runs");
+  await settleCard(cardId, "Returned to chat, no turn runs", "user");
 }

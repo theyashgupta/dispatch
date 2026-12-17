@@ -1244,3 +1244,13 @@ void test("a delayed reattach clear cannot erase a later status reason", async (
     "Attached, no turn runs",
   );
 });
+
+void test("a user pause silences its notice and rollback restores the previous notice", async () => {
+  const { cardId, sessionId } = await ruleCardStarted("silent-pause");
+  const before = ruleStore.getCard(cardId)?.notice;
+  const mark = markOf(sessionId);
+  await ruleStore.markCardPaused(cardId, sessionId, mark);
+  assert.equal(ruleStore.getCard(cardId)?.notice?.repeat, true);
+  await ruleStore.clearCardPaused(cardId, mark);
+  assert.deepEqual(ruleStore.getCard(cardId)?.notice, before);
+});

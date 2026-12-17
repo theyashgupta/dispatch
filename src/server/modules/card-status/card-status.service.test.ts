@@ -968,3 +968,39 @@ for (const source of ["hook", "pane", "watchdog"]) {
     },
   );
 }
+
+for (const source of ["word", "dialog"]) {
+  void test(
+    "the last turn restores a sibling's " + source + " reason",
+    async () => {
+      const { ref, second, card } = await workingPair("restore-" + source);
+      if (source === "word") await turnEnded(ref, end(ASK));
+      else await dialogOpened(ref, "Read", "key");
+      const reason = card().statusReason;
+      assert.ok(reason);
+      await store.moveCardManual(ref.cardId, "in_progress");
+      if (source === "word") await turnEnded(second, end(DONE));
+      else await observe(second, "idle");
+      assert.equal(card().column, "needs_input");
+      assert.equal(card().statusReason, reason);
+    },
+  );
+}
+
+void test("an answered sibling request no longer prevents Agent Done", async () => {
+  const { ref, second, card } = await workingPair("answered");
+  await turnEnded(ref, end(ASK));
+  await store.moveCardManual(ref.cardId, "in_progress");
+  await turnStarted(ref, "answer");
+  await turnEnded(ref, end(DONE));
+  await turnEnded(second, end(DONE));
+  assert.equal(card().column, "agent_done");
+});
+
+void test("a stopped watchdog verdict removes stored pending work", async () => {
+  const { ref, card } = await startedCard("stopped-work");
+  await turnEnded(ref, end("It runs.", { tasks: [agent("builder")] }));
+  assert.equal(stored(card, ref)?.agents, 1);
+  await observe(ref, "stopped");
+  assert.equal(stored(card, ref), undefined);
+});

@@ -137,8 +137,12 @@ async function move(
 ): Promise<boolean> {
   const card = findCard(ref.cardId);
   if (!card) return false;
-  const decision = decideColumn(card.column, session.facts);
-  if (decision === null || siblingHolds(card, ref, decision)) return false;
+  const decision = withSiblings(
+    card,
+    ref,
+    decideColumn(card.column, session.facts),
+  );
+  if (decision === null) return false;
   const { column, reason } = decision;
   if (
     column === "in_progress" &&
@@ -623,7 +627,7 @@ export function sessionObserved(
       }
     }
 
-    if (shellsEnded) {
+    if (shellsEnded || verdict.state === "stopped") {
       facts.pending = copy.pending;
       const first = copy.pending?.tasks[0];
       await recordPendingWork(
@@ -638,12 +642,12 @@ export function sessionObserved(
             },
       );
     }
-    const decision = decideColumn(card.column, copy);
+    const proposed = decideColumn(card.column, copy);
     if (verdict.state === "busy" && card.column === "in_progress")
       facts.turn = "running";
-    if (decision === null) return false;
-    if (verdict.state === "stopped") facts.pending = null;
-    if (siblingHolds(card, ref, decision)) {
+    if (proposed === null) return false;
+    const decision = withSiblings(card, ref, proposed);
+    if (decision === null) {
       facts.turn = copy.turn;
       facts.idle = copy.idle;
       return false;
@@ -762,54 +766,89 @@ export {
   archiveGroup,
 } from "./data/index.js";
 
-function agentWorks(card: Card, except?: string): boolean {
+function factsFor(card: Card, session: Session) {
+  return tracked.get(keyOf({ cardId: card.id, sessionId: session.id }))?.facts;
+}
+
+function sessionWorks(
+  session: Session,
+  facts: SessionFacts | undefined,
+): boolean {
   return (
-    card.sessions?.some((session) => {
-      if (session.id === except || !isLiveAgentSession(card, session))
-        return false;
-      const facts = tracked.get(
-        keyOf({ cardId: card.id, sessionId: session.id }),
-      )?.facts;
-      return (
-        facts?.turn === "prompted" ||
-        facts?.turn === "running" ||
-        facts?.pending != null ||
-        session.pendingWork != null ||
-        session.state === "working"
-      );
-    }) === true
+    facts?.turn === "prompted" ||
+    facts?.turn === "running" ||
+    facts?.pending != null ||
+    session.pendingWork != null ||
+    session.state === "working"
   );
 }
 
-/** A turn end belongs to one session. An explicit request for input needs attention immediately. */
-function siblingHolds(
+function agentWorks(card: Card): boolean {
+  return (
+    card.sessions?.some(
+      (session) =>
+        isLiveAgentSession(card, session) &&
+        sessionWorks(session, factsFor(card, session)),
+    ) === true
+  );
+}
+
+/**
+ * Resolve a turn end against the other live sessions on the card.
+ *
+ * @remarks Work in another session defers completion. Once work stops, a waiting
+ * sibling supplies the reason. Stored markers can outlive the request they describe.
+ */
+function withSiblings(
   card: Card,
   ref: SessionRef,
-  decision: ColumnDecision,
-): boolean {
-  if (decision.column !== "agent_done" && decision.kind !== "turn_ended")
-    return false;
-  return (
-    agentWorks(card, ref.sessionId) ||
-    card.sessions?.some((session) => {
-      if (session.id === ref.sessionId || !isLiveAgentSession(card, session))
-        return false;
-      const facts = tracked.get(
-        keyOf({ cardId: card.id, sessionId: session.id }),
-      )?.facts;
-      return (
-        facts?.word?.kind === "NEEDS_INPUT" ||
-        facts?.waits?.kind === "dialog" ||
-        session.lastMarker?.startsWith(NEEDS_INPUT_MARKER_PREFIX)
-      );
-    }) === true
-  );
+  decision: ColumnDecision | null,
+): ColumnDecision | null {
+  if (
+    !decision ||
+    (decision.column !== "agent_done" && decision.kind !== "turn_ended")
+  )
+    return decision;
+  let waiting: ColumnDecision | undefined;
+  for (const session of card.sessions ?? []) {
+    if (session.id === ref.sessionId || !isLiveAgentSession(card, session))
+      continue;
+    const facts = factsFor(card, session);
+    if (facts?.waits?.kind === "dialog") {
+      waiting ??= {
+        column: "needs_input",
+        kind: "dialog",
+        reason: facts.waits.reason,
+      };
+    } else if (sessionWorks(session, facts)) return null;
+    else if (facts?.word?.kind === "NEEDS_INPUT") {
+      waiting ??= {
+        column: "needs_input",
+        kind: "status_word",
+        reason: facts.word.reason || undefined,
+      };
+    }
+  }
+  if (
+    waiting &&
+    card.column === "needs_input" &&
+    card.statusReason === waiting.reason
+  )
+    return null;
+  return waiting ?? decision;
 }
 
-/** Check work inside the queued mutation so a turn that just ended cannot authorize a drag. */
+/**
+ * Request a manual column change.
+ *
+ * @remarks Check work inside the queued mutation so a turn that just ended cannot authorize
+ * a drag.
+ */
 export function requestManualMove(cardId: string, column: Column) {
   return inOrder(() =>
     writeManualMove(cardId, column, (card) => {
+      if (column === "in_progress" && card.paused?.by === "user")
+        return new ConflictError("This card is paused. Unpause it first.");
       if (
         column === "in_progress" &&
         card.column !== column &&
@@ -823,8 +862,16 @@ export function requestManualMove(cardId: string, column: Column) {
   );
 }
 
-/** A start can acquire the card while the move waits for the store writer. */
-export function settleCard(cardId: string, reason: string): Promise<void> {
+/**
+ * Move an idle In Progress card to Needs Input.
+ *
+ * @remarks A start can acquire the card while the move waits for the store writer.
+ */
+export function settleCard(
+  cardId: string,
+  reason: string,
+  origin: "user" | "system" = "system",
+): Promise<void> {
   return inOrder(async () => {
     const card = findCard(cardId);
     const idle = (live: Card) =>
@@ -832,25 +879,27 @@ export function settleCard(cardId: string, reason: string): Promise<void> {
       !startInFlight(cardId) &&
       !agentWorks(live);
     if (!card || !idle(card)) return;
-    const decision = {
-      column: "needs_input",
-      reason,
-      kind: "turn_ended",
-    } as const;
+    const key = stamped("settle").key;
     await moveToAttention(
       { cardId, sessionId: card.activeSessionId },
       {
-        ...decision,
-        ...stamped("settle"),
+        column: "needs_input",
+        reason,
+        key,
         again: true,
-        notice: noticeOf(card.notice, decision),
+        notice: origin === "user" ? { key, repeat: true } : { key },
         when: idle,
       },
     );
   });
 }
 
-/** Reset removes the session records, so retain their identities until the write succeeds. */
+/**
+ * Reset a card and forget its session facts.
+ *
+ * @remarks Reset removes the session records, so retain their identities until the write
+ * succeeds.
+ */
 export function resetCardStatus(cardId: string): Promise<void> {
   return inOrder(async () => {
     const ids = findCard(cardId)?.sessions?.map((session) => session.id) ?? [];
@@ -859,7 +908,12 @@ export function resetCardStatus(cardId: string): Promise<void> {
   });
 }
 
-/** A replacement can reuse the session id. Discard work from its predecessor before it starts. */
+/**
+ * Clear the work of an ended process.
+ *
+ * @remarks A replacement can reuse the session id. Discard work from its predecessor before
+ * it starts.
+ */
 export function forgetEndedProcess(
   cardId: string,
   sessionId: string,

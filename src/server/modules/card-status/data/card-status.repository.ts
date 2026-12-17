@@ -140,53 +140,91 @@ export function supervisorOn(card: Card): boolean {
   );
 }
 
-/** Keep validation inside the writer so it sees the same card as the move. */
+/**
+ * Apply a manual column change.
+ *
+ * @remarks Keep validation inside the writer so it sees the same card as the move.
+ */
 export function writeManualMove(
   ...args: Parameters<typeof store.moveCardManual>
 ) {
   return store.moveCardManual(...args);
 }
 
-/** Publish the session and column together so readers never see a partial start. */
+/**
+ * Record a successful session start.
+ *
+ * @remarks Publish the session and column together so readers never see a partial start.
+ */
 export function recordStart(...args: Parameters<typeof store.completeStart>) {
   return store.completeStart(...args);
 }
 
-/** Preserve the attachment history when reusing a terminal. */
+/**
+ * Record an attachment to a running terminal.
+ *
+ * @remarks Preserve the attachment history when reusing a terminal.
+ */
 export function recordAttachment(
   ...args: Parameters<typeof store.attachExistingSession>
 ) {
   return store.attachExistingSession(...args);
 }
 
-/** Detach sessions in the same mutation that returns the card to Inbox. */
+/**
+ * Reset a card to Inbox.
+ *
+ * @remarks Detach sessions in the same mutation that returns the card to Inbox.
+ */
 export function clearCard(...args: Parameters<typeof store.resetCard>) {
   return store.resetCard(...args);
 }
 
-/** Let the store reject the pause if the session changed while its processes were checked. */
+/**
+ * Record a pause for the active session.
+ *
+ * @remarks Let the store reject the pause if the session changed while its processes were
+ * checked.
+ */
 export function recordPause(...args: Parameters<typeof store.markCardPaused>) {
   return store.markCardPaused(...args);
 }
 
-/** Restore members together so their columns cannot diverge from the group. */
+/**
+ * Restore an archived group.
+ *
+ * @remarks Restore members together so their columns cannot diverge from the group.
+ */
 export function restoreArchivedGroup(
   ...args: Parameters<typeof store.restoreGroup>
 ) {
   return store.restoreGroup(...args);
 }
 
-/** Archive the group before its members resume independent moves. */
+/**
+ * Unwind a group and release its members.
+ *
+ * @remarks Archive the group before its members resume independent moves.
+ */
 export function archiveGroup(...args: Parameters<typeof store.unwindGroup>) {
   return store.unwindGroup(...args);
 }
 
-/** Protect a start or resume whose session is not visible yet. */
+/**
+ * Check whether the card has a start in flight.
+ *
+ * @remarks Protect a start or resume whose session is not visible yet.
+ */
 export function startInFlight(...args: Parameters<typeof store.isStarting>) {
   return store.isStarting(...args);
 }
 
-/** Pass the failed mark through so a delayed signal failure cannot undo a newer pause. */
+/**
+ * Clear a pause or roll back a failed signal.
+ *
+ * @remarks Pass the failed mark through so a delayed signal failure cannot undo a newer
+ * pause.
+ */
 export function releasePause(
   ...args: Parameters<typeof store.clearCardPaused>
 ) {

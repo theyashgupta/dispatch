@@ -91,7 +91,11 @@ export function hasLiveSession(
   );
 }
 
-/** A stopped or lost record can retain its terminal name or stream runtime. */
+/**
+ * Check whether a session can still run agent work.
+ *
+ * @remarks A stopped or lost record can retain its terminal name or stream runtime.
+ */
 export function isLiveAgentSession(
   card: Pick<Card, "activeSessionId" | "sessionLost">,
   session: Session,

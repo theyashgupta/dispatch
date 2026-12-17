@@ -429,3 +429,9 @@ void test("a move to chat of a session whose turn ended takes the card out of In
   assert.equal(stream.streamBusy(c.sessionId), false);
   assertRule(c.id, false);
 });
+
+void test("moving a terminal to chat suppresses the push", async () => {
+  const { id } = await terminalCard("silent-chat");
+  await moveToChat(id);
+  assert.equal(store.getCard(id)?.notice?.repeat, true);
+});

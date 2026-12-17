@@ -318,3 +318,12 @@ void test("returning to chat forgets the terminal turn and its pending tasks", a
   );
   assert.equal(store.getCard(c.id)?.column, "needs_input");
 });
+
+void test("switching between chat and terminal suppresses each push", async () => {
+  const { id } = await chatCard("silent-fork", "conv");
+  await continueInTerminal(id);
+  assert.equal(store.getCard(id)?.notice?.repeat, true);
+  await store.moveCardManual(id, "in_progress");
+  await returnToChat(id);
+  assert.equal(store.getCard(id)?.notice?.repeat, true);
+});

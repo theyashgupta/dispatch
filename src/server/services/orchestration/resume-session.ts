@@ -67,7 +67,12 @@ function activeRuntime(card: Card): Session["runtime"] {
   return card.sessions?.find((s) => s.id === card.activeSessionId)?.runtime;
 }
 
-/** The replacement has no turn until it receives input, even if the lost process was working. */
+/**
+ * Forget the turn of a lost session.
+ *
+ * @remarks The replacement has no turn until it receives input, even if the lost process
+ * was working.
+ */
 async function forgetLostTurn(cardId: string, session: Session): Promise<void> {
   await forgetEndedProcess(cardId, session.id);
   if (session.state === "working")
@@ -104,8 +109,10 @@ export async function reconnectTerminal(cardId: string): Promise<void> {
 }
 
 /**
- * Resume preserves In Review and sends no kickoff. An idle In Progress card needs input once
- * the start guard is released. Reuse the start primitives (trust
+ * Resume the active session without sending a kickoff or changing In Review.
+ *
+ * @remarks A manual resume leaves an idle card waiting for input. The supervisor
+ * sends a continue prompt after a successful resume. Reuse the start primitives (trust
  * pre-seed, binary resolve, session spawn, readiness poll) minus the kickoff. The one-saga-per-card
  * guard (CR-01) is shared with Start so Resume can never race it. On an already-live session it
  * idempotently re-adopts. Fire-and-forget from the route (202 already sent); all state reaches the
@@ -151,7 +158,10 @@ export async function reconnectTerminal(cardId: string): Promise<void> {
  * onto the wrong record.
  * @see docs/ARCHITECTURE.md#in-review-lifecycle
  */
-export async function resumeSession(cardId: string): Promise<void> {
+export async function resumeSession(
+  cardId: string,
+  origin: "manual" | "supervisor" = "manual",
+): Promise<void> {
   if (
     store.isStarting(cardId) ||
     isBoardDeleting(store.getCard(cardId)?.boardKey)
@@ -279,8 +289,9 @@ export async function resumeSession(cardId: string): Promise<void> {
   } finally {
     store.endStart(cardId);
     const after = store.getCard(cardId);
-    const reason = after?.resumeError ?? settleReason;
-    if (reason) await settleCard(cardId, reason);
+    if (after?.resumeError) await settleCard(cardId, after.resumeError);
+    else if (origin === "manual" && settleReason)
+      await settleCard(cardId, settleReason, "user");
     if (after?.statusReason === "Resumed, reattached") {
       setTimeout(
         () => void store.setStatusReason(cardId, null, "Resumed, reattached"),

@@ -101,3 +101,43 @@ void test("a lost stream does not carry its old turn or pending work into resume
   assert.equal(store.getCard(id)?.statusReason, "Resumed, no prompt sent");
   assert.equal(store.getCard(id)?.column, "needs_input");
 });
+
+void test("a supervisor resume stays In Progress for the continue prompt", async () => {
+  const { actionTools } = await import("./supervisor-actions.js");
+  const { id, sessionId } = await streamCard("supervised");
+  await store.markSessionLost(id, sessionId);
+  await actionTools.resume(id);
+  assert.equal(store.getCard(id)?.sessionLost, false);
+  assert.equal(store.getCard(id)?.column, "in_progress");
+  assert.equal(
+    store
+      .listEvents(DEFAULT_BOARD_KEY, id, 50)
+      .some((e) => e.type === "status_needs_input"),
+    false,
+  );
+});
+
+void test("manual resume suppresses the push for an idle session", async () => {
+  const { id, sessionId } = await streamCard("manual");
+  await store.markSessionLost(id, sessionId);
+  await resumeSession(id);
+  assert.equal(store.getCard(id)?.notice?.repeat, true);
+});
+
+void test("a failed supervisor resume requests input and notifies", async () => {
+  const { actionTools } = await import("./supervisor-actions.js");
+  const { id } = await store.createLocalCard(DEFAULT_BOARD_KEY, "missing", "");
+  await store.completeStart(id, undefined, {
+    workspacePath: path.join(env.root, "missing"),
+    branch: "missing",
+  });
+  const sessionId = store.getCard(id)!.activeSessionId!;
+  await store.setSessionRuntime(id, sessionId, "stream");
+  await store.markSessionLost(id, sessionId);
+  await actionTools.resume(id);
+  const card = store.getCard(id)!;
+  assert.ok(card.resumeError);
+  assert.equal(card.column, "needs_input");
+  assert.equal(card.statusReason, card.resumeError);
+  assert.notEqual(card.notice?.repeat, true);
+});

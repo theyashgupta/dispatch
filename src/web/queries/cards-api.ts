@@ -10,7 +10,6 @@ import type {
 } from "../../shared/types.js";
 import { http, httpError } from "@/lib/http";
 
-/** Only a move refusal carries text intended for the person moving the card. */
 export class MoveRefusal extends Error {}
 
 /**

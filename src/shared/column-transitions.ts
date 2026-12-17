@@ -44,13 +44,14 @@ import type { Column } from "./types.js";
  * 8. Manual drag / `POST /cards/:id/move` goes through `card-status.service.ts#requestManualMove`.
  *    The store checks {@link isManualMoveAllowed} inside `moveCardManual` (`BOARD-07`).
  *    Agent Done cannot be a manual target. Inbox and To Do cannot move directly to In Progress.
- *    Other drags into In Progress need an agent at work or return 409 with no history row.
+ *    Other drags into In Progress require work and no user pause or return 409 without a move.
  * 9. Group members mirror a move, including a user pause and its rollback, through
  *    `board.store.ts#mirrorMemberColumn`.
  * 10. `markSessionLost` preserves the column while recovery is possible. A skipped boot
  *     resume calls `settleCard` with "Session lost, not restarted".
  * 11. Manual resume sends no prompt. After releasing the start guard, settle an idle card
  *     with "Resumed, no prompt sent" or the resume error, including reconnect failures.
+ *     The supervisor sends a continue prompt, so only a failed supervisor resume settles.
  * 12. Cleanup (Done teardown) — column-PRESERVING (the card already reached `done` via #8 before
  *     cleanup runs) — owner `services/orchestration/cleanup.ts` plus the `board.store.ts` cleanup
  *     mutators.
@@ -164,7 +165,8 @@ export function blocksTodoToInProgressManualMove(
 
 /**
  * The store checks these pairs against the live card to prevent stale manual moves (`BOARD-07`).
- * The owner checks for work separately because the column pair alone cannot prove a turn runs.
+ *
+ * @remarks The owner checks for work separately because the column pair alone cannot prove a turn runs.
  * @see docs/ARCHITECTURE.md#column-transition-specification
  */
 export function isManualMoveAllowed(from: Column, to: Column): boolean {

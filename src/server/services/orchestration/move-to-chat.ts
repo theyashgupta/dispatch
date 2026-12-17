@@ -142,7 +142,7 @@ export async function moveToChat(
     await forgetEndedProcess(cardId, session.id);
     await store.detachSessionTerminal(cardId, session.id);
     await store.setSessionStateIfSession(cardId, session.id, "idle");
-    await settleCard(cardId, "Moved to chat, no turn runs");
+    await settleCard(cardId, "Moved to chat, no turn runs", "user");
     queued.delete(keyOf(cardId, session.id));
     return "moved" as const;
   });

@@ -197,3 +197,23 @@ void test("a drag to In Progress is allowed while an agent works", async () => {
   await moveCard(card.id, "in_progress");
   assert.equal(store.getCard(card.id)?.column, "in_progress");
 });
+
+void test("a paused turn cannot be dragged back to In Progress", async () => {
+  const { turnStarted } = await import("../../modules/card-status/index.js");
+  const { id } = await liveTicket("paused");
+  const sessionId = store.getCard(id)!.activeSessionId!;
+  await turnStarted({ cardId: id, sessionId }, "go");
+  await store.markCardPaused(id, sessionId, {
+    at: new Date().toISOString(),
+    by: "user",
+    sessionId,
+    pids: [101],
+  });
+  await assert.rejects(
+    moveCard(id, "in_progress"),
+    (error) =>
+      error instanceof ConflictError &&
+      error.code === "This card is paused. Unpause it first.",
+  );
+  assert.equal(store.getCard(id)?.column, "needs_input");
+});
