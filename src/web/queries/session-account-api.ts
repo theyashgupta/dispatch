@@ -11,7 +11,7 @@ const MESSAGES: Record<string, string> = {
   draft:
     "The terminal has unsent text. Send or clear it, then pick the account again.",
   "not-started":
-    "The session did not start on that account and went back. Select Run Claude to resume the conversation.",
+    "The account change did not complete. Check the card for details.",
 };
 
 const OUTCOMES = ["moved", "same", "queued", "recorded"] as const;

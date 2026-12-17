@@ -96,6 +96,7 @@ process.stdout._handle?.setBlocking?.(false);
 
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
   process.on(signal, () => {
+    if (signal === "SIGINT" && dialog?.owner) return;
     try {
       if (scenario.freezeFile) fs.unlinkSync(scenario.freezeFile);
     } catch {}
@@ -166,7 +167,7 @@ function loadScenario(file) {
   dialog = d
     ? { title: d.title, rows: d.rows, cursor: d.cursor ?? 0, jumpTo: d.jumpTo }
     : null;
-  if (scenario.ownerDialog && resumeAt !== -1 && !ownerAnswered) {
+  if (own?.ownerDialog && resumeAt !== -1 && !ownerAnswered) {
     dialog = {
       title: "This session belongs to another account\n  Started as    first@example.com\n  Logged in as  second@example.com (Org)",
       rows: [
@@ -194,7 +195,8 @@ function render() {
   }
   if (dialog?.owner) {
     const rows = dialog.rows.map((row, i) => (i === dialog.cursor ? "  ❯ " : "    ") + row);
-    process.stdout.write("\x1b[2J\x1b[H" + ["─".repeat(40), "  " + dialog.title, ...rows, "  enter to confirm · esc to exit"].join("\n"));
+    const footer = dialog.previous ? "  enter to confirm · esc to cancel" : "  enter to confirm · esc to exit";
+    process.stdout.write("\x1b[2J\x1b[H" + ["─".repeat(40), "  " + dialog.title, ...rows, footer].join("\n"));
     return;
   }
   const status = [...(statusOverride ?? scenario.statusRows ?? [])];
@@ -536,7 +538,8 @@ function halt(phase) {
 }
 
 function handleKey(key) {
-  if (key === "ctrl-c") process.exit(0);
+  if (key === "ctrl-c" && !dialog?.owner) process.exit(0);
+  if (scenario.loginScreen && key === "esc") process.exit(0);
   if (scenario.logAllKeys && !dialog) logKey(key);
   if (isWarming()) return;
   if (dialog) {
@@ -548,6 +551,30 @@ function handleKey(key) {
       dialog.cursor = dialog.jumpTo;
     }
     logKey(key);
+    if (dialog.owner && key === "esc") {
+      if (dialog.previous) {
+        dialog = dialog.previous;
+        dialog.cursor = 0;
+        return;
+      }
+      fs.writeSync(1, "\nResume this session with:\nclaude --resume " + process.argv[process.argv.indexOf("--resume") + 1] + "\n");
+      process.exit(0);
+    }
+    if (dialog.owner && key === "enter" && dialog.cursor === 2) {
+      dialog = {
+        owner: true,
+        previous: dialog,
+        title: "Copy this session to second@example.com (Org)?\n\n  Continuing this conversation in a new account shares its history, including the files that Claude read, with that account. Its organization's admins may be able to read it.",
+        rows: ["Continue", "Go Back"],
+        cursor: 1,
+      };
+      return;
+    }
+    if (dialog.previous && key === "enter" && dialog.cursor === 1) {
+      dialog = dialog.previous;
+      dialog.cursor = 0;
+      return;
+    }
     if (dialog.exitRows && (key === "esc" || (key === "enter" && dialog.exitRows.includes(dialog.cursor)))) {
       process.exit(0);
     }

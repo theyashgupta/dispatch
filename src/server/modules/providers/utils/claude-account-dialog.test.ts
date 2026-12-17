@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readAccountCopyChoice } from "./claude-account-dialog.js";
+import {
+  isAccountCopyConfirmation,
+  readAccountCopyChoice,
+} from "./claude-account-dialog.js";
 
 const DIALOG = [
   "∷ Your organization may apply global configuration to Claude Code. These settings are centrally managed by your IT administrator.",
@@ -52,4 +55,21 @@ void test("a pane that is not exactly the known dialog reads as null", () => {
   for (const pane of variants) {
     assert.equal(readAccountCopyChoice(pane), null, pane);
   }
+});
+
+void test("the history sharing confirmation is active only at the bottom of the pane", () => {
+  const pane = [
+    "? for shortcuts",
+    "  Copy this session to team@example.com (Example Org)?",
+    "  Continuing this conversation in a new account shares its history, including the files that Claude read, with that account. Its organization's admins may be able to read it.",
+    "    Continue",
+    "  ❯ Go Back",
+    "  enter to confirm · esc to cancel",
+  ].join("\n");
+  assert.equal(isAccountCopyConfirmation(pane), true);
+  assert.equal(
+    isAccountCopyConfirmation(pane + "\n❯ \n? for shortcuts"),
+    false,
+  );
+  assert.equal(isAccountCopyConfirmation(DIALOG), false);
 });

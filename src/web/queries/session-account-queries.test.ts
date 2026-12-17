@@ -120,7 +120,7 @@ test("each 409 code resolves its own message and does not throw", async () => {
     draft:
       "The terminal has unsent text. Send or clear it, then pick the account again.",
     "not-started":
-      "The session did not start on that account and went back. Select Run Claude to resume the conversation.",
+      "The account change did not complete. Check the card for details.",
   };
   for (const [code, message] of Object.entries(expected)) {
     reply(409, { error: code });

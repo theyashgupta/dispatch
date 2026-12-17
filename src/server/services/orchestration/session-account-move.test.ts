@@ -98,7 +98,9 @@ function moveCalls(
     ["has-session", "-t", `=${s}`],
     ["show-environment", "-t", `=${s}`, "DISPATCH_SHELL_SESSION"],
     ["capture-pane", "-p", "-t", `=${s}:`],
+    ["capture-pane", "-p", "-t", `=${s}:`],
     ["send-keys", "-l", "-t", `=${s}:`, END_OF_OPTIONS, "/exit"],
+    ["capture-pane", "-p", "-t", `=${s}:`],
     ["send-keys", "-t", `=${s}:`, "Enter"],
     configDir === undefined
       ? ["set-environment", "-u", "-t", `=${s}`, "CLAUDE_CONFIG_DIR"]
@@ -171,7 +173,7 @@ void test("a shell already at its prompt skips the /exit", async () => {
   fake.reset({ "at-prompt": "" });
   assert.equal(await moveSessionAccount(cardId, ACCOUNT_A), "moved");
   const expected = moveCalls(s, accountDir(ACCOUNT_A)).filter(
-    (c, i) => i < 2 || i > 4,
+    (c, i) => i < 2 || i > 6,
   );
   assert.deepEqual(calls(), expected);
 });
@@ -339,7 +341,7 @@ void test("a shell that does not return within 15 s returns busy and changes not
     calls()
       .filter((c) => c[0] === "send-keys" || c[0] === "set-environment")
       .map((c) => c.at(-1)),
-    ["/exit", "Enter"],
+    ["/exit", "Enter", "Enter", "C-u"],
   );
   assert.equal(accountOf(cardId, sessionId), "default");
 });
@@ -361,21 +363,28 @@ void test("an exit menu for running background work gets Escape, so the work sta
   assert.equal(accountOf(cardId, sessionId), "default");
 });
 
-void test("a missing conversation is marked missing after the move", async () => {
-  const { cardId, sessionId, s } = await sessionCard(
+void test("when both resumes fail the session keeps its account and id without retrying again", async () => {
+  const { cardId, sessionId } = await sessionCard(
     "move-missing",
     "default",
     "missing-9",
   );
-  fake.reset();
-  assert.equal(await moveSessionAccount(cardId, ACCOUNT_A), "moved");
-  assert.deepEqual(calls(), moveCalls(s, accountDir(ACCOUNT_A), "missing-9"));
-  const node = store
-    .getCard(cardId)
-    ?.sessions?.find((x) => x.id === sessionId)
-    ?.claudeSessions?.find((n) => n.id === "missing-9");
-  assert.equal(typeof node?.missingAt, "string");
-  assert.equal(accountOf(cardId, sessionId), ACCOUNT_A);
+  fake.reset({ "at-prompt": "" });
+  assert.equal(await moveSessionAccount(cardId, ACCOUNT_A), "not-started");
+  assert.equal(
+    calls().filter((c) => c.at(-1)?.includes("'--resume' 'missing-9'")).length,
+    2,
+  );
+  const card = store.getCard(cardId)!;
+  assert.equal(card.claudeSessionId, "missing-9");
+  assert.equal(accountOf(cardId, sessionId), "default");
+  assert.equal(card.column, "needs_input");
+  assert.match(card.statusReason ?? "", /terminal/i);
+  assert.ok(
+    !store
+      .listEvents(card.boardKey, cardId, 50)
+      .some((e) => String(e.type) === "account_moved"),
+  );
 });
 
 void test("a session with no recorded conversation relaunches with a bare launch line", async () => {
@@ -537,6 +546,127 @@ void test("a move to an account that lacks the chosen model relaunches with no -
   } finally {
     modelTools.accountModelList = saved;
   }
+});
+
+const ownerChoice = [
+  "This session belongs to another account",
+  "Started as first@example.com",
+  "Logged in as second@example.com (Org)",
+  "❯ Exit Claude Code",
+  "Change login",
+  "Copy to second@example.com (Org) and continue",
+  "Continue, and don't ask again for first@example.com → second@example.com (Org)",
+  "enter to confirm · esc to exit",
+].join("\n");
+
+void test("the default move leaves the choice with Escape and resumes once on the old account", async () => {
+  const ids = await sessionCard("owner-choice");
+  fake.reset({
+    "at-prompt": "",
+    "launch-once": ownerChoice,
+  });
+  assert.equal(await moveSessionAccount(ids.cardId, ACCOUNT_A), "not-started");
+  const keys = calls()
+    .filter((c) => c[0] === "send-keys")
+    .map((c) => c.at(-1));
+  assert.equal(keys.filter((k) => k === "Escape").length, 1);
+  assert.equal(
+    keys.filter((k) => k?.includes("'--resume' 'conv-1'")).length,
+    2,
+  );
+  assert.ok(keys.includes("unset CLAUDE_CONFIG_DIR"));
+  assert.equal(accountOf(ids.cardId, ids.sessionId), "default");
+  const card = store.getCard(ids.cardId)!;
+  assert.equal(card.column, "needs_input");
+  assert.equal(card.claudeSessionId, "conv-1");
+  const text = card.statusReason;
+  assert.match(text ?? "", /Still on Default/);
+  const { watchdogTwice } =
+    await import("../../test-support/in-progress-rule.js");
+  await watchdogTwice(ids, { status: "idle" });
+  assert.equal(store.getCard(ids.cardId)?.statusReason, text);
+  assert.equal(store.getCard(ids.cardId)?.column, "needs_input");
+  assert.ok(
+    !store
+      .listEvents(card.boardKey, ids.cardId, 50)
+      .some((e) => String(e.type) === "account_moved"),
+  );
+});
+
+void test("the confirmation gets one Escape before the account choice gets another", async () => {
+  const ids = await sessionCard("confirm-copy");
+  fake.reset({
+    "at-prompt": "",
+    "launch-once": [
+      "Copy this session to second@example.com (Org)?",
+      "Continue",
+      "❯ Go Back",
+      "enter to confirm · esc to cancel",
+    ].join("\n"),
+    "after-escape": ownerChoice,
+  });
+  assert.equal(
+    await moveSessionAccount(
+      ids.cardId,
+      ACCOUNT_A,
+      ids.sessionId,
+      "session action",
+      {},
+      true,
+    ),
+    "not-started",
+  );
+  const log = calls();
+  const escapes = log.flatMap((c, i) => (c.at(-1) === "Escape" ? [i] : []));
+  assert.equal(escapes.length, 2);
+  for (const i of escapes) assert.equal(log[i - 1][0], "capture-pane");
+  assert.equal(
+    log.slice(escapes[0] + 1, escapes[1]).some((c) => c[0] === "send-keys"),
+    false,
+  );
+  assert.equal(accountOf(ids.cardId, ids.sessionId), "default");
+  assert.match(
+    store.getCard(ids.cardId)?.statusReason ?? "",
+    /Still on Default/,
+  );
+});
+
+void test("unknown output times out and recovery sends only Escape before resuming", async () => {
+  const ids = await sessionCard("unknown-output");
+  fake.reset({ "at-prompt": "", "launch-once": "Unknown account screen" });
+  const start = Date.now();
+  assert.equal(await moveSessionAccount(ids.cardId, ACCOUNT_A), "not-started");
+  assert.ok(Date.now() - start >= 30_000);
+  const sent = calls()
+    .filter((c) => c[0] === "send-keys")
+    .map((c) => c.at(-1));
+  const launch = sent.findIndex((key) => key?.includes("'--resume'"));
+  assert.deepEqual(sent.slice(launch + 1, launch + 5), [
+    "Enter",
+    "Escape",
+    "C-u",
+    "unset CLAUDE_CONFIG_DIR",
+  ]);
+  assert.match(
+    store.getCard(ids.cardId)?.statusReason ?? "",
+    /Still on Default/,
+  );
+});
+
+void test("a dialog that ignores Escape keeps the old record and receives no shell commands", async () => {
+  const ids = await sessionCard("escape-stuck");
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice, stuck: "" });
+  assert.equal(await moveSessionAccount(ids.cardId, ACCOUNT_A), "not-started");
+  const sent = calls()
+    .filter((c) => c[0] === "send-keys")
+    .map((c) => c.at(-1));
+  const launch = sent.findIndex((key) => key?.includes("'--resume'"));
+  assert.deepEqual(sent.slice(launch + 2), ["Escape"]);
+  const card = store.getCard(ids.cardId)!;
+  assert.equal(card.column, "needs_input");
+  assert.equal(accountOf(ids.cardId, ids.sessionId), "default");
+  assert.equal(card.claudeSessionId, "conv-1");
+  assert.match(card.statusReason ?? "", /Open the terminal/);
 });
 
 void test.after(() => env.cleanup());

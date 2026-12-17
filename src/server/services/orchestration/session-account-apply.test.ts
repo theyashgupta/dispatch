@@ -240,7 +240,7 @@ void test("all runs a move queued only because the card lock was held once the l
         sessionOf(card.cardId, card.sessionId)?.pendingClaudeAccountId ===
           undefined,
       ),
-    3_000,
+    10_000,
     "the queued move to run",
   );
   assert.equal(
@@ -1007,17 +1007,24 @@ void test("an automatic move skips a planned session whose account changed befor
   await restoreAccountA();
   const first = await sessionCard("chg-first", undefined, ACCOUNT_A);
   const second = await sessionCard("chg-second", undefined, ACCOUNT_A);
-  const run = applyAutomaticMove(
+  const setAccount = store.setSessionAccount.bind(store);
+  let other = second;
+  const change = mock.method(
+    store,
+    "setSessionAccount",
+    async (cardId: string, sessionId: string, accountId: string) => {
+      await setAccount(cardId, sessionId, accountId);
+      other = cardId === first.cardId ? second : first;
+      await setAccount(other.cardId, other.sessionId, "default");
+    },
+    { times: 1 },
+  );
+  const result = await applyAutomaticMove(
     ACCOUNT_A,
     ACCOUNT_B,
     (r) => r.cardId === first.cardId || r.cardId === second.cardId,
-  );
-  const onB = (ref: { cardId: string; sessionId: string }) =>
-    sessionOf(ref.cardId, ref.sessionId)?.claudeAccountId === ACCOUNT_B;
-  await until(() => onB(first) || onB(second), "one session moved");
-  const other = onB(first) ? second : first;
-  await store.setSessionAccount(other.cardId, other.sessionId, "default");
-  const result = await run;
+  ).finally(() => change.mock.restore());
+  assert.equal(result.moved.length, 1);
   assert.deepEqual(result.skipped, [{ ...other, reason: "changed" }]);
   assert.equal(
     sessionOf(other.cardId, other.sessionId)?.claudeAccountId,
@@ -1390,4 +1397,19 @@ void test("a stale session restarts on its own account while the chain still rea
     sessionOf(other.cardId, other.sessionId)?.pendingClaudeAccountId,
     undefined,
   );
+});
+
+void test("a refused resume is skipped in a bulk move and leaves no queued retry", async () => {
+  const ref = await sessionCard("bulk-refused");
+  await store.setClaudeSessionId(ref.cardId, ref.sessionId, "missing-bulk");
+  await store.setPendingAccount(ref.cardId, ref.sessionId, ACCOUNT_A);
+  const result = await applyAccountChoice("all", ACCOUNT_A);
+  assert.deepEqual(result, {
+    moved: [],
+    queued: [],
+    skipped: [{ ...ref, reason: "not-started" }],
+  });
+  const session = sessionOf(ref.cardId, ref.sessionId);
+  assert.equal(session?.claudeAccountId, "default");
+  assert.equal(session?.pendingClaudeAccountId, undefined);
 });

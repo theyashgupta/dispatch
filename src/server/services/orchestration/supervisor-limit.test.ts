@@ -564,6 +564,7 @@ void test(
     setPolicy("wait");
     const cases: [string, FakeOpts, string][] = [
       ["refused", { outcomes: ["legacy"] }, "legacy"],
+      ["not started", { outcomes: ["not-started"] }, "not-started"],
       ["throws", { outcomes: ["throw"] }, "error"],
     ];
     for (const [name, opts, reason] of cases) {

@@ -47,3 +47,18 @@ export function readAccountCopyChoice(pane: string): AccountCopyChoice | null {
     ? { cursor: pointers[0], copyRow: COPY_ROW }
     : null;
 }
+
+/** A confirmation shares history, so even a move that selected copy must stop here. */
+export function isAccountCopyConfirmation(pane: string): boolean {
+  const lines = pane
+    .trim()
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return (
+    lines.at(-1) === "enter to confirm · esc to cancel" &&
+    lines.at(-2)?.replace(POINTER, "") === "Go Back" &&
+    lines.at(-3)?.replace(POINTER, "") === "Continue" &&
+    lines.some((line) => /^Copy this session to .+\?$/.test(line))
+  );
+}

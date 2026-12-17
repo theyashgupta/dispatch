@@ -42,6 +42,7 @@ import {
   closePermissionWait,
   forgetPermissionWait,
   moveToNeedsInput,
+  isAccountChangeFailure,
   openPermissionWait,
   isPauseMarker,
   permissionWaitOf,
@@ -412,7 +413,13 @@ export async function supervisePane(
     });
     watcher.memory = detection.memory;
     const claudeShown = !shellPrompt && READY.test(footer(sample.pane));
+    const recoveredMove =
+      detection.state === "idle" &&
+      session.stateReason === "resume_failed" &&
+      card.column === "needs_input" &&
+      isAccountChangeFailure(card.statusReason);
     const changed =
+      !recoveredMove &&
       detection.state !== (session.state ?? null) &&
       !holdsReleased(
         session.state ?? null,

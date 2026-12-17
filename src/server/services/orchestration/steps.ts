@@ -53,7 +53,10 @@ import {
   chosenAccountRefusal,
   startAccountFor,
 } from "../../modules/accounts/index.js";
-import { readAccountCopyChoice } from "../../modules/providers/index.js";
+import {
+  isAccountCopyConfirmation,
+  readAccountCopyChoice,
+} from "../../modules/providers/index.js";
 import { buildClaudeLaunch, shellQuote } from "../domain/claude-launch.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { buildKickoff } from "../infra/kickoff.js";
@@ -606,10 +609,10 @@ export async function awaitReplReady(
   let lastPane = "";
   while (Date.now() < deadline) {
     lastPane = await capturePane(paneTarget);
-    if (READY.test(lastPane)) return { copied };
-    if (RESUME_MISSING.test(lastPane)) break;
-    const copy = copyConversation ? readAccountCopyChoice(lastPane) : null;
+    if (isAccountCopyConfirmation(lastPane)) break;
+    const copy = readAccountCopyChoice(lastPane);
     if (copy !== null) {
+      if (!copyConversation || copied) break;
       if (copy.cursor === copy.copyRow) {
         await sendKeys(paneTarget, ["Enter"]);
         copied = true;
@@ -621,6 +624,8 @@ export async function awaitReplReady(
       await sleep(POLL_INTERVAL_MS);
       continue;
     }
+    if (RESUME_MISSING.test(lastPane)) break;
+    if (READY.test(lastPane)) return { copied };
     if (!resumeAccepted && RESUME_DIALOG.test(lastPane)) {
       await sendKeys(paneTarget, ["Enter"]);
       resumeAccepted = true;

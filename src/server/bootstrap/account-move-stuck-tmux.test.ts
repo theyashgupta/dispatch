@@ -21,7 +21,9 @@ const { accountDir, upsertAccount } =
   await import("../services/orchestration/claude-accounts.js");
 const { moveOrQueue, sweepPendingMoves } =
   await import("../services/orchestration/session-account-apply.js");
-const { runClaude } = await import("../services/orchestration/run-claude.js");
+const { moveSessionAccount } =
+  await import("../services/orchestration/session-account-move.js");
+const { watchdogTwice } = await import("../test-support/in-progress-rule.js");
 const { readJsonl, setupSupervisedBoard, startSupervised, stopSupervisedTmux } =
   await import("../test-support/supervised-session.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
@@ -72,7 +74,11 @@ async function startOnDefault(
   });
   fs.writeFileSync(
     path.join(scenarioDir, `${s.card().id}.json`),
-    JSON.stringify({ ...scenario, transcriptPath: s.transcript }),
+    JSON.stringify({
+      ...scenario,
+      transcriptPath: s.transcript,
+      keyLogPath: path.join(s.root, "keys.jsonl"),
+    }),
   );
   await store.setClaudeSessionId(s.card().id, s.session().id, CONV);
   return s;
@@ -180,34 +186,56 @@ void test(
   },
 );
 
-/** Assert a session that did not start on the team account is back on Default in Needs input, then recovers with Run Claude. */
-async function assertRolledBackAndRecovers(
+async function assertRecovered(
   s: Awaited<ReturnType<typeof startOnDefault>>,
-  before: number,
+  copy?: boolean,
 ): Promise<void> {
-  assert.equal(await moveOrQueue(s.card().id, TEAM), "not-started");
+  const before = resumes().length;
+  const cardId = s.card().id;
+  const sessionId = s.session().id;
+  const outcome =
+    copy === undefined
+      ? await moveOrQueue(cardId, TEAM)
+      : await moveSessionAccount(
+          cardId,
+          TEAM,
+          sessionId,
+          "session action",
+          {},
+          copy,
+        );
+  assert.equal(outcome, "not-started");
   assert.equal(s.session().claudeAccountId ?? "default", "default");
   assert.equal(s.session().state, "needs_input");
   assert.equal(s.session().stateReason, "resume_failed");
   assert.equal(s.card().claudeSessionId, CONV);
-  assert.equal(await runClaude(s.card().id), "launched");
-  await waitFor(
-    async () => /\? for shortcuts\s*$/.test(await s.pane()),
-    20_000,
-    "the stub runs again on Default",
-  );
-  const last = resumes().at(-1)!;
-  assert.ok(resumes().length > before);
-  assert.equal(last[last.indexOf("--resume") + 1], CONV);
+  assert.match(await s.pane(), /\? for shortcuts\s*$/);
+  const launched = resumes().slice(before);
+  assert.equal(launched.length, 2);
+  for (const argv of launched)
+    assert.equal(argv[argv.indexOf("--resume") + 1], CONV);
+  const moves = store
+    .listEvents(s.card().boardKey, cardId, 50)
+    .filter((e) => String(e.type) === "account_moved");
+  assert.deepEqual(moves, []);
+  const text = s.card().statusReason;
+  assert.match(text ?? "", /^resume: Did not move to .+Still on Default\.$/);
+  await watchdogTwice({ cardId, sessionId }, { status: "idle" });
+  assert.equal(s.card().column, "needs_input");
+  assert.equal(s.card().statusReason, text);
 }
 
 void test(
-  "a move to an account that shows its login screen goes back to the old account in Needs input, and Run Claude resumes the same conversation",
+  "with copying off the move only escapes the account dialog",
   REAL_TMUX,
   async () => {
-    const s = await startOnDefault("stuck-login", {}, { loginScreen: true });
+    const s = await startOnDefault("owner-off", {}, { ownerDialog: {} });
     try {
-      await assertRolledBackAndRecovers(s, resumes().length);
+      await assertRecovered(s, false);
+      assert.deepEqual(
+        s.keys().map((k) => k.key),
+        ["esc"],
+      );
     } finally {
       killTtyd(s.name);
     }
@@ -215,12 +243,25 @@ void test(
 );
 
 void test(
-  "a move whose resume the new account refuses keeps the conversation id, goes back in Needs input, and Run Claude resumes it",
+  "a move to an account that shows its login screen goes back to the old account in Needs input, and automatically resumes the same conversation",
+  REAL_TMUX,
+  async () => {
+    const s = await startOnDefault("stuck-login", {}, { loginScreen: true });
+    try {
+      await assertRecovered(s);
+    } finally {
+      killTtyd(s.name);
+    }
+  },
+);
+
+void test(
+  "a move whose resume the new account refuses keeps the conversation id, goes back in Needs input, and automatically resumes it",
   REAL_TMUX,
   async () => {
     const s = await startOnDefault("stuck-resume", {}, { resumeMissing: true });
     try {
-      await assertRolledBackAndRecovers(s, resumes().length);
+      await assertRecovered(s);
     } finally {
       killTtyd(s.name);
     }
@@ -233,26 +274,29 @@ async function assertCopied(
   ownerDialog: Record<string, unknown>,
 ): Promise<void> {
   const s = await startOnDefault(title, {}, { ownerDialog });
-  const before = resumes().length;
   try {
-    assert.equal(await moveOrQueue(s.card().id, TEAM), "moved");
+    await assertRecovered(s, true);
     const pane = await s.pane();
     assert.ok(!pane.includes("belongs to another account"), pane);
-    assert.ok(pane.includes("on-team"), pane);
+    assert.ok(!pane.includes("on-team"), pane);
     const enters = s.keys().filter((k) => k.key === "enter");
     assert.equal(enters.length, 1, JSON.stringify(s.keys()));
     assert.match(String(enters[0].row), /^Copy to /);
-    const launched = resumes().slice(before);
-    assert.equal(launched.length, 1, JSON.stringify(launched));
-    assert.equal(launched[0][launched[0].indexOf("--resume") + 1], CONV);
-    assert.equal(s.session().claudeAccountId, TEAM);
-    const reasons = store
-      .listEvents(s.card().boardKey, s.card().id, 50)
-      .filter((e) => (e.type as string) === "account_moved")
-      .map((e) => e.reason);
-    assert.ok(
-      reasons.some((r) => /^session copied to /.test(r ?? "")),
-      JSON.stringify(reasons),
+    assert.deepEqual(
+      s.keys().map((k) => k.key),
+      [
+        ...(ownerDialog.cursor === 3 ? ["up"] : ["down", "down"]),
+        "enter",
+        "esc",
+        "esc",
+      ],
+    );
+    assert.deepEqual(
+      s
+        .keys()
+        .slice(-2)
+        .map((k) => k.row),
+      ["Go Back", "Exit Claude Code"],
     );
   } finally {
     killTtyd(s.name);
@@ -260,7 +304,7 @@ async function assertCopied(
 }
 
 void test(
-  "a move whose resume shows the session of another account dialog copies the session to the new account and continues on the same conversation",
+  "a move whose resume shows the session of another account dialog selects copy and backs out of the confirmation without sharing history",
   REAL_TMUX,
   () => assertCopied("stuck-owner", {}),
 );
@@ -281,7 +325,7 @@ void test(
       { ownerDialog: { extraRow: "Sign out" } },
     );
     try {
-      await assertRolledBackAndRecovers(s, resumes().length);
+      await assertRecovered(s);
       const chosen = s
         .keys()
         .filter((k) => ["enter", "up", "down"].includes(String(k.key)));

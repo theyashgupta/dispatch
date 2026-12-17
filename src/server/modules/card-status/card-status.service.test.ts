@@ -10,6 +10,7 @@ const { setHooksRuntime } = await import("../../shared/config/index.js");
 const { applyHookEvent } =
   await import("../../services/orchestration/hook-events.js");
 const {
+  accountChangeRetried,
   dialogOpened,
   forgetCardStatus,
   paneMarkerSeen,
@@ -287,6 +288,30 @@ void test("tool output moves a waiting card only after a seen turn end", async (
     await toolFinished(ref, { pause: false, failed });
     assert.equal(card().column, "in_progress");
   }
+});
+
+void test("a successful account retry clears its own stop and notice", async () => {
+  const { ref, card } = await startedCard("account-retry");
+  const reason = "resume: Did not move to Team.";
+  await supervisorStopped(ref, reason);
+  assert.equal(card().column, "needs_input");
+  assert.ok(card().notice);
+  await accountChangeRetried(ref, reason);
+  assert.equal(card().column, "in_progress");
+  assert.equal(card().statusReason, undefined);
+  assert.equal(card().notice, undefined);
+});
+
+void test("a delayed account retry leaves a newer dialog and notice alone", async () => {
+  const { ref, card } = await startedCard("account-retry-dialog");
+  const reason = "resume: Did not move to Team.";
+  await supervisorStopped(ref, reason);
+  await dialogOpened(ref, "AskUserQuestion", "question");
+  const notice = card().notice;
+  await accountChangeRetried(ref, reason);
+  assert.equal(card().column, "needs_input");
+  assert.equal(card().statusReason, "waiting on AskUserQuestion");
+  assert.deepEqual(card().notice, notice);
 });
 
 void test("a supervisor stop in a turn outlives the turn end, and a reply ends it", async () => {

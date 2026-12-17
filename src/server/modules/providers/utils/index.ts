@@ -1,4 +1,5 @@
 export {
+  isAccountCopyConfirmation,
   readAccountCopyChoice,
   type AccountCopyChoice,
 } from "./claude-account-dialog.js";

@@ -1,4 +1,5 @@
 export {
+  isAccountCopyConfirmation,
   readAccountCopyChoice,
   readComposerText,
   type AccountCopyChoice,

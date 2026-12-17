@@ -79,6 +79,16 @@ export function continueText(
   return `${lead} Read ${path.join(root, loopFilePath(slug, "progress.md"))} and ${path.join(root, loopFilePath(slug, "resume.md"))}, then continue the loop from the recorded position.`;
 }
 
+export const MOVE_FAILURE_PREFIX = "resume: Did not move to ";
+export const RESTART_FAILURE_PREFIX = "resume: Did not restart on ";
+
+export function isAccountChangeFailure(reason: string | undefined): boolean {
+  return (
+    reason?.startsWith(MOVE_FAILURE_PREFIX) === true ||
+    reason?.startsWith(RESTART_FAILURE_PREFIX) === true
+  );
+}
+
 /** Move a session to `needs_input` with a reason, with its state row, its action row and the card column. */
 export async function markNeedsInput(
   card: Card,
@@ -95,7 +105,14 @@ export async function markNeedsInput(
     "needs_input",
     reason,
   );
-  await moveToNeedsInput(card, session, evidence);
+  if (reason === "resume_failed" && isAccountChangeFailure(evidence)) {
+    await supervisorStopped(
+      { cardId: card.id, sessionId: session.id },
+      evidence,
+    );
+  } else {
+    await moveToNeedsInput(card, session, evidence);
+  }
   record(
     card,
     session,

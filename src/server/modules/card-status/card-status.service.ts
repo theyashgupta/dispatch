@@ -311,6 +311,22 @@ export function dialogOpened(
   });
 }
 
+/** A retry can finish after another request has replaced the original stop. */
+export function accountChangeRetried(
+  ref: SessionRef,
+  failureReason: string,
+): Promise<void> {
+  return inOrder(async () => {
+    const { cardId, sessionId } = ref;
+    const card = findCard(cardId);
+    if (card?.column !== "needs_input" || card.statusReason !== failureReason)
+      return;
+    forgetCardStatus(cardId, sessionId);
+    if (await moveToWork(cardId, sessionId, "account change completed"))
+      await forgetNotice(cardId);
+  });
+}
+
 /** Report a stop of the supervisor that waits for a person. */
 export function supervisorStopped(
   ref: SessionRef,

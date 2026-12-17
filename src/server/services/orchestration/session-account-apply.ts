@@ -211,13 +211,23 @@ async function tryMove(
   seen: MoveSeen = {},
 ): Promise<SessionMoveOutcome | "error"> {
   try {
-    return await moveAnySession(
+    const pending = pendingOf(ref.cardId, ref.sessionId);
+    const outcome = await moveAnySession(
       ref.cardId,
       targetId,
       ref.sessionId,
       cause,
       seen,
     );
+    if (
+      outcome === "not-started" &&
+      pending === targetId &&
+      pendingOf(ref.cardId, ref.sessionId) === pending
+    ) {
+      automaticQueued.delete(refKey(ref.cardId, ref.sessionId));
+      await store.setPendingAccount(ref.cardId, ref.sessionId, undefined);
+    }
+    return outcome;
   } catch (err) {
     console.warn(
       `[account-move] move failed for card ${ref.cardId}: ${(err as Error).message}`,

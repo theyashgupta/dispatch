@@ -1,4 +1,5 @@
 import type { Card, Session } from "../../../shared/types.js";
+import { accountChangeRetried } from "../../modules/card-status/index.js";
 import { questionOpen } from "../../modules/questions/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { preSeedTrust } from "../../shared/claude/index.js";
@@ -28,10 +29,16 @@ import {
   type LaunchAccount,
 } from "./claude-accounts.js";
 import { withCardLock } from "./card-lock.js";
-import { markNeedsInput } from "./supervisor-record.js";
+import {
+  isAccountChangeFailure,
+  markNeedsInput,
+  MOVE_FAILURE_PREFIX,
+  RESTART_FAILURE_PREFIX,
+} from "./supervisor-record.js";
 import {
   movableAccount,
   setMovedAccount,
+  modelUnavailable,
   type MoveCause,
 } from "./session-model.js";
 import {
@@ -77,6 +84,8 @@ const EXIT_POLL_MS = 200;
 const BACKGROUND_EXIT_MENU = /Background work is running/;
 const LIMIT_CLEAR_MS = 10_000;
 const LIMIT_POLL_MS = 200;
+const COPY_CONVERSATION = false;
+const MAX_ESCAPES = 3;
 const FOOTER_LINES = 5;
 const LIMIT_TAIL_LINES = 15;
 
@@ -340,47 +349,94 @@ async function exitClaude(
   return "busy";
 }
 
-/**
- * Put a session whose Claude did not start on the new account back on its old account, and hold it
- * in Needs input with a text that names the one action that recovers it.
- *
- * @remarks The conversation id stays, because a resume that one account refuses can run on the
- * account that holds its transcript. When the shell does not come back, the session keeps the new
- * account and the text sends the person to the terminal.
- */
+/** Each Escape can reveal another dialog. Only a verified shell can receive the old launch line. */
+async function recoverShell(tmuxSession: string): Promise<void> {
+  const target = `=${tmuxSession}:`;
+  const deadline = Date.now() + EXIT_TIMEOUT_MS;
+  let previous: string | undefined;
+  let escapes = 0;
+  while (escapes < MAX_ESCAPES && Date.now() < deadline) {
+    if (await paneAtPrompt(target)) break;
+    const pane = await capturePane(target);
+    if (pane !== previous) {
+      if (await paneAtPrompt(target)) break;
+      await sendKeys(target, ["Escape"]);
+      previous = pane;
+      escapes++;
+    }
+    await sleep(EXIT_POLL_MS);
+  }
+  await awaitShellPrompt(tmuxSession, deadline - Date.now());
+}
+
+/** Keep the old choice intact until the new account has actually started. */
+async function launchOnAccount(
+  card: Card,
+  session: Session,
+  tmuxSession: string,
+  account: LaunchAccount,
+  copy: boolean,
+): Promise<{ argv: string[]; copied: boolean }> {
+  const choice = session.modelChoice;
+  const unavailable =
+    canonicalAccountId(session.claudeAccountId) !==
+      canonicalAccountId(account.id) &&
+    modelUnavailable(account.id, choice?.model);
+  const { argv } = await buildLaunch(
+    account,
+    session.claudeSessionId ? ["--resume", session.claudeSessionId] : [],
+    existingHooks({ ...card, hookToken: session.hookToken }),
+    card,
+    undefined,
+    unavailable ? { effort: choice?.effort } : choice,
+  );
+  await pointShellAt(tmuxSession, account, session.workspacePath);
+  await typeLaunchLine(tmuxSession, argv);
+  forgetTurnState(card.id, session.id);
+  const { copied } = await awaitReplReady(tmuxSession, copy);
+  markRelaunched(card.id, session.id);
+  return { argv, copied };
+}
+
+/** A refused resume must never turn into a fresh conversation or a second recovery attempt. */
 async function startFailed(
   card: Card,
   session: Session,
   tmuxSession: string,
   to: LaunchAccount,
-  fromId: string,
-  cause: MoveCause,
 ): Promise<"not-started"> {
-  const paneTarget = `=${tmuxSession}:`;
   const toName = await accountLabel(to.id);
-  if (!(await paneAtPrompt(paneTarget))) {
-    await sendKeys(paneTarget, ["C-c", "C-c"]);
-  }
-  const back = await awaitShellPrompt(tmuxSession, EXIT_TIMEOUT_MS).then(
-    () => true,
-    () => false,
-  );
-  const from = back ? await movableAccount(fromId, true) : null;
-  let text = `Did not start on ${toName}. Open the Terminal tab.`;
-  if (from !== null) {
-    await pointShellAt(tmuxSession, from, session.workspacePath);
-    const live = sessionOf(card.id, session.id) ?? session;
-    await setMovedAccount(card.id, live, from.id, cause);
-    text =
-      fromId === canonicalAccountId(to.id)
-        ? `Did not start on ${toName}. Run Claude to resume the conversation.`
-        : `Did not start on ${toName}. Back on ${await accountLabel(from.id)}. Run Claude to resume the conversation.`;
+  const fromId = canonicalAccountId(session.claudeAccountId);
+  const restart = fromId === canonicalAccountId(to.id);
+  const message = `${restart ? RESTART_FAILURE_PREFIX : MOVE_FAILURE_PREFIX}${toName}.`;
+  let text = `${message} Open the terminal to check the session.`;
+  try {
+    await recoverShell(tmuxSession);
+    const from = restart ? null : await movableAccount(fromId, true);
+    if (from && session.claudeSessionId) {
+      const { argv } = await launchOnAccount(
+        card,
+        session,
+        tmuxSession,
+        from,
+        false,
+      );
+      await recordLaunchModel(card.id, session.id, argv);
+      text = `${message} The move needs your answer in the terminal. Still on ${await accountLabel(from.id)}.`;
+    } else if (from) {
+      await pointShellAt(tmuxSession, from, session.workspacePath);
+      text = `${message} Still on ${await accountLabel(from.id)}. There is no conversation ID to resume. Start a new conversation in the terminal.`;
+    }
+  } catch {
+    console.warn(
+      `[account-move] could not resume on the previous account for card ${card.id}`,
+    );
   }
   await markNeedsInput(
     card,
     sessionOf(card.id, session.id) ?? session,
     "resume_failed",
-    `resume: ${text}`,
+    text,
   );
   return "not-started";
 }
@@ -401,6 +457,7 @@ export async function moveSessionAccount(
   sessionId?: string,
   cause: MoveCause = "session action",
   seen: MoveSeen = {},
+  copyConversation = COPY_CONVERSATION,
 ): Promise<SessionMoveOutcome> {
   const card = store.getCard(cardId);
   const targetId = sessionId ?? card?.activeSessionId;
@@ -435,42 +492,43 @@ export async function moveSessionAccount(
       if (exited !== "exited") return exited;
     }
 
-    const fromId = canonicalAccountId(session.claudeAccountId);
-    await pointShellAt(tmuxSession, account, session.workspacePath);
-    await setMovedAccount(card.id, session, account.id, cause);
-
-    const attempted = session.claudeSessionId;
-    const { argv } = await buildLaunch(
-      account,
-      attempted ? ["--resume", attempted] : [],
-      existingHooks({ ...card, hookToken: session.hookToken }),
-      card,
-      undefined,
-      sessionOf(card.id, session.id)?.modelChoice,
-    );
-    await typeLaunchLine(tmuxSession, argv);
-    await recordLaunchModel(card.id, session.id, argv);
-    const live = sessionOf(card.id, session.id);
-    if (live?.state === "released") {
-      await store.setSessionStateIfSession(card.id, live.id, "idle");
-    }
-    forgetTurnState(card.id, session.id);
+    const original = { ...session };
+    let launch;
     try {
-      const { copied } = await awaitReplReady(tmuxSession, true);
-      markRelaunched(card.id, session.id);
-      if (copied) {
-        await store.recordAccountEvent(
-          "account_moved",
-          `session copied to ${await accountLabel(account.id)}`,
-          card.id,
-        );
-      }
+      launch = await launchOnAccount(
+        card,
+        original,
+        tmuxSession,
+        account,
+        copyConversation,
+      );
     } catch {
       seen.ready = false;
-      console.warn(
-        `[account-move] claude did not reach READY for card ${card.id}`,
+      return startFailed(card, original, tmuxSession, account);
+    }
+    await setMovedAccount(card.id, original, account.id, cause);
+    await recordLaunchModel(card.id, session.id, launch.argv);
+    const current = store.getCard(card.id);
+    const live = current?.sessions?.find((s) => s.id === session.id);
+    const failureReason = current?.statusReason;
+    const retry =
+      live?.stateReason === "resume_failed" &&
+      isAccountChangeFailure(failureReason);
+    if (live && (live.state === "released" || retry)) {
+      await store.setSessionStateIfSession(card.id, live.id, "idle");
+    }
+    if (retry && failureReason !== undefined) {
+      await accountChangeRetried(
+        { cardId: card.id, sessionId: session.id },
+        failureReason,
       );
-      return startFailed(card, session, tmuxSession, account, fromId, cause);
+    }
+    if (launch.copied) {
+      await store.recordAccountEvent(
+        "account_moved",
+        `session copied to ${await accountLabel(account.id)}`,
+        card.id,
+      );
     }
     return "moved";
   });
