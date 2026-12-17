@@ -9,6 +9,7 @@ import {
   CLAUDE_HOME_DIR,
   HOOK_SCRIPT_PATH,
   HOOK_SETTINGS_PATH,
+  QUESTION_HOOK_SCRIPT_PATH,
   VAULT_GUARD_PATH,
   VAULT_VALUES_PATH,
   hookSettingsPath,
@@ -17,6 +18,10 @@ import {
 export const PAUSE_TOOL_NAMES = new Set(["AskUserQuestion", "ExitPlanMode"]);
 
 const LOOP_SETTINGS = { idleCompaction: false, promptSuggestionEnabled: false };
+
+const QUESTION_WAIT_S = 12 * 60 * 60;
+const QUESTION_STATUS =
+  "Answer this question in the Dispatch chat, or select Answer in terminal there";
 
 /**
  * Build the vault deny rule and the Bash vault guard that each Claude session of Dispatch gets.
@@ -51,7 +56,8 @@ export function vaultSettingsJson(): string {
  *
  * @remarks The `PreToolUse` pause matcher derives from {@link PAUSE_TOOL_NAMES}, so the enter and
  * flip-back branches in hook-events cannot drift from it. The vault rules come from
- * {@link vaultGuardSettings}. A loop file sets `idleCompaction` and `promptSuggestionEnabled` to false, because a compaction
+ * {@link vaultGuardSettings}. The question entry is separate, because the status entry must answer in
+ * 5 s and prints nothing. A loop file sets `idleCompaction` and `promptSuggestionEnabled` to false, because a compaction
  * while idle froze loop sessions and a suggested `/ship` line sat unsent in a loop prompt box
  * (LOCAL-184).
  * @see docs/ARCHITECTURE.md#hooks-status-channel
@@ -74,6 +80,17 @@ export function hookSettingsJson(inbound: CrossSessionInbound): string {
       PostToolUseFailure: entry,
       PreToolUse: [
         { matcher: [...PAUSE_TOOL_NAMES].join("|"), hooks: entry[0].hooks },
+        {
+          matcher: "AskUserQuestion",
+          hooks: [
+            {
+              type: "command",
+              command: QUESTION_HOOK_SCRIPT_PATH,
+              timeout: QUESTION_WAIT_S,
+              statusMessage: QUESTION_STATUS,
+            },
+          ],
+        },
         vault.bashGuard,
       ],
     },

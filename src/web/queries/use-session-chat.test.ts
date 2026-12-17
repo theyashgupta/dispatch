@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
-import { createElement } from "react";
+import { createElement, useState } from "react";
 import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { TERMINAL_QUESTION_REASON } from "../../shared/composer-state.js";
 import type { SessionModelState } from "../../shared/session-model.js";
 import type { StreamStatus } from "../../shared/stream-session.js";
 import type { TranscriptPage } from "../../shared/transcript-events.js";
@@ -236,13 +237,198 @@ test("an answered request tells the container, also when the server refuses it",
   }
 });
 
+const HELD: StreamStatus = {
+  ...ASKING,
+  requests: [{ ...ASKING.requests[0], id: "hook:t1" }],
+  terminal: true,
+};
+const NOT_HELD: StreamStatus = { ...HELD, turn: "idle", requests: [] };
+const QUESTION_PAGE: TranscriptPage = {
+  ...PAGE,
+  events: [
+    {
+      id: "t1",
+      seq: 1,
+      type: "tool",
+      name: "AskUserQuestion",
+      summary: "Question",
+      detail: {
+        kind: "question",
+        questions: ASKING.requests[0].questions ?? [],
+      },
+    },
+  ],
+};
+
+/** Render a terminal card at needs input; `polls` lists the status answers, one for each render. */
+function readTerminal(
+  polls: (StreamStatus | "failed" | undefined)[],
+  over: Partial<Input> = {},
+  page = QUESTION_PAGE,
+): Output[] {
+  const client = new QueryClient({
+    defaultOptions: { queries: { gcTime: Infinity, staleTime: Infinity } },
+  });
+  client.setQueryData(transcriptKeys.pages("card-1", SESSION), {
+    pages: [page],
+    pageParams: [undefined],
+  });
+  const input: Input = {
+    owner: "card-1",
+    sessionId: SESSION,
+    cardOf: () => ({
+      id: "card-1",
+      activeSessionId: SESSION,
+      tmuxSession: "dsp-1",
+      column: "needs_input",
+      state: "working",
+    }),
+    shown: true,
+    isLive: () => true,
+    account: {
+      id: undefined,
+      pendingId: undefined,
+      moving: false,
+      move: () => Promise.resolve({ ok: true, outcome: "same" }),
+    },
+    ...over,
+  };
+  const seen: Output[] = [];
+  const Probe = () => {
+    const [step, setStep] = useState(0);
+    const poll = polls[step];
+    if (poll === "failed") {
+      client
+        .getQueryCache()
+        .find({ queryKey: streamKeys.status("card-1", SESSION) })
+        ?.setState({ status: "error", errorUpdatedAt: 1_000 + step });
+    } else if (poll !== undefined) {
+      client.setQueryData(streamKeys.status("card-1", SESSION), poll, {
+        updatedAt: 1_000 + step,
+      });
+    }
+    seen[step] = useSessionChat(input);
+    if (step < polls.length - 1) setStep(step + 1);
+    return null;
+  };
+  renderToString(
+    createElement(QueryClientProvider, { client }, createElement(Probe)),
+  );
+  return seen;
+}
+
+test("a held question of a terminal card reaches the chat and can be answered there", () => {
+  const { chat, questionOpen } = readTerminal([HELD])[0];
+  assert.deepEqual(chat.stream?.requests, HELD.requests);
+  assert.equal(chat.stream?.answerInTerminal?.readOnly, false);
+  assert.equal(chat.stream?.stop, null);
+  assert.equal(chat.composer.enabled, false);
+  assert.equal(questionOpen, true);
+});
+
+test("a terminal question waits for the first status, then shows read only", () => {
+  const seen = readTerminal([undefined, NOT_HELD]);
+  assert.equal(seen[0].chat.stream, null);
+  assert.equal(seen[0].chat.composer.enabled, false);
+  assert.equal(seen[0].questionOpen, true);
+  const { stream, composer } = seen[1].chat;
+  assert.equal(stream?.answerInTerminal?.readOnly, true);
+  assert.equal(stream?.requests[0].id, "hook:t1");
+  assert.equal(
+    composer.enabled ? null : composer.reason,
+    TERMINAL_QUESTION_REASON,
+  );
+});
+
+test("a failed status poll still shows the question with its terminal action", () => {
+  const { stream } = readTerminal([undefined, "failed"])[1].chat;
+  assert.equal(stream?.answerInTerminal?.readOnly, true);
+});
+
+test("an answer to a held terminal question posts to the same request path as a stream chat", async () => {
+  const urls: unknown[] = [];
+  globalThis.fetch = (url) => {
+    urls.push(url);
+    return Promise.resolve(new Response(null, { status: 204 }));
+  };
+  await new Promise<void>((resolve) => {
+    readTerminal([HELD], { onAnswered: resolve })[0].chat.stream?.onAnswer(
+      "hook:t1",
+      { choice: "answer", answers: { "Pick a color": "Red" } },
+    );
+  });
+  assert.deepEqual(urls, ["/api/sessions/card-1/stream/requests/hook%3At1"]);
+});
+
+test("a status from before the question does not show the read only panel", () => {
+  const seen = readTerminal([NOT_HELD, HELD]);
+  assert.equal(seen[0].chat.stream, null);
+  assert.equal(seen[1].chat.stream?.answerInTerminal?.readOnly, false);
+});
+
+test("a terminal card at needs input with no question keeps its chat", () => {
+  const { chat, questionOpen } = readTerminal(
+    [NOT_HELD, NOT_HELD],
+    {},
+    PAGE,
+  )[1];
+  assert.equal(chat.stream, null);
+  assert.deepEqual(chat.composer, { enabled: true });
+  assert.equal(questionOpen, false);
+});
+
+test("Answer in terminal of a read only question opens the terminal with no request", () => {
+  let opened = 0;
+  globalThis.fetch = () => assert.fail("no request expected");
+  const { chat } = readTerminal([undefined, NOT_HELD], {
+    onOpenTerminal: () => opened++,
+  })[1];
+  chat.stream?.answerInTerminal?.onOpen("hook:t1");
+  assert.equal(opened, 1);
+});
+
+test("Answer in terminal of a held question releases it, then opens the terminal unless that failed", async () => {
+  for (const [status, expected] of [
+    [204, 1],
+    [404, 1],
+    [500, 0],
+  ] as const) {
+    const urls: unknown[] = [];
+    globalThis.fetch = (url) => {
+      urls.push(url);
+      return Promise.resolve(
+        new Response(status === 204 ? null : "{}", { status }),
+      );
+    };
+    let opened = 0;
+    const { chat } = readTerminal([HELD], {
+      onOpenTerminal: () => {
+        assert.equal(urls.length, 1);
+        opened++;
+      },
+    })[0];
+    chat.stream?.answerInTerminal?.onOpen("hook:t1");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(urls, [
+      "/api/sessions/card-1/stream/requests/hook%3At1/release",
+    ]);
+    assert.equal(opened, expected, String(status));
+  }
+});
+
+test("a stream chat has no terminal answer and no open terminal question", () => {
+  const { chat, questionOpen } = read();
+  assert.equal(chat.stream?.answerInTerminal, null);
+  assert.equal(questionOpen, false);
+});
+
 const CHATS = [
   "modules/chats/containers/ChatContainer.tsx",
   "modules/detail/containers/SessionChatContainer.tsx",
   "modules/pull-requests/containers/PrReviewChatContainer.tsx",
 ];
 const OWN_WIRING =
-  /\buse(?:StreamAnswerMutation|StreamInterruptMutation|StreamStatusQuery|SendInputMutation|SessionModelMutation|SessionModelQuery|TranscriptQuery|TranscriptStream)\b/;
+  /\buse(?:StreamAnswerMutation|StreamReleaseMutation|StreamInterruptMutation|StreamStatusQuery|SendInputMutation|SessionModelMutation|SessionModelQuery|TranscriptQuery|TranscriptStream)\b/;
 
 for (const file of CHATS) {
   test(`${file} gets its chat state from useSessionChat only`, () => {

@@ -10,6 +10,7 @@ import type {
   ClaudeUsageWindow,
 } from "../../../shared/types.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
+import { holdTestQuestion } from "../../test-support/held-question.js";
 import type { ChainEvent } from "./account-chain-records.js";
 import {
   BUSY_PANE,
@@ -2285,4 +2286,14 @@ void test("launchAccountFor keeps an account that Claude limits, as on main", as
     );
     assert.equal(await launchAccountFor(ACCOUNT_B), ACCOUNT_B);
   });
+});
+
+void test("sendContinuePrompt types nothing on a ready pane while a question is held", async (t) => {
+  await begin();
+  const s = await sessionCard("sc-question", IDLE_PANE);
+  const held = await holdTestQuestion(t, s.cardId, s.sessionId);
+  assert.equal(await sendContinuePrompt(s.cardId, s.sessionId), false);
+  assert.deepEqual(paneCalls("sc-question"), []);
+  await held.end();
+  assert.equal(await sendContinuePrompt(s.cardId, s.sessionId), true);
 });

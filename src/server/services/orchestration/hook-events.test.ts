@@ -1,6 +1,7 @@
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import { isolateEnv } from "../../test-support/fixtures.js";
+import { holdTestQuestion } from "../../test-support/held-question.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,6 +11,7 @@ import type { BoardKey } from "../../../shared/types.js";
 isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const { applyHookEvent } = await import("./hook-events.js");
+const { questionOpen } = await import("../../modules/questions/index.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 
@@ -525,3 +527,41 @@ void test("a Stop NEEDS_INPUT marker closes nothing", async () => {
   assert.equal(fs.existsSync(engine), true);
   assert.equal(closeRows(cardId).length, 0);
 });
+
+void test("a tool that ends beside a held question keeps the card waiting", async (t) => {
+  const { cardId, sessionId } = await cardWithSession("held-parallel");
+  const ask = {
+    hook_event_name: "PreToolUse",
+    tool_name: "AskUserQuestion",
+    tool_use_id: "toolu_1",
+  };
+  await applyHookEvent(cardId, sessionId, ask);
+  const held = await holdTestQuestion(t, cardId, sessionId);
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PostToolUse",
+    tool_name: "Read",
+    tool_use_id: "toolu_2",
+  });
+  assert.equal(columnOf(cardId), "needs_input");
+  await held.end();
+});
+
+for (const body of [
+  { hook_event_name: "Stop" },
+  { hook_event_name: "StopFailure" },
+  { hook_event_name: "UserPromptSubmit" },
+  { hook_event_name: "SessionStart" },
+]) {
+  void test(`a ${body.hook_event_name} of the main session ends its held question, one of a subagent does not`, async (t) => {
+    const { cardId, sessionId } = await cardWithSession(
+      `held-${body.hook_event_name}`,
+    );
+    const held = await holdTestQuestion(t, cardId, sessionId);
+    await applyHookEvent(cardId, sessionId, { ...body, agent_id: "a1" });
+    assert.equal(questionOpen(sessionId), true);
+    await applyHookEvent(cardId, sessionId, body);
+    assert.equal(questionOpen(sessionId), false);
+    assert.equal((await held.reply).status, 204);
+    await held.end();
+  });
+}

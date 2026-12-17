@@ -9,6 +9,7 @@ import {
   paneTtyCooked,
   sessionEnvHas,
 } from "../../shared/tmux/index.js";
+import { questionOpen } from "../../modules/questions/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { paneBusy, paneDialog } from "../domain/supervisor-state.js";
 import { withCardLock } from "./card-lock.js";
@@ -193,6 +194,7 @@ async function probe(cardId: string): Promise<void> {
     if (card.column !== "in_progress") return undefined;
     if (session.state === "needs_input") return undefined;
     if (session.state === "permission_prompt") return undefined;
+    if (questionOpen(session.id)) return undefined;
     return { card, session };
   };
   let last: Live | undefined;

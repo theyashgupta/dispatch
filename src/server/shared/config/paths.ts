@@ -47,6 +47,12 @@ export const VAPID_KEYS_PATH = path.join(DISPATCH_DIR, "push-vapid.json");
  */
 export const HOOK_SCRIPT_PATH = path.join(DISPATCH_DIR, "hook.sh");
 
+/** The script that holds an AskUserQuestion call open until the chat answers it. */
+export const QUESTION_HOOK_SCRIPT_PATH = path.join(
+  DISPATCH_DIR,
+  "question-hook.sh",
+);
+
 /**
  * The static per-session settings layer passed to claude via `--settings`. Lives beside the hook
  * script so both regenerate together at boot; never merged into `~/.claude/settings.json`.

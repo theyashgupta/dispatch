@@ -2,6 +2,7 @@ import type { Card, Session, SupervisorState } from "../../../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { isLoopCard } from "../../../shared/running-group.js";
 import { FROZEN_RELAUNCH_MINUTES } from "../../../shared/orchestrator-limits.js";
+import { dropQuestions, questionOpen } from "../../modules/questions/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import type { PaneSample } from "../../adapters/markers/watcher.js";
 import {
@@ -288,6 +289,7 @@ export async function supervisePane(
       ),
       atShellPrompt(watcher),
     ]);
+    if (shellPrompt) dropQuestions(session.id);
     const engine = card.loopProgress?.engine;
     const engineOpen = engine?.active === true && !engine.closed;
     const detection = detectState({
@@ -295,6 +297,7 @@ export async function supervisePane(
       tmuxAlive: true,
       atShellPrompt: shellPrompt,
       paused: card.paused ?? null,
+      questionHeld: questionOpen(session.id),
       pane: sample.pane,
       contextPercent: session.contextPercent ?? null,
       engineSessionId: engineSessionIdOf(card),

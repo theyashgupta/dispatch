@@ -3,6 +3,7 @@ import path from "node:path";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { DONE_MARKER_PREFIX } from "../../../shared/marker-key.js";
 import type { Card, Session } from "../../../shared/types.js";
+import { questionOpen } from "../../modules/questions/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import {
   capturePane,
@@ -332,6 +333,7 @@ function frozenStale(live: Card | undefined, session: Session): string | null {
     return "the tmux session changed";
   if (live.paused) return "the card is paused";
   if (store.isStarting(live.id)) return "a start is in flight";
+  if (questionOpen(session.id)) return "a question is open";
   return session.tmuxSession === undefined ? "no tmux session" : null;
 }
 

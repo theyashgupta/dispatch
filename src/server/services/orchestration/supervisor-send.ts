@@ -9,6 +9,7 @@ import {
 } from "../../shared/tmux/index.js";
 import { sleep } from "../../shared/exec/index.js";
 import { readTranscriptTail } from "../../shared/claude/index.js";
+import { questionOpen } from "../../modules/questions/index.js";
 import { inputBoxText, paneReady } from "../domain/supervisor-state.js";
 import { record, rootOf } from "./supervisor-record.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
@@ -18,6 +19,7 @@ export type SendResult = "confirmed" | "unconfirmed";
 export type SendReason =
   | "no tmux session"
   | "not ready"
+  | "question open"
   | "no session root"
   | "dialog opened"
   | "held in prompt box"
@@ -86,7 +88,8 @@ async function pointerLine(
  * text over 500 characters matches whole); one more `Enter` is the only retry, and each `Enter`
  * waits for a fresh ready capture so a dialog that opened meanwhile never takes it. A count from
  * another file than the before count, as after `/clear`, is compared with zero. A line that stays
- * in the input box is not confirmed, even when the transcript shows it.
+ * in the input box is not confirmed, even when the transcript shows it. A held question looks like
+ * a ready pane, so it is asked for before the line and before each `Enter`.
  */
 export async function sendConfirmed(
   card: Card,
@@ -128,12 +131,14 @@ export async function sendLine(
   };
   if (name === undefined || !(await hasSession(`=${name}`)))
     return report("no tmux session", text);
+  if (questionOpen(session.id)) return report("question open", text);
 
   const ready = await waitFor(
     async () => paneReady(await capturePane(target).catch(() => "")),
     timing.readyMs,
     timing.pollMs,
   );
+  if (questionOpen(session.id)) return report("question open", text);
   if (!ready) return report("not ready", text);
 
   const pointer = text.length > POINTER_OVER;
@@ -161,7 +166,11 @@ export async function sendLine(
   };
   const before = await matches();
   const enterIfReady = async () => {
-    if (!paneReady(await capturePane(target).catch(() => ""))) return false;
+    if (
+      !paneReady(await capturePane(target).catch(() => "")) ||
+      questionOpen(session.id)
+    )
+      return false;
     await sendKeys(target, ["Enter"]);
     return true;
   };

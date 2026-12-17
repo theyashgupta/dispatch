@@ -3,10 +3,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { isolateEnv, waitFor } from "../test-support/fixtures.js";
+import { holdTestQuestion } from "../test-support/held-question.js";
 
 const env = isolateEnv();
 const { store } = await import("../store/board.store.js");
 const express = (await import("express")).default;
+const { questionOpen } = await import("../modules/questions/index.js");
+const { registerHookToken, unregisterHookToken } =
+  await import("../services/orchestration/hook-tokens.js");
 const { sessionStreamRouter } = await import("./session-stream.route.js");
 const { startStream, stopAllStreams } =
   await import("../services/orchestration/stream-session.js");
@@ -171,3 +175,107 @@ void test("an unknown card is 404 and a tmux card is 409", async () => {
   assert.equal(reply.status, 409);
   assert.equal(reply.body.error, "no-stream-session");
 });
+
+/** A card whose active session runs in a tmux pane. */
+async function tmuxCard(title: string) {
+  const card = await store.createLocalCard(SBX, title, "");
+  await store.completeStart(card.id, undefined, {
+    workspacePath: env.root,
+    tmuxSession: `dsp-${title}`,
+    branch: title,
+  });
+  const sessionId = store.getCard(card.id)!.activeSessionId!;
+  return { id: card.id, sessionId, stream: `/sessions/${card.id}/stream` };
+}
+
+const TERMINAL = {
+  alive: true,
+  turn: "idle",
+  queued: 0,
+  requests: [],
+  terminal: true,
+  notice: null,
+  unsent: null,
+};
+
+void test("a tmux card with no held question answers an idle terminal status", async () => {
+  const c = await tmuxCard("tmux-status");
+  assert.deepEqual(await call(c.stream, "GET"), {
+    status: 200,
+    body: TERMINAL,
+  });
+});
+
+void test("the chat reads and answers the held question of a tmux card, and the card moves on", async (t) => {
+  const c = await tmuxCard("tmux-question");
+  await store.applyMarker(
+    c.id,
+    c.sessionId,
+    "needs_input",
+    "waiting on AskUserQuestion",
+    "NEEDS_INPUT waiting on AskUserQuestion (toolu_1)",
+    "status_needs_input",
+  );
+  const held = await holdTestQuestion(t, c.id, c.sessionId);
+  const { body } = await call(c.stream, "GET");
+  const { requests } = body;
+  assert.deepEqual(body, { ...TERMINAL, turn: "running", requests });
+  const [request] = requests as Record<string, unknown>[];
+  assert.equal(request?.id, "hook:toolu_1");
+  assert.equal(request.kind, "question");
+  assert.equal(request.toolUseId, "toolu_1");
+
+  const route = `${c.stream}/requests/${encodeURIComponent("hook:toolu_1")}`;
+  const bad = await call(route, "POST", { choice: "allow_once" });
+  assert.deepEqual([bad.status, bad.body.error], [400, "invalid-answer"]);
+  const ok = await call(route, "POST", {
+    choice: "answer",
+    answers: { "Which?": "B" },
+  });
+  assert.equal(ok.status, 204);
+  const reply = await held.reply;
+  assert.equal(reply.status, 200);
+  assert.match(reply.text, /"answers":\{"Which\?":"B"\}/);
+  assert.equal(store.getCard(c.id)?.column, "in_progress");
+  assert.deepEqual((await call(c.stream, "GET")).body, TERMINAL);
+  const late = await call(route, "POST", { choice: "deny" });
+  assert.deepEqual([late.status, late.body.error], [404, "unknown-request"]);
+});
+
+void test("a release ends the hold with 204 and the next one is 404", async (t) => {
+  const c = await tmuxCard("tmux-release");
+  const held = await holdTestQuestion(t, c.id, c.sessionId);
+  const route = `${c.stream}/requests/hook:toolu_1/release`;
+  assert.equal((await call(route)).status, 204);
+  assert.deepEqual(await held.reply, { status: 204, text: "" });
+  const again = await call(route);
+  assert.deepEqual([again.status, again.body.error], [404, "unknown-request"]);
+});
+
+void test("a question of one card cannot be answered or released through another card", async (t) => {
+  const asked = await tmuxCard("tmux-asked");
+  const other = await tmuxCard("tmux-other");
+  await holdTestQuestion(t, asked.id, asked.sessionId);
+  const route = `${other.stream}/requests/hook:toolu_1`;
+  assert.equal((await call(route, "POST", { choice: "deny" })).status, 404);
+  assert.equal((await call(`${route}/release`)).status, 404);
+  assert.deepEqual((await call(other.stream, "GET")).body, TERMINAL);
+});
+
+for (const [title, end] of [
+  ["reset", (id: string) => store.clearHookChannel(id)],
+  ["stop", (id: string, sid: string) => store.markSessionStopped(id, sid)],
+  ["lost", (id: string, sid: string) => store.markSessionLost(id, sid)],
+] as const) {
+  void test(`a session ${title} ends the held question`, async (t) => {
+    const c = await tmuxCard(`tmux-${title}`);
+    if (title === "stop") await store.moveCardManual(c.id, "done");
+    store.setHookTokenReleaser((token) => unregisterHookToken(token));
+    await store.mintHookChannel(c.id, `token-${title}`, c.sessionId);
+    registerHookToken(`token-${title}`, c.id, c.sessionId);
+    const held = await holdTestQuestion(t, c.id, c.sessionId);
+    await end(c.id, c.sessionId);
+    assert.equal(questionOpen(c.sessionId), false);
+    assert.equal((await held.reply).status, 204);
+  });
+}

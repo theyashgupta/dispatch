@@ -11,6 +11,7 @@ import {
 import path from "node:path";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { installFakeTmux } from "../../test-support/fake-tmux.js";
+import { holdTestQuestion } from "../../test-support/held-question.js";
 import { DEFAULT_BOARD_KEY, parseBoardKey } from "../../../shared/board-key.js";
 import type { BoardKey } from "../../../shared/types.js";
 import type { ActionDeps } from "./supervisor-actions.js";
@@ -25,6 +26,7 @@ const {
   superviseLost,
 } = await import("./supervisor-registry.js");
 const { actionTools } = await import("./supervisor-actions.js");
+const { questionOpen } = await import("../../modules/questions/index.js");
 const { resumeLostAtBoot } = await import("./supervisor-boot.js");
 const { planActions, initialPlanMemory } =
   await import("../domain/supervisor-plan.js");
@@ -806,5 +808,63 @@ void test("a DONE line 10 s after a promise-only read closes the engine without 
     assert.equal(existsSync(loop.engine), false);
   } finally {
     dropWatcher(loop.ids.tmuxSession);
+  }
+});
+
+void test("a frozen session with a held question reads needs_input and is not relaunched", async (t) => {
+  delete process.env.DISPATCH_FROZEN_RELAUNCH_MS;
+  const { calls, fake } = frozenFixture();
+  Object.assign(actionTools, fake);
+  try {
+    const { ids, since } = await frozenSession("held-frozen");
+    const held = await holdTestQuestion(t, ids.cardId, ids.sessionId);
+    const frozen = { ...ids, pane: pane("frozen-compacted.txt") };
+    for (const minutes of [15, 16, 40]) {
+      await supervisePane(frozen, since + minutes * MINUTE);
+      assert.equal(sessionOf(ids.cardId)?.state, "needs_input");
+    }
+    assert.deepEqual(calls, { kill: 0, relaunch: 0 });
+    assert.equal(store.getCard(ids.cardId)?.column, "needs_input");
+    await held.end();
+  } finally {
+    Object.assign(actionTools, realTools);
+  }
+});
+
+void test("a long held question is never stale, and the session is not stale right after the answer", async (t) => {
+  const ids = await startedCard(SBX, "held-long");
+  const file = path.join(env.root, "held-long.jsonl");
+  writeFileSync(file, '{"type":"summary"}\n');
+  await store.setTranscriptPath(ids.cardId, ids.sessionId, file);
+  const sample = { ...ids, pane: pane("working.txt") };
+  const base = Date.now();
+  await supervisePane(sample, base);
+  const held = await holdTestQuestion(t, ids.cardId, ids.sessionId);
+  for (const hours of [1, 2, 3]) {
+    await supervisePane(sample, base + hours * 60 * MINUTE);
+    assert.equal(sessionOf(ids.cardId)?.state, "needs_input");
+  }
+  await held.end();
+  await supervisePane(sample, base + 3 * 60 * MINUTE + 2_000);
+  assert.equal(sessionOf(ids.cardId)?.state, "working");
+});
+
+void test("a pane back at the shell ends the held question of its session", async (t) => {
+  const fake = installFakeTmux({
+    root: mkdtempSync(path.join(env.root, "held-shell-")),
+    binDir: env.binDir,
+  });
+  const ids = await startedCard(SBX, "held-shell");
+  const held = await holdTestQuestion(t, ids.cardId, ids.sessionId);
+  writeFileSync(path.join(fake.state, "at-prompt"), "");
+  Object.assign(actionTools, { resume: () => Promise.resolve() });
+  try {
+    await supervisePane({ ...ids, pane: pane("shell-prompt.txt") });
+    assert.equal(questionOpen(ids.sessionId), false);
+    assert.equal((await held.reply).status, 204);
+  } finally {
+    Object.assign(actionTools, realTools);
+    await held.end();
+    fake.reset();
   }
 });

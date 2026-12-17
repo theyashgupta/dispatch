@@ -10,6 +10,7 @@ import {
   getHooksRuntime,
   PAUSE_TOOL_NAMES,
 } from "../../shared/config/index.js";
+import { dropQuestions, questionOpen } from "../../modules/questions/index.js";
 import { runQueuedChatMove } from "./move-to-chat.js";
 import { runPendingMove } from "./session-account-apply.js";
 import { closeLoopOnDone } from "./supervisor-actions.js";
@@ -36,6 +37,19 @@ function throttleKey(cardId: string, sessionId: string | undefined): string {
  * matching the reaping discipline of the watcher's per-session maps.
  */
 const lastActivityStampMs = new Map<string, number>();
+
+/**
+ * The main session events that prove no question waits any more.
+ *
+ * @remarks An Escape in the terminal can end the turn while the question script still holds its
+ * connection, so the connection alone does not prove that the question is open.
+ */
+const QUESTION_ENDING_EVENTS = new Set([
+  "Stop",
+  "StopFailure",
+  "UserPromptSubmit",
+  "SessionStart",
+]);
 
 /**
  * Minimum ms between hook-driven PostToolUse activity stamps per session. Matches the pane
@@ -251,7 +265,8 @@ function resolvePreToolUseDiscriminator(
  * nodes; every other event only touches the node.
  * @remarks A payload with an `agent_id` comes from a subagent, which cannot show a dialog, so its
  * pause-tool events never move the card. A pause also ends on a pause-tool `PostToolUseFailure`,
- * or when the main session runs a tool or stops while a pause-tool marker holds the card.
+ * or when the main session runs a tool or stops while a pause-tool marker holds the card and no
+ * question is held.
  * @see docs/ARCHITECTURE.md#hooks-status-channel
  */
 export async function applyHookEvent(
@@ -320,13 +335,22 @@ export async function applyHookEvent(
     }
   }
 
+  if (
+    !fromSubagent &&
+    typeof event === "string" &&
+    QUESTION_ENDING_EVENTS.has(event)
+  ) {
+    dropQuestions(sessionId);
+  }
+
   const pauseEnded =
     toolName !== undefined &&
     (event === "PostToolUse" || event === "PostToolUseFailure");
   const mainRanOn =
     !fromSubagent &&
     (event === "PostToolUse" || event === "Stop") &&
-    heldByPauseTool(cardId, sessionId);
+    heldByPauseTool(cardId, sessionId) &&
+    !questionOpen(sessionId);
   if (pauseEnded || mainRanOn) {
     await store.flipBack(cardId, sessionId);
   }
