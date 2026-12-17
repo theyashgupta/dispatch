@@ -45,7 +45,7 @@ test("a refusal writes one log line with the route and the sec-fetch-site value 
     refused,
   );
   assert.equal(warn.mock.callCount(), 1);
-  const line = warn.mock.calls[0]!.arguments.map(String).join(" ");
+  const line = warn.mock.calls[0].arguments.map(String).join(" ");
   assert.match(line, /POST \/api\/sessions\/c1\/stream\/requests\/r1/);
   assert.match(line, /cross-site/);
   assert.doesNotMatch(line, /secret/);
@@ -61,7 +61,7 @@ test("a forged sec-fetch-site value cannot add a second log line", (t) => {
       ),
     refused,
   );
-  const line = warn.mock.calls[0]!.arguments.map(String).join(" ");
+  const line = warn.mock.calls[0].arguments.map(String).join(" ");
   assert.doesNotMatch(line, /\n/);
 });
 
