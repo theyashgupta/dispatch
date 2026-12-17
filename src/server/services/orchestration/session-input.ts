@@ -12,7 +12,7 @@ import {
   KEYLESS_STATES,
   MODE_CHARACTERS,
 } from "../../../shared/session-input-rules.js";
-import { questionOpen } from "../../modules/questions/index.js";
+import { questionOpen, permissionHeld } from "../../modules/questions/index.js";
 import { saveUploads, UploadsRefusedError } from "../infra/session-uploads.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import type {
@@ -96,7 +96,7 @@ function assertKeysAllowed(card: Card, session: Session): void {
       reason: "session is paused",
     });
   }
-  if (questionOpen(session.id)) {
+  if (questionOpen(session.id) || permissionHeld(session.id)) {
     throw new ConflictError("session-state-refused", {
       reason: "a question waits for an answer",
     });

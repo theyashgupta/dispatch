@@ -62,3 +62,20 @@ void test("the question, the question count and the whole input are capped", () 
     "invalid-tool-input",
   );
 });
+
+void test("only the permission event accepts a command, within the byte limit", () => {
+  const permission = {
+    hook_event_name: "PermissionRequest",
+    tool_name: "Bash",
+    cwd: "/work",
+    tool_input: { command: "ls" },
+  };
+  assert.deepEqual(holdQuestionSchema.parse(permission), permission);
+  assert.equal(
+    code({ ...permission, tool_input: { command: "é".repeat(132 * 1024) } }),
+    "invalid-tool-input",
+  );
+  assert.ok(code({ ...permission, hook_event_name: "Stop" }));
+  assert.ok(code({ ...permission, hook_event_name: "PreToolUse" }));
+  assert.ok(code({ ...permission, cwd: undefined }));
+});

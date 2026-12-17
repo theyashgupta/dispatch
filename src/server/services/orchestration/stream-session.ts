@@ -8,10 +8,7 @@ import type {
   SessionModelOption,
 } from "../../../shared/session-model.js";
 import type { SessionActivity } from "../../../shared/session-activity.js";
-import {
-  DEFAULT_CLAUDE_ACCOUNT_ID,
-  type SupervisorState,
-} from "../../../shared/types.js";
+import type { SupervisorState } from "../../../shared/types.js";
 import {
   foldStreamActivity,
   liveActivityItems,
@@ -53,7 +50,7 @@ import {
   type StreamFrame,
   type UserContent,
 } from "../domain/stream-protocol.js";
-import { accountLabel } from "./claude-accounts.js";
+import { permissionAccountLabel } from "./claude-accounts.js";
 import { cardLocked } from "./card-lock.js";
 
 export interface StreamLaunch {
@@ -149,6 +146,7 @@ export interface StreamModelState {
 
 const HELD_MAX = 10;
 const HELD_BYTES_MAX = 20 * 1024 * 1024;
+const STOP_DENY = "Dispatch stopped this session.";
 const BUDGET_END = "error_max_budget_usd";
 export const CAP_REASON = "the spend cap was reached";
 
@@ -551,22 +549,24 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
  * @remarks A resumed process reports the whole conversation's `total_cost_usd`, so its cost count
  * starts from the session's recorded cost instead of zero.
  */
-function spawnLive(
+async function spawnLive(
   cardId: string,
   sessionId: string,
   launch: StreamLaunch,
   resumed = false,
-): LiveStream {
+): Promise<LiveStream> {
+  const session = findSession(cardId, sessionId);
+  const account = await permissionAccountLabel(
+    launch.accountId ?? session?.claudeAccountId,
+  );
   if (shuttingDown) throw new ConflictError("session-busy");
   if (streams.has(sessionId)) throw new ConflictError("stream-running");
-  const session = findSession(cardId, sessionId);
   const entry: LiveStream = {
     cardId,
     sessionId,
     accountId: launch.accountId,
     cwd: launch.cwd,
-    account:
-      launch.accountId ?? session?.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT_ID,
+    account,
     port: portOf(sessionId),
     proc: spawnClaudeStream(
       launch.argv,
@@ -587,11 +587,6 @@ function spawnLive(
     current: null,
     live: newLiveTurn(),
   };
-  void accountLabel(entry.account)
-    .then((label) => {
-      entry.account = label;
-    })
-    .catch(() => undefined);
   void entry.proc.exited.then((exit) => onExit(entry, exit));
   streams.set(sessionId, entry);
   notices.delete(sessionId);
@@ -650,15 +645,20 @@ function settle<T>(step: () => T): Promise<T> {
 }
 
 /** Start a session's child with its first message. */
-export function startStream(
+export async function startStream(
   cardId: string,
   sessionId: string,
   launch: StreamLaunch,
   firstMessage: string,
 ): Promise<void> {
-  return settle(() => {
-    writeMessage(spawnLive(cardId, sessionId, launch), firstMessage);
-  });
+  if (launching.has(sessionId)) throw new ConflictError("stream-running");
+  const pending = spawnLive(cardId, sessionId, launch);
+  launching.set(sessionId, pending);
+  try {
+    writeMessage(await pending, firstMessage);
+  } finally {
+    launching.delete(sessionId);
+  }
 }
 
 /** The live child of a session, started through the launcher when none runs; one launch at a time. */
@@ -891,7 +891,7 @@ export function streamBusy(sessionId: string): boolean {
 }
 
 /**
- * Drop open requests, end stdin, then SIGTERM and SIGKILL; resolves once the child exited.
+ * Deny open requests, end stdin, then SIGTERM and SIGKILL; resolves once the child exited.
  *
  * @remarks A stop with a reason also drops the message the turn runs on, because the caller stops
  * the child before Claude answers it, as the spend cap does right after a held message was written.
@@ -912,6 +912,10 @@ export async function stopStream(
       entry.current = null;
     }
     dropHeld(entry, why ?? "the session stopped");
+    for (const pending of entry.requests.values()) {
+      const line = answerLine(pending, { choice: "deny", message: STOP_DENY });
+      if (line !== null) entry.proc.write(line);
+    }
     entry.requests.clear();
     permissionWait(entry, null);
     await entry.proc.stop();

@@ -11,7 +11,10 @@ import {
 import path from "node:path";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { installFakeTmux } from "../../test-support/fake-tmux.js";
-import { holdTestQuestion } from "../../test-support/held-question.js";
+import {
+  holdTestQuestion,
+  holdTestPermission,
+} from "../../test-support/held-question.js";
 import { DEFAULT_BOARD_KEY, parseBoardKey } from "../../../shared/board-key.js";
 import type { BoardKey, SupervisorState } from "../../../shared/types.js";
 import type { RuleStep } from "../../test-support/in-progress-rule.js";
@@ -1615,9 +1618,10 @@ function scriptDangerDialog(tmuxSession: string): void {
   writeFileSync(path.join(state, `next.${tmuxSession}.2`), WORKING);
 }
 
-void test("a dangerous delete that the supervisor refused shows the refusal on the card after it moves back", async () => {
+void test("a dangerous delete that the supervisor refused shows the refusal on the card after it moves back", async (t) => {
   const card = await startedCard(SBX, "refused-hook");
   scriptDangerDialog(card.tmuxSession);
+  const held = await holdTestPermission(t, card.cardId, card.sessionId);
   await applyHookEvent(card.cardId, card.sessionId, {
     hook_event_name: "PermissionRequest",
     tool_name: "Bash",
@@ -1629,6 +1633,7 @@ void test("a dangerous delete that the supervisor refused shows the refusal on t
     await supervisePane({ ...card, pane: text });
   }
   assert.equal(columnOf(card.cardId), "in_progress");
+  assert.deepEqual(held.replies, [null]);
   assert.match(store.getCard(card.cardId)?.statusReason ?? "", REFUSED);
   assert.equal(notices(card.cardId), 1);
 });

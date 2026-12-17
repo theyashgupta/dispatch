@@ -428,12 +428,16 @@ function summaryOf(
 export function toPendingRequest(
   frame: Extract<StreamFrame, { kind: "request" }>,
   at: string,
+  source: "stream" | "hook" = "stream",
 ): PendingRequest {
   const { requestId, toolName, input, suggestions, description, toolUseId } =
     frame;
   const kind = kindOf(toolName);
   const questions = kind === "question" ? questionsOf(input) : undefined;
-  const rules = kind === "permission" ? sessionRules(suggestions) : [];
+  const rules =
+    kind === "permission" && source === "stream"
+      ? sessionRules(suggestions)
+      : [];
   const text = JSON.stringify(input);
   const tooLong =
     kind === "permission" && Buffer.byteLength(text) > PERMISSION_INPUT_MAX;
@@ -455,7 +459,7 @@ export function toPendingRequest(
     ...(kind === "permission"
       ? {
           options: permissionOptions({
-            source: "stream",
+            source,
             canAllowSession,
             tooLong,
           }),

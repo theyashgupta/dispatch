@@ -324,7 +324,7 @@ void test("a crash sets idle with a notice and the next send resumes lazily", as
   await stream.stopStream(s.sessionId);
 });
 
-void test("stop drops open permissions without answering and writes no state or notice", async () => {
+void test("stop denies open requests and writes no state or notice", async () => {
   const s = await streamCard("stop", [
     [{ type: "ask", tool: "Bash", input: { command: "rm x" } }],
   ]);
@@ -335,7 +335,7 @@ void test("stop drops open permissions without answering and writes no state or 
   assert.equal(s.status().notice, null);
   assert.equal(stream.streamBusy(s.sessionId), false);
   const deny = s.stdin().find((f) => f.type === "control_response");
-  assert.equal(deny, undefined);
+  assert.equal(deny?.response?.response?.behavior, "deny");
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(s.session().state, "permission_prompt");
 });
@@ -1089,6 +1089,23 @@ void test("a permission uses the session account label and rejects an unoffered 
       s.stdin().some((f) => f.type === "control_response"),
       false,
     );
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});
+
+void test("the first permission view never exposes an unregistered account id", async () => {
+  const s = await streamCard("unknown-account", [[RM]]);
+  const accountId = "77777777-7777-4777-8777-777777777777";
+  await stream.startStream(
+    s.cardId,
+    s.sessionId,
+    { ...s.launch(), accountId },
+    "list",
+  );
+  try {
+    await s.state("permission_prompt");
+    assert.equal(s.status().requests[0]?.account, "Unknown account");
   } finally {
     await stream.stopStream(s.sessionId);
   }

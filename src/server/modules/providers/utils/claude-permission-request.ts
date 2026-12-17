@@ -26,16 +26,20 @@ export interface PermissionAsk {
   input: Record<string, unknown>;
   folder: string;
   call: string;
+  terminalOnly?: true;
 }
 
 /** Keep subagent prompts in the terminal and leave pause tools to their own panels. */
-export function readPermissionHook(body: unknown): PermissionAsk | null {
+export function readPermissionHook(
+  body: unknown,
+  mode: "answer" | "include-terminal" = "answer",
+): PermissionAsk | null {
   if (!body || typeof body !== "object") return null;
   const event = body as Record<string, unknown>;
   const { agent_id, tool_name, tool_input, cwd, hook_event_name } = event;
   if (
     hook_event_name !== "PermissionRequest" ||
-    agent_id != null ||
+    (agent_id != null && mode === "answer") ||
     typeof tool_name !== "string" ||
     !tool_name ||
     PAUSE_TOOL_NAMES.has(tool_name) ||
@@ -50,6 +54,7 @@ export function readPermissionHook(body: unknown): PermissionAsk | null {
     input: tool_input as Record<string, unknown>,
     folder: cwd,
     call: permissionCall(event),
+    ...(agent_id != null ? { terminalOnly: true as const } : {}),
   };
 }
 

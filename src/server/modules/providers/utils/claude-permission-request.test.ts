@@ -81,3 +81,11 @@ void test("permission replies omit input, rules and interrupt", () => {
       },
     });
 });
+
+void test("a terminal subagent record keeps the agent in the call identity", () => {
+  const child = { ...payload, agent_id: "child" };
+  const record = readPermissionHook(child, "include-terminal");
+  assert.equal(record?.terminalOnly, true);
+  assert.equal(record?.call, permissionCall(child));
+  assert.notEqual(record?.call, permissionCall(payload));
+});

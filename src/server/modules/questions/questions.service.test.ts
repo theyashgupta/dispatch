@@ -1,10 +1,11 @@
+import { permissionPost } from "../../test-support/held-question.js";
 import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import type { StreamStatus } from "../../../shared/stream-session.js";
 import type { Card, Session } from "../../../shared/types.js";
-import { isolateEnv } from "../../test-support/fixtures.js";
+import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 import { fakeBoardRepository } from "../../test-support/fake-board-repository.js";
-import type { QuestionHookReply } from "./dto/index.js";
+import type { HookReply } from "./questions.service.js";
 
 const env = isolateEnv();
 const { setBoardRepository } = await import("../../store/board-repository.js");
@@ -15,6 +16,8 @@ const {
   answerQuestion,
   dropQuestions,
   holdQuestion,
+  holdPermission,
+  permissionHeld,
   questionOpen,
   releaseQuestion,
   withHeldQuestions,
@@ -55,6 +58,7 @@ beforeEach(() => {
         id === "c1"
           ? ({ id, activeSessionId, sessions: [session] } as unknown as Card)
           : undefined,
+      applyMarker: () => Promise.resolve(),
       flipBack: (id, sessionId) => {
         flips.push(`${id}/${sessionId}`);
         return Promise.resolve(true);
@@ -68,7 +72,7 @@ afterEach(() => dropQuestions(S));
 
 /** Post one question and collect what the script would get. */
 function post(over: Record<string, unknown> = {}) {
-  const replies: (QuestionHookReply | null)[] = [];
+  const replies: (HookReply | null)[] = [];
   const close = holdQuestion(
     FROM,
     {
@@ -226,4 +230,178 @@ void test("a stream session whose conversation is open in a terminal is held", (
   session = { id: S, runtime: "stream", tmuxSession: "dsp-1" };
   post();
   assert.equal(questionOpen(S), true);
+});
+
+const PID = "hook:p-10-1000";
+const permissions = () =>
+  withHeldQuestions(S, IDLE).requests.filter((r) => r.kind === "permission");
+function permit(id = "10-1000", over: Record<string, unknown> = {}) {
+  const replies: unknown[] = [];
+  const close = holdPermission(FROM, { ...permissionPost, ...over }, id, (r) =>
+    replies.push(r),
+  );
+  return { replies, close };
+}
+const { openPermissionWait, closePermissionWait, permissionWaitOf } =
+  await import("../card-status/index.js");
+
+for (const choice of ["allow_once", "deny"] as const) {
+  void test(`permission ${choice} replies once and closes the wait`, async () => {
+    await openPermissionWait("c1", S, "Bash");
+    const h = permit();
+    await new Promise(setImmediate);
+    const [view] = permissions();
+    assert.equal(view.id, PID);
+    assert.equal(view.account, "Default");
+    assert.equal(view.folder, permissionPost.cwd);
+    assert.deepEqual(
+      view.options?.map((o) => o.id),
+      ["allow_once", "deny"],
+    );
+    assert.equal(questionOpen(S), false);
+    assert.ok(permissionHeld(S));
+    await answerQuestion(
+      S,
+      PID,
+      choice === "deny" ? { choice, message: "No thanks" } : { choice },
+    );
+    assert.deepEqual(h.replies, [
+      {
+        hookSpecificOutput: {
+          hookEventName: "PermissionRequest",
+          decision:
+            choice === "deny"
+              ? { behavior: "deny", message: "No thanks" }
+              : { behavior: "allow" },
+        },
+      },
+    ]);
+    assert.equal(permissionWaitOf("c1", S), undefined);
+    assert.equal(permissionHeld(S), false);
+    await assert.rejects(
+      answerQuestion(S, PID, { choice: "deny" }),
+      /unknown-request/,
+    );
+  });
+}
+void test("an unoffered permission cannot be granted", async () => {
+  const h = permit();
+  await assert.rejects(answerQuestion(S, PID, { choice: "allow_session" }), {
+    name: "ConflictError",
+  });
+  assert.deepEqual(h.replies, []);
+  dropQuestions(S);
+  const long = permit("10-1000", {
+    tool_input: { command: "x".repeat(300 * 1024) },
+  });
+  assert.deepEqual(
+    permissions()[0].options?.map((o) => o.id),
+    ["deny"],
+  );
+  await assert.rejects(answerQuestion(S, PID, { choice: "allow_once" }), {
+    name: "ConflictError",
+  });
+  assert.deepEqual(long.replies, []);
+});
+for (const end of ["release", "terminal No", "timeout"]) {
+  void test(`${end} leaves a terminal record until the wait closes`, async () => {
+    await openPermissionWait("c1", S, "Bash");
+    const h = permit();
+    if (end === "release") releaseQuestion(S, PID);
+    else h.close();
+    assert.deepEqual(h.replies, [null]);
+    assert.equal(permissionHeld(S), false);
+    assert.deepEqual(permissions()[0].options, []);
+    assert.ok(permissionWaitOf("c1", S));
+    for (const choice of ["deny", "allow_once"] as const)
+      await assert.rejects(answerQuestion(S, PID, { choice }), {
+        name: "ConflictError",
+      });
+    await closePermissionWait("c1", S);
+    assert.deepEqual(requestIds(), []);
+    assert.deepEqual(h.replies, [null]);
+  });
+}
+void test("two equal simultaneous calls both fall back to the terminal (not measured)", () => {
+  const a = permit(),
+    b = permit("11-1000");
+  assert.deepEqual(a.replies, [null]);
+  assert.deepEqual(b.replies, [null]);
+  assert.equal(permissionHeld(S), false);
+  assert.deepEqual(
+    permissions().map((r) => r.options),
+    [[], []],
+  );
+});
+void test("a retry replaces its connection and the same id can return after restart", async () => {
+  const first = permit();
+  const next = permit();
+  first.close();
+  assert.deepEqual(first.replies, [null]);
+  assert.ok(permissionHeld(S));
+  next.close();
+  assert.deepEqual(next.replies, [null]);
+  const retry = permit();
+  assert.ok(permissionHeld(S));
+  dropQuestions(S);
+  assert.deepEqual(retry.replies, [null]);
+  const restarted = permit();
+  await answerQuestion(S, PID, { choice: "deny" });
+  assert.ok(restarted.replies[0]);
+});
+void test("subagents and calls over the socket cap are terminal only", () => {
+  assert.deepEqual(permit("9-1000", { agent_id: "child" }).replies, [null]);
+  assert.deepEqual(permissions()[0].options, []);
+  for (let i = 0; i < 16; i++)
+    assert.deepEqual(post({ tool_use_id: "q" + i }).replies, []);
+  assert.deepEqual(permit().replies, [null]);
+  assert.deepEqual(permissions()[1].options, []);
+  assert.equal(questionOpen(S), true);
+});
+void test("a dropped token silently releases both kinds of request", () => {
+  registerHookToken("permission", "c1", S);
+  const q = post(),
+    p = permit();
+  assert.deepEqual(requestIds(), [ID, PID]);
+  unregisterHookToken("permission");
+  assert.deepEqual(q.replies, [null]);
+  assert.deepEqual(p.replies, [null]);
+  assert.deepEqual(requestIds(), []);
+});
+void test("pane status, stream children and pause tools never hold permissions", () => {
+  assert.deepEqual(permit("1-1", { tool_name: "AskUserQuestion" }).replies, [
+    null,
+  ]);
+  assert.deepEqual(permit("1-1", { tool_name: "ExitPlanMode" }).replies, [
+    null,
+  ]);
+  session = { id: S, runtime: "stream" };
+  assert.deepEqual(permit().replies, [null]);
+  session = { id: S, tmuxSession: "dsp-1" };
+  setHooksRuntime({ capable: true, port: 1, statusChannel: "pane" });
+  assert.deepEqual(permit().replies, [null]);
+  assert.deepEqual(requestIds(), []);
+});
+
+void test("an arriving permission survives the previous wait finishing its queued write", async () => {
+  await openPermissionWait("c1", S, "Bash");
+  permit();
+  const answered = answerQuestion(S, PID, { choice: "allow_once" });
+  const next = permit("11-1000");
+  await answered;
+  assert.deepEqual(next.replies, []);
+  await answerQuestion(S, "hook:p-11-1000", { choice: "deny" });
+});
+
+void test("the panel never exposes an unlabelled permission while the account loads", async () => {
+  session.claudeAccountId = "77777777-7777-4777-8777-777777777777";
+  permit();
+  assert.ok(permissionHeld(S));
+  assert.deepEqual(permissions(), []);
+  await waitFor(
+    () => Promise.resolve(permissions().length === 1),
+    2000,
+    "permission account label",
+  );
+  assert.equal(permissions()[0].account, "Unknown account");
 });

@@ -43,7 +43,10 @@ import {
   runHandoff,
 } from "./supervisor-handoff.js";
 import { answerLimit, escapeLimit, moveOrWait } from "./supervisor-limit.js";
-import { showRefusal } from "../../modules/card-status/index.js";
+import {
+  closePermissionWait,
+  showRefusal,
+} from "../../modules/card-status/index.js";
 import {
   continueText,
   markNeedsInput,
@@ -100,8 +103,10 @@ async function answerPrompt(
       result = "cursor_not_on_decline_row";
     }
   }
-  if (promptKind === "dangerous_delete" && result === "declined")
+  if (promptKind === "dangerous_delete" && result === "declined") {
     await showRefusal(card.id, session.id, evidence);
+    await closePermissionWait(card.id, session.id);
+  }
   record(card, session, {
     action: "answer_prompt",
     promptKind,

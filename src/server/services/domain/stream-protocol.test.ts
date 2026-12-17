@@ -742,3 +742,18 @@ void test("content block events become block frames, and a tool_result user mess
     { kind: "tool_result", toolUseIds: ["t1"] },
   );
 });
+
+void test("a hook ignores session suggestions even on a rule that the stream accepts", () => {
+  const pending = toPendingRequest(
+    requestFrame("Bash", { command: "ls -1" }, [ADD_RULE]),
+    AT,
+    "hook",
+  );
+  assert.deepEqual(
+    pending.view.options?.map((o) => o.id),
+    ["allow_once", "deny"],
+  );
+  assert.equal(pending.view.canAllowSession, false);
+  assert.equal(pending.view.sessionRule, undefined);
+  assert.equal(answerLine(pending, { choice: "allow_session" }), null);
+});

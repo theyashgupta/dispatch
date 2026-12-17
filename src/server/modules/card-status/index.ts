@@ -18,6 +18,7 @@ export {
   forgetPermissionWait,
   isPauseMarker,
   openPermissionWait,
+  onPermissionWaitClosed,
   permissionWaitOf,
   showRefusal,
 } from "./permission-wait.service.js";

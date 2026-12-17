@@ -1,3 +1,4 @@
+import { declineKeys, readMenu } from "./supervisor-plan.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -11,6 +12,7 @@ import {
   type Detection,
   paneBusy,
   paneDialog,
+  permissionDialog,
   unsentBoxText,
 } from "./supervisor-state.js";
 import type { SupervisorState } from "../../../shared/types.js";
@@ -1200,4 +1202,28 @@ void test("a permission prompt beside a held question still reads as a permissio
     ds.at(-1)?.promptKind,
     feed(pane("permission-prompt.txt"), 2).at(-1)?.promptKind,
   );
+});
+
+void test("the held permission menu declines on 4 because 3 switches to auto mode", () => {
+  const menu = readMenu(pane("permission-d-held.txt"));
+  assert.equal(menu?.rows[3], "4. No");
+  assert.deepEqual(
+    declineKeys(pane("permission-d-held.txt"), "dangerous_delete"),
+    ["Down", "Down", "Down"],
+  );
+  assert.match(menu?.rows[2] ?? "", /switch to auto mode/);
+});
+
+void test("a permission dialog stays visible while the hook waits", () => {
+  for (const name of ["a", "d-held", "e", "f1"])
+    assert.equal(permissionDialog(pane(`permission-${name}.txt`)), true, name);
+});
+
+void test("a long wrapped command keeps the permission dialog visible (synthetic, not measured)", () => {
+  const long = pane("permission-d-held.txt").replace(
+    " touch d.txt\n",
+    " echo " + ("x".repeat(100) + "\n").repeat(225),
+  );
+  assert.ok(long.length > 20000);
+  assert.equal(permissionDialog(long), true);
 });

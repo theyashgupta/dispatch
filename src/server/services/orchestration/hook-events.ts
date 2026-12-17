@@ -23,7 +23,11 @@ import {
   getHooksRuntime,
   PAUSE_TOOL_NAMES,
 } from "../../shared/config/index.js";
-import { dropQuestions, questionOpen } from "../../modules/questions/index.js";
+import {
+  dropQuestions,
+  questionOpen,
+  finishPermission,
+} from "../../modules/questions/index.js";
 import { runQueuedChatMove } from "./move-to-chat.js";
 import { runPendingMove } from "./session-account-apply.js";
 import { closeLoopOnDone } from "./supervisor-actions.js";
@@ -192,11 +196,14 @@ async function applyPermissionEvent(
     );
     return;
   }
+  const completed =
+    event === "PostToolUse" || event === "PostToolUseFailure"
+      ? permissionCall(body)
+      : null;
+  if (completed && finishPermission(session.id, completed)) return;
   const wait = permissionWaitOf(cardId, session.id);
   if (!wait || wait.seenInPane) return;
-  const ran =
-    (event === "PostToolUse" || event === "PostToolUseFailure") &&
-    wait.call === permissionCall(body);
+  const ran = completed !== null && wait.call === completed;
   const turnEnded = event === "Stop" && body?.agent_id == null;
   if (turnEnded && wait.call !== null)
     turnClosedCalls.set(throttleKey(cardId, session.id), wait.call);
