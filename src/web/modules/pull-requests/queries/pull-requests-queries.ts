@@ -4,10 +4,12 @@ import {
   keepPreviousData,
   queryOptions,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
+import type { PrTarget } from "../domain/pr-query.js";
 import type { ProviderResult } from "../../../../shared/types.js";
 import {
   prReviewSessionId,
@@ -48,7 +50,7 @@ export const pullRequestsKeys = {
   all: ["pull-requests"] as const,
   repos: ["pull-requests", "repos"] as const,
   detail: (owner: string, repo: string, number: number) =>
-    ["pull-requests", owner, repo, number] as const,
+    ["pull-requests", owner.toLowerCase(), repo.toLowerCase(), number] as const,
 };
 
 export const prReviewKeys = {
@@ -107,6 +109,29 @@ export function usePullRequestQuery(
   number: number,
 ) {
   return useQuery(pullRequestQueryOptions(owner, repo, number));
+}
+
+/** No observer is needed until a complete, unlisted target settles. */
+export function prLookupOptions(target: PrTarget | null) {
+  return target
+    ? [pullRequestQueryOptions(target.owner, target.name, target.number)]
+    : [];
+}
+
+/** A lookup and its detail share one cache entry, including provider failures. */
+export function usePrLookup(target: PrTarget | null) {
+  const [lookup] = useQueries({ queries: prLookupOptions(target) });
+  return lookup?.data;
+}
+
+/** Recent can display cached titles without making requests for saved links. */
+export function useRecentPrDetails(targets: readonly PrTarget[]) {
+  return useQueries({
+    queries: targets.map(({ owner, name, number }) => ({
+      ...pullRequestQueryOptions(owner, name, number),
+      enabled: false,
+    })),
+  });
 }
 
 export function githubReposQueryOptions() {
