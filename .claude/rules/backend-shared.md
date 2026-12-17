@@ -13,17 +13,17 @@ Each folder has an `index.ts`. `docs/standards/backend-modules.md` has the targe
 
 ## Folders
 
-| Folder    | Files                                                                       |
-| --------- | --------------------------------------------------------------------------- |
-| `http/`   | `error-handler.ts`, `loopback.ts`, `parse-input.ts`, `schema-primitives.ts` |
-| `errors/` | `errors.ts`, the typed HTTP errors                                          |
-| `exec/`   | `exec.ts` (the subprocess chokepoint), `process-tree.ts`                    |
-| `binary/` | `resolve-binary.ts`                                                         |
-| `tmux/`   | `tmux.ts`, `status-line.ts`                                                 |
-| `git/`    | `git.ts`, `gh.ts`                                                           |
-| `claude/` | `claude-cli.ts`, `claude-trust.ts`, `claude-usage.ts`, `transcript.ts`      |
-| `config/` | `config-holder.ts`, `hook-settings.ts`, `paths.ts`                          |
-| `utils/`  | `ttl-cache.ts`                                                              |
+| Folder    | Files                                                                                        |
+| --------- | -------------------------------------------------------------------------------------------- |
+| `http/`   | `error-handler.ts`, `loopback.ts`, `parse-input.ts`, `schema-primitives.ts`, `user-fetch.ts` |
+| `errors/` | `errors.ts`, the typed HTTP errors                                                           |
+| `exec/`   | `exec.ts` (the subprocess chokepoint), `process-tree.ts`                                     |
+| `binary/` | `resolve-binary.ts`                                                                          |
+| `tmux/`   | `tmux.ts`, `status-line.ts`                                                                  |
+| `git/`    | `git.ts`, `gh.ts`                                                                            |
+| `claude/` | `claude-cli.ts`, `claude-trust.ts`, `claude-usage.ts`, `transcript.ts`                       |
+| `config/` | `config-holder.ts`, `hook-settings.ts`, `paths.ts`                                           |
+| `utils/`  | `ttl-cache.ts`                                                                               |
 
 ## Belongs here
 
