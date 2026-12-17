@@ -8,6 +8,10 @@ const MESSAGES: Record<string, string> = {
   "limit-unknown":
     "Dispatch found no safe way to leave the usage limit screen. Try again after the limit clears.",
   unconfirmed: "Dispatch did not confirm the account change. Reload to check.",
+  draft:
+    "The terminal has unsent text. Send or clear it, then pick the account again.",
+  "not-started":
+    "The session did not start on that account and went back. Select Run Claude to resume the conversation.",
 };
 
 const OUTCOMES = ["moved", "same", "queued", "recorded"] as const;

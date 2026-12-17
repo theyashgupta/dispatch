@@ -117,6 +117,10 @@ test("each 409 code resolves its own message and does not throw", async () => {
     legacy: "This session predates account tracking and cannot move.",
     "limit-unknown":
       "Dispatch found no safe way to leave the usage limit screen. Try again after the limit clears.",
+    draft:
+      "The terminal has unsent text. Send or clear it, then pick the account again.",
+    "not-started":
+      "The session did not start on that account and went back. Select Run Claude to resume the conversation.",
   };
   for (const [code, message] of Object.entries(expected)) {
     reply(409, { error: code });
