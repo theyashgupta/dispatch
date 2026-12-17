@@ -1,8 +1,12 @@
 import {
-  markerKey,
-  parseLastMarker,
-  type Marker,
-} from "../../adapters/markers/parse.js";
+  dialogOpened,
+  forgetCardStatus,
+  sessionActive,
+  toolFinished,
+  turnEnded,
+  turnStarted,
+  type PendingEntry,
+} from "../../modules/card-status/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { isTranscriptPath } from "../../shared/claude/index.js";
 import { CLAUDE_SESSION_ID } from "../../../shared/claude-session-id.js";
@@ -65,6 +69,7 @@ export function reapActivityThrottle(
   lastActivityStampMs.delete(key);
   preToolUseSeq.delete(key);
   forgetTurnState(cardId, sessionId);
+  forgetCardStatus(cardId, sessionId);
 }
 
 /**
@@ -85,116 +90,18 @@ export function reapActivityThrottle(
  */
 const preToolUseSeq = new Map<string, number>();
 
-/**
- * Map a Stop hook event onto the board: parse the final assistant message for its last
- * status marker and apply it through the single-writer store, attributed to the session that
- * emitted it. A marker-free message is a silent no-op — every turn ends with Stop and most
- * carry no marker.
- *
- * @remarks The dedup key written here MUST be `markerKey(parseLastMarker(message))` verbatim
- * (the exact kind-space-reason format from parse.ts) so the untouched pane watcher's
- * sameMarkerKey prefix dedup sees a hook-applied marker as already consumed and never
- * re-fires it. The hook channel is edge-triggered, so no dedup heuristics live here; the
- * level-triggered watcher carries that burden. Reusing parseLastMarker also inherits the
- * kickoff-placeholder guard and last-match-wins over multi-line messages.
- * @see docs/ARCHITECTURE.md#hooks-status-channel
- */
-async function applyStopEvent(
-  cardId: string,
-  sessionId: string,
-  lastAssistantMessage: string,
-): Promise<void> {
-  const marker = parseLastMarker(lastAssistantMessage);
-  if (!marker) return;
-  const column = marker.kind === "NEEDS_INPUT" ? "needs_input" : "agent_done";
-  const eventType =
-    marker.kind === "NEEDS_INPUT" ? "status_needs_input" : "status_agent_done";
-  const reason = marker.reason === "" ? undefined : marker.reason;
-  await store.applyMarker(
-    cardId,
-    sessionId,
-    column,
-    reason,
-    markerKey(marker),
-    eventType,
-  );
-  if (marker.kind === "DONE")
-    await closeLoopOnDone(cardId, sessionId, lastAssistantMessage);
-}
+/** The hook events that prove life of the main session, so they cancel its idle check. */
+const MAIN_EVENTS = new Set<unknown>([
+  "SessionStart",
+  "UserPromptSubmit",
+  "PreToolUse",
+  "PostToolUse",
+  "PostToolUseFailure",
+  "Stop",
+]);
 
-/**
- * Map a UserPromptSubmit hook event onto flipBack: the user replied, definitionally. Binds
- * ONLY to the event name plus token-derived card/session identity — payload message-text keys
- * are unstable across CLI releases and are never read. flipBack re-checks the column inside the
- * store queue, so the kickoff paste's own UserPromptSubmit no-ops mid-saga.
- * @see docs/ARCHITECTURE.md#hooks-status-channel
- */
-async function applyPromptSubmit(
-  cardId: string,
-  sessionId: string,
-): Promise<void> {
-  await store.flipBack(cardId, sessionId);
-}
-
-/**
- * Map a PreToolUse event for a pause-class tool (HOOK-03) directly onto Needs Input: the tool
- * call itself IS the signal, so no marker text is parsed — a `Marker`-shaped object is synthesized
- * and routed through the SAME `markerKey()`/`applyMarker` path `applyStopEvent` uses, so the pane
- * channel's dedup sees a hook-synthesized marker exactly as it would a parsed one and the two
- * channels' key formats can never drift apart. `applyMarker`'s own guards (no-op on the To Do
- * and Done columns, duplicate-key dedup) are the only column logic needed here.
- *
- * @remarks `discriminator` MUST vary per distinct pause (the live `tool_use_id`, or the
- * {@link preToolUseSeq} fallback) and is folded into the KEY-source `marker.reason` — the ONLY
- * input `markerKey` reads — so a second, genuinely new pause in the same session never dedups
- * against the first pause's still-standing `lastMarker` (`flipBack` deliberately never clears
- * it). The SAME pause retried with the SAME `tool_use_id` still produces the SAME key, so the
- * existing dedup guard continues to suppress a true duplicate fire. 48-IN-02 (allow-list #7):
- * the DISPLAYED reason passed to `store.applyMarker` is deliberately a SEPARATE, clean string
- * (`waiting on <toolName>`, no discriminator) — the raw `tool_use_id`/fallback counter is
- * internal dedup plumbing, not something the user should see on the card. The key-source and
- * the display string are allowed to diverge because `markerKey()` is called on `marker` (the
- * discriminated one), never on the clean display string.
- * @see docs/ARCHITECTURE.md#hooks-status-channel
- */
-async function applyPreToolUseEvent(
-  cardId: string,
-  sessionId: string,
-  toolName: string,
-  discriminator: string,
-): Promise<void> {
-  const marker: Marker = {
-    kind: "NEEDS_INPUT",
-    reason: `waiting on ${toolName} (${discriminator})`,
-  };
-  const displayReason = `waiting on ${toolName}`;
-  await store.applyMarker(
-    cardId,
-    sessionId,
-    "needs_input",
-    displayReason,
-    markerKey(marker),
-    "status_needs_input",
-  );
-}
-
-/**
- * Tell whether a card sits in Needs Input only because this session's last marker is a
- * synthesized pause-tool marker.
- *
- * @remarks A text marker from the agent never matches, so new output after a real
- * `DISPATCH_STATUS: NEEDS_INPUT` line does not move the card.
- */
-function heldByPauseTool(cardId: string, sessionId: string): boolean {
-  const card = store.getCard(cardId);
-  if (card?.column !== "needs_input") return false;
-  const key = card.sessions?.find((s) => s.id === sessionId)?.lastMarker;
-  return [...PAUSE_TOOL_NAMES].some((name) =>
-    key?.startsWith(
-      markerKey({ kind: "NEEDS_INPUT", reason: `waiting on ${name} (` }),
-    ),
-  );
-}
+const textOf = (value: unknown): string | undefined =>
+  typeof value === "string" ? value : undefined;
 
 /**
  * Resolve the per-invocation discriminator a synthesized `PreToolUse` marker's `reason` folds in
@@ -203,7 +110,7 @@ function heldByPauseTool(cardId: string, sessionId: string): boolean {
  * else the next value from the composite-keyed ({@link throttleKey}) {@link preToolUseSeq}
  * fallback, seeded from `Date.now()` on first miss so a fresh hook channel can never reproduce a
  * dead channel's key (see {@link preToolUseSeq}). Either path is distinct per call and across
- * channel lifetimes, which is the only property {@link applyPreToolUseEvent} depends on; a
+ * channel lifetimes, which is the only property `dialogOpened` depends on; a
  * retried event carrying the SAME `tool_use_id` deliberately resolves to the SAME discriminator,
  * so the existing `lastMarker` dedup guard still suppresses a true duplicate fire.
  */
@@ -219,6 +126,56 @@ function resolvePreToolUseDiscriminator(
   return `#${next}`;
 }
 
+type HookBody = Parameters<typeof applyHookEvent>[2];
+
+/**
+ * Report the facts of one main session event to the card status module, which owns the column.
+ *
+ * @remarks The loop closes after the DONE word is applied, because it reads the finished card.
+ * @see docs/ARCHITECTURE.md#hooks-status-channel
+ */
+async function reportToCardStatus(
+  ref: { cardId: string; sessionId: string },
+  key: string,
+  pauseTool: string | undefined,
+  claudeSessionId: string | undefined,
+  body: HookBody,
+): Promise<void> {
+  switch (body?.hook_event_name) {
+    case "UserPromptSubmit":
+      return turnStarted(ref, textOf(body.prompt));
+    case "PreToolUse":
+      if (pauseTool === undefined) return;
+      return dialogOpened(
+        ref,
+        pauseTool,
+        resolvePreToolUseDiscriminator(key, body.tool_use_id),
+      );
+    case "PostToolUse":
+    case "PostToolUseFailure":
+      return toolFinished(ref, {
+        pause: pauseTool !== undefined,
+        failed: body.hook_event_name === "PostToolUseFailure",
+      });
+    case "Stop": {
+      const text = textOf(body.last_assistant_message);
+      const marker = await turnEnded(ref, {
+        text,
+        promptId: textOf(body.prompt_id),
+        claudeSessionId,
+        tasks: Array.isArray(body.background_tasks)
+          ? body.background_tasks
+          : undefined,
+        wakes: Array.isArray(body.session_crons)
+          ? body.session_crons
+          : undefined,
+      });
+      if (marker?.kind === "DONE" && text !== undefined)
+        await closeLoopOnDone(ref.cardId, ref.sessionId, text);
+    }
+  }
+}
+
 /**
  * The single channel-policy entry point for every authenticated hook event, owning in order:
  * the pane-mode no-op guard (a straggler session injected before a config flip to `pane` must
@@ -232,7 +189,7 @@ function resolvePreToolUseDiscriminator(
  * session), the activity stamp on
  * PostToolUse/Stop only (the user's own typing is not agent
  * output, so UserPromptSubmit never stamps; PostToolUse is throttled, Stop is exempt — see
- * ACTIVITY_THROTTLE_MS), and the Stop/UserPromptSubmit/PreToolUse/PostToolUse board mapping.
+ * ACTIVITY_THROTTLE_MS), and the report of the turn, tool and dialog facts to the card status module.
  * `tool_name` (HOOK-03) is validated (string + exact membership in {@link PAUSE_TOOL_NAMES})
  * before use, unlike the throttle's `hook_event_name`-only binding — an untrusted payload can
  * never synthesize a marker or flip a card for a tool dispatch never registered a matcher for.
@@ -250,8 +207,7 @@ function resolvePreToolUseDiscriminator(
  * SessionStart event goes to `store.startClaudeSession`, which sets the start order that ranks the
  * nodes; every other event only touches the node.
  * @remarks A payload with an `agent_id` comes from a subagent, which cannot show a dialog, so its
- * pause-tool events never move the card. A pause also ends on a pause-tool `PostToolUseFailure`,
- * or when the main session runs a tool or stops while a pause-tool marker holds the card.
+ * events never reach the card status module.
  * @see docs/ARCHITECTURE.md#hooks-status-channel
  */
 export async function applyHookEvent(
@@ -268,10 +224,19 @@ export async function applyHookEvent(
         transcript_path?: unknown;
         source?: unknown;
         agent_id?: unknown;
+        prompt?: unknown;
+        prompt_id?: unknown;
+        stop_hook_active?: unknown;
+        background_tasks?: PendingEntry[];
+        session_crons?: PendingEntry[];
       }
     | undefined,
 ): Promise<void> {
   if (getHooksRuntime()?.statusChannel === "pane") return;
+  const event = body?.hook_event_name;
+  const fromSubagent =
+    typeof body?.agent_id === "string" && body.agent_id !== "";
+  if (!fromSubagent && MAIN_EVENTS.has(event)) sessionActive(cardId, sessionId);
   recordTurnEvent(cardId, sessionId, body?.hook_event_name, body?.error);
 
   const session = store
@@ -282,9 +247,13 @@ export async function applyHookEvent(
   }
 
   const key = throttleKey(cardId, sessionId);
-  const sid = body?.session_id;
-  if (typeof sid === "string" && CLAUDE_SESSION_ID.test(sid)) {
-    if (body?.hook_event_name === "SessionStart")
+  const bodySessionId = textOf(body?.session_id);
+  const sid =
+    bodySessionId !== undefined && CLAUDE_SESSION_ID.test(bodySessionId)
+      ? bodySessionId
+      : undefined;
+  if (sid !== undefined) {
+    if (event === "SessionStart")
       await store.startClaudeSession(
         cardId,
         sessionId,
@@ -297,9 +266,6 @@ export async function applyHookEvent(
     await store.setTranscriptPath(cardId, sessionId, body.transcript_path);
   }
 
-  const event = body?.hook_event_name;
-  const fromSubagent =
-    typeof body?.agent_id === "string" && body.agent_id !== "";
   const toolName =
     !fromSubagent &&
     typeof body?.tool_name === "string" &&
@@ -320,28 +286,8 @@ export async function applyHookEvent(
     }
   }
 
-  const pauseEnded =
-    toolName !== undefined &&
-    (event === "PostToolUse" || event === "PostToolUseFailure");
-  const mainRanOn =
-    !fromSubagent &&
-    (event === "PostToolUse" || event === "Stop") &&
-    heldByPauseTool(cardId, sessionId);
-  if (pauseEnded || mainRanOn) {
-    await store.flipBack(cardId, sessionId);
-  }
-
-  if (event === "Stop" && typeof body?.last_assistant_message === "string") {
-    await applyStopEvent(cardId, sessionId, body.last_assistant_message);
-  } else if (event === "UserPromptSubmit") {
-    await applyPromptSubmit(cardId, sessionId);
-  } else if (event === "PreToolUse" && toolName !== undefined) {
-    const discriminator = resolvePreToolUseDiscriminator(
-      key,
-      body?.tool_use_id,
-    );
-    await applyPreToolUseEvent(cardId, sessionId, toolName, discriminator);
-  }
+  if (!fromSubagent)
+    await reportToCardStatus({ cardId, sessionId }, key, toolName, sid, body);
 
   if (event === "Stop") {
     runPendingMove(cardId, sessionId).catch((err: unknown) => {

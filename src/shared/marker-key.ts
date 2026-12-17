@@ -34,7 +34,8 @@ export const DONE_MARKER_PREFIX = `${DONE_MARKER_KIND} `;
  * smuggle the status-protocol marker into a kickoff. Both `loadPlaybooks` (skip) and the write
  * path (reject) call this one expression so the two checks can never drift apart. It lives in
  * `shared` so the server guards, the Linear comment validator and the playbook editor all reuse it.
+ * Any case counts, because the marker parser reads any case.
  */
 export function hasDispatchMarker(body: string): boolean {
-  return body.includes("DISPATCH_STATUS:");
+  return /DISPATCH_STATUS:/i.test(body);
 }

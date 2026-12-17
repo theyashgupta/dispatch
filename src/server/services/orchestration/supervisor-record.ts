@@ -9,6 +9,7 @@ import type {
 } from "../../../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { DONE_MARKER_PREFIX } from "../../../shared/marker-key.js";
+import { supervisorStopped } from "../../modules/card-status/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { loopFilePath } from "../domain/loop-progress.js";
 import {
@@ -119,14 +120,7 @@ export async function moveToNeedsInput(
   ) {
     return;
   }
-  await store.applyMarker(
-    card.id,
-    session.id,
-    "needs_input",
-    evidence,
-    `supervisor:${new Date().toISOString()}`,
-    "status_needs_input",
-  );
+  await supervisorStopped({ cardId: card.id, sessionId: session.id }, evidence);
 }
 
 /** Record a failed step, then move the session to `needs_input` with `supervisor_gave_up`. */

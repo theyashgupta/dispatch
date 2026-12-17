@@ -1170,3 +1170,47 @@ void test(
     for (const id of [g.id, a.id, b.id]) assertRule(id, false);
   },
 );
+
+void test("applyMarker writes the notice with the move, applies an equal key again on request, and clearNotice removes it", async () => {
+  const { store } = await import("./board.store.js");
+  await store.load();
+  const created = await store.createLocalCard(DEFAULT_BOARD_KEY, "notice", "");
+  await store.completeStart(created.id, undefined, {
+    workspacePath: "/tmp/ws-notice",
+    tmuxSession: "dsp-notice",
+    branch: "notice",
+  });
+  const sessionId = store.getCard(created.id)!.activeSessionId!;
+  const ask = (opts?: Parameters<typeof store.applyMarker>[6]) =>
+    store.applyMarker(
+      created.id,
+      sessionId,
+      "needs_input",
+      "pick a name",
+      "NEEDS_INPUT pick a name",
+      "status_needs_input",
+      opts,
+    );
+  const sent = () =>
+    store.snapshot(DEFAULT_BOARD_KEY).cards.find((c) => c.id === created.id)
+      ?.notice;
+  const rows = () =>
+    store
+      .listEvents(DEFAULT_BOARD_KEY, created.id, 50)
+      .filter((e) => e.type === "status_needs_input").length;
+
+  await ask({ notice: { key: "k" } });
+  assert.deepEqual(sent(), { key: "k" });
+  await ask({ notice: { key: "k", repeat: true } });
+  assert.deepEqual(sent(), { key: "k" }, "an equal key is dropped");
+  assert.equal(rows(), 1);
+  await ask({ again: true, notice: { key: "k", repeat: true } });
+  assert.deepEqual(sent(), { key: "k", repeat: true });
+  assert.equal(rows(), 2);
+
+  await store.load();
+  assert.deepEqual(sent(), { key: "k", repeat: true }, "kept over a reload");
+  await store.clearNotice(created.id);
+  assert.equal(sent(), undefined);
+  await store.clearNotice("no-such-card");
+});

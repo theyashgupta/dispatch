@@ -174,6 +174,15 @@ export interface BudgetWarning {
   percent: number;
 }
 
+/**
+ * The reason of the last attention move of a card. `repeat` is set when it equals the reason before it
+ * and the user sent no reply between them, so no sender notifies again.
+ */
+export interface CardNotice {
+  key: string;
+  repeat?: true;
+}
+
 export interface Card {
   /** Internal card id (can equal issueId in Phase 1). */
   id: string;
@@ -375,6 +384,8 @@ export interface Card {
   lastMarker?: string;
   /** Human-readable status: the marker reason/summary, a reattach note, or absent when cleared. */
   statusReason?: string;
+  /** The last attention notice of the card, written with the column move it belongs to. */
+  notice?: CardNotice;
 
   /** Current provisioning step text while a start saga runs, e.g. "Creating worktrees…". */
   provisioningStep?: string | null;

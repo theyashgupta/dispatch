@@ -15,6 +15,7 @@ import {
 import {
   decideScan,
   paneNeedsSize,
+  type Decision,
   type ScanInput,
   type SessionState,
 } from "./scan-decision.js";
@@ -113,6 +114,30 @@ export function setPaneSink(sink: PaneSink | null): void {
   paneSink = sink;
 }
 
+/** The consumer of the status decisions that a pane scan makes. */
+export interface PaneStatusSink {
+  markerSeen: (
+    ref: { cardId: string; sessionId: string },
+    marker: Omit<Extract<Decision, { kind: "applyMarker" }>, "kind"> & {
+      reason: string | undefined;
+    },
+  ) => Promise<void>;
+  markerGone: (ref: { cardId: string; sessionId: string }) => Promise<void>;
+  outputSeen: (ref: { cardId: string; sessionId: string }) => Promise<boolean>;
+}
+
+let statusSink: PaneStatusSink | null = null;
+
+/**
+ * Register the one consumer of the pane status decisions, or clear it with null.
+ *
+ * @remarks The card status module owns the column and an adapter cannot import a module, so bootstrap
+ * registers it here. With no sink the scan decides and writes nothing.
+ */
+export function setPaneStatusSink(sink: PaneStatusSink | null): void {
+  statusSink = sink;
+}
+
 /** Hand one pane to the sink without waiting; a sink failure is logged and never stops the tick. */
 function feedPaneSink(sample: PaneSample): void {
   if (paneSink === null) return;
@@ -156,8 +181,7 @@ export function recordSessionMeters(
 /**
  * Scan one session's visible pane and apply at most ONE decision this tick. This is the I/O SHELL:
  * it owns capture, the lazy `paneSize` fetch, the capture-failure dead-session detector, the
- * per-session channel gate, and the mapping of the pure `decideScan` decision onto `store.*`
- * mutators. All decision logic lives in `scan-decision.ts`; the two per-session baselines
+ * per-session channel gate, and the report of the pure `decideScan` decision to the status sink. All decision logic lives in `scan-decision.ts`; the two per-session baselines
  * (`sessions` flip-back and `agentViews` dot) are threaded through `SessionState` and written back
  * here without ever being merged. The channel gate demotes everything BELOW it — marker scan,
  * flip-back, and dot pane-diffing — per session, while capture and its 3-strike dead-session
@@ -184,11 +208,6 @@ export function recordSessionMeters(
  * stands on its own — it must not be traded away on the assumption that the channel gate above
  * already excludes hook-routed sessions, since under `auto` a session is pane-routed until its
  * first hook event proves otherwise.
- * @remarks (`WR-05`) The `applyMarker` case derives its `eventType` from `decision.column` with a
- * ternary — the one place that derivation survives, because `scan-decision.ts`'s `Decision` type
- * is replay-frozen and carries no event-type field of its own. This I/O shell is where the frozen
- * type's column is turned into the caller-supplied literal `applyMarker` now requires; it must
- * never be pushed back into the store.
  * @remarks (Phase 91) Driven per-session: the tick loop calls this once for every
  * `store.sessionsWithTmux()` pair, so a card with N live siblings receives N calls per tick, each
  * addressing its OWN session record's `tmuxSession`/`lastMarker`/`hookRoutedAt` — never the card's
@@ -197,7 +216,7 @@ export function recordSessionMeters(
  * change to THIS session's own compare-and-swap inputs below.
  * @remarks (`CR-01`) `decideScan` CONSUMES the flip-back baseline on the tick it decides
  * `flipBack` (`nextFlip` becomes `undefined`), which is correct only when the store actually
- * moved the card. `store.flipBack` now reports whether it did, and a suppressed move RETAINS the
+ * moved the card. The sink's `outputSeen` reports whether it did, and a suppressed move RETAINS the
  * existing baseline instead of deleting it — otherwise the evidence for a refused move is thrown
  * away and the retry needs two fresh divergent ticks, which an agent that has already finished
  * replying never produces. Retaining the baseline keeps the retry level-triggered: the next
@@ -309,6 +328,7 @@ async function scanSession(
   const decisionInputsStillLive =
     card.column === input.column && session.lastMarker === input.lastMarker;
 
+  const ref = { cardId: card.id, sessionId: session.id };
   let flipSuppressed = false;
   if (decisionInputsStillLive) {
     switch (decision.kind) {
@@ -316,25 +336,17 @@ async function scanSession(
       case "setOutputChanged":
         break;
       case "clearLastMarker":
-        await store.clearLastMarker(card.id, session.id);
+        await statusSink?.markerGone(ref);
         break;
-      case "applyMarker": {
-        const eventType =
-          decision.column === "needs_input"
-            ? "status_needs_input"
-            : "status_agent_done";
-        await store.applyMarker(
-          card.id,
-          session.id,
-          decision.column,
-          decision.reason,
-          decision.key,
-          eventType,
-        );
+      case "applyMarker":
+        await statusSink?.markerSeen(ref, {
+          column: decision.column,
+          reason: decision.reason,
+          key: decision.key,
+        });
         break;
-      }
       case "flipBack":
-        flipSuppressed = !(await store.flipBack(card.id, session.id));
+        flipSuppressed = (await statusSink?.outputSeen(ref)) !== true;
         break;
     }
   }

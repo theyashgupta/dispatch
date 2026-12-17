@@ -336,10 +336,18 @@ void test("a main-session AskUserQuestion that fails flips the card back", async
   assert.equal(columnOf(cardId), "in_progress");
 });
 
-void test("main-session output after a pause-tool marker flips the card back", async () => {
-  for (const next of [
-    { hook_event_name: "PostToolUse", tool_name: "Bash" },
-    { hook_event_name: "Stop", last_assistant_message: "still working" },
+void test("main-session tool output after a pause-tool marker flips the card back, a bare Stop keeps it", async () => {
+  for (const { column, ...next } of [
+    {
+      hook_event_name: "PostToolUse",
+      tool_name: "Bash",
+      column: "in_progress",
+    },
+    {
+      hook_event_name: "Stop",
+      last_assistant_message: "still working",
+      column: "needs_input",
+    },
   ]) {
     const { cardId, sessionId } = await cardWithSession(
       `hook-ran-on-${next.hook_event_name}`,
@@ -357,11 +365,11 @@ void test("main-session output after a pause-tool marker flips the card back", a
     });
     assert.equal(columnOf(cardId), "needs_input", "subagent output is ignored");
     await applyHookEvent(cardId, sessionId, next);
-    assert.equal(columnOf(cardId), "in_progress", next.hook_event_name);
+    assert.equal(columnOf(cardId), column, next.hook_event_name);
   }
 });
 
-void test("main-session output after a text NEEDS_INPUT marker keeps the card waiting", async () => {
+void test("main-session tool output after a text NEEDS_INPUT marker proves a running turn and flips the card back", async () => {
   const { cardId, sessionId } = await cardWithSession("hook-text-pause");
   await applyHookEvent(cardId, sessionId, {
     hook_event_name: "Stop",
@@ -372,7 +380,7 @@ void test("main-session output after a text NEEDS_INPUT marker keeps the card wa
     hook_event_name: "PostToolUse",
     tool_name: "Bash",
   });
-  assert.equal(columnOf(cardId), "needs_input");
+  assert.equal(columnOf(cardId), "in_progress");
 });
 
 const LOOP_BOARD = parseBoardKey("HKL") as BoardKey;
@@ -528,8 +536,16 @@ void test("a Stop NEEDS_INPUT marker closes nothing", async () => {
   assert.equal(closeRows(cardId).length, 0);
 });
 
-const { ARMED_WAKE, assertRule, playSteps, PROMPT, runningTask, stopStep } =
-  await import("../../test-support/in-progress-rule.js");
+const {
+  ARMED_WAKE,
+  assertRule,
+  fakeSessionList,
+  playSteps,
+  PROMPT,
+  runningTask,
+  stopStep,
+} = await import("../../test-support/in-progress-rule.js");
+fakeSessionList();
 
 interface RuleRow {
   name: string;
@@ -538,8 +554,6 @@ interface RuleRow {
   todo?: string;
 }
 
-const NO_MARKER = "a turn that ends with no valid status word moves nothing";
-const SAME_MARKER = "an equal status line is dropped as already seen";
 const dialog = (tool: string): RuleStep => ({
   event: {
     hook_event_name: "PreToolUse",
@@ -564,7 +578,6 @@ const ENDED_ROWS: RuleRow[] = [
     name: `a turn that ends with ${what}`,
     steps: [PROMPT, stopStep(text)],
     works: false,
-    todo: NO_MARKER,
   })),
   {
     name: "the same NEEDS_INPUT line again after a user reply",
@@ -576,7 +589,6 @@ const ENDED_ROWS: RuleRow[] = [
       NEEDS_NAME,
     ],
     works: false,
-    todo: SAME_MARKER,
   },
   {
     name: "the same DONE line again after a drag back and a prompt",
@@ -589,7 +601,6 @@ const ENDED_ROWS: RuleRow[] = [
       BUILT,
     ],
     works: false,
-    todo: SAME_MARKER,
   },
   ...["AskUserQuestion", "ExitPlanMode"].map((tool) => ({
     name: `a turn that ends with plain text after ${tool}`,
@@ -600,7 +611,6 @@ const ENDED_ROWS: RuleRow[] = [
       stopStep("I will leave it as it is."),
     ],
     works: false,
-    todo: "the Stop event itself moves the card back to In progress",
   })),
   ...["AskUserQuestion", "ExitPlanMode"].map((tool) => ({
     name: `an open ${tool} dialog`,
@@ -671,7 +681,6 @@ const ENDED_ROWS: RuleRow[] = [
       },
     ],
     works: false,
-    todo: "a session start never moves the card",
   },
   {
     name: "a background subagent that ends with no new turn",
@@ -755,7 +764,6 @@ const WORKING_ROWS: RuleRow[] = [
       { event: { hook_event_name: "PostToolUse", tool_name: "Bash" } },
     ],
     works: true,
-    todo: "main session tool output does not move a finished card back",
   },
 ];
 
@@ -777,22 +785,18 @@ for (const [i, row] of [...ENDED_ROWS, ...WORKING_ROWS].entries()) {
   );
 }
 
-void test(
-  "supervisor off: a loop turn that ends with the promise line and no DONE line takes the card out of In progress",
-  { todo: NO_MARKER },
-  async () => {
-    const ids = await loopCardOn("hook-rule-promise", {
-      phases: 2,
-      supervisor: "off",
-    });
-    assert.equal(columnOf(ids.cardId), "in_progress", "setup: start column");
-    await playSteps(ids, [
-      PROMPT,
-      stopStep(`<promise>RALPH COMPLETE ${SLUG}</promise>`),
-    ]);
-    assertRule(ids.cardId, false);
-  },
-);
+void test("supervisor off: a loop turn that ends with the promise line and no DONE line takes the card out of In progress", async () => {
+  const ids = await loopCardOn("hook-rule-promise", {
+    phases: 2,
+    supervisor: "off",
+  });
+  assert.equal(columnOf(ids.cardId), "in_progress", "setup: start column");
+  await playSteps(ids, [
+    PROMPT,
+    stopStep(`<promise>RALPH COMPLETE ${SLUG}</promise>`),
+  ]);
+  assertRule(ids.cardId, false);
+});
 
 void test(
   "a DONE line of one session keeps the card in In progress while its other session runs a turn",
@@ -820,21 +824,17 @@ void test(
 );
 
 for (const row of [
-  { name: "plain text", step: stopStep("Both are built."), todo: NO_MARKER },
-  { name: "a DONE line", step: BUILT, todo: undefined },
+  { name: "plain text", step: stopStep("Both are built.") },
+  { name: "a DONE line", step: BUILT },
 ]) {
-  void test(
-    `a group turn that ends with ${row.name} takes each member out of In progress`,
-    { todo: row.todo },
-    async () => {
-      const { g, a, b } = await startedGroup(store);
-      for (const id of [g.id, a.id, b.id])
-        assert.equal(columnOf(id), "in_progress", "setup: start column");
-      await playSteps({ cardId: g.id, sessionId: g.activeSessionId! }, [
-        PROMPT,
-        row.step,
-      ]);
-      for (const id of [a.id, b.id]) assertRule(id, false);
-    },
-  );
+  void test(`a group turn that ends with ${row.name} takes each member out of In progress`, async () => {
+    const { g, a, b } = await startedGroup(store);
+    for (const id of [g.id, a.id, b.id])
+      assert.equal(columnOf(id), "in_progress", "setup: start column");
+    await playSteps({ cardId: g.id, sessionId: g.activeSessionId! }, [
+      PROMPT,
+      row.step,
+    ]);
+    for (const id of [a.id, b.id]) assertRule(id, false);
+  });
 }

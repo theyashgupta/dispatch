@@ -19,6 +19,7 @@ import type { ActionDeps } from "./supervisor-actions.js";
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const {
+  dispatchWorks,
   ensureWatcher,
   watcherNames,
   dropWatcher,
@@ -674,6 +675,48 @@ void test("an idle loop whose engine Dispatch only kept open gets no restart pro
   } finally {
     dropWatcher(ids.tmuxSession);
   }
+});
+
+void test("dispatchWorks counts only a supervised active loop, a pending account, a pending handoff and no stopped session", async () => {
+  const { cardId, sessionId } = await startedCard(SBX, "works");
+  const works = () => dispatchWorks(cardId, sessionId);
+  const engine = (facts: object) =>
+    store.setLoopProgress(cardId, {
+      ...LOOP_PROGRESS,
+      engine: {
+        active: true,
+        iteration: 1,
+        sessionId: "s-1",
+        handoffPending: false,
+        startedAt: null,
+        closed: false,
+        ...facts,
+      },
+    });
+  assert.equal(works(), false);
+  await store.setPendingAccount(cardId, sessionId, "acct-1");
+  assert.equal(works(), true);
+  await store.setPendingAccount(cardId, sessionId, undefined);
+  assert.equal(works(), false);
+
+  await store.setCardLaunch(cardId, { direction: "run the loop" });
+  await engine({});
+  assert.equal(works(), true);
+  await engine({ keptOpen: true });
+  assert.equal(works(), false);
+  await engine({ closed: true });
+  assert.equal(works(), false);
+  await engine({ active: false, handoffPending: true });
+  assert.equal(works(), true);
+  await engine({});
+  await store.setSessionStateIfSession(
+    cardId,
+    sessionId,
+    "needs_input",
+    "supervisor_gave_up",
+  );
+  assert.equal(works(), false);
+  assert.equal(dispatchWorks(cardId, "no-such-session"), false);
 });
 
 const LOOP_SLUG = LOOP_PROGRESS.slug;

@@ -14,6 +14,7 @@ import type {
   BoardScope,
   BoardSnapshot,
   Card,
+  CardNotice,
   Column,
   ColumnChange,
   CreateBoardResult,
@@ -316,7 +317,9 @@ export interface BoardRepository {
     statusReason: string | undefined,
     markerKey: string,
     eventType: Extract<EventType, "status_needs_input" | "status_agent_done">,
+    opts?: { again?: boolean; notice?: CardNotice },
   ): Promise<void>;
+  clearNotice(id: string): Promise<void>;
   clearLastMarker(id: string, sessionId: string | undefined): Promise<void>;
   flipBack(id: string, sessionId: string | undefined): Promise<boolean>;
   listCards(scope: BoardScope): Card[];

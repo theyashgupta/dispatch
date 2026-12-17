@@ -10,13 +10,16 @@ import type { StatusChannel } from "../../../shared/types.js";
 const env = isolateEnv();
 const fake = installFakeTmux(env);
 const { store } = await import("../../store/board.store.js");
-const { setPaneSink, startMarkerWatcher } = await import("./watcher.js");
-const { assertRule, columnOf, endedPane } =
+const { setPaneSink, setPaneStatusSink, startMarkerWatcher } =
+  await import("./watcher.js");
+const { assertRule, columnOf, endedPane, wirePaneStatus } =
   await import("../../test-support/in-progress-rule.js");
 await store.load();
+wirePaneStatus();
 
 after(() => {
   setPaneSink(null);
+  setPaneStatusSink(null);
   env.cleanup();
 });
 
@@ -91,7 +94,6 @@ const ROWS: WatchRow[] = [
     channel: "auto",
     routed: false,
     panes: [endedPane("**DISPATCH_STATUS: DONE - built the list**")],
-    todo: NO_MARKER,
   },
   {
     name: "a DONE line whose Stop event was lost",

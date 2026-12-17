@@ -1349,7 +1349,10 @@ tolerance envelope for agents that deviate from the kickoff template:
 - The **separator** accepts an em-dash (**U+2014** `—`, the exact kickoff wording), an en-dash
   (U+2013 `–`, a common LLM substitution), OR a plain hyphen `-`. The separator + reason are OPTIONAL:
   a bare `DISPATCH_STATUS: DONE` still fires the column move with an empty summary.
-- The **reason/summary is captured as an OPAQUE string** (trim only) — never eval'd, parsed as code,
+- **Markdown wrappers** (`*`, `_`, backtick, `~`) around the line or the word, any letter case and a colon
+  as separator are accepted. The token and its colon stay together, so a defused token still does not match.
+  No other word is a status word: `DISPATCH_STATUS: FIXES PUSHED` shows as an unknown status.
+- The **reason/summary is captured as an OPAQUE string** (wrappers removed and trimmed) — never eval'd, parsed as code,
   or template-executed (`T-04-02`, see [Security Threat Model](#security-threat-model)). Untrusted
   agent text stays inert.
 
@@ -1392,7 +1395,7 @@ produces new output after the human replied — the concrete divergence test liv
 [Watcher Discriminator](#watcher-discriminator).
 
 **Byte-identical two-file contract (`NEW-07`, `NEW-08`).** The two status-marker lines emitted by
-`services/infra/kickoff.ts` are byte-identical to what `parse.ts` `MARKER_RE` matches; the wording is
+`services/infra/kickoff.ts` must stay a line that `parse.ts` `MARKER_RE` matches; the wording is
 a CONTRACT BETWEEN THE TWO FILES (do-not-change contract 7). Their separator is an em-dash
 (**U+2014**, `—`); paste fidelity for it was EXPLICITLY VERIFIED (02-RESEARCH § "Pattern 4" / Probe
 1: the em-dash survives tmux capture byte-for-byte) and it must NOT be replaced with a plain hyphen —
@@ -1405,34 +1408,62 @@ change to the tokens (`NEEDS_INPUT`/`DONE`), the placeholders (`<one-line reason
 `BOARD-06` is the executable FLOW-01 answer to "every column transition has exactly one owner and
 one intended outcome": a code table (`shared/column-transitions.ts`) plus this hand-maintained
 prose table, both carrying the invariant id so the gate can verify presence in both homes without
-requiring the two to be mechanically generated from one another. Eighteen triggers (the Parked drag row below restates #8 for its own column), against their
+requiring the two to be mechanically generated from one another. The triggers (the Parked drag row below restates #8 for its own column), against their
 legal source column(s), target, and owning code path:
 
-| Trigger                                                      | Source column(s)                                                                 | Target                                           | Owner                                                                                     |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| Hook `Stop` + `DISPATCH_STATUS: DONE`                        | any except `APPLY_MARKER_EXCLUDED_SOURCES`                                       | `agent_done`                                     | `hook-events.ts#applyStopEvent` → `board.store.ts#applyMarker`                            |
-| Hook `Stop` + `DISPATCH_STATUS: NEEDS_INPUT`                 | any except `APPLY_MARKER_EXCLUDED_SOURCES`                                       | `needs_input`                                    | same as above                                                                             |
-| Hook `UserPromptSubmit`                                      | `FLIP_BACK_SOURCES` (`needs_input`, `agent_done`, `in_review`)                   | `in_progress`                                    | `hook-events.ts#applyPromptSubmit` → `board.store.ts#flipBack`                            |
-| Hook `PreToolUse` (pause-class tool)                         | any except `APPLY_MARKER_EXCLUDED_SOURCES`                                       | `needs_input`                                    | `hook-events.ts#applyPreToolUseEvent` → `applyMarker`                                     |
-| Hook `PostToolUse` (pause-class tool)                        | `FLIP_BACK_SOURCES`                                                              | `in_progress`                                    | `applyHookEvent`'s `PostToolUse` branch → `flipBack`                                      |
-| Hook `PostToolUseFailure` (pause-class tool)                 | `FLIP_BACK_SOURCES`                                                              | `in_progress`                                    | same as above                                                                             |
-| Hook `PostToolUse` or `Stop` while a pause-tool marker holds | `needs_input` ONLY                                                               | `in_progress`                                    | `applyHookEvent` reading `heldByPauseTool` → `flipBack`                                   |
-| Watcher marker decision (pane-parsed)                        | any except `APPLY_MARKER_EXCLUDED_SOURCES`                                       | `needs_input` / `agent_done`                     | `watcher.ts#scanSession` reading pure `scan-decision.ts#decideScan` → `applyMarker`       |
-| Watcher flip-back decision                                   | `needs_input` ONLY                                                               | `in_progress`                                    | same path → `flipBack`                                                                    |
-| Manual drag / `POST /cards/:id/move`                         | any except `agent_done` as a target, and never `todo → in_progress` (`BOARD-07`) | any allowed pair                                 | `board.store.ts#moveCardManual`, gated by `routes/cards.route.ts`                         |
-| Group member mirroring (fan-out, not an independent trigger) | mirrors the writer that triggered it                                             | mirrors the writer that triggered it             | `board.store.ts#mirrorMemberColumn`, called from exactly 5 writers                        |
-| Session-lost (3-strike detector, boot reconcile)             | column-preserving                                                                | column-preserving                                | `board.store.ts#markSessionLost`                                                          |
-| Resume / resume-failed                                       | column-preserving                                                                | column-preserving                                | `board.store.ts#resumeSession` / `#recordResumeFailure`                                   |
-| Cleanup (Done teardown)                                      | column-preserving (already `done`)                                               | column-preserving                                | `services/orchestration/cleanup.ts` + store cleanup mutators                              |
-| Card creation                                                | — (new card)                                                                     | `todo` or `inbox`                                | `createLocalCard` / `createGroupCard` / `newInboxCard` via `store/mapping.ts#applyIssues` |
-| Boot hydration legacy migration                              | `in_planning` (retired)                                                          | `todo` / `in_progress`                           | `board.store.ts#hydrateFromParsed`, one-way, skips `mirrorMemberColumn`                   |
-| Start-saga success                                           | any                                                                              | `in_progress`                                    | `board.store.ts#completeStart` / `#attachExistingSession`                                 |
-| Blocker reaches Done (auto start, LOCAL-147)                 | `todo`, every `blockedBy` blocker done                                           | `in_progress` through the start saga             | `card-move.ts#moveCard` -> `blocked-start.ts#startUnblockedCards`                         |
-| Marker while Parked (LOCAL-17)                               | `MARKER_CONSUMED_SOURCES` (`parked`)                                             | column-preserving (key recorded)                 | `board.store.ts#applyMarker` consume branch                                               |
-| Manual drag into Parked                                      | any (no automatic in-edge exists)                                                | `parked`                                         | `board.store.ts#moveCardManual`, same `isManualMoveAllowed` gate                          |
-| Unwind (LOCAL-17)                                            | group card in any column                                                         | members to `todo` / `inbox`; group card archived | `modules/archive/unwind.service.ts#unwindGroup` -> `board.store.ts#unwindGroup`           |
-| Restore (LOCAL-17)                                           | archived group, members in the unwind destination                                | group's archived column (members mirror)         | `board.store.ts#restoreGroup`, all-or-nothing via `#restoreBlocker`                       |
-| Reset (LOCAL-20)                                             | any column, card holds a session, workspace or branch                            | `inbox`, every session detached                  | `services/orchestration/reset.ts#resetCard` -> `board.store.ts#resetCard`                 |
+**One owner.** A card is In Progress only while the agent works for it. The module
+`src/server/modules/card-status/` keeps the facts of each session in memory (turn, dialog, status word,
+pending work, idle answer). Hook events, the pane watcher and the supervisor report facts to it and write no
+column. Its pure `utils/decide-column.ts` takes the column and the facts, and the first rule that matches
+wins: To Do, Inbox and Done never move; planned Dispatch work keeps In Progress; a dialog or a supervisor
+stop gives Needs Input; a running turn gives In Progress; a status word gives Needs Input or Agent Done, also
+over pending work; pending background work gives In Progress; a turn end that the idle check confirmed gives
+Needs Input; an unknown state keeps the column. In Review and Parked leave only for a prompt, a dialog or a
+status word. The lint rule `syntax/column-restricted-syntax` refuses a column write outside its `data/`
+folder. The writers that have not moved yet are in `scripts/gate-exemptions.mjs` with a reason.
+
+**The idle check.** A `Stop` with no status word and two empty lists (`background_tasks`, `session_crons`)
+starts one timer of 5 seconds. Then Dispatch runs `claude agents --json` with the config dir of the account
+and looks for the session id of the event. `idle` or `waiting` moves the card to Needs Input with the reason
+`Turn ended with no known status: <last lines>`. `busy`, a missing entry, a failed read or a missing list
+keeps the column. A prompt, a tool event, a `Stop` or a `SessionStart` of the main session cancels the check,
+also during the read. When Dispatch itself plans the next step (`supervisor-registry.ts#dispatchWorks`: an
+active supervised loop, a pending account move, a pending handoff, a queued chat move), the card stays, and
+one second look after 5 minutes no longer counts that plan. A status word and a dialog are not held by it.
+
+**One notice for one reason.** The move writes `card.notice` in the same mutation. `repeat` is set when the
+reason equals the last one and no user reply came between them. Push and the browser notices both skip a
+repeat, and the history row stays. For a status word the word and its text count. For a turn end with no
+status word only the kind counts. A prompt that starts with `<task-notification>` is not a user reply.
+
+| Trigger                                                                                           | Source column(s)                                                                 | Target                                           | Owner                                                                                                                         |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| Hook `Stop` + `DISPATCH_STATUS: DONE`                                                             | any except `APPLY_MARKER_EXCLUDED_SOURCES`                                       | `agent_done`                                     | `card-status.service.ts#turnEnded` → `board.store.ts#applyMarker`                                                             |
+| Hook `Stop` + `DISPATCH_STATUS: NEEDS_INPUT`                                                      | any except `APPLY_MARKER_EXCLUDED_SOURCES`                                       | `needs_input`                                    | same as above                                                                                                                 |
+| Hook `Stop`, no status word, pending work                                                         | `needs_input`, `agent_done`                                                      | `in_progress`                                    | `card-status.service.ts#turnEnded` → `flipBack`                                                                               |
+| Idle check after a `Stop` with no status word and no pending work                                 | `in_progress`, `needs_input`, `agent_done`                                       | `needs_input`                                    | `card-status.service.ts#armCheck` → `applyMarker`                                                                             |
+| Hook `UserPromptSubmit`                                                                           | `FLIP_BACK_SOURCES` (`needs_input`, `agent_done`, `in_review`, `parked`)         | `in_progress`                                    | `card-status.service.ts#turnStarted` → `board.store.ts#flipBack`                                                              |
+| Hook `PreToolUse` (pause-class tool)                                                              | any except `APPLY_MARKER_EXCLUDED_SOURCES`                                       | `needs_input`                                    | `card-status.service.ts#dialogOpened` → `applyMarker`                                                                         |
+| Hook `PostToolUse` (pause-class tool)                                                             | `FLIP_BACK_SOURCES`                                                              | `in_progress`                                    | `card-status.service.ts#toolFinished` → `flipBack`                                                                            |
+| Hook `PostToolUseFailure` (pause-class tool)                                                      | `FLIP_BACK_SOURCES`                                                              | `in_progress`                                    | same as above                                                                                                                 |
+| Hook `PostToolUse` / `PostToolUseFailure` while a pause-tool marker holds, or after a seen `Stop` | `needs_input`, `agent_done`                                                      | `in_progress`                                    | `card-status.service.ts#toolFinished` → `flipBack`                                                                            |
+| Watcher marker decision (pane-parsed)                                                             | any except `APPLY_MARKER_EXCLUDED_SOURCES`                                       | `needs_input` / `agent_done`                     | `watcher.ts#scanSession` reading pure `scan-decision.ts#decideScan` → `card-status.service.ts#paneMarkerSeen` → `applyMarker` |
+| Watcher flip-back decision                                                                        | `needs_input` ONLY                                                               | `in_progress`                                    | same path → `card-status.service.ts#paneOutputSeen` → `flipBack`                                                              |
+| Supervisor stop that waits for a person                                                           | any except `APPLY_MARKER_EXCLUDED_SOURCES`                                       | `needs_input`                                    | `supervisor-record.ts#markNeedsInput` → `card-status.service.ts#supervisorStopped` → `applyMarker`                            |
+| Manual drag / `POST /cards/:id/move`                                                              | any except `agent_done` as a target, and never `todo → in_progress` (`BOARD-07`) | any allowed pair                                 | `board.store.ts#moveCardManual`, gated by `routes/cards.route.ts`                                                             |
+| Group member mirroring (fan-out, not an independent trigger)                                      | mirrors the writer that triggered it                                             | mirrors the writer that triggered it             | `board.store.ts#mirrorMemberColumn`, called from exactly 5 writers                                                            |
+| Session-lost (3-strike detector, boot reconcile)                                                  | column-preserving                                                                | column-preserving                                | `board.store.ts#markSessionLost`                                                                                              |
+| Resume / resume-failed                                                                            | column-preserving                                                                | column-preserving                                | `board.store.ts#resumeSession` / `#recordResumeFailure`                                                                       |
+| Cleanup (Done teardown)                                                                           | column-preserving (already `done`)                                               | column-preserving                                | `services/orchestration/cleanup.ts` + store cleanup mutators                                                                  |
+| Card creation                                                                                     | — (new card)                                                                     | `todo` or `inbox`                                | `createLocalCard` / `createGroupCard` / `newInboxCard` via `store/mapping.ts#applyIssues`                                     |
+| Boot hydration legacy migration                                                                   | `in_planning` (retired)                                                          | `todo` / `in_progress`                           | `board.store.ts#hydrateFromParsed`, one-way, skips `mirrorMemberColumn`                                                       |
+| Start-saga success                                                                                | any                                                                              | `in_progress`                                    | `board.store.ts#completeStart` / `#attachExistingSession`                                                                     |
+| Blocker reaches Done (auto start, LOCAL-147)                                                      | `todo`, every `blockedBy` blocker done                                           | `in_progress` through the start saga             | `card-move.ts#moveCard` -> `blocked-start.ts#startUnblockedCards`                                                             |
+| Marker while Parked (LOCAL-17)                                                                    | `MARKER_CONSUMED_SOURCES` (`parked`)                                             | column-preserving (key recorded)                 | `board.store.ts#applyMarker` consume branch                                                                                   |
+| Manual drag into Parked                                                                           | any (no automatic in-edge exists)                                                | `parked`                                         | `board.store.ts#moveCardManual`, same `isManualMoveAllowed` gate                                                              |
+| Unwind (LOCAL-17)                                                                                 | group card in any column                                                         | members to `todo` / `inbox`; group card archived | `modules/archive/unwind.service.ts#unwindGroup` -> `board.store.ts#unwindGroup`                                               |
+| Restore (LOCAL-17)                                                                                | archived group, members in the unwind destination                                | group's archived column (members mirror)         | `board.store.ts#restoreGroup`, all-or-nothing via `#restoreBlocker`                                                           |
+| Reset (LOCAL-20)                                                                                  | any column, card holds a session, workspace or branch                            | `inbox`, every session detached                  | `services/orchestration/reset.ts#resetCard` -> `board.store.ts#resetCard`                                                     |
 
 Two rows also push a Linear state (LOCAL-23): the manual move and the start-saga success schedule
 the mapped workflow state after the column changes; no agent-driven row does (see the status push
@@ -1468,7 +1499,7 @@ needs_input / agent_done, and, after Plan 77-01, prompt-driven flip-back to in_p
 
 The watcher never drives the `agent_done`/`in_review` flip-back edges: `decideScan` only ever
 emits a `flipBack` decision when its input column is `needs_input`, so only the hook channel
-(`UserPromptSubmit`, the `PostToolUse` pause-resume branch) drives those two edges. This asymmetry
+(`UserPromptSubmit`, a finished tool) drives those two edges. This asymmetry
 is a named fact, not a bug — see [Watcher Discriminator](#watcher-discriminator) for the pure
 decision function this table's watcher rows read.
 
@@ -4115,7 +4146,8 @@ Claude Code hook events are a SECOND transport into the same marker protocol: a 
 script POSTs `Stop` and `UserPromptSubmit` payloads to the loopback-only `/api/hook/claude` route
 (`routes/hooks.route.ts`), which resolves the per-session token and delegates to
 `services/orchestration/hook-events.ts`. The channel changes the transport, never the contract: the kickoff
-wording, `MARKER_RE`, and the markers replay corpus stay frozen.
+wording and `MARKER_RE` serve both transports. The service reports facts, and the column has one owner, the
+card status module ([Column Transition Specification](#column-transition-specification)).
 
 **Conversation node history (LOCAL-13).** Every authenticated hook event carries Claude's own
 `session_id`. The hook path hands it to `store.setClaudeSessionId`, which keeps one node per id on
@@ -4151,9 +4183,9 @@ LEVEL-triggered: it re-scans the visible pane every 2s and needs `lastMarker` de
 because it re-observes the same text. The two compose safely through `lastMarker`: whichever
 channel applies a marker first writes the dedup key, and the other channel's view of the same
 logical marker resolves to the same or a prefix-related key (the prefix rule in
-[Marker Protocol](#marker-protocol)) and is treated as already consumed. Because the hook path is
-edge-triggered, NO dedup heuristics live on it — the dedup burden stays wholly on the
-level-triggered watcher, which already carries it.
+[Marker Protocol](#marker-protocol)) and is treated as already consumed. On the hook path `prompt_id` names
+the turn. An equal line with a new `prompt_id`, or with none, is a new marker and moves the card. An equal
+line of the same `prompt_id` is a duplicate, unless a tool ran between the two `Stop` events.
 
 **The markerKey symmetry rule.** The hook path MUST write
 `markerKey(parseLastMarker(last_assistant_message))` — the exact `kind + " " + reason` format from
@@ -4181,7 +4213,7 @@ backend restart keeps authenticating. Tokens are never logged; the
 hook path's logging is content-free end to end.
 
 **Manual drag precedence is the SAME mechanism on both channels.** Hook events mutate the board
-ONLY through `applyMarker` and `flipBack`, whose column checks run INSIDE the single-writer queue;
+ONLY through the card status module, which calls `applyMarker` and `flipBack`, whose column checks run INSIDE the single-writer queue;
 `moveCardManual` leaves `lastMarker` in place so a drag consumes the current marker. Nothing
 hook-specific exists to make drags win — the precedence the pane channel already had holds for
 hooks by construction, and any divergence from those shared primitives is where a double-apply
@@ -4282,7 +4314,7 @@ watcher's per-session maps.
 
 **Tool-mediated pause routing (HOOK-03).** `AskUserQuestion` (and the same class of tool,
 `ExitPlanMode`) pauses the CURRENT turn to wait on the user WITHOUT ending it — no `Stop` event
-fires at the pause, so `applyStopEvent`'s marker-text parsing (the mechanism every other pause
+fires at the pause, so the marker-text parsing of a turn end (the mechanism every other pause
 class relies on) never runs for it, and answering the question delivers the reply as a tool
 result, not a fresh prompt, so `UserPromptSubmit` never fires either. Both gaps were confirmed
 live (not inferred from docs) against the installed CLI before any fix landed. The fix has three
@@ -4299,7 +4331,7 @@ parts, ordered lowest-risk first:
    never drift apart) as the structural safety
    net: `applyHookEvent` synthesizes a marker with `kind: "NEEDS_INPUT"` and
    `` reason: `waiting on ${toolName} (${discriminator})` `` and applies it through the SAME
-   `markerKey()`/`applyMarker` path `applyStopEvent` uses (never a hand-rolled key), so this
+   `markerKey()`/`applyMarker` path a turn end uses (never a hand-rolled key), so this
    is additive to — not a fork of — the shared marker/dedup core; `parse.ts`/`scan-decision.ts`/
    the replay corpus are untouched. The discriminator is the payload's validated `tool_use_id`
    when present, else a per-card fallback counter seeded from `Date.now()` on first use and
@@ -4310,7 +4342,7 @@ parts, ordered lowest-risk first:
    mutator while the counter is reaped, so a fixed-seed counter would reproduce a dead channel's
    key on the new channel's first fallback pause — the `Date.now()` seed forbids that), while a
    retried event carrying the SAME `tool_use_id` still yields the SAME key and stays deduped. Flip-back mirrors it: the existing `PostToolUse` branch (today
-   only stamping `outputChangedAt`) additionally calls `store.flipBack(cardId)` when the event's
+   only stamping `outputChangedAt`) additionally reports `toolFinished`, which flips the card back, when the event's
    validated `tool_name` is in the same pause-tool set; `flipBack`'s own column guard — since
    `BOARD-06` widened it, membership in `FLIP_BACK_SOURCES` (`needs_input`, `agent_done`,
    `in_review`) rather than the original `needs_input`-only test — makes this safe to call
@@ -4329,10 +4361,10 @@ parts, ordered lowest-risk first:
    `applyHookEvent` ignores its pause-tool `PreToolUse`, `PostToolUse` and `PostToolUseFailure`
    events. A pause-tool call can also fail without a dialog. The hook settings register
    `PostToolUseFailure`, and a pause-tool failure flips the card back. If a pause-tool marker still
-   holds the card in Needs Input when the main session runs a tool (`PostToolUse`) or ends a turn
-   (`Stop`), the main session is not blocked on a dialog, so the card flips back. A text
-   `DISPATCH_STATUS: NEEDS_INPUT` marker does not start with the pause-tool key, so this rule does
-   not release it.
+   holds the card in Needs Input when the main session runs a tool (`PostToolUse`), the main session is not
+   blocked on a dialog, so the card flips back. A `Stop` ends the dialog but does not flip the card: the
+   rules of a turn end apply. A card that a text marker or the idle check moved flips back on a main session
+   tool event only when this process saw the `Stop` before it, because that proves a running turn.
 
 **Accepted residuals.** Under `auto`, the window between a card becoming watcher-visible and its
 first authenticated hook event has BOTH channels live and can double-stamp the same activity (two
@@ -4815,7 +4847,7 @@ is a behavior change, not a refactor.
    adoption/spare (the sole re-adoption fingerprint); iframe src `/sessions/${activeSessionId}/terminal/`
    (same-origin, forwarded by the reverse-proxy — `@see` [Terminal (ttyd)](#terminal-ttyd)).
 7. **DISPATCH_STATUS marker protocol.** `parse.ts` `MARKER_RE` and the kickoff wording in `kickoff.ts` must
-   stay byte-identical to each other (em-dash **U+2014**, the `NEEDS_INPUT`/`DONE` tokens, the
+   stay in step with each other (em-dash **U+2014**, the `NEEDS_INPUT`/`DONE` tokens, the
    `<one-line reason>`/`<one-line summary>` placeholders). Dedup semantics (`markerKey`,
    `sameMarkerKey` prefix rule) unchanged.
 8. **Worktree path construction (`NEW-12`).** `path.join(workspacePath, path.basename(repoPath))`
@@ -5467,7 +5499,7 @@ suggested `/ship` line (LOCAL-184). Each session start also merges both keys int
 `settings.json` of the config dir it launches on, which for an added account is the link to the home
 file, so a new account dir has them too (LOCAL-198).
 
-**Engine close on the DONE marker (LOCAL-174).** When a Stop hook carries a DONE marker, `applyStopEvent` (`hook-events.ts`) applies the column and calls `closeLoopOnDone` (`supervisor-actions.ts`). That function reads the loop progress again. It acts only for the active session of a board that runs the supervisor, and only while the engine is open. The loop must read `complete`, or, for a loop with no phase model, the same message must also have the promise line. The close reason is `done_marker`, a fourth `closedReason` value. The pane does not need to show a promise. A promise line is a whole line that is the promise tag with `RALPH COMPLETE` or `ROADMAP COMPLETE` and the slug of the card (`isPromiseLine` in `loop-completion.ts`). In the pane, only the newest agent block can hold it. When no `⏺` line is visible, the whole visible transcript can hold it. A tag in prose, in a diff or for another slug is not a promise line. A `.done` file is the close of this loop only when its slug and its session id match the loop that the card last read (`doneMatchesLoop` in `prd-progress.ts`). The reader ignores the `.done` of another loop, and a close writes a fresh closed text over it. When the engine file disappears with no close, the reader keeps the last open engine with `kept_open: true` and warns `engine file removed without a close`. The supervisor does not prompt a kept engine to continue.
+**Engine close on the DONE marker (LOCAL-174).** When a Stop hook carries a DONE marker, `reportToCardStatus` (`hook-events.ts`) reports the turn end, then calls `closeLoopOnDone` (`supervisor-actions.ts`). That function reads the loop progress again. It acts only for the active session of a board that runs the supervisor, and only while the engine is open. The loop must read `complete`, or, for a loop with no phase model, the same message must also have the promise line. The close reason is `done_marker`, a fourth `closedReason` value. The pane does not need to show a promise. A promise line is a whole line that is the promise tag with `RALPH COMPLETE` or `ROADMAP COMPLETE` and the slug of the card (`isPromiseLine` in `loop-completion.ts`). In the pane, only the newest agent block can hold it. When no `⏺` line is visible, the whole visible transcript can hold it. A tag in prose, in a diff or for another slug is not a promise line. A `.done` file is the close of this loop only when its slug and its session id match the loop that the card last read (`doneMatchesLoop` in `prd-progress.ts`). The reader ignores the `.done` of another loop, and a close writes a fresh closed text over it. When the engine file disappears with no close, the reader keeps the last open engine with `kept_open: true` and warns `engine file removed without a close`. The supervisor does not prompt a kept engine to continue.
 
 ### Session Supervisor
 

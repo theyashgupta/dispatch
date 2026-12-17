@@ -16,23 +16,27 @@ import type { Column } from "./types.js";
  * `moveCardManual` is never reached — so no `change` event is broadcast and the optimistic column
  * has nothing to reconcile against.
  *
- * 1. Hook `Stop` + `DISPATCH_STATUS: DONE` -> `agent_done` — owner
- *    `hook-events.ts#applyStopEvent` -> `board.store.ts#applyMarker`.
- *    Sources: any except `APPLY_MARKER_EXCLUDED_SOURCES`.
- * 2. Hook `Stop` + `DISPATCH_STATUS: NEEDS_INPUT` -> `needs_input` — same owner/sources as #1.
- * 3. Hook `UserPromptSubmit` -> `in_progress` — owner `hook-events.ts#applyPromptSubmit` ->
- *    `board.store.ts#flipBack`. Sources: `FLIP_BACK_SOURCES`.
- * 4. Hook `PreToolUse` for a pause-class tool -> `needs_input` — owner
- *    `hook-events.ts#applyPreToolUseEvent` -> `applyMarker`. Same sources as #1.
- * 5. Hook `PostToolUse` for a pause-class tool -> `in_progress` — owner
- *    `hook-events.ts#applyHookEvent`'s `PostToolUse` branch -> `flipBack`. Same sources as #3.
- * 6. Watcher marker decision (pane-parsed) -> `needs_input`/`agent_done` — owner
- *    `watcher.ts#scanSession` reading the PURE `scan-decision.ts#decideScan`, to `applyMarker`.
- *    Same sources as #1.
- * 7. Watcher flip-back decision -> `in_progress` — owner same path (`watcher.ts#scanSession`), to
- *    `flipBack`. Source: ONLY `needs_input` — `decideScan` never emits a `flipBack` decision for
- *    an `agent_done`/`in_review`/`parked` source, so the watcher does NOT drive those edges; only
- *    the hook channel (#3, #5) does. Named fact, not a bug.
+ * One module owns #1 to #7: `modules/card-status/card-status.service.ts`. Hook events, the pane
+ * watcher and the supervisor report facts to it, and its pure `decideColumn` picks the column.
+ *
+ * 1. Hook `Stop` + `DISPATCH_STATUS: DONE` -> `agent_done`, owner `#turnEnded` ->
+ *    `board.store.ts#applyMarker`. Sources: any except `APPLY_MARKER_EXCLUDED_SOURCES`.
+ * 2. Hook `Stop` + `DISPATCH_STATUS: NEEDS_INPUT` -> `needs_input`, same owner/sources as #1.
+ *    A `Stop` with no status word -> `in_progress` while background work is pending (`flipBack`), or ->
+ *    `needs_input` when the idle check confirms the end (`#armCheck`). Parked and In Review stay.
+ * 3. Hook `UserPromptSubmit` -> `in_progress`, owner `#turnStarted` -> `board.store.ts#flipBack`.
+ *    Sources: `FLIP_BACK_SOURCES`.
+ * 4. Hook `PreToolUse` for a pause-class tool -> `needs_input`, owner `#dialogOpened` ->
+ *    `applyMarker`. Same sources as #1. A supervisor stop (`#supervisorStopped`) does the same.
+ * 5. Hook `PostToolUse` / `PostToolUseFailure` -> `in_progress`, owner `#toolFinished` -> `flipBack`.
+ *    A pause-class tool has the sources of #3. Any other main session tool moves only `needs_input` and
+ *    `agent_done`, and only when a pause tool held the card or this process saw the `Stop` before it.
+ * 6. Watcher marker decision (pane-parsed) -> `needs_input`/`agent_done`, owner
+ *    `watcher.ts#scanSession` reading the PURE `scan-decision.ts#decideScan`, to `#paneMarkerSeen` ->
+ *    `applyMarker`. Same sources as #1.
+ * 7. Watcher flip-back decision -> `in_progress`, same path to `#paneOutputSeen` -> `flipBack`. Source:
+ *    ONLY `needs_input`: `decideScan` never emits a `flipBack` decision for an
+ *    `agent_done`/`in_review`/`parked` source, so only the hook channel (#3, #5) drives those edges.
  * 8. Manual drag / `POST /cards/:id/move` — owner `board.store.ts#moveCardManual`, gated by
  *    `routes/cards.route.ts#manualMoveTransitionError`. NOT a blind set: the mutator consults
  *    {@link isManualMoveAllowed} inside its enqueue callback (`BOARD-07`), which refuses

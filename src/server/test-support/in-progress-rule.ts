@@ -2,6 +2,14 @@ import assert from "node:assert/strict";
 import type { Column } from "../../shared/types.js";
 import { store } from "../store/board.store.js";
 import { applyHookEvent } from "../services/orchestration/hook-events.js";
+import { setPaneStatusSink } from "../adapters/markers/watcher.js";
+import {
+  paneMarkerGone,
+  paneMarkerSeen,
+  paneOutputSeen,
+  startCardStatus,
+  type PendingEntry,
+} from "../modules/card-status/index.js";
 
 export type HookBody = NonNullable<Parameters<typeof applyHookEvent>[2]> &
   Record<string, unknown>;
@@ -15,14 +23,53 @@ export const PROMPT: RuleStep = {
   event: { hook_event_name: "UserPromptSubmit" },
 };
 
+/** Wire the pane watcher to the card status module, as the server boot does. */
+export function wirePaneStatus(): void {
+  setPaneStatusSink({
+    markerSeen: paneMarkerSeen,
+    markerGone: paneMarkerGone,
+    outputSeen: paneOutputSeen,
+  });
+}
+
+/**
+ * Wire the idle check to a fake session list that answers at once, and return its stop function.
+ *
+ * @remarks `answers` gives one status for each read and repeats the last one.
+ */
+export function fakeSessionList(
+  answers: readonly string[] = ["idle"],
+  dispatchWorks: () => boolean = () => false,
+): () => void {
+  let reads = 0;
+  return startCardStatus({
+    readSession: () =>
+      Promise.resolve({
+        status: answers[Math.min(reads++, answers.length - 1)],
+      }),
+    dispatchWorks,
+    delayMs: 0,
+  });
+}
+
+/** Wait until an idle check with no delay has run and its move is in the store. */
+export async function idleCheckSettled(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await store.clearNotice("no-such-card");
+}
+
 /** One main-session Stop event with the documented pending work lists, empty unless given. */
 export function stopStep(
   text: string,
-  pending: { background_tasks?: unknown[]; session_crons?: unknown[] } = {},
+  pending: {
+    background_tasks?: PendingEntry[];
+    session_crons?: PendingEntry[];
+  } = {},
 ): RuleStep {
   return {
     event: {
       hook_event_name: "Stop",
+      session_id: "conv-rule",
       last_assistant_message: text,
       stop_hook_active: false,
       background_tasks: [],
@@ -60,15 +107,21 @@ export function endedPane(text: string): string {
 export const columnOf = (cardId: string): Column | undefined =>
   store.getCard(cardId)?.column;
 
-/** Play hook events and user drags on a live session, and check each `expect` step on the way. */
+/**
+ * Play hook events and user drags on a live session, and check each `expect` step on the way.
+ *
+ * @remarks The idle check of a turn end settles before the next step, as it does when a person reads.
+ */
 export async function playSteps(
   ids: { cardId: string; sessionId: string },
   steps: readonly RuleStep[],
 ): Promise<void> {
   for (const [i, step] of steps.entries()) {
-    if ("event" in step)
+    if ("event" in step) {
       await applyHookEvent(ids.cardId, ids.sessionId, step.event);
-    else if ("drag" in step) await store.moveCardManual(ids.cardId, step.drag);
+      if (step.event.hook_event_name === "Stop") await idleCheckSettled();
+    } else if ("drag" in step)
+      await store.moveCardManual(ids.cardId, step.drag);
     else assert.equal(columnOf(ids.cardId), step.expect, `setup step ${i}`);
   }
 }

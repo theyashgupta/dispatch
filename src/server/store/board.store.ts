@@ -34,6 +34,7 @@ import type {
   BoardScope,
   BoardSnapshot,
   Card,
+  CardNotice,
   CreateBoardResult,
   NewBoard,
   Column,
@@ -3441,6 +3442,8 @@ class BoardStore extends EventEmitter {
    * sessions it owns. A card with no resolvable session record (pre-entity/corrupt) degrades to
    * the pre-Phase-91 card-level dedup/write exactly, matching this file's other corrupt-card
    * fallbacks.
+   * @remarks `opts.again` applies a key that the session already holds, for an equal status line of a
+   * new turn. `opts.notice` lands in the same mutation, so no snapshot shows the move without it.
    * @see docs/ARCHITECTURE.md#single-writer-store
    * @see docs/ARCHITECTURE.md#column-transition-specification
    */
@@ -3451,6 +3454,7 @@ class BoardStore extends EventEmitter {
     statusReason: string | undefined,
     markerKey: string,
     eventType: Extract<EventType, "status_needs_input" | "status_agent_done">,
+    opts: { again?: boolean; notice?: CardNotice } = {},
   ): Promise<void> {
     return this.enqueue(() => {
       const c = this.cards.get(id);
@@ -3458,7 +3462,7 @@ class BoardStore extends EventEmitter {
       const targetId = sessionId ?? c.activeSessionId;
       const target = c.sessions?.find((s) => s.id === targetId);
       const dedupKey = target ? target.lastMarker : c.lastMarker;
-      if (dedupKey === markerKey) return [];
+      if (dedupKey === markerKey && opts.again !== true) return [];
       const from = c.column;
       const consumed = MARKER_CONSUMED_SOURCES.includes(from);
       if (!consumed) {
@@ -3466,6 +3470,7 @@ class BoardStore extends EventEmitter {
         if (from !== column) c.columnSince = new Date().toISOString();
         this.mirrorMemberColumn(c, column);
         c.statusReason = statusReason;
+        c.notice = opts.notice;
       }
       if (target) {
         target.lastMarker = markerKey;
@@ -3482,6 +3487,18 @@ class BoardStore extends EventEmitter {
           reason: statusReason ?? null,
         }),
       ];
+    });
+  }
+
+  /**
+   * Forget the last notice of a card after a reply of the user, so an equal reason notifies again.
+   * No-op if the id is unknown.
+   */
+  clearNotice(id: string): Promise<void> {
+    return this.enqueue(() => {
+      const c = this.cards.get(id);
+      if (c) c.notice = undefined;
+      return [];
     });
   }
 
