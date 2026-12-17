@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { isolateEnv } from "../../test-support/fixtures.js";
+import { holdTestQuestion } from "../../test-support/held-question.js";
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
@@ -655,5 +656,21 @@ void test(
     );
     assert.equal(s.session().state, "needs_input");
     assert.equal(s.session().stateReason, "supervisor_gave_up");
+  },
+);
+
+void test(
+  "a fresh session start types no /clear while a question is held",
+  { skip: !hasTmux },
+  async (t) => {
+    const s = await loopSession("handoff-question", "handoff-pending");
+    const held = await holdTestQuestion(t, s.card().id, s.session().id);
+    const ok = await runFreshSession(s.card(), s.session(), {
+      ...SHORT_TIMING,
+      readyMs: 500,
+    });
+    assert.equal(ok, false);
+    assert.equal(clearsTyped(s), 0);
+    await held.end();
   },
 );

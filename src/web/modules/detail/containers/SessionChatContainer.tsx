@@ -36,12 +36,13 @@ export function SessionChatContainer({
   const live = hasLiveSession(card);
   const moveAccount = useMoveSessionAccountMutation();
   const refreshModel = useRefreshSessionModel();
-  const { chat, status } = useSessionChat({
+  const { chat, status, questionOpen } = useSessionChat({
     owner: card.id,
     sessionId,
     cardOf: () => card,
     shown: active,
     isLive: () => live,
+    onOpenTerminal,
     account: {
       id: card.claudeAccountId,
       pendingId: card.pendingClaudeAccountId,
@@ -63,7 +64,10 @@ export function SessionChatContainer({
   const [moveError, setMoveError] = useState<string | null>(null);
   const [offerWhenIdle, setOfferWhenIdle] = useState(false);
   const [moveQueued, setMoveQueued] = useState(false);
-  const move: MoveToChatBarProps | null = !moveToChatAvailable(card)
+  const move: MoveToChatBarProps | null = !moveToChatAvailable(
+    card,
+    questionOpen,
+  )
     ? null
     : {
         pending: moveToChat.isPending,

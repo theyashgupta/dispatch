@@ -17,6 +17,20 @@ export interface HookTokenEntry {
 
 const tokensByValue = new Map<string, HookTokenEntry>();
 
+const dropListeners: ((entry: HookTokenEntry) => void)[] = [];
+
+/**
+ * Register a listener for each token that stops resolving.
+ *
+ * @remarks A stop, a reset, a lost session and a relaunch all drop the old token here, so state that
+ * lives as long as a token needs no other signal.
+ */
+export function onHookTokenDropped(
+  listener: (entry: HookTokenEntry) => void,
+): void {
+  dropListeners.push(listener);
+}
+
 /**
  * Generate a fresh 256-bit hex token VALUE only — registers nothing. Split out of the old
  * single-function mint-and-register shape (Phase 91) so the sequencing hazard it allowed becomes
@@ -49,7 +63,7 @@ export function registerHookToken(
   sessionId: string,
   previousToken?: string,
 ): void {
-  if (previousToken) tokensByValue.delete(previousToken);
+  if (previousToken) unregisterHookToken(previousToken);
   const owned = store
     .getCard(cardId)
     ?.sessions?.some((s) => s.id === sessionId);
@@ -69,7 +83,10 @@ export function registerHookToken(
  * — session lost, resume failure, and both cleanup outcomes included.
  */
 export function unregisterHookToken(token: string): void {
+  const entry = tokensByValue.get(token);
+  if (!entry) return;
   tokensByValue.delete(token);
+  for (const listener of dropListeners) listener(entry);
 }
 
 /**
