@@ -378,6 +378,19 @@ test("the session query polls every 2 s only while its last run is starting, run
   assert.equal(interval({ state: { data: sessionWith("done") } }), false);
 });
 
+test("a live review with a queued account change polls until the change ran", () => {
+  const interval = intervalOf(prReviewQueryOptions("o__r__7"));
+  const queued = { ...sessionWith("done"), pendingClaudeAccountId: "b" };
+  assert.equal(
+    interval({ state: { data: { ...queued, state: "live" } } }),
+    2_000,
+  );
+  assert.equal(
+    interval({ state: { data: { ...queued, state: "stopped" } } }),
+    false,
+  );
+});
+
 test("BT-34: a recheck keeps the finished session polled for 60 s so the fixed finding shows", () => {
   assert.equal(
     prReviewActions.recheck({ id: "o__r__9", runId: "r", findingId: "f1" })

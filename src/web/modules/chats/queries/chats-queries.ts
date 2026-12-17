@@ -97,7 +97,12 @@ export function useDeleteChatMutation(
   return useMutation(deleteChatMutationOptions(queryClient, leave));
 }
 
-/** Build the query options that read one chat, polled every 2 s while it works or waits for the user. */
+/**
+ * Build the query options that read one chat, polled every 2 s while it works, waits for the user or
+ * has a queued account change.
+ *
+ * @remarks A queued change runs after the turn ended, so the read at the turn end is too early.
+ */
 export function chatQueryOptions(id: string) {
   return queryOptions({
     queryKey: chatsKeys.detail(id),
@@ -105,7 +110,10 @@ export function chatQueryOptions(id: string) {
     staleTime: 2_000,
     refetchOnWindowFocus: true,
     refetchInterval: (query) =>
-      polls(query.state.data?.state) ? CHATS_POLL_MS : false,
+      polls(query.state.data?.state) ||
+      query.state.data?.pendingClaudeAccountId !== undefined
+        ? CHATS_POLL_MS
+        : false,
   });
 }
 
