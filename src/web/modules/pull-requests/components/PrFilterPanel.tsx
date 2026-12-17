@@ -54,7 +54,7 @@ export function PrFilterPanel({
     </Button>
   );
   const content = (
-    <div onKeyDown={moveFocus} className="divide-y divide-border text-sm">
+    <div onKeyDown={moveFocus} className="text-sm">
       {groups.map((group) => {
         const options = group.searchable
           ? group.options.filter((option) =>
@@ -62,7 +62,10 @@ export function PrFilterPanel({
             )
           : group.options;
         return (
-          <fieldset key={group.key} className="min-w-0 px-3 py-2">
+          <fieldset
+            key={group.key}
+            className="m-0 min-w-0 border-0 border-b border-solid border-border px-3 py-2 last:border-b-0"
+          >
             <legend className="sr-only">{group.label}</legend>
             <div className="mb-1 flex items-center gap-1 pl-2">
               <span className="mr-auto font-medium">{group.label}</span>
@@ -105,9 +108,10 @@ export function PrFilterPanel({
             {options.map((option) => (
               <label
                 key={option.label}
-                className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 focus-within:bg-accent hover:bg-accent"
+                className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 focus-within:bg-accent hover:bg-accent has-[button:focus-visible]:outline-2 has-[button:focus-visible]:-outline-offset-2 has-[button:focus-visible]:outline-ring"
               >
                 <Checkbox
+                  className="focus-visible:outline-none"
                   aria-label={option.label}
                   checked={option.checked}
                   onCheckedChange={() =>
