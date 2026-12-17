@@ -9,6 +9,7 @@ import {
   type NextStepRow,
   type NextStepSection,
 } from "./pr-list-rows.js";
+import type { RecentPr } from "./pr-recent.js";
 import type { PrQuery, PrTarget } from "./pr-query.js";
 
 type LookupRow = PrRow & { githubState?: PrDetail["state"] };
@@ -50,11 +51,33 @@ export function prFromDetail(target: PrTarget, detail: PrDetail): LookupRow {
   };
 }
 
+/** Saved display data keeps Recent useful before a detail is in the cache. */
+export function recentRow(entry: RecentPr, detail?: PrDetail): LookupRow {
+  if (detail) return prFromDetail(entry, detail);
+  return {
+    ...targetRow(entry),
+    title: entry.title,
+    author: entry.author,
+    githubState: entry.githubState,
+  };
+}
+
+/** Closed and merged details must recheck GitHub even while visible in Recent. */
+export function isPinnedPr(
+  row: PrRow,
+  rows: readonly PrRow[],
+  recent: readonly LookupRow[],
+): boolean {
+  if (rows.includes(row)) return false;
+  const saved = recent.find((entry) => entry.key === row.key);
+  return saved?.githubState !== "open";
+}
+
 /** Apply this before filters so a hidden list entry cannot reappear in Recent. */
-export function unlistedRecent(
-  recent: readonly PrTarget[],
+export function unlistedRecent<T extends PrTarget>(
+  recent: readonly T[],
   allRows: readonly PrRow[],
-): PrTarget[] {
+): T[] {
   return recent.filter((target) => !findListedPrRow(allRows, target));
 }
 

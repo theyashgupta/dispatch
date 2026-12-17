@@ -235,10 +235,12 @@ export function pinnedRow(
   rows: readonly PrRow[],
   selectedKey: string | null,
   last: PrRow | null,
+  recent: readonly PrRow[] = [],
 ): PrRow | null {
   if (selectedKey === null) return null;
   const found =
     rows.find((row) => row.key === selectedKey) ??
+    recent.find((row) => row.key === selectedKey) ??
     (last?.key === selectedKey ? last : null);
   const pr = found ? null : parsePrKey(selectedKey);
   if (pr === null) return found;

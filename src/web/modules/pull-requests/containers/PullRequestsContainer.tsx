@@ -40,13 +40,15 @@ import { classifyPrQuery } from "@/modules/pull-requests/domain/pr-query";
 import {
   addRecentPr,
   parseRecentPrs,
+  refreshRecentPr,
   removeRecentPr,
 } from "@/modules/pull-requests/domain/pr-recent";
 import {
+  isPinnedPr,
   lookupPlan,
   lookupSections,
-  prFromDetail,
   lookupState,
+  recentRow,
   unlistedRecent,
 } from "@/modules/pull-requests/domain/pr-lookup";
 import {
@@ -56,7 +58,6 @@ import {
 import { prEmptyState } from "@/modules/pull-requests/domain/pr-list-copy";
 import {
   groupByNextStep,
-  targetRow,
   listSessions,
   type NextStepRow,
   openSeverityCounts,
@@ -289,10 +290,22 @@ function PullRequestsPage({
   const { match, loading, searchMessage } = lookupState(plan, result, login);
   const saved = unlistedRecent(recent, allRows);
   const cached = useRecentPrDetails(saved);
-  const recentRows = saved.map((target, index) => {
+  const recentRows = saved.map((entry, index) => {
     const data = cached[index].data;
-    return data?.ok ? prFromDetail(target, data.detail) : targetRow(target);
+    return recentRow(entry, data?.ok ? data.detail : undefined);
   });
+  const selectedIndex = recentRows.findIndex((row) => row.key === selectedKey);
+  const savedSelection = saved[selectedIndex];
+  const selectedData = cached[selectedIndex]?.data;
+  useEffect(() => {
+    if (!savedSelection || !selectedData?.ok) return;
+    const updated = refreshRecentPr(
+      recent,
+      savedSelection,
+      selectedData.detail,
+    );
+    if (updated !== recent) setRecent(updated);
+  }, [recent, savedSelection, selectedData, setRecent]);
   const counts = useMemo(() => {
     const count = (mine: boolean, reviewRequested: boolean) =>
       searchPrRows(
@@ -339,10 +352,17 @@ function PullRequestsPage({
     filters.author !== "" ||
     filters.repo !== "";
   const selectedRow = connected
-    ? pinnedRow(allRows, selectedKey, lastSelectedRow)
+    ? pinnedRow(allRows, selectedKey, lastSelectedRow, recentRows)
     : null;
 
-  if (selectedRow !== null && selectedRow !== lastSelectedRow) {
+  if (
+    selectedRow !== null &&
+    selectedRow !== lastSelectedRow &&
+    (!savedSelection ||
+      selectedRow.key !== lastSelectedRow?.key ||
+      selectedRow.title !== lastSelectedRow.title ||
+      selectedRow.author !== lastSelectedRow.author)
+  ) {
     setLastSelectedRow(selectedRow);
   }
   const sheetRow = selectedRow ?? lastSelectedRow;
@@ -355,10 +375,7 @@ function PullRequestsPage({
         row={row}
         login={login}
         scopeId={scopeId}
-        pinned={
-          !rows.includes(row) &&
-          !recentRows.some((entry) => entry.key === row.key)
-        }
+        pinned={isPinnedPr(row, rows, recentRows)}
         onBack={onBack}
         onNotice={onNotice}
         renderStartDialog={renderStartDialog}

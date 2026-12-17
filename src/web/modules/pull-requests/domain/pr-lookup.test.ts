@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PrDetail } from "../../../../shared/types.js";
+import { pinnedRow } from "./pr-list-rows.js";
 import { prFailureText } from "./pr-error-copy.js";
 import {
+  isPinnedPr,
+  recentRow,
   lookupMessage,
   lookupPlan,
   lookupSections,
@@ -118,4 +121,42 @@ test("a listed row wins over a cached result and a pending lookup waits", () => 
   assert.equal(failed.loading, false);
   assert.equal(failed.match, null);
   assert.match(failed.searchMessage ?? "", /@amy/);
+});
+
+test("recent selection and the rail use stored titles and preserve final state", () => {
+  for (const githubState of ["closed", "merged"] as const) {
+    const saved = {
+      ...target,
+      githubState,
+      title: "Saved title",
+      author: "sam",
+    };
+    const row = recentRow(saved);
+    const [section] = lookupSections("empty", [row], [], () => undefined);
+    const [entry] = section.rows;
+    assert.equal(entry.row.title, saved.title);
+    assert.equal(entry.row.author, saved.author);
+    const label = githubState === "merged" ? "Merged" : "Closed";
+    assert.equal(entry.stateText, label);
+    assert.equal(pinnedRow([], row.key, null, [row]), row);
+    assert.equal(isPinnedPr(row, [], [row]), true);
+  }
+});
+
+test("fresh detail wins over storage and a previously pinned placeholder", () => {
+  const saved = {
+    ...target,
+    title: "Old",
+    author: "sam",
+    githubState: "closed",
+  } as const;
+  const row = recentRow(saved, detail);
+  const last = pinnedRow([], row.key, null);
+  assert.equal(pinnedRow([], row.key, last, [row]), row);
+  assert.equal(row.title, detail.title);
+  assert.equal(row.author, detail.author);
+  assert.equal(row.githubState, "open");
+  assert.equal(isPinnedPr(row, [], [row]), false);
+  assert.equal(isPinnedPr(row, [], []), true);
+  assert.equal(isPinnedPr(row, [row], []), false);
 });
