@@ -24,11 +24,7 @@ function Mark({ spin }: { spin: boolean }) {
     <span className="flex size-6 shrink-0 items-center justify-center text-(--accent-text)">
       <Asterisk
         aria-hidden="true"
-        className={
-          spin
-            ? "size-4 motion-safe:animate-spin motion-safe:[animation-duration:3s]"
-            : "size-4"
-        }
+        className={spin ? "size-4 motion-safe:animate-activity-spin" : "size-4"}
       />
     </span>
   );
@@ -99,7 +95,7 @@ export function ActivityRow({
   if (stopped === null && summary === null) return null;
   return (
     <div className={`${ROW} pt-(--space-xs) pb-(--space-sm)`}>
-      <Mark spin={false} />
+      <Mark spin={stopped === null} />
       <span className="min-w-0 truncate">
         {[stopped, summary].filter((part) => part !== null).join(" · ")}
       </span>

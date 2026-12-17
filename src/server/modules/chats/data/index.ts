@@ -7,5 +7,6 @@ export {
   listBoardRows,
   listChatRows,
   putChatRow,
+  recordChatAccountMove,
 } from "./chats.repository.js";
 export type { ChatRow } from "./chats.schema.js";

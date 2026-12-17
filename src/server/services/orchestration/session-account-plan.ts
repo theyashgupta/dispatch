@@ -1,7 +1,9 @@
 import type {
   ApplyChoice,
+  Card,
   SessionRef,
   SessionTurnState,
+  SupervisorState,
 } from "../../../shared/types.js";
 
 export interface PlanSession extends SessionRef {
@@ -9,6 +11,28 @@ export interface PlanSession extends SessionRef {
   turn: SessionTurnState;
   lost: boolean;
   legacy: boolean;
+}
+
+/** The turn state of a chat-view session, which has no pane: its stored state and its process decide. */
+export function chatTurnState(
+  state: SupervisorState | undefined,
+  busy: boolean,
+): SessionTurnState {
+  if (state === "usage_limit_wait") return "limit";
+  return busy ? "busy" : "idle";
+}
+
+/**
+ * True when a header switch counts and moves a session: its card is open, or its process is live.
+ *
+ * @remarks The dialog count and the move set both call this, so they stay the same set. A stopped
+ * chat session on an open card passes, because it must move after a service restart.
+ */
+export function switchesWithCard(
+  card: Pick<Card, "column">,
+  live: boolean,
+): boolean {
+  return card.column !== "done" || live;
 }
 
 interface SessionPlan {

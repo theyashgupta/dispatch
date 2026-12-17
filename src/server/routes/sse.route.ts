@@ -152,9 +152,12 @@ store.on("change", broadcastChange);
  *
  * @remarks A board delete reaches every client, because a tab can still follow the deleted key
  * from before the archive. A board move also reaches the source board, whose tab loses the card.
+ * An account move with no card names a chat or a review, which belong to no board, so it reaches every client.
  */
 function reachesBoard(event: ActivityEvent, board: BoardKey): boolean {
   if (event.type === "board_deleted") return true;
+  const type: string = event.type;
+  if (type === "account_moved" && event.cardId === null) return true;
   if (event.type === "card_board_moved" && event.source === board) return true;
   return (event.boardKey ?? DEFAULT_BOARD_KEY) === board;
 }

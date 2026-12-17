@@ -286,11 +286,34 @@ function frozenSign(
   return { line: evidence("pane", compacted), box };
 }
 
-/** Whether a dialog is open under the last input line, or anywhere in a pane that has no input line. */
-export function paneDialog(pane: string): boolean {
+const TRUST_SCAN_LINES = 15;
+
+export const TRUST_DIALOG =
+  /Yes, I trust this folder|Do you trust the files in this folder/;
+
+/** Return the lines under the last input line, or every line of a pane that has no input line. */
+function dialogRegion(pane: string): string[] {
   const lines = pane.split("\n");
   const inputAt = inputLineAt(lines);
-  return openDialog(inputAt >= 0 ? lines.slice(inputAt + 1) : lines) !== null;
+  return inputAt >= 0 ? lines.slice(inputAt + 1) : lines;
+}
+
+/** Whether a dialog is open under the last input line, or anywhere in a pane that has no input line. */
+export function paneDialog(pane: string): boolean {
+  return openDialog(dialogRegion(pane)) !== null;
+}
+
+/**
+ * Whether the trust dialog is open in the region where dialogs are drawn.
+ *
+ * @remarks Trust text in the scrollback above the input line is stale, so it never counts.
+ */
+export function paneTrustDialog(pane: string): boolean {
+  const lines = pane.split("\n");
+  const inputAt = inputLineAt(lines);
+  const region =
+    inputAt >= 0 ? lines.slice(inputAt + 1) : lines.slice(-TRUST_SCAN_LINES);
+  return TRUST_DIALOG.test(region.join("\n"));
 }
 
 /** Whether the open dialog of a pane asks for a permission; null when no dialog is open. */

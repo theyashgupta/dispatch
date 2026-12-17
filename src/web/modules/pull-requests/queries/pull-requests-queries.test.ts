@@ -34,6 +34,7 @@ import {
   prReviewSessionMutationOptions,
   prReviewsQueryOptions,
   pullRequestQueryOptions,
+  prLookupOptions,
   pullRequestsKeys,
   reviewPlaybooksQueryOptions,
   syncGithub,
@@ -378,6 +379,19 @@ test("the session query polls every 2 s only while its last run is starting, run
   assert.equal(interval({ state: { data: sessionWith("done") } }), false);
 });
 
+test("a live review with a queued account change polls until the change ran", () => {
+  const interval = intervalOf(prReviewQueryOptions("o__r__7"));
+  const queued = { ...sessionWith("done"), pendingClaudeAccountId: "b" };
+  assert.equal(
+    interval({ state: { data: { ...queued, state: "live" } } }),
+    2_000,
+  );
+  assert.equal(
+    interval({ state: { data: { ...queued, state: "stopped" } } }),
+    false,
+  );
+});
+
 test("BT-34: a recheck keeps the finished session polled for 60 s so the fixed finding shows", () => {
   assert.equal(
     prReviewActions.recheck({ id: "o__r__9", runId: "r", findingId: "f1" })
@@ -637,4 +651,21 @@ test("the account move reads the review and its model state again when it settle
   assert.equal(client.getQueryState(review)?.isInvalidated, true);
   assert.equal(client.getQueryState(model)?.isInvalidated, true);
   assert.equal(client.getQueryState(other)?.isInvalidated, false);
+});
+
+test("idle lookups skip requests and the detail cache ignores repository casing", async () => {
+  assert.deepEqual(prLookupOptions(null), []);
+  const [options] = prLookupOptions({ owner: "Org", name: "App", number: 9 });
+  const client = newClient();
+  reply(200, { title: "Fix tabs" });
+  const result = await client.fetchQuery(options);
+  assert.equal(result.ok, true);
+  assert.equal(
+    await client.fetchQuery(pullRequestQueryOptions("ORG", "app", 9)),
+    result,
+  );
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    ["/api/github/pr/Org/App/9"],
+  );
 });

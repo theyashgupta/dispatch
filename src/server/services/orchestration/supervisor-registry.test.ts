@@ -1235,21 +1235,18 @@ for (const row of [
   );
 }
 
-void test(
-  "supervisor on: a background shell that ends with no new turn takes the card out of In progress",
-  { todo: "the end of a background task on an idle pane changes no state" },
-  async () => {
-    const { ids } = await ruleCard("rule-shell-ends", "on");
-    await playSteps(ids, [
-      PROMPT,
-      stopStep("The suite runs.", { background_tasks: [runningTask("shell")] }),
-    ]);
-    const next = await sampleMinutes(ids, IDLE_WITH_SHELL, Date.now());
-    assert.equal(columnOf(ids.cardId), "in_progress", "setup: shell runs");
-    await sampleMinutes(ids, IDLE_NO_SHELL, next);
-    assertRule(ids.cardId, false);
-  },
-);
+void test("supervisor on: a background shell that ends with no new turn takes the card out of In progress", async () => {
+  const { ids } = await ruleCard("rule-shell-ends", "on");
+  await playSteps(ids, [
+    PROMPT,
+    stopStep("The suite runs.", { background_tasks: [runningTask("shell")] }),
+  ]);
+  const next = await sampleMinutes(ids, IDLE_WITH_SHELL, Date.now());
+  assert.equal(columnOf(ids.cardId), "in_progress", "setup: shell runs");
+  await sampleMinutes(ids, IDLE_NO_SHELL, next);
+  await playSteps(ids, [{ watchdog: { status: "idle", pane: IDLE_NO_SHELL } }]);
+  assertRule(ids.cardId, false);
+});
 
 void test(
   "supervisor on: a loop that prints the promise and no DONE line takes the card out of In progress",
@@ -1283,24 +1280,19 @@ void test("supervisor on: an API error gets one continue, and the next error tak
 });
 
 for (const supervisor of ["on", "off"] as const) {
-  void test(
-    `supervisor ${supervisor}: a dead tmux session that does not come back takes the card out of In progress`,
-    {
-      todo:
-        supervisor === "off" ? "a lost session keeps its column" : undefined,
-    },
-    async () => {
-      const { ids, calls } = await ruleCard(
-        `rule-lost-${supervisor}`,
-        supervisor,
-      );
-      await store.markSessionLost(ids.cardId, ids.sessionId);
-      assert.equal(store.getCard(ids.cardId)?.sessionLost, true, "setup: lost");
-      await superviseLost(ids.cardId);
-      assert.equal(calls.resume, supervisor === "on" ? 1 : 0, "setup: resume");
-      assertRule(ids.cardId, false);
-    },
-  );
+  void test(`supervisor ${supervisor}: a dead tmux session that does not come back takes the card out of In progress`, async () => {
+    const { ids, calls } = await ruleCard(
+      `rule-lost-${supervisor}`,
+      supervisor,
+    );
+    await store.markSessionLost(ids.cardId, ids.sessionId);
+    assert.equal(store.getCard(ids.cardId)?.sessionLost, true, "setup: lost");
+    await superviseLost(ids.cardId);
+    assert.equal(calls.resume, supervisor === "on" ? 1 : 0, "setup: resume");
+    if (supervisor === "off")
+      await playSteps(ids, [{ watchdog: { gone: true } }]);
+    assertRule(ids.cardId, false);
+  });
 }
 
 void test(
@@ -1378,23 +1370,23 @@ for (const row of [
   { state: "idle", pane: endedPane("I changed it."), works: false },
   { state: "working", pane: pane("working.txt"), works: true },
 ] as const) {
-  void test(
-    `supervisor on: a server restart ${row.works ? "keeps a working card in" : "takes an idle card out of"} In progress`,
-    {
-      todo: row.works
-        ? undefined
-        : "a stored idle state is kept with no column check",
-    },
-    async () => {
-      const { ids } = await ruleCard(`rule-restart-${row.state}`, "on");
-      const next = await sampleMinutes(ids, row.pane, Date.now());
-      assert.equal(sessionOf(ids.cardId)?.state, row.state, "setup: state");
-      dropWatcher(ids.tmuxSession);
-      await sampleMinutes(ids, row.pane, next);
-      assert.equal(sessionOf(ids.cardId)?.state, row.state, "setup: state");
-      assertRule(ids.cardId, row.works);
-    },
-  );
+  void test(`supervisor on: a server restart ${row.works ? "keeps a working card in" : "takes an idle card out of"} In progress`, async () => {
+    const { ids } = await ruleCard(`rule-restart-${row.state}`, "on");
+    const next = await sampleMinutes(ids, row.pane, Date.now());
+    assert.equal(sessionOf(ids.cardId)?.state, row.state, "setup: state");
+    dropWatcher(ids.tmuxSession);
+    await sampleMinutes(ids, row.pane, next);
+    assert.equal(sessionOf(ids.cardId)?.state, row.state, "setup: state");
+    await playSteps(ids, [
+      {
+        watchdog: {
+          status: row.works ? "busy" : "idle",
+          pane: row.pane,
+        },
+      },
+    ]);
+    assertRule(ids.cardId, row.works);
+  });
 }
 
 for (const row of [
@@ -1403,26 +1395,26 @@ for (const row of [
   { supervisor: "off", late: 0, sent: 0 },
 ] as const) {
   const works = row.sent === 1;
-  void test(
-    `supervisor ${row.supervisor}: a turn cut by sleep and first sampled ${row.late} ms after the wake ${works ? "is continued and keeps the card in" : "takes the card out of"} In progress`,
-    { todo: works ? undefined : "no continue is sent and the column is kept" },
-    async () => {
-      const { ids, calls } = await ruleCard(
-        `rule-wake-${row.supervisor}-${row.late}`,
-        row.supervisor,
-      );
-      await playSteps(ids, [PROMPT]);
-      const wake = Date.now();
-      noteMachineWake(wake);
-      try {
-        await sampleMinutes(ids, endedPane("I read it."), wake + row.late);
-      } finally {
-        noteMachineWake(0);
-      }
-      assert.equal(calls.send, row.sent, "setup: continue prompts");
-      assertRule(ids.cardId, works);
-    },
-  );
+  void test(`supervisor ${row.supervisor}: a turn cut by sleep and first sampled ${row.late} ms after the wake ${works ? "is continued and keeps the card in" : "takes the card out of"} In progress`, async () => {
+    const { ids, calls } = await ruleCard(
+      `rule-wake-${row.supervisor}-${row.late}`,
+      row.supervisor,
+    );
+    await playSteps(ids, [PROMPT]);
+    const wake = Date.now();
+    noteMachineWake(wake);
+    try {
+      await sampleMinutes(ids, endedPane("I read it."), wake + row.late);
+    } finally {
+      noteMachineWake(0);
+    }
+    if (!works)
+      await playSteps(ids, [
+        { watchdog: { status: "idle", pane: endedPane("I read it.") } },
+      ]);
+    assert.equal(calls.send, row.sent, "setup: continue prompts");
+    assertRule(ids.cardId, works);
+  });
 }
 
 const PERMISSION = pane("permission-prompt.txt");

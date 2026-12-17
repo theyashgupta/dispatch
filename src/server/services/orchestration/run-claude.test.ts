@@ -16,6 +16,8 @@ const tmux = await import("../../shared/tmux/index.js");
 const { store } = await import("../../store/board.store.js");
 const { launchClaude } = await import("./steps.js");
 const { runClaude } = await import("./run-claude.js");
+const { recordTurnEvent, recordedTurnState } =
+  await import("./session-turn.js");
 const { setHooksRuntime, setOrchestrationConfig } =
   await import("../../shared/config/index.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
@@ -72,7 +74,15 @@ void test(
       assert.deepEqual(readArgv(argvFile), firstArgv, "nothing typed");
 
       await exitClaude();
+      const turnSessionId = store.getCard(card.id)?.activeSessionId as string;
+      recordTurnEvent(card.id, turnSessionId, "UserPromptSubmit", undefined);
+      assert.equal(recordedTurnState(card.id, turnSessionId), "busy");
       assert.equal(await runClaude(card.id), "launched");
+      assert.notEqual(
+        recordedTurnState(card.id, turnSessionId),
+        "busy",
+        "an interrupted turn sends no Stop hook, so the relaunch clears the recorded busy",
+      );
       assert.deepEqual(
         await typed(),
         ["--settings", "--dangerously-skip-permissions"],
@@ -265,7 +275,7 @@ void test(
 );
 
 void test(
-  "runClaude into a session stored released writes the state working, and a busy refusal leaves it released",
+  "runClaude into a session stored released writes the state idle, and a busy refusal leaves it released",
   { skip: !env.canRunRealTmux },
   async () => {
     writeFakeRepl(env, path.join(env.root, "claude-argv-released.txt"));
@@ -304,7 +314,7 @@ void test(
       await tmux.sendKeys(target, ["C-c"]);
       await waitFor(() => tmux.paneAtPrompt(target), 5000, "shell prompt");
       assert.equal(await runClaude(card.id), "launched");
-      assert.equal(stored(), "working");
+      assert.equal(stored(), "idle");
 
       await tmux.sendKeys(target, ["C-c"]);
       await waitFor(() => tmux.paneAtPrompt(target), 5000, "shell prompt");
@@ -332,7 +342,7 @@ void test(
       }
       assert.equal(
         stored(),
-        "working",
+        "idle",
         "the state is read live, not from the first read",
       );
     } finally {

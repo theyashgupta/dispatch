@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { isolateTmuxEnv, waitFor } from "../test-support/fixtures.js";
-import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
 
 const env = await isolateTmuxEnv();
 const argvFile = path.join(env.root, "argv.jsonl");
@@ -117,7 +116,7 @@ void test(
         assert.equal(argv[argv.indexOf("--resume") + 1], CONV);
       }
       const moved = store
-        .listEvents(DEFAULT_BOARD_KEY, s.card().id, 50)
+        .listEvents(s.card().boardKey, s.card().id, 50)
         .filter((e) => (e.type as string) === "account_moved");
       assert.equal(moved.length, 3);
       assert.ok(fs.readFileSync(s.transcript, "utf8").startsWith(`${kept}\n`));

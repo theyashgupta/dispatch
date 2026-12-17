@@ -4,10 +4,12 @@ import {
   keepPreviousData,
   queryOptions,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
+import type { PrTarget } from "../domain/pr-query.js";
 import type { ProviderResult } from "../../../../shared/types.js";
 import {
   prReviewSessionId,
@@ -28,6 +30,7 @@ import {
   moveReviewAccount,
   sendPrReview,
 } from "./pull-requests-api.js";
+import { PR_REVIEWS_KEY } from "@/queries/pr-review-keys";
 import { pollSource } from "@/queries/source-poll-api";
 import { modelKeys } from "@/queries/stream-queries";
 import { chatOwnerKey } from "@/queries/transcript-queries";
@@ -48,13 +51,13 @@ export const pullRequestsKeys = {
   all: ["pull-requests"] as const,
   repos: ["pull-requests", "repos"] as const,
   detail: (owner: string, repo: string, number: number) =>
-    ["pull-requests", owner, repo, number] as const,
+    ["pull-requests", owner.toLowerCase(), repo.toLowerCase(), number] as const,
 };
 
 export const prReviewKeys = {
-  all: ["pr-reviews"] as const,
-  list: ["pr-reviews", "list"] as const,
-  session: (id: string) => ["pr-reviews", "session", id] as const,
+  all: PR_REVIEWS_KEY,
+  list: [...PR_REVIEWS_KEY, "list"] as const,
+  session: (id: string) => [...PR_REVIEWS_KEY, "session", id] as const,
   codes: (id: string, runId: string) => ["pr-review-codes", id, runId] as const,
   runCodes: (
     id: string,
@@ -109,6 +112,29 @@ export function usePullRequestQuery(
   return useQuery(pullRequestQueryOptions(owner, repo, number));
 }
 
+/** No observer is needed until a complete, unlisted target settles. */
+export function prLookupOptions(target: PrTarget | null) {
+  return target
+    ? [pullRequestQueryOptions(target.owner, target.name, target.number)]
+    : [];
+}
+
+/** A lookup and its detail share one cache entry, including provider failures. */
+export function usePrLookup(target: PrTarget | null) {
+  const [lookup] = useQueries({ queries: prLookupOptions(target) });
+  return lookup?.data;
+}
+
+/** Recent can display cached titles without making requests for saved links. */
+export function useRecentPrDetails(targets: readonly PrTarget[]) {
+  return useQueries({
+    queries: targets.map(({ owner, name, number }) => ({
+      ...pullRequestQueryOptions(owner, name, number),
+      enabled: false,
+    })),
+  });
+}
+
 export function githubReposQueryOptions() {
   return queryOptions({
     queryKey: pullRequestsKeys.repos,
@@ -158,7 +184,8 @@ export function pollAfterRecheck(id: string, now = Date.now()): void {
 /**
  * Build the query options that read one review session, polled every 2 s while `pollsRun` holds for its last run or a recheck is pending.
  *
- * @remarks A focus reads the session again once it is 2 s old, so a decision made in another tab shows.
+ * @remarks A live review with a queued account change polls too, because the change runs after the
+ * turn ended, so the read at the turn end is too early. A focus reads the session again once it is 2 s old, so a decision made in another tab shows.
  */
 export function prReviewQueryOptions(id: string) {
   return queryOptions({
@@ -168,6 +195,8 @@ export function prReviewQueryOptions(id: string) {
     refetchOnWindowFocus: true,
     refetchInterval: (query) =>
       pollsRun(lastRun(query.state.data)) ||
+      (query.state.data?.state === "live" &&
+        query.state.data.pendingClaudeAccountId !== undefined) ||
       Date.now() - (recheckSince.get(id) ?? -Infinity) < RECHECK_POLL_MS
         ? POLL_MS
         : false,

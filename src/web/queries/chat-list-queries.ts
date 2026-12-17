@@ -6,6 +6,7 @@ import { listChats } from "./chat-list-api.js";
 export const CHAT_LIST_POLL_MS = 2_000;
 
 export const chatListKeys = {
+  all: ["chats"] as const,
   list: ["chats", "list"] as const,
 };
 

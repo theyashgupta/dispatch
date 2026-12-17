@@ -114,10 +114,43 @@ test("an open question reaches the chat of a card, a plain chat and a review", (
   for (const owner of owners) {
     const { chat } = read({ owner });
     assert.deepEqual(chat.stream?.requests, ASKING.requests);
-    assert.equal(chat.working, true);
+    assert.equal(chat.working, false);
     assert.equal(chat.load, "success");
     assert.notEqual(chat.model, null);
   }
+});
+
+test("an open request hides the working row, and a closed one gives it back", () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { gcTime: Infinity, staleTime: Infinity } },
+  });
+  assert.equal(read({}, client).chat.working, false);
+  client.setQueryData(streamKeys.status("card-1", SESSION), {
+    ...ASKING,
+    requests: [],
+  });
+  const Probe = () => {
+    assert.equal(
+      useSessionChat({
+        owner: "card-1",
+        sessionId: SESSION,
+        cardOf: () => streamCard,
+        shown: true,
+        isLive: () => true,
+        account: {
+          id: undefined,
+          pendingId: undefined,
+          moving: false,
+          move: () => Promise.resolve({ ok: true, outcome: "same" }),
+        },
+      }).chat.working,
+      true,
+    );
+    return null;
+  };
+  renderToString(
+    createElement(QueryClientProvider, { client }, createElement(Probe)),
+  );
 });
 
 test("a terminal card has no stream, and a stream card open in a terminal shows no request", () => {
@@ -161,6 +194,29 @@ test("a starting session loads, and a closed chat keeps its own composer reason"
 test("the stored model note shows unless the chat turns it off", () => {
   assert.equal(read().chat.model?.note?.text, MODEL.note);
   assert.equal(read({ showStoredModelNote: false }).chat.model?.note, null);
+});
+
+test("the model list of each chat belongs to the account the session runs on", () => {
+  const owners: ChatOwner[] = ["card-1", { chatId: "c1" }, { reviewId: "r1" }];
+  for (const owner of owners) {
+    const client = new QueryClient({
+      defaultOptions: { queries: { gcTime: Infinity, staleTime: Infinity } },
+    });
+    client.setQueryData(modelKeys.session(owner, SESSION, "team"), {
+      ...MODEL,
+      note: "The list of Team.",
+    });
+    const account = {
+      id: "team",
+      pendingId: undefined,
+      moving: false,
+      move: () => Promise.resolve({ ok: true, outcome: "same" } as const),
+    };
+    assert.equal(
+      read({ owner, account }, client).chat.model?.note?.text,
+      "The list of Team.",
+    );
+  }
 });
 
 const realFetch = globalThis.fetch;
@@ -323,6 +379,7 @@ test("a held question of a terminal card reaches the chat and can be answered th
   assert.equal(chat.stream?.answerInTerminal?.readOnly, false);
   assert.equal(chat.stream?.stop, null);
   assert.equal(chat.composer.enabled, false);
+  assert.equal(chat.working, false);
   assert.equal(questionOpen, true);
 });
 
@@ -331,8 +388,10 @@ test("a terminal question waits for the first status, then shows read only", () 
   assert.equal(seen[0].chat.stream, null);
   assert.equal(seen[0].chat.composer.enabled, false);
   assert.equal(seen[0].questionOpen, true);
-  const { stream, composer } = seen[1].chat;
+  assert.equal(seen[0].chat.working, false);
+  const { stream, composer, working } = seen[1].chat;
   assert.equal(stream?.answerInTerminal?.readOnly, true);
+  assert.equal(working, false);
   assert.equal(stream?.requests[0].id, "hook:t1");
   assert.equal(
     composer.enabled ? null : composer.reason,

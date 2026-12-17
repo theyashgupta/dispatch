@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type {
-  AccountSessionEntry,
   ApplyChoice,
   ClaudeAccountSummary,
+  SwitchableSession,
 } from "../../../../shared/types.js";
 import { accountName } from "../../../../shared/session-account-view.js";
 import { AccountSwitchDialog } from "@/modules/accounts/components/AccountSwitchDialog";
@@ -17,7 +17,7 @@ import { useSingleFlight } from "@/queries/single-flight";
 
 interface AccountSwitchContainerProps {
   target: ClaudeAccountSummary;
-  sessions: AccountSessionEntry[];
+  sessions: SwitchableSession[];
   onClose: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }

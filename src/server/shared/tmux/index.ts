@@ -23,6 +23,7 @@ export {
   sendLiteral,
   sessionEnvHas,
   setSessionEnv,
+  SHELL_SESSION_ENV,
   TMUX_SERVER_ARGS,
   widenNarrowWindow,
   wrapWithPtyShim,

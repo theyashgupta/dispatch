@@ -7,6 +7,7 @@ import {
   type LucideIcon,
   RotateCcw,
   TriangleAlert,
+  X,
 } from "lucide-react";
 import type { FindingSeverity } from "../../../../shared/pr-review.js";
 import type { PrRow as PrRowData } from "../../../../shared/pr-rows.js";
@@ -14,6 +15,7 @@ import { formatAge, nowMs } from "../../../../shared/format-age.js";
 import { withoutBubbling } from "@/components/without-bubbling";
 import { ListItemRow } from "@/components/ListItemRow";
 import { LoadingButton } from "@/components/LoadingButton";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type {
@@ -75,6 +77,7 @@ interface PrRowProps {
   busy: boolean;
   onSelect: () => void;
   onAction: () => void;
+  onRemove?: () => void;
 }
 
 export function PrRow({
@@ -88,6 +91,7 @@ export function PrRow({
   busy,
   onSelect,
   onAction,
+  onRemove,
 }: PrRowProps) {
   const table = layout === "table";
   const state =
@@ -144,37 +148,49 @@ export function PrRow({
         .join(" · ")}
       metaClassName={table ? "gap-4" : undefined}
       meta={
-        table ? (
-          <>
-            <span className="flex w-24 justify-end">
-              {row.lines && (
-                <ChatDiffStat
-                  added={row.lines.additions}
-                  removed={row.lines.deletions}
-                />
-              )}
-            </span>
-            <span className="flex w-44 min-w-0">{state}</span>
-            <span className="w-16 text-right text-sm text-muted-foreground">
-              {formatAge(row.createdAt, nowMs()).replace(/ ago$/, "")}
-            </span>
-            <span className="flex w-32 justify-end">
-              <LoadingButton
-                variant={ACTION_VARIANT[action.kind]}
-                size="sm"
-                loading={busy}
-                onClick={withoutBubbling(onAction)}
-              >
-                {action.kind === "run-again" && !busy ? (
-                  <RotateCcw aria-hidden="true" />
-                ) : null}
-                {action.label}
-              </LoadingButton>
-            </span>
-          </>
-        ) : (
-          state
-        )
+        <>
+          {table ? (
+            <>
+              <span className="flex w-24 justify-end">
+                {row.lines && (
+                  <ChatDiffStat
+                    added={row.lines.additions}
+                    removed={row.lines.deletions}
+                  />
+                )}
+              </span>
+              <span className="flex w-44 min-w-0">{state}</span>
+              <span className="w-16 text-right text-sm text-muted-foreground">
+                {formatAge(row.createdAt, nowMs()).replace(/ ago$/, "")}
+              </span>
+              <span className="flex w-32 justify-end">
+                <LoadingButton
+                  variant={ACTION_VARIANT[action.kind]}
+                  size="sm"
+                  loading={busy}
+                  onClick={withoutBubbling(onAction)}
+                >
+                  {action.kind === "run-again" && !busy ? (
+                    <RotateCcw aria-hidden="true" />
+                  ) : null}
+                  {action.label}
+                </LoadingButton>
+              </span>
+            </>
+          ) : (
+            state
+          )}
+          {onRemove && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Remove ${row.repo}#${row.number} from Recent`}
+              onClick={withoutBubbling(onRemove)}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          )}
+        </>
       }
     />
   );

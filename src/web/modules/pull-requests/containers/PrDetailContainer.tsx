@@ -9,6 +9,7 @@ import { bindShortcuts } from "../../../../shared/shortcuts.js";
 import { isWebUrl } from "../../../../shared/web-url.js";
 import { useShortcuts } from "@/components/ui/hooks/use-shortcuts";
 import { useSingleFlight } from "@/queries/single-flight";
+import { prLookupFailure } from "@/modules/pull-requests/domain/pr-lookup";
 import { PrDetail } from "@/modules/pull-requests/components/PrDetail";
 import { PrMergeAction } from "@/modules/pull-requests/components/PrMergeAction";
 import { PrReviewStart } from "@/modules/pull-requests/components/PrReviewStart";
@@ -20,10 +21,7 @@ import {
   prHeaderLine,
 } from "@/modules/pull-requests/domain/pr-detail-state";
 import { PR_START_SHORTCUTS } from "@/modules/pull-requests/domain/pr-keys";
-import {
-  prFailureText,
-  reviewFailureText,
-} from "@/modules/pull-requests/domain/pr-error-copy";
+import { reviewFailureText } from "@/modules/pull-requests/domain/pr-error-copy";
 import {
   DEFAULT_CAP_TEXT,
   isMine,
@@ -107,7 +105,7 @@ export function PrDetailContainer({
   const detail = result?.ok ? result.detail : null;
   const id = prReviewSessionId(row.owner, row.name, row.number);
   const { data: session } = usePrReviewQuery(id);
-  const mine = session?.isMine ?? isMine(row.author, login);
+  const mine = session?.isMine ?? isMine(detail?.author ?? row.author, login);
   const picker = useReviewPlaybooksQuery(mine ? "own" : "colleague");
   const start = usePrReviewSessionMutation();
   const submitStart = useSingleFlight(start.mutate);
@@ -179,10 +177,7 @@ export function PrDetailContainer({
     title: detail?.title ?? row.title,
     headerLine: prHeaderLine(row, detail),
     loading: result === undefined,
-    loadError:
-      result && !result.ok
-        ? prFailureText(result.error, result.message, result.ssoUrl)
-        : null,
+    loadError: result && !result.ok ? prLookupFailure(result, login) : null,
     retrying: isFetching,
     gone,
     merge: mergeAction,
