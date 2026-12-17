@@ -114,7 +114,8 @@ export function SessionChat({
     [transcriptEvents, sent, sessionId],
   );
   const request = stream?.requests[0] ?? null;
-  const asking = request?.kind === "question" ? request : null;
+  const readOnly = stream?.answerInTerminal?.readOnly === true;
+  const asking = request?.kind === "question" && !readOnly ? request : null;
   const [kept, setKept] = useState<{ id: string; draft: QuestionDraft }>({
     id: "",
     draft: EMPTY_DRAFT,
@@ -381,6 +382,12 @@ function StreamRequests({
           onDraft={onDraft}
           waiting={stream.requests.length - 1}
           onLeave={onLeave}
+          readOnly={stream.answerInTerminal?.readOnly}
+          onAnswerInTerminal={
+            stream.answerInTerminal === null
+              ? undefined
+              : () => stream.answerInTerminal?.onOpen(request.id)
+          }
         />
       )}
     </>

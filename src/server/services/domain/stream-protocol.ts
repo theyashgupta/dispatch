@@ -449,38 +449,39 @@ export function toPendingRequest(
   return { view, input, suggestions };
 }
 
+export type AnswerDecision =
+  | { behavior: "allow"; updatedInput: Json; updatedPermissions?: Json[] }
+  | { behavior: "deny"; message: string };
+
 /**
- * Build the stdin answer to a pending request from the stored input; null when the choice does not fit the request.
+ * Decide a pending request from its stored input; null when the choice does not fit the request.
  *
  * @remarks The tool input always comes from the stored request, never from the browser. Answers keep
  * only keys that match a stored question text.
  */
-export function answerLine(
+export function answerDecision(
   pending: PendingRequest,
   answer: StreamAnswer,
-): string | null {
+): AnswerDecision | null {
   const { view, input, suggestions } = pending;
   switch (answer.choice) {
     case "deny":
-      return controlResponseLine(view.id, {
+      return {
         behavior: "deny",
         message:
           answer.message?.trim().slice(0, STREAM_DENY_MESSAGE_MAX) ||
           DEFAULT_DENY,
-      });
+      };
     case "allow_once":
       if (view.kind === "question") return null;
-      return controlResponseLine(view.id, {
-        behavior: "allow",
-        updatedInput: input,
-      });
+      return { behavior: "allow", updatedInput: input };
     case "allow_session":
       if (!view.canAllowSession) return null;
-      return controlResponseLine(view.id, {
+      return {
         behavior: "allow",
         updatedInput: input,
         updatedPermissions: sessionRules(suggestions),
-      });
+      };
     case "answer": {
       if (view.kind !== "question") return null;
       const known = new Set((view.questions ?? []).map((q) => q.question));
@@ -490,12 +491,20 @@ export function answerLine(
           .map(([q, a]) => [q, a.slice(0, STREAM_ANSWER_MAX)]),
       );
       if (Object.keys(answers).length === 0) return null;
-      return controlResponseLine(view.id, {
-        behavior: "allow",
-        updatedInput: { ...input, answers },
-      });
+      return { behavior: "allow", updatedInput: { ...input, answers } };
     }
   }
+}
+
+/** Build the stdin answer to a pending request; null when the choice does not fit the request. */
+export function answerLine(
+  pending: PendingRequest,
+  answer: StreamAnswer,
+): string | null {
+  const decision = answerDecision(pending, answer);
+  return decision === null
+    ? null
+    : controlResponseLine(pending.view.id, decision);
 }
 
 /** The session state an open request puts the session in. */

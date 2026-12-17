@@ -6,6 +6,7 @@ import {
   writeHookSettings,
   DISPATCH_DIR,
   HOOK_SCRIPT_PATH,
+  QUESTION_HOOK_SCRIPT_PATH,
   VAULT_RUN_PATH,
   VAULT_GUARD_PATH,
   VAULT_VALUES_PATH,
@@ -41,6 +42,59 @@ curl --silent --output /dev/null --max-time 1 \\
   --data-binary @- \\
   "http://127.0.0.1:\${DISPATCH_HOOK_PORT}/api/hook/claude" || true
 exit 0
+`;
+
+/**
+ * Body of `~/.dispatch/question-hook.sh`, which waits for the chat to answer one question.
+ *
+ * @remarks A lost connection is posted again for 60 s so a restart keeps the wait, and a server that
+ * never answered ends the script at once. curl runs as a job that a signal kills, because an orphan
+ * curl kept the question open after Escape or the time limit. The token goes through a config
+ * descriptor because the arguments of a process that waits for hours are visible to other users.
+ */
+const QUESTION_HOOK_SCRIPT = `#!/bin/sh
+[ -n "$DISPATCH_HOOK_PORT" ] || exit 0
+[ -n "$DISPATCH_HOOK_TOKEN" ] || exit 0
+[ -n "$DISPATCH_CARD_ID" ] || exit 0
+payload=$(cat)
+out=$(mktemp) || exit 0
+pid=
+trap 'rm -f "$out"' EXIT
+trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null; exit 0' HUP INT TERM
+up=
+seen=$(date +%s)
+while :; do
+  began=$(date +%s)
+  printf '%s' "$payload" | curl -q --silent --fail --noproxy '*' \\
+    --connect-timeout 2 \\
+    --config /dev/fd/3 \\
+    -H "content-type: application/json" \\
+    --data-binary @- \\
+    --output "$out" \\
+    "http://127.0.0.1:\${DISPATCH_HOOK_PORT}/api/hook/question" 3<<EOF &
+header = "x-dispatch-token: $DISPATCH_HOOK_TOKEN"
+EOF
+  pid=$!
+  wait "$pid"
+  code=$?
+  pid=
+  case $code in
+    0)
+      reply=$(cat "$out")
+      case "$reply" in
+        '{"hookSpecificOutput":{'*'}}') printf '%s\\n' "$reply" ;;
+      esac
+      exit 0
+      ;;
+    22) exit 0 ;;
+    7 | 28) [ -n "$up" ] || exit 0 ;;
+    *) up=1 ;;
+  esac
+  now=$(date +%s)
+  [ $((now - began)) -lt 5 ] || seen=$now
+  [ $((now - seen)) -lt 60 ] || exit 0
+  sleep 1
+done
 `;
 
 /**
@@ -386,12 +440,12 @@ deny(
 `;
 
 /**
- * Idempotently (re)write every `~/.dispatch` boot artifact: the hook script, the vault-run
+ * Idempotently (re)write every `~/.dispatch` boot artifact: the two hook scripts, the vault-run
  * runner, the vault-guard PreToolUse hook, the four settings files (`hook-settings.json` holding
  * `inbound`, plus one loop file per inbound value), and the vault store scaffold. The vault
  * modes are sealed first, so a later write that throws cannot skip them. Regenerating every boot
  * self-heals manual edits or moves and keeps the script paths in the settings current. Atomic
- * writes via write-file-atomic (repo standard); all three scripts must be executable for claude
+ * writes via write-file-atomic (repo standard); all four scripts must be executable for claude
  * to spawn them. `write-file-atomic`'s `mode` option is create-only, so
  * each executable write is followed by an explicit `chmod`.
  */
@@ -402,6 +456,10 @@ export async function installHookArtifacts(
   await fsp.mkdir(DISPATCH_DIR, { recursive: true, mode: 0o700 });
   await writeFileAtomic(HOOK_SCRIPT_PATH, HOOK_SCRIPT, { mode: 0o755 });
   await fsp.chmod(HOOK_SCRIPT_PATH, 0o755);
+  await writeFileAtomic(QUESTION_HOOK_SCRIPT_PATH, QUESTION_HOOK_SCRIPT, {
+    mode: 0o755,
+  });
+  await fsp.chmod(QUESTION_HOOK_SCRIPT_PATH, 0o755);
   await writeFileAtomic(VAULT_RUN_PATH, VAULT_RUN_SCRIPT, { mode: 0o755 });
   await fsp.chmod(VAULT_RUN_PATH, 0o755);
   await writeFileAtomic(VAULT_GUARD_PATH, VAULT_GUARD_SCRIPT, { mode: 0o755 });
