@@ -1758,14 +1758,14 @@ const ACTIVITY_CASES: {
       minutesAgo: 7,
       items: [{ kind: "status", label: "Effecting" }],
     },
-    text: /no output for \d+ min/,
+    text: /no output for 7 min/,
   },
   {
     name: "chat-activity-stopped",
     state: "needs_input",
     turn: "idle",
     activity: { minutesAgo: 0, items: [] },
-    text: /Needs input/,
+    text: /^Needs input$/,
   },
 ];
 
@@ -1781,8 +1781,20 @@ for (const theme of ["dark", "light"] as const) {
           await page.addInitScript((value) => {
             localStorage.setItem("dsp.theme", value);
           }, theme);
-          await chatRoutes(page, [{ ...CHATS[0], state: c.state }]);
+          const chat = { ...CHATS[0], state: c.state };
+          await chatRoutes(page, [chat]);
           const base = `/api/chats/${CHAT_ID}`;
+          await page.route(
+            (url) => url.pathname === "/api/stream",
+            () => undefined,
+          );
+          await page.route(
+            (url) => url.pathname === base,
+            (route) =>
+              route.fulfill({
+                json: { ...DETAIL, ...chat } satisfies ChatDetail,
+              }),
+          );
           await page.route(
             (url) => url.pathname === `${base}/stream`,
             (route) =>
@@ -1797,7 +1809,7 @@ for (const theme of ["dark", "light"] as const) {
             (route) =>
               route.fulfill({
                 contentType: "text/event-stream",
-                body: `event: activity\ndata: ${JSON.stringify({
+                body: `retry: 60000\nevent: activity\ndata: ${JSON.stringify({
                   at: at(c.activity.minutesAgo),
                   items: c.activity.items,
                 })}\n\n`,
@@ -1811,16 +1823,29 @@ for (const theme of ["dark", "light"] as const) {
           const accounts = page.waitForResponse("**/api/accounts");
           await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
           await accounts;
-          await expect(page.getByText(c.text)).toBeVisible();
+          await expect(page.locator("div.z-9999")).toHaveCount(0);
+          const composer = page.getByRole("textbox", {
+            name: "Message Claude",
+          });
+          await expect(composer).toBeVisible();
+          await expect(composer).toBeEnabled();
+          const log = page.getByRole("log", { name: "Session conversation" });
+          await expect(
+            log.getByText("Want me to open a pull request?"),
+          ).toBeVisible();
+          if (c.turn === "running") {
+            await expect(
+              log.getByText("Effecting…", { exact: true }),
+            ).toBeVisible();
+          }
+          await expect(log.getByText(c.text)).toBeVisible();
+          await expect(
+            page.getByText("Disconnected, reconnecting…"),
+          ).toHaveCount(0);
           await page.evaluate(() => document.fonts.ready);
           await expect(page).toHaveScreenshot(
             `${c.name}-${theme}-${width}.png`,
-            {
-              mask: [
-                page.getByRole("button", { name: /^Claude account/ }),
-                page.locator('[role="status"][aria-live="polite"]'),
-              ],
-            },
+            { mask: [page.getByRole("button", { name: /^Claude account/ })] },
           );
         });
       }
