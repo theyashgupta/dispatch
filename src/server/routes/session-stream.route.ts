@@ -16,6 +16,7 @@ import { boardRepository } from "../store/board-repository.js";
 import {
   httpErrorHandler,
   parseOrThrow,
+  requireUserFetch,
   unknownFieldError,
 } from "../shared/http/index.js";
 import { canonicalCardParam } from "./parse-input.js";
@@ -93,6 +94,7 @@ sessionStreamRouter.get("/sessions/:cardId/stream", (req, res) => {
 
 sessionStreamRouter.post(
   "/sessions/:cardId/stream/requests/:requestId",
+  requireUserFetch,
   async (req, res) => {
     const params = parseOrThrow(requestParamsSchema, req.params);
     const session = streamSession(params.cardId);

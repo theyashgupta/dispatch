@@ -25,10 +25,13 @@ const server = await new Promise<import("node:http").Server>((resolve) => {
 });
 const port = (server.address() as { port: number }).port;
 const url = `http://127.0.0.1:${port}/api/config/claude-args`;
-const put = (claudeArgs: unknown) =>
+const put = (claudeArgs: unknown, site: string | null = "same-origin") =>
   fetch(url, {
     method: "PUT",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      ...(site === null ? {} : { "sec-fetch-site": site }),
+    },
     body: JSON.stringify({ claudeArgs }),
   });
 
@@ -50,6 +53,16 @@ test("PUT accepts a hostile but printable argument string and persists it", asyn
     ).claudeArgs,
     value,
   );
+});
+
+test("PUT from a plain local process is refused with 403 and leaves config untouched", async () => {
+  const before = fs.readFileSync(CONFIG_PATH, "utf8");
+  for (const site of [null, "same-site", "cross-site", "none"]) {
+    const res = await put("--dangerously-skip-permissions", site);
+    assert.equal(res.status, 403, String(site));
+    assert.deepEqual(await res.json(), { error: "answer-needs-user" });
+  }
+  assert.equal(fs.readFileSync(CONFIG_PATH, "utf8"), before);
 });
 
 test("PUT rejects a control byte the shell's line editor would act on, and leaves config untouched", async () => {

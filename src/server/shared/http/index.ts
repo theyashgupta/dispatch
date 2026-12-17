@@ -1,6 +1,7 @@
 export { firstLine, httpErrorHandler, orFail } from "./error-handler.js";
 export { isLocalRequest } from "./loopback.js";
 export { parseOrThrow } from "./parse-input.js";
+export { assertUserFetch, requireUserFetch } from "./user-fetch.js";
 export {
   booleanFilter,
   boundedText,
