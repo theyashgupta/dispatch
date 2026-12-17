@@ -3,9 +3,7 @@ import { useRouteContext, useRouter } from "@tanstack/react-router";
 import type { BoardSnapshot, Item } from "../../../../shared/types.js";
 import {
   listedPrRows,
-  filterPrRows,
   NO_PR_FILTERS,
-  prFilterOptions,
   type PrFilters,
   type PrRow,
 } from "../../../../shared/pr-rows.js";
@@ -14,7 +12,10 @@ import {
   type PrReviewSession,
 } from "../../../../shared/pr-review.js";
 import { pageLocation } from "../../../../shared/route.js";
-import { CAROUSEL_QUERY } from "../../../../shared/media-queries.js";
+import {
+  CAROUSEL_QUERY,
+  NARROW_QUERY,
+} from "../../../../shared/media-queries.js";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { useLocalStorage } from "@/components/ui/hooks/use-local-storage";
@@ -55,6 +56,11 @@ import {
   usePrSearchInput,
   useSettledPrSearch,
 } from "@/modules/pull-requests/hooks/use-pr-search";
+import {
+  filterGroups,
+  filterList,
+  parseFilters,
+} from "@/modules/pull-requests/domain/pr-filter";
 import { prEmptyState } from "@/modules/pull-requests/domain/pr-list-copy";
 import {
   groupByNextStep,
@@ -63,7 +69,6 @@ import {
   openSeverityCounts,
   pinnedRow,
   rowStateText,
-  searchPrRows,
 } from "@/modules/pull-requests/domain/pr-list-rows";
 import {
   stepsAfterOpen,
@@ -248,6 +253,11 @@ function PullRequestsPage({
   const scrollRef = useRef<HTMLDivElement>(null);
   const savedScroll = useRef(0);
   const [filters, setFilters] = useState<PrFilters>(NO_PR_FILTERS);
+  const sheet = useMediaQuery(NARROW_QUERY);
+  const [selection, setSelection] = useLocalStorage(
+    "dsp.pr.filters",
+    parseFilters,
+  );
   const [search, setSearch] = useState("");
   const [lastSelectedRow, setLastSelectedRow] = useState<PrRow | null>(null);
   const [cursorKey, setCursorKey] = useState<string | null>(null);
@@ -306,32 +316,27 @@ function PullRequestsPage({
     );
     if (updated !== recent) setRecent(updated);
   }, [recent, savedSelection, selectedData, setRecent]);
-  const counts = useMemo(() => {
-    const count = (mine: boolean, reviewRequested: boolean) =>
-      searchPrRows(
-        filterPrRows(rows, { ...filters, mine, reviewRequested }, login),
-        filterText,
-      ).length;
-    return {
-      all: count(false, false),
-      requested: count(false, true),
-      mine: count(true, false),
-    };
-  }, [rows, filters, login, filterText]);
+  const options = useMemo(
+    () => filterGroups(rows, selection),
+    [rows, selection],
+  );
+  const { visible, counts } = useMemo(
+    () => filterList(rows, selection, filters, login, filterText, selectedKey),
+    [rows, selection, filters, login, filterText, selectedKey],
+  );
   const groups = useMemo(
     () =>
-      groupByNextStep(
-        searchPrRows(filterPrRows(rows, filters, login), filterText),
-        (row) =>
-          sessions.get(prReviewSessionId(row.owner, row.name, row.number)),
+      groupByNextStep(visible, (row) =>
+        sessions.get(prReviewSessionId(row.owner, row.name, row.number)),
       ),
-    [rows, filters, login, filterText, sessions],
+    [visible, sessions],
   );
   const sections = lookupSections(
     query.kind,
-    match ? [match] : local ? searchPrRows(recentRows, filterText) : [],
+    match ? [match] : local ? recentRows : [],
     groups,
     sessionOf,
+    filterText,
   );
   const orderedRows = sections.flatMap((section) =>
     section.rows.map((entry) => entry.row),
@@ -341,16 +346,13 @@ function PullRequestsPage({
   const returnedKey =
     cursorKey === null || cursorKey === lastKey ? lastKey : null;
   const cursorRow = orderedRows.find((row) => row.key === cursorShown);
-  const authors = useMemo(() => prFilterOptions(rows, "author"), [rows]);
-  const repoOptions = useMemo(() => prFilterOptions(rows, "repo"), [rows]);
   useGithubSyncOnFocus(connected);
   const partial = board.syncWarning?.startsWith("github ") === true;
   const filtered =
     search.trim() !== "" ||
     filters.mine ||
     filters.reviewRequested ||
-    filters.author !== "" ||
-    filters.repo !== "";
+    options.some((group) => selection[group.key].length > 0);
   const selectedRow = connected
     ? pinnedRow(rows, selectedKey, lastSelectedRow, recentRows)
     : null;
@@ -480,8 +482,10 @@ function PullRequestsPage({
           filters={filters}
           search={search}
           counts={counts}
-          authors={authors}
-          repos={repoOptions}
+          sheet={sheet}
+          groups={options}
+          selection={selection}
+          onSelection={setSelection}
           onChange={setFilters}
           onSearchChange={setSearch}
         />
@@ -516,6 +520,7 @@ function PullRequestsPage({
       }}
       onClearFilters={() => {
         setFilters(NO_PR_FILTERS);
+        setSelection(parseFilters(undefined));
         setSearch("");
       }}
       onRetry={onRetry}

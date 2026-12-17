@@ -60,6 +60,26 @@ test("a URL replaces filtered groups and closed or merged results open", () => {
   }
 });
 
+test("text search narrows the recent rows", () => {
+  const match = prFromDetail(target, detail);
+  const other = prFromDetail(
+    { ...target, number: 10 },
+    { ...detail, title: "Update settings" },
+  );
+  const [section] = lookupSections(
+    "text",
+    [other, match],
+    [],
+    () => undefined,
+    "tabs",
+  );
+  assert.equal(section.step, "recent");
+  assert.deepEqual(
+    section.rows.map((entry) => entry.row),
+    [match],
+  );
+});
+
 test("recent rows stay separate and an open result keeps review actions", () => {
   const row = prFromDetail(target, detail);
   const [section] = lookupSections("empty", [row], [], () => undefined);

@@ -5,6 +5,7 @@ import { prFailureText } from "./pr-error-copy.js";
 import {
   findListedPrRow,
   nextStepOf,
+  searchPrRows,
   targetRow,
   type NextStepRow,
   type NextStepSection,
@@ -104,8 +105,10 @@ export function lookupSections(
   rows: readonly LookupRow[],
   groups: NextStepSection[],
   sessionOf: (row: PrRow) => PrReviewSession | undefined,
+  filterText = "",
 ): NextStepSection[] {
-  const entries = rows.map((row) => lookupEntry(row, sessionOf(row)));
+  const visible = kind === "text" ? searchPrRows(rows, filterText) : rows;
+  const entries = visible.map((row) => lookupEntry(row, sessionOf(row)));
   if (kind === "target") {
     return entries.length
       ? [{ step: "url", label: "From URL", rows: entries }]
