@@ -17,7 +17,9 @@ import type {
 } from "../../shared/types.js";
 import { activityKeys, mergeActivity } from "./activity-queries.js";
 import { boardListKeys } from "./board-list-queries.js";
+import { chatListKeys } from "./chat-list-queries.js";
 import { fetchBoardSnapshot } from "./board-snapshot-api.js";
+import { PR_REVIEWS_KEY } from "./pr-review-keys.js";
 import { orchestrationKey } from "./orchestration-summary-queries.js";
 
 export const boardSnapshotKeys = {
@@ -188,6 +190,7 @@ export function applyActivityEvent(
  *
  * @remarks The server sends these events past the board filter, so the stream of any board reacts:
  * a moved card leaves its source board and joins its target board, and a deleted board leaves the list.
+ * An account move marks the chats and the reviews stale, so a tab that did not make the move shows it at once.
  */
 function applyBoardChangeEvent(
   queryClient: QueryClient,
@@ -205,6 +208,11 @@ function applyBoardChangeEvent(
     }
     void queryClient.invalidateQueries({ queryKey: boardListKeys.counts });
     return true;
+  }
+  if (event.type === "account_moved") {
+    void queryClient.invalidateQueries({ queryKey: chatListKeys.all });
+    void queryClient.invalidateQueries({ queryKey: PR_REVIEWS_KEY });
+    return false;
   }
   if (event.type === "board_deleted") {
     void queryClient.invalidateQueries({ queryKey: boardListKeys.all });
