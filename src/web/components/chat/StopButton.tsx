@@ -16,6 +16,7 @@ export function StopButton({ pending, onStop }: StopButtonProps) {
       >
         Esc to stop
       </span>
+      <span aria-hidden="true" className="size-8 shrink-0 @md/chat:hidden" />
       <Button
         variant="danger"
         size="icon-md"
