@@ -4,6 +4,7 @@ import { chatStatus, formatNotice } from "../../shared/chat-view.js";
 import {
   accountResultNote,
   composerAccountView,
+  pickAfterSend,
   shownAccountNote,
   type AccountPickNote,
   type ComposerAccount,
@@ -346,6 +347,7 @@ export function useSessionChat({
           setFeedback({ text: sendFailureText(result), error: true });
           return false;
         }
+        setAccountPick((pick) => pickAfterSend(pick, card));
         if (result.result === "unconfirmed") {
           setFeedback({ text: UNCONFIRMED_NOTE, error: false });
         }

@@ -93,6 +93,25 @@ function pendingAccountLine(pendingName: string, sameAccount: boolean): string {
     : `Moves to ${pendingName} after this turn.`;
 }
 
+type ChatViewSession = Parameters<typeof isStreamCard>[0] &
+  Pick<Card, "tmuxSession">;
+
+const inChatView = (session: ChatViewSession): boolean =>
+  isStreamCard(session) && session.tmuxSession == null;
+
+/**
+ * Keep the last account pick after a message was sent, or null when the send made it stale.
+ *
+ * @remarks The note of a chat-view move names the next message, so that message ends it. The note of
+ * a terminal session names a move that already happened, so a send leaves it.
+ */
+export function pickAfterSend(
+  pick: AccountPickNote | null,
+  session: ChatViewSession,
+): AccountPickNote | null {
+  return inChatView(session) ? null : pick;
+}
+
 /**
  * Give the note for the answer to an account change, or null when nothing needs saying.
  *
@@ -104,9 +123,9 @@ function pendingAccountLine(pendingName: string, sameAccount: boolean): string {
 export function accountResultNote(
   result: MoveSessionAccountResult,
   name: string,
-  session: Parameters<typeof isStreamCard>[0] & Pick<Card, "tmuxSession">,
+  session: ChatViewSession,
 ): ComposerAccountNote | null {
-  const inChat = isStreamCard(session) && session.tmuxSession == null;
+  const inChat = inChatView(session);
   if (!result.ok) return { text: result.message, error: true };
   switch (result.outcome) {
     case "queued":

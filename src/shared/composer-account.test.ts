@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   accountResultNote,
   composerAccountView,
+  pickAfterSend,
   shownAccountNote,
 } from "./composer-account.js";
 import type { ClaudeAccountSummary } from "./types.js";
@@ -205,4 +206,16 @@ test("no view or note carries an email", () => {
     accountResultNote({ ok: true, outcome: "recorded" }, "Team", TERMINAL),
   ]);
   assert.doesNotMatch(out, /(team|default|side)@example\.com/);
+});
+
+test("a send ends the next-message note of a chat and leaves the note of a terminal", () => {
+  const pick = {
+    sessionId: "s1",
+    fromId: "default",
+    targetId: "team",
+    note: { text: "The next message runs on Team.", error: false },
+  };
+  assert.equal(pickAfterSend(pick, CHAT), null);
+  assert.equal(pickAfterSend(pick, { ...CHAT, ...TERMINAL }), pick);
+  assert.equal(pickAfterSend(null, CHAT), null);
 });
