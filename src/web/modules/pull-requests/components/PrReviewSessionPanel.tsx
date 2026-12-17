@@ -37,7 +37,9 @@ export function PrReviewSessionPanel({
           </span>
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <PrStatusDot tone={tone} />
-            {status}
+            <span className="min-w-0 truncate" title={status}>
+              {status}
+            </span>
           </span>
         </div>
         {live && clear !== null && (
