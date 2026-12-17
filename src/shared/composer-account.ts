@@ -1,7 +1,9 @@
 import { accountOptions, type AccountOption } from "./account-options.js";
 import type { MoveSessionAccountResult } from "./session-account-view.js";
+import { isStreamCard } from "./stream-session.js";
 import {
   DEFAULT_CLAUDE_ACCOUNT_ID,
+  type Card,
   type ClaudeAccountSummary,
 } from "./types.js";
 
@@ -18,6 +20,13 @@ interface ComposerAccountView {
 export interface ComposerAccountNote {
   text: string;
   error: boolean;
+}
+
+export interface AccountPickNote {
+  sessionId: string | undefined;
+  fromId: string;
+  targetId: string;
+  note: ComposerAccountNote | null;
 }
 
 export interface ComposerAccount {
@@ -89,14 +98,15 @@ function pendingAccountLine(pendingName: string, sameAccount: boolean): string {
  *
  * @remarks A refusal shows the message the request glue gave it, so the copy has one source. A
  * queued change gives no note, because the card's pending account gives the line and clears it
- * when the move runs. A stream session stops its process on a move, so its copy names the next
- * message.
+ * when the move runs. A move in chat view stops the process, so its copy names the next message; a
+ * chat session open in a terminal moves in the terminal.
  */
 export function accountResultNote(
   result: MoveSessionAccountResult,
   name: string,
-  stream: boolean,
+  session: Parameters<typeof isStreamCard>[0] & Pick<Card, "tmuxSession">,
 ): ComposerAccountNote | null {
+  const inChat = isStreamCard(session) && session.tmuxSession == null;
   if (!result.ok) return { text: result.message, error: true };
   switch (result.outcome) {
     case "queued":
@@ -109,10 +119,27 @@ export function accountResultNote(
       };
     case "moved":
       return {
-        text: stream
+        text: inChat
           ? `The next message runs on ${name}.`
           : `Moved to ${name}.`,
         error: false,
       };
   }
+}
+
+/**
+ * Give the note of the last account pick while it still fits what the control shows, else null.
+ *
+ * @remarks The note fits on the account the session had at the pick and on the picked one. On any
+ * other account a later switch moved the session, so the note would name the wrong account.
+ */
+export function shownAccountNote(
+  pick: AccountPickNote | null,
+  session: { sessionId: string | undefined; accountId: string },
+): ComposerAccountNote | null {
+  return pick !== null &&
+    pick.sessionId === session.sessionId &&
+    [pick.fromId, pick.targetId].includes(session.accountId)
+    ? pick.note
+    : null;
 }
