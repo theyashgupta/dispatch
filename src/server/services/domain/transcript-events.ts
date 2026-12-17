@@ -18,6 +18,7 @@ const TEXT_MAX = 64 * 1024;
 const RESULT_MAX = 16 * 1024;
 const OTHER_INPUT_MAX = 2 * 1024;
 const NOTICE_MAX = 500;
+const ANSI_SGR = new RegExp(String.fromCharCode(27) + "\\[[0-9;:]*m", "g");
 const SUMMARY_MAX = 80;
 const DIFF_LINES_MAX = 400;
 const FIELD_MAX = 8 * 1024;
@@ -234,7 +235,7 @@ function subagentRun(
 
 /** The text of a notice, with the wrapper tags removed and cut short. */
 function noticeText(text: string): string {
-  const plain = text.replace(WRAPPER_TAGS, "").trim();
+  const plain = text.replace(ANSI_SGR, "").replace(WRAPPER_TAGS, "").trim();
   return plain.length > NOTICE_MAX ? plain.slice(0, NOTICE_MAX) + "…" : plain;
 }
 
@@ -247,6 +248,7 @@ function noticeText(text: string): string {
  */
 function taskNotices(text: string): ChatEventBody[] {
   const blocks = text
+    .replace(ANSI_SGR, "")
     .split(TASK_NOTICE_START)
     .filter((block) => block.startsWith("<task-notification>"));
   return blocks.flatMap((block): ChatEventBody[] => {

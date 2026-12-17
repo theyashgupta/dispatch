@@ -1032,3 +1032,36 @@ void test("typed text that starts with a wrapper tag stays visible, and a quoted
     ['Agent "A" finished'],
   );
 });
+
+void test("notice limits apply after terminal colors are removed", () => {
+  const mapper = createTranscriptMapper({ cwd: "/work/repo" });
+  const full = "a".repeat(500);
+  const local = (content: string) =>
+    JSON.stringify({ type: "system", subtype: "local_command", content });
+  const events = [
+    ...mapper.push(
+      local(
+        "<local-command-stdout>\u001b[2mCompacted (ctrl+o to see full summary)\u001b[22m</local-command-stdout>",
+      ),
+    ),
+    ...mapper.push(local(`\u001b[1;32m${full}\u001b[0m!`)),
+    ...mapper.push(
+      JSON.stringify({
+        type: "user",
+        origin: { kind: "task-notification" },
+        message: {
+          role: "user",
+          content: `<task-notification><summary>\u001b[32m${full}\u001b[m</summary></task-notification>`,
+        },
+      }),
+    ),
+  ];
+  assert.deepEqual(
+    events.map((e) => [e.type, "text" in e && e.text]),
+    [
+      ["notice", "Compacted (ctrl+o to see full summary)"],
+      ["notice", full + "…"],
+      ["notice", full],
+    ],
+  );
+});

@@ -130,7 +130,7 @@ async function runTurn(steps) {
 function clear() {
   const old = sessionId;
   sessionId = scenario.clearIds?.[clears++] ?? randomUUID();
-  emit({ type: "conversation_reset", new_conversation_id: sessionId, trigger: "clear", session_id: old });
+  emit({ type: "conversation_reset", new_conversation_id: randomUUID(), trigger: "clear", session_id: old });
   record({ type: "derived-from", v: 1, sessions: [{ type: "claude_code_session", id: old, via: "clear" }] });
   record({ type: "user", message: { role: "user", content: "<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>" } });
   record({ type: "system", subtype: "local_command", content: "<local-command-stdout></local-command-stdout>", level: "info" });
