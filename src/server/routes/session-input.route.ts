@@ -6,6 +6,7 @@ import {
 } from "../../shared/orchestrator-limits.js";
 import { SESSION_ATTACHMENTS_MAX } from "../../shared/session-attachments.js";
 import { NotFoundError } from "../shared/errors/index.js";
+import { settleCardMove } from "../services/orchestration/session-account-apply.js";
 import { userSendInput } from "../services/orchestration/session-input.js";
 import { boardRepository } from "../store/board-repository.js";
 import {
@@ -58,9 +59,14 @@ sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
   const card = boardRepository.getCard(cardId);
   if (!card) throw new NotFoundError("unknown-card");
   const { text, attachments } = parseOrThrow(inputBodySchema, req.body);
+  if (card.activeSessionId !== undefined) {
+    await settleCardMove(cardId, card.activeSessionId);
+  }
+  const settled = boardRepository.getCard(cardId);
+  if (!settled) throw new NotFoundError("unknown-card");
   res
     .status(200)
-    .json({ result: await userSendInput(card, text, attachments) });
+    .json({ result: await userSendInput(settled, text, attachments) });
 });
 
 sessionInputRouter.use(httpErrorHandler);
