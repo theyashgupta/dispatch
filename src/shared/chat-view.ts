@@ -1,4 +1,3 @@
-import { shortDuration } from "./session-usage.js";
 import { SESSION_STATES, type SessionTone } from "./session-states.js";
 import { hasLiveSession } from "./stream-session.js";
 import type { ChatEvent, TranscriptFormat } from "./transcript-events.js";
@@ -58,7 +57,16 @@ export function formatNotice(format: TranscriptFormat): string | null {
   return parts.length === 0 ? null : parts.join(" ");
 }
 
-export { shortDuration };
+/** A short duration such as "12s" or "3m 4s", or "1h 2m" past an hour. */
+export function shortDuration(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
 
 /** The label of a thinking row: "Thought for 12s", or "Thought" with no duration. */
 export function thinkingLabel(durationMs: number | undefined): string {

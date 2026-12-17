@@ -31,6 +31,15 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   const { chat: session, status } = useSessionChat({
     owner,
     sessionId: chatSessionId(chat.id),
+    meters: {
+      costUsd: chat.cost,
+      budget: null,
+      panePercent: null,
+      model: chat.modelChoice?.model,
+      effort: chat.modelChoice?.effort,
+      folder: chat.folder,
+      permissionMode: chat.permissionMode,
+    },
     cardOf: (turn) => chatCard(chat, turn),
     shown: true,
     isLive: (current) => current?.alive === true,

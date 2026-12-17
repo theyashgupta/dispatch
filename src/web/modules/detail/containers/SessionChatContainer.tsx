@@ -15,6 +15,7 @@ import {
   useRefreshSessionModel,
   useStreamTerminalMutation,
 } from "@/queries/stream-queries";
+import { useOrchestrationSummaryQuery } from "@/queries/orchestration-summary-queries";
 import { useSessionChat } from "@/queries/use-session-chat";
 
 interface SessionChatContainerProps {
@@ -36,7 +37,26 @@ export function SessionChatContainer({
   const live = hasLiveSession(card);
   const moveAccount = useMoveSessionAccountMutation();
   const refreshModel = useRefreshSessionModel();
+  const session = card.sessions?.find((s) => s.id === sessionId);
+  const summary = useOrchestrationSummaryQuery(
+    card.boardKey,
+    card.source === "group" && active,
+  );
+  const group = summary.data?.groups.find((g) => g.cardId === card.id);
   const { chat, status, questionOpen } = useSessionChat({
+    composerHidden: notice != null,
+    meters: {
+      costUsd: session?.cost ?? card.cost ?? null,
+      panePercent: card.contextPercent ?? session?.contextPercent ?? null,
+      budget:
+        group?.budget == null
+          ? null
+          : { spent: group.cost, limit: group.budget },
+      model: session?.model ?? card.model ?? session?.modelChoice?.model,
+      effort: session?.modelChoice?.effort ?? session?.launchModel?.effort,
+      branch: card.branch,
+      folder: card.workspacePath,
+    },
     owner: card.id,
     sessionId,
     cardOf: () => card,

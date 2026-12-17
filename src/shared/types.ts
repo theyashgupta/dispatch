@@ -1362,6 +1362,28 @@ export const DEFAULT_CLAUDE_ACCOUNT_ID = "default";
 
 export const MAX_LOGIN_CODE_LEN = 512;
 
+type SessionTokens = {
+  input: number;
+  cacheRead: number;
+  cacheWrite: number;
+  output: number;
+};
+type SessionPermission = "ask" | "acceptEdits" | "plan" | "skip";
+
+export interface SessionUsage {
+  model: string | null;
+  effort: string | null;
+  contextUsed: number | null;
+  contextMax: number | null;
+  costUsd: number | null;
+  windows: { label: string; percent: number; resetsAt: string | null }[];
+  tokens: SessionTokens | null;
+  permissionMode: SessionPermission | null;
+  branch: string | null;
+  folder: string | null;
+  startedAt: string | null;
+}
+
 export interface ClaudeUsageWindow {
   kind: string;
   label: string;

@@ -1,28 +1,11 @@
-import type { ClaudeUsageWindow } from "./types.js";
+import { shortDuration } from "./chat-view.js";
+import type { ClaudeUsageWindow, SessionUsage } from "./types.js";
 import { dollars, spentOfBudget } from "./cost-text.js";
 
-type Tokens = {
-  input: number;
-  cacheRead: number;
-  cacheWrite: number;
-  output: number;
-};
-type Mode = "ask" | "acceptEdits" | "plan" | "skip";
-type UsageWindow = Pick<ClaudeUsageWindow, "label" | "percent" | "resetsAt">;
-
-export interface SessionUsage {
-  model: string | null;
-  effort: string | null;
-  contextUsed: number | null;
-  contextMax: number | null;
-  costUsd: number | null;
-  windows: UsageWindow[];
-  tokens: Tokens | null;
-  permissionMode: Mode | null;
-  branch: string | null;
-  folder: string | null;
-  startedAt: string | null;
-}
+export type { SessionUsage } from "./types.js";
+type Tokens = NonNullable<SessionUsage["tokens"]>;
+type Mode = NonNullable<SessionUsage["permissionMode"]>;
+type UsageWindow = SessionUsage["windows"][number];
 
 /** Keep unknown values distinct from zero while the transcript loads. */
 export function emptySessionUsage(): SessionUsage {
@@ -108,17 +91,6 @@ export function permissionText(mode: Mode): string {
   }[mode];
 }
 
-/** A short duration such as "12s" or "3m 4s", or "1h 2m" past an hour. */
-export function shortDuration(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  if (h > 0) return `${h}h ${m}m`;
-  if (m > 0) return `${m}m ${s}s`;
-  return `${s}s`;
-}
-
 interface StatusItem {
   kind:
     | "model"
@@ -202,4 +174,22 @@ export function statusBarView({
   if (permissionMode)
     items.push({ kind: "permission", text: permissionText(permissionMode) });
   return { reserved: live || items.length > 0, items };
+}
+
+export interface SessionStatusBar {
+  reserved: boolean;
+  items: StatusItem[];
+  tokens: SessionUsage["tokens"];
+  startedAt?: number;
+}
+
+export interface SessionMetersInput {
+  costUsd: number | null;
+  panePercent: number | null;
+  budget: { spent: number; limit: number } | null;
+  effort?: string | null;
+  model?: string | null;
+  branch?: string;
+  folder?: string;
+  permissionMode?: SessionUsage["permissionMode"];
 }

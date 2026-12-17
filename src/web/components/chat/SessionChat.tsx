@@ -23,6 +23,8 @@ import {
 import type { SessionChatStream } from "../../../shared/stream-chat.js";
 import type { ComposerAccount } from "../../../shared/composer-account.js";
 import type { ComposerModel } from "../../../shared/model-picker.js";
+import type { SessionStatusBar } from "../../../shared/session-usage.js";
+import { StatusBar } from "./StatusBar";
 import { ChatComposer } from "./ChatComposer";
 import { ComposerAccountControl } from "./ComposerAccountControl";
 import { ChatRequestCard } from "./ChatRequestCard";
@@ -31,6 +33,7 @@ import { MoveToChatBar, type MoveToChatBarProps } from "./MoveToChatBar";
 import { PanelAlert, PanelMutedNotice } from "./PanelNotice";
 
 interface SessionChatProps {
+  statusBar?: SessionStatusBar;
   sessionId?: string;
   load: "pending" | "error" | "success";
   found: boolean;
@@ -69,6 +72,7 @@ const TRANSCRIPT_EMPTY = {
 };
 
 export function SessionChat({
+  statusBar,
   sessionId,
   load,
   found,
@@ -327,6 +331,7 @@ export function SessionChat({
             />
           </div>
         )}
+        {statusBar && <StatusBar view={statusBar} />}
       </div>
     </div>
   );

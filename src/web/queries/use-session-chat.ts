@@ -1,4 +1,11 @@
 import { useMemo, useState } from "react";
+import {
+  emptySessionUsage,
+  statusBarView,
+  usageWindows,
+  type SessionMetersInput,
+  type SessionStatusBar,
+} from "../../shared/session-usage.js";
 import { chatEvents } from "../../shared/chat-merge.js";
 import { chatStatus, formatNotice } from "../../shared/chat-view.js";
 import {
@@ -81,6 +88,8 @@ type ChatCard = Pick<
   Partial<Pick<Card, "column">>;
 
 interface SessionChatInput {
+  meters: SessionMetersInput;
+  composerHidden?: boolean;
   owner: ChatOwner;
   sessionId: string | undefined;
   cardOf: (turn: StreamStatus["turn"] | undefined) => ChatCard;
@@ -122,6 +131,8 @@ export function useSessionChat({
   onSent,
   onOpenTerminal,
   account: accountInput,
+  meters,
+  composerHidden = false,
 }: SessionChatInput) {
   const poll = useStreamStatusQuery(cardOf(undefined), shown, owner);
   const status = poll.data;
@@ -308,12 +319,13 @@ export function useSessionChat({
           },
         };
 
+  const now = new Date();
   const accountView = composerAccountView({
     accounts,
     sessionId,
     accountId: accountInput.id,
     pendingId: accountInput.pendingId,
-    now: new Date(),
+    now,
   });
   const accountNote = shownAccountNote(accountPick, {
     sessionId,
@@ -372,11 +384,42 @@ export function useSessionChat({
         ? "error"
         : "pending";
 
+  const current = accounts?.find((a) => a.id === accountView.selectedId);
+  const source = newest?.usage ?? emptySessionUsage();
+  const usage =
+    load === "pending" || sessionId === undefined
+      ? null
+      : {
+          ...source,
+          contextMax: status?.contextMax ?? source.contextMax,
+          costUsd: meters.costUsd ?? source.costUsd,
+          windows: usageWindows(current),
+          model: source.model ?? meters.model ?? modelState?.model ?? null,
+          effort: meters.effort ?? modelState?.effort ?? source.effort,
+          branch: source.branch ?? meters.branch ?? null,
+          folder: source.folder ?? meters.folder ?? null,
+          permissionMode:
+            source.permissionMode ?? meters.permissionMode ?? null,
+        };
+  const statusBar: SessionStatusBar = {
+    ...statusBarView({
+      usage,
+      live: sessionId !== undefined,
+      hasModelControl: model !== null && !composerHidden,
+      panePercent: meters.panePercent,
+      budget: meters.budget,
+      now: now.getTime(),
+    }),
+    tokens: usage?.tokens ?? null,
+    startedAt:
+      shown && usage?.startedAt ? Date.parse(usage.startedAt) : undefined,
+  };
   return {
     card,
     status,
     questionOpen: question !== null,
     chat: {
+      statusBar,
       sessionId,
       load,
       found: newest?.found ?? false,
