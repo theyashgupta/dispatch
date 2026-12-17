@@ -4,6 +4,7 @@ import {
   type PrReviewSession,
 } from "../../../../shared/pr-review.js";
 import { parsePrKey, prUrl, type PrRow } from "../../../../shared/pr-rows.js";
+import { samePrTarget, type PrTarget } from "./pr-query.js";
 import { lastRun, prReviewStatus } from "./pr-review.js";
 
 /**
@@ -148,11 +149,15 @@ export function groupByNextStep(
   })).filter((section) => section.rows.length > 0);
 }
 
-/**
- * Keep the rows whose title holds the query, or whose number it names.
- *
- * @remarks The match ignores case and a leading "#", so "#14" and "14" both find pull request 14. An empty query keeps every row.
- */
+/** Search the full list before filters can hide an existing row. */
+export function findListedPrRow(
+  rows: readonly PrRow[],
+  target: PrTarget,
+): PrRow | null {
+  return rows.find((row) => samePrTarget(row, target)) ?? null;
+}
+
+/** A leading # lets a number match even when the title omits it. */
 export function searchPrRows(rows: readonly PrRow[], query: string): PrRow[] {
   const q = query.trim().toLowerCase();
   if (q === "") return [...rows];
@@ -160,6 +165,8 @@ export function searchPrRows(rows: readonly PrRow[], query: string): PrRow[] {
   return rows.filter(
     (row) =>
       row.title.toLowerCase().includes(q) ||
+      row.repo.toLowerCase().includes(q) ||
+      row.author.toLowerCase().includes(q) ||
       (number !== undefined && String(row.number) === number),
   );
 }
