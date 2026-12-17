@@ -402,10 +402,23 @@ export interface SubagentEnd {
 }
 
 /**
+ * Collect the ids of a payload list, and skip an entry that is not an object.
+ */
+function idsOf(list: readonly unknown[]): Set<unknown> {
+  return new Set(
+    list.flatMap((entry) =>
+      typeof entry === "object" && entry !== null && "id" in entry
+        ? [entry.id]
+        : [],
+    ),
+  );
+}
+
+/**
  * Drop the pending work that a background subagent held when it stops, after a main turn ended.
  *
  * @remarks The list only shrinks: a second payload that still lists an agent that already ended
- * must not bring it back. It never moves the card and never touches the idle check, so the
+ * must not bring it back. An entry with no id stays, because no payload can name it as ended. It never moves the card and never touches the idle check, so the
  * watchdog decides the column.
  */
 export function subagentEnded(
@@ -422,18 +435,22 @@ export function subagentEnded(
       end.tasks === undefined
     )
       return;
-    const listed = new Set(end.tasks.map((t) => t.id));
+    const kept = (entry: PendingEntry, listed: Set<unknown>) =>
+      entry.id === undefined || listed.has(entry.id);
+    const listed = idsOf(end.tasks);
     const tasks = pending.tasks.filter(
-      (t) => t.id !== undefined && t.id !== end.agentId && listed.has(t.id),
+      (t) => t.id !== end.agentId && kept(t, listed),
     );
-    const listedWakes =
-      end.wakes === undefined ? null : new Set(end.wakes.map((w) => w.id));
+    const listedWakes = end.wakes === undefined ? null : idsOf(end.wakes);
     const wakes =
       listedWakes === null
         ? pending.wakes
-        : pending.wakes.filter(
-            (w) => w.id !== undefined && listedWakes.has(w.id),
-          );
+        : pending.wakes.filter((w) => kept(w, listedWakes));
+    if (
+      tasks.length === pending.tasks.length &&
+      wakes.length === pending.wakes.length
+    )
+      return;
     session.facts.pending =
       tasks.length + wakes.length > 0
         ? { tasks, wakes, receivedAt: pending.receivedAt }
