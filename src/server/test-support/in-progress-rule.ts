@@ -3,16 +3,14 @@ import type { Column } from "../../shared/types.js";
 import { store } from "../store/board.store.js";
 import { applyHookEvent } from "../services/orchestration/hook-events.js";
 import { permissionWaitOf } from "../services/orchestration/supervisor-record.js";
-import {
-  initialWatchdogMemory,
-  runWatchdogTick,
-} from "../modules/card-status/card-watchdog.service.js";
 import { fakeWatchdogDeps, listWorkerIn } from "./fake-watchdog-deps.js";
 import { setPaneStatusSink } from "../adapters/markers/watcher.js";
 import {
+  initialWatchdogMemory,
   paneMarkerGone,
   paneMarkerSeen,
   paneOutputSeen,
+  runWatchdogTick,
   startCardStatus,
   type PendingEntry,
 } from "../modules/card-status/index.js";

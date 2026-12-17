@@ -17,6 +17,7 @@ import {
   moveToWork,
   recordPendingWork,
 } from "./data/index.js";
+import type { Session } from "../../../shared/types.js";
 import type { ListedSession } from "./session-list.service.js";
 import {
   decideColumn,
@@ -63,6 +64,15 @@ interface Tracked {
 }
 
 const tracked = new Map<string, Tracked>();
+let seqCounter = 0;
+
+/**
+ * Draw the next facts counter value.
+ *
+ * @remarks One counter serves all sessions, so an entry that is forgotten and created again never
+ * reuses a value that an earlier reading holds.
+ */
+const nextSeq = (): number => ++seqCounter;
 let parts: CardStatusParts | null = null;
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -156,7 +166,7 @@ async function turnRuns(
   turn: "prompted" | "running",
 ): Promise<void> {
   cancelCheck(session);
-  session.seq += 1;
+  session.seq = nextSeq();
   session.lastWord = null;
   Object.assign(session.facts, {
     turn,
@@ -197,7 +207,7 @@ export function sessionActive(cardId: string, sessionId: string): void {
   const session = tracked.get(keyOf({ cardId, sessionId }));
   if (session === undefined) return;
   cancelCheck(session);
-  session.seq += 1;
+  session.seq = nextSeq();
 }
 
 /**
@@ -319,7 +329,7 @@ export function turnEnded(
     const session = trackedOf(ref);
     const { facts } = session;
     cancelCheck(session);
-    session.seq += 1;
+    session.seq = nextSeq();
     if (
       marker !== null ||
       facts.waits?.kind === "dialog" ||
@@ -341,6 +351,7 @@ export function turnEnded(
               ).slice(0, 120),
               since: receivedAt,
               wakes: wakes.length,
+              agents: tasks.filter((t) => t.type !== "shell").length,
             }
           : undefined,
       );
@@ -426,10 +437,20 @@ function armCheck(
 }
 
 /**
+ * Count the agents that stored pending work holds.
+ *
+ * @remarks Data stored before the count existed has no `agents`, and it counts as none, so its entry
+ * comes back as a shell.
+ */
+function restoredAgents(work: NonNullable<Session["pendingWork"]>): number {
+  return (work as { agents?: number }).agents ?? 0;
+}
+
+/**
  * Apply a verdict of the watchdog, and return true when the card moved.
  *
  * @remarks The verdict is dropped when the facts changed since the reading, when the owner's idle
- * check runs or when a dialog waits. The decision runs on a copy of the facts, and a listed idle drops
+ * check runs, when a dialog waits or when the session is not the active one of its card. The decision runs on a copy of the facts, and a listed idle drops
  * the pending shells from it, because the list reads busy while a shell runs.
  */
 export function sessionObserved(
@@ -449,12 +470,21 @@ export function sessionObserved(
       return false;
     const card = findCard(ref.cardId);
     if (card === undefined) return false;
+    if (card.activeSessionId != null && card.activeSessionId !== ref.sessionId)
+      return false;
     const stored = card.sessions?.find((s) => s.id === ref.sessionId);
     const copy: SessionFacts = { ...facts };
     let shellsEnded = false;
     if (facts.turn === "unknown" && stored?.pendingWork !== undefined)
       copy.pending = {
-        tasks: [{ description: stored.pendingWork.description }],
+        tasks: [
+          {
+            description: stored.pendingWork.description,
+            ...(restoredAgents(stored.pendingWork) === 0
+              ? { type: "shell" }
+              : {}),
+          },
+        ],
         wakes: Array.from({ length: stored.pendingWork.wakes }, () => ({})),
         receivedAt: stored.pendingWork.since,
       };
@@ -484,6 +514,7 @@ export function sessionObserved(
             : facts.endedReason || "Turn ended with no known status",
         dispatchWorks:
           verdict.state === "idle" &&
+          facts.word === null &&
           mayHold &&
           parts?.dispatchWorks(ref.cardId, ref.sessionId) === true,
       } satisfies Partial<SessionFacts>);
@@ -545,6 +576,7 @@ export function sessionObserved(
               ).slice(0, 120),
               since: copy.pending.receivedAt,
               wakes: copy.pending.wakes.length,
+              agents: copy.pending.tasks.length,
             },
       );
     }
@@ -567,7 +599,7 @@ export function paneMarkerSeen(
   return inOrder(async () => {
     const session = trackedOf(ref);
     cancelCheck(session);
-    session.seq += 1;
+    session.seq = nextSeq();
     const card = findCard(ref.cardId);
     const last = card?.sessions?.find(
       (s) => s.id === ref.sessionId,

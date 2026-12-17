@@ -647,3 +647,30 @@ void test("a Stop records the first background task and the count of wakes, and 
   await turnStarted(ref, "go on");
   assert.equal(stored(), undefined);
 });
+
+void test("a verdict read before a forget is dropped after the entry is recreated", async () => {
+  wire(["idle"]);
+  const { ref, card } = await startedCard("forget-seq");
+  const quiet = { tasks: undefined, wakes: undefined };
+  await turnEnded(ref, end("Text.", quiet));
+  const old = factsSeq(ref);
+  forgetCardStatus(ref.cardId, ref.sessionId);
+  await turnEnded(ref, end("Text.", quiet));
+  assert.equal(await observe(ref, "idle", old), false);
+  assert.equal(card().column, "in_progress");
+  assert.equal(await observe(ref, "idle"), true);
+});
+
+void test("a verdict of a session that is not the active one of its card is dropped", async () => {
+  wire(["idle"]);
+  const { ref, card } = await startedCard("not-active");
+  const reserved = await store.reserveNewSession(ref.cardId, card().identifier);
+  await store.completeStart(ref.cardId, reserved!.sessionId, {
+    workspacePath: "/tmp/ws-not-active-2",
+    tmuxSession: "dsp-not-active-2",
+    branch: "not-active-2",
+  });
+  assert.notEqual(card().activeSessionId, ref.sessionId);
+  assert.equal(await observe(ref, "stopped"), false);
+  assert.equal(card().column, "in_progress");
+});

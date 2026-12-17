@@ -105,3 +105,9 @@ void test("the pane text alone never gives idle", () => {
 void test("an unknown reading gives null", () => {
   assert.equal(read({ listed: false }), null);
 });
+
+void test("trust text far above a busy spinner is busy, and the real trust pane is still a dialog", () => {
+  const scrolled = [TRUST_PANE, "", "⏺ Reading files", BUSY_PANE].join("\n");
+  assert.equal(read({ pane: scrolled })?.state, "busy");
+  assert.equal(read({ pane: TRUST_PANE })?.state, "dialog");
+});

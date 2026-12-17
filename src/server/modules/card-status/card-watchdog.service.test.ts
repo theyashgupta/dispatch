@@ -9,7 +9,7 @@ const { store } = await import("../../store/board.store.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
 const { applyHookEvent } =
   await import("../../services/orchestration/hook-events.js");
-const { sessionActive, startCardStatus, turnEnded } =
+const { forgetCardStatus, sessionActive, startCardStatus, turnEnded } =
   await import("./index.js");
 const { initialWatchdogMemory, runWatchdogTick, startCardWatchdog } =
   await import("./card-watchdog.service.js");
@@ -405,4 +405,127 @@ void test("a lost card of a board with the supervisor on is skipped", async () =
   await r.tick();
   await r.tick();
   assert.equal(card().column, "in_progress");
+});
+
+void test("the work of Dispatch does not pull a card back from Agent Done after a status word", async () => {
+  works = true;
+  wireOwner();
+  const r = rig();
+  const { ref, card, tmux } = await startedCard("hold-word");
+  listWorkerIn(r.world, "/folder-a", tmux, { sessionId: CONV, status: "idle" });
+  await turnEnded(ref, end("DISPATCH_STATUS: DONE - built it"));
+  assert.equal(card().column, "agent_done");
+  const notice = card().notice;
+  await r.tick();
+  await r.tick();
+  await r.tick();
+  assert.equal(card().column, "agent_done");
+  assert.deepEqual(card().notice, notice);
+});
+
+void test("a hold that stopped counting starts again when it comes back", async () => {
+  works = true;
+  wireOwner();
+  const r = rig();
+  const { ref, card, tmux } = await startedCard("hold-restart");
+  listWorkerIn(r.world, "/folder-a", tmux, { sessionId: CONV, status: "idle" });
+  const entry = r.world.lists.get("/folder-a")![0];
+  await turnEnded(ref, end("Text."));
+  await r.tick();
+  await r.tick();
+  assert.equal(card().column, "in_progress");
+  works = false;
+  delete entry.status;
+  for (let t = 0; t <= HOLD; t += TICK) await r.tick();
+  works = true;
+  entry.status = "idle";
+  await r.tick();
+  await r.tick();
+  assert.equal(card().column, "in_progress");
+});
+
+void test("the listed pid nearest to the pane decides when two are in one tree", async () => {
+  wireOwner();
+  const r = rig();
+  const { ref, card, tmux } = await startedCard("nearest-pid");
+  r.world.pids?.set(tmux, [100]);
+  r.world.table?.set(100, [101]);
+  r.world.table?.set(101, [102]);
+  r.world.lists.set("/folder-a", [
+    { sessionId: CONV, status: "busy", pid: 102 },
+    { sessionId: CONV, status: "idle", pid: 101 },
+  ]);
+  await turnEnded(ref, end("Text."));
+  await r.tick();
+  await r.tick();
+  assert.equal(card().column, "needs_input");
+});
+
+void test("a sibling session at a shell prompt does not move the card, and its folder is not read", async () => {
+  wireOwner();
+  const r = rig();
+  const { id, card, tmux } = await startedCard("sibling");
+  const sibling = card().activeSessionId!;
+  const reserved = await store.reserveNewSession(id, card().identifier);
+  await store.completeStart(id, reserved!.sessionId, {
+    workspacePath: "/tmp/ws-sibling-2",
+    tmuxSession: "dsp-sibling-2",
+    branch: "sibling-2",
+  });
+  assert.notEqual(card().activeSessionId, sibling);
+  r.world.folderOf.set(sibling, "/folder-b");
+  r.world.lists.set("/folder-b", []);
+  r.world.pids?.set(tmux, [200]);
+  r.world.table?.set(200, [201]);
+  r.world.prompt.set(tmux, true);
+  listWorkerIn(r.world, "/folder-a", "dsp-sibling-2", {
+    sessionId: CONV,
+    status: "busy",
+  });
+  await r.tick();
+  await r.tick();
+  await r.tick();
+  assert.equal(card().column, "in_progress");
+  assert.deepEqual([...new Set(r.world.calls.lists)], ["/folder-a"]);
+});
+
+void test("after a restart a stored shell clears when the list says idle, and a stored agent keeps the card", async () => {
+  wireOwner();
+  const r = rig();
+  const stored = (
+    c: { card: () => ReturnType<typeof store.getCard> },
+    sid: string,
+  ) => c.card()?.sessions?.find((s) => s.id === sid)?.pendingWork;
+
+  const shell = await startedCard("restart-shell");
+  listWorkerIn(r.world, "/folder-a", shell.tmux, {
+    sessionId: CONV,
+    status: "idle",
+  });
+  await turnEnded(shell.ref, {
+    ...end("Text."),
+    tasks: [{ id: "s", type: "shell", description: "run the suite" }],
+    wakes: [],
+  });
+  forgetCardStatus(shell.ref.cardId, shell.ref.sessionId);
+  await r.tick();
+  await r.tick();
+  assert.equal(shell.card().column, "needs_input");
+  assert.equal(stored(shell, shell.ref.sessionId), undefined);
+
+  const agent = await startedCard("restart-agent");
+  listWorkerIn(r.world, "/folder-a", agent.tmux, {
+    sessionId: CONV,
+    status: "idle",
+  });
+  await turnEnded(agent.ref, {
+    ...end("Text."),
+    tasks: [{ id: "a", type: "agent", description: "review" }],
+    wakes: [],
+  });
+  forgetCardStatus(agent.ref.cardId, agent.ref.sessionId);
+  await r.tick();
+  await r.tick();
+  assert.equal(agent.card().column, "in_progress");
+  assert.ok(stored(agent, agent.ref.sessionId));
 });

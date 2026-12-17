@@ -53,7 +53,10 @@ export function fakeWatchdogDeps(): {
     calls: { lists: [], panePids: 0, table: 0, captures: [], prompts: [] },
   };
   const deps: WatchdogDeps = {
-    configDirOf: (cardId) => world.folderOf.get(cardId) ?? "/folder-a",
+    configDirOf: (cardId, sessionId) =>
+      world.folderOf.get(sessionId) ??
+      world.folderOf.get(cardId) ??
+      "/folder-a",
     readList: (dir) => {
       world.calls.lists.push(dir);
       return Promise.resolve(world.lists.has(dir) ? world.lists.get(dir)! : []);

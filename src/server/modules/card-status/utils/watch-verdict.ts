@@ -2,7 +2,7 @@ import {
   paneBusy,
   paneDialog,
   paneReady,
-  TRUST_DIALOG,
+  paneTrustDialog,
 } from "../../../services/domain/supervisor-state.js";
 import type { SessionFacts } from "./decide-column.js";
 
@@ -45,7 +45,8 @@ export function verdictOf(reading: WatchReading): Verdict | null {
   const paneDialogOpen =
     entry === null &&
     pane !== null &&
-    (paneDialog(pane) || TRUST_DIALOG.test(pane));
+    !paneBusy(pane) &&
+    (paneDialog(pane) || paneTrustDialog(pane));
   if (
     entry === null &&
     reading.listed &&

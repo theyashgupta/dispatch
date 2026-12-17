@@ -631,6 +631,7 @@ void test("setPendingWork stores the work on the session record and clears it wi
     description: "run the suite",
     since: "2026-01-01T00:00:00.000Z",
     wakes: 1,
+    agents: 0,
   };
   const stored = () =>
     store.getCard(cardId)?.sessions?.find((x) => x.id === sessionId)

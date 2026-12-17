@@ -75,13 +75,18 @@ export function initialWatchdogMemory(now: number): WatchdogMemory {
  * List the sessions a tick looks at.
  *
  * @remarks A lost card on a board with the supervisor on is left out, because the supervisor resumes
- * it and a notice from here would come first.
+ * it and a notice from here would come first. Only the active session of a card counts, because the
+ * column follows that session and a sibling must not move it.
  */
 function watchedSessions(): Watched[] {
   const live = liveSessions()
     .filter(
       ({ card, session }) =>
-        session.runtime !== "stream" && WATCHED.includes(card.column),
+        session.runtime !== "stream" &&
+        WATCHED.includes(card.column) &&
+        (card.activeSessionId != null
+          ? session.id === card.activeSessionId
+          : (card.sessions?.length ?? 1) <= 1),
     )
     .map(({ card, session }) => ({
       ref: { cardId: card.id, sessionId: session.id },
@@ -94,6 +99,28 @@ function watchedSessions(): Watched[] {
       session: null,
     }));
   return [...live, ...lost];
+}
+
+/**
+ * Pick the list entry whose pid is nearest to the pane in the process tree, or null for none.
+ *
+ * @remarks A tree can hold more than one listed pid, such as a Claude that a tool started, and the
+ * process that the pane started is the one that owns the session.
+ */
+function nearestEntry(
+  list: readonly ListedSession[],
+  tree: readonly number[],
+): ListedSession | null {
+  let best: ListedSession | null = null;
+  let bestAt = Infinity;
+  for (const e of list) {
+    const at = e.pid === undefined ? -1 : tree.indexOf(e.pid);
+    if (at >= 0 && at < bestAt) {
+      best = e;
+      bestAt = at;
+    }
+  }
+  return best;
 }
 
 /**
@@ -127,10 +154,7 @@ async function verdictFor(
     reads.table === null
       ? []
       : treeOf(reads.table, reads.pids?.get(tmuxSession) ?? []);
-  const entry =
-    (usable
-      ? list.find((e) => e.pid !== undefined && tree.includes(e.pid))
-      : undefined) ?? null;
+  const entry = usable ? nearestEntry(list, tree) : null;
   const pane =
     entry === null
       ? await deps.capture(`=${tmuxSession}:`, { join: true }).catch(() => null)
@@ -215,6 +239,7 @@ export async function runWatchdogTick(
     const key = keyOf(item);
     const { seq, hook } = before[i];
     try {
+      if (!dispatchWorksOf(item.ref)) memory.holds.delete(key);
       const verdict = await verdictFor(item, reads, wired, hook);
       if (verdict === null) {
         memory.streaks.delete(key);

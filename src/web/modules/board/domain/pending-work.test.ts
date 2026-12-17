@@ -16,6 +16,7 @@ const pending = {
   description: "npm run build:watch",
   since: "2026-10-15T11:53:00.000Z",
   wakes: 1,
+  agents: 0,
 };
 
 test("returns the background line with the age of the listing", () => {
