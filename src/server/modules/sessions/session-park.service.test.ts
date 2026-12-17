@@ -22,6 +22,7 @@ let pane: string;
 let starting: boolean;
 let keys: string[];
 let ended: number[];
+let events: Record<string, unknown>[];
 beforeEach(() => {
   session = {
     id: "s",
@@ -34,6 +35,7 @@ beforeEach(() => {
   pane = "? for shortcuts";
   keys = [];
   ended = [];
+  events = [];
   recordTurnEvent("c", "s", "Stop", undefined);
   setBoardRepository(
     fakeBoardRepository({
@@ -45,7 +47,10 @@ beforeEach(() => {
         session.stateReason = reason;
         return Promise.resolve(true);
       },
-      appendOrchestrationEvent: (event) => ({ ...event, id: 1 }),
+      appendOrchestrationEvent: (event) => {
+        events.push(event.data);
+        return { ...event, id: 1 };
+      },
     }),
   );
   Object.assign(parkTools, {
@@ -93,6 +98,7 @@ void test("park twice exits once and checks descendants without touching the she
   assert.deepEqual(keys, ["/exit", "Enter"]);
   assert.deepEqual(ended, [21, 22]);
   assert.equal(session.state, "released");
+  assert.deepEqual(events, [{ action: "park", result: "released" }]);
   assert.equal(floorExiting("s"), false);
 });
 
@@ -230,6 +236,15 @@ void test("a concurrent park at the state write stays busy until exit completes"
 void test("an unverifiable cleanup reports failure and keeps the exited session parked", async () => {
   parkTools.readElapsed = () => Promise.resolve(null);
   await refused("exit-failed");
+  assert.deepEqual(events, [{ action: "park", result: "exit-failed" }]);
   assert.equal(session.state, "released");
   assert.deepEqual(ended, [21, 22]);
+});
+
+void test("a process termination error records a failed park before refusal", async () => {
+  parkTools.terminatePids = () =>
+    Promise.reject(new Error("termination failed"));
+  await refused("exit-failed");
+  assert.deepEqual(events, [{ action: "park", result: "exit-failed" }]);
+  assert.equal(session.state, "released");
 });

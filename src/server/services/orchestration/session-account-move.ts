@@ -22,6 +22,7 @@ import {
   type LimitSurface,
 } from "../domain/limit-surface.js";
 import { canonicalAccountId, type LaunchAccount } from "./claude-accounts.js";
+import { BACKGROUND_EXIT_MENU } from "../domain/supervisor-state.js";
 import { withCardLock } from "./card-lock.js";
 import {
   movableAccount,
@@ -63,7 +64,6 @@ export interface MoveSeen {
 }
 
 const EXIT_TIMEOUT_MS = 15_000;
-const BACKGROUND_EXIT_MENU = /Background work is running/;
 const LIMIT_CLEAR_MS = 10_000;
 const LIMIT_POLL_MS = 200;
 const FOOTER_LINES = 5;

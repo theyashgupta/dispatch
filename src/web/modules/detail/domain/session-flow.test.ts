@@ -5,6 +5,7 @@ import {
   isActiveSessionLost,
   sessionFlowLamp,
   sessionFlowStage,
+  showsParkedLamp,
   terminalReady,
 } from "./session-flow.js";
 
@@ -226,7 +227,7 @@ void test("a chat card's lamp reads the chat state, not the column", () => {
   );
 });
 
-void test("a parked terminal never pulses or offers lost session recovery", () => {
+void test("terminal loss takes priority over a parked state", () => {
   for (const sessionLost of [true, false]) {
     const parked = {
       column: "in_progress",
@@ -235,11 +236,12 @@ void test("a parked terminal never pulses or offers lost session recovery", () =
       tmuxSession: sessionLost ? undefined : "t",
       sessionLost,
     } as const;
-    assert.equal(isActiveSessionLost(parked), false);
+    assert.equal(isActiveSessionLost(parked), sessionLost);
+    assert.equal(showsParkedLamp(parked), !sessionLost);
     assert.deepEqual(sessionFlowLamp(parked), {
       prefix: "terminal",
-      label: "Parked",
-      tone: "muted",
+      label: sessionLost ? "lost" : "Parked",
+      tone: sessionLost ? "error" : "muted",
       pulse: false,
     });
   }

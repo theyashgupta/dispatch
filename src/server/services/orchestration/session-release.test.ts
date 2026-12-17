@@ -246,6 +246,11 @@ void test(
         5000,
         "the released mark",
       );
+      const { applyHookEvent } = await import("./hook-events.js");
+      await applyHookEvent(f.card.id, f.session.id, {
+        hook_event_name: "SessionStart",
+      });
+      assert.equal(stored(), "released");
       await store.setSessionStateIfSession(f.card.id, f.session.id, "working");
       await pending;
       assert.equal(stored(), "working");

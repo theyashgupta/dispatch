@@ -24,6 +24,7 @@ import {
   PAUSE_TOOL_NAMES,
 } from "../../shared/config/index.js";
 import { dropQuestions, questionOpen } from "../../modules/questions/index.js";
+import { floorExiting } from "./floor-release.js";
 import { runQueuedChatMove } from "./move-to-chat.js";
 import { runPendingMove } from "./session-account-apply.js";
 import { closeLoopOnDone } from "./supervisor-actions.js";
@@ -332,6 +333,16 @@ export async function applyHookEvent(
   const session = store
     .getCard(cardId)
     ?.sessions?.find((s) => s.id === sessionId);
+  if (
+    !fromSubagent &&
+    (event === "SessionStart" || event === "UserPromptSubmit") &&
+    session?.state === "released" &&
+    session.tmuxSession != null &&
+    session.runtime !== "stream" &&
+    !floorExiting(sessionId)
+  ) {
+    await store.setSessionStateIfSession(cardId, sessionId, "idle");
+  }
   if (session?.hookRoutedAt == null) {
     await store.markHookRouted(cardId, sessionId, new Date().toISOString());
   }

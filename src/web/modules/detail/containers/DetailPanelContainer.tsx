@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Bot, Pause, Play, Snowflake } from "lucide-react";
-import { PARK_REFUSALS, isParked } from "../../../../shared/session-park.js";
+import { PARK_REFUSALS } from "../../../../shared/session-park.js";
 import { startRefusalText } from "../../../../shared/memory-refusal.js";
 import type {
   BoardKey,
@@ -119,6 +119,7 @@ import {
   hasSessionFlow,
   isActiveSessionLost,
   sessionFlowLamp,
+  showsParkedLamp,
   terminalReady,
 } from "@/modules/detail/domain/session-flow";
 import { chatEvents } from "../../../../shared/chat-merge.js";
@@ -714,7 +715,7 @@ export function DetailPanelContainer() {
 
   const tabRowLamp =
     c != null &&
-    !isParked(c) &&
+    !showsParkedLamp(c) &&
     !c.paused &&
     sessionTab === "terminal" &&
     hasSessionFlow(c) ? (

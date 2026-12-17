@@ -13,7 +13,6 @@ import type {
   Column,
   UnwindDestination,
 } from "../../../../shared/types.js";
-import { isParked } from "../../../../shared/session-park.js";
 import { SessionLamp } from "@/components/badges/SessionLamp";
 import { isWebUrl } from "../../../../shared/web-url.js";
 import { LinearStateChip } from "@/components/badges/LinearStateChip";
@@ -25,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { SidePanelExpandToggle } from "@/components/ui/side-panel";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
+import { showsParkedLamp } from "../domain/session-flow";
 import type { ReviewHeader } from "../domain/review-header";
 import { movedFromText, showStartButton } from "../domain/panel-actions";
 import { useNarrowerThan } from "../hooks/use-narrower-than";
@@ -181,7 +181,7 @@ export function PanelHeader({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-(--space-xs)">
-          {c && isParked(c) && <SessionLamp state="released" />}
+          {c && showsParkedLamp(c) && <SessionLamp state="released" />}
           {c?.cleaningUp === true && (
             <span
               role="status"

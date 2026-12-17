@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  BACKGROUND_EXIT_MENU,
   detectState,
   initialMemory,
   inputBoxText,
@@ -1200,4 +1201,9 @@ void test("a permission prompt beside a held question still reads as a permissio
     ds.at(-1)?.promptKind,
     feed(pane("permission-prompt.txt"), 2).at(-1)?.promptKind,
   );
+});
+
+void test("the exit menu differs from a background progress line", () => {
+  assert.ok(BACKGROUND_EXIT_MENU.test("Background work is running"));
+  assert.ok(!BACKGROUND_EXIT_MENU.test("✻ Waiting for 2 background tasks"));
 });

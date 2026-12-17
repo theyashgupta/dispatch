@@ -23,7 +23,6 @@ export type SessionFlowState =
 
 type SessionFlowCard = Pick<
   Card,
-  | "state"
   | "column"
   | "tmuxSession"
   | "sessionRuntime"
@@ -34,20 +33,21 @@ type SessionFlowCard = Pick<
   | "startError"
 >;
 
+/** A lost terminal needs recovery even when its stored state is still released. */
+export function showsParkedLamp(
+  card: SessionFlowCard & Pick<Card, "state">,
+): boolean {
+  return isParked(card) && hasLiveSession(card);
+}
+
 /** Whether the card's active session is no longer live, the one lost test for the panel and the flow row. */
 export function isActiveSessionLost(
   card: Pick<
     Card,
-    | "state"
-    | "activeSessionId"
-    | "tmuxSession"
-    | "sessionRuntime"
-    | "sessionLost"
+    "activeSessionId" | "tmuxSession" | "sessionRuntime" | "sessionLost"
   >,
 ): boolean {
-  return (
-    !isParked(card) && card.activeSessionId != null && !hasLiveSession(card)
-  );
+  return card.activeSessionId != null && !hasLiveSession(card);
 }
 
 /**
@@ -101,9 +101,10 @@ const STAGE_TONE: Record<SessionFlowState, SessionTone> = {
  * lags the stream state, so a stopped turn would still read working.
  */
 export function sessionFlowLamp(
-  card: SessionFlowCard & Pick<Card, "paused" | "sessions">,
+  card: SessionFlowCard &
+    Pick<Card, "state" | "paused" | "sessionRuntime" | "sessions">,
 ): { prefix: string; label: string; tone: SessionTone; pulse: boolean } {
-  if (isParked(card))
+  if (showsParkedLamp(card))
     return { prefix: "terminal", ...SESSION_STATES.released, pulse: false };
   if (isStreamCard(card) && !card.startError && !card.provisioningStep) {
     const status = chatStatus(card) ?? SESSION_STATES.idle;

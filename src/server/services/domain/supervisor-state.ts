@@ -69,6 +69,7 @@ const SPINNER_LINE = /^\s*[✻✽✶✳✢·]\s/;
 const RUNNING_SPINNER = /^[✻✽✶✳✢·]\s+\S.*…/;
 const TOOL_RUNNING = /^\s*⎿\s+Running…/;
 const FOOTER_BUSY = /esc to interrupt|│\s*░+\s+warming up/i;
+export const BACKGROUND_EXIT_MENU = /Background work is running/;
 const BACKGROUND_WAIT = /^[✻✽✶✳✢·]\s+Waiting for \d+ background/;
 const LIMIT_ROW = /limit to reset|continue automatically at\b/i;
 const POINTER_ROW = /^\s*❯\s*\d+\.\s+\S/;

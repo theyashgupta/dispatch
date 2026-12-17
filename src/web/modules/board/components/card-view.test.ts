@@ -6,7 +6,7 @@ import { DEFAULT_BOARD_KEY } from "../../../../shared/board-key.js";
 import type { Card } from "../../../../shared/types.js";
 import { CardView } from "./CardView.js";
 
-void test("the board marks a parked session in its current column even after terminal loss", () => {
+void test("a parked card offers Resume instead of a parked lamp after terminal loss", () => {
   for (const sessionLost of [false, true]) {
     const card: Card = {
       id: "c",
@@ -20,6 +20,7 @@ void test("the board marks a parked session in its current column even after ter
       column: "in_progress",
       state: "released",
       activeSessionId: "s",
+      workspacePath: "/workspace",
       sessionLost,
       tmuxSession: sessionLost ? undefined : "term",
     };
@@ -32,8 +33,14 @@ void test("the board marks a parked session in its current column even after ter
         hover: false,
       }),
     );
-    assert.match(html, />Parked</);
-    assert.doesNotMatch(html, /Session lost/);
+    if (sessionLost) {
+      assert.doesNotMatch(html, />Parked</);
+      assert.match(html, /Session lost/);
+      assert.match(html, /Resume<\/button>/);
+    } else {
+      assert.match(html, />Parked</);
+      assert.doesNotMatch(html, /Session lost/);
+    }
     assert.equal(card.column, "in_progress");
   }
 });

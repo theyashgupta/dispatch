@@ -127,15 +127,15 @@ async function snapshot(name: string) {
   return children;
 }
 
-async function endSurvivors(pids: number[]) {
+async function endSurvivors(pids: number[]): Promise<boolean> {
   await parkTools.terminatePids(pids);
   for (let i = 0; i < 10; i++) {
     const remaining = await parkTools.readElapsed(pids);
-    if (!remaining) refuse("exit-failed");
-    if (!remaining.size) return;
+    if (!remaining) return false;
+    if (!remaining.size) return true;
     await sleep(50);
   }
-  refuse("exit-failed");
+  return false;
 }
 
 async function exitSession(
@@ -180,8 +180,12 @@ async function exitSession(
       refuse("exit-failed");
     }
   }
-  await endSurvivors(pids);
-  record(card, session, { action: "park", result: "released" });
+  const ended = await endSurvivors(pids).catch(() => false);
+  record(card, session, {
+    action: "park",
+    result: ended ? "released" : "exit-failed",
+  });
+  if (!ended) refuse("exit-failed");
 }
 
 /** Serialize terminal input and lifecycle actions so a park cannot interrupt a new turn. */
