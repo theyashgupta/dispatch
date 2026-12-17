@@ -24,17 +24,8 @@ import {
   type PickerPick,
   type PickerProvider,
   type PickerSelection,
+  type ComposerModel,
 } from "../../../shared/model-picker.js";
-
-export interface ComposerModel {
-  providers: PickerProvider[];
-  selection: PickerSelection;
-  disabledReason: string | null;
-  pending: boolean;
-  note: { text: string; error: boolean } | null;
-  onPick: (pick: PickerPick) => void;
-  onOpen: () => void;
-}
 
 const PROVIDER_ICON: Record<string, ComponentType<SVGProps<SVGSVGElement>>> = {
   claude: ClaudeMark,

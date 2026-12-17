@@ -20,6 +20,15 @@ export interface ComposerAccountNote {
   error: boolean;
 }
 
+export interface ComposerAccount {
+  options: AccountOption[];
+  selectedId: string;
+  selectedName: string;
+  pending: boolean;
+  notes: { text: string; error: boolean }[];
+  onPick: (id: string) => void;
+}
+
 /**
  * Build what the composer account control shows for one session.
  *

@@ -4,6 +4,7 @@ import {
   STREAM_DENY_MESSAGE_MAX,
   TURN_LOST_NOTICE,
   type StreamAnswer,
+  type StreamRequest,
   type StreamStatus,
 } from "./stream-session.js";
 import type { QuestionItem } from "./transcript-events.js";
@@ -15,6 +16,21 @@ type StreamCard = Pick<
 >;
 
 export type TerminalAction = "continue" | "back";
+
+export interface SessionChatStream {
+  requests: StreamRequest[];
+  answering: string | null;
+  answerError: { requestId: string; text: string } | null;
+  onAnswer: (requestId: string, answer: StreamAnswer) => void;
+  notice: string | null;
+  noticeLabel?: string;
+  stop: { pending: boolean; onStop: () => void } | null;
+  hint: string | null;
+  terminalAction: TerminalAction | null;
+  terminalPending: boolean;
+  terminalError: string | null;
+  onTerminalAction: () => void;
+}
 
 export const TERMINAL_FINISHED_REASON =
   "Terminal closed: the session finished.";

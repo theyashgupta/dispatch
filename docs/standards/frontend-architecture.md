@@ -67,6 +67,7 @@ A module is one folder `src/web/modules/<feature>/`. A module has six layer fold
   - Never: import a file of a module or TanStack Query in a shared component.
 - **Shared queries.** Files in `src/web/queries/`.
   - Use it when: two or more modules read the same server data. An example is the board snapshot and its SSE stream.
+  - A hook file `use-<name>.ts` here composes shared queries and their result state for containers of two or more modules. An example is `use-session-chat.ts` (LOCAL-319).
   - Never: put a query in this tier when only one module reads it.
 - **Configured clients.** The files in `src/web/lib/`: `app-store.ts`, `http.ts`, `query-client.ts` and `utils.ts`. `md-links.ts` also stays in `src/web/lib/`, because only the fenced terminal client reads it (2026-10-07).
   - Use it when: a third-party client needs one configured instance, cross-module UI state needs the app store (see "Providers"), or code outside `components/ui` needs `cn`. `utils.ts` re-exports `cn` for that code.

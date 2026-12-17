@@ -19,6 +19,7 @@ It is the only layer that imports `src/web/lib/http.ts`. It never renders JSX.
 - An `EventSource` for an SSE stream.
 - The optimistic update and the rollback, in the `useMutation` wrapper.
 - In `src/web/queries/`: data that two or more modules read, for example the board snapshot.
+- In `src/web/queries/`: a hook file `use-<name>.ts` that composes shared query hooks and their result state for containers of two or more modules.
 
 ## Does NOT belong here
 
@@ -36,12 +37,15 @@ It is the only layer that imports `src/web/lib/http.ts`. It never renders JSX.
 - Export a mutation options builder that takes the `QueryClient`. The test then covers it without React.
 - A mutation that writes the cache before the server answers cancels the reads in flight for that key in `onMutate`. On an error, it rolls back or reads the data again.
 - Put a `<subject>.test.ts` file beside each `*-queries.ts` file. It also covers the `*-api.ts` glue.
+- A shared `use-<name>.ts` hook returns plain values and callbacks, not a query result object. It gets the mutation of a module as a callback. Put its prop types in `src/shared/`.
+- A test beside a shared `use-<name>.ts` hook fails when one of its containers calls the composed query hooks itself.
 - The module `index.ts` exports `queryOptions` factories from query files. It does not export query hooks.
 
 ## Exemplars
 
 - `src/web/modules/vault/queries/vault-api.ts`: `http()` calls, typed refusals and a value sent only in the body.
 - `src/web/modules/vault/queries/vault-queries.ts`: key factory, `queryOptions`, mutation options builders and wrappers.
+- `src/web/queries/use-session-chat.ts`: one hook for the card, plain and review chats, with the differences as inputs.
 - `src/web/queries/granola-queries.ts`: a shared query whose mutation cancels reads first and reads again on error.
 
 ## Legacy modules

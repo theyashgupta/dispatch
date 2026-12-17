@@ -20,6 +20,7 @@ It never renders a host element that has a `className`.
 - App store reads: get the store with `useRouteContext({ from: "__root__" })`, then read one field with `useAppStore`.
 - Other containers of the same module.
 - A container-family hook file `use-<name>.ts` that composes the query and mutation hooks for the containers of its module.
+- A call of a shared hook `src/web/queries/use-<name>.ts`, when containers of two or more modules need the same composition. Write the shared behaviour in that hook, not in each container.
 
 ## Does NOT belong here
 
