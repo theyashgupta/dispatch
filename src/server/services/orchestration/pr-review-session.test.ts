@@ -2692,3 +2692,33 @@ test("a pull request with 80 threads checks each one, keeps 20 comments of a lon
   assert.equal(comments.at(-1), "Answer 23");
   assert.ok(sent.at(-1)!.includes("Threads to check: 80"));
 });
+
+test(
+  "a tmux review whose claude ended its turn does not stay running",
+  { todo: "the review tick of a tmux review reads the cost and not the turn" },
+  async () => {
+    const id = await startLive(46);
+    const capture = tools.capturePane;
+    tools.capturePane = () =>
+      Promise.resolve("⏺ I read the first file.\n\n❯ \n  ? for shortcuts\n");
+    try {
+      await store.writeReviewSession({
+        ...(await svc.getReview(id)),
+        runtime: undefined,
+        tmuxSession: "dsp-pr-acme-api-46",
+      });
+      await svc.prReviewTick(false);
+      await svc.prReviewTick(false);
+      const review = await svc.getReview(id);
+      assert.equal(review.state, "live");
+      assert.equal(review.runtime, undefined);
+      assert.notEqual(
+        review.runs.at(-1)?.status,
+        "running",
+        "In progress rule: a review whose turn ended must not read as running",
+      );
+    } finally {
+      tools.capturePane = capture;
+    }
+  },
+);
