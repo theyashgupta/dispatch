@@ -421,7 +421,10 @@ export function useSessionChat({
       account,
       localAnswers:
         answered.sessionId === sessionId ? answered.answers : undefined,
-      working: isStream ? running : card.state === "working",
+      working:
+        question === null &&
+        (stream?.requests.length ?? 0) === 0 &&
+        (isStream ? running : card.state === "working"),
       activity,
     },
   };
