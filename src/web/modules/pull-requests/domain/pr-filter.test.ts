@@ -96,19 +96,83 @@ for (const state of ["Open", "Approved", "Changes requested"] as const) {
   });
 }
 
-test("counts reflect search and selection while the open row survives the tab", () => {
+const selection = parseFilters({ authors: [author] });
+
+test("a pinned checkbox exception contributes to every matching tab", () => {
   const result = filterList(
     rows,
-    parseFilters({ authors: [author] }),
-    { ...NO_PR_FILTERS, mine: true },
-    "mona",
+    selection,
+    NO_PR_FILTERS,
+    "Mona",
+    "",
+    bot.key,
+  );
+  assert.deepEqual(result.visible, [draft, bot]);
+  assert.deepEqual(result.counts, { all: 2, requested: 1, mine: 1 });
+});
+
+test("text search excludes the selected row", () => {
+  const result = filterList(
+    rows,
+    selection,
+    NO_PR_FILTERS,
+    "Mona",
     "Mona",
     bot.key,
   );
+  assert.deepEqual(result.visible, [draft]);
   assert.deepEqual(result.counts, { all: 1, requested: 1, mine: 1 });
-  assert.deepEqual(result.visible, [draft, bot]);
-  assert.equal(list({ repos: ["a/web"] }).counts.mine, 0);
 });
+
+for (const tab of ["mine", "reviewRequested"] as const) {
+  test(tab + " excludes the selected row outside its scope", () => {
+    const result = filterList(
+      rows,
+      selection,
+      { ...NO_PR_FILTERS, [tab]: true },
+      "Mona",
+      "",
+      bot.key,
+    );
+    assert.deepEqual(result.visible, [draft]);
+    assert.equal(result.counts[tab === "mine" ? "mine" : "requested"], 1);
+  });
+}
+
+for (const [reviewDecision, expected] of [
+  ["APPROVED", "Approved"],
+  ["CHANGES_REQUESTED", "Changes requested"],
+  ["", "Open"],
+] as const) {
+  test("a requested PR also matches " + expected + " unless drafted", () => {
+    const row = {
+      ...draft,
+      state: "Review requested from me" as const,
+      reviewFacts: { draft: false, reviewDecision },
+    };
+    const asDraft = { ...draft, reviewFacts: { draft: true, reviewDecision } };
+    const result = filterList(
+      [row, asDraft],
+      { ...empty, states: [expected] },
+      NO_PR_FILTERS,
+      null,
+      "",
+      null,
+    );
+    assert.deepEqual(result.visible, [row]);
+    const states = filterGroups([row, asDraft], empty)[2].options;
+    assert.deepEqual(
+      states.map(({ label, count }) => [label, count]),
+      [
+        ["Needs my review", 2],
+        ["Changes requested", Number(expected === "Changes requested")],
+        ["Approved", Number(expected === "Approved")],
+        ["Draft", 1],
+        ["Open", Number(expected === "Open")],
+      ],
+    );
+  });
+}
 
 test("counts include all loaded rows even across active groups", () => {
   const groups = filterGroups(rows, parseFilters({ repos: ["a/web"] }));

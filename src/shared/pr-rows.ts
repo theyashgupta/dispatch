@@ -21,6 +21,7 @@ export interface PrRow {
   author: string;
   authorAvatar: string;
   state: PrStateText;
+  reviewFacts?: { draft: boolean; reviewDecision: string };
   checks: PrChecksText;
   mergeable: PrMergeableText;
   createdAt: string;
@@ -173,7 +174,10 @@ export function buildPrRows(
     const [owner = "", name = ""] = (item.meta.repo ?? "").split("/");
     const number = Number(item.meta.number);
     if (!owner || !name || !Number.isInteger(number)) continue;
-    const draft = item.meta.draft === "true";
+    const reviewFacts = {
+      draft: item.meta.draft === "true",
+      reviewDecision: item.meta.reviewDecision ?? "",
+    };
     const reviewRequestedFromMe =
       item.meta.reviewRequestedFromMe === "true" ||
       item.meta.category === "review";
@@ -187,11 +191,8 @@ export function buildPrRows(
       title: item.title,
       author: item.meta.author ?? "",
       authorAvatar: avatarOf(item.meta.authorAvatar),
-      state: prStateText({
-        draft,
-        reviewRequestedFromMe,
-        reviewDecision: item.meta.reviewDecision ?? "",
-      }),
+      state: prStateText({ ...reviewFacts, reviewRequestedFromMe }),
+      reviewFacts,
       checks: CHECKS.has(checks) ? (checks as PrChecksText) : "",
       mergeable: mergeableOf(item.meta.mergeable),
       createdAt: item.meta.createdAt || item.createdAt,

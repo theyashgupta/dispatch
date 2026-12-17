@@ -98,6 +98,19 @@ test("each non-done GitHub item becomes a row with its meta", () => {
   );
 });
 
+test("requested rows keep draft and decision facts behind the display state", () => {
+  const row = rowWith({ reviewDecision: "APPROVED" });
+  assert.equal(row.state, "Review requested from me");
+  assert.deepEqual(row.reviewFacts, {
+    draft: false,
+    reviewDecision: "APPROVED",
+  });
+  assert.deepEqual(rowWith({ draft: "true" }).reviewFacts, {
+    draft: true,
+    reviewDecision: "",
+  });
+});
+
 const AVATAR = "https://avatars.githubusercontent.com/u/1?v=4";
 
 function rowWith(meta: Record<string, string>) {

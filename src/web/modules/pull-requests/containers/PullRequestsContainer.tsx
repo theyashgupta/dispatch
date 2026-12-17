@@ -69,6 +69,7 @@ import {
   openSeverityCounts,
   pinnedRow,
   rowStateText,
+  searchPrRows,
 } from "@/modules/pull-requests/domain/pr-list-rows";
 import {
   stepsAfterOpen,
@@ -333,7 +334,7 @@ function PullRequestsPage({
   );
   const sections = lookupSections(
     query.kind,
-    match ? [match] : local ? recentRows : [],
+    match ? [match] : local ? searchPrRows(recentRows, filterText) : [],
     groups,
     sessionOf,
   );

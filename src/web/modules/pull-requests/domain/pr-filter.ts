@@ -71,12 +71,18 @@ export function parseFilters(raw: unknown): Selection {
 }
 
 function matches(row: PrRow, state: StateKey) {
-  return state === "Needs my review"
-    ? row.reviewRequestedFromMe
-    : row.state === state;
+  if (state === "Needs my review") return row.reviewRequestedFromMe;
+  if (!row.reviewFacts) return row.state === state;
+  const { draft, reviewDecision } = row.reviewFacts;
+  if (state === "Draft") return draft;
+  if (draft) return false;
+  if (state === "Approved") return reviewDecision === "APPROVED";
+  if (state === "Changes requested")
+    return reviewDecision === "CHANGES_REQUESTED";
+  return reviewDecision === "";
 }
 
-/** Counts describe the matches even when the detail keeps an extra row visible. */
+/** Pin before counting so the selected row still respects search and tab scope. */
 export function filterList(
   rows: readonly PrRow[],
   selection: Selection,
@@ -89,17 +95,17 @@ export function filterList(
   const repos = new Set(selection.repos);
   const all = searchPrRows(rows, text).filter(
     (row) =>
-      (!authors.size || authors.has(row.author)) &&
-      (!repos.size || repos.has(row.repo)) &&
-      (!selection.states.length ||
-        selection.states.some((state) => matches(row, state))),
+      row.key === selectedKey ||
+      ((!authors.size || authors.has(row.author)) &&
+        (!repos.size || repos.has(row.repo)) &&
+        (!selection.states.length ||
+          selection.states.some((state) => matches(row, state)))),
   );
   const mine = filterPrRows(all, { mine: true, reviewRequested: false }, login);
   const requested = all.filter((row) => row.reviewRequestedFromMe);
   const active = scope.mine ? mine : scope.reviewRequested ? requested : all;
-  const included = new Set(active);
   return {
-    visible: rows.filter((row) => row.key === selectedKey || included.has(row)),
+    visible: active,
     counts: { all: all.length, mine: mine.length, requested: requested.length },
   };
 }
