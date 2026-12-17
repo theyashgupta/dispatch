@@ -24,7 +24,7 @@ export function noticeOf(
   const key =
     decision.kind === "turn_ended"
       ? decision.kind
-      : `${decision.kind} ${decision.column} ${decision.reason ?? ""}`;
+      : `${decision.kind} ${decision.column} ${(decision.reason ?? "").replace(/[\s*_`~]+/g, "")}`;
   return last?.key === key ? { key, repeat: true } : { key };
 }
 

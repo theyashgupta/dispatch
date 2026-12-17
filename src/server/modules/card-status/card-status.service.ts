@@ -129,7 +129,13 @@ const stamped = (source: string): { key: string } => ({
 function turnRuns(session: Tracked, turn: "prompted" | "running"): void {
   cancelCheck(session);
   session.lastWord = null;
-  Object.assign(session.facts, { turn, waits: null, word: null, idle: false });
+  Object.assign(session.facts, {
+    turn,
+    waits: null,
+    word: null,
+    idle: false,
+    dispatchWorks: false,
+  });
 }
 
 /**
@@ -336,8 +342,11 @@ function armCheck(
       facts.dispatchWorks =
         mayHold && wired.dispatchWorks(ref.cardId, ref.sessionId);
       const held = facts.dispatchWorks;
-      await move(ref, session, stamped("turn-ended"));
-      facts.dispatchWorks = false;
+      try {
+        await move(ref, session, stamped("turn-ended"));
+      } finally {
+        facts.dispatchWorks = false;
+      }
       if (held && session.check === null && facts.turn === "ended") {
         facts.idle = false;
         armCheck(ref, session, claudeSessionId, false);
@@ -370,10 +379,9 @@ export function paneMarkerSeen(
         reason: seen.reason ?? "",
       },
     } satisfies Partial<SessionFacts>);
-    await move(ref, session, {
-      key: seen.key,
-      grown: card?.column === seen.column && sameMarkerKey(seen.key, last),
-    });
+    const same = card?.column === seen.column && sameMarkerKey(seen.key, last);
+    if (same && last !== undefined && seen.key.length <= last.length) return;
+    await move(ref, session, { key: seen.key, grown: same });
   });
 }
 
@@ -386,6 +394,7 @@ export function paneMarkerGone(ref: SessionRef): Promise<void> {
 export function paneOutputSeen(ref: SessionRef): Promise<boolean> {
   return inOrder(async () => {
     const session = trackedOf(ref);
+    if (session.facts.waits?.kind === "dialog") return false;
     turnRuns(session, "running");
     return move(ref, session, stamped("pane"));
   });
