@@ -83,6 +83,7 @@ import { startCleanupScheduler } from "../services/orchestration/cleanup-schedul
 import { startPendingMoveSweep } from "../services/orchestration/session-account-apply.js";
 import { startLoopProgressReader } from "../services/orchestration/loop-progress-reader.js";
 import {
+  observePermissionDialog,
   supervisePane,
   superviseLost,
 } from "../services/orchestration/supervisor-registry.js";
@@ -493,7 +494,13 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   setHooksRuntime({ capable, port, statusChannel });
   startEnabledPollers();
   startGranolaRound();
-  setPaneSink(supervisePane);
+  setPaneSink(async (sample) => {
+    try {
+      await observePermissionDialog(sample);
+    } finally {
+      await supervisePane(sample);
+    }
+  });
   startMarkerWatcher(statusChannel);
   stopLoopProgressReader = startLoopProgressReader();
   stopSupervisorPass = startSupervisorPass();

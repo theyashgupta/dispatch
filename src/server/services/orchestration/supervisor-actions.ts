@@ -47,6 +47,7 @@ import {
   markNeedsInput,
   record,
   rootOf,
+  showRefusal,
 } from "./supervisor-record.js";
 
 export interface ActionDeps extends EndJobTools {
@@ -98,6 +99,8 @@ async function answerPrompt(
       result = "cursor_not_on_decline_row";
     }
   }
+  if (promptKind === "dangerous_delete" && result === "declined")
+    await showRefusal(card.id, session.id, evidence);
   record(card, session, {
     action: "answer_prompt",
     promptKind,

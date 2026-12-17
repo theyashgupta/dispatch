@@ -23,7 +23,18 @@ const {
   dropWatcher,
   supervisePane,
   superviseLost,
+  observePermissionDialog,
 } = await import("./supervisor-registry.js");
+const { applyHookEvent } = await import("./hook-events.js");
+const { setHooksRuntime } = await import("../../shared/config/index.js");
+setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
+const {
+  closePermissionWait,
+  forgetPermissionWait,
+  openPermissionWait,
+  permissionWaitOf,
+  showRefusal,
+} = await import("./supervisor-record.js");
 const { actionTools } = await import("./supervisor-actions.js");
 const { resumeLostAtBoot } = await import("./supervisor-boot.js");
 const { planActions, initialPlanMemory } =
@@ -807,4 +818,300 @@ void test("a DONE line 10 s after a promise-only read closes the engine without 
   } finally {
     dropWatcher(loop.ids.tmuxSession);
   }
+});
+
+const PERMISSION = pane("permission-prompt.txt");
+const DANGER = pane("dangerous-delete.txt");
+const WORKING = pane("working.txt");
+
+const observe = async (
+  card: Awaited<ReturnType<typeof startedCard>>,
+  ...panes: string[]
+) => {
+  for (const text of panes)
+    await observePermissionDialog({ ...card, pane: text });
+};
+
+const columnOf = (cardId: string) => store.getCard(cardId)?.column;
+
+const noticed: (string | null | undefined)[] = [];
+store.on("activity", (e: { type: string; cardId?: string | null }) => {
+  if (e.type === "status_needs_input") noticed.push(e.cardId);
+});
+const notices = (cardId: string) =>
+  noticed.filter((id) => id === cardId).length;
+
+void test("a permission dialog in the pane moves the card on the second sample, with no hook", async () => {
+  for (const [title, text] of [
+    ["pane-perm", PERMISSION],
+    ["pane-danger", DANGER],
+  ]) {
+    const card = await startedCard(DEFAULT_BOARD_KEY, title);
+    await observe(card, text);
+    assert.equal(columnOf(card.cardId), "in_progress");
+    await observe(card, text, text, text);
+    assert.equal(columnOf(card.cardId), "needs_input");
+    assert.equal(notices(card.cardId), 1);
+  }
+});
+
+void test("the hook and the pane give one notice, and the card moves back when the dialog is gone", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-hook");
+  await openPermissionWait(card.cardId, card.sessionId, "Bash");
+  await observe(card, PERMISSION, PERMISSION);
+  assert.equal(notices(card.cardId), 1);
+  await observe(card, WORKING);
+  assert.equal(columnOf(card.cardId), "needs_input");
+  await observe(card, WORKING);
+  assert.equal(columnOf(card.cardId), "in_progress");
+});
+
+void test("a wait whose dialog the pane never showed ends after five empty samples, not two", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-unseen");
+  await openPermissionWait(card.cardId, card.sessionId, "Bash");
+  await observe(card, WORKING, WORKING, WORKING, WORKING);
+  assert.equal(columnOf(card.cardId), "needs_input");
+  await observe(card, WORKING);
+  assert.equal(columnOf(card.cardId), "in_progress");
+});
+
+void test("a wait the user answered while Dispatch was down ends after the restart", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-down");
+  await observe(card, PERMISSION, PERMISSION);
+  forgetPermissionWait(card.cardId, card.sessionId);
+  await observe(card, WORKING, WORKING, WORKING, WORKING, WORKING);
+  assert.equal(columnOf(card.cardId), "in_progress");
+});
+
+void test("a DONE line does not hide a dialog that is still open, and the same DONE works again after the answer", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-done");
+  const done = () =>
+    store.applyMarker(
+      card.cardId,
+      card.sessionId,
+      "agent_done",
+      "ok",
+      "DONE ok",
+      "status_agent_done",
+    );
+  await observe(card, PERMISSION, PERMISSION);
+  await done();
+  await observe(card, PERMISSION, PERMISSION);
+  assert.equal(columnOf(card.cardId), "needs_input");
+  await observe(card, WORKING, WORKING);
+  assert.equal(columnOf(card.cardId), "in_progress");
+  await done();
+  assert.equal(columnOf(card.cardId), "agent_done");
+});
+
+void test("a question whose text looks like a permission dialog sends no second notice", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-question");
+  await applyHookEvent(card.cardId, card.sessionId, {
+    hook_event_name: "PreToolUse",
+    tool_name: "AskUserQuestion",
+    tool_use_id: "toolu_1",
+  });
+  await observe(card, PERMISSION, PERMISSION);
+  assert.equal(notices(card.cardId), 1);
+  assert.equal(
+    store.getCard(card.cardId)?.statusReason,
+    "waiting on AskUserQuestion",
+  );
+});
+
+void test("a question right after an approved permission does not leave the card in Needs input", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-then-question");
+  const question = (hook_event_name: string) =>
+    applyHookEvent(card.cardId, card.sessionId, {
+      hook_event_name,
+      tool_name: "AskUserQuestion",
+      tool_use_id: "toolu_2",
+    });
+  await observe(card, PERMISSION, PERMISSION);
+  await question("PreToolUse");
+  await question("PostToolUse");
+  await observe(card, WORKING, WORKING);
+  assert.equal(columnOf(card.cardId), "in_progress");
+});
+
+void test("a question answered over an open dialog leaves the card to the dialog", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-under-question");
+  const event = (hook_event_name: string, tool_name: string) =>
+    applyHookEvent(card.cardId, card.sessionId, {
+      hook_event_name,
+      tool_name,
+      tool_use_id: "toolu_3",
+    });
+  await observe(card, PERMISSION, PERMISSION);
+  await event("PreToolUse", "AskUserQuestion");
+  await event("PostToolUse", "Read");
+  assert.equal(columnOf(card.cardId), "needs_input");
+  assert.equal(
+    store.getCard(card.cardId)?.statusReason,
+    "waiting on permission for a tool",
+  );
+  await observe(card, PERMISSION, WORKING, WORKING);
+  assert.equal(columnOf(card.cardId), "in_progress");
+});
+
+void test("a card the user drags out of Needs input is not moved again by the same dialog", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-drag");
+  await observe(card, PERMISSION, PERMISSION);
+  await store.flipBack(card.cardId, card.sessionId);
+  await observe(card, PERMISSION, PERMISSION);
+  assert.equal(columnOf(card.cardId), "in_progress");
+  assert.equal(notices(card.cardId), 1);
+});
+
+void test("a sample for a session the card does not own opens no wait", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-foreign");
+  await observe({ ...card, tmuxSession: "dsp-other" }, PERMISSION, PERMISSION);
+  assert.equal(columnOf(card.cardId), "in_progress");
+});
+
+void test("a server restart with the dialog open sends no second notice, and the answer still moves the card back", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-restart");
+  await openPermissionWait(card.cardId, card.sessionId, "Bash");
+  forgetPermissionWait(card.cardId, card.sessionId);
+  await observe(card, PERMISSION, PERMISSION);
+  assert.equal(notices(card.cardId), 1);
+  await observe(card, WORKING, WORKING);
+  assert.equal(columnOf(card.cardId), "in_progress");
+});
+
+void test("a second dialog right after the first answer gives its own notice", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-second");
+  await observe(card, PERMISSION, PERMISSION, WORKING, WORKING);
+  assert.equal(columnOf(card.cardId), "in_progress");
+  await observe(card, DANGER, DANGER);
+  assert.equal(columnOf(card.cardId), "needs_input");
+  assert.equal(notices(card.cardId), 2);
+});
+
+void test("a DONE line right after an answer does not hide the next dialog", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-gap");
+  await observe(card, PERMISSION, PERMISSION, WORKING);
+  await store.applyMarker(
+    card.cardId,
+    card.sessionId,
+    "agent_done",
+    "ok",
+    "DONE ok",
+    "status_agent_done",
+  );
+  await observe(card, DANGER, DANGER);
+  assert.equal(columnOf(card.cardId), "needs_input");
+  assert.equal(notices(card.cardId), 2);
+});
+
+const REFUSED =
+  /^Supervisor answered No: Dangerous rm operation on possibly-empty variable path/;
+
+/** Script the fake pane so `Down` moves the cursor to No and `Enter` closes the dialog. */
+function scriptDangerDialog(tmuxSession: string): void {
+  const state = path.join(env.root, "fake-tmux");
+  const onNo = DANGER.replace(" ❯ 1. Yes", "   1. Yes").replace(
+    "   2. No",
+    " ❯ 2. No",
+  );
+  rmSync(path.join(state, "at-prompt"), { force: true });
+  writeFileSync(path.join(state, `pane.${tmuxSession}`), DANGER);
+  writeFileSync(path.join(state, `next.${tmuxSession}.1`), onNo);
+  writeFileSync(path.join(state, `next.${tmuxSession}.2`), WORKING);
+}
+
+void test("a dangerous delete that the supervisor refused shows the refusal on the card after it moves back", async () => {
+  const card = await startedCard(SBX, "refused-hook");
+  scriptDangerDialog(card.tmuxSession);
+  await applyHookEvent(card.cardId, card.sessionId, {
+    hook_event_name: "PermissionRequest",
+    tool_name: "Bash",
+    tool_input: { command: "rm -f $SB/*.out" },
+  });
+  assert.equal(columnOf(card.cardId), "needs_input");
+  for (const text of [DANGER, DANGER, WORKING, WORKING]) {
+    await observe(card, text);
+    await supervisePane({ ...card, pane: text });
+  }
+  assert.equal(columnOf(card.cardId), "in_progress");
+  assert.match(store.getCard(card.cardId)?.statusReason ?? "", REFUSED);
+  assert.equal(notices(card.cardId), 1);
+});
+
+void test("a refusal with no open wait shows on the card at once and sends no notice", async () => {
+  const card = await startedCard(SBX, "refused-no-wait");
+  scriptDangerDialog(card.tmuxSession);
+  await supervisePane({ ...card, pane: DANGER });
+  await supervisePane({ ...card, pane: DANGER });
+  assert.equal(columnOf(card.cardId), "in_progress");
+  assert.match(store.getCard(card.cardId)?.statusReason ?? "", REFUSED);
+  assert.equal(notices(card.cardId), 0);
+});
+
+void test("a refusal does not replace the reason of a sibling question that keeps the card in needs input", async () => {
+  const card = await startedCard(SBX, "refused-sibling");
+  const reserved = await store.reserveNewSession(
+    card.cardId,
+    store.getCard(card.cardId)!.identifier,
+  );
+  await store.completeStart(card.cardId, reserved!.sessionId, {
+    workspacePath: "/tmp/ws-refused-sibling-2",
+    tmuxSession: "dsp-refused-sibling-2",
+    branch: "refused-sibling-2",
+  });
+  await openPermissionWait(card.cardId, card.sessionId, "Bash");
+  await store.applyMarker(
+    card.cardId,
+    reserved!.sessionId,
+    "needs_input",
+    "sibling question",
+    "NEEDS_INPUT sibling",
+    "status_needs_input",
+  );
+  await showRefusal(card.cardId, card.sessionId, "pane: refused");
+  await closePermissionWait(card.cardId, card.sessionId);
+  assert.equal(columnOf(card.cardId), "needs_input");
+  assert.equal(store.getCard(card.cardId)?.statusReason, "sibling question");
+});
+
+void test("a wait that ends before its open is written leaves the card in progress", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "wait-race");
+  const opened = openPermissionWait(card.cardId, card.sessionId, "Bash");
+  await closePermissionWait(card.cardId, card.sessionId);
+  await opened;
+  assert.equal(columnOf(card.cardId), "in_progress");
+});
+
+void test("an end of the first wait does not end a second one that opened meanwhile", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "wait-second");
+  const first = openPermissionWait(card.cardId, card.sessionId, "Bash");
+  const closed = closePermissionWait(card.cardId, card.sessionId);
+  const second = openPermissionWait(card.cardId, card.sessionId, "Edit");
+  await Promise.all([first, closed, second]);
+  assert.equal(columnOf(card.cardId), "needs_input");
+});
+
+void test("a wait that is closing reads as none, and stays none after the card moved back", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "wait-closing");
+  await openPermissionWait(card.cardId, card.sessionId, "Bash");
+  assert.ok(permissionWaitOf(card.cardId, card.sessionId));
+  const closed = closePermissionWait(card.cardId, card.sessionId);
+  await Promise.resolve();
+  assert.equal(permissionWaitOf(card.cardId, card.sessionId), undefined);
+  await closed;
+  assert.equal(columnOf(card.cardId), "in_progress");
+  assert.equal(permissionWaitOf(card.cardId, card.sessionId), undefined);
+});
+
+void test("a refusal shown on a wait survives a second dialog that opens before the close", async () => {
+  const card = await startedCard(SBX, "refused-second");
+  await openPermissionWait(card.cardId, card.sessionId, "Bash");
+  await showRefusal(card.cardId, card.sessionId, "pane: refused");
+  await openPermissionWait(card.cardId, card.sessionId, "Bash");
+  await closePermissionWait(card.cardId, card.sessionId);
+  assert.equal(columnOf(card.cardId), "in_progress");
+  assert.match(
+    store.getCard(card.cardId)?.statusReason ?? "",
+    /^Supervisor answered No/,
+  );
 });

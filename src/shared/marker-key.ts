@@ -23,6 +23,8 @@ export const NEEDS_INPUT_MARKER_KIND = "NEEDS_INPUT";
  */
 export const NEEDS_INPUT_MARKER_PREFIX = `${NEEDS_INPUT_MARKER_KIND} `;
 
+export const PERMISSION_MARKER_PREFIX = `${NEEDS_INPUT_MARKER_PREFIX}\npermission dialog `;
+
 /** The `Marker.kind` spelling for a done marker. */
 export const DONE_MARKER_KIND = "DONE";
 

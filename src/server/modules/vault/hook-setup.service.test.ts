@@ -2,6 +2,7 @@ import test, { after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
+import http from "node:http";
 import path from "node:path";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { CROSS_SESSION_INBOUND_VALUES } from "../../../shared/types.js";
@@ -11,8 +12,12 @@ const { installHookArtifacts } = await import("./hook-setup.service.js");
 const { run } = await import("../../shared/exec/index.js");
 const { createKey, listKeys, readCurrent, setValue } =
   await import("./vault.service.js");
-const { HOOK_SETTINGS_PATH, VAULT_RUN_PATH, hookSettingsPath } =
-  await import("../../shared/config/index.js");
+const {
+  HOOK_SCRIPT_PATH,
+  HOOK_SETTINGS_PATH,
+  VAULT_RUN_PATH,
+  hookSettingsPath,
+} = await import("../../shared/config/index.js");
 after(() => env.cleanup());
 
 const vaultDir = path.join(env.dispatchDir, "vault");
@@ -43,7 +48,10 @@ function closeVaultFolder(t: TestContext, mode: number): void {
 
 interface Settings {
   crossSessionInbound?: unknown;
-  hooks: Record<string, { matcher?: string; hooks: { timeout: number }[] }[]>;
+  hooks: Record<
+    string,
+    { matcher?: string; hooks: { timeout: number; command?: string }[] }[]
+  >;
   idleCompaction?: boolean;
   permissions: { deny: string[] };
 }
@@ -83,8 +91,43 @@ void test("every settings file keeps the hooks and the deny rule", async () => {
     assert.equal(settings.hooks.SessionStart?.[0]?.hooks[0]?.timeout, 5, file);
     const matchers = settings.hooks.PreToolUse?.map((e) => e.matcher);
     assert.deepEqual(matchers, ["AskUserQuestion|ExitPlanMode", "Bash"], file);
+    assert.equal(
+      settings.hooks.PermissionRequest?.[0]?.hooks[0]?.command,
+      HOOK_SCRIPT_PATH,
+      file,
+    );
     assert.equal(settings.permissions.deny.length, 1, file);
   }
+});
+
+void test("the hook script prints nothing, so it never answers a permission request", async () => {
+  await installHookArtifacts("accept");
+  let hits = 0;
+  const allow = '{"hookSpecificOutput":{"decision":{"behavior":"allow"}}}';
+  const server = http.createServer((req, res) => {
+    hits++;
+    req.resume();
+    res.end(allow);
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const { port } = server.address() as { port: number };
+  const call = (to: number) =>
+    run(
+      "/usr/bin/env",
+      [
+        `DISPATCH_HOOK_PORT=${String(to)}`,
+        "DISPATCH_HOOK_TOKEN=t",
+        "DISPATCH_CARD_ID=c",
+        HOOK_SCRIPT_PATH,
+      ],
+      { input: '{"hook_event_name":"PermissionRequest"}' },
+    );
+  const up = await call(port);
+  await new Promise((r) => server.close(r));
+  const down = await call(port);
+  assert.equal(hits, 1);
+  assert.equal(up.stdout, "");
+  assert.equal(down.stdout, "");
 });
 
 void test("the start step sets a widened vault folder and file back to the sealed modes", async () => {

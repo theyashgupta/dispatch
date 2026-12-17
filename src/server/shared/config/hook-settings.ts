@@ -50,7 +50,8 @@ export function vaultSettingsJson(): string {
  * Build the `--settings` layer for one inbound value: status hooks, vault deny rule, Bash guard.
  *
  * @remarks The `PreToolUse` pause matcher derives from {@link PAUSE_TOOL_NAMES}, so the enter and
- * flip-back branches in hook-events cannot drift from it. The vault rules come from
+ * flip-back branches in hook-events cannot drift from it. `PermissionRequest` only observes: the
+ * script prints nothing, so the dialog still waits for the user. The vault rules come from
  * {@link vaultGuardSettings}. A loop file sets `idleCompaction` and `promptSuggestionEnabled` to false, because a compaction
  * while idle froze loop sessions and a suggested `/ship` line sat unsent in a loop prompt box
  * (LOCAL-184).
@@ -72,6 +73,7 @@ export function hookSettingsJson(inbound: CrossSessionInbound): string {
       UserPromptSubmit: entry,
       PostToolUse: entry,
       PostToolUseFailure: entry,
+      PermissionRequest: entry,
       PreToolUse: [
         { matcher: [...PAUSE_TOOL_NAMES].join("|"), hooks: entry[0].hooks },
         vault.bashGuard,
