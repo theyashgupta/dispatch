@@ -33,12 +33,25 @@ const { recordMemory } = await import("../../test-support/memory-fixtures.js");
 const table = fakeChatTable();
 let storedBoard: Board | undefined;
 const boardReads: string[] = [];
+const accountEvents: {
+  type: string;
+  reason: string;
+  cardId?: string | null;
+}[] = [];
 setBoardRepository(
   fakeBoardRepository(
     Object.assign(table, {
       getBoard: (key: string) => {
         boardReads.push(key);
         return storedBoard;
+      },
+      recordAccountEvent: (
+        type: string,
+        reason: string,
+        cardId?: string | null,
+      ) => {
+        accountEvents.push({ type, reason, cardId });
+        return Promise.resolve();
       },
     }),
   ),
@@ -679,6 +692,7 @@ test("the header switch moves an idle chat with a pick, queues a busy one under 
   await running(busy);
   const free = await newChat();
 
+  accountEvents.length = 0;
   const skip = await svc.applyChatAccountChoice("idle", ACCOUNT_C);
   assert.deepEqual(
     skip.skipped.map((s) => s.cardId),
@@ -695,6 +709,11 @@ test("the header switch moves an idle chat with a pick, queues a busy one under 
   assert.equal(svc.chatRecord(idle)?.pickedAccountId, ACCOUNT_C);
   assert.equal(svc.chatRecord(free)?.pickedAccountId, undefined);
   assert.equal(svc.chatStreamStatus(idle).alive, false);
+  assert.ok(
+    accountEvents.every((e) => e.type === "account_moved" && !e.cardId),
+  );
+  assert.ok(accountEvents.some((e) => e.reason.startsWith("chat moved to ")));
+  assert.ok(accountEvents.some((e) => e.reason.startsWith("chat queued for ")));
 });
 
 test("a move to an account that does not offer the model of the chat drops the model, sets the note and launches with no model flag", async (t) => {

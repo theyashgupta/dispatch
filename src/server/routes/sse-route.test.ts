@@ -455,3 +455,16 @@ test("a board delete reaches a client that followed the board before its archive
   assert.equal(activityFrames(acme).find(isDelete)?.boardKey, LOCAL);
   assert.equal(activityFrames(acme).find(isDelete)?.cardId, null);
 });
+
+test("an account_moved event with no card reaches a client on every board", async () => {
+  const local = await connect("?board=LOCAL");
+  const acme = await connect("?board=ACME");
+  await store.recordAccountEvent(
+    "account_moved",
+    "chat to Work, header switch",
+  );
+  const isMove = (e: ActivityEvent) =>
+    (e.type as string) === "account_moved" && e.cardId === null;
+  await local.until(() => activityFrames(local).some(isMove), "LOCAL move");
+  await acme.until(() => activityFrames(acme).some(isMove), "ACME move");
+});

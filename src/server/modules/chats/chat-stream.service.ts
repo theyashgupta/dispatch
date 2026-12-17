@@ -98,6 +98,7 @@ import {
   getChatRow,
   listChatRows,
   putChatRow,
+  recordChatAccountMove,
   type ChatRow,
 } from "./data/index.js";
 import {
@@ -581,6 +582,11 @@ export async function applyChatAccountChoice(
       else if (outcome === "queued") result.queued.push(ref);
       else if (outcome === "busy") {
         result.skipped.push({ ...ref, reason: "busy" });
+      }
+      if (outcome === "moved" || outcome === "queued") {
+        await recordChatAccountMove(
+          `chat ${outcome === "moved" ? "moved to" : "queued for"} ${name}, header switch`,
+        ).catch(() => undefined);
       }
     } catch (err) {
       console.warn(`[chats] account switch failed: ${String(err)}`);
