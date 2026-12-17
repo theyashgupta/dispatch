@@ -141,6 +141,7 @@ interface PermissionWait {
   call: string | null;
   seenInPane: boolean;
   written: Promise<void>;
+  refused?: string;
   before: { marker?: string; reason?: string; held: boolean };
 }
 
@@ -275,6 +276,23 @@ export async function endQuestion(
   ]);
 }
 
+/**
+ * Show on the card that the supervisor answered No to a dangerous delete dialog.
+ *
+ * @remarks An open wait keeps the text until it ends, because the move back clears the reason.
+ */
+export async function showRefusal(
+  cardId: string,
+  sessionId: string,
+  evidence: string,
+): Promise<void> {
+  const refused = `Supervisor answered No: ${evidence.replace(/^pane: (?:│ )?/, "")}`;
+  const wait = permissionWaitOf(cardId, sessionId);
+  if (wait) wait.refused = refused;
+  else if (store.getCard(cardId)?.column === "in_progress")
+    await store.setStatusReason(cardId, refused);
+}
+
 /** Forget the wait of a session without moving its card. */
 export function forgetPermissionWait(
   cardId: string,
@@ -303,11 +321,16 @@ export async function closePermissionWait(
   if (!isPermission(markerOf(cardId, sessionId))) return;
   const before = wait?.before;
   const inNeedsInput = store.getCard(cardId)?.column === "needs_input";
+  const refused = wait?.refused;
   const moved = !inNeedsInput
     ? undefined
     : before?.held
       ? store.setStatusReason(cardId, before.reason ?? null)
-      : store.flipBack(cardId, sessionId);
+      : store.flipBack(cardId, sessionId).then((back) =>
+          back && refused !== undefined
+            ? store.setStatusReason(cardId, refused)
+            : undefined,
+        );
   await Promise.all([
     moved,
     store.clearLastMarker(cardId, sessionId, before?.marker),

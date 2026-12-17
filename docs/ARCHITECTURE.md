@@ -4172,7 +4172,9 @@ samples (10 s) show no dialog, because the user can answer between two samples. 
 installed, because an unknown event name opens a warning dialog on an older CLI. A chat with no card
 and a pull request review have no column; their stream state shows the wait. The
 marker scan of the pane watcher skips the card while a permission marker holds it, and the end of the
-wait restores the marker that the dialog replaced.
+wait restores the marker that the dialog replaced. When the supervisor declined a dangerous delete
+prompt, the card moves back to In Progress and its reason line shows `Supervisor answered No:` with
+the text of the prompt.
 
 **The markerKey symmetry rule.** The hook path MUST write
 `markerKey(parseLastMarker(last_assistant_message))` — the exact `kind + " " + reason` format from
@@ -5523,8 +5525,8 @@ action that finds nothing to do, such as an `Escape` already sent, writes no row
   phase. The next stop in the same phase sets `needs_input` with `supervisor_gave_up`.
 - API error and sleep cut: one continue prompt per phase. These two share one budget; the
   restart has its own.
-- Prompts: the held peer message is declined. A permission prompt, the dangerous delete prompt
-  included, gets no key, because only the user answers it.
+- Prompts: the dangerous delete prompt and the held peer message are declined. Any other
+  permission prompt gets no key.
 - Loop close: at `roadmap_complete` the engine file is renamed to its `.done` copy. The supervisor
   also closes a single PRD loop whose model has no phases when the last assistant text of the
   transcript holds `<promise>RALPH COMPLETE <slug></promise>` for the slug of the loop. The

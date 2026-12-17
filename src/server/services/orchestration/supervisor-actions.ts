@@ -47,6 +47,7 @@ import {
   markNeedsInput,
   record,
   rootOf,
+  showRefusal,
 } from "./supervisor-record.js";
 
 export interface ActionDeps extends EndJobTools {
@@ -73,7 +74,7 @@ export const actionTools: ActionDeps = {
 const POLL_MS = 500;
 
 /**
- * Decline a held peer message by moving the cursor to the decline row.
+ * Decline a dangerous delete or a held peer message by moving the cursor to the decline row.
  *
  * @remarks Enter is pressed only after a fresh capture shows the cursor on that row, so a menu
  * that moved meanwhile never gets an accept.
@@ -81,15 +82,16 @@ const POLL_MS = 500;
 async function answerPrompt(
   card: Card,
   session: Session,
-  promptKind: "peer_message",
+  promptKind: "dangerous_delete" | "peer_message",
   evidence: string,
 ): Promise<void> {
   const target = `=${session.tmuxSession}:`;
-  const keys = declineKeys(await capturePane(target));
+  const row = promptKind === "dangerous_delete" ? "No" : "Deny";
+  const keys = declineKeys(await capturePane(target), promptKind);
   let result = "no_decline_row";
   if (keys !== null) {
     for (const key of keys) await sendKeys(target, [key]);
-    const confirmed = declineKeys(await capturePane(target));
+    const confirmed = declineKeys(await capturePane(target), promptKind);
     if (confirmed !== null && confirmed.length === 0) {
       await sendKeys(target, ["Enter"]);
       result = "declined";
@@ -97,10 +99,12 @@ async function answerPrompt(
       result = "cursor_not_on_decline_row";
     }
   }
+  if (promptKind === "dangerous_delete" && result === "declined")
+    await showRefusal(card.id, session.id, evidence);
   record(card, session, {
     action: "answer_prompt",
     promptKind,
-    row: "Deny",
+    row,
     result,
     evidence,
   });

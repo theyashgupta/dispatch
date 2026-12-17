@@ -495,8 +495,11 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   startEnabledPollers();
   startGranolaRound();
   setPaneSink(async (sample) => {
-    await observePermissionDialog(sample);
-    await supervisePane(sample);
+    try {
+      await observePermissionDialog(sample);
+    } finally {
+      await supervisePane(sample);
+    }
   });
   startMarkerWatcher(statusChannel);
   stopLoopProgressReader = startLoopProgressReader();
