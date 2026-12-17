@@ -38,15 +38,13 @@ import {
 } from "./supervisor-handoff.js";
 import { isChatMoveQueued } from "./move-to-chat.js";
 import {
-  cardPolicy,
   closePermissionWait,
   forgetPermissionWait,
-  moveToNeedsInput,
-  openPermissionWait,
   isPauseMarker,
+  openPermissionWait,
   permissionWaitOf,
-  record,
-} from "./supervisor-record.js";
+} from "../../modules/card-status/index.js";
+import { cardPolicy, moveToNeedsInput, record } from "./supervisor-record.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
 import { releaseIfDue } from "./session-release.js";
 import { refreshLoopProgress } from "./loop-progress-reader.js";

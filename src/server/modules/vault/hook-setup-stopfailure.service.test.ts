@@ -17,6 +17,7 @@ void test("the generated hook settings register StopFailure and PostToolUseFailu
   assert.ok(Array.isArray(settings.hooks.Stop));
   assert.deepEqual(settings.hooks.StopFailure, settings.hooks.Stop);
   assert.deepEqual(settings.hooks.PostToolUseFailure, settings.hooks.Stop);
+  assert.deepEqual(settings.hooks.SubagentStop, settings.hooks.Stop);
   const [entry] = settings.hooks.StopFailure as {
     hooks: { type: string; command: string; timeout: number }[];
   }[];
