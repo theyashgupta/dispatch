@@ -225,3 +225,68 @@ void test(
     }
   },
 );
+
+/** Move a stub session whose resume shows the dialog of another account and check the copy row got the one Enter. */
+async function assertCopied(
+  title: string,
+  ownerDialog: Record<string, unknown>,
+): Promise<void> {
+  const s = await startOnDefault(title, {}, { ownerDialog });
+  const before = resumes().length;
+  try {
+    assert.equal(await moveOrQueue(s.card().id, TEAM), "moved");
+    const pane = await s.pane();
+    assert.ok(!pane.includes("belongs to another account"), pane);
+    assert.ok(pane.includes("on-team"), pane);
+    const enters = s.keys().filter((k) => k.key === "enter");
+    assert.equal(enters.length, 1, JSON.stringify(s.keys()));
+    assert.match(String(enters[0].row), /^Copy to /);
+    const launched = resumes().slice(before);
+    assert.equal(launched.length, 1, JSON.stringify(launched));
+    assert.equal(launched[0][launched[0].indexOf("--resume") + 1], CONV);
+    assert.equal(s.session().claudeAccountId, TEAM);
+    const reasons = store
+      .listEvents(s.card().boardKey, s.card().id, 50)
+      .filter((e) => (e.type as string) === "account_moved")
+      .map((e) => e.reason);
+    assert.ok(
+      reasons.some((r) => /^session copied to /.test(r ?? "")),
+      JSON.stringify(reasons),
+    );
+  } finally {
+    killTtyd(s.name);
+  }
+}
+
+void test(
+  "a move whose resume shows the session of another account dialog copies the session to the new account and continues on the same conversation",
+  REAL_TMUX,
+  () => assertCopied("stuck-owner", {}),
+);
+
+void test(
+  "a dialog whose pointer starts below the copy row gets Up, never Enter on the row that changes a setting",
+  REAL_TMUX,
+  () => assertCopied("stuck-owner-below", { cursor: 3 }),
+);
+
+void test(
+  "a dialog that is not exactly the known one gets no row choice, and the move goes back to the old account in Needs input",
+  REAL_TMUX,
+  async () => {
+    const s = await startOnDefault(
+      "stuck-owner-variant",
+      {},
+      { ownerDialog: { extraRow: "Sign out" } },
+    );
+    try {
+      await assertRolledBackAndRecovers(s, resumes().length);
+      const chosen = s
+        .keys()
+        .filter((k) => ["enter", "up", "down"].includes(String(k.key)));
+      assert.deepEqual(chosen, [], JSON.stringify(s.keys()));
+    } finally {
+      killTtyd(s.name);
+    }
+  },
+);

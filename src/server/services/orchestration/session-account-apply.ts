@@ -538,7 +538,8 @@ export async function moveOrQueue(
   if (targetId === undefined) return "no-session";
   await store.setPendingAccount(cardId, targetId, accountId);
   automaticQueued.delete(refKey(cardId, targetId));
-  if (seen.backgroundMenu === true) waitsForTurnEnd.add(refKey(cardId, targetId));
+  if (seen.backgroundMenu === true)
+    waitsForTurnEnd.add(refKey(cardId, targetId));
   else if (held) void tryPendingMove(cardId, targetId);
   return "queued";
 }

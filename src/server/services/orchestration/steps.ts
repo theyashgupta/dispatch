@@ -53,6 +53,7 @@ import {
   chosenAccountRefusal,
   startAccountFor,
 } from "../../modules/accounts/index.js";
+import { readAccountCopyChoice } from "../../modules/providers/index.js";
 import { buildClaudeLaunch, shellQuote } from "../domain/claude-launch.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { buildKickoff } from "../infra/kickoff.js";
@@ -587,20 +588,39 @@ const createWorktrees: SagaStep = {
  * TRAILING-COLON exact-match form (`=<name>:`), built once here rather than at each call site, so
  * a suffixed sibling session can never be silently prefix-matched once the exact session is gone.
  * Claude Code 2.1.291 lists "No, exit" first in the trust dialog, so a focused "No" gets Down first.
+ * With `copyConversation` (an account move only) the dialog for a conversation of another account
+ * gets one arrow per capture, and Enter only when a capture shows the pointer on the copy row.
  * @see docs/ARCHITECTURE.md#tmux-invocations
  * @see docs/ARCHITECTURE.md#in-review-lifecycle
  */
-export async function awaitReplReady(session: string): Promise<void> {
+export async function awaitReplReady(
+  session: string,
+  copyConversation = false,
+): Promise<{ copied: boolean }> {
   const paneTarget = `=${session}:`;
   const deadline = Date.now() + READINESS_TIMEOUT_MS;
+  let copied = false;
   let trustAccepted = false;
   let bypassAccepted = false;
   let resumeAccepted = false;
   let lastPane = "";
   while (Date.now() < deadline) {
     lastPane = await capturePane(paneTarget);
-    if (READY.test(lastPane)) return;
+    if (READY.test(lastPane)) return { copied };
     if (RESUME_MISSING.test(lastPane)) break;
+    const copy = copyConversation ? readAccountCopyChoice(lastPane) : null;
+    if (copy !== null) {
+      if (copy.cursor === copy.copyRow) {
+        await sendKeys(paneTarget, ["Enter"]);
+        copied = true;
+      } else {
+        await sendKeys(paneTarget, [
+          copy.cursor < copy.copyRow ? "Down" : "Up",
+        ]);
+      }
+      await sleep(POLL_INTERVAL_MS);
+      continue;
+    }
     if (!resumeAccepted && RESUME_DIALOG.test(lastPane)) {
       await sendKeys(paneTarget, ["Enter"]);
       resumeAccepted = true;

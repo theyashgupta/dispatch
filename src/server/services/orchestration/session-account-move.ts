@@ -445,8 +445,15 @@ export async function moveSessionAccount(
     }
     forgetTurnState(card.id, session.id);
     try {
-      await awaitReplReady(tmuxSession);
+      const { copied } = await awaitReplReady(tmuxSession, true);
       markRelaunched(card.id, session.id);
+      if (copied) {
+        await store.recordAccountEvent(
+          "account_moved",
+          `session copied to ${await accountLabel(account.id)}`,
+          card.id,
+        );
+      }
     } catch {
       seen.ready = false;
       console.warn(

@@ -111,6 +111,7 @@ let shown = [];
 let dialog = null;
 let lastWarm = null;
 let droppedEnters = 0;
+let ownerAnswered = null;
 let droppedClears = 0;
 let transcriptFile = null;
 let clearedAt = 0;
@@ -165,6 +166,21 @@ function loadScenario(file) {
   dialog = d
     ? { title: d.title, rows: d.rows, cursor: d.cursor ?? 0, jumpTo: d.jumpTo }
     : null;
+  if (scenario.ownerDialog && resumeAt !== -1 && !ownerAnswered) {
+    dialog = {
+      title: "This session belongs to another account\n  Started as    first@example.com\n  Logged in as  second@example.com (Org)",
+      rows: [
+        "Exit Claude Code",
+        "Change login",
+        "Copy to second@example.com (Org) and continue",
+        "Continue, and don't ask again for first@example.com → second@example.com (Org)",
+        ...(scenario.ownerDialog.extraRow ? [scenario.ownerDialog.extraRow] : []),
+      ],
+      cursor: scenario.ownerDialog.cursor ?? 0,
+      exitRows: [0, 1],
+      owner: true,
+    };
+  }
 }
 
 function isWarming() {
@@ -174,6 +190,11 @@ function isWarming() {
 function render() {
   if (scenario.loginScreen) {
     process.stdout.write("\x1b[2J\x1b[H Select login method:\n\n ❯ 1. Claude account with subscription\n   2. Anthropic Console account\n");
+    return;
+  }
+  if (dialog?.owner) {
+    const rows = dialog.rows.map((row, i) => (i === dialog.cursor ? "  ❯ " : "    ") + row);
+    process.stdout.write("\x1b[2J\x1b[H" + ["─".repeat(40), "  " + dialog.title, ...rows, "  enter to confirm · esc to exit"].join("\n"));
     return;
   }
   const status = [...(statusOverride ?? scenario.statusRows ?? [])];
@@ -518,6 +539,10 @@ function handleKey(key) {
       dialog.cursor = dialog.jumpTo;
     }
     logKey(key);
+    if (dialog.exitRows && (key === "esc" || (key === "enter" && dialog.exitRows.includes(dialog.cursor)))) {
+      process.exit(0);
+    }
+    if (dialog.owner && key === "enter") ownerAnswered = dialog.rows[dialog.cursor];
     if (key === "enter" || key === "esc") dialog = null;
     return;
   }
@@ -617,7 +642,7 @@ function shellQuote(value: string): string {
  * @remarks Lookup order is `<dir>/<DISPATCH_CARD_ID>.json`, `<dir>/default.json`, then the variable. Scenario keys: `byConfigDir`
  * merges a partial scenario by `CLAUDE_CONFIG_DIR` folder name, `limitStop` answers each prompt as a usage limit stop, and
  * `exitOnExit` ends the process on `/exit`, `exitDelayMs` delays that end, `exitMenu` answers `/exit` with the background work menu,
- * `resumeMissing` refuses every `--resume`, `loginScreen` shows the login method screen, and `freezeFile` holds every Enter while that file exists (a signal that ends the fake deletes it). The fake is test-only and sets stdout non-blocking, since a blocking write stalls on a full pty.
+ * `resumeMissing` refuses every `--resume`, `ownerDialog` answers `--resume` with the dialog for a session of another account (`cursor` and `extraRow` change it), `loginScreen` shows the login method screen, and `freezeFile` holds every Enter while that file exists (a signal that ends the fake deletes it). The fake is test-only and sets stdout non-blocking, since a blocking write stalls on a full pty.
  */
 export function writeFakeClaudeTui(binDir: string): string {
   const script = path.join(binDir, "fake-claude-tui.mjs");
