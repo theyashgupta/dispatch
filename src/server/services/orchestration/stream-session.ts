@@ -7,6 +7,7 @@ import type {
   SessionModelChoice,
   SessionModelOption,
 } from "../../../shared/session-model.js";
+import type { SessionActivity } from "../../../shared/session-activity.js";
 import type { SupervisorState } from "../../../shared/types.js";
 import {
   foldStreamActivity,
@@ -14,7 +15,10 @@ import {
   newLiveTurn,
   type LiveTurn,
 } from "../../modules/providers/index.js";
-import { publishActivity } from "../../shared/session-activity.js";
+import {
+  publishActiveActivity,
+  publishActivity,
+} from "../../shared/session-activity.js";
 import {
   spawnClaudeStream,
   type ClaudeStreamProcess,
@@ -220,19 +224,26 @@ function portOf(sessionId: string): StreamOwnerPort {
   return (colon > 0 && ports.get(sessionId.slice(0, colon))) || cardPort;
 }
 
-/**
- * The key the transcript stream of a session publishes under.
- *
- * @remarks A chat or review session id has a colon and is its own transcript key. A card session id
- * is a UUID, and its transcript key is the card id.
- */
-function activityKey(entry: LiveStream): string {
-  return entry.sessionId.includes(":") ? entry.sessionId : entry.cardId;
+/** Chat and review sessions have their own transcript keys, while card sessions share one. */
+function publishStreamActivity(
+  { cardId, sessionId }: LiveStream,
+  activity: SessionActivity | null,
+): void {
+  if (sessionId.includes(":")) {
+    publishActivity(sessionId, activity);
+    return;
+  }
+  publishActiveActivity(
+    cardId,
+    sessionId,
+    store.getCard(cardId)?.activeSessionId,
+    activity,
+  );
 }
 
 /** Publish the live activity of the running turn. */
 function publishLive(entry: LiveStream): void {
-  publishActivity(activityKey(entry), {
+  publishStreamActivity(entry, {
     items: liveActivityItems(entry.live),
     at: new Date().toISOString(),
   });
@@ -361,7 +372,7 @@ function endTurn(
   }
   entry.turn = "idle";
   entry.live = newLiveTurn();
-  publishActivity(activityKey(entry), null);
+  publishStreamActivity(entry, null);
   entry.current = null;
   entry.interrupted = false;
   entry.limited = false;
@@ -501,7 +512,7 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
   const midTurn = entry.turn === "running" || entry.requests.size > 0;
   entry.requests.clear();
   permissionWait(entry, null);
-  publishActivity(activityKey(entry), null);
+  publishStreamActivity(entry, null);
   if (entry.stopping) return;
   const how =
     exit.error !== undefined
