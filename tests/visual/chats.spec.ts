@@ -1172,22 +1172,27 @@ for (const viewport of [
       const bar = page.locator('nav[aria-label="Primary"]');
       await expect(bar).toHaveJSProperty("inert", true);
       await expect(bar).toHaveCSS("height", "0px");
+      const last = page.getByRole("button", { name: "Send" });
       for (const target of [
         page.getByRole("button", { name: "Allow once" }),
         page.getByRole("button", { name: "Deny" }),
-        page.getByRole("button", { name: "Send" }),
+        last,
       ]) {
         await target.scrollIntoViewIfNeeded();
         await expect(target).toBeInViewport({ ratio: 1 });
         await expect(composer).toBeInViewport({ ratio: 1 });
       }
       expect(await page.evaluate(() => window.scrollY)).toBe(0);
-      const send = await page
-        .getByRole("button", { name: "Send" })
+      const lastBox = await last.boundingBox();
+      const statusBar = await page
+        .getByTestId("session-status-bar")
         .boundingBox();
-      expect(
-        viewport.height - (send?.y ?? 0) - (send?.height ?? 0),
-      ).toBeLessThan(32);
+      if (!lastBox || !statusBar)
+        throw new Error("Expected boxes for the last control and status bar");
+      const bottom = lastBox.y + lastBox.height;
+      expect(statusBar.y - bottom).toBeLessThan(32);
+      expect(statusBar.height).toBeLessThan(28);
+      expect(viewport.height - bottom - statusBar.height).toBeLessThan(32);
     });
 
     test("a bar hidden by a scroll on the home shows again after an open chat", async ({

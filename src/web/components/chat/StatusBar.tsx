@@ -234,7 +234,10 @@ export function StatusBar({ view }: StatusBarProps) {
   const context = values.find((item) => item.kind === "context");
   const rest = values.filter((item) => item.kind !== "context");
   return (
-    <div className="flex h-6 min-w-0 shrink-0 items-center gap-(--space-sm) px-1 text-xs whitespace-nowrap text-muted-foreground">
+    <div
+      data-testid="session-status-bar"
+      className="flex h-6 min-w-0 shrink-0 items-center gap-(--space-sm) px-1 text-xs whitespace-nowrap text-muted-foreground"
+    >
       {context && <ContextValue item={context} tokens={tokens} />}
       {rest.length > 0 && (
         <TooltipProvider>
