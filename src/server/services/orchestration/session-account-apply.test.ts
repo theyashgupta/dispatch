@@ -2,7 +2,7 @@ import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { isolateEnv } from "../../test-support/fixtures.js";
+import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 import {
   BUSY_PANE,
   IDLE_PANE,
@@ -220,6 +220,32 @@ void test("a move that returns busy under all is queued, and under idle is skipp
   assert.deepEqual(
     (skipped as Awaited<ReturnType<typeof applyAccountChoice>>).skipped,
     [{ ...card, reason: "busy" }],
+  );
+});
+
+void test("all runs a move queued only because the card lock was held once the lock frees, with no sweep and no hook", async () => {
+  const card = await sessionCard("ap-held");
+  let release!: () => void;
+  const held = withCardLock(
+    card.cardId,
+    () => new Promise<void>((resolve) => (release = resolve)),
+  );
+  const result = await applyAccountChoice("all", ACCOUNT_B);
+  assert.deepEqual(result.queued, [card]);
+  release();
+  await held;
+  await waitFor(
+    () =>
+      Promise.resolve(
+        sessionOf(card.cardId, card.sessionId)?.pendingClaudeAccountId ===
+          undefined,
+      ),
+    3_000,
+    "the queued move to run",
+  );
+  assert.equal(
+    sessionOf(card.cardId, card.sessionId)?.claudeAccountId,
+    ACCOUNT_B,
   );
 });
 

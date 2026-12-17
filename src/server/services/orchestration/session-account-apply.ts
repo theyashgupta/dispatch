@@ -220,6 +220,8 @@ async function tryMove(
  * with the move outcome as its reason, and a move that throws as `error`. Queued moves to another
  * account are dropped first, so a stale target never fires later. `none` leaves the queued move of a
  * pinned session, because the switch is for new sessions only and the move is the user's own pick.
+ * A move that answered `busy` while another action held the card lock runs once the lock frees,
+ * because no turn end comes for it.
  */
 export async function applyAccountChoice(
   choice: ApplyChoice,
@@ -232,17 +234,21 @@ export async function applyAccountChoice(
   if (choice === "none") return result;
   const plan = planApply(await planSessions(), choice, targetId);
   result.skipped.push(...plan.skip);
+  const lockHeld: SessionRef[] = [];
   for (const ref of plan.move) {
     const outcome = await tryMove(ref, targetId, "switch");
     if (outcome === "moved") result.moved.push(ref);
-    else if (outcome === "busy" && choice === "all") plan.queue.push(ref);
-    else result.skipped.push({ ...ref, reason: outcome });
+    else if (outcome === "busy" && choice === "all") {
+      if (cardLocked(ref.cardId)) lockHeld.push(ref);
+      plan.queue.push(ref);
+    } else result.skipped.push({ ...ref, reason: outcome });
   }
   for (const ref of plan.queue) {
     await store.setPendingAccount(ref.cardId, ref.sessionId, targetId);
     automaticQueued.delete(refKey(ref.cardId, ref.sessionId));
     result.queued.push(ref);
   }
+  for (const ref of lockHeld) void tryPendingMove(ref.cardId, ref.sessionId);
   return result;
 }
 
