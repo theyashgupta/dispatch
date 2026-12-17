@@ -70,3 +70,34 @@ void test("the key of a markdown hook line and of its rendered pane line are the
   assert.equal(sameMarkerKey(markerKey(hook), markerKey(pane)), true);
   assert.equal(sameMarkerKey("DONE built", "NEEDS_INPUT built"), false);
 });
+
+const TABS = "\t".repeat(50_000);
+const BUDGET_MS = 100;
+
+void test("parseLastMarker cleans a reason with a long tab run inside it in linear time", () => {
+  const start = performance.now();
+  const marker = parseLastMarker(`DISPATCH_STATUS: DONE - x${TABS}y`);
+  const elapsed = performance.now() - start;
+  assert.deepEqual(marker, { kind: "DONE", reason: `x${TABS}y` });
+  assert.ok(elapsed < BUDGET_MS);
+});
+
+void test("parseLastMarker matches a marker line with a long tab run and a carriage return in linear time", () => {
+  const start = performance.now();
+  const marker = parseLastMarker(`DISPATCH_STATUS: DONE - a${TABS}\rb`);
+  const elapsed = performance.now() - start;
+  assert.equal(marker?.kind, "DONE");
+  assert.ok(marker?.reason.startsWith("a"));
+  assert.ok(marker?.reason.endsWith("b"));
+  assert.ok(elapsed < BUDGET_MS);
+});
+
+void test("parseLastMarker tests a continuation line with a long tab run and a carriage return in linear time", () => {
+  const start = performance.now();
+  const marker = parseLastMarker(
+    `DISPATCH_STATUS: NEEDS_INPUT - first\nDISPATCH_STATUS: DONE - a${TABS}\rb`,
+  );
+  const elapsed = performance.now() - start;
+  assert.equal(marker?.kind, "DONE");
+  assert.ok(elapsed < BUDGET_MS);
+});

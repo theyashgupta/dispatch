@@ -4,6 +4,7 @@ import { existsSync, globSync } from "node:fs";
 const TIMING_FILES = [
   "scripts/with-check-slot.test.mjs",
   "src/server/adapters/calendar-helper.test.ts",
+  "src/server/adapters/markers/parse.test.ts",
   "src/server/adapters/markers/watcher-meters-tick.test.ts",
   "src/server/adapters/markers/watcher-pane-sink.test.ts",
   "src/server/adapters/markers/watcher-scope.test.ts",

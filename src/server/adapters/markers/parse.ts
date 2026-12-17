@@ -4,18 +4,16 @@ import {
 } from "../../../shared/marker-key.js";
 
 const MARKER_RE =
-  /^\s*(?:⏺\s*)?[*_`~]*DISPATCH_STATUS:[*_`~\s]*(NEEDS_INPUT|DONE)(?![A-Za-z0-9])[*_`~]*(?:\s*[—–:-]\s*(.*))?\s*$/i;
+  /^\s*(?:⏺\s*)?[*_`~]*DISPATCH_STATUS:[*_`~\s]*(NEEDS_INPUT|DONE)(?![A-Za-z0-9])[*_`~]*(?:\s*[—–:-]([\s\S]*)|\s*)$/i;
 
 const LEADING_WRAPPER_RE = /^[*_`~]+(?=\s|$)/;
-const TRAILING_WRAPPER_RE = /[*_`~\s]+$/;
 
 /** Remove the markdown characters that close a wrapper around the line or the word. */
 function cleanReason(reason: string): string {
-  return reason
-    .trim()
-    .replace(LEADING_WRAPPER_RE, "")
-    .replace(TRAILING_WRAPPER_RE, "")
-    .trim();
+  const head = reason.trim().replace(LEADING_WRAPPER_RE, "");
+  let end = head.length;
+  while (end > 0 && /[*_`~\s]/.test(head[end - 1])) end--;
+  return head.slice(0, end).trim();
 }
 
 /**
