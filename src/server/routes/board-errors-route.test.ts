@@ -55,10 +55,12 @@ async function call(
 ): Promise<Reply> {
   const res = await fetch(`${base}${route}`, {
     method,
-    headers:
-      body === undefined && raw === undefined
+    headers: {
+      "sec-fetch-site": "same-origin",
+      ...(body === undefined && raw === undefined
         ? {}
-        : { "Content-Type": "application/json" },
+        : { "Content-Type": "application/json" }),
+    },
     body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
   });
   return { status: res.status, text: await res.text() };

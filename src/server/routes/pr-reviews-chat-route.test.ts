@@ -363,7 +363,7 @@ test("a review chat question is answered through the requests route, and Stop en
   }
   const still = await call("GET", `/pr-reviews/${ID}/stream`);
   assert.deepEqual(
-    (still.json?.requests as { id: string }[]).map((r) => r.id),
+    ((still.json?.requests ?? []) as { id: string }[]).map((r) => r.id),
     [requestId],
   );
   const answered = await call(

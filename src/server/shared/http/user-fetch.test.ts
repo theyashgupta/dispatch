@@ -6,7 +6,6 @@ import { assertUserFetch, requireUserFetch } from "./user-fetch.js";
 
 const ROUTE = "/api/sessions/c1/stream/requests/r1";
 
-/** A request with the given headers, as Express hands it to a handler. */
 function request(headers: Record<string, string>): IncomingMessage {
   return { method: "POST", url: ROUTE, headers } as IncomingMessage;
 }
