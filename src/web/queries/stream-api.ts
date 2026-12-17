@@ -68,6 +68,18 @@ export async function postStreamAnswer(
   return result.ok ? { ok: true } : result;
 }
 
+/** Give a held question back to the terminal: POST <owner path>/stream/requests/:requestId/release. */
+export async function postStreamRelease(
+  owner: ChatOwner,
+  requestId: string,
+): Promise<StreamActionResult> {
+  const result = await streamAction(
+    `${streamPath(owner)}/requests/${encodeURIComponent(requestId)}/release`,
+    "POST",
+  );
+  return result.ok ? { ok: true } : result;
+}
+
 /** Stop the running turn: POST <owner path>/stream/interrupt. */
 export async function postStreamInterrupt(
   owner: ChatOwner,

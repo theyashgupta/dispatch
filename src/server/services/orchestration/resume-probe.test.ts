@@ -9,6 +9,7 @@ import { RESUME_PROBE_LINE } from "../../../shared/dispatch-lines.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { fakeBoardRepository } from "../../test-support/fake-board-repository.js";
+import { holdTestQuestion } from "../../test-support/held-question.js";
 import { initialMemory } from "../domain/supervisor-state.js";
 import { initialPlanMemory } from "../domain/supervisor-plan.js";
 import type { SupervisorWatcher } from "./supervisor-registry.js";
@@ -482,4 +483,29 @@ void test("a second probe of the same card during the busy wait does nothing", a
   release();
   await first;
   assert.equal(sentLines.length, 1);
+});
+
+void test("a session with a held question gets no line although its pane shows an idle prompt", async (t) => {
+  loopCard();
+  const held = await holdTestQuestion(t, "card-1", "session-1");
+  await probeResume("card-1");
+  assert.deepEqual(sentLines, []);
+  assert.deepEqual(killed, []);
+  await held.end();
+  await probeResume("card-1");
+  assert.deepEqual(sentLines, [RESUME_PROBE_LINE]);
+});
+
+void test("a question held while the line waits for its proof stops the relaunch", async (t) => {
+  loopCard();
+  let end = (): Promise<void> => Promise.resolve();
+  probeTools.send = async () => {
+    end = (await holdTestQuestion(t, "card-1", "session-1")).end;
+    return unconfirmed("not in transcript");
+  };
+  await probeResume("card-1");
+  assert.deepEqual(killed, []);
+  assert.deepEqual(resumed, []);
+  assert.deepEqual(relaunchEvents(), []);
+  await end();
 });

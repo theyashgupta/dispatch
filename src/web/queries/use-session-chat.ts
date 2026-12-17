@@ -31,9 +31,12 @@ import {
 } from "../../shared/session-account-view.js";
 import type { SessionAttachmentUpload } from "../../shared/session-attachments.js";
 import {
+  openQuestion,
   queuedHint,
   streamActionFailureCopy,
   streamNotice,
+  terminalAsks,
+  terminalQuestion,
   type SessionChatStream,
 } from "../../shared/stream-chat.js";
 import {
@@ -50,6 +53,7 @@ import {
   useSessionModelQuery,
   useStreamAnswerMutation,
   useStreamInterruptMutation,
+  useStreamReleaseMutation,
   useStreamStatusQuery,
 } from "./stream-queries.js";
 import type { ChatOwner, SendInputResult } from "./transcript-api.js";
@@ -71,7 +75,8 @@ type ChatCard = Pick<
   | "sessions"
   | "activeSessionId"
   | "claudeAccountId"
->;
+> &
+  Partial<Pick<Card, "column">>;
 
 interface SessionChatInput {
   owner: ChatOwner;
@@ -85,6 +90,7 @@ interface SessionChatInput {
   sendFailureText?: (failure: SendFailure) => string;
   onAnswered?: () => void;
   onSent?: (result: SendInputResult) => void;
+  onOpenTerminal?: () => void;
   account: {
     id: string | undefined;
     pendingId: string | undefined;
@@ -112,14 +118,16 @@ export function useSessionChat({
   sendFailureText = sendFailureCopy,
   onAnswered,
   onSent,
+  onOpenTerminal,
   account: accountInput,
 }: SessionChatInput) {
-  const status = useStreamStatusQuery(cardOf(undefined), shown, owner).data;
+  const poll = useStreamStatusQuery(cardOf(undefined), shown, owner);
+  const status = poll.data;
   const card = cardOf(status?.turn);
   const isStream = isStreamCard(card);
-  const running = status?.turn === "running";
+  const asks = terminalAsks(card);
+  const running = isStream && status?.turn === "running";
   const inTerminal = card.tmuxSession != null;
-  const composer = closed ?? composerState(card, status);
 
   const readId = starting ? undefined : sessionId;
   const transcript = useTranscriptQuery(owner, readId);
@@ -143,12 +151,33 @@ export function useSessionChat({
 
   const answer = useStreamAnswerMutation();
   const interrupt = useStreamInterruptMutation();
+  const release = useStreamReleaseMutation();
   const [answerError, setAnswerError] =
     useState<SessionChatStream["answerError"]>(null);
   const [answered, setAnswered] = useState<{
     sessionId: string | undefined;
     answers: Record<string, StreamAnswer>;
   }>({ sessionId, answers: {} });
+
+  const openId = asks ? (openQuestion(events)?.id ?? null) : null;
+  const pollStamp = asks ? poll.dataUpdatedAt + poll.errorUpdatedAt : 0;
+  const [asked, setAsked] = useState({ openId, pollStamp });
+  if (asked.openId !== openId) setAsked({ openId, pollStamp });
+  const refused = answer.isError || answer.data?.ok === false;
+  const question = !asks
+    ? null
+    : terminalQuestion({
+        events,
+        requests: status?.requests,
+        polled: asked.openId === openId && asked.pollStamp !== pollStamp,
+        answeredId: refused ? null : (answer.variables?.requestId ?? null),
+      });
+  const terminalRequests =
+    question === null || question.mode === "checking"
+      ? null
+      : question.requests;
+  const composer =
+    closed ?? composerState(card, status, question?.mode ?? null);
 
   const modelState = useSessionModelQuery(card, shown, owner).data;
   const refreshModel = useRefreshSessionModel();
@@ -164,54 +193,79 @@ export function useSessionChat({
     note: ComposerAccountNote | null;
   }>({ sessionId, note: null });
 
-  const stream: SessionChatStream | null = !isStream
-    ? null
-    : {
-        requests: inTerminal ? [] : (status?.requests ?? []),
-        answering: answer.isPending ? answer.variables.requestId : null,
-        answerError,
-        onAnswer: (requestId, choice) => {
-          setAnswerError(null);
-          const toolUseId = status?.requests.find(
-            (r) => r.id === requestId,
-          )?.toolUseId;
-          void answer
-            .mutateAsync({ cardId: owner, requestId, answer: choice })
-            .then((result) => {
-              onAnswered?.();
-              if (!result.ok) {
-                setAnswerError({
-                  requestId,
-                  text: streamActionFailureCopy(result),
-                });
-                return;
-              }
-              if (toolUseId === undefined) return;
-              setAnswered((prev) => ({
-                sessionId,
-                answers: {
-                  ...(prev.sessionId === sessionId ? prev.answers : {}),
-                  [toolUseId]: choice,
+  const openInTerminal = (requestId: string) => {
+    if (question?.mode !== "held") {
+      onOpenTerminal?.();
+      return;
+    }
+    setAnswerError(null);
+    void release.mutateAsync({ cardId: owner, requestId }).then((result) => {
+      if (result.ok || result.status === 404) onOpenTerminal?.();
+      else setAnswerError({ requestId, text: streamActionFailureCopy(result) });
+    });
+  };
+
+  const stream: SessionChatStream | null =
+    !isStream && terminalRequests === null
+      ? null
+      : {
+          requests:
+            terminalRequests ?? (inTerminal ? [] : (status?.requests ?? [])),
+          answering: answer.isPending
+            ? answer.variables.requestId
+            : release.isPending
+              ? release.variables.requestId
+              : null,
+          answerError,
+          answerInTerminal:
+            terminalRequests === null
+              ? null
+              : {
+                  readOnly: question?.mode === "terminal",
+                  onOpen: openInTerminal,
                 },
-              }));
-            });
-        },
-        notice: streamNotice(card, status),
-        stop:
-          running && !inTerminal
-            ? {
-                pending: interrupt.isPending,
-                onStop: () => {
-                  void interrupt.mutateAsync({ cardId: owner });
-                },
-              }
-            : null,
-        hint: queuedHint(status?.queued ?? 0),
-        terminalAction: null,
-        terminalPending: false,
-        terminalError: null,
-        onTerminalAction: () => {},
-      };
+          onAnswer: (requestId, choice) => {
+            setAnswerError(null);
+            const toolUseId = status?.requests.find(
+              (r) => r.id === requestId,
+            )?.toolUseId;
+            void answer
+              .mutateAsync({ cardId: owner, requestId, answer: choice })
+              .then((result) => {
+                onAnswered?.();
+                if (!result.ok) {
+                  setAnswerError({
+                    requestId,
+                    text: streamActionFailureCopy(result),
+                  });
+                  return;
+                }
+                if (toolUseId === undefined) return;
+                setAnswered((prev) => ({
+                  sessionId,
+                  answers: {
+                    ...(prev.sessionId === sessionId ? prev.answers : {}),
+                    [toolUseId]: choice,
+                  },
+                }));
+              });
+          },
+          notice: streamNotice(card, status),
+          stop:
+            running && !inTerminal
+              ? {
+                  pending: interrupt.isPending,
+                  onStop: () => {
+                    void interrupt.mutateAsync({ cardId: owner });
+                  },
+                }
+              : null,
+          hint: queuedHint(status?.queued ?? 0),
+          terminalAction: null,
+          terminalPending: false,
+          terminalError: null,
+          onTerminalAction: () => {},
+        };
 
   const storedNote = showStoredModelNote ? modelState?.note : undefined;
   const model: ComposerModel | null =
@@ -309,6 +363,7 @@ export function useSessionChat({
   return {
     card,
     status,
+    questionOpen: question !== null,
     chat: {
       sessionId,
       load,

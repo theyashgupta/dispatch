@@ -14,6 +14,7 @@ import {
   HOOK_SETTINGS_PATH,
   hookSettingsPath,
   PTY_SHIM_PATH,
+  QUESTION_HOOK_SCRIPT_PATH,
   SERVICE_LABEL,
   SERVICE_PLIST_PATH,
   VAULT_DIR,
@@ -127,6 +128,7 @@ export async function scanFootprint(opts: {
   const servicePlistExists = fs.existsSync(SERVICE_PLIST_PATH);
   const regenerables = [
     HOOK_SCRIPT_PATH,
+    QUESTION_HOOK_SCRIPT_PATH,
     HOOK_SETTINGS_PATH,
     ...CROSS_SESSION_INBOUND_VALUES.map((v) => hookSettingsPath(v)),
     ...CROSS_SESSION_INBOUND_VALUES.map((v) =>

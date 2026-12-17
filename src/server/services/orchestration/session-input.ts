@@ -12,6 +12,7 @@ import {
   KEYLESS_STATES,
   MODE_CHARACTERS,
 } from "../../../shared/session-input-rules.js";
+import { questionOpen } from "../../modules/questions/index.js";
 import { saveUploads, UploadsRefusedError } from "../infra/session-uploads.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import type {
@@ -88,11 +89,16 @@ function assertStreamAccepts(card: Card, session: Session): void {
   }
 }
 
-/** Throw the typed 409 when the card is paused or the pane shows a dialog or a shell that a key must never reach. */
+/** Throw the typed 409 when the card is paused, a question is held, or the pane shows a dialog or a shell that a key must never reach. */
 function assertKeysAllowed(card: Card, session: Session): void {
   if (card.paused) {
     throw new ConflictError("session-state-refused", {
       reason: "session is paused",
+    });
+  }
+  if (questionOpen(session.id)) {
+    throw new ConflictError("session-state-refused", {
+      reason: "a question waits for an answer",
     });
   }
   if (session.state !== undefined && KEYLESS_STATES.has(session.state)) {

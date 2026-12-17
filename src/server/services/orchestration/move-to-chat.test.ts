@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 import { installFakeTmux, BUSY_PANE } from "../../test-support/fake-tmux.js";
+import { holdTestQuestion } from "../../test-support/held-question.js";
 import {
   fakeStreamArgv,
   writeFakeClaudeStream,
@@ -338,6 +339,25 @@ void test("a Stop hook lets the move through while the supervisor still guesses 
   const c = await terminalCard("stopped");
   await store.setSessionStateIfSession(c.id, c.sessionId, "working");
   assert.equal(await moveToChat(c.id), "moved");
+});
+
+void test("a session with a held question does not move to chat and gets no key", async (t) => {
+  const c = await terminalCard("held");
+  const held = await holdTestQuestion(t, c.id, c.sessionId);
+  const ids = async () =>
+    (await chatMoveCandidates(DEFAULT_BOARD_KEY)).map((m) => m.cardId);
+  await assert.rejects(moveToChat(c.id), /move-turn-running/);
+  assert.equal((await ids()).includes(c.id), false);
+  assert.equal(await moveToChat(c.id, { whenIdle: true }), "queued");
+  await runQueuedChatMove(c.id, c.sessionId);
+  assert.equal(c.session().runtime, undefined);
+  assert.equal(c.session().tmuxSession, "dsp-held");
+  assert.ok(!tmuxCalls().some((l) => /^(kill-|send-keys)/.test(l)));
+
+  await held.end();
+  assert.equal((await ids()).includes(c.id), true);
+  await runQueuedChatMove(c.id, c.sessionId);
+  assert.equal(c.session().runtime, "stream");
 });
 
 const { assertRule, columnOf } =

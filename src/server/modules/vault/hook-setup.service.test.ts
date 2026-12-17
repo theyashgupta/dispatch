@@ -90,7 +90,11 @@ void test("every settings file keeps the hooks and the deny rule", async () => {
     const settings = read(file);
     assert.equal(settings.hooks.SessionStart?.[0]?.hooks[0]?.timeout, 5, file);
     const matchers = settings.hooks.PreToolUse?.map((e) => e.matcher);
-    assert.deepEqual(matchers, ["AskUserQuestion|ExitPlanMode", "Bash"], file);
+    assert.deepEqual(
+      matchers,
+      ["AskUserQuestion|ExitPlanMode", "AskUserQuestion", "Bash"],
+      file,
+    );
     assert.equal(
       settings.hooks.PermissionRequest?.[0]?.hooks[0]?.command,
       HOOK_SCRIPT_PATH,
