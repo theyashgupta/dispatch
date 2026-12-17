@@ -31,6 +31,16 @@ export interface PickerSelection {
   modelId: string | null;
 }
 
+export interface ComposerModel {
+  providers: PickerProvider[];
+  selection: PickerSelection;
+  disabledReason: string | null;
+  pending: boolean;
+  note: { text: string; error: boolean } | null;
+  onPick: (pick: PickerPick) => void;
+  onOpen: () => void;
+}
+
 export type PickerPick =
   | { kind: "model"; providerId: string; modelId: string }
   | { kind: "option"; providerId: string; setId: string; value: string };

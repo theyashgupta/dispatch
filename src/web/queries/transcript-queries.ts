@@ -198,7 +198,7 @@ function documentVisible(): boolean {
 
 /** Whether the document is visible, re-rendering on each visibility change. */
 export function useDocumentVisible(): boolean {
-  return useSyncExternalStore(subscribeVisibility, documentVisible);
+  return useSyncExternalStore(subscribeVisibility, documentVisible, () => true);
 }
 
 /**

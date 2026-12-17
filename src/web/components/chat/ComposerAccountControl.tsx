@@ -8,16 +8,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
-import type { AccountOption } from "../../../shared/account-options.js";
-
-export interface ComposerAccount {
-  options: AccountOption[];
-  selectedId: string;
-  selectedName: string;
-  pending: boolean;
-  notes: { text: string; error: boolean }[];
-  onPick: (id: string) => void;
-}
+import type { ComposerAccount } from "../../../shared/composer-account.js";
 
 export interface ComposerAccountControlProps {
   account: ComposerAccount;

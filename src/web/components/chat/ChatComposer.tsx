@@ -26,6 +26,7 @@ import {
   unreadableRefusal,
 } from "../../../shared/composer-attachments.js";
 import { modelLockNote } from "../../../shared/composer-model.js";
+import type { ComposerModel } from "../../../shared/model-picker.js";
 import {
   draftRefusal,
   type ComposerState,
@@ -36,14 +37,9 @@ import {
   ComposerAttachmentStrip,
   type ComposerAttachment,
 } from "./ComposerAttachments";
-import {
-  ComposerAccountControl,
-  type ComposerAccount,
-} from "./ComposerAccountControl";
-import {
-  ComposerModelControl,
-  type ComposerModel,
-} from "./ComposerModelControl";
+import type { ComposerAccount } from "../../../shared/composer-account.js";
+import { ComposerAccountControl } from "./ComposerAccountControl";
+import { ComposerModelControl } from "./ComposerModelControl";
 
 export interface ComposerTerminal {
   action: TerminalAction;
