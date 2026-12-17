@@ -209,7 +209,8 @@ function applyBoardChangeEvent(
     void queryClient.invalidateQueries({ queryKey: boardListKeys.counts });
     return true;
   }
-  if (event.type === "account_moved") {
+  const type: string = event.type;
+  if (type === "account_moved") {
     void queryClient.invalidateQueries({ queryKey: chatListKeys.all });
     void queryClient.invalidateQueries({ queryKey: PR_REVIEWS_KEY });
     return false;
