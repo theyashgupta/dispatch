@@ -144,9 +144,12 @@ async function showScreen(page: Page, screen: Screen) {
     return;
   }
   if (screen === "listed") {
-    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    const filter = page.getByRole("button", { name: "Filter", exact: true });
+    await filter.click();
     await page.getByRole("checkbox", { name: "visual/web" }).click();
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Filter" })).toBeHidden();
+    await expect(filter).toBeFocused();
     await expect(page.getByText(DETAIL.title)).toHaveCount(0);
     await input.fill("https://github.com/VISUAL/App/pull/12/files");
     await expect(result(page)).toHaveAttribute(
@@ -155,6 +158,7 @@ async function showScreen(page: Page, screen: Screen) {
     );
     await expect(result(page)).toContainText(DETAIL.title);
     await expect(page.locator('[id^="pr-row-"]')).toHaveCount(1);
+    await expect(input).toBeFocused();
     return;
   }
   const number = screen === "closed" ? 43 : screen === "merged" ? 44 : 42;
