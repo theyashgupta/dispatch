@@ -196,7 +196,92 @@ void test("GET /accounts lists each live session and not a lost one", async () =
   );
 });
 
-void test("PUT /accounts/active with applyToRunning answers 500 when the apply throws, and the pointer has already moved", async () => {
+void test("GET /accounts counts as switchable what a switch moves, and a session already on the target is not skipped", async () => {
+  const { writeReviewSession } = await import("../store/review.store.js");
+  await call("PUT", "/accounts/active", { id: "default" });
+  await sessionCard("sw-count-idle");
+  await sessionCard("sw-count-busy", BUSY_PANE);
+  const onTarget = await sessionCard("sw-count-same");
+  await store.setSessionAccount(onTarget.cardId, onTarget.sessionId, ID_A);
+  const released = await sessionCard("sw-count-released");
+  await store.setSessionStateIfSession(
+    released.cardId,
+    released.sessionId,
+    "released",
+  );
+  const review = (number: number, state: "live" | "stopped", pin?: string) =>
+    writeReviewSession({
+      id: `acme__api__${number}`,
+      owner: "acme",
+      repo: "api",
+      number,
+      author: "mchen",
+      isMine: false,
+      repoPath: "/repo",
+      worktreePath: `/repo-${number}`,
+      runtime: "stream",
+      state,
+      latestHeadSha: "a".repeat(40),
+      ...(pin === undefined ? {} : { claudeAccountId: pin }),
+      runs: [],
+      posts: [],
+    });
+  await review(71, "live", "default");
+  await review(72, "live");
+  await review(73, "stopped", "default");
+  const chat = {
+    title: "Chat",
+    folder: env.root,
+    scratch: true,
+    permissionMode: "ask",
+    state: "idle",
+    turnLost: false,
+    cost: 0,
+    createdAt: "2026-12-12T00:00:00.000Z",
+    updatedAt: "2026-12-12T00:00:00.000Z",
+    lastMessageAt: "2026-12-12T00:00:00.000Z",
+  } as const;
+  const pickedChat = "1b4e28ba-2fa1-4d2b-8f5c-3c1b6a9e0d11";
+  const plainChat = "2b4e28ba-2fa1-4d2b-8f5c-3c1b6a9e0d12";
+  await store.putChat({ ...chat, id: pickedChat, pickedAccountId: "default" });
+  await store.putChat({ ...chat, id: plainChat });
+
+  const listed = (await call("GET", "/accounts")).body.switchable as {
+    accountId: string;
+    turn: string;
+  }[];
+  const movable = listed.filter((s) => s.accountId !== ID_A);
+  const { body } = await call("PUT", "/accounts/active", {
+    id: ID_A,
+    applyToRunning: "all",
+  });
+  assert.deepEqual(movable.map((s) => s.turn).sort(), [
+    "busy",
+    "idle",
+    "idle",
+    "idle",
+  ]);
+  assert.equal((body.moved as unknown[]).length, 3);
+  assert.equal((body.queued as unknown[]).length, 1);
+  assert.deepEqual(body.skipped, []);
+
+  await call("PUT", "/accounts/active", {
+    id: "default",
+    applyToRunning: "none",
+  });
+  await store.deleteChat(pickedChat);
+  await store.deleteChat(plainChat);
+  await review(71, "stopped");
+  await review(72, "stopped");
+});
+
+void test("GET /accounts does not count a legacy terminal session as switchable", async () => {
+  await sessionCard("sw-count-legacy");
+  fs.writeFileSync(path.join(fake.state, "legacy"), "");
+  assert.deepEqual((await call("GET", "/accounts")).body.switchable, []);
+});
+
+void test("PUT /accounts/active with applyToRunning answers 500when the apply throws, and the pointer has already moved", async () => {
   await call("PUT", "/accounts/active", { id: "default" });
   assert.notEqual(activePointer(), ID_A);
   const stub = mock.method(store, "clearPendingAccountsExcept", () =>

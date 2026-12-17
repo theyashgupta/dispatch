@@ -14,6 +14,7 @@ import {
 import {
   listAccountIdentityRows,
   listAccountSessions,
+  listSwitchableSessions,
   managedDefaultOffered,
   manualSwitchRefusal,
   listAccountSummaries,
@@ -68,13 +69,18 @@ import {
 export const accountsRouter = Router();
 
 accountsRouter.get("/accounts", async (_req, res) => {
-  const body = await orFail("accounts-read-failed", async () => ({
-    activeId: getActiveAccountId(),
-    accounts: await listAccountSummaries(),
-    sessions: await listAccountSessions(),
-    chain: await readChainView(),
-    managedDefaultOffer: await managedDefaultOffered(),
-  }));
+  const body = await orFail("accounts-read-failed", async () => {
+    const accounts = await listAccountSummaries();
+    const sessions = await listAccountSessions();
+    return {
+      activeId: getActiveAccountId(),
+      accounts,
+      sessions,
+      switchable: await listSwitchableSessions(sessions),
+      chain: await readChainView(),
+      managedDefaultOffer: await managedDefaultOffered(),
+    };
+  });
   res.status(200).json(body);
 });
 
@@ -121,7 +127,11 @@ accountsRouter.put("/accounts/active", async (req, res) => {
     const applied = {
       moved: [...cards.moved, ...reviews.moved, ...chats.moved],
       queued: [...cards.queued, ...reviews.queued, ...chats.queued],
-      skipped: [...cards.skipped, ...reviews.skipped, ...chats.skipped],
+      skipped: [
+        ...cards.skipped,
+        ...reviews.skipped,
+        ...chats.skipped,
+      ].filter(({ reason }) => reason !== "same"),
     };
     return { ok: true as const, applied };
   });

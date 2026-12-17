@@ -367,7 +367,7 @@ Mount prefix: `/api`.
 
 | Method | Path                              | Auth | Purpose                                                                                                     |
 | ------ | --------------------------------- | ---- | ----------------------------------------------------------------------------------------------------------- |
-| GET    | `/api/accounts`                   | User | List the Claude accounts, the active id, the account sessions, the account chain and `managedDefaultOffer`. |
+| GET    | `/api/accounts`                   | User | List the Claude accounts, the active id, the `sessions`, `switchable`, the chain and `managedDefaultOffer`. |
 | PUT    | `/api/accounts/active`            | User | Set the active account, and optionally apply it to running sessions.                                        |
 | PUT    | `/api/accounts/chain/order`       | User | Set the order of the account chain.                                                                         |
 | PUT    | `/api/accounts/chain/settings`    | User | Save the account chain settings.                                                                            |

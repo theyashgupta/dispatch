@@ -9,6 +9,7 @@ import {
   type ClaudeAccountIdentity,
   type ClaudeAccountSummary,
   type Session,
+  type SwitchableSession,
 } from "../../../shared/types.js";
 import {
   logoutClaudeConfigDir,
@@ -39,7 +40,10 @@ import { streamTools } from "./cleanup.js";
 import { chatStreamSessions } from "./session-account-apply.js";
 import { chatTurnState } from "./session-account-plan.js";
 import { liveTurnState } from "./session-turn.js";
+import { SHELL_SESSION_ENV } from "./steps.js";
+import { sessionEnvHas } from "../../shared/tmux/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
+import { readReviewSessions } from "../../store/review.store.js";
 import { ALL_BOARDS } from "../../../shared/board-key.js";
 
 const IDENTITY_TTL_MS = 5 * 60 * 1000;
@@ -230,6 +234,48 @@ export async function listAccountSessions(): Promise<AccountSessionEntry[]> {
       };
     }),
   );
+}
+
+/**
+ * List the account and the turn of every session that a header account switch can move.
+ *
+ * @remarks A released, lost or legacy card session never moves; the shell marker is absent on a lost
+ * session too, so one read covers both. A chat or a review moves only when it has its own account,
+ * as in `applyChatAccountChoice` and `applyReviewAccountChoice`.
+ */
+export async function listSwitchableSessions(
+  listed: readonly AccountSessionEntry[],
+): Promise<SwitchableSession[]> {
+  const movable = await Promise.all(
+    listed.map(async ({ cardId, sessionId }) => {
+      const session = store
+        .getCard(cardId)
+        ?.sessions?.find((s) => s.id === sessionId);
+      if (session === undefined || session.state === "released") return false;
+      return (
+        session.tmuxSession == null ||
+        (await sessionEnvHas(`=${session.tmuxSession}`, SHELL_SESSION_ENV))
+      );
+    }),
+  );
+  const own = (key: string, accountId: string | undefined) =>
+    accountId === undefined
+      ? []
+      : [
+          {
+            accountId: canonicalAccountId(accountId),
+            turn: chatTurnState(undefined, streamTools.busy(key)),
+          },
+        ];
+  return [
+    ...listed
+      .filter((_, i) => movable[i])
+      .map(({ accountId, turn }) => ({ accountId, turn })),
+    ...store.listChats().flatMap((c) => own(`chat:${c.id}`, c.pickedAccountId)),
+    ...(await readReviewSessions())
+      .filter((r) => r.runtime === "stream" && r.state === "live")
+      .flatMap((r) => own(`review:${r.id}`, r.claudeAccountId)),
+  ];
 }
 
 /**

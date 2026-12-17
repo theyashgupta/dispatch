@@ -1419,6 +1419,8 @@ export interface AccountSessionEntry extends SessionRef {
   pinned: boolean;
 }
 
+export type SwitchableSession = Pick<AccountSessionEntry, "accountId" | "turn">;
+
 export interface AccountApplyResult {
   moved: SessionRef[];
   queued: SessionRef[];
