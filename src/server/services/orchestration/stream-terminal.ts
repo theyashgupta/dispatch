@@ -39,6 +39,9 @@ async function changeView(
   await cardLockFree(cardId);
   const outcome = await withCardLock(cardId, () => change(cardId));
   if (outcome !== "busy") return;
+  if (store.getCard(cardId)?.paused) {
+    throw new ConflictError("the card is paused, resume it first");
+  }
   throw new ConflictError(
     store.isStarting(cardId)
       ? "a start is in flight for this card"

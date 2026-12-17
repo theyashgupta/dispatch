@@ -432,8 +432,8 @@ const REFUSALS = new Set<string>([
  * Move one session now, queue the move when the session is busy, or record it when the session is
  * stopped.
  *
- * @remarks `sessionId` defaults to the active session. The queued move runs on the session's next
- * `Stop` hook or on the 30 s sweep. Any outcome that settles the session drops its older queued
+ * @remarks `sessionId` defaults to the active session. A queued move runs at the turn end,
+ * or in the background once a view change or another move that held the card ended. Any outcome that settles the session drops its older queued
  * move unless a newer one was queued during the move, and an account that cannot run is refused
  * before it can be queued, except the session's own one. `pin` marks the user's choice before the
  * move starts, so a chain run during the move leaves the session alone; a refusal, or a throw
@@ -492,6 +492,7 @@ export async function moveOrQueue(
     if (!written) await unpin();
     throw err;
   }
+  const held = cardLocked(cardId);
   const settled = outcome === "recorded" || settles(outcome);
   if (
     settled &&
@@ -507,6 +508,7 @@ export async function moveOrQueue(
   if (targetId === undefined) return "no-session";
   await store.setPendingAccount(cardId, targetId, accountId);
   automaticQueued.delete(refKey(cardId, targetId));
+  if (held) void tryPendingMove(cardId, targetId);
   return "queued";
 }
 

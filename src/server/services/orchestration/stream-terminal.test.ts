@@ -2,7 +2,7 @@ import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { isolateEnv } from "../../test-support/fixtures.js";
+import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 import { installFakeTmux } from "../../test-support/fake-tmux.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { ConflictError } from "../../shared/errors/index.js";
@@ -199,6 +199,31 @@ void test("a terminal opened during an account move runs on the account the sess
   });
 });
 
+void test("an account picked while the terminal opens runs soon after it opened, with no sweep and no hook", async () => {
+  await withAccountB(async () => {
+    const c = await chatCard("pick-in-launch", "conv-11");
+    const { launch } = streamTerminalTools;
+    let picked: string | undefined;
+    streamTerminalTools.launch = async () => {
+      picked = await moveOrQueue(c.id, ACCOUNT_B);
+      return true;
+    };
+    try {
+      await continueInTerminal(c.id);
+    } finally {
+      streamTerminalTools.launch = launch;
+    }
+    assert.equal(picked, "queued");
+    await waitFor(
+      () => Promise.resolve(c.session().pendingClaudeAccountId === undefined),
+      8_000,
+      "the queued pick to run",
+    );
+    assert.equal(c.session().claudeAccountId, ACCOUNT_B);
+    assert.equal(c.session().tmuxSession, "dsp-pick-in-launch");
+  });
+});
+
 void test("returnToChat applies a queued change, so the chat runs on the new account", async () => {
   await withAccountB(async () => {
     const c = await chatCard("back-queued", "conv-10", "dsp-back-queued");
@@ -225,6 +250,21 @@ void test("returnToChat keeps the terminal open while an account move holds the 
   cardLockTiming.waitMs = waitMs;
   assert.equal(outcome, "refused");
   assert.equal(c.session().tmuxSession, "dsp-back-race");
+  assert.deepEqual(calls, []);
+});
+
+void test("a view change of a paused card is refused with its own message", async () => {
+  const c = await chatCard("back-paused", "conv-12", "dsp-back-paused");
+  await store.markCardPaused(c.id, c.sessionId, {
+    at: "2026-10-13T00:00:00.000Z",
+    by: "user",
+    sessionId: c.sessionId,
+    pids: [],
+  });
+  await assert.rejects(returnToChat(c.id), {
+    name: "ConflictError",
+    message: "the card is paused, resume it first",
+  });
   assert.deepEqual(calls, []);
 });
 
