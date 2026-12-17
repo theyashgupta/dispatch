@@ -40,9 +40,17 @@ import { sweepQueuedChatMoves } from "./move-to-chat.js";
 const PENDING_SWEEP_MS = 30_000;
 
 const settles = (outcome: SessionMoveOutcome): boolean =>
-  outcome !== "busy" && outcome !== "limit-unknown";
+  outcome !== "busy" && outcome !== "limit-unknown" && outcome !== "draft";
 
 const automaticQueued = new Map<string, SessionRef>();
+
+/**
+ * Sessions whose queued move met the user's draft or the background work menu.
+ *
+ * @remarks Only their next turn end retries the move, so the 30 s sweep never types `/exit` into a
+ * draft or opens the menu again while the work runs.
+ */
+const waitsForTurnEnd = new Set<string>();
 
 const refKey = (cardId: string, sessionId: string): string =>
   `${cardId}:${sessionId}`;
@@ -445,6 +453,8 @@ const REFUSALS = new Set<string>([
   "no-session",
   "legacy",
   "limit-unknown",
+  "draft",
+  "not-started",
 ]);
 
 /**
@@ -488,6 +498,7 @@ export async function moveOrQueue(
     if (!wasPinned) await store.setAccountPinned(cardId, pinId, false);
   };
   let outcome: SessionMoveOutcome | "recorded";
+  const seen: MoveSeen = {};
   try {
     if (pinId !== undefined) {
       automaticQueued.delete(refKey(cardId, pinId));
@@ -498,6 +509,7 @@ export async function moveOrQueue(
       accountId,
       sessionId,
       "session action",
+      seen,
     );
     outcome =
       moved === "no-session" && targetId !== undefined
@@ -526,7 +538,8 @@ export async function moveOrQueue(
   if (targetId === undefined) return "no-session";
   await store.setPendingAccount(cardId, targetId, accountId);
   automaticQueued.delete(refKey(cardId, targetId));
-  if (held) void tryPendingMove(cardId, targetId);
+  if (seen.backgroundMenu === true) waitsForTurnEnd.add(refKey(cardId, targetId));
+  else if (held) void tryPendingMove(cardId, targetId);
   return "queued";
 }
 
@@ -562,6 +575,9 @@ export async function runPendingMove(
     "turn end",
     seen,
   );
+  if (outcome === "draft" || seen.backgroundMenu === true) {
+    waitsForTurnEnd.add(key);
+  }
   if (!settles(outcome) || outcome === "no-session") return;
   automaticQueued.delete(key);
   if (automatic && outcome === "moved") {
@@ -585,7 +601,10 @@ function tryPendingMove(cardId: string, sessionId: string): Promise<void> {
   });
 }
 
-setCardTurnEnd((cardId, sessionId) => void tryPendingMove(cardId, sessionId));
+setCardTurnEnd((cardId, sessionId) => {
+  waitsForTurnEnd.delete(refKey(cardId, sessionId));
+  void tryPendingMove(cardId, sessionId);
+});
 
 /**
  * Wait until no move holds the card, with the session's queued move run, before a message goes in.
@@ -609,6 +628,7 @@ export async function settleCardMove(
 export async function sweepPendingMoves(): Promise<void> {
   for (const { card, session } of movableSessions()) {
     if (session.pendingClaudeAccountId === undefined) continue;
+    if (waitsForTurnEnd.has(refKey(card.id, session.id))) continue;
     await tryPendingMove(card.id, session.id);
   }
 }

@@ -1,4 +1,4 @@
-import type { Session } from "../../../shared/types.js";
+import type { Card, Session } from "../../../shared/types.js";
 import { questionOpen } from "../../modules/questions/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { preSeedTrust } from "../../shared/claude/index.js";
@@ -13,6 +13,7 @@ import {
   setSessionEnv,
 } from "../../shared/tmux/index.js";
 import { accountEnvLine } from "../domain/claude-launch.js";
+import { inputBoxText } from "../domain/supervisor-state.js";
 import {
   CONTINUE_PROMPT,
   CREDITS_OPTION,
@@ -21,8 +22,13 @@ import {
   planLimitKeys,
   type LimitSurface,
 } from "../domain/limit-surface.js";
-import { canonicalAccountId, type LaunchAccount } from "./claude-accounts.js";
+import {
+  accountLabel,
+  canonicalAccountId,
+  type LaunchAccount,
+} from "./claude-accounts.js";
 import { withCardLock } from "./card-lock.js";
+import { markNeedsInput } from "./supervisor-record.js";
 import {
   movableAccount,
   setMovedAccount,
@@ -40,9 +46,7 @@ import {
   buildLaunch,
   existingHooks,
   READY,
-  RESUME_MISSING,
   SHELL_SESSION_ENV,
-  StartStepError,
   typeAccountEnvLine,
   recordLaunchModel,
   typeLaunchLine,
@@ -55,14 +59,21 @@ export type SessionMoveOutcome =
   | "no-session"
   | "legacy"
   | "account"
-  | "limit-unknown";
+  | "limit-unknown"
+  | "draft"
+  | "not-started";
 
 export interface MoveSeen {
   leftLimit?: boolean;
   ready?: boolean;
+  backgroundMenu?: boolean;
 }
 
+const EXIT_COMMAND = "/exit";
+const EXIT_SETTLE_MS = 1_500;
 const EXIT_TIMEOUT_MS = 15_000;
+const EXIT_ACCEPTED_MS = 60_000;
+const EXIT_POLL_MS = 200;
 const BACKGROUND_EXIT_MENU = /Background work is running/;
 const LIMIT_CLEAR_MS = 10_000;
 const LIMIT_POLL_MS = 200;
@@ -258,6 +269,112 @@ export async function continueAtLimit(
 }
 
 /**
+ * Type `/exit` into an idle Claude and wait until its shell owns the pane.
+ *
+ * @remarks Claude reads fast input as a paste and can drop an Enter that follows it at once, so
+ * Enter waits for the text to settle and goes once more while the box still holds the command. Text
+ * already in the box is the user's draft, so the typed command is erased and nothing is sent. Once
+ * Claude took the command, its exit can need more than 15 s on a loaded machine.
+ */
+async function exitClaude(
+  tmuxSession: string,
+  seen: MoveSeen,
+): Promise<"exited" | "draft" | "busy"> {
+  const paneTarget = `=${tmuxSession}:`;
+  if (inputBoxText(await capturePane(paneTarget)) === EXIT_COMMAND) {
+    await sendKeys(paneTarget, ["C-u"]);
+  }
+  await sendLiteral(paneTarget, EXIT_COMMAND);
+  const typed = await awaitPane(paneTarget, (pane) =>
+    inputBoxText(pane).endsWith(EXIT_COMMAND),
+  );
+  if (typed === null) return "busy";
+  if (inputBoxText(typed) !== EXIT_COMMAND) {
+    await sendKeys(
+      paneTarget,
+      Array.from(EXIT_COMMAND, () => "BSpace"),
+    );
+    return "draft";
+  }
+  await sleep(EXIT_SETTLE_MS);
+  await sendKeys(paneTarget, ["Enter"]);
+  const sentAt = Date.now();
+  let deadline = sentAt + EXIT_TIMEOUT_MS;
+  let resent = false;
+  while (Date.now() < deadline) {
+    if (await paneAtPrompt(paneTarget)) {
+      const back = await awaitShellPrompt(tmuxSession, EXIT_TIMEOUT_MS).then(
+        () => true,
+        () => false,
+      );
+      return back ? "exited" : "busy";
+    }
+    const pane = await capturePane(paneTarget).catch(() => null);
+    if (pane === null) return "busy";
+    if (BACKGROUND_EXIT_MENU.test(pane)) {
+      await sendKeys(paneTarget, ["Escape"]);
+      seen.backgroundMenu = true;
+      return "busy";
+    }
+    if (inputBoxText(pane) !== EXIT_COMMAND) {
+      deadline = sentAt + EXIT_ACCEPTED_MS;
+    } else if (!resent && Date.now() - sentAt >= EXIT_SETTLE_MS) {
+      await sendKeys(paneTarget, ["Enter"]);
+      resent = true;
+    }
+    await sleep(EXIT_POLL_MS);
+  }
+  const left = await capturePane(paneTarget).catch(() => "");
+  if (inputBoxText(left) === EXIT_COMMAND) await sendKeys(paneTarget, ["C-u"]);
+  return "busy";
+}
+
+/**
+ * Put a session whose Claude did not start on the new account back on its old account, and hold it
+ * in Needs input with a text that names the one action that recovers it.
+ *
+ * @remarks The conversation id stays, because a resume that one account refuses can run on the
+ * account that holds its transcript. When the shell does not come back, the session keeps the new
+ * account and the text sends the person to the terminal.
+ */
+async function startFailed(
+  card: Card,
+  session: Session,
+  tmuxSession: string,
+  to: LaunchAccount,
+  fromId: string,
+  cause: MoveCause,
+): Promise<"not-started"> {
+  const paneTarget = `=${tmuxSession}:`;
+  const toName = await accountLabel(to.id);
+  if (!(await paneAtPrompt(paneTarget))) {
+    await sendKeys(paneTarget, ["C-c", "C-c"]);
+  }
+  const back = await awaitShellPrompt(tmuxSession, EXIT_TIMEOUT_MS).then(
+    () => true,
+    () => false,
+  );
+  const from = back ? await movableAccount(fromId, true) : null;
+  let text = `Did not start on ${toName}. Open the Terminal tab.`;
+  if (from !== null) {
+    await pointShellAt(tmuxSession, from, session.workspacePath);
+    const live = sessionOf(card.id, session.id) ?? session;
+    await setMovedAccount(card.id, live, from.id, cause);
+    text =
+      fromId === canonicalAccountId(to.id)
+        ? `Did not start on ${toName}. Run Claude to resume the conversation.`
+        : `Did not start on ${toName}. Back on ${await accountLabel(from.id)}. Run Claude to resume the conversation.`;
+  }
+  await markNeedsInput(
+    card,
+    sessionOf(card.id, session.id) ?? session,
+    "resume_failed",
+    `resume: ${text}`,
+  );
+  return "not-started";
+}
+
+/**
  * Move one live session of a card to another Claude account and resume the same conversation.
  *
  * @remarks Claude stops only when idle with its input footer showing, and a limit surface is first
@@ -303,19 +420,11 @@ export async function moveSessionAccount(
         turn = paneTurnState(cleared);
       }
       if (turn !== "idle" || !READY.test(footer(pane))) return "busy";
-      await sendLiteral(paneTarget, "/exit");
-      await sendKeys(paneTarget, ["Enter"]);
-      try {
-        await awaitShellPrompt(tmuxSession, EXIT_TIMEOUT_MS);
-      } catch {
-        const left = await capturePane(paneTarget).catch(() => "");
-        if (BACKGROUND_EXIT_MENU.test(left)) {
-          await sendKeys(paneTarget, ["Escape"]);
-        }
-        return "busy";
-      }
+      const exited = await exitClaude(tmuxSession, seen);
+      if (exited !== "exited") return exited;
     }
 
+    const fromId = canonicalAccountId(session.claudeAccountId);
     await pointShellAt(tmuxSession, account, session.workspacePath);
     await setMovedAccount(card.id, session, account.id, cause);
 
@@ -338,19 +447,12 @@ export async function moveSessionAccount(
     try {
       await awaitReplReady(tmuxSession);
       markRelaunched(card.id, session.id);
-    } catch (err) {
+    } catch {
       seen.ready = false;
-      if (
-        attempted !== undefined &&
-        err instanceof StartStepError &&
-        RESUME_MISSING.test(err.stderr)
-      ) {
-        await store.markClaudeSessionMissing(card.id, session.id, attempted);
-      } else {
-        console.warn(
-          `[account-move] claude did not reach READY for card ${card.id}`,
-        );
-      }
+      console.warn(
+        `[account-move] claude did not reach READY for card ${card.id}`,
+      );
+      return startFailed(card, session, tmuxSession, account, fromId, cause);
     }
     return "moved";
   });

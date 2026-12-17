@@ -156,6 +156,11 @@ function loadScenario(file) {
   }
   const own = scenario.byConfigDir?.[path.basename(process.env.CLAUDE_CONFIG_DIR ?? "")];
   if (own && typeof own === "object") scenario = { ...scenario, ...own };
+  const resumeAt = process.argv.indexOf("--resume");
+  if (scenario.resumeMissing && resumeAt !== -1) {
+    fs.writeSync(1, "No conversation found with session ID: " + process.argv[resumeAt + 1] + "\n");
+    process.exit(1);
+  }
   const d = scenario.dialog;
   dialog = d
     ? { title: d.title, rows: d.rows, cursor: d.cursor ?? 0, jumpTo: d.jumpTo }
@@ -167,6 +172,10 @@ function isWarming() {
 }
 
 function render() {
+  if (scenario.loginScreen) {
+    process.stdout.write("\x1b[2J\x1b[H Select login method:\n\n ❯ 1. Claude account with subscription\n   2. Anthropic Console account\n");
+    return;
+  }
   const status = [...(statusOverride ?? scenario.statusRows ?? [])];
   if (isWarming()) status[0] = "warming up";
   const lines = [...(scenario.transcript ?? []), ...shown];
@@ -254,9 +263,13 @@ function submit() {
     return clearConversation();
   }
   if (text === "/exit") {
-    shown.push("> /exit", "  ⎿  Goodbye!");
     input = "";
-    setImmediate(() => leave(0, "\n"));
+    if (scenario.exitMenu) {
+      dialog = { title: "Background work is running", rows: ["Stay", "Exit anyway"], cursor: 0 };
+      return;
+    }
+    shown.push("> /exit", "  ⎿  Goodbye!");
+    setTimeout(() => leave(0, "\n"), scenario.exitDelayMs ?? 0);
     return;
   }
   const limit = scenario.limitStop;
@@ -505,7 +518,7 @@ function handleKey(key) {
       dialog.cursor = dialog.jumpTo;
     }
     logKey(key);
-    if (key === "enter") dialog = null;
+    if (key === "enter" || key === "esc") dialog = null;
     return;
   }
   if (key === "enter") {
@@ -603,7 +616,8 @@ function shellQuote(value: string): string {
  *
  * @remarks Lookup order is `<dir>/<DISPATCH_CARD_ID>.json`, `<dir>/default.json`, then the variable. Scenario keys: `byConfigDir`
  * merges a partial scenario by `CLAUDE_CONFIG_DIR` folder name, `limitStop` answers each prompt as a usage limit stop, and
- * `exitOnExit` ends the process on `/exit`, and `freezeFile` holds every Enter while that file exists (a signal that ends the fake deletes it). The fake is test-only and sets stdout non-blocking, since a blocking write stalls on a full pty.
+ * `exitOnExit` ends the process on `/exit`, `exitDelayMs` delays that end, `exitMenu` answers `/exit` with the background work menu,
+ * `resumeMissing` refuses every `--resume`, `loginScreen` shows the login method screen, and `freezeFile` holds every Enter while that file exists (a signal that ends the fake deletes it). The fake is test-only and sets stdout non-blocking, since a blocking write stalls on a full pty.
  */
 export function writeFakeClaudeTui(binDir: string): string {
   const script = path.join(binDir, "fake-claude-tui.mjs");
