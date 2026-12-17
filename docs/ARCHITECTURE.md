@@ -4155,6 +4155,25 @@ logical marker resolves to the same or a prefix-related key (the prefix rule in
 edge-triggered, NO dedup heuristics live on it — the dedup burden stays wholly on the
 level-triggered watcher, which already carries it.
 
+**Permission waits (LOCAL-324).** A permission dialog moves the card to Needs input and sends the
+notice of a question. `openPermissionWait` and `closePermissionWait` in `supervisor-record.ts` are
+the one way in and out, and three sources call them:
+
+- Hook: `PermissionRequest` fires when Claude asks. The hook script prints nothing, so it never
+  decides. `Notification` is not used, because it waits about 6 seconds. `AskUserQuestion` and
+  `ExitPlanMode` are skipped, because their `PreToolUse` event already moves the card.
+- Stream: a card chat reports its own request and the answer, so its hook event is ignored.
+- Pane: two agreeing 2 s samples, on every board. It is the only source for a session that started
+  before the hook was installed, because a running session keeps its settings.
+
+No hook fires when the user answers. A wait whose dialog the pane showed ends when two samples show
+no dialog. Any other wait ends at the run of the same tool call, at `Stop`, at a new user prompt, or when five
+samples (10 s) show no dialog, because the user can answer between two samples. `Interrupt` is not
+installed, because an unknown event name opens a warning dialog on an older CLI. A chat with no card
+and a pull request review have no column; their stream state shows the wait. The
+marker scan of the pane watcher skips the card while a permission marker holds it, and the end of the
+wait restores the marker that the dialog replaced.
+
 **The markerKey symmetry rule.** The hook path MUST write
 `markerKey(parseLastMarker(last_assistant_message))` — the exact `kind + " " + reason` format from
 `adapters/markers/parse.ts` — as `applyMarker`'s dedup key. Any hooks-specific key format (a
@@ -5504,8 +5523,8 @@ action that finds nothing to do, such as an `Escape` already sent, writes no row
   phase. The next stop in the same phase sets `needs_input` with `supervisor_gave_up`.
 - API error and sleep cut: one continue prompt per phase. These two share one budget; the
   restart has its own.
-- Prompts: the dangerous delete prompt and the held peer message are declined. Any other
-  permission prompt gets no key.
+- Prompts: the held peer message is declined. A permission prompt, the dangerous delete prompt
+  included, gets no key, because only the user answers it.
 - Loop close: at `roadmap_complete` the engine file is renamed to its `.done` copy. The supervisor
   also closes a single PRD loop whose model has no phases when the last assistant text of the
   transcript holds `<promise>RALPH COMPLETE <slug></promise>` for the slug of the loop. The

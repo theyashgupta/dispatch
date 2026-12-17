@@ -9,7 +9,7 @@ export type ContinueDuty = "restart" | "api_error" | "sleep_cut";
 export type SupervisorAction =
   | { kind: "continue"; duty: ContinueDuty }
   | { kind: "needs_input"; reason: SupervisorStateReason }
-  | { kind: "answer_prompt"; promptKind: "dangerous_delete" | "peer_message" }
+  | { kind: "answer_prompt"; promptKind: "peer_message" }
   | { kind: "close_loop" }
   | { kind: "resume" }
   | { kind: "answer_limit" }
@@ -109,7 +109,8 @@ function oncePerPhase(
  * Plan the actions for one state change; a repeated state never reaches the planner.
  *
  * @remarks Each continue duty prompts once per unit and phase; the next stop in the same phase
- * marks the session `needs_input` instead. `roadmap_complete` plans `close_loop` only with a DONE
+ * marks the session `needs_input` instead. A permission prompt plans nothing, because only the user
+ * answers one; a held peer message is not a permission and is declined. `roadmap_complete` plans `close_loop` only with a DONE
  * line, because a session can still work after it prints the completion promise.
  */
 export function planActions(input: PlanInput): {
@@ -138,8 +139,7 @@ export function planActions(input: PlanInput): {
     case "api_error":
       return once("retry", "api_error");
     case "permission_prompt":
-      return input.promptKind === "dangerous_delete" ||
-        input.promptKind === "peer_message"
+      return input.promptKind === "peer_message"
         ? {
             actions: [{ kind: "answer_prompt", promptKind: input.promptKind }],
             memory,
@@ -196,10 +196,7 @@ export function planFrozenRelaunch(
 }
 
 const MENU_ROW = /^\s*(❯)?\s*(\d+\.\s+\S.*|Deny\b.*|Deliver this message.*)$/;
-const TARGET_ROW: Record<"dangerous_delete" | "peer_message", RegExp> = {
-  dangerous_delete: /^\d+\.\s+No\b/,
-  peer_message: /^Deny\b/,
-};
+const DENY_ROW = /^Deny\b/;
 
 /**
  * Read the last menu of a pane: its row labels and the row under the cursor.
@@ -224,13 +221,10 @@ export function readMenu(
 }
 
 /** Arrow keys that move the cursor onto the decline row, or null when the menu has no such row. */
-export function declineKeys(
-  pane: string,
-  promptKind: "dangerous_delete" | "peer_message",
-): string[] | null {
+export function declineKeys(pane: string): string[] | null {
   const menu = readMenu(pane);
   if (menu === null) return null;
-  const target = menu.rows.findIndex((row) => TARGET_ROW[promptKind].test(row));
+  const target = menu.rows.findIndex((row) => DENY_ROW.test(row));
   if (target < 0) return null;
   const step = target > menu.cursor ? "Down" : "Up";
   return Array<string>(Math.abs(target - menu.cursor)).fill(step);

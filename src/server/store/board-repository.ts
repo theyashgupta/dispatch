@@ -317,7 +317,11 @@ export interface BoardRepository {
     markerKey: string,
     eventType: Extract<EventType, "status_needs_input" | "status_agent_done">,
   ): Promise<void>;
-  clearLastMarker(id: string, sessionId: string | undefined): Promise<void>;
+  clearLastMarker(
+    id: string,
+    sessionId: string | undefined,
+    restore?: string,
+  ): Promise<void>;
   flipBack(id: string, sessionId: string | undefined): Promise<boolean>;
   listCards(scope: BoardScope): Card[];
   sessionsWithTmux(scope: BoardScope): {

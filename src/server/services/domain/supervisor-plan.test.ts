@@ -55,10 +55,7 @@ void test("each transition maps to its action list", () => {
     ],
     [{ wokeAt: 1_000_000 - 180_000, loop: null }, []],
     [{ wokeAt: 1_000_000 - 60_000, from: "needs_input", loop: null }, []],
-    [
-      { to: "permission_prompt", promptKind: "dangerous_delete" },
-      [{ kind: "answer_prompt", promptKind: "dangerous_delete" }],
-    ],
+    [{ to: "permission_prompt", promptKind: "dangerous_delete" }, []],
     [
       { to: "permission_prompt", promptKind: "peer_message" },
       [{ kind: "answer_prompt", promptKind: "peer_message" }],
@@ -258,33 +255,25 @@ void test("a roadmap_complete detection releases every hold reason only while th
   }
 });
 
-void test("the decline keys reach the No row of a dangerous delete prompt", () => {
+void test("the menu of a permission dialog is readable and has no decline row", () => {
   const text = pane("dangerous-delete.txt");
   assert.deepEqual(readMenu(text), { rows: ["1. Yes", "2. No"], cursor: 0 });
-  assert.deepEqual(declineKeys(text, "dangerous_delete"), ["Down"]);
-  const onNo = text
-    .replace(" ❯ 1. Yes", "   1. Yes")
-    .replace("   2. No", " ❯ 2. No");
-  assert.deepEqual(declineKeys(onNo, "dangerous_delete"), []);
+  assert.equal(declineKeys(text), null);
 });
 
 void test("the decline keys stay on the Deny row of a held peer message", () => {
   const text = pane("peer-message.txt");
   assert.equal(readMenu(text)?.cursor, 0);
-  assert.deepEqual(declineKeys(text, "peer_message"), []);
+  assert.deepEqual(declineKeys(text), []);
   const onDeliver = text
     .replace("❯ Deny", "  Deny")
     .replace("  Deliver this message", "❯ Deliver this message");
-  assert.deepEqual(declineKeys(onDeliver, "peer_message"), ["Up"]);
+  assert.deepEqual(declineKeys(onDeliver), ["Up"]);
 });
 
 void test("a menu without the decline row or without a cursor plans no keys", () => {
-  assert.equal(
-    declineKeys(" ❯ 1. Yes\n   2. Yes, always", "dangerous_delete"),
-    null,
-  );
-  assert.equal(declineKeys("   1. Yes\n   2. No", "dangerous_delete"), null);
-  assert.equal(declineKeys("no menu here", "peer_message"), null);
+  assert.equal(declineKeys("   Deny\n   Deliver this message"), null);
+  assert.equal(declineKeys("no menu here"), null);
 });
 
 void test("the reset time comes from the pane in local time", () => {

@@ -13,6 +13,10 @@ import {
   type ClaudeStreamProcess,
   type StreamExit,
 } from "../../adapters/claude-stream.js";
+import {
+  closePermissionWait,
+  openPermissionWait,
+} from "./supervisor-record.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import {
   ConflictError,
@@ -76,6 +80,11 @@ export interface StreamOwnerPort {
     ownerId: string,
     sessionId: string,
     claudeSessionId: string,
+  ): Promise<unknown>;
+  permissionWait?(
+    ownerId: string,
+    sessionId: string,
+    toolName: string | null,
   ): Promise<unknown>;
   budgetEnded?(ownerId: string, sessionId: string): Promise<unknown>;
   usage?(
@@ -160,6 +169,10 @@ const cardPort: StreamOwnerPort = {
     store.addSessionCost(cardId, sessionId, delta),
   setModelChoice: (cardId, sessionId, choice) =>
     store.setSessionModelChoice(cardId, sessionId, choice),
+  permissionWait: (cardId, sessionId, toolName) =>
+    toolName === null
+      ? closePermissionWait(cardId, sessionId)
+      : openPermissionWait(cardId, sessionId, toolName),
   launch(cardId, sessionId, resumeId) {
     if (launcher === null) throw new InternalError("stream-launcher-missing");
     return launcher(cardId, sessionId, resumeId);
@@ -204,9 +217,21 @@ function findSession(
   return portOf(sessionId).find(cardId, sessionId);
 }
 
+/** Tell the owner that a permission request opened, or with null that no request is open. */
+function permissionWait(entry: LiveStream, toolName: string | null): void {
+  if (entry.port.permissionWait) {
+    logWrite(
+      "permission wait",
+      entry.port.permissionWait(entry.cardId, entry.sessionId, toolName),
+    );
+  }
+}
+
 /** Set the state that the open requests, or a running turn without any, call for. */
 function syncRequestState(entry: LiveStream): void {
   const [first] = entry.requests.values();
+  if (![...entry.requests.values()].some((r) => r.view.kind === "permission"))
+    permissionWait(entry, null);
   if (first) setState(entry, requestState(first.view.kind));
   else if (entry.turn === "running") setState(entry, "working");
 }
@@ -263,6 +288,7 @@ function endTurn(
   frame: Extract<StreamFrame, { kind: "result" }>,
 ): void {
   entry.requests.clear();
+  permissionWait(entry, null);
   if (frame.totalCostUsd !== null) {
     const delta = turnCost(entry.lastTotalCost, frame.totalCostUsd);
     entry.lastTotalCost = frame.totalCostUsd;
@@ -344,6 +370,8 @@ function onLine(entry: LiveStream, line: string): void {
       const pending = toPendingRequest(frame, new Date().toISOString());
       entry.requests.set(pending.view.id, pending);
       setState(entry, requestState(pending.view.kind));
+      if (pending.view.kind === "permission")
+        permissionWait(entry, pending.view.toolName);
       break;
     }
     case "unknown_request":

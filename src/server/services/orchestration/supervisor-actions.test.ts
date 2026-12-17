@@ -123,31 +123,6 @@ void test(
 );
 
 void test(
-  "a dangerous delete prompt gets the No row and the event keeps the command",
-  { skip: !hasTmux },
-  async () => {
-    const loop = await loopCard("delete", MENU(["1. Yes", "2. No"]));
-    const evidence =
-      "pane: Dangerous rm operation on possibly-empty variable path: rm -f $SB/*.out";
-    await runActions(
-      loop.card(),
-      loop.session(),
-      [{ kind: "answer_prompt", promptKind: "dangerous_delete" }],
-      evidence,
-    );
-    assert.deepEqual(
-      (await loop.keysSettled(2)).map((k) => [k.key, k.row]),
-      [
-        ["down", "2. No"],
-        ["enter", "2. No"],
-      ],
-    );
-    assert.equal(loop.actions()[0].data.result, "declined");
-    assert.equal(loop.actions()[0].data.evidence, evidence);
-  },
-);
-
-void test(
   "a held peer message gets the Deny row",
   { skip: !hasTmux },
   async () => {
