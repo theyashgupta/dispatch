@@ -54,7 +54,7 @@ function poll(name: string, key: string): () => void {
 }
 
 void test(
-  "a slow turn, an advisor line, a quiet stretch, a failed tool and an exit give the expected activity frames",
+  "a slow turn, an advisor line, a quiet stretch, a running tool, a failed tool and an exit give the expected activity frames",
   { skip: !hasTmux, timeout: 30000 },
   async () => {
     const dir = fs.mkdtempSync(path.join(env.root, "break-"));
@@ -70,7 +70,10 @@ void test(
             { print: "● Advising using Fable 5.2" },
             { sleepMs: QUIET_MS },
             { print: "⏺ Bash(npm run build)" },
-            { print: "  ⎿  Error: build failed at example.test" },
+            { print: "  ⎿  Running…" },
+            { sleepMs: 500 },
+            { print: "⏺ Bash(npm test)" },
+            { print: "  ⎿  Error: Exit code 1" },
           ],
         },
       }),
@@ -114,10 +117,16 @@ void test(
         "no frame was sent during the quiet stretch",
       );
 
-      await run("tmux", [...TMUX_SERVER_ARGS, "kill-session", "-t", name]);
       await until(() => frames.length >= 4);
-      assert.deepEqual(frames[3]?.labels, []);
-      assert.equal(frames.length, 4);
+      assert.deepEqual(frames[3]?.labels, [
+        "Advising using Fable 5.2",
+        "Effecting",
+      ]);
+
+      await run("tmux", [...TMUX_SERVER_ARGS, "kill-session", "-t", name]);
+      await until(() => frames.length >= 5);
+      assert.deepEqual(frames[4]?.labels, []);
+      assert.equal(frames.length, 5);
     } finally {
       stop();
       off();

@@ -4,7 +4,10 @@ import type {
 } from "../../../../shared/session-activity.js";
 
 const SPINNER_ROW = /^[✻✽✶✳✢·]\s+(.+?)…\s*(?:\((.*)\))?\s*$/;
-const MODEL_ROW = /^[●⏺]\s+(\w+ing using \S.*?)\s*$/;
+const MODEL_ROW =
+  /^[●⏺]\s+([A-Z]\w*ing using [A-Z][\w.-]*(?: [\w.-]+){0,3})(?<![.!?:,;])\s*$/;
+const MODEL_ROW_MAX = 40;
+const RESULT_ROW = /^\s*⎿/;
 const TOOL_ROW = /^[●⏺]\s+([\w.:-]+)\((.*)\)\s*$/;
 const BLOCK_ROW = /^[●⏺]\s/;
 const USER_ROW = /^\s*❯(?!\s*\d+\.)\s*\S/;
@@ -56,9 +59,9 @@ function toolItem(
 /**
  * Read the live activity (spinner word, model work, running tool) from the plain text of a pane.
  *
- * @remarks Returns null when the pane shows no spinner, no model row and no running tool. The
- * region read starts under the last user prompt block and ends above the input box, so a draft in
- * the composer never hides the rows above it. The elapsed time is not parsed, the client counts it.
+ * @remarks Returns null when the pane shows no spinner and no running tool. The region read ends
+ * above the input box, so a draft in the composer never hides the rows above it. The elapsed time
+ * is not parsed, the client counts it.
  */
 export function readPaneActivity(
   pane: string,
@@ -83,7 +86,7 @@ export function readPaneActivity(
 
   for (const at of blocks) {
     const model = MODEL_ROW.exec(lines[at]);
-    if (model && (at === lastBlock || spinner)) {
+    if (model && spinner && model[1].length <= MODEL_ROW_MAX) {
       items.push({ kind: "model", label: model[1] });
     }
   }
@@ -91,7 +94,10 @@ export function readPaneActivity(
     const tool = TOOL_ROW.exec(lines[lastBlock]);
     const end = spinnerAt > lastBlock ? spinnerAt : lines.length;
     const below = lines.slice(lastBlock + 1, end);
-    if (tool && (spinner || below.some((l) => RUNNING_ROW.test(l)))) {
+    const running =
+      below.some((l) => RUNNING_ROW.test(l)) ||
+      (spinner && !below.some((l) => RESULT_ROW.test(l)));
+    if (tool && running) {
       items.unshift(toolItem(tool, below));
     }
   }

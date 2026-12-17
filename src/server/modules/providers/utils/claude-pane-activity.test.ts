@@ -114,3 +114,46 @@ void test("a spinner row from an earlier turn above the last user prompt is igno
   ].join("\n");
   assert.equal(readPaneActivity(pane, NOW), null);
 });
+
+void test("a finished tool block above a spinner is not a tool item", () => {
+  const pane = [
+    "❯ go",
+    "⏺ Read(src/a.ts)",
+    "  ⎿  Read 3 lines",
+    "✻ Pondering…",
+    ...PROMPT,
+  ].join("\n");
+  assert.deepEqual(
+    readPaneActivity(pane, NOW)?.items.map((i) => i.kind),
+    ["status"],
+  );
+});
+
+void test("a tool block with no result line yet under a spinner is a tool item", () => {
+  const pane = ["⏺ Read(src/a.ts)", "✻ Pondering…", ...PROMPT].join("\n");
+  assert.deepEqual(
+    readPaneActivity(pane, NOW)?.items.map((i) => i.kind),
+    ["tool", "status"],
+  );
+});
+
+void test("assistant prose that contains using is not a model row", () => {
+  const prose = [
+    "⏺ Fixing using the helper is simpler.",
+    "✻ Pondering…",
+    ...PROMPT,
+  ].join("\n");
+  assert.deepEqual(
+    readPaneActivity(prose, NOW)?.items.map((i) => i.kind),
+    ["status"],
+  );
+  const finished = ["⏺ Testing using vitest passed.", ...PROMPT].join("\n");
+  assert.equal(readPaneActivity(finished, NOW), null);
+});
+
+void test("a model row without a spinner is not activity", () => {
+  assert.equal(
+    readPaneActivity(["⏺ Advising using Fable 5.2", ...PROMPT].join("\n"), NOW),
+    null,
+  );
+});

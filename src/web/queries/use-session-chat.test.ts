@@ -113,7 +113,7 @@ test("an open question reaches the chat of a card, a plain chat and a review", (
   for (const owner of owners) {
     const { chat } = read({ owner });
     assert.deepEqual(chat.stream?.requests, ASKING.requests);
-    assert.equal(chat.working, true);
+    assert.equal(chat.working, false);
     assert.equal(chat.load, "success");
     assert.notEqual(chat.model, null);
   }

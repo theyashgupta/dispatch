@@ -29,6 +29,21 @@ export function publishActivity(
   for (const fn of subscribers.get(key) ?? []) fn(next);
 }
 
+/**
+ * Publish or clear the activity of a card only when the sample comes from its active session.
+ *
+ * @remarks The hub is keyed by card, so a sibling session of the same card would otherwise overwrite
+ * the active one.
+ */
+export function publishActiveActivity(
+  key: string,
+  sessionId: string,
+  activeSessionId: string | undefined,
+  activity: SessionActivity | null,
+): void {
+  if (sessionId === activeSessionId) publishActivity(key, activity);
+}
+
 /** Call `fn` on each change under `key`. Returns the unsubscribe function. */
 export function subscribeActivity(
   key: string,

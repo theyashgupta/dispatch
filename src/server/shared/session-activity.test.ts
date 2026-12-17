@@ -4,6 +4,7 @@ import type { SessionActivity } from "../../shared/session-activity.js";
 import {
   currentActivity,
   publishActivity,
+  publishActiveActivity,
   subscribeActivity,
 } from "./session-activity.js";
 
@@ -48,4 +49,17 @@ void test("unsubscribe stops delivery and keys are separate", () => {
   off();
   publishActivity("a", act("Two"));
   assert.deepEqual(seen, ["One"]);
+});
+
+void test("only the active session of a card publishes or clears the activity", () => {
+  publishActiveActivity("c1", "s1", "s1", act("Effecting"));
+  assert.equal(currentActivity("c1")?.items[0]?.label, "Effecting");
+  publishActiveActivity("c1", "s2", "s1", act("Other"));
+  assert.equal(currentActivity("c1")?.items[0]?.label, "Effecting");
+  publishActiveActivity("c1", "s2", "s1", null);
+  assert.equal(currentActivity("c1")?.items[0]?.label, "Effecting");
+  publishActiveActivity("c1", "s2", undefined, act("Other"));
+  assert.equal(currentActivity("c1")?.items[0]?.label, "Effecting");
+  publishActiveActivity("c1", "s1", "s1", null);
+  assert.equal(currentActivity("c1"), undefined);
 });
