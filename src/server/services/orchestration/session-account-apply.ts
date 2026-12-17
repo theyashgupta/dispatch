@@ -13,6 +13,7 @@ import { canonicalAccountId } from "./claude-accounts.js";
 import {
   chatTurnState,
   planApply,
+  switchesWithCard,
   type PlanSession,
 } from "./session-account-plan.js";
 import {
@@ -27,7 +28,7 @@ import {
   setMovedAccount,
   type MoveCause,
 } from "./session-model.js";
-import { setCardTurnEnd } from "./stream-session.js";
+import { setCardTurnEnd, streamAccountId } from "./stream-session.js";
 import { liveTurnState } from "./session-turn.js";
 import { SHELL_SESSION_ENV } from "./steps.js";
 import { ALL_BOARDS } from "../../../shared/board-key.js";
@@ -47,14 +48,18 @@ const refKey = (cardId: string, sessionId: string): string =>
   `${cardId}:${sessionId}`;
 
 async function planSessions(): Promise<PlanSession[]> {
-  const chats = chatStreamSessions().map(({ card, session }) => ({
-    cardId: card.id,
-    sessionId: session.id,
-    accountId: canonicalAccountId(session.claudeAccountId),
-    lost: false,
-    legacy: false,
-    turn: chatTurnState(session.state, streamTools.busy(session.id)),
-  }));
+  const chats = chatStreamSessions()
+    .filter(({ card, session }) =>
+      switchesWithCard(card, streamAccountId(session.id) !== undefined),
+    )
+    .map(({ card, session }) => ({
+      cardId: card.id,
+      sessionId: session.id,
+      accountId: canonicalAccountId(session.claudeAccountId),
+      lost: false,
+      legacy: false,
+      turn: chatTurnState(session.state, streamTools.busy(session.id)),
+    }));
   const terminals = await Promise.all(
     store
       .sessionsWithTmux(ALL_BOARDS)
@@ -62,6 +67,7 @@ async function planSessions(): Promise<PlanSession[]> {
       .map(async ({ card, session }) => {
         const target = `=${session.tmuxSession}`;
         const alive = await hasSession(target);
+        if (!switchesWithCard(card, alive)) return null;
         return {
           cardId: card.id,
           sessionId: session.id,
@@ -74,7 +80,7 @@ async function planSessions(): Promise<PlanSession[]> {
         } satisfies PlanSession;
       }),
   );
-  return [...terminals, ...chats];
+  return [...terminals.filter((t) => t !== null), ...chats];
 }
 
 /** True when the session is recorded on the account. */

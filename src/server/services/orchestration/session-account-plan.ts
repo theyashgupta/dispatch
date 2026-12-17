@@ -1,5 +1,6 @@
 import type {
   ApplyChoice,
+  Card,
   SessionRef,
   SessionTurnState,
   SupervisorState,
@@ -19,6 +20,19 @@ export function chatTurnState(
 ): SessionTurnState {
   if (state === "usage_limit_wait") return "limit";
   return busy ? "busy" : "idle";
+}
+
+/**
+ * True when a header switch counts and moves a session: its card is open, or its process is live.
+ *
+ * @remarks The dialog count and the move set both call this, so they stay the same set. A stopped
+ * chat session on an open card passes, because it must move after a service restart.
+ */
+export function switchesWithCard(
+  card: Pick<Card, "column">,
+  live: boolean,
+): boolean {
+  return card.column !== "done" || live;
 }
 
 interface SessionPlan {

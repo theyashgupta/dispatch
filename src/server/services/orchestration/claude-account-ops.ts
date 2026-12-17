@@ -38,7 +38,8 @@ import { forgetChainAccount } from "./account-chain.js";
 import { forgetUsage, getUsage, usageBuckets } from "./claude-usage.js";
 import { streamTools } from "./cleanup.js";
 import { chatStreamSessions } from "./session-account-apply.js";
-import { chatTurnState } from "./session-account-plan.js";
+import { chatTurnState, switchesWithCard } from "./session-account-plan.js";
+import { streamAccountId } from "./stream-session.js";
 import { liveTurnState } from "./session-turn.js";
 import { SHELL_SESSION_ENV } from "./steps.js";
 import { sessionEnvHas } from "../../shared/tmux/index.js";
@@ -239,7 +240,8 @@ export async function listAccountSessions(): Promise<AccountSessionEntry[]> {
 /**
  * List the account and the turn of every session that a header account switch can move.
  *
- * @remarks A released, lost or legacy card session never moves; the shell marker is absent on a lost
+ * @remarks A session of a Done card counts only while its process is live, as in `switchesWithCard`.
+ * A released, lost or legacy card session never moves; the shell marker is absent on a lost
  * session too, so one read covers both. A chat or a review moves only when it has its own account,
  * as in `applyChatAccountChoice` and `applyReviewAccountChoice`.
  */
@@ -248,14 +250,18 @@ export async function listSwitchableSessions(
 ): Promise<SwitchableSession[]> {
   const movable = await Promise.all(
     listed.map(async ({ cardId, sessionId }) => {
-      const session = store
-        .getCard(cardId)
-        ?.sessions?.find((s) => s.id === sessionId);
-      if (session === undefined || session.state === "released") return false;
-      return (
+      const card = store.getCard(cardId);
+      const session = card?.sessions?.find((s) => s.id === sessionId);
+      if (card === undefined || session === undefined) return false;
+      if (session.state === "released") return false;
+      const shell =
         session.tmuxSession == null ||
-        (await sessionEnvHas(`=${session.tmuxSession}`, SHELL_SESSION_ENV))
-      );
+        (await sessionEnvHas(`=${session.tmuxSession}`, SHELL_SESSION_ENV));
+      const live =
+        session.tmuxSession == null
+          ? streamAccountId(session.id) !== undefined
+          : shell;
+      return shell && switchesWithCard(card, live);
     }),
   );
   const own = (key: string, accountId: string | undefined) =>

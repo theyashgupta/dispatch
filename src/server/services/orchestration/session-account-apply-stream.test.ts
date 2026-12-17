@@ -30,7 +30,7 @@ const { applyHookEvent } = await import("./hook-events.js");
 const { sessionModelState } = await import("./session-model.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
 const { projectsDirOf } = await import("../../shared/claude/index.js");
-const { listAccountSessions, removeAccountAndLogout } =
+const { listAccountSessions, listSwitchableSessions, removeAccountAndLogout } =
   await import("./claude-account-ops.js");
 const { writeFakeClaudeStreamBin } =
   await import("../../test-support/fake-claude-stream.js");
@@ -694,6 +694,32 @@ void test("a header switch on an idle chat whose card lock is held by another mo
     "the queued move to run",
   );
   assert.equal(idle.session().claudeAccountId, ACCOUNT_B);
+});
+
+void test("a header switch leaves the stopped chat session of a Done card alone and still moves one on an open card", async () => {
+  const finished = await chatCard("header-done", "idle");
+  const open = await chatCard("header-open", "idle");
+  await store.moveCardManual(finished.ref.cardId, "done");
+  assert.equal(store.getCard(finished.ref.cardId)?.column, "done");
+  const result = await applyAccountChoice("all", ACCOUNT_B);
+  const ids = [...result.moved, ...result.queued, ...result.skipped].map(
+    (r) => r.sessionId,
+  );
+  assert.equal(ids.includes(finished.ref.sessionId), false);
+  assert.equal(finished.session().claudeAccountId, ACCOUNT_A);
+  assert.equal(open.session().claudeAccountId, ACCOUNT_B);
+});
+
+void test("the switchable count leaves out a Done card session and keeps a stopped chat session on an open card", async () => {
+  const finished = await chatCard("count-done", "idle");
+  const open = await chatCard("count-open", "idle");
+  const before = (await listSwitchableSessions(await listAccountSessions()))
+    .length;
+  await store.moveCardManual(finished.ref.cardId, "done");
+  const after = (await listSwitchableSessions(await listAccountSessions()))
+    .length;
+  assert.equal(after, before - 1);
+  assert.equal(open.session().state, "idle");
 });
 
 void test("the account session list holds a chat session with no terminal", async () => {
