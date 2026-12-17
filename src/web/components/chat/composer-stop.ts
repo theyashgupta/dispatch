@@ -43,3 +43,25 @@ export function attachmentsToRestore<T>(
     ? last.items
     : [];
 }
+
+export const STOP_REPEAT_MS = 2000;
+
+/**
+ * What the chat does with a key press.
+ *
+ * @remarks A stop key shortly after a stop is swallowed even when the turn already ended, so a second Escape sends no second stop and never reaches the side panel that closes on Escape. A request panel keeps Escape for itself.
+ */
+export function stopKeyAction(
+  event: StopKeyEvent,
+  state: {
+    running: boolean;
+    msSinceStop: number;
+    hasSelection: boolean;
+    requestOpen: boolean;
+  },
+): "stop" | "swallow" | "pass" {
+  if (!isStopKey(event, state.hasSelection)) return "pass";
+  if (state.requestOpen && event.key === "Escape") return "pass";
+  if (state.msSinceStop < STOP_REPEAT_MS) return "swallow";
+  return state.running ? "stop" : "pass";
+}

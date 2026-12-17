@@ -23,6 +23,7 @@ import { waitFor } from "../../services/orchestration/supervisor-send.js";
 import {
   liveTurnState,
   paneTurnState,
+  recordTurnStopped,
 } from "../../services/orchestration/session-turn.js";
 import { claudeTurnWork } from "./utils/index.js";
 
@@ -167,6 +168,7 @@ function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
         interruptTiming.pollMs,
       );
       if (!ended) return { stopped: true, restoreText: null };
+      await recordTurnStopped(card.id, session.id);
       const text = givenBack(
         target,
         await transcriptLines(card.id),

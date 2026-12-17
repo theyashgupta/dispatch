@@ -31,7 +31,7 @@ import type { SessionChatStream } from "../../../shared/stream-chat.js";
 import type { ComposerAccount } from "../../../shared/composer-account.js";
 import type { ComposerModel } from "../../../shared/model-picker.js";
 import { ChatComposer } from "./ChatComposer";
-import { isStopKey } from "./composer-stop";
+import { stopKeyAction } from "./composer-stop";
 import { ComposerAccountControl } from "./ComposerAccountControl";
 import { ChatRequestCard } from "./ChatRequestCard";
 import { ChatMessageList } from "./ChatMessageList";
@@ -205,20 +205,35 @@ export function SessionChat({
       setSent((current) => (current === mine ? null : current));
     }
   };
-  const stopTurn = stop ?? stream?.stop ?? null;
+  const stopSource = stop ?? stream?.stop ?? null;
+  const lastStop = useRef(Number.NEGATIVE_INFINITY);
+  const stopTurn =
+    stopSource === null
+      ? null
+      : {
+          ...stopSource,
+          onStop: () => {
+            lastStop.current = Date.now();
+            stopSource.onStop();
+          },
+        };
   const stopOnKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (stopTurn === null || (request !== null && e.key === "Escape")) return;
     const target = e.target as HTMLElement;
     if (target.closest('[role="dialog"],[role="menu"],[role="listbox"]'))
       return;
     const box = inputBox.current?.querySelector("textarea");
-    const selected =
-      (window.getSelection()?.toString() ?? "") !== "" ||
-      (box != null && box.selectionStart !== box.selectionEnd);
-    if (!isStopKey(e.nativeEvent, selected)) return;
+    const action = stopKeyAction(e.nativeEvent, {
+      running: stopTurn !== null && !stopTurn.pending,
+      msSinceStop: Date.now() - lastStop.current,
+      hasSelection:
+        (window.getSelection()?.toString() ?? "") !== "" ||
+        (box != null && box.selectionStart !== box.selectionEnd),
+      requestOpen: request !== null,
+    });
+    if (action === "pass") return;
     e.preventDefault();
     e.stopPropagation();
-    if (!stopTurn.pending) stopTurn.onStop();
+    if (action === "stop") stopTurn?.onStop();
   };
   return (
     <div

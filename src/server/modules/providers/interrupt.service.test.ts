@@ -20,6 +20,8 @@ const { sessionTools, userSendInput } =
 const { transcriptPage } =
   await import("../../services/orchestration/session-transcript.js");
 const { questionOpen } = await import("../questions/index.js");
+const { recordTurnEvent, recordedTurnState } =
+  await import("../../services/orchestration/session-turn.js");
 const { interruptCard, interruptStreamOwner } = await import("./index.js");
 const { interruptTiming } = await import("./interrupt.service.js");
 
@@ -275,6 +277,18 @@ void test("tmux: Escape on a busy pane, the box cleared when it holds the given 
   assert.equal(keyCount(c.name, "Escape"), 1);
   assert.equal(keyCount(c.name, "C-u"), 1);
   assert.deepEqual(await shown(c.id), []);
+});
+
+void test("tmux: after the stop the card state and the turn state leave working", async () => {
+  const c = await tmuxCard("tm-state", BUSY_PANE, BOX(""));
+  const sessionId = store.getCard(c.id)!.activeSessionId!;
+  await store.setSessionStateIfSession(c.id, sessionId, "working");
+  recordTurnEvent(c.id, sessionId, "UserPromptSubmit", undefined);
+  await transcript(c.id, [user("u1", "ticket prompt"), STOP("m1")]);
+  const card = store.getCard(c.id)!;
+  await interruptCard(card, card.sessions![0]);
+  assert.equal(store.getCard(c.id)!.sessions![0].state, "idle");
+  assert.equal(recordedTurnState(c.id, sessionId), "idle");
 });
 
 void test("tmux: a box with several lines gets one C-u for each line", async () => {

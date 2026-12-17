@@ -4,6 +4,7 @@ import {
   attachmentsToRestore,
   isStopKey,
   mergeRestore,
+  stopKeyAction,
 } from "./composer-stop.js";
 
 const key = (over: Partial<Parameters<typeof isStopKey>[0]> = {}) => ({
@@ -57,4 +58,42 @@ test("the attachments match on an exact line boundary", () => {
   assert.deepEqual(attachmentsToRestore("okay then", last), []);
   assert.deepEqual(attachmentsToRestore("ok", last), [1]);
   assert.deepEqual(attachmentsToRestore("ok\nqueued", last), [1]);
+});
+
+const ctx = (over: Partial<Parameters<typeof stopKeyAction>[1]> = {}) => ({
+  running: true,
+  msSinceStop: Infinity,
+  hasSelection: false,
+  requestOpen: false,
+  ...over,
+});
+
+test("a stop key right after a stop is swallowed, running or not", () => {
+  assert.equal(
+    stopKeyAction(key(), ctx({ running: false, msSinceStop: 50 })),
+    "swallow",
+  );
+  assert.equal(stopKeyAction(key(), ctx({ msSinceStop: 50 })), "swallow");
+});
+
+test("a stop key long after a stop on an idle chat passes", () => {
+  assert.equal(
+    stopKeyAction(key(), ctx({ running: false, msSinceStop: 3000 })),
+    "pass",
+  );
+});
+
+test("a stop key on a running turn with no recent stop stops", () => {
+  assert.equal(stopKeyAction(key(), ctx()), "stop");
+});
+
+test("Ctrl+C with a selection and Escape with a request open pass", () => {
+  const ctrlC = key({ key: "c", ctrlKey: true });
+  assert.equal(stopKeyAction(ctrlC, ctx({ hasSelection: true })), "pass");
+  assert.equal(
+    stopKeyAction(ctrlC, ctx({ hasSelection: true, msSinceStop: 50 })),
+    "pass",
+  );
+  assert.equal(stopKeyAction(key(), ctx({ requestOpen: true })), "pass");
+  assert.equal(stopKeyAction(ctrlC, ctx({ requestOpen: true })), "stop");
 });

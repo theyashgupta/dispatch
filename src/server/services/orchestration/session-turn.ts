@@ -2,6 +2,7 @@ import type { SessionTurnState } from "../../../shared/types.js";
 import { capturePane } from "../../shared/tmux/index.js";
 import { questionOpen } from "../../modules/questions/index.js";
 import { parseLimitSurface } from "../domain/limit-surface.js";
+import { boardRepository as store } from "../../store/board-repository.js";
 import { getHooksRuntime } from "../../shared/config/index.js";
 
 const BUSY_PANE = /esc to interrupt/;
@@ -61,6 +62,20 @@ export function recordTurnEvent(
     relaunched.delete(keyOf(cardId, sessionId));
   }
   if (next === "limit") signalLimit(cardId, sessionId, null);
+}
+
+/**
+ * Record a turn that ended with no `Stop` hook, as a pane interrupt does, in the hook state and the card state.
+ *
+ * @remarks Escape fires no `Stop` hook, so the recorded state stays busy and the supervisor needs
+ * three idle samples 60 s apart before the card leaves `working`.
+ */
+export async function recordTurnStopped(
+  cardId: string,
+  sessionId: string,
+): Promise<void> {
+  recordTurnEvent(cardId, sessionId, "Stop", undefined);
+  await store.setSessionStateIfSession(cardId, sessionId, "idle");
 }
 
 /** Note that Dispatch relaunched a session's Claude and saw it ready for input. */
