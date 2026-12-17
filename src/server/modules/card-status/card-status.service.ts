@@ -165,6 +165,21 @@ const stamped = (source: string): { key: string } => ({
   key: `${source}:${new Date().toISOString()}`,
 });
 
+/** Build the stored pending work of a session from its lists, or undefined when no task runs. */
+function pendingWorkOf(
+  tasks: readonly PendingEntry[],
+  wakes: readonly PendingEntry[],
+  receivedAt: string,
+): Session["pendingWork"] {
+  if (tasks.length === 0) return undefined;
+  return {
+    description: cutDescription(tasks[0]?.description || tasks[0]?.type),
+    since: receivedAt,
+    wakes: wakes.length,
+    agents: tasks.filter((t) => t.type !== "shell").length,
+  };
+}
+
 /**
  * Record that a turn runs again, which ends each dialog, each status word and the pending work before it.
  *
@@ -350,19 +365,7 @@ export function turnEnded(
     const wakes = end.wakes ?? [];
     const receivedAt = new Date().toISOString();
     if (end.tasks !== undefined)
-      await recordPendingWork(
-        ref,
-        tasks.length > 0
-          ? {
-              description: cutDescription(
-                tasks[0]?.description || tasks[0]?.type,
-              ),
-              since: receivedAt,
-              wakes: wakes.length,
-              agents: tasks.filter((t) => t.type !== "shell").length,
-            }
-          : undefined,
-      );
+      await recordPendingWork(ref, pendingWorkOf(tasks, wakes, receivedAt));
     Object.assign(facts, {
       turn: "ended",
       word: marker,
@@ -398,14 +401,50 @@ export interface SubagentEnd {
   wakes: readonly PendingEntry[] | undefined;
 }
 
-/** Refresh the pending work of an ended turn when a background subagent stops. */
+/**
+ * Drop the pending work that a background subagent held when it stops, after a main turn ended.
+ *
+ * @remarks The list only shrinks: a second payload that still lists an agent that already ended
+ * must not bring it back. It never moves the card and never touches the idle check, so the
+ * watchdog decides the column.
+ */
 export function subagentEnded(
-  _ref: SessionRef,
-  _end: SubagentEnd,
+  ref: SessionRef,
+  end: SubagentEnd,
 ): Promise<void> {
-  void _ref;
-  void _end;
-  return Promise.resolve();
+  return inOrder(async () => {
+    const session = tracked.get(keyOf(ref));
+    const pending = session?.facts.pending;
+    if (
+      session === undefined ||
+      session.facts.turn !== "ended" ||
+      pending == null ||
+      !Array.isArray(end.tasks)
+    )
+      return;
+    const listed = new Set(end.tasks.map((t) => t.id));
+    const tasks = pending.tasks.filter(
+      (t) => t.id !== undefined && t.id !== end.agentId && listed.has(t.id),
+    );
+    const listedWakes = Array.isArray(end.wakes)
+      ? new Set(end.wakes.map((w) => w.id))
+      : null;
+    const wakes =
+      listedWakes === null
+        ? pending.wakes
+        : pending.wakes.filter(
+            (w) => w.id !== undefined && listedWakes.has(w.id),
+          );
+    session.facts.pending =
+      tasks.length + wakes.length > 0
+        ? { tasks, wakes, receivedAt: pending.receivedAt }
+        : null;
+    session.seq = nextSeq();
+    await recordPendingWork(
+      ref,
+      pendingWorkOf(tasks, wakes, pending.receivedAt),
+    );
+  });
 }
 
 /**

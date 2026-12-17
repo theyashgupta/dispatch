@@ -782,16 +782,20 @@ void test("a subagent end keeps only the wakes that the payload still lists", as
   await turnEnded(
     ref,
     end("It runs.", {
-      tasks: [agent("a")],
+      tasks: [agent("a"), agent("b")],
       wakes: [{ id: "w1" }, { id: "w2" }],
     }),
   );
   await subagentEnded(ref, {
     agentId: "a",
-    tasks: [],
+    tasks: [agent("b")],
     wakes: [{ id: "w2" }, { id: "w3" }],
   });
   assert.equal(stored(card, ref)?.wakes, 1);
-  await subagentEnded(ref, { agentId: "x", tasks: [], wakes: undefined });
+  await subagentEnded(ref, {
+    agentId: "x",
+    tasks: [agent("b")],
+    wakes: undefined,
+  });
   assert.equal(stored(card, ref)?.wakes, 1);
 });
