@@ -99,7 +99,7 @@ export function ActivityRow({
   if (stopped === null && summary === null) return null;
   return (
     <div className={`${ROW} pt-(--space-xs) pb-(--space-sm)`}>
-      <Mark spin={false} />
+      <Mark spin={stopped === null} />
       <span className="min-w-0 truncate">
         {[stopped, summary].filter((part) => part !== null).join(" · ")}
       </span>

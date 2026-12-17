@@ -91,3 +91,15 @@ test("a stop state wins over a working flag that has not caught up", () => {
     assert.doesNotMatch(out, /Effecting|Working/);
   }
 });
+
+test("a working subagent with no running turn keeps a spinning row with its summary", () => {
+  const out = html({ working: false, summary: "1 agent working" });
+  assert.match(out, /1 agent working/);
+  assert.match(out, /motion-safe:animate-spin/);
+  const stopped = html({
+    working: false,
+    summary: "1 agent working",
+    status: { label: "Needs input", tone: "attention" },
+  });
+  assert.doesNotMatch(stopped, /animate-spin/);
+});
