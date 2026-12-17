@@ -30,6 +30,7 @@ import {
   moveReviewAccount,
   sendPrReview,
 } from "./pull-requests-api.js";
+import { PR_REVIEWS_KEY } from "@/queries/pr-review-keys";
 import { pollSource } from "@/queries/source-poll-api";
 import { modelKeys } from "@/queries/stream-queries";
 import { chatOwnerKey } from "@/queries/transcript-queries";
@@ -54,9 +55,9 @@ export const pullRequestsKeys = {
 };
 
 export const prReviewKeys = {
-  all: ["pr-reviews"] as const,
-  list: ["pr-reviews", "list"] as const,
-  session: (id: string) => ["pr-reviews", "session", id] as const,
+  all: PR_REVIEWS_KEY,
+  list: [...PR_REVIEWS_KEY, "list"] as const,
+  session: (id: string) => [...PR_REVIEWS_KEY, "session", id] as const,
   codes: (id: string, runId: string) => ["pr-review-codes", id, runId] as const,
   runCodes: (
     id: string,
@@ -183,7 +184,8 @@ export function pollAfterRecheck(id: string, now = Date.now()): void {
 /**
  * Build the query options that read one review session, polled every 2 s while `pollsRun` holds for its last run or a recheck is pending.
  *
- * @remarks A focus reads the session again once it is 2 s old, so a decision made in another tab shows.
+ * @remarks A live review with a queued account change polls too, because the change runs after the
+ * turn ended, so the read at the turn end is too early. A focus reads the session again once it is 2 s old, so a decision made in another tab shows.
  */
 export function prReviewQueryOptions(id: string) {
   return queryOptions({
@@ -193,6 +195,8 @@ export function prReviewQueryOptions(id: string) {
     refetchOnWindowFocus: true,
     refetchInterval: (query) =>
       pollsRun(lastRun(query.state.data)) ||
+      (query.state.data?.state === "live" &&
+        query.state.data.pendingClaudeAccountId !== undefined) ||
       Date.now() - (recheckSince.get(id) ?? -Infinity) < RECHECK_POLL_MS
         ? POLL_MS
         : false,

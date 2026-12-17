@@ -96,6 +96,24 @@ void test("search, events and the card list stay inside the board", () => {
   assert.equal(store.listCards(ALL_BOARDS).length, 5);
 });
 
+void test("a card-scoped account event lands on the board of its card, a card-less one on the default board", async () => {
+  await store.recordAccountEvent("account_moved", "to team", acmeOne.id);
+  await store.recordAccountEvent("account_moved", "to team", localTicket.id);
+  await store.recordAccountEvent("account_moved", "to team");
+  const accountEvents = (board: BoardKey) =>
+    store.listEvents(board, null, 200).filter((e) => e.source === "accounts");
+  assert.deepEqual(
+    accountEvents(ACME).map((e) => e.cardId),
+    [acmeOne.id],
+  );
+  assert.deepEqual(
+    accountEvents(LOCAL)
+      .map((e) => e.cardId ?? "none")
+      .sort(),
+    [localTicket.id, "none"],
+  );
+});
+
 void test("a create on an unknown or archived board is refused with no card and no counter change", async () => {
   const before = store.listCards(ALL_BOARDS).length;
   await assert.rejects(

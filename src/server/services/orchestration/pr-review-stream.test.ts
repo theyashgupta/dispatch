@@ -13,6 +13,18 @@ const stream = await import("./stream-session.js");
 const { ownedTranscriptPage } = await import("./session-transcript.js");
 const { doneStopTools } = await import("./done-stop.js");
 const { insideReviews } = await import("../../store/review.store.js");
+const { setBoardRepository } = await import("../../store/board-repository.js");
+const { fakeBoardRepository } =
+  await import("../../test-support/fake-board-repository.js");
+const accountEvents: { type: string; cardId?: string | null }[] = [];
+setBoardRepository(
+  fakeBoardRepository({
+    recordAccountEvent: (type, _reason, cardId) => {
+      accountEvents.push({ type, cardId });
+      return Promise.resolve();
+    },
+  }),
+);
 
 const script = writeFakeClaudeStream(env.binDir);
 after(async () => {
@@ -1165,6 +1177,10 @@ test("a header switch moves idle pinned reviews, skips or queues busy ones, and 
       !alive(56),
     8000,
     "queued switch applied at the turn end",
+  );
+  assert.equal(accountEvents.length, 2);
+  assert.ok(
+    accountEvents.every((e) => e.type === "account_moved" && !e.cardId),
   );
   for (const number of [55, 56, 57]) await svc.stopReview(idOf(number), "user");
 });

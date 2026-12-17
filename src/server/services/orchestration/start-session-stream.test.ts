@@ -200,6 +200,42 @@ void test("a pinned card session keeps its account at its limit on the next star
   }
 });
 
+void test("a restart launches on the queued pick and keeps the pin, and a pick made during the start stays queued", async () => {
+  await boardDefault(null);
+  const card = await newCard("restart queued pick");
+  await startSession(card.id, "", streamConfig, { account: ID_A });
+  const sessionId = activeOf(card.id)!.id;
+  await store.setPendingAccount(card.id, sessionId, ID_B);
+  await store.markSessionLost(card.id, sessionId);
+  const { start } = streamTools;
+  streamTools.start = () =>
+    store.setPendingAccount(card.id, sessionId, "default");
+  try {
+    await startSession(card.id, "", streamConfig);
+  } finally {
+    streamTools.start = start;
+  }
+  const restarted = activeOf(card.id);
+  assert.deepEqual(
+    [
+      restarted?.claudeAccountId,
+      restarted?.accountPinned,
+      restarted?.pendingClaudeAccountId,
+    ],
+    [ID_B, true, "default"],
+  );
+
+  await store.markSessionLost(card.id, sessionId);
+  await startSession(card.id, "", streamConfig);
+  assert.deepEqual(
+    [
+      activeOf(card.id)?.claudeAccountId,
+      activeOf(card.id)?.pendingClaudeAccountId,
+    ],
+    ["default", undefined],
+  );
+});
+
 void test("a chosen account that is removed, folderless or signed out is refused before the start", async () => {
   await boardDefault(null);
   const card = await newCard("refused");

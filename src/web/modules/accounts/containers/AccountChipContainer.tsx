@@ -99,7 +99,7 @@ export function AccountChipContainer() {
       {switchTarget && (
         <AccountSwitchContainer
           target={switchTarget}
-          sessions={data.sessions}
+          sessions={data.switchable}
           onClose={() => setSwitchTarget(null)}
           onCloseAutoFocus={(event) => {
             event.preventDefault();

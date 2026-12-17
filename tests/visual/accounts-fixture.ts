@@ -110,6 +110,7 @@ export function accountsBody(now: number, count = 3) {
     activeId: "a1",
     accounts: accounts.slice(0, count),
     sessions: [],
+    switchable: [],
     chain,
   };
 }

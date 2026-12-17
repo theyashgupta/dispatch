@@ -135,7 +135,7 @@ export function AccountsContainer() {
       {switchTarget && (
         <AccountSwitchContainer
           target={switchTarget}
-          sessions={accounts.data?.sessions ?? []}
+          sessions={accounts.data?.switchable ?? []}
           onClose={() => setSwitchTarget(null)}
         />
       )}

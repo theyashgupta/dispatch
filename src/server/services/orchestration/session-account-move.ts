@@ -1,7 +1,4 @@
-import {
-  DEFAULT_CLAUDE_ACCOUNT_ID,
-  type Session,
-} from "../../../shared/types.js";
+import type { Session } from "../../../shared/types.js";
 import { questionOpen } from "../../modules/questions/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { preSeedTrust } from "../../shared/claude/index.js";
@@ -24,14 +21,19 @@ import {
   planLimitKeys,
   type LimitSurface,
 } from "../domain/limit-surface.js";
-import {
-  accountLabel,
-  canonicalAccountId,
-  resolveLaunchAccount,
-} from "./claude-accounts.js";
+import { canonicalAccountId, type LaunchAccount } from "./claude-accounts.js";
 import { withCardLock } from "./card-lock.js";
-import { dropUnofferedModel } from "./session-model.js";
-import { forgetTurnState, paneTurnState, turnStateOf } from "./session-turn.js";
+import {
+  movableAccount,
+  setMovedAccount,
+  type MoveCause,
+} from "./session-model.js";
+import {
+  forgetTurnState,
+  markRelaunched,
+  paneTurnState,
+  turnStateOf,
+} from "./session-turn.js";
 import {
   awaitReplReady,
   awaitShellPrompt,
@@ -45,13 +47,6 @@ import {
   recordLaunchModel,
   typeLaunchLine,
 } from "./steps.js";
-
-export type MoveCause =
-  | "switch"
-  | "turn end"
-  | "session action"
-  | "automatic move"
-  | "usage limit";
 
 export type SessionMoveOutcome =
   | "moved"
@@ -121,36 +116,26 @@ async function warnLimitUnknown(
 }
 
 /**
- * Put a session on `toId`: drop a model the account lacks, store the account, and record one
- * `account_moved` event.
+ * Point a live shell at an account: set the session variable, type it into the shell, and seed the
+ * workspace trust.
  *
- * @remarks The store updates the session in place, so the old account is read first. A restart of
- * a stale session on its own account is no change, so it records no event. `free` is checked
- * again after each await and right before the write; a false answer writes nothing and returns
- * false.
+ * @remarks The shell holds the `CLAUDE_CONFIG_DIR` of its creation, so a relaunch in it stays on
+ * the old account without this. The caller decides that the pane is at its prompt.
  */
-export async function setMovedAccount(
-  cardId: string,
-  session: Session,
-  toId: string,
-  cause: MoveCause,
-  free: () => boolean = () => true,
-): Promise<boolean> {
-  const fromId = session.claudeAccountId;
-  const changed = canonicalAccountId(fromId) !== canonicalAccountId(toId);
-  const to = await accountLabel(toId);
-  const from = await accountLabel(fromId ?? DEFAULT_CLAUDE_ACCOUNT_ID);
-  if (!free()) return false;
-  if (changed) await dropUnofferedModel(cardId, session.id, toId, to);
-  if (!free()) return false;
-  await store.setSessionAccount(cardId, session.id, toId);
-  if (!changed) return true;
-  await store.recordAccountEvent(
-    "account_moved",
-    `${from} to ${to}, ${cause}`,
-    cardId,
+export async function pointShellAt(
+  tmuxSession: string,
+  account: LaunchAccount,
+  workspacePath: string | undefined,
+): Promise<void> {
+  await setSessionEnv(
+    `=${tmuxSession}`,
+    "CLAUDE_CONFIG_DIR",
+    account.configDir,
   );
-  return true;
+  await typeAccountEnvLine(tmuxSession, accountEnvLine(account.configDir));
+  if (workspacePath && account.external !== true) {
+    await preSeedTrust(workspacePath, account.configDir);
+  }
 }
 
 /**
@@ -300,16 +285,12 @@ export async function moveSessionAccount(
     if (!(await hasSession(sessionTarget))) return "no-session";
     if (!(await sessionEnvHas(sessionTarget, SHELL_SESSION_ENV)))
       return "legacy";
-    if (
+    const restart =
       canonicalAccountId(session.claudeAccountId) ===
-        canonicalAccountId(accountId) &&
-      session.claudeAccountStale !== true
-    ) {
-      return "same";
-    }
-    const account = await resolveLaunchAccount(accountId).catch(() => null);
-    if (account == null) return "account";
-    const envLine = accountEnvLine(account.configDir);
+      canonicalAccountId(accountId);
+    if (restart && session.claudeAccountStale !== true) return "same";
+    const account = await movableAccount(accountId, restart);
+    if (account === null) return "account";
 
     if (!(await paneAtPrompt(paneTarget))) {
       let pane = await capturePane(paneTarget);
@@ -335,11 +316,7 @@ export async function moveSessionAccount(
       }
     }
 
-    await setSessionEnv(sessionTarget, "CLAUDE_CONFIG_DIR", account.configDir);
-    await typeAccountEnvLine(tmuxSession, envLine);
-    if (session.workspacePath && account.external !== true) {
-      await preSeedTrust(session.workspacePath, account.configDir);
-    }
+    await pointShellAt(tmuxSession, account, session.workspacePath);
     await setMovedAccount(card.id, session, account.id, cause);
 
     const attempted = session.claudeSessionId;
@@ -355,11 +332,12 @@ export async function moveSessionAccount(
     await recordLaunchModel(card.id, session.id, argv);
     const live = sessionOf(card.id, session.id);
     if (live?.state === "released") {
-      await store.setSessionStateIfSession(card.id, live.id, "working");
+      await store.setSessionStateIfSession(card.id, live.id, "idle");
     }
     forgetTurnState(card.id, session.id);
     try {
       await awaitReplReady(tmuxSession);
+      markRelaunched(card.id, session.id);
     } catch (err) {
       seen.ready = false;
       if (

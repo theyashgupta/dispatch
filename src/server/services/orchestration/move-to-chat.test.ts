@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
-import { installFakeTmux, BUSY_PANE } from "../../test-support/fake-tmux.js";
+import {
+  installFakeTmux,
+  BUSY_PANE,
+  IDLE_PANE,
+} from "../../test-support/fake-tmux.js";
 import { holdTestQuestion } from "../../test-support/held-question.js";
 import {
   fakeStreamArgv,
@@ -28,7 +32,26 @@ const {
   staticRefusal,
 } = await import("./move-to-chat.js");
 const { forgetTurnState, recordTurnEvent } = await import("./session-turn.js");
+const { upsertAccount, accountDir } = await import("./claude-accounts.js");
+const { moveOrQueue } = await import("./session-account-apply.js");
+const { applyHookEvent } = await import("./hook-events.js");
 await store.load();
+
+const ACCOUNT_B = "22222222-2222-4222-8222-222222222222";
+
+async function addAccountB(): Promise<void> {
+  await upsertAccount({
+    id: ACCOUNT_B,
+    email: "b@example.com",
+    orgId: "org",
+    orgName: "Org",
+    subscriptionType: "max",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    lastLoginAt: "2026-10-01T00:00:00.000Z",
+  });
+  fs.mkdirSync(accountDir(ACCOUNT_B), { recursive: true });
+}
+
 const script = writeFakeClaudeStream(env.binDir);
 after(async () => {
   await stream.stopAllStreams();
@@ -333,6 +356,41 @@ void test("a hook report of a running turn wins over a transcript that says ende
   await transcript(c, ENDED);
   await assert.rejects(moveToChat(c.id), { message: "move-turn-running" });
   assert.equal(c.session().tmuxSession, "dsp-txhookbusy");
+});
+
+/** Drop the shell marks a typed `/exit` left, since the fake tmux keeps them after a relaunch. */
+function claudeInFront(): void {
+  for (const name of fs.readdirSync(fake.state)) {
+    if (name.startsWith("at-prompt")) fs.rmSync(path.join(fake.state, name));
+  }
+}
+
+void test("a move to chat right after an account move is accepted", async () => {
+  await addAccountB();
+  const c = await terminalCard("after-account");
+  assert.equal(await moveOrQueue(c.id, ACCOUNT_B), "moved");
+  claudeInFront();
+  assert.equal(await moveToChat(c.id), "moved");
+  assert.equal(c.session().claudeAccountId, ACCOUNT_B);
+});
+
+void test("an account move and a move to chat that both wait for the turn both run at its Stop hook", async () => {
+  await addAccountB();
+  const c = await terminalCard("both-queued");
+  pane("both-queued", BUSY_PANE);
+  assert.equal(await moveOrQueue(c.id, ACCOUNT_B), "queued");
+  assert.equal(await moveToChat(c.id, { whenIdle: true }), "queued");
+  pane("both-queued", IDLE_PANE);
+  await applyHookEvent(c.id, c.sessionId, { hook_event_name: "Stop" });
+  await waitFor(
+    () => Promise.resolve(c.session().runtime === "stream"),
+    8_000,
+    "the move to chat",
+  );
+  assert.deepEqual(
+    [c.session().claudeAccountId, c.session().pendingClaudeAccountId],
+    [ACCOUNT_B, undefined],
+  );
 });
 
 void test("a Stop hook lets the move through while the supervisor still guesses working", async () => {

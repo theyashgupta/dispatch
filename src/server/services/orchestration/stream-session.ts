@@ -46,6 +46,7 @@ import {
   type StreamFrame,
   type UserContent,
 } from "../domain/stream-protocol.js";
+import { cardLocked } from "./card-lock.js";
 
 export interface StreamLaunch {
   argv: string[];
@@ -157,6 +158,18 @@ export function setStreamLauncher(fn: StreamLauncher): void {
   launcher = fn;
 }
 
+type CardTurnEnd = (cardId: string, sessionId: string) => void;
+let cardTurnEnd: CardTurnEnd = () => undefined;
+
+/**
+ * Register the step that runs after a card session is stored in a state other than `working`.
+ *
+ * @remarks The account move registers here, because an import of it would close a cycle.
+ */
+export function setCardTurnEnd(listener: CardTurnEnd): void {
+  cardTurnEnd = listener;
+}
+
 const cardPort: StreamOwnerPort = {
   find(cardId, sessionId) {
     const s = store.getCard(cardId)?.sessions?.find((x) => x.id === sessionId);
@@ -170,9 +183,11 @@ const cardPort: StreamOwnerPort = {
       }
     );
   },
-  isStarting: (cardId) => store.isStarting(cardId),
-  setState: (cardId, sessionId, state) =>
-    store.setSessionStateIfSession(cardId, sessionId, state),
+  isStarting: (cardId) => store.isStarting(cardId) || cardLocked(cardId),
+  async setState(cardId, sessionId, state) {
+    await store.setSessionStateIfSession(cardId, sessionId, state);
+    if (state !== "working") cardTurnEnd(cardId, sessionId);
+  },
   addCost: (cardId, sessionId, delta) =>
     store.addSessionCost(cardId, sessionId, delta),
   setModelChoice: (cardId, sessionId, choice) =>
@@ -642,7 +657,7 @@ function ensureStream(
 }
 
 /**
- * Refuse a send while the session is being stopped, started or shut down.
+ * Refuse a send while the session is being stopped, started, moved or shut down.
  *
  * @remarks Checked again after the launch await, because a stop that began during the launch would
  * otherwise kill the child right after the message was written and reported sent.
@@ -697,9 +712,7 @@ export async function setStreamModel(
   const session = findSession(cardId, sessionId);
   if (!session) throw new NotFoundError("unknown-session");
   assertSettled(cardId, sessionId);
-  if (streamBusy(sessionId) || launching.has(sessionId)) {
-    throw new ConflictError("turn-running");
-  }
+  if (streamBusy(sessionId)) throw new ConflictError("turn-running");
   const entry = streams.get(sessionId);
   let persist = choice;
   if (entry?.cardId === cardId) {
@@ -826,11 +839,16 @@ export function streamLaunching(sessionId: string): boolean {
   return launching.has(sessionId);
 }
 
-/** True while a turn runs or a request is open. */
+/**
+ * True while a turn runs, a request is open, or the child starts or stops.
+ *
+ * @remarks A child is started only to take a message, so a launch counts as the start of its turn.
+ */
 export function streamBusy(sessionId: string): boolean {
   const entry = streams.get(sessionId);
   return (
     stoppingIds.has(sessionId) ||
+    launching.has(sessionId) ||
     (entry !== undefined &&
       (entry.turn === "running" || entry.requests.size > 0))
   );

@@ -472,6 +472,10 @@ export interface ReservedSession {
   parentBranch?: string;
 }
 
+export interface StartedSessionFields extends SessionFields {
+  replacedPendingAccountId?: string | undefined;
+}
+
 /**
  * Fold the legacy per-prefix meta fields into the counter map on load.
  *
@@ -2394,13 +2398,23 @@ class BoardStore extends EventEmitter {
 
   /**
    * Clear every queued move that targets an account other than `accountId`, on any card.
+   *
+   * @remarks `keepPinned` leaves the queued move of a pinned session, for a switch that applies to
+   * new sessions only.
    */
-  clearPendingAccountsExcept(accountId: string): Promise<void> {
+  clearPendingAccountsExcept(
+    accountId: string,
+    opts: { keepPinned?: boolean } = {},
+  ): Promise<void> {
     return this.enqueue(() => {
       for (const card of this.cards.values()) {
         for (const session of card.sessions ?? []) {
           const pending = session.pendingClaudeAccountId;
-          if (pending !== undefined && pending !== accountId) {
+          if (
+            pending !== undefined &&
+            pending !== accountId &&
+            !(opts.keepPinned === true && session.accountPinned === true)
+          ) {
             this.setActiveSession(
               card,
               { pendingClaudeAccountId: undefined },
@@ -3188,6 +3202,9 @@ class BoardStore extends EventEmitter {
         toCol: null,
         reason,
         source: "accounts",
+        boardKey:
+          (cardId === null ? undefined : this.cards.get(cardId)?.boardKey) ??
+          DEFAULT_BOARD_KEY,
       },
     ]);
   }
@@ -3910,11 +3927,13 @@ class BoardStore extends EventEmitter {
    * AFTER `setActiveSession`, so promotion has already landed): at N=1 the gated and unconditional
    * forms are byte-identical, while at N>=2 the ungated form would let a non-active session's
    * completion overwrite the ACTIVE session's branch mirror `artifact-detect.ts` still reads.
+   * @remarks `replacedPendingAccountId` is the queued account the start read when it resolved its
+   * own. Only that value is cleared, so an account picked during the start stays queued.
    */
   completeStart(
     id: string,
     sessionId: string | undefined,
-    s: SessionFields,
+    s: StartedSessionFields,
   ): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
@@ -3937,6 +3956,10 @@ class BoardStore extends EventEmitter {
           branch: s.branch,
           claudeAccountId: s.claudeAccountId,
           ...(s.accountPinned ? { accountPinned: true } : {}),
+          ...(s.replacedPendingAccountId !== undefined &&
+          s.replacedPendingAccountId === target?.pendingClaudeAccountId
+            ? { pendingClaudeAccountId: undefined }
+            : {}),
         },
         sessionId,
         sessionId !== undefined,

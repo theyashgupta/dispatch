@@ -1006,6 +1006,25 @@ test("a card_board_moved frame of another board refreshes the source and target 
   h.dispose();
 });
 
+test("an account_moved frame marks the chats and the reviews stale", () => {
+  const h = start();
+  const reads = [
+    ["chats", "detail", "c1"],
+    ["pr-reviews", "session", "r1"],
+  ];
+  for (const key of reads) h.queryClient.setQueryData(key, {});
+  h.source().emitNamed("activity", {
+    ...ev(11, "LOCAL-4"),
+    cardId: "chat1",
+    type: "account_moved",
+  });
+  assert.deepEqual(
+    reads.map((key) => h.queryClient.getQueryState(key)?.isInvalidated),
+    [true, true],
+  );
+  h.dispose();
+});
+
 test("a board_deleted frame refreshes the board list and calls onBoardChange", () => {
   const seen: ActivityEvent[] = [];
   const h = start({ onBoardChange: (event) => seen.push(event) });

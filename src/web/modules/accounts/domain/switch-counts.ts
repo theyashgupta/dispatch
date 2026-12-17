@@ -1,11 +1,9 @@
 import type {
-  AccountSessionEntry,
   ApplyChoice,
+  SwitchableSession,
 } from "../../../../shared/types.js";
 
 export const DEFAULT_APPLY_CHOICE: ApplyChoice = "all";
-
-type CountedSession = Pick<AccountSessionEntry, "accountId" | "turn">;
 
 /**
  * Count the sessions each apply choice changes when the active account becomes `targetId`.
@@ -15,7 +13,7 @@ type CountedSession = Pick<AccountSessionEntry, "accountId" | "turn">;
  * adds the busy and unknown ones, which the server queues for the end of their turn.
  */
 export function switchCounts(
-  sessions: readonly CountedSession[],
+  sessions: readonly SwitchableSession[],
   targetId: string,
 ): Record<ApplyChoice, number> {
   const movable = sessions.filter((s) => s.accountId !== targetId);
