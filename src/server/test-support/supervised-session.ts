@@ -218,3 +218,20 @@ export async function startSupervised(opts: {
     },
   };
 }
+
+/** Exercise both boot passes without letting a regression start an agent. */
+export async function bootLaunchAttempts(): Promise<string[]> {
+  const { reconcileSessions } = await import("../bootstrap/reconcile.js");
+  const { resumeLostAtBoot } =
+    await import("../services/orchestration/supervisor-boot.js");
+  await reconcileSessions();
+  const attempts: string[] = [];
+  await resumeLostAtBoot({
+    sample: () => Promise.resolve(),
+    supervise: (id) => {
+      attempts.push(id);
+      return Promise.resolve();
+    },
+  });
+  return attempts;
+}

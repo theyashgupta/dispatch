@@ -20,6 +20,7 @@ import { useSessionChat } from "@/queries/use-session-chat";
 interface SessionChatContainerProps {
   card: CardModel;
   active: boolean;
+  onDraftChange: (present: boolean) => void;
   onOpenTerminal: () => void;
   notice?: ReactNode;
   notes?: ReactNode;
@@ -28,6 +29,7 @@ interface SessionChatContainerProps {
 export function SessionChatContainer({
   card,
   active,
+  onDraftChange,
   onOpenTerminal,
   notice = null,
   notes = null,
@@ -96,6 +98,7 @@ export function SessionChatContainer({
   return (
     <SessionChat
       {...chat}
+      onDraftChange={onDraftChange}
       stream={
         chat.stream === null
           ? null

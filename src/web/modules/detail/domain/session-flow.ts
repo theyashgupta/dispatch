@@ -7,6 +7,7 @@ import {
   isStreamCard,
 } from "../../../../shared/stream-session.js";
 import type { Card } from "../../../../shared/types.js";
+import { isParked } from "../../../../shared/session-park.js";
 import { chatStatus } from "../../../../shared/chat-view.js";
 import { doneSessionKind } from "./done-session.js";
 
@@ -22,6 +23,7 @@ export type SessionFlowState =
 
 type SessionFlowCard = Pick<
   Card,
+  | "state"
   | "column"
   | "tmuxSession"
   | "sessionRuntime"
@@ -36,10 +38,16 @@ type SessionFlowCard = Pick<
 export function isActiveSessionLost(
   card: Pick<
     Card,
-    "activeSessionId" | "tmuxSession" | "sessionRuntime" | "sessionLost"
+    | "state"
+    | "activeSessionId"
+    | "tmuxSession"
+    | "sessionRuntime"
+    | "sessionLost"
   >,
 ): boolean {
-  return card.activeSessionId != null && !hasLiveSession(card);
+  return (
+    !isParked(card) && card.activeSessionId != null && !hasLiveSession(card)
+  );
 }
 
 /**
@@ -93,9 +101,10 @@ const STAGE_TONE: Record<SessionFlowState, SessionTone> = {
  * lags the stream state, so a stopped turn would still read working.
  */
 export function sessionFlowLamp(
-  card: SessionFlowCard &
-    Pick<Card, "state" | "paused" | "sessionRuntime" | "sessions">,
+  card: SessionFlowCard & Pick<Card, "paused" | "sessions">,
 ): { prefix: string; label: string; tone: SessionTone; pulse: boolean } {
+  if (isParked(card))
+    return { prefix: "terminal", ...SESSION_STATES.released, pulse: false };
   if (isStreamCard(card) && !card.startError && !card.provisioningStep) {
     const status = chatStatus(card) ?? SESSION_STATES.idle;
     return {

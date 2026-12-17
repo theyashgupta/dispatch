@@ -52,7 +52,7 @@ export function SessionLamp(props: SessionLampProps) {
           tone === "error" ? "text-destructive-text" : "text-foreground"
         }
       >
-        {label.toLowerCase()}
+        {label === SESSION_STATES.released.label ? label : label.toLowerCase()}
       </span>
       {count === undefined ? null : (
         <span className="text-muted-foreground">{count}</span>

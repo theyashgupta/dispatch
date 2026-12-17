@@ -3,6 +3,7 @@ import {
   ArrowDown,
   Ellipsis,
   Eraser,
+  CircleParking,
   MessageCircleQuestion,
   MessageSquare,
   Trash2,
@@ -41,6 +42,8 @@ interface PanelMoreMenuProps {
   moveBoards?: { key: BoardKey; name: string }[];
   onMoveBoard?: (id: string, board: BoardKey) => void;
   onAsk?: () => void;
+  onPark?: () => void;
+  parking?: boolean;
   onOpenChat?: () => void;
   onOpenCode?: () => void;
   onOpenCursor?: () => void;
@@ -56,6 +59,8 @@ export function PanelMoreMenu({
   moveBoards,
   onMoveBoard,
   onAsk,
+  onPark,
+  parking,
   onOpenChat,
   onOpenCode,
   onOpenCursor,
@@ -79,6 +84,7 @@ export function PanelMoreMenu({
     reset: onResetRequest != null,
     cleanup: onCleanupRequest != null,
     moveBoard: onMoveBoard != null && (moveBoards?.length ?? 0) > 0,
+    park: onPark != null,
     openChat: onOpenChat != null,
   });
   const tools: ReactNode[] = [
@@ -108,6 +114,12 @@ export function PanelMoreMenu({
     ),
   ].filter(Boolean);
   const card: ReactNode[] = [
+    items.includes("park") && (
+      <DropdownMenuItem key="park" disabled={parking} onSelect={onPark}>
+        <CircleParking aria-hidden="true" />
+        {parking ? "Parking…" : "Park session"}
+      </DropdownMenuItem>
+    ),
     items.includes("inbox") && (
       <DropdownMenuItem key="inbox" onSelect={() => onMove(c.id, "inbox")}>
         <ArrowDown aria-hidden="true" />

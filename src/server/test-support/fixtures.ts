@@ -268,6 +268,10 @@ case " $* " in
   *" --resume missing-"*) echo "No conversation found with session ID: $2"; exit 1 ;;
 ${refuseContinue}esac
 trap 'exit 0' INT
+if [ -f "$state/child" ]; then
+  sleep 600 &
+  echo "$!" > "$state/child"
+fi
 menu() {
   case "$1" in
     b) options=("Stop and wait for limit to reset" "Wait here, then continue automatically at 10:40am" "Switch to usage credits" "Upgrade your plan") ;;

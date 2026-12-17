@@ -43,3 +43,9 @@ test("a lost session needs attention in exactly the columns that show session re
     assert.equal(needsAttention(card), showsSessionRecovery(card), column);
   }
 });
+
+test("a parked session with no terminal needs no recovery or attention", () => {
+  const parked = { ...lostCard("in_progress"), state: "released" } as const;
+  assert.equal(showsSessionRecovery(parked), false);
+  assert.equal(needsAttention(parked), false);
+});

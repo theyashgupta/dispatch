@@ -164,3 +164,10 @@ test("foldedUserText drops blank and whitespace only lines so the clamp ends on 
   );
   assert.equal(foldedUserText("\n\n  indented\n\nnext"), "  indented\nnext");
 });
+
+test("a parked session stays parked when its terminal is gone", () => {
+  assert.deepEqual(
+    chatStatus({ state: "released", sessionLost: true }),
+    SESSION_STATES.released,
+  );
+});

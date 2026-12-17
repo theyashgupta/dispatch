@@ -206,3 +206,16 @@ test("a terminal card refuses input while a question is open, with the place to 
     refused(PAUSED_REASON),
   );
 });
+
+test("the disabled composer identifies a parked session with or without a terminal", () => {
+  for (const sessionLost of [false, true]) {
+    assert.deepEqual(
+      composerState({ ...LIVE, sessionLost, state: "released" }),
+      {
+        enabled: false,
+        reason: "This session is parked.",
+        permission: false,
+      },
+    );
+  }
+});

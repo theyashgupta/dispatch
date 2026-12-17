@@ -18,6 +18,7 @@ import {
   needsAttention as getNeedsAttention,
 } from "../../../../shared/card-attention.js";
 import { cardPrs } from "../../../../shared/card-prs.js";
+import { isParked } from "../../../../shared/session-park.js";
 import { hasLiveSession } from "../../../../shared/stream-session.js";
 import { GoneBadge } from "@/components/badges/GoneBadge";
 import { LinearStateChip } from "@/components/badges/LinearStateChip";
@@ -160,7 +161,7 @@ export function CardView({
         <RotateCw aria-hidden="true" />
         {`Provisioning${sessionCountSuffix}`}
       </Badge>
-    ) : hasLiveSession(card) ? (
+    ) : isParked(card) || hasLiveSession(card) ? (
       <SessionLamp state={card.state ?? "working"} count={card.sessionCount} />
     ) : null;
 

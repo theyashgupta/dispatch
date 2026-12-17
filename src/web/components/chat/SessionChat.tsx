@@ -46,6 +46,7 @@ interface SessionChatProps {
   sendFeedback: { text: string; error: boolean } | null;
   onLoadOlder: () => void;
   onRetry: () => void;
+  onDraftChange?: (present: boolean) => void;
   onSend: (
     text: string,
     attachments: SessionAttachmentUpload[],
@@ -86,6 +87,7 @@ export function SessionChat({
   sendFeedback,
   onLoadOlder,
   onRetry,
+  onDraftChange,
   onSend,
   onOpenTerminal,
   stream = null,
@@ -313,6 +315,7 @@ export function SessionChat({
                   : sendFeedback
               }
               placeholder={asking === null ? undefined : "Type your own answer"}
+              onDraftChange={onDraftChange}
               onSend={send}
               onOpenTerminal={onOpenTerminal}
               status={status}

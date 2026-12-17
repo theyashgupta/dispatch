@@ -225,3 +225,22 @@ void test("a chat card's lamp reads the chat state, not the column", () => {
     { prefix: "terminal", label: "working", tone: "neutral", pulse: true },
   );
 });
+
+void test("a parked terminal never pulses or offers lost session recovery", () => {
+  for (const sessionLost of [true, false]) {
+    const parked = {
+      column: "in_progress",
+      activeSessionId: "s",
+      state: "released",
+      tmuxSession: sessionLost ? undefined : "t",
+      sessionLost,
+    } as const;
+    assert.equal(isActiveSessionLost(parked), false);
+    assert.deepEqual(sessionFlowLamp(parked), {
+      prefix: "terminal",
+      label: "Parked",
+      tone: "muted",
+      pulse: false,
+    });
+  }
+});

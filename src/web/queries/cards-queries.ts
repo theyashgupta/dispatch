@@ -10,6 +10,7 @@ import {
   generateGroupTitle,
   generateTicketDraft,
   getResumeTarget,
+  parkSession,
   pauseCard,
   resumeCard,
   startCard,
@@ -244,6 +245,13 @@ export function useStopSessionMutation() {
     ...stopSessionMutationOptions(),
     onSuccess: (_result, { id }) =>
       queryClient.invalidateQueries({ queryKey: cardsKeys.resumeTarget(id) }),
+  });
+}
+
+/** The board stream publishes the new session state without a column change. */
+export function useParkSessionMutation() {
+  return useMutation({
+    mutationFn: ({ id }: CardIdVariables) => parkSession(id),
   });
 }
 

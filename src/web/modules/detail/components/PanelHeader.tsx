@@ -13,6 +13,8 @@ import type {
   Column,
   UnwindDestination,
 } from "../../../../shared/types.js";
+import { isParked } from "../../../../shared/session-park.js";
+import { SessionLamp } from "@/components/badges/SessionLamp";
 import { isWebUrl } from "../../../../shared/web-url.js";
 import { LinearStateChip } from "@/components/badges/LinearStateChip";
 import { TeamCycleText } from "@/components/badges/TeamCycleText";
@@ -51,6 +53,8 @@ interface PanelHeaderProps {
   onResetRequest?: (id: string) => void;
   onSyncRequest?: (id: string) => void;
   onAskRequest?: (card: CardModel) => void;
+  onPark?: () => void;
+  parking?: boolean;
   onOpenChatRequest?: (card: CardModel) => void;
   moveBoards?: { key: BoardKey; name: string }[];
   onMoveBoard?: (id: string, board: BoardKey) => void;
@@ -78,6 +82,8 @@ export function PanelHeader({
   onResetRequest,
   onSyncRequest,
   onAskRequest,
+  onPark,
+  parking,
   onOpenChatRequest,
   moveBoards,
   onMoveBoard,
@@ -175,6 +181,7 @@ export function PanelHeader({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-(--space-xs)">
+          {c && isParked(c) && <SessionLamp state="released" />}
           {c?.cleaningUp === true && (
             <span
               role="status"
@@ -244,6 +251,8 @@ export function PanelHeader({
             <PanelMoreMenu
               card={c}
               onMove={onMove}
+              onPark={onPark}
+              parking={parking}
               onUnwindRequest={onUnwindRequest}
               onResetRequest={onResetRequest}
               onSyncRequest={onSyncRequest}

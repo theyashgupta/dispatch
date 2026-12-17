@@ -551,6 +551,7 @@ export function sessionObserved(
     if (card.activeSessionId != null && card.activeSessionId !== ref.sessionId)
       return false;
     const stored = card.sessions?.find((s) => s.id === ref.sessionId);
+    if (stored?.state === "released") return false;
     const dialogClosed =
       verdict.state !== "dialog" && facts.waits?.from === "watchdog";
     if (dialogClosed) facts.waits = null;

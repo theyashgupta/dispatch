@@ -195,3 +195,25 @@ test("movedFromText names the kept session folder only when it has an old name",
     "Moved from LOCAL-3.",
   );
 });
+
+test("only an idle live terminal with a handler offers Park session", () => {
+  const idle = card({ state: "idle", tmuxSession: "t", activeSessionId: "s" });
+  const handlers = { ...both, park: true };
+  assert.deepEqual(moreMenuItems(idle, handlers), ["park", "reset"]);
+  assert.deepEqual(moreMenuItems(idle, both), ["reset"]);
+  for (const change of [
+    { state: "released" },
+    { state: "working" },
+    { state: "permission_prompt" },
+    { sessionLost: true },
+    { tmuxSession: undefined },
+    { sessionRuntime: "stream" },
+    { paused: { by: "user", at: "", sessionId: "s", pids: [] } },
+    { provisioningStep: "worktree" },
+    { groupId: "other" },
+  ] satisfies Partial<Card>[]) {
+    assert.ok(
+      !moreMenuItems({ ...idle, ...change }, handlers).includes("park"),
+    );
+  }
+});

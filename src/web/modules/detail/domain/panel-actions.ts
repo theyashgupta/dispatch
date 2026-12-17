@@ -1,9 +1,13 @@
 import type { Card } from "../../../../shared/types.js";
 import { isDemoteEligible } from "../../../../shared/demote-eligibility.js";
 import { isResetEligible } from "../../../../shared/reset-eligibility.js";
-import { hasLiveSession } from "../../../../shared/stream-session.js";
+import {
+  hasLiveSession,
+  isStreamCard,
+} from "../../../../shared/stream-session.js";
 
 export type MoreMenuItemId =
+  | "park"
   | "chat"
   | "inbox"
   | "sync"
@@ -25,10 +29,22 @@ export function moreMenuItems(
     cleanup: boolean;
     moveBoard?: boolean;
     openChat?: boolean;
+    park?: boolean;
   },
 ): MoreMenuItemId[] {
   const items: MoreMenuItemId[] = [];
   if (handlers.openChat === true && !hasLiveSession(card)) items.push("chat");
+  if (
+    handlers.park &&
+    card.state === "idle" &&
+    hasLiveSession(card) &&
+    !isStreamCard(card) &&
+    !card.paused &&
+    !card.provisioningStep &&
+    !card.cleaningUp &&
+    card.groupId == null
+  )
+    items.push("park");
   if (card.column === "todo" && isDemoteEligible(card)) items.push("inbox");
   if (card.source === "local") items.push("sync");
   const unwindIdentifier =

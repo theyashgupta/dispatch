@@ -51,6 +51,7 @@ interface ChatComposerProps {
   state: ComposerState;
   pending: boolean;
   feedback: { text: string; error: boolean } | null;
+  onDraftChange?: (present: boolean) => void;
   onSend: (
     text: string,
     attachments: SessionAttachmentUpload[],
@@ -74,6 +75,7 @@ export function ChatComposer({
   state,
   pending,
   feedback,
+  onDraftChange,
   onSend,
   onOpenTerminal,
   status = null,
@@ -187,12 +189,14 @@ export function ChatComposer({
     setRefusals([...unreadable, ...refused]);
   };
 
+  const hasDraft = hasSendableContent(draft, attachments.length);
+  useEffect(() => {
+    onDraftChange?.(hasDraft);
+    return () => onDraftChange?.(false);
+  }, [hasDraft, onDraftChange]);
+
   const refusal = draftRefusal(draft);
-  const canSend =
-    state.enabled &&
-    !pending &&
-    refusal === null &&
-    hasSendableContent(draft, attachments.length);
+  const canSend = state.enabled && !pending && refusal === null && hasDraft;
   const send = () => {
     if (!canSend || sending.current) return;
     sending.current = true;

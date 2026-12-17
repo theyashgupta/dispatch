@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Bot, Pause, Play, Snowflake } from "lucide-react";
+import { PARK_REFUSALS, isParked } from "../../../../shared/session-park.js";
 import { startRefusalText } from "../../../../shared/memory-refusal.js";
 import type {
   BoardKey,
@@ -46,6 +47,7 @@ import { restoreArchived } from "@/queries/archive-api";
 import { useBoardSnapshot } from "@/queries/board-snapshot-queries";
 import { getCard, unwindGroup, type ResumeResult } from "@/queries/cards-api";
 import {
+  useParkSessionMutation,
   usePauseCardMutation,
   useResumeCardMutation,
   useResumeTargetQuery,
@@ -94,6 +96,7 @@ import {
 import { PanelHeader } from "@/modules/detail/components/PanelHeader";
 import { RunClaudeButton } from "@/modules/detail/components/RunClaudeButton";
 import { ReferenceBlocks } from "@/modules/detail/components/ReferenceBlocks";
+import { parkFailureCopy } from "@/modules/detail/domain/park-copy";
 import { SessionFlowRow } from "@/modules/detail/components/SessionFlowRow";
 import { StopSessionButton } from "@/modules/detail/components/StopSessionButton";
 import {
@@ -311,6 +314,20 @@ export function DetailPanelContainer() {
   const { mutateAsync: startCard } = useStartCardMutation();
   const { mutateAsync: resumeCard } = useResumeCardMutation();
   const stop = useStopSessionMutation();
+  const park = useParkSessionMutation();
+  const [hasDraft, setHasDraft] = useState(false);
+  const requestPark = (id: string) => {
+    if (hasDraft) {
+      toast.error(PARK_REFUSALS.draft);
+      return;
+    }
+    void park.mutateAsync({ id }).then((result) => {
+      if (!result.ok)
+        toast.error(parkFailureCopy(result), {
+          classNames: { title: "whitespace-normal wrap-anywhere" },
+        });
+    });
+  };
   const pause = usePauseCardMutation();
   const unpause = useUnpauseCardMutation();
   const runPauseChange = (change: Promise<ResumeResult>) => {
@@ -696,7 +713,11 @@ export function DetailPanelContainer() {
     );
 
   const tabRowLamp =
-    c != null && !c.paused && sessionTab === "terminal" && hasSessionFlow(c) ? (
+    c != null &&
+    !isParked(c) &&
+    !c.paused &&
+    sessionTab === "terminal" &&
+    hasSessionFlow(c) ? (
       <SessionLamp {...tabLamp(c)} />
     ) : null;
   const toolCount = [
@@ -808,6 +829,8 @@ export function DetailPanelContainer() {
                 onResetRequest={onResetRequest}
                 onSyncRequest={onSyncRequest}
                 onAskRequest={onAskRequest}
+                parking={park.isPending && park.variables.id === c?.id}
+                onPark={!hydrating && c ? () => requestPark(c.id) : undefined}
                 onOpenChatRequest={hydrating ? undefined : onOpenChatRequest}
                 moveBoards={moveBoards}
                 onMoveBoard={hydrating ? undefined : onMoveBoard}
@@ -919,6 +942,7 @@ export function DetailPanelContainer() {
                           <SessionChatContainer
                             key={c.id}
                             card={c}
+                            onDraftChange={setHasDraft}
                             active={sessionTab === "chat"}
                             onOpenTerminal={() => setSessionTab("terminal")}
                             notice={

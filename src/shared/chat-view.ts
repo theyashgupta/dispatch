@@ -1,3 +1,4 @@
+import { isParked } from "./session-park.js";
 import { SESSION_STATES, type SessionTone } from "./session-states.js";
 import { hasLiveSession } from "./stream-session.js";
 import type { ChatEvent, TranscriptFormat } from "./transcript-events.js";
@@ -29,6 +30,7 @@ export function chatStatus(
     "state" | "paused" | "tmuxSession" | "sessionRuntime" | "sessionLost"
   >,
 ): { label: string; tone: SessionTone } | null {
+  if (isParked(card)) return SESSION_STATES.released;
   if (!hasLiveSession(card)) {
     return { label: "Session finished", tone: "muted" };
   }

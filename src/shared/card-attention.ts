@@ -1,3 +1,4 @@
+import { isParked } from "./session-park.js";
 import type { Card as CardModel, StartError } from "./types.js";
 
 const ATTENTION_TITLES: ReadonlyArray<(card: CardModel) => string | null> = [
@@ -7,6 +8,7 @@ const ATTENTION_TITLES: ReadonlyArray<(card: CardModel) => string | null> = [
       : null,
   (card) =>
     card.sessionLost === true &&
+    !isParked(card) &&
     card.column !== "in_review" &&
     card.column !== "parked" &&
     card.column !== "done"

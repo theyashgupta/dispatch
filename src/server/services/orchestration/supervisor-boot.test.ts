@@ -367,3 +367,15 @@ void test("a live card whose session sits at needs_input with resume_failed is l
     `[supervisor] boot resume ${identifierOf(id)}: failed: resume_failed`,
   ]);
 });
+
+void test("boot skips a parked conversation after losing tmux", async () => {
+  const id = await lostCard(await newBoard(), "parked");
+  await store.setSessionStateIfSession(
+    id,
+    store.getCard(id)!.activeSessionId!,
+    "released",
+  );
+  const s = sweep();
+  await s.run();
+  assert.deepEqual(s.passed, []);
+});

@@ -44,12 +44,25 @@ export const floorReleaseTools: {
 };
 
 /**
- * True while the floor path types `/exit` into the session.
+ * True while a release or park types `/exit` into the session.
  *
  * @remarks The pane still shows Claude until the shell prompt returns, so the supervisor holds `released` by this flag in that window.
  */
 export function floorExiting(sessionId: string): boolean {
   return exiting.has(sessionId);
+}
+
+/** Keep the supervisor from mistaking the old prompt for a manual restart. */
+export async function withSessionExit<T>(
+  sessionId: string,
+  exit: () => Promise<T>,
+): Promise<T> {
+  exiting.add(sessionId);
+  try {
+    return await exit();
+  } finally {
+    exiting.delete(sessionId);
+  }
 }
 
 function liveSession(cardId: string, sessionId: string) {
@@ -97,28 +110,27 @@ async function releaseOne(card: Card, session: Session): Promise<boolean> {
       return false;
     const previous = live.session.state ?? "idle";
     await store.setSessionStateIfSession(card.id, session.id, "released");
-    exiting.add(session.id);
-    try {
-      await tools.sendLiteral(target, "/exit");
-      await tools.sendKeys(target, ["Enter"]);
-      await tools.awaitShellPrompt(tmuxSession, EXIT_TIMEOUT_MS);
-    } catch {
-      if (await tools.paneAtPrompt(target).catch(() => false)) return true;
-      const left = await tools.capturePane(target).catch(() => "");
-      if (BACKGROUND_EXIT_MENU.test(left))
-        await tools.sendKeys(target, ["Escape"]);
-      if (liveSession(card.id, session.id)?.session.state === "released")
-        await store.setSessionStateIfSession(card.id, session.id, previous);
-      record(card, session, {
-        action: "release_session",
-        result: "busy",
-        evidence: EVIDENCE,
-      });
-      return false;
-    } finally {
-      exiting.delete(session.id);
-    }
-    return true;
+    return withSessionExit(session.id, async () => {
+      try {
+        await tools.sendLiteral(target, "/exit");
+        await tools.sendKeys(target, ["Enter"]);
+        await tools.awaitShellPrompt(tmuxSession, EXIT_TIMEOUT_MS);
+      } catch {
+        if (await tools.paneAtPrompt(target).catch(() => false)) return true;
+        const left = await tools.capturePane(target).catch(() => "");
+        if (BACKGROUND_EXIT_MENU.test(left))
+          await tools.sendKeys(target, ["Escape"]);
+        if (liveSession(card.id, session.id)?.session.state === "released")
+          await store.setSessionStateIfSession(card.id, session.id, previous);
+        record(card, session, {
+          action: "release_session",
+          result: "busy",
+          evidence: EVIDENCE,
+        });
+        return false;
+      }
+      return true;
+    });
   });
   if (outcome === false) return false;
   record(card, session, {

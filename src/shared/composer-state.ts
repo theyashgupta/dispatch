@@ -1,3 +1,4 @@
+import { isParked } from "./session-park.js";
 import { KEYLESS_STATES, MODE_CHARACTERS } from "./session-input-rules.js";
 import {
   hasLiveSession,
@@ -32,6 +33,8 @@ export const TERMINAL_QUESTION_REASON = "Answer the question in the terminal";
 
 const FALLBACK_REASON = "Claude can't take input in its current state.";
 
+const PARKED_REASON = "This session is parked.";
+
 export const KEYLESS_REASONS: Partial<Record<SupervisorState, string>> = {
   permission_prompt:
     "Claude is waiting for a permission answer in the terminal",
@@ -40,14 +43,14 @@ export const KEYLESS_REASONS: Partial<Record<SupervisorState, string>> = {
   usage_limit_wait: "Claude is waiting for the usage limit to reset.",
   shell_prompt: "Claude exited. Run Claude again to send messages.",
   paused: PAUSED_REASON,
-  released: "This session was released and takes no input.",
+  released: PARKED_REASON,
 };
 
 /**
  * Whether the chat composer can send, or the reason it cannot, from the wire card.
  *
  * @remarks
- * The order mirrors the server's input route: no live session first, because a finished card can
+ * Parking survives a lost terminal. Otherwise a missing session comes first, because a finished card can
  * still carry its last supervisor state, then the pause, then the keyless states. A stream card
  * is refused only by an open request, and counts `permission_prompt` or `needs_input` as one until
  * the first status poll, because the card update lands before the poll. `question` is the open
@@ -66,6 +69,8 @@ export function composerState(
   stream?: Pick<StreamStatus, "requests">,
   question: TerminalQuestion["mode"] | null = null,
 ): ComposerState {
+  if (isParked(card))
+    return { enabled: false, reason: PARKED_REASON, permission: false };
   if (card.activeSessionId == null || !hasLiveSession(card)) {
     return { enabled: false, reason: FINISHED_REASON, permission: false };
   }
