@@ -582,23 +582,48 @@ test("a stop posts the interrupt, refreshes the stream status and survives a res
   assert.deepEqual(refreshed, [streamKeys.card("card-1")]);
 });
 
-test("a terminal card in chat view that works can be stopped, one in the terminal view or idle cannot", () => {
-  const stop = (card: object, shown = true) =>
-    read({
-      shown,
-      cardOf: () => ({
-        id: "card-1",
-        activeSessionId: SESSION,
-        tmuxSession: "dsp-1",
-        ...card,
-      }),
-    }).chat.stop;
-  assert.notEqual(stop({ state: "working" }), null);
-  assert.equal(stop({ state: "idle" }), null);
-  assert.equal(stop({ state: "working" }, false), null);
+test("Working and Stop agree for the shown live tmux turn", () => {
+  const card = {
+    id: "card-1",
+    activeSessionId: SESSION,
+    tmuxSession: "dsp-1",
+    state: "working",
+  } as const;
+  const indicators = (over: Partial<Input> = {}) => {
+    const { chat } = read({ cardOf: () => card, ...over });
+    return { working: chat.working, stop: chat.stop !== null };
+  };
+  const hidden = { working: false, stop: false };
+  assert.deepEqual(indicators(), { working: true, stop: true });
+  assert.deepEqual(
+    indicators({ cardOf: () => ({ ...card, state: "idle" }) }),
+    hidden,
+  );
+  assert.deepEqual(indicators({ shown: false }), hidden);
+  assert.deepEqual(indicators({ sessionId: "older" }), hidden);
+  assert.deepEqual(
+    indicators({ cardOf: () => ({ ...card, sessionLost: true }) }),
+    hidden,
+  );
+});
+
+test("a hidden stream chat ignores a cached running turn", () => {
+  const { chat } = read({ shown: false }, undefined, {
+    ...ASKING,
+    requests: [],
+  });
+  assert.equal(chat.working, false);
+  assert.equal(chat.stop, null);
+});
+
+test("a stream request hides Working and terminal ownership hides Stop", () => {
+  const { chat } = read();
+  assert.equal(chat.working, false);
+  assert.notEqual(chat.stop, null);
   const forked = read({
     cardOf: () => ({ ...streamCard, tmuxSession: "dsp-1" }),
   });
+  assert.equal(forked.chat.working, true);
   assert.equal(forked.chat.stop, null);
 });
 
