@@ -21,6 +21,7 @@ import {
   moveToAttention,
   moveToWork,
   recordPendingWork,
+  releasePause as clearPause,
 } from "./data/index.js";
 import type { Card, Column, Session } from "../../../shared/types.js";
 import type { ListedSession } from "./session-list.service.js";
@@ -761,7 +762,6 @@ export {
   recordStart,
   recordAttachment,
   recordPause,
-  releasePause,
   restoreArchivedGroup,
   archiveGroup,
 } from "./data/index.js";
@@ -780,6 +780,29 @@ function sessionWorks(
     facts?.pending != null ||
     session.pendingWork != null ||
     session.state === "working"
+  );
+}
+
+/**
+ * Clear a pause and resume work on the paused session.
+ *
+ * @remarks A sibling can keep working throughout a pause. Only the session
+ * that was continued can justify reversing the pause move.
+ */
+export function releasePause(
+  cardId: string,
+  failed?: NonNullable<Card["paused"]>,
+): Promise<void> {
+  return inOrder(() =>
+    clearPause(cardId, failed, (card, sessionId) => {
+      const session = card.sessions?.find((s) => s.id === sessionId);
+      return (
+        session !== undefined &&
+        card.activeSessionId === sessionId &&
+        isLiveAgentSession(card, session) &&
+        sessionWorks(session, factsFor(card, session))
+      );
+    }),
   );
 }
 

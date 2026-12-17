@@ -1448,7 +1448,9 @@ or “Returned to chat, no turn runs”, according to the action.
 **Pause.** A user pause moves an In Progress card and its members to Needs Input with “Paused by you”.
 While the mark is present, the store blocks automatic moves to In Progress from hooks, the pane
 and the watchdog. A failed signal restores the previous column and reason if the pause still
-owns the move. Unpause waits for new work. A memory pause preserves the column and reason.
+owns the move. Unpause reverses that move only if the paused session still has a running
+turn or pending work. Otherwise the card stays in Needs Input until work starts.
+A memory pause preserves the column and reason.
 
 **The idle check.** A `Stop` with no status word and two empty lists (`background_tasks`, `session_crons`)
 starts one timer of 5 seconds. Then Dispatch runs `claude agents --json` with the config dir of the account

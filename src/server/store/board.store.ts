@@ -4175,35 +4175,45 @@ class BoardStore extends EventEmitter {
   /**
    * Clear the pause on a card.
    *
-   * @remarks A failed signal may undo only its own move. Ordinary unpause waits for new work.
+   * @remarks The pause time and reason identify the move that this mark owns.
+   * Check for work in the same mutation so a later move cannot be overwritten.
    */
   clearCardPaused(
     id: string,
     failed?: NonNullable<Card["paused"]>,
+    hasWork?: (card: Card, sessionId: string) => boolean,
   ): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
-      if (!card || (failed && card.paused !== failed)) return [];
+      const mark = card?.paused;
+      if (!card || !mark || (failed && mark !== failed)) return [];
       card.paused = null;
-      const previous = failed && this.beforePause.get(failed);
       if (
-        !previous ||
+        mark.by !== "user" ||
         card.column !== "needs_input" ||
-        card.columnSince !== failed?.at ||
+        card.columnSince !== mark.at ||
         card.statusReason !== "Paused by you"
       )
         return [];
+      if (failed) {
+        const previous = this.beforePause.get(failed);
+        if (!previous) return [];
+        card.columnSince = previous.columnSince;
+        card.statusReason = previous.statusReason;
+        card.notice = previous.notice;
+      } else {
+        if (!hasWork?.(card, mark.sessionId)) return [];
+        card.columnSince = new Date().toISOString();
+        card.statusReason = undefined;
+      }
       card.column = "in_progress";
-      card.columnSince = previous.columnSince;
-      card.statusReason = previous.statusReason;
-      card.notice = previous.notice;
       this.mirrorMemberColumn(card, card.column);
       return [
         this.event("move_auto", {
           cardId: id,
           fromCol: "needs_input",
           toCol: card.column,
-          reason: "Pause failed",
+          reason: failed ? "Pause failed" : "Work resumed",
         }),
       ];
     });

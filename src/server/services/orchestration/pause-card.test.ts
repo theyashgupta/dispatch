@@ -974,3 +974,44 @@ void test("a thrown signal error rolls back a user pause", async () => {
   assert.equal(g.column, "in_progress");
   assert.equal(g.statusReason, "previous");
 });
+
+for (const work of ["running", "pending", "idle"]) {
+  void test(
+    "unpause checks the paused session when it is " + work,
+    async () => {
+      const { turnStarted, turnEnded } =
+        await import("../../modules/card-status/index.js");
+      const { g, a, b } = await livePauseGroup();
+      const ref = { cardId: g.id, sessionId: g.activeSessionId! };
+      if (work !== "idle") await turnStarted(ref, "go");
+      if (work === "pending")
+        await turnEnded(ref, {
+          text: "Building",
+          promptId: undefined,
+          claudeSessionId: undefined,
+          tasks: [{ id: "builder", type: "agent" }],
+          wakes: [],
+        });
+      await pauseCard(g.id, { by: "user", reason: "break" });
+      assert.equal(g.column, "needs_input");
+      await unpauseCard(g.id, { reason: "back" });
+      assert.equal(g.paused, null);
+      for (const card of [g, a, b])
+        assert.equal(
+          store.getCard(card.id)?.column,
+          work === "idle" ? "needs_input" : "in_progress",
+        );
+      if (work !== "idle") assert.notEqual(g.statusReason, "Paused by you");
+    },
+  );
+}
+
+void test("unpause preserves a request for input that preceded the pause", async () => {
+  const { turnStarted } = await import("../../modules/card-status/index.js");
+  const { g } = await livePauseGroup();
+  await turnStarted({ cardId: g.id, sessionId: g.activeSessionId! }, "go");
+  await store.moveCardManual(g.id, "needs_input");
+  await pauseCard(g.id, { by: "user", reason: "break" });
+  await unpauseCard(g.id, { reason: "back" });
+  assert.equal(g.column, "needs_input");
+});
