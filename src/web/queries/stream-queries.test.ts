@@ -9,6 +9,7 @@ import {
   postMoveToChat,
   postStreamAnswer,
   postStreamInterrupt,
+  postStreamRelease,
   setStreamTerminal,
 } from "./stream-api.js";
 import {
@@ -94,6 +95,22 @@ test("an answer posts the body to the request path and resolves 204 as ok", asyn
     calls[0]?.init?.body,
     JSON.stringify({ choice: "deny", message: "no" }),
   );
+});
+
+test("a release posts to the release path of the request and resolves 404 as data", async () => {
+  serve(204);
+  assert.deepEqual(await postStreamRelease("c1", "hook:t1"), { ok: true });
+  assert.equal(
+    calls[0]?.url,
+    "/api/sessions/c1/stream/requests/hook%3At1/release",
+  );
+  assert.equal(calls[0]?.init?.method, "POST");
+  serve(404, { error: "unknown-request" });
+  assert.deepEqual(await postStreamRelease("c1", "hook:t1"), {
+    ok: false,
+    status: 404,
+    error: "unknown-request",
+  });
 });
 
 test("a refused or unreachable action resolves as typed data", async () => {

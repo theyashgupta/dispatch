@@ -2,8 +2,9 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { isolateEnv } from "../../test-support/fixtures.js";
+import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 import { writeFakeClaudeTui } from "../../test-support/fake-claude-tui.js";
+import { holdTestQuestion } from "../../test-support/held-question.js";
 import type {
   Card,
   OrchestrationEvent,
@@ -17,7 +18,7 @@ const { resolveBinaryPath } = await import("../../shared/binary/index.js");
 const { setBoardRepository } = await import("../../store/board-repository.js");
 const { fakeBoardRepository } =
   await import("../../test-support/fake-board-repository.js");
-const { sendConfirmed } = await import("./supervisor-send.js");
+const { sendConfirmed, sendLine } = await import("./supervisor-send.js");
 const hasTmux = (await resolveBinaryPath("tmux")) !== null;
 
 const events: Omit<OrchestrationEvent, "id">[] = [];
@@ -423,5 +424,66 @@ void test(
       assert.deepEqual(userTexts(pane), [text]);
       assert.equal(enters(pane), 1, text);
     }
+  },
+);
+
+/** Let the fake repository resolve the card of a pane, so its hook token registers. */
+function ownPane(pane: Pane): void {
+  setBoardRepository(
+    fakeBoardRepository({
+      getCard: () => ({ ...pane.card, activeSessionId: pane.session.id }),
+      appendOrchestrationEvent: (e) => {
+        events.push(e);
+        return { ...e, id: events.length };
+      },
+    }),
+  );
+}
+
+void test(
+  "a session with a held question gets no key although its pane is ready",
+  { skip: !hasTmux },
+  async (t) => {
+    const pane = await startPane("send-question", {});
+    ownPane(pane);
+    const held = await holdTestQuestion(t, pane.card.id, pane.session.id);
+    const outcome = await sendLine(
+      pane.card,
+      pane.session,
+      "run the next phase",
+      "continue",
+      FAST,
+    );
+    assert.deepEqual(outcome, {
+      result: "unconfirmed",
+      reason: "question open",
+    });
+    assert.deepEqual(readJsonl(pane.keyLog), []);
+    await held.end();
+  },
+);
+
+void test(
+  "a question held after the line was typed gets no Enter",
+  { skip: !hasTmux },
+  async (t) => {
+    const pane = await startPane("send-question-late", {});
+    ownPane(pane);
+    const sending = sendLine(
+      pane.card,
+      pane.session,
+      "run the next phase",
+      "continue",
+      { ...FAST, settleMs: 1_500 },
+    );
+    await waitFor(
+      () => Promise.resolve(fs.existsSync(pane.keyLog)),
+      5_000,
+      "the line is typed",
+    );
+    const held = await holdTestQuestion(t, pane.card.id, pane.session.id);
+    assert.equal((await sending).reason, "dialog opened");
+    assert.equal(enters(pane), 0);
+    await held.end();
   },
 );

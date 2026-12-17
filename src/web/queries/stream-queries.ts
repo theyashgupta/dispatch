@@ -18,6 +18,7 @@ import {
   postMoveToChat,
   postStreamAnswer,
   postStreamInterrupt,
+  postStreamRelease,
   setStreamTerminal,
 } from "./stream-api.js";
 import type { ChatOwner } from "./transcript-api.js";
@@ -57,12 +58,9 @@ export function streamStatusQueryOptions(owner: ChatOwner, sessionId: string) {
   });
 }
 
-/** Poll the stream status of a live stream card while its chat is shown on a visible page. */
+/** Poll the stream status of a live stream card or an asking terminal card while its chat is shown on a visible page. */
 export function useStreamStatusQuery(
-  card: Pick<
-    Card,
-    "id" | "activeSessionId" | "tmuxSession" | "sessionRuntime" | "sessionLost"
-  >,
+  card: Pick<Card, "id"> & Parameters<typeof streamPollEnabled>[0],
   shown: boolean,
   owner: ChatOwner = card.id,
 ) {
@@ -90,6 +88,21 @@ export function useStreamAnswerMutation() {
       requestId: string;
       answer: StreamAnswer;
     }) => postStreamAnswer(vars.cardId, vars.requestId, vars.answer),
+    onSettled: (_data, _error, vars) => invalidate(vars.cardId),
+  });
+}
+
+/**
+ * Give one held question back to the terminal; a refusal resolves as typed data.
+ *
+ * @remarks It settles after the status is read again, so the chat holds no released question once the
+ * Terminal tab stops the poll.
+ */
+export function useStreamReleaseMutation() {
+  const invalidate = useRefreshStreamStatus();
+  return useMutation({
+    mutationFn: (vars: { cardId: ChatOwner; requestId: string }) =>
+      postStreamRelease(vars.cardId, vars.requestId),
     onSettled: (_data, _error, vars) => invalidate(vars.cardId),
   });
 }

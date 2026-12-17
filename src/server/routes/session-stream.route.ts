@@ -4,8 +4,14 @@ import { CARD_ID_MAX } from "../../shared/orchestrator-limits.js";
 import {
   STREAM_ANSWER_MAX,
   STREAM_DENY_MESSAGE_MAX,
+  type StreamStatus,
 } from "../../shared/stream-session.js";
 import type { Session } from "../../shared/types.js";
+import {
+  answerQuestion,
+  releaseQuestion,
+  withHeldQuestions,
+} from "../modules/questions/index.js";
 import { ConflictError, NotFoundError } from "../shared/errors/index.js";
 import {
   answerStream,
@@ -33,7 +39,7 @@ const cardParamsSchema = z.object({ cardId });
 
 export const requestIdSchema = z
   .string("invalid-request-id")
-  .regex(/^[\w-]{1,128}$/, "invalid-request-id");
+  .regex(/^(?:hook:)?[\w-]{1,128}$/, "invalid-request-id");
 
 const requestParamsSchema = z.object({ cardId, requestId: requestIdSchema });
 
@@ -75,12 +81,33 @@ export const answerSchema = z.discriminatedUnion(
   { error: () => "invalid-answer" },
 );
 
-/** The card's active stream session, or the typed 404 or 409. */
-function streamSession(id: string): Session {
+const HELD_ID = /^hook:/;
+
+const TERMINAL_STATUS: StreamStatus = {
+  alive: true,
+  turn: "idle",
+  queued: 0,
+  requests: [],
+  terminal: true,
+  notice: null,
+  unsent: null,
+};
+
+/** The card's active stream or terminal session, or the typed 404 or 409. */
+function chatSession(id: string): Session {
   const card = boardRepository.getCard(id);
   if (!card) throw new NotFoundError("unknown-card");
   const session = card.sessions?.find((s) => s.id === card.activeSessionId);
-  if (session?.runtime !== "stream") {
+  if (!session || (session.runtime !== "stream" && !session.tmuxSession)) {
+    throw new ConflictError("no-stream-session");
+  }
+  return session;
+}
+
+/** The card's active stream session, or the typed 404 or 409. */
+function streamSession(id: string): Session {
+  const session = chatSession(id);
+  if (session.runtime !== "stream") {
     throw new ConflictError("no-stream-session");
   }
   return session;
@@ -88,18 +115,34 @@ function streamSession(id: string): Session {
 
 sessionStreamRouter.get("/sessions/:cardId/stream", (req, res) => {
   const params = parseOrThrow(cardParamsSchema, req.params);
-  const session = streamSession(params.cardId);
-  res.status(200).json(streamStatus(params.cardId, session.id));
+  const session = chatSession(params.cardId);
+  const status =
+    session.runtime === "stream"
+      ? streamStatus(params.cardId, session.id)
+      : TERMINAL_STATUS;
+  res.status(200).json(withHeldQuestions(session.id, status));
 });
 
 sessionStreamRouter.post(
   "/sessions/:cardId/stream/requests/:requestId",
   requireUserFetch,
   async (req, res) => {
-    const params = parseOrThrow(requestParamsSchema, req.params);
-    const session = streamSession(params.cardId);
+    const { cardId, requestId } = parseOrThrow(requestParamsSchema, req.params);
+    const held = HELD_ID.test(requestId);
+    const session = held ? chatSession(cardId) : streamSession(cardId);
     const answer = parseOrThrow(answerSchema, req.body);
-    await answerStream(params.cardId, session.id, params.requestId, answer);
+    if (held) await answerQuestion(session.id, requestId, answer);
+    else await answerStream(cardId, session.id, requestId, answer);
+    res.status(204).end();
+  },
+);
+
+sessionStreamRouter.post(
+  "/sessions/:cardId/stream/requests/:requestId/release",
+  requireUserFetch,
+  (req, res) => {
+    const params = parseOrThrow(requestParamsSchema, req.params);
+    releaseQuestion(chatSession(params.cardId).id, params.requestId);
     res.status(204).end();
   },
 );

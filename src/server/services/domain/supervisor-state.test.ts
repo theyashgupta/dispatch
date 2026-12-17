@@ -35,6 +35,7 @@ function input(over: Partial<DetectInput>): DetectInput {
     tmuxAlive: true,
     atShellPrompt: false,
     paused: null,
+    questionHeld: false,
     pane: "",
     contextPercent: null,
     engineSessionId: "3f0c2a7e-5d1b-4c3e-9a2f-1b2c3d4e5f60",
@@ -1180,4 +1181,23 @@ void test("a pane DONE line with no promise gives roadmap_complete with doneLine
   assert.equal(detected.state, "roadmap_complete");
   assert.ok(detected.evidence.startsWith("pane:"), detected.evidence);
   assert.equal(detected.doneLine, true);
+});
+
+void test("a held question reads needs_input on every pane, restarts the stale clock, and yields to a shell prompt", () => {
+  for (const name of ["idle.txt", "working.txt", "frozen-compacted.txt"]) {
+    const ds = feed(pane(name), 60, { ...FROZEN_OVER, questionHeld: true });
+    assert.deepEqual([...new Set(ds.map((d) => d.state))], ["needs_input"]);
+    assert.equal(ds.at(-1)?.memory.lastGrowthAt, 59 * MINUTE, name);
+  }
+  const shell = detectState(input({ questionHeld: true, atShellPrompt: true }));
+  assert.equal(shell.state, "shell_prompt");
+});
+
+void test("a permission prompt beside a held question still reads as a permission prompt", () => {
+  const ds = feed(pane("permission-prompt.txt"), 2, { questionHeld: true });
+  assert.equal(last(ds), "permission_prompt");
+  assert.deepEqual(
+    ds.at(-1)?.promptKind,
+    feed(pane("permission-prompt.txt"), 2).at(-1)?.promptKind,
+  );
 });
