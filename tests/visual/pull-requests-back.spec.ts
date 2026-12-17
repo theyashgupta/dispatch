@@ -101,8 +101,9 @@ async function openFromList(page: Page) {
   await enterList(page, THIRTY);
   await search(page).fill("2");
   await expect(rows(page)).toHaveCount(12);
-  await page.getByRole("combobox", { name: "Repository" }).click();
-  await page.getByRole("option", { name: "visual/app" }).click();
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  await page.getByRole("checkbox", { name: "visual/app" }).click();
+  await page.keyboard.press("Escape");
   await expect(rows(page)).toHaveCount(9);
   const top = await scroller(page).evaluate((el) => {
     el.scrollTop = Math.floor((el.scrollHeight - el.clientHeight) / 2);
@@ -133,9 +134,9 @@ async function expectListRestored(
   await expect(page).toHaveURL(ON_LIST);
   await expect(backControl(page)).toHaveCount(0);
   await expect(search(page)).toHaveValue("2");
-  await expect(page.getByRole("combobox", { name: "Repository" })).toHaveText(
-    "visual/app",
-  );
+  await expect(
+    page.getByRole("button", { name: "Clear Repository" }),
+  ).toHaveText("Repository: 1");
   await expect(rows(page)).toHaveCount(9);
   const row = page.locator(`[id="${id}"]`);
   await expect(row).toBeFocused();
