@@ -640,7 +640,7 @@ test("the account move reads the review and its model state again when it settle
   assert.equal(client.getQueryState(other)?.isInvalidated, false);
 });
 
-test("an idle lookup has no query and a result warms the detail cache", async () => {
+test("idle lookups skip requests and the detail cache ignores repository casing", async () => {
   assert.deepEqual(prLookupOptions(null), []);
   const [options] = prLookupOptions({ owner: "Org", name: "App", number: 9 });
   const client = newClient();
@@ -648,7 +648,7 @@ test("an idle lookup has no query and a result warms the detail cache", async ()
   const result = await client.fetchQuery(options);
   assert.equal(result.ok, true);
   assert.equal(
-    await client.fetchQuery(pullRequestQueryOptions("Org", "App", 9)),
+    await client.fetchQuery(pullRequestQueryOptions("ORG", "app", 9)),
     result,
   );
   assert.deepEqual(

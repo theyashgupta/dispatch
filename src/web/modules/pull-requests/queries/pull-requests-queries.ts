@@ -50,7 +50,7 @@ export const pullRequestsKeys = {
   all: ["pull-requests"] as const,
   repos: ["pull-requests", "repos"] as const,
   detail: (owner: string, repo: string, number: number) =>
-    ["pull-requests", owner, repo, number] as const,
+    ["pull-requests", owner.toLowerCase(), repo.toLowerCase(), number] as const,
 };
 
 export const prReviewKeys = {

@@ -1,5 +1,10 @@
 import { expect } from "@playwright/test";
-import { DETAIL, LIST_URL } from "./pull-requests-fixture.js";
+import {
+  DETAIL,
+  LIST_URL,
+  NO_CLONE,
+  openStartDialog,
+} from "./pull-requests-fixture.js";
 import {
   expectDetail,
   field,
@@ -83,6 +88,28 @@ test.describe("pull request URL interactions", () => {
     await expect(input).toHaveValue("");
     await expectDetail(page);
     expect(lookup.reads).toEqual(["/api/github/pr/visual/tools/42"]);
+  });
+
+  test("a URL result needs a matching local folder to start a review", async ({
+    page,
+    lookup,
+  }) => {
+    await page.route(
+      (url) => url.pathname === "/api/pr-review-clones",
+      (route) => route.fulfill({ json: NO_CLONE }),
+    );
+    await lookup.show("url-result");
+    await result(page).getByText(title).click();
+    await expectDetail(page);
+    const dialog = await openStartDialog(page);
+    await expect(
+      dialog.getByText(
+        "No repository in this folder has visual/tools as its origin. Select or add the folder that holds it.",
+      ),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "Start", exact: true }),
+    ).toBeDisabled();
   });
 
   test("a filtered listed match opens the original key and never enters Recent", async ({

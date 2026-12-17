@@ -164,7 +164,12 @@ export function findListedPrRow(
   return rows.find((row) => samePrTarget(row, target)) ?? null;
 }
 
-/** A leading # lets a number match even when the title omits it. */
+/**
+ * Keep rows whose title, repository or author contains the query, or whose number it names.
+ *
+ * @remarks Text matches ignore case. A leading "#" is optional for an exact number match,
+ * so "#14" and "14" both find pull request 14. An empty query keeps every row.
+ */
 export function searchPrRows(rows: readonly PrRow[], query: string): PrRow[] {
   const q = query.trim().toLowerCase();
   if (q === "") return [...rows];

@@ -1,4 +1,4 @@
-import type { PrRow } from "../../../../shared/pr-rows.js";
+import { parsePrUrl, type PrRow } from "../../../../shared/pr-rows.js";
 import type { PrReviewSession } from "../../../../shared/pr-review.js";
 import type { PrDetail, ProviderResult } from "../../../../shared/types.js";
 import { prFailureText } from "./pr-error-copy.js";
@@ -39,10 +39,11 @@ export function lookupMessage(
   return connected ? "Loading pull request…" : prFailureText("no-credential");
 }
 
-/** The shared row state describes open reviews, so preserve GitHub state separately. */
+/** GitHub's spelling keeps links to the same PR in one case-sensitive review session. */
 export function prFromDetail(target: PrTarget, detail: PrDetail): LookupRow {
+  const { owner, name } = parsePrUrl(detail.url) ?? target;
   return {
-    ...targetRow(target),
+    ...targetRow({ owner, name, number: target.number }),
     title: detail.title,
     author: detail.author,
     state: detail.draft && detail.state === "open" ? "Draft" : "Open",

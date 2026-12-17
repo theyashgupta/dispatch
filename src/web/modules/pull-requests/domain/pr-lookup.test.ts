@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PrDetail } from "../../../../shared/types.js";
+import { prReviewSessionId } from "../../../../shared/pr-review.js";
+import { addRecentPr } from "./pr-recent.js";
 import { pinnedRow } from "./pr-list-rows.js";
 import { prFailureText } from "./pr-error-copy.js";
 import {
@@ -25,8 +27,8 @@ const detail = {
   deletions: 2,
 } as PrDetail;
 
-test("a fetched row keeps the lookup identity and carries detail metadata", () => {
-  const row = prFromDetail(target, detail);
+test("an invalid detail URL falls back to the typed target and keeps metadata", () => {
+  const row = prFromDetail(target, { ...detail, url: "https://example.org" });
   assert.equal(row.key, "github:Org/App#9");
   assert.equal(row.url, "https://github.com/Org/App/pull/9");
   assert.equal(row.title, detail.title);
@@ -159,4 +161,18 @@ test("fresh detail wins over storage and a previously pinned placeholder", () =>
   assert.equal(isPinnedPr(row, [], [row]), false);
   assert.equal(isPinnedPr(row, [], []), true);
   assert.equal(isPinnedPr(row, [row], []), false);
+});
+
+test("GitHub casing identifies the route, review session and Recent entry", () => {
+  const canonical = { ...detail, url: "https://github.com/Org/App/pull/9" };
+  const row = prFromDetail({ owner: "org", name: "APP", number: 9 }, canonical);
+  assert.equal(row.key, "github:Org/App#9");
+  assert.equal(row.repo, "Org/App");
+  assert.equal(row.url, canonical.url);
+  const id = prReviewSessionId(row.owner, row.name, row.number);
+  assert.equal(id, "Org__App__9");
+  const [saved] = addRecentPr([], row);
+  assert.equal(saved.owner, "Org");
+  assert.equal(saved.name, "App");
+  assert.equal(recentRow(saved).key, row.key);
 });
