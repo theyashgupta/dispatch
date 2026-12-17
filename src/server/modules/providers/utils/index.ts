@@ -3,7 +3,6 @@ export {
   liveActivityItems,
   newLiveTurn,
   readStreamActivity,
-  toolActivityLabel,
   type LiveTurn,
   type StreamActivityEvent,
 } from "./claude-stream-activity.js";

@@ -1012,3 +1012,45 @@ void test("a stream turn publishes live activity under the transcript key and cl
     "cleared",
   ]);
 });
+
+void test("a sibling stream cannot replace or clear the active session's activity", async () => {
+  const { publishActiveActivity, subscribeActivity } =
+    await import("../../shared/session-activity.js");
+  const s = await streamCard("sibling-activity", [
+    [
+      {
+        type: "raw",
+        frame: {
+          type: "stream_event",
+          event: { type: "message_delta", usage: { output_tokens: 4700 } },
+        },
+      },
+    ],
+  ]);
+  const active = await store.reserveNewSession(s.cardId, "active");
+  assert.ok(active);
+  await store.completeStart(s.cardId, active.sessionId, {
+    workspacePath: env.root,
+    branch: active.sessionName,
+  });
+  await store.setSessionRuntime(s.cardId, active.sessionId, "stream");
+  const activeId = store.getCard(s.cardId)?.activeSessionId;
+  assert.equal(activeId, active.sessionId);
+  const seen: string[] = [];
+  const off = subscribeActivity(s.cardId, ({ items }) => {
+    seen.push(items[0]?.detail ?? items[0]?.label ?? "cleared");
+  });
+  try {
+    publishActiveActivity(s.cardId, active.sessionId, activeId, {
+      items: [{ kind: "status", label: "Working", detail: "1k tokens" }],
+      at: new Date().toISOString(),
+    });
+    await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+    await s.state("idle");
+  } finally {
+    await stream.stopStream(s.sessionId);
+    off();
+    publishActiveActivity(s.cardId, active.sessionId, activeId, null);
+  }
+  assert.deepEqual(seen, ["1k tokens"]);
+});
