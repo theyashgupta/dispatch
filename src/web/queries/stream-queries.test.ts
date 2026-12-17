@@ -127,18 +127,20 @@ test("a refused or unreachable action resolves as typed data", async () => {
   });
 });
 
-test("interrupt reads the interrupted flag", async () => {
-  serve(200, { interrupted: true });
+test("interrupt reads the stopped flag and the text to give back", async () => {
+  serve(200, { stopped: true, restoreText: "hello" });
   assert.deepEqual(await postStreamInterrupt("c1"), {
     ok: true,
-    interrupted: true,
+    stopped: true,
+    restoreText: "hello",
   });
   assert.equal(calls[0]?.url, "/api/sessions/c1/stream/interrupt");
   assert.equal(calls[0]?.init?.method, "POST");
-  serve(200, { interrupted: false });
+  serve(200, { stopped: false, restoreText: null });
   assert.deepEqual(await postStreamInterrupt("c1"), {
     ok: true,
-    interrupted: false,
+    stopped: false,
+    restoreText: null,
   });
 });
 
@@ -308,10 +310,11 @@ test("a review chat polls its status and reads its model under /api/pr-reviews, 
   serve(200, STATUS);
   await getStreamStatus(owner);
   assert.equal(calls[0]?.url, "/api/pr-reviews/acme__api__12/stream");
-  serve(200, { interrupted: true });
+  serve(200, { stopped: true, restoreText: null });
   assert.deepEqual(await postStreamInterrupt(owner), {
     ok: true,
-    interrupted: true,
+    stopped: true,
+    restoreText: null,
   });
   assert.equal(calls[1]?.url, "/api/pr-reviews/acme__api__12/stream/interrupt");
   serve(204);
@@ -348,7 +351,7 @@ test("a chat polls its status, answers and reads its model under /api/chats, key
   serve(204);
   await postStreamAnswer(owner, "req-1", { choice: "allow_once" });
   assert.equal(calls[1]?.url, "/api/chats/c1/stream/requests/req-1");
-  serve(200, { interrupted: true });
+  serve(200, { stopped: true, restoreText: null });
   await postStreamInterrupt(owner);
   assert.equal(calls[2]?.url, "/api/chats/c1/stream/interrupt");
   serve(200, { result: "applied" });

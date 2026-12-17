@@ -913,3 +913,42 @@ void test("typed text that starts with a wrapper tag stays visible, and a quoted
     ['Agent "A" finished'],
   );
 });
+
+const userLine = (uuid: string, text: string): string =>
+  JSON.stringify({
+    type: "user",
+    uuid,
+    message: { role: "user", content: text },
+  });
+const stopLine = (uuid: string): string =>
+  userLine(uuid, "[Request interrupted by user]");
+
+test("a hidden user line and the stop marker after it map to no event, other lines stay", () => {
+  const hidden = new Set(["u2"]);
+  const mapper = createTranscriptMapper({ cwd: "", hidden });
+  const lines = [
+    userLine("u1", "first"),
+    stopLine("m1"),
+    userLine("u2", "taken back"),
+    stopLine("m2"),
+    userLine("u3", "third"),
+    stopLine("m3"),
+  ];
+  const texts = lines
+    .flatMap((l) => mapper.push(l))
+    .map((e) => (e.type === "user" || e.type === "notice" ? e.text : e.type));
+  assert.deepEqual(texts, [
+    "first",
+    "Stopped by you",
+    "third",
+    "Stopped by you",
+  ]);
+});
+
+test("a marker that follows other work stays when the line before it is hidden elsewhere", () => {
+  const mapper = createTranscriptMapper({ cwd: "", hidden: new Set(["u2"]) });
+  const events = [userLine("u1", "first"), stopLine("m1")].flatMap((l) =>
+    mapper.push(l),
+  );
+  assert.equal(events.length, 2);
+});

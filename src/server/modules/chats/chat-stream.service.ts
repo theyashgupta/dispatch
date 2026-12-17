@@ -15,6 +15,7 @@ import type {
 } from "../../../shared/session-model.js";
 import type { TranscriptPage } from "../../../shared/transcript-events.js";
 import type {
+  InterruptResult,
   StreamAnswer,
   StreamStatus,
 } from "../../../shared/stream-session.js";
@@ -71,13 +72,13 @@ import {
   streamSessionModelState,
   unofferedModelNote,
 } from "../../services/orchestration/session-model.js";
+import { interruptStreamOwner } from "../providers/index.js";
 import {
   ownedTranscriptPage,
   setTranscriptOwner,
 } from "../../services/orchestration/session-transcript.js";
 import {
   answerStream,
-  interruptStream,
   setStreamOwner,
   stopStream,
   streamAccountId,
@@ -864,10 +865,14 @@ export function answerChat(
   return answerStream(id, chatKey(id), requestId, answer);
 }
 
-/** Stop the running turn of a chat; false when no turn runs. */
-export function interruptChat(id: string): Promise<boolean> {
+/** Stop the running turn of a chat, and give the unsent text back; not stopped when no turn runs. */
+export function interruptChat(id: string): Promise<InterruptResult> {
   requireChat(id);
-  return interruptStream(id, chatKey(id));
+  return interruptStreamOwner({
+    ownerId: id,
+    sessionId: chatKey(id),
+    transcriptKey: chatKey(id),
+  });
 }
 
 /** The model state of a chat: the live child, else the stored choice. */

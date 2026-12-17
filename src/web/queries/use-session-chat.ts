@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { chatEvents } from "../../shared/chat-merge.js";
 import { chatStatus, formatNotice } from "../../shared/chat-view.js";
 import {
@@ -40,6 +40,7 @@ import {
   type SessionChatStream,
 } from "../../shared/stream-chat.js";
 import {
+  hasLiveSession,
   isStreamCard,
   type StreamAnswer,
   type StreamStatus,
@@ -128,6 +129,9 @@ export function useSessionChat({
   const asks = terminalAsks(card);
   const running = isStream && status?.turn === "running";
   const inTerminal = card.tmuxSession != null;
+  const canStop = isStream
+    ? running && !inTerminal
+    : shown && hasLiveSession(card) && card.state === "working";
 
   const readId = starting ? undefined : sessionId;
   const transcript = useTranscriptQuery(owner, readId);
@@ -151,6 +155,16 @@ export function useSessionChat({
 
   const answer = useStreamAnswerMutation();
   const interrupt = useStreamInterruptMutation();
+  const restoreSeq = useRef(0);
+  const [restoreState, setRestoreState] = useState<{
+    sessionId: string | undefined;
+    id: number;
+    text: string;
+  } | null>(null);
+  const restore =
+    restoreState?.sessionId === sessionId && restoreState !== null
+      ? { id: restoreState.id, text: restoreState.text }
+      : null;
   const release = useStreamReleaseMutation();
   const [answerError, setAnswerError] =
     useState<SessionChatStream["answerError"]>(null);
@@ -205,6 +219,24 @@ export function useSessionChat({
     });
   };
 
+  const stopControl =
+    canStop && (isStream || question === null)
+      ? {
+          pending: interrupt.isPending,
+          onStop: () => {
+            return interrupt
+              .mutateAsync({ cardId: owner })
+              .then((result) => {
+                const text = result.ok ? result.restoreText : null;
+                if (text === null || text === "") return;
+                restoreSeq.current += 1;
+                setRestoreState({ sessionId, id: restoreSeq.current, text });
+              })
+              .catch(() => undefined);
+          },
+        }
+      : null;
+
   const stream: SessionChatStream | null =
     !isStream && terminalRequests === null
       ? null
@@ -251,15 +283,7 @@ export function useSessionChat({
               });
           },
           notice: streamNotice(card, status),
-          stop:
-            running && !inTerminal
-              ? {
-                  pending: interrupt.isPending,
-                  onStop: () => {
-                    void interrupt.mutateAsync({ cardId: owner });
-                  },
-                }
-              : null,
+          stop: stopControl,
           hint: queuedHint(status?.queued ?? 0),
           terminalAction: null,
           terminalPending: false,
@@ -402,6 +426,8 @@ export function useSessionChat({
         return true;
       },
       stream,
+      stop: stopControl,
+      restore,
       model,
       account,
       localAnswers:

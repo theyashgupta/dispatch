@@ -165,7 +165,10 @@ void test("interrupt answers whether a turn was running", async () => {
   const c = await streamCard("route-interrupt", [[{ type: "wait" }]]);
   await c.state("working");
   const first = await call(`/sessions/${c.id}/stream/interrupt`);
-  assert.deepEqual(first, { status: 200, body: { interrupted: true } });
+  assert.deepEqual(first, {
+    status: 200,
+    body: { stopped: true, restoreText: null },
+  });
   await c.state("idle");
   await waitFor(
     async () =>
@@ -174,23 +177,28 @@ void test("interrupt answers whether a turn was running", async () => {
     "turn idle",
   );
   const second = await call(`/sessions/${c.id}/stream/interrupt`);
-  assert.deepEqual(second.body, { interrupted: false });
+  assert.deepEqual(second.body, { stopped: false, restoreText: null });
 });
 
-void test("an unknown card is 404 and a tmux card is 409", async () => {
+void test("an unknown card is 404, a card with no session is 409, a tmux card with no turn is not stopped", async () => {
   assert.equal(
     (await call(`/sessions/NO-SUCH-1/stream`, "GET")).body.error,
     "unknown-card",
   );
+  const bare = await store.createLocalCard(SBX, "no session", "");
+  const refused = await call(`/sessions/${bare.id}/stream/interrupt`);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error, "no-stream-session");
   const card = await store.createLocalCard(SBX, "tmux card", "");
   await store.completeStart(card.id, undefined, {
     workspacePath: env.root,
     tmuxSession: "dsp-tmux-card",
     branch: "tmux-card",
   });
-  const reply = await call(`/sessions/${card.id}/stream/interrupt`);
-  assert.equal(reply.status, 409);
-  assert.equal(reply.body.error, "no-stream-session");
+  assert.deepEqual(await call(`/sessions/${card.id}/stream/interrupt`), {
+    status: 200,
+    body: { stopped: false, restoreText: null },
+  });
 });
 
 /** A card whose active session runs in a tmux pane. */

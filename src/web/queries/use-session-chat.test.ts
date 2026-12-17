@@ -438,3 +438,48 @@ for (const file of CHATS) {
     assert.doesNotMatch(source, OWN_WIRING);
   });
 }
+
+test("a stop posts the interrupt, refreshes the stream status and survives a result with no text", async () => {
+  const posts: string[] = [];
+  globalThis.fetch = (input, init) => {
+    posts.push(
+      `${init?.method} ${input instanceof Request ? input.url : input.toString()}`,
+    );
+    return Promise.resolve(
+      new Response(JSON.stringify({ stopped: true, restoreText: "hello" })),
+    );
+  };
+  const client = new QueryClient();
+  const refreshed: unknown[] = [];
+  const invalidate = client.invalidateQueries.bind(client);
+  client.invalidateQueries = (filters, options) => {
+    refreshed.push(filters?.queryKey);
+    return invalidate(filters, options);
+  };
+  const { chat } = read({}, client);
+  assert.equal(chat.stop?.pending, false);
+  assert.equal(chat.restore, null);
+  await chat.stop?.onStop();
+  assert.deepEqual(posts, ["POST /api/sessions/card-1/stream/interrupt"]);
+  assert.deepEqual(refreshed, [streamKeys.card("card-1")]);
+});
+
+test("a terminal card in chat view that works can be stopped, one in the terminal view or idle cannot", () => {
+  const stop = (card: object, shown = true) =>
+    read({
+      shown,
+      cardOf: () => ({
+        id: "card-1",
+        activeSessionId: SESSION,
+        tmuxSession: "dsp-1",
+        ...card,
+      }),
+    }).chat.stop;
+  assert.notEqual(stop({ state: "working" }), null);
+  assert.equal(stop({ state: "idle" }), null);
+  assert.equal(stop({ state: "working" }, false), null);
+  const forked = read({
+    cardOf: () => ({ ...streamCard, tmuxSession: "dsp-1" }),
+  });
+  assert.equal(forked.chat.stop, null);
+});

@@ -101,6 +101,11 @@ export interface StreamOwnerPort {
   launch: StreamLauncher;
 }
 
+interface HeldMessage {
+  content: UserContent;
+  typed: string;
+}
+
 interface LiveStream {
   cardId: string;
   sessionId: string;
@@ -108,7 +113,8 @@ interface LiveStream {
   port: StreamOwnerPort;
   proc: ClaudeStreamProcess;
   turn: "idle" | "running";
-  held: UserContent[];
+  held: HeldMessage[];
+  turnText: string | null;
   modelRequests: Map<string, string>;
   requests: Map<string, PendingRequest>;
   interrupted: boolean;
@@ -269,12 +275,23 @@ function unsentText(count: number): string {
     : `${String(count)} queued messages were not sent`;
 }
 
-/** Drop the held messages, with a notice that names how many. */
-function dropHeld(entry: LiveStream, why: string): void {
-  if (entry.held.length === 0) return;
-  notices.set(entry.sessionId, `${unsentText(entry.held.length)}: ${why}.`);
-  keepUnsent(entry.sessionId, entry.held);
+/**
+ * Drop the held messages, with a notice that names how many, and return the text typed for each.
+ *
+ * @remarks `keep` false leaves the text out of `unsent` and the notice unset, for a caller that hands the typed text back itself. A message with no typed text, such as a system send, gives nothing back.
+ */
+function dropHeld(entry: LiveStream, why: string, keep = true): string[] {
+  if (entry.held.length === 0) return [];
+  const typed = entry.held.flatMap((h) => (h.typed === "" ? [] : [h.typed]));
+  if (keep) {
+    notices.set(entry.sessionId, `${unsentText(entry.held.length)}: ${why}.`);
+    keepUnsent(
+      entry.sessionId,
+      entry.held.map((h) => h.content),
+    );
+  }
   entry.held = [];
+  return typed;
 }
 
 /**
@@ -323,7 +340,7 @@ function endTurn(
   entry.interrupted = false;
   entry.limited = false;
   if (next === undefined) setState(entry, state);
-  else writeMessage(entry, next);
+  else writeMessage(entry, next.content, next.typed);
 }
 
 /**
@@ -452,7 +469,10 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
       : `exited (${exit.signal ?? `code ${String(exit.code)}`})`;
   const lost =
     entry.held.length > 0 ? ` ${unsentText(entry.held.length)}.` : "";
-  keepUnsent(entry.sessionId, entry.held);
+  keepUnsent(
+    entry.sessionId,
+    entry.held.map((h) => h.content),
+  );
   entry.held = [];
   const unanswered =
     entry.current === null
@@ -497,6 +517,7 @@ function spawnLive(
     ),
     turn: "idle",
     held: [],
+    turnText: null,
     modelRequests: new Map(),
     requests: new Map(),
     interrupted: false,
@@ -529,18 +550,22 @@ function spawnLive(
 function writeMessage(
   entry: LiveStream,
   content: UserContent,
+  typed = "",
 ): "sent" | "queued" {
   if (entry.turn === "running") {
     if (
       entry.held.length >= HELD_MAX ||
-      [...entry.held, content].reduce((sum, c) => sum + contentSize(c), 0) >
-        HELD_BYTES_MAX
+      [...entry.held.map((h) => h.content), content].reduce(
+        (sum, c) => sum + contentSize(c),
+        0,
+      ) > HELD_BYTES_MAX
     )
       throw new ConflictError("queue-full");
-    entry.held.push(content);
+    entry.held.push({ content, typed });
     return "queued";
   }
   entry.turn = "running";
+  entry.turnText = typed === "" ? null : typed;
   entry.current = textParts(content).join(" ");
   notices.delete(entry.sessionId);
   setState(entry, "working");
@@ -623,6 +648,7 @@ export async function sendStream(
   sessionId: string,
   content: UserContent,
   fromSystem = false,
+  typed = "",
 ): Promise<"sent" | "queued"> {
   const session = findSession(cardId, sessionId);
   if (!session) throw new NotFoundError("unknown-session");
@@ -632,7 +658,7 @@ export async function sendStream(
     streams.get(sessionId) ??
     (await ensureStream(cardId, sessionId, session.claudeSessionId));
   assertSettled(cardId, sessionId);
-  const outcome = writeMessage(entry, content);
+  const outcome = writeMessage(entry, content, fromSystem ? "" : typed);
   if (!fromSystem) unsent.delete(sessionId);
   return outcome;
 }
@@ -705,17 +731,36 @@ export function interruptStream(
   cardId: string,
   sessionId: string,
 ): Promise<boolean> {
-  return settle(() => {
-    const entry = streams.get(sessionId);
-    if (entry?.cardId !== cardId || entry.turn !== "running") return false;
-    entry.interrupted = true;
-    dropHeld(entry, "the turn was stopped");
-    entry.proc.write(
-      controlRequestLine(`dispatch-${++controlSeq}`, "interrupt"),
-    );
-    settleRequests(entry);
-    return true;
-  });
+  return settle(() => interruptNow(cardId, sessionId, true) !== null);
+}
+
+/**
+ * Interrupt the running turn and hand back the typed text of the turn and of the dropped queued messages.
+ *
+ * @remarks Resolves null when no turn runs or an interrupt was already sent for this turn, so a
+ * second fast stop writes no control line. The dropped text is not kept in `unsent`: the caller
+ * returns it in the interrupt result, one channel for the composer.
+ */
+export function interruptStreamTurn(
+  cardId: string,
+  sessionId: string,
+): Promise<{ turnText: string | null; dropped: string[] } | null> {
+  return settle(() => interruptNow(cardId, sessionId, false));
+}
+
+function interruptNow(
+  cardId: string,
+  sessionId: string,
+  keep: boolean,
+): { turnText: string | null; dropped: string[] } | null {
+  const entry = streams.get(sessionId);
+  if (entry?.cardId !== cardId || entry.turn !== "running") return null;
+  if (!keep && entry.interrupted) return null;
+  entry.interrupted = true;
+  const dropped = dropHeld(entry, "the turn was stopped", keep);
+  entry.proc.write(controlRequestLine(`dispatch-${++controlSeq}`, "interrupt"));
+  settleRequests(entry);
+  return { turnText: entry.turnText, dropped };
 }
 
 /** Answer one open request from its stored input. */
@@ -809,7 +854,10 @@ export async function stopStream(
     if (!entry) return;
     entry.stopping = true;
     if (why !== undefined && entry.current !== null) {
-      entry.held.unshift(entry.current);
+      entry.held.unshift({
+        content: entry.current,
+        typed: entry.turnText ?? "",
+      });
       entry.current = null;
     }
     dropHeld(entry, why ?? "the session stopped");

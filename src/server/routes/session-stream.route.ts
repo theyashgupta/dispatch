@@ -4,6 +4,7 @@ import { CARD_ID_MAX } from "../../shared/orchestrator-limits.js";
 import {
   STREAM_ANSWER_MAX,
   STREAM_DENY_MESSAGE_MAX,
+  type InterruptResult,
   type StreamStatus,
 } from "../../shared/stream-session.js";
 import type { Session } from "../../shared/types.js";
@@ -12,10 +13,10 @@ import {
   releaseQuestion,
   withHeldQuestions,
 } from "../modules/questions/index.js";
+import { interruptCard } from "../modules/providers/index.js";
 import { ConflictError, NotFoundError } from "../shared/errors/index.js";
 import {
   answerStream,
-  interruptStream,
   streamStatus,
 } from "../services/orchestration/stream-session.js";
 import { boardRepository } from "../store/board-repository.js";
@@ -151,10 +152,11 @@ sessionStreamRouter.post(
   "/sessions/:cardId/stream/interrupt",
   async (req, res) => {
     const params = parseOrThrow(cardParamsSchema, req.params);
-    const session = streamSession(params.cardId);
-    res
-      .status(200)
-      .json({ interrupted: await interruptStream(params.cardId, session.id) });
+    const session = chatSession(params.cardId);
+    const card = boardRepository.getCard(params.cardId);
+    if (!card) throw new NotFoundError("unknown-card");
+    const body: InterruptResult = await interruptCard(card, session);
+    res.status(200).json(body);
   },
 );
 
