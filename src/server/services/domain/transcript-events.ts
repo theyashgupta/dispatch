@@ -13,7 +13,7 @@ import {
   type UserDecision,
 } from "../../../shared/transcript-events.js";
 import { shortDuration } from "../../../shared/chat-view.js";
-import { CLAUDE_SESSION_ID } from "../../../shared/claude-session-id.js";
+import { clearedFrom } from "../../modules/providers/index.js";
 
 const TEXT_MAX = 64 * 1024;
 const RESULT_MAX = 16 * 1024;
@@ -311,34 +311,6 @@ function userTextBodies(raw: string, origin: string): ChatEventBody[] {
   if (origin !== "" && origin !== "human" && LEADING_TAG_BLOCK.test(trimmed))
     return [];
   return [{ type: "user", text: cap(text) }];
-}
-
-/** The earlier session id of a `derived-from` entry that a `/clear` wrote, or null. */
-function clearedId(entry: Json): string | null {
-  const sessions = Array.isArray(entry.sessions) ? entry.sessions : [];
-  const from = sessions.find(
-    (s): s is Json =>
-      isObject(s) && s.type === "claude_code_session" && s.via === "clear",
-  );
-  const id = str(from?.id);
-  return CLAUDE_SESSION_ID.test(id) ? id : null;
-}
-
-/**
- * The earlier session id a transcript line names when it is the `derived-from` line of a `/clear`.
- *
- * @remarks The id is checked against the session id pattern, so a caller can build a file name from it.
- */
-export function clearedFrom(line: string): string | null {
-  let entry: unknown;
-  try {
-    entry = JSON.parse(line);
-  } catch {
-    return null;
-  }
-  return isObject(entry) && entry.type === "derived-from"
-    ? clearedId(entry)
-    : null;
 }
 
 /** The text of a user message content: a string, or its text parts joined. */
@@ -760,7 +732,7 @@ export function createTranscriptMapper(opts: {
       return [];
     }
     if (type === "derived-from" && !opts.sidechain) {
-      const from = clearedId(entry);
+      const from = clearedFrom(entry);
       const event =
         from === null
           ? null

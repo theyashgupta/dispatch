@@ -69,6 +69,13 @@ test("a draft whose first non-space character is a mode character is refused", (
   assert.equal(draftRefusal(""), null);
 });
 
+test("the mode character reason does not name slash commands", () => {
+  assert.equal(
+    MODE_TEXT_REASON,
+    "! # & @ input works only in the Terminal tab",
+  );
+});
+
 test("a slash draft is judged by the command list", () => {
   assert.equal(draftRefusal("/clear", BUILTIN_COMMANDS), null);
   assert.equal(draftRefusal("  /model opus", BUILTIN_COMMANDS), null);

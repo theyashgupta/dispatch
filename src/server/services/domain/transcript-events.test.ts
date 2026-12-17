@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { ChatEvent } from "../../../shared/transcript-events.js";
-import { clearedFrom, createTranscriptMapper } from "./transcript-events.js";
+import { createTranscriptMapper } from "./transcript-events.js";
 
 const DIR = new URL(
   "../../test-support/fixtures/transcripts/",
@@ -655,13 +655,6 @@ void test("a derived-from line with via clear maps to one context_cleared event,
     { type: "context_cleared", id: "cleared:old-1", seq: 0 },
   ]);
   assert.equal(mapper.format().unknownCount, 0);
-  assert.equal(
-    clearedFrom(
-      derived([{ type: "claude_code_session", id: "old-1", via: "clear" }]),
-    ),
-    "old-1",
-  );
-  assert.equal(clearedFrom("not json"), null);
   const side = createTranscriptMapper({ cwd: "/work/repo", sidechain: true });
   assert.deepEqual(
     side.push(

@@ -14,10 +14,10 @@ import {
   listSubagents,
   readTranscriptFrom,
 } from "../../shared/claude/index.js";
+import { clearedFrom } from "../../modules/providers/index.js";
 import { boardRepository } from "../../store/board-repository.js";
 import { ConflictError } from "../../shared/errors/index.js";
 import {
-  clearedFrom,
   createTranscriptMapper,
   type MapperState,
   type TranscriptMapper,

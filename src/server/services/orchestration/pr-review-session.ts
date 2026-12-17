@@ -1385,6 +1385,8 @@ async function sendToReview(
   );
 }
 
+const REVIEW_COMMAND_ROOT = "";
+
 /** A review whose session runs on the stream, or the typed 409 `no-stream-session`. */
 async function streamReview(id: string): Promise<PrReviewSession> {
   const session = await getReview(id);
@@ -1400,9 +1402,15 @@ export async function reviewChatKey(id: string): Promise<string> {
   return reviewKey(id);
 }
 
-/** The slash commands of a review chat, from the user folder and the worktree of the review. */
+/**
+ * The slash commands of a review chat, from the user folder only.
+ *
+ * @remarks The worktree holds the files of the pull request, so its `.claude` folder is untrusted.
+ * The input check of `sendReviewInput` scans the same folder, so a listed command and an accepted command match.
+ */
 export async function reviewCommands(id: string): Promise<CommandItem[]> {
-  return chatCommands((await streamReview(id)).worktreePath);
+  await streamReview(id);
+  return chatCommands(REVIEW_COMMAND_ROOT);
 }
 
 /**
@@ -1424,7 +1432,12 @@ export function sendReviewInput(
       const session = await streamReview(id);
       const key = reviewKey(id);
       return streamSendInput(
-        { ownerId: id, sessionId: key, root: session.worktreePath },
+        {
+          ownerId: id,
+          sessionId: key,
+          root: session.worktreePath,
+          commandRoot: REVIEW_COMMAND_ROOT,
+        },
         text,
         uploads,
         () => {

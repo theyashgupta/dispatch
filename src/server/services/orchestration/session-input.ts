@@ -314,6 +314,7 @@ export interface StreamInputTarget {
   ownerId: string;
   sessionId: string;
   root: string;
+  commandRoot?: string;
 }
 
 /** Write one reply to a stream session: `confirmed` when written now, `queued` while a turn runs. */
@@ -343,7 +344,11 @@ export async function streamSendInput(
   uploads: SessionAttachmentUpload[],
   accepts: () => void,
 ): Promise<InputResult> {
-  const files = await checkedInput(text, uploads, target.root);
+  const files = await checkedInput(
+    text,
+    uploads,
+    target.commandRoot ?? target.root,
+  );
   return withCardBusy(target.ownerId, async () => {
     accepts();
     return sendStreamInput(target, text, files);

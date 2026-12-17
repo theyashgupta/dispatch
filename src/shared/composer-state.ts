@@ -28,8 +28,7 @@ export const FINISHED_REASON =
   "This session finished. Start or resume a session to send messages.";
 export const PAUSED_REASON =
   "This session is paused. Resume it to send messages.";
-export const MODE_TEXT_REASON =
-  "Slash commands and ! # & @ input work only in the Terminal tab";
+export const MODE_TEXT_REASON = "! # & @ input works only in the Terminal tab";
 export const UNCONFIRMED_NOTE =
   "Sent, but Claude has not shown it yet. Check the Terminal tab.";
 export const REQUEST_OPEN_REASON = "Answer the request above";
