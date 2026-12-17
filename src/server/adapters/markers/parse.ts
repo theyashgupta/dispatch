@@ -4,7 +4,17 @@ import {
 } from "../../../shared/marker-key.js";
 
 const MARKER_RE =
-  /^\s*(?:⏺\s*)?DISPATCH_STATUS:\s*(NEEDS_INPUT|DONE)\b(?:\s*[—–-]\s*(.*))?\s*$/;
+  /^\s*(?:⏺\s*)?[*_`~]*DISPATCH_STATUS:[*_`~\s]*(NEEDS_INPUT|DONE)(?![A-Za-z0-9])[*_`~]*(?:\s*[—–:-]([\s\S]*)|\s*)$/i;
+
+const LEADING_WRAPPER_RE = /^[*_`~]+(?=\s|$)/;
+
+/** Remove the markdown characters that close a wrapper around the line or the word. */
+function cleanReason(reason: string): string {
+  const head = reason.trim().replace(LEADING_WRAPPER_RE, "");
+  let end = head.length;
+  while (end > 0 && /[*_`~\s]/.test(head[end - 1])) end--;
+  return head.slice(0, end).trim();
+}
 
 /**
  * Wrapped-reason continuation boundary: a fresh `⏺` block, or the footer/input-box border
@@ -54,7 +64,8 @@ export function normalizeMarkerKey(key: string): string {
 }
 
 /**
- * Fully whitespace-STRIPPED form of a dedup key, for the `sameMarkerKey` comparison only. The TUI
+ * Fully whitespace-STRIPPED form of a dedup key, for the `sameMarkerKey` comparison only. The
+ * emphasis and code characters go too, because a hook text has them and a rendered pane does not. The TUI
  * hard-wraps at column boundaries and may split a WORD across physical lines; the continuation
  * join then inserts a space INSIDE that word (e.g. `configure d`), which whitespace-collapsing
  * cannot undo — two captures of the SAME logical marker at different pane widths would produce
@@ -62,7 +73,7 @@ export function normalizeMarkerKey(key: string): string {
  * the wrap landed. The spaced form stays the stored/display key; only the comparison strips.
  */
 function stripMarkerKey(key: string): string {
-  return key.replace(/\s+/g, "");
+  return key.replace(/[\s*_`~]+/g, "");
 }
 
 /**
@@ -128,8 +139,8 @@ export function sameMarkerKey(
  * splits the placeholder itself mid-word. An earlier real marker still wins, and a legitimate
  * reason that merely CONTAINS angle brackets (e.g. "need the <API_KEY> value") fires normally.
  *
- * @remarks MARKER_RE tolerance envelope (line-start anchor, optional `⏺`, em-dash U+2014
- * separator) is the parse contract; the dedup and byte-identical kickoff contract are homed centrally.
+ * @remarks MARKER_RE tolerance envelope (line-start anchor, optional `⏺`, markdown wrappers, any
+ * case, a dash or colon separator) is the parse contract; the dedup and byte-identical kickoff contract are homed centrally.
  * @see docs/ARCHITECTURE.md#marker-protocol
  */
 export function parseLastMarker(pane: string): Marker | null {
@@ -138,7 +149,7 @@ export function parseLastMarker(pane: string): Marker | null {
   for (let i = 0; i < lines.length; i++) {
     const m = MARKER_RE.exec(lines[i]);
     if (!m) continue;
-    const first = (m[2] ?? "").trim();
+    const first = (m[2] ?? "").trim().replace(LEADING_WRAPPER_RE, "").trim();
     if (PLACEHOLDER_PREFIX_RE.test(first)) continue;
     const parts: string[] = [];
     if (first !== "") parts.push(first);
@@ -155,9 +166,9 @@ export function parseLastMarker(pane: string): Marker | null {
         j++;
       }
     }
-    const reason = parts.join(" ");
+    const reason = cleanReason(parts.join(" "));
     if (!PLACEHOLDER_PREFIX_RE.test(reason)) {
-      found = { kind: m[1] as Marker["kind"], reason };
+      found = { kind: m[1].toUpperCase() as Marker["kind"], reason };
     }
     i = j - 1;
   }

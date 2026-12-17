@@ -2286,3 +2286,69 @@ void test("launchAccountFor keeps an account that Claude limits, as on main", as
     assert.equal(await launchAccountFor(ACCOUNT_B), ACCOUNT_B);
   });
 });
+
+const { assertRule, columnOf } =
+  await import("../../test-support/in-progress-rule.js");
+
+const LIMIT_MENU_PANE =
+  "What do you want to do?\n\n ❯ 1. Stop and wait for limit to reset\n   2. Switch to usage credits\n";
+
+/** An In progress card on a supervisor off board whose claude shows the usage limit menu. */
+async function limitedCard(title: string, accountId?: string) {
+  assert.equal(
+    store.getBoard(DEFAULT_BOARD_KEY)?.policy.supervisor,
+    "off",
+    "setup",
+  );
+  const s = await sessionCard(title, LIMIT_MENU_PANE, accountId);
+  assert.equal(columnOf(s.cardId), "in_progress", "setup");
+  return s;
+}
+
+void test("a limited card that the account chain moves and continues stays in In progress", async () => {
+  await begin();
+  const s = await limitedCard("rule-moved");
+  nextPane("rule-moved", IDLE_PANE);
+  await handleUsageRead("default", usage(100));
+  assert.equal(sessionOf(s)?.claudeAccountId, ACCOUNT_A);
+  assert.equal(continued("rule-moved"), true);
+  assertRule(s.cardId, true);
+});
+
+void test("a limited card of an exhausted chain stays in In progress until the reset and gets the continue prompt", async () => {
+  await begin();
+  const s = await limitedCard("rule-exhausted");
+  await handleUsageRead(ACCOUNT_A, usage(100, iso(BASE + 90 * MIN)));
+  await handleUsageRead(ACCOUNT_B, usage(100, iso(BASE + 120 * MIN)));
+  await handleUsageRead("default", usage(100, iso(BASE + 30 * MIN)));
+  assert.ok(chainTimers().some((t) => t.key === "exhausted"));
+  assertRule(s.cardId, true);
+  reads.set("default", usage(5));
+  nextPane("rule-exhausted", IDLE_PANE);
+  await advance(32 * MIN);
+  assert.equal(continued("rule-exhausted"), true);
+  assertRule(s.cardId, true);
+});
+
+for (const [name, title, settings, accountId, pinned] of [
+  ["with automatic moves off", "rule-auto-off", { autoMove: false }],
+  ["that is pinned to its account", "rule-pin", {}, undefined, true],
+  ["on an account that is not in use", "rule-other", {}, ACCOUNT_A],
+] as const) {
+  void test(
+    `a limited card ${name} gets no continue and leaves In progress`,
+    { todo: "a limit that nothing continues writes no column" },
+    async () => {
+      await begin(settings);
+      const s = await limitedCard(title, accountId);
+      if (pinned) await store.setAccountPinned(s.cardId, s.sessionId, true);
+      const account = accountId ?? "default";
+      await handleUsageRead(account, usage(100));
+      await handleLimitSignal(s.cardId, s.sessionId, null);
+      await advance(62 * MIN);
+      assert.equal(sessionOf(s)?.claudeAccountId, account);
+      assert.deepEqual(paneCalls(title), [], "no key was sent");
+      assertRule(s.cardId, false);
+    },
+  );
+}

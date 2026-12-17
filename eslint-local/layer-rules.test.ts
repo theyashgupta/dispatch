@@ -188,6 +188,10 @@ const fixtures: Record<string, string> = {
   "../server/modules/fixture/fixture.controller.ts": `declare const res: { sendStatus(code: number): void };\n\nres.sendStatus(403);\n`,
   "../server/services/fixture-repository.ts": `declare function setBoardRepository(repo: object): void;\n\nsetBoardRepository({});\n`,
   "../server/services/fixture-repository.test.ts": `declare function setBoardRepository(repo: object): void;\n\nsetBoardRepository({});\n`,
+  "../server/services/fixture-column.ts": `declare const store: { flipBack(id: string): void; applyMarker(id: string): void };\n\nstore.flipBack("a");\nstore.applyMarker("a");\n`,
+  "../server/services/fixture-column.test.ts": `declare const store: { flipBack(id: string): void; applyMarker(id: string): void };\n\nstore.flipBack("a");\nstore.applyMarker("a");\n`,
+  "../server/modules/card-status/fixture-column.service.ts": `declare const store: { flipBack(id: string): void; applyMarker(id: string): void };\n\nstore.flipBack("a");\nstore.applyMarker("a");\n`,
+  "../server/modules/card-status/data/fixture-column.repository.ts": `declare const store: { flipBack(id: string): void; applyMarker(id: string): void };\n\nstore.flipBack("a");\nstore.applyMarker("a");\n`,
 };
 
 const plannedFiles = new Set([
@@ -480,6 +484,7 @@ const BAN_RULES = new Set([
   "syntax/design-restricted-syntax",
   "syntax/status-restricted-syntax",
   "syntax/repository-restricted-syntax",
+  "syntax/column-restricted-syntax",
   "no-restricted-globals",
 ]);
 const syntaxRule = "syntax/restricted-syntax: ";
@@ -506,6 +511,8 @@ const statusSyntax =
   "syntax/status-restricted-syntax: Do not send a 4xx or 5xx status in a route or a controller. Throw a typed error from shared/errors/errors.ts (docs/standards/backend-design.md).";
 const repositorySyntax =
   "syntax/repository-restricted-syntax: Only src/server/bootstrap/index.ts calls setBoardRepository in source code. A test installs the fake board repository (docs/standards/backend-design.md).";
+const columnSyntax =
+  "syntax/column-restricted-syntax: Do not write the card column here. Report the fact to src/server/modules/card-status/index.ts. Only its data/ folder calls a column writer of the store (docs/ARCHITECTURE.md#column-transition-specification).";
 
 /**
  * Formats the message no-restricted-globals reports for one global.
@@ -562,6 +569,8 @@ for (const rel of [
   "components/ui/ring-ui.tsx",
   "../server/routes/fixture-ok.route.ts",
   "../server/services/fixture-repository.test.ts",
+  "../server/services/fixture-column.test.ts",
+  "../server/modules/card-status/data/fixture-column.repository.ts",
 ]) {
   void test(`${rel} passes the new-tree bans`, () => {
     assert.deepEqual(banMessages(rel), []);
@@ -651,6 +660,11 @@ const banned: Record<string, string[]> = {
   "../server/routes/fixture-status.route.ts": [statusSyntax],
   "../server/modules/fixture/fixture.controller.ts": [statusSyntax],
   "../server/services/fixture-repository.ts": [repositorySyntax],
+  "../server/services/fixture-column.ts": [columnSyntax, columnSyntax],
+  "../server/modules/card-status/fixture-column.service.ts": [
+    columnSyntax,
+    columnSyntax,
+  ],
 };
 
 for (const [rel, messages] of Object.entries(banned)) {

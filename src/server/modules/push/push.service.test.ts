@@ -142,6 +142,18 @@ test("sendPushForCard keeps its card title, fallback body and card link", async 
   assert.equal(sent[0]?.payload.url, "http://127.0.0.1:4700/?card=card-1");
 });
 
+test("sendPushForCard sends nothing for a repeated notice", async () => {
+  subscribe("https://push.example.com/one", "127.0.0.1:4700");
+  const card = { id: "card-1", identifier: "LOCAL-7" } as Card;
+  await sendPushForCard(
+    { ...card, notice: { key: "turn_ended", repeat: true } },
+    "Text.",
+  );
+  assert.equal(sent.length, 0);
+  await sendPushForCard({ ...card, notice: { key: "turn_ended" } }, "Text.");
+  assert.equal(sent.length, 1);
+});
+
 test("sendPushForCard caps a long reason at 500 characters", async () => {
   subscribe("https://push.example.com/one", "127.0.0.1:4700");
   await sendPushForCard(
