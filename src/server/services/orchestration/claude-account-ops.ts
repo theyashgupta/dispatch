@@ -4,9 +4,11 @@ import {
   DEFAULT_CLAUDE_ACCOUNT_ID,
   type AccountSessionEntry,
   type ActivityEvent,
+  type Card,
   type ChainView,
   type ClaudeAccountIdentity,
   type ClaudeAccountSummary,
+  type Session,
 } from "../../../shared/types.js";
 import {
   logoutClaudeConfigDir,
@@ -33,6 +35,9 @@ import { expireLimit } from "../domain/account-state.js";
 import { readChainState } from "./account-chain-state.js";
 import { forgetChainAccount } from "./account-chain.js";
 import { forgetUsage, getUsage, usageBuckets } from "./claude-usage.js";
+import { streamTools } from "./cleanup.js";
+import { chatStreamSessions } from "./session-account-apply.js";
+import { chatTurnState } from "./session-account-plan.js";
 import { liveTurnState } from "./session-turn.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { ALL_BOARDS } from "../../../shared/board-key.js";
@@ -189,20 +194,23 @@ export async function readChainView(): Promise<ChainView> {
  * List one entry per live session on every card.
  *
  * @remarks An entry carries the account, a fresh turn state, the stale flag, the queued account and
- * the continue action; a session with no tmux session is lost and not listed. The continue action
- * is offered only when the session runs on another account than the
- * active one and the active account has allowance (U1-11).
+ * the continue action. A chat session with no terminal open is listed too; a terminal session with
+ * no tmux session is lost and not listed. The continue action is offered only when the session runs
+ * on another account than the active one and the active account has allowance.
  */
 export async function listAccountSessions(): Promise<AccountSessionEntry[]> {
   const activeId = getActiveAccountId();
+  const live: { card: Card; session: Session }[] = [
+    ...store.sessionsWithTmux(ALL_BOARDS),
+    ...chatStreamSessions(),
+  ];
   return Promise.all(
-    store.sessionsWithTmux(ALL_BOARDS).map(async ({ card, session }) => {
+    live.map(async ({ card, session }) => {
       const accountId = canonicalAccountId(session.claudeAccountId);
-      const turn = await liveTurnState(
-        card.id,
-        session.id,
-        session.tmuxSession,
-      );
+      const turn =
+        session.tmuxSession == null
+          ? chatTurnState(session.state, streamTools.busy(session.id))
+          : await liveTurnState(card.id, session.id, session.tmuxSession);
       const continueAction =
         turn === "limit" && accountId !== activeId
           ? continueActionFor(getUsage(activeId))
