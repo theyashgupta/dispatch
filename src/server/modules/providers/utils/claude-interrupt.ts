@@ -1,3 +1,9 @@
+import { inputLineAt } from "../../../services/domain/limit-surface.js";
+import {
+  MODE_ROW,
+  RULE_LINE,
+  promptIsInputRow,
+} from "../../../services/domain/supervisor-state.js";
 import { isInterruptMarker } from "../../../services/domain/transcript-turn.js";
 
 type Json = Record<string, unknown>;
@@ -82,4 +88,83 @@ export function claudeTurnWork(lines: readonly string[]): ClaudeTurnWork {
     }
   }
   return out;
+}
+
+const HINT =
+  /^(?:Press up to edit queued messages|Try "[^"]+"|\? for shortcuts)$/i;
+
+/** The supervisor rejects mode rows and internal rules for safe typing. A stop must recover both. */
+function boxStart(rows: string[], bottom: number): number {
+  const input = inputLineAt(rows);
+  if (input >= 0 && promptIsInputRow(rows, input)) return input;
+  for (let i = bottom - 1; i >= 0; i--) {
+    if (i > 0 && !RULE_LINE.test(rows[i - 1])) continue;
+    const row = rows[i].trimStart();
+    if (MODE_ROW.test(row) || row.startsWith("❯")) return i;
+  }
+  return -1;
+}
+
+/** A mode glyph replaces the prompt and belongs to the draft only while the box has content. */
+function boxDraft(box: string[]): string | null {
+  if (!box.length) return null;
+  const first = box[0].trimStart();
+  const mode = MODE_ROW.test(first) ? first[0] : "";
+  const text = [
+    first.slice(1).replace(/^[ \u00a0]/, ""),
+    ...box.slice(1).map((row) => row.replace(/^ {2}/, "")),
+  ].join("\n");
+  if (!text.trim() || (!mode && HINT.test(text.trim()))) return null;
+  return mode + text;
+}
+
+/** A stopped prompt can contain blank rows and rules, so only the bottom border ends the draft. */
+export function readInterruptPane(pane: string): {
+  text: string | null;
+  busy: boolean;
+  interrupted: boolean;
+} {
+  const rows = pane.split("\n");
+  let bottom = rows.length - 1;
+  while (bottom >= 0 && !RULE_LINE.test(rows[bottom])) bottom--;
+  const prompt = boxStart(rows, bottom);
+  if (
+    bottom < prompt &&
+    rows.slice(prompt).some((row) => /esc to cancel/i.test(row))
+  )
+    return { text: null, busy: false, interrupted: false };
+
+  let previous = prompt - 2;
+  while (previous >= 0 && rows[previous].trim() === "") previous--;
+  const end =
+    bottom > prompt
+      ? bottom
+      : rows.findIndex(
+          (row, i) =>
+            i > prompt &&
+            (row.trim() === "" ||
+              /⏵⏵|\? for shortcuts|│.*warming up|esc to interrupt/i.test(row)),
+        );
+  const box = prompt < 0 ? [] : rows.slice(prompt, end < 0 ? rows.length : end);
+  const footer = prompt < 0 ? pane : rows.slice(prompt + box.length).join("\n");
+  return {
+    text: boxDraft(box),
+    busy: /esc to interrupt/i.test(footer),
+    interrupted:
+      rows[previous]?.includes(
+        "Interrupted · What should Claude do instead?",
+      ) ?? false,
+  };
+}
+
+/** Compare the delivered line without terminal wrapping, but return only what the person typed. */
+export function restoredDraft(
+  box: string,
+  send?: { line: string; text: string },
+): string | null {
+  if (!send) return box;
+  const compact = (text: string) => text.replace(/\s/g, "");
+  const draft = compact(box);
+  if (draft !== compact(send.line) && draft !== compact(send.text)) return box;
+  return send.text.trim() ? send.text : null;
 }

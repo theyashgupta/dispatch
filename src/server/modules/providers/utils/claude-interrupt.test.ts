@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { claudeTurnWork } from "./claude-interrupt.js";
+import { claudeTurnWork, readInterruptPane } from "./claude-interrupt.js";
 
 const user = (uuid: string, content: unknown, extra = {}): string =>
   JSON.stringify({ type: "user", uuid, message: { content }, ...extra });
@@ -115,4 +115,64 @@ test("bad lines and an empty transcript give no user line", () => {
     userId: null,
     userText: "",
   });
+});
+
+for (const text of [
+  "!echo '界'",
+  "/help",
+  "# heading",
+  '│ "hi" ┐',
+  "one\n\n───\n  two",
+]) {
+  test(`the stopped box preserves ${JSON.stringify(text)}`, () => {
+    const pane =
+      "──────\n❯\u00a0" + text.replaceAll("\n", "\n  ") + "\n──────\n  mode";
+    assert.equal(readInterruptPane(pane).text, text);
+  });
+}
+
+test("empty boxes and queued message hints give no draft", () => {
+  for (const hint of ["", "Press up to edit queued messages"]) {
+    assert.equal(readInterruptPane(`───\n❯ ${hint}\n───`).text, null);
+  }
+});
+
+test("busy text above the ruled input or in the draft is not an interrupt control", () => {
+  const pane =
+    "esc to interrupt\n──────\n❯ esc to interrupt\n──────\n  │  ░░░░░░░░░░  warming up";
+  assert.equal(readInterruptPane(pane).busy, false);
+});
+
+test("a terminal prompt above an unruled busy footer still accepts Escape", () => {
+  assert.equal(readInterruptPane("❯ \n  esc to interrupt").busy, true);
+});
+
+test("a blank row separates the interrupted tool from the input border", () => {
+  const pane =
+    "⏺ Bash(sleep 20)\n  ⎿ \u00a0Interrupted · What should Claude do instead?\n\n──────\n❯\u00a0\n──────";
+  assert.deepEqual(readInterruptPane(pane), {
+    text: null,
+    busy: false,
+    interrupted: true,
+  });
+});
+
+test("a Rewind selection is not an input box", () => {
+  const pane =
+    "──────\n  Rewind\n\n  ❯ (current)\n\n  ↑/↓ to navigate · enter to continue · esc to cancel";
+  assert.equal(readInterruptPane(pane).text, null);
+});
+
+test("menu pointers are not terminal drafts", () => {
+  for (const row of ["❯ 1. Allow", "❯ Deny"]) {
+    assert.equal(readInterruptPane(row + "\n  2. Cancel").text, null);
+  }
+});
+
+test("a mode glyph replaces the normal prompt, even after an older user line", () => {
+  for (const glyph of ["!", "#", "&"]) {
+    const pane = `❯ old\n──────\n${glyph}\u00a0echo hi\n──────`;
+    assert.equal(readInterruptPane(pane).text, glyph + "echo hi");
+    assert.equal(readInterruptPane(pane.replace("echo hi", "")).text, null);
+  }
 });

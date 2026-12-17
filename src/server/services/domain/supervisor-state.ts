@@ -78,8 +78,8 @@ const DANGEROUS_RM = /Dangerous rm operation/;
 const PEER_DELIVER = /Deliver this message to Claude/;
 const PEER_DENY = /^\s*❯\s*Deny\b/;
 const ESC_TO_CANCEL = /Esc to cancel/i;
-const RULE_LINE = /^\s*─{3,}/;
-const MODE_ROW = /^[!#&]/;
+export const RULE_LINE = /^\s*─{3,}/;
+export const MODE_ROW = /^[!#&]/;
 const MODE_FOOTER = /^\s*⏵/;
 const COMPACTED_IDLE = /compacted while idle/i;
 const NEEDS_INPUT_MARKER = /^\s*(?:⏺\s*)?DISPATCH_STATUS:\s*NEEDS_INPUT\b/;
@@ -196,7 +196,10 @@ function openDialog(region: readonly string[]): Dialog | null {
  * rules falls back to refusing a row that starts with `!`, `#` or `&` under the prompt line, as
  * a box in bash, memory or background mode draws that character in place of the prompt.
  */
-function promptIsInputRow(lines: readonly string[], inputAt: number): boolean {
+export function promptIsInputRow(
+  lines: readonly string[],
+  inputAt: number,
+): boolean {
   const rules = lines.flatMap((l, i) => (RULE_LINE.test(l) ? [i] : []));
   if (rules.length >= 2) return (rules.at(-2) ?? -1) + 1 === inputAt;
   return !lines.slice(inputAt + 1).some((l) => MODE_ROW.test(l));

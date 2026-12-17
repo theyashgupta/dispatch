@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
-import { BUSY_PANE, installFakeTmux } from "../../test-support/fake-tmux.js";
+import {
+  AUTO_BUSY_PANE,
+  BUSY_PANE,
+  WARMING_ROW,
+  installFakeTmux,
+} from "../../test-support/fake-tmux.js";
+import { TOOL_INTERRUPT } from "../../test-support/claude-transcripts.js";
 import { holdTestQuestion } from "../../test-support/held-question.js";
 
 const env = isolateEnv();
@@ -269,6 +275,7 @@ const BOX = (text: string): string =>
 
 void test("tmux: Escape on a busy pane, the box cleared when it holds the given back text", async () => {
   const c = await tmuxCard("tm-box", BUSY_PANE, BOX("my question"));
+  fs.writeFileSync(path.join(fake.state, `next.${c.name}.2`), BOX(""));
   await userSendInput(store.getCard(c.id)!, "my question");
   await transcript(c.id, [user("u1", "my question"), STOP("m1")]);
   const card = store.getCard(c.id)!;
@@ -291,12 +298,14 @@ void test("tmux: after the stop the card state and the turn state leave working"
   assert.equal(recordedTurnState(c.id, sessionId), "idle");
 });
 
-void test("tmux: a box with several lines gets one C-u for each line", async () => {
+void test("tmux: clearing continues when a second capture still shows text", async () => {
   const c = await tmuxCard(
     "tm-multi",
     BUSY_PANE,
     "❯ line one\n  line two\n\n  ⏵⏵ bypass permissions on\n",
   );
+  fs.writeFileSync(path.join(fake.state, `next.${c.name}.2`), BOX("line one"));
+  fs.writeFileSync(path.join(fake.state, `next.${c.name}.3`), BOX(""));
   await userSendInput(store.getCard(c.id)!, "line one\nline two");
   await transcript(c.id, [user("u1", "line one line two"), STOP("m1")]);
   const card = store.getCard(c.id)!;
@@ -305,17 +314,19 @@ void test("tmux: a box with several lines gets one C-u for each line", async () 
   assert.equal(keyCount(c.name, "C-u"), 2);
 });
 
-void test("tmux: a box that holds other text is not cleared", async () => {
+void test("tmux: a terminal draft comes back and is cleared", async () => {
   const c = await tmuxCard("tm-draft", BUSY_PANE, BOX("something else"));
+  fs.writeFileSync(path.join(fake.state, `next.${c.name}.2`), BOX(""));
   await userSendInput(store.getCard(c.id)!, "my question");
   await transcript(c.id, [user("u1", "my question"), STOP("m1")]);
   const card = store.getCard(c.id)!;
   const result = await interruptCard(card, card.sessions![0]);
-  assert.equal(result.restoreText, "my question");
-  assert.equal(keyCount(c.name, "C-u"), 0);
+  assert.equal(result.restoreText, "something else");
+  assert.deepEqual(await shown(c.id), ["my question", "Stopped by you"]);
+  assert.equal(keyCount(c.name, "C-u"), 1);
 });
 
-void test("tmux: a ticket prompt is never given back", async () => {
+void test("tmux: a ticket prompt with no refill gives nothing back", async () => {
   const c = await tmuxCard("tm-ticket", BUSY_PANE, BOX(""));
   await transcript(c.id, [user("u1", "ticket text"), STOP("m1")]);
   const card = store.getCard(c.id)!;
@@ -462,4 +473,194 @@ void test("tmux: a refused key keeps the held question", async (t) => {
   assert.equal(questionOpen(sessionId), true);
   assert.equal(keyCount(c.name, "Escape"), 0);
   await held.end();
+});
+
+const ruled = (text: string) =>
+  `──────\n❯\u00a0${text}\n──────\n${WARMING_ROW}\n`;
+
+void test("tmux: a refill without a transcript restores wrapped text and clears until empty", async () => {
+  const word = "界".repeat(100);
+  const sent = word + "abc\n\n───\nend";
+  const c = await tmuxCard(
+    "tm-wrap",
+    BUSY_PANE,
+    ruled(word + "\n  abc\n\n  ───\n  end"),
+  );
+  fs.writeFileSync(
+    path.join(fake.state, `next.${c.name}.2`),
+    ruled("remaining"),
+  );
+  fs.writeFileSync(path.join(fake.state, `next.${c.name}.3`), ruled(""));
+  const card = store.getCard(c.id)!;
+  await userSendInput(card, sent);
+  recordTurnEvent(c.id, card.activeSessionId!, "UserPromptSubmit", undefined);
+  assert.equal(
+    (await interruptCard(card, card.sessions![0])).restoreText,
+    sent,
+  );
+  assert.equal(recordedTurnState(c.id, card.activeSessionId!), "idle");
+  assert.equal(keyCount(c.name, "C-u"), 2);
+  assert.equal((await interruptCard(card, card.sessions![0])).stopped, false);
+  assert.equal(keyCount(c.name, "Escape"), 1);
+});
+
+void test("tmux: an identical earlier interrupted message remains visible", async () => {
+  const c = await tmuxCard("tm-old", BUSY_PANE, ruled("again"));
+  await transcript(c.id, [user("old", "again"), STOP("old-stop")]);
+  const card = store.getCard(c.id)!;
+  await userSendInput(card, "again");
+  fs.writeFileSync(path.join(fake.state, `next.${c.name}.2`), ruled(""));
+  assert.equal(
+    (await interruptCard(card, card.sessions![0])).restoreText,
+    "again",
+  );
+  assert.deepEqual(await shown(c.id), ["again", "Stopped by you"]);
+});
+
+void test("tmux: an idle warming pane ignores a stale busy hook", async () => {
+  const c = await tmuxCard("tm-warm", ruled(""));
+  const card = store.getCard(c.id)!;
+  recordTurnEvent(c.id, card.activeSessionId!, "UserPromptSubmit", undefined);
+  assert.equal((await interruptCard(card, card.sessions![0])).stopped, false);
+  assert.equal(keyCount(c.name, "Escape"), 0);
+});
+
+void test("tmux: an empty pane can refill after several idle captures", async () => {
+  const c = await tmuxCard("tm-late", BUSY_PANE, ruled(""));
+  const card = store.getCard(c.id)!;
+  await userSendInput(card, "late");
+  for (const [i, text] of ["", "", "late"].entries())
+    fs.writeFileSync(path.join(fake.state, `poll.${c.name}.${i}`), ruled(text));
+  fs.writeFileSync(path.join(fake.state, `next.${c.name}.2`), ruled(""));
+  assert.equal(
+    (await interruptCard(card, card.sessions![0])).restoreText,
+    "late",
+  );
+  assert.equal(keyCount(c.name, "C-u"), 1);
+});
+
+void test("tmux: tool interruption keeps the message and clears working without a refill", async () => {
+  const c = await tmuxCard(
+    "tm-tool",
+    AUTO_BUSY_PANE,
+    ruled("Press up to edit queued messages"),
+  );
+  const card = store.getCard(c.id)!;
+  await userSendInput(card, "run it");
+  await transcript(c.id, TOOL_INTERRUPT);
+  assert.deepEqual(await interruptCard(card, card.sessions![0]), {
+    stopped: true,
+    restoreText: null,
+  });
+  assert.equal(recordedTurnState(c.id, card.activeSessionId!), "idle");
+  assert.deepEqual(await shown(c.id), ["run it", "Stopped by you"]);
+  assert.equal(keyCount(c.name, "C-u"), 0);
+});
+
+void test("tmux: an empty box keeps text from the current transcript", async () => {
+  const c = await tmuxCard("tm-empty", BUSY_PANE, ruled(""));
+  const card = store.getCard(c.id)!;
+  await userSendInput(card, "again");
+  await transcript(c.id, [user("new", "again"), STOP("stop")]);
+  assert.equal(
+    (await interruptCard(card, card.sessions![0])).restoreText,
+    "again",
+  );
+  assert.deepEqual(await shown(c.id), []);
+});
+
+void test("tmux: clearing a stuck terminal draft is bounded", async () => {
+  const c = await tmuxCard("tm-stuck", BUSY_PANE, ruled("/help"));
+  const card = store.getCard(c.id)!;
+  assert.equal(
+    (await interruptCard(card, card.sessions![0])).restoreText,
+    "/help",
+  );
+  assert.equal(keyCount(c.name, "C-u"), 32);
+  assert.equal(
+    fs.readFileSync(path.join(fake.state, `pane.${c.name}`), "utf8"),
+    ruled("/help"),
+  );
+});
+
+for (const typed of ["look\nhere", ""]) {
+  void test(`tmux: an attachment refill gives only the typed text ${JSON.stringify(typed)}`, async (t) => {
+    const c = await tmuxCard(
+      typed ? "tm-files" : "tm-file-only",
+      AUTO_BUSY_PANE,
+    );
+    const card = store.getCard(c.id)!;
+    const delivery = t.mock.method(sessionTools, "send");
+    await userSendInput(card, typed, [{ name: "note.txt", data: TEXT_FILE }]);
+    const line = delivery.mock.calls[0].arguments[2];
+    assert.match(line, /Attached files: .*\.dispatch-uploads/);
+    fs.writeFileSync(
+      path.join(fake.state, `next.${c.name}.1`),
+      ruled(line.replace("uploads", "up\n  loads")),
+    );
+    fs.writeFileSync(path.join(fake.state, `next.${c.name}.2`), ruled(""));
+    assert.equal(
+      (await interruptCard(card, card.sessions![0])).restoreText,
+      typed || null,
+    );
+    assert.equal(keyCount(c.name, "C-u"), 1);
+  });
+}
+
+for (const state of ["permission_prompt", "usage_limit_dialog"] as const) {
+  void test(`tmux: ${state} refuses Escape with 409 even without a busy footer`, async () => {
+    const c = await tmuxCard("tm-" + state, "❯ 1. Yes\n  2. No\nEsc to cancel");
+    const card = store.getCard(c.id)!;
+    await assert.rejects(interruptCard(card, { ...card.sessions![0], state }), {
+      status: 409,
+      code: "session-state-refused",
+    });
+    assert.equal(keyCount(c.name, "Escape"), 0);
+  });
+}
+
+for (const [name, row, text] of [
+  ["blank", "❯ one\n\n  two", "one\n\ntwo"],
+  ["rule", "❯ one\n───\n  two", "one\n───\ntwo"],
+  ["bash", "!\u00a0echo hi", "!echo hi"],
+  ["slash", "❯ /help", "/help"],
+  ["memory", "# remember", "#remember"],
+  ["wide", '❯ 界「好」│"字"', '界「好」│"字"'],
+  ["ticket", "❯ ticket prompt", "ticket prompt"],
+  ["supervisor", "❯ Continue.", "Continue."],
+]) {
+  void test(`tmux: a ${name} refill without a chat send returns the box and clears it`, async () => {
+    const c = await tmuxCard(
+      "tm-refill-" + name,
+      AUTO_BUSY_PANE,
+      `──────\n${row}\n──────\n${WARMING_ROW}`,
+    );
+    const card = store.getCard(c.id)!;
+    const multi = text.includes("\n");
+    if (multi)
+      fs.writeFileSync(path.join(fake.state, `next.${c.name}.2`), ruled("one"));
+    fs.writeFileSync(
+      path.join(fake.state, `next.${c.name}.${multi ? 3 : 2}`),
+      ruled(""),
+    );
+    assert.equal(
+      (await interruptCard(card, card.sessions![0])).restoreText,
+      text,
+    );
+    assert.equal(keyCount(c.name, "C-u"), multi ? 2 : 1);
+    assert.equal(
+      fs.readFileSync(path.join(fake.state, `pane.${c.name}`), "utf8"),
+      ruled(""),
+    );
+  });
+}
+
+void test("tmux: Rewind receives no Escape", async () => {
+  const c = await tmuxCard(
+    "tm-rewind",
+    "──────\n  Rewind\n  ❯ (current)\n  ↑/↓ to navigate · enter to continue · esc to cancel",
+  );
+  const card = store.getCard(c.id)!;
+  assert.equal((await interruptCard(card, card.sessions![0])).stopped, false);
+  assert.equal(keyCount(c.name, "Escape"), 0);
 });

@@ -3,7 +3,6 @@ import type { Card, Session } from "../../../shared/types.js";
 import { readTranscriptLines } from "../../shared/claude/index.js";
 import { capturePane, sendKeys } from "../../shared/tmux/index.js";
 import { dropQuestions, questionOpen } from "../questions/index.js";
-import { inputBoxText } from "../../services/domain/supervisor-state.js";
 import { transcriptTurnEnded } from "../../services/domain/transcript-turn.js";
 import {
   assertKeysAllowed,
@@ -21,11 +20,14 @@ import {
 } from "../../services/orchestration/stream-session.js";
 import { waitFor } from "../../services/orchestration/supervisor-send.js";
 import {
-  liveTurnState,
-  paneTurnState,
+  recordedTurnState,
   recordTurnStopped,
 } from "../../services/orchestration/session-turn.js";
-import { claudeTurnWork } from "./utils/index.js";
+import {
+  claudeTurnWork,
+  readInterruptPane,
+  restoredDraft,
+} from "./utils/index.js";
 
 export interface InterruptTarget {
   ownerId: string;
@@ -138,12 +140,14 @@ export function interruptCard(
     : interruptPane(card, session);
 }
 
-/**
- * Press Escape in the pane when it works, wait for the turn end and clear the box Claude refilled.
- *
- * @remarks The TUI puts the stopped message back in its own input box. The box is cleared only when
- * its text is the text given back, one `C-u` for each line, so a draft the person typed stays.
- */
+const MAX_CLEARS = 32;
+
+/** A failed capture gives no evidence that a key is safe to send. */
+async function readPane(pane: string) {
+  return readInterruptPane(await capturePane(pane).catch(() => ""));
+}
+
+/** Escape can leave a restored prompt or a terminal draft. Move either to chat and clear the box. */
 function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
   const tmux = session.tmuxSession;
   if (!tmux) return Promise.resolve(NOTHING);
@@ -155,34 +159,48 @@ function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
   };
   return once(card.id, () =>
     withCardBusy(card.id, async () => {
-      if ((await liveTurnState(card.id, session.id, tmux)) !== "busy")
-        return NOTHING;
       assertKeysAllowed(card, session, true);
+      const before = await readPane(pane);
+      if (!before.busy) return NOTHING;
       if (questionOpen(session.id)) dropQuestions(session.id);
+      const last = lastChatSend(card.id);
+      const send = last?.sessionId === session.id ? last : undefined;
+      const hook = recordedTurnState(card.id, session.id);
       await sendKeys(pane, ["Escape"]);
+      let current = before;
+      let lines: string[] = [];
       const ended = await waitFor(
-        async () =>
-          transcriptTurnEnded(await transcriptLines(card.id)) ||
-          paneTurnState(await capturePane(pane).catch(() => "")) !== "busy",
+        async () => {
+          current = await readPane(pane);
+          lines = send?.path
+            ? ((await readTranscriptLines(send.path, send.offset))?.lines ?? [])
+            : await transcriptLines(card.id);
+          return (
+            (current.text !== null &&
+              (!current.busy || current.text !== before.text)) ||
+            (!current.busy && current.interrupted && !before.interrupted) ||
+            transcriptTurnEnded(lines) ||
+            (hook === "busy" &&
+              recordedTurnState(card.id, session.id) === "idle")
+          );
+        },
         interruptTiming.waitMs,
         interruptTiming.pollMs,
       );
       if (!ended) return { stopped: true, restoreText: null };
       await recordTurnStopped(card.id, session.id);
-      const text = givenBack(
-        target,
-        await transcriptLines(card.id),
-        lastChatSend(card.id),
-      );
-      if (text !== null) {
-        clearChatSend(card.id);
-        const box = inputBoxText(await capturePane(pane).catch(() => ""));
-        if (squash(box) === squash(text)) {
-          for (let n = text.split("\n").length; n > 0; n--)
-            await sendKeys(pane, ["C-u"]);
-        }
+      const draft =
+        current.text === null ? null : restoredDraft(current.text, send);
+      for (let n = 0; n < MAX_CLEARS && current.text !== null; n++) {
+        await sendKeys(pane, ["C-u"]);
+        current = await readPane(pane);
       }
-      return { stopped: true, restoreText: text };
+      clearChatSend(card.id);
+      const restoreText =
+        draft === null || draft === send?.text
+          ? (givenBack(target, lines, send?.text) ?? draft)
+          : draft;
+      return { stopped: true, restoreText };
     }),
   );
 }

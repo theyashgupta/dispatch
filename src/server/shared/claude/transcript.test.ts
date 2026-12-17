@@ -298,3 +298,16 @@ void test("readTranscriptLines returns the tail lines and the write time, or nul
     null,
   );
 });
+
+void test("a send offset excludes old lines and preserves the first new line", async () => {
+  const file = path.join(root, "sent.jsonl");
+  const old = user("界");
+  const offset = Buffer.byteLength(old);
+  fs.writeFileSync(file, old + user("next"));
+  assert.deepEqual((await readTranscriptLines(file, offset))?.lines, [
+    user("next").trim(),
+    "",
+  ]);
+  fs.writeFileSync(file, "");
+  assert.deepEqual((await readTranscriptLines(file, offset))?.lines, []);
+});
