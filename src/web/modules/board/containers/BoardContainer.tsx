@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
+import { MoveRefusal } from "@/queries/cards-api";
 import {
   DndContext,
   MouseSensor,
@@ -332,7 +333,9 @@ export function BoardContainer({
     void moveCard
       .mutateAsync({ id: cardId, column: target })
       .catch((err: unknown) => {
-        console.error("moveCard failed; restoring the previous column", err);
+        if (err instanceof MoveRefusal) toast.error(err.message);
+        else
+          console.error("moveCard failed; restoring the previous column", err);
       })
       .finally(() => {
         setPendingMoveIds((prev) => {
@@ -358,6 +361,7 @@ export function BoardContainer({
       moves: plan.moves,
       column: target,
       onProgress: dispatchFailedMove,
+      onRefusal: (message) => toast.error(message),
       signal: unmountController.current?.signal,
     });
   }

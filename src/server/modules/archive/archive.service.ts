@@ -1,11 +1,7 @@
+import { restoreArchivedGroup } from "../card-status/index.js";
 import type { ArchivedGroupSummary, BoardKey } from "../../../shared/types.js";
 import { resolveBoard } from "../../services/orchestration/boards.js";
-import {
-  getArchived,
-  listArchive,
-  redactArchivedGroup,
-  restoreGroup,
-} from "./data/index.js";
+import { getArchived, listArchive, redactArchivedGroup } from "./data/index.js";
 
 /**
  * List the archived groups of one board in their wire shape.
@@ -24,8 +20,8 @@ export function listArchived(
  */
 export function restoreArchived(
   archiveId: string,
-): ReturnType<typeof restoreGroup> {
-  return restoreGroup(archiveId);
+): ReturnType<typeof restoreArchivedGroup> {
+  return restoreArchivedGroup(archiveId);
 }
 
 /**

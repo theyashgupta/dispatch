@@ -18,13 +18,14 @@ export function findCard(cardId: string): Card | undefined {
  * @remarks `again` applies a key that the session already holds, for an equal line of a new turn.
  */
 export function moveToAttention(
-  ref: { cardId: string; sessionId: string },
+  ref: { cardId: string; sessionId: string | undefined },
   move: {
     column: Extract<Column, "needs_input" | "agent_done">;
     reason: string | undefined;
     key: string;
     again: boolean;
     notice: CardNotice;
+    when?: (card: Card) => boolean;
   },
 ): Promise<void> {
   return store.applyMarker(
@@ -34,7 +35,7 @@ export function moveToAttention(
     move.reason,
     move.key,
     move.column === "needs_input" ? "status_needs_input" : "status_agent_done",
-    { again: move.again, notice: move.notice },
+    { again: move.again, notice: move.notice, when: move.when },
   );
 }
 
@@ -137,4 +138,95 @@ export function supervisorOn(card: Card): boolean {
     store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY)?.policy.supervisor ===
     "on"
   );
+}
+
+/**
+ * Apply a manual column change.
+ *
+ * @remarks Keep validation inside the writer so it sees the same card as the move.
+ */
+export function writeManualMove(
+  ...args: Parameters<typeof store.moveCardManual>
+) {
+  return store.moveCardManual(...args);
+}
+
+/**
+ * Record a successful session start.
+ *
+ * @remarks Publish the session and column together so readers never see a partial start.
+ */
+export function recordStart(...args: Parameters<typeof store.completeStart>) {
+  return store.completeStart(...args);
+}
+
+/**
+ * Record an attachment to a running terminal.
+ *
+ * @remarks Preserve the attachment history when reusing a terminal.
+ */
+export function recordAttachment(
+  ...args: Parameters<typeof store.attachExistingSession>
+) {
+  return store.attachExistingSession(...args);
+}
+
+/**
+ * Reset a card to Inbox.
+ *
+ * @remarks Detach sessions in the same mutation that returns the card to Inbox.
+ */
+export function clearCard(...args: Parameters<typeof store.resetCard>) {
+  return store.resetCard(...args);
+}
+
+/**
+ * Record a pause for the active session.
+ *
+ * @remarks Let the store reject the pause if the session changed while its processes were
+ * checked.
+ */
+export function recordPause(...args: Parameters<typeof store.markCardPaused>) {
+  return store.markCardPaused(...args);
+}
+
+/**
+ * Restore an archived group.
+ *
+ * @remarks Restore members together so their columns cannot diverge from the group.
+ */
+export function restoreArchivedGroup(
+  ...args: Parameters<typeof store.restoreGroup>
+) {
+  return store.restoreGroup(...args);
+}
+
+/**
+ * Unwind a group and release its members.
+ *
+ * @remarks Archive the group before its members resume independent moves.
+ */
+export function archiveGroup(...args: Parameters<typeof store.unwindGroup>) {
+  return store.unwindGroup(...args);
+}
+
+/**
+ * Check whether the card has a start in flight.
+ *
+ * @remarks Protect a start or resume whose session is not visible yet.
+ */
+export function startInFlight(...args: Parameters<typeof store.isStarting>) {
+  return store.isStarting(...args);
+}
+
+/**
+ * Clear a pause or roll back a failed signal.
+ *
+ * @remarks Pass the failed mark through so a delayed signal failure cannot undo a newer
+ * pause.
+ */
+export function releasePause(
+  ...args: Parameters<typeof store.clearCardPaused>
+) {
+  return store.clearCardPaused(...args);
 }

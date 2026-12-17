@@ -61,7 +61,7 @@ void test("unwindGroup can send members to inbox and refuses a plain ticket", as
   assert.equal(store.getCard(a.id)?.column, "inbox", "nothing changed");
 });
 
-void test("restoreGroup puts the card, its column, its sessions and its members back exactly", async () => {
+void test("restoreGroup restores sessions and puts the group and members in Needs Input without a live session", async () => {
   const { g, a, b } = await startedGroup(store);
   const before = structuredClone(store.getCard(g.id)!);
   await store.unwindGroup(g.id, "todo");
@@ -70,7 +70,7 @@ void test("restoreGroup puts the card, its column, its sessions and its members 
 
   const card = store.getCard(g.id)!;
   assert.equal(card.identifier, before.identifier);
-  assert.equal(card.column, "in_progress");
+  assert.equal(card.column, "needs_input");
   assert.equal(card.sessionLost, true, "shows Resume");
   assert.equal(card.activeSessionId, before.activeSessionId);
   assert.equal(card.sessions?.length, 1);
@@ -83,7 +83,7 @@ void test("restoreGroup puts the card, its column, its sessions and its members 
   for (const m of [a, b]) {
     const live = store.getCard(m.id)!;
     assert.equal(live.groupId, g.id);
-    assert.equal(live.column, "in_progress");
+    assert.equal(live.column, "needs_input");
   }
   assert.equal(store.getArchived(g.id), undefined, "row dropped");
   assert.deepEqual(eventTypes(g.id).slice(0, 2), [
@@ -257,7 +257,7 @@ void test("redactArchivedGroup carries no card snapshot or session records", asy
   assert.ok(!JSON.stringify(wire).includes("hookToken"));
 });
 
-void test("restoring a row whose group is already live drops the stale row without touching the card", async () => {
+void test("a restore without a live session puts the group in Needs Input and dropping a stale row leaves it there", async () => {
   const { g } = await startedGroup(store);
   await store.unwindGroup(g.id, "todo");
   const zombie = structuredClone(store.getArchived(g.id)!);
@@ -269,7 +269,7 @@ void test("restoring a row whose group is already live drops the stale row witho
   const again = await store.restoreGroup(g.id);
   assert.equal(again.ok, true);
   assert.equal(store.getArchived(g.id), undefined, "stale row dropped");
-  assert.equal(store.getCard(g.id)?.column, "in_progress");
+  assert.equal(store.getCard(g.id)?.column, "needs_input");
   assert.equal(
     store.listEvents(DEFAULT_BOARD_KEY, g.id, 5).length,
     before,
