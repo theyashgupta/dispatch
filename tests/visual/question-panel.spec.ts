@@ -117,6 +117,7 @@ for (const theme of ["light", "dark"] as const) {
               : route.abort(),
           );
           await page.goto(`${seeded}/?card=${CARD_ID}#/boards/LOCAL`);
+          await expect(page.locator("div.z-9999")).toHaveCount(0);
           const panel = page.getByRole("region", {
             name: "Claude asks a question",
           });
