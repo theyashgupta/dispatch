@@ -24,7 +24,7 @@ export interface AppState {
   pinned: PinnedCard | null;
   pinnedHydrating: boolean;
   pinFetchError: { id: string; kind: "not-found" | "network" } | null;
-  pinFetch: { id: string; gen: number } | null;
+  pinFetch: { id: string; gen: number; silent?: true } | null;
   board: BoardKey;
   splitBoard: BoardKey | null;
   activeBoard: BoardKey | null;
@@ -49,6 +49,8 @@ export interface AppState {
   toast: UndoToastState;
   toastSeq: number;
 }
+
+export const PIN_REFRESH_MS = 1_000;
 
 const DEFAULT_STATE: AppState = {
   selectedCardId: null,
@@ -84,10 +86,20 @@ const CLOSED_PANEL = {
   pinnedHydrating: false,
 } satisfies Partial<AppState>;
 
+/** True while the open, fully loaded card is the pinned one and no visible load runs. */
+function pinLoaded(state: AppState): boolean {
+  return (
+    state.pinned?.kind === "hydrated" &&
+    state.pinned.card.id === state.selectedCardId &&
+    !state.pinnedHydrating
+  );
+}
+
 /**
  * Create the store for the UI state that several modules or the shell share.
  *
- * @remarks Every action goes through one `set`, which changes nothing and notifies no listener
+ * @remarks An open card that is not in the board snapshot is read again `PIN_REFRESH_MS` after an
+ * update, so one read covers many quick updates and comes after the last one. Every action goes through one `set`, which changes nothing and notifies no listener
  * when each patched field is `Object.is` equal to its current value. Readers select one field, so
  * a same-value no-op never re-renders them.
  */
@@ -106,6 +118,17 @@ export function createAppStore(initial: Partial<AppState> = {}) {
     id,
     gen: (state.pinFetch?.gen ?? 0) + 1,
   });
+
+  let pinRefresh: ReturnType<typeof setTimeout> | null = null;
+  const refreshPinSoon = (): void => {
+    pinRefresh ??= setTimeout(() => {
+      pinRefresh = null;
+      if (state.selectedCardId === null || !pinLoaded(state)) return;
+      set({
+        pinFetch: { ...nextPinFetch(state.selectedCardId), silent: true },
+      });
+    }, PIN_REFRESH_MS);
+  };
 
   const toast = (action: UndoToastAction): void =>
     set({ toast: reduceUndoToast(state.toast, action) });
@@ -159,6 +182,12 @@ export function createAppStore(initial: Partial<AppState> = {}) {
     ): void => {
       const pending = state.pinFetch;
       if (pending == null || pending.gen !== gen) return;
+      if (
+        pending.silent &&
+        (result === null || state.selectedCardId !== pending.id)
+      ) {
+        return;
+      }
       set(
         result != null
           ? {
@@ -181,15 +210,21 @@ export function createAppStore(initial: Partial<AppState> = {}) {
     },
     pinFetchFailed: (gen: number): void => {
       const pending = state.pinFetch;
-      if (pending == null || pending.gen !== gen) return;
+      if (pending == null || pending.gen !== gen || pending.silent) return;
       set({
         pinFetchError: { id: pending.id, kind: "network" },
         pinnedHydrating: false,
       });
     },
-    boardUpdated: (cards: Card[]): void => {
+    boardUpdated: (cards: Card[], board: BoardKey): void => {
       const live = pinFromBoard(state.selectedCardId, cards);
       if (live != null) set({ pinned: live });
+      else if (
+        pinLoaded(state) &&
+        (state.pinned?.card.boardKey ?? DEFAULT_BOARD_KEY) === board
+      ) {
+        refreshPinSoon();
+      }
     },
     closePanel: (): void => set(CLOSED_PANEL),
     deselect: (id: string): void => {

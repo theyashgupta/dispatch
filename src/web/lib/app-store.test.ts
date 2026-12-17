@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { DONE_PAGE_SIZE } from "../../shared/done-limit.js";
 import type { PinnedCard } from "../../shared/pinned-card.js";
 import type { CardSearchResult } from "../../shared/search.js";
 import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
 import type { BoardKey, Card, SetupChecks } from "../../shared/types.js";
 import { IDLE_TOAST } from "../../shared/undo-toast.js";
-import { createAppStore, type AppState } from "./app-store.js";
+import { createAppStore, PIN_REFRESH_MS, type AppState } from "./app-store.js";
 
 function card(id: string, extra: Partial<Card> = {}): Card {
   return {
@@ -232,19 +232,87 @@ test("boardUpdated replaces the pin with the live selected card and its members"
   const group = card("g1", { source: "group" });
   const member = card("m1", { groupId: "g1" });
   store.selectCard("g1", null);
-  store.boardUpdated([group, member, card("c2")]);
+  store.boardUpdated([group, member, card("c2")], DEFAULT_BOARD_KEY);
   assert.equal(store.getState().pinned?.card, group);
   assert.deepEqual(store.getState().pinned?.members, [member]);
 
   store.selectCard("gone", null);
   const before = store.getState();
-  store.boardUpdated([group]);
+  store.boardUpdated([group], DEFAULT_BOARD_KEY);
   assert.equal(store.getState(), before);
 
   const pinnedOnly = createAppStore({ pinned: live });
   const kept = pinnedOnly.getState();
-  pinnedOnly.boardUpdated([group]);
+  pinnedOnly.boardUpdated([group], DEFAULT_BOARD_KEY);
   assert.equal(pinnedOnly.getState(), kept);
+});
+
+/** Open the loaded card c1, which is in no snapshot, with fake timers. */
+function openOffBoard(t: TestContext, over: Partial<AppState> = {}) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  return createAppStore({ selectedCardId: "c1", pinned: live, ...over });
+}
+
+test("many quick updates without the open loaded card read it once, with no loading state", (t) => {
+  const store = openOffBoard(t);
+  for (let i = 0; i < 5; i++) store.boardUpdated([], DEFAULT_BOARD_KEY);
+  assert.equal(store.getState().pinFetch, null);
+  t.mock.timers.tick(PIN_REFRESH_MS);
+  assert.deepEqual(store.getState().pinFetch, {
+    id: "c1",
+    gen: 1,
+    silent: true,
+  });
+  assert.equal(store.getState().pinnedHydrating, false);
+
+  store.pinFetched(1, { card: card("c1", { title: "New" }), members: [] });
+  assert.equal(store.getState().pinned?.card.title, "New");
+  t.mock.timers.tick(PIN_REFRESH_MS * 10);
+  assert.equal(store.getState().pinFetch?.gen, 1);
+
+  store.boardUpdated([], DEFAULT_BOARD_KEY);
+  t.mock.timers.tick(PIN_REFRESH_MS);
+  assert.equal(store.getState().pinFetch?.gen, 2);
+});
+
+test("an update of the other split board does not read the open card again", (t) => {
+  const acme = "ACME" as BoardKey;
+  const store = openOffBoard(t, { splitBoard: acme });
+  store.boardUpdated([], acme);
+  t.mock.timers.tick(PIN_REFRESH_MS);
+  assert.equal(store.getState().pinFetch, null);
+});
+
+test("a stub, a loading card and a card closed before the read are not read again", (t) => {
+  const stub = openOffBoard(t, { pinned: { ...live, kind: "stub" } });
+  const loading = createAppStore({
+    selectedCardId: "c1",
+    pinned: live,
+    pinnedHydrating: true,
+  });
+  const closed = createAppStore({ selectedCardId: "c1", pinned: live });
+  for (const store of [stub, loading, closed]) {
+    store.boardUpdated([], DEFAULT_BOARD_KEY);
+  }
+  closed.closePanel();
+  t.mock.timers.tick(PIN_REFRESH_MS);
+  for (const store of [stub, loading, closed]) {
+    assert.equal(store.getState().pinFetch, null);
+  }
+});
+
+test("a silent read that fails, finds no card or ends after a card change keeps the state", (t) => {
+  const store = openOffBoard(t);
+  store.boardUpdated([], DEFAULT_BOARD_KEY);
+  t.mock.timers.tick(PIN_REFRESH_MS);
+  const before = store.getState();
+  store.pinFetchFailed(1);
+  store.pinFetched(1, null);
+  assert.equal(store.getState(), before);
+
+  store.selectCard("c2", { ...live, card: card("c2") });
+  store.pinFetched(1, { card: card("c1"), members: [] });
+  assert.equal(store.getState().pinned?.card.id, "c2");
 });
 
 test("closePanel clears the selection, the pin and hydrating; deselect clears only its own id", () => {
