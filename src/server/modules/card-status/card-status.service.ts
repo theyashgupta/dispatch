@@ -142,13 +142,19 @@ export function sessionActive(cardId: string, sessionId: string): void {
   if (session !== undefined) cancelCheck(session);
 }
 
-/** Report a submitted prompt, which starts a turn. */
+/**
+ * Report a submitted prompt, which starts a turn.
+ *
+ * @remarks A prompt that the user queued while a dialog waits changes nothing, because the agent
+ * stays blocked until the dialog tool ends.
+ */
 export function turnStarted(
   ref: SessionRef,
   prompt: string | undefined,
 ): Promise<void> {
   return inOrder(async () => {
     const session = trackedOf(ref);
+    if (session.facts.waits?.kind === "dialog") return;
     turnRuns(session, "prompted");
     await move(ref, session, stamped("turn"));
     if (isUserReply(prompt) && findCard(ref.cardId)?.notice !== undefined)
@@ -177,8 +183,8 @@ function heldByPauseTool(ref: SessionRef): boolean {
  * Report a finished tool of the main session.
  *
  * @remarks It moves the card only as proof that a dialog closed or that a turn runs after a seen
- * turn end, so a card that the user moved in the middle of a turn stays where it is. An answered
- * pause tool is a reply of the user, and the notice goes after the move so no snapshot shows a
+ * turn end, so a card that the user moved in the middle of a turn stays where it is. A pause tool that
+ * ends, answered or failed, clears the notice, so the next dialog of it notifies again, and the notice goes after the move so no snapshot shows a
  * waiting card with a fresh notice.
  */
 export function toolFinished(
@@ -197,7 +203,7 @@ export function toolFinished(
       return;
     turnRuns(session, tool.pause ? "prompted" : "running");
     await move(ref, session, stamped("tool"));
-    if (tool.pause && !tool.failed) await forgetNotice(ref.cardId);
+    if (tool.pause) await forgetNotice(ref.cardId);
     session.facts.turn = "running";
   });
 }
@@ -351,6 +357,7 @@ export function paneMarkerSeen(
 ): Promise<void> {
   return inOrder(async () => {
     const session = trackedOf(ref);
+    cancelCheck(session);
     const card = findCard(ref.cardId);
     const last = card?.sessions?.find(
       (s) => s.id === ref.sessionId,

@@ -337,9 +337,6 @@ void test("an equal reason repeats the notice until the user replies, and the hi
 void test("an answered question is a reply, so the same question again notifies", async () => {
   const { ref, card } = await startedCard("notice-dialog");
   await dialogOpened(ref, "AskUserQuestion", "toolu_1");
-  await toolFinished(ref, { pause: true, failed: true });
-  await dialogOpened(ref, "AskUserQuestion", "toolu_2");
-  assert.equal(card().notice?.repeat, true);
   await toolFinished(ref, { pause: true, failed: false });
   assert.equal(card().column, "in_progress");
   await dialogOpened(ref, "AskUserQuestion", "toolu_3");
@@ -420,4 +417,36 @@ void test("DONE, then a finished background shell whose turn ends with plain tex
       .filter((e) => e.type === "status_needs_input").length,
     1,
   );
+});
+
+void test("a prompt that the user queued during a dialog keeps the card in Needs Input until the tool ends", async () => {
+  const { ref, card } = await startedCard("queued-prompt");
+  await dialogOpened(ref, "AskUserQuestion", "toolu_1");
+  assert.equal(card().column, "needs_input");
+  await turnStarted(ref, "also do this");
+  assert.equal(card().column, "needs_input");
+  await toolFinished(ref, { pause: true, failed: false });
+  assert.equal(card().column, "in_progress");
+});
+
+void test("a failed pause tool clears the notice, so the next dialog of it notifies", async () => {
+  const { ref, card } = await startedCard("failed-pause");
+  await dialogOpened(ref, "AskUserQuestion", "toolu_1");
+  await toolFinished(ref, { pause: true, failed: true });
+  await dialogOpened(ref, "AskUserQuestion", "toolu_2");
+  assert.equal(card().notice?.repeat, undefined);
+});
+
+void test("a pane line cancels the pending idle check, so the check makes no second move", async () => {
+  const seen = wire(["idle"]);
+  const { ref, card } = await startedCard("pane-cancel");
+  await turnEnded(ref, end("Text."));
+  await paneMarkerSeen(ref, {
+    column: "needs_input",
+    reason: "pick a name",
+    key: "NEEDS_INPUT pick a name",
+  });
+  await pass(DELAY);
+  assert.equal(seen.reads, 0);
+  assert.equal(card().column, "needs_input");
 });

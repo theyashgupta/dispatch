@@ -114,7 +114,6 @@ export function setPaneSink(sink: PaneSink | null): void {
   paneSink = sink;
 }
 
-/** The consumer of the status decisions that a pane scan makes. */
 export interface PaneStatusSink {
   markerSeen: (
     ref: { cardId: string; sessionId: string },

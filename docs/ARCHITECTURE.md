@@ -1352,7 +1352,7 @@ tolerance envelope for agents that deviate from the kickoff template:
 - **Markdown wrappers** (`*`, `_`, backtick, `~`) around the line or the word, any letter case and a colon
   as separator are accepted. The token and its colon stay together, so a defused token still does not match.
   No other word is a status word: `DISPATCH_STATUS: FIXES PUSHED` shows as an unknown status.
-- The **reason/summary is captured as an OPAQUE string** (wrappers removed and trimmed) — never eval'd, parsed as code,
+- The **reason/summary is captured as an OPAQUE string** (wrappers removed and trimmed), never eval'd, parsed as code,
   or template-executed (`T-04-02`, see [Security Threat Model](#security-threat-model)). Untrusted
   agent text stays inert.
 
