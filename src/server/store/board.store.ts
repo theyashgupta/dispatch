@@ -471,6 +471,11 @@ export interface ReservedSession {
   parentBranch?: string;
 }
 
+export interface StartedSessionFields extends SessionFields {
+  /** The queued account this start replaced; `completeStart` clears it, and a newer one stays. */
+  replacedPendingAccountId?: string | undefined;
+}
+
 /**
  * Fold the legacy per-prefix meta fields into the counter map on load.
  *
@@ -2393,13 +2398,23 @@ class BoardStore extends EventEmitter {
 
   /**
    * Clear every queued move that targets an account other than `accountId`, on any card.
+   *
+   * @remarks `keepPinned` leaves the queued move of a pinned session, for a switch that applies to
+   * new sessions only.
    */
-  clearPendingAccountsExcept(accountId: string): Promise<void> {
+  clearPendingAccountsExcept(
+    accountId: string,
+    opts: { keepPinned?: boolean } = {},
+  ): Promise<void> {
     return this.enqueue(() => {
       for (const card of this.cards.values()) {
         for (const session of card.sessions ?? []) {
           const pending = session.pendingClaudeAccountId;
-          if (pending !== undefined && pending !== accountId) {
+          if (
+            pending !== undefined &&
+            pending !== accountId &&
+            !(opts.keepPinned === true && session.accountPinned === true)
+          ) {
             this.setActiveSession(
               card,
               { pendingClaudeAccountId: undefined },
@@ -3885,7 +3900,7 @@ class BoardStore extends EventEmitter {
   completeStart(
     id: string,
     sessionId: string | undefined,
-    s: SessionFields,
+    s: StartedSessionFields,
   ): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
@@ -3908,6 +3923,10 @@ class BoardStore extends EventEmitter {
           branch: s.branch,
           claudeAccountId: s.claudeAccountId,
           ...(s.accountPinned ? { accountPinned: true } : {}),
+          ...(s.replacedPendingAccountId !== undefined &&
+          s.replacedPendingAccountId === target?.pendingClaudeAccountId
+            ? { pendingClaudeAccountId: undefined }
+            : {}),
         },
         sessionId,
         sessionId !== undefined,
