@@ -1,3 +1,5 @@
+import { readPaneActivity } from "../modules/providers/index.js";
+import { publishActivity } from "../shared/session-activity.js";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { IncomingMessage, Server } from "node:http";
@@ -524,6 +526,7 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
     outputSeen: paneOutputSeen,
   });
   setPaneSink(async (sample) => {
+    publishActivity(sample.cardId, readPaneActivity(sample.pane, new Date()));
     try {
       await observePermissionDialog(sample);
     } finally {

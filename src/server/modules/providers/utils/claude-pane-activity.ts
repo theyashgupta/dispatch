@@ -1,0 +1,100 @@
+import type {
+  ActivityItem,
+  SessionActivity,
+} from "../../../../shared/session-activity.js";
+
+const SPINNER_ROW = /^[✻✽✶✳✢·]\s+(.+?)…\s*(?:\((.*)\))?\s*$/;
+const MODEL_ROW = /^[●⏺]\s+(\w+ing using \S.*?)\s*$/;
+const TOOL_ROW = /^[●⏺]\s+([\w.:-]+)\((.*)\)\s*$/;
+const BLOCK_ROW = /^[●⏺]\s/;
+const USER_ROW = /^\s*❯(?!\s*\d+\.)\s*\S/;
+const RULE_ROW = /^\s*─{3,}/;
+const PROMPT_ROW = /^\s*❯/;
+const RUNNING_ROW = /^\s*⎿\s+Running…/;
+const OUTPUT_MAX = 8;
+const LABEL_MAX = 80;
+
+function lastIndex<T>(
+  items: readonly T[],
+  test: (item: T, i: number) => boolean,
+): number {
+  for (let i = items.length - 1; i >= 0; i--) if (test(items[i], i)) return i;
+  return -1;
+}
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function spinnerItem(match: RegExpMatchArray): ActivityItem {
+  const parts = (match[2] ?? "").split("·").map((p) => p.trim());
+  const tokens = parts.find((p) => /tokens?\b/.test(p));
+  const item: ActivityItem = { kind: "status", label: match[1].trim() };
+  if (tokens) item.detail = tokens.replace(/^[↑↓]\s*/, "");
+  if (parts.includes("thinking")) item.thinking = true;
+  return item;
+}
+
+function toolItem(
+  match: RegExpMatchArray,
+  below: readonly string[],
+): ActivityItem {
+  const output = below
+    .filter((l) => !RUNNING_ROW.test(l))
+    .map((l) => l.replace(/^\s*⎿\s?/, "").trim())
+    .filter((l) => l !== "")
+    .slice(-OUTPUT_MAX);
+  const input = match[2].trim();
+  const item: ActivityItem = {
+    kind: "tool",
+    label: clip(input ? `${match[1]} · ${input}` : match[1], LABEL_MAX),
+  };
+  if (output.length > 0) item.detail = output.join("\n");
+  return item;
+}
+
+/**
+ * Read the live activity (spinner word, model work, running tool) from the plain text of a pane.
+ *
+ * @remarks Returns null when the pane shows no spinner, no model row and no running tool. The
+ * region read starts under the last user prompt block and ends above the input box, so a draft in
+ * the composer never hides the rows above it. The elapsed time is not parsed, the client counts it.
+ */
+export function readPaneActivity(
+  pane: string,
+  now: Date,
+): SessionActivity | null {
+  let lines = pane.split("\n").map((l) => l.trimEnd());
+  const box = lastIndex(
+    lines,
+    (l, i) =>
+      RULE_ROW.test(l) &&
+      PROMPT_ROW.test(lines.slice(i + 1).find((n) => n.trim() !== "") ?? ""),
+  );
+  if (box >= 0) lines = lines.slice(0, box);
+  const start = lastIndex(lines, (l) => USER_ROW.test(l));
+  lines = lines.slice(start + 1);
+
+  const spinnerAt = lastIndex(lines, (l) => SPINNER_ROW.test(l));
+  const spinner = spinnerAt >= 0 ? SPINNER_ROW.exec(lines[spinnerAt]) : null;
+  const blocks = lines.flatMap((l, i) => (BLOCK_ROW.test(l) ? [i] : []));
+  const lastBlock = blocks.at(-1);
+  const items: ActivityItem[] = [];
+
+  for (const at of blocks) {
+    const model = MODEL_ROW.exec(lines[at]);
+    if (model && (at === lastBlock || spinner)) {
+      items.push({ kind: "model", label: model[1] });
+    }
+  }
+  if (lastBlock !== undefined) {
+    const tool = TOOL_ROW.exec(lines[lastBlock]);
+    const end = spinnerAt > lastBlock ? spinnerAt : lines.length;
+    const below = lines.slice(lastBlock + 1, end);
+    if (tool && (spinner || below.some((l) => RUNNING_ROW.test(l)))) {
+      items.unshift(toolItem(tool, below));
+    }
+  }
+  if (spinner) items.push(spinnerItem(spinner));
+  return items.length > 0 ? { items, at: now.toISOString() } : null;
+}

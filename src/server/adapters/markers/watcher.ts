@@ -1,5 +1,6 @@
 import type { Session, StatusChannel } from "../../../shared/types.js";
 import { store } from "../../store/board.store.js";
+import { publishActivity } from "../../shared/session-activity.js";
 import {
   capturePane,
   paneSize,
@@ -243,6 +244,7 @@ async function scanSession(
     const fails = (captureFailures.get(tmuxName) ?? 0) + 1;
     if (fails >= 3) {
       captureFailures.delete(tmuxName);
+      publishActivity(card.id, null);
       if (session.runtime === "stream") {
         await store.detachSessionTerminal(card.id, session.id);
       } else {

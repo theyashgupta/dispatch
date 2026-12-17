@@ -1,0 +1,116 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readPaneActivity } from "./claude-pane-activity.js";
+
+const NOW = new Date("2026-12-17T10:00:00.000Z");
+const PROMPT = ["─".repeat(40), "❯ ", "─".repeat(40), "  ? for shortcuts"];
+
+void test("a spinner row gives a status item and ignores the elapsed time", () => {
+  const pane = [
+    "❯ build it",
+    "",
+    "✻ Effecting… (2m 6s · ↓ 4.7k tokens)",
+    "",
+    ...PROMPT,
+  ].join("\n");
+  assert.deepEqual(readPaneActivity(pane, NOW), {
+    items: [{ kind: "status", label: "Effecting", detail: "4.7k tokens" }],
+    at: NOW.toISOString(),
+  });
+});
+
+void test("the thinking flag and a missing paren part are read", () => {
+  const thinking = readPaneActivity(
+    "✶ Pondering… (12s · ↑ 1.2k tokens · thinking)",
+    NOW,
+  );
+  assert.deepEqual(thinking?.items, [
+    {
+      kind: "status",
+      label: "Pondering",
+      detail: "1.2k tokens",
+      thinking: true,
+    },
+  ]);
+  assert.deepEqual(readPaneActivity("✻ Pondering…", NOW)?.items, [
+    { kind: "status", label: "Pondering" },
+  ]);
+});
+
+void test("model-work rows of any model give model items", () => {
+  const pane = [
+    "● Advising using Fable 5.2",
+    "⏺ Reviewing using Opus 5.5",
+    "✻ Effecting… (3s)",
+    ...PROMPT,
+  ].join("\n");
+  assert.deepEqual(
+    readPaneActivity(pane, NOW)?.items.map((i) => [i.kind, i.label]),
+    [
+      ["model", "Advising using Fable 5.2"],
+      ["model", "Reviewing using Opus 5.5"],
+      ["status", "Effecting"],
+    ],
+  );
+});
+
+void test("a running tool block gives a tool item with the last 8 output lines", () => {
+  const out = Array.from({ length: 10 }, (_, i) => `  ⎿  line ${i + 1}`);
+  const pane = [
+    "⏺ Bash(npm run build)",
+    ...out,
+    "  ⎿  Running…",
+    "✻ Effecting… (5s)",
+    ...PROMPT,
+  ].join("\n");
+  const tool = readPaneActivity(pane, NOW)?.items[0];
+  assert.equal(tool?.kind, "tool");
+  assert.equal(tool?.label, "Bash · npm run build");
+  assert.deepEqual(
+    tool?.detail?.split("\n"),
+    out.slice(2).map((l) => l.replace("  ⎿  ", "")),
+  );
+});
+
+void test("a long tool input is cut to 80 characters", () => {
+  const pane = [
+    `⏺ Bash(curl https://example.test/${"a".repeat(120)})`,
+    "✻ Effecting… (5s)",
+  ].join("\n");
+  assert.equal(readPaneActivity(pane, NOW)?.items[0]?.label.length, 80);
+});
+
+void test("a finished tool with assistant text after it and no spinner is not activity", () => {
+  const pane = [
+    "⏺ Read(src/a.ts)",
+    "  ⎿  Read 3 lines",
+    "⏺ Done, nothing else to do.",
+    ...PROMPT,
+  ].join("\n");
+  assert.equal(readPaneActivity(pane, NOW), null);
+});
+
+void test("an idle pane gives null, also with a draft in the composer", () => {
+  assert.equal(readPaneActivity(["⏺ Hello.", ...PROMPT].join("\n"), NOW), null);
+  assert.equal(readPaneActivity("", NOW), null);
+});
+
+void test("a spinner above a drafted composer is still found", () => {
+  const pane = [
+    "✻ Effecting… (5s)",
+    "─".repeat(40),
+    "❯ half typed text",
+    "─".repeat(40),
+  ].join("\n");
+  assert.equal(readPaneActivity(pane, NOW)?.items[0]?.label, "Effecting");
+});
+
+void test("a spinner row from an earlier turn above the last user prompt is ignored", () => {
+  const pane = [
+    "✻ Effecting… (5s)",
+    "❯ next question",
+    "⏺ Answer.",
+    ...PROMPT,
+  ].join("\n");
+  assert.equal(readPaneActivity(pane, NOW), null);
+});

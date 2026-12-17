@@ -1,5 +1,10 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
+import type { SessionActivity } from "../../shared/session-activity.js";
+import {
+  currentActivity,
+  subscribeActivity,
+} from "../shared/session-activity.js";
 import { CARD_ID_MAX } from "../../shared/orchestrator-limits.js";
 import {
   TRANSCRIPT_PAGE_DEFAULT,
@@ -137,6 +142,9 @@ export function serveTranscriptStream(
   });
   res.flushHeaders();
 
+  const sendActivity = (activity: SessionActivity): void => {
+    safeWrite(res, `event: activity\ndata: ${JSON.stringify(activity)}\n\n`);
+  };
   let stop = (): void => {};
   const close = (): void => {
     clearInterval(keepAlive);
@@ -148,7 +156,13 @@ export function serveTranscriptStream(
   stop = subscribeTranscript(key, cursor, (frame) => {
     if (!sendFrame(res, frame)) close();
   });
-  res.on("close", close);
+  const offActivity = subscribeActivity(key, sendActivity);
+  const live = currentActivity(key);
+  if (live) sendActivity(live);
+  res.on("close", () => {
+    offActivity();
+    close();
+  });
 }
 
 sessionTranscriptRouter.get(

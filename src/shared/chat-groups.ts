@@ -159,18 +159,34 @@ function awaitingResult(event: ChatEvent): boolean {
   return event.type === "tool" && event.result === undefined;
 }
 
+/** The header of a group with a running tool: the tool name and its short input. */
+function runningSummary(event: ToolChatEvent): string {
+  const label = toolRowLabel(event);
+  return `Running ${label.startsWith(event.name) ? label : `${event.name} ${label}`}`;
+}
+
 /** A work group item from a run of two or more work events. */
 function workGroup(events: WorkChatEvent[], trailing: boolean): ChatWorkGroup {
   const ids = events.map((event) => event.id);
+  const runningIds = trailing
+    ? events.filter(awaitingResult).map((event) => event.id)
+    : [];
+  const latest = events
+    .filter(
+      (event): event is ToolChatEvent =>
+        event.type === "tool" && runningIds.includes(event.id),
+    )
+    .at(-1);
   return {
     kind: "group",
     id: ids[0] ?? "",
     ids,
     events,
-    summary: summarizeWorkGroup(events),
-    runningIds: trailing
-      ? events.filter(awaitingResult).map((event) => event.id)
-      : [],
+    summary:
+      latest === undefined
+        ? summarizeWorkGroup(events)
+        : runningSummary(latest),
+    runningIds,
     failedCount: events.filter(
       (event) => event.type === "tool" && event.result?.isError === true,
     ).length,

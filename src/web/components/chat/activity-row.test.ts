@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { SessionActivity } from "../../../shared/session-activity.js";
+import type { ChatEvent } from "../../../shared/transcript-events.js";
+import { ActivityRow } from "./ActivityRow.js";
+
+const recent = () => new Date(Date.now() - 2000).toISOString();
+const ACTIVITY = (): SessionActivity => ({
+  at: recent(),
+  items: [
+    {
+      kind: "status",
+      label: "Effecting",
+      detail: "4.7k tokens",
+      thinking: true,
+    },
+    { kind: "model", label: "Advising using Fable 5.2" },
+    { kind: "tool", label: "Bash · npm run build", detail: "compiling" },
+  ],
+});
+const user = (at: string): ChatEvent => ({
+  id: "u",
+  seq: 1,
+  type: "user",
+  text: "go",
+  at,
+});
+
+function html(props: Partial<Parameters<typeof ActivityRow>[0]>) {
+  return renderToStaticMarkup(
+    createElement(ActivityRow, {
+      working: true,
+      events: [user(recent())],
+      activity: null,
+      status: null,
+      summary: null,
+      ...props,
+    }),
+  );
+}
+
+test("working shows the word, tokens, thinking, model and tool lines", () => {
+  const out = html({ activity: ACTIVITY() });
+  assert.match(out, /Effecting…/);
+  assert.match(out, /4\.7k tokens/);
+  assert.match(out, /thinking/);
+  assert.match(out, /Advising using Fable 5\.2/);
+  assert.match(out, /Running Bash · npm run build/);
+  assert.match(out, /motion-safe:animate/);
+  assert.match(out, /--accent-text/);
+  assert.doesNotMatch(out, /no output for/);
+});
+
+test("without an activity record the word is Working", () => {
+  assert.match(html({}), /Working…/);
+});
+
+test("a quiet turn adds the no output note and never says stuck", () => {
+  const old = new Date(Date.now() - 7 * 60_000).toISOString();
+  const out = html({
+    events: [user(old)],
+    activity: { at: old, items: [] },
+  });
+  assert.match(out, /no output for 7 min/);
+  assert.doesNotMatch(out, /stuck/i);
+});
+
+test("a waiting or failed session shows its state, idle shows nothing", () => {
+  const stopped = html({
+    working: false,
+    status: { label: "Needs input", tone: "attention" },
+  });
+  assert.match(stopped, /Needs input/);
+  assert.doesNotMatch(stopped, /Working/);
+  assert.equal(
+    html({ working: false, status: { label: "Idle", tone: "muted" } }),
+    "",
+  );
+});
