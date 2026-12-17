@@ -16,6 +16,7 @@ import {
   getHooksRuntime,
   PAUSE_TOOL_NAMES,
 } from "../../shared/config/index.js";
+import { dropQuestions, questionOpen } from "../../modules/questions/index.js";
 import { runQueuedChatMove } from "./move-to-chat.js";
 import { runPendingMove } from "./session-account-apply.js";
 import { closeLoopOnDone } from "./supervisor-actions.js";
@@ -50,6 +51,19 @@ function throttleKey(cardId: string, sessionId: string | undefined): string {
  * matching the reaping discipline of the watcher's per-session maps.
  */
 const lastActivityStampMs = new Map<string, number>();
+
+/**
+ * The main session events that prove no question waits any more.
+ *
+ * @remarks An Escape in the terminal can end the turn while the question script still holds its
+ * connection, so the connection alone does not prove that the question is open.
+ */
+const QUESTION_ENDING_EVENTS = new Set([
+  "Stop",
+  "StopFailure",
+  "UserPromptSubmit",
+  "SessionStart",
+]);
 
 /**
  * Minimum ms between hook-driven PostToolUse activity stamps per session. Matches the pane
@@ -203,7 +217,8 @@ type HookBody = Parameters<typeof applyHookEvent>[2];
 /**
  * Report the facts of one main session event to the card status module, which owns the column.
  *
- * @remarks The loop closes after the DONE word is applied, because it reads the finished card.
+ * @remarks The loop closes after the DONE word is applied, because it reads the finished card. A
+ * parallel tool that ends while a question is held does not report, so the card stays in Needs input.
  * @see docs/ARCHITECTURE.md#hooks-status-channel
  */
 async function reportToCardStatus(
@@ -225,6 +240,7 @@ async function reportToCardStatus(
       );
     case "PostToolUse":
     case "PostToolUseFailure":
+      if (pauseTool === undefined && questionOpen(ref.sessionId)) return;
       return toolFinished(ref, {
         pause: pauseTool !== undefined,
         failed: body.hook_event_name === "PostToolUseFailure",
@@ -279,7 +295,8 @@ async function reportToCardStatus(
  * SessionStart event goes to `store.startClaudeSession`, which sets the start order that ranks the
  * nodes; every other event only touches the node.
  * @remarks A payload with an `agent_id` comes from a subagent, which cannot show a dialog, so its
- * events never reach the card status module.
+ * events never reach the card status module. A held question keeps the card: the main session
+ * running a tool does not end the pause while {@link questionOpen} is true.
  * @see docs/ARCHITECTURE.md#hooks-status-channel
  */
 export async function applyHookEvent(
@@ -359,6 +376,14 @@ export async function applyHookEvent(
     }
   }
 
+  if (
+    !fromSubagent &&
+    typeof event === "string" &&
+    QUESTION_ENDING_EVENTS.has(event)
+  ) {
+    dropQuestions(sessionId);
+  }
+
   const closedCall = turnClosedCalls.get(key);
   turnClosedCalls.delete(key);
   if (session) await applyPermissionEvent(cardId, session, event, body);
@@ -378,7 +403,11 @@ export async function applyHookEvent(
   const held =
     card?.column === "needs_input" &&
     isPauseMarker(card.sessions?.find((s) => s.id === sessionId)?.lastMarker);
-  const mainRanOn = !fromSubagent && event === "PostToolUse" && held;
+  const mainRanOn =
+    !fromSubagent &&
+    event === "PostToolUse" &&
+    held &&
+    !questionOpen(sessionId);
   const dismissed =
     event === "Stop" && !fromSubagent && isPauseMarker(wait?.before.marker);
   if (pauseEnded || mainRanOn || dismissed)

@@ -2,6 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { isolateEnv } from "../test-support/fixtures.js";
+import { holdTestQuestion } from "../test-support/held-question.js";
 import type {
   SupervisorState,
   SupervisorStateReason,
@@ -229,5 +230,22 @@ void test(
       replies.find((r) => r.status === 409)?.body.error,
       "session-busy",
     );
+  },
+);
+
+void test(
+  "a held question refuses a typed reply with 409 and no key",
+  { skip: !hasTmux },
+  async (t) => {
+    const s = await start("input-question");
+    const held = await holdTestQuestion(t, s.card().id, s.session().id);
+    await refused(
+      s,
+      `/sessions/${s.card().id}/input`,
+      { text: "hello" },
+      409,
+      "session-state-refused",
+    );
+    await held.end();
   },
 );

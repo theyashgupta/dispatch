@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ActionDeps } from "./supervisor-actions.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
+import { holdTestQuestion } from "../../test-support/held-question.js";
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
@@ -1101,5 +1102,26 @@ void test(
     assert.deepEqual(calls.kill, []);
     assert.equal(frozenEvents(loop)[0].data.result, "skipped");
     assert.notEqual(loop.session().stateReason, "resume_failed");
+  },
+);
+
+void test(
+  "a frozen relaunch is skipped while a question is held",
+  { skip: !hasTmux },
+  async (t) => {
+    const loop = await loopCard("relaunch-question", {});
+    const { calls, deps: injected } = frozenDeps(false, true);
+    const held = await holdTestQuestion(t, loop.card().id, loop.session().id);
+    await runActions(
+      loop.card(),
+      loop.session(),
+      [{ kind: "relaunch_frozen", frozenSince: SINCE }],
+      "pane: frozen",
+      injected,
+    );
+    assert.deepEqual(calls.kill, []);
+    assert.equal(calls.relaunch, 0);
+    assert.equal(frozenEvents(loop)[0].data.reason, "a question is open");
+    await held.end();
   },
 );

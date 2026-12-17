@@ -4,6 +4,7 @@ import {
   isStreamCard,
   type StreamStatus,
 } from "./stream-session.js";
+import type { TerminalQuestion } from "./stream-chat.js";
 import type { Card, SupervisorState } from "./types.js";
 
 export type ComposerState =
@@ -27,6 +28,7 @@ export const UNCONFIRMED_NOTE =
   "Sent, but Claude has not shown it yet. Check the Terminal tab.";
 export const REQUEST_OPEN_REASON = "Answer the request above";
 export const TERMINAL_FORK_REASON = "Continuing in terminal";
+export const TERMINAL_QUESTION_REASON = "Answer the question in the terminal";
 
 const FALLBACK_REASON = "Claude can't take input in its current state.";
 
@@ -48,7 +50,8 @@ export const KEYLESS_REASONS: Partial<Record<SupervisorState, string>> = {
  * The order mirrors the server's input route: no live session first, because a finished card can
  * still carry its last supervisor state, then the pause, then the keyless states. A stream card
  * is refused only by an open request, and counts `permission_prompt` or `needs_input` as one until
- * the first status poll, because the card update lands before the poll.
+ * the first status poll, because the card update lands before the poll. `question` is the open
+ * question of a terminal card.
  */
 export function composerState(
   card: Pick<
@@ -61,6 +64,7 @@ export function composerState(
     | "sessionLost"
   >,
   stream?: Pick<StreamStatus, "requests">,
+  question: TerminalQuestion["mode"] | null = null,
 ): ComposerState {
   if (card.activeSessionId == null || !hasLiveSession(card)) {
     return { enabled: false, reason: FINISHED_REASON, permission: false };
@@ -85,6 +89,16 @@ export function composerState(
       return { enabled: false, reason: REQUEST_OPEN_REASON, permission: false };
     }
     return { enabled: true };
+  }
+  if (question !== null) {
+    return {
+      enabled: false,
+      reason:
+        question === "terminal"
+          ? TERMINAL_QUESTION_REASON
+          : REQUEST_OPEN_REASON,
+      permission: false,
+    };
   }
   if (card.state !== undefined && KEYLESS_STATES.has(card.state)) {
     return {
