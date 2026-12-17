@@ -41,6 +41,7 @@ import {
   paneMarkerGone,
   paneMarkerSeen,
   paneOutputSeen,
+  permissionWaitOf,
   readListedSession,
   startCardStatus,
   startCardWatchdog,
@@ -97,7 +98,6 @@ import {
   supervisePane,
   superviseLost,
 } from "../services/orchestration/supervisor-registry.js";
-import { permissionWaitOf } from "../services/orchestration/supervisor-record.js";
 import { configDirOf } from "../services/orchestration/supervisor-transcript.js";
 import { startSupervisorPass } from "../services/orchestration/supervisor-pass.js";
 import { resumeLostAtBoot } from "../services/orchestration/supervisor-boot.js";

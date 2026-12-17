@@ -19,9 +19,8 @@ export function prEmptyState(input: {
   if (input.hasRows) {
     return {
       kind: "filtered",
-      title: "No pull requests match",
-      description:
-        "Try other filters, or clear them to see every pull request.",
+      title: "No pull requests match the filter",
+      description: "Change or clear the filter to see more pull requests.",
     };
   }
   if (input.loadError) {

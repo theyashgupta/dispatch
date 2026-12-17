@@ -20,7 +20,7 @@ import {
 import {
   closePermissionWait,
   openPermissionWait,
-} from "./supervisor-record.js";
+} from "../../modules/card-status/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import {
   ConflictError,
