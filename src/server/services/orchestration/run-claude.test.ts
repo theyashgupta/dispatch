@@ -265,7 +265,7 @@ void test(
 );
 
 void test(
-  "runClaude into a session stored released writes the state working, and a busy refusal leaves it released",
+  "runClaude into a session stored released writes the state idle, and a busy refusal leaves it released",
   { skip: !env.canRunRealTmux },
   async () => {
     writeFakeRepl(env, path.join(env.root, "claude-argv-released.txt"));
@@ -304,7 +304,7 @@ void test(
       await tmux.sendKeys(target, ["C-c"]);
       await waitFor(() => tmux.paneAtPrompt(target), 5000, "shell prompt");
       assert.equal(await runClaude(card.id), "launched");
-      assert.equal(stored(), "working");
+      assert.equal(stored(), "idle");
 
       await tmux.sendKeys(target, ["C-c"]);
       await waitFor(() => tmux.paneAtPrompt(target), 5000, "shell prompt");
@@ -332,7 +332,7 @@ void test(
       }
       assert.equal(
         stored(),
-        "working",
+        "idle",
         "the state is read live, not from the first read",
       );
     } finally {

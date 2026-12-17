@@ -7,8 +7,10 @@ import {
   sessionEnvHas,
 } from "../../shared/tmux/index.js";
 import { withCardLock } from "./card-lock.js";
-import { resolveLaunchAccount } from "./claude-accounts.js";
+import { canonicalAccountId, resolveLaunchAccount } from "./claude-accounts.js";
 import { isFolder } from "./resume-session.js";
+import { pointShellAt } from "./session-account-move.js";
+import { applyPendingAtLaunch } from "./session-model.js";
 import { markNeedsInput, rootOf } from "./supervisor-record.js";
 import {
   awaitReplReady,
@@ -41,7 +43,8 @@ export type RunClaudeOutcome =
  * disk for the cwd. A recorded id Claude refuses ("No conversation found", a session killed
  * before its transcript was flushed) is dropped, so the next click starts fresh instead of
  * failing forever. The built env is deliberately unused, since the shell already holds the
- * hook token and `CLAUDE_CONFIG_DIR` from session creation. A missing session workspace folder
+ * hook token and `CLAUDE_CONFIG_DIR` from session creation; a queued account is applied first and
+ * then typed into the shell. A missing session workspace folder
  * refuses with `workspace-missing` and moves the card to Needs input, because tmux would start
  * the pane in the home folder.
  * @see docs/ARCHITECTURE.md#tmux-invocations
@@ -73,10 +76,16 @@ async function relaunch(
     );
     return "workspace-missing";
   }
+  const shellAccountId = canonicalAccountId(recorded?.claudeAccountId);
   const account = await resolveLaunchAccount(
-    recorded?.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT_ID,
+    recorded
+      ? await applyPendingAtLaunch(card.id, recorded.id)
+      : DEFAULT_CLAUDE_ACCOUNT_ID,
   ).catch(() => null);
   if (account == null) return "account";
+  if (canonicalAccountId(account.id) !== shellAccountId) {
+    await pointShellAt(tmuxSession, account, recorded?.workspacePath);
+  }
 
   const attempted = card.claudeSessionId;
   const { argv } = await buildLaunch(
@@ -109,7 +118,7 @@ async function relaunch(
     .getCard(card.id)
     ?.sessions?.find((s) => s.id === card.activeSessionId);
   if (live?.state === "released") {
-    await store.setSessionStateIfSession(card.id, live.id, "working");
+    await store.setSessionStateIfSession(card.id, live.id, "idle");
   }
   return "launched";
 }

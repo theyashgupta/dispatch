@@ -2,6 +2,7 @@ import type {
   ApplyChoice,
   SessionRef,
   SessionTurnState,
+  SupervisorState,
 } from "../../../shared/types.js";
 
 export interface PlanSession extends SessionRef {
@@ -9,6 +10,15 @@ export interface PlanSession extends SessionRef {
   turn: SessionTurnState;
   lost: boolean;
   legacy: boolean;
+}
+
+/** The turn state of a chat-view session, which has no pane: its stored state and its process decide. */
+export function chatTurnState(
+  state: SupervisorState | undefined,
+  busy: boolean,
+): SessionTurnState {
+  if (state === "usage_limit_wait") return "limit";
+  return busy ? "busy" : "idle";
 }
 
 interface SessionPlan {

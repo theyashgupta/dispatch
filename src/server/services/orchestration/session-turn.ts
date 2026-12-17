@@ -7,6 +7,7 @@ const BUSY_PANE = /esc to interrupt/;
 
 const recorded = new Map<string, SessionTurnState>();
 const paneLimited = new Set<string>();
+const relaunched = new Set<string>();
 
 const keyOf = (cardId: string, sessionId: string): string =>
   `${cardId}:${sessionId}`;
@@ -54,8 +55,27 @@ export function recordTurnEvent(
   else if (event === "Stop") next = "idle";
   else if (event === "StopFailure")
     next = error === "rate_limit" ? "limit" : "idle";
-  if (next !== undefined) recorded.set(keyOf(cardId, sessionId), next);
+  if (next !== undefined) {
+    recorded.set(keyOf(cardId, sessionId), next);
+    relaunched.delete(keyOf(cardId, sessionId));
+  }
   if (next === "limit") signalLimit(cardId, sessionId, null);
+}
+
+/** Note that Dispatch relaunched a session's Claude and saw it ready for input. */
+export function markRelaunched(cardId: string, sessionId: string): void {
+  relaunched.add(keyOf(cardId, sessionId));
+}
+
+/**
+ * True when Dispatch knows that the session has no running turn.
+ *
+ * @remarks No hook reports a turn right after a relaunch, so the relaunch itself is the evidence
+ * until the first hook event.
+ */
+export function turnKnownEnded(cardId: string, sessionId: string): boolean {
+  const key = keyOf(cardId, sessionId);
+  return recorded.get(key) === "idle" || relaunched.has(key);
 }
 
 /**
@@ -78,6 +98,7 @@ export function forgetTurnState(
   if (sessionId === undefined) return;
   recorded.delete(keyOf(cardId, sessionId));
   paneLimited.delete(keyOf(cardId, sessionId));
+  relaunched.delete(keyOf(cardId, sessionId));
 }
 
 /** Read the turn state a Claude pane shows. */

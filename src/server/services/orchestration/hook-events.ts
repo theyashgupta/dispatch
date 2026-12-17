@@ -344,15 +344,17 @@ export async function applyHookEvent(
   }
 
   if (event === "Stop") {
-    runPendingMove(cardId, sessionId).catch((err: unknown) => {
-      console.warn(
-        `[hooks] pending account move failed for card ${cardId}: ${(err as Error).message}`,
-      );
-    });
-    runQueuedChatMove(cardId, sessionId).catch((err: unknown) => {
-      console.warn(
-        `[hooks] queued chat move failed for card ${cardId}: ${(err as Error).message}`,
-      );
-    });
+    void runPendingMove(cardId, sessionId)
+      .catch((err: unknown) => {
+        console.warn(
+          `[hooks] pending account move failed for card ${cardId}: ${(err as Error).message}`,
+        );
+      })
+      .then(() => runQueuedChatMove(cardId, sessionId))
+      .catch((err: unknown) => {
+        console.warn(
+          `[hooks] queued chat move failed for card ${cardId}: ${(err as Error).message}`,
+        );
+      });
   }
 }

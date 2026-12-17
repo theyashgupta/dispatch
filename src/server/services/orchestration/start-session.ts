@@ -3,12 +3,12 @@ import type {
   Card,
   Config,
   CrossSessionInbound,
-  SessionFields,
   StartError,
 } from "../../../shared/types.js";
 import {
   boardRepository as store,
   type ReservedSession,
+  type StartedSessionFields,
 } from "../../store/board-repository.js";
 import { hasSession } from "../../shared/tmux/index.js";
 import { registerHookToken } from "./hook-tokens.js";
@@ -83,7 +83,7 @@ function toStartError(
 export async function completeStartAndPush(
   cardId: string,
   sessionId: string | undefined,
-  fields: SessionFields,
+  fields: StartedSessionFields,
 ): Promise<void> {
   const before = snapshotColumns(cardId);
   await store.completeStart(cardId, sessionId, fields);
@@ -314,6 +314,7 @@ export async function startSession(
         ...(opts?.account !== undefined || ctx.accountPinned === true
           ? { accountPinned: true }
           : {}),
+        replacedPendingAccountId: ctx.replacedPendingAccountId,
       });
       if (ctx.launchArgv) {
         await recordLaunchModel(

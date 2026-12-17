@@ -18,7 +18,7 @@ const { ensureTerminal } = await import("./terminal.js");
 const { StartStepError } = await import("./steps.js");
 const { upsertAccount, accountDir } = await import("./claude-accounts.js");
 const { moveOrQueue } = await import("./session-account-apply.js");
-const { withCardLock } = await import("./card-lock.js");
+const { cardLockTiming, withCardLock } = await import("./card-lock.js");
 await store.load();
 after(() => env.cleanup());
 
@@ -199,14 +199,30 @@ void test("a terminal opened during an account move runs on the account the sess
   });
 });
 
+void test("returnToChat applies a queued change, so the chat runs on the new account", async () => {
+  await withAccountB(async () => {
+    const c = await chatCard("back-queued", "conv-10", "dsp-back-queued");
+    await store.setPendingAccount(c.id, c.sessionId, ACCOUNT_B);
+    await returnToChat(c.id);
+    assert.deepEqual(calls, ["kill dsp-back-queued"]);
+    assert.deepEqual(
+      [c.session().claudeAccountId, c.session().pendingClaudeAccountId],
+      [ACCOUNT_B, undefined],
+    );
+  });
+});
+
 void test("returnToChat keeps the terminal open while an account move holds the card", async () => {
   const c = await chatCard("back-race", "conv-9", "dsp-back-race");
+  const { waitMs } = cardLockTiming;
+  cardLockTiming.waitMs = 20;
   const outcome = await withCardLock(c.id, () =>
     returnToChat(c.id).then(
       () => "detached",
       (err: unknown) => (err instanceof ConflictError ? "refused" : err),
     ),
   );
+  cardLockTiming.waitMs = waitMs;
   assert.equal(outcome, "refused");
   assert.equal(c.session().tmuxSession, "dsp-back-race");
   assert.deepEqual(calls, []);

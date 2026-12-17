@@ -38,6 +38,9 @@ const { removeAccountAndLogout, listAccountSessions } =
   await import("./claude-account-ops.js");
 const { withCardLock } = await import("./card-lock.js");
 const { resumeSession } = await import("./resume-session.js");
+const { runClaude } = await import("./run-claude.js");
+const { emptyChainState, writeChainState } =
+  await import("./account-chain-state.js");
 const { projectsDirOf } = await import("../../shared/claude/index.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
 const { modelTools, sessionModelState } = await import("./session-model.js");
@@ -1292,11 +1295,73 @@ void test("a restart on a chosen account drops the change queued before it", asy
     branch: "queued-restart",
     claudeAccountId: "default",
     accountPinned: true,
+    replacedPendingAccountId: ACCOUNT_B,
   });
   fake.reset();
   await sweepPendingMoves();
   assert.equal(
     sessionOf(card.cardId, card.sessionId)?.claudeAccountId,
     "default",
+  );
+});
+
+void test("a header switch for new sessions only keeps the queued pick of a pinned session and drops the others", async () => {
+  await restoreAccountA();
+  const pinned = await sessionCard("none-pinned", BUSY_PANE, ACCOUNT_A);
+  const free = await sessionCard("none-free", BUSY_PANE, ACCOUNT_A);
+  assert.equal(
+    await moveOrQueue(pinned.cardId, ACCOUNT_B, undefined, { pin: true }),
+    "queued",
+  );
+  assert.equal(await moveOrQueue(free.cardId, ACCOUNT_B), "queued");
+  const pendingOf = () =>
+    [pinned, free].map(
+      (c) => sessionOf(c.cardId, c.sessionId)?.pendingClaudeAccountId,
+    );
+  await applyAccountChoice("none", "default");
+  assert.deepEqual(pendingOf(), [ACCOUNT_B, undefined]);
+  await applyAccountChoice("idle", "default");
+  assert.deepEqual(pendingOf(), [undefined, undefined]);
+});
+
+void test("Run Claude points the live shell at the account of a queued change before it launches", async () => {
+  await restoreAccountA();
+  const card = await sessionCard("queued-run", undefined, ACCOUNT_A);
+  await store.setPendingAccount(card.cardId, card.sessionId, ACCOUNT_B);
+  fs.writeFileSync(path.join(fake.state, "at-prompt"), "");
+  assert.equal(await runClaude(card.cardId), "launched");
+  const session = sessionOf(card.cardId, card.sessionId);
+  assert.deepEqual(
+    [session?.claudeAccountId, session?.pendingClaudeAccountId],
+    [ACCOUNT_B, undefined],
+  );
+  const log = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
+  const exported = log.indexOf(
+    `export CLAUDE_CONFIG_DIR='${accountDir(ACCOUNT_B)}'`,
+  );
+  assert.ok(exported >= 0, log);
+  assert.ok(log.indexOf("--dangerously-skip-permissions") > exported, log);
+});
+
+void test("a stale session restarts on its own account while the chain still reads it as signed out, and no other session moves there", async () => {
+  await restoreAccountA();
+  const stale = await sessionCard("stale-login", undefined, ACCOUNT_B);
+  await store.markAccountStale(stale.cardId, stale.sessionId);
+  const other = await sessionCard("stale-other", BUSY_PANE, ACCOUNT_A);
+  await writeChainState({
+    ...emptyChainState(),
+    accounts: {
+      [ACCOUNT_B]: { state: "needs-login", buckets: [], limitedUntil: null },
+    },
+  });
+  try {
+    assert.equal(await moveOrQueue(stale.cardId, ACCOUNT_B), "moved");
+    assert.equal(await moveOrQueue(other.cardId, ACCOUNT_B), "account");
+  } finally {
+    await writeChainState(emptyChainState());
+  }
+  assert.equal(
+    sessionOf(other.cardId, other.sessionId)?.pendingClaudeAccountId,
+    undefined,
   );
 });
