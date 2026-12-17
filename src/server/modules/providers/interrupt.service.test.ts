@@ -796,7 +796,7 @@ for (const scenario of [
     if (scenario === "missing") lines.pop();
     await transcript(c.id, [...lines, STOP("stop")]);
     const before = await shown(c.id);
-    const restore = ["image", "large", "file", "queue"].includes(scenario);
+    const restore = ["image", "large", "file"].includes(scenario);
     assert.deepEqual(await interruptCard(card, card.sessions![0]), {
       stopped: true,
       restoreText: scenario === "queue" ? "next\nlast" : restore ? "" : null,
@@ -826,3 +826,38 @@ void test("stream: a previous identical upload stays visible when the stopped tu
   });
   assert.deepEqual(await shown(c.id), ["[image]", "Stopped by you"]);
 });
+
+for (const worked of [false, true]) {
+  void test(`stream: queued uploads after a turn ${worked ? "with" : "without"} output`, async () => {
+    const c = await streamCard(worked ? "upload-worked" : "upload-active", [
+      WAIT,
+      [{ type: "wait" }],
+    ]);
+    const card = store.getCard(c.id)!;
+    await userSendInput(card, "active");
+    await settle();
+    for (const name of ["first.png", "last.png"]) {
+      assert.equal(
+        await userSendInput(card, "", [{ name, data: PNG.toString("base64") }]),
+        "queued",
+      );
+    }
+    const lines = [user("active", "active")];
+    if (worked) lines.push(assistant("a", [{ type: "text", text: "done" }]));
+    await transcript(c.id, [...lines, STOP("stop")]);
+    assert.deepEqual(await interruptCard(card, card.sessions![0]), {
+      stopped: true,
+      restoreText: worked ? "" : "active",
+    });
+    assert.deepEqual(
+      await shown(c.id),
+      worked ? ["active", "Stopped by you"] : [],
+    );
+    assert.equal(
+      streamStatus(c.id, c.sessionId).notice,
+      worked
+        ? "1 queued message was not sent: the turn was stopped."
+        : "2 queued messages were not sent: the turn was stopped.",
+    );
+  });
+}

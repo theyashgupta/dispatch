@@ -21,6 +21,7 @@ import {
 import {
   interruptStreamTurn,
   type StreamInterrupt,
+  streamRestoreText,
   streamStatus,
 } from "../../services/orchestration/stream-session.js";
 import { waitFor } from "../../services/orchestration/supervisor-send.js";
@@ -134,18 +135,19 @@ export function interruptStreamOwner(
         interruptTiming.waitMs,
         interruptTiming.pollMs,
       );
-      const first = ended
-        ? givenBack(
-            target,
-            await transcriptLines(target.transcriptKey, stop.files),
-            stop.turnText,
-            stop.files,
-          )
-        : null;
-      const texts = first ? [first, ...stop.dropped] : stop.dropped;
+      const queuedAfterUpload = stop.turnText === "" && stop.dropped.length > 0;
+      const first =
+        ended && !queuedAfterUpload
+          ? givenBack(
+              target,
+              await transcriptLines(target.transcriptKey, stop.files),
+              stop.turnText,
+              stop.files,
+            )
+          : null;
       return {
         stopped: true,
-        restoreText: texts.length ? texts.join("\n") : first,
+        restoreText: streamRestoreText(target.sessionId, stop, first),
       };
     }),
   );
