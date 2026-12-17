@@ -54,7 +54,11 @@ import {
   usageThresholdsBodySchema,
   workspacePathSchema,
 } from "./board-schemas.js";
-import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
+import {
+  assertUserFetch,
+  httpErrorHandler,
+  parseOrThrow,
+} from "../shared/http/index.js";
 import {
   isBoardRepository,
   resolveBoard,
@@ -267,6 +271,7 @@ boardRouter.get("/config/claude-args", (_req, res) => {
 
 boardRouter.put("/config/claude-args", (req, res) => {
   const { claudeArgs: args } = parseOrThrow(claudeArgsBodySchema, req.body);
+  assertUserFetch(req);
   updateClaudeArgs(args);
   res.status(200).json({ claudeArgs: args });
 });

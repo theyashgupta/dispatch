@@ -105,7 +105,10 @@ async function call(
 ): Promise<{ status: number; json: Record<string, unknown> | null }> {
   const res = await fetch(base + route, {
     method,
-    headers: body === undefined ? {} : { "content-type": "application/json" },
+    headers: {
+      "sec-fetch-site": "same-origin",
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
@@ -113,6 +116,22 @@ async function call(
     status: res.status,
     json: text === "" ? null : (JSON.parse(text) as Record<string, unknown>),
   };
+}
+
+/** POST as a plain local process would, with the given `sec-fetch-site` or none. */
+function bare(
+  route: string,
+  site: string | undefined,
+  body: unknown,
+): Promise<Response> {
+  return fetch(base + route, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(site === undefined ? {} : { "sec-fetch-site": site }),
+    },
+    body: JSON.stringify(body),
+  });
 }
 
 /** Poll the stream route until `probe` holds. */
@@ -179,6 +198,29 @@ test("POST /chats refuses a bad body with the field code", async () => {
   );
 });
 
+test("POST /chats with skip mode from a plain local process is refused and makes no chat", async () => {
+  const before = (await (await fetch(`${base}/chats`)).json()) as unknown[];
+  for (const site of [undefined, "same-site", "cross-site", "none"]) {
+    const res = await bare("/chats", site, {
+      permissionMode: "skip",
+      text: "x",
+    });
+    assert.equal(res.status, 403, String(site));
+    assert.deepEqual(await res.json(), { error: "answer-needs-user" });
+  }
+  const after = (await (await fetch(`${base}/chats`)).json()) as unknown[];
+  assert.equal(after.length, before.length);
+});
+
+test("POST /chats with ask mode needs no sec-fetch-site", async () => {
+  const res = await bare("/chats", undefined, {
+    permissionMode: "ask",
+    text: "",
+  });
+  assert.equal(res.status, 400);
+  assert.deepEqual(await res.json(), { error: "invalid-text" });
+});
+
 test("POST /chats refuses an unknown card with unknown-card and makes no chat", async () => {
   const rows = table.rows.size;
   assert.deepEqual(
@@ -242,6 +284,27 @@ test("GET /stream shows the request and POST /stream/requests/:requestId answers
       return requestId !== "";
     },
     "approval request",
+  );
+  assert.equal(
+    (
+      await bare(`/chats/${id}/stream/requests/${requestId}`, "cross-site", {
+        choice: "allow_once",
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await bare(`/chats/${id}/stream/requests/${requestId}`, undefined, {
+        choice: "allow_once",
+      })
+    ).status,
+    403,
+  );
+  const still = await call("GET", `/chats/${id}/stream`);
+  assert.deepEqual(
+    ((still.json?.requests ?? []) as { id: string }[]).map((r) => r.id),
+    [requestId],
   );
   assert.deepEqual(
     await call("POST", `/chats/${id}/stream/requests/${requestId}`, {

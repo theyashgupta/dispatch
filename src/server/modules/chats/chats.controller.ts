@@ -1,8 +1,10 @@
 import { Router } from "express";
 import {
+  assertUserFetch,
   httpErrorHandler,
   orFail,
   parseOrThrow,
+  requireUserFetch,
 } from "../../shared/http/index.js";
 import { inputBodySchema } from "../../routes/session-input.route.js";
 import { choiceBodySchema } from "../../routes/session-model.route.js";
@@ -73,6 +75,7 @@ chatsRouter.get("/chats", (_req, res) => {
 
 chatsRouter.post("/chats", async (req, res) => {
   const input = parseOrThrow(createChatSchema, req.body);
+  if (input.permissionMode === "skip") assertUserFetch(req);
   res
     .status(200)
     .json(
@@ -139,14 +142,18 @@ chatsRouter.get("/chats/:id/stream", (req, res) => {
   res.status(200).json(chatStreamStatus(chatId(req.params)));
 });
 
-chatsRouter.post("/chats/:id/stream/requests/:requestId", async (req, res) => {
-  const params = req.params as { id?: unknown; requestId?: unknown };
-  const id = chatId({ id: params.id });
-  const requestId = parseOrThrow(requestIdSchema, params.requestId);
-  const answer = parseOrThrow(answerSchema, req.body);
-  await answerChat(id, requestId, answer);
-  res.status(204).end();
-});
+chatsRouter.post(
+  "/chats/:id/stream/requests/:requestId",
+  requireUserFetch,
+  async (req, res) => {
+    const params = req.params as { id?: unknown; requestId?: unknown };
+    const id = chatId({ id: params.id });
+    const requestId = parseOrThrow(requestIdSchema, params.requestId);
+    const answer = parseOrThrow(answerSchema, req.body);
+    await answerChat(id, requestId, answer);
+    res.status(204).end();
+  },
+);
 
 chatsRouter.post("/chats/:id/stream/interrupt", async (req, res) => {
   const body: ChatInterruptResponse = {
