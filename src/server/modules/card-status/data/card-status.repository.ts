@@ -1,4 +1,4 @@
-import { ALL_BOARDS } from "../../../../shared/board-key.js";
+import { ALL_BOARDS, DEFAULT_BOARD_KEY } from "../../../../shared/board-key.js";
 import type {
   Card,
   CardNotice,
@@ -91,4 +91,12 @@ export function forgetMarker(cardId: string, sessionId: string): Promise<void> {
 /** Forget the last notice of a card, so an equal reason notifies again. */
 export function forgetNotice(cardId: string): Promise<void> {
   return store.clearNotice(cardId);
+}
+
+/** Whether the supervisor of the board of a card is on. */
+export function supervisorOn(card: Card): boolean {
+  return (
+    store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY)?.policy.supervisor ===
+    "on"
+  );
 }

@@ -11,6 +11,12 @@ export {
   turnEnded,
   turnStarted,
 } from "./card-status.service.js";
-export { startCardWatchdog } from "./card-watchdog.service.js";
-export { readListedSession } from "./session-list.service.js";
+export {
+  startCardWatchdog,
+  type WatchdogDeps,
+} from "./card-watchdog.service.js";
+export {
+  readListedSession,
+  type ListedSession,
+} from "./session-list.service.js";
 export type { PendingEntry } from "./utils/index.js";

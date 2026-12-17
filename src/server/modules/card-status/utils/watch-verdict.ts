@@ -2,8 +2,8 @@ import {
   paneBusy,
   paneDialog,
   paneReady,
+  TRUST_DIALOG,
 } from "../../../services/domain/supervisor-state.js";
-import { TRUST_DIALOG } from "../../../services/orchestration/steps.js";
 import type { SessionFacts } from "./decide-column.js";
 
 export interface Verdict {

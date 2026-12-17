@@ -25,8 +25,9 @@ import {
   noticeOf,
   type PendingEntry,
   type SessionFacts,
+  type Verdict,
+  type WatchReading,
 } from "./utils/index.js";
-import type { Verdict } from "./utils/watch-verdict.js";
 
 const IDLE_DELAY_MS = 5_000;
 const HOLD_MS = 5 * 60_000;
@@ -170,6 +171,21 @@ async function turnRuns(
 /** Read the counter that tells a verdict that the facts of a session changed since the reading. */
 export function factsSeq(ref: SessionRef): number {
   return tracked.get(keyOf(ref))?.seq ?? 0;
+}
+
+/** Read what the hook events of a session say, for a verdict that has no better proof. */
+export function hookViewOf(ref: SessionRef): WatchReading["hook"] {
+  const session = tracked.get(keyOf(ref));
+  return {
+    turn: session?.facts.turn ?? "unknown",
+    pending: session?.facts.pending != null,
+    checkArmed: session?.check != null,
+  };
+}
+
+/** Whether the work that Dispatch plans for a session counts as work now. */
+export function dispatchWorksOf(ref: SessionRef): boolean {
+  return parts?.dispatchWorks(ref.cardId, ref.sessionId) === true;
 }
 
 /**

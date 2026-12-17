@@ -7,4 +7,5 @@ export {
   moveToAttention,
   moveToWork,
   recordPendingWork,
+  supervisorOn,
 } from "./card-status.repository.js";
