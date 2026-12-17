@@ -126,7 +126,8 @@ function SecondaryBoardStream({
 }) {
   const { appStore } = useRouteContext({ from: "__root__" });
   useBoardLiveUpdates(boardKey, doneLimit, {
-    onBoardUpdate: (snapshot) => appStore.boardUpdated(snapshot.cards),
+    onBoardUpdate: (snapshot) =>
+      appStore.boardUpdated(snapshot.cards, boardKey),
     onBoardChange: (event) => {
       if (
         event.type === "card_board_moved" &&

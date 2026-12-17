@@ -8,23 +8,30 @@ import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import type { SupervisorState } from "../../../shared/types.js";
 
 const env = isolateEnv();
-installFakeTmux(env);
+const fake = installFakeTmux(env);
 const { store } = await import("../../store/board.store.js");
 const { upsertAccount, accountDir, removeAccount, registryDisplayNames } =
   await import("./claude-accounts.js");
 const {
+  applyAccountChoice,
   applyAutomaticMove,
   continueStreamsAtLimit,
   moveOrQueue,
+  runPendingMove,
   sweepPendingMoves,
 } = await import("./session-account-apply.js");
+const { withCardLock } = await import("./card-lock.js");
+const { emptyChainState, writeChainState } =
+  await import("./account-chain-state.js");
+const { relaunchStream } = await import("./steps.js");
 const { streamTools } = await import("./cleanup.js");
 const stream = await import("./stream-session.js");
 const { applyHookEvent } = await import("./hook-events.js");
 const { sessionModelState } = await import("./session-model.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
 const { projectsDirOf } = await import("../../shared/claude/index.js");
-const { removeAccountAndLogout } = await import("./claude-account-ops.js");
+const { listAccountSessions, listSwitchableSessions, removeAccountAndLogout } =
+  await import("./claude-account-ops.js");
 const { writeFakeClaudeStreamBin } =
   await import("../../test-support/fake-claude-stream.js");
 writeFakeClaudeStreamBin(env.binDir);
@@ -649,6 +656,252 @@ void test("a move to an account whose model list lacks the chosen model drops it
     );
     await stream.stopStream(c.sessionId);
   });
+});
+
+void test("a header switch moves an idle chat session and queues one mid-turn", async () => {
+  const idle = await chatCard("header-idle", "idle");
+  const running = await chatCard("header-running", "working");
+  busy.add(running.ref.sessionId);
+  const mine = (refs: { sessionId: string }[]) =>
+    refs
+      .map((r) => r.sessionId)
+      .filter((id) => [idle.ref.sessionId, running.ref.sessionId].includes(id));
+  const result = await applyAccountChoice("all", ACCOUNT_B);
+  assert.deepEqual(
+    [mine(result.moved), mine(result.queued)],
+    [[idle.ref.sessionId], [running.ref.sessionId]],
+  );
+  assert.equal(idle.session().claudeAccountId, ACCOUNT_B);
+  assert.equal(running.session().pendingClaudeAccountId, ACCOUNT_B);
+});
+
+void test("a header switch on an idle chat whose card lock is held by another move runs once the lock frees, with no sweep and no hook", async () => {
+  const idle = await chatCard("header-lock-held", "idle");
+  busy.add(idle.ref.sessionId);
+  let release!: () => void;
+  const held = withCardLock(
+    idle.ref.cardId,
+    () => new Promise<void>((resolve) => (release = resolve)),
+  );
+  const result = await applyAccountChoice("all", ACCOUNT_B);
+  assert.ok(result.queued.some((r) => r.sessionId === idle.ref.sessionId));
+  busy.clear();
+  release();
+  await held;
+  await waitFor(
+    () => Promise.resolve(idle.session().pendingClaudeAccountId === undefined),
+    3_000,
+    "the queued move to run",
+  );
+  assert.equal(idle.session().claudeAccountId, ACCOUNT_B);
+});
+
+void test("a header switch leaves the stopped chat session of a Done card alone and still moves one on an open card", async () => {
+  const finished = await chatCard("header-done", "idle");
+  const open = await chatCard("header-open", "idle");
+  await store.moveCardManual(finished.ref.cardId, "done");
+  assert.equal(store.getCard(finished.ref.cardId)?.column, "done");
+  const result = await applyAccountChoice("all", ACCOUNT_B);
+  const ids = [...result.moved, ...result.queued, ...result.skipped].map(
+    (r) => r.sessionId,
+  );
+  assert.equal(ids.includes(finished.ref.sessionId), false);
+  assert.equal(finished.session().claudeAccountId, ACCOUNT_A);
+  assert.equal(open.session().claudeAccountId, ACCOUNT_B);
+});
+
+void test("the switchable count leaves out a Done card session and keeps a stopped chat session on an open card", async () => {
+  const finished = await chatCard("count-done", "idle");
+  const open = await chatCard("count-open", "idle");
+  const before = (await listSwitchableSessions(await listAccountSessions()))
+    .length;
+  await store.moveCardManual(finished.ref.cardId, "done");
+  const after = (await listSwitchableSessions(await listAccountSessions()))
+    .length;
+  assert.equal(after, before - 1);
+  assert.equal(open.session().state, "idle");
+});
+
+void test("the account session list holds a chat session with no terminal", async () => {
+  const idle = await chatCard("listed", "idle");
+  const listed = (await listAccountSessions()).filter(
+    (s) => s.sessionId === idle.ref.sessionId,
+  );
+  assert.deepEqual(
+    listed.map((s) => [s.accountId, s.turn]),
+    [[ACCOUNT_A, "idle"]],
+  );
+});
+
+void test("a change queued in a turn runs when the turn ends after its Stop hook, so the next message runs on the new account", async () => {
+  await withRealStream(async () => {
+    const c = await liveChat("stream-stop-first", [
+      [{ type: "wait", ms: 400 }],
+    ]);
+    await c.send("go");
+    assert.equal(await moveOrQueue(c.cardId, ACCOUNT_B), "queued");
+    await applyHookEvent(c.cardId, c.sessionId, { hook_event_name: "Stop" });
+    await c.idle();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    c.script([[{ type: "text", text: "after" }]]);
+    await c.send("next");
+    await c.idle();
+    const last = c.spawns().at(-1)!;
+    await stream.stopStream(c.sessionId);
+    assert.equal(last.configDir, accountDir(ACCOUNT_B));
+  });
+});
+
+void test("the first launch after a restart runs on the account of a queued change", async () => {
+  await withRealStream(async () => {
+    const c = await liveChat("stream-restart", [[{ type: "text", text: "a" }]]);
+    await store.setPendingAccount(c.cardId, c.sessionId, ACCOUNT_B);
+    await store.load();
+    await c.send("first");
+    await c.idle();
+    const last = c.spawns().at(-1)!;
+    await stream.stopStream(c.sessionId);
+    assert.equal(last.configDir, accountDir(ACCOUNT_B));
+  });
+});
+
+void test("a message accepted between the busy check and the stop of a move is not lost, and the session does not stay working", async () => {
+  await withRealStream(async () => {
+    const c = await liveChat("stream-gap", [
+      [{ type: "text", text: "a" }],
+      [{ type: "wait", ms: 400 }],
+    ]);
+    await c.send("one");
+    await c.idle();
+    let racing: Promise<boolean> | undefined;
+    streamTools.busy = (id) => {
+      const now = stream.streamBusy(id);
+      if (!now && racing === undefined) {
+        racing = Promise.resolve()
+          .then(() => c.send("racing message"))
+          .then(
+            () => true,
+            () => false,
+          );
+      }
+      return now;
+    };
+    await moveOrQueue(c.cardId, ACCOUNT_B);
+    const accepted = await racing;
+    await c.idle();
+    const { alive, unsent } = stream.streamStatus(c.cardId, c.sessionId);
+    await store.setStatusReason(c.cardId, null);
+    const { state } = c.session();
+    await stream.stopStream(c.sessionId);
+    assert.deepEqual(
+      {
+        lost: accepted === true && !alive && unsent !== "racing message",
+        state,
+      },
+      { lost: false, state: "idle" },
+    );
+  });
+});
+
+void test("a change while the child of a chat starts is queued, and the message that started it is sent", async () => {
+  await withRealStream(async () => {
+    const c = await liveChat("stream-launching", [
+      [{ type: "text", text: "a" }],
+    ]);
+    stream.setStreamLauncher(async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return relaunchStream(...args);
+    });
+    try {
+      const sent = c.send("first").catch((err: Error) => err.message);
+      assert.equal(stream.streamLaunching(c.sessionId), true);
+      const outcome = await moveOrQueue(c.cardId, ACCOUNT_B);
+      assert.deepEqual([await sent, outcome], ["sent", "queued"]);
+      await c.idle();
+    } finally {
+      stream.setStreamLauncher(relaunchStream);
+      await stream.stopStream(c.sessionId);
+    }
+  });
+});
+
+void test("the continue prompt after a move keeps the unsent messages of the chat", async () => {
+  await withRealStream(async () => {
+    const c = await liveChat("stream-unsent", [
+      [
+        { type: "wait", ms: 300 },
+        { type: "rate_limit", status: "rejected" },
+        { type: "result", error: true, text: "limit" },
+      ],
+    ]);
+    const unsent = () => stream.streamStatus(c.cardId, c.sessionId).unsent;
+    await c.send("go");
+    assert.equal(await c.send("held message"), "queued");
+    await c.idle();
+    assert.equal(unsent(), "held message");
+    await waitFor(
+      () => Promise.resolve(c.session().state === "usage_limit_wait"),
+      5_000,
+      "limit state",
+    );
+    c.script([[{ type: "text", text: "after" }]]);
+    assert.equal(await moveOrQueue(c.cardId, ACCOUNT_B), "moved");
+    await c.idle();
+    const kept = unsent();
+    await stream.stopStream(c.sessionId);
+    assert.equal(kept, "held message");
+  });
+});
+
+/** Run `fn` while the chain state marks account B as signed out. */
+async function withSignedOutB(fn: () => Promise<void>): Promise<void> {
+  await writeChainState({
+    ...emptyChainState(),
+    accounts: {
+      [ACCOUNT_B]: { state: "needs-login", buckets: [], limitedUntil: null },
+    },
+  });
+  try {
+    await fn();
+  } finally {
+    await writeChainState(emptyChainState());
+  }
+}
+
+void test("a change to a signed-out account is refused and leaves the chat running on its account", async () => {
+  await withSignedOutB(async () => {
+    const c = await chatCard("signed-out-pick", "idle");
+    const outcome = await moveOrQueue(c.ref.cardId, ACCOUNT_B);
+    assert.deepEqual(
+      [outcome, c.session().claudeAccountId, calls],
+      ["account", ACCOUNT_A, []],
+    );
+  });
+});
+
+void test("a queued change to an account that signed out is dropped and leaves the chat running on its account", async () => {
+  const c = await chatCard("signed-out-queued", "idle");
+  await store.setPendingAccount(c.ref.cardId, c.ref.sessionId, ACCOUNT_B);
+  await withSignedOutB(async () => {
+    await runPendingMove(c.ref.cardId, c.ref.sessionId);
+    assert.deepEqual(
+      [c.session().claudeAccountId, c.session().pendingClaudeAccountId, calls],
+      [ACCOUNT_A, undefined, []],
+    );
+  });
+});
+
+void test("a change on a chat session whose terminal ended is kept for its next launch", async () => {
+  const c = await chatCard("dead-terminal", "idle");
+  await store.resumeSession(
+    c.ref.cardId,
+    { session: "dsp-dead-terminal" },
+    c.ref.sessionId,
+  );
+  fs.writeFileSync(path.join(fake.state, "dead.dsp-dead-terminal"), "");
+  await moveOrQueue(c.ref.cardId, ACCOUNT_B);
+  const { claudeAccountId, pendingClaudeAccountId } = c.session();
+  assert.equal(pendingClaudeAccountId ?? claudeAccountId, ACCOUNT_B);
 });
 
 void test("a removed account leaves the running chat alone, and the next start fails with the removed account copy", async () => {

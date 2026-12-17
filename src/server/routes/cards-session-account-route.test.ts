@@ -10,17 +10,24 @@ import {
   NO_STOP_LIMIT_PANE,
   installFakeTmux,
 } from "../test-support/fake-tmux.js";
+import { writeFakeClaudeStreamBin } from "../test-support/fake-claude-stream.js";
 import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
 
 const env = isolateEnv();
 const fake = installFakeTmux(env);
+writeFakeClaudeStreamBin(env.binDir);
 const accounts = await import("../services/orchestration/claude-accounts.js");
 const { setHooksRuntime } = await import("../shared/config/index.js");
 const { recordTurnEvent } =
   await import("../services/orchestration/session-turn.js");
 const { store } = await import("../store/board.store.js");
 const { cardsRouter } = await import("./cards.route.js");
-const { withCardLock } = await import("../services/orchestration/card-lock.js");
+const { sessionInputRouter } = await import("./session-input.route.js");
+const { cardLocked, cardLockTiming, withCardLock } =
+  await import("../services/orchestration/card-lock.js");
+const { sessionTools } =
+  await import("../services/orchestration/session-input.js");
+const stream = await import("../services/orchestration/stream-session.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 
 const CANCELLED_PANE = fs.readFileSync(
@@ -46,7 +53,7 @@ await accounts.materializeConfigDir(ID_A);
 await store.load();
 
 const app = express();
-app.use("/api", express.json(), cardsRouter);
+app.use("/api", express.json(), sessionInputRouter, cardsRouter);
 const server: Server = await new Promise((resolve) => {
   const s = app.listen(0, "127.0.0.1", () => resolve(s));
 });
@@ -83,8 +90,9 @@ async function liveCard(title: string, pane?: string) {
 const sessionOf = (cardId: string) => store.getCard(cardId)?.sessions?.[0];
 
 void test.beforeEach(() => fake.reset());
-void test.after(() => {
+void test.after(async () => {
   server.close();
+  await stream.stopAllStreams();
   env.cleanup();
 });
 
@@ -296,4 +304,98 @@ void test("the answers of the move route carry no email and no token", async () 
   const text = JSON.stringify(answers);
   assert.doesNotMatch(text, /a@example\.com|@example\.com/);
   assert.doesNotMatch(text, /sk-ant/);
+});
+
+async function say(cardId: string, text: string) {
+  const res = await fetch(
+    `http://127.0.0.1:${port}/api/sessions/${cardId}/input`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text }),
+    },
+  );
+  return { status: res.status, body: (await res.json()) as unknown };
+}
+
+const nextTick = () => new Promise((resolve) => setImmediate(resolve));
+
+void test("a message sent while a terminal session moves is typed only after the move ended", async () => {
+  const card = await liveCard("typed-after");
+  const typed: unknown[] = [];
+  const { send } = sessionTools;
+  sessionTools.send = (_card, session) => {
+    typed.push({ on: session.claudeAccountId, moving: cardLocked(card) });
+    return Promise.resolve("confirmed");
+  };
+  try {
+    const move = post(card, { accountId: ID_A });
+    while (!cardLocked(card)) await nextTick();
+    const reply = await say(card, "hello");
+    assert.deepEqual(reply, { status: 200, body: { result: "confirmed" } });
+    assert.deepEqual((await move).body, { outcome: "moved" });
+  } finally {
+    sessionTools.send = send;
+  }
+  assert.deepEqual(typed, [{ on: ID_A, moving: false }]);
+});
+
+void test("a message is refused, not typed, when the card stays locked for the whole wait", async () => {
+  const card = await liveCard("still-locked");
+  const { send } = sessionTools;
+  const { waitMs } = cardLockTiming;
+  let typed = false;
+  sessionTools.send = () => {
+    typed = true;
+    return Promise.resolve("confirmed");
+  };
+  cardLockTiming.waitMs = 20;
+  try {
+    const reply = await withCardLock(card, () => say(card, "hello"));
+    assert.deepEqual(reply, { status: 409, body: { error: "session-busy" } });
+  } finally {
+    sessionTools.send = send;
+    cardLockTiming.waitMs = waitMs;
+  }
+  assert.equal(typed, false);
+});
+
+void test("a chat message sent the moment the turn ends runs on the account picked during the turn", async () => {
+  const created = await store.createLocalCard(DEFAULT_BOARD_KEY, "end", "");
+  await store.completeStart(created.id, undefined, {
+    workspacePath: env.root,
+    branch: "end",
+  });
+  const sessionId = sessionOf(created.id)!.id;
+  await store.setSessionRuntime(created.id, sessionId, "stream");
+  const scenario = path.join(env.root, "turn-end.json");
+  const log = path.join(env.root, "turn-end.jsonl");
+  fs.writeFileSync(
+    scenario,
+    JSON.stringify({ turns: [[{ type: "wait", ms: 300 }]] }),
+  );
+  process.env.FAKE_CLAUDE_STREAM_SCENARIO = scenario;
+  process.env.FAKE_CLAUDE_STREAM_LOG = log;
+  assert.equal((await say(created.id, "first")).status, 200);
+  const picked = await post(created.id, { accountId: ID_A });
+  assert.deepEqual(picked.body, { outcome: "queued" });
+  while (stream.streamBusy(sessionId)) await nextTick();
+  assert.deepEqual(await say(created.id, "second"), {
+    status: 200,
+    body: { result: "confirmed" },
+  });
+  while (stream.streamBusy(sessionId)) await nextTick();
+  const entries = fs
+    .readFileSync(log, "utf8")
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+  const at = entries.findIndex(
+    (e) => typeof e.stdin === "string" && e.stdin.includes("second"),
+  );
+  const child = entries
+    .slice(0, at)
+    .filter((e) => Array.isArray(e.argv))
+    .at(-1);
+  assert.equal(child?.configDir, accounts.accountDir(ID_A));
 });

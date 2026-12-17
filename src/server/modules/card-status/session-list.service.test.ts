@@ -6,7 +6,8 @@ import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const { CLAUDE_HOME_DIR } = await import("../../shared/config/index.js");
-const { readListedSession } = await import("./session-list.service.js");
+const { readListedSession, readSessionList } =
+  await import("./session-list.service.js");
 after(() => env.cleanup());
 
 const bin = path.join(env.root, "list-bin");
@@ -32,7 +33,11 @@ void test("readListedSession returns the entry of the conversation and drops the
     "not an entry",
     { pid: "x", sessionId: "conv-1", status: "idle", cwd: "/invented" },
   ]);
-  assert.deepEqual(await read(list), { sessionId: "conv-1", status: "idle" });
+  assert.deepEqual(await read(list), {
+    sessionId: "conv-1",
+    status: "idle",
+    pid: undefined,
+  });
 });
 
 void test("readListedSession sets the config dir of an account and nothing for the home login", async () => {
@@ -59,6 +64,31 @@ void test("readListedSession gives no status for an entry with none, and null fo
     assert.ok(
       warn.mock.calls.every((c) => !String(c.arguments[0]).includes("private")),
     );
+  } finally {
+    warn.mock.restore();
+  }
+});
+
+void test("readSessionList gives pid and waitingFor of each entry, [] for an empty list and null for a failure", async () => {
+  const warn = mock.method(console, "warn", () => undefined);
+  try {
+    fs.writeFileSync(
+      out,
+      JSON.stringify([
+        { pid: 7, sessionId: "conv-1", status: "waiting", waitingFor: "tool" },
+        { sessionId: "conv-2" },
+      ]),
+    );
+    assert.deepEqual(await readSessionList(CLAUDE_HOME_DIR), [
+      { pid: 7, sessionId: "conv-1", status: "waiting", waitingFor: "tool" },
+      { sessionId: "conv-2" },
+    ]);
+    fs.writeFileSync(out, "[]");
+    assert.deepEqual(await readSessionList(CLAUDE_HOME_DIR), []);
+    assert.equal(warn.mock.callCount(), 0);
+    fs.writeFileSync(out, "private output");
+    assert.equal(await readSessionList(CLAUDE_HOME_DIR), null);
+    assert.equal(warn.mock.callCount(), 1);
   } finally {
     warn.mock.restore();
   }

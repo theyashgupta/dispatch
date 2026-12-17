@@ -3,7 +3,6 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
-  DEFAULT_CLAUDE_ACCOUNT_ID,
   DEFAULT_CLAUDE_ARGS,
   type Card,
   type Config,
@@ -37,9 +36,13 @@ import {
   pasteBuffer,
   sendKeys,
   sendLiteral,
+  SHELL_SESSION_ENV,
   wrapWithPtyShim,
 } from "../../shared/tmux/index.js";
+
+export { SHELL_SESSION_ENV };
 import { preSeedTrust } from "../../shared/claude/index.js";
+import { TRUST_DIALOG } from "../domain/supervisor-state.js";
 import {
   accountLabel,
   registryDisplayNames,
@@ -62,6 +65,7 @@ import {
   writeLoopSettings,
 } from "../../shared/config/index.js";
 import { recordNewestConversation } from "./resume-target.js";
+import { applyPendingAtLaunch } from "./session-model.js";
 import { newHookTokenValue, registerHookToken } from "./hook-tokens.js";
 import {
   prepareAccountDir,
@@ -92,9 +96,6 @@ import {
 /** Linear identifier shape (defense-in-depth; the route also validates before we reach here). */
 const IDENTIFIER_RE = /^[A-Za-z0-9]+-\d+$/;
 
-/** Trust dialog signatures (02-RESEARCH § "Pattern 3", captured on Claude Code v2.1.200). */
-const TRUST_DIALOG =
-  /Yes, I trust this folder|Do you trust the files in this folder/;
 const TRUST_NO_FOCUSED = /❯\s*(?:\d+\.\s*)?No, exit/;
 /**
  * Bypass Permissions mode dialog (57-RESEARCH item 5, live-probed on Claude Code v2.1.214):
@@ -167,6 +168,7 @@ export interface SagaContext {
   /** The Claude account the REPL launched on, set by the start-claude step for `completeStart`. */
   claudeAccountId?: string;
   accountPinned?: true;
+  replacedPendingAccountId?: string | undefined;
   hookSilent?: boolean;
   launchArgv?: string[];
   /**
@@ -664,9 +666,6 @@ export interface LaunchClaudeInput {
   launchIntent?: NonNullable<Card["startIntent"]>;
 }
 
-/** Marks a tmux session whose pane root is the login shell, so a relaunch may type into it. */
-export const SHELL_SESSION_ENV = "DISPATCH_SHELL_SESSION";
-
 type LaunchHooks = { port: number; token: string; cardId: string } | null;
 
 /**
@@ -950,9 +949,10 @@ async function buildStreamLaunch(
 /**
  * Build the launch of a stream session that restarts after its process ended.
  *
- * @remarks The account is read from the session record now, so a failover relaunch lands on the
- * account the move wrote. A kept hook token is registered again because boot only re-registers
- * tokens of live tmux sessions, and a token a revive cleared is minted anew.
+ * @remarks The account is read from the session record now, after its queued account is applied, so
+ * the relaunch lands on the account a move or a pick wrote. A kept hook token is registered again
+ * because boot only re-registers tokens of live tmux sessions, and a token a revive cleared is
+ * minted anew.
  */
 export async function relaunchStream(
   cardId: string,
@@ -966,7 +966,7 @@ export async function relaunchStream(
     throw new Error(`no stream session ${sessionId} on card ${cardId}`);
   }
   const account = await resolveLaunchAccount(
-    session.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT_ID,
+    await applyPendingAtLaunch(cardId, sessionId),
   );
   await prepareAccountDir(account, cwd);
   let hooks = existingHooks({ ...card, hookToken: session.hookToken });
@@ -979,7 +979,8 @@ export async function relaunchStream(
     cwd,
     resumeId,
     undefined,
-    session.modelChoice,
+    store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId)
+      ?.modelChoice,
   );
 }
 
@@ -1026,13 +1027,22 @@ async function prepareStreamStart(
  *
  * @remarks Only a picked account gives way to the chain when it is at its limit; a chosen account
  * is the user's decision and stays, and so does the usable account of a pinned active session. A
- * pick that skipped a removed or unusable account adds a card warning, which names a pinned
- * account the registry still lists.
+ * usable account queued on the active session comes before both picks. A pick that skipped a
+ * removed or unusable account adds a card warning.
  */
 async function startAccountOf(ctx: SagaContext): Promise<string> {
-  if (ctx.requestedAccountId !== undefined) return ctx.requestedAccountId;
   const card = store.getCard(ctx.card.id) ?? ctx.card;
   const active = card.sessions?.find((s) => s.id === card.activeSessionId);
+  const queuedId = active?.pendingClaudeAccountId;
+  if (ctx.sessionId === undefined) ctx.replacedPendingAccountId = queuedId;
+  if (ctx.requestedAccountId !== undefined) return ctx.requestedAccountId;
+  if (
+    queuedId !== undefined &&
+    (await chosenAccountRefusal(queuedId)) === null
+  ) {
+    if (active?.accountPinned === true) ctx.accountPinned = true;
+    return queuedId;
+  }
   const pinnedId =
     active?.accountPinned === true ? active.claudeAccountId : undefined;
   if (

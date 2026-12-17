@@ -155,14 +155,57 @@ test("a session with no entry falls back to the passed account, not stale", () =
   });
 });
 
-test("the entry account wins over the passed account", () => {
+test("a card that already moved shows its new account and nothing of the old entry", () => {
+  const view = sessionAccountView({
+    sessionId: "s-1",
+    accountId: "acc-1",
+    pendingAccountId: undefined,
+    accounts,
+    sessions: [
+      entry({
+        accountId: "default",
+        pendingAccountId: "acc-1",
+        stale: true,
+        continueAction: "available",
+      }),
+    ],
+  });
+  assert.deepEqual(view, {
+    accountId: "acc-1",
+    name: "wo***@corp.test",
+    stale: false,
+  });
+});
+
+test("a pending move that the card dropped is gone while the entry still has it", () => {
+  const view = sessionAccountView({
+    sessionId: "s-1",
+    accountId: "acc-1",
+    pendingAccountId: undefined,
+    accounts,
+    sessions: [entry({ pendingAccountId: "default" })],
+  });
+  assert.ok(view != null);
+  assert.equal("pendingNote" in view, false);
+});
+
+test("a card on the plain Default id matches the managed Default entry", () => {
   const view = sessionAccountView({
     sessionId: "s-1",
     accountId: "default",
-    accounts,
-    sessions: [entry({ accountId: "acc-1" })],
+    pendingAccountId: "m-1",
+    accounts: [
+      account({ id: "m-1", displayName: "Home", isDefault: true }),
+      accounts[1],
+    ],
+    sessions: [entry({ accountId: "m-1", stale: true })],
   });
-  assert.equal(view?.accountId, "acc-1");
+  assert.deepEqual(view, {
+    accountId: "m-1",
+    name: "Home",
+    stale: true,
+    pendingNote: "Restarts after this turn",
+  });
 });
 
 test("no entry and no account id gives null", () => {
@@ -180,7 +223,7 @@ test("no entry and no account id gives null", () => {
 test("a removed account shows its id", () => {
   const view = sessionAccountView({
     sessionId: "s-1",
-    accountId: "acc-1",
+    accountId: "gone",
     accounts,
     sessions: [entry({ accountId: "gone" })],
   });
@@ -207,8 +250,9 @@ test("a queued move to another account carries a pending note", () => {
   const view = sessionAccountView({
     sessionId: "s-1",
     accountId: "default",
+    pendingAccountId: "acc-1",
     accounts,
-    sessions: [entry({ accountId: "default", pendingAccountId: "acc-1" })],
+    sessions: [entry({ accountId: "default" })],
   });
   assert.equal(view?.pendingNote, "Moves to wo***@corp.test after this turn");
 });
@@ -217,20 +261,10 @@ test("a queued move to its own account reads as a restart", () => {
   const view = sessionAccountView({
     sessionId: "s-1",
     accountId: "acc-1",
+    pendingAccountId: "acc-1",
     accounts,
-    sessions: [entry({ pendingAccountId: "acc-1" })],
+    sessions: [entry()],
   });
-  assert.equal(view?.pendingNote, "Restarts after this turn");
-});
-
-test("a queued move to the entry's own account reads as a restart even when another account id is passed", () => {
-  const view = sessionAccountView({
-    sessionId: "s-1",
-    accountId: "default",
-    accounts,
-    sessions: [entry({ accountId: "acc-1", pendingAccountId: "acc-1" })],
-  });
-  assert.equal(view?.accountId, "acc-1");
   assert.equal(view?.pendingNote, "Restarts after this turn");
 });
 
@@ -238,8 +272,9 @@ test("a queued move to an account missing from the list names the id", () => {
   const view = sessionAccountView({
     sessionId: "s-1",
     accountId: "acc-1",
+    pendingAccountId: "gone",
     accounts,
-    sessions: [entry({ pendingAccountId: "gone" })],
+    sessions: [entry()],
   });
   assert.equal(view?.pendingNote, "Moves to gone after this turn");
 });
@@ -260,8 +295,9 @@ test("a queued move back to Default reads as a move to Default", () => {
   const view = sessionAccountView({
     sessionId: "s-1",
     accountId: "acc-1",
+    pendingAccountId: "default",
     accounts,
-    sessions: [entry({ pendingAccountId: "default" })],
+    sessions: [entry()],
   });
   assert.equal(view?.pendingNote, "Moves to Default after this turn");
 });

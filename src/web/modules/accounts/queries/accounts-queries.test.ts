@@ -430,6 +430,57 @@ test("a refused account switch resolves the message and still marks the list sta
   assert.equal(isStale(client, accountsKeys.list), true);
 });
 
+const CHAT_AND_REVIEW_READS = [
+  ["chats", "list"],
+  ["chats", "detail", "c1"],
+  ["pr-reviews", "list"],
+  ["pr-reviews", "session", "r1"],
+] as const;
+
+function clientWithChats(): QueryClient {
+  const client = seededClient();
+  for (const key of CHAT_AND_REVIEW_READS) client.setQueryData(key, {});
+  return client;
+}
+
+test("a change of the active account marks the chats and the reviews stale", async () => {
+  const switched = clientWithChats();
+  reply(200, { activeId: "b", moved: [], queued: [], skipped: [] });
+  await new MutationObserver(
+    switched,
+    setActiveAccountMutationOptions(switched),
+  ).mutate({ id: "b", applyToRunning: "none" });
+
+  const next = clientWithChats();
+  reply(200, { to: "b", result: {} });
+  await new MutationObserver(next, switchNowMutationOptions(next)).mutate();
+
+  const removed = clientWithChats();
+  reply(200, {});
+  await new MutationObserver(
+    removed,
+    removeAccountMutationOptions(removed),
+  ).mutate("a");
+
+  for (const client of [switched, next, removed]) {
+    for (const key of CHAT_AND_REVIEW_READS) {
+      assert.equal(isStale(client, key), true, key.join(" "));
+    }
+  }
+});
+
+test("a usage refresh leaves the chats and the reviews alone", async () => {
+  const client = clientWithChats();
+  reply(200, { usage: { state: "ok" } });
+  await new MutationObserver(
+    client,
+    refreshAccountUsageMutationOptions(client),
+  ).mutate("b");
+  for (const key of CHAT_AND_REVIEW_READS) {
+    assert.equal(isStale(client, key), false, key.join(" "));
+  }
+});
+
 test("an accepted usage refresh marks the list stale", async () => {
   const client = seededClient();
   reply(200, { usage: { state: "ok" } });

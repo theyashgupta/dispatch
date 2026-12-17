@@ -950,8 +950,7 @@ const limitedReviews = new Set<string>();
 
 /** True while a turn of the review runs, a question is open or its child is being started. */
 function reviewBusy(id: string): boolean {
-  const key = reviewKey(id);
-  return prReviewTools.streamBusy(key) || streamLaunching(key);
+  return prReviewTools.streamBusy(reviewKey(id));
 }
 
 /**
@@ -1217,6 +1216,15 @@ export async function applyReviewAccountChoice(
       );
       result.skipped.push({ ...ref, reason: "error" });
     }
+  }
+  const { moved, queued } = result;
+  if (moved.length + queued.length > 0) {
+    await boardRepository
+      .recordAccountEvent(
+        "account_moved",
+        `${moved.length} reviews moved to ${await accountLabel(target)}, ${queued.length} queued, header switch`,
+      )
+      .catch(() => undefined);
   }
   return result;
 }

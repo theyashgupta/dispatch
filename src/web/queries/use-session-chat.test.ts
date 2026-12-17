@@ -163,6 +163,29 @@ test("the stored model note shows unless the chat turns it off", () => {
   assert.equal(read({ showStoredModelNote: false }).chat.model?.note, null);
 });
 
+test("the model list of each chat belongs to the account the session runs on", () => {
+  const owners: ChatOwner[] = ["card-1", { chatId: "c1" }, { reviewId: "r1" }];
+  for (const owner of owners) {
+    const client = new QueryClient({
+      defaultOptions: { queries: { gcTime: Infinity, staleTime: Infinity } },
+    });
+    client.setQueryData(modelKeys.session(owner, SESSION, "team"), {
+      ...MODEL,
+      note: "The list of Team.",
+    });
+    const account = {
+      id: "team",
+      pendingId: undefined,
+      moving: false,
+      move: () => Promise.resolve({ ok: true, outcome: "same" } as const),
+    };
+    assert.equal(
+      read({ owner, account }, client).chat.model?.note?.text,
+      "The list of Team.",
+    );
+  }
+});
+
 const realFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = realFetch;

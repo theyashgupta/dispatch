@@ -660,6 +660,8 @@ export async function sendLiteral(target: string, text: string): Promise<void> {
   await tmux(["send-keys", "-l", "-t", target, END_OF_OPTIONS, typed]);
 }
 
+export const SHELL_SESSION_ENV = "DISPATCH_SHELL_SESSION";
+
 /**
  * Whether session `name` carries `key` in its tmux environment (`show-environment -t <name> KEY`).
  *
