@@ -104,6 +104,7 @@ function rig() {
   const fake = fakeWatchdogDeps();
   const memory = initialWatchdogMemory(0);
   let now = 0;
+  fake.deps.clock = () => now;
   const tick = async (): Promise<void> => {
     await runWatchdogTick(memory, fake.deps, now);
     now += TICK;

@@ -151,6 +151,16 @@ async function move(
   return true;
 }
 
+/**
+ * Cut a task description to 120 UTF-16 units without leaving half of a surrogate pair.
+ *
+ * @remarks An empty text falls back to a fixed label, because the card line needs some words.
+ */
+function cutDescription(text: string | undefined): string {
+  const cut = (text || "background task").slice(0, 120);
+  return /[\ud800-\udbff]$/.test(cut) ? cut.slice(0, -1) : cut;
+}
+
 const stamped = (source: string): { key: string } => ({
   key: `${source}:${new Date().toISOString()}`,
 });
@@ -344,11 +354,9 @@ export function turnEnded(
         ref,
         tasks.length > 0
           ? {
-              description: (
-                tasks[0]?.description ??
-                tasks[0]?.type ??
-                "background task"
-              ).slice(0, 120),
+              description: cutDescription(
+                tasks[0]?.description || tasks[0]?.type,
+              ),
               since: receivedAt,
               wakes: wakes.length,
               agents: tasks.filter((t) => t.type !== "shell").length,
@@ -474,6 +482,9 @@ export function sessionObserved(
     if (card.activeSessionId != null && card.activeSessionId !== ref.sessionId)
       return false;
     const stored = card.sessions?.find((s) => s.id === ref.sessionId);
+    const dialogClosed =
+      verdict.state !== "dialog" && facts.waits?.from === "watchdog";
+    if (dialogClosed) facts.waits = null;
     const copy: SessionFacts = { ...facts };
     let shellsEnded = false;
     if (facts.turn === "unknown" && stored?.pendingWork !== undefined)
@@ -495,7 +506,7 @@ export function sessionObserved(
         marker?.startsWith(NEEDS_INPUT_MARKER_PREFIX) === true ||
         marker?.startsWith(DONE_MARKER_PREFIX) === true;
       if (
-        facts.turn !== "ended" ||
+        (facts.turn !== "ended" && !dialogClosed) ||
         facts.word !== null ||
         facts.pending !== null ||
         facts.waits !== null ||
@@ -504,7 +515,11 @@ export function sessionObserved(
         return false;
       copy.turn = "running";
     } else if (verdict.state === "dialog") {
-      copy.waits = { kind: "dialog", reason: verdict.reason };
+      copy.waits = {
+        kind: "dialog",
+        reason: verdict.reason,
+        from: "watchdog",
+      };
     } else {
       Object.assign(copy, {
         turn: "ended",
@@ -532,6 +547,21 @@ export function sessionObserved(
       }
     }
 
+    if (shellsEnded) {
+      facts.pending = copy.pending;
+      const first = copy.pending?.tasks[0];
+      await recordPendingWork(
+        ref,
+        copy.pending === null || copy.pending.tasks.length === 0
+          ? undefined
+          : {
+              description: cutDescription(first?.description || first?.type),
+              since: copy.pending.receivedAt,
+              wakes: copy.pending.wakes.length,
+              agents: copy.pending.tasks.length,
+            },
+      );
+    }
     const decision = decideColumn(card.column, copy);
     if (decision === null) return false;
     const attention = (c: string): boolean =>
@@ -562,25 +592,7 @@ export function sessionObserved(
     }
     facts.turn = copy.turn;
     facts.idle = copy.idle;
-    if (shellsEnded) {
-      facts.pending = copy.pending;
-      const first = copy.pending?.tasks[0];
-      await recordPendingWork(
-        ref,
-        copy.pending === null
-          ? undefined
-          : {
-              description: (
-                first?.description ??
-                first?.type ??
-                "background task"
-              ).slice(0, 120),
-              since: copy.pending.receivedAt,
-              wakes: copy.pending.wakes.length,
-              agents: copy.pending.tasks.length,
-            },
-      );
-    }
+    if (verdict.state === "dialog") facts.waits = copy.waits;
     console.log(
       `[card-status] watchdog moved card ${ref.cardId.slice(0, 8)} to ${decision.column}: ${verdict.state}`,
     );

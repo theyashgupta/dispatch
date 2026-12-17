@@ -285,6 +285,8 @@ function frozenSign(
   return { line: evidence("pane", compacted), box };
 }
 
+const TRUST_SCAN_LINES = 15;
+
 export const TRUST_DIALOG =
   /Yes, I trust this folder|Do you trust the files in this folder/;
 
@@ -306,7 +308,11 @@ export function paneDialog(pane: string): boolean {
  * @remarks Trust text in the scrollback above the input line is stale, so it never counts.
  */
 export function paneTrustDialog(pane: string): boolean {
-  return TRUST_DIALOG.test(dialogRegion(pane).join("\n"));
+  const lines = pane.split("\n");
+  const inputAt = inputLineAt(lines);
+  const region =
+    inputAt >= 0 ? lines.slice(inputAt + 1) : lines.slice(-TRUST_SCAN_LINES);
+  return TRUST_DIALOG.test(region.join("\n"));
 }
 
 /** Whether the open dialog of a pane asks for a permission; null when no dialog is open. */

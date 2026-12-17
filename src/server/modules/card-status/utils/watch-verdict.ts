@@ -29,6 +29,8 @@ export interface WatchReading {
   };
 }
 
+const MAX_REASON = 200;
+
 const STOPPED: Verdict = { state: "stopped", reason: "Claude is not running" };
 
 /**
@@ -46,20 +48,18 @@ export function verdictOf(reading: WatchReading): Verdict | null {
     entry === null &&
     pane !== null &&
     !paneBusy(pane) &&
-    (paneDialog(pane) || paneTrustDialog(pane));
-  if (
-    entry === null &&
-    reading.listed &&
-    !paneDialogOpen &&
-    reading.shellAtPrompt
-  )
-    return STOPPED;
+    (paneDialog(pane) || (hook.turn === "unknown" && paneTrustDialog(pane)));
+  if (entry === null && reading.listed && reading.shellAtPrompt) return STOPPED;
 
-  if (entry?.status === "waiting")
+  if (entry?.status === "waiting") {
+    const asked = (entry.waitingFor ?? "a dialog")
+      .replace(/[\s\p{Cc}]+/gu, " ")
+      .trim();
     return {
       state: "dialog",
-      reason: `Waiting: ${entry.waitingFor ?? "a dialog"}`,
+      reason: Array.from(`Waiting: ${asked}`).slice(0, MAX_REASON).join(""),
     };
+  }
   if (paneDialogOpen)
     return { state: "dialog", reason: "Dialog open in the terminal" };
 

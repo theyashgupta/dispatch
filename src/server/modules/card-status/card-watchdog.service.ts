@@ -29,6 +29,7 @@ export interface WatchdogDeps {
   processTable?: () => Promise<Map<number, number[]> | null>;
   capture?: (target: string, opts?: { join?: boolean }) => Promise<string>;
   atPrompt?: (tmuxSession: string) => Promise<boolean>;
+  clock?: () => number;
 }
 
 interface Streak {
@@ -93,7 +94,13 @@ function watchedSessions(): Watched[] {
       session,
     }));
   const lost = lostCards()
-    .filter((card: Card) => !supervisorOn(card) && card.activeSessionId != null)
+    .filter(
+      (card: Card) =>
+        !supervisorOn(card) &&
+        card.activeSessionId != null &&
+        card.sessions?.find((s) => s.id === card.activeSessionId)?.runtime !==
+          "stream",
+    )
     .map((card) => ({
       ref: { cardId: card.id, sessionId: card.activeSessionId as string },
       session: null,
@@ -115,7 +122,11 @@ function nearestEntry(
   let bestAt = Infinity;
   for (const e of list) {
     const at = e.pid === undefined ? -1 : tree.indexOf(e.pid);
-    if (at >= 0 && at < bestAt) {
+    if (
+      at >= 0 &&
+      (at < bestAt ||
+        (at === bestAt && best?.status === "idle" && e.status !== "idle"))
+    ) {
       best = e;
       bestAt = at;
     }
@@ -179,16 +190,18 @@ async function verdictFor(
 
 async function readAll(live: Watched[], deps: WiredDeps): Promise<Reads> {
   if (live.length === 0) return { lists: new Map(), pids: null, table: null };
-  const dirs = [
-    ...new Set(
-      live.map((i) => deps.configDirOf(i.ref.cardId, i.ref.sessionId)),
-    ),
-  ];
+  const dirs = new Set<string>();
+  for (const i of live)
+    try {
+      dirs.add(deps.configDirOf(i.ref.cardId, i.ref.sessionId));
+    } catch {
+      continue;
+    }
   const [pids, table, pairs] = await Promise.all([
     deps.panePids().catch(() => null),
     deps.processTable().catch(() => null),
     Promise.all(
-      dirs.map(
+      [...dirs].map(
         async (dir) =>
           [dir, await deps.readList(dir).catch(() => null)] as const,
       ),
@@ -200,21 +213,30 @@ async function readAll(live: Watched[], deps: WiredDeps): Promise<Reads> {
 /**
  * Run one tick: read the proofs, update the streaks and report a verdict that held for two ticks.
  *
- * @remarks Each session fails alone. A tick that fires more than one period late means the Mac
- * slept, so every streak starts again from what the next read shows. The facts counter is read
- * before the reads, so a hook event that arrives during them makes the verdict stale.
+ * @remarks Each session fails alone. A tick that starts more than one period after the previous tick
+ * ended means the Mac slept, so a slow tick is not read as a sleep. The facts counter is read before
+ * the reads, so a hook event that arrives during them makes the verdict stale.
  */
 export async function runWatchdogTick(
   memory: WatchdogMemory,
   deps: WatchdogDeps,
   now: number,
 ): Promise<void> {
-  const wired: WiredDeps = { ...DEFAULT_DEPS, ...deps };
+  try {
+    await tickOnce(memory, { ...DEFAULT_DEPS, ...deps }, now);
+  } finally {
+    memory.last = (deps.clock ?? Date.now)();
+  }
+}
+
+async function tickOnce(
+  memory: WatchdogMemory,
+  wired: WiredDeps,
+  now: number,
+): Promise<void> {
   const late = now - memory.last - TICK_MS;
-  memory.last = now;
   if (late > TICK_MS) {
     memory.streaks.clear();
-    memory.holds.clear();
     console.log("[card-status] watchdog woke after sleep, streaks cleared");
   }
 

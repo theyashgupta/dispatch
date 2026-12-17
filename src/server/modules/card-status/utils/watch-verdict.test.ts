@@ -62,14 +62,14 @@ void test("a missing entry with the trust dialog on the pane is a dialog", () =>
   assert.equal(read({ pane: TRUST_PANE })?.state, "dialog");
 });
 
-void test("a missing entry with a shell at its prompt is stopped, unless a dialog is open", () => {
+void test("a missing entry with a shell at its prompt is stopped, also under old dialog text", () => {
   assert.equal(
     read({ shellAtPrompt: true, pane: IDLE_PANE })?.state,
     "stopped",
   );
   assert.equal(
     read({ shellAtPrompt: true, pane: TRUST_PANE })?.state,
-    "dialog",
+    "stopped",
   );
 });
 
