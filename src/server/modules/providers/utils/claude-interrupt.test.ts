@@ -197,3 +197,16 @@ for (const [name, rows, expected] of [
     );
   });
 }
+
+test("only images of the last real user line can match a stopped upload", () => {
+  const image = user("photo", [
+    { type: "image", source: { type: "base64", data: "AAAA" } },
+  ]);
+  assert.deepEqual(claudeTurnWork([image, marker("stop")]).userImages, [
+    "AAAA",
+  ]);
+  assert.equal(
+    claudeTurnWork([image, user("new", "hello")]).userImages,
+    undefined,
+  );
+});

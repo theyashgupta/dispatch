@@ -12,6 +12,7 @@ export interface ClaudeTurnWork {
   worked: boolean;
   userId: string | null;
   userText: string;
+  userImages?: string[];
 }
 
 const isObject = (value: unknown): value is Json =>
@@ -85,6 +86,15 @@ export function claudeTurnWork(lines: readonly string[]): ClaudeTurnWork {
       out.worked = false;
       out.userId = entry.uuid;
       out.userText = text;
+      const images = blocks(entry).flatMap((b) =>
+        b.type === "image" &&
+        isObject(b.source) &&
+        typeof b.source.data === "string"
+          ? [b.source.data]
+          : [],
+      );
+      if (images.length) out.userImages = images;
+      else delete out.userImages;
     }
   }
   return out;

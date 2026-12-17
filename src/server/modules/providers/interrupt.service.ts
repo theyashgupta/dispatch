@@ -1,3 +1,4 @@
+import { hash } from "node:crypto";
 import type { InterruptResult } from "../../../shared/stream-session.js";
 import type { Card, Session } from "../../../shared/types.js";
 import {
@@ -19,6 +20,7 @@ import {
 } from "../../services/orchestration/session-transcript.js";
 import {
   interruptStreamTurn,
+  type StreamInterrupt,
   streamStatus,
 } from "../../services/orchestration/stream-session.js";
 import { waitFor } from "../../services/orchestration/supervisor-send.js";
@@ -64,10 +66,14 @@ async function once(
 }
 
 /** The tail lines of the transcript behind a key, or none when there is no readable file. */
-async function transcriptLines(key: string): Promise<string[]> {
+async function transcriptLines(
+  key: string,
+  files: StreamInterrupt["files"] = null,
+): Promise<string[]> {
   const where = await locateTranscript(key);
-  const tail =
-    where?.path == null ? null : await readTranscriptLines(where.path);
+  if (!where?.path) return [];
+  const offset = files?.path === where.path ? files.offset : 0;
+  const tail = await readTranscriptLines(where.path, offset, files?.imageBytes);
   return tail?.lines ?? [];
 }
 
@@ -75,20 +81,33 @@ async function transcriptLines(key: string): Promise<string[]> {
  * The typed text to give back, and the line it hides, from the transcript after the turn ended.
  *
  * @remarks Text comes back only when Claude did no work and the last real user line is the typed
- * message. A ticket prompt or a supervisor send has no typed text, so it never matches. The stream
- * body, with its saved file paths, is never read here.
+ * message. Null identifies a system send. For an empty message, the saved paths and image
+ * digests must match before the composer can take back the files.
  */
 function givenBack(
   target: InterruptTarget,
   lines: string[],
-  typed: string | null | undefined,
+  typed: string | null,
+  files: StreamInterrupt["files"] = null,
 ): string | null {
+  if (typed === null) return null;
   const work = claudeTurnWork(lines);
-  if (typed == null || typed === "" || work.worked || work.userId === null)
-    return null;
-  const line = squash(work.userText);
-  const sent = squash(typed);
-  if (line !== sent && !line.startsWith(`${sent} Attached files:`)) return null;
+  if (work.worked || work.userId === null) return null;
+  if (typed === "") {
+    const images = work.userImages ?? [];
+    if (
+      !files ||
+      files.text !== work.userText ||
+      files.images.length !== images.length ||
+      images.some((image, i) => hash("sha256", image) !== files.images[i])
+    )
+      return null;
+  } else {
+    const line = squash(work.userText);
+    const sent = squash(typed);
+    if (line !== sent && !line.startsWith(`${sent} Attached files:`))
+      return null;
+  }
   retractTranscriptLine(target.transcriptKey, work.userId);
   return typed;
 }
@@ -118,14 +137,15 @@ export function interruptStreamOwner(
       const first = ended
         ? givenBack(
             target,
-            await transcriptLines(target.transcriptKey),
+            await transcriptLines(target.transcriptKey, stop.files),
             stop.turnText,
+            stop.files,
           )
         : null;
-      const texts = first === null ? stop.dropped : [first, ...stop.dropped];
+      const texts = first ? [first, ...stop.dropped] : stop.dropped;
       return {
         stopped: true,
-        restoreText: texts.length ? texts.join("\n") : null,
+        restoreText: texts.length ? texts.join("\n") : first,
       };
     }),
   );

@@ -251,7 +251,6 @@ async function streamContent(
 
 const busyCards = new Set<string>();
 
-/** A stopped turn can write nothing, so identical text from before the send must stay visible. */
 interface ChatSend {
   sessionId: string;
   line: string;
@@ -266,7 +265,8 @@ const lastSends = new Map<string, ChatSend>();
  * Keep both the typed text and the delivered line so saved attachment paths stay out of chat.
  *
  * @remarks Kept in memory only. A ticket prompt or a supervisor send never reaches it. A stream
- * session keeps the typed text on its own messages instead.
+ * session keeps the typed text on its own messages instead. The offset protects an older identical
+ * line when a stopped turn writes nothing.
  */
 export function lastChatSend(ownerId: string): ChatSend | undefined {
   return lastSends.get(ownerId);

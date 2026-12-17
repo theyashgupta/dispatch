@@ -755,3 +755,74 @@ for (const chat of [true, false]) {
     assert.deepEqual(await shown(c.id), ["old"]);
   });
 }
+
+for (const scenario of [
+  "image",
+  "large",
+  "file",
+  "queue",
+  "worked",
+  "different",
+  "unrelated",
+  "missing",
+]) {
+  void test(`stream: attachment-only stop with ${scenario}`, async (t) => {
+    const c = await streamCard(`files-${scenario}`, [WAIT, [{ type: "wait" }]]);
+    const card = store.getCard(c.id)!;
+    const delivery = t.mock.method(sessionTools, "sendStream");
+    const image =
+      scenario === "large" ? Buffer.concat([PNG, Buffer.alloc(300_000)]) : PNG;
+    await userSendInput(card, "", [
+      scenario === "file"
+        ? { name: "note.txt", data: TEXT_FILE }
+        : { name: "a.png", data: image.toString("base64") },
+    ]);
+    await settle();
+    const sent = delivery.mock.calls[0].arguments[2];
+    const lines = [user("first", "older"), user("photo", sent)];
+    if (scenario === "queue") {
+      await userSendInput(card, "next");
+      await userSendInput(card, "last");
+    }
+    if (scenario === "worked")
+      lines.push(assistant("a", [{ type: "text", text: "done" }]));
+    if (scenario === "unrelated") lines.push(user("other", "something else"));
+    if (scenario === "different")
+      lines.push(
+        user("other", [
+          { type: "image", source: { type: "base64", data: "AAAA" } },
+        ]),
+      );
+    if (scenario === "missing") lines.pop();
+    await transcript(c.id, [...lines, STOP("stop")]);
+    const before = await shown(c.id);
+    const restore = ["image", "large", "file", "queue"].includes(scenario);
+    assert.deepEqual(await interruptCard(card, card.sessions![0]), {
+      stopped: true,
+      restoreText: scenario === "queue" ? "next\nlast" : restore ? "" : null,
+    });
+    assert.deepEqual(await shown(c.id), restore ? ["older"] : before);
+  });
+}
+
+void test("stream: a previous identical upload stays visible when the stopped turn wrote no user line", async () => {
+  const c = await streamCard("files-older", [WAIT, [{ type: "wait" }]]);
+  const data = PNG.toString("base64");
+  await transcript(c.id, [
+    user("old", [
+      {
+        type: "image",
+        source: { type: "base64", media_type: "image/png", data },
+      },
+    ]),
+    STOP("old-stop"),
+  ]);
+  const card = store.getCard(c.id)!;
+  await userSendInput(card, "", [{ name: "again.png", data }]);
+  await settle();
+  assert.deepEqual(await interruptCard(card, card.sessions![0]), {
+    stopped: true,
+    restoreText: null,
+  });
+  assert.deepEqual(await shown(c.id), ["[image]", "Stopped by you"]);
+});

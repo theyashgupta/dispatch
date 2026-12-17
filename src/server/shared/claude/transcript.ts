@@ -197,6 +197,7 @@ function parseEntry(line: string): ParsedEntry | null {
 async function readTailLines(
   file: string,
   offset = 0,
+  imageBytes = 0,
 ): Promise<{ size: number; mtimeMs: number; lines: string[] } | null> {
   let handle: fsp.FileHandle;
   try {
@@ -207,7 +208,7 @@ async function readTailLines(
   try {
     const { size, mtimeMs } = await handle.stat();
     if (offset > size) return { size, mtimeMs, lines: [] };
-    const from = Math.max(0, offset, size - TAIL_BYTES);
+    const from = Math.max(0, offset, size - TAIL_BYTES - imageBytes);
     const buffer = Buffer.alloc(size - from);
     await handle.read(buffer, 0, buffer.length, from);
     const skip = from > offset ? buffer.indexOf(10) + 1 : 0;
@@ -223,13 +224,15 @@ async function readTailLines(
 /**
  * Read the last lines of a transcript and when it was last written, or null when unreadable.
  *
- * @remarks The optional byte offset starts at a line boundary so an earlier turn cannot match a new send.
+ * @remarks The offset excludes earlier turns. Inline images can exceed the usual tail, so a stop
+ * can add the encoded size of the images it sent.
  */
 export async function readTranscriptLines(
   file: string,
   offset = 0,
+  imageBytes = 0,
 ): Promise<{ mtimeMs: number; lines: string[] } | null> {
-  const tail = await readTailLines(file, offset);
+  const tail = await readTailLines(file, offset, imageBytes);
   return tail === null ? null : { mtimeMs: tail.mtimeMs, lines: tail.lines };
 }
 
