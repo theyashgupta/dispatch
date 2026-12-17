@@ -21,6 +21,7 @@ const {
   turnEnded,
   turnStarted,
 } = await import("./index.js");
+const { factsSeq, sessionObserved } = await import("./card-status.service.js");
 const { BACKGROUND_SHELL, CONTINUED_TURN } =
   await import("../../test-support/turn-end-events.js");
 
@@ -449,4 +450,227 @@ void test("a pane line cancels the pending idle check, so the check makes no sec
   await pass(DELAY);
   assert.equal(seen.reads, 0);
   assert.equal(card().column, "needs_input");
+});
+
+const observe = (
+  ref: { cardId: string; sessionId: string },
+  state: "busy" | "idle" | "dialog" | "stopped",
+  seq = factsSeq(ref),
+) =>
+  sessionObserved(
+    ref,
+    {
+      state,
+      reason: state === "stopped" ? "Claude is not running" : "invented reason",
+    },
+    seq,
+  );
+
+void test("a failed or missing list read clears the fired check, so a later verdict can move the card", async () => {
+  const warn = mock.method(console, "warn", () => undefined);
+  try {
+    wire([null]);
+    const { ref, card } = await startedCard("stale-check");
+    await turnEnded(ref, end("Text."));
+    await pass(DELAY);
+    assert.equal(card().column, "in_progress");
+    assert.equal(await observe(ref, "idle"), true);
+    assert.equal(card().column, "needs_input");
+  } finally {
+    warn.mock.restore();
+  }
+});
+
+void test("a verdict moves a card only between In Progress and an attention column", async () => {
+  wire(["idle"]);
+  const quiet = { tasks: undefined, wakes: undefined };
+  const moves = async (
+    title: string,
+    prepare: (ref: { cardId: string; sessionId: string }) => Promise<unknown>,
+  ) => {
+    const made = await startedCard(title);
+    await prepare(made.ref);
+    return made;
+  };
+
+  const idle = await moves("verdict-idle", (ref) =>
+    turnEnded(ref, end("I changed two files.", quiet)),
+  );
+  assert.equal(await observe(idle.ref, "busy"), false);
+  assert.equal(await observe(idle.ref, "idle", 999), false);
+  assert.equal(await observe(idle.ref, "idle"), true);
+  assert.equal(idle.card().column, "needs_input");
+  assert.equal(idle.card().statusReason, `${LEAD}: I changed two files.`);
+  assert.equal(await observe(idle.ref, "dialog"), false);
+  assert.equal(await observe(idle.ref, "stopped"), false);
+  assert.equal(await observe(idle.ref, "busy"), true);
+  assert.equal(idle.card().column, "in_progress");
+  assert.equal(
+    store
+      .listEvents(DEFAULT_BOARD_KEY, idle.ref.cardId, 50)
+      .some(
+        (e) => e.type === "move_auto" && e.reason === "watchdog: agent is busy",
+      ),
+    true,
+  );
+
+  const stopped = await moves("verdict-stopped", (ref) =>
+    turnEnded(ref, end("Text.", { tasks: [{ id: "t" }], wakes: undefined })),
+  );
+  assert.equal(await observe(stopped.ref, "idle"), false);
+  assert.equal(await observe(stopped.ref, "stopped"), true);
+  assert.equal(stopped.card().column, "needs_input");
+  assert.equal(stopped.card().statusReason, "Claude is not running");
+
+  const dialog = await moves("verdict-dialog", (ref) => turnStarted(ref, "go"));
+  assert.equal(await observe(dialog.ref, "dialog"), true);
+  assert.equal(dialog.card().column, "needs_input");
+  assert.equal(dialog.card().statusReason, "invented reason");
+
+  const done = await moves("verdict-done", (ref) => turnEnded(ref, end(DONE)));
+  assert.equal(done.card().column, "agent_done");
+  for (const state of ["busy", "idle", "dialog", "stopped"] as const)
+    assert.equal(await observe(done.ref, state), false, state);
+
+  const asked = await moves("verdict-asked", (ref) => turnEnded(ref, end(ASK)));
+  assert.equal(await observe(asked.ref, "busy"), false);
+  assert.equal(asked.card().column, "needs_input");
+});
+
+void test("a verdict is dropped while the idle check runs or a dialog waits", async () => {
+  wire(["idle"]);
+  const armed = await startedCard("verdict-armed");
+  await turnEnded(armed.ref, end("Text."));
+  assert.equal(await observe(armed.ref, "idle"), false);
+  stopStatus?.();
+
+  stopStatus = startCardStatus({
+    readSession: () => Promise.resolve(null),
+    dispatchWorks: () => false,
+    dialogWaits: () => true,
+  });
+  const waiting = await startedCard("verdict-dialog-waits");
+  await turnEnded(waiting.ref, end("Text.", { tasks: undefined }));
+  assert.equal(await observe(waiting.ref, "idle"), false);
+  assert.equal(waiting.card().column, "in_progress");
+});
+
+void test("after a restart the stored pending work keeps the card, and without it an idle verdict moves it", async () => {
+  wire(["idle"]);
+  const { ref, card } = await startedCard("restart-seed");
+  await turnEnded(
+    ref,
+    end("Text.", { tasks: [{ id: "t", description: "run the suite" }] }),
+  );
+  forgetCardStatus(ref.cardId, ref.sessionId);
+  assert.equal(await observe(ref, "idle"), false);
+  assert.equal(card().column, "in_progress");
+  await store.setPendingWork(ref.cardId, ref.sessionId, undefined);
+  assert.equal(await observe(ref, "idle"), true);
+  assert.equal(card().column, "needs_input");
+});
+
+void test("a listed idle drops the pending shells only: a shell moves the card, a wake or an agent keeps it", async () => {
+  wire(["idle"]);
+  const listedIdle = (ref: { cardId: string; sessionId: string }) =>
+    sessionObserved(
+      ref,
+      { state: "idle", reason: "Session list: idle", listed: true },
+      factsSeq(ref),
+    );
+
+  const wake = await startedCard("listed-idle-wake");
+  await turnEnded(wake.ref, end("Text.", { tasks: [], wakes: [{ id: "w" }] }));
+  assert.equal(await listedIdle(wake.ref), false);
+  assert.equal(wake.card().column, "in_progress");
+
+  const agent = await startedCard("listed-idle-agent");
+  await turnEnded(
+    agent.ref,
+    end("Text.", { tasks: [{ id: "a", type: "agent" }] }),
+  );
+  assert.equal(await listedIdle(agent.ref), false);
+  assert.equal(agent.card().column, "in_progress");
+
+  const shell = await startedCard("listed-idle-shell");
+  await turnEnded(
+    shell.ref,
+    end("Text.", { tasks: [{ id: "s", type: "shell" }] }),
+  );
+  assert.equal(await observe(shell.ref, "idle"), false);
+  assert.equal(await listedIdle(shell.ref), true);
+  assert.equal(shell.card().column, "needs_input");
+  assert.equal(
+    shell.card().sessions?.find((s) => s.id === shell.ref.sessionId)
+      ?.pendingWork,
+    undefined,
+  );
+
+  const mixed = await startedCard("listed-idle-mixed");
+  await turnEnded(
+    mixed.ref,
+    end("Text.", {
+      tasks: [
+        { id: "s", type: "shell", description: "gone" },
+        { id: "a", type: "agent", description: "kept" },
+      ],
+    }),
+  );
+  assert.equal(await listedIdle(mixed.ref), false);
+  assert.equal(mixed.card().column, "in_progress");
+});
+
+void test("a Stop records the first background task and the count of wakes, and a new turn clears it", async () => {
+  wire(["idle"]);
+  const { ref, card } = await startedCard("pending-record");
+  const stored = () =>
+    card().sessions?.find((s) => s.id === ref.sessionId)?.pendingWork;
+  await turnEnded(
+    ref,
+    end("Text.", {
+      tasks: [
+        { id: "a", description: "x".repeat(200) },
+        { id: "b", description: "second" },
+      ],
+      wakes: [{ id: "w" }],
+    }),
+  );
+  assert.equal(stored()?.description, "x".repeat(120));
+  assert.equal(stored()?.wakes, 1);
+  assert.equal(typeof stored()?.since, "string");
+  await turnEnded(ref, end("Text.", { tasks: undefined, wakes: undefined }));
+  assert.ok(stored(), "an unknown list keeps the stored work");
+  await turnEnded(ref, end("Text.", { tasks: [], wakes: [] }));
+  assert.equal(stored(), undefined);
+  await turnEnded(ref, end("Text.", { tasks: [{ id: "a" }] }));
+  assert.ok(stored());
+  await turnStarted(ref, "go on");
+  assert.equal(stored(), undefined);
+});
+
+void test("a verdict read before a forget is dropped after the entry is recreated", async () => {
+  wire(["idle"]);
+  const { ref, card } = await startedCard("forget-seq");
+  const quiet = { tasks: undefined, wakes: undefined };
+  await turnEnded(ref, end("Text.", quiet));
+  const old = factsSeq(ref);
+  forgetCardStatus(ref.cardId, ref.sessionId);
+  await turnEnded(ref, end("Text.", quiet));
+  assert.equal(await observe(ref, "idle", old), false);
+  assert.equal(card().column, "in_progress");
+  assert.equal(await observe(ref, "idle"), true);
+});
+
+void test("a verdict of a session that is not the active one of its card is dropped", async () => {
+  wire(["idle"]);
+  const { ref, card } = await startedCard("not-active");
+  const reserved = await store.reserveNewSession(ref.cardId, card().identifier);
+  await store.completeStart(ref.cardId, reserved!.sessionId, {
+    workspacePath: "/tmp/ws-not-active-2",
+    tmuxSession: "dsp-not-active-2",
+    branch: "not-active-2",
+  });
+  assert.notEqual(card().activeSessionId, ref.sessionId);
+  assert.equal(await observe(ref, "stopped"), false);
+  assert.equal(card().column, "in_progress");
 });

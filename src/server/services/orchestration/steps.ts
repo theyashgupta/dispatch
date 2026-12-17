@@ -36,9 +36,13 @@ import {
   pasteBuffer,
   sendKeys,
   sendLiteral,
+  SHELL_SESSION_ENV,
   wrapWithPtyShim,
 } from "../../shared/tmux/index.js";
+
+export { SHELL_SESSION_ENV };
 import { preSeedTrust } from "../../shared/claude/index.js";
+import { TRUST_DIALOG } from "../domain/supervisor-state.js";
 import {
   accountLabel,
   registryDisplayNames,
@@ -92,9 +96,6 @@ import {
 /** Linear identifier shape (defense-in-depth; the route also validates before we reach here). */
 const IDENTIFIER_RE = /^[A-Za-z0-9]+-\d+$/;
 
-/** Trust dialog signatures (02-RESEARCH § "Pattern 3", captured on Claude Code v2.1.200). */
-const TRUST_DIALOG =
-  /Yes, I trust this folder|Do you trust the files in this folder/;
 const TRUST_NO_FOCUSED = /❯\s*(?:\d+\.\s*)?No, exit/;
 /**
  * Bypass Permissions mode dialog (57-RESEARCH item 5, live-probed on Claude Code v2.1.214):
@@ -664,9 +665,6 @@ export interface LaunchClaudeInput {
   onLaunched?: (argv: string[]) => void;
   launchIntent?: NonNullable<Card["startIntent"]>;
 }
-
-/** Marks a tmux session whose pane root is the login shell, so a relaunch may type into it. */
-export const SHELL_SESSION_ENV = "DISPATCH_SHELL_SESSION";
 
 type LaunchHooks = { port: number; token: string; cardId: string } | null;
 
