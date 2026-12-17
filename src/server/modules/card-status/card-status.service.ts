@@ -419,16 +419,15 @@ export function subagentEnded(
       session === undefined ||
       session.facts.turn !== "ended" ||
       pending == null ||
-      !Array.isArray(end.tasks)
+      end.tasks === undefined
     )
       return;
     const listed = new Set(end.tasks.map((t) => t.id));
     const tasks = pending.tasks.filter(
       (t) => t.id !== undefined && t.id !== end.agentId && listed.has(t.id),
     );
-    const listedWakes = Array.isArray(end.wakes)
-      ? new Set(end.wakes.map((w) => w.id))
-      : null;
+    const listedWakes =
+      end.wakes === undefined ? null : new Set(end.wakes.map((w) => w.id));
     const wakes =
       listedWakes === null
         ? pending.wakes
