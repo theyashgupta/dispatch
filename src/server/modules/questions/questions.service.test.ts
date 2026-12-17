@@ -59,6 +59,8 @@ beforeEach(() => {
         flips.push(`${id}/${sessionId}`);
         return Promise.resolve(true);
       },
+      clearNotice: () => Promise.resolve(),
+      clearLastMarker: () => Promise.resolve(),
     }),
   );
 });
@@ -172,6 +174,17 @@ void test("two questions of one session are two requests and the card moves afte
   assert.deepEqual(flips, []);
   await answerQuestion(S, "hook:t2", { choice: "deny" });
   assert.deepEqual(flips, ["c1/s1"]);
+});
+
+void test("a session holds 16 questions at most, and a repost of a held one still replaces it", () => {
+  for (let i = 1; i <= 16; i += 1) post({ tool_use_id: `t${i}` });
+  const extra = post({ tool_use_id: "t17" });
+  assert.deepEqual(extra.replies, [null]);
+  assert.equal(requestIds().length, 16);
+  assert.equal(requestIds().includes("hook:t17"), false);
+  const again = post({ tool_use_id: "t16" });
+  assert.deepEqual(again.replies, []);
+  assert.equal(requestIds().length, 16);
 });
 
 void test("a closed connection ends the hold", () => {

@@ -391,3 +391,39 @@ void test("releaseFinished stops an idle stream child on a finished card and kee
   assert.equal(stateOf(fixture, "s-idle"), "idle");
   assert.equal(fixture.literals.length + fixture.keys.length, 0);
 });
+
+const { LOOP_PROGRESS } =
+  await import("../../test-support/supervised-session.js");
+const { assertRule, columnOf } =
+  await import("../../test-support/in-progress-rule.js");
+
+void test(
+  "a low memory release of a closed loop takes the card out of In progress",
+  { todo: "the release exits Claude and keeps the column" },
+  async () => {
+    install([]);
+    setBoardRepository(store);
+    await store.load();
+    const { id } = await store.createLocalCard(BOARD, "closed loop", "");
+    await store.completeStart(id, undefined, {
+      workspacePath: "/tmp/ws-closed-loop",
+      tmuxSession: "dsp-closed-loop",
+      branch: "closed-loop",
+    });
+    await store.setLoopProgress(id, {
+      ...LOOP_PROGRESS,
+      engine: {
+        active: true,
+        iteration: 1,
+        sessionId: "s-1",
+        handoffPending: false,
+        startedAt: null,
+        closed: true,
+      },
+    });
+    assert.equal(columnOf(id), "in_progress", "setup: start column");
+    assert.equal(await releaseFinished(BOARD), 1, "setup: released");
+    assert.equal(store.getCard(id)?.sessions?.[0]?.state, "released", "setup");
+    assertRule(id, false);
+  },
+);

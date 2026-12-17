@@ -146,6 +146,14 @@ const errorStatusBan = [
       "Do not send a 4xx or 5xx status in a route or a controller. Throw a typed error from shared/errors/errors.ts (docs/standards/backend-design.md).",
   },
 ];
+const columnWriterBan = [
+  {
+    selector:
+      "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(applyMarker|flipBack|clearLastMarker|moveCardManual|completeStart|attachExistingSession|resetCard|unwindGroup|restoreGroup)$/]",
+    message:
+      "Do not write the card column here. Report the fact to src/server/modules/card-status/index.ts. Only its data/ folder calls a column writer of the store (docs/ARCHITECTURE.md#column-transition-specification).",
+  },
+];
 const boardRepositoryBan = [
   {
     selector: "CallExpression[callee.name='setBoardRepository']",
@@ -575,6 +583,18 @@ export default {
       excludeFiles: ["**/*.test.ts", "src/server/bootstrap/index.ts"],
       rules: {
         "syntax/repository-restricted-syntax": ["error", ...boardRepositoryBan],
+      },
+    },
+    {
+      files: ["src/server/**/*.ts"],
+      excludeFiles: [
+        "**/*.test.ts",
+        "src/server/test-support/**",
+        "src/server/modules/card-status/data/**",
+        ...exemptFiles("column-writer"),
+      ],
+      rules: {
+        "syntax/column-restricted-syntax": ["error", ...columnWriterBan],
       },
     },
 

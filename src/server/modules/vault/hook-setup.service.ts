@@ -47,36 +47,48 @@ exit 0
 /**
  * Body of `~/.dispatch/question-hook.sh`, which waits for the chat to answer one question.
  *
- * @remarks A lost connection is posted again until the server was away for 60 s, so a server restart
- * keeps the wait. Every other end prints nothing and exits 0, which makes Claude Code show its own
- * dialog. The token goes through a config descriptor because the arguments of a process that waits
- * for hours are visible to other users.
+ * @remarks A lost connection is posted again for 60 s so a restart keeps the wait, and a server that
+ * never answered ends the script at once. curl runs as a job that a signal kills, because an orphan
+ * curl kept the question open after Escape or the time limit. The token goes through a config
+ * descriptor because the arguments of a process that waits for hours are visible to other users.
  */
 const QUESTION_HOOK_SCRIPT = `#!/bin/sh
 [ -n "$DISPATCH_HOOK_PORT" ] || exit 0
 [ -n "$DISPATCH_HOOK_TOKEN" ] || exit 0
 [ -n "$DISPATCH_CARD_ID" ] || exit 0
 payload=$(cat)
+out=$(mktemp) || exit 0
+pid=
+trap 'rm -f "$out"' EXIT
+trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null; exit 0' HUP INT TERM
+up=
 seen=$(date +%s)
 while :; do
   began=$(date +%s)
-  reply=$(printf '%s' "$payload" | curl -q --silent --fail --noproxy '*' \\
+  printf '%s' "$payload" | curl -q --silent --fail --noproxy '*' \\
     --connect-timeout 2 \\
     --config /dev/fd/3 \\
     -H "content-type: application/json" \\
     --data-binary @- \\
-    "http://127.0.0.1:\${DISPATCH_HOOK_PORT}/api/hook/question" 3<<EOF
+    --output "$out" \\
+    "http://127.0.0.1:\${DISPATCH_HOOK_PORT}/api/hook/question" 3<<EOF &
 header = "x-dispatch-token: $DISPATCH_HOOK_TOKEN"
 EOF
-  )
-  case $? in
+  pid=$!
+  wait "$pid"
+  code=$?
+  pid=
+  case $code in
     0)
+      reply=$(cat "$out")
       case "$reply" in
         '{"hookSpecificOutput":{'*'}}') printf '%s\\n' "$reply" ;;
       esac
       exit 0
       ;;
     22) exit 0 ;;
+    7 | 28) [ -n "$up" ] || exit 0 ;;
+    *) up=1 ;;
   esac
   now=$(date +%s)
   [ $((now - began)) -lt 5 ] || seen=$now

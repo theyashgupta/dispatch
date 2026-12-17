@@ -222,3 +222,48 @@ test("a non-string or oversized source never fails the route", async () => {
   });
   assert.equal(long.status, 204);
 });
+
+test("the pending lists pass the route: an empty pair starts the idle check, a long or malformed list does not", async () => {
+  const { fakeSessionList, idleCheckSettled } =
+    await import("../test-support/in-progress-rule.js");
+  const stop = fakeSessionList();
+  try {
+    const tasks = Array.from({ length: 500 }, (_, i) => ({
+      id: `t${i}`,
+      type: "shell",
+      description: "x".repeat(100),
+      command: "invented-secret",
+    }));
+    const columnAfter = async (lists: Record<string, unknown>) => {
+      await post(TOKEN, { hook_event_name: "UserPromptSubmit", prompt: "go" });
+      const res = await post(TOKEN, {
+        hook_event_name: "Stop",
+        session_id: "conv-lists",
+        prompt_id: "p-1",
+        stop_hook_active: false,
+        last_assistant_message: "Text.",
+        ...lists,
+      });
+      assert.equal(res.status, 204);
+      await idleCheckSettled();
+      return store.getCard(card.id)!.column;
+    };
+    const none = { background_tasks: [], session_crons: [] };
+    assert.equal(
+      await columnAfter({ ...none, background_tasks: tasks }),
+      "in_progress",
+    );
+    assert.equal(
+      await columnAfter({ ...none, background_tasks: ["odd", 4] }),
+      "in_progress",
+    );
+    assert.equal(
+      await columnAfter({ ...none, background_tasks: "odd" }),
+      "in_progress",
+    );
+    assert.equal(await columnAfter({ background_tasks: [] }), "in_progress");
+    assert.equal(await columnAfter(none), "needs_input");
+  } finally {
+    stop();
+  }
+});

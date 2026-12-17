@@ -54,6 +54,8 @@ setBoardRepository(
         sessions: [{ id: S, tmuxSession: "dsp-1" }],
       }) as unknown as Card,
     flipBack: () => Promise.resolve(true),
+    clearNotice: () => Promise.resolve(),
+    clearLastMarker: () => Promise.resolve(),
   }),
 );
 registerHookToken(TOKEN, "c1", S);
@@ -216,10 +218,19 @@ void test("the script posts the same bytes after each lost connection", async (t
   assert.equal(stdout, `${ALLOW}\n`);
 });
 
-void test("a server that stays away for 60 s ends the script with no output, and not before", async (t) => {
+void test("a server that is down at the start ends the script at once with no output", async (t) => {
   const gone = await listen(t, () => undefined);
   await gone.stop();
   assert.deepEqual(await startScript(t, gone.port).done, SILENT);
+  assert.equal(now(), 1000);
+});
+
+void test("a server that goes away after a connection ends the script after 60 s with no output, and not before", async (t) => {
+  const { port, stop } = await listen(t, (req) => {
+    req.socket.destroy();
+    void stop();
+  });
+  assert.deepEqual(await startScript(t, port).done, SILENT);
   assert.equal(now(), 1060);
 });
 
@@ -297,6 +308,21 @@ void test("a script killed at its time limit prints nothing and its question clo
   assert.equal((await script.done).stdout, "");
   await held(false);
 });
+
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+  void test(
+    `a ${signal} to the script alone closes its question`,
+    { timeout: 20_000 },
+    async (t) => {
+      const { port } = await dispatchServer(t);
+      const script = startScript(t, port);
+      await held();
+      process.kill(script.pid, signal);
+      assert.equal((await script.done).stdout, "");
+      await held(false);
+    },
+  );
+}
 
 void test("no process of the wait shows the token in its arguments", async (t) => {
   const { port } = await dispatchServer(t);

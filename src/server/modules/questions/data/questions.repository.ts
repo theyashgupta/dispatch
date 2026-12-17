@@ -11,11 +11,3 @@ export function findActiveSession(
     ? card.sessions?.find((s) => s.id === sessionId)
     : undefined;
 }
-
-/** Move the card out of Needs Input after its question got an answer. */
-export async function resumeCard(
-  cardId: string,
-  sessionId: string,
-): Promise<void> {
-  await boardRepository.flipBack(cardId, sessionId);
-}

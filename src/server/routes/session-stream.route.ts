@@ -22,6 +22,7 @@ import { boardRepository } from "../store/board-repository.js";
 import {
   httpErrorHandler,
   parseOrThrow,
+  requireUserFetch,
   unknownFieldError,
 } from "../shared/http/index.js";
 import { canonicalCardParam } from "./parse-input.js";
@@ -124,6 +125,7 @@ sessionStreamRouter.get("/sessions/:cardId/stream", (req, res) => {
 
 sessionStreamRouter.post(
   "/sessions/:cardId/stream/requests/:requestId",
+  requireUserFetch,
   async (req, res) => {
     const { cardId, requestId } = parseOrThrow(requestParamsSchema, req.params);
     const held = HELD_ID.test(requestId);
@@ -137,6 +139,7 @@ sessionStreamRouter.post(
 
 sessionStreamRouter.post(
   "/sessions/:cardId/stream/requests/:requestId/release",
+  requireUserFetch,
   (req, res) => {
     const params = parseOrThrow(requestParamsSchema, req.params);
     releaseQuestion(chatSession(params.cardId).id, params.requestId);

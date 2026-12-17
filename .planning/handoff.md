@@ -1,3 +1,28 @@
+# LOCAL-319 handoff, session 2 (2026-12-17 evening)
+
+State: `origin/main` 1e62be26 merged into `LOCAL-319-panel` (merge NOT committed yet). Exit gates were changed by the delegate: no `npm run check` on this Mac. Run only the changed and touched test files, typecheck, lint, lint:typed, format:check and the changed visual specs.
+
+Done in session 2:
+- Merge resolved: `hook-events.ts` keeps main's permission-wait logic plus `dropQuestions` and `mainRanOn && !questionOpen`. `hook-settings.ts` keeps `PermissionRequest` and the question entry. 5 test files kept both sides.
+- Code review (opus) and security review (opus) done. Fixes, each with a test that was red first:
+  1. Hook script: curl runs as a job that a HUP, INT or TERM kills (an orphan curl kept the hold open after Escape). Test: "a SIGTERM/SIGINT/SIGHUP to the script alone closes its question".
+  2. Hook script: a server that never answered ends the script at once (exit 7 or 28 before any connection). Tests: "a server that is down at the start..." and "...goes away after a connection ... 60 s".
+  3. Release route has `requireUserFetch`. Test in `session-stream-route.test.ts`.
+  4. Max 16 holds for each session (`MAX_HOLDS`). Test in `questions.service.test.ts`.
+  5. `mountApi` in `bootstrap/index.ts`: the question route has a 300 KB parser before the 1 MB one. Test in `api-json-errors.test.ts`.
+  6. Merge fix: a parallel tool that ends while a question is held does not report to card status (`reportToCardStatus`).
+  7. `supervisor-registry.test.ts` shell test uses the shared fake tmux state (its own fake tmux broke main's danger-dialog tests).
+  8. Lint (LOCAL-325 rule): the questions module no longer calls `flipBack`. An answer reports `toolFinished(ref, { pause: true })` to the card-status module. Tests fake `clearNotice` and `clearLastMarker`.
+- Pre-existing on main, not touched: lint error `local/comments-jsdoc-only` at `src/server/shared/errors/errors.ts:314` (the file is the same as on main).
+- Not fixed, on purpose: another process on the hook port can read the token (same risk as the status hook).
+- Live check with the real CLI: `.planning/live-check.md`. All 5 cases as expected.
+- Review pack: `tests/visual/question-panel.spec.ts` (8 baselines, darwin), PNGs in `/private/tmp/claude-501/s/481091352252/scratchpad/review-pack/`.
+- Stub cases 1 to 7: each has a test (map in the session; late answer = 404 in the route test, typed answer = `stream-chat.test.ts:154`).
+
+Next: check the result of the second test batch, then typecheck, lint, lint:typed, format:check, visual spec, comment hygiene, commit the merge, print REVIEW_PACK and READY_FOR_PR.
+
+# Session 1 handoff (kept for reference)
+
 # LOCAL-319 handoff (2026-12-17)
 
 Branch `LOCAL-319-panel`, from `origin/main` 736c61d9. Nothing is pushed.

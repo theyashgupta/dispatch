@@ -41,12 +41,11 @@ async function call(
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const res = await fetch(`${base}${route}`, {
     method,
-    ...(body === undefined
-      ? {}
-      : {
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
-        }),
+    headers: {
+      "sec-fetch-site": "same-origin",
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const text = await res.text();
   return {
@@ -135,6 +134,24 @@ void test("status lists the open request and an answer settles it with 204", asy
       })
     ).body.error,
     "unknown-request",
+  );
+
+  for (const site of [undefined, "same-site", "cross-site", "none"]) {
+    const bare = await fetch(`${base}${route}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(site === undefined ? {} : { "sec-fetch-site": site }),
+      },
+      body: JSON.stringify({ choice: "allow_once" }),
+    });
+    assert.equal(bare.status, 403, String(site));
+    assert.deepEqual(await bare.json(), { error: "answer-needs-user" });
+  }
+  const still = await call(`/sessions/${c.id}/stream`, "GET");
+  assert.deepEqual(
+    (still.body.requests as { id: string }[]).map((r) => r.id),
+    [request.id],
   );
 
   const ok = await call(route, "POST", { choice: "deny", message: "no" });
@@ -246,6 +263,11 @@ void test("a release ends the hold with 204 and the next one is 404", async (t) 
   const c = await tmuxCard("tmux-release");
   const held = await holdTestQuestion(t, c.id, c.sessionId);
   const route = `${c.stream}/requests/hook:toolu_1/release`;
+  const bare = await fetch(`${base}${route}`, {
+    method: "POST",
+    headers: { "sec-fetch-site": "cross-site" },
+  });
+  assert.equal(bare.status, 403);
   assert.equal((await call(route)).status, 204);
   assert.deepEqual(await held.reply, { status: 204, text: "" });
   const again = await call(route);

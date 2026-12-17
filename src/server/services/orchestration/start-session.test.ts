@@ -1,0 +1,70 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { isolateEnv } from "../../test-support/fixtures.js";
+import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
+import type { Config } from "../../../shared/types.js";
+
+const env = isolateEnv();
+fs.writeFileSync(path.join(env.binDir, "tmux"), "#!/bin/sh\nexit 1\n", {
+  mode: 0o755,
+});
+const { store } = await import("../../store/board.store.js");
+const { startSession } = await import("./start-session.js");
+const { streamTools } = await import("./steps.js");
+const { memoryWaitTools } = await import("./memory-wait.js");
+const { setHooksRuntime, setOrchestrationConfig } =
+  await import("../../shared/config/index.js");
+const { assertRule, columnOf } =
+  await import("../../test-support/in-progress-rule.js");
+
+setOrchestrationConfig({ linearApiKey: "", claudeArgs: "" });
+setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
+memoryWaitTools.check = () => ({ ok: true });
+streamTools.stop = () => Promise.resolve();
+await store.load();
+after(() => env.cleanup());
+
+const config = { workspaceRoot: env.root } as Config;
+
+/** An In progress card of one runtime whose only session is lost, so Restart runs the start steps. */
+async function lostCard(title: string, runtime: "tmux" | "stream") {
+  const board = store.getBoard(DEFAULT_BOARD_KEY);
+  assert.ok(board);
+  await store.setBoardPolicy(DEFAULT_BOARD_KEY, {
+    ...board.policy,
+    sessionRuntime: runtime,
+  });
+  const { id } = await store.createLocalCard(DEFAULT_BOARD_KEY, title, "");
+  await store.setCardWorkspace(id, { folder: "", repos: [] });
+  await store.completeStart(id, undefined, {
+    workspacePath: path.join(env.root, title),
+    tmuxSession: runtime === "tmux" ? `dsp-${title}` : undefined,
+    branch: title,
+  });
+  const sessionId = store.getCard(id)!.activeSessionId!;
+  if (runtime === "stream")
+    await store.setSessionRuntime(id, sessionId, "stream");
+  assert.equal(columnOf(id), "in_progress", "setup");
+  await store.markSessionLost(id, sessionId);
+  assert.equal(store.getCard(id)?.sessionLost, true, "setup");
+  return id;
+}
+
+for (const runtime of ["tmux", "stream"] as const) {
+  void test(
+    `a failed restart of a lost ${runtime} card takes the card out of In progress`,
+    { todo: "a start error keeps the column" },
+    async () => {
+      streamTools.start = () => Promise.reject(new Error("spawn failed"));
+      const id = await lostCard(`restart-${runtime}`, runtime);
+      await startSession(id, "", config);
+      const card = store.getCard(id);
+      assert.ok(card?.startError, "setup: the restart failed");
+      assert.equal(card.sessionLost, true, "setup: no session runs");
+      assert.equal(store.isStarting(id), false);
+      assertRule(id, false);
+    },
+  );
+}

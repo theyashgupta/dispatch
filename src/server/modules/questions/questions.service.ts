@@ -14,7 +14,8 @@ import {
 } from "../../services/orchestration/hook-tokens.js";
 import { getHooksRuntime } from "../../shared/config/index.js";
 import { NotFoundError, ValidationError } from "../../shared/errors/index.js";
-import { findActiveSession, resumeCard } from "./data/index.js";
+import { toolFinished } from "../card-status/index.js";
+import { findActiveSession } from "./data/index.js";
 import type { HoldQuestionInput, QuestionHookReply } from "./dto/index.js";
 
 type Reply = (reply: QuestionHookReply | null) => void;
@@ -62,13 +63,16 @@ function canHold({ cardId, sessionId }: HookTokenEntry): boolean {
   );
 }
 
+const MAX_HOLDS = 16;
+
 /**
  * Hold one question until the chat answers it, and return the function that ends the hold when its
  * connection closes.
  *
  * @remarks A null reply makes the script exit with no output, so the terminal dialog shows. A second
  * post of the same tool call replaces the first connection, because the script posts again after it
- * lost one. A subagent question is not held.
+ * lost one. A subagent question, or one past the cap that keeps an agent with the token from holding
+ * many sockets, is not held.
  */
 export function holdQuestion(
   from: HookTokenEntry,
@@ -95,6 +99,10 @@ export function holdQuestion(
   const key = keyOf(sessionId, pending.view.id);
   const hold: Hold = { cardId, sessionId, pending, reply };
   const older = holds.get(key);
+  if (!older && holdsOf(sessionId).length >= MAX_HOLDS) {
+    reply(null);
+    return () => undefined;
+  }
   holds.set(key, hold);
   older?.reply(null);
   return () => {
@@ -151,7 +159,11 @@ export async function answerQuestion(
   const decision = answerDecision(hold.pending, answer);
   if (decision === null) throw new ValidationError("invalid-answer");
   settle(hold, hookReply(decision));
-  if (!questionOpen(sessionId)) await resumeCard(hold.cardId, sessionId);
+  if (!questionOpen(sessionId))
+    await toolFinished(
+      { cardId: hold.cardId, sessionId },
+      { pause: true, failed: false },
+    );
 }
 
 /** End the hold of one question, so the terminal dialog shows it. */

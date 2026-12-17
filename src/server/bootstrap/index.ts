@@ -37,6 +37,13 @@ import {
   sendPushForCard,
   startPushoverWatch,
 } from "../modules/push/index.js";
+import {
+  paneMarkerGone,
+  paneMarkerSeen,
+  paneOutputSeen,
+  readListedSession,
+  startCardStatus,
+} from "../modules/card-status/index.js";
 import { startChats } from "../modules/chats/index.js";
 import {
   VAPID_KEYS_PATH,
@@ -71,6 +78,7 @@ import { resolveGithubToken } from "../services/orchestration/github-token.js";
 import { githubReposReader } from "../services/orchestration/github-repos.js";
 import {
   setPaneSink,
+  setPaneStatusSink,
   startMarkerWatcher,
 } from "../adapters/markers/watcher.js";
 import { reconcileSessions } from "./reconcile.js";
@@ -83,9 +91,13 @@ import { startCleanupScheduler } from "../services/orchestration/cleanup-schedul
 import { startPendingMoveSweep } from "../services/orchestration/session-account-apply.js";
 import { startLoopProgressReader } from "../services/orchestration/loop-progress-reader.js";
 import {
+  dispatchWorks,
+  observePermissionDialog,
   supervisePane,
   superviseLost,
 } from "../services/orchestration/supervisor-registry.js";
+import { permissionWaitOf } from "../services/orchestration/supervisor-record.js";
+import { configDirOf } from "../services/orchestration/supervisor-transcript.js";
 import { startSupervisorPass } from "../services/orchestration/supervisor-pass.js";
 import { resumeLostAtBoot } from "../services/orchestration/supervisor-boot.js";
 import {
@@ -299,6 +311,31 @@ function shutdown(signal: NodeJS.Signals): void {
   void stopChildren().finally(() => process.exit(0));
 }
 
+/**
+ * Mount the JSON parsers and the API router.
+ *
+ * @remarks A route with its own body limit gets its parser before the shared 1 MB one, because the
+ * first parser that reads a body wins. The question route parses before its token check, so its
+ * limit stays near the 256 KiB input cap.
+ */
+export function mountApi(app: express.Express, router: express.Router): void {
+  app.post(
+    ["/api/cards", "/api/cards/draft"],
+    express.json({ limit: ATTACHMENT_BODY_LIMIT }),
+  );
+  app.post(
+    ["/api/sessions/:cardId/input", "/api/chats", "/api/chats/:id/input"],
+    express.json({ limit: SESSION_INPUT_BODY_LIMIT }),
+  );
+  app.post("/api/hook/question", express.json({ limit: "300kb" }));
+  app.use(
+    "/api",
+    express.json({ limit: "1mb" }),
+    apiJsonParseErrorHandler,
+    router,
+  );
+}
+
 /** Options for {@link main}; `desiredPort` overrides the configured port (the CLI's `--port`). */
 export interface MainOptions {
   desiredPort?: number;
@@ -443,20 +480,7 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   const app = express();
   app.use(frameGuardHeaders);
   app.use(remoteAuthRouter);
-  app.post(
-    ["/api/cards", "/api/cards/draft"],
-    express.json({ limit: ATTACHMENT_BODY_LIMIT }),
-  );
-  app.post(
-    ["/api/sessions/:cardId/input", "/api/chats", "/api/chats/:id/input"],
-    express.json({ limit: SESSION_INPUT_BODY_LIMIT }),
-  );
-  app.use(
-    "/api",
-    express.json({ limit: "1mb" }),
-    apiJsonParseErrorHandler,
-    apiRouter,
-  );
+  mountApi(app, apiRouter);
   app.use("/sessions", terminalProxyRouter);
   app.use("/viewer", viewerPageRouter);
 
@@ -493,7 +517,31 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   setHooksRuntime({ capable, port, statusChannel });
   startEnabledPollers();
   startGranolaRound();
-  setPaneSink(supervisePane);
+  startCardStatus({
+    readSession: async (ref, claudeSessionId) => {
+      const session = store
+        .getCard(ref.cardId)
+        ?.sessions?.find((s) => s.id === ref.sessionId);
+      return session
+        ? readListedSession(claudeSessionId, configDirOf(session))
+        : null;
+    },
+    dispatchWorks,
+    dialogWaits: (cardId, sessionId) =>
+      permissionWaitOf(cardId, sessionId) !== undefined,
+  });
+  setPaneStatusSink({
+    markerSeen: paneMarkerSeen,
+    markerGone: paneMarkerGone,
+    outputSeen: paneOutputSeen,
+  });
+  setPaneSink(async (sample) => {
+    try {
+      await observePermissionDialog(sample);
+    } finally {
+      await supervisePane(sample);
+    }
+  });
   startMarkerWatcher(statusChannel);
   stopLoopProgressReader = startLoopProgressReader();
   stopSupervisorPass = startSupervisorPass();

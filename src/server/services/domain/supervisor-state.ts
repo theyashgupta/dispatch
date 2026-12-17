@@ -293,6 +293,17 @@ export function paneDialog(pane: string): boolean {
   return openDialog(inputAt >= 0 ? lines.slice(inputAt + 1) : lines) !== null;
 }
 
+/** Whether the open dialog of a pane asks for a permission; null when no dialog is open. */
+export function permissionDialog(pane: string): boolean | null {
+  const lines = pane.split("\n");
+  const inputAt = inputLineAt(lines);
+  const dialog = openDialog(inputAt >= 0 ? lines.slice(inputAt + 1) : lines);
+  if (dialog === null) return null;
+  return (
+    dialog.state === "permission_prompt" && dialog.promptKind !== "peer_message"
+  );
+}
+
 /**
  * Read the usage limit surface below the last input line, the same region `detectState` reads.
  *

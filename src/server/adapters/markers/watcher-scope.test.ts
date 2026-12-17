@@ -9,6 +9,9 @@ const tmux = await import("../../shared/tmux/index.js");
 const { run } = await import("../../shared/exec/index.js");
 const { resolveBinaryPath } = await import("../../shared/binary/index.js");
 const { startMarkerWatcher } = await import("./watcher.js");
+const { wirePaneStatus } =
+  await import("../../test-support/in-progress-rule.js");
+wirePaneStatus();
 const hasTmux = (await resolveBinaryPath("tmux")) !== null;
 
 after(async () => {

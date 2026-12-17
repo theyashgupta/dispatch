@@ -1,1 +1,1 @@
-export { findActiveSession, resumeCard } from "./questions.repository.js";
+export { findActiveSession } from "./questions.repository.js";

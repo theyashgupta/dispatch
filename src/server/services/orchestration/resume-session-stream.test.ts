@@ -72,3 +72,19 @@ void test("reconnect of a stream session whose fork died detaches the fork and k
     undefined,
   );
 });
+
+const { assertRule, columnOf } =
+  await import("../../test-support/in-progress-rule.js");
+
+void test(
+  "a manual resume of a lost stream card starts nothing and takes the card out of In progress",
+  { todo: "the resume of a stream session keeps the column" },
+  async () => {
+    const { id, sessionId } = await streamCard("ruleresume");
+    await store.markSessionLost(id, sessionId);
+    assert.equal(columnOf(id), "in_progress", "setup");
+    await resumeSession(id);
+    assert.equal(store.getCard(id)?.sessionLost, false);
+    assertRule(id, false);
+  },
+);

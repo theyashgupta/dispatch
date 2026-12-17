@@ -2,6 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
+import { PERMISSION_MARKER_PREFIX } from "../../../shared/marker-key.js";
 import type { PaneSample } from "./watcher.js";
 
 const env = isolateEnv();
@@ -93,5 +94,77 @@ void test(
       healthyCalls++;
     });
     assert.ok(await until(() => healthyCalls >= 1));
+  },
+);
+
+const OLD_LINE = "DISPATCH_STATUS: NEEDS_INPUT - old question";
+const noticed: (string | null | undefined)[] = [];
+store.on("activity", (e: { type: string; cardId?: string | null }) => {
+  if (e.type === "status_needs_input") noticed.push(e.cardId);
+});
+
+/**
+ * Start a pane-routed card whose pane shows an old status line, and open a permission dialog on the
+ * first sample that shows it.
+ *
+ * @remarks The sink runs before the size probe of the same scan, so the dialog opens during it.
+ */
+async function dialogOverOldLine(title: string) {
+  const { id } = await store.createLocalCard(DEFAULT_BOARD_KEY, title, "");
+  let samples = 0;
+  setPaneSink(async (sample) => {
+    if (sample.cardId !== id || !sample.pane.includes(OLD_LINE)) return;
+    samples++;
+    if (samples === 1)
+      await store.applyMarker(
+        id,
+        sample.sessionId,
+        "needs_input",
+        "waiting on permission for Bash",
+        `${PERMISSION_MARKER_PREFIX}1`,
+        "status_needs_input",
+      );
+  });
+  await tmux.newSession(`dsp-${id}`, env.root, [
+    "sh",
+    "-c",
+    `echo '${OLD_LINE}'; sleep 60`,
+  ]);
+  await store.completeStart(id, undefined, {
+    workspacePath: env.root,
+    tmuxSession: `dsp-${id}`,
+    branch: id,
+  });
+  return {
+    card: () => store.getCard(id)!,
+    notices: () => noticed.filter((c) => c === id).length,
+    moreSamples: (count: number) => {
+      const from = samples;
+      return until(() => samples >= from + count, 15_000);
+    },
+  };
+}
+
+void test(
+  "a dialog that opens during the size probe is not replaced by an old status line",
+  { skip: !hasTmux },
+  async () => {
+    const dialog = await dialogOverOldLine("probe-gap");
+    assert.ok(await dialog.moreSamples(3));
+    assert.equal(dialog.card().statusReason, "waiting on permission for Bash");
+    assert.equal(dialog.notices(), 1);
+  },
+);
+
+void test(
+  "an old status line does not undo a user drag while a permission dialog is open",
+  { skip: !hasTmux },
+  async () => {
+    const dialog = await dialogOverOldLine("drag-back");
+    assert.ok(await dialog.moreSamples(1));
+    await store.moveCardManual(dialog.card().id, "in_progress");
+    assert.ok(await dialog.moreSamples(3));
+    assert.equal(dialog.card().column, "in_progress");
+    assert.equal(dialog.notices(), 1);
   },
 );
