@@ -13,7 +13,7 @@ import {
   releaseQuestion,
   withHeldQuestions,
 } from "../modules/questions/index.js";
-import { interruptCard } from "../modules/providers/index.js";
+import { interruptCard } from "../modules/interrupt/index.js";
 import { ConflictError, NotFoundError } from "../shared/errors/index.js";
 import {
   answerStream,

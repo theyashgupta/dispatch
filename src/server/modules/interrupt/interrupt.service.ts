@@ -33,9 +33,9 @@ import {
   claudeTurnWork,
   readInterruptPane,
   restoredDraft,
-} from "./utils/index.js";
+} from "../providers/index.js";
 
-export interface InterruptTarget {
+interface InterruptTarget {
   ownerId: string;
   sessionId: string;
   transcriptKey: string;

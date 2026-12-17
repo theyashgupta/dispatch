@@ -72,7 +72,7 @@ import {
   streamSessionModelState,
   unofferedModelNote,
 } from "../../services/orchestration/session-model.js";
-import { interruptStreamOwner } from "../providers/index.js";
+import { interruptStreamOwner } from "../interrupt/index.js";
 import {
   ownedTranscriptPage,
   setTranscriptOwner,
