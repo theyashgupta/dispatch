@@ -418,8 +418,8 @@ function idsOf(list: readonly unknown[]): Set<unknown> {
  * Drop the pending work that a background subagent held when it stops, after a main turn ended.
  *
  * @remarks The list only shrinks: a second payload that still lists an agent that already ended
- * must not bring it back. An entry with no id stays, because no payload can name it as ended. It never moves the card and never touches the idle check, so the
- * watchdog decides the column.
+ * must not bring it back. An entry with no id stays, because no payload can name it as ended. It
+ * never moves the card and never touches the idle check, so the watchdog decides the column.
  */
 export function subagentEnded(
   ref: SessionRef,
