@@ -42,7 +42,9 @@ const labels = {
 
 function nameOf(item: Item) {
   if (item.kind !== "window") return labels[item.kind];
-  return item.windowLabel === "5h" ? "5 hour usage" : "Weekly usage";
+  if (item.windowLabel === "5h") return "5 hour usage";
+  if (item.windowLabel === "Week") return "Weekly usage";
+  return item.windowLabel ?? "Usage";
 }
 
 function titleOf(item: Item) {
@@ -187,7 +189,8 @@ function valueText(item: Item) {
 function Meter({ item }: { item: Item }) {
   const reset = resetText(item);
   const name = nameOf(item);
-  const accessible = name + ", " + (item.title ?? item.text);
+  const valueLabel = name === item.windowLabel ? valueText(item) : item.text;
+  const accessible = name + ", " + (item.title ?? valueLabel);
   const value = (
     <span
       role="group"

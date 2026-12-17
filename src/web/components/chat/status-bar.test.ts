@@ -246,6 +246,7 @@ test("phone usage rows show the percentage without repeating the window", () => 
   const windows = [
     { label: "5h", percent: 12, resetsAt: null },
     { label: "Week", percent: 41, resetsAt: null },
+    { label: "Weekly Team", percent: 27, resetsAt: null },
   ];
   const { items } = statusBarView({
     live: true,
@@ -256,7 +257,10 @@ test("phone usage rows show the percentage without repeating the window", () => 
   );
   assert.match(sheet, />5 hour usage<\/dt><dd[^>]*>12%<\/dd>/);
   assert.match(sheet, />Weekly usage<\/dt><dd[^>]*>41%<\/dd>/);
+  assert.match(sheet, />Weekly Team<\/dt><dd[^>]*>27%<\/dd>/);
   const wide = render({ windows });
+  assert.match(wide, /title="Weekly Team"/);
+  assert.match(wide, /aria-label="Weekly Team, 27%"/);
   assert.match(wide, />5h <span[^>]*>12%</);
   assert.match(wide, />Week <span[^>]*>41%</);
 });
