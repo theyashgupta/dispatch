@@ -8,6 +8,7 @@ import path from "node:path";
 import { DEFAULT_BOARD_KEY, parseBoardKey } from "../../../shared/board-key.js";
 import type { BoardKey } from "../../../shared/types.js";
 import type { RuleStep } from "../../test-support/in-progress-rule.js";
+import type { PendingEntry } from "../../modules/card-status/index.js";
 import { startedGroup } from "../../test-support/group-fixtures.js";
 
 isolateEnv();
@@ -588,6 +589,128 @@ const {
 } = await import("../../test-support/in-progress-rule.js");
 fakeSessionList();
 
+const { startCardStatus } = await import("../../modules/card-status/index.js");
+
+const pendingOf = (cardId: string, sessionId: string) =>
+  store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId)?.pendingWork;
+
+void test("a SubagentStop never cancels the idle check of the main session and keeps the conversation id", async () => {
+  const { cardId, sessionId } = await cardWithSession("sub-keeps-check");
+  mock.timers.enable({ apis: ["setTimeout"] });
+  let reads = 0;
+  const stop = startCardStatus({
+    readSession: () => {
+      reads += 1;
+      return Promise.resolve({ status: "idle" });
+    },
+    dispatchWorks: () => false,
+    delayMs: 5_000,
+  });
+  try {
+    await applyHookEvent(cardId, sessionId, {
+      hook_event_name: "Stop",
+      session_id: "conv-sub-check",
+      last_assistant_message: "Done here.",
+      background_tasks: [],
+      session_crons: [],
+    });
+    await applyHookEvent(cardId, sessionId, {
+      hook_event_name: "SubagentStop",
+      session_id: "conv-sub-check",
+      agent_id: "task-foreground",
+      background_tasks: [],
+      session_crons: [],
+    });
+    mock.timers.tick(5_000);
+    for (let i = 0; i < 4; i++) {
+      await new Promise((resolve) => setImmediate(resolve));
+      await store.clearNotice("no-such-card");
+    }
+    assert.equal(reads, 1);
+    assert.equal(columnOf(cardId), "needs_input");
+    assert.equal(store.getCard(cardId)?.claudeSessionId, "conv-sub-check");
+  } finally {
+    stop();
+    mock.timers.reset();
+    fakeSessionList();
+  }
+});
+
+for (const [word, column] of [
+  ["DISPATCH_STATUS: NEEDS_INPUT - pick a name", "needs_input"],
+  ["DISPATCH_STATUS: DONE - built it", "agent_done"],
+] as const) {
+  void test(`a SubagentStop on a ${column} card does not move it back`, async () => {
+    const ids = await cardWithSession(`sub-attention-${column}`);
+    await playSteps(ids, [PROMPT, stopStep(word), { expect: column }]);
+    await applyHookEvent(ids.cardId, ids.sessionId, {
+      hook_event_name: "SubagentStop",
+      agent_id: "task-subagent",
+      background_tasks: [],
+      session_crons: [],
+    });
+    assert.equal(columnOf(ids.cardId), column);
+  });
+}
+
+for (const word of [
+  "DISPATCH_STATUS: DONE - built it",
+  "DISPATCH_STATUS: NEEDS_INPUT - pick a name",
+]) {
+  void test(`a status word in the subagent's last message is not read as the session's word: ${word.slice(17, 30)}`, async () => {
+    const ids = await cardWithSession(`sub-word-${word.length}`);
+    await playSteps(ids, [PROMPT]);
+    await applyHookEvent(ids.cardId, ids.sessionId, {
+      hook_event_name: "SubagentStop",
+      agent_id: "task-subagent",
+      last_assistant_message: word,
+      background_tasks: [],
+      session_crons: [],
+    });
+    assert.equal(columnOf(ids.cardId), "in_progress");
+    assert.equal(
+      store.getCard(ids.cardId)?.sessions?.find((s) => s.id === ids.sessionId)
+        ?.lastMarker,
+      undefined,
+    );
+  });
+}
+
+void test("a foreground SubagentStop in a running turn changes nothing", async () => {
+  const ids = await cardWithSession("sub-foreground");
+  await playSteps(ids, [PROMPT]);
+  await applyHookEvent(ids.cardId, ids.sessionId, {
+    hook_event_name: "SubagentStop",
+    agent_id: "task-foreground",
+    background_tasks: [],
+    session_crons: [],
+  });
+  assert.equal(columnOf(ids.cardId), "in_progress");
+  assert.equal(pendingOf(ids.cardId, ids.sessionId), undefined);
+});
+
+void test("a SubagentStop after a main Stop drops the entry of its agent from the pending work", async () => {
+  const ids = await cardWithSession("sub-refresh");
+  await playSteps(ids, [
+    PROMPT,
+    stopStep("Two reviews run.", {
+      background_tasks: [
+        runningTask("subagent"),
+        { ...runningTask("subagent"), id: "task-two" },
+      ],
+    }),
+  ]);
+  assert.equal(pendingOf(ids.cardId, ids.sessionId)?.agents, 2);
+  await applyHookEvent(ids.cardId, ids.sessionId, {
+    hook_event_name: "SubagentStop",
+    agent_id: "task-subagent",
+    background_tasks: [{ ...runningTask("subagent"), id: "task-two" }],
+    session_crons: [],
+  });
+  assert.equal(pendingOf(ids.cardId, ids.sessionId)?.agents, 1);
+  assert.equal(columnOf(ids.cardId), "in_progress");
+});
+
 interface RuleRow {
   name: string;
   steps: RuleStep[];
@@ -744,7 +867,6 @@ const ENDED_ROWS: RuleRow[] = [
       },
     ],
     works: false,
-    todo: "the end of a background task is not read",
   },
 ];
 
@@ -1104,3 +1226,411 @@ void test("a card chat that waits for a permission holds the card when another s
   await applyHookEvent(cardId, other, ranRm);
   assert.equal(store.getCard(cardId)?.column, "needs_input");
 });
+
+const { permissionWaitOf } = await import("../../modules/card-status/index.js");
+
+const saDELAY = 5_000;
+const saCONV = "conv-sub";
+
+let saStop: (() => void) | undefined;
+
+/** Run a case with mock timers, and put the module wiring of this file back after it. */
+function subTest(name: string, fn: () => Promise<void>) {
+  void test(name, async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      await fn();
+    } finally {
+      saStop?.();
+      saStop = undefined;
+      mock.timers.reset();
+      fakeSessionList();
+    }
+  });
+}
+
+let saSeen = { reads: 0 };
+
+function saWire() {
+  const seen = { reads: 0 };
+  saSeen = seen;
+  saStop = startCardStatus({
+    readSession: () => {
+      seen.reads += 1;
+      return Promise.resolve({ status: "idle" });
+    },
+    dispatchWorks: () => false,
+  });
+  return seen;
+}
+
+async function saPass(ms: number): Promise<void> {
+  mock.timers.tick(ms);
+  for (let i = 0; i < 4; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+    await store.clearNotice("no-such-card");
+  }
+}
+
+async function saFreshCard(title: string) {
+  const created = await store.createLocalCard(DEFAULT_BOARD_KEY, title, "");
+  await store.completeStart(created.id, undefined, {
+    workspacePath: `/tmp/ws-${title}`,
+    tmuxSession: `dsp-${title}`,
+    branch: title,
+  });
+  const sessionId = store.getCard(created.id)!.activeSessionId!;
+  return { cardId: created.id, sessionId };
+}
+
+type saIds = Awaited<ReturnType<typeof saFreshCard>>;
+type saBody = NonNullable<Parameters<typeof applyHookEvent>[2]> &
+  Record<string, unknown>;
+
+const saSend = (ids: saIds, body: saBody) =>
+  applyHookEvent(ids.cardId, ids.sessionId, { session_id: saCONV, ...body });
+const saPrompt = (ids: saIds) =>
+  saSend(ids, { hook_event_name: "UserPromptSubmit", prompt: "go" });
+const saAgent = (id: string, description = id): PendingEntry => ({
+  id,
+  type: "agent",
+  description,
+});
+const saStopWith = (
+  ids: saIds,
+  tasks: unknown[],
+  wakes: unknown[] = [],
+  text = "Working.",
+) =>
+  saSend(ids, {
+    hook_event_name: "Stop",
+    last_assistant_message: text,
+    background_tasks: tasks as PendingEntry[],
+    session_crons: wakes as PendingEntry[],
+  });
+const saSubStop = (ids: saIds, body: Record<string, unknown>) =>
+  saSend(ids, { hook_event_name: "SubagentStop", ...body });
+
+const saColumn = (ids: saIds) => store.getCard(ids.cardId)?.column;
+const saPending = (ids: saIds) =>
+  store.getCard(ids.cardId)?.sessions?.find((s) => s.id === ids.sessionId)
+    ?.pendingWork;
+const saMarker = (ids: saIds) =>
+  store.getCard(ids.cardId)?.sessions?.find((s) => s.id === ids.sessionId)
+    ?.lastMarker;
+const saRows = (ids: saIds) =>
+  store.listEvents(DEFAULT_BOARD_KEY, ids.cardId, 200).length;
+/** Tell if an idle check is armed: it reads the session list once its delay passes. */
+async function saArmed(): Promise<boolean> {
+  const before = saSeen.reads;
+  await saPass(saDELAY);
+  return saSeen.reads > before;
+}
+
+/** The state of B1 to B8: a turn that ended with two agents and one wake. */
+async function saHostile(title: string) {
+  const seen = saWire();
+  const ids = await saFreshCard(title);
+  await saPrompt(ids);
+  await saStopWith(ids, [saAgent("a"), saAgent("b", "bee")], [{ id: "w1" }]);
+  assert.equal(saPending(ids)?.agents, 2);
+  assert.equal(saPending(ids)?.wakes, 1);
+  return { ids, seen };
+}
+
+subTest("A1 a subagent end on a card with no turn is a no-op", async () => {
+  saWire();
+  const ids = await saFreshCard("a1");
+  const before = saColumn(ids);
+  const eventRows = saRows(ids);
+  await saSubStop(ids, {
+    agent_id: "x",
+    background_tasks: [],
+    session_crons: [],
+  });
+  assert.equal(saColumn(ids), before);
+  assert.equal(saPending(ids), undefined);
+  assert.equal(saRows(ids), eventRows);
+  assert.equal(await saArmed(), false);
+});
+
+subTest(
+  "A2 a subagent end in a running turn leaves no saPending work",
+  async () => {
+    saWire();
+    const ids = await saFreshCard("a2");
+    await saPrompt(ids);
+    await saSubStop(ids, { agent_id: "x", background_tasks: [] });
+    assert.equal(saColumn(ids), "in_progress");
+    assert.equal(saPending(ids), undefined);
+    assert.equal(await saArmed(), false);
+  },
+);
+
+subTest(
+  "A3 one of two agents ends: the other stays, the card stays, no check is armed",
+  async () => {
+    const seen = saWire();
+    const ids = await saFreshCard("a3");
+    await saPrompt(ids);
+    await saStopWith(ids, [saAgent("a", "first"), saAgent("b", "second")]);
+    await saSubStop(ids, {
+      agent_id: "a",
+      background_tasks: [saAgent("b", "second")],
+    });
+    assert.equal(saColumn(ids), "in_progress");
+    assert.equal(saPending(ids)?.agents, 1);
+    assert.equal(saPending(ids)?.description, "second");
+    assert.equal(await saArmed(), false);
+    await saPass(saDELAY);
+    assert.equal(seen.reads, 0);
+  },
+);
+
+subTest(
+  "A4 the last saAgent ends: saPending clears, the subagent end does not move the card or arm a check",
+  async () => {
+    const seen = saWire();
+    const ids = await saFreshCard("a4");
+    await saPrompt(ids);
+    await saStopWith(ids, [saAgent("a")]);
+    await saSubStop(ids, { agent_id: "a", background_tasks: [] });
+    assert.equal(saPending(ids), undefined);
+    assert.equal(saColumn(ids), "in_progress");
+    assert.equal(await saArmed(), false);
+    await saPass(saDELAY * 2);
+    assert.equal(seen.reads, 0);
+    assert.equal(saColumn(ids), "in_progress");
+  },
+);
+
+subTest(
+  "A8 a subagent end after a new saPrompt is ignored and brings nothing back",
+  async () => {
+    saWire();
+    const ids = await saFreshCard("a8");
+    await saPrompt(ids);
+    await saStopWith(ids, [saAgent("a")]);
+    await saPrompt(ids);
+    assert.equal(saPending(ids), undefined);
+    await saSubStop(ids, { agent_id: "a", background_tasks: [] });
+    assert.equal(saPending(ids), undefined);
+    assert.equal(saColumn(ids), "in_progress");
+  },
+);
+
+subTest(
+  "B3 lists that are not arrays make the subagent end a no-op",
+  async () => {
+    const { ids } = await saHostile("b3");
+    for (const tasks of ["nope", {}]) {
+      await saSubStop(ids, { agent_id: "a", background_tasks: tasks });
+      assert.equal(saPending(ids)?.agents, 2);
+      assert.equal(saPending(ids)?.wakes, 1);
+    }
+  },
+);
+
+subTest(
+  "B4 an entry that is null or has no usable id does not throw, and the listed ids decide",
+  async () => {
+    const { ids } = await saHostile("b4");
+    await saSubStop(ids, {
+      agent_id: "a",
+      background_tasks: [{ type: "agent" }, null, { id: 5 }],
+    });
+    assert.equal(saPending(ids), undefined);
+    assert.equal(saColumn(ids), "in_progress");
+  },
+);
+
+subTest("B5 an empty agent_id is a main event with no refresh", async () => {
+  const { ids } = await saHostile("b5");
+  await saSubStop(ids, {
+    agent_id: "",
+    background_tasks: [saAgent("b", "bee")],
+  });
+  assert.equal(saPending(ids)?.agents, 2);
+  assert.equal(saColumn(ids), "in_progress");
+  assert.equal(saMarker(ids), undefined);
+});
+
+subTest(
+  "B6 a numeric or null agent_id is a main event with no refresh and no status word read",
+  async () => {
+    const { ids } = await saHostile("b6");
+    for (const agentId of [123, null]) {
+      await saSubStop(ids, {
+        agent_id: agentId,
+        background_tasks: [saAgent("b", "bee")],
+        last_assistant_message: "DISPATCH_STATUS: DONE - x",
+      });
+      assert.equal(saPending(ids)?.agents, 2);
+      assert.equal(saColumn(ids), "in_progress");
+      assert.equal(saMarker(ids), undefined);
+    }
+  },
+);
+
+subTest(
+  "B7 an agent_id of 256 characters refreshes, one of 257 does not, both stay a subagent event",
+  async () => {
+    saWire();
+    const ids = await saFreshCard("b7");
+    await saPrompt(ids);
+    const long = "a".repeat(256);
+    await saStopWith(ids, [saAgent(long), saAgent("b", "bee")]);
+    await saSubStop(ids, {
+      agent_id: long,
+      background_tasks: [saAgent("b", "bee")],
+    });
+    assert.equal(saPending(ids)?.agents, 1);
+
+    const longer = "a".repeat(257);
+    await saPrompt(ids);
+    await saStopWith(ids, [saAgent(longer), saAgent("b", "bee")]);
+    await saSubStop(ids, {
+      agent_id: longer,
+      background_tasks: [saAgent(longer), saAgent("b", "bee")],
+    });
+    assert.equal(saPending(ids)?.agents, 2);
+
+    await saPrompt(ids);
+    await saStopWith(ids, []);
+    await saSubStop(ids, { agent_id: longer, background_tasks: [] });
+    assert.equal(await saArmed(), true);
+  },
+);
+
+subTest(
+  "C1 an internal saAgent with no entry of its own keeps the saPending work",
+  async () => {
+    const { ids } = await saHostile("c1");
+    await saSubStop(ids, {
+      agent_id: "internal",
+      agent_type: "",
+      background_tasks: [saAgent("b", "bee")],
+    });
+    assert.equal(saPending(ids)?.agents, 1);
+    assert.equal(saPending(ids)?.description, "bee");
+    await saSubStop(ids, {
+      agent_id: "internal",
+      background_tasks: [saAgent("b", "bee")],
+    });
+    assert.equal(saPending(ids)?.agents, 1);
+    assert.equal(saColumn(ids), "in_progress");
+  },
+);
+
+subTest(
+  "C2 a status word in a subagent's last message moves no card and writes no row",
+  async () => {
+    saWire();
+    for (const [title, word] of [
+      ["c2-needs", "DISPATCH_STATUS: NEEDS_INPUT - pick"],
+      ["c2-done", "DISPATCH_STATUS: DONE - built"],
+    ] as const) {
+      const ids = await saFreshCard(title);
+      await saPrompt(ids);
+      await saStopWith(ids, [], [], word);
+      const col = saColumn(ids);
+      const last = saMarker(ids);
+      const eventRows = saRows(ids);
+      assert.notEqual(col, "in_progress");
+      for (const text of [
+        "DISPATCH_STATUS: DONE - hi",
+        "DISPATCH_STATUS: NEEDS_INPUT - ask",
+      ])
+        await saSubStop(ids, {
+          agent_id: "x",
+          last_assistant_message: text,
+          background_tasks: [],
+        });
+      assert.equal(saColumn(ids), col);
+      assert.equal(saMarker(ids), last);
+      assert.equal(saRows(ids), eventRows);
+    }
+  },
+);
+
+subTest(
+  "C3 the status word of a subagent never reaches the next Stop",
+  async () => {
+    saWire();
+    const ids = await saFreshCard("c3");
+    await saPrompt(ids);
+    await saSubStop(ids, {
+      agent_id: "x",
+      last_assistant_message: "DISPATCH_STATUS: DONE - built",
+    });
+    assert.equal(saColumn(ids), "in_progress");
+    assert.equal(saMarker(ids), undefined);
+    await saStopWith(ids, [], [], "Plain text only.");
+    assert.equal(saMarker(ids), undefined);
+  },
+);
+
+subTest(
+  "C4 the report-back turn after a subagent end arms exactly one idle check",
+  async () => {
+    const seen = saWire();
+    const ids = await saFreshCard("c4");
+    await saPrompt(ids);
+    await saStopWith(ids, [saAgent("a")]);
+    await saSubStop(ids, { agent_id: "a", background_tasks: [] });
+    assert.equal(saPending(ids), undefined);
+    assert.equal(await saArmed(), false);
+    await saPrompt(ids);
+    assert.equal(saColumn(ids), "in_progress");
+    await saStopWith(ids, [], [], "Report done.");
+    assert.equal(seen.reads, 0);
+    await saPass(saDELAY);
+    assert.equal(seen.reads, 1);
+    assert.equal(saColumn(ids), "needs_input");
+  },
+);
+
+const saBash = {
+  hook_event_name: "PermissionRequest",
+  tool_name: "Bash",
+  tool_input: { command: "ls" },
+};
+
+subTest(
+  "D1 a subagent end while a permission wait is open keeps the wait, the saMarker and the card",
+  async () => {
+    saWire();
+    const ids = await saFreshCard("d1");
+    await saPrompt(ids);
+    await saStopWith(ids, [saAgent("a")]);
+    await saSend(ids, saBash);
+    assert.equal(saColumn(ids), "needs_input");
+    const last = saMarker(ids);
+    await saSubStop(ids, { agent_id: "a", background_tasks: [] });
+    assert.equal(saPending(ids), undefined);
+    assert.equal(saColumn(ids), "needs_input");
+    assert.equal(
+      store.getCard(ids.cardId)?.statusReason,
+      "waiting on permission for Bash",
+    );
+    assert.ok(permissionWaitOf(ids.cardId, ids.sessionId));
+    assert.equal(saMarker(ids), last);
+  },
+);
+
+subTest(
+  "D2 a subagent end in a running turn leaves an open permission wait intact",
+  async () => {
+    saWire();
+    const ids = await saFreshCard("d2");
+    await saPrompt(ids);
+    await saSend(ids, saBash);
+    const eventRows = saRows(ids);
+    const last = saMarker(ids);
+    await saSubStop(ids, { agent_id: "x" });
+    assert.equal(saColumn(ids), "needs_input");
+    assert.ok(permissionWaitOf(ids.cardId, ids.sessionId));
+    assert.equal(saMarker(ids), last);
+    assert.equal(saRows(ids), eventRows);
+  },
+);

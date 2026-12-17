@@ -29,8 +29,8 @@ test("an unknown repository list with no rows reads as no rows", () => {
 test("filters that hide every row get the filtered case", () => {
   const expected = {
     kind: "filtered",
-    title: "No pull requests match",
-    description: "Try other filters, or clear them to see every pull request.",
+    title: "No pull requests match the filter",
+    description: "Change or clear the filter to see more pull requests.",
   };
   assert.deepEqual(
     prEmptyState({ repos: ["acme/api"], hasRows: true }),

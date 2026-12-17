@@ -1,15 +1,16 @@
 import type { KeyboardEventHandler, Ref } from "react";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import type { PrFilters } from "../../../../shared/pr-rows.js";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  changeGroup,
+  type FilterGroup,
+  type Selection,
+} from "@/modules/pull-requests/domain/pr-filter";
+import { PrFilterPanel } from "./PrFilterPanel";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 interface PrFilterBarProps {
@@ -21,13 +22,13 @@ interface PrFilterBarProps {
   filters: PrFilters;
   search: string;
   counts: { all: number; requested: number; mine: number };
-  authors: string[];
-  repos: string[];
+  sheet: boolean;
+  groups: FilterGroup[];
+  selection: Selection;
+  onSelection: (value: Selection) => void;
   onChange: (filters: PrFilters) => void;
   onSearchChange: (search: string) => void;
 }
-
-const ALL = "__all__";
 
 const SCOPES = [
   { value: "all", label: "All" },
@@ -41,8 +42,10 @@ export function PrFilterBar({
   filters,
   search,
   counts,
-  authors,
-  repos,
+  sheet,
+  groups,
+  selection,
+  onSelection,
   onChange,
   onSearchChange,
 }: PrFilterBarProps) {
@@ -68,9 +71,30 @@ export function PrFilterBar({
       />
     </div>
   );
+  const active = groups.filter((group) => selection[group.key].length);
+  const chips = active.length > 0 && (
+    <div className="flex w-full flex-wrap gap-1.5">
+      {active.map((group) => (
+        <Badge key={group.key} tone="accent" className="h-7 px-2" asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`Clear ${group.label}`}
+            onClick={() => onSelection(changeGroup(selection, group, "clear"))}
+          >
+            {group.label}: {selection[group.key].length}
+            <X aria-hidden="true" />
+          </Button>
+        </Badge>
+      ))}
+    </div>
+  );
   if (compact) {
     return (
-      <div className="flex border-b border-border px-4 py-2">{searchField}</div>
+      <div className="flex flex-none flex-wrap gap-2 border-b border-border px-4 py-2">
+        {searchField}
+        {chips}
+      </div>
     );
   }
   return (
@@ -99,48 +123,12 @@ export function PrFilterBar({
         ))}
       </ToggleGroup>
       {searchField}
-      <Select
-        value={filters.author === "" ? ALL : filters.author}
-        onValueChange={(value) =>
-          onChange({ ...filters, author: value === ALL ? "" : value })
-        }
-      >
-        <SelectTrigger aria-label="Author" className="max-w-full flex-none">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent
-          position="popper"
-          className="max-w-(--radix-select-content-available-width)"
-        >
-          <SelectItem value={ALL}>All authors</SelectItem>
-          {authors.map((author) => (
-            <SelectItem key={author} value={author} className="break-all">
-              {author}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <Select
-        value={filters.repo === "" ? ALL : filters.repo}
-        onValueChange={(value) =>
-          onChange({ ...filters, repo: value === ALL ? "" : value })
-        }
-      >
-        <SelectTrigger aria-label="Repository" className="max-w-full flex-none">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent
-          position="popper"
-          className="max-w-(--radix-select-content-available-width)"
-        >
-          <SelectItem value={ALL}>All repositories</SelectItem>
-          {repos.map((repo) => (
-            <SelectItem key={repo} value={repo} className="break-all">
-              {repo}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <PrFilterPanel
+        sheet={sheet}
+        groups={groups}
+        selection={selection}
+        onSelection={onSelection}
+      />
       <p className="m-0 ml-auto hidden items-center gap-1.5 text-xs text-muted-foreground lg:flex">
         Grouped by your next step
         <span aria-hidden="true">·</span>
@@ -150,6 +138,7 @@ export function PrFilterBar({
         <Kbd>Enter</Kbd>
         open
       </p>
+      {chips}
     </div>
   );
 }

@@ -144,11 +144,12 @@ async function showScreen(page: Page, screen: Screen) {
     return;
   }
   if (screen === "listed") {
-    const repo = page.getByRole("combobox", { name: "Repository" });
-    await repo.click();
-    await page.getByRole("option", { name: "visual/web" }).click();
-    await expect(page.getByRole("listbox")).toHaveCount(0);
-    await expect(repo).toBeFocused();
+    const filter = page.getByRole("button", { name: "Filter", exact: true });
+    await filter.click();
+    await page.getByRole("checkbox", { name: "visual/web" }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Filter" })).toBeHidden();
+    await expect(filter).toBeFocused();
     await expect(page.getByText(DETAIL.title)).toHaveCount(0);
     await input.fill("https://github.com/VISUAL/App/pull/12/files");
     await expect(result(page)).toHaveAttribute(
@@ -192,8 +193,8 @@ export async function expectDetail(page: Page) {
   await expect(start).toBeEnabled();
   if ((page.viewportSize()?.width ?? 0) >= 1024) {
     await expect(field(page)).toBeVisible();
-    const repo = page.getByRole("combobox", { name: "Repository" });
-    await expect(repo).toHaveCount(0);
+    const filter = page.getByRole("button", { name: "Filter", exact: true });
+    await expect(filter).toHaveCount(0);
   } else {
     await expect(page.getByRole("dialog", { name: title })).toBeVisible();
   }

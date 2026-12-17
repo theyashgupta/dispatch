@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import type { Column } from "../../shared/types.js";
 import { store } from "../store/board.store.js";
 import { applyHookEvent } from "../services/orchestration/hook-events.js";
-import { permissionWaitOf } from "../services/orchestration/supervisor-record.js";
 import { fakeWatchdogDeps, listWorkerIn } from "./fake-watchdog-deps.js";
 import { setPaneStatusSink } from "../adapters/markers/watcher.js";
 import {
@@ -10,6 +9,7 @@ import {
   paneMarkerGone,
   paneMarkerSeen,
   paneOutputSeen,
+  permissionWaitOf,
   runWatchdogTick,
   startCardStatus,
   type PendingEntry,

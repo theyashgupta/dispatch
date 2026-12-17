@@ -83,9 +83,47 @@ export function recordPendingWork(
   return store.setPendingWork(ref.cardId, ref.sessionId, value);
 }
 
-/** Forget the consumed marker key of a session. */
-export function forgetMarker(cardId: string, sessionId: string): Promise<void> {
-  return store.clearLastMarker(cardId, sessionId);
+/** Forget the consumed marker key of a session, or put back the key that an earlier status line held. */
+export function forgetMarker(
+  cardId: string,
+  sessionId: string,
+  restore?: string,
+): Promise<void> {
+  return store.clearLastMarker(cardId, sessionId, restore);
+}
+
+/** Move a card to Needs input for a permission dialog, with the dialog key as the marker. */
+export function markPermission(
+  cardId: string,
+  sessionId: string,
+  reason: string,
+  key: string,
+): Promise<void> {
+  return store.applyMarker(
+    cardId,
+    sessionId,
+    "needs_input",
+    reason,
+    key,
+    "status_needs_input",
+  );
+}
+
+/** Move a card back to In Progress, with the text that the card keeps after the move. */
+export function flipBackWithReason(
+  cardId: string,
+  sessionId: string,
+  statusReason?: string,
+): Promise<boolean> {
+  return store.flipBack(cardId, sessionId, statusReason);
+}
+
+/** Show a reason on a card without a column change. */
+export function showStatusReason(
+  cardId: string,
+  reason: string | null,
+): Promise<void> {
+  return store.setStatusReason(cardId, reason);
 }
 
 /** Forget the last notice of a card, so an equal reason notifies again. */
