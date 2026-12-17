@@ -36,9 +36,27 @@ import {
   prFailureText,
   reviewFailureText,
 } from "@/modules/pull-requests/domain/pr-error-copy";
+import { classifyPrQuery } from "@/modules/pull-requests/domain/pr-query";
+import {
+  addRecentPr,
+  parseRecentPrs,
+  removeRecentPr,
+} from "@/modules/pull-requests/domain/pr-recent";
+import {
+  lookupPlan,
+  lookupSections,
+  prFromDetail,
+  lookupState,
+  unlistedRecent,
+} from "@/modules/pull-requests/domain/pr-lookup";
+import {
+  usePrSearchInput,
+  useSettledPrSearch,
+} from "@/modules/pull-requests/hooks/use-pr-search";
 import { prEmptyState } from "@/modules/pull-requests/domain/pr-list-copy";
 import {
   groupByNextStep,
+  targetRow,
   listSessions,
   type NextStepRow,
   openSeverityCounts,
@@ -61,6 +79,8 @@ import {
   usePrReviewSessionMutation,
   useGithubSyncOnFocus,
   usePrReviewsQuery,
+  usePrLookup,
+  useRecentPrDetails,
 } from "@/modules/pull-requests/queries/pull-requests-queries";
 import { useSingleFlight } from "@/queries/single-flight";
 import { PrDetailContainer, type StartDialogSlot } from "./PrDetailContainer";
@@ -258,30 +278,50 @@ function PullRequestsPage({
   );
   const sessionOf = (row: PrRow) =>
     sessions.get(prReviewSessionId(row.owner, row.name, row.number));
+  const connected = board.enabledSources?.includes("github") === true;
+  const [recent, setRecent] = useLocalStorage("dsp.pr.recent", parseRecentPrs);
+  const query = classifyPrQuery(search);
+  const local = query.kind === "empty" || query.kind === "text";
+  const filterText = query.kind === "text" ? search : "";
+  const settled = useSettledPrSearch(search);
+  const plan = lookupPlan(query, allRows, connected, settled, connectionNotice);
+  const result = usePrLookup(plan.fetchTarget);
+  const { match, loading, searchMessage } = lookupState(plan, result, login);
+  const saved = unlistedRecent(recent, allRows);
+  const cached = useRecentPrDetails(saved);
+  const recentRows = saved.map((target, index) => {
+    const data = cached[index].data;
+    return data?.ok ? prFromDetail(target, data.detail) : targetRow(target);
+  });
   const counts = useMemo(() => {
     const count = (mine: boolean, reviewRequested: boolean) =>
       searchPrRows(
         filterPrRows(rows, { ...filters, mine, reviewRequested }, login),
-        search,
+        filterText,
       ).length;
     return {
       all: count(false, false),
       requested: count(false, true),
       mine: count(true, false),
     };
-  }, [rows, filters, login, search]);
-  const sections = useMemo(
+  }, [rows, filters, login, filterText]);
+  const groups = useMemo(
     () =>
       groupByNextStep(
-        searchPrRows(filterPrRows(rows, filters, login), search),
+        searchPrRows(filterPrRows(rows, filters, login), filterText),
         (row) =>
           sessions.get(prReviewSessionId(row.owner, row.name, row.number)),
       ),
-    [rows, filters, login, search, sessions],
+    [rows, filters, login, filterText, sessions],
   );
-  const orderedRows = useMemo(
-    () => sections.flatMap((s) => s.rows.map((entry) => entry.row)),
-    [sections],
+  const sections = lookupSections(
+    query.kind,
+    match ? [match] : local ? searchPrRows(recentRows, filterText) : [],
+    groups,
+    sessionOf,
+  );
+  const orderedRows = sections.flatMap((section) =>
+    section.rows.map((entry) => entry.row),
   );
   const lastKey = lastSelectedRow?.key ?? null;
   const cursorShown = cursorKey ?? lastKey;
@@ -290,7 +330,6 @@ function PullRequestsPage({
   const cursorRow = orderedRows.find((row) => row.key === cursorShown);
   const authors = useMemo(() => prFilterOptions(rows, "author"), [rows]);
   const repoOptions = useMemo(() => prFilterOptions(rows, "repo"), [rows]);
-  const connected = board.enabledSources?.includes("github") === true;
   useGithubSyncOnFocus(connected);
   const partial = board.syncWarning?.startsWith("github ") === true;
   const filtered =
@@ -316,7 +355,10 @@ function PullRequestsPage({
         row={row}
         login={login}
         scopeId={scopeId}
-        pinned={!rows.includes(row)}
+        pinned={
+          !rows.includes(row) &&
+          !recentRows.some((entry) => entry.key === row.key)
+        }
         onBack={onBack}
         onNotice={onNotice}
         renderStartDialog={renderStartDialog}
@@ -334,6 +376,10 @@ function PullRequestsPage({
   }
 
   function handleSelect(row: PrRow) {
+    if ((match === row && !plan.listed) || recentRows.includes(row)) {
+      setRecent(addRecentPr(recent, row));
+    }
+    if (match === row) setSearch("");
     if (selectedKey === null) {
       savedScroll.current = scrollRef.current?.scrollTop ?? 0;
     }
@@ -355,6 +401,15 @@ function PullRequestsPage({
       },
     });
   }
+
+  const input = usePrSearchInput({
+    search,
+    change: setSearch,
+    expand: () => setCollapsed(false),
+    row: match,
+    loading,
+    open: handleSelect,
+  });
 
   usePrShortcuts({
     scopeId: LIST_ID,
@@ -393,7 +448,8 @@ function PullRequestsPage({
       total={orderedRows.length}
       connected={connected}
       partial={partial}
-      notice={rows.length > 0 ? connectionNotice : null}
+      notice={local && rows.length > 0 ? connectionNotice : null}
+      searchMessage={searchMessage}
       filtered={filtered}
       empty={prEmptyState({
         repos: boardRepos,
@@ -402,6 +458,8 @@ function PullRequestsPage({
       })}
       toolbar={
         <PrFilterBar
+          compact={open}
+          input={input}
           filters={filters}
           search={search}
           counts={counts}
@@ -422,9 +480,14 @@ function PullRequestsPage({
           <PrRowView
             key={entry.row.key}
             row={entry.row}
-            step={section.step}
+            step={entry.step}
+            onRemove={
+              section.step === "recent"
+                ? () => setRecent(removeRecentPr(recent, entry.row))
+                : undefined
+            }
             action={entry.action}
-            stateText={rowStateText(session)}
+            stateText={entry.stateText ?? rowStateText(session)}
             severities={openSeverityCounts(session)}
             layout={open || narrow ? "pane" : "table"}
             selected={entry.row.key === (selectedKey ?? returnedKey)}

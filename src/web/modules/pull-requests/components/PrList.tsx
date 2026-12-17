@@ -3,6 +3,8 @@ import {
   CircleAlert,
   GitBranch,
   GitPullRequest,
+  History,
+  Link2,
   List,
   PanelLeftClose,
   SearchX,
@@ -30,6 +32,7 @@ interface PrListProps {
   connected: boolean;
   partial: boolean;
   notice: string | null;
+  searchMessage: string | null;
   filtered: boolean;
   empty: PrEmptyState;
   toolbar: ReactNode;
@@ -57,6 +60,7 @@ export function PrList({
   connected,
   partial,
   notice,
+  searchMessage,
   filtered,
   empty,
   toolbar,
@@ -71,7 +75,7 @@ export function PrList({
   const pane = layout === "pane";
   return (
     <div id={id} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {pane && onCollapse ? (
+      {pane && onCollapse && (
         <div className="flex h-12 flex-none items-center gap-2 border-b border-border px-4">
           <List aria-hidden="true" className="size-4 text-muted-foreground" />
           <h2 className="m-0 text-sm font-medium">Pull requests</h2>
@@ -93,13 +97,19 @@ export function PrList({
             <PanelLeftClose aria-hidden="true" />
           </Button>
         </div>
-      ) : connected ? (
-        toolbar
-      ) : null}
+      )}
+      {toolbar}
       {notice && <ErrorAlert>{notice}</ErrorAlert>}
       {partial && <PrPartialAlert />}
       <PrListScroll ref={scrollRef} onScroll={onScroll}>
-        {!connected ? (
+        {searchMessage ? (
+          <p
+            role="status"
+            className="m-0 px-4 py-6 text-sm text-muted-foreground"
+          >
+            {searchMessage}
+          </p>
+        ) : !connected ? (
           <PrEmpty
             icon={<Unplug aria-hidden="true" />}
             title="GitHub is not connected"
@@ -142,7 +152,13 @@ export function PrList({
                     pane ? "h-8 px-4 text-xs" : "h-10 px-4 text-sm md:px-6",
                   )}
                 >
-                  <PrStepIcon step={section.step} />
+                  {section.step === "recent" ? (
+                    <History aria-hidden="true" className="size-4" />
+                  ) : section.step === "url" ? (
+                    <Link2 aria-hidden="true" className="size-4" />
+                  ) : (
+                    <PrStepIcon step={section.step} />
+                  )}
                   {section.label}
                   <span className="font-normal text-muted-foreground tabular-nums">
                     {section.rows.length}

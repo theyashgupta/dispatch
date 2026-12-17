@@ -3,7 +3,12 @@ import {
   type FindingSeverity,
   type PrReviewSession,
 } from "../../../../shared/pr-review.js";
-import { parsePrKey, prUrl, type PrRow } from "../../../../shared/pr-rows.js";
+import {
+  parsePrKey,
+  prKey,
+  prUrl,
+  type PrRow,
+} from "../../../../shared/pr-rows.js";
 import { samePrTarget, type PrTarget } from "./pr-query.js";
 import { lastRun, prReviewStatus } from "./pr-review.js";
 
@@ -40,12 +45,14 @@ export interface RowAction {
 }
 
 export interface NextStepRow {
+  step: NextStep;
+  stateText?: string;
   row: PrRow;
   action: RowAction;
 }
 
 export interface NextStepSection {
-  step: NextStep;
+  step: NextStep | "recent" | "url";
   label: string;
   rows: NextStepRow[];
 }
@@ -145,7 +152,7 @@ export function groupByNextStep(
     label,
     rows: placed
       .filter((p) => p.step === step)
-      .map(({ row, action }) => ({ row, action })),
+      .map(({ row, action }) => ({ row, action, step })),
   })).filter((section) => section.rows.length > 0);
 }
 
@@ -235,9 +242,17 @@ export function pinnedRow(
     (last?.key === selectedKey ? last : null);
   const pr = found ? null : parsePrKey(selectedKey);
   if (pr === null) return found;
+  return targetRow(pr, selectedKey);
+}
+
+/** A saved target can be opened even when its detail has left the cache. */
+export function targetRow(
+  pr: PrTarget,
+  key = prKey(pr.owner, pr.name, pr.number),
+): PrRow {
   const repo = `${pr.owner}/${pr.name}`;
   return {
-    key: selectedKey,
+    key,
     owner: pr.owner,
     name: pr.name,
     repo,

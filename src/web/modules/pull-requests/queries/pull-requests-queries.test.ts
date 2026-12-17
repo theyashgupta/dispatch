@@ -34,6 +34,7 @@ import {
   prReviewSessionMutationOptions,
   prReviewsQueryOptions,
   pullRequestQueryOptions,
+  prLookupOptions,
   pullRequestsKeys,
   reviewPlaybooksQueryOptions,
   syncGithub,
@@ -637,4 +638,21 @@ test("the account move reads the review and its model state again when it settle
   assert.equal(client.getQueryState(review)?.isInvalidated, true);
   assert.equal(client.getQueryState(model)?.isInvalidated, true);
   assert.equal(client.getQueryState(other)?.isInvalidated, false);
+});
+
+test("an idle lookup has no query and a result warms the detail cache", async () => {
+  assert.deepEqual(prLookupOptions(null), []);
+  const [options] = prLookupOptions({ owner: "Org", name: "App", number: 9 });
+  const client = newClient();
+  reply(200, { title: "Fix tabs" });
+  const result = await client.fetchQuery(options);
+  assert.equal(result.ok, true);
+  assert.equal(
+    await client.fetchQuery(pullRequestQueryOptions("Org", "App", 9)),
+    result,
+  );
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    ["/api/github/pr/Org/App/9"],
+  );
 });
