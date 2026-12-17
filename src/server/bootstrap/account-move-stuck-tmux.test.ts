@@ -54,6 +54,7 @@ async function startOnDefault(
 ) {
   const scenario = {
     exitOnExit: true,
+    realBox: true,
     statusRows: ["  ? for shortcuts"],
     ...extra,
     byConfigDir: {

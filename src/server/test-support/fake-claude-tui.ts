@@ -208,6 +208,15 @@ function render() {
   } else {
     lines.push("");
   }
+  if (scenario.realBox) {
+    lines.push("─".repeat(60), "❯ " + input, "─".repeat(60));
+    if (input.startsWith("/") && !dialog) {
+      lines.push("  ❯ /exit                    Exit the CLI", "    /context                 Show what fills the context");
+    }
+    lines.push("", ...status);
+    process.stdout.write("\x1b[2J\x1b[H" + lines.join("\n"));
+    return;
+  }
   lines.push((scenario.prompt ?? "❯ ") + input);
   if (scenario.slashMenu && input.startsWith("/") && !dialog) {
     lines.push(
@@ -642,7 +651,7 @@ function shellQuote(value: string): string {
  * @remarks Lookup order is `<dir>/<DISPATCH_CARD_ID>.json`, `<dir>/default.json`, then the variable. Scenario keys: `byConfigDir`
  * merges a partial scenario by `CLAUDE_CONFIG_DIR` folder name, `limitStop` answers each prompt as a usage limit stop, and
  * `exitOnExit` ends the process on `/exit`, `exitDelayMs` delays that end, `exitMenu` answers `/exit` with the background work menu,
- * `resumeMissing` refuses every `--resume`, `ownerDialog` answers `--resume` with the dialog for a session of another account (`cursor` and `extraRow` change it), `loginScreen` shows the login method screen, and `freezeFile` holds every Enter while that file exists (a signal that ends the fake deletes it). The fake is test-only and sets stdout non-blocking, since a blocking write stalls on a full pty.
+ * `realBox` draws the box between rule lines with the slash menu indented under it, `resumeMissing` refuses every `--resume`, `ownerDialog` answers `--resume` with the dialog for a session of another account (`cursor` and `extraRow` change it), `loginScreen` shows the login method screen, and `freezeFile` holds every Enter while that file exists (a signal that ends the fake deletes it). The fake is test-only and sets stdout non-blocking, since a blocking write stalls on a full pty.
  */
 export function writeFakeClaudeTui(binDir: string): string {
   const script = path.join(binDir, "fake-claude-tui.mjs");

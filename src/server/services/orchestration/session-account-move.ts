@@ -13,7 +13,7 @@ import {
   setSessionEnv,
 } from "../../shared/tmux/index.js";
 import { accountEnvLine } from "../domain/claude-launch.js";
-import { inputBoxText } from "../domain/supervisor-state.js";
+import { readComposerText } from "../../modules/providers/index.js";
 import {
   CONTINUE_PROMPT,
   CREDITS_OPTION,
@@ -268,6 +268,8 @@ export async function continueAtLimit(
   });
 }
 
+const composerOf = (pane: string): string => readComposerText(pane) ?? "";
+
 /**
  * Type `/exit` into an idle Claude and wait until its shell owns the pane.
  *
@@ -281,15 +283,24 @@ async function exitClaude(
   seen: MoveSeen,
 ): Promise<"exited" | "draft" | "busy"> {
   const paneTarget = `=${tmuxSession}:`;
-  if (inputBoxText(await capturePane(paneTarget)) === EXIT_COMMAND) {
+  if (composerOf(await capturePane(paneTarget)) === EXIT_COMMAND) {
     await sendKeys(paneTarget, ["C-u"]);
   }
   await sendLiteral(paneTarget, EXIT_COMMAND);
   const typed = await awaitPane(paneTarget, (pane) =>
-    inputBoxText(pane).endsWith(EXIT_COMMAND),
+    composerOf(pane).endsWith(EXIT_COMMAND),
   );
-  if (typed === null) return "busy";
-  if (inputBoxText(typed) !== EXIT_COMMAND) {
+  if (typed === null) {
+    const left = await capturePane(paneTarget).catch(() => "");
+    if (composerOf(left).endsWith(EXIT_COMMAND)) {
+      await sendKeys(
+        paneTarget,
+        Array.from(EXIT_COMMAND, () => "BSpace"),
+      );
+    }
+    return "busy";
+  }
+  if (composerOf(typed) !== EXIT_COMMAND) {
     await sendKeys(
       paneTarget,
       Array.from(EXIT_COMMAND, () => "BSpace"),
@@ -316,7 +327,7 @@ async function exitClaude(
       seen.backgroundMenu = true;
       return "busy";
     }
-    if (inputBoxText(pane) !== EXIT_COMMAND) {
+    if (composerOf(pane) !== EXIT_COMMAND) {
       deadline = sentAt + EXIT_ACCEPTED_MS;
     } else if (!resent && Date.now() - sentAt >= EXIT_SETTLE_MS) {
       await sendKeys(paneTarget, ["Enter"]);
@@ -325,7 +336,7 @@ async function exitClaude(
     await sleep(EXIT_POLL_MS);
   }
   const left = await capturePane(paneTarget).catch(() => "");
-  if (inputBoxText(left) === EXIT_COMMAND) await sendKeys(paneTarget, ["C-u"]);
+  if (composerOf(left) === EXIT_COMMAND) await sendKeys(paneTarget, ["C-u"]);
   return "busy";
 }
 
