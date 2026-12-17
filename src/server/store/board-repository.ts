@@ -322,7 +322,11 @@ export interface BoardRepository {
     sessionId: string | undefined,
     restore?: string,
   ): Promise<void>;
-  flipBack(id: string, sessionId: string | undefined): Promise<boolean>;
+  flipBack(
+    id: string,
+    sessionId: string | undefined,
+    reason?: string,
+  ): Promise<boolean>;
   listCards(scope: BoardScope): Card[];
   sessionsWithTmux(scope: BoardScope): {
     card: Card;

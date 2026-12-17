@@ -3563,6 +3563,8 @@ class BoardStore extends EventEmitter {
    * definitionally not waiting on the user, so it must not hold the card. `markSessionLost` clears
    * the dying session's `lastMarker` for the same reason; the two together are what give the gate
    * an invalidation path.
+   * @remarks `reason` replaces the cleared status reason in the same mutation, so a marker queued
+   * after the move cannot lose its own reason to it.
    * @returns `true` when the card actually moved, `false` when the move was suppressed (unknown
    * card, ineligible source column, or the cross-session gate above). The pane watcher needs this
    * because `decideScan` CONSUMES its flip-back baseline on the decision: without a signal it
@@ -3571,7 +3573,11 @@ class BoardStore extends EventEmitter {
    * @see docs/ARCHITECTURE.md#column-transition-specification
    * @see docs/ARCHITECTURE.md#hooks-status-channel
    */
-  flipBack(id: string, sessionId: string | undefined): Promise<boolean> {
+  flipBack(
+    id: string,
+    sessionId: string | undefined,
+    reason?: string,
+  ): Promise<boolean> {
     let moved = false;
     return this.enqueue(() => {
       const c = this.cards.get(id);
@@ -3594,7 +3600,7 @@ class BoardStore extends EventEmitter {
       c.column = target;
       c.columnSince = new Date().toISOString();
       this.mirrorMemberColumn(c, target);
-      c.statusReason = undefined;
+      c.statusReason = reason;
       if (FLIP_BACK_CLEARS_LAST_MARKER.includes(from)) {
         const targetSession = c.sessions?.find((s) => s.id === targetId);
         if (targetSession) {

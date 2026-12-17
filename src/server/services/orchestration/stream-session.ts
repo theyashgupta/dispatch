@@ -444,6 +444,7 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
   if (streams.get(entry.sessionId) === entry) streams.delete(entry.sessionId);
   const midTurn = entry.turn === "running" || entry.requests.size > 0;
   entry.requests.clear();
+  permissionWait(entry, null);
   if (entry.stopping) return;
   const how =
     exit.error !== undefined
@@ -817,6 +818,7 @@ export async function stopStream(
       if (line !== null) entry.proc.write(line);
     }
     entry.requests.clear();
+    permissionWait(entry, null);
     await entry.proc.stop();
   } finally {
     stoppingIds.delete(sessionId);

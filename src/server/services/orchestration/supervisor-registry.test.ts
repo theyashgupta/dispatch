@@ -32,6 +32,7 @@ const {
   closePermissionWait,
   forgetPermissionWait,
   openPermissionWait,
+  permissionWaitOf,
   showRefusal,
 } = await import("./supervisor-record.js");
 const { actionTools } = await import("./supervisor-actions.js");
@@ -1088,4 +1089,29 @@ void test("an end of the first wait does not end a second one that opened meanwh
   const second = openPermissionWait(card.cardId, card.sessionId, "Edit");
   await Promise.all([first, closed, second]);
   assert.equal(columnOf(card.cardId), "needs_input");
+});
+
+void test("a wait that is closing reads as none, and stays none after the card moved back", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "wait-closing");
+  await openPermissionWait(card.cardId, card.sessionId, "Bash");
+  assert.ok(permissionWaitOf(card.cardId, card.sessionId));
+  const closed = closePermissionWait(card.cardId, card.sessionId);
+  await Promise.resolve();
+  assert.equal(permissionWaitOf(card.cardId, card.sessionId), undefined);
+  await closed;
+  assert.equal(columnOf(card.cardId), "in_progress");
+  assert.equal(permissionWaitOf(card.cardId, card.sessionId), undefined);
+});
+
+void test("a refusal shown on a wait survives a second dialog that opens before the close", async () => {
+  const card = await startedCard(SBX, "refused-second");
+  await openPermissionWait(card.cardId, card.sessionId, "Bash");
+  await showRefusal(card.cardId, card.sessionId, "pane: refused");
+  await openPermissionWait(card.cardId, card.sessionId, "Bash");
+  await closePermissionWait(card.cardId, card.sessionId);
+  assert.equal(columnOf(card.cardId), "in_progress");
+  assert.match(
+    store.getCard(card.cardId)?.statusReason ?? "",
+    /^Supervisor answered No/,
+  );
 });

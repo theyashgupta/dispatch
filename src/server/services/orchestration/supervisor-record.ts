@@ -142,6 +142,7 @@ interface PermissionWait {
   seenInPane: boolean;
   written: Promise<void>;
   refused?: string;
+  closing?: boolean;
   before: { marker?: string; reason?: string; held: boolean };
 }
 
@@ -167,13 +168,15 @@ export const isPauseMarker = (marker: string | undefined) =>
  * The open permission wait of a session, or undefined when it has none.
  *
  * @remarks After a restart the memory is empty, so the stored marker of a card in Needs input
- * brings the wait back, also for a card the user moved.
+ * brings the wait back, also for a card the user moved. A wait that is closing reads as none and is
+ * not rebuilt from its marker, which its queued close still clears.
  */
 export function permissionWaitOf(
   cardId: string,
   sessionId: string,
 ): PermissionWait | undefined {
   const key = waitKey(cardId, sessionId);
+  if (permissionWaits.get(key)?.closing) return undefined;
   const stored = markerOf(cardId, sessionId);
   if (!permissionWaits.has(key) && stored !== undefined && isPermission(stored))
     permissionWaits.set(key, {
@@ -230,6 +233,7 @@ export async function openPermissionWait(
   const before = heldBefore(cardId, sessionId);
   const reason = `waiting on permission for ${tool}`;
   const key = `${PERMISSION_MARKER_PREFIX}${String(++permissionSeq)}`;
+  const refused = permissionWaits.get(waitKey(cardId, sessionId))?.refused;
   const written = store.applyMarker(
     cardId,
     sessionId,
@@ -245,6 +249,7 @@ export async function openPermissionWait(
     seenInPane: false,
     written,
     before,
+    refused,
   });
   await written;
 }
@@ -315,10 +320,14 @@ export async function closePermissionWait(
 ): Promise<void> {
   const key = waitKey(cardId, sessionId);
   const wait = permissionWaits.get(key);
+  if (wait?.closing) return;
   await wait?.written;
-  if (permissionWaits.get(key) !== wait) return;
-  permissionWaits.delete(key);
-  if (!isPermission(markerOf(cardId, sessionId))) return;
+  if (permissionWaits.get(key) !== wait || wait?.closing) return;
+  if (wait) wait.closing = true;
+  if (!isPermission(markerOf(cardId, sessionId))) {
+    if (permissionWaits.get(key) === wait) permissionWaits.delete(key);
+    return;
+  }
   const before = wait?.before;
   const inNeedsInput = store.getCard(cardId)?.column === "needs_input";
   const refused = wait?.refused;
@@ -326,15 +335,12 @@ export async function closePermissionWait(
     ? undefined
     : before?.held
       ? store.setStatusReason(cardId, before.reason ?? null)
-      : store.flipBack(cardId, sessionId).then((back) =>
-          back && refused !== undefined
-            ? store.setStatusReason(cardId, refused)
-            : undefined,
-        );
+      : store.flipBack(cardId, sessionId, refused);
   await Promise.all([
     moved,
     store.clearLastMarker(cardId, sessionId, before?.marker),
   ]);
+  if (permissionWaits.get(key) === wait) permissionWaits.delete(key);
 }
 
 /** Record a failed step, then move the session to `needs_input` with `supervisor_gave_up`. */

@@ -810,7 +810,7 @@ void test("a permission request of a card chat moves the card to Needs input onc
   await column(s.cardId, "in_progress");
 });
 
-void test("a card chat whose process exits with a permission open stays in Needs input", async () => {
+void test("a card chat whose process exits with a permission open leaves Needs input", async () => {
   const s = await streamCard("perm-exit", [[RM]]);
   await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
   await column(s.cardId, "needs_input");
@@ -820,5 +820,13 @@ void test("a card chat whose process exits with a permission open stays in Needs
     .find((p) => p !== undefined);
   process.kill(pid!, "SIGKILL");
   await s.state("idle");
-  assert.equal(store.getCard(s.cardId)?.column, "needs_input");
+  await column(s.cardId, "in_progress");
+});
+
+void test("a card chat that is stopped with a permission open leaves Needs input", async () => {
+  const s = await streamCard("perm-stop", [[RM]]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+  await column(s.cardId, "needs_input");
+  await stream.stopStream(s.sessionId);
+  await column(s.cardId, "in_progress");
 });
