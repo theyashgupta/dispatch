@@ -681,3 +681,45 @@ void test("a removed account leaves the running chat alone, and the next start f
     );
   });
 });
+
+const { assertRule, columnOf } =
+  await import("../../test-support/in-progress-rule.js");
+
+void test("a limited stream card that a failover moves and continues stays in In progress", async () => {
+  const limited = await chatCard("rule-moved", "usage_limit_wait");
+  assert.equal(columnOf(limited.ref.cardId), "in_progress", "setup");
+  await applyAutomaticMove(
+    ACCOUNT_A,
+    ACCOUNT_B,
+    (r) => r.cardId === limited.ref.cardId,
+  );
+  assert.ok(calls.includes(`send ${limited.ref.sessionId} Continue.`));
+  assertRule(limited.ref.cardId, true);
+});
+
+void test("a limited stream card that gets the continue prompt after the reset stays in In progress", async () => {
+  const limited = await chatCard("rule-reset", "usage_limit_wait");
+  assert.equal(columnOf(limited.ref.cardId), "in_progress", "setup");
+  await continueStreamsAtLimit(ACCOUNT_A);
+  assert.ok(calls.includes(`send ${limited.ref.sessionId} Continue.`));
+  assertRule(limited.ref.cardId, true);
+});
+
+void test(
+  "a limited stream card that the failover skips as pinned leaves In progress",
+  { todo: "a skipped move of a limited stream card writes no column" },
+  async () => {
+    const pinned = await chatCard("rule-pinned", "usage_limit_wait");
+    assert.equal(columnOf(pinned.ref.cardId), "in_progress", "setup");
+    await store.setAccountPinned(pinned.ref.cardId, pinned.ref.sessionId, true);
+    const result = await applyAutomaticMove(
+      ACCOUNT_A,
+      ACCOUNT_B,
+      (r) => r.cardId === pinned.ref.cardId,
+    );
+    assert.deepEqual(result.skipped, [{ ...pinned.ref, reason: "pinned" }]);
+    await continueStreamsAtLimit(ACCOUNT_B);
+    assert.ok(!calls.some((c) => c.includes(pinned.ref.sessionId)));
+    assertRule(pinned.ref.cardId, false);
+  },
+);

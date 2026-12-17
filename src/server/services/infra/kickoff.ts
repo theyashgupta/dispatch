@@ -89,7 +89,7 @@ const STATUS_PROTOCOL = [
   `- When blocked and needing human input: DISPATCH_STATUS: NEEDS_INPUT - <one-line reason>`,
   `- When the task is complete: DISPATCH_STATUS: DONE - <one-line summary>`,
   `- Before calling a tool that pauses for the user (AskUserQuestion, ExitPlanMode, or any action needing approval), print the NEEDS_INPUT line above as your entire reply first, then call the tool.`,
-  `- NEEDS_INPUT is only for a blocking question that a person must answer, never for a progress note, a slot wait or a running check; WORKING is the line for those.`,
+  `- NEEDS_INPUT is only for a blocking question that a person must answer, never for a progress note, a slot wait or a running check. A turn that ends without one of the two lines and with no background work is shown as Needs Input.`,
 ];
 
 const VAULT_FLAG_DASH = "-".repeat(2);
@@ -128,10 +128,10 @@ const VAULT_PROTOCOL = [
 const LINE_BREAK_RUN_RE = /[\s\u0085]*[\n\r\u0085\u2028\u2029]+[\s\u0085]*/g;
 
 /**
- * The status-marker token exactly as `adapters/markers/parse.ts` MARKER_RE requires it: the name
+ * The status-marker token as `adapters/markers/parse.ts` MARKER_RE requires it: the name in any case,
  * followed immediately by its colon. Breaking that colon is what makes the token unparseable.
  */
-const MARKER_TOKEN_RE = /DISPATCH_STATUS:/g;
+const MARKER_TOKEN_RE = /DISPATCH_STATUS:/gi;
 
 /**
  * Fence a title before it is interpolated into the kickoff prompt (`SEC-01`): flatten every line

@@ -8,6 +8,7 @@ import type {
   SupervisorStateReason,
 } from "../../../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
+import { supervisorStopped } from "../../modules/card-status/index.js";
 import {
   DONE_MARKER_PREFIX,
   NEEDS_INPUT_MARKER_PREFIX,
@@ -125,14 +126,7 @@ export async function moveToNeedsInput(
   ) {
     return;
   }
-  await store.applyMarker(
-    card.id,
-    session.id,
-    "needs_input",
-    evidence,
-    `supervisor:${new Date().toISOString()}`,
-    "status_needs_input",
-  );
+  await supervisorStopped({ cardId: card.id, sessionId: session.id }, evidence);
 }
 
 interface PermissionWait {

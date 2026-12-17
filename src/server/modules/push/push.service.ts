@@ -302,12 +302,14 @@ export function unsubscribe(endpoint: string): boolean {
 /**
  * Send the needs-input notification of one card to every stored subscription.
  *
- * @remarks The title is the card identifier and the body is the trimmed reason, capped in length.
+ * @remarks The title is the card identifier and the body is the trimmed reason, capped in length. A
+ * repeated notice of the card sends nothing.
  */
 export async function sendPushForCard(
   card: Card,
   reason: string | undefined,
 ): Promise<void> {
+  if (card.notice?.repeat === true) return;
   const raw = reason?.trim() || NOTIFICATION_FALLBACK_BODY;
   await sendPush({
     title: `${card.identifier} - Needs Input`,

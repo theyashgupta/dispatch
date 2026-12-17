@@ -33,7 +33,9 @@ import { runActions, runPlanned } from "./supervisor-actions.js";
 import {
   checkHandoffCancel,
   checkHandoffThreshold,
+  isHandoffPending,
 } from "./supervisor-handoff.js";
+import { isChatMoveQueued } from "./move-to-chat.js";
 import {
   cardPolicy,
   closePermissionWait,
@@ -162,6 +164,29 @@ function loopOf(card: Card): LoopFacts | null {
     handoffPending: progress.engine?.handoffPending === true,
     unitPhase: `${currentUnit ?? "none"}/${currentPhase?.number ?? "none"}`,
   };
+}
+
+/**
+ * Whether Dispatch itself plans the next step of a session, so an idle turn end is not a stop.
+ *
+ * @remarks An active loop of a supervised board gets its continue prompt about 2 minutes after the turn
+ * ends. A `stateReason` means the supervisor already stopped and waits for a person.
+ */
+export function dispatchWorks(cardId: string, sessionId: string): boolean {
+  const card = store.getCard(cardId);
+  const session = card?.sessions?.find((s) => s.id === sessionId);
+  if (!card || !session) return false;
+  if (
+    session.pendingClaudeAccountId !== undefined ||
+    isHandoffPending(card) ||
+    isChatMoveQueued(cardId, sessionId)
+  )
+    return true;
+  return (
+    cardPolicy(card)?.supervisor === "on" &&
+    session.stateReason === undefined &&
+    loopOf(card)?.engineActive === true
+  );
 }
 
 /** The second source `detectState` checks before it reports `handoff_ready`: the loop engine file. */

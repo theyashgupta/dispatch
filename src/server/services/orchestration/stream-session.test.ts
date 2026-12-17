@@ -756,6 +756,112 @@ void test("a budget end drops the held messages for the spend cap, the text stay
   assert.equal(c.status().unsent, "kept");
 });
 
+const { assertRule } = await import("../../test-support/in-progress-rule.js");
+
+/** Start the first turn of a stream card and check that the card is In progress with a live process. */
+async function startedInProgress(title: string, turns: unknown[][]) {
+  const s = await streamCard(title, turns);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "start the work");
+  assert.equal(store.getCard(s.cardId)?.column, "in_progress", "setup");
+  assert.equal(s.status().alive, true, "setup");
+  return s;
+}
+
+void test("a running turn of a stream card keeps the card in In progress", async () => {
+  const s = await startedInProgress("rule-running", [[{ type: "wait" }]]);
+  try {
+    await s.state("working");
+    assert.equal(s.status().turn, "running");
+    assertRule(s.cardId, true);
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});
+
+void test(
+  "a user stop of a stream turn takes the card out of In progress",
+  { todo: "a stopped stream turn writes the session state only" },
+  async () => {
+    const s = await startedInProgress("rule-interrupt", [[{ type: "wait" }]]);
+    try {
+      await s.state("working");
+      assert.equal(await stream.interruptStream(s.cardId, s.sessionId), true);
+      await s.state("idle");
+      assert.equal(s.status().turn, "idle");
+      assertRule(s.cardId, false);
+    } finally {
+      await stream.stopStream(s.sessionId);
+    }
+  },
+);
+
+void test("an open permission request of a stream card takes the card out of In progress", async () => {
+  const s = await startedInProgress("rule-permission", [
+    [{ type: "ask", tool: "Bash", input: { command: "ls" } }],
+  ]);
+  try {
+    await s.state("permission_prompt");
+    assert.equal(s.status().requests[0]?.kind, "permission");
+    assertRule(s.cardId, false);
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});
+
+void test(
+  "a claude that exits in a stream turn takes the card out of In progress",
+  { todo: "the exit of a stream process writes the session state only" },
+  async () => {
+    const s = await startedInProgress("rule-exit", [
+      [{ type: "crash", code: 3 }],
+    ]);
+    await s.state("idle");
+    assert.equal(s.status().alive, false);
+    assert.match(s.status().notice ?? "", /code 3/);
+    assertRule(s.cardId, false);
+  },
+);
+
+void test(
+  "an API error that ends a stream turn takes the card out of In progress",
+  { todo: "a stream error result writes the session state only" },
+  async () => {
+    const s = await startedInProgress("rule-api-error", [
+      [{ type: "result", error: true, text: "API Error: overloaded" }],
+    ]);
+    try {
+      await s.state("api_error");
+      assertRule(s.cardId, false);
+    } finally {
+      await stream.stopStream(s.sessionId);
+    }
+  },
+);
+
+void test(
+  "a usage limit on a stream card with no automatic resume takes the card out of In progress",
+  { todo: "a stream usage limit writes the session state only" },
+  async () => {
+    const s = await startedInProgress("rule-limit", [
+      [
+        { type: "rate_limit", status: "rejected" },
+        { type: "result", error: true },
+      ],
+    ]);
+    try {
+      await waitFor(
+        () => Promise.resolve(s.status().turn === "idle"),
+        5_000,
+        "turn end",
+      );
+      await s.state("usage_limit_wait");
+      assertRule(s.cardId, false);
+    } finally {
+      await stream.stopStream(s.sessionId);
+    }
+  },
+);
+
 const { applyHookEvent } = await import("./hook-events.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
 const noticed: (string | null | undefined)[] = [];
