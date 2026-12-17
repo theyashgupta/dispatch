@@ -30,8 +30,7 @@ import {
 export const CHATS_POLL_MS = 2_000;
 
 export const chatsKeys = {
-  all: ["chats"] as const,
-  list: chatListKeys.list,
+  ...chatListKeys,
   detail: (id: string) => ["chats", "detail", id] as const,
   firstSend: (id: string) => ["chats", "first-send", id] as const,
   scratch: (id: string) => ["chats", "scratch", id] as const,

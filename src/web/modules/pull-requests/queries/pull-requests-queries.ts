@@ -28,6 +28,7 @@ import {
   moveReviewAccount,
   sendPrReview,
 } from "./pull-requests-api.js";
+import { PR_REVIEWS_KEY } from "@/queries/pr-review-keys";
 import { pollSource } from "@/queries/source-poll-api";
 import { modelKeys } from "@/queries/stream-queries";
 import { chatOwnerKey } from "@/queries/transcript-queries";
@@ -52,9 +53,9 @@ export const pullRequestsKeys = {
 };
 
 export const prReviewKeys = {
-  all: ["pr-reviews"] as const,
-  list: ["pr-reviews", "list"] as const,
-  session: (id: string) => ["pr-reviews", "session", id] as const,
+  all: PR_REVIEWS_KEY,
+  list: [...PR_REVIEWS_KEY, "list"] as const,
+  session: (id: string) => [...PR_REVIEWS_KEY, "session", id] as const,
   codes: (id: string, runId: string) => ["pr-review-codes", id, runId] as const,
   runCodes: (
     id: string,
