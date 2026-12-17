@@ -12,15 +12,17 @@ import type { ChatEvent } from "../../../shared/transcript-events.js";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import type { SessionActivity } from "../../../shared/session-activity.js";
+import type { SessionTone } from "../../../shared/session-states.js";
 import {
   groupChatEvents,
   hideNoReplyTurns,
   type ChatItem,
 } from "../../../shared/chat-groups.js";
 import { newMessageCount, newestTopSeq } from "../../../shared/chat-scroll.js";
-import { workingSince } from "../../../shared/chat-view.js";
 import { subagentSummary } from "../../../shared/subagents.js";
-import { ChatSubagents, ChatTimer } from "./ChatSubagentRow";
+import { ActivityRow } from "./ActivityRow";
+import { ChatSubagents } from "./ChatSubagentRow";
 import { ChatItemRow } from "./ChatWorkGroup";
 
 const BOTTOM_SLACK_PX = 48;
@@ -46,36 +48,6 @@ function itemGap(item: ChatItem): string {
     : "pb-(--space-sm)";
 }
 
-function WorkingRow({
-  since,
-  summary,
-}: {
-  since: string | null | undefined;
-  summary: string | null;
-}) {
-  const start = since == null ? Number.NaN : Date.parse(since);
-  return (
-    <div className="flex min-h-6 items-center gap-1.5 px-0.5 pt-(--space-xs) pb-(--space-sm) text-base text-muted-foreground motion-safe:animate-fade-in">
-      <span className="flex size-6 shrink-0 items-center justify-center">
-        <Spinner className="size-3.5" />
-      </span>
-      {since !== undefined && (
-        <span className="shrink-0">
-          {Number.isNaN(start) ? "Working" : "Working for"}
-        </span>
-      )}
-      {!Number.isNaN(start) && (
-        <ChatTimer live elapsed={(now) => now - start} />
-      )}
-      {summary !== null && (
-        <span className="min-w-0 truncate">
-          {since === undefined ? summary : `· ${summary}`}
-        </span>
-      )}
-    </div>
-  );
-}
-
 interface ChatMessageListProps {
   events: ChatEvent[];
   hasOlder: boolean;
@@ -84,6 +56,8 @@ interface ChatMessageListProps {
   live: boolean;
   localAnswers?: Readonly<Record<string, StreamAnswer>>;
   working?: boolean;
+  activity?: SessionActivity | null;
+  status?: { label: string; tone: SessionTone } | null;
   focusable?: boolean;
 }
 
@@ -95,6 +69,8 @@ export function ChatMessageList({
   live,
   localAnswers,
   working = false,
+  activity = null,
+  status = null,
   focusable = false,
 }: ChatMessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -256,12 +232,13 @@ export function ChatMessageList({
               )}
             </div>
           ))}
-          {(working || summary !== null) && (
-            <WorkingRow
-              since={working ? workingSince(events) : undefined}
-              summary={summary}
-            />
-          )}
+          <ActivityRow
+            working={working}
+            events={events}
+            activity={activity}
+            status={status}
+            summary={summary}
+          />
         </div>
       </div>
       {awaySeq !== null && (
