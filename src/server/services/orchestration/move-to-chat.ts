@@ -12,7 +12,7 @@ import { resolveBoard } from "./boards.js";
 import { actionableCard } from "./card-target.js";
 import { withCardLock } from "./card-lock.js";
 import { footer } from "./session-account-move.js";
-import { recordedTurnState, turnStateOf } from "./session-turn.js";
+import { turnKnownEnded, turnStateOf } from "./session-turn.js";
 import { READY } from "./steps.js";
 import { streamTerminalTools } from "./stream-terminal.js";
 
@@ -81,8 +81,8 @@ async function transcriptConfirmsIdle(
  * Read whether the pane's Claude has ended its turn, with its input footer showing.
  *
  * @remarks A pane is evidence of a running turn or a dialog, never of idle. When no hook has
- * reported a turn since boot, the transcript must show an ended turn and stay unwritten for
- * {@link TRANSCRIPT_QUIET_MS}. A pane back at the shell has no Claude to stop.
+ * reported a turn since boot and no account move relaunched Claude, the transcript must show an
+ * ended turn and stay unwritten for {@link TRANSCRIPT_QUIET_MS}. A pane back at the shell has no Claude to stop.
  */
 async function paneTurn(
   cardId: string,
@@ -95,7 +95,7 @@ async function paneTurn(
     const turn = turnStateOf(cardId, session.id, pane);
     if (turn === "busy") return "running";
     if (turn !== "idle" || !READY.test(footer(pane))) return "unknown";
-    if (recordedTurnState(cardId, session.id) !== "unknown") return "idle";
+    if (turnKnownEnded(cardId, session.id)) return "idle";
     return (await transcriptConfirmsIdle(cardId, session.id))
       ? "idle"
       : "unconfirmed";

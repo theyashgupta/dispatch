@@ -64,31 +64,55 @@ export function moveNote(
 }
 
 /**
+ * Resolve the plain Default id to the id the list gives the default account.
+ *
+ * @remarks A card keeps the id its session started with, but the server lists a managed default
+ * account under its own id.
+ */
+function listedAccountId(
+  accounts: readonly ClaudeAccountSummary[],
+  id: string,
+): string {
+  return id === DEFAULT_CLAUDE_ACCOUNT_ID
+    ? (accounts.find((a) => a.isDefault)?.id ?? id)
+    : id;
+}
+
+/**
  * Build what a session surface shows about its account: name, stale flag, continue action and
  * pending move.
  *
  * @remarks
- * The server sets `stale`, `continueAction` and `pendingAccountId` on the session entry, so this
- * only reads them. An added account has no view until the accounts list loads, so its id never
- * flashes as a name; the Default id reads "Default" at once.
+ * The account and the pending move come from the live card, because the polled session entry can be
+ * a minute old. The entry gives `stale` and `continueAction` only while it names the card's account.
+ * An added account has no view until the accounts list loads, so its id never flashes as a name.
  */
 export function sessionAccountView(input: {
   sessionId: string | null | undefined;
   accountId: string | null | undefined;
+  pendingAccountId?: string;
   accounts: readonly ClaudeAccountSummary[] | undefined;
   sessions: readonly AccountSessionEntry[] | undefined;
 }): SessionAccountView | null {
-  const entry =
+  const listed =
     input.sessionId == null
       ? undefined
       : input.sessions?.find((s) => s.sessionId === input.sessionId);
-  const accountId = entry?.accountId ?? input.accountId;
-  if (accountId == null) return null;
-  if (input.accounts === undefined && accountId !== DEFAULT_CLAUDE_ACCOUNT_ID) {
+  const cardAccountId = input.accountId ?? listed?.accountId;
+  if (cardAccountId == null) return null;
+  if (
+    input.accounts === undefined &&
+    cardAccountId !== DEFAULT_CLAUDE_ACCOUNT_ID
+  ) {
     return null;
   }
   const accounts = input.accounts ?? [];
-  const target = entry?.pendingAccountId;
+  const accountId = listedAccountId(accounts, cardAccountId);
+  const entry = listed?.accountId === accountId ? listed : undefined;
+  const target =
+    input.pendingAccountId === undefined
+      ? undefined
+      : listedAccountId(accounts, input.pendingAccountId);
   return {
     accountId,
     name: accountName(accounts, accountId),

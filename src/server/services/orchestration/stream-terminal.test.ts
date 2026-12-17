@@ -2,7 +2,7 @@ import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { isolateEnv } from "../../test-support/fixtures.js";
+import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 import { installFakeTmux } from "../../test-support/fake-tmux.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { ConflictError } from "../../shared/errors/index.js";
@@ -16,6 +16,9 @@ const { continueInTerminal, returnToChat, streamTerminalTools } =
   await import("./stream-terminal.js");
 const { ensureTerminal } = await import("./terminal.js");
 const { StartStepError } = await import("./steps.js");
+const { upsertAccount, accountDir } = await import("./claude-accounts.js");
+const { moveOrQueue } = await import("./session-account-apply.js");
+const { cardLockTiming, withCardLock } = await import("./card-lock.js");
 await store.load();
 after(() => env.cleanup());
 
@@ -134,6 +137,135 @@ void test("returnToChat detaches, kills the fork, and sets the session idle", as
   assert.equal(c.session().state, "idle");
   assert.notEqual(store.getCard(c.id)!.sessionLost, true);
   await assert.rejects(returnToChat(c.id), ConflictError);
+});
+
+const ACCOUNT_B = "22222222-2222-4222-8222-222222222222";
+
+/** Add account B and resolve each account to its own id for the length of `fn`. */
+async function withAccountB(fn: () => Promise<void>): Promise<void> {
+  await upsertAccount({
+    id: ACCOUNT_B,
+    email: "b@example.com",
+    orgId: "org",
+    orgName: "Org",
+    subscriptionType: "max",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    lastLoginAt: "2026-10-01T00:00:00.000Z",
+  });
+  fs.mkdirSync(accountDir(ACCOUNT_B), { recursive: true });
+  const { account } = streamTerminalTools;
+  streamTerminalTools.account = (id) =>
+    Promise.resolve({ id, configDir: env.root, external: true });
+  try {
+    await fn();
+  } finally {
+    streamTerminalTools.account = account;
+  }
+}
+
+void test("continueInTerminal launches on the account of a queued change", async () => {
+  await withAccountB(async () => {
+    const c = await chatCard("queued-pick", "conv-7");
+    await store.setPendingAccount(c.id, c.sessionId, ACCOUNT_B);
+    await continueInTerminal(c.id);
+    assert.equal(launched?.account.id, ACCOUNT_B);
+    assert.equal(c.session().claudeAccountId, ACCOUNT_B);
+  });
+});
+
+void test("a terminal opened during an account move runs on the account the session records", async () => {
+  await withAccountB(async () => {
+    const c = await chatCard("move-race", "conv-8");
+    const { busy: readBusy } = streamTools;
+    let opening: Promise<unknown> | undefined;
+    streamTools.busy = () => {
+      if (opening === undefined) {
+        opening = Promise.resolve().then(() =>
+          continueInTerminal(c.id).catch((err: unknown) => err),
+        );
+      }
+      return false;
+    };
+    try {
+      await moveOrQueue(c.id, ACCOUNT_B);
+      await opening;
+    } finally {
+      streamTools.busy = readBusy;
+    }
+    if (launched !== undefined) {
+      assert.equal(launched.account.id, c.session().claudeAccountId);
+    }
+    assert.equal(c.session().claudeAccountId, ACCOUNT_B);
+  });
+});
+
+void test("an account picked while the terminal opens runs soon after it opened, with no sweep and no hook", async () => {
+  await withAccountB(async () => {
+    const c = await chatCard("pick-in-launch", "conv-11");
+    const { launch } = streamTerminalTools;
+    let picked: string | undefined;
+    streamTerminalTools.launch = async () => {
+      picked = await moveOrQueue(c.id, ACCOUNT_B);
+      return true;
+    };
+    try {
+      await continueInTerminal(c.id);
+    } finally {
+      streamTerminalTools.launch = launch;
+    }
+    assert.equal(picked, "queued");
+    await waitFor(
+      () => Promise.resolve(c.session().pendingClaudeAccountId === undefined),
+      8_000,
+      "the queued pick to run",
+    );
+    assert.equal(c.session().claudeAccountId, ACCOUNT_B);
+    assert.equal(c.session().tmuxSession, "dsp-pick-in-launch");
+  });
+});
+
+void test("returnToChat applies a queued change, so the chat runs on the new account", async () => {
+  await withAccountB(async () => {
+    const c = await chatCard("back-queued", "conv-10", "dsp-back-queued");
+    await store.setPendingAccount(c.id, c.sessionId, ACCOUNT_B);
+    await returnToChat(c.id);
+    assert.deepEqual(calls, ["kill dsp-back-queued"]);
+    assert.deepEqual(
+      [c.session().claudeAccountId, c.session().pendingClaudeAccountId],
+      [ACCOUNT_B, undefined],
+    );
+  });
+});
+
+void test("returnToChat keeps the terminal open while an account move holds the card", async () => {
+  const c = await chatCard("back-race", "conv-9", "dsp-back-race");
+  const { waitMs } = cardLockTiming;
+  cardLockTiming.waitMs = 20;
+  const outcome = await withCardLock(c.id, () =>
+    returnToChat(c.id).then(
+      () => "detached",
+      (err: unknown) => (err instanceof ConflictError ? "refused" : err),
+    ),
+  );
+  cardLockTiming.waitMs = waitMs;
+  assert.equal(outcome, "refused");
+  assert.equal(c.session().tmuxSession, "dsp-back-race");
+  assert.deepEqual(calls, []);
+});
+
+void test("a view change of a paused card is refused with its own message", async () => {
+  const c = await chatCard("back-paused", "conv-12", "dsp-back-paused");
+  await store.markCardPaused(c.id, c.sessionId, {
+    at: "2026-10-13T00:00:00.000Z",
+    by: "user",
+    sessionId: c.sessionId,
+    pids: [],
+  });
+  await assert.rejects(returnToChat(c.id), {
+    name: "ConflictError",
+    message: "the card is paused, resume it first",
+  });
+  assert.deepEqual(calls, []);
 });
 
 void test("ensureTerminal on a dead fork detaches the stream session instead of marking it lost", async () => {

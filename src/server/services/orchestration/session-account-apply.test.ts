@@ -2,7 +2,7 @@ import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { isolateEnv } from "../../test-support/fixtures.js";
+import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 import {
   BUSY_PANE,
   IDLE_PANE,
@@ -38,6 +38,9 @@ const { removeAccountAndLogout, listAccountSessions } =
   await import("./claude-account-ops.js");
 const { withCardLock } = await import("./card-lock.js");
 const { resumeSession } = await import("./resume-session.js");
+const { runClaude } = await import("./run-claude.js");
+const { emptyChainState, writeChainState } =
+  await import("./account-chain-state.js");
 const { projectsDirOf } = await import("../../shared/claude/index.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
 const { modelTools, sessionModelState } = await import("./session-model.js");
@@ -217,6 +220,32 @@ void test("a move that returns busy under all is queued, and under idle is skipp
   assert.deepEqual(
     (skipped as Awaited<ReturnType<typeof applyAccountChoice>>).skipped,
     [{ ...card, reason: "busy" }],
+  );
+});
+
+void test("all runs a move queued only because the card lock was held once the lock frees, with no sweep and no hook", async () => {
+  const card = await sessionCard("ap-held");
+  let release!: () => void;
+  const held = withCardLock(
+    card.cardId,
+    () => new Promise<void>((resolve) => (release = resolve)),
+  );
+  const result = await applyAccountChoice("all", ACCOUNT_B);
+  assert.deepEqual(result.queued, [card]);
+  release();
+  await held;
+  await waitFor(
+    () =>
+      Promise.resolve(
+        sessionOf(card.cardId, card.sessionId)?.pendingClaudeAccountId ===
+          undefined,
+      ),
+    3_000,
+    "the queued move to run",
+  );
+  assert.equal(
+    sessionOf(card.cardId, card.sessionId)?.claudeAccountId,
+    ACCOUNT_B,
   );
 });
 
@@ -1246,4 +1275,119 @@ void test("the model note, the Resume refusal, the dropped change event and the 
   const text = texts.join("\n");
   assert.doesNotMatch(text, /@example\.com/);
   assert.doesNotMatch(text, /sk-ant/);
+});
+
+void test("a queued change whose terminal ended before the sweep is kept for the next start", async () => {
+  await restoreAccountA();
+  const card = await sessionCard("queued-dead", BUSY_PANE, ACCOUNT_A);
+  assert.equal(await moveOrQueue(card.cardId, ACCOUNT_B), "queued");
+  fs.writeFileSync(path.join(fake.state, "dead.dsp-queued-dead"), "");
+  await sweepPendingMoves();
+  const session = sessionOf(card.cardId, card.sessionId);
+  assert.equal(
+    session?.pendingClaudeAccountId ?? session?.claudeAccountId,
+    ACCOUNT_B,
+  );
+});
+
+void test("Resume launches on the account of a change that was queued when the terminal ended", async () => {
+  await restoreAccountA();
+  const card = await sessionCard("queued-resume", BUSY_PANE, ACCOUNT_A);
+  await store.setClaudeSessionId(card.cardId, card.sessionId, "conv-queued");
+  assert.equal(await moveOrQueue(card.cardId, ACCOUNT_B), "queued");
+  await store.markSessionLost(card.cardId, card.sessionId);
+  const projects = projectsDirOf(accountDir(ACCOUNT_B), workspace);
+  fs.mkdirSync(projects, { recursive: true });
+  fs.writeFileSync(path.join(projects, "conv-queued.jsonl"), "");
+  fake.reset();
+  fs.writeFileSync(path.join(fake.state, "dead.dsp-queued-resume"), "");
+  fs.writeFileSync(path.join(fake.state, "at-prompt"), "");
+  await resumeSession(card.cardId);
+  const log = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
+  const launchedOn = [ACCOUNT_A, ACCOUNT_B].filter((id) =>
+    log.includes(`CLAUDE_CONFIG_DIR=${accountDir(id)}`),
+  );
+  assert.deepEqual(launchedOn, [ACCOUNT_B]);
+});
+
+void test("a restart on a chosen account drops the change queued before it", async () => {
+  await restoreAccountA();
+  const card = await sessionCard("queued-restart", BUSY_PANE, ACCOUNT_A);
+  assert.equal(await moveOrQueue(card.cardId, ACCOUNT_B), "queued");
+  await store.markSessionLost(card.cardId, card.sessionId);
+  await store.completeStart(card.cardId, undefined, {
+    workspacePath: workspace,
+    tmuxSession: "dsp-queued-restart",
+    branch: "queued-restart",
+    claudeAccountId: "default",
+    accountPinned: true,
+    replacedPendingAccountId: ACCOUNT_B,
+  });
+  fake.reset();
+  await sweepPendingMoves();
+  assert.equal(
+    sessionOf(card.cardId, card.sessionId)?.claudeAccountId,
+    "default",
+  );
+});
+
+void test("a header switch for new sessions only keeps the queued pick of a pinned session and drops the others", async () => {
+  await restoreAccountA();
+  const pinned = await sessionCard("none-pinned", BUSY_PANE, ACCOUNT_A);
+  const free = await sessionCard("none-free", BUSY_PANE, ACCOUNT_A);
+  assert.equal(
+    await moveOrQueue(pinned.cardId, ACCOUNT_B, undefined, { pin: true }),
+    "queued",
+  );
+  assert.equal(await moveOrQueue(free.cardId, ACCOUNT_B), "queued");
+  const pendingOf = () =>
+    [pinned, free].map(
+      (c) => sessionOf(c.cardId, c.sessionId)?.pendingClaudeAccountId,
+    );
+  await applyAccountChoice("none", "default");
+  assert.deepEqual(pendingOf(), [ACCOUNT_B, undefined]);
+  await applyAccountChoice("idle", "default");
+  assert.deepEqual(pendingOf(), [undefined, undefined]);
+});
+
+void test("Run Claude points the live shell at the account of a queued change before it launches", async () => {
+  await restoreAccountA();
+  const card = await sessionCard("queued-run", undefined, ACCOUNT_A);
+  await store.setPendingAccount(card.cardId, card.sessionId, ACCOUNT_B);
+  fs.writeFileSync(path.join(fake.state, "at-prompt"), "");
+  assert.equal(await runClaude(card.cardId), "launched");
+  const session = sessionOf(card.cardId, card.sessionId);
+  assert.deepEqual(
+    [session?.claudeAccountId, session?.pendingClaudeAccountId],
+    [ACCOUNT_B, undefined],
+  );
+  const log = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
+  const exported = log.indexOf(
+    `export CLAUDE_CONFIG_DIR='${accountDir(ACCOUNT_B)}'`,
+  );
+  assert.ok(exported >= 0, log);
+  assert.ok(log.indexOf("--dangerously-skip-permissions") > exported, log);
+});
+
+void test("a stale session restarts on its own account while the chain still reads it as signed out, and no other session moves there", async () => {
+  await restoreAccountA();
+  const stale = await sessionCard("stale-login", undefined, ACCOUNT_B);
+  await store.markAccountStale(stale.cardId, stale.sessionId);
+  const other = await sessionCard("stale-other", BUSY_PANE, ACCOUNT_A);
+  await writeChainState({
+    ...emptyChainState(),
+    accounts: {
+      [ACCOUNT_B]: { state: "needs-login", buckets: [], limitedUntil: null },
+    },
+  });
+  try {
+    assert.equal(await moveOrQueue(stale.cardId, ACCOUNT_B), "moved");
+    assert.equal(await moveOrQueue(other.cardId, ACCOUNT_B), "account");
+  } finally {
+    await writeChainState(emptyChainState());
+  }
+  assert.equal(
+    sessionOf(other.cardId, other.sessionId)?.pendingClaudeAccountId,
+    undefined,
+  );
 });

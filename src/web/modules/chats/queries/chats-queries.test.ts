@@ -181,6 +181,15 @@ test("one chat polls while it works and stops when it is idle", () => {
   );
 });
 
+test("an idle chat with a queued account change polls until the change ran", () => {
+  const interval = intervalOf(chatQueryOptions("c1"));
+  const idle = { ...DETAIL, state: "idle" };
+  assert.equal(
+    interval({ state: { data: { ...idle, pendingClaudeAccountId: "b" } } }),
+    CHATS_POLL_MS,
+  );
+});
+
 test("getChat reads under /api/chats and throws on a failure", async () => {
   reply(200, DETAIL);
   assert.equal((await getChat("a b")).id, "c1");

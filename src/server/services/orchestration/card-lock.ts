@@ -1,6 +1,27 @@
+import { sleep } from "../../shared/exec/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 
 const inFlight = new Set<string>();
+
+export const cardLockTiming = { waitMs: 10_000, pollMs: 50 };
+
+/** True while a relaunch, move, view change or pause holds the card lock. */
+export function cardLocked(cardId: string): boolean {
+  return inFlight.has(cardId);
+}
+
+/**
+ * Resolve once no one holds the card lock, or after `cardLockTiming.waitMs`.
+ *
+ * @remarks A start in flight and a pause are not waited for, since they can last for minutes. The
+ * caller still handles `busy`, because the wait can run out.
+ */
+export async function cardLockFree(cardId: string): Promise<void> {
+  const deadline = Date.now() + cardLockTiming.waitMs;
+  while (inFlight.has(cardId) && Date.now() < deadline) {
+    await sleep(cardLockTiming.pollMs);
+  }
+}
 
 /**
  * Run `fn` under the card lock, or return `busy` while a start, relaunch, move or pause holds it

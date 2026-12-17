@@ -281,7 +281,7 @@ export function ShellContainer({
       });
     },
     onBoardUpdate: (snapshot, fresh) => {
-      appStore.boardUpdated(snapshot.cards);
+      appStore.boardUpdated(snapshot.cards, boardKey);
       if (fresh) setLiveBoard(snapshot);
     },
   });

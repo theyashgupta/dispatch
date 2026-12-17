@@ -48,6 +48,7 @@ import {
   type DeleteBoardResult,
   type MoveCardBoardResult,
   type ReservedSession,
+  type StartedSessionFields,
 } from "./board.store.js";
 
 export {
@@ -59,6 +60,7 @@ export {
   type MoveCardBoardRefusal,
   type MoveCardBoardResult,
   type ReservedSession,
+  type StartedSessionFields,
 } from "./board.store.js";
 
 export interface BoardRepository {
@@ -226,7 +228,10 @@ export interface BoardRepository {
     opts?: { keepPending?: boolean },
   ): Promise<void>;
   clearPendingAccountsFor(accountId: string): Promise<void>;
-  clearPendingAccountsExcept(accountId: string): Promise<void>;
+  clearPendingAccountsExcept(
+    accountId: string,
+    opts?: { keepPinned?: boolean },
+  ): Promise<void>;
   setOutputChanged(id: string, iso: string): Promise<void>;
   setPrsIfSession(id: string, session: string, prs: PrInfo[]): Promise<void>;
   setSessionMetersIfSession(
@@ -343,7 +348,7 @@ export interface BoardRepository {
   completeStart(
     id: string,
     sessionId: string | undefined,
-    s: SessionFields,
+    s: StartedSessionFields,
   ): Promise<void>;
   resumeSession(
     id: string,

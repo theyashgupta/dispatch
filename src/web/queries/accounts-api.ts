@@ -2,6 +2,7 @@ import type {
   AccountSessionEntry,
   ChainView,
   ClaudeAccountSummary,
+  SwitchableSession,
 } from "../../shared/types.js";
 import { http, httpError } from "@/lib/http";
 
@@ -15,6 +16,7 @@ export async function getAccounts(): Promise<{
   activeId: string;
   accounts: ClaudeAccountSummary[];
   sessions: AccountSessionEntry[];
+  switchable: SwitchableSession[];
   chain: ChainView;
   managedDefaultOffer: boolean;
 }> {
@@ -22,6 +24,7 @@ export async function getAccounts(): Promise<{
     activeId: string;
     accounts: ClaudeAccountSummary[];
     sessions: AccountSessionEntry[];
+    switchable: SwitchableSession[];
     chain: ChainView;
     managedDefaultOffer: boolean;
   }>("/api/accounts");

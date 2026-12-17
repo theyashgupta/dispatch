@@ -4,9 +4,12 @@ import {
   DEFAULT_CLAUDE_ACCOUNT_ID,
   type AccountSessionEntry,
   type ActivityEvent,
+  type Card,
   type ChainView,
   type ClaudeAccountIdentity,
   type ClaudeAccountSummary,
+  type Session,
+  type SwitchableSession,
 } from "../../../shared/types.js";
 import {
   logoutClaudeConfigDir,
@@ -33,8 +36,15 @@ import { expireLimit } from "../domain/account-state.js";
 import { readChainState } from "./account-chain-state.js";
 import { forgetChainAccount } from "./account-chain.js";
 import { forgetUsage, getUsage, usageBuckets } from "./claude-usage.js";
+import { streamTools } from "./cleanup.js";
+import { chatStreamSessions } from "./session-account-apply.js";
+import { chatTurnState, switchesWithCard } from "./session-account-plan.js";
+import { streamAccountId } from "./stream-session.js";
 import { liveTurnState } from "./session-turn.js";
+import { SHELL_SESSION_ENV } from "./steps.js";
+import { sessionEnvHas } from "../../shared/tmux/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
+import { readReviewSessions } from "../../store/review.store.js";
 import { ALL_BOARDS } from "../../../shared/board-key.js";
 
 const IDENTITY_TTL_MS = 5 * 60 * 1000;
@@ -189,20 +199,23 @@ export async function readChainView(): Promise<ChainView> {
  * List one entry per live session on every card.
  *
  * @remarks An entry carries the account, a fresh turn state, the stale flag, the queued account and
- * the continue action; a session with no tmux session is lost and not listed. The continue action
- * is offered only when the session runs on another account than the
- * active one and the active account has allowance (U1-11).
+ * the continue action. A chat session with no terminal open is listed too; a terminal session with
+ * no tmux session is lost and not listed. The continue action is offered only when the session runs
+ * on another account than the active one and the active account has allowance.
  */
 export async function listAccountSessions(): Promise<AccountSessionEntry[]> {
   const activeId = getActiveAccountId();
+  const live: { card: Card; session: Session }[] = [
+    ...store.sessionsWithTmux(ALL_BOARDS),
+    ...chatStreamSessions(),
+  ];
   return Promise.all(
-    store.sessionsWithTmux(ALL_BOARDS).map(async ({ card, session }) => {
+    live.map(async ({ card, session }) => {
       const accountId = canonicalAccountId(session.claudeAccountId);
-      const turn = await liveTurnState(
-        card.id,
-        session.id,
-        session.tmuxSession,
-      );
+      const turn =
+        session.tmuxSession == null
+          ? chatTurnState(session.state, streamTools.busy(session.id))
+          : await liveTurnState(card.id, session.id, session.tmuxSession);
       const continueAction =
         turn === "limit" && accountId !== activeId
           ? continueActionFor(getUsage(activeId))
@@ -222,6 +235,53 @@ export async function listAccountSessions(): Promise<AccountSessionEntry[]> {
       };
     }),
   );
+}
+
+/**
+ * List the account and the turn of every session that a header account switch can move.
+ *
+ * @remarks A session of a Done card counts only while its process is live, as in `switchesWithCard`.
+ * A released, lost or legacy card session never moves; the shell marker is absent on a lost
+ * session too, so one read covers both. A chat or a review moves only when it has its own account,
+ * as in `applyChatAccountChoice` and `applyReviewAccountChoice`.
+ */
+export async function listSwitchableSessions(
+  listed: readonly AccountSessionEntry[],
+): Promise<SwitchableSession[]> {
+  const movable = await Promise.all(
+    listed.map(async ({ cardId, sessionId }) => {
+      const card = store.getCard(cardId);
+      const session = card?.sessions?.find((s) => s.id === sessionId);
+      if (card === undefined || session === undefined) return false;
+      if (session.state === "released") return false;
+      const shell =
+        session.tmuxSession == null ||
+        (await sessionEnvHas(`=${session.tmuxSession}`, SHELL_SESSION_ENV));
+      const live =
+        session.tmuxSession == null
+          ? streamAccountId(session.id) !== undefined
+          : shell;
+      return shell && switchesWithCard(card, live);
+    }),
+  );
+  const own = (key: string, accountId: string | undefined) =>
+    accountId === undefined
+      ? []
+      : [
+          {
+            accountId: canonicalAccountId(accountId),
+            turn: chatTurnState(undefined, streamTools.busy(key)),
+          },
+        ];
+  return [
+    ...listed
+      .filter((_, i) => movable[i])
+      .map(({ accountId, turn }) => ({ accountId, turn })),
+    ...store.listChats().flatMap((c) => own(`chat:${c.id}`, c.pickedAccountId)),
+    ...(await readReviewSessions())
+      .filter((r) => r.runtime === "stream" && r.state === "live")
+      .flatMap((r) => own(`review:${r.id}`, r.claudeAccountId)),
+  ];
 }
 
 /**

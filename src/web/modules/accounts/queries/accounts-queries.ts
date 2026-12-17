@@ -27,6 +27,8 @@ import {
   switchNow,
 } from "./accounts-api.js";
 import { accountsKeys } from "@/queries/accounts-queries";
+import { chatListKeys } from "@/queries/chat-list-queries";
+import { PR_REVIEWS_KEY } from "@/queries/pr-review-keys";
 
 export const LOGIN_POLL_MS = 1_000;
 
@@ -112,6 +114,20 @@ function invalidateAccounts(queryClient: QueryClient) {
   ]);
 }
 
+/**
+ * Mark everything that shows the active account stale: the accounts, the chats and the reviews.
+ *
+ * @remarks A chat or a review with no picked account runs on the active account, and its read does
+ * not poll while it is idle.
+ */
+function invalidateActiveAccount(queryClient: QueryClient) {
+  return Promise.all([
+    invalidateAccounts(queryClient),
+    queryClient.invalidateQueries({ queryKey: chatListKeys.all }),
+    queryClient.invalidateQueries({ queryKey: PR_REVIEWS_KEY }),
+  ]);
+}
+
 function invalidateLogin(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: accountsKeys.login });
 }
@@ -128,7 +144,7 @@ export function setActiveAccountMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (vars: { id: string; applyToRunning: ApplyChoice }) =>
       setActiveAccount(vars.id, vars.applyToRunning),
-    onSuccess: () => invalidateAccounts(queryClient),
+    onSuccess: () => invalidateActiveAccount(queryClient),
   };
 }
 
@@ -242,7 +258,7 @@ export function removeAccountMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (id: string) => removeAccount(id),
     onSuccess: (result: Awaited<ReturnType<typeof removeAccount>>) => {
-      if (result.ok) return invalidateAccounts(queryClient);
+      if (result.ok) return invalidateActiveAccount(queryClient);
     },
   };
 }
@@ -305,7 +321,7 @@ export function useSetChainSettingsMutation() {
 export function switchNowMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: () => switchNow(),
-    onSuccess: () => invalidateAccounts(queryClient),
+    onSuccess: () => invalidateActiveAccount(queryClient),
   };
 }
 

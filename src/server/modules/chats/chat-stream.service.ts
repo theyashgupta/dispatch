@@ -98,6 +98,7 @@ import {
   getChatRow,
   listChatRows,
   putChatRow,
+  recordChatAccountMove,
   type ChatRow,
 } from "./data/index.js";
 import {
@@ -294,16 +295,11 @@ function liveChats(exclude?: string): LiveChat[] {
   for (const id of records.keys()) {
     if (id === exclude) continue;
     const key = chatKey(id);
-    const launching = streamLaunching(key);
     const status = streamStatus(id, key);
-    if (!status.alive && !launching) continue;
+    if (!status.alive && !streamLaunching(key)) continue;
     live.push({
       id,
-      busy:
-        launching ||
-        streamBusy(key) ||
-        status.queued > 0 ||
-        (sending.get(id) ?? 0) > 0,
+      busy: streamBusy(key) || status.queued > 0 || (sending.get(id) ?? 0) > 0,
       idleSince: lastActive.get(id) ?? 0,
     });
   }
@@ -379,7 +375,6 @@ export function admitChat(selfId: string): Promise<void> {
 function chatBusy(id: string): boolean {
   const key = chatKey(id);
   return (
-    streamLaunching(key) ||
     streamBusy(key) ||
     streamStatus(id, key).queued > 0 ||
     (sending.get(id) ?? 0) > 0
@@ -592,6 +587,16 @@ export async function applyChatAccountChoice(
       console.warn(`[chats] account switch failed: ${String(err)}`);
       result.skipped.push({ ...ref, reason: "error" });
     }
+  }
+  const { moved, queued } = result;
+  if (moved.length + queued.length > 0) {
+    const parts = [
+      moved.length > 0 ? `${moved.length} chats moved to ${name}` : "",
+      queued.length > 0 ? `${queued.length} chats queued for ${name}` : "",
+    ].filter(Boolean);
+    await recordChatAccountMove(`${parts.join(", ")}, header switch`).catch(
+      () => undefined,
+    );
   }
   return result;
 }

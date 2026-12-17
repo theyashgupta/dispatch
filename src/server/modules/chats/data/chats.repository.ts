@@ -31,6 +31,13 @@ export function deleteChatRow(id: string): Promise<void> {
 }
 
 /**
+ * Record one `account_moved` activity row that names no card.
+ */
+export function recordChatAccountMove(reason: string): Promise<void> {
+  return boardRepository.recordAccountEvent("account_moved", reason);
+}
+
+/**
  * Read every board, archived ones included.
  */
 export function listBoardRows(): Board[] {

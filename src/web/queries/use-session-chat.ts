@@ -4,8 +4,11 @@ import { chatStatus, formatNotice } from "../../shared/chat-view.js";
 import {
   accountResultNote,
   composerAccountView,
+  markPickSeen,
+  pickAfterSend,
+  shownAccountNote,
+  type AccountPickNote,
   type ComposerAccount,
-  type ComposerAccountNote,
 } from "../../shared/composer-account.js";
 import {
   modelDisabledReason,
@@ -74,7 +77,6 @@ type ChatCard = Pick<
   | "sessionLost"
   | "sessions"
   | "activeSessionId"
-  | "claudeAccountId"
 > &
   Partial<Pick<Card, "column">>;
 
@@ -179,7 +181,11 @@ export function useSessionChat({
   const composer =
     closed ?? composerState(card, status, question?.mode ?? null);
 
-  const modelState = useSessionModelQuery(card, shown, owner).data;
+  const modelState = useSessionModelQuery(
+    { ...card, claudeAccountId: accountInput.id },
+    shown,
+    owner,
+  ).data;
   const refreshModel = useRefreshSessionModel();
   const chooseModel = useSessionModelMutation();
   const [modelNote, setModelNote] = useState<{
@@ -188,10 +194,7 @@ export function useSessionChat({
   }>({ sessionId, note: null });
 
   const accounts = useAccountsQuery().data?.accounts;
-  const [accountNote, setAccountNote] = useState<{
-    sessionId: string | undefined;
-    note: ComposerAccountNote | null;
-  }>({ sessionId, note: null });
+  const [accountPick, setAccountPick] = useState<AccountPickNote | null>(null);
 
   const openInTerminal = (requestId: string) => {
     if (question?.mode !== "held") {
@@ -312,6 +315,15 @@ export function useSessionChat({
     pendingId: accountInput.pendingId,
     now: new Date(),
   });
+  const accountNote = shownAccountNote(accountPick, {
+    sessionId,
+    accountId: accountView.selectedId,
+  });
+  const seenPick = markPickSeen(accountPick, {
+    sessionId,
+    accountId: accountView.selectedId,
+  });
+  if (seenPick !== accountPick) setAccountPick(seenPick);
   const account: ComposerAccount | null =
     accountView.hidden || accountInput.hidden === true
       ? null
@@ -324,14 +336,12 @@ export function useSessionChat({
             ...(accountView.pendingLine === null
               ? []
               : [{ text: accountView.pendingLine, error: false }]),
-            ...(accountNote.sessionId === sessionId && accountNote.note !== null
-              ? [accountNote.note]
-              : []),
+            ...(accountNote === null ? [] : [accountNote]),
           ],
           onPick: (id) => {
             const name =
               accountView.options.find((o) => o.id === id)?.name ?? "";
-            setAccountNote({ sessionId, note: null });
+            setAccountPick(null);
             setModelNote({ sessionId, note: null });
             void accountInput
               .move(id)
@@ -344,9 +354,11 @@ export function useSessionChat({
                   }) as const,
               )
               .then((result) => {
-                setAccountNote({
+                setAccountPick({
                   sessionId,
-                  note: accountResultNote(result, name, isStream),
+                  fromId: accountView.selectedId,
+                  targetId: id,
+                  note: accountResultNote(result, name, card),
                 });
               });
           },
@@ -396,6 +408,7 @@ export function useSessionChat({
           setFeedback({ text: sendFailureText(result), error: true });
           return false;
         }
+        setAccountPick((pick) => pickAfterSend(pick, card));
         if (result.result === "unconfirmed") {
           setFeedback({ text: UNCONFIRMED_NOTE, error: false });
         }

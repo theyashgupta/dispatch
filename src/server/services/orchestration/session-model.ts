@@ -5,7 +5,12 @@ import {
   type SessionModelState,
 } from "../../../shared/session-model.js";
 import { KEYLESS_STATES } from "../../../shared/session-input-rules.js";
-import type { Card, Session } from "../../../shared/types.js";
+import {
+  DEFAULT_CLAUDE_ACCOUNT_ID,
+  type Card,
+  type Session,
+} from "../../../shared/types.js";
+import { chosenAccountRefusal } from "../../modules/accounts/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import { withCardBusy } from "./session-input.js";
@@ -15,7 +20,19 @@ import {
   streamBusy,
   streamModelState,
 } from "./stream-session.js";
-import { canonicalAccountId } from "./claude-accounts.js";
+import {
+  accountLabel,
+  canonicalAccountId,
+  resolveLaunchAccount,
+  type LaunchAccount,
+} from "./claude-accounts.js";
+
+export type MoveCause =
+  | "switch"
+  | "turn end"
+  | "session action"
+  | "automatic move"
+  | "usage limit";
 
 export const modelTools: {
   setStreamModel: typeof setStreamModel;
@@ -168,6 +185,79 @@ export function unofferedModelNote(
     [...(known ?? []), ...settingsModelOptions()].find((o) => o.value === model)
       ?.label ?? model;
   return `${label} is not on ${accountName}. This session uses the default model of the account.`;
+}
+
+/**
+ * Put a session on `toId`: drop a model the account lacks, store the account, and record one
+ * `account_moved` event.
+ *
+ * @remarks The store updates the session in place, so the old account is read first. A restart of
+ * a stale session on its own account is no change, so it records no event. `free` is checked
+ * again after each await and right before the write; a false answer writes nothing and returns
+ * false.
+ */
+export async function setMovedAccount(
+  cardId: string,
+  session: Session,
+  toId: string,
+  cause: MoveCause,
+  free: () => boolean = () => true,
+): Promise<boolean> {
+  const fromId = session.claudeAccountId;
+  const changed = canonicalAccountId(fromId) !== canonicalAccountId(toId);
+  const to = await accountLabel(toId);
+  const from = await accountLabel(fromId ?? DEFAULT_CLAUDE_ACCOUNT_ID);
+  if (!free()) return false;
+  if (changed) await dropUnofferedModel(cardId, session.id, toId, to);
+  if (!free()) return false;
+  await store.setSessionAccount(cardId, session.id, toId);
+  if (!changed) return true;
+  await store.recordAccountEvent(
+    "account_moved",
+    `${from} to ${to}, ${cause}`,
+    cardId,
+  );
+  return true;
+}
+
+/**
+ * The launch data of an account a session can move to, or null when Claude cannot run on it.
+ *
+ * @remarks With `restart` the session stays on its own account after a new login, so a chain state
+ * that still reads signed out does not refuse it.
+ */
+export async function movableAccount(
+  accountId: string,
+  restart = false,
+): Promise<LaunchAccount | null> {
+  if (!restart && (await chosenAccountRefusal(accountId)) !== null) return null;
+  return resolveLaunchAccount(accountId).catch(() => null);
+}
+
+/**
+ * Put a session on its queued account before a launch, and return the account id to launch on.
+ *
+ * @remarks It takes no card lock, because most launches already hold the lock or the start flag. A
+ * queued account that can no longer run is dropped, and a newer pick made meanwhile stays queued.
+ */
+export async function applyPendingAtLaunch(
+  cardId: string,
+  sessionId: string,
+): Promise<string> {
+  const read = () =>
+    store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId);
+  const session = read();
+  const pending = session?.pendingClaudeAccountId;
+  if (session !== undefined && pending !== undefined) {
+    const account = await movableAccount(pending);
+    if (account !== null) {
+      await setMovedAccount(cardId, session, account.id, "turn end");
+    }
+    if (read()?.pendingClaudeAccountId === pending) {
+      await store.setPendingAccount(cardId, sessionId, undefined);
+    }
+  }
+  return read()?.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT_ID;
 }
 
 /** Keep or clear the composer note of a stream session that no card owns, such as a review chat. */

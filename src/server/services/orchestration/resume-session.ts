@@ -1,11 +1,6 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import {
-  type Card,
-  DEFAULT_CLAUDE_ACCOUNT_ID,
-  type ResumeTarget,
-  type Session,
-} from "../../../shared/types.js";
+import type { Card, ResumeTarget, Session } from "../../../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import {
@@ -14,6 +9,7 @@ import {
   widenNarrowWindow,
 } from "../../shared/tmux/index.js";
 import { resolveLaunchAccount } from "./claude-accounts.js";
+import { applyPendingAtLaunch } from "./session-model.js";
 import { launchClaude, RESUME_MISSING, StartStepError } from "./steps.js";
 import {
   recordNewestConversation,
@@ -221,9 +217,8 @@ export async function resumeSession(cardId: string): Promise<void> {
     if (waited) await store.setStatusReason(cardId, null);
     if (!memory.ok)
       throw new StartStepError(MEMORY_STEP, memory.reason, "config");
-    const recorded = card.sessions?.find((s) => s.id === sessionId);
     const account = await resolveLaunchAccount(
-      recorded?.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT_ID,
+      await applyPendingAtLaunch(cardId, sessionId),
     ).catch((err: unknown) => {
       throw new StartStepError(
         ACCOUNT_STEP,
