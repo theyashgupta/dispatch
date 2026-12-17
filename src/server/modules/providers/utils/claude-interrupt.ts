@@ -105,15 +105,51 @@ function boxStart(rows: string[], bottom: number): number {
   return -1;
 }
 
+/** The width of the rule is in terminal cells, so wide glyphs and combining marks affect the fit. */
+function cells(text: string): number {
+  let width = 0;
+  for (const char of text) {
+    if (/\p{Mark}/u.test(char)) continue;
+    width +=
+      /[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}\p{Emoji_Presentation}\uff01-\uff60]/u.test(
+        char,
+      )
+        ? 2
+        : 1;
+  }
+  return width;
+}
+
+/** Keep a hard break unless the next word would have overflowed the previous row. */
+function rowBreak(previous: string, next: string, available: number): string {
+  if (
+    !previous.trim() ||
+    !next.trim() ||
+    RULE_LINE.test(previous) ||
+    RULE_LINE.test(next)
+  )
+    return "\n";
+  const word = /^\S+/.exec(next)?.[0];
+  if (!word) return "\n";
+  const remaining = available - cells(previous);
+  if (remaining < 0 || remaining >= cells(word) + 1) return "\n";
+  return remaining === 0 && !/\s/.test(previous) ? "" : " ";
+}
+
 /** A mode glyph replaces the prompt and belongs to the draft only while the box has content. */
-function boxDraft(box: string[]): string | null {
+function boxDraft(box: string[], width: number): string | null {
   if (!box.length) return null;
   const first = box[0].trimStart();
   const mode = MODE_ROW.test(first) ? first[0] : "";
-  const text = [
+  const parts = [
     first.slice(1).replace(/^[ \u00a0]/, ""),
     ...box.slice(1).map((row) => row.replace(/^ {2}/, "")),
-  ].join("\n");
+  ];
+  let text = parts[0];
+  for (let i = 1; i < parts.length; i++) {
+    const prefix = box[i - 1].length - parts[i - 1].length;
+    text += rowBreak(parts[i - 1], parts[i], width - prefix) + parts[i];
+  }
   if (!text.trim() || (!mode && HINT.test(text.trim()))) return null;
   return mode + text;
 }
@@ -148,7 +184,7 @@ export function readInterruptPane(pane: string): {
   const box = prompt < 0 ? [] : rows.slice(prompt, end < 0 ? rows.length : end);
   const footer = prompt < 0 ? pane : rows.slice(prompt + box.length).join("\n");
   return {
-    text: boxDraft(box),
+    text: boxDraft(box, bottom > prompt ? rows[bottom].trim().length : 0),
     busy: /esc to interrupt/i.test(footer),
     interrupted:
       rows[previous]?.includes(
@@ -161,10 +197,10 @@ export function readInterruptPane(pane: string): {
 export function restoredDraft(
   box: string,
   send?: { line: string; text: string },
-): string | null {
+): string {
   if (!send) return box;
   const compact = (text: string) => text.replace(/\s/g, "");
   const draft = compact(box);
   if (draft !== compact(send.line) && draft !== compact(send.text)) return box;
-  return send.text.trim() ? send.text : null;
+  return send.text.trim() ? send.text : "";
 }

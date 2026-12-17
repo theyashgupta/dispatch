@@ -231,7 +231,7 @@ export function useSessionChat({
               .mutateAsync({ cardId: owner })
               .then((result) => {
                 const text = result.ok ? result.restoreText : null;
-                if (text === null || text === "") return;
+                if (text === null) return;
                 restoreSeq.current += 1;
                 setRestoreState({ sessionId, id: restoreSeq.current, text });
               })

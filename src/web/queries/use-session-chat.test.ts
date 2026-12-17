@@ -506,3 +506,15 @@ test("a terminal card in chat view that works can be stopped, one in the termina
   });
   assert.equal(forked.chat.stop, null);
 });
+
+test("the stop handler skips only null before updating the composer", () => {
+  const source = readFileSync(
+    new URL("./use-session-chat.ts", import.meta.url),
+    "utf8",
+  );
+  const handler = source.slice(
+    source.indexOf("const text = result.ok ? result.restoreText"),
+    source.indexOf("setRestoreState({"),
+  );
+  assert.match(handler, /if \(text === null\) return;/);
+});

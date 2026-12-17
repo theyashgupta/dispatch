@@ -136,6 +136,12 @@ test("interrupt reads the stopped flag and the text to give back", async () => {
   });
   assert.equal(calls[0]?.url, "/api/sessions/c1/stream/interrupt");
   assert.equal(calls[0]?.init?.method, "POST");
+  serve(200, { stopped: true, restoreText: "" });
+  assert.deepEqual(await postStreamInterrupt("c1"), {
+    ok: true,
+    stopped: true,
+    restoreText: "",
+  });
   serve(200, { stopped: false, restoreText: null });
   assert.deepEqual(await postStreamInterrupt("c1"), {
     ok: true,

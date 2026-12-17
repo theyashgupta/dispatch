@@ -1,6 +1,9 @@
 import type { InterruptResult } from "../../../shared/stream-session.js";
 import type { Card, Session } from "../../../shared/types.js";
-import { readTranscriptLines } from "../../shared/claude/index.js";
+import {
+  readTranscriptFrom,
+  readTranscriptLines,
+} from "../../shared/claude/index.js";
 import { capturePane, sendKeys } from "../../shared/tmux/index.js";
 import { dropQuestions, questionOpen } from "../questions/index.js";
 import { transcriptTurnEnded } from "../../services/domain/transcript-turn.js";
@@ -95,7 +98,7 @@ function givenBack(
  *
  * @remarks The stop runs under the owner's busy lock, so a send cannot start a turn while it waits.
  * The turn text comes first when Claude did no work, then the typed text of each queued message that
- * the stop dropped, one for each line. A turn that does not end in time gives no text and hides nothing.
+ * the stop dropped, one for each line. On timeout only the dropped queue comes back and the current turn stays visible.
  */
 export function interruptStreamOwner(
   target: InterruptTarget,
@@ -112,16 +115,18 @@ export function interruptStreamOwner(
         interruptTiming.waitMs,
         interruptTiming.pollMs,
       );
-      if (!ended) return { stopped: true, restoreText: null };
-      const first = givenBack(
-        target,
-        await transcriptLines(target.transcriptKey),
-        stop.turnText,
-      );
-      const text = [...(first === null ? [] : [first]), ...stop.dropped].join(
-        "\n",
-      );
-      return { stopped: true, restoreText: text === "" ? null : text };
+      const first = ended
+        ? givenBack(
+            target,
+            await transcriptLines(target.transcriptKey),
+            stop.turnText,
+          )
+        : null;
+      const texts = first === null ? stop.dropped : [first, ...stop.dropped];
+      return {
+        stopped: true,
+        restoreText: texts.length ? texts.join("\n") : null,
+      };
     }),
   );
 }
@@ -166,23 +171,25 @@ function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
       const last = lastChatSend(card.id);
       const send = last?.sessionId === session.id ? last : undefined;
       const hook = recordedTurnState(card.id, session.id);
+      const path = (await locateTranscript(card.id))?.path;
+      const boundary = path ? await readTranscriptFrom(path, 0, 0) : null;
       await sendKeys(pane, ["Escape"]);
       let current = before;
-      let lines: string[] = [];
       const ended = await waitFor(
         async () => {
           current = await readPane(pane);
-          lines = send?.path
-            ? ((await readTranscriptLines(send.path, send.offset))?.lines ?? [])
-            : await transcriptLines(card.id);
-          return (
+          if (
             (current.text !== null &&
               (!current.busy || current.text !== before.text)) ||
             (!current.busy && current.interrupted && !before.interrupted) ||
-            transcriptTurnEnded(lines) ||
             (hook === "busy" &&
               recordedTurnState(card.id, session.id) === "idle")
-          );
+          )
+            return true;
+          if (!path) return transcriptTurnEnded(await transcriptLines(card.id));
+          if (!boundary) return false;
+          const tail = await readTranscriptLines(path, boundary.size);
+          return transcriptTurnEnded(tail?.lines ?? []);
         },
         interruptTiming.waitMs,
         interruptTiming.pollMs,
@@ -196,10 +203,13 @@ function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
         current = await readPane(pane);
       }
       clearChatSend(card.id);
-      const restoreText =
-        draft === null || draft === send?.text
-          ? (givenBack(target, lines, send?.text) ?? draft)
-          : draft;
+      let restoreText = draft;
+      if (send && (draft === null || draft === send.text)) {
+        const lines = send.path
+          ? ((await readTranscriptLines(send.path, send.offset))?.lines ?? [])
+          : await transcriptLines(card.id);
+        restoreText = givenBack(target, lines, send.text) ?? draft;
+      }
       return { stopped: true, restoreText };
     }),
   );

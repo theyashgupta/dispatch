@@ -45,7 +45,7 @@ test("mergeRestore puts the given back text before the draft on a new line", () 
   assert.equal(mergeRestore("one\nqueued", ""), "one\nqueued");
 });
 
-test("the attachments of the last send come back only when the text starts with the sent text", () => {
+test("a matching first message restores the last send’s attachments", () => {
   const last = { text: "look", items: [1, 2] };
   assert.deepEqual(attachmentsToRestore("look\nqueued", last), [1, 2]);
   assert.deepEqual(attachmentsToRestore("other", last), []);
@@ -96,4 +96,23 @@ test("Ctrl+C with a selection and Escape with a request open pass", () => {
   );
   assert.equal(stopKeyAction(key(), ctx({ requestOpen: true })), "pass");
   assert.equal(stopKeyAction(ctrlC, ctx({ requestOpen: true })), "stop");
+});
+
+test("an empty restore returns a file-only send without changing the draft", () => {
+  const last = { text: "", items: ["photo"] };
+  assert.deepEqual(attachmentsToRestore("", last), last.items);
+  assert.deepEqual(attachmentsToRestore("first\n", last), last.items);
+  assert.deepEqual(attachmentsToRestore(null, last), []);
+  assert.deepEqual(attachmentsToRestore("", { ...last, text: "other" }), []);
+  assert.equal(mergeRestore("", "draft"), "draft");
+});
+
+test("the last dropped message restores its attachments at a line boundary", () => {
+  const last = { text: "last\nmessage", items: ["notes"] };
+  assert.deepEqual(
+    attachmentsToRestore("first\nlast\nmessage", last),
+    last.items,
+  );
+  assert.deepEqual(attachmentsToRestore("first last\nmessage", last), []);
+  assert.deepEqual(attachmentsToRestore(null, last), []);
 });

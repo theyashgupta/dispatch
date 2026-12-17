@@ -26,20 +26,23 @@ export function isStopKey(event: StopKeyEvent, hasSelection: boolean): boolean {
 
 /** Put the given back message before the draft, each on its own line. */
 export function mergeRestore(restoreText: string, draft: string): string {
+  if (restoreText === "") return draft;
   return draft === "" ? restoreText : `${restoreText}\n${draft}`;
 }
 
 /**
  * The attachments of the last send that belong to a given back message.
  *
- * @remarks The server returns text only. The composer matches the last sent text, so a message the composer did not send never gets attachments.
+ * @remarks A dropped queue can put the last send at either end. Empty text identifies a file-only send.
  */
 export function attachmentsToRestore<T>(
-  restoreText: string,
+  restoreText: string | null,
   last: { text: string; items: T[] } | null,
 ): T[] {
-  if (last === null || last.text === "") return [];
-  return restoreText === last.text || restoreText.startsWith(`${last.text}\n`)
+  if (last === null || restoreText === null) return [];
+  return restoreText === last.text ||
+    restoreText.endsWith(`\n${last.text}`) ||
+    (last.text !== "" && restoreText.startsWith(`${last.text}\n`))
     ? last.items
     : [];
 }

@@ -176,3 +176,24 @@ test("a mode glyph replaces the normal prompt, even after an older user line", (
     assert.equal(readInterruptPane(pane.replace("echo hi", "")).text, null);
   }
 });
+
+for (const [name, rows, expected] of [
+  ["word wrap", "please run\n  tests now", "please run tests now"],
+  ["full word", "abcdefghijk\n  lmnop", "abcdefghijklmnop"],
+  ["hard break", "hello\n  world", "hello\nworld"],
+  ["blank row", "please run\n\n  tests now", "please run\n\ntests now"],
+  ["wide cells", "界界界界\n  next", "界界界界 next"],
+  [
+    "internal rule",
+    "please run\n  ───\n  tests now",
+    "please run\n───\ntests now",
+  ],
+]) {
+  test(`a stopped terminal draft preserves ${name}`, () => {
+    const rule = "─".repeat(13);
+    assert.equal(
+      readInterruptPane(`${rule}\n❯ ${rows}\n${rule}`).text,
+      expected,
+    );
+  });
+}

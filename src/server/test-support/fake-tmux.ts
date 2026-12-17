@@ -83,7 +83,13 @@ case "$1" in
         break
       done
       for key in "$@"; do
-        if [ "$key" = "Escape" ] && [ -f "$state/poll.$name.0" ]; then touch "$state/polling.$name"; fi
+        if [ "$key" = "Escape" ]; then
+          if [ -f "$state/poll.$name.0" ]; then touch "$state/polling.$name"; fi
+          if [ -f "$state/interrupt.$name" ]; then
+            cat "$state/interrupt.$name" >> "$state/transcript.$name"
+            rm "$state/interrupt.$name"
+          fi
+        fi
         if [ "$key" = "C-l" ] && [ ! -f "$state/no-clear" ]; then
           if [ -f "$state/pane.$name" ]; then cp "$state/pane.$name" "$state/cleared.$name"; else cp "$state/pane" "$state/cleared.$name"; fi
           echo '$ ' > "$state/pane.$name"

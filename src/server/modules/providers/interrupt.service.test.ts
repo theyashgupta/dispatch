@@ -56,6 +56,25 @@ async function transcript(cardId: string, lines: string[]): Promise<void> {
   await store.setTranscriptPath(cardId, card.activeSessionId!, file);
 }
 
+/** The CLI writes the interrupt marker only after tmux delivers Escape. */
+async function interruptTranscript(
+  card: { id: string; name: string },
+  before: string[],
+  after = [STOP("m1")],
+): Promise<void> {
+  const file = path.join(fake.state, `transcript.${card.name}`);
+  fs.writeFileSync(file, before.join("\n") + "\n");
+  fs.writeFileSync(
+    path.join(fake.state, `interrupt.${card.name}`),
+    after.join("\n") + "\n",
+  );
+  await store.setTranscriptPath(
+    card.id,
+    store.getCard(card.id)!.activeSessionId!,
+    file,
+  );
+}
+
 /** The user texts the chat view shows for a card. */
 async function shown(cardId: string): Promise<string[]> {
   const page = await transcriptPage(store.getCard(cardId)!, { limit: 50 });
@@ -277,7 +296,7 @@ void test("tmux: Escape on a busy pane, the box cleared when it holds the given 
   const c = await tmuxCard("tm-box", BUSY_PANE, BOX("my question"));
   fs.writeFileSync(path.join(fake.state, `next.${c.name}.2`), BOX(""));
   await userSendInput(store.getCard(c.id)!, "my question");
-  await transcript(c.id, [user("u1", "my question"), STOP("m1")]);
+  await interruptTranscript(c, [user("u1", "my question")]);
   const card = store.getCard(c.id)!;
   const result = await interruptCard(card, card.sessions![0]);
   assert.deepEqual(result, { stopped: true, restoreText: "my question" });
@@ -291,7 +310,7 @@ void test("tmux: after the stop the card state and the turn state leave working"
   const sessionId = store.getCard(c.id)!.activeSessionId!;
   await store.setSessionStateIfSession(c.id, sessionId, "working");
   recordTurnEvent(c.id, sessionId, "UserPromptSubmit", undefined);
-  await transcript(c.id, [user("u1", "ticket prompt"), STOP("m1")]);
+  await interruptTranscript(c, [user("u1", "ticket prompt")]);
   const card = store.getCard(c.id)!;
   await interruptCard(card, card.sessions![0]);
   assert.equal(store.getCard(c.id)!.sessions![0].state, "idle");
@@ -307,7 +326,7 @@ void test("tmux: clearing continues when a second capture still shows text", asy
   fs.writeFileSync(path.join(fake.state, `next.${c.name}.2`), BOX("line one"));
   fs.writeFileSync(path.join(fake.state, `next.${c.name}.3`), BOX(""));
   await userSendInput(store.getCard(c.id)!, "line one\nline two");
-  await transcript(c.id, [user("u1", "line one line two"), STOP("m1")]);
+  await interruptTranscript(c, [user("u1", "line one line two")]);
   const card = store.getCard(c.id)!;
   const result = await interruptCard(card, card.sessions![0]);
   assert.equal(result.restoreText, "line one\nline two");
@@ -318,7 +337,7 @@ void test("tmux: a terminal draft comes back and is cleared", async () => {
   const c = await tmuxCard("tm-draft", BUSY_PANE, BOX("something else"));
   fs.writeFileSync(path.join(fake.state, `next.${c.name}.2`), BOX(""));
   await userSendInput(store.getCard(c.id)!, "my question");
-  await transcript(c.id, [user("u1", "my question"), STOP("m1")]);
+  await interruptTranscript(c, [user("u1", "my question")]);
   const card = store.getCard(c.id)!;
   const result = await interruptCard(card, card.sessions![0]);
   assert.equal(result.restoreText, "something else");
@@ -328,7 +347,7 @@ void test("tmux: a terminal draft comes back and is cleared", async () => {
 
 void test("tmux: a ticket prompt with no refill gives nothing back", async () => {
   const c = await tmuxCard("tm-ticket", BUSY_PANE, BOX(""));
-  await transcript(c.id, [user("u1", "ticket text"), STOP("m1")]);
+  await interruptTranscript(c, [user("u1", "ticket text")]);
   const card = store.getCard(c.id)!;
   assert.deepEqual(await interruptCard(card, card.sessions![0]), {
     stopped: true,
@@ -350,7 +369,7 @@ void test("tmux: an idle pane gets no key", async () => {
 
 void test("tmux: a second stop at once sends no key", async () => {
   const c = await tmuxCard("tm-twice", BUSY_PANE, BOX(""));
-  await transcript(c.id, [user("u1", "x"), STOP("m1")]);
+  await interruptTranscript(c, [user("u1", "x")]);
   const card = store.getCard(c.id)!;
   const [a, b] = await Promise.all([
     interruptCard(card, card.sessions![0]),
@@ -366,7 +385,7 @@ void test("tmux: a held question is settled and the stop goes through", async (t
   const sessionId = store.getCard(c.id)!.activeSessionId!;
   const held = await holdTestQuestion(t, c.id, sessionId);
   assert.equal(questionOpen(sessionId), true);
-  await transcript(c.id, [user("u1", "x"), STOP("m1")]);
+  await interruptTranscript(c, [user("u1", "x")]);
   const card = store.getCard(c.id)!;
   const result = await interruptCard(card, card.sessions![0]);
   assert.equal(result.stopped, true);
@@ -547,7 +566,11 @@ void test("tmux: tool interruption keeps the message and clears working without 
   );
   const card = store.getCard(c.id)!;
   await userSendInput(card, "run it");
-  await transcript(c.id, TOOL_INTERRUPT);
+  await interruptTranscript(
+    c,
+    TOOL_INTERRUPT.slice(0, 2),
+    TOOL_INTERRUPT.slice(2),
+  );
   assert.deepEqual(await interruptCard(card, card.sessions![0]), {
     stopped: true,
     restoreText: null,
@@ -561,7 +584,7 @@ void test("tmux: an empty box keeps text from the current transcript", async () 
   const c = await tmuxCard("tm-empty", BUSY_PANE, ruled(""));
   const card = store.getCard(c.id)!;
   await userSendInput(card, "again");
-  await transcript(c.id, [user("new", "again"), STOP("stop")]);
+  await interruptTranscript(c, [user("new", "again")]);
   assert.equal(
     (await interruptCard(card, card.sessions![0])).restoreText,
     "again",
@@ -601,7 +624,7 @@ for (const typed of ["look\nhere", ""]) {
     fs.writeFileSync(path.join(fake.state, `next.${c.name}.2`), ruled(""));
     assert.equal(
       (await interruptCard(card, card.sessions![0])).restoreText,
-      typed || null,
+      typed,
     );
     assert.equal(keyCount(c.name, "C-u"), 1);
   });
@@ -664,3 +687,71 @@ void test("tmux: Rewind receives no Escape", async () => {
   assert.equal((await interruptCard(card, card.sessions![0])).stopped, false);
   assert.equal(keyCount(c.name, "Escape"), 0);
 });
+
+void test("stream: a stop timeout returns the dropped queue but leaves the active line visible", async () => {
+  const c = await streamCard("stop-slow-queue", [
+    WAIT,
+    [{ type: "wait", silent: true }],
+  ]);
+  const card = store.getCard(c.id)!;
+  await userSendInput(card, "active");
+  await settle();
+  assert.equal(await userSendInput(card, "second"), "queued");
+  assert.equal(await userSendInput(card, "third"), "queued");
+  await transcript(c.id, [user("u1", "active"), STOP("m1")]);
+  const wait = interruptTiming.waitMs;
+  interruptTiming.waitMs = 200;
+  try {
+    assert.deepEqual(await interruptCard(card, card.sessions![0]), {
+      stopped: true,
+      restoreText: "second\nthird",
+    });
+    assert.deepEqual(await shown(c.id), ["active", "Stopped by you"]);
+  } finally {
+    interruptTiming.waitMs = wait;
+  }
+});
+
+for (const chat of [true, false]) {
+  void test(`tmux: an earlier ${chat ? "chat" : "terminal"} end cannot finish a later ticket stop`, async () => {
+    const c = await tmuxCard(
+      chat ? "tm-chat-end" : "tm-terminal-end",
+      AUTO_BUSY_PANE,
+      ruled(""),
+    );
+    await transcript(c.id, []);
+    const card = store.getCard(c.id)!;
+    const session = card.sessions![0];
+    if (chat) await userSendInput(card, "old");
+    fs.appendFileSync(
+      session.transcriptPath!,
+      [
+        user("first", "old"),
+        line({
+          type: "assistant",
+          uuid: "done",
+          message: {
+            role: "assistant",
+            stop_reason: "end_turn",
+            content: [{ type: "text", text: "finished" }],
+          },
+        }),
+        "",
+      ].join("\n"),
+    );
+    recordTurnEvent(c.id, session.id, "Stop", undefined);
+    recordTurnEvent(c.id, session.id, "UserPromptSubmit", undefined);
+    const rule = "─".repeat(13);
+    fs.writeFileSync(
+      path.join(fake.state, `poll.${c.name}.0`),
+      `${rule}\n❯ please run\n  tests now\n${rule}`,
+    );
+    fs.writeFileSync(path.join(fake.state, `next.${c.name}.2`), ruled(""));
+    assert.deepEqual(await interruptCard(card, session), {
+      stopped: true,
+      restoreText: "please run tests now",
+    });
+    assert.equal(keyCount(c.name, "C-u"), 1);
+    assert.deepEqual(await shown(c.id), ["old"]);
+  });
+}
