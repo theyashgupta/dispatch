@@ -30,7 +30,7 @@ const highlighted = (page: Page) =>
   page.locator('[id^="pr-row-"][aria-current="true"]');
 const scroller = (page: Page) => page.locator("#pr-list > div").last();
 const search = (page: Page) =>
-  page.getByRole("searchbox", { name: "Search title or number" });
+  page.getByRole("searchbox", { name: "Search or paste a PR URL" });
 
 /**
  * Stub the detail and the review of each generated row.

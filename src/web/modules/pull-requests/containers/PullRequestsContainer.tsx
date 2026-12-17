@@ -285,10 +285,10 @@ function PullRequestsPage({
   const local = query.kind === "empty" || query.kind === "text";
   const filterText = query.kind === "text" ? search : "";
   const settled = useSettledPrSearch(search);
-  const plan = lookupPlan(query, allRows, connected, settled, connectionNotice);
+  const plan = lookupPlan(query, rows, connected, settled, connectionNotice);
   const result = usePrLookup(plan.fetchTarget);
   const { match, loading, searchMessage } = lookupState(plan, result, login);
-  const saved = unlistedRecent(recent, allRows);
+  const saved = unlistedRecent(recent, rows);
   const cached = useRecentPrDetails(saved);
   const recentRows = saved.map((entry, index) => {
     const data = cached[index].data;
@@ -352,7 +352,7 @@ function PullRequestsPage({
     filters.author !== "" ||
     filters.repo !== "";
   const selectedRow = connected
-    ? pinnedRow(allRows, selectedKey, lastSelectedRow, recentRows)
+    ? pinnedRow(rows, selectedKey, lastSelectedRow, recentRows)
     : null;
 
   if (

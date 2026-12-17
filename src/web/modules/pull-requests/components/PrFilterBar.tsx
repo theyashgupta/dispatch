@@ -60,8 +60,8 @@ export function PrFilterBar({
       <Input
         {...input}
         type="search"
-        aria-label="Search pull requests or paste a URL"
-        placeholder="Search pull requests or paste a URL"
+        aria-label="Search or paste a PR URL"
+        placeholder="Search or paste a PR URL"
         value={search}
         className="pl-8"
         onChange={(event) => onSearchChange(event.target.value)}

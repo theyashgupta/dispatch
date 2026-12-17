@@ -52,3 +52,15 @@ test("invalid links and unsafe targets cannot trigger a lookup", () => {
     assert.equal(classifyPrQuery(input).kind, "not-pr");
   }
 });
+
+test("a bare github.com prefix follows HTTPS link rules without changing case", () => {
+  for (const link of [
+    "github.com/Org/App/pull/14",
+    "GitHub.COM/Org/App/pull/14/files#L2",
+    "github.com/Org/App/issues/14",
+    "github.com/Org/../Org/App/pull/14",
+  ]) {
+    const expected = classifyPrQuery(`https://${link}`);
+    assert.deepEqual(classifyPrQuery(` ${link} `), expected);
+  }
+});

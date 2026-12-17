@@ -40,7 +40,7 @@ export function samePrTarget(a: PrTarget, b: PrTarget): boolean {
 
 /** Match the original path because URL normalizes away dot segments. */
 export function classifyPrQuery(input: string): PrQuery {
-  const text = input.trim();
+  const text = input.trim().replace(/^github\.com\//i, "https://github.com/");
   if (!text) return { kind: "empty" };
   let match = /^([^/\s#]+)\/([^/\s#]+)#(\d+)$/.exec(text);
   if (/^[a-z][\w+.-]*:\/\//i.test(text)) {

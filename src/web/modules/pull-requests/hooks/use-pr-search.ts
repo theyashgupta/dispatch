@@ -37,8 +37,10 @@ export function usePrSearchInput({
   const input = useRef<HTMLInputElement>(null);
   const pending = useRef<string | null>(null);
   const focus = useRef(false);
+  const expandRef = useRef(expand);
 
   useLayoutEffect(() => {
+    expandRef.current = expand;
     if (focus.current && input.current) {
       focus.current = false;
       input.current.focus();
@@ -63,13 +65,13 @@ export function usePrSearchInput({
       if (input.current) input.current.focus();
       else {
         focus.current = true;
-        expand();
+        expandRef.current();
       }
       change(text);
     }
     window.addEventListener("paste", paste);
     return () => window.removeEventListener("paste", paste);
-  }, [change, expand]);
+  }, [change]);
 
   useEffect(() => {
     if (pending.current !== search || !loading) {
