@@ -6,6 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { DEFAULT_BOARD_KEY, parseBoardKey } from "../../../shared/board-key.js";
 import type { BoardKey } from "../../../shared/types.js";
+import type { RuleStep } from "../../test-support/in-progress-rule.js";
+import { startedGroup } from "../../test-support/group-fixtures.js";
 
 isolateEnv();
 const { store } = await import("../../store/board.store.js");
@@ -525,3 +527,314 @@ void test("a Stop NEEDS_INPUT marker closes nothing", async () => {
   assert.equal(fs.existsSync(engine), true);
   assert.equal(closeRows(cardId).length, 0);
 });
+
+const { ARMED_WAKE, assertRule, playSteps, PROMPT, runningTask, stopStep } =
+  await import("../../test-support/in-progress-rule.js");
+
+interface RuleRow {
+  name: string;
+  steps: RuleStep[];
+  works: boolean;
+  todo?: string;
+}
+
+const NO_MARKER = "a turn that ends with no valid status word moves nothing";
+const SAME_MARKER = "an equal status line is dropped as already seen";
+const dialog = (tool: string): RuleStep => ({
+  event: {
+    hook_event_name: "PreToolUse",
+    tool_name: tool,
+    tool_use_id: `toolu_rule_${tool}`,
+  },
+});
+const NEEDS_NAME = stopStep("DISPATCH_STATUS: NEEDS_INPUT - pick a name");
+const BUILT = stopStep("DISPATCH_STATUS: DONE - built the list");
+
+const ENDED_ROWS: RuleRow[] = [
+  ...Object.entries({
+    "plain text": "I changed the two files.",
+    "the unknown word FIXES PUSHED":
+      "DISPATCH_STATUS: FIXES PUSHED - round two",
+    "the unknown word WORKING": "DISPATCH_STATUS: WORKING - on the list",
+    "a bold DONE line": "**DISPATCH_STATUS: DONE - built the list**",
+    "a lower case DONE line": "dispatch_status: done - built the list",
+    "a colon after DONE": "DISPATCH_STATUS: DONE: built the list",
+    "a plain text question": "Which of the two names do you want?",
+  }).map(([what, text]) => ({
+    name: `a turn that ends with ${what}`,
+    steps: [PROMPT, stopStep(text)],
+    works: false,
+    todo: NO_MARKER,
+  })),
+  {
+    name: "the same NEEDS_INPUT line again after a user reply",
+    steps: [
+      NEEDS_NAME,
+      { expect: "needs_input" },
+      PROMPT,
+      { expect: "in_progress" },
+      NEEDS_NAME,
+    ],
+    works: false,
+    todo: SAME_MARKER,
+  },
+  {
+    name: "the same DONE line again after a drag back and a prompt",
+    steps: [
+      BUILT,
+      { expect: "agent_done" },
+      { drag: "in_progress" },
+      { expect: "in_progress" },
+      PROMPT,
+      BUILT,
+    ],
+    works: false,
+    todo: SAME_MARKER,
+  },
+  ...["AskUserQuestion", "ExitPlanMode"].map((tool) => ({
+    name: `a turn that ends with plain text after ${tool}`,
+    steps: [
+      PROMPT,
+      dialog(tool),
+      { expect: "needs_input" } as const,
+      stopStep("I will leave it as it is."),
+    ],
+    works: false,
+    todo: "the Stop event itself moves the card back to In progress",
+  })),
+  ...["AskUserQuestion", "ExitPlanMode"].map((tool) => ({
+    name: `an open ${tool} dialog`,
+    steps: [PROMPT, dialog(tool)],
+    works: false,
+  })),
+  {
+    name: "a turn that the user interrupts",
+    steps: [
+      PROMPT,
+      {
+        event: {
+          hook_event_name: "Interrupt",
+          source: "user",
+          reason: "stop",
+        },
+      },
+    ],
+    works: false,
+    todo: "no handler reads an interrupt",
+  },
+  {
+    name: "a permission request that waits for the user",
+    steps: [
+      PROMPT,
+      {
+        event: {
+          hook_event_name: "PermissionRequest",
+          tool_name: "Bash",
+          tool_input: { command: "make clean" },
+        },
+      },
+    ],
+    works: false,
+    todo: "no handler reads a permission request",
+  },
+  ...["server_error", "authentication_failed"].map((error) => ({
+    name: `a turn that ends with the API error ${error}`,
+    steps: [PROMPT, { event: { hook_event_name: "StopFailure", error } }],
+    works: false,
+    todo: "a failed turn writes the turn state only",
+  })),
+  {
+    name: "a clear with no new prompt",
+    steps: [
+      {
+        event: {
+          hook_event_name: "SessionStart",
+          source: "clear",
+          session_id: "conv-rule-clear",
+        },
+      },
+    ],
+    works: false,
+    todo: "a session start never moves the card",
+  },
+  {
+    name: "a compaction after the turn ended",
+    steps: [
+      PROMPT,
+      stopStep("I changed the two files."),
+      {
+        event: {
+          hook_event_name: "SessionStart",
+          source: "compact",
+          session_id: "conv-rule-compact",
+        },
+      },
+    ],
+    works: false,
+    todo: "a session start never moves the card",
+  },
+  {
+    name: "a background subagent that ends with no new turn",
+    steps: [
+      PROMPT,
+      stopStep("The review runs.", {
+        background_tasks: [runningTask("subagent")],
+      }),
+      { expect: "in_progress" },
+      {
+        event: {
+          hook_event_name: "SubagentStop",
+          agent_id: "task-subagent",
+          agent_type: "general-purpose",
+          background_tasks: [],
+          session_crons: [],
+        },
+      },
+    ],
+    works: false,
+    todo: "the end of a background task is not read",
+  },
+];
+
+const WORKING_ROWS: RuleRow[] = [
+  {
+    name: "a compaction in the middle of a turn",
+    steps: [
+      PROMPT,
+      {
+        event: {
+          hook_event_name: "SessionStart",
+          source: "compact",
+          session_id: "conv-rule-mid-turn",
+        },
+      },
+      { event: { hook_event_name: "PostToolUse", tool_name: "Bash" } },
+    ],
+    works: true,
+  },
+  ...(["subagent", "shell", "monitor"] as const).map((type) => ({
+    name: `a turn that ends while a background ${type} runs`,
+    steps: [
+      PROMPT,
+      stopStep("It runs in the background.", {
+        background_tasks: [runningTask(type)],
+      }),
+    ],
+    works: true,
+  })),
+  {
+    name: "a turn that ends while a scheduled wake is armed",
+    steps: [
+      PROMPT,
+      stopStep("I look again later.", { session_crons: [ARMED_WAKE] }),
+    ],
+    works: true,
+  },
+  {
+    name: "a turn that ends with a question mark while a background shell runs",
+    steps: [
+      PROMPT,
+      stopStep("The suite runs. What will it find?", {
+        background_tasks: [runningTask("shell")],
+      }),
+    ],
+    works: true,
+  },
+  {
+    name: "a new turn after DONE that a background task starts with a prompt event",
+    steps: [BUILT, { expect: "agent_done" }, PROMPT],
+    works: true,
+  },
+  {
+    name: "a new turn after DONE that shows only a tool event",
+    steps: [
+      stopStep("DISPATCH_STATUS: DONE - built the list", {
+        background_tasks: [runningTask("shell")],
+      }),
+      { expect: "agent_done" },
+      { event: { hook_event_name: "PostToolUse", tool_name: "Bash" } },
+    ],
+    works: true,
+    todo: "main session tool output does not move a finished card back",
+  },
+];
+
+for (const [i, row] of [...ENDED_ROWS, ...WORKING_ROWS].entries()) {
+  void test(
+    `supervisor off: ${row.name} ${row.works ? "keeps the card in" : "takes the card out of"} In progress`,
+    { todo: row.todo },
+    async () => {
+      const ids = await cardWithSession(`hook-rule-${i}`);
+      assert.equal(
+        store.getBoard(DEFAULT_BOARD_KEY)?.policy.supervisor,
+        "off",
+        "setup: supervisor off",
+      );
+      assert.equal(columnOf(ids.cardId), "in_progress", "setup: start column");
+      await playSteps(ids, row.steps);
+      assertRule(ids.cardId, row.works);
+    },
+  );
+}
+
+void test(
+  "supervisor off: a loop turn that ends with the promise line and no DONE line takes the card out of In progress",
+  { todo: NO_MARKER },
+  async () => {
+    const ids = await loopCardOn("hook-rule-promise", {
+      phases: 2,
+      supervisor: "off",
+    });
+    assert.equal(columnOf(ids.cardId), "in_progress", "setup: start column");
+    await playSteps(ids, [
+      PROMPT,
+      stopStep(`<promise>RALPH COMPLETE ${SLUG}</promise>`),
+    ]);
+    assertRule(ids.cardId, false);
+  },
+);
+
+void test(
+  "a DONE line of one session keeps the card in In progress while its other session runs a turn",
+  { todo: "the marker of one session moves the card of both" },
+  async () => {
+    const { cardId, sessionId } = await cardWithSession("hook-rule-sibling");
+    const reserved = await store.reserveNewSession(
+      cardId,
+      store.getCard(cardId)!.identifier,
+    );
+    assert.ok(reserved, "setup: second session");
+    await store.completeStart(cardId, reserved.sessionId, {
+      workspacePath: "/tmp/ws-hook-rule-sibling-2",
+      tmuxSession: "dsp-hook-rule-sibling-2",
+      branch: "hook-rule-sibling-2",
+    });
+    await playSteps({ cardId, sessionId }, [PROMPT]);
+    await playSteps({ cardId, sessionId: reserved.sessionId }, [
+      PROMPT,
+      { expect: "in_progress" },
+      BUILT,
+    ]);
+    assertRule(cardId, true);
+  },
+);
+
+for (const row of [
+  { name: "plain text", step: stopStep("Both are built."), todo: NO_MARKER },
+  { name: "a DONE line", step: BUILT, todo: undefined },
+]) {
+  void test(
+    `a group turn that ends with ${row.name} takes each member out of In progress`,
+    { todo: row.todo },
+    async () => {
+      const { g, a, b } = await startedGroup(store);
+      for (const id of [g.id, a.id, b.id])
+        assert.equal(columnOf(id), "in_progress", "setup: start column");
+      await playSteps({ cardId: g.id, sessionId: g.activeSessionId! }, [
+        PROMPT,
+        row.step,
+      ]);
+      for (const id of [a.id, b.id]) assertRule(id, false);
+    },
+  );
+}

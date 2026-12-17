@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { EventEmitter } from "node:events";
 import { isolateEnv } from "../test-support/fixtures.js";
-import type { Card } from "../../shared/types.js";
+import type { Card, PausedBy, SupervisorState } from "../../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
 import { startedGroup } from "../test-support/group-fixtures.js";
 
@@ -1045,3 +1045,128 @@ void test("a failed deleteChat rejects for the caller, and the next chat write s
   await store.deleteChat(row.id);
   assert.equal(store.getChat(row.id), undefined);
 });
+
+const { store: ruleStore } = await import("./board.store.js");
+const { assertRule, columnOf } =
+  await import("../test-support/in-progress-rule.js");
+
+async function ruleCardStarted(title: string) {
+  await ruleStore.load();
+  const created = await ruleStore.createLocalCard(DEFAULT_BOARD_KEY, title, "");
+  const fields = {
+    workspacePath: `/tmp/ws-${title}`,
+    tmuxSession: `dsp-${title}`,
+    branch: title,
+  };
+  await ruleStore.completeStart(created.id, undefined, fields);
+  const sessionId = ruleStore.getCard(created.id)!.activeSessionId!;
+  assert.equal(columnOf(created.id), "in_progress", "setup: start column");
+  return { cardId: created.id, sessionId, fields };
+}
+
+/** Start a card whose agent finished, so it sits in Agent done with a session in `state`. */
+async function ruleCardFinished(title: string, state: SupervisorState) {
+  const card = await ruleCardStarted(title);
+  await ruleStore.applyMarker(
+    card.cardId,
+    card.sessionId,
+    "agent_done",
+    undefined,
+    "DONE built",
+    "status_agent_done",
+  );
+  await ruleStore.setSessionStateIfSession(card.cardId, card.sessionId, state);
+  assert.equal(columnOf(card.cardId), "agent_done", "setup: finished column");
+  return card;
+}
+
+for (const row of [
+  { state: "idle", works: false },
+  { state: "working", works: true },
+] as const) {
+  void test(
+    `a reattach to a live session that is ${row.state} ${row.works ? "puts" : "does not put"} the card in In progress`,
+    { todo: row.works ? undefined : "a reattach does not check the agent" },
+    async () => {
+      const card = await ruleCardFinished(`reattach-${row.state}`, row.state);
+      await ruleStore.attachExistingSession(
+        card.cardId,
+        card.sessionId,
+        card.fields,
+      );
+      assert.equal(
+        ruleStore.getCard(card.cardId)?.statusReason,
+        "Already running, reattached",
+        "setup: reattached",
+      );
+      assertRule(card.cardId, row.works);
+    },
+  );
+
+  void test(
+    `a drag of a card whose session is ${row.state} ${row.works ? "puts" : "does not put"} it in In progress`,
+    { todo: row.works ? undefined : "a drag does not check the agent" },
+    async () => {
+      const card = await ruleCardFinished(`drag-${row.state}`, row.state);
+      await ruleStore.moveCardManual(card.cardId, "in_progress");
+      assertRule(card.cardId, row.works);
+    },
+  );
+}
+
+void test(
+  "a drag of an inbox card with no session does not put it in In progress",
+  { todo: "a drag from the inbox does not check for a session" },
+  async () => {
+    const card = await ruleStore.createLocalCard(
+      DEFAULT_BOARD_KEY,
+      "no agent",
+      "",
+    );
+    await ruleStore.moveCardManual(card.id, "inbox");
+    assert.equal(columnOf(card.id), "inbox", "setup: start column");
+    assert.equal(ruleStore.getCard(card.id)?.sessions?.length ?? 0, 0, "setup");
+    await ruleStore.moveCardManual(card.id, "in_progress");
+    assertRule(card.id, false);
+  },
+);
+
+for (const row of [
+  { by: "user", works: false },
+  { by: "memory", works: true },
+] satisfies { by: PausedBy; works: boolean }[]) {
+  void test(
+    `a pause by ${row.by} ${row.works ? "keeps the card in" : "takes the card out of"} In progress`,
+    { todo: row.works ? undefined : "a pause keeps the column" },
+    async () => {
+      const card = await ruleCardStarted(`pause-${row.by}`);
+      const wrote = await ruleStore.markCardPaused(
+        card.cardId,
+        card.sessionId,
+        {
+          at: "2026-12-01T00:00:00.000Z",
+          by: row.by,
+          sessionId: card.sessionId,
+          pids: [101],
+        },
+      );
+      assert.equal(wrote, true, "setup: paused");
+      assertRule(card.cardId, row.works);
+    },
+  );
+}
+
+void test(
+  "a restored group with only lost sessions is not in In progress, and its members are not",
+  { todo: "a restore brings back the archived column" },
+  async () => {
+    const { g, a, b } = await startedGroup(ruleStore);
+    assert.equal((await ruleStore.unwindGroup(g.id, "todo")).ok, true, "setup");
+    assert.equal((await ruleStore.restoreGroup(g.id)).ok, true, "setup");
+    const live = ruleStore
+      .getCard(g.id)
+      ?.sessions?.some((s) => s.tmuxSession != null);
+    assert.equal(live, false, "setup: no live session");
+    for (const id of [g.id, a.id, b.id]) assertRule(id, false);
+  },
+);

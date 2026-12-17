@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import type { Column } from "../../shared/types.js";
+import { store } from "../store/board.store.js";
+import { applyHookEvent } from "../services/orchestration/hook-events.js";
+
+export type HookBody = NonNullable<Parameters<typeof applyHookEvent>[2]> &
+  Record<string, unknown>;
+
+export type RuleStep =
+  | { event: HookBody }
+  | { drag: Column }
+  | { expect: Column };
+
+export const PROMPT: RuleStep = {
+  event: { hook_event_name: "UserPromptSubmit" },
+};
+
+/** One main-session Stop event with the documented pending work lists, empty unless given. */
+export function stopStep(
+  text: string,
+  pending: { background_tasks?: unknown[]; session_crons?: unknown[] } = {},
+): RuleStep {
+  return {
+    event: {
+      hook_event_name: "Stop",
+      last_assistant_message: text,
+      stop_hook_active: false,
+      background_tasks: [],
+      session_crons: [],
+      ...pending,
+    },
+  };
+}
+
+/** One entry of the documented `background_tasks` list for a task that still runs. */
+export function runningTask(
+  type: "shell" | "subagent" | "monitor",
+): Record<string, string> {
+  return {
+    id: `task-${type}`,
+    type,
+    status: "running",
+    description: `invented ${type} task`,
+  };
+}
+
+export const ARMED_WAKE = {
+  id: "cron-1",
+  schedule: "*/15 * * * *",
+  recurring: true,
+  prompt: "look at the build again",
+};
+
+/** A pane whose turn ended with `text`, with no busy sign and no background work on it. */
+export function endedPane(text: string): string {
+  return `⏺ ${text}\n✻ Worked for 6s · done 4:01 AM\n❯ \n  Opus 5.5 · high  │  ██░░░░░░░░   17%  174k/1.0M\n`;
+}
+
+/** The live column of a card, or undefined for an unknown card. */
+export const columnOf = (cardId: string): Column | undefined =>
+  store.getCard(cardId)?.column;
+
+/** Play hook events and user drags on a live session, and check each `expect` step on the way. */
+export async function playSteps(
+  ids: { cardId: string; sessionId: string },
+  steps: readonly RuleStep[],
+): Promise<void> {
+  for (const [i, step] of steps.entries()) {
+    if ("event" in step)
+      await applyHookEvent(ids.cardId, ids.sessionId, step.event);
+    else if ("drag" in step) await store.moveCardManual(ids.cardId, step.drag);
+    else assert.equal(columnOf(ids.cardId), step.expect, `setup step ${i}`);
+  }
+}
+
+/**
+ * Assert the one rule of In progress for the final column of a card.
+ *
+ * @remarks The fixed `In progress rule` prefix tells a rule failure from a setup failure in the test output.
+ */
+export function assertRule(cardId: string, works: boolean): void {
+  const column = columnOf(cardId);
+  assert.ok(column, "setup: the card exists");
+  if (works)
+    assert.equal(
+      column,
+      "in_progress",
+      "In progress rule: the card works, so it must stay in In progress",
+    );
+  else
+    assert.notEqual(
+      column,
+      "in_progress",
+      "In progress rule: nothing works for the card, so it must not be in In progress",
+    );
+}

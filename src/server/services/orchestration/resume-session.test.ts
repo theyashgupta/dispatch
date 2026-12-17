@@ -584,3 +584,74 @@ void test("the boot resume sweep refuses a lost session whose workspace folder i
 });
 
 void test.after(() => env.cleanup());
+
+const { assertRule, columnOf } =
+  await import("../../test-support/in-progress-rule.js");
+
+for (const [name, freeMb, breakCard] of [
+  [
+    "a missing workspace folder",
+    2048,
+    (cardId: string) => {
+      fs.rmdirSync(store.getCard(cardId)!.workspacePath!);
+      return Promise.resolve();
+    },
+  ],
+  ["low memory", 812, () => Promise.resolve()],
+  [
+    "a removed account",
+    2048,
+    (cardId: string, sessionId: string) =>
+      store.setSessionAccount(
+        cardId,
+        sessionId,
+        "99999999-9999-4999-8999-999999999999",
+      ),
+  ],
+] as const) {
+  void test(
+    `a manual resume that fails on ${name} takes the card out of In progress`,
+    { todo: "a failed manual resume keeps the column" },
+    async () => {
+      await store.load();
+      const lost = await lostCard(
+        `rule ${name}`,
+        `rule-${name.replaceAll(" ", "-")}-${process.pid}`,
+      );
+      assert.equal(columnOf(lost.cardId), "in_progress", "setup");
+      await breakCard(lost.cardId, lost.sessionId);
+      await withMemoryFakes([freeMb], () => resumeSession(lost.cardId));
+      const card = store.getCard(lost.cardId);
+      assert.match(card?.resumeError ?? "", /^Resume failed: /);
+      assert.equal(card?.sessionLost, true);
+      assert.equal(store.isStarting(lost.cardId), false);
+      assertRule(lost.cardId, false);
+    },
+  );
+}
+
+void test(
+  "a manual resume that sends no prompt takes the card out of In progress",
+  {
+    skip: !env.canRunRealTmux,
+    todo: "a manual resume keeps the column and sends no prompt",
+  },
+  async () => {
+    const argvFile = path.join(env.root, "claude-argv-rule.txt");
+    writeFakeRepl(env, argvFile);
+    await store.load();
+    const lost = await lostCard("rule resume", `ruletest-${process.pid}`);
+    assert.equal(columnOf(lost.cardId), "in_progress", "setup");
+    try {
+      await withMemoryFakes([2048], () => resumeSession(lost.cardId));
+      assert.deepEqual((await launched(argvFile)).slice(0, 1), ["--continue"]);
+      const card = store.getCard(lost.cardId);
+      assert.equal(card?.sessionLost, false);
+      assert.equal(card?.tmuxSession, lost.tmuxSession);
+      assertRule(lost.cardId, false);
+    } finally {
+      killTtyd(lost.tmuxSession);
+      await env.killServer();
+    }
+  },
+);
