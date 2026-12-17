@@ -221,13 +221,10 @@ async function tryMove(
 /**
  * Apply an account switch to the running sessions: move the planned ones, queue the busy ones.
  *
- * @remarks Moves run one at a time because two moves on one card cannot overlap. A move that
- * returns `busy` under `all` is queued instead of skipped; any other refusal lands in `skipped`
- * with the move outcome as its reason, and a move that throws as `error`. Queued moves to another
- * account are dropped first, so a stale target never fires later. `none` leaves the queued move of a
- * pinned session, because the switch is for new sessions only and the move is the user's own pick.
- * A queued move whose card lock was held while it was planned or tried runs once the lock frees,
- * because no turn end comes for it: another move that stops the child reads as a busy turn.
+ * @remarks Moves run one at a time because two moves on one card cannot overlap. `none` leaves the
+ * queued move of a pinned session, because the switch is for new sessions only and the move is the
+ * user's own pick. A queued move whose card lock was held while it was planned or tried runs once
+ * the lock frees, because no turn end comes for it.
  */
 export async function applyAccountChoice(
   choice: ApplyChoice,
@@ -454,12 +451,11 @@ const REFUSALS = new Set<string>([
  * Move one session now, queue the move when the session is busy, or record it when the session is
  * stopped.
  *
- * @remarks `sessionId` defaults to the active session. A queued move runs at the turn end,
- * or in the background once a view change or another move that held the card ended. Any outcome that settles the session drops its older queued
- * move unless a newer one was queued during the move, and an account that cannot run is refused
- * before it can be queued, except the session's own one. `pin` marks the user's choice before the
- * move starts, so a chain run during the move leaves the session alone; a refusal, or a throw
- * before the account was written, restores the pin the session had.
+ * @remarks A queued move runs at the turn end, or in the background once a view change or another
+ * move that held the card ended. Any outcome that settles the session drops its older queued move
+ * unless a newer one was queued during the move. `pin` marks the user's choice before the move
+ * starts, so a chain run during the move leaves the session alone; a refusal or a throw before the
+ * account was written restores the pin.
  */
 export async function moveOrQueue(
   cardId: string,

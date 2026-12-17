@@ -44,9 +44,8 @@ export type RunClaudeOutcome =
  * disk for the cwd. A recorded id Claude refuses ("No conversation found", a session killed
  * before its transcript was flushed) is dropped, so the next click starts fresh instead of
  * failing forever. The built env is deliberately unused, since the shell already holds the
- * hook token and `CLAUDE_CONFIG_DIR` from session creation; the recorded turn state is dropped,
- * because an interrupted turn sends no Stop hook; a queued account is applied first and
- * then typed into the shell. A missing session workspace folder
+ * hook token and `CLAUDE_CONFIG_DIR` from session creation. The recorded turn state is dropped,
+ * because an interrupted turn sends no Stop hook. A missing session workspace folder
  * refuses with `workspace-missing` and moves the card to Needs input, because tmux would start
  * the pane in the home folder.
  * @see docs/ARCHITECTURE.md#tmux-invocations
