@@ -1,5 +1,6 @@
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { AccountsHeaderView, AccountsView } from "@/modules/accounts";
+import { CodexAccountView } from "@/modules/codex";
 import { ConnectionsView } from "@/modules/connections";
 import { ArchiveHeaderView, ArchiveView } from "@/modules/archive";
 import { PlaybooksHeaderView, PlaybooksView } from "@/modules/playbooks";
@@ -22,7 +23,15 @@ function SettingsRoute() {
         header: <WorkspacesHeaderView />,
         page: <WorkspacesView />,
       }}
-      accounts={{ header: <AccountsHeaderView />, page: <AccountsView /> }}
+      accounts={{
+        header: <AccountsHeaderView />,
+        page: (
+          <>
+            <AccountsView />
+            <CodexAccountView />
+          </>
+        ),
+      }}
     />
   );
 }
