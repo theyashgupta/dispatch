@@ -109,7 +109,7 @@ void test(
         [
           ["Effecting"],
           ["Advising using Fable 5.2", "Effecting"],
-          ["Bash · npm run build", "Advising using Fable 5.2", "Effecting"],
+          ["Bash · npm run build", "Effecting"],
         ],
       );
       assert.ok(
@@ -118,10 +118,7 @@ void test(
       );
 
       await until(() => frames.length >= 4);
-      assert.deepEqual(frames[3]?.labels, [
-        "Advising using Fable 5.2",
-        "Effecting",
-      ]);
+      assert.deepEqual(frames[3]?.labels, ["Effecting"]);
 
       await run("tmux", [...TMUX_SERVER_ARGS, "kill-session", "-t", name]);
       await until(() => frames.length >= 5);

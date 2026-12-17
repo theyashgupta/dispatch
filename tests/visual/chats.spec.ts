@@ -1716,12 +1716,29 @@ const ACTIVITY_CASES: {
           detail: "4.7k tokens",
           thinking: true,
         },
-        { kind: "model", label: "Advising using Fable 5.2" },
         {
           kind: "tool",
           label: "Bash · npm run build",
           detail: "compiling example.test",
         },
+      ],
+    },
+    text: /Running Bash · npm run build/,
+  },
+  {
+    name: "chat-activity-advising",
+    state: "working",
+    turn: "running",
+    activity: {
+      minutesAgo: 0,
+      items: [
+        {
+          kind: "status",
+          label: "Effecting",
+          detail: "4.7k tokens",
+          thinking: true,
+        },
+        { kind: "model", label: "Advising using Fable 5.2" },
       ],
     },
     text: /Advising using Fable 5\.2/,

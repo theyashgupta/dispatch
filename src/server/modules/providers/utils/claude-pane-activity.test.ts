@@ -37,20 +37,42 @@ void test("the thinking flag and a missing paren part are read", () => {
   ]);
 });
 
-void test("model-work rows of any model give model items", () => {
-  const pane = [
-    "● Advising using Fable 5.2",
+void test("only the model row right above the spinner is live, in both bullet phases", () => {
+  for (const live of [
     "⏺ Reviewing using Opus 5.5",
-    "✻ Effecting… (3s)",
+    "  Reviewing using Opus 5.5",
+  ]) {
+    const pane = [
+      "❯ go",
+      "● Advising using Fable 5.2",
+      "",
+      live,
+      "",
+      "✻ Effecting… (3s)",
+      "  ⎿  Tip: a hint line",
+      ...PROMPT,
+    ].join("\n");
+    assert.deepEqual(
+      readPaneActivity(pane, NOW)?.items.map((i) => [i.kind, i.label]),
+      [
+        ["model", "Reviewing using Opus 5.5"],
+        ["status", "Effecting"],
+      ],
+    );
+  }
+});
+
+void test("a finished model row with its result line is not live", () => {
+  const pane = [
+    "❯ go",
+    "⏺ Advising using Fable 5.2",
+    "  ⎿  ✔ Advisor has reviewed the conversation",
+    "✻ Effecting…",
     ...PROMPT,
   ].join("\n");
   assert.deepEqual(
-    readPaneActivity(pane, NOW)?.items.map((i) => [i.kind, i.label]),
-    [
-      ["model", "Advising using Fable 5.2"],
-      ["model", "Reviewing using Opus 5.5"],
-      ["status", "Effecting"],
-    ],
+    readPaneActivity(pane, NOW)?.items.map((i) => i.kind),
+    ["status"],
   );
 });
 
@@ -201,5 +223,28 @@ void test("a finished or backgrounded Bash above a spinner is not a tool item", 
       readPaneActivity(pane.join("\n"), NOW)?.items.map((i) => i.kind),
       ["status"],
     );
+  }
+});
+
+void test("a short running Bash with a wrapped header gives its output and start time", () => {
+  for (const header of ["⏺ Bash(cd app", "  Bash(cd app"]) {
+    const pane = [
+      "❯ go",
+      header,
+      "      npm run build)",
+      "  ⎿  built one",
+      "     built two",
+      "     (4s · timeout 2m)",
+      "     (ctrl+b twice to run in background)",
+      "",
+      "✽ Brewing… (9s)",
+      ...PROMPT,
+    ].join("\n");
+    assert.deepEqual(readPaneActivity(pane, NOW)?.items[0], {
+      kind: "tool",
+      label: "Bash · cd app",
+      startedAt: "2026-12-17T09:59:56.000Z",
+      detail: "built one\nbuilt two",
+    });
   }
 });

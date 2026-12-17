@@ -5,16 +5,18 @@ import type {
 
 const SPINNER_ROW = /^[✻✽✶✳✢·]\s+(.+?)…\s*(?:\((.*)\))?\s*$/;
 const MODEL_ROW =
-  /^[●⏺]\s+([A-Z]\w*ing using [A-Z][\w.-]*(?: [\w.-]+){0,3})(?<![.!?:,;])\s*$/;
+  /^(?:[●⏺]| )\s+([A-Z]\w*ing using [A-Z][\w.-]*(?: [\w.-]+){0,3})(?<![.!?:,;])\s*$/;
 const MODEL_ROW_MAX = 40;
 const RESULT_ROW = /^\s*⎿/;
-const TOOL_ROW = /^(?:[●⏺]| )\s+([\w.:-]+)\((.*)\)\s*$/;
+const TOOL_ROW = /^(?:[●⏺]| )\s+([\w.:-]+)\((.*?)\)?\s*$/;
+const WRAPPED_ROW = /^\s{4,}\S/;
 const BLOCK_ROW = /^[●⏺]\s/;
 const USER_ROW = /^\s*❯(?!\s*\d+\.)\s*\S/;
 const RULE_ROW = /^\s*─{3,}/;
 const PROMPT_ROW = /^\s*❯/;
 const RUNNING_ROW = /^\s*⎿\s+Running…/;
-const LIVE_TRAILER_ROW = /^\s*…\s*\+\d+ lines? \((?:(\d+)m\s*)?(?:(\d+)s)?\s*·/;
+const LIVE_TRAILER_ROW =
+  /^\s*(?:…\s*\+\d+ lines? )?\((?:(\d+)m\s*)?(?:(\d+)s)?\s*·/;
 const BACKGROUND_HINT_ROW = /^\s*\(ctrl\+b\b.*run in background\)/;
 const TRAILER_ROW = /^\s*(?:…\s*\+\d+ lines? \(|\(ctrl\+)/;
 const OUTPUT_MAX = 8;
@@ -47,7 +49,18 @@ function toolItem(
   now: Date,
 ): ActivityItem {
   const output = below
-    .filter((l) => !RUNNING_ROW.test(l) && !TRAILER_ROW.test(l))
+    .slice(
+      Math.max(
+        0,
+        below.findIndex((l) => RESULT_ROW.test(l)),
+      ),
+    )
+    .filter(
+      (l) =>
+        !RUNNING_ROW.test(l) &&
+        !TRAILER_ROW.test(l) &&
+        !LIVE_TRAILER_ROW.test(l),
+    )
     .map((l) => l.replace(/^\s*⎿\s?/, "").trim())
     .filter((l) => l !== "")
     .slice(-OUTPUT_MAX);
@@ -93,23 +106,30 @@ export function readPaneActivity(
   const spinner = spinnerAt >= 0 ? SPINNER_ROW.exec(lines[spinnerAt]) : null;
   const blocks = lines.flatMap((l, i) =>
     BLOCK_ROW.test(l) ||
-    (TOOL_ROW.test(l) && RESULT_ROW.test(lines[i + 1] ?? ""))
+    MODEL_ROW.test(l) ||
+    (TOOL_ROW.test(l) &&
+      RESULT_ROW.test(
+        lines.slice(i + 1).find((n) => !WRAPPED_ROW.test(n)) ?? "",
+      ))
       ? [i]
       : [],
   );
   const lastBlock = blocks.at(-1);
   const items: ActivityItem[] = [];
 
-  for (const at of blocks) {
-    const model = MODEL_ROW.exec(lines[at]);
-    if (model && spinner && model[1].length <= MODEL_ROW_MAX) {
-      items.push({ kind: "model", label: model[1] });
-    }
-  }
   if (lastBlock !== undefined) {
     const tool = TOOL_ROW.exec(lines[lastBlock]);
     const end = spinnerAt > lastBlock ? spinnerAt : lines.length;
     const below = lines.slice(lastBlock + 1, end);
+    const model = MODEL_ROW.exec(lines[lastBlock]);
+    if (
+      model &&
+      spinner &&
+      model[1].length <= MODEL_ROW_MAX &&
+      !below.some((l) => RESULT_ROW.test(l))
+    ) {
+      items.push({ kind: "model", label: model[1] });
+    }
     const running =
       below.some(
         (l) =>
