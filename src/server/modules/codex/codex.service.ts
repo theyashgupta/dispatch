@@ -168,7 +168,7 @@ async function probeCodex(timeoutMs: number): Promise<CodexStatus> {
           continue;
         }
         if (typeof message === "object" && message !== null) {
-          handle(message as RpcMessage);
+          handle(message);
         }
       }
     });
