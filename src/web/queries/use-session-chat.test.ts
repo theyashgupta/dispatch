@@ -4,6 +4,7 @@ import { afterEach, test } from "node:test";
 import { createElement, useState } from "react";
 import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { stoppedLabel } from "../../shared/chat-activity.js";
 import { TERMINAL_QUESTION_REASON } from "../../shared/composer-state.js";
 import type { SessionModelState } from "../../shared/session-model.js";
 import type { StreamStatus } from "../../shared/stream-session.js";
@@ -77,6 +78,7 @@ function read(
   client = new QueryClient({
     defaultOptions: { queries: { gcTime: Infinity, staleTime: Infinity } },
   }),
+  status: StreamStatus = ASKING,
 ): Output {
   const input: Input = {
     owner: "card-1",
@@ -92,7 +94,7 @@ function read(
     },
     ...over,
   };
-  client.setQueryData(streamKeys.status(input.owner, SESSION), ASKING);
+  client.setQueryData(streamKeys.status(input.owner, SESSION), status);
   client.setQueryData(modelKeys.session(input.owner, SESSION), MODEL);
   client.setQueryData(transcriptKeys.pages(input.owner, SESSION), {
     pages: [PAGE],
@@ -372,6 +374,63 @@ function readTerminal(
   );
   return seen;
 }
+
+function activityLabel({ activityStatus }: Output["chat"]) {
+  return stoppedLabel(activityStatus);
+}
+
+test("a stream permission request hides the activity label until it closes", () => {
+  const input: Partial<Input> = {
+    owner: { chatId: "c1" },
+    cardOf: () => ({ ...streamCard, state: "permission_prompt" }),
+  };
+  const { chat } = read(input, undefined, {
+    ...ASKING,
+    requests: [
+      {
+        ...ASKING.requests[0],
+        kind: "permission",
+        questions: undefined,
+        summary: "Allow read",
+        toolName: "Read",
+      },
+    ],
+  });
+  assert.equal(chat.status?.label, "Permission prompt");
+  assert.equal(activityLabel(chat), null);
+  assert.equal(
+    activityLabel(read(input, undefined, { ...ASKING, requests: [] }).chat),
+    "Permission prompt",
+  );
+});
+
+test("a tmux question hides the activity label even during the first poll", () => {
+  const input: Partial<Input> = {
+    cardOf: () => ({
+      id: "card-1",
+      activeSessionId: SESSION,
+      tmuxSession: "dsp-1",
+      state: "needs_input",
+    }),
+  };
+  for (const { chat, questionOpen } of readTerminal([undefined, HELD], input)) {
+    assert.equal(questionOpen, true);
+    assert.equal(chat.status?.label, "Needs input");
+    assert.equal(activityLabel(chat), null);
+  }
+  assert.equal(
+    activityLabel(readTerminal([NOT_HELD], input, PAGE)[0].chat),
+    "Needs input",
+  );
+});
+
+test("an open stream question keeps error labels visible", () => {
+  for (const state of ["lost", "shell_prompt"] as const) {
+    const { chat } = read({ cardOf: () => ({ ...streamCard, state }) });
+    assert.equal(chat.status?.tone, "error");
+    assert.equal(activityLabel(chat), chat.status.label);
+  }
+});
 
 test("a held question of a terminal card reaches the chat and can be answered there", () => {
   const { chat, questionOpen } = readTerminal([HELD])[0];

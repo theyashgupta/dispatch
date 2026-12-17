@@ -40,6 +40,7 @@ interface SessionChatProps {
   loadingOlder: boolean;
   formatNote: string | null;
   status: { label: string; tone: SessionTone } | null;
+  activityStatus?: SessionChatProps["status"];
   composer: ComposerState;
   sendPending: boolean;
   sendFeedback: { text: string; error: boolean } | null;
@@ -79,6 +80,7 @@ export function SessionChat({
   loadingOlder,
   formatNote,
   status,
+  activityStatus = status,
   composer,
   sendPending,
   sendFeedback,
@@ -235,7 +237,7 @@ export function SessionChat({
           localAnswers={localAnswers}
           working={working}
           activity={activity}
-          status={status}
+          status={activityStatus}
           focusable={escapeToLog}
         />
       )}
