@@ -579,6 +579,7 @@ for (const body of [
 const {
   ARMED_WAKE,
   assertRule,
+  endedPane,
   fakeSessionList,
   playSteps,
   PROMPT,
@@ -737,6 +738,9 @@ const ENDED_ROWS: RuleRow[] = [
           background_tasks: [],
           session_crons: [],
         },
+      },
+      {
+        watchdog: { status: "idle", pane: endedPane("The review runs.") },
       },
     ],
     works: false,

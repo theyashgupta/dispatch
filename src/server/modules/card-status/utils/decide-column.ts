@@ -16,7 +16,11 @@ export interface PendingWork {
 
 export interface SessionFacts {
   turn: "unknown" | "prompted" | "running" | "ended";
-  waits: { kind: "dialog" | "supervisor"; reason: string } | null;
+  waits: {
+    kind: "dialog" | "supervisor";
+    reason: string;
+    from?: "watchdog";
+  } | null;
   word: { kind: "NEEDS_INPUT" | "DONE"; reason: string } | null;
   pending: PendingWork | null;
   idle: boolean;

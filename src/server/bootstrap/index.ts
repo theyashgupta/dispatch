@@ -45,6 +45,7 @@ import {
   paneOutputSeen,
   readListedSession,
   startCardStatus,
+  startCardWatchdog,
 } from "../modules/card-status/index.js";
 import { startChats } from "../modules/chats/index.js";
 import {
@@ -290,6 +291,8 @@ function handleUpgrade(
 
 let stopLoopProgressReader: (() => void) | undefined;
 let stopSupervisorPass: (() => void) | undefined;
+let stopCardStatus: (() => void) | undefined;
+let stopCardWatchdog: (() => void) | undefined;
 
 /**
  * The FIRST `process.on("SIGINT"/"SIGTERM", ...)` handler in this codebase — every other
@@ -309,6 +312,8 @@ function shutdown(signal: NodeJS.Signals): void {
   console.log(`[shutdown] ${signal} received, tearing down remote access`);
   stopLoopProgressReader?.();
   stopSupervisorPass?.();
+  stopCardWatchdog?.();
+  stopCardStatus?.();
   disableTunnel();
   void stopChildren().finally(() => process.exit(0));
 }
@@ -519,7 +524,7 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   setHooksRuntime({ capable, port, statusChannel });
   startEnabledPollers();
   startGranolaRound();
-  startCardStatus({
+  stopCardStatus = startCardStatus({
     readSession: async (ref, claudeSessionId) => {
       const session = store
         .getCard(ref.cardId)
@@ -531,6 +536,14 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
     dispatchWorks,
     dialogWaits: (cardId, sessionId) =>
       permissionWaitOf(cardId, sessionId) !== undefined,
+  });
+  stopCardWatchdog = startCardWatchdog({
+    configDirOf: (cardId, sessionId) => {
+      const session = store
+        .getCard(cardId)
+        ?.sessions?.find((s) => s.id === sessionId);
+      return configDirOf(session ?? {});
+    },
   });
   setPaneStatusSink({
     markerSeen: paneMarkerSeen,

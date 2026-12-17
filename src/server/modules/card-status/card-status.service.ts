@@ -6,12 +6,18 @@ import {
 } from "../../adapters/markers/parse.js";
 import { PAUSE_TOOL_NAMES } from "../../shared/config/index.js";
 import {
+  DONE_MARKER_PREFIX,
+  NEEDS_INPUT_MARKER_PREFIX,
+} from "../../../shared/marker-key.js";
+import {
   findCard,
   forgetMarker,
   forgetNotice,
   moveToAttention,
   moveToWork,
+  recordPendingWork,
 } from "./data/index.js";
+import type { Session } from "../../../shared/types.js";
 import type { ListedSession } from "./session-list.service.js";
 import {
   decideColumn,
@@ -20,6 +26,8 @@ import {
   noticeOf,
   type PendingEntry,
   type SessionFacts,
+  type Verdict,
+  type WatchReading,
 } from "./utils/index.js";
 
 const IDLE_DELAY_MS = 5_000;
@@ -52,9 +60,19 @@ interface Tracked {
   facts: SessionFacts;
   lastWord: { key: string; promptId: string | undefined } | null;
   check: NodeJS.Timeout | null;
+  seq: number;
 }
 
 const tracked = new Map<string, Tracked>();
+let seqCounter = 0;
+
+/**
+ * Draw the next facts counter value.
+ *
+ * @remarks One counter serves all sessions, so an entry that is forgotten and created again never
+ * reuses a value that an earlier reading holds.
+ */
+const nextSeq = (): number => ++seqCounter;
 let parts: CardStatusParts | null = null;
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -76,6 +94,7 @@ function trackedOf(ref: SessionRef): Tracked {
       },
       lastWord: null,
       check: null,
+      seq: 0,
     };
     tracked.set(key, found);
   }
@@ -132,13 +151,32 @@ async function move(
   return true;
 }
 
+/**
+ * Cut a task description to 120 UTF-16 units without leaving half of a surrogate pair.
+ *
+ * @remarks An empty text falls back to a fixed label, because the card line needs some words.
+ */
+function cutDescription(text: string | undefined): string {
+  const cut = (text || "background task").slice(0, 120);
+  return /[\ud800-\udbff]$/.test(cut) ? cut.slice(0, -1) : cut;
+}
+
 const stamped = (source: string): { key: string } => ({
   key: `${source}:${new Date().toISOString()}`,
 });
 
-/** Record that a turn runs again, which ends each dialog and each status word before it. */
-function turnRuns(session: Tracked, turn: "prompted" | "running"): void {
+/**
+ * Record that a turn runs again, which ends each dialog, each status word and the pending work before it.
+ *
+ * @remarks The facts change before the first await, so no other report sees the old turn.
+ */
+async function turnRuns(
+  ref: SessionRef,
+  session: Tracked,
+  turn: "prompted" | "running",
+): Promise<void> {
   cancelCheck(session);
+  session.seq = nextSeq();
   session.lastWord = null;
   Object.assign(session.facts, {
     turn,
@@ -147,6 +185,27 @@ function turnRuns(session: Tracked, turn: "prompted" | "running"): void {
     idle: false,
     dispatchWorks: false,
   });
+  await recordPendingWork(ref, undefined);
+}
+
+/** Read the counter that tells a verdict that the facts of a session changed since the reading. */
+export function factsSeq(ref: SessionRef): number {
+  return tracked.get(keyOf(ref))?.seq ?? 0;
+}
+
+/** Read what the hook events of a session say, for a verdict that has no better proof. */
+export function hookViewOf(ref: SessionRef): WatchReading["hook"] {
+  const session = tracked.get(keyOf(ref));
+  return {
+    turn: session?.facts.turn ?? "unknown",
+    pending: session?.facts.pending != null,
+    checkArmed: session?.check != null,
+  };
+}
+
+/** Whether the work that Dispatch plans for a session counts as work now. */
+export function dispatchWorksOf(ref: SessionRef): boolean {
+  return parts?.dispatchWorks(ref.cardId, ref.sessionId) === true;
 }
 
 /**
@@ -156,7 +215,9 @@ function turnRuns(session: Tracked, turn: "prompted" | "running"): void {
  */
 export function sessionActive(cardId: string, sessionId: string): void {
   const session = tracked.get(keyOf({ cardId, sessionId }));
-  if (session !== undefined) cancelCheck(session);
+  if (session === undefined) return;
+  cancelCheck(session);
+  session.seq = nextSeq();
 }
 
 /**
@@ -172,7 +233,7 @@ export function turnStarted(
   return inOrder(async () => {
     const session = trackedOf(ref);
     if (session.facts.waits?.kind === "dialog") return;
-    turnRuns(session, "prompted");
+    await turnRuns(ref, session, "prompted");
     await move(ref, session, stamped("turn"));
     if (isUserReply(prompt) && findCard(ref.cardId)?.notice !== undefined)
       await forgetNotice(ref.cardId);
@@ -218,7 +279,7 @@ export function toolFinished(
       !heldByPauseTool(ref)
     )
       return;
-    turnRuns(session, tool.pause ? "prompted" : "running");
+    await turnRuns(ref, session, tool.pause ? "prompted" : "running");
     await move(ref, session, stamped("tool"));
     if (tool.pause) await forgetNotice(ref.cardId);
     session.facts.turn = "running";
@@ -239,7 +300,7 @@ export function dialogOpened(
   return inOrder(async () => {
     const session = trackedOf(ref);
     const reason = `waiting on ${toolName}`;
-    turnRuns(session, "running");
+    await turnRuns(ref, session, "running");
     session.facts.waits = { kind: "dialog", reason };
     await move(ref, session, {
       key: markerKey({
@@ -278,6 +339,7 @@ export function turnEnded(
     const session = trackedOf(ref);
     const { facts } = session;
     cancelCheck(session);
+    session.seq = nextSeq();
     if (
       marker !== null ||
       facts.waits?.kind === "dialog" ||
@@ -286,15 +348,28 @@ export function turnEnded(
       facts.waits = null;
     const tasks = end.tasks ?? [];
     const wakes = end.wakes ?? [];
+    const receivedAt = new Date().toISOString();
+    if (end.tasks !== undefined)
+      await recordPendingWork(
+        ref,
+        tasks.length > 0
+          ? {
+              description: cutDescription(
+                tasks[0]?.description || tasks[0]?.type,
+              ),
+              since: receivedAt,
+              wakes: wakes.length,
+              agents: tasks.filter((t) => t.type !== "shell").length,
+            }
+          : undefined,
+      );
     Object.assign(facts, {
       turn: "ended",
       word: marker,
       idle: false,
       endedReason: endedReason(end.text),
       pending:
-        tasks.length + wakes.length > 0
-          ? { tasks, wakes, receivedAt: new Date().toISOString() }
-          : null,
+        tasks.length + wakes.length > 0 ? { tasks, wakes, receivedAt } : null,
     } satisfies Partial<SessionFacts>);
 
     if (marker !== null) {
@@ -344,7 +419,10 @@ function armCheck(
 
   const checkIdle = async (): Promise<void> => {
     const listed = await wired.readSession(ref, claudeSessionId);
-    if (listed?.status !== "idle" && listed?.status !== "waiting") return;
+    if (listed?.status !== "idle" && listed?.status !== "waiting") {
+      if (session.check === timer) session.check = null;
+      return;
+    }
     await inOrder(async () => {
       if (session.check !== timer) return;
       session.check = null;
@@ -366,6 +444,162 @@ function armCheck(
   };
 }
 
+/**
+ * Count the agents that stored pending work holds.
+ *
+ * @remarks Data stored before the count existed has no `agents`, and it counts as none, so its entry
+ * comes back as a shell.
+ */
+function restoredAgents(work: NonNullable<Session["pendingWork"]>): number {
+  return (work as { agents?: number }).agents ?? 0;
+}
+
+/**
+ * Apply a verdict of the watchdog, and return true when the card moved.
+ *
+ * @remarks The verdict is dropped when the facts changed since the reading, when the owner's idle
+ * check runs, when a dialog waits or when the session is not the active one of its card. A listed
+ * idle drops the pending shells from the facts the decision reads, because the list reads busy while
+ * a shell runs.
+ */
+export function sessionObserved(
+  ref: SessionRef,
+  verdict: Verdict,
+  seq: number,
+  mayHold = true,
+): Promise<boolean> {
+  return inOrder(async () => {
+    const session = trackedOf(ref);
+    const { facts } = session;
+    if (
+      seq !== session.seq ||
+      session.check !== null ||
+      parts?.dialogWaits?.(ref.cardId, ref.sessionId) === true
+    )
+      return false;
+    const card = findCard(ref.cardId);
+    if (card === undefined) return false;
+    if (card.activeSessionId != null && card.activeSessionId !== ref.sessionId)
+      return false;
+    const stored = card.sessions?.find((s) => s.id === ref.sessionId);
+    const dialogClosed =
+      verdict.state !== "dialog" && facts.waits?.from === "watchdog";
+    if (dialogClosed) facts.waits = null;
+    const copy: SessionFacts = { ...facts };
+    let shellsEnded = false;
+    if (facts.turn === "unknown" && stored?.pendingWork !== undefined)
+      copy.pending = {
+        tasks: [
+          {
+            description: stored.pendingWork.description,
+            ...(restoredAgents(stored.pendingWork) === 0
+              ? { type: "shell" }
+              : {}),
+          },
+        ],
+        wakes: Array.from({ length: stored.pendingWork.wakes }, () => ({})),
+        receivedAt: stored.pendingWork.since,
+      };
+    if (verdict.state === "busy") {
+      const marker = stored?.lastMarker;
+      const wordKept =
+        marker?.startsWith(NEEDS_INPUT_MARKER_PREFIX) === true ||
+        marker?.startsWith(DONE_MARKER_PREFIX) === true;
+      if (
+        (facts.turn !== "ended" && !dialogClosed) ||
+        facts.word !== null ||
+        facts.pending !== null ||
+        facts.waits !== null ||
+        wordKept
+      )
+        return false;
+      copy.turn = "running";
+    } else if (verdict.state === "dialog") {
+      copy.waits = {
+        kind: "dialog",
+        reason: verdict.reason,
+        from: "watchdog",
+      };
+    } else {
+      Object.assign(copy, {
+        turn: "ended",
+        idle: true,
+        endedReason:
+          verdict.state === "stopped"
+            ? verdict.reason
+            : facts.endedReason || "Turn ended with no known status",
+        dispatchWorks:
+          verdict.state === "idle" &&
+          facts.word === null &&
+          mayHold &&
+          parts?.dispatchWorks(ref.cardId, ref.sessionId) === true,
+      } satisfies Partial<SessionFacts>);
+      if (verdict.state === "stopped") copy.pending = null;
+      else if (verdict.listed === true && copy.pending !== null) {
+        const tasks = copy.pending.tasks.filter((t) => t.type !== "shell");
+        if (tasks.length < copy.pending.tasks.length) {
+          shellsEnded = true;
+          copy.pending =
+            tasks.length + copy.pending.wakes.length > 0
+              ? { ...copy.pending, tasks }
+              : null;
+        }
+      }
+    }
+
+    if (shellsEnded) {
+      facts.pending = copy.pending;
+      const first = copy.pending?.tasks[0];
+      await recordPendingWork(
+        ref,
+        copy.pending === null || copy.pending.tasks.length === 0
+          ? undefined
+          : {
+              description: cutDescription(first?.description || first?.type),
+              since: copy.pending.receivedAt,
+              wakes: copy.pending.wakes.length,
+              agents: copy.pending.tasks.length,
+            },
+      );
+    }
+    const decision = decideColumn(card.column, copy);
+    if (decision === null) return false;
+    const attention = (c: string): boolean =>
+      c === "needs_input" || c === "agent_done";
+    const allowed =
+      decision.column === "in_progress"
+        ? attention(card.column)
+        : card.column === "in_progress";
+    if (!allowed) return false;
+
+    if (decision.column === "in_progress") {
+      if (
+        !(await moveToWork(
+          ref.cardId,
+          ref.sessionId,
+          "watchdog: agent is busy",
+        ))
+      )
+        return false;
+    } else {
+      await moveToAttention(ref, {
+        column: decision.column,
+        reason: decision.reason,
+        key: stamped("watchdog").key,
+        again: false,
+        notice: noticeOf(card.notice, decision),
+      });
+    }
+    facts.turn = copy.turn;
+    facts.idle = copy.idle;
+    if (verdict.state === "dialog") facts.waits = copy.waits;
+    console.log(
+      `[card-status] watchdog moved card ${ref.cardId.slice(0, 8)} to ${decision.column}: ${verdict.state}`,
+    );
+    return true;
+  });
+}
+
 /** Report a status line that the pane watcher read. */
 export function paneMarkerSeen(
   ref: SessionRef,
@@ -378,6 +612,7 @@ export function paneMarkerSeen(
   return inOrder(async () => {
     const session = trackedOf(ref);
     cancelCheck(session);
+    session.seq = nextSeq();
     const card = findCard(ref.cardId);
     const last = card?.sessions?.find(
       (s) => s.id === ref.sessionId,
@@ -406,7 +641,7 @@ export function paneOutputSeen(ref: SessionRef): Promise<boolean> {
   return inOrder(async () => {
     const session = trackedOf(ref);
     if (session.facts.waits?.kind === "dialog") return false;
-    turnRuns(session, "running");
+    await turnRuns(ref, session, "running");
     return move(ref, session, stamped("pane"));
   });
 }

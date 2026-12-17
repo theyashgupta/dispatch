@@ -3611,6 +3611,7 @@ class BoardStore extends EventEmitter {
     id: string,
     sessionId: string | undefined,
     reason?: string,
+    eventReason = "agent responded",
   ): Promise<boolean> {
     let moved = false;
     return this.enqueue(() => {
@@ -3649,10 +3650,30 @@ class BoardStore extends EventEmitter {
           cardId: id,
           fromCol: from,
           toCol: target,
-          reason: "agent responded",
+          reason: eventReason,
         }),
       ];
     }).then(() => moved);
+  }
+
+  /**
+   * Store the background work of a session, or clear it with undefined.
+   *
+   * @remarks It lives on the session record, so it survives a restart. No-op for an unknown card or session.
+   */
+  setPendingWork(
+    id: string,
+    sessionId: string | undefined,
+    value: Session["pendingWork"],
+  ): Promise<void> {
+    return this.enqueue(() => {
+      const c = this.cards.get(id);
+      const target = c?.sessions?.find(
+        (s) => s.id === (sessionId ?? c.activeSessionId),
+      );
+      if (target) target.pendingWork = value;
+      return [];
+    });
   }
 
   /**

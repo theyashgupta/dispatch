@@ -38,6 +38,7 @@ import { Card, cardVariants } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { linearStateMatchesColumn } from "@/modules/board/domain/card-marks";
 import { isMultiSelectable } from "@/modules/board/domain/drag-selection";
+import { pendingWorkLine } from "@/modules/board/domain/pending-work";
 import { showsSessionRecovery } from "@/modules/board/domain/session-recovery";
 import { BlockedByChip } from "./BlockedByChip";
 import { GroupPrRow } from "./GroupPrRow";
@@ -399,6 +400,8 @@ export function CardView({
         <div className="mt-(--space-xs)">
           <CardNotice icon>{card.syncError}</CardNotice>
         </div>
+      ) : pendingWorkLine(card, nowMs()) != null ? (
+        <div className={MUTED_LINE_CLASS}>{pendingWorkLine(card, nowMs())}</div>
       ) : card.statusReason != null ? (
         <div className={QUESTION_LINE_CLASS}>{card.statusReason}</div>
       ) : card.startWarning != null && card.startWarning.trim() !== "" ? (
