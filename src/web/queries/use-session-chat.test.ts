@@ -522,7 +522,7 @@ test("all owners join the transcript, current stream window and selected account
     );
     assert.deepEqual(
       chat.statusBar.items.map((item) => item.text),
-      ["25% 50k/200k", "Session 40%", "$3.00 of $4.00", "$1.00"],
+      ["25% 50k/200k", "5h 40%", "$3.00 of $4.00", "$1.00"],
     );
   }
 });

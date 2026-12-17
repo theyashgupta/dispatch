@@ -35,7 +35,7 @@ test("loading, unavailable and empty sessions keep an empty 24 pixel row", () =>
 test("one long branch keeps the full title and a narrow sheet trigger", () => {
   const branch = "b".repeat(200);
   const html = render({ branch });
-  assert.ok(html.includes('title="' + branch + '"'));
+  assert.ok(html.includes('title="Branch, ' + branch + '"'));
   assert.match(html, /truncate/);
   assert.match(html, /hidden[^"]*@xl\/chat:flex/);
   assert.match(html, /@xl\/chat:hidden/);
@@ -45,9 +45,9 @@ test("one long branch keeps the full title and a narrow sheet trigger", () => {
 test("context is visible on phones and opens details only with token counts", () => {
   const html = render({ contextUsed: 72, contextMax: 100 });
   assert.match(html, /text-\(--status-stale\)/);
-  assert.doesNotMatch(html, /aria-label="Context details/);
+  assert.doesNotMatch(html, /<button[^>]*aria-label="Context window/);
   const high = render({ contextUsed: 112, contextMax: 100, tokens });
-  assert.match(high, /aria-label="Context details/);
+  assert.match(high, /aria-label="Context window/);
   assert.match(high, /112%/);
   assert.match(high, /translateX\(-?0%\)/);
   assert.match(high, /text-destructive-text/);
@@ -64,7 +64,7 @@ test("all items fit one row with reset information and a budget", () => {
       costUsd: 1,
       startedAt: new Date(0).toISOString(),
       windows: [
-        { label: "Weekly", percent: 38, resetsAt: "2026-12-21T10:00:00Z" },
+        { label: "Week", percent: 38, resetsAt: "2026-12-21T10:00:00Z" },
       ],
       branch: "feat/a",
       folder: "/repo",
@@ -76,13 +76,13 @@ test("all items fit one row with reset information and a budget", () => {
     "model-x",
     "high",
     "56%",
-    "Weekly 38%",
+    "Week 38%",
     "Resets",
     "$1.00",
     "$2.00 of $5.00",
     "1m 1s",
     "feat/a",
-    'title="/repo">repo</span>',
+    'title="Folder, /repo"',
     "Plan",
     "tabular-nums",
     "font-mono",
@@ -141,10 +141,10 @@ test("the session places context below the composer and outside the wide items",
     }),
   );
   const composer = html.indexOf("textarea");
-  const context = html.indexOf("Context details");
+  const context = html.indexOf("Context window");
   const wide = html.indexOf("@xl/chat:flex", context);
   assert.ok(composer >= 0 && context > composer && wide > context);
-  assert.ok(html.indexOf('title="feature"') > wide);
+  assert.ok(html.indexOf('title="Branch, feature"') > wide);
   assert.ok(html.indexOf("More session values") > wide);
 });
 
@@ -152,10 +152,92 @@ test("the context trigger aligns tokens with the start of the progress bar", () 
   for (const contextMax of [null, 200]) {
     const html = render({ contextUsed: 112, contextMax, tokens });
     const trigger = html.match(
-      /<button[^>]*aria-label="Context details[^>]*>/,
+      /<button[^>]*aria-label="Context window[^>]*>/,
     )?.[0];
     assert.ok(trigger);
     assert.match(trigger, /justify-start/);
     assert.match(trigger, /text-left/);
   }
+});
+
+test("the wide row inherits one gap and reserves only the usual number widths", () => {
+  const html = render(
+    {
+      contextUsed: 112,
+      contextMax: 200,
+      tokens,
+      windows: [
+        { label: "5h", percent: 1, resetsAt: null },
+        { label: "Week", percent: 100, resetsAt: null },
+      ],
+      costUsd: 1,
+      startedAt: new Date(0).toISOString(),
+    },
+    true,
+  );
+  assert.equal(html.match(/gap-\(--space-sm\)/g)?.length, 1);
+  assert.match(html, /gap-\[inherit\]/);
+  assert.doesNotMatch(html, /@5xl\/chat:gap/);
+  assert.match(html, /<button[^>]*px-0[^>]*aria-label="Context window/);
+  for (const width of [14, 7, 9, 18])
+    assert.ok(html.includes("min-w-[" + String(width) + "ch]"), String(width));
+  assert.match(html, /h-6 min-w-0 shrink-0/);
+});
+test("values have names and titles, except reset windows which have a single tooltip", () => {
+  const html = render(
+    {
+      contextUsed: 112,
+      model: "x",
+      effort: "high",
+      branch: "feat/a",
+      folder: "/work/repo",
+      permissionMode: "ask",
+      costUsd: 1,
+      startedAt: new Date(0).toISOString(),
+      windows: [
+        { label: "5h", percent: 5, resetsAt: null },
+        { label: "Week", percent: 9, resetsAt: "2026-12-21T10:00:00Z" },
+      ],
+    },
+    true,
+  );
+  for (const name of [
+    "Context window",
+    "5 hour usage",
+    "Cost of this session",
+    "Session time",
+    "Branch",
+    "Folder",
+    "Permission mode",
+    "Budget",
+    "Model",
+    "Effort",
+  ]) {
+    assert.ok(html.includes('title="' + name), name);
+    assert.ok(html.includes('aria-label="' + name + ", "), name);
+  }
+  assert.ok(html.includes('title="Folder, /work/repo"'));
+  const weekly = html.match(
+    /<span[^>]*aria-label="Weekly usage, Week 9%, Resets [^>]*>/,
+  )?.[0];
+  assert.ok(weekly);
+  assert.doesNotMatch(weekly, /title=/);
+});
+test("a review budget uses one amount in the row", () => {
+  const html = render({ costUsd: 2 }, true);
+  assert.match(html, /\$2\.00 of \$5\.00/);
+  assert.doesNotMatch(html, /Cost of this session|>\$2\.00<\/span>/);
+});
+
+test("scoped weekly labels reserve space for 100 percent and tokens alone use a short box", () => {
+  const html = render({
+    contextUsed: 76000,
+    tokens,
+    windows: [{ label: "Weekly Team", percent: 2, resetsAt: null }],
+  });
+  assert.match(html, /min-w-\[4ch\]">76k</);
+  assert.match(
+    html,
+    /Weekly Team <span class="inline-block min-w-\[4ch\]">2%<\/span>/,
+  );
 });

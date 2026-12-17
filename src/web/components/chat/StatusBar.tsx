@@ -29,17 +29,28 @@ interface StatusBarProps {
 }
 
 const labels = {
-  context: "Context",
-  window: "Usage",
+  context: "Context window",
   model: "Model",
   effort: "Effort",
   budget: "Budget",
-  cost: "Cost",
+  cost: "Cost of this session",
   time: "Session time",
   branch: "Branch",
   folder: "Folder",
-  permission: "Permissions",
+  permission: "Permission mode",
 };
+
+function nameOf(item: Item) {
+  if (item.kind !== "window") return labels[item.kind];
+  return item.windowLabel === "5h" ? "5 hour usage" : "Weekly usage";
+}
+
+function titleOf(item: Item) {
+  const name = nameOf(item);
+  return item.kind === "branch" || item.kind === "folder"
+    ? name + ", " + (item.title ?? item.text)
+    : name;
+}
 
 function resetText(item: Item) {
   if (!item.resetsAt || !Number.isFinite(Date.parse(item.resetsAt)))
@@ -67,6 +78,13 @@ function ContextValue({
       : item.level === "warn"
         ? "text-(--status-stale)"
         : "";
+  const name = nameOf(item);
+  const accessible = name + ", " + item.text;
+  const textWidth = item.text.includes("/")
+    ? "min-w-[14ch]"
+    : item.text.includes(" ")
+      ? "min-w-[9ch]"
+      : "min-w-[4ch]";
   const value = (
     <span
       className={`inline-flex items-center gap-1.5 font-mono tabular-nums ${color}`}
@@ -85,10 +103,15 @@ function ContextValue({
           className="h-1.5 w-12"
         />
       )}
-      <span className="min-w-[14ch]">{item.text}</span>
+      <span className={textWidth}>{item.text}</span>
     </span>
   );
-  if (!tokens) return value;
+  if (!tokens)
+    return (
+      <span role="group" title={name} aria-label={accessible}>
+        {value}
+      </span>
+    );
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -96,8 +119,9 @@ function ContextValue({
           variant="ghost"
           size="sm"
           type="button"
-          className="h-6 justify-start px-1 text-left text-xs font-normal focus-visible:-outline-offset-2"
-          aria-label={`Context details, ${item.text}`}
+          className="h-6 justify-start px-0 text-left text-xs font-normal focus-visible:-outline-offset-2"
+          title={name}
+          aria-label={accessible}
         >
           {value}
         </Button>
@@ -134,43 +158,58 @@ function ContextValue({
   );
 }
 
+function meterWidth(item: Item) {
+  switch (item.kind) {
+    case "window":
+      return item.windowLabel === "5h"
+        ? "min-w-[7ch] shrink-0"
+        : "min-w-[9ch] shrink-0";
+    case "budget":
+      return "min-w-[18ch] shrink-0";
+    case "time":
+    case "cost":
+      return "min-w-[7ch] shrink-0";
+    case "model":
+    case "folder":
+    case "branch":
+      return "max-w-[22ch] min-w-[6ch] truncate font-sans";
+    default:
+      return "min-w-[3ch] shrink-0 font-sans";
+  }
+}
+
 function Meter({ item }: { item: Item }) {
   const reset = resetText(item);
-  if (reset)
-    return (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span
-            tabIndex={0}
-            aria-label={item.text + ", " + reset}
-            className="min-w-[12ch] shrink-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-          >
-            {item.text}
+  const name = nameOf(item);
+  const accessible = name + ", " + (item.title ?? item.text);
+  const value = (
+    <span
+      role="group"
+      title={reset ? undefined : titleOf(item)}
+      tabIndex={reset ? 0 : undefined}
+      aria-label={reset ? accessible + ", " + reset : accessible}
+      className={`text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring ${meterWidth(item)}`}
+    >
+      {item.windowLabel ? (
+        <>
+          {item.windowLabel}{" "}
+          <span className="inline-block min-w-[4ch]">
+            {item.text.slice(item.windowLabel.length + 1)}
           </span>
-        </TooltipTrigger>
-        <TooltipContent>{reset}</TooltipContent>
-      </Tooltip>
-    );
-  if (item.kind === "branch" || item.kind === "folder" || item.kind === "model")
-    return (
-      <span
-        className="max-w-[22ch] min-w-[6ch] truncate font-sans"
-        title={item.title ?? item.text}
-      >
-        {item.text}
-      </span>
-    );
-  const width =
-    item.kind === "budget"
-      ? "min-w-[16ch]"
-      : item.kind === "window"
-        ? "min-w-[12ch]"
-        : "min-w-[7ch]";
-  return (
-    <span className={`shrink-0 ${width}`}>
-      <span className="sr-only">{labels[item.kind]} </span>
-      {item.text}
+        </>
+      ) : (
+        item.text
+      )}
     </span>
+  );
+  if (!reset) return value;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{value}</TooltipTrigger>
+      <TooltipContent>
+        {name}, {reset}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -190,7 +229,7 @@ export function StatusBar({ view }: StatusBarProps) {
       {context && <ContextValue item={context} tokens={tokens} />}
       {rest.length > 0 && (
         <TooltipProvider>
-          <div className="hidden min-w-0 [scrollbar-width:none] items-center gap-(--space-sm) overflow-x-auto font-mono tabular-nums @xl/chat:flex @5xl/chat:gap-(--space-md)">
+          <div className="hidden min-w-0 [scrollbar-width:none] items-center gap-[inherit] overflow-x-auto font-mono tabular-nums @xl/chat:flex">
             {rest.map((item, i) => (
               <Meter key={item.kind + i} item={item} />
             ))}
@@ -219,9 +258,9 @@ export function StatusBar({ view }: StatusBarProps) {
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
               {values.map((item, i) => (
                 <Fragment key={item.kind + i}>
-                  <dt className="text-muted-foreground">{labels[item.kind]}</dt>
+                  <dt className="text-muted-foreground">{nameOf(item)}</dt>
                   <dd
-                    title={item.title}
+                    title={titleOf(item)}
                     className="text-right font-mono wrap-anywhere tabular-nums"
                   >
                     {item.text}

@@ -54,7 +54,12 @@ test("account windows preserve resets and exclude unrelated kinds", () => {
   const windows = ["session", "weekly_all", "weekly_scoped", "other"].map(
     (kind) => ({
       kind,
-      label: kind,
+      label:
+        kind === "session"
+          ? "Session"
+          : kind === "weekly_all"
+            ? "Weekly"
+            : "Weekly Team",
       percent: 5,
       resetsAt: "later",
       isActive: true,
@@ -64,9 +69,11 @@ test("account windows preserve resets and exclude unrelated kinds", () => {
   );
   assert.deepEqual(
     usageWindows({ usage: { windows } }),
-    windows
-      .slice(0, 3)
-      .map(({ label, percent, resetsAt }) => ({ label, percent, resetsAt })),
+    ["5h", "Week", "Weekly Team"].map((label) => ({
+      label,
+      percent: 5,
+      resetsAt: "later",
+    })),
   );
 });
 
@@ -78,7 +85,7 @@ test("all supplied values include elapsed time and independent budget spend", ()
     effort: "high",
     contextUsed: 340000,
     contextMax: 1000000,
-    windows: [{ label: "Session", percent: 10, resetsAt: null }],
+    windows: [{ label: "5h", percent: 10, resetsAt: null }],
     costUsd: 0,
     startedAt,
     branch: "main",
@@ -97,7 +104,7 @@ test("all supplied values include elapsed time and independent budget spend", ()
       "x",
       "high",
       "34% 340k/1.0M",
-      "Session 10%",
+      "5h 10%",
       "$3.00 of $5.00",
       "$0.00",
       "1m 1s",
@@ -115,4 +122,15 @@ test("the folder label keeps only the repository name and preserves the path for
       { kind: "folder", text: "repo", title: folder },
     ]);
   }
+});
+
+test("budget spend replaces an identical cost but keeps a different session cost", () => {
+  const amounts = (costUsd: number) =>
+    statusBarView({
+      live: true,
+      usage: { ...emptySessionUsage(), costUsd },
+      budget: { spent: 3, limit: 10 },
+    }).items.map((item) => item.text);
+  assert.deepEqual(amounts(3), ["$3.00 of $10.00"]);
+  assert.deepEqual(amounts(1), ["$3.00 of $10.00", "$1.00"]);
 });

@@ -78,7 +78,11 @@ export function usageWindows(
 ): UsageWindow[] {
   return (account?.usage.windows ?? [])
     .filter((w) => w.kind === "session" || w.kind.startsWith("weekly_"))
-    .map(({ label, percent, resetsAt }) => ({ label, percent, resetsAt }));
+    .map(({ kind, label, percent, resetsAt }) => ({
+      label: kind === "session" ? "5h" : kind === "weekly_all" ? "Week" : label,
+      percent,
+      resetsAt,
+    }));
 }
 
 /** Keep the displayed labels independent of provider settings. */
@@ -105,6 +109,7 @@ interface StatusItem {
     | "permission";
   text: string;
   title?: string;
+  windowLabel?: string;
   width?: number;
   level?: ReturnType<typeof contextLevel>;
   resetsAt?: string | null;
@@ -156,6 +161,7 @@ export function statusBarView({
   for (const w of usage.windows)
     items.push({
       kind: "window",
+      windowLabel: w.label,
       text: w.label + " " + Math.round(w.percent) + "%",
       resetsAt: w.resetsAt,
     });
@@ -164,7 +170,8 @@ export function statusBarView({
       kind: "budget",
       text: spentOfBudget(budget.spent, budget.limit),
     });
-  if (costUsd !== null) items.push({ kind: "cost", text: dollars(costUsd) });
+  if (costUsd !== null && costUsd !== budget?.spent)
+    items.push({ kind: "cost", text: dollars(costUsd) });
   if (startedAt && now !== undefined && Number.isFinite(Date.parse(startedAt)))
     items.push({
       kind: "time",
