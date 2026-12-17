@@ -101,7 +101,7 @@ test("Ctrl+C with a selection and Escape with a request open pass", () => {
 test("an empty restore returns a file-only send without changing the draft", () => {
   const last = { text: "", items: ["photo"] };
   assert.deepEqual(attachmentsToRestore("", last), last.items);
-  assert.deepEqual(attachmentsToRestore("first\n", last), last.items);
+  assert.deepEqual(attachmentsToRestore("first\n", last), []);
   assert.deepEqual(attachmentsToRestore(null, last), []);
   assert.deepEqual(attachmentsToRestore("", { ...last, text: "other" }), []);
   assert.equal(mergeRestore("", "draft"), "draft");

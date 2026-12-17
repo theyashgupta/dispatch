@@ -375,3 +375,18 @@ test("withPendingSend shows the sent text until the transcript carries it after 
     landed,
   );
 });
+
+test("a live trailing group with a running tool reads Running and the tool, a finished group keeps its summary", () => {
+  const running = {
+    ...tool("r9", { kind: "bash", command: "npm run build" }, null),
+    name: "Bash",
+    summary: "npm run build",
+  } as ChatEvent;
+  const [live] = groupChatEvents([bash("b7"), running], true);
+  assert.equal(
+    live?.kind === "group" && live.summary,
+    "Running Bash npm run build",
+  );
+  const [done] = groupChatEvents([bash("b8"), bash("b9")], true);
+  assert.equal(done?.kind === "group" && done.summary, "Ran 2 commands");
+});

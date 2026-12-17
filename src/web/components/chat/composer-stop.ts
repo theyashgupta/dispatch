@@ -40,9 +40,10 @@ export function attachmentsToRestore<T>(
   last: { text: string; items: T[] } | null,
 ): T[] {
   if (last === null || restoreText === null) return [];
-  return restoreText === last.text ||
-    restoreText.endsWith(`\n${last.text}`) ||
-    (last.text !== "" && restoreText.startsWith(`${last.text}\n`))
+  if (restoreText === last.text) return last.items;
+  if (last.text === "") return [];
+  return restoreText.endsWith(`\n${last.text}`) ||
+    restoreText.startsWith(`${last.text}\n`)
     ? last.items
     : [];
 }

@@ -64,6 +64,7 @@ import type { ChatOwner, SendInputResult } from "./transcript-api.js";
 import {
   useSendInputMutation,
   useTranscriptQuery,
+  useTranscriptActivity,
   useTranscriptStream,
 } from "./transcript-queries.js";
 
@@ -129,11 +130,14 @@ export function useSessionChat({
   const card = cardOf(status?.turn);
   const isStream = isStreamCard(card);
   const asks = terminalAsks(card);
-  const running = isStream && status?.turn === "running";
+  const streamRunning = isStream && status?.turn === "running";
   const inTerminal = card.tmuxSession != null;
-  const canStop = isStream
-    ? running && !inTerminal
-    : shown && hasLiveSession(card) && card.state === "working";
+  const turnRunning =
+    shown &&
+    sessionId === card.activeSessionId &&
+    (isStream
+      ? streamRunning
+      : hasLiveSession(card) && card.state === "working");
 
   const readId = starting ? undefined : sessionId;
   const transcript = useTranscriptQuery(owner, readId);
@@ -144,6 +148,7 @@ export function useSessionChat({
     isLive(status),
     transcript.data !== undefined,
   );
+  const activity = useTranscriptActivity(owner, readId);
   const pages = transcript.data?.pages;
   const events = useMemo(() => chatEvents(pages ?? []), [pages]);
   const newest = pages?.[0];
@@ -222,30 +227,32 @@ export function useSessionChat({
     });
   };
 
-  const stopControl =
-    canStop && (isStream || question === null)
-      ? {
-          pending: interrupt.isPending,
-          onStop: () => {
-            return interrupt
-              .mutateAsync({ cardId: owner })
-              .then((result) => {
-                const text = result.ok ? result.restoreText : null;
-                if (text === null) return;
-                restoreSeq.current += 1;
-                setRestoreState({ sessionId, id: restoreSeq.current, text });
-              })
-              .catch(() => undefined);
-          },
-        }
-      : null;
+  const canStop = turnRunning && (isStream ? !inTerminal : question === null);
+  const stopControl = canStop
+    ? {
+        pending: interrupt.isPending,
+        onStop: () => {
+          return interrupt
+            .mutateAsync({ cardId: owner })
+            .then((result) => {
+              const text = result.ok ? result.restoreText : null;
+              if (text === null) return;
+              restoreSeq.current += 1;
+              setRestoreState({ sessionId, id: restoreSeq.current, text });
+            })
+            .catch(() => undefined);
+        },
+      }
+    : null;
 
+  const requests =
+    terminalRequests ??
+    (isStream && !inTerminal ? (status?.requests ?? []) : []);
   const stream: SessionChatStream | null =
     !isStream && terminalRequests === null
       ? null
       : {
-          requests:
-            terminalRequests ?? (inTerminal ? [] : (status?.requests ?? [])),
+          requests,
           answering: answer.isPending
             ? answer.variables.requestId
             : release.isPending
@@ -303,7 +310,7 @@ export function useSessionChat({
           selection: pickerSelection(modelState),
           disabledReason: modelDisabledReason({
             composer,
-            turnRunning: running,
+            turnRunning: streamRunning,
             busy: modelState.busy,
           }),
           pending: chooseModel.isPending,
@@ -396,6 +403,9 @@ export function useSessionChat({
         ? "error"
         : "pending";
 
+  const requestOpen = question !== null || requests.length > 0;
+  const sessionStatus = chatStatus(card);
+
   return {
     card,
     status,
@@ -408,7 +418,11 @@ export function useSessionChat({
       hasOlder: transcript.hasNextPage,
       loadingOlder: transcript.isFetchingNextPage,
       formatNote: newest === undefined ? null : formatNotice(newest.format),
-      status: chatStatus(card),
+      status: sessionStatus,
+      activityStatus:
+        requestOpen && sessionStatus?.tone === "attention"
+          ? null
+          : sessionStatus,
       composer,
       sendPending: send.isPending,
       sendFeedback: feedback,
@@ -445,7 +459,8 @@ export function useSessionChat({
       account,
       localAnswers:
         answered.sessionId === sessionId ? answered.answers : undefined,
-      working: isStream ? running : card.state === "working",
+      working: turnRunning && !requestOpen,
+      activity,
     },
   };
 }

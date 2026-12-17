@@ -4,6 +4,7 @@ import { afterEach, test } from "node:test";
 import { createElement, useState } from "react";
 import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { stoppedLabel } from "../../shared/chat-activity.js";
 import { TERMINAL_QUESTION_REASON } from "../../shared/composer-state.js";
 import type { SessionModelState } from "../../shared/session-model.js";
 import type { StreamStatus } from "../../shared/stream-session.js";
@@ -77,6 +78,7 @@ function read(
   client = new QueryClient({
     defaultOptions: { queries: { gcTime: Infinity, staleTime: Infinity } },
   }),
+  status: StreamStatus = ASKING,
 ): Output {
   const input: Input = {
     owner: "card-1",
@@ -92,7 +94,7 @@ function read(
     },
     ...over,
   };
-  client.setQueryData(streamKeys.status(input.owner, SESSION), ASKING);
+  client.setQueryData(streamKeys.status(input.owner, SESSION), status);
   client.setQueryData(modelKeys.session(input.owner, SESSION), MODEL);
   client.setQueryData(transcriptKeys.pages(input.owner, SESSION), {
     pages: [PAGE],
@@ -114,10 +116,43 @@ test("an open question reaches the chat of a card, a plain chat and a review", (
   for (const owner of owners) {
     const { chat } = read({ owner });
     assert.deepEqual(chat.stream?.requests, ASKING.requests);
-    assert.equal(chat.working, true);
+    assert.equal(chat.working, false);
     assert.equal(chat.load, "success");
     assert.notEqual(chat.model, null);
   }
+});
+
+test("an open request hides the working row, and a closed one gives it back", () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { gcTime: Infinity, staleTime: Infinity } },
+  });
+  assert.equal(read({}, client).chat.working, false);
+  client.setQueryData(streamKeys.status("card-1", SESSION), {
+    ...ASKING,
+    requests: [],
+  });
+  const Probe = () => {
+    assert.equal(
+      useSessionChat({
+        owner: "card-1",
+        sessionId: SESSION,
+        cardOf: () => streamCard,
+        shown: true,
+        isLive: () => true,
+        account: {
+          id: undefined,
+          pendingId: undefined,
+          moving: false,
+          move: () => Promise.resolve({ ok: true, outcome: "same" }),
+        },
+      }).chat.working,
+      true,
+    );
+    return null;
+  };
+  renderToString(
+    createElement(QueryClientProvider, { client }, createElement(Probe)),
+  );
 });
 
 test("a terminal card has no stream, and a stream card open in a terminal shows no request", () => {
@@ -340,12 +375,70 @@ function readTerminal(
   return seen;
 }
 
+function activityLabel({ activityStatus }: Output["chat"]) {
+  return stoppedLabel(activityStatus);
+}
+
+test("a stream permission request hides the activity label until it closes", () => {
+  const input: Partial<Input> = {
+    owner: { chatId: "c1" },
+    cardOf: () => ({ ...streamCard, state: "permission_prompt" }),
+  };
+  const { chat } = read(input, undefined, {
+    ...ASKING,
+    requests: [
+      {
+        ...ASKING.requests[0],
+        kind: "permission",
+        questions: undefined,
+        summary: "Allow read",
+        toolName: "Read",
+      },
+    ],
+  });
+  assert.equal(chat.status?.label, "Permission prompt");
+  assert.equal(activityLabel(chat), null);
+  assert.equal(
+    activityLabel(read(input, undefined, { ...ASKING, requests: [] }).chat),
+    "Permission prompt",
+  );
+});
+
+test("a tmux question hides the activity label even during the first poll", () => {
+  const input: Partial<Input> = {
+    cardOf: () => ({
+      id: "card-1",
+      activeSessionId: SESSION,
+      tmuxSession: "dsp-1",
+      state: "needs_input",
+    }),
+  };
+  for (const { chat, questionOpen } of readTerminal([undefined, HELD], input)) {
+    assert.equal(questionOpen, true);
+    assert.equal(chat.status?.label, "Needs input");
+    assert.equal(activityLabel(chat), null);
+  }
+  assert.equal(
+    activityLabel(readTerminal([NOT_HELD], input, PAGE)[0].chat),
+    "Needs input",
+  );
+});
+
+test("an open stream question keeps error labels visible", () => {
+  for (const state of ["lost", "shell_prompt"] as const) {
+    const { chat } = read({ cardOf: () => ({ ...streamCard, state }) });
+    assert.equal(chat.status?.tone, "error");
+    assert.equal(activityLabel(chat), chat.status.label);
+  }
+});
+
 test("a held question of a terminal card reaches the chat and can be answered there", () => {
   const { chat, questionOpen } = readTerminal([HELD])[0];
   assert.deepEqual(chat.stream?.requests, HELD.requests);
   assert.equal(chat.stream?.answerInTerminal?.readOnly, false);
   assert.equal(chat.stream?.stop, null);
   assert.equal(chat.composer.enabled, false);
+  assert.equal(chat.working, false);
   assert.equal(questionOpen, true);
 });
 
@@ -354,8 +447,10 @@ test("a terminal question waits for the first status, then shows read only", () 
   assert.equal(seen[0].chat.stream, null);
   assert.equal(seen[0].chat.composer.enabled, false);
   assert.equal(seen[0].questionOpen, true);
-  const { stream, composer } = seen[1].chat;
+  assert.equal(seen[0].chat.working, false);
+  const { stream, composer, working } = seen[1].chat;
   assert.equal(stream?.answerInTerminal?.readOnly, true);
+  assert.equal(working, false);
   assert.equal(stream?.requests[0].id, "hook:t1");
   assert.equal(
     composer.enabled ? null : composer.reason,
@@ -487,23 +582,48 @@ test("a stop posts the interrupt, refreshes the stream status and survives a res
   assert.deepEqual(refreshed, [streamKeys.card("card-1")]);
 });
 
-test("a terminal card in chat view that works can be stopped, one in the terminal view or idle cannot", () => {
-  const stop = (card: object, shown = true) =>
-    read({
-      shown,
-      cardOf: () => ({
-        id: "card-1",
-        activeSessionId: SESSION,
-        tmuxSession: "dsp-1",
-        ...card,
-      }),
-    }).chat.stop;
-  assert.notEqual(stop({ state: "working" }), null);
-  assert.equal(stop({ state: "idle" }), null);
-  assert.equal(stop({ state: "working" }, false), null);
+test("Working and Stop agree for the shown live tmux turn", () => {
+  const card = {
+    id: "card-1",
+    activeSessionId: SESSION,
+    tmuxSession: "dsp-1",
+    state: "working",
+  } as const;
+  const indicators = (over: Partial<Input> = {}) => {
+    const { chat } = read({ cardOf: () => card, ...over });
+    return { working: chat.working, stop: chat.stop !== null };
+  };
+  const hidden = { working: false, stop: false };
+  assert.deepEqual(indicators(), { working: true, stop: true });
+  assert.deepEqual(
+    indicators({ cardOf: () => ({ ...card, state: "idle" }) }),
+    hidden,
+  );
+  assert.deepEqual(indicators({ shown: false }), hidden);
+  assert.deepEqual(indicators({ sessionId: "older" }), hidden);
+  assert.deepEqual(
+    indicators({ cardOf: () => ({ ...card, sessionLost: true }) }),
+    hidden,
+  );
+});
+
+test("a hidden stream chat ignores a cached running turn", () => {
+  const { chat } = read({ shown: false }, undefined, {
+    ...ASKING,
+    requests: [],
+  });
+  assert.equal(chat.working, false);
+  assert.equal(chat.stop, null);
+});
+
+test("a stream request hides Working and terminal ownership hides Stop", () => {
+  const { chat } = read();
+  assert.equal(chat.working, false);
+  assert.notEqual(chat.stop, null);
   const forked = read({
     cardOf: () => ({ ...streamCard, tmuxSession: "dsp-1" }),
   });
+  assert.equal(forked.chat.working, true);
   assert.equal(forked.chat.stop, null);
 });
 

@@ -8,7 +8,18 @@ import type {
   SessionModelChoice,
   SessionModelOption,
 } from "../../../shared/session-model.js";
+import type { SessionActivity } from "../../../shared/session-activity.js";
 import type { SupervisorState } from "../../../shared/types.js";
+import {
+  foldStreamActivity,
+  liveActivityItems,
+  newLiveTurn,
+  type LiveTurn,
+} from "../../modules/providers/index.js";
+import {
+  publishActiveActivity,
+  publishActivity,
+} from "../../shared/session-activity.js";
 import {
   spawnClaudeStream,
   type ClaudeStreamProcess,
@@ -121,6 +132,7 @@ export interface StreamInterrupt {
     offset: number;
   } | null;
   dropped: string[];
+  skippedUploads: number;
 }
 
 interface LiveStream {
@@ -143,6 +155,7 @@ interface LiveStream {
   model: string | null;
   effort: string | null;
   current: string | null;
+  live: LiveTurn;
 }
 
 export interface StreamModelState {
@@ -235,6 +248,31 @@ function portOf(sessionId: string): StreamOwnerPort {
   return (colon > 0 && ports.get(sessionId.slice(0, colon))) || cardPort;
 }
 
+/** Chat and review sessions have their own transcript keys, while card sessions share one. */
+function publishStreamActivity(
+  { cardId, sessionId }: LiveStream,
+  activity: SessionActivity | null,
+): void {
+  if (sessionId.includes(":")) {
+    publishActivity(sessionId, activity);
+    return;
+  }
+  publishActiveActivity(
+    cardId,
+    sessionId,
+    store.getCard(cardId)?.activeSessionId,
+    activity,
+  );
+}
+
+/** Publish the live activity of the running turn. */
+function publishLive(entry: LiveStream): void {
+  publishStreamActivity(entry, {
+    items: liveActivityItems(entry.live),
+    at: new Date().toISOString(),
+  });
+}
+
 /** Log a failed record write; a write never throws into the frame loop. */
 function logWrite(what: string, write: Promise<unknown>): void {
   void write.catch((err: unknown) =>
@@ -307,24 +345,62 @@ function unsentText(count: number): string {
     : `${String(count)} queued messages were not sent`;
 }
 
+const STOP_REASON = "the turn was stopped";
+
 /**
- * Drop the held messages, with a notice that names how many, and return the text typed for each.
+ * Keep only the queued messages the composer can restore and report the rest.
  *
- * @remarks When the caller returns text directly, `keep` is false to avoid a duplicate notice.
- * A system send has null text. An empty string lets the composer restore an upload.
+ * @remarks The composer retains files for the last send only. An empty string restores
+ * those files only when there is no other text to return.
  */
-function dropHeld(entry: LiveStream, why: string, keep = true): string[] {
-  if (entry.held.length === 0) return [];
-  const typed = entry.held.flatMap((h) => (h.typed === null ? [] : [h.typed]));
-  if (keep) {
-    notices.set(entry.sessionId, `${unsentText(entry.held.length)}: ${why}.`);
-    keepUnsent(
-      entry.sessionId,
-      entry.held.map((h) => h.content),
-    );
-  }
+function dropHeld(
+  entry: LiveStream,
+  why: string,
+  keep = true,
+): Pick<StreamInterrupt, "dropped" | "skippedUploads"> {
+  const held = entry.held;
   entry.held = [];
-  return typed;
+  if (keep) {
+    if (held.length) {
+      notices.set(entry.sessionId, `${unsentText(held.length)}: ${why}.`);
+      keepUnsent(
+        entry.sessionId,
+        held.map((h) => h.content),
+      );
+    }
+    return { dropped: [], skippedUploads: 0 };
+  }
+  const dropped: string[] = [];
+  let skippedUploads = 0;
+  for (const { typed } of held) {
+    if (typed === "") skippedUploads++;
+    else if (typed !== null) dropped.push(typed);
+  }
+  if (!dropped.length && held.at(-1)?.typed === "") {
+    dropped.push("");
+    skippedUploads--;
+  }
+  if (skippedUploads)
+    notices.set(entry.sessionId, `${unsentText(skippedUploads)}: ${why}.`);
+  return { dropped, skippedUploads };
+}
+
+/** The active turn can return text after the queue was dropped, displacing its last upload. */
+export function streamRestoreText(
+  sessionId: string,
+  stop: StreamInterrupt,
+  first: string | null,
+): string | null {
+  if (!stop.dropped.length) return first;
+  if (!first) return stop.dropped.join("\n");
+  if (stop.dropped[0] === "") {
+    notices.set(
+      sessionId,
+      `${unsentText(stop.skippedUploads + 1)}: ${STOP_REASON}.`,
+    );
+    return first;
+  }
+  return [first, ...stop.dropped].join("\n");
 }
 
 /**
@@ -351,11 +427,7 @@ function endTurn(
   if (next === undefined) {
     dropHeld(
       entry,
-      entry.interrupted
-        ? "the turn was stopped"
-        : budget
-          ? CAP_REASON
-          : "the turn failed",
+      entry.interrupted ? STOP_REASON : budget ? CAP_REASON : "the turn failed",
     );
   }
   if (frame.isError && !entry.interrupted && !entry.limited) {
@@ -369,6 +441,8 @@ function endTurn(
     logWrite("budget", entry.port.budgetEnded(entry.cardId, entry.sessionId));
   }
   entry.turn = "idle";
+  entry.live = newLiveTurn();
+  publishStreamActivity(entry, null);
   entry.current = null;
   entry.interrupted = false;
   entry.limited = false;
@@ -445,6 +519,19 @@ function onLine(entry: LiveStream, line: string): void {
     case "usage":
       if (entry.turn === "running") {
         entry.port.usage?.(entry.cardId, entry.sessionId, frame);
+        if (frame.from === "delta") {
+          entry.live.tokens += frame.usage.output_tokens ?? 0;
+          publishLive(entry);
+        }
+      }
+      break;
+    case "block_start":
+    case "block_delta":
+    case "block_stop":
+    case "tool_result":
+      if (entry.turn === "running") {
+        foldStreamActivity(entry.live, frame, new Date());
+        publishLive(entry);
       }
       break;
     case "result":
@@ -495,6 +582,7 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
   const midTurn = entry.turn === "running" || entry.requests.size > 0;
   entry.requests.clear();
   permissionWait(entry, null);
+  publishStreamActivity(entry, null);
   if (entry.stopping) return;
   const how =
     exit.error !== undefined
@@ -562,6 +650,7 @@ function spawnLive(
     model: session?.modelChoice?.model ?? null,
     effort: session?.modelChoice?.effort ?? null,
     current: null,
+    live: newLiveTurn(),
   };
   void entry.proc.exited.then((exit) => onExit(entry, exit));
   streams.set(sessionId, entry);
@@ -630,6 +719,8 @@ function writeMessage(
   }
   entry.turn = "running";
   entry.turnText = typed;
+  entry.live = newLiveTurn();
+  publishLive(entry);
   entry.current = textParts(content).join(" ");
   entry.files = files;
   notices.delete(entry.sessionId);
@@ -832,10 +923,10 @@ function interruptNow(
   if (entry?.cardId !== cardId || entry.turn !== "running") return null;
   if (!keep && entry.interrupted) return null;
   entry.interrupted = true;
-  const dropped = dropHeld(entry, "the turn was stopped", keep);
+  const queue = dropHeld(entry, STOP_REASON, keep);
   entry.proc.write(controlRequestLine(`dispatch-${++controlSeq}`, "interrupt"));
   settleRequests(entry);
-  return { turnText: entry.turnText, files: entry.files, dropped };
+  return { turnText: entry.turnText, files: entry.files, ...queue };
 }
 
 /** Answer one open request from its stored input. */

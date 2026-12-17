@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
 import { withPendingSend } from "../../../shared/chat-groups.js";
+import type { SessionActivity } from "../../../shared/session-activity.js";
 import type { SessionTone } from "../../../shared/session-states.js";
 import type { StreamAnswer } from "../../../shared/stream-session.js";
 import type { ChatEvent } from "../../../shared/transcript-events.js";
@@ -47,6 +48,7 @@ interface SessionChatProps {
   loadingOlder: boolean;
   formatNote: string | null;
   status: { label: string; tone: SessionTone } | null;
+  activityStatus?: SessionChatProps["status"];
   composer: ComposerState;
   sendPending: boolean;
   sendFeedback: { text: string; error: boolean } | null;
@@ -62,6 +64,7 @@ interface SessionChatProps {
   account?: ComposerAccount | null;
   localAnswers?: Readonly<Record<string, StreamAnswer>>;
   working?: boolean;
+  activity?: SessionActivity | null;
   live: boolean;
   move?: MoveToChatBarProps | null;
   notice?: ReactNode;
@@ -87,6 +90,7 @@ export function SessionChat({
   loadingOlder,
   formatNote,
   status,
+  activityStatus = status,
   composer,
   sendPending,
   sendFeedback,
@@ -99,6 +103,7 @@ export function SessionChat({
   account = null,
   localAnswers,
   working = false,
+  activity = null,
   live,
   move = null,
   notice = null,
@@ -282,6 +287,8 @@ export function SessionChat({
           live={live}
           localAnswers={localAnswers}
           working={working}
+          activity={activity}
+          status={activityStatus}
           focusable={escapeToLog}
         />
       )}
