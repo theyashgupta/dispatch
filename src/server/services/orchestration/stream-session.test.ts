@@ -795,22 +795,18 @@ void test(
   },
 );
 
-void test(
-  "an open permission request of a stream card takes the card out of In progress",
-  { todo: "a stream permission request writes the session state only" },
-  async () => {
-    const s = await startedInProgress("rule-permission", [
-      [{ type: "ask", tool: "Bash", input: { command: "ls" } }],
-    ]);
-    try {
-      await s.state("permission_prompt");
-      assert.equal(s.status().requests[0]?.kind, "permission");
-      assertRule(s.cardId, false);
-    } finally {
-      await stream.stopStream(s.sessionId);
-    }
-  },
-);
+void test("an open permission request of a stream card takes the card out of In progress", async () => {
+  const s = await startedInProgress("rule-permission", [
+    [{ type: "ask", tool: "Bash", input: { command: "ls" } }],
+  ]);
+  try {
+    await s.state("permission_prompt");
+    assert.equal(s.status().requests[0]?.kind, "permission");
+    assertRule(s.cardId, false);
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});
 
 void test(
   "a claude that exits in a stream turn takes the card out of In progress",
@@ -865,3 +861,78 @@ void test(
     }
   },
 );
+
+const { applyHookEvent } = await import("./hook-events.js");
+const { setHooksRuntime } = await import("../../shared/config/index.js");
+const noticed: (string | null | undefined)[] = [];
+store.on("activity", (e: { type: string; cardId?: string | null }) => {
+  if (e.type === "status_needs_input") noticed.push(e.cardId);
+});
+const notices = (cardId: string) =>
+  noticed.filter((id) => id === cardId).length;
+const column = (cardId: string, want: string) =>
+  waitFor(
+    () => Promise.resolve(store.getCard(cardId)?.column === want),
+    5_000,
+    `column ${want}`,
+  );
+const RM = { type: "ask", tool: "Bash", input: { command: "rm x" } };
+
+void test("a permission request of a card chat moves the card to Needs input once, and the answer moves it back", async () => {
+  setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
+  const s = await streamCard("perm-card", [
+    [RM, { type: "wait", ms: 300 }, RM],
+  ]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+  await column(s.cardId, "needs_input");
+  assert.equal(
+    store.getCard(s.cardId)?.statusReason,
+    "waiting on permission for Bash",
+  );
+  await applyHookEvent(s.cardId, s.sessionId, {
+    hook_event_name: "PermissionRequest",
+    tool_name: "Bash",
+    tool_input: RM.input,
+  });
+  assert.equal(notices(s.cardId), 1);
+
+  const first = s.status().requests[0].id;
+  const answers = await Promise.allSettled([
+    stream.answerStream(s.cardId, s.sessionId, first, { choice: "allow_once" }),
+    stream.answerStream(s.cardId, s.sessionId, first, { choice: "deny" }),
+  ]);
+  assert.deepEqual(
+    answers.map((a) => a.status),
+    ["fulfilled", "rejected"],
+  );
+  await column(s.cardId, "in_progress");
+
+  await column(s.cardId, "needs_input");
+  assert.equal(notices(s.cardId), 2);
+  await stream.answerStream(s.cardId, s.sessionId, s.status().requests[0].id, {
+    choice: "deny",
+  });
+  await s.state("idle");
+  await column(s.cardId, "in_progress");
+});
+
+void test("a card chat whose process exits with a permission open leaves Needs input", async () => {
+  const s = await streamCard("perm-exit", [[RM]]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+  await column(s.cardId, "needs_input");
+  const pid = s
+    .entries()
+    .map((e) => (e as { pid?: number }).pid)
+    .find((p) => p !== undefined);
+  process.kill(pid!, "SIGKILL");
+  await s.state("idle");
+  await column(s.cardId, "in_progress");
+});
+
+void test("a card chat that is stopped with a permission open leaves Needs input", async () => {
+  const s = await streamCard("perm-stop", [[RM]]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+  await column(s.cardId, "needs_input");
+  await stream.stopStream(s.sessionId);
+  await column(s.cardId, "in_progress");
+});

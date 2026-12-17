@@ -57,6 +57,7 @@ const hookBodySchema = z.preprocess(
     last_assistant_message: z.unknown().optional(),
     session_id: z.unknown().optional(),
     tool_name: z.unknown().optional(),
+    tool_input: z.unknown().optional(),
     tool_use_id: z.unknown().optional(),
     error: z.unknown().optional(),
     transcript_path: z.unknown().optional(),

@@ -1,3 +1,5 @@
+import { APPLY_MARKER_EXCLUDED_SOURCES } from "../../../shared/column-transitions.js";
+import { PERMISSION_MARKER_PREFIX } from "../../../shared/marker-key.js";
 import type { Card, Session, SupervisorState } from "../../../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { isLoopCard } from "../../../shared/running-group.js";
@@ -13,6 +15,7 @@ import { readTranscriptTail } from "../../shared/claude/index.js";
 import {
   detectState,
   initialMemory,
+  permissionDialog,
   type DetectMemory,
   type Detection,
 } from "../domain/supervisor-state.js";
@@ -33,7 +36,16 @@ import {
   isHandoffPending,
 } from "./supervisor-handoff.js";
 import { isChatMoveQueued } from "./move-to-chat.js";
-import { cardPolicy, moveToNeedsInput, record } from "./supervisor-record.js";
+import {
+  cardPolicy,
+  closePermissionWait,
+  forgetPermissionWait,
+  moveToNeedsInput,
+  openPermissionWait,
+  isPauseMarker,
+  permissionWaitOf,
+  record,
+} from "./supervisor-record.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
 import { releaseIfDue } from "./session-release.js";
 import { refreshLoopProgress } from "./loop-progress-reader.js";
@@ -273,6 +285,66 @@ export async function superviseLost(cardId: string): Promise<void> {
     initialPlanMemory(),
     Date.now(),
   );
+}
+
+const DIALOG_SAMPLES = 2;
+const UNSEEN_SAMPLES = 5;
+const dialogSamples = new Map<string, { open: boolean; count: number }>();
+
+/**
+ * Open or end the permission wait of a session from its pane, on every board.
+ *
+ * @remarks This is the only source for a session that started before the permission hook existed,
+ * and the only sign that the user answered, because no hook fires on an answer. A wait whose dialog
+ * the pane never showed ends after more samples, because the user can answer between two of them.
+ */
+export async function observePermissionDialog(
+  sample: PaneSample,
+): Promise<void> {
+  const { cardId, sessionId, tmuxSession, pane } = sample;
+  const session = store
+    .getCard(cardId)
+    ?.sessions?.find((s) => s.id === sessionId);
+  if (session?.tmuxSession !== tmuxSession) return;
+  await permissionWaitOf(cardId, sessionId)?.written;
+  const open = permissionDialog(pane);
+  const column = store.getCard(cardId)?.column;
+  if (column === undefined) return;
+  if (
+    open === true &&
+    column === "needs_input" &&
+    isPauseMarker(session.lastMarker) &&
+    !permissionWaitOf(cardId, sessionId)
+  ) {
+    dialogSamples.delete(tmuxSession);
+    return;
+  }
+  const replaced =
+    open === true &&
+    column !== "needs_input" &&
+    session.lastMarker?.startsWith(PERMISSION_MARKER_PREFIX) !== true;
+  if (replaced) forgetPermissionWait(cardId, sessionId);
+  if (replaced && APPLY_MARKER_EXCLUDED_SOURCES.includes(column)) return;
+  const wait = permissionWaitOf(cardId, sessionId);
+  if (wait && open === true) wait.seenInPane = true;
+  if (open === false || (wait ? open === true : open === null)) {
+    dialogSamples.delete(tmuxSession);
+    return;
+  }
+  const asks = open === true;
+  const last = dialogSamples.get(tmuxSession);
+  const count = last?.open === asks ? last.count + 1 : 1;
+  dialogSamples.set(tmuxSession, { open: asks, count });
+  if (count < (wait && !wait.seenInPane ? UNSEEN_SAMPLES : DIALOG_SAMPLES))
+    return;
+  dialogSamples.delete(tmuxSession);
+  if (asks) {
+    await openPermissionWait(cardId, sessionId, null);
+    const opened = permissionWaitOf(cardId, sessionId);
+    if (opened) opened.seenInPane = true;
+  } else if (wait) {
+    await closePermissionWait(cardId, sessionId);
+  }
 }
 
 /**

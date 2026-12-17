@@ -20,6 +20,7 @@ import {
   type SessionState,
 } from "./scan-decision.js";
 import { ALL_BOARDS } from "../../../shared/board-key.js";
+import { PERMISSION_MARKER_PREFIX } from "../../../shared/marker-key.js";
 
 /**
  * Per-session flip-back state, keyed by tmux session name. In-memory only (NOT persisted) —
@@ -301,6 +302,7 @@ async function scanSession(
     column: card.column,
     lastMarker: session.lastMarker,
   };
+  if (input.lastMarker?.startsWith(PERMISSION_MARKER_PREFIX)) return;
   const { decision, next } = decideScan(input, prev);
 
   if (prev.agentView !== undefined && next.agentView !== prev.agentView) {

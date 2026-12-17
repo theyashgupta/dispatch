@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { Column } from "../../shared/types.js";
 import { store } from "../store/board.store.js";
 import { applyHookEvent } from "../services/orchestration/hook-events.js";
+import { permissionWaitOf } from "../services/orchestration/supervisor-record.js";
 import { setPaneStatusSink } from "../adapters/markers/watcher.js";
 import {
   paneMarkerGone,
@@ -48,6 +49,8 @@ export function fakeSessionList(
         status: answers[Math.min(reads++, answers.length - 1)],
       }),
     dispatchWorks,
+    dialogWaits: (cardId, sessionId) =>
+      permissionWaitOf(cardId, sessionId) !== undefined,
     delayMs: 0,
   });
 }

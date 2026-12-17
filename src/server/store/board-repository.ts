@@ -320,8 +320,16 @@ export interface BoardRepository {
     opts?: { again?: boolean; notice?: CardNotice },
   ): Promise<void>;
   clearNotice(id: string): Promise<void>;
-  clearLastMarker(id: string, sessionId: string | undefined): Promise<void>;
-  flipBack(id: string, sessionId: string | undefined): Promise<boolean>;
+  clearLastMarker(
+    id: string,
+    sessionId: string | undefined,
+    restore?: string,
+  ): Promise<void>;
+  flipBack(
+    id: string,
+    sessionId: string | undefined,
+    reason?: string,
+  ): Promise<boolean>;
   listCards(scope: BoardScope): Card[];
   sessionsWithTmux(scope: BoardScope): {
     card: Card;

@@ -44,6 +44,7 @@ export interface CardStatusParts {
     claudeSessionId: string,
   ) => Promise<ListedSession | null>;
   dispatchWorks: (cardId: string, sessionId: string) => boolean;
+  dialogWaits?: (cardId: string, sessionId: string) => boolean;
   delayMs?: number;
 }
 
@@ -98,7 +99,12 @@ function inOrder<T>(report: () => Promise<T>): Promise<T> {
   return next;
 }
 
-/** Decide the column from the facts and write it; true when a move was sent and not refused. */
+/**
+ * Decide the column from the facts and write it; true when a move was sent and not refused.
+ *
+ * @remarks A permission dialog that another writer holds keeps the card in Needs Input, so no
+ * report moves it to work while that dialog waits.
+ */
 async function move(
   ref: SessionRef,
   session: Tracked,
@@ -109,6 +115,11 @@ async function move(
   const decision = decideColumn(card.column, session.facts);
   if (decision === null) return false;
   const { column, reason } = decision;
+  if (
+    column === "in_progress" &&
+    parts?.dialogWaits?.(ref.cardId, ref.sessionId) === true
+  )
+    return false;
   if (column === "in_progress") return moveToWork(ref.cardId, ref.sessionId);
   const notice = noticeOf(card.notice, decision);
   await moveToAttention(ref, {

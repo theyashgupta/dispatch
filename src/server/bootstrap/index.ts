@@ -92,9 +92,11 @@ import { startPendingMoveSweep } from "../services/orchestration/session-account
 import { startLoopProgressReader } from "../services/orchestration/loop-progress-reader.js";
 import {
   dispatchWorks,
+  observePermissionDialog,
   supervisePane,
   superviseLost,
 } from "../services/orchestration/supervisor-registry.js";
+import { permissionWaitOf } from "../services/orchestration/supervisor-record.js";
 import { configDirOf } from "../services/orchestration/supervisor-transcript.js";
 import { startSupervisorPass } from "../services/orchestration/supervisor-pass.js";
 import { resumeLostAtBoot } from "../services/orchestration/supervisor-boot.js";
@@ -513,13 +515,21 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
         : null;
     },
     dispatchWorks,
+    dialogWaits: (cardId, sessionId) =>
+      permissionWaitOf(cardId, sessionId) !== undefined,
   });
   setPaneStatusSink({
     markerSeen: paneMarkerSeen,
     markerGone: paneMarkerGone,
     outputSeen: paneOutputSeen,
   });
-  setPaneSink(supervisePane);
+  setPaneSink(async (sample) => {
+    try {
+      await observePermissionDialog(sample);
+    } finally {
+      await supervisePane(sample);
+    }
+  });
   startMarkerWatcher(statusChannel);
   stopLoopProgressReader = startLoopProgressReader();
   stopSupervisorPass = startSupervisorPass();

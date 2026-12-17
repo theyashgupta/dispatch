@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   dialogOpened,
   forgetCardStatus,
@@ -7,6 +8,7 @@ import {
   turnStarted,
   type PendingEntry,
 } from "../../modules/card-status/index.js";
+import type { Session } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { isTranscriptPath } from "../../shared/claude/index.js";
 import { CLAUDE_SESSION_ID } from "../../../shared/claude-session-id.js";
@@ -18,6 +20,14 @@ import { runQueuedChatMove } from "./move-to-chat.js";
 import { runPendingMove } from "./session-account-apply.js";
 import { closeLoopOnDone } from "./supervisor-actions.js";
 import { forgetTurnState, recordTurnEvent } from "./session-turn.js";
+import {
+  closePermissionWait,
+  endQuestion,
+  forgetPermissionWait,
+  isPauseMarker,
+  openPermissionWait,
+  permissionWaitOf,
+} from "./supervisor-record.js";
 
 /**
  * Composite key for every per-session throttle/dedup map below (Phase 91, HOOK-01): a card owns
@@ -70,6 +80,8 @@ export function reapActivityThrottle(
   preToolUseSeq.delete(key);
   forgetTurnState(cardId, sessionId);
   forgetCardStatus(cardId, sessionId);
+  forgetPermissionWait(cardId, sessionId);
+  turnClosedCalls.delete(key);
 }
 
 /**
@@ -123,6 +135,67 @@ function resolvePreToolUseDiscriminator(
   const next = (preToolUseSeq.get(key) ?? Date.now()) + 1;
   preToolUseSeq.set(key, next);
   return `#${next}`;
+}
+
+/**
+ * The call of each permission wait that a turn end closed, by {@link throttleKey}.
+ *
+ * @remarks The run of the call that a dialog waited for, after the turn already ended, is the tail
+ * of that dialog and not a new turn.
+ */
+const turnClosedCalls = new Map<string, string>();
+
+interface ToolCall {
+  tool_name?: unknown;
+  tool_input?: unknown;
+  agent_id?: unknown;
+}
+
+/** Identify a tool call across its events; `PermissionRequest` carries no `tool_use_id`. */
+function callOf(body: ToolCall | undefined): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        body?.agent_id ?? null,
+        body?.tool_name ?? null,
+        body?.tool_input ?? null,
+      ]),
+    )
+    .digest("hex");
+}
+
+/**
+ * Open the permission wait of a session, or end one whose dialog the pane never showed.
+ *
+ * @remarks A chat with no terminal is skipped, because its stream reports the same request and the
+ * answer. Only the run of the approved call ends a wait, since a parallel tool can finish while the
+ * dialog is open. A subagent counts, because its dialog shows in the main session.
+ */
+async function applyPermissionEvent(
+  cardId: string,
+  session: Session,
+  event: unknown,
+  body: ToolCall | undefined,
+): Promise<void> {
+  if (session.runtime === "stream" && session.tmuxSession == null) return;
+  if (event === "PermissionRequest") {
+    if (
+      typeof body?.tool_name === "string" &&
+      PAUSE_TOOL_NAMES.has(body.tool_name)
+    )
+      return;
+    await openPermissionWait(cardId, session.id, body?.tool_name, callOf(body));
+    return;
+  }
+  const wait = permissionWaitOf(cardId, session.id);
+  if (!wait || wait.seenInPane) return;
+  const ran =
+    (event === "PostToolUse" || event === "PostToolUseFailure") &&
+    wait.call === callOf(body);
+  const turnEnded = event === "Stop" && body?.agent_id == null;
+  if (turnEnded && wait.call !== null)
+    turnClosedCalls.set(throttleKey(cardId, session.id), wait.call);
+  if (ran || turnEnded) await closePermissionWait(cardId, session.id);
 }
 
 type HookBody = Parameters<typeof applyHookEvent>[2];
@@ -218,6 +291,7 @@ export async function applyHookEvent(
         last_assistant_message?: unknown;
         session_id?: unknown;
         tool_name?: unknown;
+        tool_input?: unknown;
         tool_use_id?: unknown;
         error?: unknown;
         transcript_path?: unknown;
@@ -285,7 +359,32 @@ export async function applyHookEvent(
     }
   }
 
-  if (!fromSubagent)
+  const closedCall = turnClosedCalls.get(key);
+  turnClosedCalls.delete(key);
+  if (session) await applyPermissionEvent(cardId, session, event, body);
+  const dialogTail =
+    closedCall !== undefined &&
+    (event === "PostToolUse" || event === "PostToolUseFailure") &&
+    closedCall === callOf(body);
+
+  if (!fromSubagent && event === "UserPromptSubmit")
+    await closePermissionWait(cardId, sessionId);
+
+  const wait = permissionWaitOf(cardId, sessionId);
+  const pauseEnded =
+    toolName !== undefined &&
+    (event === "PostToolUse" || event === "PostToolUseFailure");
+  const card = store.getCard(cardId);
+  const held =
+    card?.column === "needs_input" &&
+    isPauseMarker(card.sessions?.find((s) => s.id === sessionId)?.lastMarker);
+  const mainRanOn = !fromSubagent && event === "PostToolUse" && held;
+  const dismissed =
+    event === "Stop" && !fromSubagent && isPauseMarker(wait?.before.marker);
+  if (pauseEnded || mainRanOn || dismissed)
+    await endQuestion(cardId, sessionId);
+
+  if (!fromSubagent && !dialogTail)
     await reportToCardStatus({ cardId, sessionId }, key, toolName, sid, body);
 
   if (event === "Stop") {
