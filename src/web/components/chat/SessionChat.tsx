@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
-import type { CommandItem } from "../../../shared/chat-commands.js";
+import type {
+  ClearContext,
+  CommandItem,
+} from "../../../shared/chat-commands.js";
 import { withPendingSend } from "../../../shared/chat-groups.js";
 import type { SessionTone } from "../../../shared/session-states.js";
 import type { StreamAnswer } from "../../../shared/stream-session.js";
@@ -25,6 +28,7 @@ import type { SessionChatStream } from "../../../shared/stream-chat.js";
 import type { ComposerAccount } from "../../../shared/composer-account.js";
 import type { ComposerModel } from "../../../shared/model-picker.js";
 import { ChatComposer } from "./ChatComposer";
+import { ClearContextDialog } from "./ClearContextDialog";
 import { ComposerAccountControl } from "./ComposerAccountControl";
 import { ChatRequestCard } from "./ChatRequestCard";
 import { ChatMessageList } from "./ChatMessageList";
@@ -63,6 +67,7 @@ interface SessionChatProps {
   empty?: { title: string; description: string };
   escapeToLog?: boolean;
   commands?: readonly CommandItem[];
+  clearConfirm?: ClearContext["confirm"];
 }
 
 const TRANSCRIPT_EMPTY = {
@@ -99,6 +104,7 @@ export function SessionChat({
   empty = TRANSCRIPT_EMPTY,
   escapeToLog = false,
   commands,
+  clearConfirm = null,
 }: SessionChatProps) {
   const [sent, setSent] = useState<{
     text: string;
@@ -332,6 +338,7 @@ export function SessionChat({
           </div>
         )}
       </div>
+      <ClearContextDialog confirm={clearConfirm} />
     </div>
   );
 }

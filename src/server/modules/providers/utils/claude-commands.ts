@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -8,11 +9,30 @@ import {
 
 const NAME = /^[A-Za-z0-9][\w.-]*$/;
 const DESCRIPTION_MAX = 100;
+const OVERLAY_COMMANDS = new Set(["context", "usage", "cost"]);
 
-/** The text of a file, or null when it cannot be read. */
+const READ_MAX_BYTES = 8 * 1024;
+
+/**
+ * The first 8 KB of a regular file, or null when it is missing, not a regular file, or unreadable.
+ *
+ * @remarks The menu needs the frontmatter and one line only. A link is never followed, so a project
+ * cannot make the menu read a file outside its own folder.
+ */
 async function readText(file: string): Promise<string | null> {
   try {
-    return await fsp.readFile(file, "utf8");
+    if (!(await fsp.lstat(file)).isFile()) return null;
+    const handle = await fsp.open(
+      file,
+      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW,
+    );
+    try {
+      const buffer = Buffer.alloc(READ_MAX_BYTES);
+      const { bytesRead } = await handle.read(buffer, 0, READ_MAX_BYTES, 0);
+      return buffer.toString("utf8", 0, bytesRead);
+    } finally {
+      await handle.close();
+    }
   } catch {
     return null;
   }
@@ -79,7 +99,10 @@ async function scan(base: string): Promise<CommandItem[]> {
   }
   for (const name of await names(path.join(base, "skills"))) {
     if (!NAME.test(name)) continue;
-    const text = await readText(path.join(base, "skills", name, "SKILL.md"));
+    const dir = path.join(base, "skills", name);
+    const stat = await fsp.lstat(dir).catch(() => null);
+    if (!stat?.isDirectory()) continue;
+    const text = await readText(path.join(dir, "SKILL.md"));
     const item = text === null ? null : itemOf(name, text, "skill");
     if (item) out.push(item);
   }
@@ -90,11 +113,13 @@ async function scan(base: string): Promise<CommandItem[]> {
  * The slash commands a chat offers: the built-in ones, then the user and project commands and skills.
  *
  * @remarks Names come from the folder listing only, never from a request. The project wins over the
- * user, and a name that a built-in command owns is skipped. A `cwd` that is not absolute scans the user folder only.
+ * user, and a name that a built-in command owns is skipped. A tmux card leaves out the commands that open an overlay
+ * in the TUI, because the overlay waits for Escape. A `cwd` that is not absolute scans the user folder only.
  */
 export async function chatCommands(
   cwd: string,
   home = os.homedir(),
+  runtime: "stream" | "tmux" = "stream",
 ): Promise<CommandItem[]> {
   const builtin = new Set(BUILTIN_COMMANDS.map((c) => c.name));
   const found = new Map<string, CommandItem>();
@@ -108,5 +133,9 @@ export async function chatCommands(
   const scanned = [...found.values()].sort((a, b) =>
     a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
   );
-  return [...BUILTIN_COMMANDS, ...scanned];
+  const own =
+    runtime === "tmux"
+      ? BUILTIN_COMMANDS.filter((c) => !OVERLAY_COMMANDS.has(c.name))
+      : BUILTIN_COMMANDS;
+  return [...own, ...scanned];
 }

@@ -22,7 +22,7 @@ export function CommandMenu({
       id={id}
       role="listbox"
       aria-label="Commands"
-      className="absolute inset-x-0 bottom-full z-10 mb-(--space-xs) max-h-60 overflow-y-auto rounded-xl border bg-popover p-(--space-xs) text-popover-foreground shadow-md"
+      className="absolute inset-x-0 bottom-full z-10 mb-(--space-xs) max-h-60 overflow-y-auto rounded-xl border border-border bg-popover p-(--space-xs) text-popover-foreground shadow-md"
     >
       {items.map((item, i) => (
         <div

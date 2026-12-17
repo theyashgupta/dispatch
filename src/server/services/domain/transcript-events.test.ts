@@ -599,6 +599,33 @@ void test("a summary entry in parts sets the summary, and one with no compaction
   assert.deepEqual(mapper.push(summary("s2")), []);
 });
 
+void test("a mapper resumed between a boundary and its summary emits the summary with the seq of the boundary", () => {
+  const first = createTranscriptMapper({ cwd: "/work/repo" });
+  const [boundary] = first.push(
+    JSON.stringify({
+      type: "system",
+      subtype: "compact_boundary",
+      uuid: "b1",
+      compactMetadata: { trigger: "auto", preTokens: 10 },
+    }),
+  );
+  const resumed = createTranscriptMapper({
+    cwd: "/work/repo",
+    from: first.state(),
+  });
+  const [same] = resumed.push(
+    JSON.stringify({
+      type: "user",
+      uuid: "s1",
+      isCompactSummary: true,
+      message: { role: "user", content: "Short summary" },
+    }),
+  );
+  assert.equal(same.seq, boundary.seq);
+  assert.equal(same.type === "compaction" && same.summary, "Short summary");
+  assert.equal(resumed.state().compaction, undefined);
+});
+
 void test("a derived-from line with via clear maps to one context_cleared event, other derived-from lines to none", () => {
   const mapper = createTranscriptMapper({ cwd: "/work/repo" });
   const derived = (sessions: unknown) =>

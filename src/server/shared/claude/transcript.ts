@@ -154,6 +154,21 @@ export async function resolveTranscriptPath(input: {
   return input.exact ? null : newestJsonl(dir);
 }
 
+/**
+ * The file that was found, or the file that `key` showed before when the new one does not exist yet.
+ *
+ * @remarks After a `/clear` the new conversation id arrives before its file, so a lookup by that id
+ * finds nothing for a moment. Keeping the earlier file stops the timeline from going blank in that gap.
+ */
+export function keepLastFile(
+  memory: Map<string, string>,
+  key: string,
+  found: string | null,
+): string | null {
+  if (found !== null) memory.set(key, found);
+  return found ?? memory.get(key) ?? null;
+}
+
 interface ParsedEntry {
   type: "user" | "assistant";
   text: string;

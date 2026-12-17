@@ -11,6 +11,11 @@ import {
   pickToChoice,
   type ComposerModel,
 } from "../../../../shared/model-picker.js";
+import { clientCommandAction } from "../../../../shared/chat-command-actions.js";
+import {
+  BUILTIN_COMMANDS,
+  resolveCommand,
+} from "../../../../shared/chat-commands.js";
 import { pageLocation } from "../../../../shared/route.js";
 import {
   composerAccountView,
@@ -196,6 +201,35 @@ export function ChatHomeContainer({
             </>
           }
           onSend={async (text, attachments) => {
+            const command = resolveCommand(text, BUILTIN_COMMANDS);
+            if (
+              command.kind === "run" &&
+              command.item.run === "client" &&
+              (command.item.name === "model" || command.item.name === "effort")
+            ) {
+              if (attachments.length > 0) {
+                setFeedback({
+                  text: "Send the command without attachments",
+                  error: true,
+                });
+                return false;
+              }
+              const action = clientCommandAction(
+                command.item.name,
+                command.args,
+                model,
+              );
+              if (action.kind === "pick") {
+                setFeedback(null);
+                model.onPick(action.pick);
+                return true;
+              }
+              setFeedback({
+                text: action.text,
+                error: action.kind === "error",
+              });
+              return false;
+            }
             setFeedback(null);
             const send = (picked: string | null, trustFolder: boolean) =>
               create.mutateAsync(

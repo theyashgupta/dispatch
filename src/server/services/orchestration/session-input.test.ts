@@ -378,3 +378,25 @@ void test("a chat or review stream owner resolves a command against its own fold
   );
   assert.deepEqual(streamSends, ["k1:/clear", "k1:/local"]);
 });
+
+void test("a client command is refused on the server for a tmux card and a stream card", async () => {
+  sends.length = 0;
+  streamSends.length = 0;
+  for (const text of ["/model opus", "/effort high"]) {
+    for (const card of [cardWith({}), streamCard()]) {
+      await refusedWith(userSendInput(card, text), "command-unsupported");
+    }
+  }
+  assert.deepEqual([...sends, ...streamSends], []);
+});
+
+void test("an overlay command is refused for a tmux card and sent for a stream card", async () => {
+  sends.length = 0;
+  streamSends.length = 0;
+  for (const text of ["/context", "/usage", "/cost"]) {
+    await refusedWith(userSendInput(cardWith({}), text), "command-unsupported");
+    assert.equal(await userSendInput(streamCard(), text), "confirmed");
+  }
+  assert.deepEqual(sends, []);
+  assert.equal(streamSends.length, 3);
+});

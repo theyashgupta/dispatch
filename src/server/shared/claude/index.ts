@@ -14,6 +14,7 @@ export {
 export {
   isInsideRoot,
   isTranscriptPath,
+  keepLastFile,
   listConversations,
   listSubagents,
   newestJsonl,

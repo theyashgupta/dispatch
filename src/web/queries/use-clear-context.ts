@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { toast } from "sonner";
 import type { ClearContext } from "../../shared/chat-commands.js";
-import { composerState } from "../../shared/composer-state.js";
+import { composerState, sendFailureCopy } from "../../shared/composer-state.js";
 import { isStreamCard } from "../../shared/stream-session.js";
 import {
   useRefreshStreamStatus,
@@ -13,6 +14,20 @@ type ClearCard = Parameters<typeof composerState>[0] &
   Parameters<typeof useStreamStatusQuery>[0] & { state?: string };
 
 const NO_CARD = { id: "" } as ClearCard;
+
+/**
+ * Whether a clear must ask first: a running turn, or a stream turn whose status has not loaded.
+ *
+ * @remarks An unloaded status is treated as running, because a clear sent into a live turn waits
+ * behind it and the user should agree to that.
+ */
+export function clearNeedsConfirm(
+  stream: boolean,
+  turn: "running" | "idle" | undefined,
+  state: string | undefined,
+): boolean {
+  return stream ? turn !== "idle" : state === "working";
+}
 
 /**
  * The "Clear context" action of one chat owner: it sends `/clear` through the normal send.
@@ -43,14 +58,19 @@ export function useClearContext({
   const [asking, setAsking] = useState(false);
   const stream = card !== null && isStreamCard(card);
   const running =
-    card !== null &&
-    (stream ? status?.turn === "running" : card.state === "working");
+    card !== null && clearNeedsConfirm(stream, status?.turn, card.state);
   const composer = card === null ? null : composerState(card, status);
   const run = () => {
     setAsking(false);
-    void send.mutateAsync({ cardId: owner, text: "/clear" }).then(() => {
-      if (stream) void refreshStream(owner);
-    });
+    void send
+      .mutateAsync({ cardId: owner, text: "/clear" })
+      .then((result) => {
+        if (!result.ok) toast.error(sendFailureCopy(result));
+        if (stream) void refreshStream(owner);
+      })
+      .catch(() => {
+        toast.error(sendFailureCopy({ status: 0, error: null, reason: null }));
+      });
   };
   return {
     disabledReason:

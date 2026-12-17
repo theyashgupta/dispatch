@@ -103,3 +103,39 @@ void test("the project wins over the user for the same name", async () => {
     ["project"],
   );
 });
+
+void test("a tmux card leaves out the commands that open an overlay", async () => {
+  const { home, cwd } = temp();
+  const names = (items: CommandItem[]) => items.map((c) => c.name);
+  const tmux = names(await chatCommands(cwd, home, "tmux"));
+  const stream = names(await chatCommands(cwd, home, "stream"));
+  for (const name of ["context", "usage", "cost"]) {
+    assert.ok(!tmux.includes(name));
+    assert.ok(stream.includes(name));
+  }
+  assert.ok(tmux.includes("clear"));
+});
+
+void test("a linked command file, a linked skill folder and an oversized file are skipped or cut", async () => {
+  const { home, cwd } = temp();
+  const outside = path.join(home, "outside.md");
+  put(outside, "---\ndescription: Secret\n---\n");
+  fs.mkdirSync(path.join(cwd, ".claude/commands"), { recursive: true });
+  fs.symlinkSync(outside, path.join(cwd, ".claude/commands/linked.md"));
+  put(path.join(home, "real-skill/SKILL.md"), "---\ndescription: Real\n---\n");
+  fs.mkdirSync(path.join(cwd, ".claude/skills"), { recursive: true });
+  fs.symlinkSync(
+    path.join(home, "real-skill"),
+    path.join(cwd, ".claude/skills/linkedskill"),
+  );
+  put(
+    path.join(cwd, ".claude/commands/big.md"),
+    `${"a".repeat(8192)}\ndescription: late\n`,
+  );
+  const items = scanned(await chatCommands(cwd, home));
+  assert.deepEqual(
+    items.map((i) => i.name),
+    ["big"],
+  );
+  assert.equal(items[0]?.description.includes("late"), false);
+});

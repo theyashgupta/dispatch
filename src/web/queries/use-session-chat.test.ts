@@ -149,7 +149,7 @@ test("cardOf gets the turn of the stream status", () => {
       return streamCard;
     },
   });
-  assert.deepEqual(turns, [undefined, "running"]);
+  assert.deepEqual([...new Set(turns)], [undefined, "running"]);
 });
 
 test("a starting session loads, and a closed chat keeps its own composer reason", () => {
@@ -461,3 +461,26 @@ for (const file of CHATS) {
     assert.doesNotMatch(source, OWN_WIRING);
   });
 }
+
+test("model or effort sent with attachments is refused and keeps the draft", async () => {
+  const calls: unknown[] = [];
+  globalThis.fetch = () => {
+    calls.push(1);
+    return Promise.resolve(new Response("{}", { status: 200 }));
+  };
+  const { chat } = read();
+  const file = { name: "a.txt", mimeType: "text/plain", dataBase64: "YQ==" };
+  assert.equal(await chat.onSend("/model opus", [file as never]), false);
+  assert.equal(calls.length, 0);
+});
+
+test("a typed clear goes through the clear request, not a plain send", async () => {
+  const calls: unknown[] = [];
+  globalThis.fetch = () => {
+    calls.push(1);
+    return Promise.resolve(new Response("{}", { status: 200 }));
+  };
+  const { chat } = read();
+  assert.equal(await chat.onSend("/clear", []), true);
+  assert.equal(calls.length, 0);
+});

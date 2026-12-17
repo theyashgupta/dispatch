@@ -82,6 +82,7 @@ export interface MapperState {
   seq: number;
   reportedCost: number;
   pendingCost?: number;
+  compaction?: Extract<ChatEvent, { type: "compaction" }>;
 }
 
 export interface TranscriptMapper {
@@ -357,6 +358,8 @@ function messageText(content: unknown): string {
  * `push` returns the events a line added plus the tool events it changed in place, so a cache can
  * bump the revision of each; an unknown line carries only its type and subtype, never its body.
  * `from` resumes at a `state()` taken before a line, so re-reading from that line repeats its seqs.
+ * A boundary that still waits for its summary is part of that state, so a resume between the two
+ * lines emits the summary with the seq of its boundary.
  * `sidechain` keeps sidechain lines and drops user texts, because a subagent's first prompt repeats
  * the prompt of the Task row.
  */
@@ -373,7 +376,10 @@ export function createTranscriptMapper(opts: {
   let unknownCount = 0;
   let reportedCost = opts.from?.reportedCost ?? 0;
   let pendingCost = opts.from?.pendingCost;
-  let compaction: Extract<ChatEvent, { type: "compaction" }> | null = null;
+  let compaction: Extract<ChatEvent, { type: "compaction" }> | null = opts.from
+    ?.compaction
+    ? { ...opts.from.compaction }
+    : null;
 
   const rel = (path: string): string =>
     prefix !== null && path.startsWith(prefix)
@@ -783,7 +789,12 @@ export function createTranscriptMapper(opts: {
       return entryEvents(entry);
     },
     state(): MapperState {
-      return { seq, reportedCost, pendingCost };
+      return {
+        seq,
+        reportedCost,
+        pendingCost,
+        ...(compaction ? { compaction: { ...compaction } } : {}),
+      };
     },
     format(): TranscriptFormat {
       return {

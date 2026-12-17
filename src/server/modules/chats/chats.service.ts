@@ -352,21 +352,21 @@ async function scratchFolder(id: string): Promise<string> {
 /**
  * Make a chat and send its first message.
  *
- * @remarks The checks and the admission run before the record and the scratch folder exist,
+ * @remarks The folder is validated before its commands are read, so a raw request path is never scanned. The checks and the admission run before the record and the scratch folder exist,
  * because a refused create has no record to remove. A failed first send is not an error here:
  * `sendChatInput` keeps it on the record. A picked account pins the chat; with no pick nothing is
  * stored and each launch uses the active account.
  */
 export async function createChat(input: CreateChatInput): Promise<ChatDetail> {
-  await checkedInput(input.text, input.attachments ?? [], input.folder ?? "");
+  const picked =
+    input.folder === undefined ? undefined : await pickedFolder(input.folder);
+  await checkedInput(input.text, input.attachments ?? [], picked ?? "");
   if (input.fromCardId !== undefined && !getCardRow(input.fromCardId)) {
     throw new ValidationError("unknown-card");
   }
   const id = randomUUID();
   if (input.modelChoice) assertNewChatModel(id, input.modelChoice);
   if (input.accountId !== undefined) await assertUsableAccount(input.accountId);
-  const picked =
-    input.folder === undefined ? undefined : await pickedFolder(input.folder);
   if (picked !== undefined) {
     await assertFolderTrusted(
       picked,

@@ -945,3 +945,22 @@ test("a clear stores the new conversation id, and a restart resumes it", async (
   assert.equal(svc.chatStreamStatus(id).notice, null);
   assert.equal(svc.chatRecord(id)?.claudeSessionId, cleared);
 });
+
+test("a clear whose new conversation file is not written yet keeps the timeline on the previous file", async () => {
+  const { ownedTranscriptPage } =
+    await import("../../services/orchestration/session-transcript.js");
+  const id = await newChat({
+    claudeSessionId: SID,
+    claudeAccountId: ACCOUNT_A,
+  });
+  seedTranscript(id);
+  const key = svc.chatKey(id);
+  assert.equal((await ownedTranscriptPage(key, { limit: 50 })).found, true);
+  const chat = svc.chatRecord(id);
+  assert.ok(chat);
+  await svc.insertChat({
+    ...chat,
+    claudeSessionId: "77777777-7777-4777-8777-777777777777",
+  });
+  assert.equal((await ownedTranscriptPage(key, { limit: 50 })).found, true);
+});

@@ -135,6 +135,17 @@ test("a missing folder, a file or a relative path is refused before a record exi
   assert.equal(table.writes.length, before);
 });
 
+test("an invalid folder is refused before the command check reads it", async () => {
+  await assert.rejects(
+    svc.createChat({
+      folder: "relative/dir",
+      permissionMode: "ask",
+      text: "/nosuch",
+    }),
+    { name: "ValidationError", code: "invalid-folder" },
+  );
+});
+
 test("a picked folder that Claude does not trust and no board has is refused with its real path, unless confirmed", async (t) => {
   t.mock.method(streamSvc.chatStreamTools, "claudeTrusts", () =>
     Promise.resolve(false),

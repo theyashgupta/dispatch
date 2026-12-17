@@ -17,6 +17,7 @@ import {
   MODE_CHARACTERS,
 } from "../../../shared/session-input-rules.js";
 import { chatCommands } from "../../modules/providers/index.js";
+import { isStreamCard } from "../../../shared/stream-session.js";
 import { questionOpen } from "../../modules/questions/index.js";
 import { saveUploads, UploadsRefusedError } from "../infra/session-uploads.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
@@ -119,10 +120,14 @@ function assertKeysAllowed(card: Card, session: Session): void {
  * @remarks
  * Claude Code reads a first `!`, `#`, `&` or `@` as an input mode (a shell command, a memory write),
  * so such a text is refused before the send. A first `/` is a command: it passes only when the list
- * of `cwd` names it, because the CLI sends an unknown command to the model as plain text. The check
+ * of `cwd` names it and the web does not run it as a client action, because the CLI sends an unknown command to the model as plain text. The check
  * runs on the line that is typed, so a leading control character cannot hide the mode key.
  */
-async function assertTypable(text: string, cwd: string): Promise<void> {
+async function assertTypable(
+  text: string,
+  cwd: string,
+  runtime: "stream" | "tmux",
+): Promise<void> {
   const line = typedLine(text);
   if (line === "") {
     throw new ValidationError("invalid-text", {
@@ -130,7 +135,14 @@ async function assertTypable(text: string, cwd: string): Promise<void> {
     });
   }
   if (line.startsWith("/")) {
-    if (resolveCommand(line, await chatCommands(cwd)).kind === "unsupported") {
+    const resolved = resolveCommand(
+      line,
+      await chatCommands(cwd, undefined, runtime),
+    );
+    if (
+      resolved.kind === "unsupported" ||
+      (resolved.kind === "run" && resolved.item.run === "client")
+    ) {
       throw new ValidationError("command-unsupported", {
         reason: TERMINAL_ONLY_REASON,
         message: TERMINAL_ONLY_REASON,
@@ -283,10 +295,11 @@ export async function checkedInput(
   text: string,
   uploads: SessionAttachmentUpload[],
   cwd: string,
+  runtime: "stream" | "tmux" = "stream",
 ): Promise<Attachment[]> {
   const files = decodeAttachments(uploads);
   if (files.length === 0 || typedLine(text) !== "") {
-    await assertTypable(text, cwd);
+    await assertTypable(text, cwd, runtime);
   }
   return files;
 }
@@ -350,7 +363,12 @@ export async function userSendInput(
   text: string,
   uploads: SessionAttachmentUpload[] = [],
 ): Promise<InputResult> {
-  const files = await checkedInput(text, uploads, cardCommandRoot(card));
+  const files = await checkedInput(
+    text,
+    uploads,
+    cardCommandRoot(card),
+    isStreamCard(card) ? "stream" : "tmux",
+  );
   return withCardBusy(card.id, async () => {
     const session = liveSession(card);
     if (session.runtime === "stream") {

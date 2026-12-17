@@ -52,6 +52,7 @@ import {
 import type { Card } from "../../shared/types.js";
 import { useAccountsQuery } from "./accounts-queries.js";
 import { useChatCommands } from "./chat-commands-queries.js";
+import { useClearContext } from "./use-clear-context.js";
 import {
   useRefreshSessionModel,
   useRefreshStreamStatus,
@@ -82,6 +83,8 @@ type ChatCard = Pick<
   | "activeSessionId"
 > &
   Partial<Pick<Card, "column">>;
+
+const ATTACHED_COMMAND_NOTE = "Send the command without attachments";
 
 interface SessionChatInput {
   owner: ChatOwner;
@@ -149,6 +152,7 @@ export function useSessionChat({
 
   const commands = useChatCommands(owner, shown);
   const send = useSendInputMutation();
+  const clear = useClearContext({ owner, cardOf, shown });
   const refreshStream = useRefreshStreamStatus();
   const [feedback, setFeedback] = useState<{
     text: string;
@@ -378,6 +382,10 @@ export function useSessionChat({
       command.item.run === "client" &&
       (command.item.name === "model" || command.item.name === "effort")
     ) {
+      if (attachments.length > 0) {
+        setFeedback({ text: ATTACHED_COMMAND_NOTE, error: true });
+        return false;
+      }
       const action = clientCommandAction(
         command.item.name,
         command.args,
@@ -390,6 +398,15 @@ export function useSessionChat({
       }
       setFeedback({ text: action.text, error: action.kind === "error" });
       return false;
+    }
+    if (
+      command.kind === "run" &&
+      command.item.name === "clear" &&
+      attachments.length === 0
+    ) {
+      setFeedback(null);
+      clear.onRequest();
+      return true;
     }
     setFeedback(null);
     const result = await send.mutateAsync({
@@ -435,6 +452,7 @@ export function useSessionChat({
       composer,
       sendPending: send.isPending,
       sendFeedback: feedback,
+      clearConfirm: clear.confirm,
       onLoadOlder: () => {
         void transcript.fetchNextPage({ cancelRefetch: false });
       },
