@@ -1247,3 +1247,56 @@ void test("the model note, the Resume refusal, the dropped change event and the 
   assert.doesNotMatch(text, /@example\.com/);
   assert.doesNotMatch(text, /sk-ant/);
 });
+
+void test("a queued change whose terminal ended before the sweep is kept for the next start", async () => {
+  await restoreAccountA();
+  const card = await sessionCard("queued-dead", BUSY_PANE, ACCOUNT_A);
+  assert.equal(await moveOrQueue(card.cardId, ACCOUNT_B), "queued");
+  fs.writeFileSync(path.join(fake.state, "dead.dsp-queued-dead"), "");
+  await sweepPendingMoves();
+  const session = sessionOf(card.cardId, card.sessionId);
+  assert.equal(
+    session?.pendingClaudeAccountId ?? session?.claudeAccountId,
+    ACCOUNT_B,
+  );
+});
+
+void test("Resume launches on the account of a change that was queued when the terminal ended", async () => {
+  await restoreAccountA();
+  const card = await sessionCard("queued-resume", BUSY_PANE, ACCOUNT_A);
+  await store.setClaudeSessionId(card.cardId, card.sessionId, "conv-queued");
+  assert.equal(await moveOrQueue(card.cardId, ACCOUNT_B), "queued");
+  await store.markSessionLost(card.cardId, card.sessionId);
+  const projects = projectsDirOf(accountDir(ACCOUNT_B), workspace);
+  fs.mkdirSync(projects, { recursive: true });
+  fs.writeFileSync(path.join(projects, "conv-queued.jsonl"), "");
+  fake.reset();
+  fs.writeFileSync(path.join(fake.state, "dead.dsp-queued-resume"), "");
+  fs.writeFileSync(path.join(fake.state, "at-prompt"), "");
+  await resumeSession(card.cardId);
+  const log = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
+  const launchedOn = [ACCOUNT_A, ACCOUNT_B].filter((id) =>
+    log.includes(`CLAUDE_CONFIG_DIR=${accountDir(id)}`),
+  );
+  assert.deepEqual(launchedOn, [ACCOUNT_B]);
+});
+
+void test("a restart on a chosen account drops the change queued before it", async () => {
+  await restoreAccountA();
+  const card = await sessionCard("queued-restart", BUSY_PANE, ACCOUNT_A);
+  assert.equal(await moveOrQueue(card.cardId, ACCOUNT_B), "queued");
+  await store.markSessionLost(card.cardId, card.sessionId);
+  await store.completeStart(card.cardId, undefined, {
+    workspacePath: workspace,
+    tmuxSession: "dsp-queued-restart",
+    branch: "queued-restart",
+    claudeAccountId: "default",
+    accountPinned: true,
+  });
+  fake.reset();
+  await sweepPendingMoves();
+  assert.equal(
+    sessionOf(card.cardId, card.sessionId)?.claudeAccountId,
+    "default",
+  );
+});
