@@ -281,7 +281,7 @@ void test("GET /accounts does not count a legacy terminal session as switchable"
   assert.deepEqual((await call("GET", "/accounts")).body.switchable, []);
 });
 
-void test("PUT /accounts/active with applyToRunning answers 500when the apply throws, and the pointer has already moved", async () => {
+void test("PUT /accounts/active with applyToRunning answers 500 when the apply throws, and the pointer has already moved", async () => {
   await call("PUT", "/accounts/active", { id: "default" });
   assert.notEqual(activePointer(), ID_A);
   const stub = mock.method(store, "clearPendingAccountsExcept", () =>

@@ -172,7 +172,7 @@ test("a note shows only in its session and on the account it left or the one it 
   );
 });
 
-test("a queued or same answer gives no note,the card's pending line covers a queue", () => {
+test("a queued or same answer gives no note, the card's pending line covers a queue", () => {
   for (const outcome of ["queued", "same"] as const) {
     assert.equal(accountResultNote({ ok: true, outcome }, "Team", CHAT), null);
   }

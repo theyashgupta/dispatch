@@ -127,11 +127,9 @@ accountsRouter.put("/accounts/active", async (req, res) => {
     const applied = {
       moved: [...cards.moved, ...reviews.moved, ...chats.moved],
       queued: [...cards.queued, ...reviews.queued, ...chats.queued],
-      skipped: [
-        ...cards.skipped,
-        ...reviews.skipped,
-        ...chats.skipped,
-      ].filter(({ reason }) => reason !== "same"),
+      skipped: [...cards.skipped, ...reviews.skipped, ...chats.skipped].filter(
+        ({ reason }) => reason !== "same",
+      ),
     };
     return { ok: true as const, applied };
   });

@@ -76,7 +76,7 @@ test("a read that finds another active account marks the chats and the reviews s
   assert.deepEqual(stale(), [true, true]);
 });
 
-test("getAccounts passes the managed default offer through",async () => {
+test("getAccounts passes the managed default offer through", async () => {
   reply(200, {
     activeId: "a",
     accounts: [],
