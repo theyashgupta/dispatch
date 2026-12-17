@@ -16,7 +16,9 @@ const MESSAGES: Record<string, string> = {
 
 const OUTCOMES = ["moved", "same", "queued", "recorded"] as const;
 
-function refusal(error: string): MoveSessionAccountResult {
+function refusal(
+  error: string,
+): Extract<MoveSessionAccountResult, { ok: false }> {
   return {
     ok: false,
     error,
@@ -39,16 +41,53 @@ export async function moveSessionAccount(
   sessionId?: string,
   pin = false,
 ): Promise<MoveSessionAccountResult> {
+  const result = await postMove(cardId, {
+    accountId,
+    sessionId,
+    ...(pin && { pin: true }),
+  });
+  if (!result.ok) return result;
+  const outcome = OUTCOMES.find((known) => known === result.data?.outcome);
+  return outcome === undefined ? refusal("unconfirmed") : { ok: true, outcome };
+}
+
+export interface TerminalMoveVars {
+  cardId: string;
+  sessionId: string;
+  accountId: string;
+}
+
+export async function moveInTerminal({
+  cardId,
+  sessionId,
+  accountId,
+}: TerminalMoveVars) {
+  const result = await postMove(cardId, {
+    accountId,
+    sessionId,
+    inTerminal: true,
+  });
+  if (!result.ok) return result;
+  return result.status === 202 && result.data?.outcome === "waiting"
+    ? ({ ok: true, outcome: "waiting" } as const)
+    : refusal("unconfirmed");
+}
+
+async function postMove(
+  cardId: string,
+  body: {
+    accountId: string;
+    sessionId?: string;
+    pin?: boolean;
+    inTerminal?: boolean;
+  },
+) {
   const result = await http<{ outcome?: string } | null>(
     `/api/cards/${encodeURIComponent(cardId)}/session/account`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        accountId,
-        ...(sessionId !== undefined && { sessionId }),
-        ...(pin && { pin: true }),
-      }),
+      body: JSON.stringify(body),
     },
   );
   if (!result.ok) {
@@ -58,6 +97,5 @@ export async function moveSessionAccount(
     }
     return refusal(result.status === 409 ? "conflict" : "failed");
   }
-  const outcome = OUTCOMES.find((known) => known === result.data?.outcome);
-  return outcome === undefined ? refusal("unconfirmed") : { ok: true, outcome };
+  return result;
 }

@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
 import { moveSessionAccount } from "./session-account-api.js";
-import { moveSessionAccountMutationOptions } from "./session-account-queries.js";
+import {
+  moveSessionAccountMutationOptions,
+  terminalMoveMutationOptions,
+} from "./session-account-queries.js";
 
 const realFetch = globalThis.fetch;
 const calls: { url: string; init?: RequestInit }[] = [];
@@ -160,4 +163,33 @@ test("a settled move marks the accounts list stale, accepted or refused", async 
       true,
     );
   }
+});
+
+test("a terminal move posts only the selected session and accepts waiting", async () => {
+  const client = new QueryClient();
+  const mutation = new MutationObserver(
+    client,
+    terminalMoveMutationOptions(client),
+  );
+  const vars = { cardId: "c/1", accountId: "target", sessionId: "second" };
+  reply(202, { outcome: "waiting" });
+  assert.deepEqual(await mutation.mutate(vars), {
+    ok: true,
+    outcome: "waiting",
+  });
+  assert.equal(calls[0]?.url, "/api/cards/c%2F1/session/account");
+  const body = calls[0]?.init?.body;
+  assert.ok(typeof body === "string");
+  assert.deepEqual(JSON.parse(body), {
+    accountId: "target",
+    sessionId: "second",
+    inTerminal: true,
+  });
+  reply(409, { error: "draft" });
+  assert.deepEqual(
+    await mutation.mutate(vars),
+    await moveSessionAccount("c", "target"),
+  );
+  reply(202, { outcome: "queued" });
+  assert.equal((await mutation.mutate(vars)).ok, false);
 });
