@@ -4208,8 +4208,8 @@ the turn. An equal line with a new `prompt_id`, or with none, is a new marker an
 line of the same `prompt_id` is a duplicate, unless a tool ran between the two `Stop` events.
 
 **Permission waits (LOCAL-324).** A permission dialog moves the card to Needs input and sends the
-notice of a question. `openPermissionWait` and `closePermissionWait` in `supervisor-record.ts` are
-the one way in and out, and three sources call them:
+notice of a question. `openPermissionWait` and `closePermissionWait` in
+`modules/card-status/permission-wait.service.ts` are the one way in and out, and three sources call them:
 
 - Hook: `PermissionRequest` fires when Claude asks. The hook script prints nothing, so it never
   decides. `Notification` is not used, because it waits about 6 seconds. `AskUserQuestion` and
@@ -4227,6 +4227,14 @@ marker scan of the pane watcher skips the card while a permission marker holds i
 wait restores the marker that the dialog replaced. When the supervisor declined a dangerous delete
 prompt, the card moves back to In Progress and its reason line shows `Supervisor answered No:` with
 the text of the prompt.
+
+**Subagent end.** A background subagent that ends after the main turn ended sends no event of the main
+session. The `SubagentStop` hook (the same entry as `Stop`) reports it. `subagentEnded` in
+`card-status.service.ts` only shrinks the pending work of an ended turn: it keeps the entries that the
+payload still lists, minus the agent that stopped, and it never adds one. It never starts a turn, never
+moves the card and never arms or cancels the idle check. The watchdog moves the card after two `idle`
+ticks, up to 40 s. A `SubagentStop` of a session with no ended turn, or with no `background_tasks` list,
+changes nothing.
 
 **The markerKey symmetry rule.** The hook path MUST write
 `markerKey(parseLastMarker(last_assistant_message))` — the exact `kind + " " + reason` format from

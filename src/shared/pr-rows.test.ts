@@ -10,7 +10,6 @@ import {
   NO_PR_FILTERS,
   parsePrKey,
   parsePrUrl,
-  prFilterOptions,
   prStateText,
   prUrl,
   reviewBranch,
@@ -97,6 +96,19 @@ test("each non-done GitHub item becomes a row with its meta", () => {
       ["github:acme/api#12", "Review requested from me", true, "octo"],
     ],
   );
+});
+
+test("requested rows keep draft and decision facts behind the display state", () => {
+  const row = rowWith({ reviewDecision: "APPROVED" });
+  assert.equal(row.state, "Review requested from me");
+  assert.deepEqual(row.reviewFacts, {
+    draft: false,
+    reviewDecision: "APPROVED",
+  });
+  assert.deepEqual(rowWith({ draft: "true" }).reviewFacts, {
+    draft: true,
+    reviewDecision: "",
+  });
 });
 
 const AVATAR = "https://avatars.githubusercontent.com/u/1?v=4";
@@ -331,25 +343,6 @@ test("Mine keeps the rows whose author is the login, without case", () => {
 
 test("Review requested keeps the meta flag and the review category", () => {
   assert.deepEqual(numbers({ reviewRequested: true }), [2, 3]);
-});
-
-test("the author and repository filters narrow by exact value", () => {
-  assert.deepEqual(numbers({ author: "mchen" }), [2, 4]);
-  assert.deepEqual(numbers({ repo: "acme/web" }), [3, 4]);
-});
-
-test("filters combine with and", () => {
-  assert.deepEqual(numbers({ mine: true, repo: "acme/web" }), [3]);
-  assert.deepEqual(numbers({ reviewRequested: true, author: "mchen" }), [2]);
-  assert.deepEqual(numbers({ mine: true, author: "mchen" }), []);
-});
-
-test("the filter options are the sorted distinct values", () => {
-  assert.deepEqual(prFilterOptions(filterRows, "author"), ["mchen", "yash"]);
-  assert.deepEqual(prFilterOptions(filterRows, "repo"), [
-    "acme/api",
-    "acme/web",
-  ]);
 });
 
 test("parsePrUrl reads github.com pull URLs only", () => {

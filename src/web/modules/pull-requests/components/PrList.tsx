@@ -85,7 +85,7 @@ export function PrList({
           <span className="flex-1" />
           {filtered ? (
             <Button variant="ghost" size="sm" onClick={onClearFilters}>
-              Clear filters
+              Clear filter
             </Button>
           ) : null}
           <Button
@@ -128,7 +128,7 @@ export function PrList({
             actions={
               empty.kind === "filtered" ? (
                 <Button variant="secondary" onClick={onClearFilters}>
-                  Clear filters
+                  Clear filter
                 </Button>
               ) : empty.kind === "error" ? (
                 <Button variant="secondary" onClick={onRetry}>
