@@ -1297,6 +1297,8 @@ export const reviewStreamPort: StreamOwnerPort = {
       if (TURN_END.has(state)) await applyQueuedAccount(id);
     }
   },
+  setContextMax: (id, _key, contextMax) =>
+    updateSession(id, (s) => ({ ...s, contextMax })),
   addCost: (id, _key, delta, contextMax) =>
     addReviewCost(id, delta, contextMax),
   setModelChoice: (id, _key, choice) =>

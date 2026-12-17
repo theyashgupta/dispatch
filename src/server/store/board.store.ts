@@ -2499,6 +2499,21 @@ class BoardStore extends EventEmitter {
     }).then(() => written);
   }
 
+  /** A result can report the window without reporting a cost. */
+  setSessionContextMax(
+    id: string,
+    sessionId: string,
+    contextMax: number,
+  ): Promise<void> {
+    return this.enqueue(() => {
+      const session = this.cards
+        .get(id)
+        ?.sessions?.find((s) => s.id === sessionId);
+      if (session) session.contextMax = contextMax;
+      return [];
+    });
+  }
+
   /**
    * Add one turn's cost to a session's cost meter, keyed by session id.
    *

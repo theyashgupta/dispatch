@@ -69,3 +69,46 @@ test("prefer the main model window and otherwise the largest valid window", () =
   assert.equal(readContextWindow(line, "z"), 1000000);
   assert.equal(readContextWindow('{"type":"result"}'), null);
 });
+
+test("known metadata and partial stream events skip a second parse", (t) => {
+  const known = {
+    startedAt: "2026-12-18T10:00:00Z",
+    folder: "/repo",
+    branch: "main",
+  };
+  const line = JSON.stringify({
+    type: "user",
+    cwd: "/repo",
+    gitBranch: "other",
+    timestamp: known.startedAt,
+  });
+  const partial = JSON.stringify({
+    type: "stream_event",
+    event: {
+      type: "message_start",
+      message: { role: "assistant", model: "x", usage: { input_tokens: 1 } },
+    },
+  });
+  const parse = t.mock.method(JSON, "parse");
+  readAssistantModel(partial);
+  readTranscriptUsage(line, known);
+  assert.equal(parse.mock.callCount(), 0);
+  assert.equal(
+    readTranscriptUsage(line, { ...known, branch: null })?.branch,
+    "other",
+  );
+  assert.equal(
+    readTranscriptUsage(
+      '{"type":"permission-mode","permissionMode":"plan"}',
+      known,
+    )?.permissionMode,
+    "plan",
+  );
+  assert.equal(
+    readTranscriptUsage(
+      '{"type":"assistant","message":{"model":"x","usage":{"input_tokens":7}}}',
+      known,
+    )?.tokens?.input,
+    7,
+  );
+});

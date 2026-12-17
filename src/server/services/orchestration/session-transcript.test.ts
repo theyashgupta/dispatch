@@ -720,7 +720,8 @@ void test("a failed read leaves the last usage snapshot intact", async () => {
   );
   setTranscriptOwner("unreadable", () => ({
     live: true,
-    locate: async () => ({ path: file, cwd: env.root, sessionId: "same" }),
+    locate: () =>
+      Promise.resolve({ path: file, cwd: env.root, sessionId: "same" }),
   }));
   const page = await ownedTranscriptPage("unreadable:same", { limit: 10 });
   assert.equal(page.usage?.contextUsed, 20);

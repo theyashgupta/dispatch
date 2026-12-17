@@ -82,6 +82,11 @@ export interface StreamOwnerPort {
     delta: number,
     contextMax?: number,
   ): Promise<unknown>;
+  setContextMax(
+    ownerId: string,
+    sessionId: string,
+    contextMax: number,
+  ): Promise<unknown>;
   setModelChoice(
     ownerId: string,
     sessionId: string,
@@ -195,6 +200,8 @@ const cardPort: StreamOwnerPort = {
   },
   addCost: (cardId, sessionId, delta, contextMax) =>
     store.addSessionCost(cardId, sessionId, delta, contextMax),
+  setContextMax: (cardId, sessionId, contextMax) =>
+    store.setSessionContextMax(cardId, sessionId, contextMax),
   setModelChoice: (cardId, sessionId, choice) =>
     store.setSessionModelChoice(cardId, sessionId, choice),
   permissionWait: (cardId, sessionId, toolName) =>
@@ -314,13 +321,14 @@ function dropHeld(entry: LiveStream, why: string): void {
 function endTurn(
   entry: LiveStream,
   frame: Extract<StreamFrame, { kind: "result" }>,
+  contextMax: number | null,
 ): void {
   entry.requests.clear();
   permissionWait(entry, null);
-  if (frame.totalCostUsd !== null || entry.contextMax !== undefined) {
-    const total = frame.totalCostUsd ?? entry.lastTotalCost;
-    const delta = turnCost(entry.lastTotalCost, total);
-    entry.lastTotalCost = total;
+  entry.contextMax = contextMax ?? entry.contextMax;
+  if (frame.totalCostUsd !== null) {
+    const delta = turnCost(entry.lastTotalCost, frame.totalCostUsd);
+    entry.lastTotalCost = frame.totalCostUsd;
     logWrite(
       "cost",
       entry.port.addCost(
@@ -329,6 +337,11 @@ function endTurn(
         delta,
         entry.contextMax,
       ),
+    );
+  } else if (contextMax !== null) {
+    logWrite(
+      "context window",
+      entry.port.setContextMax(entry.cardId, entry.sessionId, contextMax),
     );
   }
   const state = resultState(frame, entry);
@@ -436,9 +449,7 @@ function onLine(entry: LiveStream, line: string): void {
       }
       break;
     case "result":
-      entry.contextMax =
-        readContextWindow(line, entry.assistantModel) ?? entry.contextMax;
-      endTurn(entry, frame);
+      endTurn(entry, frame, readContextWindow(line, entry.assistantModel));
       break;
   }
 }

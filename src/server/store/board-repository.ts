@@ -204,6 +204,11 @@ export interface BoardRepository {
     runtime: SessionRuntime | undefined,
   ): Promise<void>;
   detachSessionTerminal(id: string, sessionId: string): Promise<void>;
+  setSessionContextMax(
+    id: string,
+    sessionId: string,
+    contextMax: number,
+  ): Promise<void>;
   addSessionCost(
     id: string,
     sessionId: string,

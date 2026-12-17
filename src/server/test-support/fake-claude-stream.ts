@@ -101,7 +101,7 @@ async function runTurn(steps) {
       if (answer === "interrupted") {
         if (step.silent) await new Promise(() => {});
         total += step.interruptCost ?? 0;
-        emit({ type: "result", subtype: "error_during_execution", is_error: true, total_cost_usd: total, session_id: sessionId });
+        emit({ type: "result", subtype: "error_during_execution", is_error: true, modelUsage: step.modelUsage, total_cost_usd: step.omitCost ? undefined : total, session_id: sessionId });
         ended = true;
         break;
       }

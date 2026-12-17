@@ -1,5 +1,6 @@
 import type { SessionUsage } from "../../../../shared/session-usage.js";
 
+const ASSISTANT_LINE = /"type"\s*:\s*"assistant"/;
 type Row = Record<string, unknown>;
 type TranscriptUsagePatch = Partial<
   Pick<
@@ -34,7 +35,7 @@ function mainModel(row: Row): string | null {
 }
 /** A subagent can finish after the main assistant and use a different model. */
 export function readAssistantModel(line: string): string | null {
-  if (!line.includes('"assistant"') || !line.includes('"model"')) return null;
+  if (!line.includes('"model"') || !ASSISTANT_LINE.test(line)) return null;
   const row = parse(line);
   return row && mainModel(row);
 }
@@ -55,13 +56,18 @@ function mode(value: unknown): SessionUsage["permissionMode"] {
   }
 }
 /** A metadata line can update the session without changing its token counts. */
-export function readTranscriptUsage(line: string): TranscriptUsagePatch | null {
+export function readTranscriptUsage(
+  line: string,
+  known?: Pick<SessionUsage, "startedAt" | "folder" | "branch">,
+): TranscriptUsagePatch | null {
+  const needsMetadata =
+    (!known?.startedAt && line.includes('"timestamp"')) ||
+    (!known?.folder && line.includes('"cwd"')) ||
+    (!known?.branch && line.includes('"gitBranch"'));
   if (
-    !line.includes('"usage"') &&
+    !needsMetadata &&
     !line.includes('"permission-mode"') &&
-    !line.includes('"timestamp"') &&
-    !line.includes('"cwd"') &&
-    !line.includes('"gitBranch"')
+    !(line.includes('"usage"') && ASSISTANT_LINE.test(line))
   )
     return null;
   const row = parse(line);

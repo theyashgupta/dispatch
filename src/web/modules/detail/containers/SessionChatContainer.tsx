@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { activeSessionView } from "../../../../shared/active-session.js";
 import { hasLiveSession } from "../../../../shared/stream-session.js";
 import type { Card as CardModel } from "../../../../shared/types.js";
 import {
@@ -33,11 +34,11 @@ export function SessionChatContainer({
   notice = null,
   notes = null,
 }: SessionChatContainerProps) {
-  const sessionId = card.activeSessionId;
+  const session = activeSessionView(card);
+  const sessionId = session?.id;
   const live = hasLiveSession(card);
   const moveAccount = useMoveSessionAccountMutation();
   const refreshModel = useRefreshSessionModel();
-  const session = card.sessions?.find((s) => s.id === sessionId);
   const summary = useOrchestrationSummaryQuery(
     card.boardKey,
     card.source === "group" && active,
@@ -46,14 +47,13 @@ export function SessionChatContainer({
   const { chat, status, questionOpen } = useSessionChat({
     composerHidden: notice != null,
     meters: {
-      costUsd: session?.cost ?? card.cost ?? null,
-      panePercent: card.contextPercent ?? session?.contextPercent ?? null,
+      costUsd: session?.cost ?? null,
+      panePercent: session?.contextPercent ?? null,
       budget:
         group?.budget == null
           ? null
           : { spent: group.cost, limit: group.budget },
-      model: session?.model ?? card.model ?? session?.modelChoice?.model,
-      effort: session?.modelChoice?.effort ?? session?.launchModel?.effort,
+      model: session?.model,
       branch: card.branch,
       folder: card.workspacePath,
     },

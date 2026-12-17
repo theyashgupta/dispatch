@@ -260,7 +260,7 @@ async function loadMain(
     }
     cache.ino = chunk.ino;
     for (const [i, line] of chunk.lines.entries()) {
-      const patch = readTranscriptUsage(line);
+      const patch = readTranscriptUsage(line, cache.usage);
       if (patch) {
         const { at, ...fields } = patch;
         const previous = cache.usage;

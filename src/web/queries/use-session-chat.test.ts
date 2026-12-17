@@ -587,3 +587,26 @@ test("a turn without usage retains the latest context and its breakdown", () => 
   assert.equal(chat.statusBar.items[0].text, "20% 200/1k");
   assert.deepEqual(chat.statusBar.tokens, usage.tokens);
 });
+
+test("the stored chat permission takes precedence over older transcript metadata", () => {
+  for (const permissionMode of ["ask", "skip"] as const) {
+    const usage = { ...emptySessionUsage(), permissionMode: "plan" as const };
+    const { chat } = read(
+      {
+        owner: { chatId: "c1" },
+        meters: {
+          costUsd: null,
+          budget: null,
+          panePercent: null,
+          permissionMode,
+        },
+      },
+      undefined,
+      { ...PAGE, usage },
+    );
+    assert.equal(
+      chat.statusBar.items.find((item) => item.kind === "permission")?.text,
+      permissionMode === "ask" ? "Ask" : "Skip permissions",
+    );
+  }
+});

@@ -697,6 +697,10 @@ const chatStreamPort: StreamOwnerPort = {
     }
     return written;
   },
+  setContextMax: (id, _key, contextMax) =>
+    writeChat(id, (c) => {
+      c.contextMax = contextMax;
+    }),
   addCost: (id, _key, delta, contextMax) =>
     writeChat(id, (c) => {
       c.cost += delta;

@@ -398,8 +398,7 @@ export function useSessionChat({
           effort: meters.effort ?? modelState?.effort ?? source.effort,
           branch: source.branch ?? meters.branch ?? null,
           folder: source.folder ?? meters.folder ?? null,
-          permissionMode:
-            source.permissionMode ?? meters.permissionMode ?? null,
+          permissionMode: meters.permissionMode ?? source.permissionMode,
         };
   const statusBar: SessionStatusBar = {
     ...statusBarView({
