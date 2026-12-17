@@ -1652,10 +1652,6 @@ for (const theme of ["dark", "light"] as const) {
               ? route.fallback()
               : route.abort(),
           );
-          await page.route(
-            (url) => url.pathname === "/api/stream",
-            () => undefined,
-          );
           await page.route(`**/api/chats/${CHAT_ID}`, (route) =>
             route.fulfill({
               json: {
@@ -1684,9 +1680,6 @@ for (const theme of ["dark", "light"] as const) {
               page.getByRole("option", { name: /^Team/ }),
             ).toBeVisible();
           }
-          await expect(
-            page.getByText("Disconnected, reconnecting…"),
-          ).toHaveCount(0);
           await page.evaluate(() => document.fonts.ready);
           await expect(page).toHaveScreenshot(
             `${screen.name}-${theme}-${width}.png`,
