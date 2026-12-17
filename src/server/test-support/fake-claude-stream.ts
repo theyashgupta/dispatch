@@ -82,6 +82,9 @@ async function runTurn(steps) {
     if (step.type === "text") {
       record({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: step.text }] } });
       emit({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: step.text }] }, session_id: sessionId });
+    } else if (step.type === "raw") {
+      emit(step.frame);
+      if (step.ms) await new Promise((r) => setTimeout(r, step.ms));
     } else if (step.type === "message") {
       partialMessage(step);
     } else if (step.type === "subagent") {

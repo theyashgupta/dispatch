@@ -16,6 +16,8 @@ const { sessionTranscriptRouter, transcriptStreamLimits } =
 const { transcriptPollerCount, transcriptTiming } =
   await import("../services/orchestration/session-transcript.js");
 
+const { publishActivity } = await import("../shared/session-activity.js");
+
 const FIXTURES = new URL(
   "../test-support/fixtures/transcripts/",
   import.meta.url,
@@ -73,6 +75,7 @@ async function stream(route: string, headers: Record<string, string> = {}) {
   const abort = new AbortController();
   const res = await fetch(`${base}${route}`, { headers, signal: abort.signal });
   const frames: Frame[] = [];
+  const activity: Frame[] = [];
   let buffer = "";
   let ended = false;
   const decoder = new TextDecoder();
@@ -87,14 +90,20 @@ async function stream(route: string, headers: Record<string, string> = {}) {
             const at = row.indexOf(": ");
             frame[row.slice(0, at) as keyof Frame] = row.slice(at + 2);
           }
-          frames.push(frame);
+          (frame.event === "activity" ? activity : frames).push(frame);
           buffer = buffer.slice(end + 2);
         }
       }
       ended = true;
     } catch {}
   })();
-  return { res, frames, ended: () => ended, close: () => abort.abort() };
+  return {
+    res,
+    frames,
+    activity,
+    ended: () => ended,
+    close: () => abort.abort(),
+  };
 }
 
 /** Wait until `check` returns true, failing after two seconds. */
@@ -323,5 +332,49 @@ void test("a reading client gets a delta larger than the buffer cap", async () =
     transcriptStreamLimits.bufferBytes = saved;
     s.close();
     await until(() => transcriptPollerCount() === 0);
+  }
+});
+
+void test("a new stream with no live activity starts with an empty activity frame", async () => {
+  card("quiet", "user");
+  const page = (await get("/sessions/quiet/transcript")).body;
+  const s = await stream(
+    `/sessions/quiet/transcript/stream?generation=${String(page.generation)}&since=${String(page.rev)}`,
+  );
+  try {
+    await until(() => s.activity.length === 1);
+    assert.deepEqual(
+      (JSON.parse(s.activity[0].data!) as { items: unknown[] }).items,
+      [],
+    );
+  } finally {
+    s.close();
+    await until(() => transcriptPollerCount() === 0);
+  }
+});
+
+void test("a client that stops reading is dropped by activity writes too", async () => {
+  card("slowact", "user");
+  const page = (await get("/sessions/slowact/transcript")).body;
+  const res = await fetch(
+    `${base}/sessions/slowact/transcript/stream?generation=${String(page.generation)}&since=${String(page.rev)}`,
+  );
+  assert.equal(res.status, 200);
+  const saved = transcriptStreamLimits.bufferBytes;
+  transcriptStreamLimits.bufferBytes = 64 * 1024;
+  try {
+    await until(() => transcriptPollerCount() === 1);
+    for (let i = 0; i < 400 && transcriptPollerCount() > 0; i++) {
+      publishActivity("slowact", {
+        items: [{ kind: "status", label: `${i}${"z".repeat(60 * 1024)}` }],
+        at: "t",
+      });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.equal(transcriptPollerCount(), 0);
+  } finally {
+    transcriptStreamLimits.bufferBytes = saved;
+    publishActivity("slowact", null);
+    await res.body?.cancel().catch(() => {});
   }
 });

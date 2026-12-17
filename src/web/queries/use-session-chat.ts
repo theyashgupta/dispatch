@@ -67,6 +67,7 @@ import type { ChatOwner, SendInputResult } from "./transcript-api.js";
 import {
   useSendInputMutation,
   useTranscriptQuery,
+  useTranscriptActivity,
   useTranscriptStream,
 } from "./transcript-queries.js";
 
@@ -146,6 +147,7 @@ export function useSessionChat({
     isLive(status),
     transcript.data !== undefined,
   );
+  const activity = useTranscriptActivity(owner, readId);
   const pages = transcript.data?.pages;
   const events = useMemo(() => chatEvents(pages ?? []), [pages]);
   const newest = pages?.[0];
@@ -445,6 +447,9 @@ export function useSessionChat({
         ? "error"
         : "pending";
 
+  const requestOpen = question !== null || (stream?.requests.length ?? 0) > 0;
+  const sessionStatus = chatStatus(card);
+
   return {
     card,
     status,
@@ -457,7 +462,11 @@ export function useSessionChat({
       hasOlder: transcript.hasNextPage,
       loadingOlder: transcript.isFetchingNextPage,
       formatNote: newest === undefined ? null : formatNotice(newest.format),
-      status: chatStatus(card),
+      status: sessionStatus,
+      activityStatus:
+        requestOpen && sessionStatus?.tone === "attention"
+          ? null
+          : sessionStatus,
       composer,
       sendPending: send.isPending,
       sendFeedback: feedback,
@@ -475,7 +484,8 @@ export function useSessionChat({
       account,
       localAnswers:
         answered.sessionId === sessionId ? answered.answers : undefined,
-      working: isStream ? running : card.state === "working",
+      working: !requestOpen && (isStream ? running : card.state === "working"),
+      activity,
     },
   };
 }
