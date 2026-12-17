@@ -151,7 +151,10 @@ after(async () => {
 async function call(method: string, route: string, body?: unknown) {
   const res = await fetch(`${base}${route}`, {
     method,
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "sec-fetch-site": "same-origin",
+    },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   const text = await res.text();
@@ -343,6 +346,25 @@ test("a review chat question is answered through the requests route, and Stop en
     },
     5000,
     "Claude asks to run a tool",
+  );
+  for (const site of [undefined, "same-site", "cross-site", "none"]) {
+    const bare = await fetch(
+      `${base}/pr-reviews/${ID}/stream/requests/${requestId}`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(site === undefined ? {} : { "sec-fetch-site": site }),
+        },
+        body: JSON.stringify({ choice: "allow_once" }),
+      },
+    );
+    assert.equal(bare.status, 403, String(site));
+  }
+  const still = await call("GET", `/pr-reviews/${ID}/stream`);
+  assert.deepEqual(
+    ((still.json?.requests ?? []) as { id: string }[]).map((r) => r.id),
+    [requestId],
   );
   const answered = await call(
     "POST",
