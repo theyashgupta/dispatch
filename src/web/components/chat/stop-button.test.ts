@@ -32,6 +32,17 @@ test("the Esc to stop hint stays hidden below the medium chat width", () => {
   assert.ok(!classes.includes("@sm/chat:inline"));
 });
 
+test("below the medium chat width a spacer reserves an icon button before Stop", () => {
+  const out = html({ pending: false, onStop: () => undefined });
+  const spacer = out.match(
+    /<span([^>]*)><\/span><button[^>]*aria-label="Stop"/,
+  );
+  assert.ok(spacer);
+  assert.match(spacer[1], /aria-hidden="true"/);
+  assert.match(spacer[1], /\bsize-8\b/);
+  assert.match(spacer[1], /@md\/chat:hidden/);
+});
+
 test("an idle composer shows Send and no Stop", () => {
   const out = html(null);
   assert.match(out, /aria-label="Send"/);
