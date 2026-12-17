@@ -81,10 +81,10 @@ function ContextValue({
   const name = nameOf(item);
   const accessible = name + ", " + item.text;
   const textWidth = item.text.includes("/")
-    ? "min-w-[14ch]"
+    ? "min-w-(--chat-status-context)"
     : item.text.includes(" ")
-      ? "min-w-[9ch]"
-      : "min-w-[4ch]";
+      ? "min-w-(--chat-status-weekly)"
+      : "min-w-(--chat-status-percent)";
   const value = (
     <span
       className={`inline-flex items-center gap-1.5 font-mono tabular-nums ${color}`}
@@ -133,7 +133,7 @@ function ContextValue({
         className="w-64 text-sm"
       >
         <h3 className="mb-2 font-medium">Context</h3>
-        <dl className="grid grid-cols-[1fr_auto] gap-1">
+        <dl className="grid grid-cols-2 gap-1">
           {(
             [
               ["Cache read", tokens.cacheRead],
@@ -162,20 +162,26 @@ function meterWidth(item: Item) {
   switch (item.kind) {
     case "window":
       return item.windowLabel === "5h"
-        ? "min-w-[7ch] shrink-0"
-        : "min-w-[9ch] shrink-0";
+        ? "min-w-(--chat-status-amount) shrink-0"
+        : "min-w-(--chat-status-weekly) shrink-0";
     case "budget":
-      return "min-w-[18ch] shrink-0";
+      return "min-w-(--chat-status-budget) shrink-0";
     case "time":
     case "cost":
-      return "min-w-[7ch] shrink-0";
+      return "min-w-(--chat-status-amount) shrink-0";
     case "model":
     case "folder":
     case "branch":
-      return "max-w-[22ch] min-w-[6ch] truncate font-sans";
+      return "max-w-(--chat-status-name-max) min-w-(--chat-status-name-min) truncate font-sans";
     default:
-      return "min-w-[3ch] shrink-0 font-sans";
+      return "min-w-(--chat-status-mode) shrink-0 font-sans";
   }
+}
+
+function valueText(item: Item) {
+  return item.windowLabel
+    ? item.text.slice(item.windowLabel.length + 1)
+    : item.text;
 }
 
 function Meter({ item }: { item: Item }) {
@@ -193,8 +199,8 @@ function Meter({ item }: { item: Item }) {
       {item.windowLabel ? (
         <>
           {item.windowLabel}{" "}
-          <span className="inline-block min-w-[4ch]">
-            {item.text.slice(item.windowLabel.length + 1)}
+          <span className="inline-block min-w-(--chat-status-percent)">
+            {valueText(item)}
           </span>
         </>
       ) : (
@@ -229,7 +235,7 @@ export function StatusBar({ view }: StatusBarProps) {
       {context && <ContextValue item={context} tokens={tokens} />}
       {rest.length > 0 && (
         <TooltipProvider>
-          <div className="hidden min-w-0 [scrollbar-width:none] items-center gap-[inherit] overflow-x-auto font-mono tabular-nums @xl/chat:flex">
+          <div className="hidden min-w-0 chat-status-meters items-center overflow-x-auto font-mono tabular-nums @xl/chat:flex">
             {rest.map((item, i) => (
               <Meter key={item.kind + i} item={item} />
             ))}
@@ -252,30 +258,36 @@ export function StatusBar({ view }: StatusBarProps) {
           <SheetContent
             side="bottom"
             aria-describedby={undefined}
-            className="max-h-[85dvh] overflow-y-auto rounded-t-lg p-5"
+            className="max-h-(--chat-status-sheet) overflow-y-auto rounded-t-lg p-5"
           >
             <SheetTitle>Session</SheetTitle>
-            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-              {values.map((item, i) => (
-                <Fragment key={item.kind + i}>
-                  <dt className="text-muted-foreground">{nameOf(item)}</dt>
-                  <dd
-                    title={titleOf(item)}
-                    className="text-right font-mono wrap-anywhere tabular-nums"
-                  >
-                    {item.text}
-                    {item.resetsAt && (
-                      <div className="text-xs text-muted-foreground">
-                        {resetText(item)}
-                      </div>
-                    )}
-                  </dd>
-                </Fragment>
-              ))}
-            </dl>
+            <SessionValues values={values} />
           </SheetContent>
         </Sheet>
       )}
     </div>
+  );
+}
+
+export function SessionValues({ values }: { values: Item[] }) {
+  return (
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+      {values.map((item, i) => (
+        <Fragment key={item.kind + i}>
+          <dt className="text-muted-foreground">{nameOf(item)}</dt>
+          <dd
+            title={titleOf(item)}
+            className="text-right font-mono wrap-anywhere tabular-nums"
+          >
+            {valueText(item)}
+            {item.resetsAt && (
+              <div className="text-xs text-muted-foreground">
+                {resetText(item)}
+              </div>
+            )}
+          </dd>
+        </Fragment>
+      ))}
+    </dl>
   );
 }

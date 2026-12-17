@@ -8,7 +8,7 @@ import {
   type SessionUsage,
 } from "../../../shared/session-usage.js";
 import { SessionChat } from "./SessionChat.js";
-import { StatusBar } from "./StatusBar.js";
+import { StatusBar, SessionValues } from "./StatusBar.js";
 
 const tokens = { input: 100, cacheRead: 10, cacheWrite: 2, output: 3 };
 function render(values: Partial<SessionUsage> | null, budget = false) {
@@ -176,11 +176,11 @@ test("the wide row inherits one gap and reserves only the usual number widths", 
     true,
   );
   assert.equal(html.match(/gap-\(--space-sm\)/g)?.length, 1);
-  assert.match(html, /gap-\[inherit\]/);
+  assert.match(html, /chat-status-meters/);
   assert.doesNotMatch(html, /@5xl\/chat:gap/);
   assert.match(html, /<button[^>]*px-0[^>]*aria-label="Context window/);
-  for (const width of [14, 7, 9, 18])
-    assert.ok(html.includes("min-w-[" + String(width) + "ch]"), String(width));
+  for (const width of ["context", "amount", "weekly", "budget"])
+    assert.ok(html.includes("min-w-(--chat-status-" + width + ")"), width);
   assert.match(html, /h-6 min-w-0 shrink-0/);
 });
 test("values have names and titles, except reset windows which have a single tooltip", () => {
@@ -235,9 +235,28 @@ test("scoped weekly labels reserve space for 100 percent and tokens alone use a 
     tokens,
     windows: [{ label: "Weekly Team", percent: 2, resetsAt: null }],
   });
-  assert.match(html, /min-w-\[4ch\]">76k</);
+  assert.match(html, /min-w-\(--chat-status-percent\)">76k</);
   assert.match(
     html,
-    /Weekly Team <span class="inline-block min-w-\[4ch\]">2%<\/span>/,
+    /Weekly Team <span class="inline-block min-w-\(--chat-status-percent\)">2%<\/span>/,
   );
+});
+
+test("phone usage rows show the percentage without repeating the window", () => {
+  const windows = [
+    { label: "5h", percent: 12, resetsAt: null },
+    { label: "Week", percent: 41, resetsAt: null },
+  ];
+  const { items } = statusBarView({
+    live: true,
+    usage: { ...emptySessionUsage(), windows },
+  });
+  const sheet = renderToStaticMarkup(
+    createElement(SessionValues, { values: items }),
+  );
+  assert.match(sheet, />5 hour usage<\/dt><dd[^>]*>12%<\/dd>/);
+  assert.match(sheet, />Weekly usage<\/dt><dd[^>]*>41%<\/dd>/);
+  const wide = render({ windows });
+  assert.match(wide, />5h <span[^>]*>12%</);
+  assert.match(wide, />Week <span[^>]*>41%</);
 });

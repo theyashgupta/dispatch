@@ -123,7 +123,7 @@ test("an open group shows its member rows, the running spinner and the failed co
       onOpenChange: () => {},
     }),
   );
-  assert.match(html, /Ran 2 commands/);
+  assert.match(html, /Running Bash/);
   assert.match(html, /1 failed/);
   assert.match(html, /role="status"/);
   assert.match(html, /sleep 9/);
@@ -197,8 +197,8 @@ test("consecutive subagents fold into one group with the state counts", () => {
 
 test("the working row shows only when a turn runs or a subagent works", () => {
   const events = [ev("u1", { type: "user", text: "go" })];
-  assert.doesNotMatch(render(events), />Working</);
-  assert.match(render(events, { working: true }), />Working</);
+  assert.doesNotMatch(render(events), />Working…</);
+  assert.match(render(events, { working: true }), />Working…</);
 });
 
 test("an answered tool renders a resolved card, from the transcript or a local answer", () => {
@@ -292,7 +292,7 @@ test("the working row reads its turn timer from the newest user message", () => 
     ],
     { working: true },
   );
-  assert.match(html, /Working for/);
+  assert.match(html, /Working…/);
   assert.match(html, /tabular-nums/);
 });
 

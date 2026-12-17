@@ -204,6 +204,7 @@
   --motion-flow-pulse: 1s;
   --motion-node-breathe: 2.4s;
   --motion-status-pulse: 2.4s;
+  --motion-activity-spin: 3s;
   --easing-enter: var(--easing-standard);
   --easing-exit: ease-in;
   --motion-hover: var(--motion-fast);
@@ -243,6 +244,15 @@
      column, its rows and its composer. */
   --chat-content-width: 46rem; /* --chat-content-max-width */
   --chat-content-width-wide: 72rem; /* the comfortable width */
+  --chat-status-context: 14ch;
+  --chat-status-weekly: 9ch;
+  --chat-status-amount: 7ch;
+  --chat-status-percent: 4ch;
+  --chat-status-budget: 18ch;
+  --chat-status-mode: 3ch;
+  --chat-status-name-min: 6ch;
+  --chat-status-name-max: 22ch;
+  --chat-status-sheet: 85dvh;
   --chat-message-gap: 16px; /* pb-4 after a message */
   --chat-row-gap: 8px; /* pb-2 after an assistant row without meta, an event or a fold */
   --chat-grouped-gap: 4px; /* pb-1 inside a message group */

@@ -1,5 +1,10 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
+import type { SessionActivity } from "../../shared/session-activity.js";
+import {
+  currentActivity,
+  subscribeActivity,
+} from "../shared/session-activity.js";
 import { CARD_ID_MAX } from "../../shared/orchestrator-limits.js";
 import {
   TRANSCRIPT_PAGE_DEFAULT,
@@ -83,6 +88,19 @@ function sseFrame(frame: TranscriptFrame): string {
 }
 
 /**
+ * Write to a stream unless a slow client already holds more than `bufferBytes` unsent.
+ *
+ * @remarks Such a client is destroyed, and its EventSource reconnects and resyncs from its cursor.
+ */
+function guardedWrite(res: Response, payload: string): boolean {
+  if (res.writableLength > transcriptStreamLimits.bufferBytes) {
+    res.destroy();
+    return false;
+  }
+  return safeWrite(res, payload);
+}
+
+/**
  * Write a frame to a stream and report whether the stream stays open.
  *
  * @remarks
@@ -90,11 +108,7 @@ function sseFrame(frame: TranscriptFrame): string {
  * frames is dropped, and its EventSource reconnects with Last-Event-ID, which resyncs it from its cursor.
  */
 function sendFrame(res: Response, frame: TranscriptFrame): boolean {
-  if (res.writableLength > transcriptStreamLimits.bufferBytes) {
-    res.destroy();
-    return false;
-  }
-  if (!safeWrite(res, sseFrame(frame))) return false;
+  if (!guardedWrite(res, sseFrame(frame))) return false;
   if (frame.kind === "end") {
     res.end();
     return false;
@@ -137,6 +151,15 @@ export function serveTranscriptStream(
   });
   res.flushHeaders();
 
+  const sendActivity = (activity: SessionActivity): void => {
+    if (
+      !guardedWrite(
+        res,
+        `event: activity\ndata: ${JSON.stringify(activity)}\n\n`,
+      )
+    )
+      close();
+  };
   let stop = (): void => {};
   const close = (): void => {
     clearInterval(keepAlive);
@@ -148,7 +171,14 @@ export function serveTranscriptStream(
   stop = subscribeTranscript(key, cursor, (frame) => {
     if (!sendFrame(res, frame)) close();
   });
-  res.on("close", close);
+  const offActivity = subscribeActivity(key, sendActivity);
+  sendActivity(
+    currentActivity(key) ?? { items: [], at: new Date().toISOString() },
+  );
+  res.on("close", () => {
+    offActivity();
+    close();
+  });
 }
 
 sessionTranscriptRouter.get(
