@@ -46,7 +46,7 @@ import {
   answerStream,
   streamStatus,
 } from "../services/orchestration/stream-session.js";
-import { interruptStreamOwner } from "../modules/providers/index.js";
+import { interruptStreamOwner } from "../modules/interrupt/index.js";
 import { ownedTranscriptPage } from "../services/orchestration/session-transcript.js";
 import { inputBodySchema } from "./session-input.route.js";
 import { choiceBodySchema } from "./session-model.route.js";
