@@ -39,6 +39,7 @@ export interface DetectInput {
   slug: string | null;
   transcript: { size: number; lastAssistantText: string | null } | null;
   memory: DetectMemory;
+  stopped?: boolean;
 }
 
 export interface Detection {
@@ -581,6 +582,15 @@ export function detectState(input: DetectInput): Detection {
       ? "transcript: grew since the last sample"
       : evidence("pane", busyLine ?? "");
     return done("working", sign, { busy: true }, dialogMem);
+  }
+
+  if (input.stopped === true && !dialog) {
+    return done(
+      "idle",
+      "stop: recorded stop, no busy sign in the pane",
+      {},
+      dialogMem,
+    );
   }
 
   const body = transcriptLines.filter((l) => !SPINNER_LINE.test(l)).join("\n");

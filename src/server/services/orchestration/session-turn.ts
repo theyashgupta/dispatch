@@ -10,6 +10,7 @@ const BUSY_PANE = /esc to interrupt/;
 const recorded = new Map<string, SessionTurnState>();
 const paneLimited = new Set<string>();
 const relaunched = new Set<string>();
+const stopped = new Set<string>();
 
 const keyOf = (cardId: string, sessionId: string): string =>
   `${cardId}:${sessionId}`;
@@ -60,6 +61,7 @@ export function recordTurnEvent(
   if (next !== undefined) {
     recorded.set(keyOf(cardId, sessionId), next);
     relaunched.delete(keyOf(cardId, sessionId));
+    if (event === "UserPromptSubmit") stopped.delete(keyOf(cardId, sessionId));
   }
   if (next === "limit") signalLimit(cardId, sessionId, null);
 }
@@ -67,15 +69,27 @@ export function recordTurnEvent(
 /**
  * Record a turn that ended with no `Stop` hook, as a pane interrupt does, in the hook state and the card state.
  *
- * @remarks Escape fires no `Stop` hook, so the recorded state stays busy and the supervisor needs
- * three idle samples 60 s apart before the card leaves `working`.
+ * @remarks Escape fires no `Stop` hook, so the supervisor would need three idle samples 60 s apart
+ * before the card leaves `working`. The stop mark lets it read a pane with no busy sign as idle at
+ * once, until the next send or a busy pane.
  */
 export async function recordTurnStopped(
   cardId: string,
   sessionId: string,
 ): Promise<void> {
   recordTurnEvent(cardId, sessionId, "Stop", undefined);
+  stopped.add(keyOf(cardId, sessionId));
   await store.setSessionStateIfSession(cardId, sessionId, "idle");
+}
+
+/** True while a recorded stop has not yet met a send or a busy pane. */
+export function turnStopped(cardId: string, sessionId: string): boolean {
+  return stopped.has(keyOf(cardId, sessionId));
+}
+
+/** Drop the stop mark of a session. */
+export function clearTurnStopped(cardId: string, sessionId: string): void {
+  stopped.delete(keyOf(cardId, sessionId));
 }
 
 /** Note that Dispatch relaunched a session's Claude and saw it ready for input. */
@@ -115,6 +129,7 @@ export function forgetTurnState(
   recorded.delete(keyOf(cardId, sessionId));
   paneLimited.delete(keyOf(cardId, sessionId));
   relaunched.delete(keyOf(cardId, sessionId));
+  stopped.delete(keyOf(cardId, sessionId));
 }
 
 /** Read the turn state a Claude pane shows. */
