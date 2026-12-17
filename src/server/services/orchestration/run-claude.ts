@@ -11,6 +11,7 @@ import { canonicalAccountId, resolveLaunchAccount } from "./claude-accounts.js";
 import { isFolder } from "./resume-session.js";
 import { pointShellAt } from "./session-account-move.js";
 import { applyPendingAtLaunch } from "./session-model.js";
+import { forgetTurnState, markRelaunched } from "./session-turn.js";
 import { markNeedsInput, rootOf } from "./supervisor-record.js";
 import {
   awaitReplReady,
@@ -43,7 +44,8 @@ export type RunClaudeOutcome =
  * disk for the cwd. A recorded id Claude refuses ("No conversation found", a session killed
  * before its transcript was flushed) is dropped, so the next click starts fresh instead of
  * failing forever. The built env is deliberately unused, since the shell already holds the
- * hook token and `CLAUDE_CONFIG_DIR` from session creation; a queued account is applied first and
+ * hook token and `CLAUDE_CONFIG_DIR` from session creation; the recorded turn state is dropped,
+ * because an interrupted turn sends no Stop hook; a queued account is applied first and
  * then typed into the shell. A missing session workspace folder
  * refuses with `workspace-missing` and moves the card to Needs input, because tmux would start
  * the pane in the home folder.
@@ -96,24 +98,29 @@ async function relaunch(
   );
   await typeLaunchLine(tmuxSession, argv);
   await recordLaunchModel(card.id, card.activeSessionId, argv);
-  void awaitReplReady(tmuxSession).catch(async (err: unknown) => {
-    if (
-      attempted !== undefined &&
-      err instanceof StartStepError &&
-      RESUME_MISSING.test(err.stderr)
-    ) {
-      await store.markClaudeSessionMissing(
-        card.id,
-        card.activeSessionId,
-        attempted,
-      );
+  forgetTurnState(card.id, card.activeSessionId);
+  void awaitReplReady(tmuxSession)
+    .then(() => markRelaunched(card.id, card.activeSessionId as string))
+    .catch(async (err: unknown) => {
+      if (
+        attempted !== undefined &&
+        err instanceof StartStepError &&
+        RESUME_MISSING.test(err.stderr)
+      ) {
+        await store.markClaudeSessionMissing(
+          card.id,
+          card.activeSessionId,
+          attempted,
+        );
+        console.warn(
+          `[run-claude] recorded conversation missing for card ${card.id}; the next relaunch falls back to the previous conversation`,
+        );
+        return;
+      }
       console.warn(
-        `[run-claude] recorded conversation missing for card ${card.id}; the next relaunch falls back to the previous conversation`,
+        `[run-claude] claude did not reach READY for card ${card.id}`,
       );
-      return;
-    }
-    console.warn(`[run-claude] claude did not reach READY for card ${card.id}`);
-  });
+    });
   const live = store
     .getCard(card.id)
     ?.sessions?.find((s) => s.id === card.activeSessionId);

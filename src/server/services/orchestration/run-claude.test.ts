@@ -16,6 +16,8 @@ const tmux = await import("../../shared/tmux/index.js");
 const { store } = await import("../../store/board.store.js");
 const { launchClaude } = await import("./steps.js");
 const { runClaude } = await import("./run-claude.js");
+const { recordTurnEvent, recordedTurnState } =
+  await import("./session-turn.js");
 const { setHooksRuntime, setOrchestrationConfig } =
   await import("../../shared/config/index.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
@@ -72,7 +74,15 @@ void test(
       assert.deepEqual(readArgv(argvFile), firstArgv, "nothing typed");
 
       await exitClaude();
+      const turnSessionId = store.getCard(card.id)?.activeSessionId as string;
+      recordTurnEvent(card.id, turnSessionId, "UserPromptSubmit", undefined);
+      assert.equal(recordedTurnState(card.id, turnSessionId), "busy");
       assert.equal(await runClaude(card.id), "launched");
+      assert.notEqual(
+        recordedTurnState(card.id, turnSessionId),
+        "busy",
+        "an interrupted turn sends no Stop hook, so the relaunch clears the recorded busy",
+      );
       assert.deepEqual(
         await typed(),
         ["--settings", "--dangerously-skip-permissions"],
