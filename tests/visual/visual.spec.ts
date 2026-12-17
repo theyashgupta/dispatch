@@ -3,6 +3,7 @@ import type { SessionModelState } from "../../src/shared/session-model.js";
 import { settingsModelOptions } from "../../src/shared/session-model.js";
 import { createTranscriptMapper } from "../../src/server/services/domain/transcript-events.js";
 import { mockAccounts } from "./accounts-fixture.js";
+import { mockCodexStatus } from "./codex-fixture.js";
 
 const seededPort = Number(process.env.DISPATCH_VISUAL_PORT);
 const seeded = `http://127.0.0.1:${seededPort}`;
@@ -693,6 +694,7 @@ for (const theme of ["dark", "light"] as const) {
           await page.addInitScript((value) => {
             localStorage.setItem("dsp.theme", value);
           }, theme);
+          await mockCodexStatus(page);
           await screen.routes?.(page);
           await page.route("**/api/**", (route) =>
             route.request().method() === "GET" && screen.name !== "gallery"
