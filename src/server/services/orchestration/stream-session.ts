@@ -583,7 +583,7 @@ function ensureStream(
 }
 
 /**
- * Refuse a send while the session is being stopped, started or shut down.
+ * Refuse a send while the session is being stopped, started, moved or shut down.
  *
  * @remarks Checked again after the launch await, because a stop that began during the launch would
  * otherwise kill the child right after the message was written and reported sent.

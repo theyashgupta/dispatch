@@ -472,7 +472,6 @@ export interface ReservedSession {
 }
 
 export interface StartedSessionFields extends SessionFields {
-  /** The queued account this start replaced; `completeStart` clears it, and a newer one stays. */
   replacedPendingAccountId?: string | undefined;
 }
 
@@ -3896,6 +3895,8 @@ class BoardStore extends EventEmitter {
    * AFTER `setActiveSession`, so promotion has already landed): at N=1 the gated and unconditional
    * forms are byte-identical, while at N>=2 the ungated form would let a non-active session's
    * completion overwrite the ACTIVE session's branch mirror `artifact-detect.ts` still reads.
+   * @remarks `replacedPendingAccountId` is the queued account the start read when it resolved its
+   * own. Only that value is cleared, so an account picked during the start stays queued.
    */
   completeStart(
     id: string,

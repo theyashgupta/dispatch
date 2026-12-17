@@ -167,7 +167,6 @@ export interface SagaContext {
   /** The Claude account the REPL launched on, set by the start-claude step for `completeStart`. */
   claudeAccountId?: string;
   accountPinned?: true;
-  /** The queued account the restarted session had when its launch account was resolved. */
   replacedPendingAccountId?: string | undefined;
   hookSilent?: boolean;
   launchArgv?: string[];
