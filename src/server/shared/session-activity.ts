@@ -9,6 +9,28 @@ export function currentActivity(key: string): SessionActivity | undefined {
 }
 
 /**
+ * Carry the `startedAt` of an item that is still live from the previous sample.
+ *
+ * @remarks The pane gives the elapsed time in whole seconds, so a start derived from it moves by a
+ * second between ticks. Keeping the first value stops the dedupe from seeing a change on each tick.
+ */
+function keepStartedAt(
+  next: SessionActivity,
+  prev: SessionActivity | undefined,
+): SessionActivity {
+  if (!prev) return next;
+  const items = next.items.map((item) => {
+    const same = prev.items.find(
+      (p) => p.kind === item.kind && p.label === item.label && p.startedAt,
+    );
+    return item.startedAt && same
+      ? { ...item, startedAt: same.startedAt }
+      : item;
+  });
+  return { ...next, items };
+}
+
+/**
  * Publish the activity of a session, or null to clear it.
  *
  * @remarks The dedupe compares the items only, since `at` changes on every watcher tick. A clear is
@@ -18,9 +40,11 @@ export function publishActivity(
   key: string,
   activity: SessionActivity | null,
 ): void {
-  const next = activity ?? { items: [], at: new Date().toISOString() };
-  const json = JSON.stringify(next.items);
   const had = current.get(key);
+  const next = activity
+    ? keepStartedAt(activity, had?.activity)
+    : { items: [], at: new Date().toISOString() };
+  const json = JSON.stringify(next.items);
   if (activity === null) {
     if (!had) return;
     current.delete(key);

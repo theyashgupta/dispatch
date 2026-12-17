@@ -79,3 +79,15 @@ test("a waiting or failed session shows its state, idle shows nothing", () => {
     "",
   );
 });
+
+test("a stop state wins over a working flag that has not caught up", () => {
+  for (const status of [
+    { label: "Permission prompt", tone: "attention" as const },
+    { label: "API error", tone: "error" as const },
+    { label: "Claude exited", tone: "error" as const },
+  ]) {
+    const out = html({ working: true, activity: ACTIVITY(), status });
+    assert.match(out, new RegExp(status.label));
+    assert.doesNotMatch(out, /Effecting|Working/);
+  }
+});

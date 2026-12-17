@@ -92,10 +92,10 @@ export function ActivityRow({
   status,
   summary,
 }: ActivityRowProps) {
-  if (working) {
+  const stopped = stoppedLabel(status);
+  if (working && stopped === null) {
     return <Working events={events} activity={activity} summary={summary} />;
   }
-  const stopped = stoppedLabel(status);
   if (stopped === null && summary === null) return null;
   return (
     <div className={`${ROW} pt-(--space-xs) pb-(--space-sm)`}>

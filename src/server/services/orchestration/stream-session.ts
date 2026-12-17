@@ -8,8 +8,12 @@ import type {
   SessionModelOption,
 } from "../../../shared/session-model.js";
 import type { SupervisorState } from "../../../shared/types.js";
-import type { ActivityItem } from "../../../shared/session-activity.js";
-import { toolActivityLabel } from "../../modules/providers/index.js";
+import {
+  foldStreamActivity,
+  liveActivityItems,
+  newLiveTurn,
+  type LiveTurn,
+} from "../../modules/providers/index.js";
 import { publishActivity } from "../../shared/session-activity.js";
 import {
   spawnClaudeStream,
@@ -125,14 +129,6 @@ interface LiveStream {
   live: LiveTurn;
 }
 
-interface LiveTurn {
-  tokens: number;
-  thinking: boolean;
-  blocks: Map<number, { id: string; name: string; json: string }>;
-  models: Map<number, string>;
-  tools: Map<string, string>;
-}
-
 export interface StreamModelState {
   models: SessionModelOption[] | null;
   model: string | null;
@@ -209,14 +205,6 @@ function portOf(sessionId: string): StreamOwnerPort {
   return (colon > 0 && ports.get(sessionId.slice(0, colon))) || cardPort;
 }
 
-const newLive = (): LiveTurn => ({
-  tokens: 0,
-  thinking: false,
-  blocks: new Map(),
-  models: new Map(),
-  tools: new Map(),
-});
-
 /**
  * The key the transcript stream of a session publishes under.
  *
@@ -227,79 +215,12 @@ function activityKey(entry: LiveStream): string {
   return entry.sessionId.includes(":") ? entry.sessionId : entry.cardId;
 }
 
-const tokenText = (n: number): string | undefined =>
-  n <= 0
-    ? undefined
-    : `${n < 1000 ? String(n) : `${(n / 1000).toFixed(1)}k`} tokens`;
-
 /** Publish the live activity of the running turn. */
 function publishLive(entry: LiveStream): void {
-  const { live } = entry;
-  const status: ActivityItem = { kind: "status", label: "Working" };
-  const detail = tokenText(live.tokens);
-  if (detail !== undefined) status.detail = detail;
-  if (live.thinking) status.thinking = true;
-  const items: ActivityItem[] = [
-    status,
-    ...[...live.models.values()].map((label) => ({
-      kind: "model" as const,
-      label,
-    })),
-    ...[...live.tools.values()].map((label) => ({
-      kind: "tool" as const,
-      label,
-    })),
-  ];
-  publishActivity(activityKey(entry), { items, at: new Date().toISOString() });
-}
-
-/** Fold a block, input or tool result frame into the live turn, then publish it. */
-function applyLive(entry: LiveStream, frame: StreamFrame): void {
-  const live = entry.live;
-  if (frame.kind === "block_start") {
-    live.thinking = frame.block === "thinking";
-    if (frame.block !== "server_tool_use") live.models.clear();
-    if (frame.block === "server_tool_use" || frame.block === "tool_use") {
-      live.blocks.set(frame.index, {
-        id: frame.id,
-        name: frame.name,
-        json: "",
-      });
-    }
-    if (frame.block === "server_tool_use") {
-      live.models.set(
-        frame.index,
-        frame.name === "advisor"
-          ? "Advising"
-          : frame.name.charAt(0).toUpperCase() + frame.name.slice(1),
-      );
-    } else if (frame.block === "tool_use") {
-      live.tools.set(frame.id, toolActivityLabel(frame.name, frame.input));
-    }
-  } else if (frame.kind === "block_delta") {
-    const block = live.blocks.get(frame.index);
-    if (block) block.json += frame.json;
-  } else if (frame.kind === "block_stop") {
-    const block = live.blocks.get(frame.index);
-    live.blocks.delete(frame.index);
-    if (block && live.tools.has(block.id)) {
-      try {
-        const input: unknown = JSON.parse(block.json);
-        if (
-          typeof input === "object" &&
-          input !== null &&
-          !Array.isArray(input)
-        )
-          live.tools.set(
-            block.id,
-            toolActivityLabel(block.name, input as Record<string, unknown>),
-          );
-      } catch {}
-    }
-  } else if (frame.kind === "tool_result") {
-    for (const id of frame.toolUseIds) live.tools.delete(id);
-  }
-  publishLive(entry);
+  publishActivity(activityKey(entry), {
+    items: liveActivityItems(entry.live),
+    at: new Date().toISOString(),
+  });
 }
 
 /** Log a failed record write; a write never throws into the frame loop. */
@@ -424,7 +345,7 @@ function endTurn(
     logWrite("budget", entry.port.budgetEnded(entry.cardId, entry.sessionId));
   }
   entry.turn = "idle";
-  entry.live = newLive();
+  entry.live = newLiveTurn();
   publishActivity(activityKey(entry), null);
   entry.current = null;
   entry.interrupted = false;
@@ -512,7 +433,10 @@ function onLine(entry: LiveStream, line: string): void {
     case "block_delta":
     case "block_stop":
     case "tool_result":
-      if (entry.turn === "running") applyLive(entry, frame);
+      if (entry.turn === "running") {
+        foldStreamActivity(entry.live, frame, new Date());
+        publishLive(entry);
+      }
       break;
     case "result":
       endTurn(entry, frame);
@@ -625,7 +549,7 @@ function spawnLive(
     model: session?.modelChoice?.model ?? null,
     effort: session?.modelChoice?.effort ?? null,
     current: null,
-    live: newLive(),
+    live: newLiveTurn(),
   };
   void entry.proc.exited.then((exit) => onExit(entry, exit));
   streams.set(sessionId, entry);
@@ -660,7 +584,7 @@ function writeMessage(
     return "queued";
   }
   entry.turn = "running";
-  entry.live = newLive();
+  entry.live = newLiveTurn();
   publishLive(entry);
   entry.current = textParts(content).join(" ");
   notices.delete(entry.sessionId);

@@ -1,3 +1,5 @@
+import type { ActivityItem } from "../../../../shared/session-activity.js";
+
 type Json = Record<string, unknown>;
 
 const SUMMARY_KEYS = [
@@ -82,4 +84,100 @@ export function toolActivityLabel(name: string, input: Json): string {
   const line = arg?.trim().split("\n", 1)[0]?.trim() ?? "";
   if (line === "") return name;
   return `${name} · ${line.length > INPUT_MAX ? line.slice(0, INPUT_MAX - 1) + "…" : line}`;
+}
+
+export interface LiveTurn {
+  tokens: number;
+  thinking: boolean;
+  blocks: Map<number, { id: string; name: string; json: string }>;
+  models: Map<number, string>;
+  tools: Map<string, { label: string; startedAt: string }>;
+}
+
+/** An empty live turn, for the start of each turn. */
+export function newLiveTurn(): LiveTurn {
+  return {
+    tokens: 0,
+    thinking: false,
+    blocks: new Map(),
+    models: new Map(),
+    tools: new Map(),
+  };
+}
+
+const tokenText = (n: number): string | undefined =>
+  n <= 0
+    ? undefined
+    : `${n < 1000 ? String(n) : `${(n / 1000).toFixed(1)}k`} tokens`;
+
+/**
+ * Fold one activity event of the stream into the live turn.
+ *
+ * @remarks A server tool (the advisor) is model work, not a tool the user runs, so it becomes a
+ * model line. A tool starts when its block starts, so that time is its `startedAt`.
+ */
+export function foldStreamActivity(
+  live: LiveTurn,
+  event: StreamActivityEvent,
+  now: Date,
+): void {
+  if (event.kind === "block_start") {
+    live.thinking = event.block === "thinking";
+    if (event.block !== "server_tool_use") live.models.clear();
+    if (event.block === "server_tool_use" || event.block === "tool_use") {
+      live.blocks.set(event.index, {
+        id: event.id,
+        name: event.name,
+        json: "",
+      });
+    }
+    if (event.block === "server_tool_use") {
+      live.models.set(
+        event.index,
+        event.name === "advisor"
+          ? "Advising"
+          : event.name.charAt(0).toUpperCase() + event.name.slice(1),
+      );
+    } else if (event.block === "tool_use") {
+      live.tools.set(event.id, {
+        label: toolActivityLabel(event.name, event.input),
+        startedAt: now.toISOString(),
+      });
+    }
+  } else if (event.kind === "block_delta") {
+    const block = live.blocks.get(event.index);
+    if (block) block.json += event.json;
+  } else if (event.kind === "block_stop") {
+    const block = live.blocks.get(event.index);
+    live.blocks.delete(event.index);
+    const tool = block && live.tools.get(block.id);
+    if (block && tool) {
+      try {
+        const input: unknown = JSON.parse(block.json);
+        if (isObject(input)) tool.label = toolActivityLabel(block.name, input);
+      } catch {}
+    }
+  } else {
+    for (const id of event.toolUseIds) live.tools.delete(id);
+  }
+}
+
+/** The activity items of the live turn: the status line, then the model lines, then the running tools. */
+export function liveActivityItems(live: LiveTurn): ActivityItem[] {
+  const status: ActivityItem = { kind: "status", label: "Working" };
+  const detail = tokenText(live.tokens);
+  if (detail !== undefined) status.detail = detail;
+  if (live.thinking) status.thinking = true;
+  return [
+    status,
+    ...[...live.models.values()].map((label) => ({
+      kind: "model" as const,
+      label,
+    })),
+    ...[...live.tools.values()].map(({ label, startedAt }) => ({
+      kind: "tool" as const,
+      label,
+      startedAt,
+    })),
+  ];
 }

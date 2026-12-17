@@ -63,3 +63,21 @@ void test("only the active session of a card publishes or clears the activity", 
   publishActiveActivity("c1", "s1", "s1", null);
   assert.equal(currentActivity("c1"), undefined);
 });
+
+void test("a live item keeps its first start time, so a one second jitter is not sent", () => {
+  const tool = (label: string, startedAt: string): SessionActivity => ({
+    items: [{ kind: "tool", label, startedAt }],
+    at: "t",
+  });
+  const seen: SessionActivity[] = [];
+  const off = subscribeActivity("jitter", (a) => seen.push(a));
+  publishActivity("jitter", tool("Bash · a", "10:00:00"));
+  publishActivity("jitter", tool("Bash · a", "10:00:01"));
+  publishActivity("jitter", tool("Bash · b", "10:00:05"));
+  off();
+  assert.deepEqual(
+    seen.map((a) => a.items[0]?.startedAt),
+    ["10:00:00", "10:00:05"],
+  );
+  assert.equal(currentActivity("jitter")?.items[0]?.startedAt, "10:00:05");
+});

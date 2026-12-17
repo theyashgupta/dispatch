@@ -8,12 +8,15 @@ const MODEL_ROW =
   /^[●⏺]\s+([A-Z]\w*ing using [A-Z][\w.-]*(?: [\w.-]+){0,3})(?<![.!?:,;])\s*$/;
 const MODEL_ROW_MAX = 40;
 const RESULT_ROW = /^\s*⎿/;
-const TOOL_ROW = /^[●⏺]\s+([\w.:-]+)\((.*)\)\s*$/;
+const TOOL_ROW = /^(?:[●⏺]| )\s+([\w.:-]+)\((.*)\)\s*$/;
 const BLOCK_ROW = /^[●⏺]\s/;
 const USER_ROW = /^\s*❯(?!\s*\d+\.)\s*\S/;
 const RULE_ROW = /^\s*─{3,}/;
 const PROMPT_ROW = /^\s*❯/;
 const RUNNING_ROW = /^\s*⎿\s+Running…/;
+const LIVE_TRAILER_ROW = /^\s*…\s*\+\d+ lines? \((?:(\d+)m\s*)?(?:(\d+)s)?\s*·/;
+const BACKGROUND_HINT_ROW = /^\s*\(ctrl\+b\b.*run in background\)/;
+const TRAILER_ROW = /^\s*(?:…\s*\+\d+ lines? \(|\(ctrl\+)/;
 const OUTPUT_MAX = 8;
 const LABEL_MAX = 80;
 
@@ -41,9 +44,10 @@ function spinnerItem(match: RegExpMatchArray): ActivityItem {
 function toolItem(
   match: RegExpMatchArray,
   below: readonly string[],
+  now: Date,
 ): ActivityItem {
   const output = below
-    .filter((l) => !RUNNING_ROW.test(l))
+    .filter((l) => !RUNNING_ROW.test(l) && !TRAILER_ROW.test(l))
     .map((l) => l.replace(/^\s*⎿\s?/, "").trim())
     .filter((l) => l !== "")
     .slice(-OUTPUT_MAX);
@@ -52,6 +56,13 @@ function toolItem(
     kind: "tool",
     label: clip(input ? `${match[1]} · ${input}` : match[1], LABEL_MAX),
   };
+  const elapsed = below
+    .map((l) => LIVE_TRAILER_ROW.exec(l))
+    .find((m) => m && (m[1] ?? m[2]));
+  if (elapsed) {
+    const seconds = Number(elapsed[1] ?? 0) * 60 + Number(elapsed[2] ?? 0);
+    item.startedAt = new Date(now.getTime() - seconds * 1000).toISOString();
+  }
   if (output.length > 0) item.detail = output.join("\n");
   return item;
 }
@@ -80,7 +91,12 @@ export function readPaneActivity(
 
   const spinnerAt = lastIndex(lines, (l) => SPINNER_ROW.test(l));
   const spinner = spinnerAt >= 0 ? SPINNER_ROW.exec(lines[spinnerAt]) : null;
-  const blocks = lines.flatMap((l, i) => (BLOCK_ROW.test(l) ? [i] : []));
+  const blocks = lines.flatMap((l, i) =>
+    BLOCK_ROW.test(l) ||
+    (TOOL_ROW.test(l) && RESULT_ROW.test(lines[i + 1] ?? ""))
+      ? [i]
+      : [],
+  );
   const lastBlock = blocks.at(-1);
   const items: ActivityItem[] = [];
 
@@ -95,10 +111,15 @@ export function readPaneActivity(
     const end = spinnerAt > lastBlock ? spinnerAt : lines.length;
     const below = lines.slice(lastBlock + 1, end);
     const running =
-      below.some((l) => RUNNING_ROW.test(l)) ||
+      below.some(
+        (l) =>
+          RUNNING_ROW.test(l) ||
+          LIVE_TRAILER_ROW.test(l) ||
+          BACKGROUND_HINT_ROW.test(l),
+      ) ||
       (spinner && !below.some((l) => RESULT_ROW.test(l)));
     if (tool && running) {
-      items.unshift(toolItem(tool, below));
+      items.unshift(toolItem(tool, below, now));
     }
   }
   if (spinner) items.push(spinnerItem(spinner));

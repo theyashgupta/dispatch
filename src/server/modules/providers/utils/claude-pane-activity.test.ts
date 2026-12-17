@@ -157,3 +157,49 @@ void test("a model row without a spinner is not activity", () => {
     null,
   );
 });
+
+const LIVE_BASH = [
+  "  ⎿  step 4",
+  "     step 5",
+  "     step 6",
+  "     … +3 lines (1m 12s · timeout 2m)",
+  "     (ctrl+b twice to run in background)",
+  "",
+  "✳ Brewing… (1m 20s · ↓ 1.6k tokens)",
+  ...PROMPT,
+];
+
+void test("a running Bash with live output gives its lines and a start time in both bullet phases", () => {
+  for (const header of ["⏺ Bash(npm run build)", "  Bash(npm run build)"]) {
+    const items = readPaneActivity(
+      ["❯ go", "⏺ Read(a.ts)", "  ⎿  Read 3 lines", header, ...LIVE_BASH].join(
+        "\n",
+      ),
+      NOW,
+    )?.items;
+    assert.deepEqual(items?.[0], {
+      kind: "tool",
+      label: "Bash · npm run build",
+      startedAt: "2026-12-17T09:58:48.000Z",
+      detail: "step 4\nstep 5\nstep 6",
+    });
+  }
+});
+
+void test("a finished or backgrounded Bash above a spinner is not a tool item", () => {
+  const finished = ["  ⎿  step 1", "     … +9 lines (ctrl+o to expand)"];
+  const background = ["  ⎿  Running in the background (↓ to manage)"];
+  for (const below of [finished, background]) {
+    const pane = [
+      "❯ go",
+      "⏺ Bash(npm test)",
+      ...below,
+      "✻ Brewing…",
+      ...PROMPT,
+    ];
+    assert.deepEqual(
+      readPaneActivity(pane.join("\n"), NOW)?.items.map((i) => i.kind),
+      ["status"],
+    );
+  }
+});
