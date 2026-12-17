@@ -16,8 +16,14 @@ import type { Column } from "./types.js";
  * `moveCardManual` is never reached — so no `change` event is broadcast and the optimistic column
  * has nothing to reconcile against.
  *
- * One module owns #1 to #7: `modules/card-status/card-status.service.ts`. Hook events, the pane
- * watcher and the supervisor report facts to it, and its pure `decideColumn` picks the column.
+ * The card status module owns column writes. A live terminal or stream counts as working when
+ * a turn runs or work is pending. Only a stream's stored `working` state proves a turn runs.
+ * Terminal activity estimates can lag behind a turn end. Unknown facts alone cannot justify
+ * a move after restart.
+ * A DONE word or an idle turn end waits for working siblings. A request for input or a dialog
+ * takes priority and a sibling completion cannot clear it. A suppressed move writes no history.
+ * When a process ends, forget its facts before calling `settleCard`. That function moves an
+ * In Progress card to Needs Input with a reason only if no start or work remains.
  *
  * 1. Hook `Stop` + `DISPATCH_STATUS: DONE` -> `agent_done`, owner `#turnEnded` ->
  *    `board.store.ts#applyMarker`. Sources: any except `APPLY_MARKER_EXCLUDED_SOURCES`.
@@ -37,21 +43,17 @@ import type { Column } from "./types.js";
  * 7. Watcher flip-back decision -> `in_progress`, same path to `#paneOutputSeen` -> `flipBack`. Source:
  *    ONLY `needs_input`: `decideScan` never emits a `flipBack` decision for an
  *    `agent_done`/`in_review`/`parked` source, so only the hook channel (#3, #5) drives those edges.
- * 8. Manual drag / `POST /cards/:id/move` — owner `board.store.ts#moveCardManual`, gated by
- *    `routes/cards.route.ts#manualMoveTransitionError`. NOT a blind set: the mutator consults
- *    {@link isManualMoveAllowed} inside its enqueue callback (`BOARD-07`), which refuses
- *    `agent_done` as a target from every source and refuses To Do -> `in_progress`; every other
- *    pair the pre-allowlist blind set permitted still passes. The route mirrors the same predicate
- *    for a legible 409 and refuses anything the allowlist rejects, including a pair it has no
- *    tailored message for.
- * 9. Group member mirroring — NOT an independent trigger; a fan-out from #1, #3, #6 (when the
- *    watcher path applies), #8, `attachExistingSession`, and `completeStart` — owner
- *    `board.store.ts#mirrorMemberColumn`, called from exactly these five writers. Unchanged by
- *    Phase 77 — no writer is added to or removed from this set.
- * 10. Session-lost (watcher 3-strike detector, boot reconcile) — column-PRESERVING, no column
- *     write — owner `board.store.ts#markSessionLost`.
- * 11. Resume / resume-failed — column-PRESERVING — owner `board.store.ts#resumeSession` /
- *     `#recordResumeFailure`.
+ * 8. Manual drag / `POST /cards/:id/move` goes through `card-status.service.ts#requestManualMove`.
+ *    The store checks {@link isManualMoveAllowed} inside `moveCardManual` (`BOARD-07`).
+ *    Agent Done cannot be a manual target. Inbox and To Do cannot move directly to In Progress.
+ *    Other drags into In Progress require work and no user pause or return 409 without a move.
+ * 9. Group members mirror a move, including a user pause and its rollback, through
+ *    `board.store.ts#mirrorMemberColumn`.
+ * 10. `markSessionLost` preserves the column while recovery is possible. A skipped boot
+ *     resume calls `settleCard` with "Session lost, not restarted".
+ * 11. Manual resume sends no prompt. After releasing the start guard, settle an idle card
+ *     with "Resumed, no prompt sent" or the resume error, including reconnect failures.
+ *     The supervisor sends a continue prompt, so only a failed supervisor resume settles.
  * 12. Cleanup (Done teardown) — column-PRESERVING (the card already reached `done` via #8 before
  *     cleanup runs) — owner `services/orchestration/cleanup.ts` plus the `board.store.ts` cleanup
  *     mutators.
@@ -59,20 +61,28 @@ import type { Column } from "./types.js";
  *     `inbox` (`newInboxCard` via `store/mapping.ts#applyIssues`) — owner as named.
  * 14. Boot hydration legacy migration (`in_planning` -> To Do / `in_progress`) — owner
  *     `board.store.ts#hydrateFromParsed`, one-way, deliberately skips `mirrorMemberColumn`.
- * 15. Start-saga success -> `in_progress` — owner `board.store.ts#completeStart` /
- *     `#attachExistingSession`.
+ * 15. `completeStart` moves to In Progress. After `attachExistingSession` records the attach,
+ *     settle with "Attached, no turn runs". A failed start settles with the start error.
  * 16. Marker while Parked (LOCAL-17): column-PRESERVING. `applyMarker` records the marker key on
  *     the session (and the card mirror) but never moves the card and emits no event. Sources:
  *     `MARKER_CONSUMED_SOURCES`. Recording the key is what keeps the level-triggered pane scan
  *     from applying the still-visible marker the moment a prompt flips the card back (#3), which
  *     is why Parked is a consumed source rather than an excluded one.
  *
- * 17. Unwind (LOCAL-17) -> members to To Do or the Inbox, group card archived, owner
- *     `modules/archive/unwind.service.ts#unwindGroup` -> `board.store.ts#unwindGroup`.
- * 18. Restore (LOCAL-17) -> the group's archived column, members mirror, all-or-nothing via
- *     `board.store.ts#restoreBlocker`; owner `board.store.ts#restoreGroup`.
- * 19. Reset (LOCAL-20) -> `inbox` from any column, every session detached, owner
- *     `services/orchestration/reset.ts#resetCard` -> `board.store.ts#resetCard`.
+ * 17. Unwind (LOCAL-17) archives the group and moves members to To Do or Inbox through
+ *     `archiveGroup` and `board.store.ts#unwindGroup`.
+ * 18. Restore (LOCAL-17) uses `restoreArchivedGroup` and `board.store.ts#restoreGroup`.
+ *     The group and members return to the archived column unless it was In Progress and no
+ *     session is live. In that case they return to Needs Input.
+ * 19. Reset (LOCAL-20) uses `resetCardStatus` and `board.store.ts#resetCard` to return the
+ *     card to Inbox and forget all sessions.
+ *
+ * 20. Moving between chat and terminal ends the old process. Forget its work before settling
+ *     so the new process can reuse its session id without inheriting a turn.
+ * 21. A user pause moves In Progress to Needs Input with "Paused by you". While paused by the
+ *     user, `flipBack` refuses hook, pane and watchdog reports. A failed signal restores the
+ *     prior column and reason. Unpause reverses the user pause move if any live session
+ *     on the card has a turn or pending work. Memory pauses preserve the column.
  *
  * Parked has NO automatic in-edge (manual drag only, #8) and exactly one automatic out-edge, the
  * prompt-driven flip-back (#3, #5): it sits in `FLIP_BACK_SOURCES` but NOT in
@@ -157,14 +167,14 @@ export function blocksTodoToInProgressManualMove(
 }
 
 /**
- * `BOARD-07`: the manual-move allowlist. Every `(from, to)` pair the pre-Phase-77 blind set
- * allowed stays allowed — this closes exactly the two named holes above, nothing more. The sole
- * authority is `moveCardManual`, consulted inside the enqueue callback (WR-04 precedent); the
- * route's use of this same predicate is for a legible message only, never the enforcement point.
+ * The store checks these pairs against the live card to prevent stale manual moves (`BOARD-07`).
+ *
+ * @remarks The owner checks for work separately because the column pair alone cannot prove a turn runs.
  * @see docs/ARCHITECTURE.md#column-transition-specification
  */
 export function isManualMoveAllowed(from: Column, to: Column): boolean {
   return (
+    !(from === "inbox" && to === "in_progress") &&
     !blocksAgentDoneManualEntry(to) &&
     !blocksTodoToInProgressManualMove(from, to)
   );

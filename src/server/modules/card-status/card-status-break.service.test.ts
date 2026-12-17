@@ -628,7 +628,7 @@ void test("K3 a tool end moves a pane DONE card to in_progress and the same pane
   assert.equal(card().column, "done");
 });
 
-void test("G2 the last turn end of any session sets the card column, also after one session is forgotten", async () => {
+void test("G2 DONE leaves a working sibling in progress and the sibling can request input after the other session is forgotten", async () => {
   wire(["idle"]);
   const { ref, card } = await startedCard("g2");
   const reserved = await store.reserveNewSession(ref.cardId, card().identifier);
@@ -643,7 +643,7 @@ void test("G2 the last turn end of any session sets the card column, also after 
   await turnStarted(a, "go");
   await turnStarted(b, "go");
   await turnEnded(b, end(DONE));
-  assert.equal(card().column, "agent_done");
+  assert.equal(card().column, "in_progress");
   forgetCardStatus(b.cardId, b.sessionId);
   await turnEnded(a, end(ASK));
   assert.equal(card().column, "needs_input");

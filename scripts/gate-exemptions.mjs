@@ -41,28 +41,7 @@ export const GATE_EXEMPTIONS = {
         "TanStack Router generates this file with a bare disable comment. Lint ignores the file.",
     },
   ],
-  "column-writer": [
-    {
-      file: "src/server/services/orchestration/card-move.ts",
-      reason:
-        "The move of a card by the user. It moves behind the card status module in its own change.",
-    },
-    {
-      file: "src/server/services/orchestration/start-session.ts",
-      reason:
-        "The start and the attach of a session write the column with the session fields. They move behind the card status module in their own change.",
-    },
-    {
-      file: "src/server/services/orchestration/reset.ts",
-      reason:
-        "The reset writes the column when it clears the session. It moves behind the card status module in its own change.",
-    },
-    {
-      file: "src/server/modules/archive/data/archive.repository.ts",
-      reason:
-        "The unwind and the restore of a group write the column of each member. They move behind the card status module in their own change.",
-    },
-  ],
+  "column-writer": [],
   "error-status": [
     {
       file: "src/server/routes/remote-auth-gate.ts",
