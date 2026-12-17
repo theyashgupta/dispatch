@@ -23,7 +23,7 @@ export type ListedSession = z.infer<typeof sessionListSchema>[number];
  * Ask the Claude CLI for the list of running conversations, or null when the read fails.
  *
  * @remarks Each config dir has its own list. The home dir sets no variable, as a launch does. A
- * failure logs no output, because the list holds local paths. An empty array means nobody is listed.
+ * failure logs no output, because the list holds local paths.
  */
 export async function readSessionList(
   configDir: string,

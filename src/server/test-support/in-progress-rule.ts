@@ -18,10 +18,6 @@ import {
 export type HookBody = NonNullable<Parameters<typeof applyHookEvent>[2]> &
   Record<string, unknown>;
 
-/**
- * What the real world shows the watchdog: the status the session list gives for the session (none
- * when the list has no entry), the text of its pane, or a pane that is gone.
- */
 export interface WatchdogView {
   status?: string;
   pane?: string;

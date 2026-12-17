@@ -660,7 +660,6 @@ export async function sendLiteral(target: string, text: string): Promise<void> {
   await tmux(["send-keys", "-l", "-t", target, END_OF_OPTIONS, typed]);
 }
 
-/** Marks a tmux session whose pane root is the login shell, so a relaunch may type into it. */
 export const SHELL_SESSION_ENV = "DISPATCH_SHELL_SESSION";
 
 /**

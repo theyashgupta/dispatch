@@ -285,7 +285,6 @@ function frozenSign(
   return { line: evidence("pane", compacted), box };
 }
 
-/** Trust dialog signatures (captured on Claude Code v2.1.200). */
 export const TRUST_DIALOG =
   /Yes, I trust this folder|Do you trust the files in this folder/;
 

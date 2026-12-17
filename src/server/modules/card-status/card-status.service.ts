@@ -450,8 +450,9 @@ function restoredAgents(work: NonNullable<Session["pendingWork"]>): number {
  * Apply a verdict of the watchdog, and return true when the card moved.
  *
  * @remarks The verdict is dropped when the facts changed since the reading, when the owner's idle
- * check runs, when a dialog waits or when the session is not the active one of its card. The decision runs on a copy of the facts, and a listed idle drops
- * the pending shells from it, because the list reads busy while a shell runs.
+ * check runs, when a dialog waits or when the session is not the active one of its card. A listed
+ * idle drops the pending shells from the facts the decision reads, because the list reads busy while
+ * a shell runs.
  */
 export function sessionObserved(
   ref: SessionRef,
