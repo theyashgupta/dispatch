@@ -1210,20 +1210,21 @@ export async function applyReviewAccountChoice(
       else if (outcome === "queued") result.queued.push(ref);
       else if (outcome === "busy")
         result.skipped.push({ ...ref, reason: "busy" });
-      if (outcome === "moved" || outcome === "queued") {
-        await boardRepository
-          .recordAccountEvent(
-            "account_moved",
-            `review ${outcome === "moved" ? "moved to" : "queued for"} ${await accountLabel(target)}, header switch`,
-          )
-          .catch(() => undefined);
-      }
     } catch (err) {
       console.warn(
         `[pr-review] account switch of ${review.id} failed: ${(err as Error).message}`,
       );
       result.skipped.push({ ...ref, reason: "error" });
     }
+  }
+  const { moved, queued } = result;
+  if (moved.length + queued.length > 0) {
+    await boardRepository
+      .recordAccountEvent(
+        "account_moved",
+        `${moved.length} reviews moved to ${await accountLabel(target)}, ${queued.length} queued, header switch`,
+      )
+      .catch(() => undefined);
   }
   return result;
 }

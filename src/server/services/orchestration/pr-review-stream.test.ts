@@ -1178,7 +1178,7 @@ test("a header switch moves idle pinned reviews, skips or queues busy ones, and 
     8000,
     "queued switch applied at the turn end",
   );
-  assert.equal(accountEvents.length, 3);
+  assert.equal(accountEvents.length, 2);
   assert.ok(
     accountEvents.every((e) => e.type === "account_moved" && !e.cardId),
   );

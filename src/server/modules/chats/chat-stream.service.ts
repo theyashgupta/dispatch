@@ -583,15 +583,20 @@ export async function applyChatAccountChoice(
       else if (outcome === "busy") {
         result.skipped.push({ ...ref, reason: "busy" });
       }
-      if (outcome === "moved" || outcome === "queued") {
-        await recordChatAccountMove(
-          `chat ${outcome === "moved" ? "moved to" : "queued for"} ${name}, header switch`,
-        ).catch(() => undefined);
-      }
     } catch (err) {
       console.warn(`[chats] account switch failed: ${String(err)}`);
       result.skipped.push({ ...ref, reason: "error" });
     }
+  }
+  const { moved, queued } = result;
+  if (moved.length + queued.length > 0) {
+    const parts = [
+      moved.length > 0 ? `${moved.length} chats moved to ${name}` : "",
+      queued.length > 0 ? `${queued.length} chats queued for ${name}` : "",
+    ].filter(Boolean);
+    await recordChatAccountMove(`${parts.join(", ")}, header switch`).catch(
+      () => undefined,
+    );
   }
   return result;
 }
