@@ -1,3 +1,10 @@
+import { isDeepStrictEqual } from "node:util";
+import {
+  contextUsed,
+  emptySessionUsage,
+  type SessionUsage,
+} from "../../../shared/session-usage.js";
+import { readTranscriptUsage } from "../../modules/providers/index.js";
 import { randomUUID } from "node:crypto";
 import type { Card } from "../../../shared/types.js";
 import { hasLiveSession } from "../../../shared/stream-session.js";
@@ -66,6 +73,7 @@ interface AgentReader {
 }
 
 interface Cache {
+  usage: SessionUsage;
   path: string | null;
   root: string | null;
   sessionId: string | null;
@@ -90,6 +98,7 @@ interface Cache {
 const caches = new Map<string, Cache>();
 
 export interface TranscriptLocation {
+  contextMax?: number;
   path: string | null;
   sessionId: string | null;
   cwd: string;
@@ -125,6 +134,7 @@ function cardOwner(card: Card): TranscriptOwner {
       return {
         path: session ? await sessionTranscriptPath(card, session) : null,
         sessionId: session?.id ?? null,
+        contextMax: session?.contextMax,
         cwd: session ? rootOf(card, session) : "",
       };
     },
@@ -161,6 +171,7 @@ function fresh(path: string | null, sessionId: string | null, cwd: string) {
     path,
     sessionId,
     cwd,
+    usage: emptySessionUsage(),
     offset: 0,
     floor: 0,
     evictedRev: 0,
@@ -207,15 +218,21 @@ async function load(
   cache: Cache,
   owner: TranscriptOwner | undefined,
 ): Promise<void> {
-  const { path, sessionId, cwd, root } = owner
+  const { path, sessionId, cwd, root, contextMax }: TranscriptLocation = owner
     ? await owner.locate()
     : { path: null, sessionId: null, cwd: "", root: undefined };
   if (path !== cache.path || sessionId !== cache.sessionId)
     Object.assign(cache, fresh(path, sessionId, cwd));
   cache.root = root ?? null;
+  if (path !== null) {
+    await assertInside(cache, path);
+    await loadMain(cache, path, sessionId, cwd);
+  }
+  if (contextMax !== undefined && cache.usage.contextMax !== contextMax) {
+    cache.usage = { ...cache.usage, contextMax };
+    cache.rev++;
+  }
   if (path === null) return;
-  await assertInside(cache, path);
-  await loadMain(cache, path, sessionId, cwd);
   await loadAgents(cache, path);
   trim(cache);
 }
@@ -243,6 +260,23 @@ async function loadMain(
     }
     cache.ino = chunk.ino;
     for (const [i, line] of chunk.lines.entries()) {
+      const patch = readTranscriptUsage(line);
+      if (patch) {
+        const { at, ...fields } = patch;
+        const previous = cache.usage;
+        const next = {
+          ...previous,
+          ...fields,
+          startedAt: previous.startedAt ?? at ?? null,
+          contextUsed: fields.tokens
+            ? contextUsed(fields.tokens)
+            : previous.contextUsed,
+        };
+        if (!isDeepStrictEqual(previous, next)) {
+          cache.usage = next;
+          cache.rev++;
+        }
+      }
       const state = cache.mapper.state();
       const last = cache.marks.at(-1);
       if (!last || state.seq - last.state.seq >= transcriptLimits.markEvery)
@@ -545,6 +579,7 @@ function frameFor(
   return {
     kind: "delta",
     delta: {
+      usage: cache.usage,
       generation: cache.generation,
       rev: cache.rev,
       events: cache.events.filter(
@@ -606,6 +641,7 @@ async function pageOf(
   ];
   return {
     found,
+    usage: cache.usage,
     sessionId,
     generation,
     rev,
@@ -630,6 +666,7 @@ export async function transcriptDelta(
   if (frame?.kind === "reset") return "reset";
   return (
     frame?.delta ?? {
+      usage: cache.usage,
       generation,
       rev: cache.rev,
       events: [],

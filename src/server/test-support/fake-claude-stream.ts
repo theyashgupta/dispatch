@@ -91,7 +91,7 @@ async function runTurn(steps) {
       process.exit(step.code ?? 1);
     } else if (step.type === "result") {
       total += step.cost ?? 0;
-      emit({ type: "result", subtype: step.subtype ?? "success", is_error: step.error === true || (step.subtype !== undefined && step.subtype !== "success"), ...(step.text ? { result: step.text } : {}), total_cost_usd: total, session_id: sessionId });
+      emit({ type: "result", subtype: step.subtype ?? "success", is_error: step.error === true || (step.subtype !== undefined && step.subtype !== "success"), ...(step.text ? { result: step.text } : {}), modelUsage: step.modelUsage, total_cost_usd: total, session_id: sessionId });
       ended = true;
       break;
     } else if (step.type === "ask" && step.noWait) {

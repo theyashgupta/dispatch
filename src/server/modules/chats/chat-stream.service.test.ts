@@ -231,7 +231,16 @@ test("a chat obeys the stored swap ceiling of the default board", async () => {
 });
 
 test("a send starts the child and a second send uses the same child", async () => {
-  scenario([[{ type: "result", cost: 0.1 }], [{ type: "result", cost: 0.2 }]]);
+  scenario([
+    [
+      {
+        type: "result",
+        cost: 0.1,
+        modelUsage: { x: { contextWindow: 200000 } },
+      },
+    ],
+    [{ type: "result", cost: 0.2 }],
+  ]);
   const id = await newChat();
   assert.equal(await svc.sendChatInput(id, "hello", []), "confirmed");
   await idleAlive(id);
@@ -245,6 +254,7 @@ test("a send starts the child and a second send uses the same child", async () =
   assert.equal(launches().length, 1);
   assert.equal(svc.chatRecord(id)?.claudeSessionId, SID);
   assert.equal(table.rows.get(id)?.claudeSessionId, SID);
+  assert.equal(table.rows.get(id)?.contextMax, 200000);
 });
 
 test("a restart marks the lost turn and the next send resumes the stored conversation", async () => {

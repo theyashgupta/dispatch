@@ -1,4 +1,8 @@
 import {
+  readContextWindow,
+  readAssistantModel,
+} from "../../modules/providers/index.js";
+import {
   TURN_LOST_NOTICE,
   type StreamAnswer,
   type StreamStatus,
@@ -55,6 +59,7 @@ export type StreamLauncher = (
 ) => Promise<StreamLaunch>;
 
 export interface StreamRecord {
+  contextMax?: number;
   cost?: number | null;
   modelChoice?: { model?: string; effort?: string };
   claudeSessionId?: string;
@@ -71,7 +76,12 @@ export interface StreamOwnerPort {
     sessionId: string,
     state: SupervisorState,
   ): Promise<unknown>;
-  addCost(ownerId: string, sessionId: string, delta: number): Promise<unknown>;
+  addCost(
+    ownerId: string,
+    sessionId: string,
+    delta: number,
+    contextMax?: number,
+  ): Promise<unknown>;
   setModelChoice(
     ownerId: string,
     sessionId: string,
@@ -116,6 +126,8 @@ interface LiveStream {
   limited: boolean;
   stopping: boolean;
   lastTotalCost: number;
+  contextMax?: number;
+  assistantModel?: string;
   models: SessionModelOption[] | null;
   model: string | null;
   effort: string | null;
@@ -168,6 +180,7 @@ const cardPort: StreamOwnerPort = {
     return (
       s && {
         cost: s.cost,
+        contextMax: s.contextMax,
         modelChoice: s.modelChoice,
         claudeSessionId: s.claudeSessionId,
         terminal: s.tmuxSession != null,
@@ -180,8 +193,8 @@ const cardPort: StreamOwnerPort = {
     await store.setSessionStateIfSession(cardId, sessionId, state);
     if (state !== "working") cardTurnEnd(cardId, sessionId);
   },
-  addCost: (cardId, sessionId, delta) =>
-    store.addSessionCost(cardId, sessionId, delta),
+  addCost: (cardId, sessionId, delta, contextMax) =>
+    store.addSessionCost(cardId, sessionId, delta, contextMax),
   setModelChoice: (cardId, sessionId, choice) =>
     store.setSessionModelChoice(cardId, sessionId, choice),
   permissionWait: (cardId, sessionId, toolName) =>
@@ -304,10 +317,19 @@ function endTurn(
 ): void {
   entry.requests.clear();
   permissionWait(entry, null);
-  if (frame.totalCostUsd !== null) {
-    const delta = turnCost(entry.lastTotalCost, frame.totalCostUsd);
-    entry.lastTotalCost = frame.totalCostUsd;
-    logWrite("cost", entry.port.addCost(entry.cardId, entry.sessionId, delta));
+  if (frame.totalCostUsd !== null || entry.contextMax !== undefined) {
+    const total = frame.totalCostUsd ?? entry.lastTotalCost;
+    const delta = turnCost(entry.lastTotalCost, total);
+    entry.lastTotalCost = total;
+    logWrite(
+      "cost",
+      entry.port.addCost(
+        entry.cardId,
+        entry.sessionId,
+        delta,
+        entry.contextMax,
+      ),
+    );
   }
   const state = resultState(frame, entry);
   const next =
@@ -349,6 +371,7 @@ function endTurn(
  */
 function onLine(entry: LiveStream, line: string): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
+  entry.assistantModel = readAssistantModel(line) ?? entry.assistantModel;
   const frame = parseStreamLine(line, entry.modelRequests);
   if (frame === null) return;
   switch (frame.kind) {
@@ -413,6 +436,8 @@ function onLine(entry: LiveStream, line: string): void {
       }
       break;
     case "result":
+      entry.contextMax =
+        readContextWindow(line, entry.assistantModel) ?? entry.contextMax;
       endTurn(entry, frame);
       break;
   }
@@ -761,6 +786,7 @@ export function answerStream(
 export function streamStatus(cardId: string, sessionId: string): StreamStatus {
   const session = findSession(cardId, sessionId);
   const entry = streams.get(sessionId);
+  const contextMax = entry?.contextMax ?? session?.contextMax;
   const stored = notices.get(sessionId);
   const notice =
     entry === undefined &&
@@ -770,6 +796,7 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
       : stored;
   return {
     alive: entry !== undefined,
+    ...(contextMax === undefined ? {} : { contextMax }),
     turn: entry?.turn ?? "idle",
     queued: entry?.held.length ?? 0,
     requests: entry ? [...entry.requests.values()].map((p) => p.view) : [],

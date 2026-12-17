@@ -377,7 +377,17 @@ void test("an unknown control request is refused with an error answer and a noti
 
 void test("each turn adds its own cost, not the process total", async () => {
   const s = await streamCard("cost", [
-    [{ type: "result", cost: 0.25 }],
+    [
+      { type: "message", model: "x" },
+      {
+        type: "result",
+        cost: 0.25,
+        modelUsage: {
+          x: { contextWindow: 1000000 },
+          y: { contextWindow: 2000000 },
+        },
+      },
+    ],
     [{ type: "result", cost: 0.5 }],
   ]);
   await stream.startStream(s.cardId, s.sessionId, s.launch(), "one");
@@ -392,6 +402,8 @@ void test("each turn adds its own cost, not the process total", async () => {
     5_000,
     "second cost",
   );
+  assert.equal(s.status().contextMax, 1000000);
+  assert.equal(s.session().contextMax, 1000000);
 });
 
 void test("a resumed process counts cost from the session's recorded cost", async () => {

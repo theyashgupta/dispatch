@@ -12,6 +12,8 @@ const { setBoardRepository } = await import("../../store/board-repository.js");
 const { fakeBoardRepository } =
   await import("../../test-support/fake-board-repository.js");
 const {
+  ownedTranscriptPage,
+  setTranscriptOwner,
   subscribeTranscript,
   transcriptDelta,
   transcriptPage,
@@ -666,4 +668,63 @@ void test("steps that pass the cap within one load reach a subscriber as a delta
   } finally {
     Object.assign(transcriptLimits, saved);
   }
+});
+
+void test("usage survives empty turns and a fresh cache, and metadata alone sends a delta", async () => {
+  const file = path.join(env.root, "usage.jsonl");
+  const assistant = (input_tokens: number) =>
+    line({
+      type: "assistant",
+      message: { model: "x", usage: { input_tokens }, content: [] },
+    });
+  const timestamp = "2026-12-18T10:00:00.000Z";
+  fs.writeFileSync(
+    file,
+    line({ type: "user", timestamp }) + assistant(3) + assistant(7),
+  );
+  const owner = (id: string) => {
+    const c = card(id, file);
+    c.sessions![0].contextMax = 1000000;
+    return c;
+  };
+  const c = owner("usage");
+  const first = await transcriptPage(c, { limit: 10 });
+  assert.equal(first.usage?.contextUsed, 7);
+  assert.equal(first.usage?.startedAt, timestamp);
+  assert.equal(first.usage?.contextMax, 1000000);
+  fs.appendFileSync(
+    file,
+    line({ type: "assistant", message: { content: [] } }),
+  );
+  assert.deepEqual(
+    (await transcriptPage(owner("restart"), { limit: 10 })).usage,
+    first.usage,
+  );
+  fs.appendFileSync(
+    file,
+    line({ type: "permission-mode", permissionMode: "plan" }),
+  );
+  const change = await transcriptDelta(c, first.generation, first.rev);
+  assert.ok(change !== "reset");
+  assert.deepEqual(change.usage, { ...first.usage, permissionMode: "plan" });
+});
+
+void test("a failed read leaves the last usage snapshot intact", async () => {
+  const file = path.join(env.root, "interrupted.jsonl");
+  fs.writeFileSync(
+    file,
+    line({
+      type: "assistant",
+      message: { model: "x", usage: { input_tokens: 20 }, content: [] },
+    }),
+  );
+  setTranscriptOwner("unreadable", () => ({
+    live: true,
+    locate: async () => ({ path: file, cwd: env.root, sessionId: "same" }),
+  }));
+  const page = await ownedTranscriptPage("unreadable:same", { limit: 10 });
+  assert.equal(page.usage?.contextUsed, 20);
+  fs.unlinkSync(file);
+  const afterRead = await ownedTranscriptPage("unreadable:same", { limit: 10 });
+  assert.deepEqual(afterRead.usage, page.usage);
 });

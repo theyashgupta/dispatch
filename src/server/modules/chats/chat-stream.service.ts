@@ -670,6 +670,7 @@ const chatStreamPort: StreamOwnerPort = {
     return (
       chat && {
         cost: chat.cost,
+        contextMax: chat.contextMax,
         modelChoice: chat.modelChoice,
         claudeSessionId: chat.claudeSessionId,
         terminal: false,
@@ -696,9 +697,10 @@ const chatStreamPort: StreamOwnerPort = {
     }
     return written;
   },
-  addCost: (id, _key, delta) =>
+  addCost: (id, _key, delta, contextMax) =>
     writeChat(id, (c) => {
       c.cost += delta;
+      if (contextMax !== undefined) c.contextMax = contextMax;
     }),
   setModelChoice: (id, _key, choice) =>
     writeChat(id, (c) => {
@@ -969,6 +971,7 @@ export async function startChats(): Promise<() => void> {
       live: streamStatus(chat.id, key).alive || streamLaunching(key),
       locate: async () => ({
         path: await chatTranscriptFile(chat),
+        contextMax: chat.contextMax,
         sessionId: chat.claudeSessionId ?? null,
         cwd: chat.folder,
       }),

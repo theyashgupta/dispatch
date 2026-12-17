@@ -652,6 +652,7 @@ export interface Session {
    * @see docs/ARCHITECTURE.md#session-inheritance
    */
   builtFrom?: string;
+  contextMax?: number;
   contextPercent?: number | null;
   model?: string | null;
   cost?: number | null;
