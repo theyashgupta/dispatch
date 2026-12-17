@@ -56,10 +56,10 @@ export function vaultSettingsJson(): string {
  *
  * @remarks The `PreToolUse` pause matcher derives from {@link PAUSE_TOOL_NAMES}, so the enter and
  * flip-back branches in hook-events cannot drift from it. `PermissionRequest` only observes: the
- * script prints nothing, so the dialog still waits for the user. `SubagentStop` tells the card status
- * module that a background subagent ended, because the main session sends no event then. The vault
- * rules come from {@link vaultGuardSettings}. The question entry is separate, because the status entry must answer in
- * 5 s and prints nothing. A loop file sets `idleCompaction` and `promptSuggestionEnabled` to false, because a compaction
+ * script prints nothing, so the dialog still waits for the user. `SubagentStop` tells the card
+ * status module that a background subagent ended, because the main session sends no event then.
+ * The vault rules come from {@link vaultGuardSettings}. The question entry is separate, because the
+ * status entry must answer in 5 s and prints nothing. A loop file sets `idleCompaction` and `promptSuggestionEnabled` to false, because a compaction
  * while idle froze loop sessions and a suggested `/ship` line sat unsent in a loop prompt box
  * (LOCAL-184).
  * @see docs/ARCHITECTURE.md#hooks-status-channel

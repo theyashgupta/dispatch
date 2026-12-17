@@ -295,8 +295,8 @@ async function reportToCardStatus(
  * nodes; every other event only touches the node.
  * @remarks A payload with an `agent_id` comes from a subagent, which cannot show a dialog, so its
  * events never reach {@link reportToCardStatus}. The one exception is `SubagentStop`, which only
- * shrinks the pending work of an ended turn and never moves the card. A held question keeps the card: the main session
- * running a tool does not end the pause while {@link questionOpen} is true.
+ * shrinks the pending work of an ended turn and never moves the card. A held question keeps the
+ * card: the main session running a tool does not end the pause while {@link questionOpen} is true.
  * @see docs/ARCHITECTURE.md#hooks-status-channel
  */
 export async function applyHookEvent(

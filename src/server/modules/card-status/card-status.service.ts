@@ -401,9 +401,7 @@ export interface SubagentEnd {
   wakes: readonly PendingEntry[] | undefined;
 }
 
-/**
- * Collect the ids of a payload list, and skip an entry that is not an object.
- */
+/** Collect the ids of a payload list, and skip an entry that is not an object. */
 function idsOf(list: readonly unknown[]): Set<unknown> {
   return new Set(
     list.flatMap((entry) =>
