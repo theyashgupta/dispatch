@@ -2077,10 +2077,15 @@ class BoardStore extends EventEmitter {
    * Set or clear the transient card status reason (e.g. clear the "Already running —
    * reattached" copy a few seconds after an idempotent reattach). No-op if the id is unknown.
    */
-  setStatusReason(id: string, reason: string | null): Promise<void> {
+  setStatusReason(
+    id: string,
+    reason: string | null,
+    expected?: string,
+  ): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
-      if (card) card.statusReason = reason ?? undefined;
+      if (card && (expected === undefined || card.statusReason === expected))
+        card.statusReason = reason ?? undefined;
       return [];
     });
   }
@@ -3636,7 +3641,12 @@ class BoardStore extends EventEmitter {
     let moved = false;
     return this.enqueue(() => {
       const c = this.cards.get(id);
-      if (!c || !FLIP_BACK_SOURCES.includes(c.column)) return [];
+      if (
+        !c ||
+        c.paused?.by === "user" ||
+        !FLIP_BACK_SOURCES.includes(c.column)
+      )
+        return [];
       const from = c.column;
       const targetId = sessionId ?? c.activeSessionId;
       if (
@@ -4102,6 +4112,12 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /** Only the original mark can roll back a failed signal. A successful pause replaces it with the signalled pids. */
+  private readonly beforePause = new WeakMap<
+    NonNullable<Card["paused"]>,
+    Pick<Card, "statusReason" | "columnSince">
+  >();
+
   /**
    * Write the paused mark when the card still runs the session that pause read.
    *
@@ -4126,7 +4142,23 @@ class BoardStore extends EventEmitter {
         return [];
       card.paused = mark;
       wrote = true;
-      return [];
+      if (mark.by !== "user" || card.column !== "in_progress") return [];
+      this.beforePause.set(mark, {
+        statusReason: card.statusReason,
+        columnSince: card.columnSince,
+      });
+      card.column = "needs_input";
+      card.columnSince = mark.at;
+      card.statusReason = "Paused by you";
+      this.mirrorMemberColumn(card, card.column);
+      return [
+        this.event("status_needs_input", {
+          cardId: id,
+          fromCol: "in_progress",
+          toCol: card.column,
+          reason: card.statusReason,
+        }),
+      ];
     }).then(() => wrote);
   }
 
@@ -4139,12 +4171,35 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Remove the paused mark of a card. No-op if the id is unknown. */
-  clearCardPaused(id: string): Promise<void> {
+  /** A failed signal may undo only its own move. Ordinary unpause waits for new work. */
+  clearCardPaused(
+    id: string,
+    failed?: NonNullable<Card["paused"]>,
+  ): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
-      if (card) card.paused = null;
-      return [];
+      if (!card || (failed && card.paused !== failed)) return [];
+      card.paused = null;
+      const previous = failed && this.beforePause.get(failed);
+      if (
+        !previous ||
+        card.column !== "needs_input" ||
+        card.columnSince !== failed?.at ||
+        card.statusReason !== "Paused by you"
+      )
+        return [];
+      card.column = "in_progress";
+      card.columnSince = previous.columnSince;
+      card.statusReason = previous.statusReason;
+      this.mirrorMemberColumn(card, card.column);
+      return [
+        this.event("move_auto", {
+          cardId: id,
+          fromCol: "needs_input",
+          toCol: card.column,
+          reason: "Pause failed",
+        }),
+      ];
     });
   }
 

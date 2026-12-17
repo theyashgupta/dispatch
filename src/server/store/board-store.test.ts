@@ -1167,25 +1167,17 @@ for (const row of [
   { by: "user", works: false },
   { by: "memory", works: true },
 ] satisfies { by: PausedBy; works: boolean }[]) {
-  void test(
-    `a pause by ${row.by} ${row.works ? "keeps the card in" : "takes the card out of"} In progress`,
-    { todo: row.works ? undefined : "a pause keeps the column" },
-    async () => {
-      const card = await ruleCardStarted(`pause-${row.by}`);
-      const wrote = await ruleStore.markCardPaused(
-        card.cardId,
-        card.sessionId,
-        {
-          at: "2026-12-01T00:00:00.000Z",
-          by: row.by,
-          sessionId: card.sessionId,
-          pids: [101],
-        },
-      );
-      assert.equal(wrote, true, "setup: paused");
-      assertRule(card.cardId, row.works);
-    },
-  );
+  void test(`a pause by ${row.by} ${row.works ? "keeps the card in" : "takes the card out of"} In progress`, async () => {
+    const card = await ruleCardStarted(`pause-${row.by}`);
+    const wrote = await ruleStore.markCardPaused(card.cardId, card.sessionId, {
+      at: "2026-12-01T00:00:00.000Z",
+      by: row.by,
+      sessionId: card.sessionId,
+      pids: [101],
+    });
+    assert.equal(wrote, true, "setup: paused");
+    assertRule(card.cardId, row.works);
+  });
 }
 
 void test("a restored group with only lost sessions is not in In progress, and its members are not", async () => {
@@ -1241,4 +1233,14 @@ void test("applyMarker writes the notice with the move, applies an equal key aga
   await store.clearNotice(created.id);
   assert.equal(sent(), undefined);
   await store.clearNotice("no-such-card");
+});
+
+void test("a delayed reattach clear cannot erase a later status reason", async () => {
+  const { cardId } = await ruleCardStarted("late-clear");
+  await ruleStore.setStatusReason(cardId, "Attached, no turn runs");
+  await ruleStore.setStatusReason(cardId, null, "Already running, reattached");
+  assert.equal(
+    ruleStore.getCard(cardId)?.statusReason,
+    "Attached, no turn runs",
+  );
 });

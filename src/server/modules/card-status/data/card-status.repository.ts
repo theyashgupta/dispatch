@@ -185,3 +185,10 @@ export function archiveGroup(...args: Parameters<typeof store.unwindGroup>) {
 export function startInFlight(...args: Parameters<typeof store.isStarting>) {
   return store.isStarting(...args);
 }
+
+/** Pass the failed mark through so a delayed signal failure cannot undo a newer pause. */
+export function releasePause(
+  ...args: Parameters<typeof store.clearCardPaused>
+) {
+  return store.clearCardPaused(...args);
+}

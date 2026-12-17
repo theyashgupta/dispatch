@@ -948,3 +948,23 @@ void test("a busy reading after restart does not hide a stored agent on the next
   assert.equal(await observe(ref, "idle"), true);
   assert.equal(card().column, "needs_input");
 });
+
+for (const source of ["hook", "pane", "watchdog"]) {
+  void test(
+    "a user pause blocks a return to work from the " + source,
+    async () => {
+      const { ref, card } = await startedCard("paused-" + source);
+      await store.moveCardManual(ref.cardId, "needs_input");
+      await store.markCardPaused(ref.cardId, ref.sessionId, {
+        by: "user",
+        at: new Date().toISOString(),
+        sessionId: ref.sessionId,
+        pids: [1],
+      });
+      if (source === "hook") await turnStarted(ref, "go");
+      else if (source === "pane") await paneOutputSeen(ref);
+      else await observe(ref, "busy");
+      assert.equal(card().column, "needs_input");
+    },
+  );
+}

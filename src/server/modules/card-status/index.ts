@@ -1,6 +1,7 @@
 export {
   dialogOpened,
   forgetCardStatus,
+  forgetEndedProcess,
   paneMarkerGone,
   paneMarkerSeen,
   paneOutputSeen,
@@ -17,6 +18,7 @@ export {
   recordStart,
   recordAttachment,
   recordPause,
+  releasePause,
   restoreArchivedGroup,
   archiveGroup,
 } from "./card-status.service.js";

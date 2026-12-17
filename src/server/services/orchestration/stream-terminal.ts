@@ -1,3 +1,7 @@
+import {
+  forgetEndedProcess,
+  settleCard,
+} from "../../modules/card-status/index.js";
 import path from "node:path";
 import type { Card, Session } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
@@ -80,6 +84,7 @@ async function openTerminal(cardId: string): Promise<void> {
   let created = false;
   try {
     await streamTools.stop(session.id);
+    await forgetEndedProcess(cardId, session.id);
     const account = await streamTerminalTools.account(
       await applyPendingAtLaunch(cardId, session.id),
     );
@@ -109,6 +114,7 @@ async function openTerminal(cardId: string): Promise<void> {
   } finally {
     store.endStart(cardId);
   }
+  await settleCard(cardId, "Moved to the terminal, no turn runs");
 }
 
 /**
@@ -130,6 +136,8 @@ async function closeTerminal(cardId: string): Promise<void> {
   if (name == null) throw new ConflictError("no terminal is open");
   await store.detachSessionTerminal(cardId, session.id);
   await streamTerminalTools.kill(name);
+  await forgetEndedProcess(cardId, session.id);
   await applyPendingAtLaunch(cardId, session.id);
   await store.setSessionStateIfSession(cardId, session.id, "idle");
+  await settleCard(cardId, "Returned to chat, no turn runs");
 }

@@ -169,7 +169,11 @@ export interface BoardRepository {
     id: string,
     workspace: { folder: string; repos: { path: string; base: string }[] },
   ): Promise<void>;
-  setStatusReason(id: string, reason: string | null): Promise<void>;
+  setStatusReason(
+    id: string,
+    reason: string | null,
+    expected?: string,
+  ): Promise<void>;
   setSyncing(id: string, syncing: boolean): Promise<void>;
   mintHookChannel(
     id: string,
@@ -376,7 +380,10 @@ export interface BoardRepository {
     mark: NonNullable<Card["paused"]>,
   ): Promise<boolean>;
   setPausedPids(id: string, pids: number[]): Promise<void>;
-  clearCardPaused(id: string): Promise<void>;
+  clearCardPaused(
+    id: string,
+    failed?: NonNullable<Card["paused"]>,
+  ): Promise<void>;
   recordResumeFailure(
     id: string,
     sessionId?: string,

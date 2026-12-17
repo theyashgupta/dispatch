@@ -1,5 +1,7 @@
 import {
   recordStart,
+  settleCard,
+  forgetEndedProcess,
   recordAttachment,
 } from "../../modules/card-status/index.js";
 import path from "node:path";
@@ -175,6 +177,7 @@ export async function startSession(
   store.beginStart(cardId);
   const wantsNewSession = opts?.newSession === true;
   let reserved: ReservedSession | null = null;
+  let settleReason: string | undefined;
   try {
     const card = store.getCard(cardId);
     if (!card) return;
@@ -195,12 +198,14 @@ export async function startSession(
         opts?.inheritFrom,
       );
       if (reserved == null) {
+        const stderr =
+          opts?.inheritFrom != null
+            ? "unknown session to inherit from"
+            : "no existing session to start another from";
+        settleReason = "Start failed: " + stderr;
         await store.setStartError(cardId, {
           step: "reserving session",
-          stderr:
-            opts?.inheritFrom != null
-              ? "unknown session to inherit from"
-              : "no existing session to start another from",
+          stderr,
           variant: "generic",
           newSession: true,
         });
@@ -232,10 +237,16 @@ export async function startSession(
         branch: sessionName,
         tmuxSession: session,
       });
+      settleReason = "Attached, no turn runs";
       setTimeout(
-        () => void store.setStatusReason(cardId, null),
+        () =>
+          void store.setStatusReason(
+            cardId,
+            null,
+            "Already running, reattached",
+          ),
         REATTACH_STATUS_CLEAR_MS,
-      );
+      ).unref();
       return;
     }
 
@@ -358,10 +369,16 @@ export async function startSession(
         currentStep?.name ?? "starting",
         wantsNewSession,
       );
+      if (reserved || card.sessionLost) {
+        const ended = reserved?.sessionId ?? card.activeSessionId;
+        if (ended) await forgetEndedProcess(cardId, ended);
+      }
       await store.setStartError(cardId, startError);
+      settleReason = "Start failed: " + startError.stderr;
     }
   } finally {
     store.endStart(cardId);
+    if (settleReason) await settleCard(cardId, settleReason);
   }
 }
 

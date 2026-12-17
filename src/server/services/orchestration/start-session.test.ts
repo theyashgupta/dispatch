@@ -53,18 +53,57 @@ async function lostCard(title: string, runtime: "tmux" | "stream") {
 }
 
 for (const runtime of ["tmux", "stream"] as const) {
+  void test(`a failed restart of a lost ${runtime} card takes the card out of In progress`, async () => {
+    streamTools.start = () => Promise.reject(new Error("spawn failed"));
+    const id = await lostCard(`restart-${runtime}`, runtime);
+    await startSession(id, "", config);
+    const card = store.getCard(id);
+    assert.ok(card?.startError, "setup: the restart failed");
+    assert.equal(card.sessionLost, true, "setup: no session runs");
+    assert.equal(store.isStarting(id), false);
+    assertRule(id, false);
+  });
+}
+
+for (const state of ["idle", "working"] as const) {
   void test(
-    `a failed restart of a lost ${runtime} card takes the card out of In progress`,
-    { todo: "a start error keeps the column" },
+    "reattaching a live terminal respects the " + state + " session",
     async () => {
-      streamTools.start = () => Promise.reject(new Error("spawn failed"));
-      const id = await lostCard(`restart-${runtime}`, runtime);
-      await startSession(id, "", config);
-      const card = store.getCard(id);
-      assert.ok(card?.startError, "setup: the restart failed");
-      assert.equal(card.sessionLost, true, "setup: no session runs");
-      assert.equal(store.isStarting(id), false);
-      assertRule(id, false);
+      const id = await lostCard("attach-" + state, "tmux");
+      const sessionId = store.getCard(id)!.activeSessionId!;
+      await store.setSessionStateIfSession(id, sessionId, state);
+      await store.moveCardManual(id, "needs_input");
+      const tmux = path.join(env.binDir, "tmux");
+      fs.writeFileSync(tmux, "#!/bin/sh\nexit 0\n");
+      try {
+        await startSession(id, "", config);
+      } finally {
+        fs.writeFileSync(tmux, "#!/bin/sh\nexit 1\n");
+      }
+      assert.equal(
+        columnOf(id),
+        state === "working" ? "in_progress" : "needs_input",
+      );
+      if (state === "idle") {
+        assert.equal(store.getCard(id)?.statusReason, "Attached, no turn runs");
+        assert.deepEqual(
+          store.listEvents(DEFAULT_BOARD_KEY, id, 2).map((e) => e.type),
+          ["status_needs_input", "session_start"],
+        );
+      }
     },
   );
 }
+
+void test("a failed restart records its reason in the move history", async () => {
+  const id = await lostCard("reason", "stream");
+  streamTools.start = () => Promise.reject(new Error("spawn failed"));
+  await startSession(id, "", config);
+  const card = store.getCard(id)!;
+  assert.ok(card.startError);
+  assert.equal(card.statusReason, "Start failed: " + card.startError.stderr);
+  assert.equal(
+    store.listEvents(DEFAULT_BOARD_KEY, id, 1)[0]?.reason,
+    card.statusReason,
+  );
+});

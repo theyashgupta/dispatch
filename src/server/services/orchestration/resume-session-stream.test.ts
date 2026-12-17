@@ -76,15 +76,28 @@ void test("reconnect of a stream session whose fork died detaches the fork and k
 const { assertRule, columnOf } =
   await import("../../test-support/in-progress-rule.js");
 
-void test(
-  "a manual resume of a lost stream card starts nothing and takes the card out of In progress",
-  { todo: "the resume of a stream session keeps the column" },
-  async () => {
-    const { id, sessionId } = await streamCard("ruleresume");
-    await store.markSessionLost(id, sessionId);
-    assert.equal(columnOf(id), "in_progress", "setup");
-    await resumeSession(id);
-    assert.equal(store.getCard(id)?.sessionLost, false);
-    assertRule(id, false);
-  },
-);
+void test("a manual resume of a lost stream card starts nothing and takes the card out of In progress", async () => {
+  const { id, sessionId } = await streamCard("ruleresume");
+  await store.markSessionLost(id, sessionId);
+  assert.equal(columnOf(id), "in_progress", "setup");
+  await resumeSession(id);
+  assert.equal(store.getCard(id)?.sessionLost, false);
+  assertRule(id, false);
+});
+
+void test("a lost stream does not carry its old turn or pending work into resume", async () => {
+  const { turnStarted } = await import("../../modules/card-status/index.js");
+  const { id, sessionId } = await streamCard("stale-stream");
+  await turnStarted({ cardId: id, sessionId }, "go");
+  await store.setSessionStateIfSession(id, sessionId, "working");
+  await store.setPendingWork(id, sessionId, {
+    description: "old",
+    agents: 1,
+    wakes: 0,
+    since: new Date().toISOString(),
+  });
+  await store.markSessionLost(id, sessionId);
+  await resumeSession(id);
+  assert.equal(store.getCard(id)?.statusReason, "Resumed, no prompt sent");
+  assert.equal(store.getCard(id)?.column, "needs_input");
+});

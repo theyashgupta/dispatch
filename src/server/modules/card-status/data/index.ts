@@ -16,6 +16,7 @@ export {
   recordAttachment,
   clearCard,
   recordPause,
+  releasePause,
   restoreArchivedGroup,
   archiveGroup,
   startInFlight,

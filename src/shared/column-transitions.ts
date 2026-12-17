@@ -45,14 +45,12 @@ import type { Column } from "./types.js";
  *    The store checks {@link isManualMoveAllowed} inside `moveCardManual` (`BOARD-07`).
  *    Agent Done cannot be a manual target. Inbox and To Do cannot move directly to In Progress.
  *    Other drags into In Progress need an agent at work or return 409 with no history row.
- * 9. Group member mirroring — NOT an independent trigger; a fan-out from #1, #3, #6 (when the
- *    watcher path applies), #8, `attachExistingSession`, and `completeStart` — owner
- *    `board.store.ts#mirrorMemberColumn`, called from exactly these five writers. Unchanged by
- *    Phase 77 — no writer is added to or removed from this set.
- * 10. Session-lost (watcher 3-strike detector, boot reconcile) — column-PRESERVING, no column
- *     write — owner `board.store.ts#markSessionLost`.
- * 11. Resume / resume-failed — column-PRESERVING — owner `board.store.ts#resumeSession` /
- *     `#recordResumeFailure`.
+ * 9. Group members mirror a move, including a user pause and its rollback, through
+ *    `board.store.ts#mirrorMemberColumn`.
+ * 10. `markSessionLost` preserves the column while recovery is possible. A skipped boot
+ *     resume calls `settleCard` with "Session lost, not restarted".
+ * 11. Manual resume sends no prompt. After releasing the start guard, settle an idle card
+ *     with "Resumed, no prompt sent" or the resume error, including reconnect failures.
  * 12. Cleanup (Done teardown) — column-PRESERVING (the card already reached `done` via #8 before
  *     cleanup runs) — owner `services/orchestration/cleanup.ts` plus the `board.store.ts` cleanup
  *     mutators.
@@ -60,8 +58,8 @@ import type { Column } from "./types.js";
  *     `inbox` (`newInboxCard` via `store/mapping.ts#applyIssues`) — owner as named.
  * 14. Boot hydration legacy migration (`in_planning` -> To Do / `in_progress`) — owner
  *     `board.store.ts#hydrateFromParsed`, one-way, deliberately skips `mirrorMemberColumn`.
- * 15. Start-saga success -> `in_progress` — owner `board.store.ts#completeStart` /
- *     `#attachExistingSession`.
+ * 15. `completeStart` moves to In Progress. After `attachExistingSession` records the attach,
+ *     settle with "Attached, no turn runs". A failed start settles with the start error.
  * 16. Marker while Parked (LOCAL-17): column-PRESERVING. `applyMarker` records the marker key on
  *     the session (and the card mirror) but never moves the card and emits no event. Sources:
  *     `MARKER_CONSUMED_SOURCES`. Recording the key is what keeps the level-triggered pane scan
@@ -75,6 +73,12 @@ import type { Column } from "./types.js";
  *     session is live. In that case they return to Needs Input.
  * 19. Reset (LOCAL-20) uses `resetCardStatus` and `board.store.ts#resetCard` to return the
  *     card to Inbox and forget all sessions.
+ *
+ * 20. Moving between chat and terminal ends the old process. Forget its work before settling
+ *     so the new process can reuse its session id without inheriting a turn.
+ * 21. A user pause moves In Progress to Needs Input with "Paused by you". While paused by the
+ *     user, `flipBack` refuses hook, pane and watchdog reports. A failed signal restores the
+ *     prior column and reason. Unpause and memory pause preserve the column.
  *
  * Parked has NO automatic in-edge (manual drag only, #8) and exactly one automatic out-edge, the
  * prompt-driven flip-back (#3, #5): it sits in `FLIP_BACK_SOURCES` but NOT in

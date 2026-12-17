@@ -757,6 +757,7 @@ export {
   recordStart,
   recordAttachment,
   recordPause,
+  releasePause,
   restoreArchivedGroup,
   archiveGroup,
 } from "./data/index.js";
@@ -855,5 +856,16 @@ export function resetCardStatus(cardId: string): Promise<void> {
     const ids = findCard(cardId)?.sessions?.map((session) => session.id) ?? [];
     await clearCard(cardId);
     for (const id of ids) forgetCardStatus(cardId, id);
+  });
+}
+
+/** A replacement can reuse the session id. Discard work from its predecessor before it starts. */
+export function forgetEndedProcess(
+  cardId: string,
+  sessionId: string,
+): Promise<void> {
+  return inOrder(async () => {
+    forgetCardStatus(cardId, sessionId);
+    await recordPendingWork({ cardId, sessionId }, undefined);
   });
 }
