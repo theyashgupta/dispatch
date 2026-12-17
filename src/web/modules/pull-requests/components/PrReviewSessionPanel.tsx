@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { X } from "lucide-react";
+import { Eraser, X } from "lucide-react";
 import { ClearContextDialog } from "@/components/chat/ClearContextDialog";
 import type { ClearContext } from "../../../../shared/chat-commands.js";
 import { LoadingButton } from "@/components/LoadingButton";
@@ -30,7 +30,7 @@ export function PrReviewSessionPanel({
 }: PrReviewSessionPanelProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-none items-center gap-2 border-b border-border py-2 pr-2 pl-4">
+      <div className="@container flex flex-none items-center gap-2 border-b border-border py-2 pr-2 pl-4">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="text-sm font-medium text-foreground">
             Review chat
@@ -45,12 +45,15 @@ export function PrReviewSessionPanel({
         {live && clear !== null && (
           <Button
             variant="ghost"
-            size="sm"
+            size="icon-sm"
+            className="@md:w-auto @md:gap-1.5 @md:px-2.5"
+            aria-label="Clear context"
             disabled={clear.disabledReason !== null}
-            title={clear.disabledReason ?? undefined}
+            title={clear.disabledReason ?? "Clear context"}
             onClick={clear.onRequest}
           >
-            Clear context
+            <Eraser aria-hidden="true" />
+            <span className="hidden @md:inline">Clear context</span>
           </Button>
         )}
         {live && (
