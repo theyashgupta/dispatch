@@ -20,6 +20,7 @@ const {
   runPendingMove,
   sweepPendingMoves,
 } = await import("./session-account-apply.js");
+const { withCardLock } = await import("./card-lock.js");
 const { emptyChainState, writeChainState } =
   await import("./account-chain-state.js");
 const { relaunchStream } = await import("./steps.js");
@@ -672,6 +673,27 @@ void test("a header switch moves an idle chat session and queues one mid-turn", 
   );
   assert.equal(idle.session().claudeAccountId, ACCOUNT_B);
   assert.equal(running.session().pendingClaudeAccountId, ACCOUNT_B);
+});
+
+void test("a header switch on an idle chat whose card lock is held by another move runs once the lock frees, with no sweep and no hook", async () => {
+  const idle = await chatCard("header-lock-held", "idle");
+  busy.add(idle.ref.sessionId);
+  let release!: () => void;
+  const held = withCardLock(
+    idle.ref.cardId,
+    () => new Promise<void>((resolve) => (release = resolve)),
+  );
+  const result = await applyAccountChoice("all", ACCOUNT_B);
+  assert.ok(result.queued.some((r) => r.sessionId === idle.ref.sessionId));
+  busy.clear();
+  release();
+  await held;
+  await waitFor(
+    () => Promise.resolve(idle.session().pendingClaudeAccountId === undefined),
+    3_000,
+    "the queued move to run",
+  );
+  assert.equal(idle.session().claudeAccountId, ACCOUNT_B);
 });
 
 void test("the account session list holds a chat session with no terminal", async () => {

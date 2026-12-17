@@ -220,8 +220,8 @@ async function tryMove(
  * with the move outcome as its reason, and a move that throws as `error`. Queued moves to another
  * account are dropped first, so a stale target never fires later. `none` leaves the queued move of a
  * pinned session, because the switch is for new sessions only and the move is the user's own pick.
- * A move that answered `busy` while another action held the card lock runs once the lock frees,
- * because no turn end comes for it.
+ * A queued move whose card lock was held while it was planned or tried runs once the lock frees,
+ * because no turn end comes for it: another move that stops the child reads as a busy turn.
  */
 export async function applyAccountChoice(
   choice: ApplyChoice,
@@ -232,9 +232,19 @@ export async function applyAccountChoice(
     keepPinned: choice === "none",
   });
   if (choice === "none") return result;
+  const lockedBefore = new Set(
+    chatStreamSessions()
+      .map(({ card }) => card.id)
+      .filter(cardLocked),
+  );
   const plan = planApply(await planSessions(), choice, targetId);
   result.skipped.push(...plan.skip);
-  const lockHeld: SessionRef[] = [];
+  const lockHeld: SessionRef[] =
+    choice === "all"
+      ? plan.queue.filter(
+          (ref) => lockedBefore.has(ref.cardId) || cardLocked(ref.cardId),
+        )
+      : [];
   for (const ref of plan.move) {
     const outcome = await tryMove(ref, targetId, "switch");
     if (outcome === "moved") result.moved.push(ref);
