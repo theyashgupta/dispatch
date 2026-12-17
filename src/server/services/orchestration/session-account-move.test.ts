@@ -637,7 +637,7 @@ void test("unknown output times out and recovery sends only Escape before resumi
   const start = Date.now();
   assert.equal(await moveSessionAccount(ids.cardId, ACCOUNT_A), "not-started");
   const elapsed = Date.now() - start;
-  assert.ok(elapsed >= 10_000 && elapsed < 20_000);
+  assert.ok(elapsed >= 30_000 && elapsed < 45_000);
   const sent = calls()
     .filter((c) => c[0] === "send-keys")
     .map((c) => c.at(-1));
@@ -672,6 +672,7 @@ void test("a dialog that ignores Escape keeps the old record and receives no she
 
 void test("a terminal retry never answers even with copying enabled and commits once at READY", async () => {
   const { cardId, sessionId, s } = await sessionCard("interactive");
+  await store.setSessionModelChoice(cardId, sessionId, { effort: "high" });
   const live = () => store.getCard(cardId)!.sessions![0];
   fake.reset({ "at-prompt": "", "launch-once": ownerChoice });
   assert.equal(await moveSessionAccount(cardId, ACCOUNT_A), "not-started");
@@ -701,6 +702,7 @@ void test("a terminal retry never answers even with copying enabled and commits 
   assert.equal(await paneOutputSeen({ cardId, sessionId }), false);
   await store.load();
   assert.equal(live().terminalMove?.phase, "waiting");
+  await store.setSessionLaunchModel(cardId, sessionId, { effort: "low" });
   const { watchdogTwice } =
     await import("../../test-support/in-progress-rule.js");
   await watchdogTwice({ cardId, sessionId }, { status: "idle" });
@@ -717,6 +719,7 @@ void test("a terminal retry never answers even with copying enabled and commits 
   await sweepPendingMoves();
   await sweepPendingMoves();
   assert.equal(live().terminalMove, undefined);
+  assert.deepEqual(live().launchModel, { effort: "high" });
   assert.equal(live().claudeAccountId, ACCOUNT_A);
   assert.equal(live().state, "idle");
   assert.equal(store.getCard(cardId)?.statusReason, undefined);
@@ -782,6 +785,76 @@ void test("a new launch clears the previous terminal option", async () => {
   });
   assert.equal(await applyPendingAtLaunch(cardId, sessionId), "default");
   assert.equal(store.getCard(cardId)?.sessions?.[0].terminalMove, undefined);
+});
+
+void test("a successful copy records one move with the copy note", async () => {
+  const { cardId, sessionId, s } = await sessionCard("copied");
+  const copy = ownerChoice
+    .replace("❯ Exit", "Exit")
+    .replace("Copy to", "❯ Copy to");
+  fake.reset({
+    "at-prompt": "",
+    "launch-once": copy,
+    [`next.${s}.1`]: "",
+    [`next.${s}.2`]: "",
+    [`next.${s}.3`]: "",
+    [`next.${s}.4`]: copy,
+    [`next.${s}.5`]: "? for shortcuts",
+  });
+  assert.equal(
+    await moveSessionAccount(
+      cardId,
+      ACCOUNT_A,
+      sessionId,
+      "session action",
+      {},
+      true,
+    ),
+    "moved",
+  );
+  const moves = store
+    .listEvents(DEFAULT_BOARD_KEY, cardId, 50)
+    .filter((e) => String(e.type) === "account_moved");
+  assert.equal(moves.length, 1);
+  assert.match(moves[0].reason ?? "", /Default to .+session action.*copied/);
+});
+
+void test("failed deferred recovery explains the failed resume on the card", async () => {
+  const { cardId, sessionId } = await sessionCard("failed-recovery");
+  await store.setTerminalMove(cardId, sessionId, {
+    accountId: ACCOUNT_A,
+    phase: "recovering",
+  });
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice });
+  const { reconcileTerminalMove } = await import("./session-account-move.js");
+  await reconcileTerminalMove(cardId, sessionId);
+  assert.match(
+    store.getCard(cardId)?.statusReason ?? "",
+    /Could not resume on Default/,
+  );
+  assert.equal(
+    store.getCard(cardId)?.sessions?.[0].terminalMove?.phase,
+    "available",
+  );
+});
+
+void test("a slow exit after Escape leaves time to verify the shell", async () => {
+  const { cardId, sessionId } = await sessionCard("slow-owner");
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice, stuck: "" });
+  const moving = moveSessionAccount(cardId, ACCOUNT_A, sessionId);
+  const { waitFor } = await import("../../test-support/fixtures.js");
+  await waitFor(
+    () => Promise.resolve(calls().some((c) => c.at(-1) === "Escape")),
+    5000,
+    "escape",
+  );
+  await new Promise((resolve) => setTimeout(resolve, 1800));
+  fs.writeFileSync(path.join(state, "at-prompt"), "");
+  fs.writeFileSync(path.join(state, "launched"), "? for shortcuts");
+  assert.equal(await moving, "not-started");
+  const card = store.getCard(cardId)!;
+  assert.equal(card.sessions?.[0].terminalMove?.phase, "available");
+  assert.match(card.statusReason ?? "", /Still on Default/);
 });
 
 void test.after(() => env.cleanup());

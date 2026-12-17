@@ -229,9 +229,14 @@ void test(
   "with copying off the move only escapes the account dialog",
   REAL_TMUX,
   async () => {
-    const s = await startOnDefault("owner-off", {}, { ownerDialog: {} });
+    const s = await startOnDefault(
+      "owner-off",
+      {},
+      { ownerDialog: {}, exitDelayMs: 1800 },
+    );
     try {
       await assertRecovered(s, false);
+      assert.equal(s.session().terminalMove?.phase, "available");
       assert.deepEqual(
         s.keys().map((k) => k.key),
         ["esc"],

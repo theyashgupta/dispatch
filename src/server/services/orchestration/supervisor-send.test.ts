@@ -24,6 +24,7 @@ const hasTmux = (await resolveBinaryPath("tmux")) !== null;
 const events: Omit<OrchestrationEvent, "id">[] = [];
 setBoardRepository(
   fakeBoardRepository({
+    getCard: () => undefined,
     appendOrchestrationEvent: (e) => {
       events.push(e);
       return { ...e, id: events.length };
@@ -485,5 +486,25 @@ void test(
     assert.equal((await sending).reason, "dialog opened");
     assert.equal(enters(pane), 0);
     await held.end();
+  },
+);
+
+void test(
+  "a stale session cannot send through a waiting terminal move",
+  { skip: !hasTmux },
+  async () => {
+    const pane = await startPane("send-move", {});
+    ownPane(pane);
+    const stale = { ...pane.session };
+    pane.session.terminalMove = { accountId: "other", phase: "waiting" };
+    const result = await sendLine(
+      pane.card,
+      stale,
+      "continue",
+      "continue",
+      FAST,
+    );
+    assert.equal(result.reason, "dialog opened");
+    assert.deepEqual(readJsonl(pane.keyLog), []);
   },
 );

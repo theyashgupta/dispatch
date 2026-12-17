@@ -740,7 +740,17 @@ void test(
 );
 
 void test(
-  "X06 unknown output recovers the old conversation within 20 seconds",
+  "a slow resume that reaches READY within 30 seconds stays on the target",
+  real,
+  async (t) => {
+    const s = await start(t, "slow-start", {}, { warmingUpMs: 12_000 });
+    assert.deepEqual(await s.pick(), [200, { outcome: "moved" }]);
+    await s.check([B]);
+  },
+);
+
+void test(
+  "X06 unknown output recovers the old conversation after the normal readiness timeout",
   real,
   async (t) => {
     const s = await start(
@@ -769,7 +779,10 @@ void test(
       /Did not move to .+Still on Default/,
     );
     await s.check([B, A], 0);
-    assert.ok(elapsed < 20000, "E1 recovery took " + elapsed + " ms");
+    assert.ok(
+      elapsed >= 30000 && elapsed < 50000,
+      "E1 recovery took " + elapsed + " ms",
+    );
   },
 );
 
@@ -865,7 +878,7 @@ void test(
     assert.equal(seen.ready, false);
     assert.equal(s.session().state, "needs_input");
     await s.check([B, A], 0);
-    assert.ok(Date.now() - began < 20000);
+    assert.ok(Date.now() - began < 50000);
   },
 );
 
@@ -896,6 +909,7 @@ for (const accept of [true, false]) {
         "owner dialog",
       );
       const keys = s.keys();
+      assert.deepEqual(await s.pick(), [409, { error: "busy" }]);
       const { supervisePane } =
         await import("../services/orchestration/supervisor-registry.js");
       const sample = async () =>

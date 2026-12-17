@@ -563,8 +563,9 @@ function handleKey(key) {
         dialog.cursor = 0;
         return;
       }
-      fs.writeSync(1, "\nResume this session with:\nclaude --resume " + process.argv[process.argv.indexOf("--resume") + 1] + "\n");
-      process.exit(0);
+      const resume = "\nResume this session with:\nclaude --resume " + process.argv[process.argv.indexOf("--resume") + 1] + "\n";
+      setTimeout(() => leave(0, resume), scenario.exitDelayMs ?? 0);
+      return;
     }
     if (dialog.owner && key === "enter" && dialog.cursor === 2) {
       dialog = {

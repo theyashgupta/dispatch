@@ -73,12 +73,6 @@ const settles = (outcome: SessionMoveOutcome): boolean =>
 
 const automaticQueued = new Map<string, SessionRef>();
 
-/**
- * Sessions whose queued move met the user's draft or the background work menu.
- *
- * @remarks Only their next turn end retries the move, so the 30 s sweep never types `/exit` into a
- * draft or opens the menu again while the work runs.
- */
 const waitsForTurnEnd = new Set<string>();
 
 const refKey = (cardId: string, sessionId: string): string =>
@@ -535,7 +529,8 @@ export async function moveOrQueue(
     return "account";
   }
   if (terminalMoveActive(target)) {
-    return target?.terminalMove?.phase === "waiting" &&
+    return opts.inTerminal &&
+      target?.terminalMove?.phase === "waiting" &&
       target.terminalMove.accountId === accountId
       ? "waiting"
       : "busy";
@@ -579,6 +574,10 @@ export async function moveOrQueue(
           "session action",
           seen,
         );
+    if (!opts.inTerminal && moved === "waiting") {
+      await unpin();
+      return "busy";
+    }
     if (opts.inTerminal) {
       if (moved !== "waiting") await unpin();
       return moved;

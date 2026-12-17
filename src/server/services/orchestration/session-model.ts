@@ -211,6 +211,7 @@ export async function setMovedAccount(
   toId: string,
   cause: MoveCause,
   free: () => boolean = () => true,
+  copied = false,
 ): Promise<boolean> {
   const fromId = session.claudeAccountId;
   const changed = canonicalAccountId(fromId) !== canonicalAccountId(toId);
@@ -223,7 +224,7 @@ export async function setMovedAccount(
   if (!changed) return true;
   await store.recordAccountEvent(
     "account_moved",
-    `${from} to ${to}, ${cause}`,
+    `${from} to ${to}, ${cause}${copied ? ", session copied to " + to : ""}`,
     cardId,
   );
   return true;

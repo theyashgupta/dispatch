@@ -583,8 +583,7 @@ const createWorktrees: SagaStep = {
 
 /**
  * Poll a freshly-launched tmux session until the Claude REPL is interactive, accepting the trust
- * dialog once if it appears. Account moves reserve part of the wait for recovery. Other starts
- * use the full default timeout.
+ * dialog once if it appears.
  * @remarks (`NEW-13`, Phase 96 R2) `capturePane`/`sendKeys` are pane-level targets and require the
  * TRAILING-COLON exact-match form (`=<name>:`), built once here rather than at each call site, so
  * a suffixed sibling session can never be silently prefix-matched once the exact session is gone.
@@ -744,10 +743,14 @@ export async function launchClaude(input: LaunchClaudeInput): Promise<boolean> {
 export async function recordLaunchModel(
   cardId: string,
   sessionId: string | undefined,
-  argv: string[],
+  launch: string[] | NonNullable<Session["launchModel"]>,
 ): Promise<void> {
   if (sessionId === undefined) return;
-  await store.setSessionLaunchModel(cardId, sessionId, launchModelOf(argv));
+  await store.setSessionLaunchModel(
+    cardId,
+    sessionId,
+    Array.isArray(launch) ? launchModelOf(launch) : launch,
+  );
 }
 
 /**

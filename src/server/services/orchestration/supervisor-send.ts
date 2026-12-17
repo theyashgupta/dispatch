@@ -12,6 +12,7 @@ import { readTranscriptTail } from "../../shared/claude/index.js";
 import { questionOpen } from "../../modules/questions/index.js";
 import { inputBoxText, paneReady } from "../domain/supervisor-state.js";
 import { record, rootOf } from "./supervisor-record.js";
+import { sessionOf, terminalMoveActive } from "./session-account-move.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
 
 export type SendResult = "confirmed" | "unconfirmed";
@@ -129,9 +130,7 @@ export async function sendLine(
     });
     return { result: "unconfirmed", reason };
   };
-  const heldForMove = () =>
-    session.terminalMove !== undefined &&
-    session.terminalMove.phase !== "available";
+  const heldForMove = () => terminalMoveActive(sessionOf(card.id, session.id));
   if (heldForMove()) return report("dialog opened", text);
   if (name === undefined || !(await hasSession(`=${name}`)))
     return report("no tmux session", text);
@@ -181,6 +180,7 @@ export async function sendLine(
   };
   if (heldForMove()) return report("dialog opened", line);
   await sendKeys(target, ["C-u"]);
+  if (heldForMove()) return report("dialog opened", line);
   await sendLiteral(target, line);
   await sleep(timing.settleMs);
   if (!(await enterIfReady())) return report("dialog opened", line);

@@ -1457,6 +1457,7 @@ void test("an attached stream terminal keeps the dialog for the person and block
     await moveOrQueue(cardId, ACCOUNT_A, sessionId, { inTerminal: true }),
     "waiting",
   );
+  assert.equal(await moveOrQueue(cardId, ACCOUNT_A, sessionId), "busy");
   await assert.rejects(settleCardMove(cardId, sessionId), /session-busy/);
   assert.equal(sessionOf(cardId, sessionId)?.claudeAccountId, "default");
   assert.equal(sessionOf(cardId, sessionId)?.terminalMove?.phase, "waiting");

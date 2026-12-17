@@ -1417,10 +1417,10 @@ export type SessionTurnState = "idle" | "busy" | "limit" | "unknown";
 
 export type ApplyChoice = "none" | "idle" | "all";
 
-/** Only an available move can be requested. A waiting move belongs to the person at the terminal. */
 export interface TerminalMove {
   accountId: string;
   phase: "available" | "waiting" | "recovering";
+  launchModel?: Session["launchModel"];
 }
 
 export interface SessionRef {

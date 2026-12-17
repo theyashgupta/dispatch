@@ -13,6 +13,7 @@ import {
   sessionEnvHas,
   setSessionEnv,
 } from "../../shared/tmux/index.js";
+import { launchModelOf } from "../domain/group-launch.js";
 import { accountEnvLine } from "../domain/claude-launch.js";
 import { permissionDialog } from "../domain/supervisor-state.js";
 import {
@@ -93,8 +94,6 @@ const BACKGROUND_EXIT_MENU = /Background work is running/;
 const LIMIT_CLEAR_MS = 10_000;
 const LIMIT_POLL_MS = 200;
 const COPY_CONVERSATION = false;
-/** Leave time for the previous account to resume after a stalled launch. */
-const MOVE_READY_MS = 10_000;
 const RECOVERY_SHELL_MS = 2_000;
 const RECOVERY_READY_MS = 4_000;
 const MAX_ESCAPES = 3;
@@ -388,7 +387,7 @@ async function recoverShell(tmuxSession: string): Promise<void> {
     }
     await sleep(EXIT_POLL_MS);
   }
-  await awaitShellPrompt(tmuxSession, deadline - Date.now());
+  await awaitShellPrompt(tmuxSession, RECOVERY_SHELL_MS);
 }
 
 /** Keep the old choice intact until the new account has actually started. */
@@ -412,6 +411,13 @@ async function launchOnAccount(
     undefined,
     unavailable ? { effort: choice?.effort } : choice,
   );
+  if (options.inTerminal) {
+    await store.setTerminalMove(card.id, session.id, {
+      accountId: account.id,
+      phase: "waiting",
+      launchModel: launchModelOf(argv),
+    });
+  }
   await pointShellAt(tmuxSession, account, session.workspacePath);
   await typeLaunchLine(tmuxSession, argv);
   forgetTurnState(card.id, session.id);
@@ -419,7 +425,7 @@ async function launchOnAccount(
   const { copied } = await awaitReplReady(
     tmuxSession,
     options.copy,
-    options.timeoutMs ?? MOVE_READY_MS,
+    options.timeoutMs,
   );
   markRelaunched(card.id, session.id);
   return { argv, copied };
@@ -566,12 +572,6 @@ export async function moveSessionAccount(
     }
 
     const original = { ...session };
-    if (inTerminal) {
-      await store.setTerminalMove(card.id, session.id, {
-        accountId: account.id,
-        phase: "waiting",
-      });
-    }
     let launch;
     try {
       launch = await launchOnAccount(card, original, tmuxSession, account, {
@@ -603,16 +603,16 @@ export async function moveSessionAccount(
       );
       return "waiting";
     }
-    await setMovedAccount(card.id, original, account.id, cause);
+    await setMovedAccount(
+      card.id,
+      original,
+      account.id,
+      cause,
+      undefined,
+      launch.copied,
+    );
     await recordLaunchModel(card.id, session.id, launch.argv);
     await clearMoveFailure(card, session);
-    if (launch.copied) {
-      await store.recordAccountEvent(
-        "account_moved",
-        `session copied to ${await accountLabel(account.id)}`,
-        card.id,
-      );
-    }
     return "moved";
   });
 }
@@ -666,6 +666,7 @@ export async function reconcileTerminalMove(
           move.accountId,
           "session action",
         );
+        await recordLaunchModel(cardId, sessionId, move.launchModel ?? {});
         markRelaunched(cardId, sessionId);
         await clearMoveFailure(card, session);
         return;
@@ -683,15 +684,26 @@ export async function reconcileTerminalMove(
     const text = `${MOVE_FAILURE_PREFIX}${await accountLabel(move.accountId)}.`;
     if (move.phase === "recovering") {
       await store.setTerminalMove(cardId, sessionId, {
-        ...move,
+        accountId: move.accountId,
         phase: "available",
       });
-      const { argv } = await launchOnAccount(card, session, name, from);
-      await recordLaunchModel(cardId, sessionId, argv);
+      const launch = await launchOnAccount(card, session, name, from, {
+        timeoutMs: RECOVERY_READY_MS,
+      }).catch(() => null);
+      if (!launch) {
+        await markNeedsInput(
+          card,
+          session,
+          "resume_failed",
+          `${text} Could not resume on ${await accountLabel(from.id)}. Open the terminal to check the session.`,
+        );
+        return;
+      }
+      await recordLaunchModel(cardId, sessionId, launch.argv);
     } else {
       await pointShellAt(name, from, session.workspacePath);
       await store.setTerminalMove(cardId, sessionId, {
-        ...move,
+        accountId: move.accountId,
         phase: "available",
       });
     }
