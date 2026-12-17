@@ -1015,3 +1015,26 @@ void test("unpause preserves a request for input that preceded the pause", async
   await unpauseCard(g.id, { reason: "back" });
   assert.equal(g.column, "needs_input");
 });
+
+void test("unpause restores the group when only a sibling has a running turn", async () => {
+  const { turnStarted } = await import("../../modules/card-status/index.js");
+  const { g, a, b } = await livePauseGroup();
+  const pausedId = g.activeSessionId!;
+  const sibling = await store.reserveNewSession(g.id, g.identifier);
+  assert.ok(sibling);
+  await store.completeStart(g.id, sibling.sessionId, {
+    workspacePath: "/tmp/pause-sibling",
+    branch: "pause-sibling",
+    tmuxSession: "dsp-pause-sibling",
+  });
+  await store.switchActiveSession(g.id, pausedId);
+  await turnStarted({ cardId: g.id, sessionId: sibling.sessionId }, "go");
+  await pauseCard(g.id, { by: "user", reason: "break" });
+  assert.equal(g.paused?.sessionId, pausedId);
+  assert.equal(g.column, "needs_input");
+  await unpauseCard(g.id, { reason: "back" });
+  assert.equal(g.paused, null);
+  for (const card of [g, a, b])
+    assert.equal(store.getCard(card.id)?.column, "in_progress");
+  assert.notEqual(g.statusReason, "Paused by you");
+});

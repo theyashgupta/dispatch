@@ -17,7 +17,9 @@ import type { Column } from "./types.js";
  * has nothing to reconcile against.
  *
  * The card status module owns column writes. A live terminal or stream counts as working when
- * a turn runs or work is pending. Unknown facts alone cannot justify a move after restart.
+ * a turn runs or work is pending. Only a stream's stored `working` state proves a turn runs.
+ * Terminal activity estimates can lag behind a turn end. Unknown facts alone cannot justify
+ * a move after restart.
  * A DONE word or an idle turn end waits for working siblings. A request for input or a dialog
  * takes priority and a sibling completion cannot clear it. A suppressed move writes no history.
  * When a process ends, forget its facts before calling `settleCard`. That function moves an
@@ -79,8 +81,8 @@ import type { Column } from "./types.js";
  *     so the new process can reuse its session id without inheriting a turn.
  * 21. A user pause moves In Progress to Needs Input with "Paused by you". While paused by the
  *     user, `flipBack` refuses hook, pane and watchdog reports. A failed signal restores the
- *     prior column and reason. Unpause reverses the user pause move only if that session
- *     still has a turn or pending work. Memory pauses preserve the column.
+ *     prior column and reason. Unpause reverses the user pause move if any live session
+ *     on the card has a turn or pending work. Memory pauses preserve the column.
  *
  * Parked has NO automatic in-edge (manual drag only, #8) and exactly one automatic out-edge, the
  * prompt-driven flip-back (#3, #5): it sits in `FLIP_BACK_SOURCES` but NOT in

@@ -1004,3 +1004,38 @@ void test("a stopped watchdog verdict removes stored pending work", async () => 
   await observe(ref, "stopped");
   assert.equal(stored(card, ref), undefined);
 });
+
+for (const active of ["stream", "terminal"]) {
+  void test(
+    "a stale working terminal cannot hold DONE from the active " + active,
+    async () => {
+      const { ref, second, card } = await workingPair(
+        "stale-terminal-" + active,
+      );
+      if (active === "stream") {
+        await store.setSessionRuntime(
+          second.cardId,
+          second.sessionId,
+          "stream",
+        );
+        await store.detachSessionTerminal(second.cardId, second.sessionId);
+      }
+      assert.equal(card().activeSessionId, second.sessionId);
+      assert.ok(
+        await store.setSessionStateIfSession(
+          ref.cardId,
+          ref.sessionId,
+          "working",
+        ),
+      );
+      await turnEnded(ref, end(DONE));
+      assert.equal(card().column, "in_progress");
+      assert.equal(
+        card().sessions?.find((s) => s.id === ref.sessionId)?.state,
+        "working",
+      );
+      await turnEnded(second, end(DONE));
+      assert.equal(card().column, "agent_done");
+    },
+  );
+}

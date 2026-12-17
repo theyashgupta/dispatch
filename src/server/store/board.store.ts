@@ -4181,7 +4181,7 @@ class BoardStore extends EventEmitter {
   clearCardPaused(
     id: string,
     failed?: NonNullable<Card["paused"]>,
-    hasWork?: (card: Card, sessionId: string) => boolean,
+    hasWork?: (card: Card) => boolean,
   ): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
@@ -4202,7 +4202,7 @@ class BoardStore extends EventEmitter {
         card.statusReason = previous.statusReason;
         card.notice = previous.notice;
       } else {
-        if (!hasWork?.(card, mark.sessionId)) return [];
+        if (!hasWork?.(card)) return [];
         card.columnSince = new Date().toISOString();
         card.statusReason = undefined;
       }

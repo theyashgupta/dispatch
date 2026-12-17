@@ -779,31 +779,20 @@ function sessionWorks(
     facts?.turn === "running" ||
     facts?.pending != null ||
     session.pendingWork != null ||
-    session.state === "working"
+    (session.runtime === "stream" && session.state === "working")
   );
 }
 
 /**
- * Clear a pause and resume work on the paused session.
+ * Clear a pause and return the card to work if any live session is busy.
  *
- * @remarks A sibling can keep working throughout a pause. Only the session
- * that was continued can justify reversing the pause move.
+ * @remarks A sibling can keep working while the paused session is idle.
  */
 export function releasePause(
   cardId: string,
   failed?: NonNullable<Card["paused"]>,
 ): Promise<void> {
-  return inOrder(() =>
-    clearPause(cardId, failed, (card, sessionId) => {
-      const session = card.sessions?.find((s) => s.id === sessionId);
-      return (
-        session !== undefined &&
-        card.activeSessionId === sessionId &&
-        isLiveAgentSession(card, session) &&
-        sessionWorks(session, factsFor(card, session))
-      );
-    }),
-  );
+  return inOrder(() => clearPause(cardId, failed, agentWorks));
 }
 
 function agentWorks(card: Card): boolean {

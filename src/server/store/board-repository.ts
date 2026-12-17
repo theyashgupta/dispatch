@@ -383,7 +383,7 @@ export interface BoardRepository {
   clearCardPaused(
     id: string,
     failed?: NonNullable<Card["paused"]>,
-    hasWork?: (card: Card, sessionId: string) => boolean,
+    hasWork?: (card: Card) => boolean,
   ): Promise<void>;
   recordResumeFailure(
     id: string,

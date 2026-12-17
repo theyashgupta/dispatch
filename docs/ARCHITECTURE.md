@@ -1424,7 +1424,9 @@ folder. Start, attach, reset, archive, restore and pause also go through the mod
 
 **Work across sessions.** Check every session, including those outside the active tab. A live
 terminal or stream counts when the owner has a prompted or running turn or pending work, or the
-session stores `pendingWork` or the state `working`. Lost and stopped sessions do not count.
+session stores `pendingWork`. Only stream sessions also count their stored `working` state.
+The terminal supervisor estimates activity from the pane and can still report `working` after
+the turn ends. Lost and stopped sessions do not count.
 Unknown facts after restart provide no evidence. The watchdog can establish that a turn is busy.
 While the facts are unknown, each idle reading checks the stored work again.
 
@@ -1448,7 +1450,7 @@ or “Returned to chat, no turn runs”, according to the action.
 **Pause.** A user pause moves an In Progress card and its members to Needs Input with “Paused by you”.
 While the mark is present, the store blocks automatic moves to In Progress from hooks, the pane
 and the watchdog. A failed signal restores the previous column and reason if the pause still
-owns the move. Unpause reverses that move only if the paused session still has a running
+owns the move. Unpause reverses that move if any live session on the card has a running
 turn or pending work. Otherwise the card stays in Needs Input until work starts.
 A memory pause preserves the column and reason.
 
