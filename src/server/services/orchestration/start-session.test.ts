@@ -80,12 +80,9 @@ for (const state of ["idle", "working"] as const) {
       } finally {
         fs.writeFileSync(tmux, "#!/bin/sh\nexit 1\n");
       }
-      assert.equal(
-        columnOf(id),
-        state === "working" ? "in_progress" : "needs_input",
-      );
+      assert.equal(columnOf(id), "needs_input");
+      assert.equal(store.getCard(id)?.statusReason, "Attached, no turn runs");
       if (state === "idle") {
-        assert.equal(store.getCard(id)?.statusReason, "Attached, no turn runs");
         assert.deepEqual(
           store.listEvents(DEFAULT_BOARD_KEY, id, 2).map((e) => e.type),
           ["status_needs_input", "session_start"],
