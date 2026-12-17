@@ -1,3 +1,4 @@
+import { recordPause } from "../../modules/card-status/index.js";
 import { EventEmitter } from "node:events";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -262,7 +263,7 @@ export async function pauseCard(
       if (!(await pauseTools.sessionEnvHas(target, SHELL_SESSION_ENV)))
         throw new ConflictError("not-pausable", { reason: "no shell session" });
       await assertNoSlotHolder(session.tmuxSession);
-      const marked = await store.markCardPaused(card.id, session.id, {
+      const marked = await recordPause(card.id, session.id, {
         at: new Date().toISOString(),
         by: opts.by,
         sessionId: session.id,

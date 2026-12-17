@@ -90,3 +90,16 @@ export function hasLiveSession(
     card.sessionLost !== true
   );
 }
+
+/** A stopped or lost record can retain its terminal name or stream runtime. */
+export function isLiveAgentSession(
+  card: Pick<Card, "activeSessionId" | "sessionLost">,
+  session: Session,
+): boolean {
+  return (
+    sessionAlive(session) &&
+    session.state !== "lost" &&
+    session.state !== "stopped" &&
+    !(session.id === card.activeSessionId && card.sessionLost === true)
+  );
+}

@@ -1,10 +1,10 @@
+import { archiveGroup } from "../card-status/index.js";
 import {
   beginCleanup,
   endCleanup,
   getCard,
   isCleaningUp,
   isStarting,
-  unwindStoredGroup,
   type ArchivedGroup,
 } from "./data/index.js";
 import type { UnwindDestination } from "../../../shared/types.js";
@@ -64,7 +64,7 @@ export async function unwindGroup(
     for (const s of group.sessions ?? []) {
       if (s.runtime === "stream") await streamTools.stop(s.id);
     }
-    const result = await unwindStoredGroup(group.id, destination);
+    const result = await archiveGroup(group.id, destination);
     return result.ok
       ? result
       : { ok: false, status: 409, error: result.reason };

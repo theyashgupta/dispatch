@@ -159,3 +159,41 @@ void test("a move to a column other than Done stops nothing", async () => {
   assert.deepEqual(killed, []);
   assert.equal(store.getCard(card.id)?.tmuxSession, "dsp-stays-live");
 });
+
+void test("a drag to In Progress with no agent at work is refused with a message that says why", async () => {
+  const card = await ticket("idle drag");
+  await store.completeStart(card.id, undefined, {
+    workspacePath: "/tmp/idle",
+    branch: "idle",
+    tmuxSession: "dsp-idle",
+  });
+  await moveCard(card.id, "parked");
+  const history = () => store.listEvents(DEFAULT_BOARD_KEY, card.id, 50);
+  const before = history();
+  await assert.rejects(
+    moveCard(card.id, "in_progress"),
+    (e) =>
+      e instanceof ConflictError &&
+      e.code ===
+        "No agent is working on this card. Send a prompt, and the card moves to In Progress by itself.",
+  );
+  assert.equal(store.getCard(card.id)?.column, "parked");
+  assert.deepEqual(history(), before);
+});
+
+void test("a drag to In Progress is allowed while an agent works", async () => {
+  const { turnStarted } = await import("../../modules/card-status/index.js");
+  const card = await ticket("busy drag");
+  await store.completeStart(card.id, undefined, {
+    workspacePath: "/tmp/busy",
+    branch: "busy",
+    tmuxSession: "dsp-busy",
+  });
+  await turnStarted(
+    { cardId: card.id, sessionId: store.getCard(card.id)!.activeSessionId! },
+    "go",
+  );
+  await moveCard(card.id, "in_review");
+  await moveCard(card.id, "in_progress");
+  assert.equal(store.getCard(card.id)?.column, "in_progress");
+});

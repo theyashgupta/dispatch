@@ -18,13 +18,14 @@ export function findCard(cardId: string): Card | undefined {
  * @remarks `again` applies a key that the session already holds, for an equal line of a new turn.
  */
 export function moveToAttention(
-  ref: { cardId: string; sessionId: string },
+  ref: { cardId: string; sessionId: string | undefined },
   move: {
     column: Extract<Column, "needs_input" | "agent_done">;
     reason: string | undefined;
     key: string;
     again: boolean;
     notice: CardNotice;
+    when?: (card: Card) => boolean;
   },
 ): Promise<void> {
   return store.applyMarker(
@@ -34,7 +35,7 @@ export function moveToAttention(
     move.reason,
     move.key,
     move.column === "needs_input" ? "status_needs_input" : "status_agent_done",
-    { again: move.again, notice: move.notice },
+    { again: move.again, notice: move.notice, when: move.when },
   );
 }
 
@@ -137,4 +138,50 @@ export function supervisorOn(card: Card): boolean {
     store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY)?.policy.supervisor ===
     "on"
   );
+}
+
+/** Keep validation inside the writer so it sees the same card as the move. */
+export function writeManualMove(
+  ...args: Parameters<typeof store.moveCardManual>
+) {
+  return store.moveCardManual(...args);
+}
+
+/** Publish the session and column together so readers never see a partial start. */
+export function recordStart(...args: Parameters<typeof store.completeStart>) {
+  return store.completeStart(...args);
+}
+
+/** Preserve the attachment history when reusing a terminal. */
+export function recordAttachment(
+  ...args: Parameters<typeof store.attachExistingSession>
+) {
+  return store.attachExistingSession(...args);
+}
+
+/** Detach sessions in the same mutation that returns the card to Inbox. */
+export function clearCard(...args: Parameters<typeof store.resetCard>) {
+  return store.resetCard(...args);
+}
+
+/** Let the store reject the pause if the session changed while its processes were checked. */
+export function recordPause(...args: Parameters<typeof store.markCardPaused>) {
+  return store.markCardPaused(...args);
+}
+
+/** Restore members together so their columns cannot diverge from the group. */
+export function restoreArchivedGroup(
+  ...args: Parameters<typeof store.restoreGroup>
+) {
+  return store.restoreGroup(...args);
+}
+
+/** Archive the group before its members resume independent moves. */
+export function archiveGroup(...args: Parameters<typeof store.unwindGroup>) {
+  return store.unwindGroup(...args);
+}
+
+/** Protect a start or resume whose session is not visible yet. */
+export function startInFlight(...args: Parameters<typeof store.isStarting>) {
+  return store.isStarting(...args);
 }

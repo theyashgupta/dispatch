@@ -799,3 +799,152 @@ void test("a subagent end keeps only the wakes that the payload still lists", as
   });
   assert.equal(stored(card, ref)?.wakes, 1);
 });
+
+async function workingPair(title: string) {
+  const first = await startedCard(title);
+  const cardId = first.ref.cardId;
+  const reserved = await store.reserveNewSession(
+    cardId,
+    first.card().identifier,
+  );
+  assert.ok(reserved);
+  const second = { cardId, sessionId: reserved.sessionId };
+  await store.completeStart(cardId, second.sessionId, {
+    workspacePath: "/tmp/" + title,
+    branch: title,
+    tmuxSession: "dsp-second-" + title,
+  });
+  await turnStarted(first.ref, "go");
+  await turnStarted(second, "go");
+  return { ...first, second };
+}
+
+for (const source of ["hook", "idle", "watchdog"]) {
+  void test(
+    source + " leaves a working sibling in progress until it finishes",
+    async () => {
+      wire(["idle"]);
+      const { ref, second, card, notices } = await workingPair(
+        "pair-" + source,
+      );
+      const before = notices();
+      if (source === "watchdog") await observe(second, "idle");
+      else {
+        await turnEnded(second, end(source === "hook" ? DONE : "finished"));
+        await pass(DELAY);
+      }
+      assert.equal(card().column, "in_progress");
+      assert.equal(notices(), before);
+      await turnEnded(ref, end(DONE));
+      assert.equal(card().column, "agent_done");
+    },
+  );
+}
+for (const source of ["word", "dialog", "watchdog"]) {
+  void test(
+    source +
+      " requests input even while a sibling works and survives its completion",
+    async () => {
+      const { ref, second, card } = await workingPair("ask-" + source);
+      if (source === "word") await turnEnded(second, end(ASK));
+      else if (source === "dialog") await dialogOpened(second, "Read", "key");
+      else await observe(second, "dialog");
+      assert.equal(card().column, "needs_input");
+      const reason = card().statusReason;
+      await turnEnded(ref, end(DONE));
+      assert.equal(card().column, "needs_input");
+      assert.equal(card().statusReason, reason);
+    },
+  );
+}
+
+void test("settling waits for starts and working sessions and records one move after reset of the facts", async () => {
+  const owner = await import("./index.js");
+  const { ref, second, card, notices } = await workingPair("settle");
+  forgetCardStatus(second.cardId, second.sessionId);
+  await owner.settleCard(ref.cardId, "idle");
+  assert.equal(card().column, "in_progress");
+  forgetCardStatus(ref.cardId, ref.sessionId);
+  store.beginStart(ref.cardId);
+  try {
+    await owner.settleCard(ref.cardId, "idle");
+  } finally {
+    store.endStart(ref.cardId);
+  }
+  assert.equal(card().column, "in_progress");
+  const before = notices();
+  await owner.settleCard(ref.cardId, "idle");
+  await owner.settleCard(ref.cardId, "idle");
+  assert.equal(card().column, "needs_input");
+  assert.equal(card().statusReason, "idle");
+  assert.equal(notices(), before + 1);
+});
+
+void test("reset forgets every session of the card", async () => {
+  const owner = await import("./index.js");
+  const { ref, second, card } = await workingPair("reset-facts");
+  await owner.resetCardStatus(ref.cardId);
+  assert.equal(card().column, "inbox");
+  for (const session of [ref, second])
+    assert.equal(hookViewOf(session).turn, "unknown");
+});
+
+void test("a busy watchdog reading after restart counts as work even without hook facts", async () => {
+  const { ref, card } = await startedCard("busy-restart");
+  await store.moveCardManual(ref.cardId, "needs_input");
+  assert.equal(await observe(ref, "busy"), true);
+  assert.equal(card().column, "in_progress");
+});
+
+void test("a stored working stream or pending work holds the card until the session is lost", async () => {
+  const { settleCard } = await import("./index.js");
+  const { id: cardId } = await store.createLocalCard(
+    DEFAULT_BOARD_KEY,
+    "stored-work",
+    "",
+  );
+  await store.completeStart(cardId, undefined, {
+    workspacePath: "/tmp/ws-stored-work",
+    branch: "stored-work",
+  });
+  const card = () => store.getCard(cardId)!;
+  const ref = { cardId, sessionId: card().activeSessionId! };
+  await store.setSessionRuntime(cardId, ref.sessionId, "stream");
+  await store.setSessionStateIfSession(cardId, ref.sessionId, "working");
+  await settleCard(ref.cardId, "idle");
+  assert.equal(card().column, "in_progress");
+  await store.setSessionStateIfSession(cardId, ref.sessionId, "idle");
+  await store.setPendingWork(ref.cardId, ref.sessionId, {
+    description: "build",
+    since: new Date().toISOString(),
+    agents: 1,
+    wakes: 0,
+  });
+  await settleCard(ref.cardId, "idle");
+  assert.equal(card().column, "in_progress");
+  await store.setSessionStateIfSession(cardId, ref.sessionId, "lost");
+  await settleCard(ref.cardId, "idle");
+  assert.equal(card().column, "needs_input");
+});
+
+void test("a busy watchdog reading keeps a sibling completion from moving a card already in progress", async () => {
+  const { ref, second, card } = await workingPair("busy-sibling");
+  forgetCardStatus(second.cardId, second.sessionId);
+  assert.equal(await observe(second, "busy"), false);
+  await turnEnded(ref, end(DONE));
+  assert.equal(card().column, "in_progress");
+  assert.equal(await observe(second, "idle"), true);
+  assert.equal(card().column, "needs_input");
+});
+
+void test("a busy reading after restart does not hide a stored agent on the next idle reading", async () => {
+  const { ref, card } = await startedCard("busy-stored");
+  await turnEnded(ref, end("building", { tasks: [agent("builder")] }));
+  forgetCardStatus(ref.cardId, ref.sessionId);
+  await observe(ref, "busy");
+  await observe(ref, "idle");
+  assert.equal(card().column, "in_progress");
+  await store.setPendingWork(ref.cardId, ref.sessionId, undefined);
+  assert.equal(await observe(ref, "idle"), true);
+  assert.equal(card().column, "needs_input");
+});

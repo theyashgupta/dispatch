@@ -1,9 +1,5 @@
 import { boardRepository } from "../../../store/board-repository.js";
-import type {
-  BoardKey,
-  Card,
-  UnwindDestination,
-} from "../../../../shared/types.js";
+import type { BoardKey, Card } from "../../../../shared/types.js";
 import type { ArchivedGroup } from "./archive.schema.js";
 
 export { redactArchivedGroup } from "../../../store/board-repository.js";
@@ -27,27 +23,6 @@ export function listArchive(board: BoardKey): ArchivedGroup[] {
  */
 export function getArchived(archiveId: string): ArchivedGroup | undefined {
   return boardRepository.getArchived(archiveId);
-}
-
-/**
- * Archive a group, unlink its members and move them, in one store mutation.
- */
-export function unwindStoredGroup(
-  groupId: string,
-  destination: UnwindDestination,
-): Promise<{ ok: true; row: ArchivedGroup } | { ok: false; reason: string }> {
-  return boardRepository.unwindGroup(groupId, destination);
-}
-
-/**
- * Put an archived group back on the board and drop its row.
- */
-export function restoreGroup(
-  archiveId: string,
-): Promise<
-  { ok: true; card: Card } | { ok: false; status: 404 | 409; reason: string }
-> {
-  return boardRepository.restoreGroup(archiveId);
 }
 
 /**

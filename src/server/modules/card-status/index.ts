@@ -11,6 +11,14 @@ export {
   toolFinished,
   turnEnded,
   turnStarted,
+  settleCard,
+  resetCardStatus,
+  requestManualMove,
+  recordStart,
+  recordAttachment,
+  recordPause,
+  restoreArchivedGroup,
+  archiveGroup,
 } from "./card-status.service.js";
 export {
   closePermissionWait,

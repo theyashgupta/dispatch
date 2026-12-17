@@ -86,7 +86,10 @@ import {
 } from "../../shared/column-transitions.js";
 import { NEEDS_INPUT_MARKER_PREFIX } from "../../shared/marker-key.js";
 import { isDemoteEligible } from "../../shared/demote-eligibility.js";
-import { sessionAlive } from "../../shared/stream-session.js";
+import {
+  isLiveAgentSession,
+  sessionAlive,
+} from "../../shared/stream-session.js";
 import { hasAnyRunningSession } from "../../shared/running-group.js";
 import { DEFAULT_ARCHIVE_RETENTION_DAYS } from "../../shared/types.js";
 import { LINEAR_PUSH_FAILED_PREFIX } from "../../shared/linear-state-map.js";
@@ -3140,6 +3143,14 @@ class BoardStore extends EventEmitter {
       dropOrchestratorFields(card);
       card.boardKey ??= row.boardKey ?? DEFAULT_BOARD_KEY;
       card.updatedAt = new Date().toISOString();
+      if (
+        card.column === "in_progress" &&
+        !card.sessions?.some((session) => isLiveAgentSession(card, session))
+      ) {
+        card.column = "needs_input";
+        card.columnSince = card.updatedAt;
+        card.statusReason = "Restored, no agent at work";
+      }
       this.cards.set(card.id, card);
       for (const m of row.members) {
         const live = this.cards.get(m.id);
@@ -3471,11 +3482,20 @@ class BoardStore extends EventEmitter {
     statusReason: string | undefined,
     markerKey: string,
     eventType: Extract<EventType, "status_needs_input" | "status_agent_done">,
-    opts: { again?: boolean; notice?: CardNotice } = {},
+    opts: {
+      again?: boolean;
+      notice?: CardNotice;
+      when?: (card: Card) => boolean;
+    } = {},
   ): Promise<void> {
     return this.enqueue(() => {
       const c = this.cards.get(id);
-      if (!c || APPLY_MARKER_EXCLUDED_SOURCES.includes(c.column)) return [];
+      if (
+        !c ||
+        APPLY_MARKER_EXCLUDED_SOURCES.includes(c.column) ||
+        opts.when?.(c) === false
+      )
+        return [];
       const targetId = sessionId ?? c.activeSessionId;
       const target = c.sessions?.find((s) => s.id === targetId);
       const dedupKey = target ? target.lastMarker : c.lastMarker;
@@ -3847,6 +3867,8 @@ class BoardStore extends EventEmitter {
    * `isManualMoveAllowed(from, column)` is false — this is the TRUE authority for the allowlist,
    * consulted against the live Map inside the enqueue callback (WR-04 precedent), so it holds even
    * if a route-level check were ever removed. No-op if the id is unknown.
+   * Return a refusal from the validator and throw it after the queue resolves because the queue
+   * catches errors from mutators to keep later writes running.
    *
    * Also the sole writer of a FRESH deferred-cleanup schedule (`LIFE-02`), now stamped PER SESSION: a
    * genuine Done arrival (`from !== "done"`) stamps `cleanupDueAt` with a full `cleanupDelayMs`-length
@@ -3864,13 +3886,20 @@ class BoardStore extends EventEmitter {
    * (`LIFE-03`) is the one other writer of the field, but it never mints a fresh delay — it only
    * re-instates a schedule the scheduler's own abandon path cleared moments earlier.
    */
-  moveCardManual(id: string, column: Column): Promise<ColumnChange[]> {
+  moveCardManual(
+    id: string,
+    column: Column,
+    validate?: (card: Card) => Error | undefined,
+  ): Promise<ColumnChange[]> {
     let changes: ColumnChange[] = [];
+    let refusal: Error | undefined;
     return this.enqueue(() => {
       const c = this.cards.get(id);
       if (!c) return [];
       const from = c.column;
       if (!isManualMoveAllowed(from, column)) return [];
+      refusal = validate?.(c);
+      if (refusal) return [];
       const moved = [c, ...(c.memberIds ?? []).map((m) => this.cards.get(m))]
         .filter((card): card is Card => card != null)
         .map((card) => ({ card, fromCol: card.column }));
@@ -3930,7 +3959,10 @@ class BoardStore extends EventEmitter {
           source: "user",
         }),
       ];
-    }).then(() => changes);
+    }).then(() => {
+      if (refusal) throw refusal;
+      return changes;
+    });
   }
 
   /**

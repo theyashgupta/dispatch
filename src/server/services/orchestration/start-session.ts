@@ -1,3 +1,7 @@
+import {
+  recordStart,
+  recordAttachment,
+} from "../../modules/card-status/index.js";
 import path from "node:path";
 import type {
   Card,
@@ -86,7 +90,7 @@ export async function completeStartAndPush(
   fields: StartedSessionFields,
 ): Promise<void> {
   const before = snapshotColumns(cardId);
-  await store.completeStart(cardId, sessionId, fields);
+  await recordStart(cardId, sessionId, fields);
   void pushColumnChanges(
     columnChangesSince(before).filter((c) => c.fromCol === "todo"),
   );
@@ -223,7 +227,7 @@ export async function startSession(
       if (card.hookToken && card.activeSessionId) {
         registerHookToken(card.hookToken, cardId, card.activeSessionId);
       }
-      await store.attachExistingSession(cardId, card.activeSessionId, {
+      await recordAttachment(cardId, card.activeSessionId, {
         workspacePath: activeRecord?.workspacePath ?? workspacePath,
         branch: sessionName,
         tmuxSession: session,

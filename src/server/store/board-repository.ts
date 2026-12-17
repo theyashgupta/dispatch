@@ -322,7 +322,11 @@ export interface BoardRepository {
     statusReason: string | undefined,
     markerKey: string,
     eventType: Extract<EventType, "status_needs_input" | "status_agent_done">,
-    opts?: { again?: boolean; notice?: CardNotice },
+    opts?: {
+      again?: boolean;
+      notice?: CardNotice;
+      when?: (card: Card) => boolean;
+    },
   ): Promise<void>;
   clearNotice(id: string): Promise<void>;
   clearLastMarker(
@@ -350,7 +354,11 @@ export interface BoardRepository {
     scope: BoardScope,
     now: number,
   ): { card: Card; sessionId: string | undefined; dueAt: number }[];
-  moveCardManual(id: string, column: Column): Promise<ColumnChange[]>;
+  moveCardManual(
+    id: string,
+    column: Column,
+    validate?: (card: Card) => Error | undefined,
+  ): Promise<ColumnChange[]>;
   completeStart(
     id: string,
     sessionId: string | undefined,
