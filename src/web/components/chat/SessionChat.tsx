@@ -207,6 +207,11 @@ export function SessionChat({
   };
   const stopSource = stop ?? stream?.stop ?? null;
   const lastStop = useRef(Number.NEGATIVE_INFINITY);
+  const stopPending = stopSource?.pending === true;
+  useEffect(() => {
+    if (!stopPending && lastStop.current !== Number.NEGATIVE_INFINITY)
+      lastStop.current = Date.now();
+  }, [stopPending]);
   const stopTurn =
     stopSource === null
       ? null
@@ -224,7 +229,7 @@ export function SessionChat({
     const box = inputBox.current?.querySelector("textarea");
     const action = stopKeyAction(e.nativeEvent, {
       running: stopTurn !== null && !stopTurn.pending,
-      msSinceStop: Date.now() - lastStop.current,
+      msSinceStop: stopPending ? 0 : Date.now() - lastStop.current,
       hasSelection:
         (window.getSelection()?.toString() ?? "") !== "" ||
         (box != null && box.selectionStart !== box.selectionEnd),
