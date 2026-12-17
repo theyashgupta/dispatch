@@ -6,6 +6,7 @@ import type {
 } from "../../../../shared/pr-review.js";
 import type { PrRow } from "../../../../shared/pr-rows.js";
 import {
+  findListedPrRow,
   groupByNextStep,
   initialsOf,
   listSessions,
@@ -117,7 +118,7 @@ test("thirty rows keep their order inside a section and an empty list has no sec
 });
 
 function titled(number: number, title: string): PrRow {
-  return { key: `k${number}`, number, title } as PrRow;
+  return { ...row(number, ""), title, repo: "org/app" };
 }
 
 test("search matches the title without case, or the number with or without #", () => {
@@ -251,4 +252,20 @@ test("BT-08: the list waits for the first review read, and a failed read groups 
     listSessions("error", undefined),
     listSessions("error", undefined),
   );
+});
+
+test("search matches repository and author substrings without case", () => {
+  const match = { ...titled(1, "Fix"), repo: "Acme/Web", author: "Alice" };
+  const rows = [titled(2, "Fix"), match];
+  assert.deepEqual(searchPrRows(rows, " ME/we "), [match]);
+  assert.deepEqual(searchPrRows(rows, "LIC"), [match]);
+});
+
+test("target lookup preserves the listed row and matches all identity fields", () => {
+  const listed = { ...titled(1, "Fix"), owner: "Org", name: "App" };
+  const target = { owner: "org", name: "APP", number: 1 };
+  assert.equal(findListedPrRow([listed], target), listed);
+  for (const change of [{ owner: "fork" }, { name: "lib" }, { number: 2 }]) {
+    assert.equal(findListedPrRow([listed], { ...target, ...change }), null);
+  }
 });

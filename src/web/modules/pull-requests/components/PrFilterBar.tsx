@@ -1,3 +1,4 @@
+import type { KeyboardEventHandler, Ref } from "react";
 import { Search } from "lucide-react";
 import type { PrFilters } from "../../../../shared/pr-rows.js";
 import { Input } from "@/components/ui/input";
@@ -12,6 +13,11 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 interface PrFilterBarProps {
+  compact: boolean;
+  input: {
+    ref: Ref<HTMLInputElement>;
+    onKeyDown: KeyboardEventHandler<HTMLInputElement>;
+  };
   filters: PrFilters;
   search: string;
   counts: { all: number; requested: number; mine: number };
@@ -30,6 +36,8 @@ const SCOPES = [
 ] as const;
 
 export function PrFilterBar({
+  compact,
+  input,
   filters,
   search,
   counts,
@@ -43,6 +51,28 @@ export function PrFilterBar({
     : filters.reviewRequested
       ? "requested"
       : "all";
+  const searchField = (
+    <div className="relative w-full max-w-80 min-w-40 flex-1">
+      <Search
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+      />
+      <Input
+        {...input}
+        type="search"
+        aria-label="Search or paste a PR URL"
+        placeholder="Search or paste a PR URL"
+        value={search}
+        className="pl-8"
+        onChange={(event) => onSearchChange(event.target.value)}
+      />
+    </div>
+  );
+  if (compact) {
+    return (
+      <div className="flex border-b border-border px-4 py-2">{searchField}</div>
+    );
+  }
   return (
     <div className="flex flex-none flex-wrap items-center gap-2 border-b border-border px-4 py-3 md:px-6">
       <ToggleGroup
@@ -68,20 +98,7 @@ export function PrFilterBar({
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <div className="relative w-full max-w-65 min-w-40 flex-1">
-        <Search
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          type="search"
-          aria-label="Search title or number"
-          placeholder="Search title or number"
-          value={search}
-          className="pl-8"
-          onChange={(event) => onSearchChange(event.target.value)}
-        />
-      </div>
+      {searchField}
       <Select
         value={filters.author === "" ? ALL : filters.author}
         onValueChange={(value) =>
