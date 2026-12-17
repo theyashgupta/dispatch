@@ -18,6 +18,9 @@ interface ChatHeaderProps {
   onDelete: () => void;
   links: { key: string; cardId: string; label: string }[];
   onOpenLink: (cardId: string) => void;
+  onNewChat: () => void;
+  onClearContext: () => void;
+  clearDisabledReason: string | null;
 }
 
 export function ChatHeader({
@@ -34,6 +37,9 @@ export function ChatHeader({
   onDelete,
   links,
   onOpenLink,
+  onNewChat,
+  onClearContext,
+  clearDisabledReason,
 }: ChatHeaderProps) {
   const inputBox = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -86,6 +92,9 @@ export function ChatHeader({
           onTogglePin={onTogglePin}
           onMakeTicket={onMakeTicket}
           onDelete={onDelete}
+          onNewChat={onNewChat}
+          onClearContext={onClearContext}
+          clearDisabledReason={clearDisabledReason}
         />
       </div>
       {links.length > 0 && (

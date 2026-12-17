@@ -13,6 +13,7 @@ import {
   TERMINAL_FORK_REASON,
   TERMINAL_QUESTION_REASON,
 } from "./composer-state.js";
+import { BUILTIN_COMMANDS, TERMINAL_ONLY_REASON } from "./chat-commands.js";
 
 const LIVE = { activeSessionId: "s1", tmuxSession: "dsp-a" } as const;
 const PAUSE = { at: "t", by: "user" as const, sessionId: "s1", pids: [] };
@@ -61,10 +62,34 @@ test("no live session reads as finished, whatever state the card kept", () => {
 
 test("a draft whose first non-space character is a mode character is refused", () => {
   for (const ch of MODE_CHARACTERS) {
+    if (ch === "/") continue;
     assert.equal(draftRefusal(`  ${ch}compact`), MODE_TEXT_REASON, ch);
   }
   assert.equal(draftRefusal("fix the test / then push"), null);
   assert.equal(draftRefusal(""), null);
+});
+
+test("a slash draft is judged by the command list", () => {
+  assert.equal(draftRefusal("/clear", BUILTIN_COMMANDS), null);
+  assert.equal(draftRefusal("  /model opus", BUILTIN_COMMANDS), null);
+  assert.equal(draftRefusal("/login", BUILTIN_COMMANDS), TERMINAL_ONLY_REASON);
+  assert.equal(
+    draftRefusal("/nosuch x", BUILTIN_COMMANDS),
+    TERMINAL_ONLY_REASON,
+  );
+  assert.equal(draftRefusal("/clear", []), TERMINAL_ONLY_REASON);
+  assert.equal(draftRefusal("hi /login", BUILTIN_COMMANDS), null);
+});
+
+test("a refused command has its own copy", () => {
+  assert.equal(
+    sendFailureCopy({
+      status: 400,
+      error: "command-unsupported",
+      reason: null,
+    }),
+    TERMINAL_ONLY_REASON,
+  );
 });
 
 test("each send failure has copy, with the server reason when given", () => {

@@ -13,6 +13,7 @@ import {
   type UserDecision,
 } from "../../../shared/transcript-events.js";
 import { shortDuration } from "../../../shared/chat-view.js";
+import { CLAUDE_SESSION_ID } from "../../../shared/claude-session-id.js";
 
 const TEXT_MAX = 64 * 1024;
 const RESULT_MAX = 16 * 1024;
@@ -311,6 +312,44 @@ function userTextBodies(raw: string, origin: string): ChatEventBody[] {
   return [{ type: "user", text: cap(text) }];
 }
 
+/** The earlier session id of a `derived-from` entry that a `/clear` wrote, or null. */
+function clearedId(entry: Json): string | null {
+  const sessions = Array.isArray(entry.sessions) ? entry.sessions : [];
+  const from = sessions.find(
+    (s): s is Json =>
+      isObject(s) && s.type === "claude_code_session" && s.via === "clear",
+  );
+  const id = str(from?.id);
+  return CLAUDE_SESSION_ID.test(id) ? id : null;
+}
+
+/**
+ * The earlier session id a transcript line names when it is the `derived-from` line of a `/clear`.
+ *
+ * @remarks The id is checked against the session id pattern, so a caller can build a file name from it.
+ */
+export function clearedFrom(line: string): string | null {
+  let entry: unknown;
+  try {
+    entry = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  return isObject(entry) && entry.type === "derived-from"
+    ? clearedId(entry)
+    : null;
+}
+
+/** The text of a user message content: a string, or its text parts joined. */
+function messageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter(isObject)
+    .map((part) => str(part.text))
+    .join("\n");
+}
+
 /**
  * Build the stateful mapper of one transcript file from its JSONL lines to chat events.
  *
@@ -334,6 +373,7 @@ export function createTranscriptMapper(opts: {
   let unknownCount = 0;
   let reportedCost = opts.from?.reportedCost ?? 0;
   let pendingCost = opts.from?.pendingCost;
+  let compaction: Extract<ChatEvent, { type: "compaction" }> | null = null;
 
   const rel = (path: string): string =>
     prefix !== null && path.startsWith(prefix)
@@ -636,11 +676,13 @@ export function createTranscriptMapper(opts: {
       const meta = isObject(entry.compactMetadata) ? entry.compactMetadata : {};
       const trigger = str(meta.trigger);
       const preTokens = num(meta.preTokens);
-      return one({
+      const out = one({
         type: "compaction",
         ...(trigger ? { trigger } : {}),
         ...(preTokens === undefined ? {} : { preTokens }),
       });
+      compaction = (out[0] as typeof compaction) ?? null;
+      return out;
     }
     if (subtype === "turn_duration") {
       const durationMs = num(entry.durationMs);
@@ -681,8 +723,22 @@ export function createTranscriptMapper(opts: {
     return unknown(`system:${subtype}`, at);
   }
 
+  function compactSummary(entry: Json): ChatEvent[] {
+    const target = compaction;
+    compaction = null;
+    if (target === null) return [];
+    const text = messageText(
+      isObject(entry.message) ? entry.message.content : undefined,
+    ).trim();
+    if (text === "") return [];
+    target.summary = cap(text);
+    return [target];
+  }
+
   function entryEvents(entry: Json): ChatEvent[] {
     const type = str(entry.type);
+    if (type === "user" && entry.isCompactSummary === true)
+      return compactSummary(entry);
     if (type === "user" || type === "assistant") {
       if (
         entry.isMeta === true ||
@@ -696,6 +752,18 @@ export function createTranscriptMapper(opts: {
     if (type === "cost-state") {
       pendingCost = num(entry.totalCostUSD) ?? pendingCost;
       return [];
+    }
+    if (type === "derived-from" && !opts.sidechain) {
+      const from = clearedId(entry);
+      const event =
+        from === null
+          ? null
+          : make(
+              `cleared:${from}`,
+              { type: "context_cleared" },
+              entry.timestamp,
+            );
+      if (event) return [event];
     }
     if (METADATA_TYPES.has(type)) return [];
     return unknown(type || "(none)", entry.timestamp);

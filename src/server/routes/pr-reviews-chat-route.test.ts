@@ -482,3 +482,17 @@ test("a review chat route refuses an id with dot segments or a path separator be
     assert.equal(res.status, 400, id);
   }
 });
+
+test("a review chat lists its commands, and an unknown review is a 404", async () => {
+  const reply = await call("GET", `/pr-reviews/${ID}/commands`);
+  assert.equal(reply.status, 200);
+  const names =
+    (reply.json?.commands as { name: string }[] | undefined)?.map(
+      (c) => c.name,
+    ) ?? [];
+  assert.ok(names.includes("clear") && names.includes("cost"));
+  assert.equal(
+    (await call("GET", "/pr-reviews/acme__api__99/commands")).status,
+    404,
+  );
+});

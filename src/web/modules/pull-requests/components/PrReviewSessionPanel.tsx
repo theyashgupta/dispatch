@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { X } from "lucide-react";
+import { ClearContextDialog } from "@/components/chat/ClearContextDialog";
+import type { ClearContext } from "../../../../shared/chat-commands.js";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Button } from "@/components/ui/button";
 import type { PrTone } from "@/modules/pull-requests/domain/pr-detail-state";
@@ -12,6 +14,7 @@ interface PrReviewSessionPanelProps {
   stopping: boolean;
   onStop: () => void;
   onClose: () => void;
+  clear?: ClearContext | null;
   children: ReactNode;
 }
 
@@ -22,6 +25,7 @@ export function PrReviewSessionPanel({
   stopping,
   onStop,
   onClose,
+  clear = null,
   children,
 }: PrReviewSessionPanelProps) {
   return (
@@ -36,6 +40,17 @@ export function PrReviewSessionPanel({
             {status}
           </span>
         </div>
+        {live && clear !== null && (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={clear.disabledReason !== null}
+            title={clear.disabledReason ?? undefined}
+            onClick={clear.onRequest}
+          >
+            Clear context
+          </Button>
+        )}
         {live && (
           <LoadingButton
             variant="secondary"
@@ -56,6 +71,7 @@ export function PrReviewSessionPanel({
         </Button>
       </div>
       {children}
+      <ClearContextDialog confirm={clear?.confirm ?? null} />
     </div>
   );
 }

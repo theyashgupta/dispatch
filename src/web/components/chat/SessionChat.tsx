@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
+import type { CommandItem } from "../../../shared/chat-commands.js";
 import { withPendingSend } from "../../../shared/chat-groups.js";
 import type { SessionTone } from "../../../shared/session-states.js";
 import type { StreamAnswer } from "../../../shared/stream-session.js";
@@ -61,6 +62,7 @@ interface SessionChatProps {
   preset?: { text: string } | null;
   empty?: { title: string; description: string };
   escapeToLog?: boolean;
+  commands?: readonly CommandItem[];
 }
 
 const TRANSCRIPT_EMPTY = {
@@ -96,6 +98,7 @@ export function SessionChat({
   preset = null,
   empty = TRANSCRIPT_EMPTY,
   escapeToLog = false,
+  commands,
 }: SessionChatProps) {
   const [sent, setSent] = useState<{
     text: string;
@@ -324,6 +327,7 @@ export function SessionChat({
               model={model}
               account={account}
               preset={preset}
+              commands={commands}
             />
           </div>
         )}

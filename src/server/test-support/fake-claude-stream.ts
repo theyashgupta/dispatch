@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const FAKE_STREAM_SCRIPT = String.raw`import fs from "node:fs";
+const FAKE_STREAM_SCRIPT = String.raw`import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import readline from "node:readline";
 
 const scenario = JSON.parse(fs.readFileSync(process.env.FAKE_CLAUDE_STREAM_SCENARIO, "utf8"));
@@ -11,8 +13,17 @@ if (process.argv[2] === "auth") process.exit(0);
 log({ argv: process.argv.slice(2), pid: process.pid, configDir: process.env.CLAUDE_CONFIG_DIR ?? null });
 const models = scenario.modelsByConfigDir?.[process.env.CLAUDE_CONFIG_DIR ?? ""] ?? scenario.models;
 
-const sessionId = scenario.sessionId ?? "00000000-0000-4000-8000-000000000001";
+const resumeAt = process.argv.indexOf("--resume");
+let sessionId = resumeAt >= 0 ? process.argv[resumeAt + 1] : (scenario.sessionId ?? "00000000-0000-4000-8000-000000000001");
 const emit = (frame) => process.stdout.write(JSON.stringify(frame) + "\n");
+const record = (entry) => {
+  if (scenario.projectsDir) {
+    fs.mkdirSync(scenario.projectsDir, { recursive: true });
+    fs.appendFileSync(path.join(scenario.projectsDir, sessionId + ".jsonl"), JSON.stringify({ sessionId, uuid: randomUUID(), timestamp: new Date().toISOString(), ...entry }) + "\n");
+  }
+};
+let inited = false;
+let clears = 0;
 let started = 0;
 let running = false;
 let total = scenario.startCost ?? 0;
@@ -69,6 +80,7 @@ async function runTurn(steps) {
   let ended = false;
   for (const step of steps) {
     if (step.type === "text") {
+      record({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: step.text }] } });
       emit({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: step.text }] }, session_id: sessionId });
     } else if (step.type === "message") {
       partialMessage(step);
@@ -115,6 +127,17 @@ async function runTurn(steps) {
   interrupt = null;
 }
 
+function clear() {
+  const old = sessionId;
+  sessionId = scenario.clearIds?.[clears++] ?? randomUUID();
+  emit({ type: "conversation_reset", new_conversation_id: sessionId, trigger: "clear", session_id: old });
+  record({ type: "derived-from", v: 1, sessions: [{ type: "claude_code_session", id: old, via: "clear" }] });
+  record({ type: "user", message: { role: "user", content: "<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>" } });
+  record({ type: "system", subtype: "local_command", content: "<local-command-stdout></local-command-stdout>", level: "info" });
+  emit({ type: "system", subtype: "init", session_id: sessionId, model: "fake-model", permissionMode: "default" });
+  emit({ type: "result", subtype: "success", is_error: false, result: "", num_turns: 0, total_cost_usd: total, session_id: sessionId });
+}
+
 function onFrame(frame) {
   if (frame.type === "control_request") {
     const body = frame.request?.subtype === "initialize" && models ? { models } : {};
@@ -130,10 +153,17 @@ function onFrame(frame) {
   } else if (frame.type === "control_response") {
     open.get(frame.response?.request_id)?.(frame.response?.response);
   } else if (frame.type === "user" && !running) {
-    if (started === 0) {
+    if (!inited) {
+      inited = true;
       emit({ type: "system", subtype: "init", session_id: sessionId, model: "fake-model", permissionMode: "default" });
     }
-    void runTurn(scenario.turns?.[started++] ?? []);
+    const content = frame.message?.content;
+    const text = typeof content === "string" ? content : (content ?? []).map((p) => p.text ?? "").join("");
+    if (text.trim() === "/clear") clear();
+    else {
+      record({ type: "user", message: { role: "user", content } });
+      void runTurn(scenario.turns?.[started++] ?? []);
+    }
   }
 }
 
@@ -146,7 +176,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 /**
  * Write a fake `claude -p` that speaks stream-json from a scripted scenario file.
  *
- * @remarks `FAKE_CLAUDE_STREAM_SCENARIO` names `{ sessionId?, startCost?, models?, modelsByConfigDir?, setModelError?, turns: Step[][] }`, where turn n
+ * @remarks `FAKE_CLAUDE_STREAM_SCENARIO` names `{ sessionId?, startCost?, models?, modelsByConfigDir?, setModelError?, projectsDir?, clearIds?, turns: Step[][] }`, where turn n
  * runs on the n-th user message written while no turn runs and a mid-turn message is dropped. Steps are
  * `text`, `message` (partial frames in the CLI order, `usage` counts sent by `message_start` and by
  * the one `message_delta` at the end), `subagent` (a Task tool use, one frame with its
@@ -155,7 +185,11 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
  * `rate_limit`, `result` (`cost` adds to the total, `error` and
  * `text` set `is_error` and the result text) and `crash`. `models` is the `initialize` response list,
  * `modelsByConfigDir` replaces it for the `CLAUDE_CONFIG_DIR` it names, and
- * `setModelError` makes `set_model` answer an error with that text.
+ * `setModelError` makes `set_model` answer an error with that text. A `--resume <id>` argument keeps
+ * that id. The message "/clear" runs no turn: it answers `conversation_reset`, a new `init` with the
+ * next `clearIds` entry (else a random id) and a `result`, as the CLI does. With `projectsDir` each
+ * user message and `text` step is appended to `<projectsDir>/<session id>.jsonl`, and a clear starts
+ * the new file with the `derived-from` line, the command entry and the `local_command` entry.
  * `FAKE_CLAUDE_STREAM_LOG` gets one line per spawn with the argv and `CLAUDE_CONFIG_DIR`, every
  * stdin line, and one line when an `open` subagent starts and when it is done. An `auth` command
  * (a sign out) exits at once, so account removal never waits on a stream that never closes.

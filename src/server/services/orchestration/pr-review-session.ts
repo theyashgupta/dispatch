@@ -1,3 +1,5 @@
+import type { CommandItem } from "../../../shared/chat-commands.js";
+import { chatCommands } from "../../modules/providers/index.js";
 import { constants as fsConstants, watch, type FSWatcher } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -1389,6 +1391,11 @@ async function streamReview(id: string): Promise<PrReviewSession> {
 export async function reviewChatKey(id: string): Promise<string> {
   await streamReview(id);
   return reviewKey(id);
+}
+
+/** The slash commands of a review chat, from the user folder and the worktree of the review. */
+export async function reviewCommands(id: string): Promise<CommandItem[]> {
+  return chatCommands((await streamReview(id)).worktreePath);
 }
 
 /**

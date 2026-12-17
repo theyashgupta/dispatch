@@ -5,7 +5,21 @@ import os from "node:os";
 import path from "node:path";
 import { after } from "node:test";
 import type { Card, Session } from "../../../shared/types.js";
-import { sessionTools, userSendInput, withCardBusy } from "./session-input.js";
+import {
+  sessionTools,
+  streamSendInput,
+  userSendInput,
+  withCardBusy,
+} from "./session-input.js";
+import { TERMINAL_ONLY_REASON } from "../../../shared/chat-commands.js";
+
+const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), "input-home-"));
+fs.mkdirSync(path.join(fakeHome, ".claude/commands"), { recursive: true });
+fs.writeFileSync(
+  path.join(fakeHome, ".claude/commands/pr.md"),
+  "---\ndescription: Open a pull request\n---\n",
+);
+process.env.HOME = fakeHome;
 
 const sends: string[] = [];
 let hold: Promise<void> = Promise.resolve();
@@ -66,7 +80,7 @@ void test("a reply is refused without a live session, in a keyless state or on a
 });
 
 void test("a reply that starts with a mode character or is empty is refused", async () => {
-  for (const text of ["", "  ", "/clear", "! rm", "@file"]) {
+  for (const text of ["", "  ", "! rm", "@file", "#note", "&bg"]) {
     await refusedWith(userSendInput(cardWith({}), text), "invalid-text");
   }
 });
@@ -130,7 +144,7 @@ void test("a stream reply is refused while paused, lost, open in a terminal or w
   } finally {
     openRequests = 0;
   }
-  await refusedWith(userSendInput(streamCard(), "/clear"), "invalid-text");
+  await refusedWith(userSendInput(streamCard(), "!ls"), "invalid-text");
   assert.deepEqual(streamSends, []);
 });
 
@@ -270,7 +284,7 @@ void test("text rules still hold with attachments, and a state refusal writes no
   const root = workspace("rules");
   const file = [{ name: "a.txt", data: "YQ==" }];
   await refusedWith(
-    userSendInput(cardWith({ workspacePath: root }), "/model x", file),
+    userSendInput(cardWith({ workspacePath: root }), "!ls", file),
     "invalid-text",
   );
   await refusedWith(userSendInput(cardWith({}), ""), "invalid-text");
@@ -299,4 +313,68 @@ void test("withCardBusy refuses a second step on the same card while one runs", 
   release();
   await first;
   assert.equal(await withCardBusy("C-busy", () => Promise.resolve(1)), 1);
+});
+
+void test("a listed command is sent as is to a tmux card and a stream card", async () => {
+  sends.length = 0;
+  streamSends.length = 0;
+  streamAnswer = "sent";
+  assert.equal(await userSendInput(cardWith({}), "/clear"), "confirmed");
+  assert.equal(await userSendInput(cardWith({}), "/pr fix x"), "confirmed");
+  assert.equal(await userSendInput(streamCard(), "/clear"), "confirmed");
+  assert.equal(await userSendInput(streamCard(), "/pr fix x"), "confirmed");
+  assert.deepEqual(sends, ["user_input:/clear", "user_input:/pr fix x"]);
+  assert.deepEqual(streamSends, ["s1:/clear", "s1:/pr fix x"]);
+});
+
+void test("an unlisted or terminal-only command is refused as command-unsupported", async () => {
+  sends.length = 0;
+  for (const text of ["/login", "/nosuch"]) {
+    for (const card of [cardWith({}), streamCard()]) {
+      await assert.rejects(
+        userSendInput(card, text),
+        (err: {
+          status?: number;
+          code?: string;
+          details?: { reason?: string; message?: string };
+        }) =>
+          err.status === 400 &&
+          err.code === "command-unsupported" &&
+          err.details?.reason === TERMINAL_ONLY_REASON &&
+          err.details.message === TERMINAL_ONLY_REASON,
+      );
+    }
+  }
+  assert.deepEqual(sends, []);
+});
+
+void test("a slash inside a text is plain text", async () => {
+  sends.length = 0;
+  assert.equal(await userSendInput(cardWith({}), "hi /clear"), "confirmed");
+  assert.deepEqual(sends, ["user_input:hi /clear"]);
+});
+
+void test("a chat or review stream owner resolves a command against its own folder", async () => {
+  streamSends.length = 0;
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "input-owner-"));
+  fs.mkdirSync(path.join(folder, ".claude/commands"), { recursive: true });
+  fs.writeFileSync(path.join(folder, ".claude/commands/local.md"), "Local");
+  const target = { ownerId: "chat-1", sessionId: "k1", root: folder };
+  assert.equal(
+    await streamSendInput(target, "/clear", [], () => {}),
+    "confirmed",
+  );
+  assert.equal(
+    await streamSendInput(target, "/local", [], () => {}),
+    "confirmed",
+  );
+  await assert.rejects(
+    streamSendInput(target, "/login", [], () => {}),
+    (err: { code?: string }) => err.code === "command-unsupported",
+  );
+  await assert.rejects(
+    streamSendInput({ ...target, root: fakeHome }, "/local", [], () => {}),
+    (err: { code?: string }) => err.code === "command-unsupported",
+  );
+  assert.deepEqual(streamSends, ["k1:/clear", "k1:/local"]);
 });

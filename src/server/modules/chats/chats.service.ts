@@ -358,7 +358,7 @@ async function scratchFolder(id: string): Promise<string> {
  * stored and each launch uses the active account.
  */
 export async function createChat(input: CreateChatInput): Promise<ChatDetail> {
-  checkedInput(input.text, input.attachments ?? []);
+  await checkedInput(input.text, input.attachments ?? [], input.folder ?? "");
   if (input.fromCardId !== undefined && !getCardRow(input.fromCardId)) {
     throw new ValidationError("unknown-card");
   }

@@ -80,7 +80,13 @@ export type ChatEventBody =
     }
   | { type: "error"; text: string }
   | { type: "notice"; text: string }
-  | { type: "compaction"; trigger?: string; preTokens?: number }
+  | {
+      type: "compaction";
+      trigger?: string;
+      preTokens?: number;
+      summary?: string;
+    }
+  | { type: "context_cleared" }
   | { type: "turn"; durationMs?: number; costUsd?: number }
   | { type: "unknown"; entryType: string };
 

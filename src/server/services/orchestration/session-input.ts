@@ -9,9 +9,14 @@ import {
   type SniffedType,
 } from "../../../shared/session-attachments.js";
 import {
+  resolveCommand,
+  TERMINAL_ONLY_REASON,
+} from "../../../shared/chat-commands.js";
+import {
   KEYLESS_STATES,
   MODE_CHARACTERS,
 } from "../../../shared/session-input-rules.js";
+import { chatCommands } from "../../modules/providers/index.js";
 import { questionOpen } from "../../modules/questions/index.js";
 import { saveUploads, UploadsRefusedError } from "../infra/session-uploads.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
@@ -112,16 +117,26 @@ function assertKeysAllowed(card: Card, session: Session): void {
  * Throw the typed 400 when a text cannot be typed as one line of input.
  *
  * @remarks
- * Claude Code reads a first `!`, `/`, `#`, `&` or `@` as an input mode (a shell command,
- * a CLI command, a memory write), so such a text is refused before the send. The check runs
- * on the line that is typed, so a leading control character cannot hide the mode key.
+ * Claude Code reads a first `!`, `#`, `&` or `@` as an input mode (a shell command, a memory write),
+ * so such a text is refused before the send. A first `/` is a command: it passes only when the list
+ * of `cwd` names it, because the CLI sends an unknown command to the model as plain text. The check
+ * runs on the line that is typed, so a leading control character cannot hide the mode key.
  */
-function assertTypable(text: string): void {
+async function assertTypable(text: string, cwd: string): Promise<void> {
   const line = typedLine(text);
   if (line === "") {
     throw new ValidationError("invalid-text", {
       reason: "text is empty after control characters are removed",
     });
+  }
+  if (line.startsWith("/")) {
+    if (resolveCommand(line, await chatCommands(cwd)).kind === "unsupported") {
+      throw new ValidationError("command-unsupported", {
+        reason: TERMINAL_ONLY_REASON,
+        message: TERMINAL_ONLY_REASON,
+      });
+    }
+    return;
   }
   if (MODE_CHARACTERS.has(line.charAt(0))) {
     throw new ValidationError("invalid-text", {
@@ -263,14 +278,23 @@ export async function withCardBusy<T>(
   }
 }
 
-/** Decode the uploads and check the text, before any lock is taken. */
-export function checkedInput(
+/** Decode the uploads and check the text, before any lock is taken. `cwd` is the folder whose commands the text may name. */
+export async function checkedInput(
   text: string,
   uploads: SessionAttachmentUpload[],
-): Attachment[] {
+  cwd: string,
+): Promise<Attachment[]> {
   const files = decodeAttachments(uploads);
-  if (files.length === 0 || typedLine(text) !== "") assertTypable(text);
+  if (files.length === 0 || typedLine(text) !== "") {
+    await assertTypable(text, cwd);
+  }
   return files;
+}
+
+/** The folder of the active session of a card, where its project commands live. */
+export function cardCommandRoot(card: Card): string {
+  const session = card.sessions?.find((s) => s.id === card.activeSessionId);
+  return session ? rootOf(card, session) : (card.workspacePath ?? "");
 }
 
 export interface StreamInputTarget {
@@ -306,7 +330,7 @@ export async function streamSendInput(
   uploads: SessionAttachmentUpload[],
   accepts: () => void,
 ): Promise<InputResult> {
-  const files = checkedInput(text, uploads);
+  const files = await checkedInput(text, uploads, target.root);
   return withCardBusy(target.ownerId, async () => {
     accepts();
     return sendStreamInput(target, text, files);
@@ -326,7 +350,7 @@ export async function userSendInput(
   text: string,
   uploads: SessionAttachmentUpload[] = [],
 ): Promise<InputResult> {
-  const files = checkedInput(text, uploads);
+  const files = await checkedInput(text, uploads, cardCommandRoot(card));
   return withCardBusy(card.id, async () => {
     const session = liveSession(card);
     if (session.runtime === "stream") {

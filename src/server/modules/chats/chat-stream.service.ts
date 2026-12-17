@@ -1,3 +1,5 @@
+import type { CommandItem } from "../../../shared/chat-commands.js";
+import { chatCommands } from "../providers/index.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import {
   chatCapRefusal,
@@ -978,4 +980,9 @@ export async function startChats(): Promise<() => void> {
   const timer = setInterval(() => idleStopTick(), IDLE_TICK_MS);
   timer.unref();
   return () => clearInterval(timer);
+}
+
+/** The slash commands of a chat, from the user folder and the folder of the chat. */
+export async function chatCommandList(id: string): Promise<CommandItem[]> {
+  return chatCommands(requireChat(id).folder);
 }

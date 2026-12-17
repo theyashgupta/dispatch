@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { ChatEvent } from "../../../shared/transcript-events.js";
-import { createTranscriptMapper } from "./transcript-events.js";
+import { clearedFrom, createTranscriptMapper } from "./transcript-events.js";
 
 const DIR = new URL(
   "../../test-support/fixtures/transcripts/",
@@ -546,15 +546,101 @@ void test("synthetic NotebookEdit maps to an edit detail", () => {
   );
 });
 
-void test("compact_boundary maps to compaction and the isCompactSummary entry after it is skipped", () => {
-  const { events } = mapFixture("compaction");
+void test("compact_boundary maps to compaction and the isCompactSummary entry after it becomes its summary", () => {
+  const { events, changed } = mapFixture("compaction");
   assert.deepEqual(
     events.map(({ type, ...rest }) => ({
       type,
       trigger: "trigger" in rest ? rest.trigger : undefined,
       preTokens: "preTokens" in rest ? rest.preTokens : undefined,
+      summary: "summary" in rest ? rest.summary : undefined,
     })),
-    [{ type: "compaction", trigger: "auto", preTokens: 160000 }],
+    [
+      {
+        type: "compaction",
+        trigger: "auto",
+        preTokens: 160000,
+        summary:
+          "This session is being continued from a previous conversation.",
+      },
+    ],
+  );
+  assert.equal(
+    changed[1][0],
+    events[0],
+    "the summary line returns the changed event",
+  );
+});
+
+void test("a summary entry in parts sets the summary, and one with no compaction before it adds nothing", () => {
+  const mapper = createTranscriptMapper({ cwd: "/work/repo" });
+  const summary = (uuid: string) =>
+    JSON.stringify({
+      type: "user",
+      uuid,
+      isCompactSummary: true,
+      message: {
+        role: "user",
+        content: [{ type: "text", text: "Short summary" }],
+      },
+    });
+  assert.deepEqual(mapper.push(summary("s0")), []);
+  const [boundary] = mapper.push(
+    JSON.stringify({
+      type: "system",
+      subtype: "compact_boundary",
+      uuid: "b1",
+      compactMetadata: { trigger: "manual", preTokens: 10, postTokens: 2 },
+    }),
+  );
+  const [same] = mapper.push(summary("s1"));
+  assert.equal(same, boundary);
+  assert.equal(same.type === "compaction" && same.summary, "Short summary");
+  assert.deepEqual(mapper.push(summary("s2")), []);
+});
+
+void test("a derived-from line with via clear maps to one context_cleared event, other derived-from lines to none", () => {
+  const mapper = createTranscriptMapper({ cwd: "/work/repo" });
+  const derived = (sessions: unknown) =>
+    JSON.stringify({
+      type: "derived-from",
+      v: 1,
+      sessionId: "new-1",
+      sessions,
+    });
+  assert.deepEqual(
+    mapper.push(
+      derived([{ type: "claude_code_session", id: "old-1", via: "fork" }]),
+    ),
+    [],
+  );
+  assert.deepEqual(mapper.push(derived("bad")), []);
+  assert.deepEqual(
+    mapper.push(
+      derived([{ type: "claude_code_session", id: "../x", via: "clear" }]),
+    ),
+    [],
+  );
+  const out = mapper.push(
+    derived([{ type: "claude_code_session", id: "old-1", via: "clear" }]),
+  );
+  assert.deepEqual(out, [
+    { type: "context_cleared", id: "cleared:old-1", seq: 0 },
+  ]);
+  assert.equal(mapper.format().unknownCount, 0);
+  assert.equal(
+    clearedFrom(
+      derived([{ type: "claude_code_session", id: "old-1", via: "clear" }]),
+    ),
+    "old-1",
+  );
+  assert.equal(clearedFrom("not json"), null);
+  const side = createTranscriptMapper({ cwd: "/work/repo", sidechain: true });
+  assert.deepEqual(
+    side.push(
+      derived([{ type: "claude_code_session", id: "old-1", via: "clear" }]),
+    ),
+    [],
   );
 });
 
