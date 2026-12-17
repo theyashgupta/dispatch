@@ -12,7 +12,7 @@ export function StopButton({ pending, onStop }: StopButtonProps) {
     <>
       <span
         aria-hidden="true"
-        className="hidden text-xs text-muted-foreground @sm/chat:inline"
+        className="hidden text-xs text-muted-foreground @md/chat:inline"
       >
         Esc to stop
       </span>
