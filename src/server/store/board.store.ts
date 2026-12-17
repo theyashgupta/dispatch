@@ -34,6 +34,7 @@ import type {
   BoardScope,
   BoardSnapshot,
   Card,
+  CardNotice,
   CreateBoardResult,
   NewBoard,
   Column,
@@ -3458,6 +3459,8 @@ class BoardStore extends EventEmitter {
    * sessions it owns. A card with no resolvable session record (pre-entity/corrupt) degrades to
    * the pre-Phase-91 card-level dedup/write exactly, matching this file's other corrupt-card
    * fallbacks.
+   * @remarks `opts.again` applies a key that the session already holds, for an equal status line of a
+   * new turn. `opts.notice` lands in the same mutation, so no snapshot shows the move without it.
    * @see docs/ARCHITECTURE.md#single-writer-store
    * @see docs/ARCHITECTURE.md#column-transition-specification
    */
@@ -3468,6 +3471,7 @@ class BoardStore extends EventEmitter {
     statusReason: string | undefined,
     markerKey: string,
     eventType: Extract<EventType, "status_needs_input" | "status_agent_done">,
+    opts: { again?: boolean; notice?: CardNotice } = {},
   ): Promise<void> {
     return this.enqueue(() => {
       const c = this.cards.get(id);
@@ -3475,7 +3479,7 @@ class BoardStore extends EventEmitter {
       const targetId = sessionId ?? c.activeSessionId;
       const target = c.sessions?.find((s) => s.id === targetId);
       const dedupKey = target ? target.lastMarker : c.lastMarker;
-      if (dedupKey === markerKey) return [];
+      if (dedupKey === markerKey && opts.again !== true) return [];
       const from = c.column;
       const consumed = MARKER_CONSUMED_SOURCES.includes(from);
       if (!consumed) {
@@ -3483,6 +3487,7 @@ class BoardStore extends EventEmitter {
         if (from !== column) c.columnSince = new Date().toISOString();
         this.mirrorMemberColumn(c, column);
         c.statusReason = statusReason;
+        c.notice = opts.notice;
       }
       if (target) {
         target.lastMarker = markerKey;
@@ -3503,6 +3508,18 @@ class BoardStore extends EventEmitter {
   }
 
   /**
+   * Forget the last notice of a card after a reply of the user, so an equal reason notifies again.
+   * No-op if the id is unknown.
+   */
+  clearNotice(id: string): Promise<void> {
+    return this.enqueue(() => {
+      const c = this.cards.get(id);
+      if (c) c.notice = undefined;
+      return [];
+    });
+  }
+
+  /**
    * Clear the consumed-marker dedup key (Phase 4, MARK-04 liveness). INVARIANT: `lastMarker`
    * lives exactly as long as the consumed marker's text is still physically on the pane or the
    * card still sits in an attention column. The watcher calls this once BOTH stop holding —
@@ -3514,15 +3531,21 @@ class BoardStore extends EventEmitter {
    * defaulting to `card.activeSessionId` when the caller passes `undefined`. Clears THAT
    * session's own key, mirrored to the card's flat `lastMarker` only when the target IS the
    * active session — clearing a sibling's key can never clear the active session's own.
+   * @remarks `restore` is the key a permission dialog replaced, so its end brings the key back and an
+   * old status line that is still on the pane does not fire again.
    */
-  clearLastMarker(id: string, sessionId: string | undefined): Promise<void> {
+  clearLastMarker(
+    id: string,
+    sessionId: string | undefined,
+    restore?: string,
+  ): Promise<void> {
     return this.enqueue(() => {
       const c = this.cards.get(id);
       if (!c) return [];
       const targetId = sessionId ?? c.activeSessionId;
       const target = c.sessions?.find((s) => s.id === targetId);
-      if (target) target.lastMarker = undefined;
-      if (targetId === c.activeSessionId) c.lastMarker = undefined;
+      if (target) target.lastMarker = restore;
+      if (targetId === c.activeSessionId) c.lastMarker = restore;
       return [];
     });
   }
@@ -3574,6 +3597,8 @@ class BoardStore extends EventEmitter {
    * definitionally not waiting on the user, so it must not hold the card. `markSessionLost` clears
    * the dying session's `lastMarker` for the same reason; the two together are what give the gate
    * an invalidation path.
+   * @remarks `reason` replaces the cleared status reason in the same mutation, so a marker queued
+   * after the move cannot lose its own reason to it.
    * @returns `true` when the card actually moved, `false` when the move was suppressed (unknown
    * card, ineligible source column, or the cross-session gate above). The pane watcher needs this
    * because `decideScan` CONSUMES its flip-back baseline on the decision: without a signal it
@@ -3582,7 +3607,11 @@ class BoardStore extends EventEmitter {
    * @see docs/ARCHITECTURE.md#column-transition-specification
    * @see docs/ARCHITECTURE.md#hooks-status-channel
    */
-  flipBack(id: string, sessionId: string | undefined): Promise<boolean> {
+  flipBack(
+    id: string,
+    sessionId: string | undefined,
+    reason?: string,
+  ): Promise<boolean> {
     let moved = false;
     return this.enqueue(() => {
       const c = this.cards.get(id);
@@ -3594,7 +3623,7 @@ class BoardStore extends EventEmitter {
         (c.sessions ?? []).some(
           (s) =>
             s.id !== targetId &&
-            s.tmuxSession != null &&
+            (s.tmuxSession != null || s.state === "permission_prompt") &&
             s.lastMarker?.startsWith(NEEDS_INPUT_MARKER_PREFIX),
         )
       ) {
@@ -3605,7 +3634,7 @@ class BoardStore extends EventEmitter {
       c.column = target;
       c.columnSince = new Date().toISOString();
       this.mirrorMemberColumn(c, target);
-      c.statusReason = undefined;
+      c.statusReason = reason;
       if (FLIP_BACK_CLEARS_LAST_MARKER.includes(from)) {
         const targetSession = c.sessions?.find((s) => s.id === targetId);
         if (targetSession) {

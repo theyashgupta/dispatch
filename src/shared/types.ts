@@ -174,6 +174,11 @@ export interface BudgetWarning {
   percent: number;
 }
 
+export interface CardNotice {
+  key: string;
+  repeat?: true;
+}
+
 export interface Card {
   /** Internal card id (can equal issueId in Phase 1). */
   id: string;
@@ -375,6 +380,7 @@ export interface Card {
   lastMarker?: string;
   /** Human-readable status: the marker reason/summary, a reattach note, or absent when cleared. */
   statusReason?: string;
+  notice?: CardNotice;
 
   /** Current provisioning step text while a start saga runs, e.g. "Creating worktrees…". */
   provisioningStep?: string | null;

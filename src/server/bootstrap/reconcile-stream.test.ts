@@ -61,3 +61,21 @@ void test("boot sets mid-turn stream sessions idle with turn_lost, detaches a de
   assert.equal(store.getCard(tmux.id)!.sessionLost, true);
   assert.equal(tmux.session().state, "working");
 });
+
+const { assertRule, columnOf } =
+  await import("../test-support/in-progress-rule.js");
+
+for (const state of ["working", "permission_prompt"] as const) {
+  void test(
+    `a restart that cuts a stream turn in state ${state} takes the card out of In progress`,
+    { todo: "the lost stream turn writes the session state only" },
+    async () => {
+      const c = await card(`rule-${state}`, state);
+      assert.equal(columnOf(c.id), "in_progress", "setup");
+      await reconcileSessions();
+      assert.equal(c.session().state, "idle");
+      assert.equal(c.session().stateReason, "turn_lost");
+      assertRule(c.id, false);
+    },
+  );
+}

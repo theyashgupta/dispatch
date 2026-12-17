@@ -12,18 +12,31 @@ import path from "node:path";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { installFakeTmux } from "../../test-support/fake-tmux.js";
 import { DEFAULT_BOARD_KEY, parseBoardKey } from "../../../shared/board-key.js";
-import type { BoardKey } from "../../../shared/types.js";
+import type { BoardKey, SupervisorState } from "../../../shared/types.js";
+import type { RuleStep } from "../../test-support/in-progress-rule.js";
 import type { ActionDeps } from "./supervisor-actions.js";
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const {
+  dispatchWorks,
   ensureWatcher,
   watcherNames,
   dropWatcher,
   supervisePane,
   superviseLost,
+  observePermissionDialog,
 } = await import("./supervisor-registry.js");
+const { applyHookEvent } = await import("./hook-events.js");
+const { setHooksRuntime } = await import("../../shared/config/index.js");
+setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
+const {
+  closePermissionWait,
+  forgetPermissionWait,
+  openPermissionWait,
+  permissionWaitOf,
+  showRefusal,
+} = await import("./supervisor-record.js");
 const { actionTools } = await import("./supervisor-actions.js");
 const { resumeLostAtBoot } = await import("./supervisor-boot.js");
 const { planActions, initialPlanMemory } =
@@ -675,6 +688,48 @@ void test("an idle loop whose engine Dispatch only kept open gets no restart pro
   }
 });
 
+void test("dispatchWorks counts only a supervised active loop, a pending account, a pending handoff and no stopped session", async () => {
+  const { cardId, sessionId } = await startedCard(SBX, "works");
+  const works = () => dispatchWorks(cardId, sessionId);
+  const engine = (facts: object) =>
+    store.setLoopProgress(cardId, {
+      ...LOOP_PROGRESS,
+      engine: {
+        active: true,
+        iteration: 1,
+        sessionId: "s-1",
+        handoffPending: false,
+        startedAt: null,
+        closed: false,
+        ...facts,
+      },
+    });
+  assert.equal(works(), false);
+  await store.setPendingAccount(cardId, sessionId, "acct-1");
+  assert.equal(works(), true);
+  await store.setPendingAccount(cardId, sessionId, undefined);
+  assert.equal(works(), false);
+
+  await store.setCardLaunch(cardId, { direction: "run the loop" });
+  await engine({});
+  assert.equal(works(), true);
+  await engine({ keptOpen: true });
+  assert.equal(works(), false);
+  await engine({ closed: true });
+  assert.equal(works(), false);
+  await engine({ active: false, handoffPending: true });
+  assert.equal(works(), true);
+  await engine({});
+  await store.setSessionStateIfSession(
+    cardId,
+    sessionId,
+    "needs_input",
+    "supervisor_gave_up",
+  );
+  assert.equal(works(), false);
+  assert.equal(dispatchWorks(cardId, "no-such-session"), false);
+});
+
 const LOOP_SLUG = LOOP_PROGRESS.slug;
 const ENGINE_REL = path.join(".claude", "ralph-loop.local.md");
 const PROMISE_PANE = `⏺ All units are green.\n  <promise>RALPH COMPLETE ${LOOP_SLUG}</promise>\n✻ Worked for 6s · done 4:01 AM\n❯ \n  Opus 5.5 · high  │  ██░░░░░░░░   17%  174k/1.0M\n`;
@@ -807,4 +862,802 @@ void test("a DONE line 10 s after a promise-only read closes the engine without 
   } finally {
     dropWatcher(loop.ids.tmuxSession);
   }
+});
+
+const {
+  ARMED_WAKE,
+  assertRule,
+  columnOf,
+  endedPane,
+  fakeSessionList,
+  playSteps,
+  PROMPT,
+  runningTask,
+  stopStep,
+} = await import("../../test-support/in-progress-rule.js");
+fakeSessionList();
+const { noteMachineWake } = await import("./supervisor-registry.js");
+const { markNeedsInput } = await import("./supervisor-record.js");
+
+type Ids = Awaited<ReturnType<typeof startedCard>>;
+
+const IDLE_NO_PLAN = "an idle session with no loop has no plan";
+const IDLE_WITH_SHELL = pane("idle.txt");
+const IDLE_NO_SHELL = IDLE_WITH_SHELL.replace(
+  " · 1 shell still running",
+  "",
+).replace(" · 1 shell", "");
+const IDLE_WITH_AGENT = IDLE_NO_SHELL.replace(
+  /^✻ .*$/m,
+  /^✻ Waiting for .*$/m.exec(pane("api-error.txt"))![0],
+);
+const API_ERROR_ALONE = pane("api-error.txt").replace(
+  /^✻ Waiting for .*\n/m,
+  "",
+);
+const PERMISSION_ALONE = pane("permission-prompt.txt")
+  .split("\n")
+  .filter((l) => !/Backgrounded agent|Running…|run in background/.test(l))
+  .join("\n")
+  .replace(" · from the phase-qa-runner agent", "");
+
+/** Sample one unchanged pane `count` times, one minute apart, and return the next sample time. */
+async function sampleMinutes(
+  ids: Ids,
+  text: string,
+  from: number,
+  count = 3,
+): Promise<number> {
+  for (let i = 0; i < count; i++)
+    await supervisePane({ ...ids, pane: text }, from + i * MINUTE);
+  return from + count * MINUTE;
+}
+
+async function withLastText(ids: Ids, text: string): Promise<void> {
+  const file = path.join(env.root, "projects", ids.tmuxSession, "t.jsonl");
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(
+    file,
+    `${JSON.stringify({
+      type: "assistant",
+      message: { role: "assistant", content: [{ type: "text", text }] },
+    })}\n`,
+  );
+  await store.setTranscriptPath(ids.cardId, ids.sessionId, file);
+}
+
+/** Start a card in In progress on a supervised or plain board, with every supervisor send and launch faked. */
+async function ruleCard(title: string, supervisor: "on" | "off") {
+  const calls = { send: 0, resume: 0 };
+  Object.assign(actionTools, realTools, {
+    send: () => {
+      calls.send++;
+      return Promise.resolve("confirmed");
+    },
+    resume: () => {
+      calls.resume++;
+      return Promise.resolve();
+    },
+    relaunch: () => Promise.resolve("launched"),
+    atShellPrompt: () => Promise.resolve(false),
+    capture: () => Promise.resolve(""),
+    userTexts: () => Promise.resolve([]),
+  } satisfies Partial<ActionDeps>);
+  const board = supervisor === "on" ? SBX : DEFAULT_BOARD_KEY;
+  assert.equal(store.getBoard(board)?.policy.supervisor, supervisor, "setup");
+  const ids = await startedCard(board, title);
+  assert.equal(columnOf(ids.cardId), "in_progress", "setup: start column");
+  return { ids, calls };
+}
+
+const dialogStep = {
+  event: {
+    hook_event_name: "PreToolUse",
+    tool_name: "AskUserQuestion",
+    tool_use_id: "toolu_rule_dialog",
+  },
+};
+const ASK_NAME = "DISPATCH_STATUS: NEEDS_INPUT - pick a name";
+const DONE_LIST = "DISPATCH_STATUS: DONE - built the list";
+const QUESTION = "Which of the two names do you want?";
+
+interface PaneRow {
+  name: string;
+  steps: RuleStep[];
+  pane: string;
+  lastText?: string;
+  state: SupervisorState;
+  works: boolean;
+  todo?: string;
+}
+
+const PANE_ROWS: PaneRow[] = [
+  ...[
+    "I changed the two files.",
+    "DISPATCH_STATUS: FIXES PUSHED - round two",
+    "DISPATCH_STATUS: WORKING - on the list",
+    "**DISPATCH_STATUS: DONE - built the list**",
+    "Which name do you want? I stop here until you pick one.",
+  ].map((text) => ({
+    name: `a turn that ends with "${text}" and goes idle`,
+    steps: [PROMPT, stopStep(text)],
+    pane: endedPane(text),
+    lastText: text,
+    state: "idle" as const,
+    works: false,
+  })),
+  {
+    name: "a turn whose last character is a question mark and goes idle",
+    steps: [PROMPT, stopStep(QUESTION)],
+    pane: endedPane(QUESTION),
+    lastText: QUESTION,
+    state: "needs_input",
+    works: false,
+  },
+  {
+    name: "the same NEEDS_INPUT line again after a user reply",
+    steps: [
+      stopStep(ASK_NAME),
+      { expect: "needs_input" },
+      PROMPT,
+      stopStep(ASK_NAME),
+    ],
+    pane: endedPane(ASK_NAME),
+    state: "needs_input",
+    works: false,
+  },
+  {
+    name: "the same DONE line again after a drag back and a prompt",
+    steps: [
+      stopStep(DONE_LIST),
+      { expect: "agent_done" },
+      { drag: "in_progress" },
+      PROMPT,
+      stopStep(DONE_LIST),
+    ],
+    pane: endedPane(DONE_LIST),
+    state: "idle",
+    works: false,
+  },
+  {
+    name: "a turn that ends with plain text after a question dialog",
+    steps: [PROMPT, dialogStep, stopStep("I will leave it as it is.")],
+    pane: endedPane("I will leave it as it is."),
+    state: "idle",
+    works: false,
+  },
+  {
+    name: "an open question dialog on an unchanged pane",
+    steps: [PROMPT, dialogStep],
+    pane: endedPane("I ask for the name."),
+    state: "idle",
+    works: false,
+  },
+  {
+    name: "a turn that stops with no hook event and goes idle",
+    steps: [PROMPT],
+    pane: endedPane("I read the first file."),
+    state: "idle",
+    works: false,
+    todo: IDLE_NO_PLAN,
+  },
+  {
+    name: "a lost DONE event with the DONE line on the pane",
+    steps: [PROMPT],
+    pane: endedPane(DONE_LIST),
+    state: "idle",
+    works: false,
+    todo: "the supervisor does not read a DONE line for a plain card",
+  },
+  {
+    name: "a lost NEEDS_INPUT event with the line on the pane",
+    steps: [PROMPT],
+    pane: endedPane(ASK_NAME),
+    state: "needs_input",
+    works: false,
+  },
+  {
+    name: "a clear with no new prompt",
+    steps: [
+      {
+        event: {
+          hook_event_name: "SessionStart",
+          source: "clear",
+          session_id: "conv-rule-pane-clear",
+        },
+      },
+    ],
+    pane: endedPane("Ready."),
+    state: "idle",
+    works: false,
+    todo: IDLE_NO_PLAN,
+  },
+  {
+    name: "a permission prompt that waits for the user",
+    steps: [PROMPT],
+    pane: PERMISSION_ALONE,
+    state: "permission_prompt",
+    works: false,
+    todo: "a permission prompt has no plan",
+  },
+  {
+    name: "a busy turn under an update notice",
+    steps: [PROMPT],
+    pane: pane("working.txt"),
+    state: "working",
+    works: true,
+  },
+  {
+    name: "a status line above an update notice",
+    steps: [PROMPT],
+    pane: pane("needs-input-question.txt"),
+    state: "needs_input",
+    works: false,
+  },
+  {
+    name: "a turn that ends while a background subagent runs",
+    steps: [
+      PROMPT,
+      stopStep("The review runs.", {
+        background_tasks: [runningTask("subagent")],
+      }),
+    ],
+    pane: IDLE_WITH_AGENT,
+    state: "working",
+    works: true,
+  },
+  {
+    name: "a turn that ends while a background shell runs",
+    steps: [
+      PROMPT,
+      stopStep("The suite runs.", { background_tasks: [runningTask("shell")] }),
+    ],
+    pane: IDLE_WITH_SHELL,
+    state: "idle",
+    works: true,
+  },
+  {
+    name: "a turn that ends while a scheduled wake is armed",
+    steps: [
+      PROMPT,
+      stopStep("I look again later.", { session_crons: [ARMED_WAKE] }),
+    ],
+    pane: endedPane("I look again later."),
+    state: "idle",
+    works: true,
+  },
+  {
+    name: "a turn that ends with a question mark while a background shell runs",
+    steps: [
+      PROMPT,
+      stopStep("The suite runs. What will it find?", {
+        background_tasks: [runningTask("shell")],
+      }),
+    ],
+    pane: IDLE_WITH_SHELL,
+    lastText: "The suite runs. What will it find?",
+    state: "needs_input",
+    works: true,
+    todo: "a last question mark wins over a running background shell",
+  },
+];
+
+for (const [i, row] of PANE_ROWS.entries()) {
+  void test(
+    `supervisor on: ${row.name} ${row.works ? "keeps the card in" : "takes the card out of"} In progress`,
+    { todo: row.todo },
+    async () => {
+      const { ids } = await ruleCard(`rule-on-${i}`, "on");
+      if (row.lastText !== undefined) await withLastText(ids, row.lastText);
+      await playSteps(ids, row.steps);
+      await sampleMinutes(ids, row.pane, Date.now());
+      assert.equal(sessionOf(ids.cardId)?.state, row.state, "setup: state");
+      assertRule(ids.cardId, row.works);
+    },
+  );
+}
+
+for (const row of [
+  { name: "a permission prompt", pane: PERMISSION_ALONE },
+  { name: "an API error", pane: API_ERROR_ALONE },
+  { name: "a handoff line", pane: pane("handoff-ready.txt") },
+  { name: "a frozen session", pane: pane("frozen-compacted.txt") },
+]) {
+  void test(
+    `supervisor off: ${row.name} on the pane takes the card out of In progress`,
+    { todo: "a board with the supervisor off reads no pane state" },
+    async () => {
+      const { ids } = await ruleCard(
+        `rule-off-${row.name.replaceAll(" ", "-")}`,
+        "off",
+      );
+      await sampleMinutes(ids, row.pane, Date.now());
+      assert.equal(sessionOf(ids.cardId)?.state, undefined, "setup: no state");
+      assertRule(ids.cardId, false);
+    },
+  );
+}
+
+void test(
+  "supervisor on: a background shell that ends with no new turn takes the card out of In progress",
+  { todo: "the end of a background task on an idle pane changes no state" },
+  async () => {
+    const { ids } = await ruleCard("rule-shell-ends", "on");
+    await playSteps(ids, [
+      PROMPT,
+      stopStep("The suite runs.", { background_tasks: [runningTask("shell")] }),
+    ]);
+    const next = await sampleMinutes(ids, IDLE_WITH_SHELL, Date.now());
+    assert.equal(columnOf(ids.cardId), "in_progress", "setup: shell runs");
+    await sampleMinutes(ids, IDLE_NO_SHELL, next);
+    assertRule(ids.cardId, false);
+  },
+);
+
+void test(
+  "supervisor on: a loop that prints the promise and no DONE line takes the card out of In progress",
+  { todo: "a complete loop with no DONE line has no plan" },
+  async () => {
+    const loop = await completeLoop("rule-promise");
+    try {
+      assert.equal(columnOf(loop.ids.cardId), "in_progress", "setup: column");
+      await sampleMinutes(loop.ids, PROMISE_PANE, 10 * MINUTE);
+      assert.equal(
+        sessionOf(loop.ids.cardId)?.state,
+        "roadmap_complete",
+        "setup: state",
+      );
+      assertRule(loop.ids.cardId, false);
+    } finally {
+      dropWatcher(loop.ids.tmuxSession);
+    }
+  },
+);
+
+void test("supervisor on: an API error gets one continue, and the next error takes the card out of In progress", async () => {
+  const { ids, calls } = await ruleCard("rule-api-error", "on");
+  const next = await sampleMinutes(ids, API_ERROR_ALONE, Date.now(), 1);
+  assert.equal(calls.send, 1);
+  assertRule(ids.cardId, true);
+  const again = await sampleMinutes(ids, pane("working.txt"), next, 1);
+  await sampleMinutes(ids, API_ERROR_ALONE, again, 1);
+  assert.equal(calls.send, 1);
+  assertRule(ids.cardId, false);
+});
+
+for (const supervisor of ["on", "off"] as const) {
+  void test(
+    `supervisor ${supervisor}: a dead tmux session that does not come back takes the card out of In progress`,
+    {
+      todo:
+        supervisor === "off" ? "a lost session keeps its column" : undefined,
+    },
+    async () => {
+      const { ids, calls } = await ruleCard(
+        `rule-lost-${supervisor}`,
+        supervisor,
+      );
+      await store.markSessionLost(ids.cardId, ids.sessionId);
+      assert.equal(store.getCard(ids.cardId)?.sessionLost, true, "setup: lost");
+      await superviseLost(ids.cardId);
+      assert.equal(calls.resume, supervisor === "on" ? 1 : 0, "setup: resume");
+      assertRule(ids.cardId, false);
+    },
+  );
+}
+
+void test(
+  "supervisor on: a handoff line with no active loop engine takes the card out of In progress",
+  { todo: "a ready handoff has a plan only with an active engine" },
+  async () => {
+    const { ids } = await ruleCard("rule-handoff", "on");
+    await store.setLoopProgress(ids.cardId, {
+      ...LOOP_PROGRESS,
+      engine: {
+        active: false,
+        iteration: 1,
+        sessionId: "handoff-pending",
+        handoffPending: true,
+        startedAt: null,
+        closed: false,
+      },
+    });
+    ensureWatcher(ids.tmuxSession, null).progressRead = true;
+    await sampleMinutes(ids, pane("handoff-ready.txt"), Date.now());
+    assert.equal(sessionOf(ids.cardId)?.state, "handoff_ready", "setup: state");
+    assertRule(ids.cardId, false);
+  },
+);
+
+void test("supervisor on: the relaunch of a frozen session keeps the card in In progress", async () => {
+  const { calls, fake } = frozenFixture();
+  Object.assign(actionTools, realTools, fake);
+  const { ids, since } = await frozenSession("rule-frozen");
+  await sampleMinutes(
+    ids,
+    pane("frozen-compacted.txt"),
+    since + 15 * MINUTE,
+    1,
+  );
+  assert.equal(calls.relaunch, 1);
+  assertRule(ids.cardId, true);
+});
+
+for (const row of [
+  { name: "a long tool in a running turn", steps: [PROMPT], works: true },
+  {
+    name: "a dead busy screen after the turn ended",
+    steps: [PROMPT, stopStep("I changed the two files.")],
+    works: false,
+  },
+]) {
+  void test(`supervisor on: ${row.name} ${row.works ? "keeps the card in" : "takes the card out of"} In progress after 15 minutes`, async () => {
+    const { ids } = await ruleCard(`rule-stale-${row.works}`, "on");
+    await withLastText(ids, "I run the suite.");
+    await playSteps(ids, row.steps);
+    await sampleMinutes(ids, pane("working.txt"), Date.now(), 17);
+    assert.equal(sessionOf(ids.cardId)?.state, "stale", "setup: state");
+    assertRule(ids.cardId, row.works);
+  });
+}
+
+void test("supervisor on: a question after a budget stop and a user reply takes the card out of In progress", async () => {
+  const { ids } = await ruleCard("rule-budget", "on");
+  await withLastText(ids, QUESTION);
+  const card = store.getCard(ids.cardId)!;
+  await markNeedsInput(card, sessionOf(ids.cardId)!, "budget", "budget: 5");
+  await playSteps(ids, [
+    { expect: "needs_input" },
+    PROMPT,
+    { expect: "in_progress" },
+    stopStep(QUESTION),
+  ]);
+  await sampleMinutes(ids, endedPane(QUESTION), Date.now());
+  assert.equal(sessionOf(ids.cardId)?.stateReason, "budget", "setup: hold");
+  assertRule(ids.cardId, false);
+});
+
+for (const row of [
+  { state: "idle", pane: endedPane("I changed it."), works: false },
+  { state: "working", pane: pane("working.txt"), works: true },
+] as const) {
+  void test(
+    `supervisor on: a server restart ${row.works ? "keeps a working card in" : "takes an idle card out of"} In progress`,
+    {
+      todo: row.works
+        ? undefined
+        : "a stored idle state is kept with no column check",
+    },
+    async () => {
+      const { ids } = await ruleCard(`rule-restart-${row.state}`, "on");
+      const next = await sampleMinutes(ids, row.pane, Date.now());
+      assert.equal(sessionOf(ids.cardId)?.state, row.state, "setup: state");
+      dropWatcher(ids.tmuxSession);
+      await sampleMinutes(ids, row.pane, next);
+      assert.equal(sessionOf(ids.cardId)?.state, row.state, "setup: state");
+      assertRule(ids.cardId, row.works);
+    },
+  );
+}
+
+for (const row of [
+  { supervisor: "on", late: 0, sent: 1 },
+  { supervisor: "on", late: 1_000, sent: 0 },
+  { supervisor: "off", late: 0, sent: 0 },
+] as const) {
+  const works = row.sent === 1;
+  void test(
+    `supervisor ${row.supervisor}: a turn cut by sleep and first sampled ${row.late} ms after the wake ${works ? "is continued and keeps the card in" : "takes the card out of"} In progress`,
+    { todo: works ? undefined : "no continue is sent and the column is kept" },
+    async () => {
+      const { ids, calls } = await ruleCard(
+        `rule-wake-${row.supervisor}-${row.late}`,
+        row.supervisor,
+      );
+      await playSteps(ids, [PROMPT]);
+      const wake = Date.now();
+      noteMachineWake(wake);
+      try {
+        await sampleMinutes(ids, endedPane("I read it."), wake + row.late);
+      } finally {
+        noteMachineWake(0);
+      }
+      assert.equal(calls.send, row.sent, "setup: continue prompts");
+      assertRule(ids.cardId, works);
+    },
+  );
+}
+
+const PERMISSION = pane("permission-prompt.txt");
+const DANGER = pane("dangerous-delete.txt");
+const WORKING = pane("working.txt");
+
+const observe = async (
+  card: Awaited<ReturnType<typeof startedCard>>,
+  ...panes: string[]
+) => {
+  for (const text of panes)
+    await observePermissionDialog({ ...card, pane: text });
+};
+
+const noticed: (string | null | undefined)[] = [];
+store.on("activity", (e: { type: string; cardId?: string | null }) => {
+  if (e.type === "status_needs_input") noticed.push(e.cardId);
+});
+const notices = (cardId: string) =>
+  noticed.filter((id) => id === cardId).length;
+
+void test("a permission dialog in the pane moves the card on the second sample, with no hook", async () => {
+  for (const [title, text] of [
+    ["pane-perm", PERMISSION],
+    ["pane-danger", DANGER],
+  ]) {
+    const card = await startedCard(DEFAULT_BOARD_KEY, title);
+    await observe(card, text);
+    assert.equal(columnOf(card.cardId), "in_progress");
+    await observe(card, text, text, text);
+    assert.equal(columnOf(card.cardId), "needs_input");
+    assert.equal(notices(card.cardId), 1);
+  }
+});
+
+void test("the hook and the pane give one notice, and the card moves back when the dialog is gone", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-hook");
+  await openPermissionWait(card.cardId, card.sessionId, "Bash");
+  await observe(card, PERMISSION, PERMISSION);
+  assert.equal(notices(card.cardId), 1);
+  await observe(card, WORKING);
+  assert.equal(columnOf(card.cardId), "needs_input");
+  await observe(card, WORKING);
+  assert.equal(columnOf(card.cardId), "in_progress");
+});
+
+void test("a wait whose dialog the pane never showed ends after five empty samples, not two", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-unseen");
+  await openPermissionWait(card.cardId, card.sessionId, "Bash");
+  await observe(card, WORKING, WORKING, WORKING, WORKING);
+  assert.equal(columnOf(card.cardId), "needs_input");
+  await observe(card, WORKING);
+  assert.equal(columnOf(card.cardId), "in_progress");
+});
+
+void test("a wait the user answered while Dispatch was down ends after the restart", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-down");
+  await observe(card, PERMISSION, PERMISSION);
+  forgetPermissionWait(card.cardId, card.sessionId);
+  await observe(card, WORKING, WORKING, WORKING, WORKING, WORKING);
+  assert.equal(columnOf(card.cardId), "in_progress");
+});
+
+void test("a DONE line does not hide a dialog that is still open, and the same DONE works again after the answer", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-done");
+  const done = () =>
+    store.applyMarker(
+      card.cardId,
+      card.sessionId,
+      "agent_done",
+      "ok",
+      "DONE ok",
+      "status_agent_done",
+    );
+  await observe(card, PERMISSION, PERMISSION);
+  await done();
+  await observe(card, PERMISSION, PERMISSION);
+  assert.equal(columnOf(card.cardId), "needs_input");
+  await observe(card, WORKING, WORKING);
+  assert.equal(columnOf(card.cardId), "in_progress");
+  await done();
+  assert.equal(columnOf(card.cardId), "agent_done");
+});
+
+void test("a question whose text looks like a permission dialog sends no second notice", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-question");
+  await applyHookEvent(card.cardId, card.sessionId, {
+    hook_event_name: "PreToolUse",
+    tool_name: "AskUserQuestion",
+    tool_use_id: "toolu_1",
+  });
+  await observe(card, PERMISSION, PERMISSION);
+  assert.equal(notices(card.cardId), 1);
+  assert.equal(
+    store.getCard(card.cardId)?.statusReason,
+    "waiting on AskUserQuestion",
+  );
+});
+
+void test("a question right after an approved permission does not leave the card in Needs input", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-then-question");
+  const question = (hook_event_name: string) =>
+    applyHookEvent(card.cardId, card.sessionId, {
+      hook_event_name,
+      tool_name: "AskUserQuestion",
+      tool_use_id: "toolu_2",
+    });
+  await observe(card, PERMISSION, PERMISSION);
+  await question("PreToolUse");
+  await question("PostToolUse");
+  await observe(card, WORKING, WORKING);
+  assert.equal(columnOf(card.cardId), "in_progress");
+});
+
+void test("a question answered over an open dialog leaves the card to the dialog", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-under-question");
+  const event = (hook_event_name: string, tool_name: string) =>
+    applyHookEvent(card.cardId, card.sessionId, {
+      hook_event_name,
+      tool_name,
+      tool_use_id: "toolu_3",
+    });
+  await observe(card, PERMISSION, PERMISSION);
+  await event("PreToolUse", "AskUserQuestion");
+  await event("PostToolUse", "Read");
+  assert.equal(columnOf(card.cardId), "needs_input");
+  assert.equal(
+    store.getCard(card.cardId)?.statusReason,
+    "waiting on permission for a tool",
+  );
+  await observe(card, PERMISSION, WORKING, WORKING);
+  assert.equal(columnOf(card.cardId), "in_progress");
+});
+
+void test("a card the user drags out of Needs input is not moved again by the same dialog", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-drag");
+  await observe(card, PERMISSION, PERMISSION);
+  await store.flipBack(card.cardId, card.sessionId);
+  await observe(card, PERMISSION, PERMISSION);
+  assert.equal(columnOf(card.cardId), "in_progress");
+  assert.equal(notices(card.cardId), 1);
+});
+
+void test("a sample for a session the card does not own opens no wait", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-foreign");
+  await observe({ ...card, tmuxSession: "dsp-other" }, PERMISSION, PERMISSION);
+  assert.equal(columnOf(card.cardId), "in_progress");
+});
+
+void test("a server restart with the dialog open sends no second notice, and the answer still moves the card back", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-restart");
+  await openPermissionWait(card.cardId, card.sessionId, "Bash");
+  forgetPermissionWait(card.cardId, card.sessionId);
+  await observe(card, PERMISSION, PERMISSION);
+  assert.equal(notices(card.cardId), 1);
+  await observe(card, WORKING, WORKING);
+  assert.equal(columnOf(card.cardId), "in_progress");
+});
+
+void test("a second dialog right after the first answer gives its own notice", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-second");
+  await observe(card, PERMISSION, PERMISSION, WORKING, WORKING);
+  assert.equal(columnOf(card.cardId), "in_progress");
+  await observe(card, DANGER, DANGER);
+  assert.equal(columnOf(card.cardId), "needs_input");
+  assert.equal(notices(card.cardId), 2);
+});
+
+void test("a DONE line right after an answer does not hide the next dialog", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "pane-gap");
+  await observe(card, PERMISSION, PERMISSION, WORKING);
+  await store.applyMarker(
+    card.cardId,
+    card.sessionId,
+    "agent_done",
+    "ok",
+    "DONE ok",
+    "status_agent_done",
+  );
+  await observe(card, DANGER, DANGER);
+  assert.equal(columnOf(card.cardId), "needs_input");
+  assert.equal(notices(card.cardId), 2);
+});
+
+const REFUSED =
+  /^Supervisor answered No: Dangerous rm operation on possibly-empty variable path/;
+
+/** Script the fake pane so `Down` moves the cursor to No and `Enter` closes the dialog. */
+function scriptDangerDialog(tmuxSession: string): void {
+  const state = path.join(env.root, "fake-tmux");
+  const onNo = DANGER.replace(" ❯ 1. Yes", "   1. Yes").replace(
+    "   2. No",
+    " ❯ 2. No",
+  );
+  rmSync(path.join(state, "at-prompt"), { force: true });
+  writeFileSync(path.join(state, `pane.${tmuxSession}`), DANGER);
+  writeFileSync(path.join(state, `next.${tmuxSession}.1`), onNo);
+  writeFileSync(path.join(state, `next.${tmuxSession}.2`), WORKING);
+}
+
+void test("a dangerous delete that the supervisor refused shows the refusal on the card after it moves back", async () => {
+  const card = await startedCard(SBX, "refused-hook");
+  scriptDangerDialog(card.tmuxSession);
+  await applyHookEvent(card.cardId, card.sessionId, {
+    hook_event_name: "PermissionRequest",
+    tool_name: "Bash",
+    tool_input: { command: "rm -f $SB/*.out" },
+  });
+  assert.equal(columnOf(card.cardId), "needs_input");
+  for (const text of [DANGER, DANGER, WORKING, WORKING]) {
+    await observe(card, text);
+    await supervisePane({ ...card, pane: text });
+  }
+  assert.equal(columnOf(card.cardId), "in_progress");
+  assert.match(store.getCard(card.cardId)?.statusReason ?? "", REFUSED);
+  assert.equal(notices(card.cardId), 1);
+});
+
+void test("a refusal with no open wait shows on the card at once and sends no notice", async () => {
+  const card = await startedCard(SBX, "refused-no-wait");
+  scriptDangerDialog(card.tmuxSession);
+  await supervisePane({ ...card, pane: DANGER });
+  await supervisePane({ ...card, pane: DANGER });
+  assert.equal(columnOf(card.cardId), "in_progress");
+  assert.match(store.getCard(card.cardId)?.statusReason ?? "", REFUSED);
+  assert.equal(notices(card.cardId), 0);
+});
+
+void test("a refusal does not replace the reason of a sibling question that keeps the card in needs input", async () => {
+  const card = await startedCard(SBX, "refused-sibling");
+  const reserved = await store.reserveNewSession(
+    card.cardId,
+    store.getCard(card.cardId)!.identifier,
+  );
+  await store.completeStart(card.cardId, reserved!.sessionId, {
+    workspacePath: "/tmp/ws-refused-sibling-2",
+    tmuxSession: "dsp-refused-sibling-2",
+    branch: "refused-sibling-2",
+  });
+  await openPermissionWait(card.cardId, card.sessionId, "Bash");
+  await store.applyMarker(
+    card.cardId,
+    reserved!.sessionId,
+    "needs_input",
+    "sibling question",
+    "NEEDS_INPUT sibling",
+    "status_needs_input",
+  );
+  await showRefusal(card.cardId, card.sessionId, "pane: refused");
+  await closePermissionWait(card.cardId, card.sessionId);
+  assert.equal(columnOf(card.cardId), "needs_input");
+  assert.equal(store.getCard(card.cardId)?.statusReason, "sibling question");
+});
+
+void test("a wait that ends before its open is written leaves the card in progress", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "wait-race");
+  const opened = openPermissionWait(card.cardId, card.sessionId, "Bash");
+  await closePermissionWait(card.cardId, card.sessionId);
+  await opened;
+  assert.equal(columnOf(card.cardId), "in_progress");
+});
+
+void test("an end of the first wait does not end a second one that opened meanwhile", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "wait-second");
+  const first = openPermissionWait(card.cardId, card.sessionId, "Bash");
+  const closed = closePermissionWait(card.cardId, card.sessionId);
+  const second = openPermissionWait(card.cardId, card.sessionId, "Edit");
+  await Promise.all([first, closed, second]);
+  assert.equal(columnOf(card.cardId), "needs_input");
+});
+
+void test("a wait that is closing reads as none, and stays none after the card moved back", async () => {
+  const card = await startedCard(DEFAULT_BOARD_KEY, "wait-closing");
+  await openPermissionWait(card.cardId, card.sessionId, "Bash");
+  assert.ok(permissionWaitOf(card.cardId, card.sessionId));
+  const closed = closePermissionWait(card.cardId, card.sessionId);
+  await Promise.resolve();
+  assert.equal(permissionWaitOf(card.cardId, card.sessionId), undefined);
+  await closed;
+  assert.equal(columnOf(card.cardId), "in_progress");
+  assert.equal(permissionWaitOf(card.cardId, card.sessionId), undefined);
+});
+
+void test("a refusal shown on a wait survives a second dialog that opens before the close", async () => {
+  const card = await startedCard(SBX, "refused-second");
+  await openPermissionWait(card.cardId, card.sessionId, "Bash");
+  await showRefusal(card.cardId, card.sessionId, "pane: refused");
+  await openPermissionWait(card.cardId, card.sessionId, "Bash");
+  await closePermissionWait(card.cardId, card.sessionId);
+  assert.equal(columnOf(card.cardId), "in_progress");
+  assert.match(
+    store.getCard(card.cardId)?.statusReason ?? "",
+    /^Supervisor answered No/,
+  );
 });

@@ -234,3 +234,27 @@ void test("rule 4: a hidden tab does not replay a backlog when it becomes visibl
     ["c"],
   );
 });
+
+void test("a repeated notice of the server is silent, the next new one is not", () => {
+  const at = "2026-10-16T12:00:30.000Z";
+  const first = noticeSnapshot(
+    INITIAL_NOTICE_STATE,
+    snap([card("a", "in_progress"), card("b", "in_progress")]),
+    NOW,
+  );
+  const next = noticeSnapshot(
+    first.state,
+    snap([
+      {
+        ...card("a", "needs_input", at),
+        notice: { key: "turn_ended", repeat: true },
+      },
+      { ...card("b", "needs_input", at), notice: { key: "turn_ended" } },
+    ]),
+    Date.parse(at),
+  );
+  assert.deepEqual(
+    next.notices.map((c) => c.id),
+    ["b"],
+  );
+});

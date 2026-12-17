@@ -275,3 +275,33 @@ void test("ensureTerminal on a dead fork detaches the stream session instead of 
   assert.equal(c.session().tmuxSession, undefined);
   assert.notEqual(store.getCard(c.id)!.sessionLost, true);
 });
+
+const { assertRule, columnOf } =
+  await import("../../test-support/in-progress-rule.js");
+
+void test(
+  "an idle chat that continues in the terminal with no new prompt leaves In progress",
+  { todo: "the continue in terminal action writes the session state only" },
+  async () => {
+    const c = await chatCard("ruleterminal", "conv-7");
+    assert.equal(columnOf(c.id), "in_progress", "setup");
+    await continueInTerminal(c.id);
+    assert.equal(c.session().tmuxSession, "dsp-ruleterminal");
+    assert.equal(c.session().state, "idle");
+    assertRule(c.id, false);
+  },
+);
+
+void test(
+  "a return to chat that ends the terminal claude takes the card out of In progress",
+  { todo: "the return to chat writes the session state only" },
+  async () => {
+    const c = await chatCard("rulereturn", "conv-8", "dsp-rulereturn");
+    await store.setSessionStateIfSession(c.id, c.sessionId, "working");
+    assert.equal(columnOf(c.id), "in_progress", "setup");
+    await returnToChat(c.id);
+    assert.deepEqual(calls, ["kill dsp-rulereturn"]);
+    assert.equal(c.session().state, "idle");
+    assertRule(c.id, false);
+  },
+);

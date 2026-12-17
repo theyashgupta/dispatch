@@ -853,3 +853,65 @@ test("a header switch to another account drops a queued pick, so a stale target 
   await svc.applyChatAccountChoice("none", ACCOUNT_C);
   assert.equal(svc.chatRecord(id)?.pendingClaudeAccountId, undefined);
 });
+
+/** Wait until the stored state of a chat is `want`. */
+function chatState(id: string, want: string): Promise<void> {
+  return waitFor(
+    () => Promise.resolve(svc.chatRecord(id)?.state === want),
+    5_000,
+    `chat state ${want}`,
+  );
+}
+
+test("the chat state follows the turn: working, a question, a permission request, the turn end and an exit", async () => {
+  const questions = [
+    { question: "Which size?", options: [{ label: "S" }, { label: "L" }] },
+  ];
+  scenario([
+    [{ type: "wait", ms: 300 }],
+    [{ type: "ask", tool: "AskUserQuestion", input: { questions } }],
+    [{ type: "ask", tool: "Bash", input: { command: "ls" } }],
+    [{ type: "crash", code: 3 }],
+  ]);
+  const id = await newChat();
+  await svc.sendChatInput(id, "work", []);
+  await chatState(id, "working");
+  await idleAlive(id);
+  for (const asking of ["needs_input", "permission_prompt"]) {
+    await svc.sendChatInput(id, "ask me", []);
+    await chatState(id, asking);
+    await stream.interruptStream(id, svc.chatKey(id));
+    await idleAlive(id);
+  }
+  await svc.sendChatInput(id, "fail now", []);
+  await waitFor(
+    () => Promise.resolve(!svc.chatStreamStatus(id).alive),
+    5_000,
+    "chat exit",
+  );
+  await chatState(id, "idle");
+});
+
+test(
+  "a chat whose turn ended while its subagent still runs does not read as idle",
+  { todo: "the end of a stream turn ignores the work that still runs" },
+  async () => {
+    scenario([[{ type: "subagent", open: true }, { type: "result" }]]);
+    const id = await newChat();
+    await svc.sendChatInput(id, "start a helper", []);
+    await waitFor(
+      () => Promise.resolve(svc.chatStreamStatus(id).turn === "idle"),
+      5_000,
+      "turn end",
+    );
+    await new Promise((r) => setImmediate(r));
+    const log = fs.readFileSync(logFile, "utf8");
+    assert.match(log, /"subagent":"open"/);
+    assert.doesNotMatch(log, /"subagent":"done"/);
+    assert.notEqual(
+      svc.chatRecord(id)?.state,
+      "idle",
+      "In progress rule: a chat with background work must not read as idle",
+    );
+  },
+);

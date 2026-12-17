@@ -37,6 +37,13 @@ import {
   sendPushForCard,
   startPushoverWatch,
 } from "../modules/push/index.js";
+import {
+  paneMarkerGone,
+  paneMarkerSeen,
+  paneOutputSeen,
+  readListedSession,
+  startCardStatus,
+} from "../modules/card-status/index.js";
 import { startChats } from "../modules/chats/index.js";
 import {
   VAPID_KEYS_PATH,
@@ -71,6 +78,7 @@ import { resolveGithubToken } from "../services/orchestration/github-token.js";
 import { githubReposReader } from "../services/orchestration/github-repos.js";
 import {
   setPaneSink,
+  setPaneStatusSink,
   startMarkerWatcher,
 } from "../adapters/markers/watcher.js";
 import { reconcileSessions } from "./reconcile.js";
@@ -83,9 +91,13 @@ import { startCleanupScheduler } from "../services/orchestration/cleanup-schedul
 import { startPendingMoveSweep } from "../services/orchestration/session-account-apply.js";
 import { startLoopProgressReader } from "../services/orchestration/loop-progress-reader.js";
 import {
+  dispatchWorks,
+  observePermissionDialog,
   supervisePane,
   superviseLost,
 } from "../services/orchestration/supervisor-registry.js";
+import { permissionWaitOf } from "../services/orchestration/supervisor-record.js";
+import { configDirOf } from "../services/orchestration/supervisor-transcript.js";
 import { startSupervisorPass } from "../services/orchestration/supervisor-pass.js";
 import { resumeLostAtBoot } from "../services/orchestration/supervisor-boot.js";
 import {
@@ -493,7 +505,31 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   setHooksRuntime({ capable, port, statusChannel });
   startEnabledPollers();
   startGranolaRound();
-  setPaneSink(supervisePane);
+  startCardStatus({
+    readSession: async (ref, claudeSessionId) => {
+      const session = store
+        .getCard(ref.cardId)
+        ?.sessions?.find((s) => s.id === ref.sessionId);
+      return session
+        ? readListedSession(claudeSessionId, configDirOf(session))
+        : null;
+    },
+    dispatchWorks,
+    dialogWaits: (cardId, sessionId) =>
+      permissionWaitOf(cardId, sessionId) !== undefined,
+  });
+  setPaneStatusSink({
+    markerSeen: paneMarkerSeen,
+    markerGone: paneMarkerGone,
+    outputSeen: paneOutputSeen,
+  });
+  setPaneSink(async (sample) => {
+    try {
+      await observePermissionDialog(sample);
+    } finally {
+      await supervisePane(sample);
+    }
+  });
   startMarkerWatcher(statusChannel);
   stopLoopProgressReader = startLoopProgressReader();
   stopSupervisorPass = startSupervisorPass();

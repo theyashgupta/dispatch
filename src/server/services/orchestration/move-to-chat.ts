@@ -33,6 +33,11 @@ const queued = new Map<string, { cardId: string; sessionId: string }>();
 
 const keyOf = (cardId: string, sessionId: string) => `${cardId}:${sessionId}`;
 
+/** Whether a session waits for its turn end to move to chat. */
+export function isChatMoveQueued(cardId: string, sessionId: string): boolean {
+  return queued.has(keyOf(cardId, sessionId));
+}
+
 function activeSession(card: Card): Session | undefined {
   return card.sessions?.find((s) => s.id === card.activeSessionId);
 }

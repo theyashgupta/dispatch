@@ -397,3 +397,19 @@ void test("a Stop hook lets the move through while the supervisor still guesses 
   await store.setSessionStateIfSession(c.id, c.sessionId, "working");
   assert.equal(await moveToChat(c.id), "moved");
 });
+
+const { assertRule, columnOf } =
+  await import("../../test-support/in-progress-rule.js");
+
+void test(
+  "a move to chat of a session whose turn ended takes the card out of In progress",
+  { todo: "the move to chat writes the session state only" },
+  async () => {
+    const c = await terminalCard("rulemove");
+    assert.equal(columnOf(c.id), "in_progress", "setup");
+    assert.equal(await moveToChat(c.id), "moved");
+    assert.equal(c.session().state, "idle");
+    assert.equal(stream.streamBusy(c.sessionId), false);
+    assertRule(c.id, false);
+  },
+);

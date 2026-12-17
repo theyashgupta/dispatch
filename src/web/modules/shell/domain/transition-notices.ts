@@ -54,7 +54,7 @@ export function noticeVisible(state: NoticeState, at: number): NoticeState {
  * @remarks ATTN-01: the first snapshot after a connect or a board change only seeds. Only Needs Input
  * and Agent Done notify, and never for a mirrored group member, so a start or a success never does.
  * A move older than STALE_NOTICE_MS, or made before the tab last became visible, is history, not
- * news; a card with no columnSince counts as fresh.
+ * news; a card with no columnSince counts as fresh. The server marks a repeated notice, which is silent.
  */
 export function noticeSnapshot(
   state: NoticeState,
@@ -82,6 +82,7 @@ export function noticeSnapshot(
       c.groupId == null &&
       c.column !== state.prev.get(c.id) &&
       isAttentionColumn(c.column) &&
+      c.notice?.repeat !== true &&
       isFresh(c, cutoff),
   );
   return { state: { ...state, prev: next }, notices };

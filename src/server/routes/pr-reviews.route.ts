@@ -55,7 +55,11 @@ import {
   serveTranscriptStream,
 } from "./session-transcript.route.js";
 import { HttpError, ValidationError } from "../shared/errors/index.js";
-import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
+import {
+  httpErrorHandler,
+  parseOrThrow,
+  requireUserFetch,
+} from "../shared/http/index.js";
 import { toHttpError } from "./github.route.js";
 
 const INVALID = "invalid review";
@@ -430,6 +434,7 @@ prReviewsRouter.get("/pr-reviews/:id/stream", async (req, res) => {
 
 prReviewsRouter.post(
   "/pr-reviews/:id/stream/requests/:requestId",
+  requireUserFetch,
   async (req, res) => {
     const id = reviewId(req.params);
     const requestId = parseOrThrow(

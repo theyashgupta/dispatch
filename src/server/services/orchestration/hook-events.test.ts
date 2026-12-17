@@ -6,6 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { DEFAULT_BOARD_KEY, parseBoardKey } from "../../../shared/board-key.js";
 import type { BoardKey } from "../../../shared/types.js";
+import type { RuleStep } from "../../test-support/in-progress-rule.js";
+import { startedGroup } from "../../test-support/group-fixtures.js";
 
 isolateEnv();
 const { store } = await import("../../store/board.store.js");
@@ -334,10 +336,18 @@ void test("a main-session AskUserQuestion that fails flips the card back", async
   assert.equal(columnOf(cardId), "in_progress");
 });
 
-void test("main-session output after a pause-tool marker flips the card back", async () => {
-  for (const next of [
-    { hook_event_name: "PostToolUse", tool_name: "Bash" },
-    { hook_event_name: "Stop", last_assistant_message: "still working" },
+void test("main-session tool output after a pause-tool marker flips the card back, a bare Stop keeps it", async () => {
+  for (const { column, ...next } of [
+    {
+      hook_event_name: "PostToolUse",
+      tool_name: "Bash",
+      column: "in_progress",
+    },
+    {
+      hook_event_name: "Stop",
+      last_assistant_message: "still working",
+      column: "needs_input",
+    },
   ]) {
     const { cardId, sessionId } = await cardWithSession(
       `hook-ran-on-${next.hook_event_name}`,
@@ -355,11 +365,11 @@ void test("main-session output after a pause-tool marker flips the card back", a
     });
     assert.equal(columnOf(cardId), "needs_input", "subagent output is ignored");
     await applyHookEvent(cardId, sessionId, next);
-    assert.equal(columnOf(cardId), "in_progress", next.hook_event_name);
+    assert.equal(columnOf(cardId), column, next.hook_event_name);
   }
 });
 
-void test("main-session output after a text NEEDS_INPUT marker keeps the card waiting", async () => {
+void test("main-session tool output after a text NEEDS_INPUT marker proves a running turn and flips the card back", async () => {
   const { cardId, sessionId } = await cardWithSession("hook-text-pause");
   await applyHookEvent(cardId, sessionId, {
     hook_event_name: "Stop",
@@ -370,7 +380,7 @@ void test("main-session output after a text NEEDS_INPUT marker keeps the card wa
     hook_event_name: "PostToolUse",
     tool_name: "Bash",
   });
-  assert.equal(columnOf(cardId), "needs_input");
+  assert.equal(columnOf(cardId), "in_progress");
 });
 
 const LOOP_BOARD = parseBoardKey("HKL") as BoardKey;
@@ -524,4 +534,529 @@ void test("a Stop NEEDS_INPUT marker closes nothing", async () => {
   await stop(cardId, sessionId, "DISPATCH_STATUS: NEEDS_INPUT - pick a name");
   assert.equal(fs.existsSync(engine), true);
   assert.equal(closeRows(cardId).length, 0);
+});
+
+const {
+  ARMED_WAKE,
+  assertRule,
+  fakeSessionList,
+  playSteps,
+  PROMPT,
+  runningTask,
+  stopStep,
+} = await import("../../test-support/in-progress-rule.js");
+fakeSessionList();
+
+interface RuleRow {
+  name: string;
+  steps: RuleStep[];
+  works: boolean;
+  todo?: string;
+}
+
+const dialog = (tool: string): RuleStep => ({
+  event: {
+    hook_event_name: "PreToolUse",
+    tool_name: tool,
+    tool_use_id: `toolu_rule_${tool}`,
+  },
+});
+const NEEDS_NAME = stopStep("DISPATCH_STATUS: NEEDS_INPUT - pick a name");
+const BUILT = stopStep("DISPATCH_STATUS: DONE - built the list");
+
+const ENDED_ROWS: RuleRow[] = [
+  ...Object.entries({
+    "plain text": "I changed the two files.",
+    "the unknown word FIXES PUSHED":
+      "DISPATCH_STATUS: FIXES PUSHED - round two",
+    "the unknown word WORKING": "DISPATCH_STATUS: WORKING - on the list",
+    "a bold DONE line": "**DISPATCH_STATUS: DONE - built the list**",
+    "a lower case DONE line": "dispatch_status: done - built the list",
+    "a colon after DONE": "DISPATCH_STATUS: DONE: built the list",
+    "a plain text question": "Which of the two names do you want?",
+  }).map(([what, text]) => ({
+    name: `a turn that ends with ${what}`,
+    steps: [PROMPT, stopStep(text)],
+    works: false,
+  })),
+  {
+    name: "the same NEEDS_INPUT line again after a user reply",
+    steps: [
+      NEEDS_NAME,
+      { expect: "needs_input" },
+      PROMPT,
+      { expect: "in_progress" },
+      NEEDS_NAME,
+    ],
+    works: false,
+  },
+  {
+    name: "the same DONE line again after a drag back and a prompt",
+    steps: [
+      BUILT,
+      { expect: "agent_done" },
+      { drag: "in_progress" },
+      { expect: "in_progress" },
+      PROMPT,
+      BUILT,
+    ],
+    works: false,
+  },
+  ...["AskUserQuestion", "ExitPlanMode"].map((tool) => ({
+    name: `a turn that ends with plain text after ${tool}`,
+    steps: [
+      PROMPT,
+      dialog(tool),
+      { expect: "needs_input" } as const,
+      stopStep("I will leave it as it is."),
+    ],
+    works: false,
+  })),
+  ...["AskUserQuestion", "ExitPlanMode"].map((tool) => ({
+    name: `an open ${tool} dialog`,
+    steps: [PROMPT, dialog(tool)],
+    works: false,
+  })),
+  {
+    name: "a turn that the user interrupts",
+    steps: [
+      PROMPT,
+      {
+        event: {
+          hook_event_name: "Interrupt",
+          source: "user",
+          reason: "stop",
+        },
+      },
+    ],
+    works: false,
+    todo: "no handler reads an interrupt",
+  },
+  {
+    name: "a permission request that waits for the user",
+    steps: [
+      PROMPT,
+      {
+        event: {
+          hook_event_name: "PermissionRequest",
+          tool_name: "Bash",
+          tool_input: { command: "make clean" },
+        },
+      },
+    ],
+    works: false,
+  },
+  ...["server_error", "authentication_failed"].map((error) => ({
+    name: `a turn that ends with the API error ${error}`,
+    steps: [PROMPT, { event: { hook_event_name: "StopFailure", error } }],
+    works: false,
+    todo: "a failed turn writes the turn state only",
+  })),
+  {
+    name: "a clear with no new prompt",
+    steps: [
+      {
+        event: {
+          hook_event_name: "SessionStart",
+          source: "clear",
+          session_id: "conv-rule-clear",
+        },
+      },
+    ],
+    works: false,
+    todo: "a session start never moves the card",
+  },
+  {
+    name: "a compaction after the turn ended",
+    steps: [
+      PROMPT,
+      stopStep("I changed the two files."),
+      {
+        event: {
+          hook_event_name: "SessionStart",
+          source: "compact",
+          session_id: "conv-rule-compact",
+        },
+      },
+    ],
+    works: false,
+  },
+  {
+    name: "a background subagent that ends with no new turn",
+    steps: [
+      PROMPT,
+      stopStep("The review runs.", {
+        background_tasks: [runningTask("subagent")],
+      }),
+      { expect: "in_progress" },
+      {
+        event: {
+          hook_event_name: "SubagentStop",
+          agent_id: "task-subagent",
+          agent_type: "general-purpose",
+          background_tasks: [],
+          session_crons: [],
+        },
+      },
+    ],
+    works: false,
+    todo: "the end of a background task is not read",
+  },
+];
+
+const WORKING_ROWS: RuleRow[] = [
+  {
+    name: "a compaction in the middle of a turn",
+    steps: [
+      PROMPT,
+      {
+        event: {
+          hook_event_name: "SessionStart",
+          source: "compact",
+          session_id: "conv-rule-mid-turn",
+        },
+      },
+      { event: { hook_event_name: "PostToolUse", tool_name: "Bash" } },
+    ],
+    works: true,
+  },
+  ...(["subagent", "shell", "monitor"] as const).map((type) => ({
+    name: `a turn that ends while a background ${type} runs`,
+    steps: [
+      PROMPT,
+      stopStep("It runs in the background.", {
+        background_tasks: [runningTask(type)],
+      }),
+    ],
+    works: true,
+  })),
+  {
+    name: "a turn that ends while a scheduled wake is armed",
+    steps: [
+      PROMPT,
+      stopStep("I look again later.", { session_crons: [ARMED_WAKE] }),
+    ],
+    works: true,
+  },
+  {
+    name: "a turn that ends with a question mark while a background shell runs",
+    steps: [
+      PROMPT,
+      stopStep("The suite runs. What will it find?", {
+        background_tasks: [runningTask("shell")],
+      }),
+    ],
+    works: true,
+  },
+  {
+    name: "a new turn after DONE that a background task starts with a prompt event",
+    steps: [BUILT, { expect: "agent_done" }, PROMPT],
+    works: true,
+  },
+  {
+    name: "a new turn after DONE that shows only a tool event",
+    steps: [
+      stopStep("DISPATCH_STATUS: DONE - built the list", {
+        background_tasks: [runningTask("shell")],
+      }),
+      { expect: "agent_done" },
+      { event: { hook_event_name: "PostToolUse", tool_name: "Bash" } },
+    ],
+    works: true,
+  },
+];
+
+for (const [i, row] of [...ENDED_ROWS, ...WORKING_ROWS].entries()) {
+  void test(
+    `supervisor off: ${row.name} ${row.works ? "keeps the card in" : "takes the card out of"} In progress`,
+    { todo: row.todo },
+    async () => {
+      const ids = await cardWithSession(`hook-rule-${i}`);
+      assert.equal(
+        store.getBoard(DEFAULT_BOARD_KEY)?.policy.supervisor,
+        "off",
+        "setup: supervisor off",
+      );
+      assert.equal(columnOf(ids.cardId), "in_progress", "setup: start column");
+      await playSteps(ids, row.steps);
+      assertRule(ids.cardId, row.works);
+    },
+  );
+}
+
+void test("supervisor off: a loop turn that ends with the promise line and no DONE line takes the card out of In progress", async () => {
+  const ids = await loopCardOn("hook-rule-promise", {
+    phases: 2,
+    supervisor: "off",
+  });
+  assert.equal(columnOf(ids.cardId), "in_progress", "setup: start column");
+  await playSteps(ids, [
+    PROMPT,
+    stopStep(`<promise>RALPH COMPLETE ${SLUG}</promise>`),
+  ]);
+  assertRule(ids.cardId, false);
+});
+
+void test(
+  "a DONE line of one session keeps the card in In progress while its other session runs a turn",
+  { todo: "the marker of one session moves the card of both" },
+  async () => {
+    const { cardId, sessionId } = await cardWithSession("hook-rule-sibling");
+    const reserved = await store.reserveNewSession(
+      cardId,
+      store.getCard(cardId)!.identifier,
+    );
+    assert.ok(reserved, "setup: second session");
+    await store.completeStart(cardId, reserved.sessionId, {
+      workspacePath: "/tmp/ws-hook-rule-sibling-2",
+      tmuxSession: "dsp-hook-rule-sibling-2",
+      branch: "hook-rule-sibling-2",
+    });
+    await playSteps({ cardId, sessionId }, [PROMPT]);
+    await playSteps({ cardId, sessionId: reserved.sessionId }, [
+      PROMPT,
+      { expect: "in_progress" },
+      BUILT,
+    ]);
+    assertRule(cardId, true);
+  },
+);
+
+for (const row of [
+  { name: "plain text", step: stopStep("Both are built.") },
+  { name: "a DONE line", step: BUILT },
+]) {
+  void test(`a group turn that ends with ${row.name} takes each member out of In progress`, async () => {
+    const { g, a, b } = await startedGroup(store);
+    for (const id of [g.id, a.id, b.id])
+      assert.equal(columnOf(id), "in_progress", "setup: start column");
+    await playSteps({ cardId: g.id, sessionId: g.activeSessionId! }, [
+      PROMPT,
+      row.step,
+    ]);
+    for (const id of [a.id, b.id]) assertRule(id, false);
+  });
+}
+
+const RM = { command: "rm -rf build" };
+
+const noticed: (string | null | undefined)[] = [];
+store.on("activity", (e: { type: string; cardId?: string | null }) => {
+  if (e.type === "status_needs_input") noticed.push(e.cardId);
+});
+const needsInputEvents = (cardId: string): number =>
+  noticed.filter((id) => id === cardId).length;
+
+const ask = (extra: Record<string, unknown> = {}) => ({
+  hook_event_name: "PermissionRequest",
+  tool_name: "Bash",
+  tool_input: RM,
+  ...extra,
+});
+
+void test("a permission request moves the card to Needs input with one notice and the tool name", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-open");
+  await applyHookEvent(cardId, sessionId, ask());
+  const card = store.getCard(cardId)!;
+  assert.equal(card.column, "needs_input");
+  assert.equal(card.statusReason, "waiting on permission for Bash");
+  assert.equal(needsInputEvents(cardId), 1);
+});
+
+void test("the tool run that was approved moves the card back, another tool run does not", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-close");
+  await applyHookEvent(cardId, sessionId, ask());
+  for (const other of [
+    { tool_name: "Read", tool_input: { file_path: "/a" } },
+    { tool_name: "Bash", tool_input: { command: "ls" } },
+    { tool_name: "Bash", tool_input: RM, agent_id: "agent-1" },
+  ]) {
+    await applyHookEvent(cardId, sessionId, {
+      hook_event_name: "PostToolUse",
+      ...other,
+    });
+    assert.equal(store.getCard(cardId)?.column, "needs_input");
+  }
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PostToolUse",
+    tool_name: "Bash",
+    tool_input: RM,
+  });
+  assert.equal(store.getCard(cardId)?.column, "in_progress");
+});
+
+void test("a failed run of the approved tool and the end of the turn also move the card back", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-fail");
+  await applyHookEvent(cardId, sessionId, ask());
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PostToolUseFailure",
+    tool_name: "Bash",
+    tool_input: RM,
+  });
+  assert.equal(store.getCard(cardId)?.column, "in_progress");
+  await applyHookEvent(cardId, sessionId, ask());
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "Stop",
+    last_assistant_message: "I did not delete it.",
+  });
+  assert.equal(store.getCard(cardId)?.column, "in_progress");
+});
+
+void test("two permission requests in a row give two notices, a subagent request included", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-two");
+  await applyHookEvent(cardId, sessionId, ask());
+  await applyHookEvent(cardId, sessionId, ask({ agent_id: "agent-1" }));
+  assert.equal(needsInputEvents(cardId), 2);
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PostToolUse",
+    tool_name: "Bash",
+    tool_input: RM,
+  });
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+});
+
+void test("a pause tool gives one notice, from its PreToolUse event only", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-pause-tool");
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PreToolUse",
+    tool_name: "ExitPlanMode",
+    tool_use_id: "toolu_1",
+  });
+  await applyHookEvent(cardId, sessionId, ask({ tool_name: "ExitPlanMode" }));
+  assert.equal(needsInputEvents(cardId), 1);
+});
+
+void test("an answered question does not move a card that waits for a permission", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-in-question");
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PreToolUse",
+    tool_name: "AskUserQuestion",
+    tool_use_id: "toolu_q",
+  });
+  await applyHookEvent(cardId, sessionId, ask());
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PostToolUse",
+    tool_name: "AskUserQuestion",
+    tool_use_id: "toolu_q",
+  });
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+});
+
+void test("a text NEEDS_INPUT line after a permission request is not cleared by the tool run", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-text-marker");
+  await applyHookEvent(cardId, sessionId, ask());
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "Stop",
+    last_assistant_message: "DISPATCH_STATUS: NEEDS_INPUT - choose a name",
+  });
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PostToolUse",
+    tool_name: "Bash",
+    tool_input: RM,
+  });
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+  assert.equal(store.getCard(cardId)?.statusReason, "choose a name");
+});
+
+void test("a very long command and a tool name with control characters never reach the notice", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-control");
+  await applyHookEvent(
+    cardId,
+    sessionId,
+    ask({
+      tool_name: "Bash\u001b[2J",
+      tool_input: { command: `rm ${"a".repeat(200_000)}\u001b[31m` },
+    }),
+  );
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+  assert.equal(
+    store.getCard(cardId)?.statusReason,
+    "waiting on permission for a tool",
+  );
+});
+
+void test("a permission that ends while an older question is open leaves the card in Needs input until the answer", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-over-question");
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PreToolUse",
+    tool_name: "AskUserQuestion",
+    tool_use_id: "toolu_q",
+  });
+  const asked = store.getCard(cardId)?.statusReason;
+  await applyHookEvent(cardId, sessionId, ask({ agent_id: "agent-1" }));
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PostToolUse",
+    tool_name: "Bash",
+    tool_input: RM,
+    agent_id: "agent-1",
+  });
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+  assert.equal(store.getCard(cardId)?.statusReason, asked);
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PostToolUse",
+    tool_name: "AskUserQuestion",
+    tool_use_id: "toolu_q",
+  });
+  assert.equal(store.getCard(cardId)?.column, "in_progress");
+});
+
+void test("an answered permission puts the replaced marker back", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-marker");
+  await store.clearLastMarker(cardId, sessionId, "NEEDS_INPUT old line");
+  await applyHookEvent(cardId, sessionId, ask());
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PostToolUse",
+    tool_name: "Bash",
+    tool_input: RM,
+  });
+  assert.equal(store.getCard(cardId)?.column, "in_progress");
+  assert.equal(store.getCard(cardId)?.lastMarker, "NEEDS_INPUT old line");
+});
+
+async function secondSession(cardId: string, title: string) {
+  const reserved = await store.reserveNewSession(
+    cardId,
+    store.getCard(cardId)!.identifier,
+  );
+  const sessionId = reserved!.sessionId;
+  await store.completeStart(cardId, sessionId, {
+    workspacePath: `/tmp/ws-${title}`,
+    tmuxSession: `dsp-${title}`,
+    branch: title,
+  });
+  return sessionId;
+}
+
+const ranRm = {
+  hook_event_name: "PostToolUse",
+  tool_name: "Bash",
+  tool_input: RM,
+};
+
+void test("an answered question of one session does not block the answered permission of another", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-sibling-old");
+  for (const hook_event_name of ["PreToolUse", "PostToolUse"])
+    await applyHookEvent(cardId, sessionId, {
+      hook_event_name,
+      tool_name: "AskUserQuestion",
+      tool_use_id: "toolu_s",
+    });
+  const other = await secondSession(cardId, "perm-sibling-new");
+  await applyHookEvent(cardId, other, ask());
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+  await applyHookEvent(cardId, other, ranRm);
+  assert.equal(store.getCard(cardId)?.column, "in_progress");
+});
+
+void test("a card chat that waits for a permission holds the card when another session is answered", async () => {
+  const { cardId, sessionId } = await cardWithSession("perm-chat-sibling");
+  const other = await secondSession(cardId, "perm-chat-sibling-b");
+  await applyHookEvent(cardId, sessionId, ask());
+  await store.setSessionRuntime(cardId, sessionId, "stream");
+  await store.detachSessionTerminal(cardId, sessionId);
+  await store.setSessionStateIfSession(cardId, sessionId, "permission_prompt");
+  await applyHookEvent(cardId, other, ask());
+  await applyHookEvent(cardId, other, ranRm);
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
 });
