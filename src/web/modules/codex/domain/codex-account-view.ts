@@ -41,9 +41,6 @@ function identity(account: NonNullable<CodexStatus["account"]>): string {
 
 /**
  * Map a Codex status to the copy and tone of the Settings account block.
- *
- * @remarks
- * The identity line leads with the masked email, then the plan label, then the workspace.
  */
 export function codexAccountView(status: CodexStatus): CodexAccountViewModel {
   switch (status.state) {

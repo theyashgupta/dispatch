@@ -53,12 +53,9 @@ process.stdin.on("end", () => process.exit(0));
 /**
  * Write a stub `codex` into a bin dir that answers the app-server JSON lines protocol.
  *
- * @remarks `CODEX_STUB_MODE` picks ready, logged-out, rpc-error, noisy (256 KB of stderr), hang or crash.
- * `CODEX_STUB_PID` names a file that gets the stub pid. Each initialize answer comes after a `null`
- * line and a server request that reuses id 2, so Dispatch must skip both. `CODEX_STUB_LOG`
- * names a file that gets the argv and each received method with its params, so a test can prove
- * which calls Dispatch made. The shebang names the running node by its absolute path, so a test PATH
- * of only the bin dir and the system dirs can never reach a real `codex`.
+ * @remarks `CODEX_STUB_PID` and `CODEX_STUB_LOG` name files that record the stub pid and the argv,
+ * methods and params, so a test can prove which calls Dispatch made. The shebang uses the absolute
+ * node path, so a restricted test PATH can never reach a real `codex`.
  */
 export function writeStubCodex(binDir: string): string {
   const file = path.join(binDir, "codex");
