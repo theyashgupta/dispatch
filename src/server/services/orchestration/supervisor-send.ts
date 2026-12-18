@@ -174,8 +174,13 @@ export async function sendLine(
     });
     return { result: "unconfirmed", reason };
   };
-  const heldForMove = () => terminalMoveActive(sessionOf(card.id, session.id));
-  if (heldForMove()) return report("dialog opened", text);
+  const heldForMove = () => {
+    try {
+      return terminalMoveActive(sessionOf(card.id, session.id));
+    } catch {
+      return true;
+    }
+  };
   if (name === undefined || !(await hasSession(`=${name}`)))
     return report("no tmux session", text);
   if (requestOpen()) return report("question open", text);
@@ -186,6 +191,7 @@ export async function sendLine(
     const capture = await captureForInput(target, phase);
     if ("reason" in capture) return capture.reason;
     if (requestOpen()) return "question open";
+    if (heldForMove()) return "dialog opened";
     return paneReady(capture.pane) ? undefined : "not ready";
   };
   let refusal: SendReason | undefined;
@@ -241,16 +247,14 @@ export async function sendLine(
     return false;
   };
   const enterIfReady = async () => {
-    if (heldForMove() || (await beforeKey())) return false;
+    if (await beforeKey()) return false;
     await sendKeys(target, ["Enter"]);
     return true;
   };
-  if (heldForMove()) return report("dialog opened", line);
   const beforeClear = await beforeKey();
   if (beforeClear) return report(beforeClear, line);
   clearTurnStopped(card.id, session.id);
   await sendKeys(target, ["C-u"]);
-  if (heldForMove()) return report("dialog opened", line);
   const beforeText = await beforeKey();
   if (beforeText) return report(beforeText, line);
   await sendLiteral(target, line);
