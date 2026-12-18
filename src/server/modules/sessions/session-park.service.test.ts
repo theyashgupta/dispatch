@@ -1,3 +1,4 @@
+import { accountDialogs } from "../../test-support/account-dialogs.js";
 import assert from "node:assert/strict";
 import test, { after, beforeEach } from "node:test";
 import { isolateEnv } from "../../test-support/fixtures.js";
@@ -308,3 +309,35 @@ void test("park excludes other shell jobs and a pid reused after exit", async ()
   await parkSession("c");
   assert.deepEqual(ended, [21, 24]);
 });
+
+void test("Park refuses a waiting account move before marking the session released", async () => {
+  session.terminalMove = { accountId: "other", phase: "waiting" };
+  let captures = 0;
+  parkTools.capturePane = () => {
+    captures++;
+    return Promise.resolve(pane);
+  };
+  await refused("account-move");
+  assert.equal(captures, 1);
+  assert.deepEqual(keys, []);
+  assert.equal(session.state, "idle");
+});
+
+void test("Park restores idle if a move starts at the second pane check", async () => {
+  parkTools.capturePane = () => {
+    if (session.state === "released")
+      session.terminalMove = { accountId: "other", phase: "waiting" };
+    return Promise.resolve(pane);
+  };
+  await refused("account-move");
+  assert.deepEqual(keys, []);
+  assert.equal(session.state, "idle");
+});
+
+for (const [name, dialog] of Object.entries(accountDialogs)) {
+  void test(`Park refuses ${name} without a stored move`, async () => {
+    pane = dialog;
+    await refused("account-move");
+    assert.deepEqual(keys, []);
+  });
+}

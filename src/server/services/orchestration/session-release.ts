@@ -11,7 +11,7 @@ import {
   type Detection,
 } from "../domain/supervisor-state.js";
 import { RELEASE_AFTER_MS, releaseDue } from "../domain/session-release.js";
-import { withSessionExit } from "./floor-release.js";
+import { exitHeldForMove, withSessionExit } from "./floor-release.js";
 import { withCardLock } from "./card-lock.js";
 import { footer } from "./session-account-move.js";
 import { turnStateOf } from "./session-turn.js";
@@ -93,6 +93,14 @@ export async function releaseIfDue(
         return "skipped";
       const paneTarget = `=${tmuxSession}:`;
       const pane = await capturePane(paneTarget).catch(() => "");
+      if (exitHeldForMove(fresh.id, live.id, pane)) {
+        record(fresh, live, {
+          action: "release_session",
+          result: "busy",
+          evidence: `${evidence}, account move`,
+        });
+        return "skipped";
+      }
       if (
         turnStateOf(fresh.id, live.id, pane) !== "idle" ||
         !READY.test(footer(pane))

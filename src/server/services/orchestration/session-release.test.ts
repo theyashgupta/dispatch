@@ -1,3 +1,5 @@
+import { installFakeTmux, IDLE_PANE } from "../../test-support/fake-tmux.js";
+import { accountDialogs } from "../../test-support/account-dialogs.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -263,3 +265,59 @@ void test(
 );
 
 void test.after(() => env.cleanup());
+
+void test("idle release leaves account moves and dialogs untouched", async (t) => {
+  const fake = installFakeTmux(env);
+  await store.load();
+  for (const [name, pane] of Object.entries({
+    waiting: IDLE_PANE,
+    ...accountDialogs,
+  })) {
+    await t.test(name, async () => {
+      const { id } = await store.createLocalCard(DEFAULT_BOARD_KEY, name, "");
+      await store.completeStart(id, undefined, {
+        workspacePath: env.root,
+        tmuxSession: name,
+        branch: name,
+      });
+      const active = store.getCard(id)!.activeSessionId!;
+      await store.setCardLaunch(id, { direction: "ship it" });
+      await store.applyMarker(
+        id,
+        active,
+        "agent_done",
+        "shipped",
+        DONE_KEY,
+        "status_agent_done",
+      );
+      await store.setSessionStateIfSession(id, active, "idle");
+      const card = store.getCard(id)!;
+      const session = card.sessions!.find((s) => s.id === active)!;
+      if (name === "waiting")
+        await store.setTerminalMove(id, active, {
+          accountId: "other",
+          phase: "waiting",
+        });
+      fake.reset({ pane });
+      await releaseIfDue(
+        card,
+        session,
+        idle,
+        false,
+        Date.now() + ELEVEN_MINUTES,
+      );
+      const calls = fs
+        .readFileSync(path.join(fake.state, "calls.log"), "utf8")
+        .split("\n");
+      assert.deepEqual(
+        calls.filter((line) => line.startsWith("send-keys")),
+        [],
+      );
+      assert.equal(
+        store.getCard(id)!.sessions!.find((s) => s.id === active)!.state,
+        "idle",
+      );
+      assert.match(String(releaseRows(id)[0]?.data.evidence), /account move/);
+    });
+  }
+});

@@ -1,3 +1,7 @@
+import {
+  accountChoice as DIALOG,
+  accountConfirmation,
+} from "../../../test-support/account-dialogs.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -5,19 +9,6 @@ import {
   isAccountCopyConfirmation,
   readAccountCopyChoice,
 } from "./claude-account-dialog.js";
-
-const DIALOG = [
-  "∷ Your organization may apply global configuration to Claude Code. These settings are centrally managed by your IT administrator.",
-  "─".repeat(200),
-  "  This session belongs to another account",
-  "  Started as    first@example.com",
-  "  Logged in as  second@example.com (Org)",
-  "  ❯ Exit Claude Code",
-  "    Change login",
-  "    Copy to second@example.com (Org) and continue",
-  "    Continue, and don't ask again for first@example.com → second@example.com (Org)",
-  "  enter to confirm · esc to exit",
-].join("\n");
 
 /** Move the pointer of the real dialog capture to the row that starts with `row`. */
 function pointerOn(row: string): string {
@@ -59,14 +50,7 @@ void test("a pane that is not exactly the known dialog reads as null", () => {
 });
 
 void test("the history sharing confirmation is active only at the bottom of the pane", () => {
-  const pane = [
-    "? for shortcuts",
-    "  Copy this session to team@example.com (Example Org)?",
-    "  Continuing this conversation in a new account shares its history, including the files that Claude read, with that account. Its organization's admins may be able to read it.",
-    "    Continue",
-    "  ❯ Go Back",
-    "  enter to confirm · esc to cancel",
-  ].join("\n");
+  const pane = accountConfirmation;
   assert.equal(isAccountCopyConfirmation(pane), true);
   assert.equal(
     isAccountCopyConfirmation(pane + "\n❯ \n? for shortcuts"),
