@@ -865,6 +865,17 @@ void test("paneReady with fewer than two rule lines refuses a mode row below the
   assert.equal(paneReady(["❯ run the tests", RULE, footer].join("\n")), true);
 });
 
+void test("warming up requires three unchanged samples to confirm idle", () => {
+  for (const name of ["warming-up.txt", "warming-up-2.txt"]) {
+    const [first, second, third] = feed(pane(name), 3);
+    for (const sample of [first, second]) {
+      assert.equal(sample.state, "working", name);
+      assert.match(sample.evidence, /idle not confirmed yet/, name);
+    }
+    assert.equal(third.state, "idle", name);
+  }
+});
+
 void test("status labels after /clear do not start a turn or make input ready", () => {
   for (const label of ["thinking", "working", "running"]) {
     const text = idleAfterClear.replace("thinking", label);
