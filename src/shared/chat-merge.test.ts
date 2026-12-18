@@ -8,7 +8,7 @@ import type {
 } from "./transcript-events.js";
 import { chatEvents, mergeTranscriptDelta } from "./chat-merge.js";
 
-const FORMAT = { unknownCount: 0, versions: [], testedVersion: "2.1.352" };
+const FORMAT = { unknownCount: 0 };
 
 function text(seq: number, body = `m${seq}`): ChatEvent {
   return { id: `e${seq}`, seq, type: "assistant", text: body };

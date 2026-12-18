@@ -54,8 +54,6 @@ void test("user entries map to messages, commands and notices, and skip meta and
   assert.equal(events[0].at, "2026-12-01T10:00:01.000Z");
   assert.deepEqual(mapper.format(), {
     unknownCount: 0,
-    versions: ["2.1.339"],
-    testedVersion: "2.1.352",
   });
 });
 
@@ -799,7 +797,6 @@ void test("a system entry without text, invalid content and bad JSON keep quiet 
   );
   assert.ok(!JSON.stringify(events).includes("BODY-MUST-NOT-LEAK"));
   assert.equal(mapper.format().unknownCount, 5);
-  assert.deepEqual(mapper.format().versions.sort(), ["2.1.339", "9.9.9"]);
 });
 
 void test("the full session maps every kind with no unknown entry and unique ids in seq order", () => {

@@ -1,5 +1,4 @@
 import {
-  CLAUDE_TRANSCRIPT_TESTED_VERSION,
   type ChatEvent,
   type ChatEventBody,
   type DiffHunk,
@@ -350,7 +349,6 @@ export function createTranscriptMapper(opts: {
   const prefix = opts.cwd === "" ? null : opts.cwd.replace(/\/+$/, "") + "/";
   const ids = new Set<string>();
   const tools = new Map<string, ToolEvent>();
-  const versions = new Set<string>();
   let seq = opts.from?.seq ?? 0;
   let unknownCount = 0;
   let reportedCost = opts.from?.reportedCost ?? 0;
@@ -778,7 +776,6 @@ export function createTranscriptMapper(opts: {
         return unknown("invalid-json");
       }
       if (!isObject(entry)) return unknown("invalid-json");
-      if (typeof entry.version === "string") versions.add(entry.version);
       return entryEvents(entry);
     },
     state(): MapperState {
@@ -792,8 +789,6 @@ export function createTranscriptMapper(opts: {
     format(): TranscriptFormat {
       return {
         unknownCount,
-        versions: [...versions],
-        testedVersion: CLAUDE_TRANSCRIPT_TESTED_VERSION,
       };
     },
   };
