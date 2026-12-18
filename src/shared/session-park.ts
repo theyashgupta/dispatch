@@ -3,6 +3,10 @@ import type { Card } from "./types.js";
 export const RESUMING_TEXT = "Resuming the session";
 
 export const PARK_REFUSALS = {
+  "split-terminal":
+    "This terminal has multiple panes. Close the extra panes before parking.",
+  "memory-pressure":
+    "There is not enough memory to resume the session. Try again later.",
   "in-progress":
     "The card is still In progress. Wait until it moves out of In progress.",
   "not-parked": "This session is not parked.",
@@ -45,4 +49,41 @@ export function parkRefusalText(
 /** A parked session keeps its column and can lose its terminal at boot. */
 export function isParked(card: Pick<Card, "state">): boolean {
   return card.state === "released";
+}
+
+/** Only a saved id can resume the parked conversation after terminal loss. */
+export function parkedSessionNotice(
+  card: Pick<
+    Card,
+    | "state"
+    | "activeSessionId"
+    | "claudeSessionId"
+    | "statusReason"
+    | "sessionLost"
+    | "tmuxSession"
+    | "sessionRuntime"
+  >,
+  pending = false,
+): string | undefined {
+  if (
+    !isParked(card) ||
+    !card.activeSessionId ||
+    !card.claudeSessionId ||
+    card.sessionRuntime === "stream"
+  )
+    return undefined;
+  return pending || card.statusReason === RESUMING_TEXT
+    ? RESUMING_TEXT
+    : "Parked. A message resumes the session.";
+}
+
+/** Stored cards keep supervisor state on the selected session. */
+export function activeSessionParked(
+  card: Pick<Card, "sessions" | "activeSessionId">,
+): boolean {
+  return (
+    card.sessions?.some(
+      (session) => session.id === card.activeSessionId && isParked(session),
+    ) === true
+  );
 }

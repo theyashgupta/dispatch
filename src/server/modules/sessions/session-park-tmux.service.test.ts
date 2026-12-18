@@ -215,6 +215,13 @@ for (const reboot of [false, true]) {
           .split("\n");
         assert.equal(launches.length, 2);
         assert.match(launches[1], /--resume missing-saved/);
+        assert.equal(f.session().claudeSessionId, undefined);
+        await assert.rejects(resumeParkedSession(f.id), {
+          details: {
+            reason: "no-conversation",
+            text: PARK_REFUSALS["no-conversation"],
+          },
+        });
       } finally {
         killTtyd(f.tmuxSession);
       }

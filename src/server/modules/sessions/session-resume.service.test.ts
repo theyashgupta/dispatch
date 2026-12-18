@@ -19,7 +19,11 @@ beforeEach(() => {
     fakeBoardRepository({
       getCard: () => card,
       isStarting: () => false,
-      setStatusReason: (_, value) => {
+      isCleaningUp: () => card.cleaningUp === true,
+      getBoard: () => undefined,
+      setStatusReason: (_, value, expected) => {
+        if (expected !== undefined && (card.statusReason ?? null) !== expected)
+          return Promise.resolve();
         card.statusReason = value ?? undefined;
         return Promise.resolve();
       },
@@ -117,4 +121,122 @@ void test("a readiness timeout after reboot is reported separately", async (t) =
     },
   });
   assert.equal(session.state, "released");
+});
+
+void test("cleanup refuses before launch", async (t) => {
+  card.cleaningUp = true;
+  const launch = t.mock.method(resumeTools, "runClaude", () =>
+    Promise.resolve("launched"),
+  );
+  await assert.rejects(resumeParkedSession(card.id), {
+    code: "resume-refused",
+    details: { reason: "resume-failed", text: PARK_REFUSALS["resume-failed"] },
+  });
+  assert.equal(launch.mock.callCount(), 0);
+});
+
+void test("a resume restores the previous reason and respects a newer notice", async (t) => {
+  card.statusReason = "Earlier";
+  let newer = false;
+  t.mock.method(resumeTools, "runClaude", () => {
+    if (newer) card.statusReason = "Changed";
+    return Promise.resolve("launched");
+  });
+  await resumeParkedSession(card.id);
+  assert.equal(card.statusReason, "Earlier");
+  session.state = "released";
+  newer = true;
+  await resumeParkedSession(card.id);
+  assert.equal(card.statusReason, "Changed");
+});
+
+void test("a parked message observes the memory floor", async (t) => {
+  const { resumeBeforeInput } = await import("./session-resume.service.js");
+  t.mock.method(resumeTools, "memoryCheck", () => ({
+    ok: false,
+    reason: "Low memory",
+  }));
+  const launch = t.mock.method(resumeTools, "runClaude", () =>
+    Promise.resolve("launched"),
+  );
+  await assert.rejects(resumeBeforeInput(card)!, {
+    code: "resume-refused",
+    details: {
+      reason: "memory-pressure",
+      text: PARK_REFUSALS["memory-pressure"],
+    },
+  });
+  assert.equal(launch.mock.callCount(), 0);
+});
+
+for (const [pane, prompt, state] of [
+  ["esc to interrupt", false, "working"],
+  ["? for shortcuts", false, "idle"],
+  ["$ ", true, "released"],
+] as const) {
+  void test("a readiness failure reflects the pane " + state, async (t) => {
+    session.tmuxSession = "term";
+    t.mock.method(resumeTools, "runClaude", () =>
+      Promise.resolve("resume-not-ready"),
+    );
+    t.mock.method(resumeTools, "paneAtPrompt", () => Promise.resolve(prompt));
+    t.mock.method(resumeTools, "capturePane", () => Promise.resolve(pane));
+    await assert.rejects(resumeParkedSession(card.id), {
+      code: "resume-refused",
+    });
+    assert.equal(session.state, state);
+  });
+}
+
+void test("Run and reconnect route a lost parked card through the saved id guard", async () => {
+  const { runClaude } =
+    await import("../../services/orchestration/run-claude.js");
+  const { reconnectTerminal } =
+    await import("../../services/orchestration/resume-session.js");
+  card.sessionLost = true;
+  delete session.claudeSessionId;
+  for (const launch of [runClaude, reconnectTerminal]) {
+    await assert.rejects(launch(card.id), {
+      details: {
+        reason: "no-conversation",
+        text: PARK_REFUSALS["no-conversation"],
+      },
+    });
+  }
+});
+
+void test("cleanup starting after the shell check blocks recovery", async (t) => {
+  t.mock.method(resumeTools, "runClaude", () => {
+    card.cleaningUp = true;
+    return Promise.resolve("no-session");
+  });
+  const recover = t.mock.method(resumeTools, "resumeSession", () =>
+    Promise.resolve(),
+  );
+  await assert.rejects(resumeParkedSession(card.id), {
+    code: "resume-refused",
+  });
+  assert.equal(recover.mock.callCount(), 0);
+});
+
+void test("Run, Reconnect and input join the same parked recovery", async (t) => {
+  const { runClaude } =
+    await import("../../services/orchestration/run-claude.js");
+  const { reconnectTerminal } =
+    await import("../../services/orchestration/resume-session.js");
+  const { isResuming, resumeBeforeInput } =
+    await import("./session-resume.service.js");
+  const launch = t.mock.method(resumeTools, "runClaude", () =>
+    Promise.resolve("launched"),
+  );
+  const run = runClaude(card.id);
+  const reconnect = reconnectTerminal(card.id);
+  assert.ok(isResuming(card.id));
+  const pending = resumeBeforeInput(card);
+  assert.equal(pending, resumeParkedSession(card.id));
+  assert.equal(await run, "launched");
+  await Promise.all([reconnect, pending]);
+  assert.equal(launch.mock.callCount(), 1);
+  assert.equal(session.state, "idle");
+  assert.equal(isResuming(card.id), false);
 });

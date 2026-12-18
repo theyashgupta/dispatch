@@ -1,3 +1,5 @@
+import { activeSessionParked } from "../../shared/session-park.js";
+import { resumeParkedSession } from "../modules/sessions/index.js";
 import path from "node:path";
 import {
   Router,
@@ -194,10 +196,16 @@ async function getResumeTarget(
 
 cardsRouter.get("/cards/:id/resume-target", getResumeTarget);
 
-cardsRouter.post("/cards/:id/resume", (req, res) => {
+cardsRouter.post("/cards/:id/resume", async (req, res) => {
   const { id } = req.params;
 
   const card = actionableCard(id);
+
+  if (activeSessionParked(card)) {
+    await resumeParkedSession(card.id);
+    res.status(202).json({ resuming: true });
+    return;
+  }
 
   if (!/^[A-Za-z0-9]+-\d+$/.test(card.identifier)) {
     throw new ValidationError(`invalid ticket identifier: ${card.identifier}`);
@@ -242,12 +250,15 @@ cardsRouter.post("/cards/:id/unpause", async (req, res) => {
   res.status(200).json(redactCard(card));
 });
 
-cardsRouter.post("/cards/:id/terminal", (req, res) => {
+cardsRouter.post("/cards/:id/terminal", async (req, res) => {
   const { id } = req.params;
 
   const card = actionableCard(id);
 
-  if (!card.tmuxSession || !card.activeSessionId) {
+  if (
+    (!card.tmuxSession && !activeSessionParked(card)) ||
+    !card.activeSessionId
+  ) {
     throw new ValidationError("card has no live session");
   }
 
@@ -255,7 +266,8 @@ cardsRouter.post("/cards/:id/terminal", (req, res) => {
     throw new ValidationError(`invalid ticket identifier: ${card.identifier}`);
   }
 
-  void reconnectTerminal(card.id);
+  if (activeSessionParked(card)) await reconnectTerminal(card.id);
+  else void reconnectTerminal(card.id);
   res.status(202).json({ ensuring: true });
 });
 
@@ -264,7 +276,10 @@ cardsRouter.post("/cards/:id/run-claude", async (req, res) => {
 
   const card = actionableCard(id);
 
-  if (!card.tmuxSession || !card.activeSessionId) {
+  if (
+    (!card.tmuxSession && !activeSessionParked(card)) ||
+    !card.activeSessionId
+  ) {
     throw new ValidationError("card has no live session");
   }
 

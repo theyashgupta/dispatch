@@ -66,6 +66,7 @@ export const KEYLESS_REASONS: Partial<Record<SupervisorState, string>> = {
 export function composerState(
   card: Pick<
     Card,
+    | "claudeSessionId"
     | "state"
     | "paused"
     | "tmuxSession"
@@ -76,7 +77,8 @@ export function composerState(
   stream?: Pick<StreamStatus, "requests">,
   question: TerminalQuestion["mode"] | null = null,
 ): ComposerState {
-  if (card.activeSessionId == null || !hasLiveSession(card)) {
+  const parked = card.state === "released" && !isStreamCard(card);
+  if (card.activeSessionId == null || (!parked && !hasLiveSession(card))) {
     return { enabled: false, reason: FINISHED_REASON, permission: false };
   }
   if (card.paused != null) {
@@ -110,7 +112,14 @@ export function composerState(
       permission: false,
     };
   }
-  if (card.state === "released") return { enabled: true };
+  if (parked)
+    return card.claudeSessionId
+      ? { enabled: true }
+      : {
+          enabled: false,
+          reason: PARK_REFUSALS["no-conversation"],
+          permission: false,
+        };
   if (card.state !== undefined && KEYLESS_STATES.has(card.state)) {
     return {
       enabled: false,

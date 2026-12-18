@@ -8,6 +8,7 @@ import {
 import { toast } from "sonner";
 import { Bot, Pause, Play, Snowflake } from "lucide-react";
 import {
+  isParked,
   PARK_REFUSALS,
   RESUMING_TEXT,
 } from "../../../../shared/session-park.js";
@@ -129,7 +130,7 @@ import {
   isActiveSessionLost,
   sessionFlowLamp,
   showsParkedLamp,
-  terminalReady,
+  canRunInTerminal,
 } from "@/modules/detail/domain/session-flow";
 import { chatEvents } from "../../../../shared/chat-merge.js";
 import { subagentSummary } from "../../../../shared/subagents.js";
@@ -394,6 +395,7 @@ export function DetailPanelContainer() {
     const spawnKey = `${card.id}:${card.activeSessionId ?? ""}`;
     if (
       card.tmuxSession &&
+      !isParked(card) &&
       !card.sessionLost &&
       card.terminalError == null &&
       spawnedForRef.current !== spawnKey
@@ -485,7 +487,7 @@ export function DetailPanelContainer() {
   const note = c != null ? pausedNote(c) : null;
   const frozen = c != null ? frozenNote(c) : null;
 
-  const activeSessionLost = c != null && isActiveSessionLost(c);
+  const activeSessionLost = c != null && !isParked(c) && isActiveSessionLost(c);
   const resumeTarget = useResumeTargetQuery(c?.id ?? "", activeSessionLost);
   const resumeLine =
     !activeSessionLost || !c?.workspacePath
@@ -603,8 +605,7 @@ export function DetailPanelContainer() {
     !hydrating &&
     pinFetchError == null &&
     c != null &&
-    !isStreamCard(c) &&
-    terminalReady(c);
+    canRunInTerminal(c);
   const switcher = hasSwitcher ? (
     <SessionSwitcher
       card={c}

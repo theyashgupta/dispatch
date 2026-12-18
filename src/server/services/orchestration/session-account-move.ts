@@ -18,6 +18,7 @@ import { launchModelOf } from "../domain/group-launch.js";
 import { accountEnvLine } from "../domain/claude-launch.js";
 import { permissionDialog } from "../domain/supervisor-state.js";
 import {
+  footer,
   hasPermissionChoice,
   readComposerText,
 } from "../../modules/providers/index.js";
@@ -103,7 +104,6 @@ const COPY_CONVERSATION = false;
 const RECOVERY_SHELL_MS = 2_000;
 const RECOVERY_READY_MS = 4_000;
 const MAX_ESCAPES = 3;
-const FOOTER_LINES = 5;
 const LIMIT_TAIL_LINES = 15;
 
 /**
@@ -127,18 +127,7 @@ async function awaitPane(
   }
 }
 
-/**
- * Return the last non-blank lines of a pane, where Claude draws its input footer.
- *
- * @remarks Text higher up can be stale scrollback, so readiness is read from the footer only.
- */
-export function footer(pane: string, lines = FOOTER_LINES): string {
-  return pane
-    .split("\n")
-    .filter((line) => line.trim() !== "")
-    .slice(-lines)
-    .join("\n");
-}
+export { footer };
 
 /** Log the last lines of a fresh pane capture and return `limit-unknown`. */
 async function warnLimitUnknown(

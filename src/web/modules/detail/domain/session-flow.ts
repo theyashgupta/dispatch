@@ -7,7 +7,7 @@ import {
   isStreamCard,
 } from "../../../../shared/stream-session.js";
 import type { Card } from "../../../../shared/types.js";
-import { isParked, RESUMING_TEXT } from "../../../../shared/session-park.js";
+import { isParked } from "../../../../shared/session-park.js";
 import { chatStatus } from "../../../../shared/chat-view.js";
 import { doneSessionKind } from "./done-session.js";
 
@@ -33,23 +33,20 @@ type SessionFlowCard = Pick<
   | "startError"
 >;
 
-/** Lost terminals have their own recovery controls instead of an enabled composer. */
-export function parkedSessionNotice(
+export { parkedSessionNotice } from "../../../../shared/session-park.js";
+
+/** A parked terminal can reopen only its saved conversation. */
+export function canRunInTerminal(
   card: Pick<
     Card,
     | "state"
-    | "activeSessionId"
-    | "tmuxSession"
     | "sessionRuntime"
-    | "sessionLost"
-    | "statusReason"
+    | "terminalError"
+    | "ttydPort"
+    | "activeSessionId"
   >,
-  pending = false,
-): string | undefined {
-  if (!isParked(card) || !hasLiveSession(card)) return undefined;
-  return pending || card.statusReason === RESUMING_TEXT
-    ? RESUMING_TEXT
-    : "Parked. A message resumes the session.";
+): boolean {
+  return !isParked(card) && !isStreamCard(card) && terminalReady(card);
 }
 
 /** A lost terminal needs recovery even when its stored state is still released. */

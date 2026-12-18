@@ -240,14 +240,25 @@ test("a terminal card refuses input while a question is open, with the place to 
   );
 });
 
-test("a parked session can send unless its terminal is lost or paused", () => {
-  const parked = { ...LIVE, state: "released" } as const;
-  assert.deepEqual(composerState(parked), { enabled: true });
-  assert.deepEqual(composerState({ ...parked, sessionLost: true }), {
-    enabled: false,
-    reason: FINISHED_REASON,
-    permission: false,
-  });
+test("a parked session with history can send even after terminal loss", () => {
+  const parked = {
+    ...LIVE,
+    state: "released",
+    claudeSessionId: "saved",
+  } as const;
+  for (const sessionLost of [false, true]) {
+    assert.deepEqual(composerState({ ...parked, sessionLost }), {
+      enabled: true,
+    });
+    assert.deepEqual(
+      composerState({ ...parked, sessionLost, claudeSessionId: undefined }),
+      {
+        enabled: false,
+        reason: "There is no saved conversation to return to.",
+        permission: false,
+      },
+    );
+  }
   assert.deepEqual(composerState({ ...parked, paused: PAUSE }), {
     enabled: false,
     reason: PAUSED_REASON,

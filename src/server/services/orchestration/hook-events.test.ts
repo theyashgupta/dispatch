@@ -1658,3 +1658,11 @@ for (const hook_event_name of ["SessionStart", "UserPromptSubmit"]) {
     assert.equal(state(), "working");
   });
 }
+
+void test("SessionStart holds a resuming session until ready", async () => {
+  const { cardId, sessionId } = await cardWithSession("held-start");
+  await store.setSessionStateIfSession(cardId, sessionId, "released");
+  await store.setStatusReason(cardId, "Resuming the session");
+  await applyHookEvent(cardId, sessionId, { hook_event_name: "SessionStart" });
+  assert.equal(store.getCard(cardId)?.sessions?.[0].state, "released");
+});

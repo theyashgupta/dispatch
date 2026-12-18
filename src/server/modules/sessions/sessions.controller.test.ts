@@ -16,6 +16,7 @@ function post(card?: Card, action = "park") {
     fakeBoardRepository({
       getCard: () => card,
       isStarting: () => false,
+      isCleaningUp: () => false,
       setStatusReason: () => Promise.resolve(),
       setSessionStateIfSession: (_, id, state) => {
         const target = card?.sessions?.find((s) => s.id === id);
@@ -73,7 +74,12 @@ void test("POST park answers success only after checking the process tree", asyn
     paneAtPrompt: () => Promise.resolve(false),
     capturePane: () => Promise.resolve("? for shortcuts"),
     panePidsBySession: () => Promise.resolve(new Map([["term", [20]]])),
-    readProcessTable: () => Promise.resolve(new Map([[20, [21]]])),
+    readProcessSnapshot: () =>
+      Promise.resolve({
+        children: new Map([[20, [21]]]),
+        foreground: new Map([[20, 21]]),
+        starts: new Map([[21, "start"]]),
+      }),
     sendLiteral: () => Promise.resolve(),
     sendKeys: () => Promise.resolve(),
     awaitShellPrompt: () => Promise.resolve(),

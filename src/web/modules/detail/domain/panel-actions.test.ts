@@ -197,11 +197,17 @@ test("movedFromText names the kept session folder only when it has an old name",
 });
 
 test("only an idle live terminal with a handler offers Park session", () => {
-  const idle = card({ state: "idle", tmuxSession: "t", activeSessionId: "s" });
+  const idle = card({
+    column: "needs_input",
+    state: "idle",
+    tmuxSession: "t",
+    activeSessionId: "s",
+  });
   const handlers = { ...both, park: true };
   assert.deepEqual(moreMenuItems(idle, handlers), ["park", "reset"]);
   assert.deepEqual(moreMenuItems(idle, both), ["reset"]);
   for (const change of [
+    { column: "in_progress" },
     { state: "released" },
     { state: "working" },
     { state: "permission_prompt" },
@@ -218,7 +224,7 @@ test("only an idle live terminal with a handler offers Park session", () => {
   }
 });
 
-test("only a parked live terminal offers Resume session", () => {
+test("a parked terminal offers Resume session even when lost", () => {
   const parked = card({
     state: "released",
     tmuxSession: "t",
@@ -227,10 +233,14 @@ test("only a parked live terminal offers Resume session", () => {
   const handlers = { ...both, park: true, resume: true };
   assert.deepEqual(moreMenuItems(parked, handlers), ["resume", "reset"]);
   assert.ok(!moreMenuItems(parked, both).includes("resume"));
+  assert.ok(
+    moreMenuItems(
+      { ...parked, sessionLost: true, tmuxSession: undefined },
+      handlers,
+    ).includes("resume"),
+  );
   for (const change of [
     { state: "idle" },
-    { sessionLost: true },
-    { tmuxSession: undefined },
     { activeSessionId: undefined },
     { sessionRuntime: "stream" },
     { groupId: "other" },

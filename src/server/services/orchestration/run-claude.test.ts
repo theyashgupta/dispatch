@@ -286,7 +286,8 @@ void test(
   "runClaude into a session stored released writes the state idle, and a busy refusal leaves it released",
   { skip: !env.canRunRealTmux },
   async () => {
-    writeFakeRepl(env, path.join(env.root, "claude-argv-released.txt"));
+    const argvFile = path.join(env.root, "claude-argv-released.txt");
+    writeFakeRepl(env, argvFile);
     await store.load();
     const card = await store.createLocalCard(
       DEFAULT_BOARD_KEY,
@@ -316,12 +317,27 @@ void test(
           ?.state;
       await store.setSessionStateIfSession(card.id, sessionId, "released");
 
-      assert.equal(await runClaude(card.id), "busy", "claude is running");
+      assert.equal(
+        await runClaude(card.id, { wait: true }),
+        "busy",
+        "claude is running",
+      );
       assert.equal(stored(), "released");
-
       await tmux.sendKeys(target, ["C-c"]);
       await waitFor(() => tmux.paneAtPrompt(target), 5000, "shell prompt");
+      fs.rmSync(argvFile, { force: true });
+      assert.equal(await runClaude(card.id, { wait: true }), "resume-failed");
+      await assert.rejects(runClaude(card.id), { code: "resume-refused" });
+      assert.equal(readArgv(argvFile), null);
+      assert.equal(stored(), "released");
+      await store.setClaudeSessionId(card.id, sessionId, "saved");
+      await store.setSessionStateIfSession(card.id, sessionId, "idle");
+      assert.equal(await runClaude(card.id, { wait: true }), "resume-failed");
+      assert.equal(readArgv(argvFile), null);
+      await store.setSessionStateIfSession(card.id, sessionId, "released");
       assert.equal(await runClaude(card.id), "launched");
+      assert.deepEqual(readArgv(argvFile)?.slice(0, 2), ["--resume", "saved"]);
+      assert.match(await tmux.capturePane(target), /shortcuts/);
       assert.equal(stored(), "idle");
 
       await tmux.sendKeys(target, ["C-c"]);

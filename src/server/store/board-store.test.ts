@@ -1254,3 +1254,37 @@ void test("a user pause silences its notice and rollback restores the previous n
   await ruleStore.clearCardPaused(cardId, mark);
   assert.deepEqual(ruleStore.getCard(cardId)?.notice, before);
 });
+
+void test("a parked missing conversation leaves no fallback across reload", async () => {
+  const { store } = await import("./board.store.js");
+  await store.load();
+  const { id } = await store.createLocalCard(
+    DEFAULT_BOARD_KEY,
+    "missing parked",
+    "",
+  );
+  await store.completeStart(id, undefined, {
+    workspacePath: "/tmp/park",
+    tmuxSession: "dsp-park",
+    branch: "park",
+  });
+  const sid = store.getCard(id)!.activeSessionId!;
+  await store.setClaudeSessionId(id, sid, "older");
+  await store.setClaudeSessionId(id, sid, "saved");
+  await store.setSessionStateIfSession(id, sid, "released");
+  await store.markClaudeSessionMissing(id, sid, "saved", "parked");
+  await store.load();
+  const saved = store.getCard(id)!;
+  assert.equal(saved.claudeSessionId, undefined);
+  assert.equal(saved.sessions![0].claudeSessionId, undefined);
+  assert.ok(
+    saved.sessions![0].claudeSessions?.find((n) => n.id === "saved")?.missingAt,
+  );
+  assert.equal(
+    saved.sessions![0].claudeSessions?.find((n) => n.id === "older")?.missingAt,
+    undefined,
+  );
+  await store.setStatusReason(id, "Newer");
+  await store.setStatusReason(id, "Resuming the session", null);
+  assert.equal(store.getCard(id)?.statusReason, "Newer");
+});

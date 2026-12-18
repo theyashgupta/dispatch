@@ -250,3 +250,13 @@ void test("readElapsed reads a real process and answers an empty map for a pid t
     child.kill("SIGKILL");
   }
 });
+
+void test("process snapshots retain foreground groups and exact start stamps", async () => {
+  const { parseProcessSnapshot } = await import("./process-tree.js");
+  const snapshot = parseProcessSnapshot(
+    " 20 1 20 21 Fri Dec 18 10:10:10 2026\n 21 20 21 21 Fri Dec 18 10:10:12 2026\n 22 21 22 -1 Fri Dec 18 10:10:13 2026",
+  );
+  assert.equal(snapshot.foreground.get(20), 21);
+  assert.deepEqual(treeOf(snapshot.children, [21]), [21, 22]);
+  assert.equal(snapshot.starts.get(22), "Fri Dec 18 10:10:13 2026");
+});

@@ -37,14 +37,19 @@ export function moreMenuItems(
   const items: MoreMenuItemId[] = [];
   if (handlers.openChat === true && !hasLiveSession(card)) items.push("chat");
   if (
-    hasLiveSession(card) &&
     !isStreamCard(card) &&
     !card.paused &&
     !card.provisioningStep &&
     !card.cleaningUp &&
     card.groupId == null
   ) {
-    if (handlers.park && card.state === "idle") items.push("park");
+    if (
+      handlers.park &&
+      card.column !== "in_progress" &&
+      card.state === "idle" &&
+      hasLiveSession(card)
+    )
+      items.push("park");
     if (
       handlers.resume &&
       card.state === "released" &&

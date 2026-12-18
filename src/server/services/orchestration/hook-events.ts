@@ -1,3 +1,5 @@
+import { RESUMING_TEXT } from "../../../shared/session-park.js";
+import { isResuming } from "./card-lock.js";
 import { createHash } from "node:crypto";
 import {
   closePermissionWait,
@@ -339,6 +341,8 @@ export async function applyHookEvent(
     session?.state === "released" &&
     session.tmuxSession != null &&
     session.runtime !== "stream" &&
+    !isResuming(cardId) &&
+    store.getCard(cardId)?.statusReason !== RESUMING_TEXT &&
     !floorExiting(sessionId)
   ) {
     await store.setSessionStateIfSession(cardId, sessionId, "idle");

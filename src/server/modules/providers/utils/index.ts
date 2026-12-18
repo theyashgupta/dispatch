@@ -27,4 +27,4 @@ export {
   type StreamActivityEvent,
 } from "./claude-stream-activity.js";
 export { readPaneActivity } from "./claude-pane-activity.js";
-export { readParkActivity } from "./claude-park.js";
+export { readParkActivity, READY, footer } from "./claude-park.js";

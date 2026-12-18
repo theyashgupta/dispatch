@@ -1,33 +1,24 @@
 import {
   PARK_REFUSALS,
-  RESUMING_TEXT,
   isParked,
   type ParkRefusal,
 } from "../../../shared/session-park.js";
 import type { Card, Session } from "../../../shared/types.js";
 import { terminatePids } from "../../adapters/worktree-processes.js";
-import {
-  inputBoxText,
-  paneBusy,
-  paneDialog,
-  permissionDialog,
-} from "../../services/domain/supervisor-state.js";
 import { withCardLock } from "../../services/orchestration/card-lock.js";
 import { actionableCard } from "../../services/orchestration/card-target.js";
 import { withSessionExit } from "../../services/orchestration/floor-release.js";
-import { footer } from "../../services/orchestration/session-account-move.js";
 import { withCardBusy } from "../../services/orchestration/session-input.js";
 import { turnStateOf } from "../../services/orchestration/session-turn.js";
 import {
   awaitShellPrompt,
-  READY,
   SHELL_SESSION_ENV,
 } from "../../services/orchestration/steps.js";
 import { record } from "../../services/orchestration/supervisor-record.js";
 import { ConflictError } from "../../shared/errors/index.js";
 import {
   readElapsed,
-  readProcessTable,
+  readProcessSnapshot,
   sleep,
   treeOf,
 } from "../../shared/exec/index.js";
@@ -46,6 +37,7 @@ import {
 } from "../card-status/index.js";
 import { readParkActivity } from "../providers/index.js";
 import { questionOpen } from "../questions/index.js";
+import { isResuming } from "./session-resume.service.js";
 import { findCard, isStarting, setSessionState } from "./data/index.js";
 
 export const parkTools = {
@@ -56,7 +48,7 @@ export const parkTools = {
   sendLiteral,
   sessionEnvHas,
   awaitShellPrompt,
-  readProcessTable,
+  readProcessSnapshot,
   terminatePids,
   readElapsed,
 };
@@ -93,11 +85,11 @@ function checkIdle(id: string, session: Session, pane: string) {
   if (questionOpen(session.id)) refuse("question-open");
   if (
     permissionWaitOf(id, session.id) ||
-    permissionDialog(pane) ||
+    activity.permission ||
     session.state === "permission_prompt"
   )
     refuse("permission-open");
-  if (paneDialog(pane)) refuse("question-open");
+  if (activity.dialog) refuse("question-open");
   if (
     hook.pending ||
     session.pendingWork ||
@@ -110,31 +102,47 @@ function checkIdle(id: string, session: Session, pane: string) {
     hook.turn === "prompted" ||
     hook.turn === "running" ||
     turnStateOf(id, session.id, pane) !== "idle" ||
-    paneBusy(pane) ||
+    activity.busy ||
     session.state === "working"
   )
     refuse("turn-running");
-  if (inputBoxText(pane)) refuse("draft");
-  if (!READY.test(footer(pane))) refuse("busy");
+  if (activity.draft) refuse("draft");
+  if (!activity.ready) refuse("busy");
 }
 
 /** A child can be reparented when the agent exits. Save its pid while ancestry is still visible. */
 async function snapshot(name: string) {
   const roots = (await parkTools.panePidsBySession())?.get(name);
-  if (roots?.length !== 1) refuse("busy");
-  const table = await parkTools.readProcessTable();
+  if (roots && roots.length > 1) refuse("split-terminal");
+  if (!roots?.length) refuse("busy");
+  const table = await parkTools.readProcessSnapshot();
   if (!table) refuse("busy");
-  const children = treeOf(table, roots).slice(1);
-  if (!children.length) refuse("no-live-session");
-  return children;
+  const shell = roots[0];
+  const job = table.foreground.get(shell);
+  if (!job || !table.children.get(shell)?.includes(job))
+    refuse("no-live-session");
+  const pids = treeOf(table.children, [job]);
+  return { pids, starts: table.starts };
 }
 
-async function endSurvivors(pids: number[]): Promise<boolean> {
-  await parkTools.terminatePids(pids);
+type Job = Awaited<ReturnType<typeof snapshot>>;
+
+async function endSurvivors({ pids, starts }: Job): Promise<boolean> {
+  const sameProcesses = async (candidates: number[]) => {
+    const current = await parkTools.readProcessSnapshot();
+    if (!current) refuse("exit-failed");
+    return candidates.filter(
+      (pid) => starts.has(pid) && current.starts.get(pid) === starts.get(pid),
+    );
+  };
+  const survivors = await sameProcesses(pids);
+  if (!survivors.length) return true;
+  await parkTools.terminatePids(survivors, undefined, sameProcesses);
   for (let i = 0; i < 10; i++) {
-    const remaining = await parkTools.readElapsed(pids);
+    const remaining = await parkTools.readElapsed(survivors);
     if (!remaining) return false;
-    if (!remaining.size) return true;
+    if (!remaining.size || !(await sameProcesses([...remaining.keys()])).length)
+      return true;
     await sleep(50);
   }
   return false;
@@ -144,7 +152,7 @@ async function exitSession(
   card: Card,
   session: Session,
   name: string,
-  pids: number[],
+  job: Job,
 ) {
   const target = `=${name}:`;
   const previous = session.state ?? "idle";
@@ -182,7 +190,7 @@ async function exitSession(
       refuse("exit-failed");
     }
   }
-  const ended = await endSurvivors(pids).catch(() => false);
+  const ended = await endSurvivors(job).catch(() => false);
   record(card, session, {
     action: "park",
     result: ended ? "released" : "exit-failed",
@@ -193,7 +201,7 @@ async function exitSession(
 /** Serialize terminal input and lifecycle actions so a park cannot interrupt a new turn. */
 export async function parkSession(cardId: string): Promise<void> {
   const card = actionableCard(cardId);
-  if (card.statusReason === RESUMING_TEXT) refuse("resuming");
+  if (isResuming(card.id)) refuse("resuming");
   const result = await withCardLock(card.id, () =>
     withCardBusy(card.id, async () => {
       const { session, name } = active(card);
@@ -205,14 +213,14 @@ export async function parkSession(cardId: string): Promise<void> {
       )
         refuse("legacy");
       if (await parkTools.paneAtPrompt(target)) refuse("no-live-session");
-      const pids = await snapshot(name);
+      const job = await snapshot(name);
       const pane = await parkTools.capturePane(target).catch(() => "");
       const fresh = active(actionableCard(card.id));
       if (fresh.session.id !== session.id || fresh.name !== name)
         refuse("busy");
       checkIdle(card.id, fresh.session, pane);
       await withSessionExit(session.id, () =>
-        exitSession(card, fresh.session, name, pids),
+        exitSession(card, fresh.session, name, job),
       );
     }).catch((error) => {
       if (error instanceof ConflictError && error.code === "session-busy")

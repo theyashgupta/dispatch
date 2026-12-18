@@ -16,6 +16,20 @@ const { floorExiting } =
 const { PARK_REFUSALS } = await import("../../../shared/session-park.js");
 after(() => env.cleanup());
 
+function jobTable() {
+  return {
+    children: new Map([
+      [20, [21]],
+      [21, [22]],
+    ]),
+    foreground: new Map([[20, 21]]),
+    starts: new Map([
+      [21, "a"],
+      [22, "b"],
+    ]),
+  };
+}
+
 let session: Session;
 let card: Card;
 let pane: string;
@@ -58,13 +72,7 @@ beforeEach(() => {
     paneAtPrompt: () => Promise.resolve(false),
     capturePane: () => Promise.resolve(pane),
     panePidsBySession: () => Promise.resolve(new Map([["term", [20]]])),
-    readProcessTable: () =>
-      Promise.resolve(
-        new Map([
-          [20, [21]],
-          [21, [22]],
-        ]),
-      ),
+    readProcessSnapshot: () => Promise.resolve(jobTable()),
     sendLiteral: (_: string, line: string) => {
       assert.equal(session.state, "released");
       assert.ok(floorExiting("s"));
@@ -103,9 +111,9 @@ void test("park twice exits once and checks descendants without touching the she
 });
 
 void test("a turn starting during the process snapshot prevents exit", async () => {
-  parkTools.readProcessTable = () => {
+  parkTools.readProcessSnapshot = () => {
     recordTurnEvent("c", "s", "UserPromptSubmit", undefined);
-    return Promise.resolve(new Map([[20, [21]]]));
+    return Promise.resolve(jobTable());
   };
   await refused("turn-running");
   assert.deepEqual(keys, []);
@@ -193,7 +201,7 @@ void test("an exit timeout cannot overwrite a new state", async () => {
 void test("do not guess which process to stop on a split terminal", async () => {
   parkTools.panePidsBySession = () =>
     Promise.resolve(new Map([["term", [20, 30]]]));
-  await refused("busy");
+  await refused("split-terminal");
   assert.deepEqual(keys, []);
   assert.deepEqual(ended, []);
 });
@@ -202,7 +210,7 @@ void test("a paused card or a missing process table gets no keys", async () => {
   card.paused = { at: "", by: "user", sessionId: "s", pids: [21] };
   await refused("paused");
   card.paused = null;
-  parkTools.readProcessTable = () => Promise.resolve(null);
+  parkTools.readProcessSnapshot = () => Promise.resolve(null);
   await refused("busy");
   assert.deepEqual(keys, []);
 });
@@ -253,4 +261,24 @@ void test("an idle card still In progress cannot park", async () => {
   card.column = "in_progress";
   await refused("in-progress");
   assert.deepEqual(keys, []);
+});
+
+void test("park excludes other shell jobs and a pid reused after exit", async () => {
+  let reads = 0;
+  parkTools.readProcessSnapshot = () =>
+    Promise.resolve({
+      children: new Map([
+        [20, [21, 23]],
+        [21, [22, 24]],
+      ]),
+      foreground: new Map([[20, 21]]),
+      starts: new Map([
+        [21, "a"],
+        [22, reads++ ? "replacement" : "b"],
+        [23, "c"],
+        [24, "d"],
+      ]),
+    });
+  await parkSession("c");
+  assert.deepEqual(ended, [21, 24]);
 });

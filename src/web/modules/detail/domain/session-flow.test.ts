@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   hasSessionFlow,
+  canRunInTerminal,
   parkedSessionNotice,
   isActiveSessionLost,
   sessionFlowLamp,
@@ -248,24 +249,10 @@ void test("terminal loss takes priority over a parked state", () => {
   }
 });
 
-void test("a parked session shows the message notice until resume starts, except when lost", () => {
-  const parked = {
-    state: "released",
-    activeSessionId: "s",
-    tmuxSession: "t",
-  } as const;
-  assert.equal(
-    parkedSessionNotice(parked),
-    "Parked. A message resumes the session.",
-  );
-  assert.equal(parkedSessionNotice(parked, true), "Resuming the session");
-  assert.equal(
-    parkedSessionNotice({ ...parked, statusReason: "Resuming the session" }),
-    "Resuming the session",
-  );
-  assert.equal(
-    parkedSessionNotice({ ...parked, sessionLost: true }),
-    undefined,
-  );
-  assert.equal(parkedSessionNotice({ ...parked, state: "idle" }), undefined);
+void test("a released terminal hides Run and cannot promise a resume without history", () => {
+  const ready = { ttydPort: 7681, activeSessionId: "s", tmuxSession: "t" };
+  assert.equal(canRunInTerminal(ready), true);
+  const released = { ...ready, state: "released" } as const;
+  assert.equal(canRunInTerminal(released), false);
+  assert.equal(parkedSessionNotice(released), undefined);
 });
