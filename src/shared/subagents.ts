@@ -36,6 +36,110 @@ export function subagentState(event: TaskEvent, live: boolean): SubagentState {
   return state === "running" && !live ? "failed" : state;
 }
 
+function newestCalls(events: readonly ChatEvent[], end = events.length) {
+  const calls: TaskEvent[] = [];
+  for (let i = end - 1; i >= 0; i--) {
+    const event = events[i];
+    if (event.parent !== undefined) continue;
+    if (event.type === "user" || event.type === "turn") break;
+    if (isSubagentCall(event)) calls.push(event);
+  }
+  return calls.reverse();
+}
+
+interface StripRow {
+  event: TaskEvent;
+  state: SubagentState;
+  observedEnd?: number;
+}
+
+/** A turn marker can arrive with the last result, before its grace period expires. */
+export function subagentStrip(
+  events: readonly ChatEvent[],
+  live: boolean,
+  now: number,
+  observedEnds: ReadonlyMap<string, number> = new Map(),
+  wasLive = false,
+) {
+  const running: StripRow[] = [];
+  const ended: StripRow[] = [];
+  const last = events.at(-1);
+  const closed = last?.type === "turn" && last.parent === undefined;
+  for (const event of newestCalls(
+    events,
+    closed ? events.length - 1 : events.length,
+  )) {
+    const state = subagentState(event, live);
+    if (state === "running") {
+      if (!closed) running.push({ event, state });
+      continue;
+    }
+    const inferred = subagentState(event, true) === "running";
+    if (inferred && !wasLive && !observedEnds.has(event.id)) continue;
+    const end = inferred
+      ? null
+      : epoch(event.detail.agent?.endedAt ?? event.result?.at);
+    const observedEnd = observedEnds.get(event.id) ?? now;
+    if (now - (end ?? observedEnd) >= 5000) continue;
+    ended.push({
+      event,
+      state,
+      observedEnd: end === null ? observedEnd : undefined,
+    });
+  }
+  if (!running.length && !ended.length) return null;
+  const rows = [...running, ...ended];
+  const label = subagentGroupLabel(rows.map((row) => row.state));
+  return { rows, running: running.length, label };
+}
+
+export interface SubagentStripClock {
+  active: boolean;
+  pausedAt: number | null;
+  live: boolean;
+  observed: ReadonlyMap<string, number>;
+}
+
+/**
+ * Closed running rows need no ticks until an end arrives.
+ *
+ * @remarks On waking, the clock still holds the paused tick. Keep the live transition pending until a fresh tick can date the failure.
+ */
+export function subagentStripFrame(
+  events: readonly ChatEvent[],
+  live: boolean,
+  now: number,
+  open: boolean,
+  previous?: SubagentStripClock,
+) {
+  const observed = previous?.observed ?? new Map<string, number>();
+  const strip = subagentStrip(events, live, now, observed, previous?.live);
+  const active = strip !== null && (open || strip.running < strip.rows.length);
+  const waking = active && previous?.pausedAt === now;
+  const pausedAt = active && !waking ? null : now;
+  const currentLive = waking && previous ? previous.live : live;
+  let next: Map<string, number> | undefined;
+  for (const row of strip?.rows ?? []) {
+    const id = row.event.id;
+    if (row.state === "running" && observed.has(id)) {
+      next ??= new Map(observed);
+      next.delete(id);
+    } else if (!waking && row.observedEnd !== undefined && !observed.has(id)) {
+      next ??= new Map(observed);
+      next.set(id, row.observedEnd);
+    }
+  }
+  const clock =
+    previous &&
+    previous.active === active &&
+    previous.pausedAt === pausedAt &&
+    previous.live === currentLive &&
+    !next
+      ? previous
+      : { active, pausedAt, live: currentLive, observed: next ?? observed };
+  return { strip, clock };
+}
+
 /**
  * The live summary of the subagents of the newest turn, such as "3 subagents, 2 working", or null.
  *
@@ -45,15 +149,7 @@ export function subagentSummary(
   events: readonly ChatEvent[],
   live: boolean,
 ): SubagentSummary | null {
-  let start = 0;
-  for (let i = events.length - 1; i >= 0; i--) {
-    const e = events[i];
-    if (e.parent === undefined && (e.type === "user" || e.type === "turn")) {
-      start = i + 1;
-      break;
-    }
-  }
-  const calls = events.slice(start).filter(isSubagentCall);
+  const calls = newestCalls(events);
   const running = calls.filter(
     (e) => subagentState(e, live) === "running",
   ).length;
@@ -113,16 +209,23 @@ export function subagentGroupElapsedMs(
   return start === null ? null : Math.max(0, end - start);
 }
 
+export const subagentStateWord: Record<SubagentState, string> = {
+  running: "working",
+  done: "done",
+  failed: "failed",
+};
+
+/** The count and the state counts of a run of subagents, such as "3 subagents · 1 working · 2 done". */
+export function subagentGroupLabel(states: readonly SubagentState[]): string {
+  const noun = states.length === 1 ? "subagent" : "subagents";
+  return `${String(states.length)} ${noun} · ${subagentStatusLine(states)}`;
+}
+
 /** The state counts of a run of subagents, such as "2 working · 1 done". */
 export function subagentStatusLine(states: readonly SubagentState[]): string {
-  const words: Record<SubagentState, string> = {
-    running: "working",
-    done: "done",
-    failed: "failed",
-  };
   return (["running", "done", "failed"] as const)
     .map((state) => [state, states.filter((s) => s === state).length] as const)
     .filter(([, count]) => count > 0)
-    .map(([state, count]) => `${String(count)} ${words[state]}`)
+    .map(([state, count]) => `${String(count)} ${subagentStateWord[state]}`)
     .join(" · ");
 }

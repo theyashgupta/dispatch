@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { ClaudeLoginView } from "../../../shared/types.js";
 import { maskEmail } from "../../../shared/account-name.js";
 import {
-  claudeBinaryPath,
-  logoutClaudeConfigDir,
-  readClaudeIdentity,
-} from "../../shared/claude/index.js";
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+} from "../../modules/providers/index.js";
+import { logoutClaudeConfigDir } from "../../shared/claude/index.js";
 import {
   spawnClaudeLogin,
   type LoginProcess,
@@ -155,7 +155,7 @@ async function settle(
   }
 
   view = { state: "finishing", accountId: login.accountId };
-  const identity = await readClaudeIdentity(dir);
+  const identity = await getProvider(DEFAULT_PROVIDER_ID).account(dir);
   if (!identity.loggedIn || identity.email === "") {
     await fail(
       login,
@@ -165,7 +165,7 @@ async function settle(
     return;
   }
 
-  const home = await readClaudeIdentity();
+  const home = await getProvider(DEFAULT_PROVIDER_ID).account();
   if (login.managed) {
     const reference = prior ?? (home.loggedIn ? home : undefined);
     if (!reference || !matchesIdentity(identity, reference)) {
@@ -323,7 +323,7 @@ export async function startLogin(
       }
     }
     dir = await materializeConfigDir(id);
-    claudePath = await claudeBinaryPath();
+    claudePath = await getProvider(DEFAULT_PROVIDER_ID).detect();
     if (!isNew) await logoutClaudeConfigDir(dir);
   } catch (err) {
     if (isNew) await removeConfigDir(id);

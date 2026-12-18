@@ -1,8 +1,9 @@
 import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../shared/types.js";
 import {
-  readClaudeIdentity,
-  type ClaudeIdentity,
-} from "../../shared/claude/index.js";
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+  type ProviderAccount,
+} from "../../modules/providers/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { noteHomeIdentity } from "./account-chain.js";
 import { cacheHomeIdentity } from "./claude-account-ops.js";
@@ -28,7 +29,7 @@ const WATCH_INTERVAL_MS = 5 * 60 * 1000;
  */
 export function compareIdentity(
   stored: DefaultIdentity | undefined,
-  read: ClaudeIdentity,
+  read: ProviderAccount,
 ): IdentityVerdict {
   if (!read.loggedIn || read.email === "") return "ignore";
   if (stored === undefined) return "store-first";
@@ -39,7 +40,7 @@ export function compareIdentity(
 let chain: Promise<void> = Promise.resolve();
 
 async function runCheck(): Promise<void> {
-  const read = await readClaudeIdentity();
+  const read = await getProvider(DEFAULT_PROVIDER_ID).account();
   const stored = await readDefaultIdentity();
   const verdict = compareIdentity(stored, read);
   if (verdict === "ignore") return;

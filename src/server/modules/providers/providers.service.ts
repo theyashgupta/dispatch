@@ -1,0 +1,36 @@
+import { settingsModelOptions } from "../../../shared/session-model.js";
+import {
+  claudeBinaryPath,
+  readClaudeIdentity,
+} from "../../shared/claude/index.js";
+import type { ProviderAdapter } from "./types/index.js";
+import {
+  buildClaudeLaunch,
+  chatCommands,
+  claudeResumeArgs,
+} from "./utils/index.js";
+
+export const DEFAULT_PROVIDER_ID = "claude";
+
+const claude: ProviderAdapter = {
+  id: DEFAULT_PROVIDER_ID,
+  label: "Claude",
+  icon: "claude",
+  runtimes: ["stream", "tmux"],
+  attach: "exclusive",
+  commands: chatCommands,
+  tuiCommand: buildClaudeLaunch,
+  resume: claudeResumeArgs,
+  detect: claudeBinaryPath,
+  account: readClaudeIdentity,
+  models: settingsModelOptions,
+};
+
+const providers = new Map([[claude.id, claude]]);
+
+/** Reject unknown ids so a session cannot silently switch providers. */
+export function getProvider(id: string): ProviderAdapter {
+  const provider = providers.get(id);
+  if (!provider) throw new Error(`Unknown provider: ${id}`);
+  return provider;
+}
