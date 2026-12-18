@@ -104,6 +104,93 @@ const activeSession = (cardId: string) => {
   return card.sessions?.find((s) => s.id === card.activeSessionId);
 };
 
+void test("stream start without a model and relaunch with a session choice", async (t) => {
+  const saved = process.env;
+  t.after(() => {
+    process.env = saved;
+    setOrchestrationConfig({ linearApiKey: "", claudeArgs: "--model opus" });
+  });
+  process.env = {
+    HOME: env.home,
+    PATH: saved.PATH,
+    DISPATCH_DIR: env.dispatchDir,
+  };
+  setOrchestrationConfig({ linearApiKey: "", claudeArgs: "" });
+  const ctx = await setup("stream", "auto");
+  await step("starting claude").run(ctx);
+  assert.ok(ctx.stream);
+  const { sessionId, launch } = ctx.stream;
+  const bin = path.join(env.binDir, "claude");
+  const settings = path.join(env.dispatchDir, "hook-settings-accept.json");
+  assert.deepEqual(launch.argv, [
+    bin,
+    "--settings",
+    settings,
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-partial-messages",
+    "--permission-prompt-tool",
+    "stdio",
+  ]);
+  await store.completeStart(ctx.card.id, undefined, {
+    workspacePath: ctx.workspacePath,
+    branch: ctx.sessionName,
+    tmuxSession: undefined,
+  });
+  await store.setSessionModelChoice(ctx.card.id, sessionId, {
+    model: "claude-sonnet-5-5",
+  });
+  const chosen = await relaunchStream(ctx.card.id, sessionId, undefined);
+  assert.deepEqual(chosen.argv, [
+    bin,
+    "--model",
+    "claude-sonnet-5-5",
+    "--settings",
+    settings,
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-partial-messages",
+    "--permission-prompt-tool",
+    "stdio",
+  ]);
+  const resumed = await relaunchStream(ctx.card.id, sessionId, "conv-1");
+  assert.deepEqual(resumed.argv, [
+    bin,
+    "--resume",
+    "conv-1",
+    "--model",
+    "claude-sonnet-5-5",
+    "--settings",
+    settings,
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-partial-messages",
+    "--permission-prompt-tool",
+    "stdio",
+  ]);
+  for (const child of [launch, chosen, resumed]) {
+    assert.deepEqual(Object.keys(child.env).sort(), [
+      "DISPATCH_CARD_ID",
+      "DISPATCH_HOOK_PORT",
+      "DISPATCH_HOOK_TOKEN",
+      "HOME",
+      "PATH",
+    ]);
+  }
+});
+
 void test("stream starts and resumes preserve every launch argument", async (t) => {
   const saved = process.env;
   t.after(() => {
@@ -133,7 +220,15 @@ void test("stream starts and resumes preserve every launch argument", async (t) 
     settings,
     "--model",
     "opus",
-    ...STREAM_TAIL,
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-partial-messages",
+    "--permission-prompt-tool",
+    "stdio",
   ]);
   const resumed = await relaunchStream(ctx.card.id, id, "conv-1");
   for (const launch of [started[0], resumed]) {
@@ -153,7 +248,15 @@ void test("stream starts and resumes preserve every launch argument", async (t) 
     settings,
     "--model",
     "opus",
-    ...STREAM_TAIL,
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-partial-messages",
+    "--permission-prompt-tool",
+    "stdio",
   ]);
 });
 
