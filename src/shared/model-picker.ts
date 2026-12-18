@@ -1,4 +1,8 @@
-import type { SessionModelChoice, SessionModelState } from "./session-model.js";
+import {
+  CLAUDE_AGENT_LABEL,
+  type SessionModelChoice,
+  type SessionModelState,
+} from "./session-model.js";
 import { DEFAULT_MODEL_LABEL, modelEfforts } from "./composer-model.js";
 
 export interface PickerChoice {
@@ -45,7 +49,11 @@ export type PickerPick =
   | { kind: "model"; providerId: string; modelId: string }
   | { kind: "option"; providerId: string; setId: string; value: string };
 
-const CLAUDE = { id: "claude", label: "Claude", icon: "claude" } as const;
+const CLAUDE = {
+  id: "claude",
+  label: CLAUDE_AGENT_LABEL,
+  icon: "claude",
+} as const;
 const EFFORT_SET = "effort";
 
 /**

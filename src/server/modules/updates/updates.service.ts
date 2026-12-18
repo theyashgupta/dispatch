@@ -1,5 +1,5 @@
 import { compareVersions } from "../../../shared/server-version.js";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, rmSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import writeFileAtomic from "write-file-atomic";
 import type { UpdateMode, UpdateOutcome } from "../../../shared/types.js";
@@ -19,7 +19,7 @@ import {
 } from "../../shared/config/index.js";
 import { ConflictError } from "../../shared/errors/index.js";
 import { spawnDetachedWorker } from "../../shared/exec/index.js";
-import { BOOT_WINDOW_MS, readMarker, restoreVersion } from "./utils/index.js";
+import { MARKER_EXPIRY_MS, readMarker, restoreVersion } from "./utils/index.js";
 
 export { readOutcome };
 
@@ -66,8 +66,7 @@ export const updateTools = {
   ...initialActivity,
 };
 
-let installing = false;
-let checking = false;
+let installState: "checking" | "manual" | "automatic" | undefined;
 let admissions = 0;
 let pendingTurns = 0;
 let staged: { from: string; to: string; requested: string } | undefined;
@@ -76,12 +75,12 @@ const waiting = new Set<() => void>();
 /** A queued operation invalidates both idle samples and must run before a restart. */
 export function backgroundTurn(): Promise<void> | undefined {
   admissions++;
-  if (!installing) return;
+  if (!updateInstalling()) return;
   return new Promise((resolve) => waiting.add(resolve));
 }
 
 function releaseInstall() {
-  installing = false;
+  installState = undefined;
   for (const resume of waiting) resume();
   waiting.clear();
 }
@@ -89,15 +88,20 @@ function releaseInstall() {
 function markerActive() {
   const marker = readMarker();
   if (!marker) return false;
-  const age = Date.parse(updateTools.now()) - Date.parse(marker.startedAt);
-  if (age <= BOOT_WINDOW_MS + 60_000) return true;
+  const heartbeatAt = statSync(UPDATE_MARKER_PATH, {
+    throwIfNoEntry: false,
+  })?.mtimeMs;
+  if (heartbeatAt === undefined) return false;
+  const lastActivity = Math.max(Date.parse(marker.startedAt) || 0, heartbeatAt);
+  if (Date.parse(updateTools.now()) - lastActivity <= MARKER_EXPIRY_MS)
+    return true;
   rmSync(UPDATE_MARKER_PATH, { force: true });
   return false;
 }
 
 /** Report whether a server install currently blocks new turns. */
 export function updateInstalling(): boolean {
-  return installing;
+  return installState === "automatic";
 }
 
 /**
@@ -149,29 +153,29 @@ export async function isIdle(): Promise<boolean> {
 }
 
 async function acquireInstall(): Promise<boolean> {
-  if (installing || checking || markerActive()) return false;
-  checking = true;
+  if (installState || markerActive()) return false;
+  installState = "checking";
   const before = admissions;
   try {
-    installing =
-      (await isIdle()) && before === admissions && !updateTools.active();
-    return installing;
+    if (!(await isIdle()) || before !== admissions || updateTools.active())
+      return false;
+    installState = "automatic";
+    return true;
   } finally {
-    checking = false;
+    if (installState === "checking") installState = undefined;
   }
 }
 
 /** Manual installs replace files without stopping any running sessions. */
 export async function manualUpdate() {
-  if (installing || checking || markerActive())
-    throw new ConflictError("update-busy");
-  installing = true;
+  if (installState || markerActive()) throw new ConflictError("update-busy");
+  installState = "manual";
   try {
     const result = await updateTools.install();
     if (result.ok) staged = undefined;
     return result;
   } finally {
-    releaseInstall();
+    installState = undefined;
   }
 }
 
@@ -182,7 +186,7 @@ function eligible(): boolean {
 
 /** Install an eligible release once and hand restart verification to the detached watcher. */
 export async function autoUpdateTick(): Promise<void> {
-  if (installing || checking || !eligible()) return;
+  if (installState || !eligible()) return;
   const {
     current: from,
     latest,
@@ -252,7 +256,12 @@ export async function autoUpdateTick(): Promise<void> {
 /** Publish the replacement pid before preflight can hang. */
 export function markStarting(): void {
   const marker = readMarker();
-  if (marker && !marker.bootedAt && marker.to === readCurrentVersion()) {
+  if (
+    marker &&
+    marker.pid !== process.pid &&
+    !marker.bootedAt &&
+    marker.to === readCurrentVersion()
+  ) {
     writeFileAtomic.sync(
       UPDATE_MARKER_PATH,
       JSON.stringify({ ...marker, pid: process.pid }),

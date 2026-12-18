@@ -310,11 +310,11 @@ let stopCardStatus: (() => void) | undefined;
 let stopCardWatchdog: (() => void) | undefined;
 
 /** Check all work that a service exit would interrupt outside card sessions. */
-export function shutdownBusy(
-  probes = { ask: askBusy, granola: granolaBusy, owned: ownedChildrenBusy },
-) {
-  return probes.ask() || probes.granola() || probes.owned();
-}
+const shutdownProbes = {
+  ask: askBusy,
+  granola: granolaBusy,
+  owned: ownedChildrenBusy,
+};
 
 const shutdownTools = {
   loop: () => stopLoopProgressReader?.(),
@@ -408,6 +408,30 @@ function listenWithFallback(
   });
 }
 
+/** Use the same work owners and teardown for the update scheduler and normal shutdown. */
+export function startServiceUpdates(
+  probes = shutdownProbes,
+  tools = shutdownTools,
+  schedule = startAutoUpdate,
+) {
+  schedule({
+    sessions: listAccountSessions,
+    reviews: listReviews,
+    active: () =>
+      probes.ask() ||
+      probes.granola() ||
+      probes.owned() ||
+      streamsBusy() ||
+      cardInputBusy() ||
+      reviewActionBusy() ||
+      store
+        .listCards(ALL_BOARDS)
+        .some((card) => store.isStarting(card.id) || cardLocked(card.id)),
+    exit: () => shutdown("update", tools),
+  });
+}
+
+/** Publish the replacement PID before preflight when starting the backend directly. */
 export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   markStarting();
   const preflight = await probePreflight();
@@ -541,19 +565,7 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   const desiredPort = opts.desiredPort ?? config.port ?? DEFAULT_PORT;
   const { server, port } = await listenWithFallback(app, desiredPort);
   markBooted();
-  startAutoUpdate({
-    sessions: listAccountSessions,
-    reviews: listReviews,
-    active: () =>
-      shutdownBusy() ||
-      streamsBusy() ||
-      cardInputBusy() ||
-      reviewActionBusy() ||
-      store
-        .listCards(ALL_BOARDS)
-        .some((card) => store.isStarting(card.id) || cardLocked(card.id)),
-    exit: () => shutdown("update"),
-  });
+  startServiceUpdates();
   console.log(
     `[server] Dispatch backend listening on http://127.0.0.1:${port}`,
   );

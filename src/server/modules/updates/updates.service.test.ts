@@ -1,6 +1,12 @@
-import { writeFileSync, rmSync, existsSync, readFileSync } from "node:fs";
+import {
+  utimesSync,
+  writeFileSync,
+  rmSync,
+  existsSync,
+  readFileSync,
+} from "node:fs";
 import { installFakeTmux } from "../../test-support/fake-tmux.js";
-import test, { after } from "node:test";
+import test, { after, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { isolateEnv } from "../../test-support/fixtures.js";
 
@@ -11,6 +17,11 @@ const { UPDATE_MARKER_PATH, UPDATE_OUTCOME_PATH } =
   await import("../../shared/config/index.js");
 const { autoUpdateTick, updateTools, updateInstalling, readOutcome } =
   await import("./updates.service.js");
+
+const noSessions = () => Promise.resolve([]);
+const sampleSessions = mock.method(updateTools, "sessions", noSessions);
+beforeEach(() => sampleSessions.mock.mockImplementation(noSessions));
+after(() => sampleSessions.mock.restore());
 
 test("only eligible idle installs run and failure blocks the same release", async () => {
   let mode = "tell",
@@ -23,6 +34,7 @@ test("only eligible idle installs run and failure blocks the same release", asyn
     installs = 0,
     exits = 0,
     spawned = 0;
+  sampleSessions.mock.mockImplementation(() => Promise.resolve([{ turn }]));
   Object.assign(updateTools, {
     settings: () => ({ updateMode: mode, installMode, hasService: plist }),
     status: () =>
@@ -32,7 +44,6 @@ test("only eligible idle installs run and failure blocks the same release", asyn
         updateAvailable: true,
         installMode,
       }),
-    sessions: () => Promise.resolve([{ turn }]),
     reviews: () => Promise.resolve([{ runs: [{ status: review }] }]),
     active: () => starting,
     install: async () => {
@@ -120,41 +131,75 @@ test("only the intended build can confirm boot", async () => {
   rmSync(UPDATE_MARKER_PATH);
 });
 
-test("manual install in tell mode accepts busy sessions and holds typed sends", async () => {
-  const { manualUpdate } = await import("./updates.service.js");
-  const { createChat, sendChatInput } = await import("../chats/index.js");
-  const { sendReviewInput } =
+test("manual installs serialize writes without blocking user or background work", async () => {
+  setup();
+  const { manualUpdate, admitTurn, backgroundTurn } =
+    await import("./updates.service.js");
+  updateTools.settings = () => ({
+    updateMode: "tell",
+    installMode: "global",
+    hasService: true,
+  });
+  sampleSessions.mock.mockImplementation(() =>
+    Promise.resolve([{ turn: "busy" }]),
+  );
+  updateTools.install = async () => {
+    assert.equal(updateInstalling(), false);
+    admitTurn();
+    assert.equal(backgroundTurn(), undefined);
+    await assert.rejects(manualUpdate(), { code: "update-busy" });
+    return { ok: true, version: "4.19.0" };
+  };
+  assert.equal((await manualUpdate()).ok, true);
+  assert.equal(updateInstalling(), false);
+});
+
+test("automatic restarts immediately refuse typed sends and user review starts", async () => {
+  setup();
+  const { runAgain, reReview, startReview, sendReviewInput } =
     await import("../../services/orchestration/pr-review-session.js");
+  const { createChat, sendChatInput } = await import("../chats/index.js");
   const { userSendInput } =
     await import("../../services/orchestration/session-input.js");
   const { store } = await import("../../store/board.store.js");
   const { DEFAULT_BOARD_KEY } = await import("../../../shared/board-key.js");
   await store.load();
   const card = await store.createLocalCard(DEFAULT_BOARD_KEY, "idle", "");
-  updateTools.settings = () => ({
-    updateMode: "tell",
-    installMode: "global",
-    hasService: true,
-  });
-  updateTools.sessions = () => Promise.resolve([{ turn: "busy" }]);
+  const results: string[] = [];
   updateTools.install = async () => {
-    const refusal = { code: "update-installing", status: 409 };
-    await assert.rejects(
+    const actions = [
       createChat({
         permissionMode: "ask",
         text: "draft",
         fromCardId: "unknown",
       }),
-      refusal,
-    );
-    await assert.rejects(sendChatInput("chat", "hello", []), refusal);
-    await assert.rejects(userSendInput(card, "hello"), refusal);
-    await assert.rejects(sendReviewInput("review", "hello", []), refusal);
-    await assert.rejects(manualUpdate(), { code: "update-busy" });
-    return { ok: true, version: "4.19.0" };
+      sendChatInput("chat", "hello", []),
+      userSendInput(card, "hello"),
+      sendReviewInput("review", "hello", []),
+      runAgain("absent"),
+      reReview("absent"),
+      startReview({
+        owner: "acme",
+        repo: "api",
+        number: 12,
+        playbook: "review",
+        model: "opus",
+        effort: "high",
+        capUsd: 1,
+      }),
+    ];
+    for (const action of actions) {
+      void action.then(
+        () => results.push("accepted"),
+        (error: { status: number; code: string }) =>
+          results.push(`${error.status} ${error.code}`),
+      );
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return { ok: false, command: "manual" };
   };
-  assert.equal((await manualUpdate()).ok, true);
-  assert.equal(updateInstalling(), false);
+  await autoUpdateTick();
+  assert.deepEqual(results, Array(7).fill("409 update-installing"));
 });
 
 test("watcher startup failure restores the old package before releasing the hold", async () => {
@@ -172,7 +217,6 @@ test("watcher startup failure restores the old package before releasing the hold
         updateAvailable: true,
         installMode: "global",
       }),
-    sessions: () => Promise.resolve([]),
     reviews: () => Promise.resolve([]),
     active: () => false,
     install: () => Promise.resolve({ ok: true, version: "4.20.0" }),
@@ -214,7 +258,6 @@ function setup() {
         installMode: "global",
         updateAvailable: true,
       }),
-    sessions: () => Promise.resolve([]),
     reviews: () => Promise.resolve([]),
     active: () => false,
     install: () => {
@@ -244,21 +287,47 @@ test("a recent marker protects the watcher but an abandoned marker expires", asy
       UPDATE_MARKER_PATH,
       JSON.stringify({ from: "4.17.0", to: "4.18.0", startedAt }),
     );
+    utimesSync(UPDATE_MARKER_PATH, new Date(startedAt), new Date(startedAt));
     await autoUpdateTick();
   }
   assert.deepEqual(calls, ["install", "spawn", "exit"]);
 });
 
+test("a live watcher protects the entire restore and refreshes its deadline", async () => {
+  const calls = setup();
+  const { manualUpdate } = await import("./updates.service.js");
+  for (const marker of [
+    { startedAt: "2026-12-18T11:53:00Z" },
+    { startedAt: "2026-12-18T10:00:00Z", heartbeatAt: "2026-12-18T11:59:30Z" },
+  ]) {
+    writeFileSync(
+      UPDATE_MARKER_PATH,
+      JSON.stringify({
+        startedAt: marker.startedAt,
+        from: "4.18.0",
+        to: "4.19.0",
+      }),
+    );
+    const touched = new Date(marker.heartbeatAt ?? marker.startedAt);
+    utimesSync(UPDATE_MARKER_PATH, touched, touched);
+    await autoUpdateTick();
+    await assert.rejects(manualUpdate(), { code: "update-busy" });
+    assert.deepEqual(calls, []);
+    assert.equal(existsSync(UPDATE_MARKER_PATH), true);
+  }
+});
+
 test("work arriving during watcher startup defers exit until the next idle tick", async () => {
   const calls = setup();
-  updateTools.sessions = () =>
-    Promise.resolve(calls.includes("spawn") ? [{ turn: "busy" }] : []);
+  sampleSessions.mock.mockImplementation(() =>
+    Promise.resolve(calls.includes("spawn") ? [{ turn: "busy" }] : []),
+  );
   await autoUpdateTick();
   assert.deepEqual(calls, ["install", "spawn"]);
   assert.equal(updateInstalling(), false);
   assert.equal(existsSync(UPDATE_MARKER_PATH), false);
   assert.equal(readOutcome(), null);
-  updateTools.sessions = () => Promise.resolve([]);
+  sampleSessions.mock.mockImplementation(noSessions);
   await autoUpdateTick();
   assert.deepEqual(calls, ["install", "spawn", "spawn", "exit"]);
 });
@@ -275,12 +344,11 @@ test("a newer installed patch failing startup blocks the cached release too", as
 test("a user turn arriving during the idle sample prevents automatic installation", async () => {
   const calls = setup();
   const { admitTurn, withTurnAdmission } = await import("./updates.service.js");
-  updateTools.sessions = () => {
+  sampleSessions.mock.mockImplementationOnce(() => {
     admitTurn();
-    return Promise.resolve([]);
-  };
+    return noSessions();
+  });
   await autoUpdateTick();
-  updateTools.sessions = () => Promise.resolve([]);
   await withTurnAdmission(autoUpdateTick);
   assert.deepEqual(calls, []);
 });
@@ -322,7 +390,7 @@ test("a turn-end account move waits for the installer and then clears the queued
   );
 });
 
-test("background moves, starts, resumes, stream sends, reviews and busy locks wait out an install", async () => {
+test("background moves, starts, resumes, stream sends and busy locks wait out an install", async () => {
   const calls = setup();
   const { moveSessionAccount } =
     await import("../../services/orchestration/session-account-move.js");
@@ -334,8 +402,6 @@ test("background moves, starts, resumes, stream sends, reviews and busy locks wa
     await import("../../services/orchestration/stream-session.js");
   const { withCardBusy } =
     await import("../../services/orchestration/session-input.js");
-  const { runAgain } =
-    await import("../../services/orchestration/pr-review-session.js");
   const { store } = await import("../../store/board.store.js");
   await store.load();
   let work: Promise<PromiseSettledResult<unknown>[]> | undefined;
@@ -349,7 +415,6 @@ test("background moves, starts, resumes, stream sends, reviews and busy locks wa
         calls.push("lock");
         return Promise.resolve();
       }),
-      runAgain("absent"),
     ]);
     return Promise.resolve({ ok: false, command: "manual" });
   };
@@ -364,6 +429,58 @@ test("background moves, starts, resumes, stream sends, reviews and busy locks wa
         "update-installing",
       );
   assert.deepEqual(calls, ["lock"]);
+});
+
+test("a typed send is pending during validation before the card lock", async () => {
+  const calls = setup();
+  const { userSendInput, cardInputBusy } =
+    await import("../../services/orchestration/session-input.js");
+  const { store } = await import("../../store/board.store.js");
+  const { DEFAULT_BOARD_KEY } = await import("../../../shared/board-key.js");
+  await store.load();
+  const card = await store.createLocalCard(DEFAULT_BOARD_KEY, "validating", "");
+  const refused = assert.rejects(userSendInput(card, "/invalid-command"));
+  assert.equal(cardInputBusy(), false);
+  await autoUpdateTick();
+  await refused;
+  assert.deepEqual(calls, []);
+});
+
+test("a tick after typing waits through Enter", async () => {
+  const calls = setup();
+  const { sendLine } =
+    await import("../../services/orchestration/supervisor-send.js");
+  const { store } = await import("../../store/board.store.js");
+  const { DEFAULT_BOARD_KEY } = await import("../../../shared/board-key.js");
+  await store.load();
+  const card = await store.createLocalCard(DEFAULT_BOARD_KEY, "typing", "");
+  fake.reset({ pane: "──────\n❯ \n──────\n? for shortcuts\n" });
+  const log = () => readFileSync(fake.state + "/calls.log", "utf8");
+  let tick: Promise<void> | undefined;
+  await sendLine(
+    card,
+    { id: "test", createdAt: "", updatedAt: "", tmuxSession: "test" },
+    "continue",
+    "system",
+    {
+      readyMs: 0,
+      pollMs: 0,
+      confirmMs: 0,
+      get settleMs() {
+        assert.match(log(), /continue/);
+        assert.doesNotMatch(log(), /Enter/);
+        tick = autoUpdateTick();
+        return 0;
+      },
+    },
+    () => Promise.resolve(null),
+  );
+  assert.ok(tick);
+  await tick;
+  assert.deepEqual(calls, []);
+  assert.match(log(), /continue[\s\S]*Enter/);
+  await autoUpdateTick();
+  assert.deepEqual(calls, ["install", "spawn", "exit"]);
 });
 
 test("supervisor delivery waits out an install and keeps another install out through Enter", async () => {

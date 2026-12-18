@@ -1,4 +1,7 @@
-import { backgroundTurn, admitTurn } from "../../modules/updates/index.js";
+import {
+  backgroundTurn,
+  withTurnAdmission,
+} from "../../modules/updates/index.js";
 import type { Card, Session } from "../../../shared/types.js";
 import {
   SESSION_ATTACHMENT_MAX_BYTES,
@@ -382,15 +385,16 @@ export async function streamSendInput(
   uploads: SessionAttachmentUpload[],
   accepts: () => void,
 ): Promise<InputResult> {
-  admitTurn();
-  const files = await checkedInput(
-    text,
-    uploads,
-    target.commandRoot ?? target.root,
-  );
-  return withCardBusy(target.ownerId, async () => {
-    accepts();
-    return sendStreamInput(target, text, files);
+  return withTurnAdmission(async () => {
+    const files = await checkedInput(
+      text,
+      uploads,
+      target.commandRoot ?? target.root,
+    );
+    return withCardBusy(target.ownerId, async () => {
+      accepts();
+      return sendStreamInput(target, text, files);
+    });
   });
 }
 
@@ -407,47 +411,49 @@ export async function userSendInput(
   text: string,
   uploads: SessionAttachmentUpload[] = [],
 ): Promise<InputResult> {
-  admitTurn();
-  const files = await checkedInput(
-    text,
-    uploads,
-    cardCommandRoot(card),
-    isStreamCard(card) ? "stream" : "tmux",
-  );
-  return withCardBusy(card.id, async () => {
-    const session = liveSession(card);
-    if (session.runtime === "stream") {
-      assertStreamAccepts(card, session);
-      return sendStreamInput(
-        {
-          ownerId: card.id,
-          sessionId: session.id,
-          root: rootOf(card, session),
-        },
-        text,
-        files,
-      );
-    }
-    assertKeysAllowed(card, session);
-    const line =
-      files.length === 0
-        ? text
-        : withPaths(
-            typedLine(text),
-            await saveAll(rootOf(card, session), files),
-            " ",
-          );
-    const path = await currentTranscriptPath(card, session);
-    const before = path === null ? null : await readTranscriptFrom(path, 0, 0);
-    const result = await sessionTools.send(card, session, line, "user_input");
-    lastSends.set(card.id, {
-      line,
-      sessionId: session.id,
+  return withTurnAdmission(async () => {
+    const files = await checkedInput(
       text,
-      path,
-      offset: before?.size ?? 0,
+      uploads,
+      cardCommandRoot(card),
+      isStreamCard(card) ? "stream" : "tmux",
+    );
+    return withCardBusy(card.id, async () => {
+      const session = liveSession(card);
+      if (session.runtime === "stream") {
+        assertStreamAccepts(card, session);
+        return sendStreamInput(
+          {
+            ownerId: card.id,
+            sessionId: session.id,
+            root: rootOf(card, session),
+          },
+          text,
+          files,
+        );
+      }
+      assertKeysAllowed(card, session);
+      const line =
+        files.length === 0
+          ? text
+          : withPaths(
+              typedLine(text),
+              await saveAll(rootOf(card, session), files),
+              " ",
+            );
+      const path = await currentTranscriptPath(card, session);
+      const before =
+        path === null ? null : await readTranscriptFrom(path, 0, 0);
+      const result = await sessionTools.send(card, session, line, "user_input");
+      lastSends.set(card.id, {
+        line,
+        sessionId: session.id,
+        text,
+        path,
+        offset: before?.size ?? 0,
+      });
+      return result;
     });
-    return result;
   });
 }
 

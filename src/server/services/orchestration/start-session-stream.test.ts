@@ -77,6 +77,7 @@ void test("a stream start completes without a tmux name, keeps its launch model 
   const session = after1?.sessions?.find(
     (s) => s.id === after1.activeSessionId,
   );
+  assert.equal(session?.agentLabel, "Claude");
   assert.equal(session?.runtime, "stream");
   assert.equal(session?.tmuxSession, undefined);
   assert.deepEqual(started, [session?.id]);

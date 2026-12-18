@@ -58,6 +58,7 @@ test("an old terminal shows a restart action alongside the usable composer", () 
   assert.match(html, /Restart the session/);
   assert.match(html, /<textarea/);
   assert.match(html, /Restart Agent/);
+  assert.match(render("tmux", undefined, " Claude "), /Restart Claude/);
   assert.match(render("tmux", undefined, "Assistant"), /Restart Assistant/);
   assert.doesNotMatch(
     render("tmux", undefined, "Assistant", ""),

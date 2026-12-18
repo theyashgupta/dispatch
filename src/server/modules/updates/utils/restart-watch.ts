@@ -1,4 +1,4 @@
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync, utimesSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import writeFileAtomic from "write-file-atomic";
 import type { UpdateOutcome } from "../../../../shared/types.js";
@@ -8,7 +8,11 @@ import {
 } from "../../../shared/config/index.js";
 import { run, sleep } from "../../../shared/exec/index.js";
 
-export const BOOT_WINDOW_MS = 120_000;
+const BOOT_WINDOW_MS = 120_000;
+const RESTORE_TIMEOUT_MS = 300_000;
+const HEARTBEAT_MS = 30_000;
+export const MARKER_EXPIRY_MS =
+  BOOT_WINDOW_MS + RESTORE_TIMEOUT_MS + 2 * HEARTBEAT_MS;
 
 interface RestartMarker {
   requested?: string;
@@ -44,7 +48,8 @@ export async function restoreVersion(version: string): Promise<boolean> {
   if (!releaseVersion.test(version)) return false;
   try {
     await run("npm", ["i", "-g", `@theyashgupta/dispatch@${version}`], {
-      timeout: 300000,
+      timeout: RESTORE_TIMEOUT_MS,
+      killEscalationMs: 5000,
     });
     return true;
   } catch {
@@ -52,11 +57,12 @@ export async function restoreVersion(version: string): Promise<boolean> {
   }
 }
 
-/** Wait for the old server to exit before starting the deadline for a confirmed boot. */
-export async function watchRestart(ports: {
+interface WatchPorts {
   from: string;
   to: string;
   requested?: string;
+  heartbeat(): void;
+  command(pid: number): Promise<string>;
   replacementPid(): number | undefined;
   terminate(pid: number): void;
   alive(): boolean;
@@ -64,7 +70,19 @@ export async function watchRestart(ports: {
   sleep(ms: number): Promise<void>;
   now(): number;
   install(version: string): Promise<boolean>;
-}): Promise<UpdateOutcome> {
+}
+
+/** Wait for the old server to exit before starting the deadline for a confirmed boot. */
+export async function watchRestart(ports: WatchPorts): Promise<UpdateOutcome> {
+  const timer = setInterval(() => ports.heartbeat(), HEARTBEAT_MS);
+  try {
+    return await verifyRestart(ports);
+  } finally {
+    clearInterval(timer);
+  }
+}
+
+async function verifyRestart(ports: WatchPorts): Promise<UpdateOutcome> {
   const { from, to, requested } = ports;
   while (ports.alive()) await ports.sleep(2000);
   const deadline = ports.now() + BOOT_WINDOW_MS;
@@ -79,7 +97,9 @@ export async function watchRestart(ports: {
           pid !== undefined &&
           Number.isSafeInteger(pid) &&
           pid > 1 &&
-          pid !== process.pid
+          pid !== process.pid &&
+          isDispatch(await ports.command(pid).catch(() => "")) &&
+          ports.replacementPid() === pid
         )
           ports.terminate(pid);
       }
@@ -98,6 +118,21 @@ export async function watchRestart(ports: {
   return { from, to, ok: true, at: new Date(ports.now()).toISOString() };
 }
 
+/** launchd passes the absolute CLI entry directly after the Node executable. */
+function isDispatch(command: string) {
+  const [node, entry] = command.trim().split(/\s+/);
+  return (
+    (node === "node" || node?.endsWith("/node")) &&
+    entry?.endsWith("/@theyashgupta/dispatch/dist/server/bootstrap/cli.js")
+  );
+}
+
+/**
+ * Watch the restart attempt that spawned this process.
+ *
+ * @remarks The heartbeat touches only the marker timestamp so a concurrent PID or boot
+ * confirmation survives.
+ */
 async function main(): Promise<void> {
   const pid = Number(process.argv[2]);
   const marker = readMarker();
@@ -112,6 +147,19 @@ async function main(): Promise<void> {
   process.send("ready");
   const outcome = await watchRestart({
     ...marker,
+    heartbeat: () => {
+      if (!currentAttempt()) return;
+      const now = new Date();
+      try {
+        utimesSync(UPDATE_MARKER_PATH, now, now);
+      } catch {}
+    },
+    command: async (target) =>
+      (
+        await run("ps", ["-ww", "-p", String(target), "-o", "command="], {
+          timeout: 5000,
+        })
+      ).stdout,
     replacementPid: () => currentAttempt()?.pid,
     terminate: (target) => {
       if (target === pid) return;

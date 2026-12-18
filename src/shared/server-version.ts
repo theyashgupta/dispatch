@@ -4,6 +4,11 @@ export const PROCESS_FEATURES = [
   { label: "answers to questions in the chat", since: "4.18.0" },
 ];
 
+/** Use the launch label saved on the session, including a fallback for legacy records. */
+export function sessionAgentLabel(label: string | undefined): string {
+  return label?.trim() || "Agent";
+}
+
 /** Compare release numbers by major, minor and patch in numeric order. */
 export function compareVersions(a: string, b: string): number {
   const as = a.split(".").map((n) => Number(n) || 0);

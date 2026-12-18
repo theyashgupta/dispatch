@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { checkTab } from "./stale-tab-check.js";
+import { checkTab, trackDrafts } from "./stale-tab-check.js";
 
 /** Wait for a safe reload even when the user finishes editing in a background tab. */
 export function useStaleTab(version: string | null) {
+  useEffect(() => trackDrafts(document), []);
   const [bar, setBar] = useState<{ draft: boolean; dialog: boolean } | null>(
     null,
   );

@@ -1,4 +1,4 @@
-import { backgroundTurn, admitTurn } from "../../modules/updates/index.js";
+import { admitTurn } from "../../modules/updates/index.js";
 import type { CommandItem } from "../../../shared/chat-commands.js";
 import { chatCommands } from "../../modules/providers/index.js";
 import { constants as fsConstants, watch, type FSWatcher } from "node:fs";
@@ -703,10 +703,7 @@ async function once<T>(
   message: string,
   fn: () => Promise<T>,
 ): Promise<T> {
-  if (code === "review-running" || code === "run-in-progress") {
-    const hold = backgroundTurn();
-    if (hold) await hold;
-  }
+  if (code === "review-running" || code === "run-in-progress") admitTurn();
   if (inFlight.has(key)) throw new ConflictError(code, { message });
   inFlight.add(key);
   try {
@@ -1440,7 +1437,6 @@ export async function sendReviewInput(
   text: string,
   uploads: SessionAttachmentUpload[],
 ): Promise<InputResult> {
-  admitTurn();
   return once(
     `run:${id}`,
     "run-in-progress",

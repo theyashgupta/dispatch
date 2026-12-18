@@ -377,6 +377,12 @@ async function uninstall(values: {
   process.stdout.write(renderPlan(done));
 }
 
+/**
+ * Run the requested command or publish the replacement PID before importing the backend.
+ *
+ * @remarks Static CLI dependencies and argument parsing must complete before a server launch
+ * can be distinguished from a one-off command.
+ */
 async function cli(): Promise<void> {
   let result;
   try {
@@ -433,6 +439,8 @@ async function cli(): Promise<void> {
 
   process.env.NODE_ENV ??= "production";
   const desiredPort = parsePortFlag(values.port);
+  const { markStarting } = await import("../modules/updates/index.js");
+  markStarting();
   const { main } = await import("./index.js");
   const { port } = await main({ desiredPort });
   const url = `http://127.0.0.1:${port}`;

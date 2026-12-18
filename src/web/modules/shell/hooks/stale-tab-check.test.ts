@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkTab } from "./stale-tab-check.js";
+import { checkTab, trackDrafts } from "./stale-tab-check.js";
 
 test("a click protects drafts, attachments, sends and dialogs and a safe check reloads once", () => {
   let reloads = 0;
@@ -57,3 +57,41 @@ test("a click protects drafts, attachments, sends and dialogs and a safe check r
   checkTab(page, "2", true);
   assert.equal(reloads, 2);
 });
+
+for (const [name, type] of [
+  ["AboutYouSection", "text"],
+  ["MeetingNotesForm", "textarea"],
+  ["PrFindingStage", "textarea"],
+  ["LinearSection", "textarea"],
+  ["other input", "email"],
+]) {
+  test(`${name} blocks reload only after an edit and until cleared`, () => {
+    let reloads = 0;
+    const field = Object.assign(new EventTarget(), {
+      type,
+      value: "saved",
+      hasAttribute: () => false,
+    });
+    const document = Object.assign(field, {
+      querySelector: () => null,
+      querySelectorAll: () => [field],
+    });
+    const page = {
+      document,
+      sessionStorage: { getItem: () => null, setItem: () => {} },
+      location: { reload: () => reloads++ },
+    } as unknown as Window;
+    const stop = trackDrafts(page.document);
+    checkTab(page, "2", false);
+    assert.equal(reloads, 1);
+    field.value = "unsaved";
+    field.dispatchEvent(new Event("input"));
+    assert.equal(checkTab(page, "2", false)?.draft, true);
+    assert.equal(reloads, 1);
+    field.value = "";
+    field.dispatchEvent(new Event("input"));
+    checkTab(page, "2", false);
+    assert.equal(reloads, 2);
+    stop();
+  });
+}

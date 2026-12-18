@@ -1,2 +1,6 @@
 export { serverVersionHeader } from "./version-header.js";
-export { BOOT_WINDOW_MS, readMarker, restoreVersion } from "./restart-watch.js";
+export {
+  MARKER_EXPIRY_MS,
+  readMarker,
+  restoreVersion,
+} from "./restart-watch.js";

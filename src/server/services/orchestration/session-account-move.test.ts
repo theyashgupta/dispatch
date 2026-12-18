@@ -552,11 +552,11 @@ void test("update restart waits for idle and resumes on the current account", as
   assert.equal(await restart(), "moved");
   assert.deepEqual(calls(), moveCalls(s, undefined));
   const { readCurrentVersion } = await import("./update.js");
-  assert.equal(
-    store.getCard(cardId)?.sessions?.find((row) => row.id === sessionId)
-      ?.launchVersion,
-    readCurrentVersion(),
-  );
+  const launched = store
+    .getCard(cardId)
+    ?.sessions?.find((row) => row.id === sessionId);
+  assert.equal(launched?.launchVersion, readCurrentVersion());
+  assert.equal(launched?.agentLabel, "Claude");
 });
 
 test("an unconfirmed update restart keeps the previous launch version", async () => {

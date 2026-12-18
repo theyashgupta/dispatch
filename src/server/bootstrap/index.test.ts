@@ -17,18 +17,13 @@ test("version middleware runs before parsers can reject API requests", (t) => {
   assert.equal(use.mock.calls[1]?.arguments[0], remoteAuthRouter);
 });
 
-test("idle checks include all shutdown owners and update exit uses the normal teardown", async () => {
-  const { shutdown, shutdownBusy } = await import("./index.js");
+test("idle checks include all shutdown owners and update exit uses the normal teardown", async (t) => {
+  t.mock.method(process, "exit", () => assert.fail("update bypassed teardown"));
+  const { startServiceUpdates } = await import("./index.js");
+  const schedule =
+    t.mock.fn<NonNullable<Parameters<typeof startServiceUpdates>[2]>>();
   const calls: string[] = [];
-  for (const owner of ["ask", "granola", "owned"]) {
-    const probes = {
-      ask: () => owner === "ask",
-      granola: () => owner === "granola",
-      owned: () => owner === "owned",
-    };
-    assert.equal(shutdownBusy(probes), true);
-  }
-  await shutdown("update", {
+  const tools = {
     loop: () => void calls.push("loop"),
     supervisor: () => void calls.push("supervisor"),
     watchdog: () => void calls.push("watchdog"),
@@ -39,7 +34,23 @@ test("idle checks include all shutdown owners and update exit uses the normal te
       return Promise.resolve();
     },
     exit: () => void calls.push("exit"),
-  });
+  };
+  let owner = "none";
+  startServiceUpdates(
+    {
+      ask: () => owner === "ask",
+      granola: () => owner === "granola",
+      owned: () => owner === "owned",
+    },
+    tools,
+    schedule,
+  );
+  const activity = schedule.mock.calls[0]?.arguments[0];
+  assert.ok(activity);
+  for (owner of ["ask", "granola", "owned", "none"]) {
+    assert.equal(activity.active(), owner !== "none", owner);
+  }
+  await activity.exit();
   assert.deepEqual(calls, [
     "loop",
     "supervisor",

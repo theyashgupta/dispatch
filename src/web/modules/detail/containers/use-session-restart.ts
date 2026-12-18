@@ -1,4 +1,7 @@
-import { restartFeature } from "../../../../shared/server-version.js";
+import {
+  restartFeature,
+  sessionAgentLabel,
+} from "../../../../shared/server-version.js";
 import { useRestartSession } from "@/modules/detail/queries/detail-queries";
 import type { Card } from "../../../../shared/types.js";
 
@@ -14,7 +17,7 @@ export function useSessionRestart(card: Card, live: boolean) {
           session.runtime ?? card.sessionRuntime,
         )
       : null;
-  const agentLabel = session?.agentLabel?.trim() || "Agent";
+  const agentLabel = sessionAgentLabel(session?.agentLabel);
   const failure =
     restart.variables === card.id && restart.data?.ok === false
       ? restart.data.error

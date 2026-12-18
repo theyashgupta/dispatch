@@ -2,6 +2,27 @@ import { staleTabAction } from "@/modules/shell/domain/stale-tab";
 
 const key = "dispatch-reloaded-for";
 
+const edited = new WeakSet<EventTarget>();
+const textTypes = new Set([
+  "textarea",
+  "text",
+  "email",
+  "password",
+  "tel",
+  "url",
+  "search",
+  "number",
+]);
+
+/** Watch edits from mount, including edits made before a new server version is detected. */
+export function trackDrafts(document: Document) {
+  const remember = (event: Event) => {
+    if (event.target) edited.add(event.target);
+  };
+  document.addEventListener("input", remember, true);
+  return () => document.removeEventListener("input", remember, true);
+}
+
 function firstDraft(document: Document) {
   return Array.from(
     document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
@@ -9,10 +30,13 @@ function firstDraft(document: Document) {
     ),
   ).find(
     (field) =>
-      field.hasAttribute("data-composer") &&
-      (field.hasAttribute("data-has-attachments") ||
-        field.hasAttribute("data-send-pending") ||
-        field.value.length > 0),
+      (edited.has(field) &&
+        textTypes.has(field.type) &&
+        field.value.length > 0) ||
+      (field.hasAttribute("data-composer") &&
+        (field.hasAttribute("data-has-attachments") ||
+          field.hasAttribute("data-send-pending") ||
+          field.value.length > 0)),
   );
 }
 

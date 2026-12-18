@@ -228,6 +228,7 @@ export interface BoardRepository {
     id: string,
     sessionId: string,
     version: string,
+    agentLabel?: string,
   ): Promise<boolean>;
   setSessionLaunchModel(
     id: string,

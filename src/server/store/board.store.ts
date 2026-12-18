@@ -2598,6 +2598,7 @@ class BoardStore extends EventEmitter {
     id: string,
     sessionId: string,
     version: string,
+    agentLabel?: string,
   ): Promise<boolean> {
     let written = false;
     return this.enqueue(() => {
@@ -2606,6 +2607,7 @@ class BoardStore extends EventEmitter {
         ?.sessions?.find((s) => s.id === sessionId);
       if (session) {
         session.launchVersion = version;
+        if (agentLabel) session.agentLabel = agentLabel;
         written = true;
       }
       return [];
