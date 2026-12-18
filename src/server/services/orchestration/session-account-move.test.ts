@@ -654,9 +654,115 @@ void test("unknown output times out and recovery sends only Escape before resumi
   );
 });
 
+function assertFinalAccount(
+  ids: Awaited<ReturnType<typeof sessionCard>>,
+  account: string,
+  notice: string,
+  moves: number,
+) {
+  const dir = account === "default" ? undefined : accountDir(account);
+  const log = calls().reverse();
+  assert.deepEqual(
+    log.find((c) => c[0] === "set-environment"),
+    dir === undefined
+      ? ["set-environment", "-u", "-t", `=${ids.s}`, "CLAUDE_CONFIG_DIR"]
+      : ["set-environment", "-t", `=${ids.s}`, "CLAUDE_CONFIG_DIR", dir],
+  );
+  assert.equal(
+    log
+      .find(
+        (c) => c[0] === "send-keys" && c.at(-1)?.includes("CLAUDE_CONFIG_DIR"),
+      )
+      ?.at(-1),
+    accountEnvLine(dir),
+  );
+  assert.equal(accountOf(ids.cardId, ids.sessionId), account);
+  const card = store.getCard(ids.cardId)!;
+  assert.equal(card.column, "needs_input");
+  assert.equal(card.statusReason, notice);
+  const events = store
+    .listEvents(card.boardKey, card.id, 50)
+    .filter((e) => String(e.type) === "account_moved");
+  assert.equal(events.length, moves);
+}
+
+const targetNotice =
+  "resume: Did not move to 11***@example.com. The terminal is on 11***@example.com. Open the terminal.";
+
+void test("an unavailable previous account leaves the shell and record on the target", async () => {
+  const ids = await sessionCard(
+    "removed-owner",
+    "33333333-3333-4333-8333-333333333333",
+  );
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice });
+  assert.equal(await moveSessionAccount(ids.cardId, ACCOUNT_A), "not-started");
+  assertFinalAccount(ids, ACCOUNT_A, targetNotice, 1);
+  assert.equal(
+    store.getCard(ids.cardId)?.sessions?.[0].terminalMove?.phase,
+    "available",
+  );
+});
+
+void test("a confirmed unset records Default when the previous account is gone", async () => {
+  const ids = await sessionCard(
+    "removed-default",
+    "33333333-3333-4333-8333-333333333333",
+  );
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice });
+  assert.equal(await moveSessionAccount(ids.cardId, "default"), "not-started");
+  assertFinalAccount(
+    ids,
+    "default",
+    "resume: Did not move to Default. The terminal is on Default. Open the terminal.",
+    1,
+  );
+});
+
+void test("a failed restart keeps the same shell and recorded account", async () => {
+  const ids = await sessionCard("restart-owner", ACCOUNT_A);
+  await store.markAccountStale(ids.cardId, ids.sessionId);
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice });
+  assert.equal(await moveSessionAccount(ids.cardId, ACCOUNT_A), "not-started");
+  assertFinalAccount(
+    ids,
+    ACCOUNT_A,
+    "resume: Did not restart on 11***@example.com. Open the terminal to check the session.",
+    0,
+  );
+});
+
+void test("failed shell recovery records the target confirmed by tmux", async () => {
+  const ids = await sessionCard("blocked-owner", ACCOUNT_B);
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice, stuck: "" });
+  assert.equal(await moveSessionAccount(ids.cardId, ACCOUNT_A), "not-started");
+  assertFinalAccount(ids, ACCOUNT_A, targetNotice, 1);
+  assert.equal(
+    store.getCard(ids.cardId)?.sessions?.[0].terminalMove?.phase,
+    "recovering",
+  );
+  const { reconcileTerminalMove } = await import("./session-account-move.js");
+  fake.reset({ "at-prompt": "" });
+  await reconcileTerminalMove(ids.cardId, ids.sessionId);
+  assertFinalAccount(
+    ids,
+    ACCOUNT_B,
+    "resume: Did not move to 11***@example.com. Still on 22***@example.com.",
+    2,
+  );
+  assert.equal(
+    store.getCard(ids.cardId)?.sessions?.[0].terminalMove?.phase,
+    "available",
+  );
+});
+
 void test("a dialog that ignores Escape keeps the old record and receives no shell commands", async () => {
   const ids = await sessionCard("escape-stuck");
-  fake.reset({ "at-prompt": "", "launch-once": ownerChoice, stuck: "" });
+  fake.reset({
+    "at-prompt": "",
+    "launch-once": ownerChoice,
+    stuck: "",
+    "env-error": "",
+  });
   assert.equal(await moveSessionAccount(ids.cardId, ACCOUNT_A), "not-started");
   const sent = calls()
     .filter((c) => c[0] === "send-keys")
@@ -871,7 +977,12 @@ void test("failed deferred recovery explains the failed resume on the card", asy
 
 void test("a slow exit after Escape leaves time to verify the shell", async () => {
   const { cardId, sessionId } = await sessionCard("slow-owner");
-  fake.reset({ "at-prompt": "", "launch-once": ownerChoice, stuck: "" });
+  fake.reset({
+    "at-prompt": "",
+    "launch-once": ownerChoice,
+    stuck: "",
+    "env-error": "",
+  });
   const moving = moveSessionAccount(cardId, ACCOUNT_A, sessionId);
   await waitFor(
     () => Promise.resolve(calls().some((c) => c.at(-1) === "Escape")),

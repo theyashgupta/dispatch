@@ -40,7 +40,22 @@ case "$1" in
   has-session)
     if [ -f "$state/dead-once.$name" ]; then rm "$state/dead-once.$name"; exit 1; fi
     [ -f "$state/dead.$name" ] && exit 1 ;;
+  set-environment)
+    if [ "$2" = "-u" ]; then rm -f "$state/config.$name"
+    elif [ "$4" = CLAUDE_CONFIG_DIR ]; then echo "$5" > "$state/config.$name"; fi
+    ;;
   show-environment)
+    if [ -z "$4" ]; then
+      [ -f "$state/env-error" ] && exit 1
+      [ -f "$state/config.$name" ] && echo "CLAUDE_CONFIG_DIR=$(cat "$state/config.$name")"
+      exit 0
+    fi
+    if [ "$4" = CLAUDE_CONFIG_DIR ]; then
+      [ -f "$state/env-error" ] && exit 1
+      [ -f "$state/config.$name" ] || exit 1
+      echo "CLAUDE_CONFIG_DIR=$(cat "$state/config.$name")"
+      exit 0
+    fi
     if [ "$4" = DISPATCH_SHELL_SESSION ] && [ ! -f "$state/legacy" ]; then
       echo "DISPATCH_SHELL_SESSION=1"
     else

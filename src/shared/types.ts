@@ -1443,6 +1443,8 @@ export type ApplyChoice = "none" | "idle" | "all";
 export interface TerminalMove {
   accountId: string;
   phase: "available" | "waiting" | "recovering";
+  /** Recovery still needs the original account after the shell switches. */
+  previousAccountId?: string;
   /** A late ready pane now belongs to the original account. Do not exit it again. */
   resumeAttempted?: boolean;
   launchModel?: Session["launchModel"];

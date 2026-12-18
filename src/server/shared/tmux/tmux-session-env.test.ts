@@ -57,6 +57,22 @@ void test(
       assert.doesNotMatch(await showEnv(`=${name}`), /^CLAUDE_CONFIG_DIR=/m);
 
       await tmux.setSessionEnv(`=${name}`, "CLAUDE_CONFIG_DIR", undefined);
+      assert.equal(
+        await tmux.sessionEnvMatches(
+          `=${name}`,
+          "CLAUDE_CONFIG_DIR",
+          undefined,
+        ),
+        true,
+      );
+      assert.equal(
+        await tmux.sessionEnvMatches(
+          "=dsp-no-such-session",
+          "CLAUDE_CONFIG_DIR",
+          undefined,
+        ),
+        false,
+      );
       await assert.rejects(
         tmux.setSessionEnv("=dsp-no-such-session", "CLAUDE_CONFIG_DIR", dir),
       );

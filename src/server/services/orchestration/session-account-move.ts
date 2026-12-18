@@ -11,6 +11,7 @@ import {
   sendKeys,
   sendLiteral,
   sessionEnvHas,
+  sessionEnvMatches,
   setSessionEnv,
 } from "../../shared/tmux/index.js";
 import { launchModelOf } from "../domain/group-launch.js";
@@ -409,6 +410,7 @@ async function launchOnAccount(
     copy?: boolean;
     inTerminal?: boolean;
     timeoutMs?: number;
+    onShellChanged?: () => void | Promise<void>;
     beforeInput?: (step?: "environment") => void;
   } = {},
 ): Promise<{ argv: string[]; copied: boolean }> {
@@ -439,6 +441,7 @@ async function launchOnAccount(
     session.workspacePath,
     options.beforeInput,
   );
+  await options.onShellChanged?.();
   options.beforeInput?.();
   await typeLaunchLine(tmuxSession, argv, options.beforeInput);
   forgetTurnState(card.id, session.id);
@@ -458,6 +461,8 @@ async function startFailed(
   session: Session,
   tmuxSession: string,
   to: LaunchAccount,
+  cause: MoveCause,
+  targetSet: boolean,
   pinned = false,
 ): Promise<"not-started" | "pinned"> {
   const toName = await accountLabel(to.id);
@@ -466,6 +471,7 @@ async function startFailed(
   const message = `${restart ? RESTART_FAILURE_PREFIX : MOVE_FAILURE_PREFIX}${toName}.`;
   let text = `${message} Open the terminal to check the session.`;
   let shell = false;
+  let restored = false;
   try {
     await recoverShell(tmuxSession);
     shell = true;
@@ -474,11 +480,13 @@ async function startFailed(
       const { argv } = await launchOnAccount(card, session, tmuxSession, from, {
         timeoutMs: RECOVERY_READY_MS,
       });
+      restored = true;
       await recordLaunchModel(card.id, session.id, argv);
       if (pinned) return "pinned";
       text = `${message} The move needs your answer in the terminal. Still on ${await accountLabel(from.id)}.`;
     } else if (from) {
       await pointShellAt(tmuxSession, from, session.workspacePath);
+      restored = true;
       if (pinned) return "pinned";
       text = `${message} Still on ${await accountLabel(from.id)}. There is no conversation ID to resume. Start a new conversation in the terminal.`;
     }
@@ -487,9 +495,23 @@ async function startFailed(
       `[account-move] could not resume on the previous account for card ${card.id}`,
     );
   }
+  const onTarget =
+    !restart &&
+    !restored &&
+    targetSet &&
+    (await sessionEnvMatches(
+      `=${tmuxSession}`,
+      "CLAUDE_CONFIG_DIR",
+      to.configDir,
+    ));
+  if (onTarget) {
+    await setMovedAccount(card.id, session, to.id, cause);
+    text = `${message} The terminal is on ${toName}. Open the terminal.`;
+  }
   if (!restart && session.claudeSessionId) {
     await store.setTerminalMove(card.id, session.id, {
       accountId: to.id,
+      ...(!shell && onTarget && { previousAccountId: fromId }),
       phase: shell ? "available" : "recovering",
     });
   }
@@ -549,7 +571,8 @@ export async function moveSessionAccount(
     const restart =
       canonicalAccountId(session.claudeAccountId) ===
       canonicalAccountId(accountId);
-    if (restart && session.claudeAccountStale !== true) return "same";
+    if (!inTerminal && restart && session.claudeAccountStale !== true)
+      return "same";
     const account = await movableAccount(accountId, restart);
     if (account === null) return "account";
 
@@ -608,9 +631,13 @@ export async function moveSessionAccount(
     let launch;
     let environmentChanged = false;
     let paneTouched = false;
+    let targetSet = false;
     const pinError = new Error("The session is pinned.");
     try {
       launch = await launchOnAccount(card, original, tmuxSession, account, {
+        onShellChanged: () => {
+          targetSet = true;
+        },
         beforeInput: (step) => {
           if (pinned()) throw pinError;
           if (step === "environment") environmentChanged = true;
@@ -653,6 +680,8 @@ export async function moveSessionAccount(
         original,
         tmuxSession,
         account,
+        cause,
+        targetSet,
         err === pinError,
       );
     }
@@ -675,7 +704,15 @@ export async function moveSessionAccount(
     );
     if (!written) {
       await exitClaude(tmuxSession, {}).catch(() => "busy");
-      return startFailed(card, original, tmuxSession, account, true);
+      return startFailed(
+        card,
+        original,
+        tmuxSession,
+        account,
+        cause,
+        true,
+        true,
+      );
     }
     await recordLaunchModel(card.id, session.id, launch.argv);
     await clearMoveFailure(card, session);
@@ -748,7 +785,7 @@ export async function reconcileTerminalMove(
       await awaitShellPrompt(name, RECOVERY_SHELL_MS);
     }
     const from = await movableAccount(
-      canonicalAccountId(session.claudeAccountId),
+      move.previousAccountId ?? canonicalAccountId(session.claudeAccountId),
       true,
     );
     if (!from) return;
@@ -758,9 +795,16 @@ export async function reconcileTerminalMove(
         ...move,
         resumeAttempted: true,
       });
-      const launch = await launchOnAccount(card, session, name, from).catch(
-        () => null,
-      );
+      const launch = await launchOnAccount(card, session, name, from, {
+        onShellChanged: async () => {
+          if (!move.previousAccountId) return;
+          await setMovedAccount(cardId, session, from.id, "session action");
+          await store.setTerminalMove(cardId, sessionId, {
+            ...move,
+            resumeAttempted: true,
+          });
+        },
+      }).catch(() => null);
       if (!launch) {
         await markNeedsInput(
           card,
