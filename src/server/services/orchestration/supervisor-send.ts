@@ -9,9 +9,10 @@ import {
 } from "../../shared/tmux/index.js";
 import { sleep } from "../../shared/exec/index.js";
 import { readTranscriptTail } from "../../shared/claude/index.js";
-import { questionOpen } from "../../modules/questions/index.js";
+import { permissionHeld, questionOpen } from "../../modules/questions/index.js";
 import { inputBoxText, paneReady } from "../domain/supervisor-state.js";
 import { record, rootOf } from "./supervisor-record.js";
+import { clearTurnStopped } from "./session-turn.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
 
 export type SendResult = "confirmed" | "unconfirmed";
@@ -116,6 +117,8 @@ export async function sendLine(
 ): Promise<SendOutcome> {
   const name = session.tmuxSession;
   const target = `=${name}:`;
+  const requestOpen = () =>
+    questionOpen(session.id) || permissionHeld(session.id);
   const report = (
     reason: SendReason,
     line: string,
@@ -131,14 +134,14 @@ export async function sendLine(
   };
   if (name === undefined || !(await hasSession(`=${name}`)))
     return report("no tmux session", text);
-  if (questionOpen(session.id)) return report("question open", text);
+  if (requestOpen()) return report("question open", text);
 
   const ready = await waitFor(
     async () => paneReady(await capturePane(target).catch(() => "")),
     timing.readyMs,
     timing.pollMs,
   );
-  if (questionOpen(session.id)) return report("question open", text);
+  if (requestOpen()) return report("question open", text);
   if (!ready) return report("not ready", text);
 
   const pointer = text.length > POINTER_OVER;
@@ -166,15 +169,15 @@ export async function sendLine(
   };
   const before = await matches();
   const enterIfReady = async () => {
-    if (
-      !paneReady(await capturePane(target).catch(() => "")) ||
-      questionOpen(session.id)
-    )
+    if (!paneReady(await capturePane(target).catch(() => "")) || requestOpen())
       return false;
     await sendKeys(target, ["Enter"]);
     return true;
   };
+  if (requestOpen()) return report("dialog opened", line);
+  clearTurnStopped(card.id, session.id);
   await sendKeys(target, ["C-u"]);
+  if (requestOpen()) return report("dialog opened", line);
   await sendLiteral(target, line);
   await sleep(timing.settleMs);
   if (!(await enterIfReady())) return report("dialog opened", line);

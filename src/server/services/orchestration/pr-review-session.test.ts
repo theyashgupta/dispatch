@@ -2722,3 +2722,32 @@ test(
     }
   },
 );
+
+test("a review cap never presses Escape on a permission dialog", async (t) => {
+  const id = await startLive(47);
+  const name = "dsp-pr-acme-api-47";
+  await store.writeReviewSession({
+    ...(await svc.getReview(id)),
+    runtime: undefined,
+    tmuxSession: name,
+  });
+  const pane =
+    "Opus 5.5 · high  │  ████░░░░░░   38%  76k/200k\nGROUP-1 │ $999.00\n";
+  let dialog = true;
+  t.mock.method(tools, "capturePane", (target: string) =>
+    Promise.resolve(
+      target !== name
+        ? ""
+        : pane +
+            (dialog
+              ? "Do you want to proceed?\n ❯ 1. Yes\n  2. No\n esc to cancel"
+              : "esc to interrupt"),
+    ),
+  );
+  const escape = t.mock.method(tools, "sendEscape", async () => {});
+  await svc.prReviewTick(false);
+  assert.equal(escape.mock.callCount(), 0);
+  dialog = false;
+  await svc.prReviewTick(false);
+  assert.equal(escape.mock.callCount(), 1);
+});

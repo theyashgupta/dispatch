@@ -39,6 +39,7 @@ export interface DetectInput {
   slug: string | null;
   transcript: { size: number; lastAssistantText: string | null } | null;
   memory: DetectMemory;
+  stopped?: boolean;
 }
 
 export interface Detection {
@@ -77,8 +78,8 @@ const DANGEROUS_RM = /Dangerous rm operation/;
 const PEER_DELIVER = /Deliver this message to Claude/;
 const PEER_DENY = /^\s*❯\s*Deny\b/;
 const ESC_TO_CANCEL = /Esc to cancel/i;
-const RULE_LINE = /^\s*─{3,}/;
-const MODE_ROW = /^[!#&]/;
+export const RULE_LINE = /^\s*─{3,}/;
+export const MODE_ROW = /^[!#&]/;
 const MODE_FOOTER = /^\s*⏵/;
 const COMPACTED_IDLE = /compacted while idle/i;
 const NEEDS_INPUT_MARKER = /^\s*(?:⏺\s*)?DISPATCH_STATUS:\s*NEEDS_INPUT\b/;
@@ -195,7 +196,10 @@ function openDialog(region: readonly string[]): Dialog | null {
  * rules falls back to refusing a row that starts with `!`, `#` or `&` under the prompt line, as
  * a box in bash, memory or background mode draws that character in place of the prompt.
  */
-function promptIsInputRow(lines: readonly string[], inputAt: number): boolean {
+export function promptIsInputRow(
+  lines: readonly string[],
+  inputAt: number,
+): boolean {
   const rules = lines.flatMap((l, i) => (RULE_LINE.test(l) ? [i] : []));
   if (rules.length >= 2) return (rules.at(-2) ?? -1) + 1 === inputAt;
   return !lines.slice(inputAt + 1).some((l) => MODE_ROW.test(l));
@@ -316,6 +320,11 @@ export function paneTrustDialog(pane: string): boolean {
   return TRUST_DIALOG.test(region.join("\n"));
 }
 
+/** A command in a permission dialog can contain the exit menu text. Escape would answer it. */
+export function backgroundExitMenu(pane: string): boolean {
+  return /Background work is running/.test(pane) && !permissionDialog(pane);
+}
+
 /** Whether the open dialog of a pane asks for a permission; null when no dialog is open. */
 export function permissionDialog(pane: string): boolean | null {
   const lines = pane.split("\n");
@@ -334,6 +343,7 @@ export function permissionDialog(pane: string): boolean | null {
  * answered as the limit dialog.
  */
 export function limitSurfaceOf(pane: string): LimitSurface | null {
+  if (permissionDialog(pane)) return null;
   const surface = parseLimitSurface(pane);
   if (surface?.kind === "b" && !surface.options.some((o) => LIMIT_ROW.test(o)))
     return null;
@@ -581,6 +591,15 @@ export function detectState(input: DetectInput): Detection {
       ? "transcript: grew since the last sample"
       : evidence("pane", busyLine ?? "");
     return done("working", sign, { busy: true }, dialogMem);
+  }
+
+  if (input.stopped === true && !dialog) {
+    return done(
+      "idle",
+      "stop: recorded stop, no busy sign in the pane",
+      {},
+      dialogMem,
+    );
   }
 
   const body = transcriptLines.filter((l) => !SPINNER_LINE.test(l)).join("\n");

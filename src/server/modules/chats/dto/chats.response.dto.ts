@@ -1,3 +1,5 @@
+import type { InterruptResult } from "../../../../shared/stream-session.js";
+
 export type {
   ChatCardLink,
   ChatDetail,
@@ -12,9 +14,7 @@ export interface ChatInputResponse {
   result: "confirmed" | "unconfirmed" | "queued";
 }
 
-export interface ChatInterruptResponse {
-  interrupted: boolean;
-}
+export type ChatInterruptResponse = InterruptResult;
 
 export interface ChatAccountResponse {
   outcome: "moved" | "queued" | "same";

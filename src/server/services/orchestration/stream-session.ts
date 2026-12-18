@@ -1,3 +1,4 @@
+import { hash } from "node:crypto";
 import {
   TURN_LOST_NOTICE,
   type StreamAnswer,
@@ -26,6 +27,7 @@ import {
 } from "../../adapters/claude-stream.js";
 import {
   closePermissionWait,
+  settleCard,
   openPermissionWait,
 } from "../../modules/card-status/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
@@ -51,6 +53,8 @@ import {
   type UserContent,
 } from "../domain/stream-protocol.js";
 import { permissionAccountLabel } from "./claude-accounts.js";
+import { readTranscriptFrom } from "../../shared/claude/index.js";
+import { locateTranscript } from "./session-transcript.js";
 import { cardLocked } from "./card-lock.js";
 
 export interface StreamLaunch {
@@ -83,6 +87,7 @@ export interface StreamOwnerPort {
     ownerId: string,
     sessionId: string,
     state: SupervisorState,
+    interrupted?: boolean,
   ): Promise<unknown>;
   addCost(ownerId: string, sessionId: string, delta: number): Promise<unknown>;
   setModelChoice(
@@ -115,6 +120,25 @@ export interface StreamOwnerPort {
   launch: StreamLauncher;
 }
 
+interface HeldMessage {
+  content: UserContent;
+  typed: string | null;
+  files: StreamInterrupt["files"];
+}
+
+export interface StreamInterrupt {
+  turnText: string | null;
+  files: {
+    text: string;
+    images: string[];
+    imageBytes: number;
+    path: string | null;
+    offset: number;
+  } | null;
+  dropped: string[];
+  skippedUploads: number;
+}
+
 interface LiveStream {
   cwd: string;
   account: string;
@@ -124,7 +148,9 @@ interface LiveStream {
   port: StreamOwnerPort;
   proc: ClaudeStreamProcess;
   turn: "idle" | "running";
-  held: UserContent[];
+  held: HeldMessage[];
+  turnText: string | null;
+  files: StreamInterrupt["files"];
   modelRequests: Map<string, string>;
   requests: Map<string, PendingRequest>;
   interrupted: boolean;
@@ -193,8 +219,10 @@ const cardPort: StreamOwnerPort = {
     );
   },
   isStarting: (cardId) => store.isStarting(cardId) || cardLocked(cardId),
-  async setState(cardId, sessionId, state) {
+  async setState(cardId, sessionId, state, interrupted) {
     await store.setSessionStateIfSession(cardId, sessionId, state);
+    if (interrupted && state === "idle")
+      await settleCard(cardId, "Turn interrupted", "user");
     if (state !== "working") cardTurnEnd(cardId, sessionId);
   },
   addCost: (cardId, sessionId, delta) =>
@@ -263,7 +291,15 @@ function logWrite(what: string, write: Promise<unknown>): void {
 
 /** Write a session state in frame order; a failed write is logged, never thrown. */
 function setState(entry: LiveStream, state: SupervisorState): void {
-  logWrite("state", entry.port.setState(entry.cardId, entry.sessionId, state));
+  logWrite(
+    "state",
+    entry.port.setState(
+      entry.cardId,
+      entry.sessionId,
+      state,
+      entry.interrupted,
+    ),
+  );
 }
 
 /** The session record, or undefined for an unknown owner or session. */
@@ -326,12 +362,62 @@ function unsentText(count: number): string {
     : `${String(count)} queued messages were not sent`;
 }
 
-/** Drop the held messages, with a notice that names how many. */
-function dropHeld(entry: LiveStream, why: string): void {
-  if (entry.held.length === 0) return;
-  notices.set(entry.sessionId, `${unsentText(entry.held.length)}: ${why}.`);
-  keepUnsent(entry.sessionId, entry.held);
+const STOP_REASON = "the turn was stopped";
+
+/**
+ * Keep only the queued messages the composer can restore and report the rest.
+ *
+ * @remarks The composer retains files for the last send only. An empty string restores
+ * those files only when there is no other text to return.
+ */
+function dropHeld(
+  entry: LiveStream,
+  why: string,
+  keep = true,
+): Pick<StreamInterrupt, "dropped" | "skippedUploads"> {
+  const held = entry.held;
   entry.held = [];
+  if (keep) {
+    if (held.length) {
+      notices.set(entry.sessionId, `${unsentText(held.length)}: ${why}.`);
+      keepUnsent(
+        entry.sessionId,
+        held.map((h) => h.content),
+      );
+    }
+    return { dropped: [], skippedUploads: 0 };
+  }
+  const dropped: string[] = [];
+  let skippedUploads = 0;
+  for (const { typed } of held) {
+    if (typed === "") skippedUploads++;
+    else if (typed !== null) dropped.push(typed);
+  }
+  if (!dropped.length && held.at(-1)?.typed === "") {
+    dropped.push("");
+    skippedUploads--;
+  }
+  if (skippedUploads)
+    notices.set(entry.sessionId, `${unsentText(skippedUploads)}: ${why}.`);
+  return { dropped, skippedUploads };
+}
+
+/** The active turn can return text after the queue was dropped, displacing its last upload. */
+export function streamRestoreText(
+  sessionId: string,
+  stop: StreamInterrupt,
+  first: string | null,
+): string | null {
+  if (!stop.dropped.length) return first;
+  if (!first) return stop.dropped.join("\n");
+  if (stop.dropped[0] === "") {
+    notices.set(
+      sessionId,
+      `${unsentText(stop.skippedUploads + 1)}: ${STOP_REASON}.`,
+    );
+    return first;
+  }
+  return [first, ...stop.dropped].join("\n");
 }
 
 /**
@@ -358,11 +444,7 @@ function endTurn(
   if (next === undefined) {
     dropHeld(
       entry,
-      entry.interrupted
-        ? "the turn was stopped"
-        : budget
-          ? CAP_REASON
-          : "the turn failed",
+      entry.interrupted ? STOP_REASON : budget ? CAP_REASON : "the turn failed",
     );
   }
   if (frame.isError && !entry.interrupted && !entry.limited) {
@@ -379,10 +461,10 @@ function endTurn(
   entry.live = newLiveTurn();
   publishStreamActivity(entry, null);
   entry.current = null;
+  if (next === undefined) setState(entry, state);
+  else writeMessage(entry, next.content, next.typed, next.files);
   entry.interrupted = false;
   entry.limited = false;
-  if (next === undefined) setState(entry, state);
-  else writeMessage(entry, next);
 }
 
 /**
@@ -525,7 +607,10 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
       : `exited (${exit.signal ?? `code ${String(exit.code)}`})`;
   const lost =
     entry.held.length > 0 ? ` ${unsentText(entry.held.length)}.` : "";
-  keepUnsent(entry.sessionId, entry.held);
+  keepUnsent(
+    entry.sessionId,
+    entry.held.map((h) => h.content),
+  );
   entry.held = [];
   const unanswered =
     entry.current === null
@@ -575,6 +660,8 @@ async function spawnLive(
     ),
     turn: "idle",
     held: [],
+    turnText: null,
+    files: null,
     modelRequests: new Map(),
     requests: new Map(),
     interrupted: false,
@@ -598,6 +685,35 @@ async function spawnLive(
 }
 
 /**
+ * Match uploads by digest so a stop need not retain the image data.
+ *
+ * @remarks The offset protects an earlier copy of the same image if the turn writes nothing.
+ */
+async function sentFiles(
+  key: string,
+  content: UserContent,
+): Promise<StreamInterrupt["files"]> {
+  const text = textParts(content).join(" ");
+  const data =
+    typeof content === "string"
+      ? []
+      : content.flatMap((block) =>
+          block.type === "image" ? [block.source.data] : [],
+        );
+  if (!data.length && !text.startsWith("Attached files: ")) return null;
+  const path = (await locateTranscript(key))?.path ?? null;
+  const before = path ? await readTranscriptFrom(path, 0, 0) : null;
+  if (path && !before) return null;
+  return {
+    path,
+    offset: before?.size ?? 0,
+    text,
+    images: data.map((image) => hash("sha256", image)),
+    imageBytes: data.reduce((size, image) => size + image.length, 0),
+  };
+}
+
+/**
  * Write one user message, or hold it while a turn runs.
  *
  * @remarks The CLI runs a mid-turn message as its own turn after a text turn but folds it into a
@@ -608,21 +724,27 @@ async function spawnLive(
 function writeMessage(
   entry: LiveStream,
   content: UserContent,
+  typed: string | null = null,
+  files: StreamInterrupt["files"] = null,
 ): "sent" | "queued" {
   if (entry.turn === "running") {
     if (
       entry.held.length >= HELD_MAX ||
-      [...entry.held, content].reduce((sum, c) => sum + contentSize(c), 0) >
-        HELD_BYTES_MAX
+      [...entry.held.map((h) => h.content), content].reduce(
+        (sum, c) => sum + contentSize(c),
+        0,
+      ) > HELD_BYTES_MAX
     )
       throw new ConflictError("queue-full");
-    entry.held.push(content);
+    entry.held.push({ content, typed, files });
     return "queued";
   }
   entry.turn = "running";
+  entry.turnText = typed;
   entry.live = newLiveTurn();
   publishLive(entry);
   entry.current = textParts(content).join(" ");
+  entry.files = files;
   notices.delete(entry.sessionId);
   setState(entry, "working");
   entry.proc.write(userMessageLine(content));
@@ -709,16 +831,29 @@ export async function sendStream(
   sessionId: string,
   content: UserContent,
   fromSystem = false,
+  typed: string | null = null,
 ): Promise<"sent" | "queued"> {
   const session = findSession(cardId, sessionId);
   if (!session) throw new NotFoundError("unknown-session");
   if (session.terminal) throw new ConflictError("terminal-open");
   assertSettled(cardId, sessionId);
+  const files =
+    !fromSystem && typed === ""
+      ? await sentFiles(
+          portOf(sessionId) === cardPort ? cardId : sessionId,
+          content,
+        )
+      : null;
   const entry =
     streams.get(sessionId) ??
     (await ensureStream(cardId, sessionId, session.claudeSessionId));
   assertSettled(cardId, sessionId);
-  const outcome = writeMessage(entry, content);
+  const outcome = writeMessage(
+    entry,
+    content,
+    fromSystem ? null : typed,
+    files,
+  );
   if (!fromSystem) unsent.delete(sessionId);
   return outcome;
 }
@@ -789,17 +924,36 @@ export function interruptStream(
   cardId: string,
   sessionId: string,
 ): Promise<boolean> {
-  return settle(() => {
-    const entry = streams.get(sessionId);
-    if (entry?.cardId !== cardId || entry.turn !== "running") return false;
-    entry.interrupted = true;
-    dropHeld(entry, "the turn was stopped");
-    entry.proc.write(
-      controlRequestLine(`dispatch-${++controlSeq}`, "interrupt"),
-    );
-    settleRequests(entry);
-    return true;
-  });
+  return settle(() => interruptNow(cardId, sessionId, true) !== null);
+}
+
+/**
+ * Interrupt the running turn and hand back the typed text of the turn and of the dropped queued messages.
+ *
+ * @remarks Resolves null when no turn runs or an interrupt was already sent for this turn, so a
+ * second fast stop writes no control line. The dropped text is not kept in `unsent`: the caller
+ * returns it in the interrupt result, one channel for the composer.
+ */
+export function interruptStreamTurn(
+  cardId: string,
+  sessionId: string,
+): Promise<StreamInterrupt | null> {
+  return settle(() => interruptNow(cardId, sessionId, false));
+}
+
+function interruptNow(
+  cardId: string,
+  sessionId: string,
+  keep: boolean,
+): StreamInterrupt | null {
+  const entry = streams.get(sessionId);
+  if (entry?.cardId !== cardId || entry.turn !== "running") return null;
+  if (!keep && entry.interrupted) return null;
+  entry.interrupted = true;
+  const queue = dropHeld(entry, STOP_REASON, keep);
+  entry.proc.write(controlRequestLine(`dispatch-${++controlSeq}`, "interrupt"));
+  settleRequests(entry);
+  return { turnText: entry.turnText, files: entry.files, ...queue };
 }
 
 /** Answer one open request from its stored input. */
@@ -908,7 +1062,11 @@ export async function stopStream(
     if (!entry) return;
     entry.stopping = true;
     if (why !== undefined && entry.current !== null) {
-      entry.held.unshift(entry.current);
+      entry.held.unshift({
+        content: entry.current,
+        typed: entry.turnText,
+        files: entry.files,
+      });
       entry.current = null;
     }
     dropHeld(entry, why ?? "the session stopped");

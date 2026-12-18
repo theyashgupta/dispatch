@@ -1,3 +1,4 @@
+import { resetCardStatus } from "../../modules/card-status/index.js";
 import path from "node:path";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { isResetEligible } from "../../../shared/reset-eligibility.js";
@@ -92,7 +93,7 @@ export async function resetCard(cardId: string): Promise<ResetOutcome> {
       };
     }
 
-    await store.resetCard(cardId);
+    await resetCardStatus(cardId);
     return { ok: true };
   } finally {
     store.endCleanup(cardId);

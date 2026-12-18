@@ -967,30 +967,26 @@ void test("supervisor off: a loop turn that ends with the promise line and no DO
   assertRule(ids.cardId, false);
 });
 
-void test(
-  "a DONE line of one session keeps the card in In progress while its other session runs a turn",
-  { todo: "the marker of one session moves the card of both" },
-  async () => {
-    const { cardId, sessionId } = await cardWithSession("hook-rule-sibling");
-    const reserved = await store.reserveNewSession(
-      cardId,
-      store.getCard(cardId)!.identifier,
-    );
-    assert.ok(reserved, "setup: second session");
-    await store.completeStart(cardId, reserved.sessionId, {
-      workspacePath: "/tmp/ws-hook-rule-sibling-2",
-      tmuxSession: "dsp-hook-rule-sibling-2",
-      branch: "hook-rule-sibling-2",
-    });
-    await playSteps({ cardId, sessionId }, [PROMPT]);
-    await playSteps({ cardId, sessionId: reserved.sessionId }, [
-      PROMPT,
-      { expect: "in_progress" },
-      BUILT,
-    ]);
-    assertRule(cardId, true);
-  },
-);
+void test("a DONE line of one session keeps the card in In progress while its other session runs a turn", async () => {
+  const { cardId, sessionId } = await cardWithSession("hook-rule-sibling");
+  const reserved = await store.reserveNewSession(
+    cardId,
+    store.getCard(cardId)!.identifier,
+  );
+  assert.ok(reserved, "setup: second session");
+  await store.completeStart(cardId, reserved.sessionId, {
+    workspacePath: "/tmp/ws-hook-rule-sibling-2",
+    tmuxSession: "dsp-hook-rule-sibling-2",
+    branch: "hook-rule-sibling-2",
+  });
+  await playSteps({ cardId, sessionId }, [PROMPT]);
+  await playSteps({ cardId, sessionId: reserved.sessionId }, [
+    PROMPT,
+    { expect: "in_progress" },
+    BUILT,
+  ]);
+  assertRule(cardId, true);
+});
 
 for (const row of [
   { name: "plain text", step: stopStep("Both are built.") },

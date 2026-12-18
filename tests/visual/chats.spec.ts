@@ -1165,7 +1165,7 @@ for (const viewport of [
       );
     });
 
-    test("an open approval keeps Allow once, Deny and Send in reach", async ({
+    test("an open approval keeps Allow once, Deny and Stop in reach", async ({
       page,
     }) => {
       await page.clock.setFixedTime(now);
@@ -1181,18 +1181,18 @@ for (const viewport of [
       for (const target of [
         page.getByRole("button", { name: "Allow once" }),
         page.getByRole("button", { name: "Deny" }),
-        page.getByRole("button", { name: "Send" }),
+        page.getByRole("button", { name: "Stop" }),
       ]) {
         await target.scrollIntoViewIfNeeded();
         await expect(target).toBeInViewport({ ratio: 1 });
         await expect(composer).toBeInViewport({ ratio: 1 });
       }
       expect(await page.evaluate(() => window.scrollY)).toBe(0);
-      const send = await page
-        .getByRole("button", { name: "Send" })
+      const stop = await page
+        .getByRole("button", { name: "Stop" })
         .boundingBox();
       expect(
-        viewport.height - (send?.y ?? 0) - (send?.height ?? 0),
+        viewport.height - (stop?.y ?? 0) - (stop?.height ?? 0),
       ).toBeLessThan(32);
     });
 

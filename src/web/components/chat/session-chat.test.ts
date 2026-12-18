@@ -76,6 +76,18 @@ test("the single request slot shows the first item of a mixed queue", () => {
       toolName: "Tool",
       summary: "Check files",
       input: "ls",
+      options:
+        kind === "permission"
+          ? [
+              {
+                id: "allow_once",
+                kind: "allow",
+                scope: "once",
+                label: "Allow once",
+              },
+              { id: "deny", kind: "deny", scope: "once", label: "Deny" },
+            ]
+          : undefined,
       canAllowSession: false,
       at: "t",
       questions: [
@@ -84,6 +96,7 @@ test("the single request slot shows the first item of a mixed queue", () => {
     };
     const html = renderChat({
       ...emptyStream,
+      stop: { pending: false, onStop: () => undefined },
       requests: [
         first,
         {
@@ -97,6 +110,12 @@ test("the single request slot shows the first item of a mixed queue", () => {
     assert.equal(html.match(/data-request-panel/g)?.length, 1);
     assert.ok(html.includes(`Assistant ${titles[kind]}`));
     assert.match(html, /1 more waiting/);
+    assert.match(html, /aria-label="Stop"/);
+    if (kind === "permission") assert.match(html, /Allow once[\s\S]*Deny/);
+    assert.doesNotMatch(
+      html,
+      /Esc to stop|aria-keyshortcuts="Escape"|autofocus/i,
+    );
     assert.doesNotMatch(html, /Next (asks|proposes)/);
   }
 });

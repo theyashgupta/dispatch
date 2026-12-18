@@ -567,3 +567,141 @@ test("Escape in a permission request keeps the card chat and the request open", 
   await expect(panel).toBeVisible();
   await expect(box(page)).toBeDisabled();
 });
+
+test("Esc stops a running turn and puts the given back message before the draft", async ({
+  page,
+}) => {
+  await boot(page);
+  let stops = 0;
+  await page.route(
+    (u) => u.pathname === `/api/sessions/${cardId}/stream`,
+    (route) =>
+      route.fulfill({
+        json: {
+          alive: true,
+          turn: stops > 0 ? "idle" : "running",
+          queued: 0,
+          terminal: false,
+          notice: null,
+          requests: [],
+        },
+      }),
+  );
+  await page.route(
+    (u) => u.pathname === `/api/sessions/${cardId}/stream/interrupt`,
+    (route) => {
+      stops += 1;
+      return route.fulfill({
+        json: { stopped: true, restoreText: "Fix the login test." },
+      });
+    },
+  );
+  const stop = page.getByRole("button", { name: "Stop" });
+  await expect(stop).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send" })).toBeHidden();
+  await expect(page.getByText("Esc to stop")).toBeVisible();
+  const input = page.getByRole("textbox", { name: "Message Claude" });
+  await input.fill("next idea");
+  await input.press("Escape");
+  await expect(input).toHaveValue("Fix the login test.\nnext idea");
+  await expect(input).toBeFocused();
+  await expect(stop).toBeHidden();
+  expect(stops).toBe(1);
+});
+
+test("Ctrl+C with a selection copies and does not stop the turn", async ({
+  page,
+}) => {
+  await boot(page);
+  let stops = 0;
+  await page.route(
+    (u) => u.pathname === `/api/sessions/${cardId}/stream`,
+    (route) =>
+      route.fulfill({
+        json: {
+          alive: true,
+          turn: "running",
+          queued: 0,
+          terminal: false,
+          notice: null,
+          requests: [],
+        },
+      }),
+  );
+  await page.route(
+    (u) => u.pathname === `/api/sessions/${cardId}/stream/interrupt`,
+    (route) => {
+      stops += 1;
+      return route.fulfill({ json: { stopped: true, restoreText: null } });
+    },
+  );
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  const input = page.getByRole("textbox", { name: "Message Claude" });
+  await input.fill("keep this");
+  await input.selectText();
+  await input.press("Control+c");
+  expect(stops).toBe(0);
+  await input.evaluate((el: HTMLTextAreaElement) =>
+    el.setSelectionRange(el.value.length, el.value.length),
+  );
+  await input.press("Control+c");
+  await expect.poll(() => stops).toBe(1);
+});
+
+test("three Escape presses on a running card chat stop once and keep the panel open", async ({
+  page,
+}) => {
+  await boot(page, model, { state: "working" });
+  const ctl = { stops: 0, done: false };
+  await page.route(
+    (u) => u.pathname === `/api/sessions/${cardId}/stream`,
+    (route) =>
+      route.fulfill({
+        json: {
+          alive: true,
+          turn: ctl.done ? "idle" : "running",
+          queued: 0,
+          terminal: false,
+          notice: null,
+          requests: [],
+        },
+      }),
+  );
+  await page.route(
+    (u) => u.pathname === `/api/sessions/${cardId}/stream/interrupt`,
+    async (route) => {
+      ctl.stops += 1;
+      await new Promise((r) => setTimeout(r, 1500));
+      ctl.done = true;
+      return route.fulfill({ json: { stopped: true, restoreText: null } });
+    },
+  );
+  const input = page.getByRole("textbox", { name: "Message Claude" });
+  const stop = page.getByRole("button", { name: "Stop", exact: true });
+  const url = page.url();
+  const stillOpen = async () => {
+    expect(page.url()).toBe(url);
+    await expect(input).toBeVisible();
+  };
+  await expect(stop).toBeVisible();
+  await input.fill("keep this draft");
+  await input.press("Escape");
+  await expect.poll(() => ctl.stops).toBe(1);
+  await stillOpen();
+  await expect(input).toHaveValue("keep this draft");
+  await page.waitForTimeout(250);
+  await input.press("Escape");
+  await page.waitForTimeout(300);
+  expect(ctl.stops, "second Escape while pending").toBe(1);
+  await stillOpen();
+  await expect(input).toHaveValue("keep this draft");
+  await expect.poll(() => ctl.done).toBe(true);
+  await expect(stop).toBeHidden({ timeout: 10_000 });
+  await input.fill("");
+  await input.focus();
+  await input.press("Escape");
+  await page.waitForTimeout(500);
+  expect(ctl.stops, "Escape on empty idle composer").toBe(1);
+  await stillOpen();
+  await expect(input).toHaveValue("");
+});

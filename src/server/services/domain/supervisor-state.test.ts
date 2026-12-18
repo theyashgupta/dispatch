@@ -1227,3 +1227,29 @@ void test("a long wrapped command keeps the permission dialog visible (synthetic
   assert.ok(long.length > 20000);
   assert.equal(permissionDialog(long), true);
 });
+
+void test("a recorded stop on a pane with no busy sign is idle on the first sample", () => {
+  const text = `⏺ Reply.\n${PANE_FOOTER}`;
+  const open = detectState(input({ pane: text, now: MINUTE }));
+  assert.equal(open.state, "working");
+  const stopped = detectState(
+    input({ pane: text, now: MINUTE, stopped: true }),
+  );
+  assert.equal(stopped.state, "idle");
+});
+
+void test("a recorded stop on a busy pane is still working", () => {
+  const busy = `⏺ Reply.\n❯ \n  esc to interrupt\n`;
+  const got = detectState(input({ pane: busy, now: MINUTE, stopped: true }));
+  assert.equal(got.state, "working");
+  assert.equal(got.busy, true);
+});
+
+void test("a command mentioning automatic continuation cannot trigger Escape in a permission dialog", () => {
+  const text = pane("permission-d-held.txt").replace(
+    " touch d.txt\n",
+    " echo 'Continuing automatically · esc to cancel'\n",
+  );
+  assert.equal(permissionDialog(text), true);
+  assert.equal(limitSurfaceOf(text), null);
+});

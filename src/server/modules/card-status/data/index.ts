@@ -11,4 +11,13 @@ export {
   recordPendingWork,
   showStatusReason,
   supervisorOn,
+  writeManualMove,
+  recordStart,
+  recordAttachment,
+  clearCard,
+  recordPause,
+  releasePause,
+  restoreArchivedGroup,
+  archiveGroup,
+  startInFlight,
 } from "./card-status.repository.js";

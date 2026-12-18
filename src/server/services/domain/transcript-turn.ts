@@ -1,6 +1,6 @@
 type Json = Record<string, unknown>;
 
-const INTERRUPT_MARKER = "[Request interrupted by user";
+const INTERRUPT_MARKER = /^\[Request interrupted by user[^\]]*\]\s*$/;
 
 const isObject = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -11,17 +11,26 @@ function blocksOf(entry: Json): Json[] {
   return message.content.filter(isObject);
 }
 
+/**
+ * True when a text is the user entry that Claude Code writes when a turn is stopped.
+ *
+ * @remarks The one marker check of the server: the turn end, the chat mapper and the interrupt read all use it.
+ */
+export function isInterruptMarker(text: string): boolean {
+  return INTERRUPT_MARKER.test(text.trim());
+}
+
 function isInterrupt(entry: Json): boolean {
   const message = entry.message;
   if (!isObject(message)) return false;
   if (typeof message.content === "string") {
-    return message.content.startsWith(INTERRUPT_MARKER);
+    return isInterruptMarker(message.content);
   }
   return blocksOf(entry).some(
     (b) =>
       b.type === "text" &&
       typeof b.text === "string" &&
-      b.text.startsWith(INTERRUPT_MARKER),
+      isInterruptMarker(b.text),
   );
 }
 

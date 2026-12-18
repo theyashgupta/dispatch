@@ -65,7 +65,7 @@ export interface ActionDeps extends EndJobTools {
 }
 
 export const actionTools: ActionDeps = {
-  resume: resumeSession,
+  resume: (cardId) => resumeSession(cardId, "supervisor"),
   relaunch: runClaude,
   atShellPrompt: (target) => paneAtPrompt(target).catch(() => false),
   shellRoot: (name) =>
