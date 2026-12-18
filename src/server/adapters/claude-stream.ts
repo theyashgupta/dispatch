@@ -20,14 +20,16 @@ const EOF_GRACE_MS = 500;
 const KILL_GRACE_MS = 3_000;
 
 const STDERR_BYTES = 2048;
+const STDERR_GRACE_MS = 250;
 
 /**
- * Spawn a long-lived claude -p stream-json child with opts.env as its whole environment, and hand each stdout line to onLine.
+ * Spawn a long-lived `claude -p` stream-json child with `opts.env` as its whole environment, and
+ * hand each stdout line to `onLine`.
  *
- * @remarks stop ends stdin and sends SIGTERM only after a short wait.
- * Because stderr can contain paths and tokens, drain it into a redacted 2 KB tail and wait
- * for close before reporting the exit so the last bytes arrive.
- * Ignore stdin errors because EPIPE after the child dies would crash the server.
+ * @remarks `stop` ends stdin and sends SIGTERM only after a short wait, so the child can still read
+ * the answers written just before. Stderr is drained and only a redacted 2 KB tail is kept, because
+ * an unread pipe stalls the child and its text can carry paths. Stdin errors are swallowed, because
+ * EPIPE after the child died would otherwise take the server down.
  */
 export function spawnClaudeStream(
   argv: string[],
@@ -54,16 +56,22 @@ export function spawnClaudeStream(
     child.once("error", (err) =>
       resolve({ code: null, signal: null, error: err.message }),
     );
-    child.once("close", (code, signal) => {
-      const exit: StreamExit = { code, signal };
-      if (size > 0) {
-        const bytes = Buffer.concat([
-          tail.subarray(cursor, size),
-          tail.subarray(0, cursor),
-        ]);
-        exit.stderr = redactStderr(bytes.toString(), homedir());
-      }
-      resolve(exit);
+    child.once("exit", (code, signal) => {
+      const finish = () => {
+        clearTimeout(timer);
+        child.off("close", finish);
+        const exit: StreamExit = { code, signal };
+        if (size > 0) {
+          const bytes = Buffer.concat([
+            tail.subarray(cursor, size),
+            tail.subarray(0, cursor),
+          ]);
+          exit.stderr = redactStderr(bytes.toString(), homedir());
+        }
+        resolve(exit);
+      };
+      const timer = setTimeout(finish, STDERR_GRACE_MS);
+      child.once("close", finish);
     });
   });
   return {

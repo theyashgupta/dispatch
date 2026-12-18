@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -290,11 +290,23 @@ async function materializeConfigDirNow(id: string): Promise<string> {
   for (const op of planLinks(homeNames, existing, CLAUDE_HOME_DIR)) {
     if (op.action === "keep") continue;
     const link = path.join(dir, op.name);
+    const target = path.join(CLAUDE_HOME_DIR, op.name);
+    if (op.action === "replace" && existing[op.name].kind !== "dir") {
+      const temp = path.join(dir, `.${randomUUID()}.tmp`);
+      await fsp.symlink(target, temp);
+      try {
+        await fsp.rename(temp, link);
+      } catch (err) {
+        await fsp.rm(temp, { force: true });
+        throw err;
+      }
+      continue;
+    }
     if (op.action === "replace") {
       await fsp.rm(link, { recursive: true, force: true });
     }
     try {
-      await fsp.symlink(path.join(CLAUDE_HOME_DIR, op.name), link);
+      await fsp.symlink(target, link);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
     }

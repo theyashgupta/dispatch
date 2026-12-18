@@ -680,3 +680,39 @@ void test("managedClaudeEnv gives the managed dir only while a managed default w
   await accounts.loadManagedDefault();
   assert.deepEqual(accounts.managedClaudeEnv(), {});
 });
+
+void test("two launches keep correct links and repair wrong links and files without a gap", async () => {
+  const dir = await accounts.materializeConfigDir(ID_A);
+  const kept = path.join(dir, "projects");
+  const wrong = path.join(dir, "skills");
+  const file = path.join(dir, "settings.json");
+  const inode = fs.lstatSync(kept).ino;
+  fs.unlinkSync(wrong);
+  fs.symlinkSync(kept, wrong);
+  fs.unlinkSync(file);
+  fs.writeFileSync(file, "{}");
+
+  let watching = true;
+  const launches = Promise.all([
+    accounts.materializeConfigDir(ID_A),
+    accounts.materializeConfigDir(ID_A),
+  ]).finally(() => {
+    watching = false;
+  });
+  async function watchLinks() {
+    while (watching) {
+      assert.equal(fs.lstatSync(kept).ino, inode);
+      fs.lstatSync(wrong);
+      fs.lstatSync(file);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  }
+  await Promise.all([launches, watchLinks()]);
+  assert.equal(fs.lstatSync(kept).ino, inode);
+  for (const link of [wrong, file]) {
+    assert.equal(
+      fs.readlinkSync(link),
+      path.join(paths.CLAUDE_HOME_DIR, path.basename(link)),
+    );
+  }
+});
