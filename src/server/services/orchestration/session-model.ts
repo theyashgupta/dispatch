@@ -99,9 +99,7 @@ export async function rememberTerminalModel(
   if (!seen) return;
   const matches = (
     accountList(session) ?? getProvider(DEFAULT_PROVIDER_ID).models()
-  ).filter(
-    (option) => option.label === seen.model,
-  );
+  ).filter((option) => option.label === seen.model);
   if (matches.length !== 1) return;
   const model = matches[0].value;
   const choice = session.modelChoice;
