@@ -97,7 +97,9 @@ export async function rememberTerminalModel(
 ) {
   const seen = statusModel(footer(pane, 8));
   if (!seen) return;
-  const matches = (accountList(session) ?? settingsModelOptions()).filter(
+  const matches = (
+    accountList(session) ?? getProvider(DEFAULT_PROVIDER_ID).models()
+  ).filter(
     (option) => option.label === seen.model,
   );
   if (matches.length !== 1) return;
