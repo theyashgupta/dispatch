@@ -658,9 +658,14 @@ export async function reconcileTerminalMove(
         await clearMoveFailure(card, session);
         return;
       }
-      if (paneTurnState(pane) !== "idle" || composerOf(pane) !== "") return;
-      if ((await exitClaude(name, {})) !== "exited") return;
+      if (move.resumeAttempted) {
+        markRelaunched(cardId, sessionId);
+      } else {
+        if (paneTurnState(pane) !== "idle" || composerOf(pane) !== "") return;
+        if ((await exitClaude(name, {})) !== "exited") return;
+      }
     } else {
+      if (move.resumeAttempted) return;
       await awaitShellPrompt(name, RECOVERY_SHELL_MS);
     }
     const from = await movableAccount(
@@ -669,14 +674,14 @@ export async function reconcileTerminalMove(
     );
     if (!from) return;
     const text = `${MOVE_FAILURE_PREFIX}${await accountLabel(move.accountId)}.`;
-    if (move.phase === "recovering") {
+    if (move.phase === "recovering" && !move.resumeAttempted) {
       await store.setTerminalMove(cardId, sessionId, {
-        accountId: move.accountId,
-        phase: "available",
+        ...move,
+        resumeAttempted: true,
       });
-      const launch = await launchOnAccount(card, session, name, from, {
-        timeoutMs: RECOVERY_READY_MS,
-      }).catch(() => null);
+      const launch = await launchOnAccount(card, session, name, from).catch(
+        () => null,
+      );
       if (!launch) {
         await markNeedsInput(
           card,
@@ -687,13 +692,13 @@ export async function reconcileTerminalMove(
         return;
       }
       await recordLaunchModel(cardId, sessionId, launch.argv);
-    } else {
+    } else if (move.phase === "waiting") {
       await pointShellAt(name, from, session.workspacePath);
-      await store.setTerminalMove(cardId, sessionId, {
-        accountId: move.accountId,
-        phase: "available",
-      });
     }
+    await store.setTerminalMove(cardId, sessionId, {
+      accountId: move.accountId,
+      phase: "available",
+    });
     await markNeedsInput(
       card,
       session,

@@ -1420,6 +1420,8 @@ export type ApplyChoice = "none" | "idle" | "all";
 export interface TerminalMove {
   accountId: string;
   phase: "available" | "waiting" | "recovering";
+  /** A late ready pane now belongs to the original account. Do not exit it again. */
+  resumeAttempted?: boolean;
   launchModel?: Session["launchModel"];
 }
 

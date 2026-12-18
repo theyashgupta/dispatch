@@ -819,8 +819,33 @@ void test("a successful copy records one move with the copy note", async () => {
   assert.match(moves[0].reason ?? "", /Default to .+session action.*copied/);
 });
 
+void test("a slow deferred resume stays protected until ready", async () => {
+  const { cardId, sessionId, s } = await sessionCard("slow-recovery");
+  const { reconcileTerminalMove } = await import("./session-account-move.js");
+  const { waitFor } = await import("../../test-support/fixtures.js");
+  await store.setTerminalMove(cardId, sessionId, {
+    accountId: ACCOUNT_A,
+    phase: "recovering",
+  });
+  fake.reset({ "at-prompt": "", "launch-once": "Loading conversation" });
+  const recovery = reconcileTerminalMove(cardId, sessionId);
+  await waitFor(
+    () => Promise.resolve(fs.existsSync(path.join(state, `dialog.${s}`))),
+    5000,
+    "resume launch",
+  );
+  const during = store.getCard(cardId)?.sessions?.[0].terminalMove?.phase;
+  await new Promise((resolve) => setTimeout(resolve, 5000));
+  fs.writeFileSync(path.join(state, `pane.${s}`), "? for shortcuts");
+  await recovery;
+  const card = store.getCard(cardId)!;
+  assert.match(card.statusReason ?? "", /Still on Default/);
+  assert.equal(during, "recovering");
+  assert.equal(card.sessions?.[0].terminalMove?.phase, "available");
+});
+
 void test("failed deferred recovery explains the failed resume on the card", async () => {
-  const { cardId, sessionId } = await sessionCard("failed-recovery");
+  const { cardId, sessionId, s } = await sessionCard("failed-recovery");
   await store.setTerminalMove(cardId, sessionId, {
     accountId: ACCOUNT_A,
     phase: "recovering",
@@ -832,6 +857,13 @@ void test("failed deferred recovery explains the failed resume on the card", asy
     store.getCard(cardId)?.statusReason ?? "",
     /Could not resume on Default/,
   );
+  assert.equal(
+    store.getCard(cardId)?.sessions?.[0].terminalMove?.phase,
+    "recovering",
+  );
+  fs.writeFileSync(path.join(state, `pane.${s}`), "? for shortcuts");
+  await reconcileTerminalMove(cardId, sessionId);
+  assert.equal(calls().filter((c) => c.at(-1) === "/exit").length, 0);
   assert.equal(
     store.getCard(cardId)?.sessions?.[0].terminalMove?.phase,
     "available",
