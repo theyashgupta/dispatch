@@ -17,6 +17,7 @@ import {
 
 const env = isolateEnv();
 const fake = installFakeTmux(env);
+fs.writeFileSync(path.join(fake.state, "calls.log"), "");
 const { store } = await import("../../store/board.store.js");
 const { setupSupervisedBoard, SBX } =
   await import("../../test-support/supervised-session.js");
@@ -369,6 +370,23 @@ void test("tmux: an idle pane gets no key", async () => {
   });
   assert.equal(keyCount(c.name, "Escape"), 0);
 });
+
+for (const phase of ["waiting", "recovering", "available"] as const) {
+  void test(`tmux: stop while a terminal move is ${phase}`, async () => {
+    const c = await tmuxCard(`tm-${phase}`, BUSY_PANE, BOX(""));
+    const card = store.getCard(c.id)!;
+    await interruptTranscript(c, [user("u1", "question")]);
+    const session = card.sessions![0];
+    await store.setTerminalMove(card.id, session.id, {
+      accountId: "other",
+      phase,
+    });
+    const result = await interruptCard(card, session);
+    assert.equal(result.stopped, phase === "available");
+    assert.equal(keyCount(c.name, "Escape"), phase === "available" ? 1 : 0);
+    assert.equal(keyCount(c.name, "C-u"), 0);
+  });
+}
 
 void test("tmux: a second stop at once sends no key", async () => {
   const c = await tmuxCard("tm-twice", BUSY_PANE, BOX(""));

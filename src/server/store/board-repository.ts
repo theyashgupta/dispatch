@@ -230,6 +230,11 @@ export interface BoardRepository {
     launched: NonNullable<Session["launchModel"]>,
   ): Promise<boolean>;
   reviveStreamSession(id: string, sessionId: string): Promise<boolean>;
+  setTerminalMove(
+    id: string,
+    sessionId: string,
+    terminalMove: Session["terminalMove"],
+  ): Promise<void>;
   setPendingAccount(
     id: string,
     sessionId: string,

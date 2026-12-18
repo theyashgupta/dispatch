@@ -60,13 +60,15 @@ function count(n: number): string {
 export function contextText(context: Context): string {
   const percent = contextPercent(context);
   const { used, max } = context;
+  if (percent === null) {
+    if (used === null) return "";
+    return count(used) + (used === 1 ? " token" : " tokens");
+  }
   const tokens =
     used === null
       ? ""
       : count(used) + (max !== null && max > 0 ? "/" + count(max) : "");
-  return [percent === null ? "" : Math.round(percent) + "%", tokens]
-    .filter(Boolean)
-    .join(" ");
+  return [Math.round(percent) + "%", tokens].filter(Boolean).join(" ");
 }
 
 /** Only session and weekly limits belong in the row. */

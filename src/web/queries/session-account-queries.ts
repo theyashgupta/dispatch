@@ -9,7 +9,11 @@ import {
   moveNote,
   type SessionNote,
 } from "../../shared/session-account-view.js";
-import { moveSessionAccount } from "./session-account-api.js";
+import {
+  moveSessionAccount,
+  moveInTerminal,
+  type TerminalMoveVars,
+} from "./session-account-api.js";
 import { useSingleFlight } from "./single-flight.js";
 
 const ACCOUNTS_KEY = ["accounts"] as const;
@@ -85,4 +89,39 @@ export function useSessionAccountMove() {
   };
 
   return { notes, pending, move };
+}
+
+export function terminalMoveMutationOptions(queryClient: QueryClient) {
+  return {
+    mutationFn: moveInTerminal,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ACCOUNTS_KEY }),
+  };
+}
+
+/** Changing the selection detaches the old mutation so its reply cannot open a sibling's terminal. */
+export function useTerminalMove(
+  target: TerminalMoveVars | null,
+  openTerminal: () => void,
+) {
+  const client = useQueryClient();
+  const mutation = useMutation({
+    ...terminalMoveMutationOptions(client),
+    mutationKey: ["terminal-move", target],
+  });
+  return {
+    pending: mutation.isPending,
+    error: mutation.isError
+      ? MOVE_FAILED_NOTE.text
+      : mutation.data?.ok === false
+        ? mutation.data.message
+        : null,
+    start: () => {
+      if (!target || mutation.isPending) return;
+      mutation.mutate(target, {
+        onSuccess: (result) => {
+          if (result.ok) openTerminal();
+        },
+      });
+    },
+  };
 }

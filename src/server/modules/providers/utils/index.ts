@@ -1,6 +1,13 @@
 export { chatCommands } from "./claude-commands.js";
 export { clearedFrom } from "./claude-clear-link.js";
 export {
+  hasPermissionChoice,
+  isAccountCopyConfirmation,
+  readAccountCopyChoice,
+  type AccountCopyChoice,
+} from "./claude-account-dialog.js";
+export { readComposerText } from "./claude-composer.js";
+export {
   claudeTurnWork,
   readInterruptPane,
   restoredDraft,

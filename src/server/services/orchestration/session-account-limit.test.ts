@@ -165,7 +165,7 @@ void test("the wait row that leaves surface (a) gets one Escape, then the move",
   assertMovedAfter(["Down", "Enter", "Escape"]);
 });
 
-void test("surface (b) with no stop or wait row sends no key and returns limit-unknown", async () => {
+void test("M24 surface (b) with no stop or wait row sends no key and returns limit-unknown", async () => {
   const { cardId, sessionId } = await limitCard(
     "lim-nostop",
     menu([CREDITS, UPGRADE], 0),
@@ -173,6 +173,8 @@ void test("surface (b) with no stop or wait row sends no key and returns limit-u
   );
   assert.equal(await moveSessionAccount(cardId, ACCOUNT_A), "limit-unknown");
   assert.deepEqual(keysSent(), []);
+  assert.match(store.getCard(cardId)?.statusReason ?? "", /usage limit/i);
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
   assert.equal(accountOf(cardId, sessionId), "default");
 });
 
@@ -237,6 +239,21 @@ void test("the cancelled post-menu screen with a hook limit moves with no key an
   assertMovedAfter([]);
   assert.equal(accountOf(cardId, sessionId), ACCOUNT_A);
   assert.equal(seen.leftLimit, true);
+});
+
+void test("X09 the terminal ends after Enter and the next launch keeps the pick", async () => {
+  const { moveOrQueue } = await import("./session-account-apply.js");
+  const { cardId, sessionId } = await limitCard("exit-lost", IDLE_PANE);
+  fs.writeFileSync(path.join(fake.state, "end-on-exit"), "");
+  assert.equal(await moveOrQueue(cardId, ACCOUNT_A), "no-session");
+  assert.equal(accountOf(cardId, sessionId), "default");
+  assert.equal(
+    store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId)
+      ?.pendingClaudeAccountId,
+    ACCOUNT_A,
+  );
+  assert.match(store.getCard(cardId)?.statusReason ?? "", /terminal ended/i);
+  assert.deepEqual(keysSent(), ["literal:/exit", "Enter"]);
 });
 
 void test.after(() => env.cleanup());
