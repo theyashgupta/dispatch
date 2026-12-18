@@ -209,11 +209,11 @@ Each block: files grouped by today's folder (line count, ticket tags), the publi
 ### sessions
 
 - Files:
-  - adapters/: claude-stream (67), terminal-proxy (194), terminal-telemetry (306), ttyd-fingerprint (131), ttyd (468), worktree-processes (162)
+  - adapters/: terminal-proxy (194), terminal-telemetry (306), ttyd-fingerprint (131), ttyd (468), worktree-processes (162)
   - adapters/markers/: pane-view (148), parse (165), scan-decision (248), watcher (436)
   - bootstrap/: pty-shim-setup (145), reconcile (127)
   - routes/: hooks.route (70), session-input.route (62) [282], session-model.route (54) [282], session-stream.route (112) [282], session-terminal.route (94) [282], session-transcript.route (159) [282], terminal-proxy.route (144)
-  - services/domain/: claude-args (47), claude-launch (82), cross-session-inbound (38) [284L], group-launch (78), resume-target (46), stream-protocol (441) [280], transcript-events (696), transcript-turn (64)
+  - services/domain/: claude-args (47), claude-launch (82), cross-session-inbound (38) [284L], group-launch (78), resume-target (46), transcript-events (696), transcript-turn (64)
   - services/infra/: kickoff (351), session-uploads (79)
   - services/orchestration/: cleanup-scheduler (154), cleanup (279), done-stop (154), hook-events (356), hook-tokens (84), move-to-chat (227), pause-card (429) [284x], resume-session (284), resume-target (80), run-claude (115), session-input (349), session-model (165), session-transcript (729) [284x], session-turn (142), start-session (501), steps (1174) [282,284x], stream-session (764) [280], stream-terminal (108), supervisor-transcript (33), terminal (121)
   - store/: claude-sessions (89)
@@ -493,7 +493,7 @@ All moves start after LOCAL-280, LOCAL-282 and LOCAL-284 merge. Each line is one
 14. `accounts` (21). Back edges with `sessions` (8).
 15. `supervisor` (23). Marks: `loop-completion.ts`, `loop-progress.ts`, `prd-progress.ts` [284L]. Move after LOCAL-284 decides which loop files go.
 16. `sources` (30). Back edges with `boards` (2), `vault` (1), `store` (2).
-17. `sessions` (50). Marks: 6 files [282], `stream-protocol.ts` and `stream-session.ts` [280]. Last, because it has the most back edges.
+17. `sessions` (50). Marks: 6 files [282], `providers/utils/claude-stream-protocol.ts` and `stream-session.ts` [280]. Last, because it has the most back edges.
 18. The store split, step 2 (`store/board.store.ts`, `store/board-db.ts`, `store/board-repository.ts`, all [282]). See "The store split" in `docs/standards/backend-modules.md`.
 
 ## Why push is the first example and not boards
