@@ -1803,11 +1803,24 @@ for (const [theme, width] of [
         `chat-status-customize-${theme}-${width}.png`,
       );
       const branch = panel.getByRole("checkbox", { name: "Branch" });
-      await branch.check();
+      await expect(branch).toBeChecked();
       await panel.getByRole("button", { name: "Move Branch up" }).click();
+      await branch.uncheck();
       await panel.getByRole("button", { name: "Reset" }).click();
-      await expect(branch).not.toBeChecked();
-      await page.keyboard.press("Escape");
+      await expect(branch).toBeChecked();
+      const up = panel.getByRole("button", { name: "Move Effort up" });
+      await up.focus();
+      await up.press("Enter");
+      await expect(up).toBeFocused();
+      await expect(up).toBeDisabled();
+      await up.press("Enter");
+      await expect(up).toBeFocused();
+      await expect(up).toBeDisabled();
+      if (width === 1440)
+        await page
+          .getByRole("textbox", { name: "Message Claude" })
+          .click({ position: { x: 10, y: 10 } });
+      else await page.keyboard.press("Escape");
       await expect(trigger).toBeFocused();
     });
     if (width === 1440)

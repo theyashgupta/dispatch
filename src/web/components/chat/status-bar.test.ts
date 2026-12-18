@@ -28,7 +28,6 @@ function withSelection(selection: string[], renderHtml: () => string) {
   }
 }
 
-const all = STATUS_VALUES.map((value) => value.id);
 const tokens = { input: 100, cacheRead: 10, cacheWrite: 2, output: 3 };
 function render(values: Partial<SessionUsage> | null, budget = false) {
   const usage = values && { ...emptySessionUsage(), ...values };
@@ -53,7 +52,7 @@ test("loading, unavailable and empty sessions keep a customizable 24 pixel row",
 });
 test("one long branch keeps the full title and a narrow sheet trigger", () => {
   const branch = "b".repeat(200);
-  const html = withSelection(["branch"], () => render({ branch }));
+  const html = render({ branch });
   assert.ok(html.includes('title="Branch, ' + branch + '"'));
   assert.match(html, /truncate/);
   assert.match(html, /hidden[^"]*@xl\/chat:flex/);
@@ -73,25 +72,23 @@ test("context is visible on phones and opens details only with token counts", ()
   assert.doesNotMatch(high, /Compact|Clear/);
 });
 test("all items fit one row with reset information and a budget", () => {
-  const html = withSelection(all, () =>
-    render(
-      {
-        model: "model-x",
-        effort: "high",
-        contextUsed: 112,
-        contextMax: 200,
-        tokens,
-        costUsd: 1,
-        startedAt: new Date(0).toISOString(),
-        windows: [
-          { label: "Week", percent: 38, resetsAt: "2026-12-21T10:00:00Z" },
-        ],
-        branch: "feat/a",
-        folder: "/repo",
-        permissionMode: "plan",
-      },
-      true,
-    ),
+  const html = render(
+    {
+      model: "model-x",
+      effort: "high",
+      contextUsed: 112,
+      contextMax: 200,
+      tokens,
+      costUsd: 1,
+      startedAt: new Date(0).toISOString(),
+      windows: [
+        { label: "Week", percent: 38, resetsAt: "2026-12-21T10:00:00Z" },
+      ],
+      branch: "feat/a",
+      folder: "/repo",
+      permissionMode: "plan",
+    },
+    true,
   );
   for (const text of [
     "model-x",
@@ -122,10 +119,7 @@ test("the same session snapshot shows increasing elapsed time", (t) => {
     tokens: null,
     startedAt: 0,
   };
-  const html = () =>
-    withSelection(["time"], () =>
-      renderToStaticMarkup(createElement(StatusBar, { view })),
-    );
+  const html = () => renderToStaticMarkup(createElement(StatusBar, { view }));
   assert.match(html(), /1m 1s/);
   t.mock.timers.tick(1000);
   assert.match(html(), /1m 2s/);
@@ -138,7 +132,7 @@ test("the session places context below the composer and outside the wide items",
         ...emptySessionUsage(),
         contextUsed: 112,
         contextMax: 100,
-        model: "feature",
+        branch: "feature",
       },
       live: true,
     }),
@@ -168,7 +162,7 @@ test("the session places context below the composer and outside the wide items",
   const context = html.indexOf("Context window");
   const wide = html.indexOf("@xl/chat:flex", context);
   assert.ok(composer >= 0 && context > composer && wide > context);
-  assert.ok(html.indexOf('aria-label="Model, feature"') > wide);
+  assert.ok(html.indexOf('title="Branch, feature"') > wide);
   assert.ok(html.indexOf("More session values") > wide);
 });
 
@@ -185,21 +179,19 @@ test("the context trigger aligns tokens with the start of the progress bar", () 
 });
 
 test("the wide row inherits one gap and reserves only the usual number widths", () => {
-  const html = withSelection(all, () =>
-    render(
-      {
-        contextUsed: 112,
-        contextMax: 200,
-        tokens,
-        windows: [
-          { label: "5h", percent: 1, resetsAt: null },
-          { label: "Week", percent: 100, resetsAt: null },
-        ],
-        costUsd: 1,
-        startedAt: new Date(0).toISOString(),
-      },
-      true,
-    ),
+  const html = render(
+    {
+      contextUsed: 112,
+      contextMax: 200,
+      tokens,
+      windows: [
+        { label: "5h", percent: 1, resetsAt: null },
+        { label: "Week", percent: 100, resetsAt: null },
+      ],
+      costUsd: 1,
+      startedAt: new Date(0).toISOString(),
+    },
+    true,
   );
   assert.equal(html.match(/gap-\(--space-sm\)/g)?.length, 1);
   assert.match(html, /chat-status-meters/);
@@ -210,24 +202,22 @@ test("the wide row inherits one gap and reserves only the usual number widths", 
   assert.match(html, /h-6 min-w-0 shrink-0/);
 });
 test("values have names and titles, except reset windows which have a single tooltip", () => {
-  const html = withSelection(all, () =>
-    render(
-      {
-        contextUsed: 112,
-        model: "x",
-        effort: "high",
-        branch: "feat/a",
-        folder: "/work/repo",
-        permissionMode: "ask",
-        costUsd: 1,
-        startedAt: new Date(0).toISOString(),
-        windows: [
-          { label: "5h", percent: 5, resetsAt: null },
-          { label: "Week", percent: 9, resetsAt: "2026-12-21T10:00:00Z" },
-        ],
-      },
-      true,
-    ),
+  const html = render(
+    {
+      contextUsed: 112,
+      model: "x",
+      effort: "high",
+      branch: "feat/a",
+      folder: "/work/repo",
+      permissionMode: "ask",
+      costUsd: 1,
+      startedAt: new Date(0).toISOString(),
+      windows: [
+        { label: "5h", percent: 5, resetsAt: null },
+        { label: "Week", percent: 9, resetsAt: "2026-12-21T10:00:00Z" },
+      ],
+    },
+    true,
   );
   for (const name of [
     "Context window",
@@ -252,9 +242,7 @@ test("values have names and titles, except reset windows which have a single too
   assert.doesNotMatch(weekly, /title=/);
 });
 test("a review budget uses one amount in the row", () => {
-  const html = withSelection(["cost", "budget"], () =>
-    render({ costUsd: 2 }, true),
-  );
+  const html = render({ costUsd: 2 }, true);
   assert.match(html, /\$2\.00 of \$5\.00/);
   assert.doesNotMatch(html, /Cost of this session|>\$2\.00<\/span>/);
 });
@@ -275,16 +263,16 @@ test("token units appear in the row and sheet and in the context name", () => {
   assert.match(sheet, />Context window<\/dt><dd[^>]*>1.5M tokens<\/dd>/);
 });
 
-test("weekly labels reserve space for 100 percent and token counts show their unit", () => {
+test("scoped weekly labels reserve space for 100 percent and token counts show their unit", () => {
   const html = render({
     contextUsed: 76000,
     tokens,
-    windows: [{ label: "Week", percent: 2, resetsAt: null }],
+    windows: [{ label: "Weekly Team", percent: 2, resetsAt: null }],
   });
   assert.match(html, /min-w-\(--chat-status-weekly\)">76k tokens</);
   assert.match(
     html,
-    /Week <span class="inline-block min-w-\(--chat-status-percent\)">2%<\/span>/,
+    /Weekly Team <span class="inline-block min-w-\(--chat-status-percent\)">2%<\/span>/,
   );
 });
 
@@ -304,15 +292,14 @@ test("phone usage rows show the percentage without repeating the window", () => 
   assert.match(sheet, />5 hour usage<\/dt><dd[^>]*>12%<\/dd>/);
   assert.match(sheet, />Weekly usage<\/dt><dd[^>]*>41%<\/dd>/);
   assert.match(sheet, />Weekly Team<\/dt><dd[^>]*>27%<\/dd>/);
-  const wide = withSelection(["window-5h", "window-week"], () =>
-    render({ windows }),
-  );
-  assert.doesNotMatch(wide, /Weekly Team/);
+  const wide = render({ windows });
+  assert.match(wide, /title="Weekly Team"/);
+  assert.match(wide, /aria-label="Weekly Team, 27%"/);
   assert.match(wide, />5h <span[^>]*>12%</);
   assert.match(wide, />Week <span[^>]*>41%</);
 });
 
-test("defaults show exactly five values and an empty selection leaves only customization", () => {
+test("defaults retain all session value markup and add customization", () => {
   const usage: Partial<SessionUsage> = {
     contextUsed: 20,
     model: "model-x",
@@ -325,17 +312,36 @@ test("defaults show exactly five values and an empty selection leaves only custo
     windows: [
       { label: "5h", percent: 1, resetsAt: null },
       { label: "Week", percent: 9, resetsAt: null },
+      { label: "Weekly Team", percent: 27, resetsAt: null },
     ],
   };
   const html = render(usage, true);
+  const all = STATUS_VALUES.map((value) => value.id);
+  assert.equal(
+    html,
+    withSelection(all, () => render(usage, true)),
+  );
   assert.deepEqual(
-    [...html.matchAll(/aria-label="([^",]+),/g)].map((match) => match[1]),
     [
-      "Context window",
-      "Model",
-      "Effort",
-      "Weekly usage",
-      "Cost of this session",
+      ...new Set(
+        [...html.matchAll(/aria-label="([^"]+)"/g)].map((match) => match[1]),
+      ),
+    ],
+    [
+      "Context window, 20 tokens",
+      "Model, model-x",
+      "Effort, high",
+      "5 hour usage, 5h 1%",
+      "Weekly usage, Week 9%",
+      "Weekly Team, 27%",
+      "Budget, $2.00 of $5.00",
+      "Cost of this session, $1.00",
+      "Session time, 1m 1s",
+      "Branch, main",
+      "Folder, /work",
+      "Permission mode, Ask",
+      "More session values",
+      "Customize status bar",
     ],
   );
   const empty = withSelection([], () => render(usage, true));

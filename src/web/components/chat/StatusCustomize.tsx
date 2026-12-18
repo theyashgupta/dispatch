@@ -1,8 +1,9 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { ArrowDown, ArrowUp, Settings2 } from "lucide-react";
 import {
   DEFAULT_STATUS_SELECTION,
   STATUS_VALUES,
+  canMoveStatusValue,
   moveStatusValue,
   toggleStatusValue,
   type StatusId,
@@ -50,26 +51,27 @@ export function StatusOptions({ selection, onChange }: StatusCustomizeProps) {
             <Label className="min-h-7 flex-1" htmlFor={prefix + id}>
               {label}
             </Label>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Move ${label} up`}
-              disabled={!checked || index === 0}
-              onClick={() => onChange(moveStatusValue(selection, id, -1))}
-            >
-              <ArrowUp />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Move ${label} down`}
-              disabled={index >= selection.length - 1}
-              onClick={() => onChange(moveStatusValue(selection, id, 1))}
-            >
-              <ArrowDown />
-            </Button>
+            {id !== "context" &&
+              ([-1, 1] as const).map((direction) => {
+                const allowed = canMoveStatusValue(selection, id, direction);
+                return (
+                  <Button
+                    key={direction}
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Move ${label} ${direction === -1 ? "up" : "down"}`}
+                    aria-disabled={!allowed}
+                    className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                    onClick={() => {
+                      if (!allowed) return;
+                      onChange(moveStatusValue(selection, id, direction));
+                    }}
+                  >
+                    {direction === -1 ? <ArrowUp /> : <ArrowDown />}
+                  </Button>
+                );
+              })}
           </div>
         );
       })}
@@ -88,6 +90,7 @@ export function StatusOptions({ selection, onChange }: StatusCustomizeProps) {
 const heading = "Customize status bar";
 
 export function StatusCustomize(props: StatusCustomizeProps) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const trigger = (
     <Button
       type="button"
@@ -103,8 +106,14 @@ export function StatusCustomize(props: StatusCustomizeProps) {
     <>
       <div className="hidden @xl/chat:flex">
         <Popover>
-          <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+          <PopoverTrigger asChild ref={triggerRef}>
+            {trigger}
+          </PopoverTrigger>
           <PopoverContent
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              triggerRef.current?.focus();
+            }}
             side="top"
             align="end"
             aria-label={heading}

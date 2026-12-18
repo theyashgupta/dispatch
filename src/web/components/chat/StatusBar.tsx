@@ -38,11 +38,8 @@ interface StatusBarProps {
 
 function nameOf(item: Item) {
   const id = statusItemId(item);
-  return (
-    STATUS_VALUES.find((value) => value.id === id)?.label ??
-    item.windowLabel ??
-    "Usage"
-  );
+  if (id === "window-other") return item.windowLabel ?? "Usage";
+  return STATUS_VALUES.find((value) => value.id === id)?.label ?? "Usage";
 }
 
 function titleOf(item: Item) {
