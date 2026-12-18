@@ -43,6 +43,7 @@ function eligible(card: Card): boolean {
   return (
     card.sessionLost === true &&
     session !== undefined &&
+    session.state !== "released" &&
     session.state !== "lost" &&
     session.state !== "stopped" &&
     (card.column === "in_progress" || card.column === "needs_input") &&

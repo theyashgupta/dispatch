@@ -15,6 +15,6 @@ test("the table holds the 16 states with the spec labels", () => {
   );
   assert.equal(SESSION_STATES.lost.tone, "error");
   assert.equal(SESSION_STATES.paused.label, "Paused");
-  assert.equal(SESSION_STATES.released.label, "Released");
+  assert.equal(SESSION_STATES.released.label, "Parked");
   assert.equal(SESSION_STATES.released.tone, "muted");
 });

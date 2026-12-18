@@ -3,6 +3,8 @@ import {
   ArrowDown,
   Ellipsis,
   Eraser,
+  CircleParking,
+  Play,
   MessageCircleQuestion,
   MessageSquare,
   Trash2,
@@ -43,6 +45,10 @@ interface PanelMoreMenuProps {
   moveBoards?: { key: BoardKey; name: string }[];
   onMoveBoard?: (id: string, board: BoardKey) => void;
   onAsk?: () => void;
+  onResumeParked?: () => void;
+  resuming?: boolean;
+  onPark?: () => void;
+  parking?: boolean;
   onOpenChat?: () => void;
   onOpenCode?: () => void;
   onOpenCursor?: () => void;
@@ -59,6 +65,10 @@ export function PanelMoreMenu({
   moveBoards,
   onMoveBoard,
   onAsk,
+  onResumeParked,
+  resuming,
+  onPark,
+  parking,
   onOpenChat,
   onOpenCode,
   onOpenCursor,
@@ -83,6 +93,8 @@ export function PanelMoreMenu({
     reset: onResetRequest != null,
     cleanup: onCleanupRequest != null,
     moveBoard: onMoveBoard != null && (moveBoards?.length ?? 0) > 0,
+    park: onPark != null,
+    resume: onResumeParked != null,
     openChat: onOpenChat != null,
   });
   const tools: ReactNode[] = [
@@ -123,6 +135,22 @@ export function PanelMoreMenu({
     ),
   ].filter(Boolean);
   const card: ReactNode[] = [
+    items.includes("park") && (
+      <DropdownMenuItem key="park" disabled={parking} onSelect={onPark}>
+        <CircleParking aria-hidden="true" />
+        {parking ? "Parking…" : "Park session"}
+      </DropdownMenuItem>
+    ),
+    items.includes("resume") && (
+      <DropdownMenuItem
+        key="resume"
+        disabled={resuming}
+        onSelect={onResumeParked}
+      >
+        <Play aria-hidden="true" />
+        {resuming ? "Resuming..." : "Resume session"}
+      </DropdownMenuItem>
+    ),
     items.includes("inbox") && (
       <DropdownMenuItem key="inbox" onSelect={() => onMove(c.id, "inbox")}>
         <ArrowDown aria-hidden="true" />

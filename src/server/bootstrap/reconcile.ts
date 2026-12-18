@@ -1,3 +1,5 @@
+import { RESUMING_TEXT } from "../../shared/session-park.js";
+import { isResuming } from "../modules/sessions/index.js";
 import { store } from "../store/board.store.js";
 import { listSessions } from "../shared/tmux/index.js";
 import { adoptAndSweep } from "../adapters/ttyd.js";
@@ -42,6 +44,10 @@ import { ALL_BOARDS } from "../../shared/board-key.js";
  * @see docs/ARCHITECTURE.md#terminal-ttyd
  */
 export async function reconcileSessions(): Promise<void> {
+  for (const card of store.listCards(ALL_BOARDS)) {
+    if (card.statusReason === RESUMING_TEXT && !isResuming(card.id))
+      await store.setStatusReason(card.id, null, RESUMING_TEXT);
+  }
   const live = await listSessions();
   let lost = 0;
   let rebuilt = 0;

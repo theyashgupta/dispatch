@@ -45,3 +45,27 @@ export async function withCardLock<T>(
     inFlight.delete(cardId);
   }
 }
+
+const resumes = new Map<string, Promise<void>>();
+
+/** A notice may be replaced while the process still waits for readiness. */
+export function isResuming(cardId: string): boolean {
+  return resumes.has(cardId);
+}
+
+/** A send can join a launch even after the active session has changed state. */
+export function pendingResume(cardId: string): Promise<void> | undefined {
+  return resumes.get(cardId);
+}
+
+/** A send and an explicit resume must observe the same readiness result. */
+export function withResume(
+  cardId: string,
+  start: () => Promise<void>,
+): Promise<void> {
+  const pending = resumes.get(cardId);
+  if (pending) return pending;
+  const launch = start().finally(() => resumes.delete(cardId));
+  resumes.set(cardId, launch);
+  return launch;
+}

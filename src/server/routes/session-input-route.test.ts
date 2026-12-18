@@ -151,14 +151,16 @@ void test(
 );
 
 void test(
-  "the inline reply is refused in the five keyless states and for a bad text",
+  "the inline reply is refused in keyless states including a released session with a live agent and for a bad text",
   { skip: !hasTmux },
   async () => {
     const s = await start("reply-refused");
     const route = `/sessions/${s.card().id}/input`;
     for (const state of KEYLESS) {
       await setState(s, state);
-      await refused(s, route, { text: "x" }, 409, "session-state-refused");
+      const error =
+        state === "released" ? "resume-refused" : "session-state-refused";
+      await refused(s, route, { text: "x" }, 409, error);
     }
     await setState(s, "working");
     for (const text of ["", "   ", "! rm", "#note", "&x", "@file"]) {

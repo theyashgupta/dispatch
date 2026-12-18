@@ -54,6 +54,7 @@ import {
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
 import { releaseIfDue } from "./session-release.js";
 import { refreshLoopProgress } from "./loop-progress-reader.js";
+import { isResuming } from "./card-lock.js";
 import { floorExiting } from "./floor-release.js";
 import {
   footer,
@@ -437,7 +438,7 @@ export async function supervisePane(
       detection.state !== (session.state ?? null) &&
       !holdsReleased(
         session.state ?? null,
-        claudeShown && !floorExiting(session.id),
+        claudeShown && !floorExiting(session.id) && !isResuming(card.id),
       ) &&
       !holdsNeedsInput(
         session.state ?? null,

@@ -983,3 +983,132 @@ for (const accept of [true, false]) {
     },
   );
 }
+
+for (const joining of [true, false]) {
+  void test(
+    "a parked card waits for readiness before input, joining " + joining,
+    real,
+    async (t) => {
+      const { sessionsRouter } = await import("../modules/sessions/index.js");
+      const s = await start(
+        t,
+        "park-input-" + joining,
+        {},
+        {
+          ownerDialog: { directCopy: true },
+          warmingUpMs: 3000,
+        },
+      );
+      const route = "/cards/" + s.cardId + "/session/";
+      await store.moveCardManual(s.cardId, "needs_input");
+      assert.deepEqual(await post(sessionsRouter, route + "park", {}), [
+        200,
+        { ok: true },
+      ]);
+      if (joining) await store.setPendingAccount(s.cardId, s.sessionId, B);
+      const resume = joining
+        ? post(sessionsRouter, route + "resume", {})
+        : undefined;
+      if (joining) {
+        await waitFor(
+          async () => (await s.pane()).includes("belongs to another account"),
+          10000,
+          "account launch",
+        );
+        assert.equal(s.card().statusReason, "Resuming the session");
+      }
+      const sent = post(
+        sessionInputRouter,
+        "/sessions/" + s.cardId + "/input",
+        { text: "after ready" },
+      );
+      if (resume) {
+        assert.deepEqual(await resume, [200, { ok: true }]);
+        assert.ok(
+          readJsonl(path.join(s.root, "keys.jsonl")).some(
+            (k) => k.key === "enter" && String(k.row).startsWith("Copy to "),
+          ),
+        );
+      }
+      assert.equal((await sent)[0], 200);
+      await waitFor(
+        () => Promise.resolve(s.userTexts().length > 0),
+        5000,
+        "message",
+      );
+      assert.deepEqual(s.userTexts(), ["after ready"]);
+      await s.check(joining ? [B] : [A], joining ? 1 : 0);
+    },
+  );
+}
+
+void test("failed parked resume sends no input", real, async (t) => {
+  const { sessionsRouter } = await import("../modules/sessions/index.js");
+  const s = await start(t, "park-missing", { resumeMissing: true });
+  await store.moveCardManual(s.cardId, "needs_input");
+  assert.equal(
+    (await post(sessionsRouter, "/cards/" + s.cardId + "/session/park", {}))[0],
+    200,
+  );
+  const [status, body] = await post(
+    sessionInputRouter,
+    "/sessions/" + s.cardId + "/input",
+    { text: "must not send" },
+  );
+  assert.equal(status, 409);
+  assert.equal((body as { reason: string }).reason, "resume-failed");
+  assert.equal(s.session().state, "released");
+  assert.deepEqual(s.userTexts(), []);
+  assert.doesNotMatch(await s.pane(), /must not send/);
+  assert.equal(s.launches().length, 1);
+});
+
+void test(
+  "the lost Resume route refuses a parked session without a conversation",
+  real,
+  async (t) => {
+    const s = await start(t, "lost-park-resume");
+    await store.setSessionStateIfSession(s.cardId, s.sessionId, "released");
+    await store.markClaudeSessionMissing(s.cardId, s.sessionId, conv);
+    await killSession("=" + s.name);
+    await store.markSessionLost(s.cardId, s.sessionId);
+    const [status, body] = await post(
+      cardsRouter,
+      "/cards/" + s.cardId + "/resume",
+      {},
+    );
+    assert.equal(status, 409);
+    assert.equal((body as { reason: string }).reason, "no-conversation");
+    assert.equal(s.launches().length, 0);
+  },
+);
+
+for (const reboot of [false, true]) {
+  void test(
+    "a readiness failure keeps the confirmation visible, reboot " + reboot,
+    real,
+    async (t) => {
+      const { sessionsRouter } = await import("../modules/sessions/index.js");
+      const s = await start(
+        t,
+        "park-confirm-" + reboot,
+        {},
+        { ownerDialog: {} },
+      );
+      const route = "/cards/" + s.cardId + "/session/";
+      await store.moveCardManual(s.cardId, "needs_input");
+      assert.equal((await post(sessionsRouter, route + "park", {}))[0], 200);
+      if (reboot) {
+        assert.equal(await killSession("=" + s.name), true);
+        await store.markSessionLost(s.cardId, s.sessionId);
+      }
+      await store.setPendingAccount(s.cardId, s.sessionId, B);
+      const [status, body] = await post(sessionsRouter, route + "resume", {});
+      assert.equal(status, 409);
+      assert.equal((body as { reason: string }).reason, "resume-not-ready");
+      assert.match(await s.pane(), /Copy this session to/);
+      assert.equal(s.session().state, "idle");
+      assert.deepEqual(s.userTexts(), []);
+    },
+  );
+}

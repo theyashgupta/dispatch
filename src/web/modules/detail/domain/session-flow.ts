@@ -7,6 +7,7 @@ import {
   isStreamCard,
 } from "../../../../shared/stream-session.js";
 import type { Card } from "../../../../shared/types.js";
+import { isParked } from "../../../../shared/session-park.js";
 import { chatStatus } from "../../../../shared/chat-view.js";
 import { doneSessionKind } from "./done-session.js";
 
@@ -31,6 +32,29 @@ type SessionFlowCard = Pick<
   | "provisioningStep"
   | "startError"
 >;
+
+export { parkedSessionNotice } from "../../../../shared/session-park.js";
+
+/** A parked terminal can reopen only its saved conversation. */
+export function canRunInTerminal(
+  card: Pick<
+    Card,
+    | "state"
+    | "sessionRuntime"
+    | "terminalError"
+    | "ttydPort"
+    | "activeSessionId"
+  >,
+): boolean {
+  return !isParked(card) && !isStreamCard(card) && terminalReady(card);
+}
+
+/** A lost terminal needs recovery even when its stored state is still released. */
+export function showsParkedLamp(
+  card: SessionFlowCard & Pick<Card, "state">,
+): boolean {
+  return isParked(card) && hasLiveSession(card);
+}
 
 /** Whether the card's active session is no longer live, the one lost test for the panel and the flow row. */
 export function isActiveSessionLost(
@@ -96,6 +120,8 @@ export function sessionFlowLamp(
   card: SessionFlowCard &
     Pick<Card, "state" | "paused" | "sessionRuntime" | "sessions">,
 ): { prefix: string; label: string; tone: SessionTone; pulse: boolean } {
+  if (showsParkedLamp(card))
+    return { prefix: "terminal", ...SESSION_STATES.released, pulse: false };
   if (isStreamCard(card) && !card.startError && !card.provisioningStep) {
     const status = chatStatus(card) ?? SESSION_STATES.idle;
     return {

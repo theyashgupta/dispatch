@@ -530,3 +530,34 @@ void test("after a restart a stored shell clears when the list says idle, and a 
   assert.equal(agent.card().column, "in_progress");
   assert.ok(stored(agent, agent.ref.sessionId));
 });
+
+void test("parked sessions are ignored with and without tmux", async () => {
+  wireOwner();
+  const r = rig();
+  const { ref, card, id } = await startedCard("released");
+  await store.setSessionStateIfSession(id, ref.sessionId, "released");
+  await r.tick();
+  await r.tick();
+  assert.deepEqual(r.world.calls.captures, []);
+  assert.equal(card().column, "in_progress");
+  await store.markSessionLost(id, ref.sessionId);
+  await r.tick();
+  await r.tick();
+  assert.equal(card().column, "in_progress");
+});
+
+void test("a watchdog read that finishes after parking cannot move the card", async () => {
+  wireOwner();
+  const r = rig();
+  const { ref, id, card } = await startedCard("park-during-read");
+  await startedCard("another-live-session");
+  await store.markSessionLost(id, ref.sessionId);
+  await r.tick();
+  r.deps.panePids = async () => {
+    await store.setSessionStateIfSession(id, ref.sessionId, "released");
+    return new Map();
+  };
+  await r.tick();
+  assert.equal(card().sessions?.[0]?.state, "released");
+  assert.equal(card().column, "in_progress");
+});

@@ -223,3 +223,9 @@ void test("terminatePids refuses pid 1 and the server pid", async () => {
   await terminatePids([1, process.pid, process.ppid], deps);
   assert.deepEqual(sent, []);
 });
+
+void test("do not escalate to a pid reassigned during the grace period", async () => {
+  const { deps, sent } = terminateDeps(new Set([902]));
+  await terminatePids([902], deps, () => Promise.resolve([]));
+  assert.deepEqual(sent, [[902, "SIGTERM"]]);
+});

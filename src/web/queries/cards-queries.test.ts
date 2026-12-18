@@ -9,6 +9,7 @@ import {
   generateGroupTitle,
   generateTicketDraft,
   getResumeTarget,
+  parkSession,
   pauseCard,
   resetCard,
   resumeCard,
@@ -23,6 +24,7 @@ import {
   generateGroupTitleMutationOptions,
   generateTicketDraftMutationOptions,
   resumeTargetQueryOptions,
+  resumeParkedSessionMutationOptions,
   startCardMutationOptions,
   startGroupMutationOptions,
   syncCardToLinearMutationOptions,
@@ -877,4 +879,39 @@ test("resumeTargetQueryOptions uses its own key per card", () => {
 test("resumeTargetQueryOptions honours the enabled flag", () => {
   assert.equal(resumeTargetQueryOptions("c1").enabled, true);
   assert.equal(resumeTargetQueryOptions("c1", false).enabled, false);
+});
+
+test("park posts the encoded id and preserves refusal copy", async () => {
+  reply(200, { ok: true });
+  assert.deepEqual(await parkSession("a/b"), { ok: true });
+  assert.equal(calls[0]?.url, "/api/cards/a%2Fb/session/park");
+  assert.equal(calls[0]?.init?.method, "POST");
+  const refusal = {
+    error: "park-refused",
+    reason: "turn-running",
+    text: "Wait for the turn.",
+  };
+  reply(409, refusal);
+  assert.deepEqual(await parkSession("c"), {
+    ok: false,
+    status: 409,
+    ...refusal,
+  });
+});
+
+test("parked resume posts to the card session and preserves refusals", async () => {
+  const mutation = resumeParkedSessionMutationOptions();
+  const failure = {
+    error: "resume-refused",
+    reason: "resume-failed",
+    text: "Still parked.",
+  };
+  reply(409, failure);
+  assert.deepEqual(await mutation.mutationFn({ id: "a/b" }), {
+    ok: false,
+    status: 409,
+    ...failure,
+  });
+  assert.equal(calls[0]?.url, "/api/cards/a%2Fb/session/resume");
+  assert.equal(calls[0]?.init?.method, "POST");
 });

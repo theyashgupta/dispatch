@@ -1694,3 +1694,39 @@ for (const order of ["before", "after"]) {
     assert.deepEqual(second.replies, first.replies);
   });
 }
+
+for (const hook_event_name of ["SessionStart", "UserPromptSubmit"]) {
+  void test(`${hook_event_name} revives a manually started terminal only outside an exit`, async () => {
+    const { withSessionExit } = await import("./floor-release.js");
+    const { cardId, sessionId } = await cardWithSession(
+      "manual-" + hook_event_name,
+    );
+    assert.equal(store.getBoard(DEFAULT_BOARD_KEY)?.policy.supervisor, "off");
+    const state = () =>
+      store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId)?.state;
+    await store.setSessionStateIfSession(cardId, sessionId, "released");
+    await applyHookEvent(cardId, sessionId, {
+      hook_event_name,
+      agent_id: "child",
+    });
+    await applyHookEvent(cardId, sessionId, { hook_event_name: "PostToolUse" });
+    assert.equal(state(), "released");
+    await withSessionExit(sessionId, () =>
+      applyHookEvent(cardId, sessionId, { hook_event_name }),
+    );
+    assert.equal(state(), "released");
+    await applyHookEvent(cardId, sessionId, { hook_event_name });
+    assert.equal(state(), "idle");
+    await store.setSessionStateIfSession(cardId, sessionId, "working");
+    await applyHookEvent(cardId, sessionId, { hook_event_name });
+    assert.equal(state(), "working");
+  });
+}
+
+void test("SessionStart holds a resuming session until ready", async () => {
+  const { cardId, sessionId } = await cardWithSession("held-start");
+  await store.setSessionStateIfSession(cardId, sessionId, "released");
+  await store.setStatusReason(cardId, "Resuming the session");
+  await applyHookEvent(cardId, sessionId, { hook_event_name: "SessionStart" });
+  assert.equal(store.getCard(cardId)?.sessions?.[0].state, "released");
+});

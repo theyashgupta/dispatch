@@ -29,6 +29,55 @@ const { setHooksRuntime } = await import("../../shared/config/index.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 
 void test(
+  "parked recovery rejects missing ids, wrong states and a live shell without a launch",
+  { skip: !env.canRunRealTmux },
+  async () => {
+    await store.load();
+    const { id } = await store.createLocalCard(
+      DEFAULT_BOARD_KEY,
+      "guard parked",
+      "",
+    );
+    const branch = "park-guard";
+    const name = "dsp-" + branch;
+    const argv = path.join(env.root, "park-guard-argv");
+    writeFakeRepl(env, argv);
+    await store.completeStart(id, undefined, {
+      workspacePath: env.root,
+      tmuxSession: name,
+      branch,
+    });
+    const sid = store.getCard(id)!.activeSessionId!;
+    try {
+      await store.setSessionStateIfSession(id, sid, "released");
+      await assert.rejects(
+        resumeSession(id, "parked"),
+        /No parked conversation/,
+      );
+      assert.equal(store.getCard(id)?.tmuxSession, name);
+      await store.setClaudeSessionId(id, sid, "saved");
+      await store.setSessionStateIfSession(id, sid, "idle");
+      await assert.rejects(
+        resumeSession(id, "parked"),
+        /No parked conversation/,
+      );
+      await store.setSessionStateIfSession(id, sid, "released");
+      await tmux.newSession(name, env.root, [], {});
+      await assert.rejects(
+        resumeSession(id, "parked"),
+        /Terminal already exists/,
+      );
+      assert.equal(await tmux.hasSession("=" + name), true);
+      assert.equal(store.getCard(id)?.tmuxSession, name);
+      assert.equal(readArgv(argv), null);
+    } finally {
+      killTtyd(name);
+      await env.killServer();
+    }
+  },
+);
+
+void test(
   "resumeSession relaunches the newest conversation node, stamps a refused one missing, and falls back to the previous node",
   { skip: !env.canRunRealTmux },
   async () => {

@@ -54,6 +54,7 @@ import {
   startAccountFor,
 } from "../../modules/accounts/index.js";
 import {
+  READY,
   isAccountCopyConfirmation,
   readAccountCopyChoice,
 } from "../../modules/providers/index.js";
@@ -115,13 +116,7 @@ const BYPASS_DIALOG = /Bypass Permissions mode/;
  * like a hang, and the readiness poll used to time out and tear the resumed session down.
  */
 const RESUME_DIALOG = /Resume from summary|Resume full session as-is/;
-/**
- * Match any known REPL-ready footer, which the trust dialog never renders.
- *
- * @remarks Claude Code changes the footer text between releases and with the permission mode, so the regex lists every known footer signature. Each signature is footer chrome, so a match means the session is past the trust prompt.
- */
-export const READY =
-  /\? for shortcuts|bypass permissions on|shift\+tab to cycle|manual mode on/;
+export { READY };
 
 /**
  * Claude's refusal when `--resume <id>` or `--continue` names a conversation whose transcript
@@ -677,12 +672,14 @@ export async function awaitShellPrompt(
 }
 
 export interface LaunchClaudeInput {
+  copyConversation?: boolean;
   cardId: string;
   sessionId?: string;
   tmuxSession: string;
   cwd: string;
   leadingArgs: string[];
   account: LaunchAccount;
+  beforeInput?: () => void;
   onCreated?: () => void;
   onHookSilent?: () => void;
   onLaunched?: (argv: string[]) => void;
@@ -728,14 +725,14 @@ export async function launchClaude(input: LaunchClaudeInput): Promise<boolean> {
     input.onCreated?.();
   }
   await awaitShellPrompt(tmuxSession);
-  await typeLaunchLine(tmuxSession, launch.argv);
+  await typeLaunchLine(tmuxSession, launch.argv, input.beforeInput);
   input.onLaunched?.(launch.argv);
   await recordLaunchModel(
     cardId,
     sessionId ?? card?.activeSessionId,
     launch.argv,
   );
-  await awaitReplReady(tmuxSession);
+  await awaitReplReady(tmuxSession, input.copyConversation);
   return created;
 }
 

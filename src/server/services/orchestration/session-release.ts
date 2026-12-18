@@ -11,6 +11,7 @@ import {
   type Detection,
 } from "../domain/supervisor-state.js";
 import { RELEASE_AFTER_MS, releaseDue } from "../domain/session-release.js";
+import { withSessionExit } from "./floor-release.js";
 import { withCardLock } from "./card-lock.js";
 import { footer } from "./session-account-move.js";
 import { turnStateOf } from "./session-turn.js";
@@ -98,26 +99,28 @@ export async function releaseIfDue(
       )
         return "not-idle";
       const previous = live.state ?? detection.state;
-      await store.setSessionStateIfSession(fresh.id, live.id, "released");
-      try {
-        await sendLiteral(paneTarget, "/exit");
-        await sendKeys(paneTarget, ["Enter"]);
-        await awaitShellPrompt(tmuxSession, EXIT_TIMEOUT_MS);
-      } catch {
-        if (await paneAtPrompt(paneTarget).catch(() => false))
-          return "released";
-        const left = await capturePane(paneTarget).catch(() => "");
-        if (backgroundExitMenu(left)) {
-          await sendKeys(paneTarget, ["Escape"]);
+      return withSessionExit(live.id, async () => {
+        await store.setSessionStateIfSession(fresh.id, live.id, "released");
+        try {
+          await sendLiteral(paneTarget, "/exit");
+          await sendKeys(paneTarget, ["Enter"]);
+          await awaitShellPrompt(tmuxSession, EXIT_TIMEOUT_MS);
+        } catch {
+          if (await paneAtPrompt(paneTarget).catch(() => false))
+            return "released";
+          const left = await capturePane(paneTarget).catch(() => "");
+          if (backgroundExitMenu(left)) {
+            await sendKeys(paneTarget, ["Escape"]);
+          }
+          if (
+            store.getCard(fresh.id)?.sessions?.find((s) => s.id === live.id)
+              ?.state === "released"
+          )
+            await store.setSessionStateIfSession(fresh.id, live.id, previous);
+          return "exit-failed";
         }
-        if (
-          store.getCard(fresh.id)?.sessions?.find((s) => s.id === live.id)
-            ?.state === "released"
-        )
-          await store.setSessionStateIfSession(fresh.id, live.id, previous);
-        return "exit-failed";
-      }
-      return "released";
+        return "released";
+      });
     },
   );
   if (outcome === "busy" || outcome === "skipped" || outcome === "not-idle")

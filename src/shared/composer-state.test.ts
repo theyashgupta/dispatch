@@ -25,8 +25,9 @@ test("a live working session enables the composer", () => {
   assert.deepEqual(composerState({ ...LIVE }), { enabled: true });
 });
 
-test("every keyless state disables the composer with its own reason", () => {
+test("every keyless state except released disables the composer with its own reason", () => {
   for (const state of KEYLESS_STATES) {
+    if (state === "released") continue;
     const result = composerState({ ...LIVE, state });
     assert.equal(result.enabled, false, state);
     if (result.enabled) continue;
@@ -257,5 +258,47 @@ test("a terminal card refuses input while a question is open, with the place to 
   assert.deepEqual(
     composerState({ ...card, paused: PAUSE }, undefined, "terminal"),
     refused(PAUSED_REASON),
+  );
+});
+
+test("a parked session with history can send even after terminal loss", () => {
+  const parked = {
+    ...LIVE,
+    state: "released",
+    claudeSessionId: "saved",
+  } as const;
+  for (const sessionLost of [false, true]) {
+    assert.deepEqual(composerState({ ...parked, sessionLost }), {
+      enabled: true,
+    });
+    assert.deepEqual(
+      composerState({ ...parked, sessionLost, claudeSessionId: undefined }),
+      {
+        enabled: false,
+        reason: "There is no saved conversation to return to.",
+        permission: false,
+      },
+    );
+  }
+  assert.deepEqual(composerState({ ...parked, paused: PAUSE }), {
+    enabled: false,
+    reason: PAUSED_REASON,
+    permission: false,
+  });
+});
+
+test("a failed resume explains why the message stayed in the composer", () => {
+  const failure = {
+    status: 409,
+    error: "resume-refused",
+    reason: "no-conversation",
+  };
+  assert.equal(
+    sendFailureCopy(failure),
+    "There is no saved conversation to return to.",
+  );
+  assert.equal(
+    sendFailureCopy({ ...failure, message: "Still parked." }),
+    "Still parked.",
   );
 });

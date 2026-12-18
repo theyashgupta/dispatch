@@ -2,9 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   hasSessionFlow,
+  canRunInTerminal,
+  parkedSessionNotice,
   isActiveSessionLost,
   sessionFlowLamp,
   sessionFlowStage,
+  showsParkedLamp,
   terminalReady,
 } from "./session-flow.js";
 
@@ -224,4 +227,32 @@ void test("a chat card's lamp reads the chat state, not the column", () => {
     }),
     { prefix: "terminal", label: "working", tone: "neutral", pulse: true },
   );
+});
+
+void test("terminal loss takes priority over a parked state", () => {
+  for (const sessionLost of [true, false]) {
+    const parked = {
+      column: "in_progress",
+      activeSessionId: "s",
+      state: "released",
+      tmuxSession: sessionLost ? undefined : "t",
+      sessionLost,
+    } as const;
+    assert.equal(isActiveSessionLost(parked), sessionLost);
+    assert.equal(showsParkedLamp(parked), !sessionLost);
+    assert.deepEqual(sessionFlowLamp(parked), {
+      prefix: "terminal",
+      label: sessionLost ? "lost" : "Parked",
+      tone: sessionLost ? "error" : "muted",
+      pulse: false,
+    });
+  }
+});
+
+void test("a released terminal hides Run and cannot promise a resume without history", () => {
+  const ready = { ttydPort: 7681, activeSessionId: "s", tmuxSession: "t" };
+  assert.equal(canRunInTerminal(ready), true);
+  const released = { ...ready, state: "released" } as const;
+  assert.equal(canRunInTerminal(released), false);
+  assert.equal(parkedSessionNotice(released), undefined);
 });

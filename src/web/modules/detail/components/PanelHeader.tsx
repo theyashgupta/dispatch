@@ -13,6 +13,7 @@ import type {
   Column,
   UnwindDestination,
 } from "../../../../shared/types.js";
+import { SessionLamp } from "@/components/badges/SessionLamp";
 import { isWebUrl } from "../../../../shared/web-url.js";
 import { LinearStateChip } from "@/components/badges/LinearStateChip";
 import { TeamCycleText } from "@/components/badges/TeamCycleText";
@@ -23,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { SidePanelExpandToggle } from "@/components/ui/side-panel";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
+import { showsParkedLamp } from "../domain/session-flow";
 import type { ReviewHeader } from "../domain/review-header";
 import { movedFromText, showStartButton } from "../domain/panel-actions";
 import { useNarrowerThan } from "../hooks/use-narrower-than";
@@ -52,6 +54,10 @@ interface PanelHeaderProps {
   onResetRequest?: (id: string) => void;
   onSyncRequest?: (id: string) => void;
   onAskRequest?: (card: CardModel) => void;
+  onResumeParked?: () => void;
+  resuming?: boolean;
+  onPark?: () => void;
+  parking?: boolean;
   onOpenChatRequest?: (card: CardModel) => void;
   moveBoards?: { key: BoardKey; name: string }[];
   onMoveBoard?: (id: string, board: BoardKey) => void;
@@ -80,6 +86,10 @@ export function PanelHeader({
   onResetRequest,
   onSyncRequest,
   onAskRequest,
+  onResumeParked,
+  resuming,
+  onPark,
+  parking,
   onOpenChatRequest,
   moveBoards,
   onMoveBoard,
@@ -178,6 +188,7 @@ export function PanelHeader({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-(--space-xs)">
+          {c && showsParkedLamp(c) && <SessionLamp state="released" />}
           {c?.cleaningUp === true && (
             <span
               role="status"
@@ -248,6 +259,10 @@ export function PanelHeader({
               card={c}
               clear={clear}
               onMove={onMove}
+              onResumeParked={onResumeParked}
+              resuming={resuming}
+              onPark={onPark}
+              parking={parking}
               onUnwindRequest={onUnwindRequest}
               onResetRequest={onResetRequest}
               onSyncRequest={onSyncRequest}

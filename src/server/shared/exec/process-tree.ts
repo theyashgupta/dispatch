@@ -174,3 +174,39 @@ async function signalFrom(
   }
   return signalled;
 }
+
+/** Read ancestry and process identity together so a later pid reuse cannot change the snapshot. */
+export function parseProcessSnapshot(text: string) {
+  const children = new Map<number, number[]>();
+  const starts = new Map<number, string>();
+  const foreground = new Map<number, number>();
+  for (const line of text.split("\n")) {
+    const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?\d+)\s+(.+)$/.exec(line);
+    if (!match) continue;
+    const pid = Number(match[1]);
+    const parent = Number(match[2]);
+    const group = Number(match[3]);
+    const job = Number(match[4]);
+    const list = children.get(parent) ?? [];
+    list.push(pid);
+    children.set(parent, list);
+    if (job > 1 && job !== group) foreground.set(pid, job);
+    starts.set(pid, match[5].trim());
+  }
+  return { children, starts, foreground };
+}
+
+/** An elapsed duration changes while the agent exits. The start timestamp stays fixed. */
+export async function readProcessSnapshot() {
+  try {
+    const { stdout } = await run(
+      "ps",
+      ["-axo", "pid=,ppid=,pgid=,tpgid=,lstart="],
+      { timeout: 5000 },
+    );
+    const table = parseProcessSnapshot(stdout);
+    return table.starts.size ? table : null;
+  } catch {
+    return null;
+  }
+}

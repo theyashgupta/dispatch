@@ -2,6 +2,7 @@ export interface ActionRefusal {
   status: number | null;
   error?: string;
   reason?: string;
+  text?: string;
 }
 
 /**

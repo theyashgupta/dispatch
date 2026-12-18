@@ -79,3 +79,11 @@ for (const state of ["working", "permission_prompt"] as const) {
     },
   );
 }
+
+void test("boot clears a stale resume notice even without a terminal", async () => {
+  const f = await card("stale-resume", "released", { stream: false });
+  await store.setStatusReason(f.id, "Resuming the session");
+  await reconcileSessions();
+  assert.equal(store.getCard(f.id)?.statusReason, undefined);
+  assert.equal(f.session().state, "released");
+});

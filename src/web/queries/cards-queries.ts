@@ -10,8 +10,10 @@ import {
   generateGroupTitle,
   generateTicketDraft,
   getResumeTarget,
+  parkSession,
   pauseCard,
   resumeCard,
+  resumeParkedSession,
   startCard,
   startGroup,
   stopSession,
@@ -244,6 +246,23 @@ export function useStopSessionMutation() {
     ...stopSessionMutationOptions(),
     onSuccess: (_result, { id }) =>
       queryClient.invalidateQueries({ queryKey: cardsKeys.resumeTarget(id) }),
+  });
+}
+
+/** Keep the lost terminal mutation separate because it returns before launch. */
+export function resumeParkedSessionMutationOptions() {
+  return { mutationFn: ({ id }: CardIdVariables) => resumeParkedSession(id) };
+}
+
+/** The board stream supplies the ready state and the pending notice. */
+export function useResumeParkedSessionMutation() {
+  return useMutation(resumeParkedSessionMutationOptions());
+}
+
+/** The board stream publishes the new session state without a column change. */
+export function useParkSessionMutation() {
+  return useMutation({
+    mutationFn: ({ id }: CardIdVariables) => parkSession(id),
   });
 }
 
