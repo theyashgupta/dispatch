@@ -1,3 +1,4 @@
+import { readCurrentVersion } from "./update.js";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
@@ -723,6 +724,7 @@ export async function recordLaunchModel(
   argv: string[],
 ): Promise<void> {
   if (sessionId === undefined) return;
+  await store.setSessionLaunchVersion(cardId, sessionId, readCurrentVersion());
   await store.setSessionLaunchModel(cardId, sessionId, launchModelOf(argv));
 }
 

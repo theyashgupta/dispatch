@@ -1,3 +1,4 @@
+import { compareVersions } from "../../../shared/server-version.js";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,7 +9,11 @@ import type {
   UpdateStatus,
 } from "../../../shared/types.js";
 import { run, runInherit } from "../../shared/exec/index.js";
-import { DISPATCH_DIR, UPDATE_CACHE_PATH } from "../../shared/config/index.js";
+import {
+  DISPATCH_DIR,
+  UPDATE_CACHE_PATH,
+  readOutcome,
+} from "../../shared/config/index.js";
 
 const REGISTRY_URL =
   "https://registry.npmjs.org/@theyashgupta%2fdispatch/latest";
@@ -17,6 +22,7 @@ const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 interface UpdateCache {
   lastCheckedAt: string;
+  latestSummary: string | null;
   latestSeen: string | null;
 }
 
@@ -24,7 +30,7 @@ interface UpdateCache {
  * Read the package version from the nearest ancestor package.json, mirroring cli.ts
  * `readVersion()`'s walk-up so this service resolves in both `dist/` and `src/`.
  */
-function readCurrentVersion(): string {
+function readPackageVersion(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
   for (let i = 0; i < 6; i++) {
     try {
@@ -99,18 +105,25 @@ async function fetchLatestVersion(): Promise<string | null> {
   }
 }
 
-/**
- * Compare two `major.minor.patch` version strings numerically, segment by segment. Never a
- * lexicographic string compare — `"1.10.0" > "1.9.0"` is false as strings but true numerically.
- */
-function compareVersions(a: string, b: string): number {
-  const as = a.split(".").map((n) => Number(n) || 0);
-  const bs = b.split(".").map((n) => Number(n) || 0);
-  for (let i = 0; i < 3; i++) {
-    const diff = (as[i] ?? 0) - (bs[i] ?? 0);
-    if (diff !== 0) return diff;
+const runningVersion = readPackageVersion();
+
+/** Return the version loaded at startup even if an install replaces the package on disk. */
+export function readCurrentVersion(): string {
+  return runningVersion;
+}
+
+async function releaseName(version: string): Promise<string | null> {
+  try {
+    const response = await fetch(
+      `https://api.github.com/repos/theyashgupta/dispatch/releases/tags/v${encodeURIComponent(version)}`,
+      { signal: AbortSignal.timeout(4000) },
+    );
+    if (!response.ok) return null;
+    const { name } = (await response.json()) as { name?: unknown };
+    return typeof name === "string" ? name.trim() || null : null;
+  } catch {
+    return null;
   }
-  return 0;
 }
 
 /** Read the update-check cache. A corrupt or missing file is not an error — just re-check. */
@@ -121,6 +134,8 @@ function readCache(): UpdateCache | null {
     if (typeof parsed.lastCheckedAt !== "string") return null;
     return {
       lastCheckedAt: parsed.lastCheckedAt,
+      latestSummary:
+        typeof parsed.latestSummary === "string" ? parsed.latestSummary : null,
       latestSeen:
         typeof parsed.latestSeen === "string" ? parsed.latestSeen : null,
     };
@@ -156,15 +171,19 @@ export async function checkForUpdate(opts: {
   const current = readCurrentVersion();
   const installMode = detectInstallMode();
 
+  let summary: string | null = null;
   let latest: string | null;
   try {
     const cache = readCache();
     if (!opts.liveCheck && cache && isCacheFresh(cache)) {
       latest = cache.latestSeen;
+      summary = cache.latestSummary;
     } else {
       latest = await fetchLatestVersion();
       if (latest != null) {
+        summary = await releaseName(latest);
         await writeCache({
+          latestSummary: summary,
           lastCheckedAt: new Date().toISOString(),
           latestSeen: latest,
         });
@@ -176,7 +195,17 @@ export async function checkForUpdate(opts: {
 
   const updateAvailable =
     latest != null && compareVersions(current, latest) < 0;
-  return { updateAvailable, current, latest, installMode };
+  return {
+    updateAvailable,
+    current,
+    latest,
+    installMode,
+    summary,
+    notesUrl: latest
+      ? `https://github.com/theyashgupta/dispatch/releases/tag/v${encodeURIComponent(latest)}`
+      : null,
+    lastAuto: readOutcome(),
+  };
 }
 
 /**

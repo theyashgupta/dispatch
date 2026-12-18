@@ -1,3 +1,4 @@
+import { admitTurn } from "../../modules/updates/index.js";
 import {
   forgetEndedProcess,
   settleCard,
@@ -79,6 +80,7 @@ async function openTerminal(cardId: string): Promise<void> {
     throw new ConflictError("Claude is working, stop the turn first");
   }
   assertBoardNotDeleting(card.boardKey);
+  admitTurn();
   store.beginStart(cardId);
   const name = "dsp-" + (session.branch ?? path.basename(card.workspacePath));
   let created = false;

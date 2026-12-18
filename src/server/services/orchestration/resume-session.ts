@@ -1,3 +1,4 @@
+import { admitTurn } from "../../modules/updates/index.js";
 import {
   settleCard,
   forgetEndedProcess,
@@ -167,6 +168,7 @@ export async function resumeSession(
     isBoardDeleting(store.getCard(cardId)?.boardKey)
   )
     return;
+  admitTurn();
   store.beginStart(cardId);
   let killTarget: string | null = null;
   let sessionId: string | undefined;

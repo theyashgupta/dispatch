@@ -1,3 +1,4 @@
+import { admitTurn } from "../../modules/updates/index.js";
 import type { Session } from "../../../shared/types.js";
 import { questionOpen } from "../../modules/questions/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
@@ -275,6 +276,7 @@ export async function moveSessionAccount(
   seen: MoveSeen = {},
 ): Promise<SessionMoveOutcome> {
   const card = store.getCard(cardId);
+  admitTurn();
   const targetId = sessionId ?? card?.activeSessionId;
   const session = card?.sessions?.find((s) => s.id === targetId);
   const tmuxSession = session?.tmuxSession;
@@ -288,13 +290,21 @@ export async function moveSessionAccount(
     const restart =
       canonicalAccountId(session.claudeAccountId) ===
       canonicalAccountId(accountId);
-    if (restart && session.claudeAccountStale !== true) return "same";
+    if (cause === "update restart" && (!restart || !session.claudeSessionId))
+      return "no-session";
+    if (
+      restart &&
+      cause !== "update restart" &&
+      session.claudeAccountStale !== true
+    )
+      return "same";
     const account = await movableAccount(accountId, restart);
     if (account === null) return "account";
 
     if (!(await paneAtPrompt(paneTarget))) {
       let pane = await capturePane(paneTarget);
       let turn = turnStateOf(card.id, session.id, pane);
+      if (cause === "update restart" && turn !== "idle") return "busy";
       if (turn === "limit") {
         const cleared = await clearLimitSurface(paneTarget, pane);
         if (cleared === null) return warnLimitUnknown(card.id, paneTarget);

@@ -1,3 +1,13 @@
+import { ALL_BOARDS } from "../../shared/board-key.js";
+import {
+  serverVersionHeader,
+  startAutoUpdate,
+  markBooted,
+} from "../modules/updates/index.js";
+import { listAccountSessions } from "../services/orchestration/claude-account-ops.js";
+import { streamsBusy } from "../services/orchestration/stream-session.js";
+import { cardInputBusy } from "../services/orchestration/session-input.js";
+import { cardLocked } from "../services/orchestration/card-lock.js";
 import { readPaneActivity } from "../modules/providers/index.js";
 import { publishActiveActivity } from "../shared/session-activity.js";
 import path from "node:path";
@@ -109,6 +119,8 @@ import {
 } from "../services/orchestration/done-stop.js";
 import {
   checkLiveReviews,
+  listReviews,
+  reviewActionBusy,
   resumeReviewsAtBoot,
   startPrReviewTick,
 } from "../services/orchestration/pr-review-session.js";
@@ -326,6 +338,8 @@ function shutdown(signal: NodeJS.Signals): void {
  * limit stays near the 256 KiB input cap.
  */
 export function mountApi(app: express.Express, router: express.Router): void {
+  app.use(serverVersionHeader);
+  app.use(remoteAuthRouter);
   app.post(
     ["/api/cards", "/api/cards/draft"],
     express.json({ limit: ATTACHMENT_BODY_LIMIT }),
@@ -486,7 +500,6 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
 
   const app = express();
   app.use(frameGuardHeaders);
-  app.use(remoteAuthRouter);
   mountApi(app, apiRouter);
   app.use("/sessions", terminalProxyRouter);
   app.use("/viewer", viewerPageRouter);
@@ -512,6 +525,22 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
 
   const desiredPort = opts.desiredPort ?? config.port ?? DEFAULT_PORT;
   const { server, port } = await listenWithFallback(app, desiredPort);
+  markBooted();
+  startAutoUpdate({
+    sessions: listAccountSessions,
+    reviews: listReviews,
+    active: () =>
+      streamsBusy() ||
+      cardInputBusy() ||
+      reviewActionBusy() ||
+      store
+        .listCards(ALL_BOARDS)
+        .some((card) => store.isStarting(card.id) || cardLocked(card.id)),
+    exit: async () => {
+      await stopChildren();
+      process.exit(0);
+    },
+  });
   console.log(
     `[server] Dispatch backend listening on http://127.0.0.1:${port}`,
   );

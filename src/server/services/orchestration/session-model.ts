@@ -28,6 +28,7 @@ import {
 } from "./claude-accounts.js";
 
 export type MoveCause =
+  | "update restart"
   | "switch"
   | "turn end"
   | "session action"

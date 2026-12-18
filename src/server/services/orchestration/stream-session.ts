@@ -1,3 +1,4 @@
+import { admitTurn } from "../../modules/updates/index.js";
 import { hash } from "node:crypto";
 import {
   TURN_LOST_NOTICE,
@@ -625,6 +626,7 @@ function spawnLive(
   launch: StreamLaunch,
   resumed = false,
 ): LiveStream {
+  admitTurn();
   if (shuttingDown) throw new ConflictError("session-busy");
   if (streams.has(sessionId)) throw new ConflictError("stream-running");
   const session = findSession(cardId, sessionId);
@@ -707,6 +709,7 @@ function writeMessage(
   typed: string | null = null,
   files: StreamInterrupt["files"] = null,
 ): "sent" | "queued" {
+  admitTurn();
   if (entry.turn === "running") {
     if (
       entry.held.length >= HELD_MAX ||
@@ -808,6 +811,7 @@ export async function sendStream(
   fromSystem = false,
   typed: string | null = null,
 ): Promise<"sent" | "queued"> {
+  admitTurn();
   const session = findSession(cardId, sessionId);
   if (!session) throw new NotFoundError("unknown-session");
   if (session.terminal) throw new ConflictError("terminal-open");
@@ -1052,4 +1056,9 @@ export async function stopAllStreams(): Promise<void> {
   shuttingDown = true;
   const ids = new Set([...streams.keys(), ...launching.keys()]);
   await Promise.all([...ids].map((id) => stopStream(id)));
+}
+
+/** Include launching streams and pending requests in the idle check. */
+export function streamsBusy(): boolean {
+  return launching.size > 0 || [...streams.keys()].some(streamBusy);
 }

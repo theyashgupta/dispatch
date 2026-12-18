@@ -285,3 +285,40 @@ export async function stopOwnedChildren(): Promise<void> {
     clearTimeout(timer);
   }
 }
+
+/**
+ * Wait for a detached worker to load before its parent can exit.
+ * @remarks The worker must survive shutdown so it cannot belong to the owned child set.
+ */
+export function spawnDetachedWorker(
+  file: string,
+  args: string[],
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const loader = file.endsWith(".ts")
+      ? ["-".repeat(2) + "import", "tsx"]
+      : [];
+    const child = spawn(process.execPath, [...loader, file, ...args], {
+      detached: true,
+      stdio: ["ignore", "ignore", "ignore", "ipc"],
+    });
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error("worker-timeout"));
+    }, 10000);
+    child.once("error", fail);
+    child.once("exit", fail);
+    function fail() {
+      clearTimeout(timer);
+      reject(new Error("worker-start-failed"));
+    }
+    child.on("message", (message) => {
+      if (message !== "ready") return;
+      clearTimeout(timer);
+      child.off("exit", fail);
+      child.disconnect();
+      child.unref();
+      resolve();
+    });
+  });
+}

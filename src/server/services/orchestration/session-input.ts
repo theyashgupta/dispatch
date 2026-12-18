@@ -1,3 +1,4 @@
+import { admitTurn } from "../../modules/updates/index.js";
 import type { Card, Session } from "../../../shared/types.js";
 import {
   SESSION_ATTACHMENT_MAX_BYTES,
@@ -314,6 +315,7 @@ export async function withCardBusy<T>(
   cardId: string,
   run: () => Promise<T>,
 ): Promise<T> {
+  admitTurn();
   if (busyCards.has(cardId)) throw new ConflictError("session-busy");
   busyCards.add(cardId);
   try {
@@ -403,6 +405,7 @@ export async function userSendInput(
   text: string,
   uploads: SessionAttachmentUpload[] = [],
 ): Promise<InputResult> {
+  admitTurn();
   const files = await checkedInput(
     text,
     uploads,
@@ -444,4 +447,9 @@ export async function userSendInput(
     });
     return result;
   });
+}
+
+/** Report card input still being delivered to a session. */
+export function cardInputBusy(): boolean {
+  return busyCards.size > 0;
 }

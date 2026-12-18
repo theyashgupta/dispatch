@@ -16,6 +16,7 @@ import { createTicket } from "../../services/orchestration/ticket-create.js";
 import { DISPATCH_DIR, patchConfig } from "../../shared/config/index.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import { MARKER_ERROR } from "../../shared/http/index.js";
+import { withTurnAdmission } from "../updates/index.js";
 import { assertUsableAccount } from "../accounts/index.js";
 import {
   admitChat,
@@ -355,7 +356,11 @@ async function scratchFolder(id: string): Promise<string> {
  * @remarks The folder is validated and trusted before `checkedInput` scans its `.claude`, so an untrusted folder is never read. The checks and the admission run before the record exists, because a refused create has no record to remove.
  * A failed first send is not an error here: `sendChatInput` keeps it on the record.
  */
-export async function createChat(input: CreateChatInput): Promise<ChatDetail> {
+export function createChat(input: CreateChatInput): Promise<ChatDetail> {
+  return withTurnAdmission(() => createAndSend(input));
+}
+
+async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
   const picked =
     input.folder === undefined ? undefined : await pickedFolder(input.folder);
   if (picked !== undefined) {

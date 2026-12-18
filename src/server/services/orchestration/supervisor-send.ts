@@ -1,3 +1,4 @@
+import { admitTurn } from "../../modules/updates/index.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Card, Session } from "../../../shared/types.js";
@@ -207,9 +208,11 @@ export async function sendLine(
       questionOpen(session.id)
     )
       return false;
+    admitTurn();
     await sendKeys(target, ["Enter"]);
     return true;
   };
+  admitTurn();
   clearTurnStopped(card.id, session.id);
   await sendKeys(target, ["C-u"]);
   await sendLiteral(target, line);

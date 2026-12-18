@@ -540,3 +540,21 @@ void test("a move to an account that lacks the chosen model relaunches with no -
 });
 
 void test.after(() => env.cleanup());
+
+void test("update restart waits for idle and resumes on the current account", async () => {
+  const { cardId, sessionId, s } = await sessionCard("update-resume");
+  const restart = () =>
+    moveSessionAccount(cardId, "default", sessionId, "update restart");
+  fake.reset({ pane: "* Working... (esc to interrupt)\n? for shortcuts" });
+  assert.equal(await restart(), "busy");
+  assert.ok(!calls().some((c) => c[0] === "send-keys"));
+  fake.reset();
+  assert.equal(await restart(), "moved");
+  assert.deepEqual(calls(), moveCalls(s, undefined));
+  const { readCurrentVersion } = await import("./update.js");
+  assert.equal(
+    store.getCard(cardId)?.sessions?.find((row) => row.id === sessionId)
+      ?.launchVersion,
+    readCurrentVersion(),
+  );
+});

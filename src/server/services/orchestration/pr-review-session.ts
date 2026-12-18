@@ -1,3 +1,4 @@
+import { admitTurn } from "../../modules/updates/index.js";
 import type { CommandItem } from "../../../shared/chat-commands.js";
 import { chatCommands } from "../../modules/providers/index.js";
 import { constants as fsConstants, watch, type FSWatcher } from "node:fs";
@@ -702,6 +703,7 @@ async function once<T>(
   message: string,
   fn: () => Promise<T>,
 ): Promise<T> {
+  if (code === "review-running" || code === "run-in-progress") admitTurn();
   if (inFlight.has(key)) throw new ConflictError(code, { message });
   inFlight.add(key);
   try {
@@ -3832,4 +3834,9 @@ export function startPrReviewTick(): () => void {
   }, TICK_MS);
   timer.unref();
   return () => clearInterval(timer);
+}
+
+/** Include review actions that have acquired a lock before saving a run. */
+export function reviewActionBusy(): boolean {
+  return inFlight.size > 0;
 }

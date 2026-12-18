@@ -3,6 +3,7 @@ export {
   runInherit,
   sleep,
   spawnPiped,
+  spawnDetachedWorker,
   stopOwnedChildren,
 } from "./exec.js";
 export {

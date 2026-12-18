@@ -1,3 +1,4 @@
+import { readCurrentVersion } from "../services/orchestration/update.js";
 import { Router, type Request, type Response } from "express";
 import { boardRepository as store } from "../store/board-repository.js";
 import type {
@@ -105,6 +106,7 @@ export function sseHandler(req: Request, res: Response): void {
   const doneLimit = parseDoneLimit(req.query.doneLimit) ?? DONE_PAGE_SIZE;
   const board = streamBoard(req.query);
   safeWrite(res, frame(store.snapshot(board, { doneLimit })));
+  safeWrite(res, `event: version\ndata: ${readCurrentVersion()}\n\n`);
   safeWrite(res, tunnelFrame(getTunnelState()));
   safeWrite(res, memoryFrame(systemMemory()));
   clients.set(res, { board, doneLimit });

@@ -1,3 +1,4 @@
+import { admitTurn } from "../../modules/updates/index.js";
 import {
   recordStart,
   settleCard,
@@ -174,6 +175,7 @@ export async function startSession(
     isBoardDeleting(store.getCard(cardId)?.boardKey)
   )
     return;
+  admitTurn();
   store.beginStart(cardId);
   const wantsNewSession = opts?.newSession === true;
   let reserved: ReservedSession | null = null;
