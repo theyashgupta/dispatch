@@ -1,4 +1,4 @@
-import { admitTurn } from "../../modules/updates/index.js";
+import { backgroundTurn } from "../../modules/updates/index.js";
 import type { Session } from "../../../shared/types.js";
 import { questionOpen } from "../../modules/questions/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
@@ -275,8 +275,9 @@ export async function moveSessionAccount(
   cause: MoveCause = "session action",
   seen: MoveSeen = {},
 ): Promise<SessionMoveOutcome> {
+  const hold = backgroundTurn();
+  if (hold) await hold;
   const card = store.getCard(cardId);
-  admitTurn();
   const targetId = sessionId ?? card?.activeSessionId;
   const session = card?.sessions?.find((s) => s.id === targetId);
   const tmuxSession = session?.tmuxSession;
@@ -339,7 +340,6 @@ export async function moveSessionAccount(
       sessionOf(card.id, session.id)?.modelChoice,
     );
     await typeLaunchLine(tmuxSession, argv);
-    await recordLaunchModel(card.id, session.id, argv);
     const live = sessionOf(card.id, session.id);
     if (live?.state === "released") {
       await store.setSessionStateIfSession(card.id, live.id, "idle");
@@ -362,6 +362,8 @@ export async function moveSessionAccount(
         );
       }
     }
+    if (seen.ready !== false)
+      await recordLaunchModel(card.id, session.id, argv);
     return "moved";
   });
 }

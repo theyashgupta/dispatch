@@ -50,3 +50,7 @@ test("a refused send shows the terminal action too", () => {
   });
   assert.match(out, /Open in terminal/);
 });
+
+test("a composer marks the field whose text blocks an update reload", () => {
+  assert.match(render("hello"), /<textarea[^>]*data-composer/);
+});

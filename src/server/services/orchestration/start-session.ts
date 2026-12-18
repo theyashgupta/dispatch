@@ -1,4 +1,4 @@
-import { admitTurn } from "../../modules/updates/index.js";
+import { backgroundTurn } from "../../modules/updates/index.js";
 import {
   recordStart,
   settleCard,
@@ -170,12 +170,13 @@ export async function startSession(
     account?: string;
   },
 ): Promise<void> {
+  const hold = backgroundTurn();
+  if (hold) await hold;
   if (
     store.isStarting(cardId) ||
     isBoardDeleting(store.getCard(cardId)?.boardKey)
   )
     return;
-  admitTurn();
   store.beginStart(cardId);
   const wantsNewSession = opts?.newSession === true;
   let reserved: ReservedSession | null = null;

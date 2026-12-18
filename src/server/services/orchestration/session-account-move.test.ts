@@ -558,3 +558,27 @@ void test("update restart waits for idle and resumes on the current account", as
     readCurrentVersion(),
   );
 });
+
+test("an unconfirmed update restart keeps the previous launch version", async () => {
+  const { cardId, sessionId } = await sessionCard(
+    "update-missing",
+    "default",
+    "missing-77",
+  );
+  await store.setSessionLaunchVersion(cardId, sessionId, "4.17.0");
+  fake.reset();
+  const seen: { ready?: boolean } = {};
+  await moveSessionAccount(
+    cardId,
+    "default",
+    sessionId,
+    "update restart",
+    seen,
+  );
+  assert.equal(seen.ready, false);
+  assert.equal(
+    store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId)
+      ?.launchVersion,
+    "4.17.0",
+  );
+});

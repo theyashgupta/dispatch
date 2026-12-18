@@ -371,6 +371,7 @@ export function ChatComposer({
         />
         <Textarea
           ref={box}
+          data-composer=""
           data-has-attachments={
             attachments.length > 0 || reads > 0 || undefined
           }

@@ -2,10 +2,11 @@ import { Button } from "@/components/ui/button";
 
 interface StaleTabBarProps {
   draft: boolean;
+  dialog?: boolean;
   onReload: () => void;
 }
 
-export function StaleTabBar({ draft, onReload }: StaleTabBarProps) {
+export function StaleTabBar({ draft, dialog, onReload }: StaleTabBarProps) {
   return (
     <div
       role="status"
@@ -13,7 +14,9 @@ export function StaleTabBar({ draft, onReload }: StaleTabBarProps) {
     >
       <span>
         Dispatch was updated.{" "}
-        {draft && "Send or clear your draft. Then the tab reloads."}
+        {dialog
+          ? "Close the dialog to reload."
+          : draft && "Send or clear your draft. Then the tab reloads."}
       </span>
       <Button size="md" onClick={onReload}>
         Reload

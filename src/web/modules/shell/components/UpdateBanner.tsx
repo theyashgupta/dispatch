@@ -92,7 +92,9 @@ export function UpdateBanner({
 
   const outcome = status.lastAuto;
   const autoError =
-    idle && outcome?.ok === false && outcome.to === status.latest
+    idle &&
+    outcome?.ok === false &&
+    (outcome.to === status.latest || outcome.requested === status.latest)
       ? outcome
       : null;
   const waiting =

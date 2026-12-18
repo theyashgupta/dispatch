@@ -4,6 +4,7 @@ export {
   sleep,
   spawnPiped,
   spawnDetachedWorker,
+  ownedChildrenBusy,
   stopOwnedChildren,
 } from "./exec.js";
 export {

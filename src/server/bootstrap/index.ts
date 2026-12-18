@@ -2,6 +2,7 @@ import { ALL_BOARDS } from "../../shared/board-key.js";
 import {
   serverVersionHeader,
   startAutoUpdate,
+  markStarting,
   markBooted,
 } from "../modules/updates/index.js";
 import { listAccountSessions } from "../services/orchestration/claude-account-ops.js";
@@ -78,7 +79,9 @@ import { unregisterHookToken } from "../services/orchestration/hook-tokens.js";
 import { reapActivityThrottle } from "../services/orchestration/hook-events.js";
 import { seedPlaybooks } from "../modules/playbooks/index.js";
 import { onItemsResolved, startEnabledPollers } from "../adapters/poller.js";
-import { startGranolaRound } from "../modules/meetings/index.js";
+import { askBusy } from "../modules/ask/index.js";
+import { ownedChildrenBusy } from "../shared/exec/index.js";
+import { granolaBusy, startGranolaRound } from "../modules/meetings/index.js";
 import { startArtifactDetectionLoop } from "../adapters/artifact-detect.js";
 import {
   buildRegistry,
@@ -306,28 +309,39 @@ let stopSupervisorPass: (() => void) | undefined;
 let stopCardStatus: (() => void) | undefined;
 let stopCardWatchdog: (() => void) | undefined;
 
-/**
- * The FIRST `process.on("SIGINT"/"SIGTERM", ...)` handler in this codebase — every other
- * subprocess (ttyd, tmux, git) is either deliberately detached-to-survive or short-lived-and-
- * awaited, so nothing else needed a "clean up before I die" hook until cloudflared. Scoped
- * NARROWLY to `disableTunnel()` (kills cloudflared + clears the token) and a running Granola round,
- * and the claude children of Ask runs and stream sessions, which exit waits for (at most 8 s) so
- * they are gone first; a stream turn cut here shows as lost at the next boot. It does NOT tear down
- * ttyd/tmux sessions, which intentionally survive a backend restart.
- * @remarks T-74-03: `disableTunnel()`'s `clearToken()` call is synchronous, so the token stops
- * validating immediately even though cloudflared's own default 30s grace period means the OS
- * process can take longer to fully exit; the sentinel Host rewrite (T-74-01) also gates any
- * straggler request that reaches a still-draining cloudflared in that window.
- * @see docs/ARCHITECTURE.md#security-threat-model
- */
-function shutdown(signal: NodeJS.Signals): void {
+/** Check all work that a service exit would interrupt outside card sessions. */
+export function shutdownBusy(
+  probes = { ask: askBusy, granola: granolaBusy, owned: ownedChildrenBusy },
+) {
+  return probes.ask() || probes.granola() || probes.owned();
+}
+
+const shutdownTools = {
+  loop: () => stopLoopProgressReader?.(),
+  supervisor: () => stopSupervisorPass?.(),
+  watchdog: () => stopCardWatchdog?.(),
+  status: () => stopCardStatus?.(),
+  tunnel: disableTunnel,
+  children: stopChildren,
+  exit: (): void => process.exit(0),
+};
+
+/** Stop listeners and revoke the tunnel before ending children for either kind of exit. */
+export async function shutdown(
+  signal: NodeJS.Signals | "update",
+  tools = shutdownTools,
+): Promise<void> {
   console.log(`[shutdown] ${signal} received, tearing down remote access`);
-  stopLoopProgressReader?.();
-  stopSupervisorPass?.();
-  stopCardWatchdog?.();
-  stopCardStatus?.();
-  disableTunnel();
-  void stopChildren().finally(() => process.exit(0));
+  tools.loop();
+  tools.supervisor();
+  tools.watchdog();
+  tools.status();
+  tools.tunnel();
+  try {
+    await tools.children();
+  } finally {
+    tools.exit();
+  }
 }
 
 /**
@@ -395,6 +409,7 @@ function listenWithFallback(
 }
 
 export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
+  markStarting();
   const preflight = await probePreflight();
   if (preflight.node.ok) {
     console.log(
@@ -530,16 +545,14 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
     sessions: listAccountSessions,
     reviews: listReviews,
     active: () =>
+      shutdownBusy() ||
       streamsBusy() ||
       cardInputBusy() ||
       reviewActionBusy() ||
       store
         .listCards(ALL_BOARDS)
         .some((card) => store.isStarting(card.id) || cardLocked(card.id)),
-    exit: async () => {
-      await stopChildren();
-      process.exit(0);
-    },
+    exit: () => shutdown("update"),
   });
   console.log(
     `[server] Dispatch backend listening on http://127.0.0.1:${port}`,
@@ -547,8 +560,8 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
 
   server.on("upgrade", handleUpgrade);
 
-  process.on("SIGINT", () => shutdown("SIGINT"));
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
   setHooksRuntime({ capable, port, statusChannel });
   startEnabledPollers();

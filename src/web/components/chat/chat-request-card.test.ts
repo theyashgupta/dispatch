@@ -109,3 +109,21 @@ test("a read only question locks the composer and says where to answer", () => {
   assert.match(out, /<textarea[^>]*disabled=""/);
   assert.doesNotMatch(out, /Type your own answer/);
 });
+
+test("a permission reply is protected from a tab reload", async () => {
+  const { ChatRequestCard } = await import("./ChatRequestCard.js");
+  const { EMPTY_DRAFT } = await import("../../../shared/question-steps.js");
+  const html = renderToStaticMarkup(
+    createElement(ChatRequestCard, {
+      request: { ...stream(null).requests[0], kind: "permission" },
+      pending: false,
+      error: null,
+      onAnswer: () => {},
+      draft: EMPTY_DRAFT,
+      onDraft: () => {},
+      waiting: 0,
+      onLeave: () => {},
+    }),
+  );
+  assert.match(html, /<textarea[^>]*data-composer/);
+});

@@ -8,7 +8,11 @@ import {
 } from "../../../shared/config/index.js";
 import { run, sleep } from "../../../shared/exec/index.js";
 
+export const BOOT_WINDOW_MS = 120_000;
+
 interface RestartMarker {
+  requested?: string;
+  pid?: number;
   from: string;
   to: string;
   startedAt: string;
@@ -52,21 +56,35 @@ export async function restoreVersion(version: string): Promise<boolean> {
 export async function watchRestart(ports: {
   from: string;
   to: string;
+  requested?: string;
+  replacementPid(): number | undefined;
+  terminate(pid: number): void;
   alive(): boolean;
   booted(): boolean;
   sleep(ms: number): Promise<void>;
   now(): number;
   install(version: string): Promise<boolean>;
 }): Promise<UpdateOutcome> {
-  const { from, to } = ports;
+  const { from, to, requested } = ports;
   while (ports.alive()) await ports.sleep(2000);
-  const deadline = ports.now() + 120000;
+  const deadline = ports.now() + BOOT_WINDOW_MS;
   while (!ports.booted()) {
     if (ports.now() >= deadline) {
       const restored =
         releaseVersion.test(from) &&
         (await ports.install(from).catch(() => false));
+      if (restored) {
+        const pid = ports.replacementPid();
+        if (
+          pid !== undefined &&
+          Number.isSafeInteger(pid) &&
+          pid > 1 &&
+          pid !== process.pid
+        )
+          ports.terminate(pid);
+      }
       return {
+        requested,
         from,
         to,
         ok: false,
@@ -85,10 +103,24 @@ async function main(): Promise<void> {
   const marker = readMarker();
   if (!marker || !process.send || !Number.isSafeInteger(pid) || pid <= 0)
     return;
+  const currentAttempt = () => {
+    const current = readMarker();
+    return current?.startedAt === marker.startedAt && current.to === marker.to
+      ? current
+      : null;
+  };
   process.send("ready");
   const outcome = await watchRestart({
     ...marker,
+    replacementPid: () => currentAttempt()?.pid,
+    terminate: (target) => {
+      if (target === pid) return;
+      try {
+        process.kill(target, "SIGKILL");
+      } catch {}
+    },
     alive: () => {
+      if (!currentAttempt()) return false;
       try {
         process.kill(pid, 0);
         return true;
@@ -97,21 +129,17 @@ async function main(): Promise<void> {
       }
     },
     booted: () => {
-      const current = readMarker();
-      return (
-        current?.startedAt === marker.startedAt &&
-        current.to === marker.to &&
-        typeof current.bootedAt === "string"
-      );
+      const current = currentAttempt();
+      return current === null || typeof current.bootedAt === "string";
     },
     now: Date.now,
     sleep,
     install: async (version) => {
-      if (readMarker()?.startedAt !== marker.startedAt) return false;
+      if (!currentAttempt()) return false;
       return restoreVersion(version);
     },
   });
-  if (readMarker()?.startedAt !== marker.startedAt) return;
+  if (!currentAttempt()) return;
   await writeFileAtomic(UPDATE_OUTCOME_PATH, JSON.stringify(outcome));
   rmSync(UPDATE_MARKER_PATH, { force: true });
 }

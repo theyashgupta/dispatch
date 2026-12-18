@@ -19,7 +19,7 @@ import {
 } from "../../shared/config/index.js";
 import { ConflictError } from "../../shared/errors/index.js";
 import { spawnDetachedWorker } from "../../shared/exec/index.js";
-import { readMarker, restoreVersion } from "./utils/index.js";
+import { BOOT_WINDOW_MS, readMarker, restoreVersion } from "./utils/index.js";
 
 export { readOutcome };
 
@@ -70,6 +70,30 @@ let installing = false;
 let checking = false;
 let admissions = 0;
 let pendingTurns = 0;
+let staged: { from: string; to: string; requested: string } | undefined;
+const waiting = new Set<() => void>();
+
+/** A queued operation invalidates both idle samples and must run before a restart. */
+export function backgroundTurn(): Promise<void> | undefined {
+  admissions++;
+  if (!installing) return;
+  return new Promise((resolve) => waiting.add(resolve));
+}
+
+function releaseInstall() {
+  installing = false;
+  for (const resume of waiting) resume();
+  waiting.clear();
+}
+
+function markerActive() {
+  const marker = readMarker();
+  if (!marker) return false;
+  const age = Date.parse(updateTools.now()) - Date.parse(marker.startedAt);
+  if (age <= BOOT_WINDOW_MS + 60_000) return true;
+  rmSync(UPDATE_MARKER_PATH, { force: true });
+  return false;
+}
 
 /** Report whether a server install currently blocks new turns. */
 export function updateInstalling(): boolean {
@@ -91,8 +115,14 @@ export function admitTurn(): void {
  * Reserve a send while its record and attachments are prepared.
  * @remarks A new chat stores a failed first message, so the hold must come before creating the row.
  */
-export async function withTurnAdmission<T>(send: () => Promise<T>): Promise<T> {
-  admitTurn();
+export async function withTurnAdmission<T>(
+  send: () => Promise<T>,
+  background = false,
+): Promise<T> {
+  if (background) {
+    const wait = backgroundTurn();
+    if (wait) await wait;
+  } else admitTurn();
   pendingTurns++;
   try {
     return await send();
@@ -103,7 +133,7 @@ export async function withTurnAdmission<T>(send: () => Promise<T>): Promise<T> {
 
 /** Require idle sessions and no pending sends, launches or active reviews. */
 export async function isIdle(): Promise<boolean> {
-  if (pendingTurns || updateTools.active()) return false;
+  if (waiting.size || pendingTurns || updateTools.active()) return false;
   const [sessions, reviews] = await Promise.all([
     updateTools.sessions(),
     updateTools.reviews(),
@@ -119,7 +149,7 @@ export async function isIdle(): Promise<boolean> {
 }
 
 async function acquireInstall(): Promise<boolean> {
-  if (installing || checking || readMarker()) return false;
+  if (installing || checking || markerActive()) return false;
   checking = true;
   const before = admissions;
   try {
@@ -131,13 +161,17 @@ async function acquireInstall(): Promise<boolean> {
   }
 }
 
-/** Apply the same idle check and turn hold to installs requested from the board. */
+/** Manual installs replace files without stopping any running sessions. */
 export async function manualUpdate() {
-  if (!(await acquireInstall())) throw new ConflictError("update-busy");
+  if (installing || checking || markerActive())
+    throw new ConflictError("update-busy");
+  installing = true;
   try {
-    return await updateTools.install();
+    const result = await updateTools.install();
+    if (result.ok) staged = undefined;
+    return result;
   } finally {
-    installing = false;
+    releaseInstall();
   }
 }
 
@@ -157,20 +191,26 @@ export async function autoUpdateTick(): Promise<void> {
   } = await updateTools.status();
   if (!updateAvailable || !latest || installMode !== "global") return;
   const last = readOutcome();
-  if (last?.ok === false && last.to === latest) return;
+  if (last?.ok === false && (last.to === latest || last.requested === latest))
+    return;
   if (!(await acquireInstall())) return;
   let to = latest;
   let replaced = false;
   try {
     if (!eligible()) return;
-    const installed = await updateTools.install();
+    const installed =
+      staged?.from === from && staged.requested === latest
+        ? { ok: true as const, version: staged.to }
+        : await updateTools.install();
     if (!installed.ok || compareVersions(installed.version, from) <= 0)
       throw new Error("install-failed");
     to = installed.version;
     replaced = true;
+    staged = { from, to, requested: latest };
+    if (waiting.size) return;
     await writeFileAtomic(
       UPDATE_MARKER_PATH,
-      JSON.stringify({ from, to, startedAt: updateTools.now() }),
+      JSON.stringify({ ...staged, startedAt: updateTools.now() }),
     );
     const file = import.meta.url.endsWith(".ts")
       ? "./utils/restart-watch.ts"
@@ -178,21 +218,45 @@ export async function autoUpdateTick(): Promise<void> {
     await updateTools.spawn(fileURLToPath(new URL(file, import.meta.url)), [
       String(process.pid),
     ]);
+    if (
+      !(await isIdle().catch(() => false)) ||
+      waiting.size ||
+      pendingTurns ||
+      updateTools.active() ||
+      !eligible()
+    ) {
+      rmSync(UPDATE_MARKER_PATH, { force: true });
+      return;
+    }
+    staged = undefined;
     await updateTools.exit();
   } catch {
     rmSync(UPDATE_MARKER_PATH, { force: true });
+    staged = undefined;
     const restored = replaced && (await updateTools.restore(from));
     const outcome: UpdateOutcome = {
       ok: false,
       from,
       to,
+      requested: latest,
       error: replaced ? "start-failed" : "install-failed",
       at: updateTools.now(),
       ...(restored ? { rolledBackTo: from } : {}),
     };
     await writeFileAtomic(UPDATE_OUTCOME_PATH, JSON.stringify(outcome));
   } finally {
-    installing = false;
+    releaseInstall();
+  }
+}
+
+/** Publish the replacement pid before preflight can hang. */
+export function markStarting(): void {
+  const marker = readMarker();
+  if (marker && !marker.bootedAt && marker.to === readCurrentVersion()) {
+    writeFileAtomic.sync(
+      UPDATE_MARKER_PATH,
+      JSON.stringify({ ...marker, pid: process.pid }),
+    );
   }
 }
 

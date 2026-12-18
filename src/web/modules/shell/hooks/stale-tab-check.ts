@@ -9,17 +9,9 @@ function firstDraft(document: Document) {
     ),
   ).find(
     (field) =>
-      field.hasAttribute("data-has-attachments") ||
-      field.hasAttribute("data-send-pending") ||
-      ([
-        "textarea",
-        "text",
-        "search",
-        "url",
-        "email",
-        "tel",
-        "password",
-      ].includes(field.type) &&
+      field.hasAttribute("data-composer") &&
+      (field.hasAttribute("data-has-attachments") ||
+        field.hasAttribute("data-send-pending") ||
         field.value.length > 0),
   );
 }
@@ -43,13 +35,13 @@ export function checkTab(page: Window, version: string, manual: boolean) {
     reloaded: !manual && reloaded,
   });
   if (action === "bar") {
-    if (manual) draft?.focus();
-    return { draft: !!draft };
+    if (manual && !dialog) draft?.focus();
+    return { draft: !!draft, dialog: !!dialog };
   }
   try {
     page.sessionStorage.setItem(key, version);
   } catch {
-    if (!manual) return { draft: false };
+    if (!manual) return { draft: false, dialog: false };
   }
   page.location.reload();
   return null;

@@ -1,4 +1,7 @@
-import { admitTurn } from "../../modules/updates/index.js";
+import {
+  backgroundTurn,
+  withTurnAdmission,
+} from "../../modules/updates/index.js";
 import { hash } from "node:crypto";
 import {
   TURN_LOST_NOTICE,
@@ -626,7 +629,6 @@ function spawnLive(
   launch: StreamLaunch,
   resumed = false,
 ): LiveStream {
-  admitTurn();
   if (shuttingDown) throw new ConflictError("session-busy");
   if (streams.has(sessionId)) throw new ConflictError("stream-running");
   const session = findSession(cardId, sessionId);
@@ -709,7 +711,6 @@ function writeMessage(
   typed: string | null = null,
   files: StreamInterrupt["files"] = null,
 ): "sent" | "queued" {
-  admitTurn();
   if (entry.turn === "running") {
     if (
       entry.held.length >= HELD_MAX ||
@@ -750,12 +751,14 @@ function settle<T>(step: () => T): Promise<T> {
 }
 
 /** Start a session's child with its first message. */
-export function startStream(
+export async function startStream(
   cardId: string,
   sessionId: string,
   launch: StreamLaunch,
   firstMessage: string,
 ): Promise<void> {
+  const hold = backgroundTurn();
+  if (hold) await hold;
   return settle(() => {
     writeMessage(spawnLive(cardId, sessionId, launch), firstMessage);
   });
@@ -811,30 +814,31 @@ export async function sendStream(
   fromSystem = false,
   typed: string | null = null,
 ): Promise<"sent" | "queued"> {
-  admitTurn();
-  const session = findSession(cardId, sessionId);
-  if (!session) throw new NotFoundError("unknown-session");
-  if (session.terminal) throw new ConflictError("terminal-open");
-  assertSettled(cardId, sessionId);
-  const files =
-    !fromSystem && typed === ""
-      ? await sentFiles(
-          portOf(sessionId) === cardPort ? cardId : sessionId,
-          content,
-        )
-      : null;
-  const entry =
-    streams.get(sessionId) ??
-    (await ensureStream(cardId, sessionId, session.claudeSessionId));
-  assertSettled(cardId, sessionId);
-  const outcome = writeMessage(
-    entry,
-    content,
-    fromSystem ? null : typed,
-    files,
-  );
-  if (!fromSystem) unsent.delete(sessionId);
-  return outcome;
+  return withTurnAdmission(async () => {
+    const session = findSession(cardId, sessionId);
+    if (!session) throw new NotFoundError("unknown-session");
+    if (session.terminal) throw new ConflictError("terminal-open");
+    assertSettled(cardId, sessionId);
+    const files =
+      !fromSystem && typed === ""
+        ? await sentFiles(
+            portOf(sessionId) === cardPort ? cardId : sessionId,
+            content,
+          )
+        : null;
+    const entry =
+      streams.get(sessionId) ??
+      (await ensureStream(cardId, sessionId, session.claudeSessionId));
+    assertSettled(cardId, sessionId);
+    const outcome = writeMessage(
+      entry,
+      content,
+      fromSystem ? null : typed,
+      files,
+    );
+    if (!fromSystem) unsent.delete(sessionId);
+    return outcome;
+  }, fromSystem);
 }
 
 /**

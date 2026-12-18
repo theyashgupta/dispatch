@@ -1117,12 +1117,58 @@ function UpdateFlow() {
     result: undefined,
     failed: false,
   };
+  const screens = {
+    safe: <StaleTabBar draft={false} onReload={noop} />,
+    draft: <StaleTabBar draft onReload={noop} />,
+    dialog: <StaleTabBar draft={false} dialog onReload={noop} />,
+    failure: (
+      <UpdateBanner
+        {...banner}
+        mode="idle"
+        status={{
+          ...status,
+          lastAuto: {
+            ok: false,
+            from: status.current,
+            to: "4.19.0",
+            at: "2026-12-01",
+            error: "install-failed",
+          },
+        }}
+      />
+    ),
+    setting: (
+      <div className="mx-auto min-h-64 max-w-xl p-4">
+        <UpdatesSection
+          status={undefined}
+          phase={{ kind: "idle" }}
+          loadError={false}
+          onRunUpdate={noop}
+          settings={{
+            updateMode: "tell",
+            installMode: "global",
+            hasService: true,
+          }}
+          settingsError={false}
+          saving={false}
+          saveError={false}
+          onModeChange={noop}
+        />
+      </div>
+    ),
+  };
+  const state = new URLSearchParams(location.search).get("state");
+  const screen = Object.entries(screens).find(([key]) => key === state);
+  if (screen) {
+    return <main className="bg-background text-foreground">{screen[1]}</main>;
+  }
   return (
     <main className="flex flex-col gap-6 bg-background py-4 text-foreground">
       <h1 className="px-4 text-lg font-semibold">Dispatch updates</h1>
       <div className="flex flex-col gap-2">
-        <StaleTabBar draft={false} onReload={noop} />
-        <StaleTabBar draft onReload={noop} />
+        {screens.safe}
+        {screens.draft}
+        {screens.dialog}
         <UpdateBanner {...banner} status={status} />
         <UpdateBanner
           {...banner}
@@ -1134,20 +1180,7 @@ function UpdateFlow() {
           }}
         />
         <UpdateBanner {...banner} mode="idle" status={status} />
-        <UpdateBanner
-          {...banner}
-          mode="idle"
-          status={{
-            ...status,
-            lastAuto: {
-              ok: false,
-              from: status.current,
-              to: "4.19.0",
-              at: "2026-12-01",
-              error: "install-failed",
-            },
-          }}
-        />
+        {screens.failure}
       </div>
       <div className="flex flex-col gap-6 px-4">
         <Section title="Update settings">

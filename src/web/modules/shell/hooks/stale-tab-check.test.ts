@@ -11,13 +11,24 @@ test("a click protects drafts, attachments, sends and dialogs and a safe check r
     type: "textarea",
     value: " ",
     focus: () => focused++,
-    hasAttribute: (key: string) => key === attribute,
+    hasAttribute: (key: string) => key === "data-composer" || key === attribute,
   };
   let attribute = "";
   const page = {
     document: {
       querySelectorAll: () => [
-        { ...field, value: "", hasAttribute: () => false },
+        {
+          ...field,
+          type: "text",
+          value: "pre-filled setting",
+          hasAttribute: () => false,
+        },
+        {
+          ...field,
+          type: "search",
+          value: "filter",
+          hasAttribute: () => false,
+        },
         field,
       ],
       querySelector: () => (dialog ? {} : null),
@@ -37,7 +48,7 @@ test("a click protects drafts, attachments, sends and dialogs and a safe check r
   assert.equal(focused, 3);
   attribute = "";
   dialog = true;
-  assert.equal(checkTab(page, "2", true)?.draft, false);
+  assert.deepEqual(checkTab(page, "2", true), { draft: false, dialog: true });
   assert.equal(reloads, 0);
   dialog = false;
   checkTab(page, "2", false);

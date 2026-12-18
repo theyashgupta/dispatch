@@ -514,6 +514,7 @@ export interface Card {
  * @see docs/ARCHITECTURE.md#session-projection-chokepoint
  */
 export interface Session {
+  agentLabel?: string;
   /**
    * Opaque `randomUUID()` identity, minted once at record creation. NEVER derived from
    * `tmuxSession` or any other mutable field, so a tmux session rename or restart can never
@@ -1083,7 +1084,12 @@ export type SystemMemory =
 
 export type UpdateMode = "tell" | "idle" | "off";
 
-export type UpdateOutcome = { from: string; to: string; at: string } & (
+export type UpdateOutcome = {
+  from: string;
+  to: string;
+  requested?: string;
+  at: string;
+} & (
   | { ok: true }
   | {
       ok: false;

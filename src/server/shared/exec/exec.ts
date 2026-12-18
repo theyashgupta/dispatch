@@ -245,6 +245,11 @@ export function spawnPiped(
   return child;
 }
 
+/** A service restart would terminate any child in this set. */
+export function ownedChildrenBusy() {
+  return owned.size > 0;
+}
+
 /** Throw instead of a spawn once {@link stopOwnedChildren} has run, so no child starts after it. */
 function refuseAtShutdown(cmd: string): void {
   if (shuttingDown.signal.aborted) {

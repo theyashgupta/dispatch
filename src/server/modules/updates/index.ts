@@ -1,8 +1,10 @@
 export { updatesRouter } from "./updates.controller.js";
 export {
   startAutoUpdate,
+  markStarting,
   markBooted,
   updateInstalling,
+  backgroundTurn,
   admitTurn,
   withTurnAdmission,
   manualUpdate,

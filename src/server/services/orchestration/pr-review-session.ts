@@ -1,4 +1,4 @@
-import { admitTurn } from "../../modules/updates/index.js";
+import { backgroundTurn, admitTurn } from "../../modules/updates/index.js";
 import type { CommandItem } from "../../../shared/chat-commands.js";
 import { chatCommands } from "../../modules/providers/index.js";
 import { constants as fsConstants, watch, type FSWatcher } from "node:fs";
@@ -703,7 +703,10 @@ async function once<T>(
   message: string,
   fn: () => Promise<T>,
 ): Promise<T> {
-  if (code === "review-running" || code === "run-in-progress") admitTurn();
+  if (code === "review-running" || code === "run-in-progress") {
+    const hold = backgroundTurn();
+    if (hold) await hold;
+  }
   if (inFlight.has(key)) throw new ConflictError(code, { message });
   inFlight.add(key);
   try {
@@ -1422,11 +1425,12 @@ export async function reviewCommands(id: string): Promise<CommandItem[]> {
  * @remarks It holds the Run again lock, so a message never starts a child while Run again moves the
  * worktree, and the new run still starts its child with the full cap.
  */
-export function sendReviewInput(
+export async function sendReviewInput(
   id: string,
   text: string,
   uploads: SessionAttachmentUpload[],
 ): Promise<InputResult> {
+  admitTurn();
   return once(
     `run:${id}`,
     "run-in-progress",

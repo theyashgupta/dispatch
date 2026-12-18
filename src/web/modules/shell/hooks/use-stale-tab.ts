@@ -3,7 +3,9 @@ import { checkTab } from "./stale-tab-check.js";
 
 /** Wait for a safe reload even when the user finishes editing in a background tab. */
 export function useStaleTab(version: string | null) {
-  const [bar, setBar] = useState<{ draft: boolean } | null>(null);
+  const [bar, setBar] = useState<{ draft: boolean; dialog: boolean } | null>(
+    null,
+  );
   const check = useCallback(
     (manual = false) => {
       setBar(version ? checkTab(window, version, manual) : null);
@@ -21,7 +23,5 @@ export function useStaleTab(version: string | null) {
       document.removeEventListener("visibilitychange", inspect);
     };
   }, [version, check]);
-  return bar && version
-    ? { draft: bar.draft, onReload: () => check(true) }
-    : null;
+  return bar && version ? { ...bar, onReload: () => check(true) } : null;
 }

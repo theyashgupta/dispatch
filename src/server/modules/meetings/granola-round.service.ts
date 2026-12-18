@@ -31,6 +31,11 @@ import {
 } from "./utils/index.js";
 import { getOrchestrationConfig } from "../../shared/config/index.js";
 
+/** Include a round between child processes in the shutdown check. */
+export function granolaBusy() {
+  return current !== null;
+}
+
 export type GranolaRunResult = "started" | "running" | "disabled";
 
 const CURSOR_KEY = "granola";

@@ -1,4 +1,4 @@
-import { admitTurn } from "../../modules/updates/index.js";
+import { withTurnAdmission } from "../../modules/updates/index.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Card, Session } from "../../../shared/types.js";
@@ -134,6 +134,20 @@ export async function sendLine(
   transcriptOf: () => Promise<string | null> = () =>
     sessionTranscriptPath(card, session),
 ): Promise<SendOutcome> {
+  return withTurnAdmission(
+    () => deliverLine(card, session, text, kind, timing, transcriptOf),
+    true,
+  );
+}
+
+async function deliverLine(
+  card: Card,
+  session: Session,
+  text: string,
+  kind: string,
+  timing: SendTiming,
+  transcriptOf: () => Promise<string | null>,
+): Promise<SendOutcome> {
   const name = session.tmuxSession;
   const target = `=${name}:`;
   const report = (
@@ -208,11 +222,9 @@ export async function sendLine(
       questionOpen(session.id)
     )
       return false;
-    admitTurn();
     await sendKeys(target, ["Enter"]);
     return true;
   };
-  admitTurn();
   clearTurnStopped(card.id, session.id);
   await sendKeys(target, ["C-u"]);
   await sendLiteral(target, line);

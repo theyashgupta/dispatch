@@ -161,3 +161,21 @@ test("a failed automatic install offers a manual retry", () => {
   assert.match(html, /Run update/);
   assert.doesNotMatch(html, /Waiting for idle/);
 });
+
+test("a failed patch newer than the registry cache reports the actual version", () => {
+  const html = render({
+    mode: "idle",
+    status: status({
+      lastAuto: {
+        ok: false,
+        from: "1.0.0",
+        to: "1.2.1",
+        requested: "1.2.0",
+        error: "start-failed",
+        at: "today",
+      },
+    }),
+  });
+  assert.match(textOf(html), /Couldn't install v1\.2\.1/);
+  assert.doesNotMatch(html, /Waiting for idle/);
+});

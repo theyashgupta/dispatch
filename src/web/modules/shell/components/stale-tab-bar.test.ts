@@ -13,3 +13,16 @@ test("the reload action explains draft protection", () => {
     assert.equal(html.includes("Send or clear your draft"), draft);
   }
 });
+
+test("the bar explains why an open dialog prevents a reload", () => {
+  assert.match(
+    renderToStaticMarkup(
+      createElement(StaleTabBar, {
+        draft: false,
+        dialog: true,
+        onReload: () => {},
+      }),
+    ),
+    /Close the dialog/,
+  );
+});

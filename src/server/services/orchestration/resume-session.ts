@@ -1,4 +1,4 @@
-import { admitTurn } from "../../modules/updates/index.js";
+import { backgroundTurn } from "../../modules/updates/index.js";
 import {
   settleCard,
   forgetEndedProcess,
@@ -163,12 +163,13 @@ export async function resumeSession(
   cardId: string,
   origin: "manual" | "supervisor" = "manual",
 ): Promise<void> {
+  const hold = backgroundTurn();
+  if (hold) await hold;
   if (
     store.isStarting(cardId) ||
     isBoardDeleting(store.getCard(cardId)?.boardKey)
   )
     return;
-  admitTurn();
   store.beginStart(cardId);
   let killTarget: string | null = null;
   let sessionId: string | undefined;
