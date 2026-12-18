@@ -71,9 +71,14 @@ for (const [state, width, colorScheme] of [
         await expect(
           screen.getByText(reasons[state], { exact: true }),
         ).toBeVisible();
-        await expect(
-          screen.getByRole("button", { name: "Reload" }),
-        ).toBeEnabled();
+        if (state === "dialog") {
+          await expect(screen.getByRole("button")).toHaveCount(0);
+        } else {
+          const name = state === "draft" ? "Go to draft" : "Reload";
+          await expect(
+            screen.getByRole("button", { name, exact: true }),
+          ).toBeEnabled();
+        }
       }
       await expect(screen).not.toContainText(/@|npm i -g/);
       await page.evaluate(() => document.fonts.ready.then(() => true));

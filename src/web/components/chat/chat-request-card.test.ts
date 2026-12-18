@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TERMINAL_QUESTION_REASON } from "../../../shared/composer-state.js";
 import type { SessionChatStream } from "../../../shared/stream-chat.js";
+import type { StreamRequest } from "../../../shared/stream-session.js";
 import { SessionChat } from "./SessionChat.js";
 
 const stream = (
@@ -43,7 +44,10 @@ const stream = (
   onTerminalAction: () => undefined,
 });
 
-const chat = (answerInTerminal: SessionChatStream["answerInTerminal"]) =>
+const chat = (
+  answerInTerminal: SessionChatStream["answerInTerminal"],
+  request?: StreamRequest,
+) =>
   renderToStaticMarkup(
     createElement(SessionChat, {
       sessionId: "s1",
@@ -65,7 +69,10 @@ const chat = (answerInTerminal: SessionChatStream["answerInTerminal"]) =>
       onRetry: () => undefined,
       onSend: () => Promise.resolve(true),
       live: true,
-      stream: stream(answerInTerminal),
+      stream: {
+        ...stream(answerInTerminal),
+        ...(request ? { requests: [request] } : {}),
+      },
     }),
   );
 
@@ -110,12 +117,29 @@ test("a read only question locks the composer and says where to answer", () => {
   assert.doesNotMatch(out, /Type your own answer/);
 });
 
+const permission: StreamRequest = {
+  id: "r1",
+  kind: "permission",
+  toolName: "Bash",
+  summary: "run\u202e",
+  input: "ls\x1b",
+  folder: "/work\x85",
+  account: "Personal",
+  agent: "Assistant",
+  canAllowSession: true,
+  at: "t",
+  options: [
+    { id: "deny", label: "Refuse", scope: "once", kind: "deny" },
+    { id: "allow_once", label: "Run once", scope: "once", kind: "allow" },
+  ],
+};
+
 test("a permission reply is protected from a tab reload", async () => {
   const { ChatRequestCard } = await import("./ChatRequestCard.js");
   const { EMPTY_DRAFT } = await import("../../../shared/question-steps.js");
   const html = renderToStaticMarkup(
     createElement(ChatRequestCard, {
-      request: { ...stream(null).requests[0], kind: "permission" },
+      request: permission,
       pending: false,
       error: null,
       onAnswer: () => {},
@@ -126,4 +150,37 @@ test("a permission reply is protected from a tab reload", async () => {
     }),
   );
   assert.match(html, /<textarea[^>]*data-composer/);
+});
+
+test("permission buttons follow source order and show visible context without autofocus", () => {
+  const html = chat(null, permission);
+  const panel = html.slice(
+    html.indexOf("<section"),
+    html.indexOf("</section>"),
+  );
+  assert.equal(panel.match(/<button/g)?.length, 2);
+  const buttons = panel.match(/<button[^>]*>/g)!;
+  assert.equal(buttons[0], buttons[1]);
+  assert.match(buttons[0], /data-variant="secondary" data-size="sm"/);
+  assert.match(panel, />Refuse<.*>Run once</);
+  assert.doesNotMatch(panel, /autofocus|Allow for this session/i);
+  for (const text of [
+    "Assistant asks for permission",
+    "Personal",
+    "/work\\u{0085}",
+    "ls\\u{001B}",
+    "run\\u{202E}",
+  ])
+    assert.ok(panel.includes(text), text);
+});
+
+test("a terminal permission offers only Open in terminal", () => {
+  const html = chat({ readOnly: true, onOpen }, { ...permission, options: [] });
+  const panel = html.slice(
+    html.indexOf("<section"),
+    html.indexOf("</section>"),
+  );
+  assert.equal(panel.match(/<button/g)?.length, 1);
+  assert.match(panel, /Open in terminal/);
+  assert.doesNotMatch(panel, /Allow|Deny|textarea|This question/);
 });

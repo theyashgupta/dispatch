@@ -1,3 +1,4 @@
+import { holdTestPermission } from "../../test-support/held-question.js";
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -582,3 +583,66 @@ test("an unconfirmed update restart keeps the previous launch version", async ()
     "4.17.0",
   );
 });
+
+void test("an account move waits for a permission hold even on a ready pane", async (t) => {
+  const { cardId, sessionId } = await sessionCard("move-held");
+  fake.reset();
+  await holdTestPermission(t, cardId, sessionId);
+  assert.equal(await moveSessionAccount(cardId, ACCOUNT_A), "busy");
+  assert.equal(
+    calls().some((c) => c[0] === "send-keys"),
+    false,
+  );
+  assert.equal(accountOf(cardId, sessionId), "default");
+});
+
+for (const action of ["move", "release"]) {
+  void test(
+    action + " skips Escape when a permission covers the background exit menu",
+    async () => {
+      const { cardId, sessionId, s } = await sessionCard(
+        action + "-permission",
+      );
+      const dialog = fs.readFileSync(
+        new URL(
+          "../../test-support/fixtures/panes/permission-d-held.txt",
+          import.meta.url,
+        ),
+        "utf8",
+      );
+      fake.reset({
+        stuck: "",
+        ["next." + s + ".1"]: "Background work is running\n" + dialog,
+      });
+      if (action === "move")
+        assert.equal(await moveSessionAccount(cardId, ACCOUNT_A), "busy");
+      else {
+        const { releaseIfDue } = await import("./session-release.js");
+        await store.setCardLaunch(cardId, { direction: "ship it" });
+        await store.applyMarker(
+          cardId,
+          sessionId,
+          "agent_done",
+          "shipped",
+          "DONE shipped",
+          "status_agent_done",
+        );
+        await store.setSessionStateIfSession(cardId, sessionId, "idle");
+        const card = store.getCard(cardId)!;
+        await releaseIfDue(
+          card,
+          card.sessions!.find((x) => x.id === sessionId)!,
+          { state: "idle" },
+          false,
+          Date.now() + 660000,
+        );
+      }
+      assert.deepEqual(
+        calls()
+          .filter((c) => c[0] === "send-keys")
+          .map((c) => c.at(-1)),
+        ["/exit", "Enter"],
+      );
+    },
+  );
+}

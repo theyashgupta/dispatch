@@ -1,6 +1,8 @@
 import {
+  DEFAULT_AGENT_LABEL,
   STREAM_ANSWER_MAX,
   STREAM_DENY_MESSAGE_MAX,
+  TOOL_INPUT_MAX,
   type StreamAnswer,
   type StreamRequest,
   type StreamRequestKind,
@@ -11,6 +13,7 @@ import {
   type SessionModelOption,
 } from "../../../shared/session-model.js";
 import {
+  permissionOptions,
   readStreamActivity,
   type StreamActivityEvent,
 } from "../../modules/providers/index.js";
@@ -30,7 +33,6 @@ const TRUNCATED = "\n[truncated]";
 const DEFAULT_DENY = "The user denied this request.";
 const SUMMARY_KEYS = [
   "description",
-  "command",
   "file_path",
   "notebook_path",
   "pattern",
@@ -415,32 +417,60 @@ function summaryOf(
   if (kind === "question")
     return oneLine(`Question ${questions[0]?.question ?? ""}`);
   const arg =
+    str(input.command) ||
     description ||
     SUMMARY_KEYS.map((key) => str(input[key])).find((v) => v !== "") ||
     "";
-  return oneLine(arg === "" ? toolName : `${toolName} ${arg}`);
+  const summary = arg === "" ? toolName : `${toolName} ${arg}`;
+  const lines = summary.trim().split(/[\r\n\u2028\u2029]/u, 2);
+  return oneLine(lines.length > 1 ? lines[0].trimEnd() + "…" : summary);
 }
 
 /** Build the server-side record of a `can_use_tool` request, with the capped view the browser gets. */
 export function toPendingRequest(
   frame: Extract<StreamFrame, { kind: "request" }>,
   at: string,
+  source: "stream" | "hook" = "stream",
 ): PendingRequest {
   const { requestId, toolName, input, suggestions, description, toolUseId } =
     frame;
   const kind = kindOf(toolName);
   const questions = kind === "question" ? questionsOf(input) : undefined;
-  const rules = kind === "permission" ? sessionRules(suggestions) : [];
+  const rules =
+    kind === "permission" && source === "stream"
+      ? sessionRules(suggestions)
+      : [];
+  const text = JSON.stringify(input);
+  const tooLong =
+    kind === "permission" && Buffer.byteLength(text) > TOOL_INPUT_MAX;
+  const canAllowSession = !tooLong && rules.length > 0;
   const view: StreamRequest = {
+    agent: DEFAULT_AGENT_LABEL,
     id: requestId,
     kind,
     toolName,
-    summary: summaryOf(kind, toolName, input, description, questions ?? []),
-    input: cap(JSON.stringify(input), INPUT_MAX),
+    summary: tooLong
+      ? ""
+      : summaryOf(kind, toolName, input, description, questions ?? []),
+    input:
+      kind !== "permission"
+        ? cap(text, INPUT_MAX)
+        : tooLong
+          ? "Too long to show. Deny it, then ask for a shorter step."
+          : text,
+    ...(kind === "permission"
+      ? {
+          options: permissionOptions({
+            source,
+            canAllowSession,
+            tooLong,
+          }),
+        }
+      : {}),
     ...(questions ? { questions } : {}),
     ...(kind === "plan" ? { plan: cap(str(input.plan), PLAN_MAX) } : {}),
-    canAllowSession: rules.length > 0,
-    ...(rules.length > 0
+    canAllowSession,
+    ...(canAllowSession
       ? { sessionRule: cap(ruleText(rules), FIELD_MAX) }
       : {}),
     ...(TOOL_USE_ID.test(toolUseId) ? { toolUseId } : {}),
@@ -464,6 +494,11 @@ export function answerDecision(
   answer: StreamAnswer,
 ): AnswerDecision | null {
   const { view, input, suggestions } = pending;
+  if (
+    view.kind === "permission" &&
+    !view.options?.some((option) => option.id === answer.choice)
+  )
+    return null;
   switch (answer.choice) {
     case "deny":
       return {

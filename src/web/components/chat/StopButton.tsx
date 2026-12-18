@@ -3,26 +3,29 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 
 interface StopButtonProps {
+  shortcut: boolean;
   pending: boolean;
   onStop: () => void;
 }
 
-export function StopButton({ pending, onStop }: StopButtonProps) {
+export function StopButton({ pending, onStop, shortcut }: StopButtonProps) {
   return (
     <>
-      <span
-        aria-hidden="true"
-        className="hidden text-xs text-muted-foreground @md/chat:inline"
-      >
-        Esc to stop
-      </span>
+      {shortcut && (
+        <span
+          aria-hidden="true"
+          className="hidden text-xs text-muted-foreground @md/chat:inline"
+        >
+          Esc to stop
+        </span>
+      )}
       <span aria-hidden="true" className="size-8 shrink-0 @md/chat:hidden" />
       <Button
         variant="danger"
         size="icon-md"
         className="size-9 rounded-(--radius-pill)"
         aria-label="Stop"
-        aria-keyshortcuts="Escape"
+        aria-keyshortcuts={shortcut ? "Escape" : undefined}
         disabled={pending}
         onClick={onStop}
       >

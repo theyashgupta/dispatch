@@ -1,6 +1,10 @@
 import { backgroundTurn } from "../../modules/updates/index.js";
 import type { Session } from "../../../shared/types.js";
-import { questionOpen } from "../../modules/questions/index.js";
+import {
+  backgroundExitMenu,
+  permissionDialog,
+} from "../domain/supervisor-state.js";
+import { questionOpen, permissionHeld } from "../../modules/questions/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { preSeedTrust } from "../../shared/claude/index.js";
 import { sleep } from "../../shared/exec/index.js";
@@ -64,7 +68,6 @@ export interface MoveSeen {
 }
 
 const EXIT_TIMEOUT_MS = 15_000;
-const BACKGROUND_EXIT_MENU = /Background work is running/;
 const LIMIT_CLEAR_MS = 10_000;
 const LIMIT_POLL_MS = 200;
 const FOOTER_LINES = 5;
@@ -180,6 +183,7 @@ async function clearLimitSurface(
   let shown = pane;
   let surface = parseLimitSurface(shown);
   for (let round = 0; surface !== null; round++) {
+    if (permissionDialog(shown)) return null;
     if (round > 0 && surface.kind !== "a") return null;
     if (!(await answerLimit(paneTarget, surface))) return null;
     const from = surface.kind;
@@ -304,6 +308,7 @@ export async function moveSessionAccount(
 
     if (!(await paneAtPrompt(paneTarget))) {
       let pane = await capturePane(paneTarget);
+      if (permissionHeld(session.id) || permissionDialog(pane)) return "busy";
       let turn = turnStateOf(card.id, session.id, pane);
       if (cause === "update restart" && turn !== "idle") return "busy";
       if (turn === "limit") {
@@ -320,7 +325,7 @@ export async function moveSessionAccount(
         await awaitShellPrompt(tmuxSession, EXIT_TIMEOUT_MS);
       } catch {
         const left = await capturePane(paneTarget).catch(() => "");
-        if (BACKGROUND_EXIT_MENU.test(left)) {
+        if (backgroundExitMenu(left)) {
           await sendKeys(paneTarget, ["Escape"]);
         }
         return "busy";

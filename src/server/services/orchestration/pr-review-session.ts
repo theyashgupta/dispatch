@@ -99,6 +99,7 @@ import {
   sendKeys,
   parseStatusLine,
 } from "../../shared/tmux/index.js";
+import { permissionDialog } from "../domain/supervisor-state.js";
 import { killTtyd } from "../../adapters/ttyd.js";
 import {
   isInsideRoot,
@@ -716,6 +717,7 @@ async function once<T>(
 /** The session cost the claude status line shows now, or null when the pane has none. */
 async function paneCost(tmuxSession: string): Promise<number | null> {
   const pane = await prReviewTools.capturePane(tmuxSession).catch(() => "");
+  if (permissionDialog(pane)) return null;
   return parseStatusLine(pane)?.cost ?? null;
 }
 

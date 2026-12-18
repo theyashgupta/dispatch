@@ -6,7 +6,9 @@ import {
   readTranscriptLines,
 } from "../../shared/claude/index.js";
 import { capturePane, sendKeys } from "../../shared/tmux/index.js";
-import { dropQuestions, questionOpen } from "../questions/index.js";
+import { permissionDialog } from "../../services/domain/supervisor-state.js";
+import { closePermissionWait, settleCard } from "../card-status/index.js";
+import { dropQuestions } from "../questions/index.js";
 import { transcriptTurnEnded } from "../../services/domain/transcript-turn.js";
 import {
   assertKeysAllowed,
@@ -179,7 +181,11 @@ const MAX_CLEARS = 32;
 
 /** A failed capture gives no evidence that a key is safe to send. */
 async function readPane(pane: string) {
-  return readInterruptPane(await capturePane(pane).catch(() => ""));
+  const text = await capturePane(pane).catch(() => "");
+  return {
+    ...readInterruptPane(text),
+    permissionDialog: permissionDialog(text) === true,
+  };
 }
 
 /** Escape can leave a restored prompt or a terminal draft. Move either to chat and clear the box. */
@@ -194,15 +200,15 @@ function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
   };
   return once(card.id, () =>
     withCardBusy(card.id, async () => {
-      assertKeysAllowed(card, session, true);
       const before = await readPane(pane);
-      if (!before.busy) return NOTHING;
-      if (questionOpen(session.id)) dropQuestions(session.id);
+      assertKeysAllowed(card, session, before);
+      if (!before.busy && !before.permissionDialog) return NOTHING;
       const last = lastChatSend(card.id);
       const send = last?.sessionId === session.id ? last : undefined;
       const hook = recordedTurnState(card.id, session.id);
       const path = (await locateTranscript(card.id))?.path;
       const boundary = path ? await readTranscriptFrom(path, 0, 0) : null;
+      dropQuestions(session.id);
       await sendKeys(pane, ["Escape"]);
       let current = before;
       const ended = await waitFor(
@@ -229,6 +235,8 @@ function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
       );
       if (!ended) return { stopped: true, restoreText: null };
       await recordTurnStopped(card.id, session.id);
+      await closePermissionWait(card.id, session.id);
+      await settleCard(card.id, "Stopped by you", "user");
       const draft =
         current.text === null ? null : restoredDraft(current.text, send);
       for (let n = 0; n < MAX_CLEARS && current.text !== null; n++) {

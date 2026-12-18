@@ -1,6 +1,7 @@
 import type { AddressInfo } from "node:net";
 import type { TestContext } from "node:test";
 import express from "express";
+import type { HoldPermissionInput } from "../modules/questions/index.js";
 import { waitFor } from "./fixtures.js";
 
 interface HeldQuestion {
@@ -57,4 +58,49 @@ export async function holdTestQuestion(
     "the question is held",
   );
   return { reply, end };
+}
+
+export const permissionPost = {
+  session_id: "09e68229-117e-4794-ab33-c23dbf59b7f7",
+  transcript_path:
+    "/home/user/.claude/projects/-home-user-dispatch-workspaces-LOCAL-324-realcheck-work/09e68229-117e-4794-ab33-c23dbf59b7f7.jsonl",
+  cwd: "/home/user/dispatch-workspaces/LOCAL-324/realcheck/work",
+  scratchpad_dir: "/private/tmp/claude-501/s/194492739530/scratchpad",
+  prompt_id: "7db17d12-1bed-42bc-a170-6aa610d53a1c",
+  permission_mode: "default",
+  effort: { level: "medium" },
+  model: "claude-haiku-5-5",
+  context_window: { context_window_size: 1000000 },
+  hook_event_name: "PermissionRequest",
+  tool_name: "Bash",
+  tool_input: {
+    command: "touch f.txt",
+    description: "Create empty file f.txt in working directory",
+  },
+  permission_suggestions: [
+    {
+      type: "addDirectories",
+      directories: ["/home/user/dispatch-workspaces/LOCAL-324/realcheck/work"],
+      destination: "session",
+    },
+    { type: "setMode", mode: "acceptEdits", destination: "session" },
+  ],
+} as const;
+
+/** Use the hook callback directly so a test can order a completion and a second post precisely. */
+export async function holdTestPermission(
+  t: TestContext,
+  cardId: string,
+  sessionId: string,
+  holdId = "10-1000",
+  post: HoldPermissionInput = permissionPost,
+) {
+  const { holdPermission, dropQuestions } =
+    await import("../modules/questions/index.js");
+  const replies: unknown[] = [];
+  const close = holdPermission({ cardId, sessionId }, post, holdId, (reply) =>
+    replies.push(reply),
+  );
+  t.after(() => dropQuestions(sessionId));
+  return { replies, close, id: "hook:p-" + holdId };
 }

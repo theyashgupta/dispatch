@@ -211,7 +211,7 @@ void test("a permission request allows once, for the session, and denies with a 
     AT,
   );
   assert.equal(pending.view.kind, "permission");
-  assert.equal(pending.view.summary, "Bash List files");
+  assert.equal(pending.view.summary, "Bash ls -1");
   assert.equal(pending.view.canAllowSession, true);
   assert.equal(pending.view.sessionRule, "Bash(ls -1)");
   assert.equal(pending.view.input, JSON.stringify(input));
@@ -359,15 +359,41 @@ void test("a plan approves with allow and keeps planning with deny", () => {
   assert.equal(answerLine(pending, { choice: "allow_session" }), null);
 });
 
-void test("request text is capped", () => {
-  const pending = toPendingRequest(
-    requestFrame("Bash", { command: "x".repeat(20_000) }),
-    AT,
-  );
-  assert.ok(pending.view.input.length < 9 * 1024);
-  assert.ok(pending.view.input.endsWith("[truncated]"));
+void test("a permission shows the full command and the offered choices", () => {
+  const input = { command: "x".repeat(20 * 1024) };
+  const pending = toPendingRequest(requestFrame("Bash", input, [ADD_RULE]), AT);
+  assert.equal(pending.view.input, JSON.stringify(input));
   assert.ok(pending.view.summary.length <= 80);
-  assert.equal(pending.input.command, "x".repeat(20_000));
+  assert.deepEqual(pending.input, input);
+  assert.equal(pending.view.agent, "Claude");
+  assert.deepEqual(
+    pending.view.options?.map((o) => o.id),
+    ["allow_once", "allow_session", "deny"],
+  );
+});
+
+void test("oversized permission input can only be denied even with a session rule", () => {
+  for (const command of ["x".repeat(300 * 1024), "é".repeat(140 * 1024)]) {
+    const pending = toPendingRequest(
+      requestFrame("Bash", { command }, [ADD_RULE]),
+      AT,
+    );
+    assert.deepEqual(
+      pending.view.options?.map((o) => o.id),
+      ["deny"],
+    );
+    assert.equal(pending.view.summary, "");
+    assert.equal(
+      pending.view.input,
+      "Too long to show. Deny it, then ask for a shorter step.",
+    );
+    assert.equal(answerLine(pending, { choice: "allow_once" }), null);
+    assert.equal(answerLine(pending, { choice: "allow_session" }), null);
+    assert.equal(
+      responseOf(answerLine(pending, { choice: "deny" })).behavior,
+      "deny",
+    );
+  }
 });
 
 void test("resultState maps success, interrupt, error and limit", () => {
@@ -714,5 +740,41 @@ void test("content block events become block frames, and a tool_result user mess
       }),
     ),
     { kind: "tool_result", toolUseIds: ["t1"] },
+  );
+});
+
+void test("a hook ignores session suggestions even on a rule that the stream accepts", () => {
+  const pending = toPendingRequest(
+    requestFrame("Bash", { command: "ls -1" }, [ADD_RULE]),
+    AT,
+    "hook",
+  );
+  assert.deepEqual(
+    pending.view.options?.map((o) => o.id),
+    ["allow_once", "deny"],
+  );
+  assert.equal(pending.view.canAllowSession, false);
+  assert.equal(pending.view.sessionRule, undefined);
+  assert.equal(answerLine(pending, { choice: "allow_session" }), null);
+});
+
+void test("permission summaries prefer the command to either description and mark omitted lines", () => {
+  const frame = requestFrame("Bash", {
+    command: "pwd",
+    description: "List files",
+  });
+  assert.equal(
+    toPendingRequest({ ...frame, description: "Inspect" }, AT).view.summary,
+    "Bash pwd",
+  );
+  for (const command of ["pwd\nls", "pwd\r\nls", "pwd\rls"]) {
+    const pending = toPendingRequest(requestFrame("Bash", { command }), AT);
+    assert.equal(pending.view.summary, "Bash pwd…");
+    assert.equal(pending.view.input, JSON.stringify({ command }));
+  }
+  assert.equal(
+    toPendingRequest({ ...frame, input: {}, description: "Inspect" }, AT).view
+      .summary,
+    "Bash Inspect",
   );
 });

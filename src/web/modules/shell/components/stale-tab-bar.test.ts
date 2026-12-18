@@ -4,25 +4,35 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StaleTabBar } from "./StaleTabBar.js";
 
-test("the reload action explains draft protection", () => {
-  for (const draft of [false, true]) {
-    const html = renderToStaticMarkup(
-      createElement(StaleTabBar, { draft, onReload: () => {} }),
-    );
-    assert.match(html, /Reload/);
-    assert.equal(html.includes("Send or clear your draft"), draft);
-  }
+function render(draft: boolean, dialog = false) {
+  return renderToStaticMarkup(
+    createElement(StaleTabBar, { draft, dialog, onReload: () => {} }),
+  );
+}
+
+test("a safe tab offers Reload", () => {
+  const html = render(false);
+  assert.match(html, />Reload<\/button>/);
+  assert.doesNotMatch(html, /draft|dialog/);
 });
 
-test("the bar explains why an open dialog prevents a reload", () => {
-  assert.match(
-    renderToStaticMarkup(
-      createElement(StaleTabBar, {
-        draft: false,
-        dialog: true,
-        onReload: () => {},
-      }),
+test("a draft offers Go to draft and explains when the tab will reload", () => {
+  const html = render(true);
+  assert.ok(
+    html.includes(
+      "Dispatch was updated. Send or clear your draft. Then the tab reloads.",
     ),
-    /Close the dialog/,
   );
+  assert.match(html, />Go to draft<\/button>/);
+  assert.doesNotMatch(html, />Reload</);
+});
+
+test("an open dialog takes precedence over a draft and offers no button", () => {
+  for (const draft of [false, true]) {
+    const html = render(draft, true);
+    assert.ok(
+      html.includes("Dispatch was updated. Close the dialog to reload."),
+    );
+    assert.doesNotMatch(html, /<button|Go to draft/);
+  }
 });

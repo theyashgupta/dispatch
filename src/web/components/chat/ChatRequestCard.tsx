@@ -8,6 +8,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
+  DEFAULT_AGENT_LABEL,
   STREAM_DENY_MESSAGE_MAX,
   type StreamAnswer,
   type StreamRequest,
@@ -21,7 +22,11 @@ import { Kbd } from "@/components/ui/kbd";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { denyAnswer } from "../../../shared/stream-chat.js";
+import {
+  denyAnswer,
+  isTerminalPermission,
+  visibleText,
+} from "../../../shared/stream-chat.js";
 import {
   advance,
   back,
@@ -37,9 +42,9 @@ const SCROLL_BOX =
   "max-h-60 overflow-auto rounded-md border border-border bg-(--surface-inset) px-(--space-md) py-(--space-sm)";
 
 const TITLES: Record<StreamRequest["kind"], string> = {
-  permission: "Claude asks for permission",
-  question: "Claude asks a question",
-  plan: "Claude proposes a plan",
+  permission: "asks for permission",
+  question: "asks a question",
+  plan: "proposes a plan",
 };
 
 const ICONS: Record<StreamRequest["kind"], LucideIcon> = {
@@ -103,16 +108,19 @@ export function ChatRequestCard({
     if (next.answer !== null) send(next.answer);
   };
   const Icon = ICONS[request.kind];
+  const agent = visibleText(request.agent ?? DEFAULT_AGENT_LABEL);
+  const title = agent + " " + TITLES[request.kind];
+  const terminal = isTerminalPermission(request);
   const messageLabel =
     request.kind === "plan"
       ? "What to change in the plan (optional)"
-      : "Tell Claude why (optional)";
+      : `Tell ${agent} why (optional)`;
   return (
     <section
       ref={panel}
       tabIndex={-1}
       data-request-panel=""
-      aria-label={TITLES[request.kind]}
+      aria-label={title}
       onKeyDown={(e) => {
         if (
           e.nativeEvent.isComposing ||
@@ -137,7 +145,7 @@ export function ChatRequestCard({
           step();
         }
       }}
-      className="flex max-h-112 min-h-0 flex-col gap-(--space-sm) rounded-2xl border border-(--col-needs-input) bg-card p-(--space-md) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className="flex max-h-112 min-h-0 flex-col gap-(--space-sm) overflow-y-auto rounded-2xl border border-(--col-needs-input) bg-card p-(--space-md) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
       <div className="flex min-w-0 items-start gap-(--space-sm)">
         <Icon
@@ -147,7 +155,7 @@ export function ChatRequestCard({
         <div className="flex min-w-0 flex-1 flex-col gap-(--space-xs)">
           <div className="flex min-w-0 flex-wrap items-center gap-x-(--space-sm) gap-y-(--space-xs)">
             <span className="text-sm font-semibold text-foreground">
-              {TITLES[request.kind]}
+              {title}
             </span>
             {q?.header !== undefined && <Badge tone="accent">{q.header}</Badge>}
             {questions.length > 1 && !readOnly && (
@@ -166,17 +174,28 @@ export function ChatRequestCard({
           </div>
           {request.kind === "permission" && (
             <div className="text-sm wrap-anywhere text-foreground">
-              <span className="font-mono">{request.toolName}</span>
+              <span className="font-mono">{visibleText(request.toolName)}</span>
               {request.summary !== "" && (
                 <span className="text-muted-foreground">
                   {" "}
-                  {request.summary}
+                  {visibleText(request.summary)}
                 </span>
+              )}
+              {request.folder && (
+                <div>Folder: {visibleText(request.folder)}</div>
+              )}
+              {request.account && (
+                <div>Account: {visibleText(request.account)}</div>
               )}
             </div>
           )}
         </div>
       </div>
+      {terminal && (
+        <div className="text-sm">
+          Answer in the terminal. The chat cannot answer this request.
+        </div>
+      )}
       {request.kind === "permission" && request.input !== "" && (
         <pre
           className={cn(
@@ -184,7 +203,7 @@ export function ChatRequestCard({
             "m-0 font-mono text-xs leading-(--line-label) wrap-anywhere whitespace-pre-wrap text-foreground",
           )}
         >
-          {request.input}
+          {visibleText(request.input)}
         </pre>
       )}
       {request.kind === "plan" && (
@@ -201,13 +220,15 @@ export function ChatRequestCard({
           onOther={onLeave}
         />
       )}
-      {readOnly && <ReadOnlyQuestions questions={questions} />}
+      {readOnly && request.kind === "question" && (
+        <ReadOnlyQuestions questions={questions} />
+      )}
       {tooLong && (
         <div role="alert" className="text-sm text-destructive-text">
           {ANSWER_TOO_LONG}
         </div>
       )}
-      {request.kind !== "question" && (
+      {request.kind !== "question" && !terminal && (
         <Textarea
           data-composer=""
           value={message}
@@ -224,40 +245,30 @@ export function ChatRequestCard({
       <div className="flex flex-wrap items-center gap-(--space-sm)">
         {request.kind === "permission" && (
           <>
-            <Button
-              variant="primary"
-              size="sm"
-              className="@max-sm/chat:grow"
-              disabled={pending}
-              onClick={() => send({ choice: "allow_once" })}
-            >
-              Allow once
-            </Button>
-            {request.canAllowSession && (
+            {request.options?.map((option) => (
               <Button
+                key={option.id}
                 variant="secondary"
                 size="sm"
                 className="@max-sm/chat:grow"
                 disabled={pending}
-                onClick={() => send({ choice: "allow_session" })}
+                onClick={() =>
+                  send(
+                    option.id === "deny"
+                      ? denyAnswer(message)
+                      : { choice: option.id },
+                  )
+                }
               >
-                Allow for this session
+                {option.label}
               </Button>
-            )}
-            <Button
-              variant="secondary"
-              size="sm"
-              className="@max-sm/chat:grow"
-              disabled={pending}
-              onClick={() => send(denyAnswer(message))}
-            >
-              Deny
-            </Button>
-            {request.sessionRule && (
-              <span className="text-xs text-muted-foreground">
-                For this session allows {request.sessionRule}
-              </span>
-            )}
+            ))}
+            {request.sessionRule &&
+              request.options?.some((option) => option.scope === "session") && (
+                <span className="text-xs text-muted-foreground">
+                  For this session allows {visibleText(request.sessionRule)}
+                </span>
+              )}
           </>
         )}
         {request.kind === "question" && !readOnly && (
@@ -316,13 +327,13 @@ export function ChatRequestCard({
         )}
         {onAnswerInTerminal !== undefined && (
           <Button
-            variant={readOnly ? "primary" : "ghost"}
+            variant={readOnly || terminal ? "primary" : "ghost"}
             size="sm"
             disabled={pending}
             onClick={onAnswerInTerminal}
           >
             <SquareTerminal aria-hidden="true" />
-            Answer in terminal
+            {terminal ? "Open in terminal" : "Answer in terminal"}
           </Button>
         )}
         {pending && <Spinner aria-hidden={true} />}

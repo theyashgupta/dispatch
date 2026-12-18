@@ -320,6 +320,11 @@ export function paneTrustDialog(pane: string): boolean {
   return TRUST_DIALOG.test(region.join("\n"));
 }
 
+/** A command in a permission dialog can contain the exit menu text. Escape would answer it. */
+export function backgroundExitMenu(pane: string): boolean {
+  return /Background work is running/.test(pane) && !permissionDialog(pane);
+}
+
 /** Whether the open dialog of a pane asks for a permission; null when no dialog is open. */
 export function permissionDialog(pane: string): boolean | null {
   const lines = pane.split("\n");
@@ -338,6 +343,7 @@ export function permissionDialog(pane: string): boolean | null {
  * answered as the limit dialog.
  */
 export function limitSurfaceOf(pane: string): LimitSurface | null {
+  if (permissionDialog(pane)) return null;
   const surface = parseLimitSurface(pane);
   if (surface?.kind === "b" && !surface.options.some((o) => LIMIT_ROW.test(o)))
     return null;

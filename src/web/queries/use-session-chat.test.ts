@@ -9,6 +9,7 @@ import { emptySessionUsage } from "../../shared/session-usage.js";
 import { stoppedLabel } from "../../shared/chat-activity.js";
 import { TERMINAL_QUESTION_REASON } from "../../shared/composer-state.js";
 import type { SessionModelState } from "../../shared/session-model.js";
+import { streamActionFailureCopy } from "../../shared/stream-chat.js";
 import type { StreamStatus } from "../../shared/stream-session.js";
 import type { TranscriptPage } from "../../shared/transcript-events.js";
 import { accountsKeys } from "./accounts-queries.js";
@@ -260,6 +261,8 @@ async function sendOnce(over: Partial<Input> = {}) {
   const { chat } = read(
     { ...over, onSent: (result) => results.push(result.ok) },
     client,
+    PAGE,
+    { ...ASKING, requests: [] },
   );
   return { sent: await chat.onSend("hello", []), results, refreshed };
 }
@@ -556,6 +559,106 @@ test("a stream chat has no terminal answer and no open terminal question", () =>
   const { chat, questionOpen } = read();
   assert.equal(chat.stream?.answerInTerminal, null);
   assert.equal(questionOpen, false);
+});
+
+const PERMISSION: StreamStatus = {
+  ...HELD,
+  requests: [
+    {
+      id: "hook:p-10-1000",
+      kind: "permission",
+      toolName: "Bash",
+      summary: "List files",
+      input: "ls",
+      canAllowSession: false,
+      at: "t",
+      options: [
+        { id: "allow_once", kind: "allow", label: "Allow once", scope: "once" },
+        { id: "deny", kind: "deny", label: "Deny", scope: "once" },
+      ],
+    },
+  ],
+};
+
+test("Open in terminal for a terminal permission never releases a request", async () => {
+  let opened = 0;
+  const urls: unknown[] = [];
+  globalThis.fetch = (url) => {
+    urls.push(url);
+    return Promise.resolve(new Response(null, { status: 204 }));
+  };
+  const request = { ...PERMISSION.requests[0], options: [] };
+  const { chat } = readTerminal(
+    [{ ...PERMISSION, requests: [request] }],
+    { onOpenTerminal: () => opened++ },
+    PAGE,
+  )[0];
+  const action = chat.stream?.answerInTerminal;
+  assert.ok(action);
+  action.onOpen(request.id);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(urls, []);
+  assert.equal(opened, 1);
+  assert.equal(action.readOnly, true);
+  assert.deepEqual(chat.composer, {
+    enabled: false,
+    reason: "Answer in the terminal",
+    permission: false,
+  });
+});
+
+test("a held permission releases before opening the terminal", async () => {
+  const actions: unknown[] = [];
+  globalThis.fetch = (url) => {
+    actions.push(url);
+    return Promise.resolve(new Response(null, { status: 204 }));
+  };
+  const { chat } = readTerminal(
+    [PERMISSION],
+    { onOpenTerminal: () => actions.push("open") },
+    PAGE,
+  )[0];
+  chat.stream?.answerInTerminal?.onOpen(PERMISSION.requests[0].id);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(actions, [
+    "/api/sessions/card-1/stream/requests/hook%3Ap-10-1000/release",
+    "open",
+  ]);
+});
+
+test("the composer waits for terminal status even without a transcript question", () => {
+  const [loading, held] = readTerminal([undefined, PERMISSION], {}, PAGE);
+  assert.equal(loading.chat.composer.enabled, false);
+  assert.equal(held.chat.stream?.answerInTerminal?.readOnly, false);
+});
+
+test("a held permission blocks typed sends in card, plain and review chat", async () => {
+  let sends = 0;
+  globalThis.fetch = () => {
+    sends++;
+    return Promise.resolve(Response.json({ result: "confirmed" }));
+  };
+  const owners: ChatOwner[] = [{ chatId: "c1" }, { reviewId: "r1" }];
+  const chats = [
+    readTerminal([PERMISSION], {}, PAGE)[0],
+    ...owners.map((owner) =>
+      read({ owner }, undefined, PAGE, { ...PERMISSION, terminal: false }),
+    ),
+  ];
+  for (const { chat } of chats) {
+    assert.deepEqual(chat.stream?.requests, PERMISSION.requests);
+    assert.equal(chat.stop?.pending, false);
+    assert.equal(chat.composer.enabled, false);
+    assert.equal(await chat.onSend("yes", []), false);
+  }
+  assert.equal(sends, 0);
+});
+
+test("a missing permission explains where it was answered", () => {
+  assert.equal(
+    streamActionFailureCopy({ status: 404, error: "unknown-request" }),
+    "This request was answered in another tab or in the terminal.",
+  );
 });
 
 const CHATS = [

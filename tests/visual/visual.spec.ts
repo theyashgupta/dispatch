@@ -1,3 +1,4 @@
+import { permissionOptions } from "../../src/server/modules/providers/index.js";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionModelState } from "../../src/shared/session-model.js";
 import { settingsModelOptions } from "../../src/shared/session-model.js";
@@ -100,6 +101,11 @@ const CHAT_CARD_ID = "v-prog";
 const APPROVAL_REQUEST = {
   id: "req-1",
   kind: "permission",
+  options: permissionOptions({
+    source: "stream",
+    canAllowSession: true,
+    tooLong: false,
+  }),
   toolName: "Bash",
   summary: "Open a pull request",
   input: "gh pr create --fill",

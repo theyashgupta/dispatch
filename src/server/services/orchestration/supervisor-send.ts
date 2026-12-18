@@ -14,8 +14,12 @@ import {
   readTranscriptFrom,
   readTranscriptTail,
 } from "../../shared/claude/index.js";
-import { questionOpen } from "../../modules/questions/index.js";
-import { inputBoxText, paneReady } from "../domain/supervisor-state.js";
+import { permissionHeld, questionOpen } from "../../modules/questions/index.js";
+import {
+  inputBoxText,
+  paneReady,
+  permissionDialog,
+} from "../domain/supervisor-state.js";
 import { record, rootOf } from "./supervisor-record.js";
 import { clearTurnStopped } from "./session-turn.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
@@ -23,6 +27,8 @@ import { sessionTranscriptPath } from "./supervisor-transcript.js";
 export type SendResult = "confirmed" | "unconfirmed";
 
 export type SendReason =
+  | "permission dialog"
+  | "capture failed"
   | "no tmux session"
   | "not ready"
   | "question open"
@@ -54,6 +60,19 @@ const CONTROL = /\p{Cc}+/gu;
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 const compact = (text: string) => text.replace(/\s+/g, "");
+
+/** A relaunch clears the screen before drawing the prompt. Only the readiness poll can wait through blank rows. */
+export async function captureForInput(
+  target: string,
+  phase: "poll" | "key" = "key",
+): Promise<
+  { pane: string } | { reason: "permission dialog" | "capture failed" }
+> {
+  const pane = await capturePane(target).catch(() => null);
+  if (!pane || (phase === "key" && !pane.trim()))
+    return { reason: "capture failed" };
+  return permissionDialog(pane) ? { reason: "permission dialog" } : { pane };
+}
 
 /** The line `sendConfirmed` types for a text: control characters become a space, then trimmed. */
 export function typedLine(text: string): string {
@@ -150,6 +169,8 @@ async function deliverLine(
 ): Promise<SendOutcome> {
   const name = session.tmuxSession;
   const target = `=${name}:`;
+  const requestOpen = () =>
+    questionOpen(session.id) || permissionHeld(session.id);
   const report = (
     reason: SendReason,
     line: string,
@@ -165,15 +186,26 @@ async function deliverLine(
   };
   if (name === undefined || !(await hasSession(`=${name}`)))
     return report("no tmux session", text);
-  if (questionOpen(session.id)) return report("question open", text);
+  if (requestOpen()) return report("question open", text);
 
-  const ready = await waitFor(
-    async () => paneReady(await capturePane(target).catch(() => "")),
+  const beforeKey = async (
+    phase: "poll" | "key" = "key",
+  ): Promise<SendReason | undefined> => {
+    const capture = await captureForInput(target, phase);
+    if ("reason" in capture) return capture.reason;
+    if (requestOpen()) return "question open";
+    return paneReady(capture.pane) ? undefined : "not ready";
+  };
+  let refusal: SendReason | undefined;
+  await waitFor(
+    async () => {
+      refusal = await beforeKey("poll");
+      return refusal !== "not ready";
+    },
     timing.readyMs,
     timing.pollMs,
   );
-  if (questionOpen(session.id)) return report("question open", text);
-  if (!ready) return report("not ready", text);
+  if (refusal) return report(refusal, text);
 
   const pointer = text.length > POINTER_OVER;
   const root = rootOf(card, session);
@@ -217,16 +249,16 @@ async function deliverLine(
     return false;
   };
   const enterIfReady = async () => {
-    if (
-      !paneReady(await capturePane(target).catch(() => "")) ||
-      questionOpen(session.id)
-    )
-      return false;
+    if (await beforeKey()) return false;
     await sendKeys(target, ["Enter"]);
     return true;
   };
+  const beforeClear = await beforeKey();
+  if (beforeClear) return report(beforeClear, line);
   clearTurnStopped(card.id, session.id);
   await sendKeys(target, ["C-u"]);
+  const beforeText = await beforeKey();
+  if (beforeText) return report(beforeText, line);
   await sendLiteral(target, line);
   await sleep(timing.settleMs);
   if (!(await enterIfReady())) return report("dialog opened", line);

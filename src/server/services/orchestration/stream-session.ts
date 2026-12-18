@@ -33,6 +33,7 @@ import {
 } from "../../adapters/claude-stream.js";
 import {
   closePermissionWait,
+  settleCard,
   openPermissionWait,
 } from "../../modules/card-status/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
@@ -57,6 +58,7 @@ import {
   type StreamFrame,
   type UserContent,
 } from "../domain/stream-protocol.js";
+import { permissionAccountLabel } from "./claude-accounts.js";
 import { readTranscriptFrom } from "../../shared/claude/index.js";
 import { locateTranscript } from "./session-transcript.js";
 import { cardLocked } from "./card-lock.js";
@@ -75,6 +77,7 @@ export type StreamLauncher = (
 ) => Promise<StreamLaunch>;
 
 export interface StreamRecord {
+  claudeAccountId?: string;
   contextMax?: number;
   cost?: number | null;
   modelChoice?: { model?: string; effort?: string };
@@ -91,6 +94,7 @@ export interface StreamOwnerPort {
     ownerId: string,
     sessionId: string,
     state: SupervisorState,
+    interrupted?: boolean,
   ): Promise<unknown>;
   addCost(
     ownerId: string,
@@ -153,6 +157,8 @@ export interface StreamInterrupt {
 }
 
 interface LiveStream {
+  cwd: string;
+  account: string;
   cardId: string;
   sessionId: string;
   accountId: string | undefined;
@@ -223,6 +229,7 @@ const cardPort: StreamOwnerPort = {
     return (
       s && {
         cost: s.cost,
+        claudeAccountId: s.claudeAccountId,
         contextMax: s.contextMax,
         modelChoice: s.modelChoice,
         claudeSessionId: s.claudeSessionId,
@@ -232,8 +239,10 @@ const cardPort: StreamOwnerPort = {
     );
   },
   isStarting: (cardId) => store.isStarting(cardId) || cardLocked(cardId),
-  async setState(cardId, sessionId, state) {
+  async setState(cardId, sessionId, state, interrupted) {
     await store.setSessionStateIfSession(cardId, sessionId, state);
+    if (interrupted && state === "idle")
+      await settleCard(cardId, "Turn interrupted", "user");
     if (state !== "working") cardTurnEnd(cardId, sessionId);
   },
   addCost: (cardId, sessionId, delta, contextMax) =>
@@ -306,7 +315,15 @@ function logWrite(what: string, write: Promise<unknown>): void {
 
 /** Write a session state in frame order; a failed write is logged, never thrown. */
 function setState(entry: LiveStream, state: SupervisorState): void {
-  logWrite("state", entry.port.setState(entry.cardId, entry.sessionId, state));
+  logWrite(
+    "state",
+    entry.port.setState(
+      entry.cardId,
+      entry.sessionId,
+      state,
+      entry.interrupted,
+    ),
+  );
 }
 
 /** The session record, or undefined for an unknown owner or session. */
@@ -483,10 +500,10 @@ function endTurn(
   entry.live = newLiveTurn();
   publishStreamActivity(entry, null);
   entry.current = null;
-  entry.interrupted = false;
-  entry.limited = false;
   if (next === undefined) setState(entry, state);
   else writeMessage(entry, next.content, next.typed, next.files);
+  entry.interrupted = false;
+  entry.limited = false;
 }
 
 /**
@@ -657,19 +674,24 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
  * @remarks A resumed process reports the whole conversation's `total_cost_usd`, so its cost count
  * starts from the session's recorded cost instead of zero.
  */
-function spawnLive(
+async function spawnLive(
   cardId: string,
   sessionId: string,
   launch: StreamLaunch,
   resumed = false,
-): LiveStream {
+): Promise<LiveStream> {
+  const session = findSession(cardId, sessionId);
+  const account = await permissionAccountLabel(
+    launch.accountId ?? session?.claudeAccountId,
+  );
   if (shuttingDown) throw new ConflictError("session-busy");
   if (streams.has(sessionId)) throw new ConflictError("stream-running");
-  const session = findSession(cardId, sessionId);
   const entry: LiveStream = {
     cardId,
     sessionId,
     accountId: launch.accountId,
+    cwd: launch.cwd,
+    account,
     port: portOf(sessionId),
     proc: spawnClaudeStream(
       launch.argv,
@@ -793,9 +815,14 @@ export async function startStream(
 ): Promise<void> {
   const hold = backgroundTurn();
   if (hold) await hold;
-  return settle(() => {
-    writeMessage(spawnLive(cardId, sessionId, launch), firstMessage);
-  });
+  if (launching.has(sessionId)) throw new ConflictError("stream-running");
+  const pending = spawnLive(cardId, sessionId, launch);
+  launching.set(sessionId, pending);
+  try {
+    writeMessage(await pending, firstMessage);
+  } finally {
+    launching.delete(sessionId);
+  }
 }
 
 /** The live child of a session, started through the launcher when none runs; one launch at a time. */
@@ -986,7 +1013,11 @@ export function answerStream(
       entry?.cardId === cardId ? entry.requests.get(requestId) : undefined;
     if (!entry || !pending) throw new NotFoundError("unknown-request");
     const line = answerLine(pending, answer);
-    if (line === null) throw new ValidationError("invalid-answer");
+    if (line === null) {
+      if (pending.view.kind === "permission" && answer.choice !== "answer")
+        throw new ConflictError("invalid-answer");
+      throw new ValidationError("invalid-answer");
+    }
     entry.proc.write(line);
     entry.requests.delete(requestId);
     syncRequestState(entry);
@@ -1016,7 +1047,13 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
     ...(contextMax === undefined ? {} : { contextMax }),
     turn: entry?.turn ?? "idle",
     queued: entry?.held.length ?? 0,
-    requests: entry ? [...entry.requests.values()].map((p) => p.view) : [],
+    requests: entry
+      ? [...entry.requests.values()].map(({ view }) =>
+          view.kind === "permission"
+            ? { ...view, folder: entry.cwd, account: entry.account }
+            : view,
+        )
+      : [],
     terminal: session?.terminal ?? false,
     notice:
       notice === undefined

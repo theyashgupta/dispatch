@@ -7,6 +7,7 @@ import {
 } from "./stream-session.js";
 import {
   denyAnswer,
+  visibleText,
   moveRefusalCopy,
   moveToChatAvailable,
   openQuestion,
@@ -184,9 +185,17 @@ test("each refused stream action has copy", () => {
   );
   assert.match(
     streamActionFailureCopy({ status: 404, error: "not-found" }),
-    /no longer open/,
+    /answered in another tab or in the terminal/,
+  );
+  assert.match(
+    streamActionFailureCopy({ status: 403, error: "answer-needs-user" }),
+    /button/,
   );
   assert.match(streamActionFailureCopy({ status: 409, error: "busy" }), /busy/);
+  assert.match(
+    streamActionFailureCopy({ status: 409, error: "invalid-answer" }),
+    /option is unavailable/,
+  );
   assert.match(
     streamActionFailureCopy({ status: 500, error: null }),
     /didn't work/,
@@ -342,6 +351,28 @@ test("the open question is the newest question with no result and no later messa
   );
 });
 
+test("only the front request controls whether the terminal must take the answer", () => {
+  const terminal: StreamRequest = {
+    ...REQUEST,
+    kind: "permission",
+    options: [],
+  };
+  for (const requests of [
+    [HELD, terminal],
+    [terminal, HELD],
+  ]) {
+    assert.deepEqual(
+      terminalQuestion({
+        events: [],
+        requests,
+        polled: true,
+        answeredId: null,
+      }),
+      { mode: requests[0] === terminal ? "terminal" : "held", requests },
+    );
+  }
+});
+
 test("a terminal question is live while held, else read only once a poll answered", () => {
   const events = [asked("t1", 1, { at: "t" })];
   const base = { events, requests: undefined, polled: false, answeredId: null };
@@ -395,4 +426,44 @@ test("an answered question shows no panel again, and an old held request is drop
 test("move to chat hides while a question is open", () => {
   assert.equal(moveToChatAvailable(ASKS, true), false);
   assert.equal(moveToChatAvailable(ASKS, false), true);
+});
+
+test("visibleText exposes controls and bidi marks but keeps tabs and line breaks", () => {
+  assert.equal(
+    visibleText("a\x1b\u202e\u0085\n\tb"),
+    "a\\u{001B}\\u{202E}\\u{0085}\n\tb",
+  );
+  for (const code of [
+    0, 13, 31, 127, 128, 159, 0x200e, 0x200f, 0x202a, 0x2066, 0x2069,
+  ]) {
+    assert.equal(
+      visibleText(String.fromCharCode(code)),
+      "\\u{" + code.toString(16).toUpperCase().padStart(4, "0") + "}",
+    );
+  }
+});
+
+test("visibleText exposes invisible formatting, separators and the full tag range", () => {
+  const codes = [
+    0x061c,
+    0x200b,
+    0x200c,
+    0x200d,
+    0x2060,
+    0x2061,
+    0x2062,
+    0x2063,
+    0x2064,
+    0xfeff,
+    0x2028,
+    0x2029,
+    ...Array.from({ length: 128 }, (_, i) => 0xe0000 + i),
+  ];
+  for (const code of codes) {
+    assert.equal(
+      visibleText(String.fromCodePoint(code)),
+      "\\u{" + code.toString(16).toUpperCase().padStart(4, "0") + "}",
+    );
+  }
+  assert.equal(visibleText("🍎\n\t"), "🍎\n\t");
 });

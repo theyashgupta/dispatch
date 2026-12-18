@@ -555,6 +555,18 @@ export async function registryDisplayNames(): Promise<Map<string, string>> {
   return displayNamesOf(await readRegistry());
 }
 
+const HOME_LABEL = "Default";
+
+/** A missing registry entry must never put a raw account id on a permission panel. */
+export function permissionAccountLabel(
+  id = DEFAULT_CLAUDE_ACCOUNT_ID,
+): string | Promise<string> {
+  if (id === DEFAULT_CLAUDE_ACCOUNT_ID) return HOME_LABEL;
+  return accountLabel(id)
+    .then((label) => (label && label !== id ? label : "Unknown account"))
+    .catch(() => "Unknown account");
+}
+
 /**
  * Name an account for an activity row: "Default" for the home login, else its display name.
  *
@@ -562,7 +574,7 @@ export async function registryDisplayNames(): Promise<Map<string, string>> {
  * or a token.
  */
 export async function accountLabel(id: string): Promise<string> {
-  if (id === DEFAULT_CLAUDE_ACCOUNT_ID) return "Default";
+  if (id === DEFAULT_CLAUDE_ACCOUNT_ID) return HOME_LABEL;
   return (await registryDisplayNames()).get(id) ?? id;
 }
 

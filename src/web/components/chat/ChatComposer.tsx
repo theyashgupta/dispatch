@@ -66,6 +66,7 @@ interface ChatComposerProps {
   ) => Promise<boolean>;
   onOpenTerminal?: () => void;
   status?: { label: string; tone: SessionTone } | null;
+  requestOpen?: boolean;
   stop?: { pending: boolean; onStop: () => void } | null;
   hint?: string | null;
   terminal?: ComposerTerminal | null;
@@ -88,6 +89,7 @@ export function ChatComposer({
   onSend,
   onOpenTerminal,
   status = null,
+  requestOpen = false,
   stop = null,
   hint = null,
   terminal = null,
@@ -542,7 +544,11 @@ export function ChatComposer({
               </Button>
             )}
             {stop !== null ? (
-              <StopButton pending={stop.pending} onStop={stop.onStop} />
+              <StopButton
+                pending={stop.pending}
+                onStop={stop.onStop}
+                shortcut={!requestOpen}
+              />
             ) : (
               <Button
                 variant="primary"

@@ -18,9 +18,11 @@ export function StaleTabBar({ draft, dialog, onReload }: StaleTabBarProps) {
           ? "Close the dialog to reload."
           : draft && "Send or clear your draft. Then the tab reloads."}
       </span>
-      <Button size="md" onClick={onReload}>
-        Reload
-      </Button>
+      {!dialog && (
+        <Button size="md" onClick={onReload}>
+          {draft ? "Go to draft" : "Reload"}
+        </Button>
+      )}
     </div>
   );
 }

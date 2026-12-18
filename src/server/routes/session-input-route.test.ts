@@ -2,7 +2,10 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { isolateEnv } from "../test-support/fixtures.js";
-import { holdTestQuestion } from "../test-support/held-question.js";
+import {
+  holdTestQuestion,
+  holdTestPermission,
+} from "../test-support/held-question.js";
 import type {
   SupervisorState,
   SupervisorStateReason,
@@ -250,6 +253,25 @@ void test(
     await held.end();
   },
 );
+
+void test("a held permission refuses a typed reply with 409 and no key", async (t) => {
+  const card = await store.createLocalCard(SBX, "input-permission", "");
+  await store.completeStart(card.id, undefined, {
+    workspacePath: env.root,
+    tmuxSession: "dsp-input-permission",
+    branch: "input-permission",
+  });
+  const sessionId = store.getCard(card.id)!.activeSessionId!;
+  const held = await holdTestPermission(t, card.id, sessionId);
+  const send = t.mock.method(sessionTools, "send", () =>
+    Promise.resolve("confirmed"),
+  );
+  const reply = await call(`/sessions/${card.id}/input`, { text: "yes" });
+  assert.equal(reply.status, 409);
+  assert.equal(reply.body.error, "session-state-refused");
+  assert.equal(send.mock.callCount(), 0);
+  assert.deepEqual(held.replies, []);
+});
 
 void test("GET /commands lists the commands of a card, or answers a 404", async () => {
   const gone = await fetch(`${base}/sessions/NO-SUCH/commands`);
