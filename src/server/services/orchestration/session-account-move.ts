@@ -16,13 +16,15 @@ import {
   sessionEnvMatches,
   setSessionEnv,
 } from "../../shared/tmux/index.js";
-import { launchModelOf } from "../domain/group-launch.js";
 import { accountEnvLine } from "../domain/claude-launch.js";
 import {
   backgroundExitMenu,
   permissionDialog,
 } from "../domain/supervisor-state.js";
 import {
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+  launchModelOf,
   footer,
   hasPermissionChoice,
   readComposerText,
@@ -425,7 +427,9 @@ async function launchOnAccount(
     modelUnavailable(account.id, choice?.model);
   const { argv } = await buildLaunch(
     account,
-    session.claudeSessionId ? ["--resume", session.claudeSessionId] : [],
+    getProvider(DEFAULT_PROVIDER_ID).resume(
+      session.claudeSessionId || undefined,
+    ),
     existingHooks({ ...card, hookToken: session.hookToken }),
     card,
     undefined,
