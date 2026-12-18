@@ -824,6 +824,42 @@ void test("a stop drops the held messages with a notice and keeps their text; a 
   assert.equal(s.status().unsent, "running one\n\nlater");
 });
 
+for (const rejectCost of [false, true]) {
+  const outcome = rejectCost ? "rejects" : "resolves";
+  void test(`a budget stop waits until the cost write ${outcome}`, async (t) => {
+    const s = await streamCard(`budget-${outcome}`, [
+      [{ type: "result", subtype: "error_max_budget_usd", cost: 1 }],
+    ]);
+    const events: string[] = [];
+    stream.setStreamOwner("budget", {
+      find: () => undefined,
+      isStarting: () => false,
+      launch: () => Promise.resolve(s.launch()),
+      setContextMax: () => Promise.resolve(),
+      setModelChoice: () => Promise.resolve(),
+      setState: () => Promise.resolve(),
+      addCost: async () => {
+        await new Promise((resolve) => setImmediate(resolve));
+        events.push(outcome);
+        if (rejectCost) throw new Error("cost unavailable");
+      },
+      budgetEnded: () => {
+        events.push("budget");
+        return Promise.resolve();
+      },
+    });
+    const key = `budget:${s.sessionId}`;
+    t.after(() => stream.stopStream(key));
+    await stream.startStream(s.cardId, key, s.launch(), "go");
+    await waitFor(
+      () => Promise.resolve(events.length >= 2),
+      5000,
+      "cost and budget stop",
+    );
+    assert.deepEqual(events, [outcome, "budget"]);
+  });
+}
+
 void test("a budget end drops the held messages for the spend cap, the text stays until the person sends, and a crash keeps the held text", async () => {
   const ask = { type: "ask", tool: "Bash", input: { command: "ls" } };
   const s = await streamCard("budget-held", [

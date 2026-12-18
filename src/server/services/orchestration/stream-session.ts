@@ -458,18 +458,17 @@ function endTurn(
   entry.requests.clear();
   permissionWait(entry, null);
   entry.contextMax = contextMax ?? entry.contextMax;
+  let costWrite: Promise<unknown> | undefined;
   if (frame.totalCostUsd !== null) {
     const delta = turnCost(entry.lastTotalCost, frame.totalCostUsd);
     entry.lastTotalCost = frame.totalCostUsd;
-    logWrite(
-      "cost",
-      entry.port.addCost(
-        entry.cardId,
-        entry.sessionId,
-        delta,
-        entry.contextMax,
-      ),
+    costWrite = entry.port.addCost(
+      entry.cardId,
+      entry.sessionId,
+      delta,
+      entry.contextMax,
     );
+    logWrite("cost", costWrite);
   } else if (contextMax !== null) {
     logWrite(
       "context window",
@@ -494,7 +493,15 @@ function endTurn(
     );
   }
   if (budget && entry.port.budgetEnded) {
-    logWrite("budget", entry.port.budgetEnded(entry.cardId, entry.sessionId));
+    const endBudget = entry.port.budgetEnded.bind(
+      entry.port,
+      entry.cardId,
+      entry.sessionId,
+    );
+    logWrite(
+      "budget",
+      costWrite ? costWrite.then(endBudget, endBudget) : endBudget(),
+    );
   }
   entry.turn = "idle";
   entry.live = newLiveTurn();
