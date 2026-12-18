@@ -1506,3 +1506,44 @@ void test("the first permission view never exposes an unregistered account id", 
     await stream.stopStream(s.sessionId);
   }
 });
+
+for (const startupError of [
+  "",
+  "first line: private input\nDenied sk-secret\n  \n",
+  "no ".repeat(60),
+]) {
+  void test(`exit before stdout reports the code and reason (${startupError.length} chars)`, async (t) => {
+    const s = await streamCard("early-exit", [], false, 0, { startupError });
+    await store.setSessionModelChoice(s.cardId, s.sessionId, {
+      model: "claude-x",
+    });
+    const warnings: string[] = [];
+    t.mock.method(console, "warn", (line: string) => warnings.push(line));
+    await stream.startStream(
+      s.cardId,
+      s.sessionId,
+      { ...s.launch(), accountId: "12345678-private" },
+      "private input",
+    );
+    await waitFor(() => Promise.resolve(!s.status().alive), 5000, "early exit");
+    const reason = startupError.startsWith("first")
+      ? "Denied <token>"
+      : startupError.slice(0, 160);
+    assert.ok(
+      s
+        .status()
+        .notice?.startsWith(
+          `Claude exited (code 1)${reason ? ": " + reason : ""}.`,
+        ),
+    );
+    const logs = warnings.filter((line) => line.includes("code=1"));
+    assert.equal(logs.length, 1);
+    assert.match(
+      logs[0],
+      /signal=null model=claude-x account=12345678 ms=\d+ beforeFirstFrame=true/,
+    );
+    assert.doesNotMatch(logs[0], /private|sk-secret|[\r\n]/);
+    if (startupError.startsWith("first"))
+      assert.ok(logs[0].includes("first line: <message> | Denied <token>"));
+  });
+}

@@ -129,3 +129,23 @@ void test("fresh and resumed children receive every argument and only launch key
     );
   }
 });
+
+void test("an exit keeps only the last 2048 stderr bytes and hides secrets", async () => {
+  for (const [input, expected] of [
+    ["failed for me@example.org\n", "failed for <email>\n"],
+    ["old " + "é ".repeat(1000) + "ok", "é ".repeat(682) + "ok"],
+  ]) {
+    const child = spawnClaudeStream(
+      [
+        process.execPath,
+        "-e",
+        `process.stderr.write(${JSON.stringify(input)}); process.exitCode = 1`,
+      ],
+      { cwd: process.cwd(), env: {} },
+      () => {},
+    );
+    const exit = await child.exited;
+    assert.equal(exit.code, 1);
+    assert.equal(exit.stderr, expected);
+  }
+});
