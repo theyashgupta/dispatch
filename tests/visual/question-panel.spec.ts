@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mockAccounts } from "./accounts-fixture.js";
+import { holdOpen } from "./pull-requests-fixture.js";
 
 const seeded = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -36,7 +37,7 @@ const MULTI = {
 async function heldQuestionRoutes(page: Page, question: object) {
   await page.route(
     (url) => url.pathname === "/api/stream",
-    (route) => route.abort(),
+    holdOpen,
   );
   await page.route(
     (url) => url.pathname === "/api/board",
@@ -136,7 +137,7 @@ for (const theme of ["light", "dark"] as const) {
             ).toBeVisible();
             await expect(
               page.locator('[data-slot="sidebar-footer"] [role="status"]'),
-            ).toHaveText("Disconnected, reconnecting…");
+            ).toBeEmpty();
           }
           const panelBox = await panel.boundingBox();
           const composerBox = await composer.boundingBox();
