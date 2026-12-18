@@ -1896,12 +1896,18 @@ test("a permission answer leaves the next request without a focused option", asy
   }
   const reason = panel.getByRole("textbox");
   await reason.fill("Leave the file alone");
+  await reason.press("End");
+  await reason.press("Enter");
+  await expect(reason).toHaveValue("Leave the file alone\n");
+  await expect(reason).toBeFocused();
+  expect(answers).toEqual([{ choice: "allow_once" }]);
+  await reason.pressSequentially("Read only");
   await page.keyboard.press("Tab");
   await expect(panel.getByRole("button", { name: "Allow once" })).toBeFocused();
   await panel.getByRole("button", { name: "Deny" }).press("Enter");
   await expect(panel).toHaveCount(0);
   expect(answers).toEqual([
     { choice: "allow_once" },
-    { choice: "deny", message: "Leave the file alone" },
+    { choice: "deny", message: "Leave the file alone\nRead only" },
   ]);
 });

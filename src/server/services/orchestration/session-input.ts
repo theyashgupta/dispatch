@@ -20,7 +20,10 @@ import type {
   UserContentBlock,
 } from "../domain/stream-protocol.js";
 import {
-  sendConfirmed,
+  captureForInput,
+  sendLine,
+  type sendConfirmed,
+  type SendReason,
   typedLine,
   type SendResult,
 } from "./supervisor-send.js";
@@ -47,10 +50,29 @@ export const sessionTools: {
   sendStream: typeof sendStream;
   streamStatus: typeof streamStatus;
 } = {
-  send: sendConfirmed,
+  send: async (...args) => {
+    const { reason, result } = await sendLine(...args);
+    if (
+      reason &&
+      reason !== "dialog opened" &&
+      reason !== "held in prompt box" &&
+      reason !== "not in transcript"
+    )
+      refuseInput(reason);
+    return result;
+  },
   sendStream,
   streamStatus,
 };
+
+function refuseInput(reason: SendReason): never {
+  throw new ConflictError("session-state-refused", {
+    reason:
+      reason === "permission dialog"
+        ? "Answer the permission question first, in the panel or in the terminal"
+        : reason,
+  });
+}
 
 /** The card's active session when it is a live stream session or has a tmux session, or the typed 409. */
 function liveSession(card: Card): Session {
@@ -380,6 +402,8 @@ export async function userSendInput(
       );
     }
     assertKeysAllowed(card, session);
+    const capture = await captureForInput(`=${session.tmuxSession}:`);
+    if ("reason" in capture) refuseInput(capture.reason);
     const line =
       files.length === 0
         ? text

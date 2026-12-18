@@ -141,6 +141,9 @@ test("permission buttons follow source order and show visible context without au
     html.indexOf("</section>"),
   );
   assert.equal(panel.match(/<button/g)?.length, 2);
+  const buttons = panel.match(/<button[^>]*>/g)!;
+  assert.equal(buttons[0], buttons[1]);
+  assert.match(buttons[0], /data-variant="secondary" data-size="sm"/);
   assert.match(panel, />Refuse<.*>Run once</);
   assert.doesNotMatch(panel, /autofocus|Allow for this session/i);
   for (const text of [

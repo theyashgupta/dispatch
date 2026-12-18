@@ -926,8 +926,26 @@ void test("a permission held during send blocks both the line and Enter", async 
       return null;
     },
   );
-  assert.equal(result.reason, "dialog opened");
+  assert.equal(result.reason, "question open");
+  assert.equal(keyCount(c.name, "yes"), 0);
   assert.equal(keyCount(c.name, "C-u"), 0);
   assert.equal(keyCount(c.name, "Enter"), 0);
   assert.equal(permissionHeld(session.id), true);
+});
+
+void test("an empty capture after C-u blocks typing but leaves the stop mark cleared", async () => {
+  const c = await tmuxCard("tm-empty-clear", BOX("draft"), "");
+  const card = store.getCard(c.id)!;
+  const session = card.sessions![0];
+  const { recordTurnStopped, turnStopped } =
+    await import("../../services/orchestration/session-turn.js");
+  const { sendLine } =
+    await import("../../services/orchestration/supervisor-send.js");
+  await recordTurnStopped(card.id, session.id);
+  const result = await sendLine(card, session, "yes", "user_input");
+  assert.equal(result.reason, "capture failed");
+  assert.equal(keyCount(c.name, "C-u"), 1);
+  assert.equal(keyCount(c.name, "yes"), 0);
+  assert.equal(keyCount(c.name, "Enter"), 0);
+  assert.equal(turnStopped(card.id, session.id), false);
 });

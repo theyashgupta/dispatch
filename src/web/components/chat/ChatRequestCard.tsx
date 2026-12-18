@@ -247,11 +247,7 @@ export function ChatRequestCard({
             {request.options?.map((option) => (
               <Button
                 key={option.id}
-                variant={
-                  option.kind === "allow" && option.scope === "once"
-                    ? "primary"
-                    : "secondary"
-                }
+                variant="secondary"
                 size="sm"
                 className="@max-sm/chat:grow"
                 disabled={pending}
