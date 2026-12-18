@@ -14,9 +14,11 @@ import {
   readTranscriptFrom,
   readTranscriptTail,
 } from "../../shared/claude/index.js";
+import { inputLineAt } from "../domain/limit-surface.js";
 import { permissionHeld, questionOpen } from "../../modules/questions/index.js";
 import {
   inputBoxText,
+  paneBusy,
   paneReady,
   permissionDialog,
 } from "../domain/supervisor-state.js";
@@ -26,7 +28,7 @@ import {
   sessionOf,
   terminalMoveActive,
 } from "./supervisor-record.js";
-import { clearTurnStopped } from "./session-turn.js";
+import { clearTurnStopped, turnStopped } from "./session-turn.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
 
 export type SendResult = "confirmed" | "unconfirmed";
@@ -164,6 +166,7 @@ export async function sendLine(
   );
 }
 
+/** Stop can refill the prompt. Only the next user send may clear that same draft. */
 async function deliverLine(
   card: Card,
   session: Session,
@@ -200,6 +203,7 @@ async function deliverLine(
     return report("no tmux session", text);
   if (requestOpen()) return report("question open", text);
 
+  let stoppedDraft: string | undefined;
   const beforeKey = async (
     phase: "poll" | "key" = "key",
     typed = "",
@@ -208,6 +212,18 @@ async function deliverLine(
     if ("reason" in capture) return capture.reason;
     if (requestOpen()) return "question open";
     if (heldForMove()) return "dialog opened";
+    if (
+      kind === "user_input" &&
+      turnStopped(card.id, session.id) &&
+      !paneBusy(capture.pane)
+    ) {
+      const lines = capture.pane.split("\n");
+      const draft = lines[inputLineAt(lines)]?.startsWith("❯")
+        ? inputBoxText(capture.pane)
+        : "";
+      if (phase === "poll") stoppedDraft ??= draft;
+      if (draft && draft === stoppedDraft) typed = draft;
+    }
     return paneReady(capture.pane, typed) ? undefined : "not ready";
   };
   let refusal: SendReason | undefined;

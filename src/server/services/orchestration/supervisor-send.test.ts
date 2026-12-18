@@ -575,3 +575,59 @@ for (const scenario of ["late", "unrelated", "missing", "unknown"]) {
     },
   );
 }
+
+void test("only a user send can clear an unchanged draft after Stop", async (t) => {
+  const { installFakeTmux } = await import("../../test-support/fake-tmux.js");
+  const { recordTurnStopped, turnStopped } = await import("./session-turn.js");
+  const isolated = isolateEnv();
+  t.after(() => isolated.cleanup());
+  const fake = installFakeTmux(isolated);
+  const session = { id: "stopped", tmuxSession: "term" } as Session;
+  const card = { id: "card", sessions: [session] } as Card;
+  setBoardRepository(
+    fakeBoardRepository({
+      getCard: () => card,
+      setSessionStateIfSession: async () => true,
+      appendOrchestrationEvent: (event) => ({ ...event, id: 1 }),
+    }),
+  );
+  const pane = "❯ draft\n──────\n  ⏵⏵ bypass permissions on";
+  const send = (kind: string) =>
+    sendLine(
+      card,
+      session,
+      "yes",
+      kind,
+      { readyMs: 0, settleMs: 0, confirmMs: 0, pollMs: 1 },
+      async () => null,
+    );
+  const keys = () =>
+    fs
+      .readFileSync(path.join(fake.state, "calls.log"), "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith("send-keys"))
+      .map((line) => line.split("\t").at(-1));
+
+  fake.reset({ pane });
+  assert.equal((await send("user_input")).reason, "not ready");
+  await recordTurnStopped(card.id, session.id);
+  assert.equal((await send("continue")).reason, "not ready");
+  assert.deepEqual(keys(), []);
+  for (const blocked of [
+    pane + " · esc to interrupt",
+    "  ❯ /clear      Start a new session",
+    pane + "\n  ❯ 1. Yes\n  2. No\n  Esc to cancel",
+  ]) {
+    fake.reset({ pane: blocked });
+    assert.equal((await send("user_input")).reason, "not ready");
+    assert.deepEqual(keys(), []);
+  }
+  fake.reset({ pane, "after.term": "❯ another draft" });
+  assert.equal((await send("user_input")).reason, "not ready");
+  assert.deepEqual(keys(), []);
+  assert.equal(turnStopped(card.id, session.id), true);
+  fake.reset({ pane, "next.term.1": "❯ another draft" });
+  assert.equal((await send("user_input")).reason, "not ready");
+  assert.deepEqual(keys(), ["C-u"]);
+  assert.equal(turnStopped(card.id, session.id), false);
+});
