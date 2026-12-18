@@ -164,6 +164,22 @@ async function call(method: string, route: string, body?: unknown) {
   };
 }
 
+/** POST as a plain local process would, with the given `sec-fetch-site` or none. */
+function bare(
+  route: string,
+  site: string | undefined,
+  body: unknown,
+): Promise<Response> {
+  return fetch(base + route, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(site === undefined ? {} : { "sec-fetch-site": site }),
+    },
+    body: JSON.stringify(body),
+  });
+}
+
 const lastRun = async () => (await svc.getReview(ID)).runs.at(-1)!;
 
 /** The user messages the fake child read on stdin, in order. */
@@ -348,18 +364,12 @@ test("a review chat question is answered through the requests route, and Stop en
     "Claude asks to run a tool",
   );
   for (const site of [undefined, "same-site", "cross-site", "none"]) {
-    const bare = await fetch(
-      `${base}/pr-reviews/${ID}/stream/requests/${requestId}`,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          ...(site === undefined ? {} : { "sec-fetch-site": site }),
-        },
-        body: JSON.stringify({ choice: "allow_once" }),
-      },
+    const res = await bare(
+      `/pr-reviews/${ID}/stream/requests/${requestId}`,
+      site,
+      { choice: "allow_once" },
     );
-    assert.equal(bare.status, 403, String(site));
+    assert.equal(res.status, 403, String(site));
   }
   const still = await call("GET", `/pr-reviews/${ID}/stream`);
   assert.deepEqual(
@@ -388,6 +398,12 @@ test("a review chat question is answered through the requests route, and Stop en
     5000,
     "the chat turn set the run running",
   );
+  for (const site of [undefined, "cross-site"]) {
+    const res = await bare(`/pr-reviews/${ID}/stream/interrupt`, site, {});
+    assert.equal(res.status, 403, String(site));
+    assert.deepEqual(await res.json(), { error: "answer-needs-user" });
+    assert.equal(svc.prReviewTools.streamBusy(`review:${ID}`), true);
+  }
   const stopped = await call("POST", `/pr-reviews/${ID}/stream/interrupt`);
   assert.equal(stopped.status, 200);
   assert.deepEqual(stopped.json, { stopped: true, restoreText: null });

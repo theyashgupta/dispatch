@@ -1,3 +1,5 @@
+import type { Card } from "../../../shared/types.js";
+import { holdTestPermission } from "../../test-support/held-question.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -155,4 +157,26 @@ void test("a recorded stop holds until the next prompt, a send clear or a reaped
   await recordTurnStopped("c9", "s9");
   forgetTurnState("c9", "s9");
   assert.equal(turnStopped("c9", "s9"), false);
+});
+
+void test("an idle pane with a held permission is busy", async (t) => {
+  const { setBoardRepository } =
+    await import("../../store/board-repository.js");
+  const { fakeBoardRepository } =
+    await import("../../test-support/fake-board-repository.js");
+  setHooksRuntime({ capable: true, port: 1, statusChannel: "hooks" });
+  setBoardRepository(
+    fakeBoardRepository({
+      getCard: (id) =>
+        ({
+          id,
+          activeSessionId: "held",
+          sessions: [{ id: "held", tmuxSession: "dsp-held" }],
+        }) as unknown as Card,
+    }),
+  );
+  assert.equal(turnStateOf("card", "held", IDLE_PANE), "idle");
+  const held = await holdTestPermission(t, "card", "held");
+  assert.deepEqual(held.replies, []);
+  assert.equal(turnStateOf("card", "held", IDLE_PANE), "busy");
 });

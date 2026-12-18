@@ -192,8 +192,14 @@ export function useSessionChat({
       ? { id: restoreState.id, text: restoreState.text }
       : null;
   const release = useStreamReleaseMutation();
-  const [answerError, setAnswerError] =
-    useState<SessionChatStream["answerError"]>(null);
+  const [failure, setFailure] = useState<{
+    sessionId: string | undefined;
+    error: NonNullable<SessionChatStream["answerError"]>;
+  } | null>(null);
+  const answerError =
+    failure !== null && failure.sessionId === sessionId ? failure.error : null;
+  const setAnswerError = (error: SessionChatStream["answerError"]) =>
+    setFailure(error === null ? null : { sessionId, error });
   const [answered, setAnswered] = useState<{
     sessionId: string | undefined;
     answers: Record<string, StreamAnswer>;
@@ -217,7 +223,12 @@ export function useSessionChat({
       ? null
       : question.requests;
   const composer =
-    closed ?? composerState(card, status, question?.mode ?? null);
+    closed ??
+    composerState(
+      card,
+      terminalRequests === null ? status : { requests: terminalRequests },
+      question?.mode ?? null,
+    );
 
   const modelState = useSessionModelQuery(
     { ...card, claudeAccountId: accountInput.id },
@@ -246,7 +257,13 @@ export function useSessionChat({
     });
   };
 
-  const canStop = turnRunning && (isStream ? !inTerminal : question === null);
+  const canStop = isStream
+    ? turnRunning && !inTerminal
+    : question === null
+      ? turnRunning
+      : shown &&
+        sessionId === card.activeSessionId &&
+        terminalRequests?.[0]?.kind === "permission";
   const stopControl = canStop
     ? {
         pending: interrupt.isPending,
@@ -268,7 +285,7 @@ export function useSessionChat({
     terminalRequests ??
     (isStream && !inTerminal ? (status?.requests ?? []) : []);
   const stream: SessionChatStream | null =
-    !isStream && terminalRequests === null
+    !isStream && terminalRequests === null && answerError === null
       ? null
       : {
           requests,
@@ -419,6 +436,8 @@ export function useSessionChat({
     text: string,
     attachments: SessionAttachmentUpload[],
   ): Promise<boolean> => {
+    if (!composer.enabled) return false;
+    setAnswerError(null);
     const command = resolveCommand(text, commands);
     if (
       command.kind === "run" &&

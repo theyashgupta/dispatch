@@ -13,7 +13,8 @@ import type {
 
 const env = isolateEnv();
 const { run } = await import("../../shared/exec/index.js");
-const { TMUX_SERVER_ARGS } = await import("../../shared/tmux/index.js");
+const { capturePane, TMUX_SERVER_ARGS } =
+  await import("../../shared/tmux/index.js");
 const { resolveBinaryPath } = await import("../../shared/binary/index.js");
 const { setBoardRepository } = await import("../../store/board-repository.js");
 const { fakeBoardRepository } =
@@ -109,7 +110,12 @@ async function startPane(
     workspacePath: root,
     sessions: [session],
   } as unknown as Card;
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  await waitFor(
+    async () =>
+      /accept edits on|warming up/.test(await capturePane(`=${name}:`)),
+    5_000,
+    "the fake CLI draws its status row",
+  );
   return { card, session, transcript, keyLog, root };
 }
 
@@ -477,7 +483,10 @@ void test(
       { ...FAST, settleMs: 1_500 },
     );
     await waitFor(
-      () => Promise.resolve(fs.existsSync(pane.keyLog)),
+      async () =>
+        (await capturePane(`=${pane.session.tmuxSession}:`)).includes(
+          "run the next phase",
+        ),
       5_000,
       "the line is typed",
     );

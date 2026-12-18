@@ -15,7 +15,7 @@ import {
   parseEngineFile,
 } from "../domain/loop-progress.js";
 import { isPrdModel, resumeFilePath } from "../domain/prd-progress.js";
-import { questionOpen } from "../../modules/questions/index.js";
+import { permissionHeld, questionOpen } from "../../modules/questions/index.js";
 import { paneBusy, paneReady } from "../domain/supervisor-state.js";
 import { readLoopFile } from "./loop-progress-reader.js";
 import { giveUp, record, rootOf } from "./supervisor-record.js";
@@ -250,8 +250,9 @@ export async function runFreshSession(
   if (!slug || old === null) return fail("transcript");
   const dir = path.dirname(old);
   const newest = () => newestJsonl(dir);
-  const quiet = async () =>
-    (await quietAndReady(target)) && !questionOpen(session.id);
+  const requestOpen = () =>
+    questionOpen(session.id) || permissionHeld(session.id);
+  const quiet = async () => (await quietAndReady(target)) && !requestOpen();
 
   const known = new Set(await fsp.readdir(dir).catch(() => [] as string[]));
   const cleared = async () => {
@@ -267,13 +268,12 @@ export async function runFreshSession(
     const pane = await capturePane(target).catch(() => "");
     return (
       !paneBusy(pane) &&
-      !questionOpen(session.id) &&
+      !requestOpen() &&
       (paneReady(pane) || CLEAR_PICKED.test(pane))
     );
   };
   const idle = async () =>
-    !paneBusy(await capturePane(target).catch(() => "")) &&
-    !questionOpen(session.id);
+    !paneBusy(await capturePane(target).catch(() => "")) && !requestOpen();
 
   if (!(await waitFor(quiet, timing.readyMs, timing.pollMs)))
     return fail("clear");

@@ -16,9 +16,9 @@ import {
   KEYLESS_STATES,
   MODE_CHARACTERS,
 } from "../../../shared/session-input-rules.js";
+import { questionOpen, permissionHeld } from "../../modules/questions/index.js";
 import { chatCommands } from "../../modules/providers/index.js";
 import { isStreamCard } from "../../../shared/stream-session.js";
-import { questionOpen } from "../../modules/questions/index.js";
 import { saveUploads, UploadsRefusedError } from "../infra/session-uploads.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import type {
@@ -26,7 +26,10 @@ import type {
   UserContentBlock,
 } from "../domain/stream-protocol.js";
 import {
-  sendConfirmed,
+  captureForInput,
+  sendLine,
+  type sendConfirmed,
+  type SendReason,
   typedLine,
   type SendResult,
 } from "./supervisor-send.js";
@@ -53,10 +56,29 @@ export const sessionTools: {
   sendStream: typeof sendStream;
   streamStatus: typeof streamStatus;
 } = {
-  send: sendConfirmed,
+  send: async (...args) => {
+    const { reason, result } = await sendLine(...args);
+    if (
+      reason &&
+      reason !== "dialog opened" &&
+      reason !== "held in prompt box" &&
+      reason !== "not in transcript"
+    )
+      refuseInput(reason);
+    return result;
+  },
   sendStream,
   streamStatus,
 };
+
+function refuseInput(reason: SendReason): never {
+  throw new ConflictError("session-state-refused", {
+    reason:
+      reason === "permission dialog"
+        ? "Answer the permission question first, in the panel or in the terminal"
+        : reason,
+  });
+}
 
 /** The card's active session when it is a live stream session or has a tmux session, or the typed 409. */
 function liveSession(card: Card): Session {
@@ -101,19 +123,23 @@ function assertStreamAccepts(card: Card, session: Session): void {
 export function assertKeysAllowed(
   card: Card,
   session: Session,
-  ignoreQuestion = false,
+  stop?: { permissionDialog: boolean },
 ): void {
   if (card.paused) {
     throw new ConflictError("session-state-refused", {
       reason: "session is paused",
     });
   }
-  if (!ignoreQuestion && questionOpen(session.id)) {
+  if (!stop && (permissionHeld(session.id) || questionOpen(session.id))) {
     throw new ConflictError("session-state-refused", {
       reason: "a question waits for an answer",
     });
   }
-  if (session.state !== undefined && KEYLESS_STATES.has(session.state)) {
+  if (
+    session.state !== undefined &&
+    KEYLESS_STATES.has(session.state) &&
+    !(stop?.permissionDialog && session.state === "permission_prompt")
+  ) {
     throw new ConflictError("session-state-refused", {
       reason: `session is at ${session.state}`,
     });
@@ -424,6 +450,8 @@ export async function userSendInput(
       );
     }
     assertKeysAllowed(card, session);
+    const capture = await captureForInput(`=${session.tmuxSession}:`);
+    if ("reason" in capture) refuseInput(capture.reason);
     const line =
       files.length === 0
         ? text

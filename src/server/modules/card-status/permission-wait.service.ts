@@ -26,6 +26,13 @@ interface PermissionWait {
 const TOOL_NAME = /^[\w.:-]{1,128}$/;
 const permissionWaits = new Map<string, PermissionWait>();
 let permissionSeq = Date.now();
+type CloseListener = (sessionId: string, call: string | null) => void;
+const closeListeners: CloseListener[] = [];
+
+/** The pane can end a permission without a tool event, including a refusal in the terminal. */
+export function onPermissionWaitClosed(listener: CloseListener): void {
+  closeListeners.push(listener);
+}
 
 const waitKey = (cardId: string, sessionId: string) => `${cardId}:${sessionId}`;
 
@@ -182,7 +189,7 @@ export function forgetPermissionWait(
  *
  * @remarks It waits for the queued write of the open, so a request that Claude cancels at once does
  * not leave the card in Needs input. A card that an open question held before the dialog stays. The
- * writes are queued together, so a new dialog cannot land between them.
+ * hold ends before the first await so the queued write cannot drop the next dialog.
  */
 export async function closePermissionWait(
   cardId: string,
@@ -191,9 +198,12 @@ export async function closePermissionWait(
   const key = waitKey(cardId, sessionId);
   const wait = permissionWaits.get(key);
   if (wait?.closing) return;
-  await wait?.written;
-  if (permissionWaits.get(key) !== wait || wait?.closing) return;
-  if (wait) wait.closing = true;
+  if (wait) {
+    wait.closing = true;
+    for (const listener of closeListeners) listener(sessionId, wait.call);
+    await wait.written;
+    if (permissionWaits.get(key) !== wait) return;
+  }
   if (!isPermission(markerOf(cardId, sessionId))) {
     if (permissionWaits.get(key) === wait) permissionWaits.delete(key);
     return;

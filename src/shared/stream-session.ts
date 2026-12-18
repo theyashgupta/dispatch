@@ -3,7 +3,20 @@ import type { Card, Session } from "./types.js";
 
 export type StreamRequestKind = "permission" | "question" | "plan";
 
+export const DEFAULT_AGENT_LABEL = "Claude";
+
+export interface RequestOption {
+  id: "allow_once" | "allow_session" | "deny";
+  label: string;
+  scope: "once" | "session";
+  kind: "allow" | "deny";
+}
+
 export interface StreamRequest {
+  options?: RequestOption[];
+  agent?: string;
+  folder?: string;
+  account?: string;
   id: string;
   kind: StreamRequestKind;
   toolName: string;
@@ -39,6 +52,7 @@ export type StreamAnswer =
   | { choice: "deny"; message?: string }
   | { choice: "answer"; answers: Record<string, string> };
 
+export const TOOL_INPUT_MAX = 256 * 1024;
 export const STREAM_DENY_MESSAGE_MAX = 2000;
 export const STREAM_ANSWER_MAX = 2000;
 

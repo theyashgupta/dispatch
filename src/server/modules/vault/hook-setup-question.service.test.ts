@@ -335,3 +335,41 @@ void test("no process of the wait shows the token in its arguments", async (t) =
   releaseQuestion(S, ID);
   await script.done;
 });
+
+void test("a retry keeps one hold header and SIGTERM exits silently", async (t) => {
+  const dir = fs.mkdtempSync(path.join(env.root, "curl-"));
+  const log = path.join(dir, "headers");
+  fs.writeFileSync(
+    path.join(dir, "curl"),
+    `#!/bin/sh
+cat >/dev/null
+if [ ! -f "${log}" ]; then
+  cat <&3 >"${log}"
+  exit 52
+fi
+cat <&3 >>"${log}"
+exec /bin/sleep 10
+`,
+    { mode: 0o755 },
+  );
+  const script = startScript(t, 1, { PATH: `${dir}:${fakeBin}:/usr/bin:/bin` });
+  await waitFor(
+    () =>
+      Promise.resolve(
+        fs.existsSync(log) &&
+          fs.readFileSync(log, "utf8").split(TOKEN).length === 3,
+      ),
+    3000,
+    "second attempt",
+  );
+  process.kill(script.pid, "SIGTERM");
+  assert.deepEqual(await script.done, SILENT);
+  const headers = fs
+    .readFileSync(log, "utf8")
+    .split("\n")
+    .filter((line) => line.includes("x-dispatch-hold"));
+  assert.deepEqual(
+    headers,
+    Array(2).fill(`header = "x-dispatch-hold: ${script.pid}-1000"`),
+  );
+});

@@ -6,7 +6,10 @@ import {
   sendKeys,
   sendLiteral,
 } from "../../shared/tmux/index.js";
-import type { Detection } from "../domain/supervisor-state.js";
+import {
+  backgroundExitMenu,
+  type Detection,
+} from "../domain/supervisor-state.js";
 import { RELEASE_AFTER_MS, releaseDue } from "../domain/session-release.js";
 import { withCardLock } from "./card-lock.js";
 import { footer } from "./session-account-move.js";
@@ -15,7 +18,6 @@ import { awaitShellPrompt, READY } from "./steps.js";
 import { record } from "./supervisor-record.js";
 
 const EXIT_TIMEOUT_MS = 15_000;
-const BACKGROUND_EXIT_MENU = /Background work is running/;
 
 const retryAt = new Map<string, number>();
 
@@ -105,7 +107,7 @@ export async function releaseIfDue(
         if (await paneAtPrompt(paneTarget).catch(() => false))
           return "released";
         const left = await capturePane(paneTarget).catch(() => "");
-        if (BACKGROUND_EXIT_MENU.test(left)) {
+        if (backgroundExitMenu(left)) {
           await sendKeys(paneTarget, ["Escape"]);
         }
         if (

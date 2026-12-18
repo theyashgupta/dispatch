@@ -63,6 +63,7 @@ trap 'rm -f "$out"' EXIT
 trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null; exit 0' HUP INT TERM
 up=
 seen=$(date +%s)
+hold="$$-$seen"
 while :; do
   began=$(date +%s)
   printf '%s' "$payload" | curl -q --silent --fail --noproxy '*' \\
@@ -73,6 +74,7 @@ while :; do
     --output "$out" \\
     "http://127.0.0.1:\${DISPATCH_HOOK_PORT}/api/hook/question" 3<<EOF &
 header = "x-dispatch-token: $DISPATCH_HOOK_TOKEN"
+header = "x-dispatch-hold: $hold"
 EOF
   pid=$!
   wait "$pid"
