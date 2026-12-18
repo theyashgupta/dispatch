@@ -10,9 +10,10 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isolateEnv } from "../test-support/fixtures.js";
-import type { ArchivedGroup, BoardKey } from "../../shared/types.js";
+import type { ArchivedGroup, BoardKey, Card } from "../../shared/types.js";
 
-isolateEnv();
+const env = isolateEnv();
+test.after(() => env.cleanup());
 const { openBoardDb, migrateToBoards, assertSchemaOpenable, BOARD_DB_PATH } =
   await import("./board-db.js");
 
@@ -514,9 +515,13 @@ void test("persist writes the board key column and the boardKey field for each c
   raw.close();
 });
 
-void test("a board stamped with a newer schema version is refused with its table list unchanged", () => {
+function resetBoardDb(): void {
   const files = [BOARD_DB_PATH, `${BOARD_DB_PATH}-wal`, `${BOARD_DB_PATH}-shm`];
   for (const f of files) fs.rmSync(f, { force: true });
+}
+
+void test("a board stamped with a newer schema version is refused with its table list unchanged", () => {
+  resetBoardDb();
   try {
     const seed = new DatabaseSync(BOARD_DB_PATH);
     seed.exec(`
@@ -536,8 +541,186 @@ void test("a board stamped with a newer schema version is refused with its table
     assert.throws(() => openBoardDb(), /NEWER version/);
     assert.deepEqual(objects(), before);
   } finally {
-    for (const f of files) fs.rmSync(f, { force: true });
+    resetBoardDb();
   }
+});
+
+void test("old conversation ids survive a reopen and an unrelated write to each record", async (t) => {
+  resetBoardDb();
+  const reviews = await import("./review.store.js");
+  const at = "2026-01-01T00:00:00.000Z";
+  const node = (id: string) => ({ id, createdAt: at, lastActiveAt: at });
+  const card: Card = {
+    id: "card-1",
+    boardKey: DEFAULT_BOARD_KEY,
+    issueId: "card-1",
+    identifier: "card-1",
+    title: "first",
+    description: null,
+    priority: 0,
+    column: "parked",
+    updatedAt: at,
+    activeSessionId: "s2",
+    claudeSessionId: "conv-3",
+    sessions: [
+      {
+        id: "s1",
+        createdAt: at,
+        updatedAt: at,
+        claudeSessionId: "conv-2",
+        claudeSessions: [node("conv-1"), node("conv-2")],
+      },
+      {
+        id: "s2",
+        createdAt: at,
+        updatedAt: at,
+        claudeSessionId: "conv-3",
+        claudeSessions: [node("conv-3")],
+      },
+    ],
+  };
+  const meta = { syncedAt: null, workspaceFolders: [], lastUsed: null };
+  const archived = {
+    id: "group-1",
+    identifier: "group-1",
+    title: "saved",
+    archivedAt: at,
+    destination: "todo",
+    members: [],
+    card: {
+      ...card,
+      id: "group-1",
+      identifier: "group-1",
+      issueId: "group-1",
+      source: "group",
+      activeSessionId: undefined,
+      sessions: undefined,
+      claudeSessionId: "conv-4",
+    },
+  };
+  const chatRow = {
+    id: "chat-1",
+    title: "chat",
+    folder: "/work/repo",
+    scratch: false,
+    permissionMode: "ask",
+    state: "idle",
+    turnLost: false,
+    cost: 0,
+    createdAt: at,
+    updatedAt: at,
+    lastMessageAt: at,
+    claudeSessionId: "conv-5",
+  };
+  openBoardDb();
+  const seed = new DatabaseSync(BOARD_DB_PATH);
+  try {
+    seed
+      .prepare("INSERT INTO cards(id,data,board_key) VALUES(?,?,?)")
+      .run(card.id, JSON.stringify(card), DEFAULT_BOARD_KEY);
+    seed
+      .prepare(
+        "INSERT INTO archive(id,data,archived_at,board_key) VALUES(?,?,?,?)",
+      )
+      .run(archived.id, JSON.stringify(archived), at, DEFAULT_BOARD_KEY);
+    seed
+      .prepare("INSERT INTO chats(id,data) VALUES(?,?)")
+      .run(chatRow.id, JSON.stringify(chatRow));
+  } finally {
+    seed.close();
+  }
+  const reviewId = "team__repo__1";
+  const dir = path.join(env.dispatchDir, "reviews", reviewId);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "session.json");
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      id: reviewId,
+      owner: "team",
+      repo: "repo",
+      number: 1,
+      author: "writer",
+      isMine: false,
+      repoPath: "/work/repo",
+      worktreePath: "/work/review",
+      tmuxSession: "review-1",
+      state: "live",
+      latestHeadSha: "a",
+      runs: [],
+      posts: [],
+      claudeSessionId: "conv-6",
+    }),
+  );
+  const raw = new DatabaseSync(BOARD_DB_PATH, { readOnly: true });
+  t.after(() => {
+    raw.close();
+    resetBoardDb();
+  });
+  function checkRows() {
+    for (const table of ["cards", "archive", "chats"]) {
+      assert.equal(
+        raw.prepare("SELECT COUNT(*) AS n FROM " + table).get()?.n,
+        1,
+        table,
+      );
+    }
+  }
+  checkRows();
+  const db = openBoardDb();
+  const [live] = db.readAll().cards;
+  const [archive] = db.listArchive();
+  const [chat] = db.listChats();
+  const review = await reviews.readReviewSession(reviewId);
+  assert.ok(review);
+  function checkCard(row: Card) {
+    assert.equal(row.claudeSessionId, "conv-3");
+    assert.deepEqual(
+      row.sessions?.map((s) => [
+        s.id,
+        s.claudeSessionId,
+        s.claudeSessions?.map((n) => n.id),
+      ]),
+      [
+        ["s1", "conv-2", ["conv-1", "conv-2"]],
+        ["s2", "conv-3", ["conv-3"]],
+      ],
+    );
+  }
+  checkRows();
+  checkCard(live);
+  assert.deepEqual(
+    [
+      archive.card.claudeSessionId,
+      chat.claudeSessionId,
+      review.claudeSessionId,
+    ],
+    ["conv-4", "conv-5", "conv-6"],
+  );
+  db.persist([{ ...live, title: "changed" }], meta, []);
+  db.upsertArchive({ ...archive, title: "changed" });
+  db.putChat({ ...chat, title: "changed" });
+  await reviews.writeReviewSession({ ...review, latestHeadSha: "b" });
+  checkRows();
+  const read = (table: "cards" | "archive" | "chats"): unknown =>
+    JSON.parse(String(raw.prepare("SELECT data FROM " + table).get()?.data));
+  const written = read("cards") as Card;
+  checkCard(written);
+  assert.equal(written.title, "changed");
+  const saved = read("archive") as typeof archive;
+  const updated = read("chats") as typeof chat;
+  const posted = JSON.parse(fs.readFileSync(file, "utf8")) as typeof review;
+  assert.deepEqual(
+    [
+      saved.title,
+      saved.card.claudeSessionId,
+      updated.title,
+      updated.claudeSessionId,
+      posted.latestHeadSha,
+      posted.claudeSessionId,
+    ],
+    ["changed", "conv-4", "changed", "conv-5", "b", "conv-6"],
+  );
 });
 
 void test("a stored policy keeps its known values, reads defaults for missing keys and drops retired keys", () => {

@@ -104,6 +104,59 @@ const activeSession = (cardId: string) => {
   return card.sessions?.find((s) => s.id === card.activeSessionId);
 };
 
+void test("stream starts and resumes preserve every launch argument", async (t) => {
+  const saved = process.env;
+  t.after(() => {
+    process.env = saved;
+  });
+  process.env = {
+    HOME: env.home,
+    PATH: saved.PATH,
+    DISPATCH_DIR: env.dispatchDir,
+    NODE_ENV: "production",
+  };
+  const ctx = await setup("stream", "auto");
+  await step("starting claude").run(ctx);
+  await step("sending kickoff").run(ctx);
+  const id = ctx.stream?.sessionId;
+  assert.ok(id);
+  await store.completeStart(ctx.card.id, undefined, {
+    workspacePath: ctx.workspacePath,
+    branch: ctx.sessionName,
+    tmuxSession: undefined,
+  });
+  const bin = path.join(env.binDir, "claude");
+  const settings = path.join(env.dispatchDir, "hook-settings-accept.json");
+  assert.deepEqual(started[0].argv, [
+    bin,
+    "--settings",
+    settings,
+    "--model",
+    "opus",
+    ...STREAM_TAIL,
+  ]);
+  const resumed = await relaunchStream(ctx.card.id, id, "conv-1");
+  for (const launch of [started[0], resumed]) {
+    assert.deepEqual(Object.keys(launch.env).sort(), [
+      "DISPATCH_CARD_ID",
+      "DISPATCH_HOOK_PORT",
+      "DISPATCH_HOOK_TOKEN",
+      "HOME",
+      "PATH",
+    ]);
+  }
+  assert.deepEqual(resumed.argv, [
+    bin,
+    "--resume",
+    "conv-1",
+    "--settings",
+    settings,
+    "--model",
+    "opus",
+    ...STREAM_TAIL,
+  ]);
+});
+
 void test("a stream board starts claude as a stream-json child with the kickoff as its first message", async () => {
   const ctx = await setup("stream", "auto");
   await step("starting claude").run(ctx);

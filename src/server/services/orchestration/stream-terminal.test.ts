@@ -326,3 +326,26 @@ void test("switching between chat and terminal suppresses each push", async () =
   await returnToChat(id);
   assert.equal(store.getCard(id)?.notice?.repeat, true);
 });
+
+void test("the terminal fork launches the recorded conversation with the complete argument list", async (t) => {
+  const { launchClaude } = await import("./steps.js");
+  const { resolveBinaryPath } = await import("../../shared/binary/index.js");
+  const bin = await resolveBinaryPath("claude");
+  const c = await chatCard("fork-args", "conv-1");
+  fake.reset({ "at-prompt": "", sticky: "" });
+  const schedule = setTimeout;
+  t.mock.method(
+    globalThis,
+    "setTimeout",
+    (fn: () => void, ms: number, ...args: unknown[]) =>
+      ms === 500 ? setImmediate(fn) : schedule(fn, ms, ...args),
+  );
+  const launches: string[][] = [];
+  t.mock.method(streamTerminalTools, "launch", (input: LaunchClaudeInput) =>
+    launchClaude({ ...input, onLaunched: (argv) => launches.push(argv) }),
+  );
+  await continueInTerminal(c.id);
+  assert.deepEqual(launches, [
+    [bin, "--resume", "conv-1", "--dangerously-skip-permissions"],
+  ]);
+});

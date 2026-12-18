@@ -140,3 +140,92 @@ void test("a failed supervisor resume requests input and notifies", async () => 
   assert.equal(card.statusReason, card.resumeError);
   assert.notEqual(card.notice?.repeat, true);
 });
+
+void test(
+  "relaunch in an existing shell types every argument with and without a recorded conversation",
+  { timeout: 5000 },
+  async () => {
+    const { runInShell } = await import("./resume-session.js");
+    const { resolveBinaryPath } = await import("../../shared/binary/index.js");
+    const bin = await resolveBinaryPath("claude");
+    for (const resume of [false, true]) {
+      const branch = resume ? "saved-shell" : "new-shell";
+      const { id } = await store.createLocalCard(DEFAULT_BOARD_KEY, branch, "");
+      await store.completeStart(id, undefined, {
+        workspacePath: env.root,
+        branch,
+        tmuxSession: "dsp-" + branch,
+      });
+      if (resume) await store.setClaudeSessionId(id, undefined, "conv-1");
+      fake.reset({ "at-prompt": "", sticky: "" });
+      assert.equal(await runInShell(store.getCard(id)!, false), "launched");
+      const { turnKnownEnded } = await import("./session-turn.js");
+      const sid = store.getCard(id)!.activeSessionId!;
+      const signal = AbortSignal.timeout(4000);
+      while (!turnKnownEnded(id, sid)) {
+        signal.throwIfAborted();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      const lines = tmuxCalls()
+        .split("\n")
+        .filter((line) => line.startsWith("send-keys\t-l"))
+        .map((line) => line.split("\t").at(-1));
+      assert.deepEqual(lines, [
+        "unset CLAUDE_CONFIG_DIR",
+        resume
+          ? "'" + bin + "' '--resume' 'conv-1' '--dangerously-skip-permissions'"
+          : "'" + bin + "' '--dangerously-skip-permissions'",
+      ]);
+    }
+  },
+);
+
+void test(
+  "lost terminals launch the full resume or continue command",
+  { timeout: 10000 },
+  async (t) => {
+    const { resolveBinaryPath } = await import("../../shared/binary/index.js");
+    const { projectsDirOf } = await import("../../shared/claude/index.js");
+    const { withMemoryFakes } =
+      await import("../../test-support/memory-fixtures.js");
+    const bin = await resolveBinaryPath("claude");
+    const schedule = setTimeout;
+    t.mock.method(
+      globalThis,
+      "setTimeout",
+      (fn: () => void, ms: number, ...args: unknown[]) =>
+        ms === 500 ? setImmediate(fn) : schedule(fn, ms, ...args),
+    );
+    for (const resume of [false, true]) {
+      const branch = resume ? "saved-terminal" : "new-terminal";
+      const cwd = path.join(env.root, branch);
+      fs.mkdirSync(cwd);
+      const { id } = await store.createLocalCard(DEFAULT_BOARD_KEY, branch, "");
+      const name = "dsp-" + branch;
+      await store.completeStart(id, undefined, {
+        workspacePath: cwd,
+        branch,
+        tmuxSession: name,
+      });
+      const sid = store.getCard(id)!.activeSessionId!;
+      if (resume) {
+        const dir = projectsDirOf(path.join(env.home, ".claude"), cwd);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, "conv-1.jsonl"), "");
+        await store.setClaudeSessionId(id, sid, "conv-1");
+      }
+      await store.markSessionLost(id, sid);
+      fake.reset({ "at-prompt": "", sticky: "", ["dead." + name]: "" });
+      await withMemoryFakes([16000], () => resumeSession(id));
+      const lines = tmuxCalls()
+        .split("\n")
+        .filter((line) => line.startsWith("send-keys\t-l"))
+        .map((line) => line.split("\t").at(-1));
+      assert.deepEqual(lines, [
+        resume
+          ? "'" + bin + "' '--resume' 'conv-1' '--dangerously-skip-permissions'"
+          : "'" + bin + "' '--continue' '--dangerously-skip-permissions'",
+      ]);
+    }
+  },
+);
