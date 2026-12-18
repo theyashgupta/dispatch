@@ -338,15 +338,40 @@ test("the idle stop never stops a chat with a running turn, an open request or a
   await svc.sendChatInput(idle, "hi", []);
   await idleAlive(idle);
 
+  const launchOrder = [turn, asking, idle];
+  const tickTime = Date.now();
   assert.deepEqual(svc.idleStopTick(clock + 60 * 60_000), [idle]);
+
+  function assertAlive(id: string, expected: boolean): void {
+    const alive = svc.chatStreamStatus(id).alive;
+    if (alive === expected) return;
+    const lines = fs.readFileSync(logFile, "utf8").split("\n");
+    const launch = lines.filter((line) => line.includes('"argv"'))[
+      launchOrder.indexOf(id)
+    ];
+    const pid = launch
+      ? (JSON.parse(launch) as { pid: number }).pid
+      : "unknown";
+    const exits = lines.filter((line) => line.includes('"signal"'));
+    assert.equal(
+      alive,
+      expected,
+      `chat ${id} pid=${pid} alive=${alive} expected=${expected} tickTime=${tickTime} exits=[${exits.join(", ")}]`,
+    );
+  }
+
   await waitFor(
     () => Promise.resolve(!svc.chatStreamStatus(idle).alive),
     5_000,
     "idle chat stopped",
-  );
+  ).catch((error: unknown) => {
+    assertAlive(idle, false);
+    throw error;
+  });
+  assertAlive(idle, false);
   assert.equal(svc.chatStreamStatus(idle).notice, null);
-  assert.equal(svc.chatStreamStatus(turn).alive, true);
-  assert.equal(svc.chatStreamStatus(asking).alive, true);
+  assertAlive(turn, true);
+  assertAlive(asking, true);
   assert.deepEqual(svc.idleStopTick(clock + 60 * 60_000), []);
 });
 
