@@ -19,6 +19,24 @@ import {
 } from "../domain/prd-progress.js";
 import type { ContinueDuty } from "../domain/supervisor-plan.js";
 
+/**
+ * Read a session from the board, or `undefined` when its card or the session is gone.
+ */
+export function sessionOf(
+  cardId: string,
+  sessionId: string,
+): Session | undefined {
+  return store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId);
+}
+
+/** An available move no longer blocks input to the session. */
+export function terminalMoveActive(session: Session | undefined): boolean {
+  return (
+    session?.terminalMove !== undefined &&
+    session.terminalMove.phase !== "available"
+  );
+}
+
 /** The board policy a card works under, or undefined when its board is gone. */
 export function cardPolicy(card: Card): BoardPolicy | undefined {
   return store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY)?.policy;

@@ -39,6 +39,8 @@ import {
   markNeedsInput,
   MOVE_FAILURE_PREFIX,
   RESTART_FAILURE_PREFIX,
+  sessionOf,
+  terminalMoveActive,
   TERMINAL_MOVE_PREFIX,
 } from "./supervisor-record.js";
 import {
@@ -64,6 +66,8 @@ import {
   recordLaunchModel,
   typeLaunchLine,
 } from "./steps.js";
+
+export { sessionOf, terminalMoveActive };
 
 export type SessionMoveOutcome =
   | "waiting"
@@ -222,23 +226,6 @@ async function clearLimitSurface(
     surface = parseLimitSurface(next);
   }
   return shown;
-}
-
-/**
- * Read a session from the board, or `undefined` when its card or the session is gone.
- */
-export function sessionOf(
-  cardId: string,
-  sessionId: string,
-): Session | undefined {
-  return store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId);
-}
-
-export function terminalMoveActive(session: Session | undefined): boolean {
-  return (
-    session?.terminalMove !== undefined &&
-    session.terminalMove.phase !== "available"
-  );
 }
 
 /**

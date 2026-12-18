@@ -11,8 +11,12 @@ import { sleep } from "../../shared/exec/index.js";
 import { readTranscriptTail } from "../../shared/claude/index.js";
 import { questionOpen } from "../../modules/questions/index.js";
 import { inputBoxText, paneReady } from "../domain/supervisor-state.js";
-import { record, rootOf } from "./supervisor-record.js";
-import { sessionOf, terminalMoveActive } from "./session-account-move.js";
+import {
+  record,
+  rootOf,
+  sessionOf,
+  terminalMoveActive,
+} from "./supervisor-record.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
 
 export type SendResult = "confirmed" | "unconfirmed";
