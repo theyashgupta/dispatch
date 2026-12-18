@@ -12,6 +12,8 @@ const { setBoardRepository } = await import("../../store/board-repository.js");
 const { fakeBoardRepository } =
   await import("../../test-support/fake-board-repository.js");
 const {
+  ownedTranscriptPage,
+  setTranscriptOwner,
   subscribeTranscript,
   transcriptDelta,
   transcriptPage,
@@ -43,6 +45,7 @@ function card(
   id: string,
   transcriptPath?: string,
   sessionId = `${id}-s1`,
+  claudeSessionId?: string,
 ): Card {
   const c = {
     id,
@@ -52,7 +55,15 @@ function card(
     sessions:
       transcriptPath === undefined
         ? []
-        : [{ id: sessionId, createdAt: "", updatedAt: "", transcriptPath }],
+        : [
+            {
+              id: sessionId,
+              createdAt: "",
+              updatedAt: "",
+              transcriptPath,
+              claudeSessionId,
+            },
+          ],
   } as unknown as Card;
   cards.set(id, c);
   return c;
@@ -669,6 +680,188 @@ void test("steps that pass the cap within one load reach a subscriber as a delta
   }
 });
 
+const said = (uuid: string, text: string): string =>
+  line({ type: "user", uuid, message: { role: "user", content: text } });
+
+/** The first lines the CLI writes to the file of the conversation a `/clear` starts. */
+const clearedHead = (id: string, from: string): string =>
+  line({
+    type: "derived-from",
+    v: 1,
+    sessionId: id,
+    sessions: [{ type: "claude_code_session", id: from, via: "clear" }],
+  }) +
+  line({
+    type: "user",
+    uuid: `${id}-cmd`,
+    message: {
+      role: "user",
+      content:
+        "<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>",
+    },
+  });
+
+/** Write a chain of conversation files in one project folder, each cleared from the one before. */
+function clearChain(folder: string, ids: string[], said_ = 2): string[] {
+  const dir = path.join(env.root, "projects", folder);
+  fs.mkdirSync(dir, { recursive: true });
+  return ids.map((id, i) => {
+    const file = path.join(dir, `${id}.jsonl`);
+    let text = i === 0 ? "" : clearedHead(id, ids[i - 1]);
+    for (let k = 0; k < said_; k++)
+      text += said(`${id}-u${k}`, `${id} message ${k}`);
+    fs.writeFileSync(file, text);
+    return file;
+  });
+}
+
+/** The type and text of each event, for a compact compare. */
+const shape = (events: ChatEvent[]) =>
+  events.map((e) => ("text" in e ? `${e.type}:${e.text}` : e.type));
+
+void test("a cleared conversation shows the earlier files first, each followed by a context cleared row", async () => {
+  const files = clearChain("-chain3", ["s-a", "s-b", "s-c"], 1);
+  const page = await transcriptPage(card("chain3", files[2]), { limit: 50 });
+  assert.deepEqual(shape(page.events), [
+    "user:s-a message 0",
+    "context_cleared",
+    "user:/clear",
+    "user:s-b message 0",
+    "context_cleared",
+    "user:/clear",
+    "user:s-c message 0",
+  ]);
+  assert.deepEqual(
+    page.events.map((e) => e.seq),
+    page.events.map((_, i) => i),
+  );
+  assert.equal(new Set(page.events.map((e) => e.id)).size, page.events.length);
+  assert.equal(page.hasOlder, false);
+});
+
+void test("older pages reach back through the earlier files with no hole when the window is small", async () => {
+  const files = clearChain("-chainpage", ["p-a", "p-b", "p-c"], 6);
+  const truth = await transcriptPage(card("chainpage-all", files[2]), {
+    limit: 500,
+  });
+  const saved = { ...transcriptLimits };
+  Object.assign(transcriptLimits, {
+    windowEvents: 3,
+    markEvery: 2,
+    marksMax: 4,
+  });
+  try {
+    const c = card("chainpage", files[2]);
+    let page = await transcriptPage(c, { limit: 4 });
+    const pages = [page.events];
+    while (page.hasOlder) {
+      page = await transcriptPage(c, { before: page.events[0].seq, limit: 4 });
+      pages.unshift(page.events);
+    }
+    assert.deepEqual(pages.flat(), truth.events);
+    assert.equal(
+      truth.events.filter((e) => e.type === "context_cleared").length,
+      2,
+    );
+  } finally {
+    Object.assign(transcriptLimits, saved);
+  }
+});
+
+void test("a clear moves a subscriber to a new generation whose page holds the earlier events again", async () => {
+  const files = clearChain("-chainsub", ["g-a", "g-b"], 1);
+  const c = card("chainsub", files[0]);
+  c.sessions![0].runtime = "stream";
+  const page = await transcriptPage(c, { limit: 50 });
+  assert.deepEqual(shape(page.events), ["user:g-a message 0"]);
+  const frames: TranscriptFrame[] = [];
+  const stop = subscribeTranscript(
+    c.id,
+    { generation: page.generation, since: page.rev },
+    (f) => frames.push(f),
+  );
+  c.sessions![0].transcriptPath = files[1];
+  await until(() => frames.some((f) => f.kind === "reset"));
+  stop();
+  const after = await transcriptPage(c, { limit: 50 });
+  assert.notEqual(after.generation, page.generation);
+  assert.deepEqual(shape(after.events), [
+    "user:g-a message 0",
+    "context_cleared",
+    "user:/clear",
+    "user:g-b message 0",
+  ]);
+});
+
+void test("the chain stops after five earlier files and at a file that names itself", async () => {
+  const ids = ["c-1", "c-2", "c-3", "c-4", "c-5", "c-6", "c-7"];
+  const files = clearChain("-chaincap", ids, 1);
+  const page = await transcriptPage(card("chaincap", files[6]), { limit: 50 });
+  const said_ = page.events.filter(
+    (e) => e.type === "user" && e.text !== "/clear",
+  );
+  assert.deepEqual(
+    shape(said_),
+    ids.slice(1).map((id) => `user:${id} message 0`),
+  );
+
+  const dir = path.join(env.root, "projects", "-chainself");
+  fs.mkdirSync(dir, { recursive: true });
+  const self = path.join(dir, "self-1.jsonl");
+  fs.writeFileSync(self, clearedHead("self-1", "self-1") + said("x", "only"));
+  const own = await transcriptPage(card("chainself", self), { limit: 50 });
+  assert.deepEqual(shape(own.events), [
+    "context_cleared",
+    "user:/clear",
+    "user:only",
+  ]);
+});
+
+void test("an earlier file that links out of a rooted owner's folder is not read", async () => {
+  const root = path.join(env.root, "rooted");
+  const dir = path.join(root, "projects", "-w");
+  fs.mkdirSync(dir, { recursive: true });
+  const outside = path.join(env.root, "outside-old.jsonl");
+  fs.writeFileSync(outside, said("secret", "SECRET TEXT"));
+  fs.symlinkSync(outside, path.join(dir, "r-old.jsonl"));
+  const current = path.join(dir, "r-new.jsonl");
+  fs.writeFileSync(current, clearedHead("r-new", "r-old") + said("n", "new"));
+  setTranscriptOwner("rooted", () => ({
+    live: true,
+    locate: () =>
+      Promise.resolve({ path: current, sessionId: "r-new", cwd: "/w", root }),
+  }));
+  const page = await ownedTranscriptPage("rooted:x", { limit: 50 });
+  assert.deepEqual(shape(page.events), [
+    "context_cleared",
+    "user:/clear",
+    "user:new",
+  ]);
+});
+
+void test("a card reads the file of its Claude session id when the stored hook path names an earlier one", async () => {
+  const files = clearChain("-chaincard", ["k-a", "k-b"], 1);
+  const c = card("chaincard", files[0], undefined, "k-b");
+  const page = await transcriptPage(c, { limit: 50 });
+  assert.deepEqual(shape(page.events), [
+    "user:k-a message 0",
+    "context_cleared",
+    "user:/clear",
+    "user:k-b message 0",
+  ]);
+});
+
+void test("a card keeps its stored hook path while no file has its Claude session id", async () => {
+  const files = clearChain("-chainlag", ["l-a"], 1);
+  fs.writeFileSync(
+    path.join(env.root, "projects", "-chainlag", "z-newer.jsonl"),
+    said("z", "other"),
+  );
+  const c = card("chainlag", files[0], undefined, "l-b");
+  const page = await transcriptPage(c, { limit: 50 });
+  assert.deepEqual(shape(page.events), ["user:l-a message 0"]);
+});
+
 void test("a retracted user line leaves the page under a new generation, other lines stay", async () => {
   const file = path.join(env.root, "retract.jsonl");
   const entry = (uuid: string, text: string) =>
@@ -684,4 +877,28 @@ void test("a retracted user line leaves the page under a new generation, other l
     after.events.map((e) => (e.type === "user" ? e.text : e.type)),
     ["keep"],
   );
+});
+
+void test("older pages hide a retracted line and its stop marker across a clear", async () => {
+  const files = clearChain("-hidden", ["h-a", "h-b"], 2);
+  fs.appendFileSync(files[0], said("stop", "[Request interrupted by user]"));
+  const c = card("hidden-chain", files[1]);
+  const saved = transcriptLimits.windowEvents;
+  try {
+    transcriptLimits.windowEvents = 2;
+    await transcriptPage(c, { limit: 2 });
+    retractTranscriptLine(c.id, "h-a-u1");
+    const latest = await transcriptPage(c, { limit: 2 });
+    const older = await transcriptPage(c, {
+      before: latest.events[0].seq,
+      limit: 10,
+    });
+    assert.deepEqual(shape(older.events), [
+      "user:h-a message 0",
+      "context_cleared",
+      "user:/clear",
+    ]);
+  } finally {
+    transcriptLimits.windowEvents = saved;
+  }
 });

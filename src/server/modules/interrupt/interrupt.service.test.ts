@@ -861,3 +861,16 @@ for (const worked of [false, true]) {
     );
   });
 }
+
+void test("tmux: a command that changes transcripts restores only from the new file", async () => {
+  const c = await tmuxCard("tm-clear", BUSY_PANE, ruled(""));
+  await transcript(c.id, [user("old", "x".repeat(500))]);
+  const card = store.getCard(c.id)!;
+  await userSendInput(card, "/clear");
+  await interruptTranscript(c, [user("new", "/clear")]);
+  assert.deepEqual(await interruptCard(card, card.sessions![0]), {
+    stopped: true,
+    restoreText: "/clear",
+  });
+  assert.deepEqual(await shown(c.id), []);
+});

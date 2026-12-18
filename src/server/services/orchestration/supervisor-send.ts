@@ -8,7 +8,11 @@ import {
   sendLiteral,
 } from "../../shared/tmux/index.js";
 import { sleep } from "../../shared/exec/index.js";
-import { readTranscriptTail } from "../../shared/claude/index.js";
+import { clearedFrom } from "../../modules/providers/index.js";
+import {
+  readTranscriptFrom,
+  readTranscriptTail,
+} from "../../shared/claude/index.js";
 import { questionOpen } from "../../modules/questions/index.js";
 import { inputBoxText, paneReady } from "../domain/supervisor-state.js";
 import { record, rootOf } from "./supervisor-record.js";
@@ -42,6 +46,7 @@ export const SEND_TIMING: SendTiming = {
   pollMs: 500,
 };
 const POINTER_OVER = 500;
+const HEAD_BYTES = 64 * 1024;
 const MATCH_CHARS = 80;
 const ECHO_CHARS = 40;
 const CONTROL = /\p{Cc}+/gu;
@@ -66,6 +71,19 @@ export async function waitFor(
     if (Date.now() >= deadline) return false;
     await sleep(pollMs);
   }
+}
+
+/** A snapshot before typing excludes files from earlier clears when the session hook is late. */
+async function transcriptNames(file: string): Promise<Set<string> | null> {
+  const entries = await fsp
+    .readdir(path.dirname(file), { withFileTypes: true })
+    .catch(() => null);
+  if (entries === null) return null;
+  return new Set(
+    entries
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"))
+      .map((entry) => entry.name),
+  );
 }
 
 async function pointerLine(
@@ -158,14 +176,31 @@ export async function sendLine(
       compact(inputBoxText(capture)).includes(head)
     );
   };
-  const matches = async () => {
-    const file = await transcriptOf();
+  const matchCount = async (file: string | null) => {
     const tail = file === null ? null : await readTranscriptTail(file);
-    const count =
-      tail?.userTexts.filter((t) => normalize(t).includes(needle)).length ?? 0;
-    return { file, count };
+    return (
+      tail?.userTexts.filter((t) => normalize(t).includes(needle)).length ?? 0
+    );
   };
-  const before = await matches();
+  const file = await transcriptOf();
+  const before = { file, count: await matchCount(file) };
+  const clearFile = line === "/clear" ? before.file : null;
+  const existing = clearFile === null ? null : await transcriptNames(clearFile);
+  const clearSeen = async () => {
+    if (clearFile === null || existing === null) return false;
+    const id = path.basename(clearFile, ".jsonl");
+    for (const name of (await transcriptNames(clearFile)) ?? []) {
+      if (existing.has(name)) continue;
+      const next = path.join(path.dirname(clearFile), name);
+      const head = await readTranscriptFrom(next, 0, HEAD_BYTES, HEAD_BYTES);
+      if (
+        head?.lines.some((entry) => clearedFrom(entry) === id) &&
+        (await matchCount(next)) > 0
+      )
+        return true;
+    }
+    return false;
+  };
   const enterIfReady = async () => {
     if (
       !paneReady(await capturePane(target).catch(() => "")) ||
@@ -182,11 +217,10 @@ export async function sendLine(
   if (!(await enterIfReady())) return report("dialog opened", line);
 
   const seen = async () => {
-    const now = await matches();
-    return (
-      now.count > (now.file === before.file ? before.count : 0) &&
-      !(await held())
-    );
+    const current = await transcriptOf();
+    const same = current === before.file;
+    const found = (await matchCount(current)) > (same ? before.count : 0);
+    return (found || (same && (await clearSeen()))) && !(await held());
   };
   if (await waitFor(seen, timing.confirmMs, timing.pollMs))
     return { result: "confirmed" };

@@ -14,6 +14,8 @@ import type {
   Column,
   UnwindDestination,
 } from "../../../../shared/types.js";
+import { ClearContextDialog } from "@/components/chat/ClearContextDialog";
+import type { ClearContext } from "../../../../shared/chat-commands.js";
 import { CursorMark } from "@/components/icons/brands/CursorMark";
 import { VsCodeMark } from "@/components/icons/brands/VsCodeMark";
 import { Button } from "@/components/ui/button";
@@ -44,6 +46,7 @@ interface PanelMoreMenuProps {
   onOpenChat?: () => void;
   onOpenCode?: () => void;
   onOpenCursor?: () => void;
+  clear?: ClearContext | null;
 }
 
 export function PanelMoreMenu({
@@ -59,6 +62,7 @@ export function PanelMoreMenu({
   onOpenChat,
   onOpenCode,
   onOpenCursor,
+  clear = null,
 }: PanelMoreMenuProps) {
   const [open, setOpen] = useState(false);
 
@@ -86,6 +90,17 @@ export function PanelMoreMenu({
       <DropdownMenuItem key="chat" onSelect={onOpenChat}>
         <MessageSquare aria-hidden="true" />
         Open a chat
+      </DropdownMenuItem>
+    ),
+    clear !== null && (
+      <DropdownMenuItem
+        key="clear"
+        disabled={clear.disabledReason !== null}
+        title={clear.disabledReason ?? undefined}
+        onSelect={clear.onRequest}
+      >
+        <Eraser aria-hidden="true" />
+        Clear context
       </DropdownMenuItem>
     ),
     onAsk && (
@@ -175,20 +190,23 @@ export function PanelMoreMenu({
   if (groups.length === 0) return null;
 
   return (
-    <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-md" aria-label="More" title="More">
-          <Ellipsis aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-48">
-        {groups.map((group, i) => (
-          <Fragment key={i}>
-            {i > 0 && <DropdownMenuSeparator />}
-            {group}
-          </Fragment>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-md" aria-label="More" title="More">
+            <Ellipsis aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-48">
+          {groups.map((group, i) => (
+            <Fragment key={i}>
+              {i > 0 && <DropdownMenuSeparator />}
+              {group}
+            </Fragment>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ClearContextDialog confirm={clear?.confirm ?? null} />
+    </>
   );
 }

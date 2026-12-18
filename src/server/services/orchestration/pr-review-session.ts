@@ -1,3 +1,5 @@
+import type { CommandItem } from "../../../shared/chat-commands.js";
+import { chatCommands } from "../../modules/providers/index.js";
 import { constants as fsConstants, watch, type FSWatcher } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -99,6 +101,8 @@ import {
 import { killTtyd } from "../../adapters/ttyd.js";
 import {
   isInsideRoot,
+  type KeptFile,
+  keepLastFile,
   resolveTranscriptPath,
 } from "../../shared/claude/index.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
@@ -1310,6 +1314,8 @@ export const reviewStreamPort: StreamOwnerPort = {
 
 setStreamOwner("review", reviewStreamPort);
 
+const shownFiles = new Map<string, KeptFile>();
+
 setTranscriptOwner("review", (key) => {
   const id = key.slice("review:".length);
   const session = known.get(id);
@@ -1318,13 +1324,17 @@ setTranscriptOwner("review", (key) => {
   return {
     live: session.state !== "stopped",
     locate: async () => ({
-      path: await resolveTranscriptPath({
-        configDir: root,
-        cwd: session.worktreePath,
-        claudeSessionId: session.claudeSessionId,
-        exact: true,
-      }),
-      sessionId: session.claudeSessionId ?? null,
+      ...keepLastFile(
+        shownFiles,
+        session.id,
+        await resolveTranscriptPath({
+          configDir: root,
+          cwd: session.worktreePath,
+          claudeSessionId: session.claudeSessionId,
+          exact: true,
+        }),
+        session.claudeSessionId ?? null,
+      ),
       cwd: session.worktreePath,
       root,
     }),
@@ -1376,6 +1386,8 @@ async function sendToReview(
   );
 }
 
+const REVIEW_COMMAND_ROOT = "";
+
 /** A review whose session runs on the stream, or the typed 409 `no-stream-session`. */
 async function streamReview(id: string): Promise<PrReviewSession> {
   const session = await getReview(id);
@@ -1389,6 +1401,17 @@ async function streamReview(id: string): Promise<PrReviewSession> {
 export async function reviewChatKey(id: string): Promise<string> {
   await streamReview(id);
   return reviewKey(id);
+}
+
+/**
+ * The slash commands of a review chat, from the user folder only.
+ *
+ * @remarks The worktree holds the files of the pull request, so its `.claude` folder is untrusted.
+ * The input check of `sendReviewInput` scans the same folder, so a listed command and an accepted command match.
+ */
+export async function reviewCommands(id: string): Promise<CommandItem[]> {
+  await streamReview(id);
+  return chatCommands(REVIEW_COMMAND_ROOT);
 }
 
 /**
@@ -1410,7 +1433,12 @@ export function sendReviewInput(
       const session = await streamReview(id);
       const key = reviewKey(id);
       return streamSendInput(
-        { ownerId: id, sessionId: key, root: session.worktreePath },
+        {
+          ownerId: id,
+          sessionId: key,
+          root: session.worktreePath,
+          commandRoot: REVIEW_COMMAND_ROOT,
+        },
         text,
         uploads,
         () => {

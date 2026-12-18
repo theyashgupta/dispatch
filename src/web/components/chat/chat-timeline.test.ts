@@ -56,6 +56,7 @@ const EVERY_KIND: ChatEvent[] = [
   ev("x", { type: "error", text: "It broke" }),
   ev("n", { type: "notice", text: "A notice" }),
   ev("c", { type: "compaction", trigger: "auto", preTokens: 151_200 }),
+  ev("cc", { type: "context_cleared" }),
   ev("k", { type: "turn", durationMs: 12_000, costUsd: 0.03 }),
   ev("q", { type: "unknown", entryType: "mystery" }),
 ];
@@ -88,11 +89,29 @@ test("the list folds the tool run into one group and tags every row with its ids
   assert.match(html, /data-event-ids="u"/);
   assert.match(html, /Ran 1 command, edited 1 file, 1 other action/);
   assert.match(html, /Worked for 12s · \$0\.03/);
-  assert.match(html, /Conversation compacted from 151k tokens/);
+  assert.match(html, /Context compacted from 151k tokens/);
   assert.match(html, /Unrecognized transcript entry: mystery/);
   assert.match(html, /max-w-184/);
   assert.match(html, /@5xl\/chat:max-w-6xl/);
   assert.doesNotMatch(html, /npm test<\/pre>/);
+});
+
+test("a cleared context is a full width divider and a compaction summary is folded", () => {
+  const cleared = renderToStaticMarkup(
+    createElement(ChatEventRow, {
+      event: ev("cc", { type: "context_cleared" }),
+    }),
+  );
+  assert.match(cleared, /Context cleared/);
+  assert.match(cleared, /role="separator"|data-slot="separator"/);
+  const compacted = renderToStaticMarkup(
+    createElement(ChatEventRow, {
+      event: ev("cp", { type: "compaction", summary: "The plan so far" }),
+    }),
+  );
+  assert.match(compacted, /Context compacted/);
+  assert.match(compacted, /aria-expanded="false"/);
+  assert.doesNotMatch(compacted, /The plan so far/);
 });
 
 test("an open group shows its member rows, the running spinner and the failed count", () => {

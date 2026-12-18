@@ -32,6 +32,7 @@ import {
   recheckFinding,
   reReview,
   reviewChatKey,
+  reviewCommands,
   reviewModelState,
   reviewView,
   runAgain,
@@ -466,6 +467,12 @@ prReviewsRouter.post("/pr-reviews/:id/input", async (req, res) => {
   res
     .status(200)
     .json({ result: await sendReviewInput(id, text, attachments ?? []) });
+});
+
+prReviewsRouter.get("/pr-reviews/:id/commands", async (req, res) => {
+  res
+    .status(200)
+    .json({ commands: await reviewCommands(reviewId(req.params)) });
 });
 
 prReviewsRouter.get("/pr-reviews/:id/model", async (req, res) => {

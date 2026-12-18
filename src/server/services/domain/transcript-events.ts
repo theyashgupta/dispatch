@@ -19,6 +19,7 @@ const TEXT_MAX = 64 * 1024;
 const RESULT_MAX = 16 * 1024;
 const OTHER_INPUT_MAX = 2 * 1024;
 const NOTICE_MAX = 500;
+const ANSI_SGR = new RegExp(String.fromCharCode(27) + "\\[[0-9;:]*m", "g");
 const SUMMARY_MAX = 80;
 const DIFF_LINES_MAX = 400;
 const FIELD_MAX = 8 * 1024;
@@ -82,6 +83,7 @@ export interface MapperState {
   seq: number;
   reportedCost: number;
   pendingCost?: number;
+  compaction?: Extract<ChatEvent, { type: "compaction" }>;
 }
 
 export interface TranscriptMapper {
@@ -234,7 +236,7 @@ function subagentRun(
 
 /** The text of a notice, with the wrapper tags removed and cut short. */
 function noticeText(text: string): string {
-  const plain = text.replace(WRAPPER_TAGS, "").trim();
+  const plain = text.replace(ANSI_SGR, "").replace(WRAPPER_TAGS, "").trim();
   return plain.length > NOTICE_MAX ? plain.slice(0, NOTICE_MAX) + "…" : plain;
 }
 
@@ -247,6 +249,7 @@ function noticeText(text: string): string {
  */
 function taskNotices(text: string): ChatEventBody[] {
   const blocks = text
+    .replace(ANSI_SGR, "")
     .split(TASK_NOTICE_START)
     .filter((block) => block.startsWith("<task-notification>"));
   return blocks.flatMap((block): ChatEventBody[] => {
@@ -312,6 +315,16 @@ function userTextBodies(raw: string, origin: string): ChatEventBody[] {
   return [{ type: "user", text: cap(text) }];
 }
 
+/** The text of a user message content: a string, or its text parts joined. */
+function messageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter(isObject)
+    .map((part) => str(part.text))
+    .join("\n");
+}
+
 /**
  * Build the stateful mapper of one transcript file from its JSONL lines to chat events.
  *
@@ -322,11 +335,13 @@ function userTextBodies(raw: string, origin: string): ChatEventBody[] {
  * `sidechain` keeps sidechain lines and drops user texts, because a subagent's first prompt repeats
  * the prompt of the Task row. `hidden` holds the uuids of user lines the person took back; such a
  * line and the interrupt marker right after it map to no event.
+ * Pending compaction summaries resume with the mapper. The caller supplies `clearedFrom` to keep provider logic outside the domain.
  */
 export function createTranscriptMapper(opts: {
   cwd: string;
   from?: MapperState;
   sidechain?: boolean;
+  clearedFrom?: (entry: object) => string | null;
   hidden?: ReadonlySet<string>;
 }): TranscriptMapper {
   const prefix = opts.cwd === "" ? null : opts.cwd.replace(/\/+$/, "") + "/";
@@ -337,6 +352,10 @@ export function createTranscriptMapper(opts: {
   let unknownCount = 0;
   let reportedCost = opts.from?.reportedCost ?? 0;
   let pendingCost = opts.from?.pendingCost;
+  let compaction: Extract<ChatEvent, { type: "compaction" }> | null = opts.from
+    ?.compaction
+    ? { ...opts.from.compaction }
+    : null;
   let afterHidden = false;
 
   const rel = (path: string): string =>
@@ -640,11 +659,13 @@ export function createTranscriptMapper(opts: {
       const meta = isObject(entry.compactMetadata) ? entry.compactMetadata : {};
       const trigger = str(meta.trigger);
       const preTokens = num(meta.preTokens);
-      return one({
+      const out = one({
         type: "compaction",
         ...(trigger ? { trigger } : {}),
         ...(preTokens === undefined ? {} : { preTokens }),
       });
+      compaction = (out[0] as typeof compaction) ?? null;
+      return out;
     }
     if (subtype === "turn_duration") {
       const durationMs = num(entry.durationMs);
@@ -685,8 +706,22 @@ export function createTranscriptMapper(opts: {
     return unknown(`system:${subtype}`, at);
   }
 
+  function compactSummary(entry: Json): ChatEvent[] {
+    const target = compaction;
+    compaction = null;
+    if (target === null) return [];
+    const text = messageText(
+      isObject(entry.message) ? entry.message.content : undefined,
+    ).trim();
+    if (text === "") return [];
+    target.summary = cap(text);
+    return [target];
+  }
+
   function entryEvents(entry: Json): ChatEvent[] {
     const type = str(entry.type);
+    if (type === "user" && entry.isCompactSummary === true)
+      return compactSummary(entry);
     if (type === "user" || type === "assistant") {
       if (
         entry.isMeta === true ||
@@ -711,6 +746,18 @@ export function createTranscriptMapper(opts: {
       pendingCost = num(entry.totalCostUSD) ?? pendingCost;
       return [];
     }
+    if (type === "derived-from" && !opts.sidechain) {
+      const from = opts.clearedFrom?.(entry) ?? null;
+      const event =
+        from === null
+          ? null
+          : make(
+              `cleared:${from}`,
+              { type: "context_cleared" },
+              entry.timestamp,
+            );
+      if (event) return [event];
+    }
     if (METADATA_TYPES.has(type)) return [];
     return unknown(type || "(none)", entry.timestamp);
   }
@@ -729,7 +776,12 @@ export function createTranscriptMapper(opts: {
       return entryEvents(entry);
     },
     state(): MapperState {
-      return { seq, reportedCost, pendingCost };
+      return {
+        seq,
+        reportedCost,
+        pendingCost,
+        ...(compaction ? { compaction: { ...compaction } } : {}),
+      };
     },
     format(): TranscriptFormat {
       return {

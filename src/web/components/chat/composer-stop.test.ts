@@ -65,6 +65,8 @@ const ctx = (over: Partial<Parameters<typeof stopKeyAction>[1]> = {}) => ({
   msSinceStop: Infinity,
   hasSelection: false,
   requestOpen: false,
+  menuOpen: false,
+  fromTextarea: true,
   ...over,
 });
 
@@ -115,4 +117,16 @@ test("the last dropped message restores its attachments at a line boundary", () 
   );
   assert.deepEqual(attachmentsToRestore("first last\nmessage", last), []);
   assert.deepEqual(attachmentsToRestore(null, last), []);
+});
+
+test("an open command menu keeps Escape and Ctrl+C during a running turn", () => {
+  const menu = ctx({ menuOpen: true });
+  assert.equal(stopKeyAction(key(), menu), "pass");
+  assert.equal(stopKeyAction(key({ key: "c", ctrlKey: true }), menu), "pass");
+});
+
+test("an open command menu leaves stop keys in the message list alone", () => {
+  const list = ctx({ menuOpen: true, fromTextarea: false });
+  assert.equal(stopKeyAction(key(), list), "stop");
+  assert.equal(stopKeyAction(key({ key: "c", ctrlKey: true }), list), "stop");
 });
