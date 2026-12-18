@@ -18,7 +18,13 @@ import { isPrdModel, resumeFilePath } from "../domain/prd-progress.js";
 import { permissionHeld, questionOpen } from "../../modules/questions/index.js";
 import { paneBusy, paneReady } from "../domain/supervisor-state.js";
 import { readLoopFile } from "./loop-progress-reader.js";
-import { giveUp, record, rootOf } from "./supervisor-record.js";
+import {
+  giveUp,
+  record,
+  rootOf,
+  sessionOf,
+  terminalMoveActive,
+} from "./supervisor-record.js";
 import {
   sendConfirmed,
   SEND_TIMING,
@@ -43,7 +49,6 @@ const HANDOFF_TIMING: HandoffTiming = {
   pollMs: 500,
 };
 const CLEAR_ENTRY = "<command-name>/clear</command-name>";
-const CLEAR_PICKED = /^[ \t]+❯[ \t]*\/clear(?=[ \t]{2,}|[ \t]*$)/m;
 const REQUEST_SIGN = new RegExp(
   `${HANDOFF_REQUEST_TITLE}|context-refresh request|-handoff(-hard)?\\.md`,
 );
@@ -251,7 +256,9 @@ export async function runFreshSession(
   const dir = path.dirname(old);
   const newest = () => newestJsonl(dir);
   const requestOpen = () =>
-    questionOpen(session.id) || permissionHeld(session.id);
+    questionOpen(session.id) ||
+    permissionHeld(session.id) ||
+    terminalMoveActive(sessionOf(card.id, session.id));
   const quiet = async () => (await quietAndReady(target)) && !requestOpen();
 
   const known = new Set(await fsp.readdir(dir).catch(() => [] as string[]));
@@ -266,21 +273,20 @@ export async function runFreshSession(
   };
   const enterable = async () => {
     const pane = await capturePane(target).catch(() => "");
-    return (
-      !paneBusy(pane) &&
-      !requestOpen() &&
-      (paneReady(pane) || CLEAR_PICKED.test(pane))
-    );
+    return !paneBusy(pane) && !requestOpen() && paneReady(pane, "/clear");
   };
-  const idle = async () =>
-    !paneBusy(await capturePane(target).catch(() => "")) && !requestOpen();
 
   if (!(await waitFor(quiet, timing.readyMs, timing.pollMs)))
     return fail("clear");
   for (let attempt = 0; attempt < 2 && !(await cleared()); attempt++) {
-    if (attempt > 0 && !(await waitFor(idle, timing.readyMs, timing.pollMs)))
+    if (
+      attempt > 0 &&
+      !(await waitFor(enterable, timing.readyMs, timing.pollMs))
+    )
       return fail("clear");
     await sendKeys(target, ["C-u"]);
+    if (!(await waitFor(quiet, timing.readyMs, timing.pollMs)))
+      return fail("clear");
     await sendLiteral(target, "/clear");
     await sleep(SEND_TIMING.settleMs);
     if (!(await enterable())) return fail("clear");

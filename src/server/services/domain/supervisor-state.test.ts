@@ -796,7 +796,7 @@ const DIALOG_FIXTURES = [
 
 const READY_FIXTURES: [string, boolean][] = [
   ...DIALOG_FIXTURES.map((file): [string, boolean] => [file, false]),
-  ["warming-up.txt", false],
+  ["warming-up.txt", true],
   ["warming-up-2.txt", false],
   ["idle.txt", true],
   ["working.txt", true],
@@ -862,7 +862,10 @@ void test("paneReady with fewer than two rule lines refuses a mode row below the
     );
   }
   assert.equal(paneReady(["❯ ", footer].join("\n")), true);
-  assert.equal(paneReady(["❯ run the tests", RULE, footer].join("\n")), true);
+  assert.equal(
+    paneReady(["❯ run the tests", RULE, footer].join("\n"), "run the tests"),
+    true,
+  );
 });
 
 void test("warming up requires three unchanged samples to confirm idle", () => {
@@ -876,11 +879,11 @@ void test("warming up requires three unchanged samples to confirm idle", () => {
   }
 });
 
-void test("status labels after /clear do not start a turn or make input ready", () => {
+void test("status labels after /clear leave the empty prompt ready", () => {
   for (const label of ["thinking", "working", "running"]) {
     const text = idleAfterClear.replace("thinking", label);
     assert.equal(paneBusy(text), false, label);
-    assert.equal(paneReady(text), false, label);
+    assert.equal(paneReady(text), true, label);
     assert.equal(last(feed(text, 1, { stopped: true })), "idle", label);
   }
 });
@@ -1326,5 +1329,55 @@ void test("synthetic pane captures distinguish prompts, menus and limits", () =>
     const readings = feed(text, count, { atShellPrompt });
     assert.equal(last(readings), state, text);
     if (state === "working") assert.equal(readings[0].busy, true);
+  }
+});
+
+void test("a new prompt accepts input before the first turn", () => {
+  assert.equal(
+    paneReady("❯ \n  Sonnet 5.5 · medium  │  ░░░░░░░░░░  warming up"),
+    true,
+  );
+});
+
+void test("only the sender of /clear may accept its selected completion", () => {
+  const prefix = "❯ /clear\n" + RULE + "\n";
+  const selected = "  ❯ /clear      Start a new session with empty context";
+  const menu = prefix + selected;
+  assert.equal(paneReady(menu), false);
+  assert.equal(paneReady(menu, "/clear"), true);
+  assert.equal(
+    paneReady(prefix + "  ❯ /compact      Summarize", "/clear"),
+    false,
+  );
+  for (const file of DIALOG_FIXTURES)
+    assert.equal(paneReady(menu + "\n" + pane(file), "/clear"), false, file);
+});
+
+void test("a bare status row below an empty prompt is not queued text", () => {
+  assert.equal(paneReady("❯ \nwarming up"), true);
+});
+
+for (const hint of [
+  "Press up to edit queued messages",
+  'Try "refactor <filepath>"',
+]) {
+  void test("the prompt stays ready with the hint " + hint, () => {
+    for (const typed of ["", "next message"]) {
+      assert.equal(paneReady(boxed("❯ " + hint), typed), true);
+      assert.equal(paneReady(boxed("❯ " + hint + " later"), typed), false);
+      assert.equal(
+        paneReady(boxed("❯ " + hint) + "\nEsc to cancel", typed),
+        false,
+      );
+    }
+  });
+}
+
+void test("the queued message hint and the example are not recoverable drafts", () => {
+  for (const hint of [
+    "Press up to edit queued messages",
+    'Try "refactor <filepath>"',
+  ]) {
+    assert.equal(inputBoxText(boxed("❯ " + hint)), "");
   }
 });

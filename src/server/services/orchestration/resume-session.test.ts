@@ -225,6 +225,7 @@ async function lostCard(
   title: string,
   branch: string,
   board: BoardKey = DEFAULT_BOARD_KEY,
+  keepShell = false,
 ) {
   const card = await store.createLocalCard(board, title, "");
   const cwd = path.join(env.root, `worktree-${branch}`);
@@ -235,7 +236,7 @@ async function lostCard(
     branch,
   });
   const sessionId = store.getCard(card.id)!.activeSessionId!;
-  await store.markSessionLost(card.id, sessionId);
+  if (!keepShell) await store.markSessionLost(card.id, sessionId);
   return {
     cardId: card.id,
     sessionId,
@@ -765,6 +766,89 @@ void test("resume arguments and tmux environment", async (t) => {
       killTtyd(lost.tmuxSession);
     }
   }
+
+  for (const shell of [true, false]) {
+    await t.test(
+      "restore parked model with " + (shell ? "existing" : "new") + " shell",
+      async () => {
+        const branch = shell ? "kept-shell" : "new-shell";
+        const { cardId, sessionId, tmuxSession } = await lostCard(
+          branch,
+          branch,
+          DEFAULT_BOARD_KEY,
+          shell,
+        );
+        await store.setClaudeSessionId(cardId, sessionId, "conv-1");
+        await store.setSessionLaunchModel(cardId, sessionId, {
+          model: "claude-sonnet-5-5",
+          effort: "medium",
+        });
+        if (shell)
+          await store.setSessionModelChoice(cardId, sessionId, {
+            effort: "high",
+          });
+        await store.setSessionStateIfSession(cardId, sessionId, "released");
+        fake.reset({
+          "at-prompt": "",
+          sticky: "",
+          ...(!shell && { ["dead." + tmuxSession]: "" }),
+        });
+        try {
+          if (shell)
+            assert.equal(
+              await runInShell(store.getCard(cardId)!, true),
+              "launched",
+            );
+          else
+            await withMemoryFakes([2048], () =>
+              resumeSession(cardId, "parked"),
+            );
+          const argv = launchArgv();
+          assert.equal(argv[argv.indexOf("--model") + 1], "claude-sonnet-5-5");
+          assert.equal(
+            argv[argv.indexOf("--effort") + 1],
+            shell ? "high" : "medium",
+          );
+        } finally {
+          killTtyd(tmuxSession);
+        }
+      },
+    );
+  }
+
+  await t.test(
+    "the terminal model seen at Park replaces a stale composer pick on resume",
+    async () => {
+      const { rememberTerminalModel, sessionModelState } =
+        await import("./session-model.js");
+      const { cardId, sessionId } = await lostCard(
+        "changed",
+        "changed",
+        DEFAULT_BOARD_KEY,
+        true,
+      );
+      await store.setClaudeSessionId(cardId, sessionId, "conv-1");
+      await store.setSessionModelChoice(cardId, sessionId, {
+        model: "claude-sonnet-5-5",
+        effort: "low",
+      });
+      const card = store.getCard(cardId)!;
+      await rememberTerminalModel(
+        cardId,
+        card.sessions!.find((s) => s.id === sessionId)!,
+        "❯ \n  Opus 5.5 · high  │  ░░░░░░░░░░  warming up",
+      );
+      await store.setSessionStateIfSession(cardId, sessionId, "released");
+      fake.reset({ "at-prompt": "", sticky: "" });
+      assert.equal(await runInShell(store.getCard(cardId)!, true), "launched");
+      const argv = launchArgv();
+      assert.equal(argv[argv.indexOf("--model") + 1], "claude-opus-5-5");
+      assert.equal(argv[argv.indexOf("--effort") + 1], "high");
+      const state = sessionModelState(store.getCard(cardId)!);
+      assert.equal(state.model, "claude-opus-5-5");
+      assert.equal(state.effort, "high");
+    },
+  );
 
   await t.test("resume the recorded conversation", async () => {
     assert.deepEqual(await resume("recorded", "conv-1"), [
