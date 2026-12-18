@@ -122,7 +122,7 @@ void test("GET transcript pages the events of the active session", async () => {
   const page = all.body as unknown as TranscriptPage;
   assert.equal(page.found, true);
   assert.equal(page.format.unknownCount, 0);
-  assert.equal(page.format.testedVersion, "2.1.340");
+  assert.equal(page.format.testedVersion, "2.1.352");
   const last = (await get("/sessions/page/transcript?limit=2"))
     .body as unknown as TranscriptPage;
   assert.deepEqual(last.events, page.events.slice(-2));

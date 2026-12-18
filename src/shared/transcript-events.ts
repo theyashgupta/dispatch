@@ -1,5 +1,5 @@
 import type { SessionUsage } from "./types.js";
-export const CLAUDE_TRANSCRIPT_TESTED_VERSION = "2.1.340";
+export const CLAUDE_TRANSCRIPT_TESTED_VERSION = "2.1.352";
 
 export const TRANSCRIPT_PAGE_DEFAULT = 200;
 export const TRANSCRIPT_PAGE_MAX = 500;

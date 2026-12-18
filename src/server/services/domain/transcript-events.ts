@@ -29,34 +29,6 @@ const DIFF_LINE_MAX = 2 * 1024;
 const TRUNCATED = "\n[truncated]";
 const AGENT_ID = /^[\w-]{1,64}$/;
 
-const METADATA_TYPES = new Set([
-  "attachment",
-  "file-history-snapshot",
-  "file-history-delta",
-  "queue-operation",
-  "last-prompt",
-  "mode",
-  "permission-mode",
-  "session-owner",
-  "atis-latch",
-  "api-request-route",
-  "api-request",
-  "api-request-shape",
-  "api-request-blob",
-  "data-flow-records",
-  "data-flow-incomplete",
-  "artifact-autoreact-ledger",
-  "continued-in",
-  "ai-title",
-  "custom-title",
-  "tools-used",
-  "pr-link",
-  "derived-from",
-  "summary",
-  "tag",
-  "agent-name",
-]);
-
 const TODO_STATUSES = new Set<TodoStatus>([
   "pending",
   "in_progress",
@@ -330,7 +302,7 @@ function messageText(content: unknown): string {
  *
  * @remarks
  * `push` returns the events a line added plus the tool events it changed in place, so a cache can
- * bump the revision of each; an unknown line carries only its type and subtype, never its body.
+ * bump the revision of each.
  * `from` resumes at a `state()` taken before a line, so re-reading from that line repeats its seqs.
  * `sidechain` keeps sidechain lines and drops user texts, because a subagent's first prompt repeats
  * the prompt of the Task row. `hidden` holds the uuids of user lines the person took back; such a
@@ -340,6 +312,7 @@ function messageText(content: unknown): string {
 export function createTranscriptMapper(opts: {
   cwd: string;
   from?: MapperState;
+  onUnknownType?: (type: string) => void;
   sidechain?: boolean;
   clearedFrom?: (entry: object) => string | null;
   hidden?: ReadonlySet<string>;
@@ -696,13 +669,15 @@ export function createTranscriptMapper(opts: {
       const text = str(entry.content) || subtype || "error";
       return one({ type: "error", text: cap(noticeText(text), RESULT_MAX) });
     }
+    const text = noticeText(str(entry.content));
     if (
+      text !== "" ||
       subtype === "local_command" ||
       subtype === "informational" ||
       subtype === "scheduled_task_fire" ||
       subtype === "away_summary"
     )
-      return one({ type: "notice", text: noticeText(str(entry.content)) });
+      return one({ type: "notice", text });
     return unknown(`system:${subtype}`, at);
   }
 
@@ -746,7 +721,8 @@ export function createTranscriptMapper(opts: {
       pendingCost = num(entry.totalCostUSD) ?? pendingCost;
       return [];
     }
-    if (type === "derived-from" && !opts.sidechain) {
+    if (type === "derived-from") {
+      if (opts.sidechain) return [];
       const from = opts.clearedFrom?.(entry) ?? null;
       const event =
         from === null
@@ -756,10 +732,10 @@ export function createTranscriptMapper(opts: {
               { type: "context_cleared" },
               entry.timestamp,
             );
-      if (event) return [event];
+      return event ? [event] : [];
     }
-    if (METADATA_TYPES.has(type)) return [];
-    return unknown(type || "(none)", entry.timestamp);
+    if (type) opts.onUnknownType?.(type);
+    return [];
   }
 
   return {

@@ -70,8 +70,8 @@ test("session tabs show for a session card and never for a PR review card", () =
   );
 });
 
-test("the format notice names unknown entries and a version mismatch", () => {
-  const tested = "2.1.340";
+test("the format notice counts unknown entries and ignores version changes", () => {
+  const tested = "2.1.352";
   assert.equal(
     formatNotice({
       unknownCount: 0,
@@ -94,11 +94,19 @@ test("the format notice names unknown entries and a version mismatch", () => {
   );
   assert.equal(
     formatNotice({
+      unknownCount: 0,
+      versions: ["2.2.0"],
+      testedVersion: tested,
+    }),
+    null,
+  );
+  assert.equal(
+    formatNotice({
       unknownCount: 3,
       versions: ["2.2.0"],
       testedVersion: tested,
     }),
-    "3 transcript entries were not recognized. Chat was tested with Claude Code 2.1.340; this session wrote 2.2.0.",
+    "3 transcript entries were not recognized.",
   );
 });
 

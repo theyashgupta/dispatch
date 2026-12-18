@@ -55,7 +55,7 @@ void test("user entries map to messages, commands and notices, and skip meta and
   assert.deepEqual(mapper.format(), {
     unknownCount: 0,
     versions: ["2.1.339"],
-    testedVersion: "2.1.340",
+    testedVersion: "2.1.352",
   });
 });
 
@@ -734,19 +734,45 @@ void test("known metadata entries are skipped silently", () => {
   assert.equal(mapper.format().unknownCount, 0);
 });
 
-void test("unknown types, subtypes, parts and bad JSON map to unknown rows without the body", () => {
+void test("unknown top-level types do not add events or increase the count", () => {
+  const mapper = createTranscriptMapper({ cwd: "" });
+  for (const type of [
+    "call-started",
+    "frame-link",
+    "artifact-comment-monitor",
+    "declined-call",
+    "fork-context-ref",
+    "isolation-latch",
+    "sample-ledger",
+  ]) {
+    assert.deepEqual(mapper.push(JSON.stringify({ type })), []);
+    assert.equal(mapper.format().unknownCount, 0);
+  }
+});
+
+void test("an unknown system subtype shows its content as a notice", () => {
+  const mapper = createTranscriptMapper({ cwd: "" });
+  const entry = { type: "system", subtype: "sample", content: "  Ready  " };
+  const [event] = mapper.push(JSON.stringify(entry));
+  assert.equal(event.type, "notice");
+  assert.equal(event.text, "Ready");
+  assert.equal(mapper.format().unknownCount, 0);
+});
+
+void test("a system entry without text, invalid content and bad JSON keep quiet rows", () => {
   const { events, mapper } = mapFixture("unknown");
   assert.deepEqual(
     events.map((e) => [e.type, "entryType" in e && e.entryType]),
     [
-      ["unknown", "brand-new-entry"],
       ["unknown", "system:brand_new_subtype"],
       ["unknown", "assistant:hologram"],
+      ["unknown", "user"],
+      ["unknown", "user:hologram"],
       ["unknown", "invalid-json"],
     ],
   );
   assert.ok(!JSON.stringify(events).includes("BODY-MUST-NOT-LEAK"));
-  assert.equal(mapper.format().unknownCount, 4);
+  assert.equal(mapper.format().unknownCount, 5);
   assert.deepEqual(mapper.format().versions.sort(), ["2.1.339", "9.9.9"]);
 });
 
