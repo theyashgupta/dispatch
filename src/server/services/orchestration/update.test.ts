@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import fs, { writeFileSync } from "node:fs";
 import path, { join } from "node:path";
 import { isolateEnv } from "../../test-support/fixtures.js";
+import { urlHost } from "../../test-support/url-host.js";
 
 const env = isolateEnv();
 after(env.cleanup);
@@ -46,14 +47,17 @@ for (const [reason, age, writer, version] of staleEntries) {
   test(`web checks refresh stale entries (${reason})`, async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now });
     seedCache(age, writer, version);
-    const fetches = t.mock.method(globalThis, "fetch", (url: string) =>
-      Promise.resolve(
-        Response.json(
-          url.includes("registry.npmjs.org")
-            ? { version: "91.0.0" }
-            : { name: "New release" },
+    const fetches = t.mock.method(
+      globalThis,
+      "fetch",
+      (url: string | URL | Request) =>
+        Promise.resolve(
+          Response.json(
+            urlHost(url) === "registry.npmjs.org"
+              ? { version: "91.0.0" }
+              : { name: "New release" },
+          ),
         ),
-      ),
     );
     const refreshed = await checkForUpdate({ liveCheck: false });
     assert.equal(refreshed.latest, "91.0.0");
@@ -124,11 +128,15 @@ test("a cache that expires during a live request cannot answer its timeout", asy
 });
 
 test("release names share the registry cache and outcomes are read afresh", async (t) => {
-  const calls = t.mock.method(globalThis, "fetch", (url: string) => {
-    if (url.includes("registry.npmjs.org"))
-      return Promise.resolve(Response.json({ version: "8.1.0" }));
-    return Promise.resolve(Response.json({ name: "New commands" }));
-  });
+  const calls = t.mock.method(
+    globalThis,
+    "fetch",
+    (url: string | URL | Request) => {
+      if (urlHost(url) === "registry.npmjs.org")
+        return Promise.resolve(Response.json({ version: "8.1.0" }));
+      return Promise.resolve(Response.json({ name: "New commands" }));
+    },
+  );
   const status = await checkForUpdate({ liveCheck: true });
   assert.equal(status.summary, "New commands");
   assert.equal(
@@ -154,8 +162,9 @@ test("release names share the registry cache and outcomes are read afresh", asyn
 });
 
 test("release lookup failure preserves the version", async (t) => {
-  t.mock.method(globalThis, "fetch", (url: string) => {
-    if (url.includes("github")) return Promise.reject(new Error("offline"));
+  t.mock.method(globalThis, "fetch", (url: string | URL | Request) => {
+    if (urlHost(url) === "api.github.com")
+      return Promise.reject(new Error("offline"));
     return Promise.resolve(Response.json({ version: "8.2.0" }));
   });
   const status = await checkForUpdate({ liveCheck: true });

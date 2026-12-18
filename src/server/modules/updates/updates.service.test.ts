@@ -9,6 +9,7 @@ import { installFakeTmux } from "../../test-support/fake-tmux.js";
 import test, { after, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { isolateEnv } from "../../test-support/fixtures.js";
+import { urlHost } from "../../test-support/url-host.js";
 
 const env = isolateEnv();
 after(env.cleanup);
@@ -23,10 +24,10 @@ const { checkForUpdate, readCurrentVersion } =
 const idleStatus = updateTools.status;
 const now = Date.parse("2026-12-18T12:00:00Z");
 
-function fetchRelease(url: string) {
+function fetchRelease(url: string | URL | Request) {
   return Promise.resolve(
     Response.json(
-      url.includes("registry.npmjs.org")
+      urlHost(url) === "registry.npmjs.org"
         ? { version: "91.0.0" }
         : { name: "New release" },
     ),
@@ -349,8 +350,8 @@ test("a check started before installation cannot repopulate the cache afterward"
   const pending = new Promise<Response>((resolve) => {
     respond = resolve;
   });
-  t.mock.method(globalThis, "fetch", (url: string) =>
-    url.includes("registry.npmjs.org")
+  t.mock.method(globalThis, "fetch", (url: string | URL | Request) =>
+    urlHost(url) === "registry.npmjs.org"
       ? pending
       : Promise.resolve(Response.json({ name: "Old release" })),
   );
