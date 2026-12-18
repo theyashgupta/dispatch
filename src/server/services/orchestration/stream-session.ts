@@ -16,22 +16,21 @@ import type {
 import type { SessionActivity } from "../../../shared/session-activity.js";
 import type { SupervisorState } from "../../../shared/types.js";
 import {
+  DEFAULT_PROVIDER_ID,
+  getProvider,
   readContextWindow,
   readAssistantModel,
   foldStreamActivity,
   liveActivityItems,
   newLiveTurn,
+  type ClaudeStreamProcess,
   type LiveTurn,
+  type StreamExit,
 } from "../../modules/providers/index.js";
 import {
   publishActiveActivity,
   publishActivity,
 } from "../../shared/session-activity.js";
-import {
-  spawnClaudeStream,
-  type ClaudeStreamProcess,
-  type StreamExit,
-} from "../../adapters/claude-stream.js";
 import {
   closePermissionWait,
   settleCard,
@@ -724,7 +723,7 @@ async function spawnLive(
     port: portOf(sessionId),
     spawnedAt: performance.now(),
     sawLine: false,
-    proc: spawnClaudeStream(
+    proc: getProvider(DEFAULT_PROVIDER_ID).spawnStream(
       launch.argv,
       { cwd: launch.cwd, env: launch.env },
       (line) => onLine(entry, line),

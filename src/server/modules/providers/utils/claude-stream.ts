@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import readline from "node:readline";
-import { spawnPiped } from "../shared/exec/index.js";
-import { redactStderr } from "../shared/utils/index.js";
+import { spawnPiped } from "../../../shared/exec/index.js";
+import { redactStderr } from "../../../shared/utils/index.js";
 
 export interface StreamExit {
   code: number | null;

@@ -2,7 +2,7 @@ import { channel } from "node:diagnostics_channel";
 import { once, type EventEmitter } from "node:events";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { STREAM_ARGS } from "../shared/stream-launch.js";
+import { STREAM_ARGS } from "./claude-stream-launch.js";
 import { spawnClaudeStream } from "./claude-stream.js";
 
 const ECHO = `process.stdin.setEncoding("utf8");
