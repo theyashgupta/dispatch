@@ -636,7 +636,12 @@ void test("a derived-from line with via clear maps to one context_cleared event,
       ? (first.id ?? null)
       : null;
   };
-  const mapper = createTranscriptMapper({ cwd: "/work/repo", clearedFrom });
+  const onUnknownType = (type: string) => assert.fail(type);
+  const mapper = createTranscriptMapper({
+    cwd: "/work/repo",
+    clearedFrom,
+    onUnknownType,
+  });
   const derived = (sessions: unknown) =>
     JSON.stringify({
       type: "derived-from",
@@ -668,6 +673,7 @@ void test("a derived-from line with via clear maps to one context_cleared event,
     cwd: "/work/repo",
     sidechain: true,
     clearedFrom,
+    onUnknownType,
   });
   assert.deepEqual(
     side.push(
@@ -732,6 +738,26 @@ void test("known metadata entries are skipped silently", () => {
   const { events, mapper } = mapFixture("metadata");
   assert.deepEqual(events, []);
   assert.equal(mapper.format().unknownCount, 0);
+});
+
+void test("known bookkeeping types do not call onUnknownType", () => {
+  const mapper = createTranscriptMapper({
+    cwd: "",
+    onUnknownType: (type) => assert.fail(type),
+  });
+  for (const type of ["attachment", "queue-operation", "ai-title", "summary"]) {
+    assert.deepEqual(mapper.push(JSON.stringify({ type })), []);
+  }
+});
+
+void test("a new type calls onUnknownType with only its name", () => {
+  const types: string[] = [];
+  const mapper = createTranscriptMapper({
+    cwd: "",
+    onUnknownType: (type) => types.push(type),
+  });
+  assert.deepEqual(mapper.push('{"type":"sample-ledger","id":"a"}'), []);
+  assert.deepEqual(types, ["sample-ledger"]);
 });
 
 void test("unknown top-level types do not add events or increase the count", () => {

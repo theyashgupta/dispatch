@@ -29,6 +29,35 @@ const DIFF_LINE_MAX = 2 * 1024;
 const TRUNCATED = "\n[truncated]";
 const AGENT_ID = /^[\w-]{1,64}$/;
 
+/** Skip warnings for known bookkeeping types so new types are easy to find. */
+const KNOWN_QUIET_TYPES = new Set([
+  "attachment",
+  "file-history-snapshot",
+  "file-history-delta",
+  "queue-operation",
+  "last-prompt",
+  "mode",
+  "permission-mode",
+  "session-owner",
+  "atis-latch",
+  "api-request-route",
+  "api-request",
+  "api-request-shape",
+  "api-request-blob",
+  "data-flow-records",
+  "data-flow-incomplete",
+  "artifact-autoreact-ledger",
+  "continued-in",
+  "ai-title",
+  "custom-title",
+  "tools-used",
+  "pr-link",
+  "derived-from",
+  "summary",
+  "tag",
+  "agent-name",
+]);
+
 const TODO_STATUSES = new Set<TodoStatus>([
   "pending",
   "in_progress",
@@ -303,6 +332,7 @@ function messageText(content: unknown): string {
  * @remarks
  * `push` returns the events a line added plus the tool events it changed in place, so a cache can
  * bump the revision of each.
+ * `onUnknownType` lets the caller log new top-level types without adding chat rows.
  * `from` resumes at a `state()` taken before a line, so re-reading from that line repeats its seqs.
  * `sidechain` keeps sidechain lines and drops user texts, because a subagent's first prompt repeats
  * the prompt of the Task row. `hidden` holds the uuids of user lines the person took back; such a
@@ -734,7 +764,7 @@ export function createTranscriptMapper(opts: {
             );
       return event ? [event] : [];
     }
-    if (type) opts.onUnknownType?.(type);
+    if (type && !KNOWN_QUIET_TYPES.has(type)) opts.onUnknownType?.(type);
     return [];
   }
 
