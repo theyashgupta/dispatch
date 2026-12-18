@@ -10,6 +10,8 @@ import type {
 } from "../../shared/types.js";
 import { http, httpError } from "@/lib/http";
 
+export class MoveRefusal extends Error {}
+
 /**
  * Move a card to a column: POST /api/cards/:id/move.
  *
@@ -24,6 +26,8 @@ export async function moveCard(id: string, column: Column): Promise<void> {
     body: JSON.stringify({ column }),
   });
   if (!result.ok) {
+    if (result.status === 409 && result.error?.trim())
+      throw new MoveRefusal(result.error);
     throw httpError("moveCard", result);
   }
 }

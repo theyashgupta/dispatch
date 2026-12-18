@@ -925,3 +925,52 @@ test(
     );
   },
 );
+
+test("a clear stores the new conversation id, and a restart resumes it", async () => {
+  const id = await newChat();
+  const cleared = "66666666-6666-4666-8666-666666666666";
+  scenario([[{ type: "result" }], [{ type: "result" }]], {
+    projectsDir: projectsDirOf(
+      accounts.accountDir(active),
+      svc.chatRecord(id)?.folder ?? "",
+    ),
+    clearIds: [cleared],
+  });
+  await svc.sendChatInput(id, "hello", []);
+  await idleAlive(id);
+  await svc.sendChatInput(id, "/clear", []);
+  await waitFor(
+    () => Promise.resolve(svc.chatRecord(id)?.claudeSessionId === cleared),
+    5_000,
+    "the new conversation id",
+  );
+  await idleAlive(id);
+  assert.equal(table.rows.get(id)?.claudeSessionId, cleared);
+  await realStop(svc.chatKey(id));
+  fs.rmSync(logFile, { force: true });
+  await svc.sendChatInput(id, "after", []);
+  await idleAlive(id);
+  const [argv] = launches();
+  assert.equal(argv[argv.indexOf("--resume") + 1], cleared);
+  assert.equal(svc.chatStreamStatus(id).notice, null);
+  assert.equal(svc.chatRecord(id)?.claudeSessionId, cleared);
+});
+
+test("a clear whose new conversation file is not written yet keeps the timeline on the previous file", async () => {
+  const { ownedTranscriptPage } =
+    await import("../../services/orchestration/session-transcript.js");
+  const id = await newChat({
+    claudeSessionId: SID,
+    claudeAccountId: ACCOUNT_A,
+  });
+  seedTranscript(id);
+  const key = svc.chatKey(id);
+  assert.equal((await ownedTranscriptPage(key, { limit: 50 })).found, true);
+  const chat = svc.chatRecord(id);
+  assert.ok(chat);
+  await svc.insertChat({
+    ...chat,
+    claudeSessionId: "77777777-7777-4777-8777-777777777777",
+  });
+  assert.equal((await ownedTranscriptPage(key, { limit: 50 })).found, true);
+});

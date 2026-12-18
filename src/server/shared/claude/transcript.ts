@@ -154,6 +154,45 @@ export async function resolveTranscriptPath(input: {
   return input.exact ? null : newestJsonl(dir);
 }
 
+/** The file that `key` last showed with the session id it belonged to, and when its id first moved on. */
+export interface KeptFile {
+  sessionId: string | null;
+  file: string;
+  lostAt?: number;
+}
+
+const KEEP_GAP_MS = 30_000;
+
+/**
+ * The file that was found, or for a short gap the file that `key` showed before, each with its own session id.
+ *
+ * @remarks After a `/clear` the new id arrives before its file. Reporting the earlier id with the earlier
+ * file keeps the cache from resetting twice, and the pin ends after `KEEP_GAP_MS` so a file that never
+ * appears cannot hold the old one. The new file cannot say yet that it comes from a clear, so the time limit
+ * stands in for that check.
+ */
+export function keepLastFile(
+  memory: Map<string, KeptFile>,
+  key: string,
+  found: string | null,
+  sessionId: string | null,
+  now: number = Date.now(),
+): { path: string | null; sessionId: string | null } {
+  if (found !== null) {
+    memory.set(key, { sessionId, file: found });
+    return { path: found, sessionId };
+  }
+  const kept = memory.get(key);
+  if (kept === undefined || kept.sessionId === sessionId)
+    return { path: kept?.file ?? null, sessionId };
+  kept.lostAt ??= now;
+  if (now - kept.lostAt > KEEP_GAP_MS) {
+    memory.delete(key);
+    return { path: null, sessionId };
+  }
+  return { path: kept.file, sessionId: kept.sessionId };
+}
+
 interface ParsedEntry {
   type: "user" | "assistant";
   text: string;
@@ -196,6 +235,8 @@ function parseEntry(line: string): ParsedEntry | null {
  */
 async function readTailLines(
   file: string,
+  offset = 0,
+  imageBytes = 0,
 ): Promise<{ size: number; mtimeMs: number; lines: string[] } | null> {
   let handle: fsp.FileHandle;
   try {
@@ -205,10 +246,11 @@ async function readTailLines(
   }
   try {
     const { size, mtimeMs } = await handle.stat();
-    const from = Math.max(0, size - TAIL_BYTES);
+    if (offset > size) return { size, mtimeMs, lines: [] };
+    const from = Math.max(0, offset, size - TAIL_BYTES - imageBytes);
     const buffer = Buffer.alloc(size - from);
     await handle.read(buffer, 0, buffer.length, from);
-    const skip = from > 0 ? buffer.indexOf(10) + 1 : 0;
+    const skip = from > offset ? buffer.indexOf(10) + 1 : 0;
     const lines = buffer.subarray(skip).toString("utf8").split("\n");
     return { size, mtimeMs, lines };
   } catch {
@@ -218,11 +260,18 @@ async function readTailLines(
   }
 }
 
-/** Read the last lines of a transcript and when it was last written, or null when unreadable. */
+/**
+ * Read the last lines of a transcript and when it was last written, or null when unreadable.
+ *
+ * @remarks The offset excludes earlier turns. Inline images can exceed the usual tail, so a stop
+ * can add the encoded size of the images it sent.
+ */
 export async function readTranscriptLines(
   file: string,
+  offset = 0,
+  imageBytes = 0,
 ): Promise<{ mtimeMs: number; lines: string[] } | null> {
-  const tail = await readTailLines(file);
+  const tail = await readTailLines(file, offset, imageBytes);
   return tail === null ? null : { mtimeMs: tail.mtimeMs, lines: tail.lines };
 }
 

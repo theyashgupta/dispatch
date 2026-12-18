@@ -1,3 +1,4 @@
+import { recordPause, releasePause } from "../../modules/card-status/index.js";
 import { EventEmitter } from "node:events";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -262,23 +263,30 @@ export async function pauseCard(
       if (!(await pauseTools.sessionEnvHas(target, SHELL_SESSION_ENV)))
         throw new ConflictError("not-pausable", { reason: "no shell session" });
       await assertNoSlotHolder(session.tmuxSession);
-      const marked = await store.markCardPaused(card.id, session.id, {
+      const mark: NonNullable<Card["paused"]> = {
         at: new Date().toISOString(),
         by: opts.by,
         sessionId: session.id,
         pids: [],
         reason: opts.reason,
         ...(opts.swapMb === undefined ? {} : { swapMb: opts.swapMb }),
-      });
+      };
+      const marked = await recordPause(card.id, session.id, mark);
       if (!marked)
         throw new ConflictError("not-pausable", { reason: NO_LIVE_SESSION });
-      const pids = await panePidsOf(session.tmuxSession);
-      const signalled = pids ? await pauseTools.stopBelowJob(pids) : null;
-      if (!signalled?.length) {
-        await store.clearCardPaused(card.id);
-        throw new ConflictError("not-pausable", {
-          reason: pids && !signalled ? "process read failed" : NO_LIVE_SESSION,
-        });
+      let signalled;
+      try {
+        const pids = await panePidsOf(session.tmuxSession);
+        signalled = pids ? await pauseTools.stopBelowJob(pids) : null;
+        if (!signalled?.length) {
+          throw new ConflictError("not-pausable", {
+            reason:
+              pids && !signalled ? "process read failed" : NO_LIVE_SESSION,
+          });
+        }
+      } catch (error) {
+        await releasePause(card.id, mark);
+        throw error;
       }
       await store.setPausedPids(card.id, signalled);
       if (store.getCard(card.id)?.paused?.sessionId !== session.id) {
@@ -415,7 +423,7 @@ export async function unpauseCard(
           }
         }
       }
-      await store.clearCardPaused(card.id);
+      await releasePause(card.id);
       if (session)
         record(card, session, { action: "resume", reason: opts.reason });
       if (wholeTree) pauseEmitter.emit("resumed", card.id);

@@ -10,6 +10,8 @@ import type { LaunchClaudeInput } from "./steps.js";
 
 const env = isolateEnv();
 const fake = installFakeTmux(env);
+const { assertRule, columnOf } =
+  await import("../../test-support/in-progress-rule.js");
 const { store } = await import("../../store/board.store.js");
 const { streamTools } = await import("./cleanup.js");
 const { continueInTerminal, returnToChat, streamTerminalTools } =
@@ -90,7 +92,10 @@ void test("continueInTerminal stops the chat, resumes the same conversation in t
   ]);
   assert.equal(c.session().tmuxSession, "dsp-fork");
   assert.equal(c.session().state, "idle");
-  assert.equal(store.getCard(c.id)!.statusReason ?? null, null);
+  assert.equal(
+    store.getCard(c.id)!.statusReason,
+    "Moved to the terminal, no turn runs",
+  );
   assert.equal(store.isStarting(c.id), false);
 });
 
@@ -276,32 +281,48 @@ void test("ensureTerminal on a dead fork detaches the stream session instead of 
   assert.notEqual(store.getCard(c.id)!.sessionLost, true);
 });
 
-const { assertRule, columnOf } =
-  await import("../../test-support/in-progress-rule.js");
+void test("an idle chat that continues in the terminal with no new prompt leaves In progress", async () => {
+  const c = await chatCard("ruleterminal", "conv-7");
+  assert.equal(columnOf(c.id), "in_progress", "setup");
+  await continueInTerminal(c.id);
+  assert.equal(c.session().tmuxSession, "dsp-ruleterminal");
+  assert.equal(c.session().state, "idle");
+  assertRule(c.id, false);
+});
 
-void test(
-  "an idle chat that continues in the terminal with no new prompt leaves In progress",
-  { todo: "the continue in terminal action writes the session state only" },
-  async () => {
-    const c = await chatCard("ruleterminal", "conv-7");
-    assert.equal(columnOf(c.id), "in_progress", "setup");
-    await continueInTerminal(c.id);
-    assert.equal(c.session().tmuxSession, "dsp-ruleterminal");
-    assert.equal(c.session().state, "idle");
-    assertRule(c.id, false);
-  },
-);
+void test("a return to chat that ends the terminal claude takes the card out of In progress", async () => {
+  const c = await chatCard("rulereturn", "conv-8", "dsp-rulereturn");
+  await store.setSessionStateIfSession(c.id, c.sessionId, "working");
+  assert.equal(columnOf(c.id), "in_progress", "setup");
+  await returnToChat(c.id);
+  assert.deepEqual(calls, ["kill dsp-rulereturn"]);
+  assert.equal(c.session().state, "idle");
+  assertRule(c.id, false);
+});
 
-void test(
-  "a return to chat that ends the terminal claude takes the card out of In progress",
-  { todo: "the return to chat writes the session state only" },
-  async () => {
-    const c = await chatCard("rulereturn", "conv-8", "dsp-rulereturn");
-    await store.setSessionStateIfSession(c.id, c.sessionId, "working");
-    assert.equal(columnOf(c.id), "in_progress", "setup");
-    await returnToChat(c.id);
-    assert.deepEqual(calls, ["kill dsp-rulereturn"]);
-    assert.equal(c.session().state, "idle");
-    assertRule(c.id, false);
-  },
-);
+void test("returning to chat forgets the terminal turn and its pending tasks", async () => {
+  const { turnStarted } = await import("../../modules/card-status/index.js");
+  const c = await chatCard("oldterminal", "conv-old", "dsp-oldterminal");
+  await turnStarted({ cardId: c.id, sessionId: c.sessionId }, "go");
+  await store.setPendingWork(c.id, c.sessionId, {
+    description: "old",
+    agents: 1,
+    wakes: 0,
+    since: new Date().toISOString(),
+  });
+  await returnToChat(c.id);
+  assert.equal(
+    store.getCard(c.id)?.statusReason,
+    "Returned to chat, no turn runs",
+  );
+  assert.equal(store.getCard(c.id)?.column, "needs_input");
+});
+
+void test("switching between chat and terminal suppresses each push", async () => {
+  const { id } = await chatCard("silent-fork", "conv");
+  await continueInTerminal(id);
+  assert.equal(store.getCard(id)?.notice?.repeat, true);
+  await store.moveCardManual(id, "in_progress");
+  await returnToChat(id);
+  assert.equal(store.getCard(id)?.notice?.repeat, true);
+});

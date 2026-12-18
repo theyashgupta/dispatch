@@ -1,5 +1,5 @@
 import { memo, useId, useState } from "react";
-import { Brain, CircleHelp } from "lucide-react";
+import { Brain, CircleHelp, Layers } from "lucide-react";
 import type { StreamAnswer } from "../../../shared/stream-session.js";
 import type { ChatEvent } from "../../../shared/transcript-events.js";
 import { Markdown } from "@/components/markdown/Markdown";
@@ -111,8 +111,20 @@ function EventRow({
           {event.text}
         </div>
       );
-    case "compaction":
-      return <Divider text={compactionLabel(event.trigger, event.preTokens)} />;
+    case "context_cleared":
+      return <Divider text="Context cleared" />;
+    case "compaction": {
+      const label = compactionLabel(event.preTokens);
+      return event.summary === undefined || event.summary.trim() === "" ? (
+        <Divider text={label} />
+      ) : (
+        <ChatDisclosure icon={<Layers className="size-4" />} label={label}>
+          <div className="text-base wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+            {event.summary}
+          </div>
+        </ChatDisclosure>
+      );
+    }
     case "turn": {
       const footer = turnFooter(event.durationMs, event.costUsd);
       return footer === null ? null : <Divider text={footer} />;

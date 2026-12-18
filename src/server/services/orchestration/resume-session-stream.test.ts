@@ -8,6 +8,8 @@ import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 
 const env = isolateEnv();
 const fake = installFakeTmux(env);
+const { assertRule, columnOf } =
+  await import("../../test-support/in-progress-rule.js");
 const { store } = await import("../../store/board.store.js");
 const { reconnectTerminal, resumeSession } =
   await import("./resume-session.js");
@@ -73,18 +75,68 @@ void test("reconnect of a stream session whose fork died detaches the fork and k
   );
 });
 
-const { assertRule, columnOf } =
-  await import("../../test-support/in-progress-rule.js");
+void test("a manual resume of a lost stream card starts nothing and takes the card out of In progress", async () => {
+  const { id, sessionId } = await streamCard("ruleresume");
+  await store.markSessionLost(id, sessionId);
+  assert.equal(columnOf(id), "in_progress", "setup");
+  await resumeSession(id);
+  assert.equal(store.getCard(id)?.sessionLost, false);
+  assertRule(id, false);
+});
 
-void test(
-  "a manual resume of a lost stream card starts nothing and takes the card out of In progress",
-  { todo: "the resume of a stream session keeps the column" },
-  async () => {
-    const { id, sessionId } = await streamCard("ruleresume");
-    await store.markSessionLost(id, sessionId);
-    assert.equal(columnOf(id), "in_progress", "setup");
-    await resumeSession(id);
-    assert.equal(store.getCard(id)?.sessionLost, false);
-    assertRule(id, false);
-  },
-);
+void test("a lost stream does not carry its old turn or pending work into resume", async () => {
+  const { turnStarted } = await import("../../modules/card-status/index.js");
+  const { id, sessionId } = await streamCard("stale-stream");
+  await turnStarted({ cardId: id, sessionId }, "go");
+  await store.setSessionStateIfSession(id, sessionId, "working");
+  await store.setPendingWork(id, sessionId, {
+    description: "old",
+    agents: 1,
+    wakes: 0,
+    since: new Date().toISOString(),
+  });
+  await store.markSessionLost(id, sessionId);
+  await resumeSession(id);
+  assert.equal(store.getCard(id)?.statusReason, "Resumed, no prompt sent");
+  assert.equal(store.getCard(id)?.column, "needs_input");
+});
+
+void test("a supervisor resume stays In Progress for the continue prompt", async () => {
+  const { actionTools } = await import("./supervisor-actions.js");
+  const { id, sessionId } = await streamCard("supervised");
+  await store.markSessionLost(id, sessionId);
+  await actionTools.resume(id);
+  assert.equal(store.getCard(id)?.sessionLost, false);
+  assert.equal(store.getCard(id)?.column, "in_progress");
+  assert.equal(
+    store
+      .listEvents(DEFAULT_BOARD_KEY, id, 50)
+      .some((e) => e.type === "status_needs_input"),
+    false,
+  );
+});
+
+void test("manual resume suppresses the push for an idle session", async () => {
+  const { id, sessionId } = await streamCard("manual");
+  await store.markSessionLost(id, sessionId);
+  await resumeSession(id);
+  assert.equal(store.getCard(id)?.notice?.repeat, true);
+});
+
+void test("a failed supervisor resume requests input and notifies", async () => {
+  const { actionTools } = await import("./supervisor-actions.js");
+  const { id } = await store.createLocalCard(DEFAULT_BOARD_KEY, "missing", "");
+  await store.completeStart(id, undefined, {
+    workspacePath: path.join(env.root, "missing"),
+    branch: "missing",
+  });
+  const sessionId = store.getCard(id)!.activeSessionId!;
+  await store.setSessionRuntime(id, sessionId, "stream");
+  await store.markSessionLost(id, sessionId);
+  await actionTools.resume(id);
+  const card = store.getCard(id)!;
+  assert.ok(card.resumeError);
+  assert.equal(card.column, "needs_input");
+  assert.equal(card.statusReason, card.resumeError);
+  assert.notEqual(card.notice?.repeat, true);
+});

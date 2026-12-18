@@ -1,3 +1,5 @@
+import type { CommandItem } from "../../../shared/chat-commands.js";
+import { chatCommands } from "../providers/index.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import {
   chatCapRefusal,
@@ -15,6 +17,7 @@ import type {
 } from "../../../shared/session-model.js";
 import type { TranscriptPage } from "../../../shared/transcript-events.js";
 import type {
+  InterruptResult,
   StreamAnswer,
   StreamStatus,
 } from "../../../shared/stream-session.js";
@@ -33,6 +36,8 @@ import { readMemory } from "../../adapters/memory-sampler.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
 import {
   hasAcceptedTrust,
+  type KeptFile,
+  keepLastFile,
   resolveTranscriptPath,
 } from "../../shared/claude/index.js";
 import { buildClaudeLaunch } from "../../services/domain/claude-launch.js";
@@ -71,13 +76,13 @@ import {
   streamSessionModelState,
   unofferedModelNote,
 } from "../../services/orchestration/session-model.js";
+import { interruptStreamOwner } from "../interrupt/index.js";
 import {
   ownedTranscriptPage,
   setTranscriptOwner,
 } from "../../services/orchestration/session-transcript.js";
 import {
   answerStream,
-  interruptStream,
   setStreamOwner,
   stopStream,
   streamAccountId,
@@ -258,11 +263,14 @@ export async function removeChat(id: string): Promise<ChatRow> {
     throw err;
   }
   records.delete(id);
+  shownFiles.delete(id);
   lastActive.delete(id);
   firstSends.delete(id);
   limited.delete(id);
   return chat;
 }
+
+const shownFiles = new Map<string, KeptFile>();
 
 /** The transcript file of the conversation of a chat, or null when it has none on disk. */
 export function chatTranscriptFile(
@@ -875,10 +883,14 @@ export function answerChat(
   return answerStream(id, chatKey(id), requestId, answer);
 }
 
-/** Stop the running turn of a chat; false when no turn runs. */
-export function interruptChat(id: string): Promise<boolean> {
+/** Stop the running turn of a chat, and give the unsent text back; not stopped when no turn runs. */
+export function interruptChat(id: string): Promise<InterruptResult> {
   requireChat(id);
-  return interruptStream(id, chatKey(id));
+  return interruptStreamOwner({
+    ownerId: id,
+    sessionId: chatKey(id),
+    transcriptKey: chatKey(id),
+  });
 }
 
 /** The model state of a chat: the live child, else the stored choice. */
@@ -974,9 +986,13 @@ export async function startChats(): Promise<() => void> {
     return {
       live: streamStatus(chat.id, key).alive || streamLaunching(key),
       locate: async () => ({
-        path: await chatTranscriptFile(chat),
         contextMax: chat.contextMax,
-        sessionId: chat.claudeSessionId ?? null,
+        ...keepLastFile(
+          shownFiles,
+          chat.id,
+          await chatTranscriptFile(chat),
+          chat.claudeSessionId ?? null,
+        ),
         cwd: chat.folder,
       }),
     };
@@ -985,4 +1001,9 @@ export async function startChats(): Promise<() => void> {
   const timer = setInterval(() => idleStopTick(), IDLE_TICK_MS);
   timer.unref();
   return () => clearInterval(timer);
+}
+
+/** The slash commands of a chat, from the user folder and the folder of the chat. */
+export async function chatCommandList(id: string): Promise<CommandItem[]> {
+  return chatCommands(requireChat(id).folder);
 }

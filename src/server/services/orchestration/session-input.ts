@@ -9,9 +9,15 @@ import {
   type SniffedType,
 } from "../../../shared/session-attachments.js";
 import {
+  resolveCommand,
+  TERMINAL_ONLY_REASON,
+} from "../../../shared/chat-commands.js";
+import {
   KEYLESS_STATES,
   MODE_CHARACTERS,
 } from "../../../shared/session-input-rules.js";
+import { chatCommands } from "../../modules/providers/index.js";
+import { isStreamCard } from "../../../shared/stream-session.js";
 import { questionOpen } from "../../modules/questions/index.js";
 import { saveUploads, UploadsRefusedError } from "../infra/session-uploads.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
@@ -24,6 +30,8 @@ import {
   typedLine,
   type SendResult,
 } from "./supervisor-send.js";
+import { readTranscriptFrom } from "../../shared/claude/index.js";
+import { currentTranscriptPath } from "./session-transcript.js";
 import { rootOf } from "./supervisor-record.js";
 import { sendStream, streamStatus } from "./stream-session.js";
 
@@ -90,13 +98,17 @@ function assertStreamAccepts(card: Card, session: Session): void {
 }
 
 /** Throw the typed 409 when the card is paused, a question is held, or the pane shows a dialog or a shell that a key must never reach. */
-function assertKeysAllowed(card: Card, session: Session): void {
+export function assertKeysAllowed(
+  card: Card,
+  session: Session,
+  ignoreQuestion = false,
+): void {
   if (card.paused) {
     throw new ConflictError("session-state-refused", {
       reason: "session is paused",
     });
   }
-  if (questionOpen(session.id)) {
+  if (!ignoreQuestion && questionOpen(session.id)) {
     throw new ConflictError("session-state-refused", {
       reason: "a question waits for an answer",
     });
@@ -112,16 +124,38 @@ function assertKeysAllowed(card: Card, session: Session): void {
  * Throw the typed 400 when a text cannot be typed as one line of input.
  *
  * @remarks
- * Claude Code reads a first `!`, `/`, `#`, `&` or `@` as an input mode (a shell command,
- * a CLI command, a memory write), so such a text is refused before the send. The check runs
- * on the line that is typed, so a leading control character cannot hide the mode key.
+ * Claude Code reads a first `!`, `#`, `&` or `@` as an input mode (a shell command, a memory write),
+ * so such a text is refused before the send. A first `/` is a command: it passes only when the list
+ * of `cwd` names it and the web does not run it as a client action, because the CLI sends an unknown
+ * command to the model as plain text. The check runs on the line that is typed, so a leading control
+ * character cannot hide the mode key.
  */
-function assertTypable(text: string): void {
+async function assertTypable(
+  text: string,
+  cwd: string,
+  runtime: "stream" | "tmux",
+): Promise<void> {
   const line = typedLine(text);
   if (line === "") {
     throw new ValidationError("invalid-text", {
       reason: "text is empty after control characters are removed",
     });
+  }
+  if (line.startsWith("/")) {
+    const resolved = resolveCommand(
+      line,
+      await chatCommands(cwd, undefined, runtime),
+    );
+    if (
+      resolved.kind === "unsupported" ||
+      (resolved.kind === "run" && resolved.item.run === "client")
+    ) {
+      throw new ValidationError("command-unsupported", {
+        reason: TERMINAL_ONLY_REASON,
+        message: TERMINAL_ONLY_REASON,
+      });
+    }
+    return;
   }
   if (MODE_CHARACTERS.has(line.charAt(0))) {
     throw new ValidationError("invalid-text", {
@@ -245,6 +279,32 @@ async function streamContent(
 
 const busyCards = new Set<string>();
 
+interface ChatSend {
+  sessionId: string;
+  line: string;
+  text: string;
+  path: string | null;
+  offset: number;
+}
+
+const lastSends = new Map<string, ChatSend>();
+
+/**
+ * Keep both the typed text and the delivered line so saved attachment paths stay out of chat.
+ *
+ * @remarks Kept in memory only. A ticket prompt or a supervisor send never reaches it. A stream
+ * session keeps the typed text on its own messages instead. The offset protects an older identical
+ * line when a stopped turn writes nothing.
+ */
+export function lastChatSend(ownerId: string): ChatSend | undefined {
+  return lastSends.get(ownerId);
+}
+
+/** Forget the last chat send of an owner, once its text went back to the composer. */
+export function clearChatSend(ownerId: string): void {
+  lastSends.delete(ownerId);
+}
+
 /**
  * Run one input step on a card, refusing a second one while it runs.
  *
@@ -263,20 +323,31 @@ export async function withCardBusy<T>(
   }
 }
 
-/** Decode the uploads and check the text, before any lock is taken. */
-export function checkedInput(
+/** Decode the uploads and check the text, before any lock is taken. `cwd` is the folder whose commands the text may name. */
+export async function checkedInput(
   text: string,
   uploads: SessionAttachmentUpload[],
-): Attachment[] {
+  cwd: string,
+  runtime: "stream" | "tmux" = "stream",
+): Promise<Attachment[]> {
   const files = decodeAttachments(uploads);
-  if (files.length === 0 || typedLine(text) !== "") assertTypable(text);
+  if (files.length === 0 || typedLine(text) !== "") {
+    await assertTypable(text, cwd, runtime);
+  }
   return files;
+}
+
+/** The folder of the active session of a card, where its project commands live. */
+export function cardCommandRoot(card: Card): string {
+  const session = card.sessions?.find((s) => s.id === card.activeSessionId);
+  return session ? rootOf(card, session) : (card.workspacePath ?? "");
 }
 
 export interface StreamInputTarget {
   ownerId: string;
   sessionId: string;
   root: string;
+  commandRoot?: string;
 }
 
 /** Write one reply to a stream session: `confirmed` when written now, `queued` while a turn runs. */
@@ -291,6 +362,8 @@ async function sendStreamInput(
     target.ownerId,
     target.sessionId,
     content,
+    false,
+    text.trim(),
   );
   return sent === "sent" ? "confirmed" : "queued";
 }
@@ -306,7 +379,11 @@ export async function streamSendInput(
   uploads: SessionAttachmentUpload[],
   accepts: () => void,
 ): Promise<InputResult> {
-  const files = checkedInput(text, uploads);
+  const files = await checkedInput(
+    text,
+    uploads,
+    target.commandRoot ?? target.root,
+  );
   return withCardBusy(target.ownerId, async () => {
     accepts();
     return sendStreamInput(target, text, files);
@@ -326,7 +403,12 @@ export async function userSendInput(
   text: string,
   uploads: SessionAttachmentUpload[] = [],
 ): Promise<InputResult> {
-  const files = checkedInput(text, uploads);
+  const files = await checkedInput(
+    text,
+    uploads,
+    cardCommandRoot(card),
+    isStreamCard(card) ? "stream" : "tmux",
+  );
   return withCardBusy(card.id, async () => {
     const session = liveSession(card);
     if (session.runtime === "stream") {
@@ -350,6 +432,16 @@ export async function userSendInput(
             await saveAll(rootOf(card, session), files),
             " ",
           );
-    return await sessionTools.send(card, session, line, "user_input");
+    const path = await currentTranscriptPath(card, session);
+    const before = path === null ? null : await readTranscriptFrom(path, 0, 0);
+    const result = await sessionTools.send(card, session, line, "user_input");
+    lastSends.set(card.id, {
+      line,
+      sessionId: session.id,
+      text,
+      path,
+      offset: before?.size ?? 0,
+    });
+    return result;
   });
 }

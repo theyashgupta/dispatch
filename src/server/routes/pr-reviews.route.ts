@@ -1,3 +1,4 @@
+import type { InterruptResult } from "../../shared/stream-session.js";
 import { Router } from "express";
 import { z } from "zod";
 import {
@@ -31,6 +32,7 @@ import {
   recheckFinding,
   reReview,
   reviewChatKey,
+  reviewCommands,
   reviewModelState,
   reviewView,
   runAgain,
@@ -43,9 +45,9 @@ import {
 } from "../services/orchestration/pr-review-session.js";
 import {
   answerStream,
-  interruptStream,
   streamStatus,
 } from "../services/orchestration/stream-session.js";
+import { interruptStreamOwner } from "../modules/interrupt/index.js";
 import { ownedTranscriptPage } from "../services/orchestration/session-transcript.js";
 import { inputBodySchema } from "./session-input.route.js";
 import { choiceBodySchema } from "./session-model.route.js";
@@ -451,7 +453,12 @@ prReviewsRouter.post(
 prReviewsRouter.post("/pr-reviews/:id/stream/interrupt", async (req, res) => {
   const id = reviewId(req.params);
   const key = await reviewChatKey(id);
-  res.status(200).json({ interrupted: await interruptStream(id, key) });
+  const body: InterruptResult = await interruptStreamOwner({
+    ownerId: id,
+    sessionId: key,
+    transcriptKey: key,
+  });
+  res.status(200).json(body);
 });
 
 prReviewsRouter.post("/pr-reviews/:id/input", async (req, res) => {
@@ -460,6 +467,12 @@ prReviewsRouter.post("/pr-reviews/:id/input", async (req, res) => {
   res
     .status(200)
     .json({ result: await sendReviewInput(id, text, attachments ?? []) });
+});
+
+prReviewsRouter.get("/pr-reviews/:id/commands", async (req, res) => {
+  res
+    .status(200)
+    .json({ commands: await reviewCommands(reviewId(req.params)) });
 });
 
 prReviewsRouter.get("/pr-reviews/:id/model", async (req, res) => {

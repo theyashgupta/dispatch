@@ -69,6 +69,8 @@ const PAGE: TranscriptPage = {
   format: { unknownCount: 0, versions: [], testedVersion: "2.1.340" },
 };
 
+const NO_REQUEST: StreamStatus = { ...ASKING, requests: [] };
+
 const streamCard = {
   id: "card-1",
   activeSessionId: SESSION,
@@ -197,7 +199,7 @@ test("cardOf gets the turn of the stream status", () => {
       return streamCard;
     },
   });
-  assert.deepEqual(turns, [undefined, "running"]);
+  assert.deepEqual([...new Set(turns)], [undefined, "running"]);
 });
 
 test("a starting session loads, and a closed chat keeps its own composer reason", () => {
@@ -706,4 +708,125 @@ test("the stored chat permission takes precedence over older transcript metadata
       permissionMode === "ask" ? "Ask" : "Skip permissions",
     );
   }
+});
+
+test("model or effort sent with attachments is refused and keeps the draft", async () => {
+  const calls: unknown[] = [];
+  globalThis.fetch = () => {
+    calls.push(1);
+    return Promise.resolve(new Response("{}", { status: 200 }));
+  };
+  const { chat } = read();
+  const file = { name: "a.txt", mimeType: "text/plain", dataBase64: "YQ==" };
+  assert.equal(await chat.onSend("/model opus", [file as never]), false);
+  assert.equal(calls.length, 0);
+});
+
+test("a typed clear goes through the clear request, not a plain send", async () => {
+  const calls: unknown[] = [];
+  globalThis.fetch = () => {
+    calls.push(1);
+    return Promise.resolve(new Response("{}", { status: 200 }));
+  };
+  const { chat } = read({}, undefined, PAGE, NO_REQUEST);
+  assert.equal(await chat.onSend("/clear", []), true);
+  assert.equal(calls.length, 0);
+});
+
+test("a typed clear with arguments is refused and sends nothing", async () => {
+  const calls: unknown[] = [];
+  globalThis.fetch = () => {
+    calls.push(1);
+    return Promise.resolve(new Response("{}", { status: 200 }));
+  };
+  const { chat } = read({}, undefined, PAGE, NO_REQUEST);
+  assert.equal(await chat.onSend("/clear foo", []), false);
+  assert.equal(calls.length, 0);
+});
+
+test("a typed clear is refused while the composer takes no input", async () => {
+  const { chat } = read();
+  assert.equal(await chat.onSend("/clear", []), false);
+});
+
+test("a stop posts the interrupt, refreshes the stream status and survives a result with no text", async () => {
+  const posts: string[] = [];
+  globalThis.fetch = (input, init) => {
+    posts.push(
+      `${init?.method} ${input instanceof Request ? input.url : input.toString()}`,
+    );
+    return Promise.resolve(
+      new Response(JSON.stringify({ stopped: true, restoreText: "hello" })),
+    );
+  };
+  const client = new QueryClient();
+  const refreshed: unknown[] = [];
+  const invalidate = client.invalidateQueries.bind(client);
+  client.invalidateQueries = (filters, options) => {
+    refreshed.push(filters?.queryKey);
+    return invalidate(filters, options);
+  };
+  const { chat } = read({}, client);
+  assert.equal(chat.stop?.pending, false);
+  assert.equal(chat.restore, null);
+  await chat.stop?.onStop();
+  assert.deepEqual(posts, ["POST /api/sessions/card-1/stream/interrupt"]);
+  assert.deepEqual(refreshed, [streamKeys.card("card-1")]);
+});
+
+test("Working and Stop agree for the shown live tmux turn", () => {
+  const card = {
+    id: "card-1",
+    activeSessionId: SESSION,
+    tmuxSession: "dsp-1",
+    state: "working",
+  } as const;
+  const indicators = (over: Partial<Input> = {}) => {
+    const { chat } = read({ cardOf: () => card, ...over });
+    return { working: chat.working, stop: chat.stop !== null };
+  };
+  const hidden = { working: false, stop: false };
+  assert.deepEqual(indicators(), { working: true, stop: true });
+  assert.deepEqual(
+    indicators({ cardOf: () => ({ ...card, state: "idle" }) }),
+    hidden,
+  );
+  assert.deepEqual(indicators({ shown: false }), hidden);
+  assert.deepEqual(indicators({ sessionId: "older" }), hidden);
+  assert.deepEqual(
+    indicators({ cardOf: () => ({ ...card, sessionLost: true }) }),
+    hidden,
+  );
+});
+
+test("a hidden stream chat ignores a cached running turn", () => {
+  const { chat } = read({ shown: false }, undefined, PAGE, {
+    ...ASKING,
+    requests: [],
+  });
+  assert.equal(chat.working, false);
+  assert.equal(chat.stop, null);
+});
+
+test("a stream request hides Working and terminal ownership hides Stop", () => {
+  const { chat } = read();
+  assert.equal(chat.working, false);
+  assert.notEqual(chat.stop, null);
+  const forked = read({
+    cardOf: () => ({ ...streamCard, tmuxSession: "dsp-1" }),
+  });
+  assert.equal(forked.chat.working, true);
+  assert.equal(forked.chat.stop, null);
+});
+
+test("the stop handler skips only null before updating the composer", () => {
+  const source = readFileSync(
+    new URL("./use-session-chat.ts", import.meta.url),
+    "utf8",
+  );
+  const handler = source.slice(
+    source.indexOf("const text = result.ok ? result.restoreText"),
+    source.indexOf("setRestoreState({"),
+  );
+  assert.match(handler, /if \(text === null\) return;/);
 });

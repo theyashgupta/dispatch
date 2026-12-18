@@ -4,6 +4,7 @@ import type {
   SessionModelState,
 } from "../../shared/session-model.js";
 import type {
+  InterruptResult,
   StreamAnswer,
   StreamStatus,
 } from "../../shared/stream-session.js";
@@ -84,15 +85,18 @@ export async function postStreamRelease(
 export async function postStreamInterrupt(
   owner: ChatOwner,
 ): Promise<
-  | { ok: true; interrupted: boolean }
-  | Extract<StreamActionResult, { ok: false }>
+  ({ ok: true } & InterruptResult) | Extract<StreamActionResult, { ok: false }>
 > {
-  const result = await streamAction<{ interrupted: boolean } | null>(
+  const result = await streamAction<Partial<InterruptResult> | null>(
     `${streamPath(owner)}/interrupt`,
     "POST",
   );
   return result.ok
-    ? { ok: true, interrupted: result.data?.interrupted === true }
+    ? {
+        ok: true,
+        stopped: result.data?.stopped === true,
+        restoreText: result.data?.restoreText ?? null,
+      }
     : result;
 }
 

@@ -334,7 +334,7 @@ test("POST /input sends and POST /stream/interrupt stops the turn", async () => 
   await streamUntil(id, (s) => s.turn === "running", "running");
   assert.deepEqual(await call("POST", `/chats/${id}/stream/interrupt`), {
     status: 200,
-    json: { interrupted: true },
+    json: { stopped: true, restoreText: null },
   });
   await streamUntil(id, (s) => s.turn === "idle", "interrupted");
 });
@@ -680,4 +680,18 @@ test("POST /chats/:id/account moves a chat, answers same on a repeat, and refuse
       .status,
     404,
   );
+});
+
+test("GET /chats/:id/commands lists the commands of the chat or answers a 404", async () => {
+  const reply = await call("GET", `/chats/${id}/commands`);
+  assert.equal(reply.status, 200);
+  const names =
+    (reply.json?.commands as { name: string }[] | undefined)?.map(
+      (c) => c.name,
+    ) ?? [];
+  assert.ok(names.includes("clear") && names.includes("usage"));
+  assert.deepEqual(await call("GET", `/chats/${UNKNOWN}/commands`), {
+    status: 404,
+    json: { error: "unknown-chat" },
+  });
 });

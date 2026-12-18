@@ -149,7 +149,7 @@ const errorStatusBan = [
 const columnWriterBan = [
   {
     selector:
-      "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(applyMarker|flipBack|clearLastMarker|moveCardManual|completeStart|attachExistingSession|resetCard|unwindGroup|restoreGroup)$/]",
+      "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(applyMarker|flipBack|clearLastMarker|moveCardManual|completeStart|attachExistingSession|resetCard|unwindGroup|restoreGroup|markCardPaused)$/]",
     message:
       "Do not write the card column here. Report the fact to src/server/modules/card-status/index.ts. Only its data/ folder calls a column writer of the store (docs/ARCHITECTURE.md#column-transition-specification).",
   },

@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { clientCommandAction } from "../../shared/chat-command-actions.js";
+import { resolveCommand } from "../../shared/chat-commands.js";
 import {
   emptySessionUsage,
   statusBarView,
@@ -50,12 +52,15 @@ import {
   type SessionChatStream,
 } from "../../shared/stream-chat.js";
 import {
+  hasLiveSession,
   isStreamCard,
   type StreamAnswer,
   type StreamStatus,
 } from "../../shared/stream-session.js";
 import type { Card } from "../../shared/types.js";
 import { useAccountsQuery } from "./accounts-queries.js";
+import { useChatCommands } from "./chat-commands-queries.js";
+import { useClearContext } from "./use-clear-context.js";
 import {
   useRefreshSessionModel,
   useRefreshStreamStatus,
@@ -87,6 +92,8 @@ type ChatCard = Pick<
   | "activeSessionId"
 > &
   Partial<Pick<Card, "column">>;
+
+const ATTACHED_COMMAND_NOTE = "Send the command without attachments";
 
 interface SessionChatInput {
   meters: SessionMetersInput;
@@ -140,8 +147,14 @@ export function useSessionChat({
   const card = cardOf(status?.turn);
   const isStream = isStreamCard(card);
   const asks = terminalAsks(card);
-  const running = isStream && status?.turn === "running";
+  const streamRunning = isStream && status?.turn === "running";
   const inTerminal = card.tmuxSession != null;
+  const turnRunning =
+    shown &&
+    sessionId === card.activeSessionId &&
+    (isStream
+      ? streamRunning
+      : hasLiveSession(card) && card.state === "working");
 
   const readId = starting ? undefined : sessionId;
   const transcript = useTranscriptQuery(owner, readId);
@@ -157,7 +170,9 @@ export function useSessionChat({
   const events = useMemo(() => chatEvents(pages ?? []), [pages]);
   const newest = pages?.[0];
 
+  const commands = useChatCommands(owner, shown);
   const send = useSendInputMutation();
+  const clear = useClearContext({ owner, cardOf, shown });
   const refreshStream = useRefreshStreamStatus();
   const [feedback, setFeedback] = useState<{
     text: string;
@@ -166,6 +181,16 @@ export function useSessionChat({
 
   const answer = useStreamAnswerMutation();
   const interrupt = useStreamInterruptMutation();
+  const restoreSeq = useRef(0);
+  const [restoreState, setRestoreState] = useState<{
+    sessionId: string | undefined;
+    id: number;
+    text: string;
+  } | null>(null);
+  const restore =
+    restoreState?.sessionId === sessionId && restoreState !== null
+      ? { id: restoreState.id, text: restoreState.text }
+      : null;
   const release = useStreamReleaseMutation();
   const [answerError, setAnswerError] =
     useState<SessionChatStream["answerError"]>(null);
@@ -221,12 +246,32 @@ export function useSessionChat({
     });
   };
 
+  const canStop = turnRunning && (isStream ? !inTerminal : question === null);
+  const stopControl = canStop
+    ? {
+        pending: interrupt.isPending,
+        onStop: () => {
+          return interrupt
+            .mutateAsync({ cardId: owner })
+            .then((result) => {
+              const text = result.ok ? result.restoreText : null;
+              if (text === null) return;
+              restoreSeq.current += 1;
+              setRestoreState({ sessionId, id: restoreSeq.current, text });
+            })
+            .catch(() => undefined);
+        },
+      }
+    : null;
+
+  const requests =
+    terminalRequests ??
+    (isStream && !inTerminal ? (status?.requests ?? []) : []);
   const stream: SessionChatStream | null =
     !isStream && terminalRequests === null
       ? null
       : {
-          requests:
-            terminalRequests ?? (inTerminal ? [] : (status?.requests ?? [])),
+          requests,
           answering: answer.isPending
             ? answer.variables.requestId
             : release.isPending
@@ -267,15 +312,7 @@ export function useSessionChat({
               });
           },
           notice: streamNotice(card, status),
-          stop:
-            running && !inTerminal
-              ? {
-                  pending: interrupt.isPending,
-                  onStop: () => {
-                    void interrupt.mutateAsync({ cardId: owner });
-                  },
-                }
-              : null,
+          stop: stopControl,
           hint: queuedHint(status?.queued ?? 0),
           terminalAction: null,
           terminalPending: false,
@@ -292,7 +329,7 @@ export function useSessionChat({
           selection: pickerSelection(modelState),
           disabledReason: modelDisabledReason({
             composer,
-            turnRunning: running,
+            turnRunning: streamRunning,
             busy: modelState.busy,
           }),
           pending: chooseModel.isPending,
@@ -378,6 +415,71 @@ export function useSessionChat({
           },
         };
 
+  const onSend = async (
+    text: string,
+    attachments: SessionAttachmentUpload[],
+  ): Promise<boolean> => {
+    const command = resolveCommand(text, commands);
+    if (
+      command.kind === "run" &&
+      command.item.run === "client" &&
+      (command.item.name === "model" || command.item.name === "effort")
+    ) {
+      if (attachments.length > 0) {
+        setFeedback({ text: ATTACHED_COMMAND_NOTE, error: true });
+        return false;
+      }
+      const action = clientCommandAction(
+        command.item.name,
+        command.args,
+        model,
+      );
+      if (action.kind === "pick") {
+        setFeedback(null);
+        model?.onPick(action.pick);
+        return true;
+      }
+      setFeedback({ text: action.text, error: action.kind === "error" });
+      return false;
+    }
+    if (
+      command.kind === "run" &&
+      command.item.name === "clear" &&
+      attachments.length === 0
+    ) {
+      if (command.args.trim() !== "") {
+        setFeedback({ text: "/clear takes no arguments", error: true });
+        return false;
+      }
+      if (clear.disabledReason !== null) {
+        setFeedback({ text: clear.disabledReason, error: true });
+        return false;
+      }
+      if (clear.pending) return false;
+      setFeedback(null);
+      clear.onRequest();
+      return true;
+    }
+    setFeedback(null);
+    const result = await send.mutateAsync({
+      cardId: owner,
+      text,
+      attachments,
+    });
+    if (isStream) void refreshStream(owner);
+    void refreshModel(owner);
+    onSent?.(result);
+    if (!result.ok) {
+      setFeedback({ text: sendFailureText(result), error: true });
+      return false;
+    }
+    setAccountPick((pick) => pickAfterSend(pick, card));
+    if (result.result === "unconfirmed") {
+      setFeedback({ text: UNCONFIRMED_NOTE, error: false });
+    }
+    return true;
+  };
+
   const load: "pending" | "error" | "success" = starting
     ? "pending"
     : sessionId === undefined || transcript.data !== undefined
@@ -415,7 +517,7 @@ export function useSessionChat({
     startedAt:
       shown && usage?.startedAt ? Date.parse(usage.startedAt) : undefined,
   };
-  const requestOpen = question !== null || (stream?.requests.length ?? 0) > 0;
+  const requestOpen = question !== null || requests.length > 0;
   const sessionStatus = chatStatus(card);
 
   return {
@@ -439,38 +541,23 @@ export function useSessionChat({
       composer,
       sendPending: send.isPending,
       sendFeedback: feedback,
+      clearConfirm: clear.confirm,
       onLoadOlder: () => {
         void transcript.fetchNextPage({ cancelRefetch: false });
       },
       onRetry: () => {
         void transcript.refetch();
       },
-      onSend: async (text: string, attachments: SessionAttachmentUpload[]) => {
-        setFeedback(null);
-        const result = await send.mutateAsync({
-          cardId: owner,
-          text,
-          attachments,
-        });
-        if (isStream) void refreshStream(owner);
-        void refreshModel(owner);
-        onSent?.(result);
-        if (!result.ok) {
-          setFeedback({ text: sendFailureText(result), error: true });
-          return false;
-        }
-        setAccountPick((pick) => pickAfterSend(pick, card));
-        if (result.result === "unconfirmed") {
-          setFeedback({ text: UNCONFIRMED_NOTE, error: false });
-        }
-        return true;
-      },
+      onSend,
+      commands,
       stream,
+      stop: stopControl,
+      restore,
       model,
       account,
       localAnswers:
         answered.sessionId === sessionId ? answered.answers : undefined,
-      working: !requestOpen && (isStream ? running : card.state === "working"),
+      working: turnRunning && !requestOpen,
       activity,
     },
   };

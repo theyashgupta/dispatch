@@ -61,3 +61,27 @@ export const REAL_USAGE_PAYLOAD = {
     },
   ],
 };
+
+export const TOOL_REJECTION =
+  "The user doesn't want to proceed with this tool use. The tool use was rejected.";
+export const TOOL_MARKER = "[Request interrupted by user for tool use]";
+export const TOOL_INTERRUPT = [
+  "run it",
+  [
+    {
+      type: "tool_use",
+      id: "t1",
+      name: "Bash",
+      input: { command: "sleep 20" },
+    },
+  ],
+  [{ type: "tool_result", tool_use_id: "t1", content: TOOL_REJECTION }],
+  [{ type: "text", text: TOOL_MARKER }],
+].map((content, index) => {
+  const role = index === 1 ? "assistant" : "user";
+  return JSON.stringify({
+    type: role,
+    uuid: "entry-" + index,
+    message: { role, content },
+  });
+});

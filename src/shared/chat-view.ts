@@ -87,18 +87,11 @@ export function turnFooter(
   return parts.length === 0 ? null : parts.join(" · ");
 }
 
-/** The compaction divider text, with the token count before compaction when known. */
-export function compactionLabel(
-  trigger: string | undefined,
-  preTokens: number | undefined,
-): string {
-  const how =
-    trigger === "manual"
-      ? "Conversation compacted by request"
-      : "Conversation compacted";
+/** The compaction row text, with the token count before compaction when known. */
+export function compactionLabel(preTokens: number | undefined): string {
   return preTokens === undefined
-    ? how
-    : `${how} from ${Math.round(preTokens / 1000)}k tokens`;
+    ? "Context compacted"
+    : `Context compacted from ${Math.round(preTokens / 1000)}k tokens`;
 }
 
 /** The time the running turn started: the newest top level user message's time, or null. */
