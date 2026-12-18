@@ -1,7 +1,11 @@
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import { isolateEnv } from "../../test-support/fixtures.js";
-import { holdTestQuestion } from "../../test-support/held-question.js";
+import {
+  holdTestQuestion,
+  holdTestPermission,
+  permissionPost,
+} from "../../test-support/held-question.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -1630,3 +1634,63 @@ subTest(
     assert.equal(saRows(ids), eventRows);
   },
 );
+
+for (const event of [
+  "PostToolUse",
+  "PostToolUseFailure",
+  "Stop",
+  "StopFailure",
+  "UserPromptSubmit",
+  "SessionStart",
+]) {
+  void test(`${event} ends the permission hold silently even when the pane saw the dialog`, async (t) => {
+    const { cardId, sessionId } = await cardWithSession("permission-" + event);
+    await applyHookEvent(cardId, sessionId, permissionPost);
+    const held = await holdTestPermission(t, cardId, sessionId);
+    permissionWaitOf(cardId, sessionId)!.seenInPane = true;
+    await applyHookEvent(cardId, sessionId, {
+      ...permissionPost,
+      hook_event_name: "PostToolUse",
+      tool_input: { command: "other" },
+    });
+    assert.deepEqual(held.replies, []);
+    await applyHookEvent(cardId, sessionId, {
+      ...permissionPost,
+      hook_event_name: event,
+    });
+    assert.deepEqual(held.replies, [null]);
+    const { answerQuestion } = await import("../../modules/questions/index.js");
+    await assert.rejects(
+      answerQuestion(sessionId, held.id, { choice: "allow_once" }),
+      /unknown-request/,
+    );
+  });
+}
+
+for (const order of ["before", "after"]) {
+  void test(`the first approved call finishes ${order} an equal second hold arrives`, async (t) => {
+    const { answerQuestion, permissionHeld } =
+      await import("../../modules/questions/index.js");
+    const { cardId, sessionId } = await cardWithSession("equal-" + order);
+    const askAgain = () => applyHookEvent(cardId, sessionId, permissionPost);
+    const complete = () =>
+      applyHookEvent(cardId, sessionId, {
+        ...permissionPost,
+        hook_event_name: "PostToolUse",
+      });
+    await askAgain();
+    const first = await holdTestPermission(t, cardId, sessionId);
+    await answerQuestion(sessionId, first.id, { choice: "allow_once" });
+    assert.equal(permissionWaitOf(cardId, sessionId), undefined);
+    if (order === "before") await complete();
+    await askAgain();
+    const second = await holdTestPermission(t, cardId, sessionId, "11-1000");
+    if (order === "after") await complete();
+    assert.ok(permissionWaitOf(cardId, sessionId));
+    assert.equal(store.getCard(cardId)?.column, "needs_input");
+    assert.equal(permissionHeld(sessionId), true);
+    assert.deepEqual(second.replies, []);
+    await answerQuestion(sessionId, second.id, { choice: "allow_once" });
+    assert.deepEqual(second.replies, first.replies);
+  });
+}

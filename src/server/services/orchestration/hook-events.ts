@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { permissionCall } from "../../modules/providers/index.js";
 import {
   closePermissionWait,
   dialogOpened,
@@ -23,7 +23,11 @@ import {
   getHooksRuntime,
   PAUSE_TOOL_NAMES,
 } from "../../shared/config/index.js";
-import { dropQuestions, questionOpen } from "../../modules/questions/index.js";
+import {
+  dropQuestions,
+  questionOpen,
+  finishPermission,
+} from "../../modules/questions/index.js";
 import { runQueuedChatMove } from "./move-to-chat.js";
 import { runPendingMove } from "./session-account-apply.js";
 import { closeLoopOnDone } from "./supervisor-actions.js";
@@ -164,19 +168,6 @@ interface ToolCall {
   agent_id?: unknown;
 }
 
-/** Identify a tool call across its events; `PermissionRequest` carries no `tool_use_id`. */
-function callOf(body: ToolCall | undefined): string {
-  return createHash("sha256")
-    .update(
-      JSON.stringify([
-        body?.agent_id ?? null,
-        body?.tool_name ?? null,
-        body?.tool_input ?? null,
-      ]),
-    )
-    .digest("hex");
-}
-
 /**
  * Open the permission wait of a session, or end one whose dialog the pane never showed.
  *
@@ -197,14 +188,22 @@ async function applyPermissionEvent(
       PAUSE_TOOL_NAMES.has(body.tool_name)
     )
       return;
-    await openPermissionWait(cardId, session.id, body?.tool_name, callOf(body));
+    await openPermissionWait(
+      cardId,
+      session.id,
+      body?.tool_name,
+      permissionCall(body),
+    );
     return;
   }
+  const completed =
+    event === "PostToolUse" || event === "PostToolUseFailure"
+      ? permissionCall(body)
+      : null;
+  if (completed && finishPermission(session.id, completed)) return;
   const wait = permissionWaitOf(cardId, session.id);
   if (!wait || wait.seenInPane) return;
-  const ran =
-    (event === "PostToolUse" || event === "PostToolUseFailure") &&
-    wait.call === callOf(body);
+  const ran = completed !== null && wait.call === completed;
   const turnEnded = event === "Stop" && body?.agent_id == null;
   if (turnEnded && wait.call !== null)
     turnClosedCalls.set(throttleKey(cardId, session.id), wait.call);
@@ -390,7 +389,7 @@ export async function applyHookEvent(
   const dialogTail =
     closedCall !== undefined &&
     (event === "PostToolUse" || event === "PostToolUseFailure") &&
-    closedCall === callOf(body);
+    closedCall === permissionCall(body);
 
   if (!fromSubagent && event === "UserPromptSubmit")
     await closePermissionWait(cardId, sessionId);

@@ -1,5 +1,10 @@
 export { chatCommands, clearedFrom } from "./utils/index.js";
 export {
+  permissionCall,
+  permissionOptions,
+  permissionHookReply,
+  readPermissionHook,
+  type PermissionAsk,
   readTranscriptUsage,
   readContextWindow,
   readAssistantModel,

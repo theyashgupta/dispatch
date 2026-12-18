@@ -4,7 +4,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Card } from "../../../shared/types.js";
 import { fakeBoardRepository } from "../../test-support/fake-board-repository.js";
-import { isolateEnv } from "../../test-support/fixtures.js";
+import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 const express = (await import("express")).default;
@@ -100,4 +100,31 @@ void test("nothing of a question reaches the log", async (t) => {
   dropQuestions("a-session");
   await pending;
   assert.deepEqual(lines, []);
+});
+
+void test("a permission requires a numeric hold header and ends silently on drop", async () => {
+  const { permissionPost } =
+    await import("../../test-support/held-question.js");
+  const { permissionHeld } = await import("./questions.service.js");
+  for (const id of ["", "other", "../1-2", "1-2"]) {
+    const pending = fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-dispatch-token": "token-a",
+        "x-dispatch-hold": id,
+      },
+      body: JSON.stringify(permissionPost),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (id === "1-2") {
+      await waitFor(
+        () => Promise.resolve(permissionHeld("a-session")),
+        2000,
+        "permission held",
+      );
+      dropQuestions("a-session");
+      assert.equal((await pending).status, 204);
+    } else assert.equal((await pending).status, 400);
+  }
 });

@@ -7,6 +7,7 @@ import {
   sendLiteral,
   sessionEnvHas,
 } from "../../shared/tmux/index.js";
+import { backgroundExitMenu } from "../domain/supervisor-state.js";
 import { floorReleasable } from "../domain/floor-release.js";
 import { withCardLock } from "./card-lock.js";
 import { stopStream, streamBusy, streamStatus } from "./stream-session.js";
@@ -16,7 +17,6 @@ import { awaitShellPrompt, READY, SHELL_SESSION_ENV } from "./steps.js";
 import { record } from "./supervisor-record.js";
 
 const EXIT_TIMEOUT_MS = 15_000;
-const BACKGROUND_EXIT_MENU = /Background work is running/;
 const EVIDENCE = "memory floor";
 
 const exiting = new Set<string>();
@@ -105,8 +105,7 @@ async function releaseOne(card: Card, session: Session): Promise<boolean> {
     } catch {
       if (await tools.paneAtPrompt(target).catch(() => false)) return true;
       const left = await tools.capturePane(target).catch(() => "");
-      if (BACKGROUND_EXIT_MENU.test(left))
-        await tools.sendKeys(target, ["Escape"]);
+      if (backgroundExitMenu(left)) await tools.sendKeys(target, ["Escape"]);
       if (liveSession(card.id, session.id)?.session.state === "released")
         await store.setSessionStateIfSession(card.id, session.id, previous);
       record(card, session, {

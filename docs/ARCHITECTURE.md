@@ -4244,16 +4244,23 @@ line of the same `prompt_id` is a duplicate, unless a tool ran between the two `
 
 **Permission waits (LOCAL-324).** A permission dialog moves the card to Needs input and sends the
 notice of a question. `openPermissionWait` and `closePermissionWait` in
-`modules/card-status/permission-wait.service.ts` are the one way in and out, and three sources call them:
+`modules/card-status/permission-wait.service.ts` open and close waits for three sources.
 
-- Hook: `PermissionRequest` fires when Claude asks. The hook script prints nothing, so it never
-  decides. `Notification` is not used, because it waits about 6 seconds. `AskUserQuestion` and
-  `ExitPlanMode` are skipped, because their `PreToolUse` event already moves the card.
-- Stream: a card chat reports its own request and the answer, so its hook event is ignored.
-- Pane: two agreeing 2 s samples, on every board. It is the only source for a session that started
-  before the hook was installed, because a running session keeps its settings.
+- The `PermissionRequest` observer opens the wait. A second command uses the question hook to
+  hold a terminal request for up to 12 hours. The script sends the same process id and start time
+  on retries. Only a user answer returns a decision. A release, disconnect or timeout leaves
+  the choice to the terminal. A session end or a closed wait clears the holds without a decision.
+  Subagent requests, simultaneous identical calls and requests beyond 16 open connections
+  stay in the terminal. Pause tools keep their own `PreToolUse` path.
+- A stream chat reports its own request and answer, so its hook event is ignored.
+- The pane observer checks two consecutive samples, 2 seconds apart. It covers sessions that started
+  before hook installation because a running session keeps its settings.
 
-No hook fires when the user answers. A wait whose dialog the pane showed ends when two samples show
+A permission event has no tool use id. The hash of the agent, tool and input identifies equal
+calls. Each chat approval reserves one matching tool completion in that session until the turn
+ends. A late completion of the first call therefore leaves a second equal call open.
+
+A chat answer closes the wait immediately. For a terminal answer, a wait seen in the pane closes when two samples show
 no dialog. Any other wait ends at the run of the same tool call, at `Stop`, at a new user prompt, or when five
 samples (10 s) show no dialog, because the user can answer between two samples. `Interrupt` is not
 installed, because an unknown event name opens a warning dialog on an older CLI. A chat with no card

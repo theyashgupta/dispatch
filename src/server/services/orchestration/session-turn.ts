@@ -1,6 +1,6 @@
 import type { SessionTurnState } from "../../../shared/types.js";
 import { capturePane } from "../../shared/tmux/index.js";
-import { questionOpen } from "../../modules/questions/index.js";
+import { permissionHeld, questionOpen } from "../../modules/questions/index.js";
 import { parseLimitSurface } from "../domain/limit-surface.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { getHooksRuntime } from "../../shared/config/index.js";
@@ -168,7 +168,7 @@ export function turnStateOf(
     paneLimited.add(key);
     signalLimit(cardId, sessionId, pane);
   }
-  if (questionOpen(sessionId)) return "busy";
+  if (questionOpen(sessionId) || permissionHeld(sessionId)) return "busy";
   return resolveTurnState(
     recordedTurnState(cardId, sessionId),
     pane,

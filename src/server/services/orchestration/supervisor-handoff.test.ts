@@ -1,9 +1,13 @@
+import { installFakeTmux } from "../../test-support/fake-tmux.js";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { isolateEnv } from "../../test-support/fixtures.js";
-import { holdTestQuestion } from "../../test-support/held-question.js";
+import {
+  holdTestPermission,
+  holdTestQuestion,
+} from "../../test-support/held-question.js";
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
@@ -674,3 +678,34 @@ void test(
     await held.end();
   },
 );
+void test("a fresh session start types no /clear while a permission is held", async (t) => {
+  const isolated = isolateEnv();
+  t.after(() => isolated.cleanup());
+  const fake = installFakeTmux(isolated);
+  fake.reset({ pane: "❯ \n? for shortcuts\n" });
+  const { id } = await store.createLocalCard(SBX, "handoff-permission", "");
+  await store.completeStart(id, undefined, {
+    workspacePath: isolated.root,
+    tmuxSession: "dsp-held",
+    branch: "held",
+  });
+  const transcript = path.join(isolated.root, "conversation.jsonl");
+  fs.writeFileSync(transcript, "");
+  const sessionId = store.getCard(id)!.activeSessionId!;
+  await store.setTranscriptPath(id, sessionId, transcript);
+  await store.setLoopProgress(id, LOOP_PROGRESS);
+  const card = store.getCard(id)!;
+  const session = card.sessions!.find((s) => s.id === sessionId)!;
+  await holdTestPermission(t, id, sessionId);
+  assert.equal(
+    await runFreshSession(card, session, {
+      ...SHORT_TIMING,
+      readyMs: 0,
+      clearMs: 0,
+    }),
+    false,
+  );
+  const calls = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
+  assert.match(calls, /capture-pane/);
+  assert.doesNotMatch(calls, /send-keys/);
+});

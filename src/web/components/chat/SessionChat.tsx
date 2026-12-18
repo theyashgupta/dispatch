@@ -246,7 +246,10 @@ export function SessionChat({
       return;
     const box = inputBox.current?.querySelector("textarea");
     const action = stopKeyAction(e.nativeEvent, {
-      running: stopTurn !== null && !stopTurn.pending,
+      running:
+        request?.kind !== "permission" &&
+        stopTurn !== null &&
+        !stopTurn.pending,
       msSinceStop: stopPending ? 0 : Date.now() - lastStop.current,
       hasSelection:
         (window.getSelection()?.toString() ?? "") !== "" ||
@@ -383,6 +386,7 @@ export function SessionChat({
               onOpenTerminal={onOpenTerminal}
               status={status}
               stop={stopTurn}
+              requestOpen={request !== null}
               hint={stream?.hint}
               terminal={
                 stream?.terminalAction == null
@@ -439,6 +443,12 @@ function StreamRequests({
           {stream.notice}
         </PanelMutedNotice>
       )}
+      {stream.answerError !== null &&
+        stream.answerError.requestId !== request?.id && (
+          <div role="alert" className="text-sm text-destructive-text">
+            {stream.answerError.text}
+          </div>
+        )}
       {request !== undefined && (
         <ChatRequestCard
           key={request.id}

@@ -1,3 +1,4 @@
+import { declineKeys, readMenu } from "./supervisor-plan.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -11,6 +12,7 @@ import {
   type Detection,
   paneBusy,
   paneDialog,
+  permissionDialog,
   unsentBoxText,
 } from "./supervisor-state.js";
 import type { SupervisorState } from "../../../shared/types.js";
@@ -1202,6 +1204,30 @@ void test("a permission prompt beside a held question still reads as a permissio
   );
 });
 
+void test("the held permission menu declines on 4 because 3 switches to auto mode", () => {
+  const menu = readMenu(pane("permission-d-held.txt"));
+  assert.equal(menu?.rows[3], "4. No");
+  assert.deepEqual(
+    declineKeys(pane("permission-d-held.txt"), "dangerous_delete"),
+    ["Down", "Down", "Down"],
+  );
+  assert.match(menu?.rows[2] ?? "", /switch to auto mode/);
+});
+
+void test("a permission dialog stays visible while the hook waits", () => {
+  for (const name of ["a", "d-held", "e", "f1"])
+    assert.equal(permissionDialog(pane(`permission-${name}.txt`)), true, name);
+});
+
+void test("a long wrapped command keeps the permission dialog visible (synthetic, not measured)", () => {
+  const long = pane("permission-d-held.txt").replace(
+    " touch d.txt\n",
+    " echo " + ("x".repeat(100) + "\n").repeat(225),
+  );
+  assert.ok(long.length > 20000);
+  assert.equal(permissionDialog(long), true);
+});
+
 void test("a recorded stop on a pane with no busy sign is idle on the first sample", () => {
   const text = `⏺ Reply.\n${PANE_FOOTER}`;
   const open = detectState(input({ pane: text, now: MINUTE }));
@@ -1217,4 +1243,13 @@ void test("a recorded stop on a busy pane is still working", () => {
   const got = detectState(input({ pane: busy, now: MINUTE, stopped: true }));
   assert.equal(got.state, "working");
   assert.equal(got.busy, true);
+});
+
+void test("a command mentioning automatic continuation cannot trigger Escape in a permission dialog", () => {
+  const text = pane("permission-d-held.txt").replace(
+    " touch d.txt\n",
+    " echo 'Continuing automatically · esc to cancel'\n",
+  );
+  assert.equal(permissionDialog(text), true);
+  assert.equal(limitSurfaceOf(text), null);
 });

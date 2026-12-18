@@ -427,3 +427,21 @@ void test(
     assertRule(id, false);
   },
 );
+
+void test("a permission dialog after a failed exit never receives automatic Escape", async () => {
+  const fixture = install([{ id: "d-perm", column: "done", state: "idle" }]);
+  let captures = 0;
+  floorReleaseTools.capturePane = () =>
+    Promise.resolve(
+      ++captures === 1
+        ? IDLE_PANE
+        : "Background work is running\nDo you want to proceed?\n ❯ 1. Yes\n  2. No\n esc to cancel",
+    );
+  floorReleaseTools.awaitShellPrompt = () => Promise.reject(new Error("slow"));
+  floorReleaseTools.paneAtPrompt = () => Promise.resolve(false);
+  assert.equal(await releaseFinished(BOARD), 0);
+  assert.equal(
+    fixture.keys.some((k) => k.keys.includes("Escape")),
+    false,
+  );
+});
