@@ -7,6 +7,10 @@ import {
   type ReactNode,
 } from "react";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
+import type {
+  ClearContext,
+  CommandItem,
+} from "../../../shared/chat-commands.js";
 import { withPendingSend } from "../../../shared/chat-groups.js";
 import type { SessionActivity } from "../../../shared/session-activity.js";
 import type { SessionTone } from "../../../shared/session-states.js";
@@ -32,6 +36,7 @@ import type { SessionChatStream } from "../../../shared/stream-chat.js";
 import type { ComposerAccount } from "../../../shared/composer-account.js";
 import type { ComposerModel } from "../../../shared/model-picker.js";
 import { ChatComposer } from "./ChatComposer";
+import { ClearContextDialog } from "./ClearContextDialog";
 import { stopKeyAction } from "./composer-stop";
 import { ComposerAccountControl } from "./ComposerAccountControl";
 import { ChatRequestCard } from "./ChatRequestCard";
@@ -74,6 +79,8 @@ interface SessionChatProps {
   stop?: { pending: boolean; onStop: () => void } | null;
   empty?: { title: string; description: string };
   escapeToLog?: boolean;
+  commands?: readonly CommandItem[];
+  clearConfirm?: ClearContext["confirm"];
 }
 
 const TRANSCRIPT_EMPTY = {
@@ -113,6 +120,8 @@ export function SessionChat({
   stop = null,
   empty = TRANSCRIPT_EMPTY,
   escapeToLog = false,
+  commands,
+  clearConfirm = null,
 }: SessionChatProps) {
   const [sent, setSent] = useState<{
     text: string;
@@ -242,6 +251,8 @@ export function SessionChat({
         (window.getSelection()?.toString() ?? "") !== "" ||
         (box != null && box.selectionStart !== box.selectionEnd),
       requestOpen: request !== null,
+      menuOpen: box?.getAttribute("aria-expanded") === "true",
+      fromTextarea: target === box,
     });
     if (action === "pass") return;
     e.preventDefault();
@@ -386,11 +397,13 @@ export function SessionChat({
               model={model}
               account={account}
               preset={preset}
+              commands={commands}
               restore={restore}
             />
           </div>
         )}
       </div>
+      <ClearContextDialog confirm={clearConfirm} />
     </div>
   );
 }

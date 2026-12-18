@@ -229,6 +229,8 @@ const cardPort: StreamOwnerPort = {
     store.addSessionCost(cardId, sessionId, delta),
   setModelChoice: (cardId, sessionId, choice) =>
     store.setSessionModelChoice(cardId, sessionId, choice),
+  setClaudeSessionId: (cardId, sessionId, claudeSessionId) =>
+    store.setClaudeSessionId(cardId, sessionId, claudeSessionId),
   permissionWait: (cardId, sessionId, toolName) =>
     toolName === null
       ? closePermissionWait(cardId, sessionId)

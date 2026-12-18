@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils";
 import type { ReviewHeader } from "../domain/review-header";
 import { movedFromText, showStartButton } from "../domain/panel-actions";
 import { useNarrowerThan } from "../hooks/use-narrower-than";
+import type { ClearContext } from "../../../../shared/chat-commands.js";
 import { PanelMoreMenu } from "./PanelMoreMenu";
 import { ReviewPrBlock } from "./ReviewPrBlock";
 
@@ -56,6 +57,7 @@ interface PanelHeaderProps {
   onMoveBoard?: (id: string, board: BoardKey) => void;
   reviewHeader?: ReviewHeader | null;
   costLine?: string | null;
+  clear?: ClearContext | null;
 }
 
 export function PanelHeader({
@@ -83,6 +85,7 @@ export function PanelHeader({
   onMoveBoard,
   reviewHeader,
   costLine,
+  clear = null,
 }: PanelHeaderProps) {
   const movedFrom = c == null ? null : movedFromText(c);
   const [headerRef, tight] = useNarrowerThan<HTMLDivElement>(TIGHT_HEADER_PX);
@@ -243,6 +246,7 @@ export function PanelHeader({
           {c && (
             <PanelMoreMenu
               card={c}
+              clear={clear}
               onMove={onMove}
               onUnwindRequest={onUnwindRequest}
               onResetRequest={onResetRequest}

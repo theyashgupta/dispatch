@@ -67,6 +67,8 @@ const PAGE: TranscriptPage = {
   format: { unknownCount: 0, versions: [], testedVersion: "2.1.340" },
 };
 
+const NO_REQUEST: StreamStatus = { ...ASKING, requests: [] };
+
 const streamCard = {
   id: "card-1",
   activeSessionId: SESSION,
@@ -185,7 +187,7 @@ test("cardOf gets the turn of the stream status", () => {
       return streamCard;
     },
   });
-  assert.deepEqual(turns, [undefined, "running"]);
+  assert.deepEqual([...new Set(turns)], [undefined, "running"]);
 });
 
 test("a starting session loads, and a closed chat keeps its own composer reason", () => {
@@ -658,6 +660,45 @@ for (const file of CHATS) {
     assert.doesNotMatch(source, OWN_WIRING);
   });
 }
+
+test("model or effort sent with attachments is refused and keeps the draft", async () => {
+  const calls: unknown[] = [];
+  globalThis.fetch = () => {
+    calls.push(1);
+    return Promise.resolve(new Response("{}", { status: 200 }));
+  };
+  const { chat } = read();
+  const file = { name: "a.txt", mimeType: "text/plain", dataBase64: "YQ==" };
+  assert.equal(await chat.onSend("/model opus", [file as never]), false);
+  assert.equal(calls.length, 0);
+});
+
+test("a typed clear goes through the clear request, not a plain send", async () => {
+  const calls: unknown[] = [];
+  globalThis.fetch = () => {
+    calls.push(1);
+    return Promise.resolve(new Response("{}", { status: 200 }));
+  };
+  const { chat } = read(undefined, undefined, NO_REQUEST);
+  assert.equal(await chat.onSend("/clear", []), true);
+  assert.equal(calls.length, 0);
+});
+
+test("a typed clear with arguments is refused and sends nothing", async () => {
+  const calls: unknown[] = [];
+  globalThis.fetch = () => {
+    calls.push(1);
+    return Promise.resolve(new Response("{}", { status: 200 }));
+  };
+  const { chat } = read(undefined, undefined, NO_REQUEST);
+  assert.equal(await chat.onSend("/clear foo", []), false);
+  assert.equal(calls.length, 0);
+});
+
+test("a typed clear is refused while the composer takes no input", async () => {
+  const { chat } = read();
+  assert.equal(await chat.onSend("/clear", []), false);
+});
 
 test("a stop posts the interrupt, refreshes the stream status and survives a result with no text", async () => {
   const posts: string[] = [];

@@ -1,3 +1,9 @@
+import {
+  BUILTIN_COMMANDS,
+  resolveCommand,
+  TERMINAL_ONLY_REASON,
+  type CommandItem,
+} from "./chat-commands.js";
 import { KEYLESS_STATES, MODE_CHARACTERS } from "./session-input-rules.js";
 import {
   hasLiveSession,
@@ -22,8 +28,7 @@ export const FINISHED_REASON =
   "This session finished. Start or resume a session to send messages.";
 export const PAUSED_REASON =
   "This session is paused. Resume it to send messages.";
-export const MODE_TEXT_REASON =
-  "Slash commands and ! # & @ input work only in the Terminal tab";
+export const MODE_TEXT_REASON = "! # & @ input works only in the Terminal tab";
 export const UNCONFIRMED_NOTE =
   "Sent, but Claude has not shown it yet. Check the Terminal tab.";
 export const REQUEST_OPEN_REASON = "Answer the request above";
@@ -113,9 +118,22 @@ export function composerState(
   return { enabled: true };
 }
 
-/** The client-side refusal for a draft, or null when the draft can be sent as typed. */
-export function draftRefusal(text: string): string | null {
+/**
+ * The client-side refusal for a draft, or null when the draft can be sent as typed.
+ *
+ * @remarks A slash draft is judged by the command list, so a listed command passes and any other name
+ * gets the terminal-only line. The other mode characters keep their fixed refusal.
+ */
+export function draftRefusal(
+  text: string,
+  commands: readonly CommandItem[] = BUILTIN_COMMANDS,
+): string | null {
   const first = text.trimStart().charAt(0);
+  if (first === "/") {
+    return resolveCommand(text, commands).kind === "unsupported"
+      ? TERMINAL_ONLY_REASON
+      : null;
+  }
   return MODE_CHARACTERS.has(first) ? MODE_TEXT_REASON : null;
 }
 
@@ -131,6 +149,8 @@ export function sendFailureCopy(failure: SendFailure): string {
       return "This session has no live terminal.";
     case "invalid-text":
       return `This text can't be sent${why}.`;
+    case "command-unsupported":
+      return TERMINAL_ONLY_REASON;
     case "invalid-attachment":
       return `An attached file can't be sent${why}.`;
     case "cap-reached":

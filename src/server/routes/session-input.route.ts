@@ -5,9 +5,14 @@ import {
   SESSION_INPUT_MAX,
 } from "../../shared/orchestrator-limits.js";
 import { SESSION_ATTACHMENTS_MAX } from "../../shared/session-attachments.js";
+import { isStreamCard } from "../../shared/stream-session.js";
 import { NotFoundError } from "../shared/errors/index.js";
 import { settleCardMove } from "../services/orchestration/session-account-apply.js";
-import { userSendInput } from "../services/orchestration/session-input.js";
+import {
+  cardCommandRoot,
+  userSendInput,
+} from "../services/orchestration/session-input.js";
+import { chatCommands } from "../modules/providers/index.js";
 import { boardRepository } from "../store/board-repository.js";
 import {
   httpErrorHandler,
@@ -67,6 +72,16 @@ sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
   res
     .status(200)
     .json({ result: await userSendInput(settled, text, attachments) });
+});
+
+sessionInputRouter.get("/sessions/:cardId/commands", async (req, res) => {
+  const { cardId } = parseOrThrow(sessionCardParamsSchema, req.params);
+  const card = boardRepository.getCard(cardId);
+  if (!card) throw new NotFoundError("unknown-card");
+  const runtime = isStreamCard(card) ? "stream" : "tmux";
+  res.status(200).json({
+    commands: await chatCommands(cardCommandRoot(card), undefined, runtime),
+  });
 });
 
 sessionInputRouter.use(httpErrorHandler);

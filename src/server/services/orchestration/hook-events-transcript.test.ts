@@ -56,3 +56,30 @@ void test("a relative, non-jsonl or out of projects transcript_path is refused",
   }
   assert.equal(transcriptOf(cardId, sessionId), undefined);
 });
+
+void test("a SessionStart of a clear with a new session id appends a Claude session node and the card transcript follows it", async () => {
+  const { cardId, sessionId } = await cardWithSession("transcript-clear");
+  const sessionNodes = () =>
+    store
+      .getCard(cardId)
+      ?.sessions?.find((s) => s.id === sessionId)
+      ?.claudeSessions?.map((n) => n.id);
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "SessionStart",
+    source: "startup",
+    session_id: "conv-1",
+    transcript_path: VALID,
+  });
+  const cleared = "/Users/someone/.claude/projects/-ws-a/conv-2.jsonl";
+  await new Promise((r) => setTimeout(r, 2));
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "SessionStart",
+    source: "clear",
+    session_id: "conv-2",
+    transcript_path: cleared,
+  });
+  assert.deepEqual(sessionNodes(), ["conv-1", "conv-2"]);
+  assert.equal(store.getCard(cardId)?.claudeSessionId, "conv-2");
+  assert.equal(transcriptOf(cardId, sessionId), cleared);
+  assert.equal(redactCard(store.getCard(cardId)!).transcriptPath, cleared);
+});

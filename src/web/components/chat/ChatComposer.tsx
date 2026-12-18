@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUp,
   MessageSquare,
@@ -26,6 +26,13 @@ import {
   toBase64,
   unreadableRefusal,
 } from "../../../shared/composer-attachments.js";
+import {
+  BUILTIN_COMMANDS,
+  commandMenu,
+  commandOptionId,
+  TERMINAL_ONLY_REASON,
+  type CommandItem,
+} from "../../../shared/chat-commands.js";
 import { modelLockNote } from "../../../shared/composer-model.js";
 import type { ComposerModel } from "../../../shared/model-picker.js";
 import {
@@ -39,6 +46,7 @@ import {
   type ComposerAttachment,
 } from "./ComposerAttachments";
 import type { ComposerAccount } from "../../../shared/composer-account.js";
+import { CommandMenu } from "./CommandMenu";
 import { ComposerAccountControl } from "./ComposerAccountControl";
 import { ComposerModelControl } from "./ComposerModelControl";
 
@@ -69,6 +77,7 @@ interface ChatComposerProps {
   restore?: { id: number; text: string } | null;
   controls?: ReactNode;
   placeholder?: string;
+  commands?: readonly CommandItem[];
 }
 
 type Note = { text: string; error: boolean };
@@ -91,6 +100,7 @@ export function ChatComposer({
   restore = null,
   controls = null,
   placeholder = "Reply to Claude",
+  commands = BUILTIN_COMMANDS,
 }: ChatComposerProps) {
   const [draft, setDraft] = useState(preset?.text ?? "");
   const [shownPreset, setShownPreset] = useState(preset);
@@ -227,7 +237,18 @@ export function ChatComposer({
     setRefusals([...unreadable, ...refused]);
   };
 
-  const refusal = draftRefusal(draft);
+  const menuId = useId();
+  const [active, setActive] = useState(0);
+  const [closedAt, setClosedAt] = useState<string | null>(null);
+  const rows = state.enabled ? commandMenu(draft, commands) : null;
+  const menuOpen = rows !== null && rows.length > 0 && closedAt !== draft;
+  const activeRow = menuOpen ? Math.min(active, rows.length - 1) : 0;
+  const pickCommand = (item: CommandItem) => {
+    setDraft(`/${item.name} `);
+    setActive(0);
+    box.current?.focus();
+  };
+  const refusal = menuOpen ? null : draftRefusal(draft, commands);
   const canSend =
     state.enabled &&
     !pending &&
@@ -286,8 +307,18 @@ export function ChatComposer({
     ...(terminalError !== null ? [{ text: terminalError, error: true }] : []),
   ];
 
+  const terminalOnly = notes.some((n) => n.text === TERMINAL_ONLY_REASON);
+
   return (
-    <div className="flex flex-col gap-(--space-sm)">
+    <div className="relative flex flex-col gap-(--space-sm)">
+      {menuOpen && (
+        <CommandMenu
+          id={menuId}
+          items={rows}
+          activeIndex={activeRow}
+          onPick={pickCommand}
+        />
+      )}
       {!state.enabled &&
         (state.permission ? (
           <Alert>
@@ -337,8 +368,36 @@ export function ChatComposer({
         <Textarea
           ref={box}
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setActive(0);
+          }}
           onKeyDown={(e) => {
+            if (menuOpen && !e.nativeEvent.isComposing) {
+              const last = rows.length - 1;
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const step = e.key === "ArrowDown" ? 1 : -1;
+                setActive(
+                  activeRow + step < 0
+                    ? last
+                    : (activeRow + step) % rows.length,
+                );
+                return;
+              }
+              if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+                e.preventDefault();
+                const item = rows[activeRow];
+                if (item !== undefined) pickCommand(item);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setClosedAt(draft);
+                return;
+              }
+            }
             if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) {
               return;
             }
@@ -363,6 +422,12 @@ export function ChatComposer({
           disabled={!state.enabled}
           aria-label="Message Claude"
           aria-invalid={refusal !== null}
+          role={menuOpen ? "combobox" : undefined}
+          aria-expanded={menuOpen ? true : undefined}
+          aria-controls={menuOpen ? menuId : undefined}
+          aria-activedescendant={
+            menuOpen ? commandOptionId(menuId, activeRow) : undefined
+          }
           placeholder={state.enabled ? placeholder : undefined}
           rows={1}
           maxLength={SESSION_INPUT_MAX}
@@ -384,6 +449,17 @@ export function ChatComposer({
                 {note.text}
               </div>
             ))}
+            {terminalOnly && onOpenTerminal && (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="self-start"
+                onClick={onOpenTerminal}
+              >
+                <SquareTerminal aria-hidden="true" />
+                Open in terminal
+              </Button>
+            )}
           </div>
         )}
         <div

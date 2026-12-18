@@ -546,15 +546,134 @@ void test("synthetic NotebookEdit maps to an edit detail", () => {
   );
 });
 
-void test("compact_boundary maps to compaction and the isCompactSummary entry after it is skipped", () => {
-  const { events } = mapFixture("compaction");
+void test("compact_boundary maps to compaction and the isCompactSummary entry after it becomes its summary", () => {
+  const { events, changed } = mapFixture("compaction");
   assert.deepEqual(
     events.map(({ type, ...rest }) => ({
       type,
       trigger: "trigger" in rest ? rest.trigger : undefined,
       preTokens: "preTokens" in rest ? rest.preTokens : undefined,
+      summary: "summary" in rest ? rest.summary : undefined,
     })),
-    [{ type: "compaction", trigger: "auto", preTokens: 160000 }],
+    [
+      {
+        type: "compaction",
+        trigger: "auto",
+        preTokens: 160000,
+        summary:
+          "This session is being continued from a previous conversation.",
+      },
+    ],
+  );
+  assert.equal(
+    changed[1][0],
+    events[0],
+    "the summary line returns the changed event",
+  );
+});
+
+void test("a summary entry in parts sets the summary, and one with no compaction before it adds nothing", () => {
+  const mapper = createTranscriptMapper({ cwd: "/work/repo" });
+  const summary = (uuid: string) =>
+    JSON.stringify({
+      type: "user",
+      uuid,
+      isCompactSummary: true,
+      message: {
+        role: "user",
+        content: [{ type: "text", text: "Short summary" }],
+      },
+    });
+  assert.deepEqual(mapper.push(summary("s0")), []);
+  const [boundary] = mapper.push(
+    JSON.stringify({
+      type: "system",
+      subtype: "compact_boundary",
+      uuid: "b1",
+      compactMetadata: { trigger: "manual", preTokens: 10, postTokens: 2 },
+    }),
+  );
+  const [same] = mapper.push(summary("s1"));
+  assert.equal(same, boundary);
+  assert.equal(same.type === "compaction" && same.summary, "Short summary");
+  assert.deepEqual(mapper.push(summary("s2")), []);
+});
+
+void test("a mapper resumed between a boundary and its summary emits the summary with the seq of the boundary", () => {
+  const first = createTranscriptMapper({ cwd: "/work/repo" });
+  const [boundary] = first.push(
+    JSON.stringify({
+      type: "system",
+      subtype: "compact_boundary",
+      uuid: "b1",
+      compactMetadata: { trigger: "auto", preTokens: 10 },
+    }),
+  );
+  const resumed = createTranscriptMapper({
+    cwd: "/work/repo",
+    from: first.state(),
+  });
+  const [same] = resumed.push(
+    JSON.stringify({
+      type: "user",
+      uuid: "s1",
+      isCompactSummary: true,
+      message: { role: "user", content: "Short summary" },
+    }),
+  );
+  assert.equal(same.seq, boundary.seq);
+  assert.equal(same.type === "compaction" && same.summary, "Short summary");
+  assert.equal(resumed.state().compaction, undefined);
+});
+
+void test("a derived-from line with via clear maps to one context_cleared event, other derived-from lines to none", () => {
+  const clearedFrom = (entry: object): string | null => {
+    const sessions = (entry as { sessions?: unknown }).sessions;
+    const first = Array.isArray(sessions)
+      ? (sessions[0] as { via?: string; id?: string })
+      : undefined;
+    return first?.via === "clear" && first.id !== "../x"
+      ? (first.id ?? null)
+      : null;
+  };
+  const mapper = createTranscriptMapper({ cwd: "/work/repo", clearedFrom });
+  const derived = (sessions: unknown) =>
+    JSON.stringify({
+      type: "derived-from",
+      v: 1,
+      sessionId: "new-1",
+      sessions,
+    });
+  assert.deepEqual(
+    mapper.push(
+      derived([{ type: "claude_code_session", id: "old-1", via: "fork" }]),
+    ),
+    [],
+  );
+  assert.deepEqual(mapper.push(derived("bad")), []);
+  assert.deepEqual(
+    mapper.push(
+      derived([{ type: "claude_code_session", id: "../x", via: "clear" }]),
+    ),
+    [],
+  );
+  const out = mapper.push(
+    derived([{ type: "claude_code_session", id: "old-1", via: "clear" }]),
+  );
+  assert.deepEqual(out, [
+    { type: "context_cleared", id: "cleared:old-1", seq: 0 },
+  ]);
+  assert.equal(mapper.format().unknownCount, 0);
+  const side = createTranscriptMapper({
+    cwd: "/work/repo",
+    sidechain: true,
+    clearedFrom,
+  });
+  assert.deepEqual(
+    side.push(
+      derived([{ type: "claude_code_session", id: "old-1", via: "clear" }]),
+    ),
+    [],
   );
 });
 
@@ -911,6 +1030,39 @@ void test("typed text that starts with a wrapper tag stays visible, and a quoted
       '<task-notification>\n<summary>Agent "A" finished</summary>\n<result>took <duration_ms>5000</duration_ms></result>\n</task-notification>',
     ).map((e) => ("text" in e ? e.text : null)),
     ['Agent "A" finished'],
+  );
+});
+
+void test("notice limits apply after terminal colors are removed", () => {
+  const mapper = createTranscriptMapper({ cwd: "/work/repo" });
+  const full = "a".repeat(500);
+  const local = (content: string) =>
+    JSON.stringify({ type: "system", subtype: "local_command", content });
+  const events = [
+    ...mapper.push(
+      local(
+        "<local-command-stdout>\u001b[2mCompacted (ctrl+o to see full summary)\u001b[22m</local-command-stdout>",
+      ),
+    ),
+    ...mapper.push(local(`\u001b[1;32m${full}\u001b[0m!`)),
+    ...mapper.push(
+      JSON.stringify({
+        type: "user",
+        origin: { kind: "task-notification" },
+        message: {
+          role: "user",
+          content: `<task-notification><summary>\u001b[32m${full}\u001b[m</summary></task-notification>`,
+        },
+      }),
+    ),
+  ];
+  assert.deepEqual(
+    events.map((e) => [e.type, "text" in e && e.text]),
+    [
+      ["notice", "Compacted (ctrl+o to see full summary)"],
+      ["notice", full + "…"],
+      ["notice", full],
+    ],
   );
 });
 

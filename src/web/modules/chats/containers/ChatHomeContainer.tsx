@@ -1,13 +1,21 @@
 import { useMemo, useState } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 import type { ChatPermissionMode } from "../../../../shared/chats.js";
-import type { SessionModelChoice } from "../../../../shared/session-model.js";
+import {
+  isSessionEffort,
+  type SessionModelChoice,
+} from "../../../../shared/session-model.js";
 import {
   pickerProviders,
   pickerSelection,
   pickToChoice,
   type ComposerModel,
 } from "../../../../shared/model-picker.js";
+import { clientCommandAction } from "../../../../shared/chat-command-actions.js";
+import {
+  BUILTIN_COMMANDS,
+  resolveCommand,
+} from "../../../../shared/chat-commands.js";
 import { pageLocation } from "../../../../shared/route.js";
 import {
   composerAccountView,
@@ -45,11 +53,22 @@ import {
 
 const ENABLED = { enabled: true } as const;
 
-interface ChatHomeContainerProps {
-  fromCardId?: string;
+export interface ChatStart {
+  folder?: string;
+  model?: string;
+  effort?: string;
+  account?: string;
 }
 
-export function ChatHomeContainer({ fromCardId }: ChatHomeContainerProps) {
+interface ChatHomeContainerProps {
+  fromCardId?: string;
+  start?: ChatStart;
+}
+
+export function ChatHomeContainer({
+  fromCardId,
+  start,
+}: ChatHomeContainerProps) {
   const router = useRouter();
   const { appStore } = useRouteContext({ from: "__root__" });
   const boardKey = useAppStore(appStore, (s) => s.board);
@@ -62,7 +81,7 @@ export function ChatHomeContainer({ fromCardId }: ChatHomeContainerProps) {
   const create = useCreateChatMutation();
   const [pickedFolder, setPickedFolder] = useState<{
     folder: string | null;
-  } | null>(null);
+  } | null>(start?.folder === undefined ? null : { folder: start.folder });
   const folder =
     pickedFolder === null
       ? fromCard === null
@@ -86,7 +105,12 @@ export function ChatHomeContainer({ fromCardId }: ChatHomeContainerProps) {
   );
   const [permissionMode, setPermissionMode] =
     useState<ChatPermissionMode>("ask");
-  const [modelChoice, setModelChoice] = useState<SessionModelChoice>({});
+  const [modelChoice, setModelChoice] = useState<SessionModelChoice>({
+    ...(start?.model === undefined ? {} : { model: start.model }),
+    ...(start?.effort !== undefined && isSessionEffort(start.effort)
+      ? { effort: start.effort }
+      : {}),
+  });
   const [feedback, setFeedback] = useState<{
     text: string;
     error: boolean;
@@ -106,7 +130,9 @@ export function ChatHomeContainer({ fromCardId }: ChatHomeContainerProps) {
       });
     });
   const accounts = useAccountsQuery().data?.accounts;
-  const [accountId, setAccountId] = useState<string | null>(null);
+  const [accountId, setAccountId] = useState<string | null>(
+    start?.account ?? null,
+  );
   const accountView = composerAccountView({
     accounts,
     sessionId: "new",
@@ -175,6 +201,35 @@ export function ChatHomeContainer({ fromCardId }: ChatHomeContainerProps) {
             </>
           }
           onSend={async (text, attachments) => {
+            const command = resolveCommand(text, BUILTIN_COMMANDS);
+            if (
+              command.kind === "run" &&
+              command.item.run === "client" &&
+              (command.item.name === "model" || command.item.name === "effort")
+            ) {
+              if (attachments.length > 0) {
+                setFeedback({
+                  text: "Send the command without attachments",
+                  error: true,
+                });
+                return false;
+              }
+              const action = clientCommandAction(
+                command.item.name,
+                command.args,
+                model,
+              );
+              if (action.kind === "pick") {
+                setFeedback(null);
+                model.onPick(action.pick);
+                return true;
+              }
+              setFeedback({
+                text: action.text,
+                error: action.kind === "error",
+              });
+              return false;
+            }
             setFeedback(null);
             const send = (picked: string | null, trustFolder: boolean) =>
               create.mutateAsync(
