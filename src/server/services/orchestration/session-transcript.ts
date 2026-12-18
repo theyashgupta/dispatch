@@ -103,6 +103,7 @@ interface Cache {
   earlier: EarlierFile[] | null;
   ino: number | null;
   mapper: TranscriptMapper;
+  onUnknownType: (type: string) => void;
   agents: Map<string, AgentReader>;
   events: ChatEvent[];
   revs: Map<string, number>;
@@ -255,6 +256,12 @@ function fresh(
   sessionId: string | null,
   cwd: string,
 ) {
+  const loggedTypes = new Set<string>();
+  function onUnknownType(type: string): void {
+    if (loggedTypes.has(type)) return;
+    loggedTypes.add(type);
+    console.warn(`[transcript] ${JSON.stringify(type)}`);
+  }
   return {
     key,
     path,
@@ -267,7 +274,13 @@ function fresh(
     marks: [] as Mark[],
     earlier: null as EarlierFile[] | null,
     ino: null as number | null,
-    mapper: createTranscriptMapper({ cwd, clearedFrom, hidden: hiddenOf(key) }),
+    onUnknownType,
+    mapper: createTranscriptMapper({
+      cwd,
+      clearedFrom,
+      hidden: hiddenOf(key),
+      onUnknownType,
+    }),
     agents: new Map<string, AgentReader>(),
     events: [] as ChatEvent[],
     revs: new Map<string, number>(),
@@ -513,7 +526,11 @@ function freshReader(cache: Cache) {
   return {
     offset: 0,
     ino: null as number | null,
-    mapper: createTranscriptMapper({ cwd: cache.cwd, sidechain: true }),
+    mapper: createTranscriptMapper({
+      cwd: cache.cwd,
+      sidechain: true,
+      onUnknownType: cache.onUnknownType,
+    }),
     steps: 0,
     dropped: new WeakSet<ChatEvent>(),
     lastAt: undefined as string | undefined,

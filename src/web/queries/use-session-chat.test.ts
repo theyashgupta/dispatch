@@ -67,7 +67,7 @@ const PAGE: TranscriptPage = {
   rev: 1,
   events: [],
   hasOlder: false,
-  format: { unknownCount: 0, versions: [], testedVersion: "2.1.340" },
+  format: { unknownCount: 0 },
 };
 
 const NO_REQUEST: StreamStatus = { ...ASKING, requests: [] };
