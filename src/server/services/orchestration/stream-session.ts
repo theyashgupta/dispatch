@@ -11,6 +11,8 @@ import type {
 import type { SessionActivity } from "../../../shared/session-activity.js";
 import type { SupervisorState } from "../../../shared/types.js";
 import {
+  readContextWindow,
+  readAssistantModel,
   foldStreamActivity,
   liveActivityItems,
   newLiveTurn,
@@ -72,6 +74,7 @@ export type StreamLauncher = (
 
 export interface StreamRecord {
   claudeAccountId?: string;
+  contextMax?: number;
   cost?: number | null;
   modelChoice?: { model?: string; effort?: string };
   claudeSessionId?: string;
@@ -89,7 +92,17 @@ export interface StreamOwnerPort {
     state: SupervisorState,
     interrupted?: boolean,
   ): Promise<unknown>;
-  addCost(ownerId: string, sessionId: string, delta: number): Promise<unknown>;
+  addCost(
+    ownerId: string,
+    sessionId: string,
+    delta: number,
+    contextMax?: number,
+  ): Promise<unknown>;
+  setContextMax(
+    ownerId: string,
+    sessionId: string,
+    contextMax: number,
+  ): Promise<unknown>;
   setModelChoice(
     ownerId: string,
     sessionId: string,
@@ -157,6 +170,8 @@ interface LiveStream {
   limited: boolean;
   stopping: boolean;
   lastTotalCost: number;
+  contextMax?: number;
+  assistantModel?: string;
   models: SessionModelOption[] | null;
   model: string | null;
   effort: string | null;
@@ -211,6 +226,7 @@ const cardPort: StreamOwnerPort = {
       s && {
         cost: s.cost,
         claudeAccountId: s.claudeAccountId,
+        contextMax: s.contextMax,
         modelChoice: s.modelChoice,
         claudeSessionId: s.claudeSessionId,
         terminal: s.tmuxSession != null,
@@ -225,8 +241,10 @@ const cardPort: StreamOwnerPort = {
       await settleCard(cardId, "Turn interrupted", "user");
     if (state !== "working") cardTurnEnd(cardId, sessionId);
   },
-  addCost: (cardId, sessionId, delta) =>
-    store.addSessionCost(cardId, sessionId, delta),
+  addCost: (cardId, sessionId, delta, contextMax) =>
+    store.addSessionCost(cardId, sessionId, delta, contextMax),
+  setContextMax: (cardId, sessionId, contextMax) =>
+    store.setSessionContextMax(cardId, sessionId, contextMax),
   setModelChoice: (cardId, sessionId, choice) =>
     store.setSessionModelChoice(cardId, sessionId, choice),
   setClaudeSessionId: (cardId, sessionId, claudeSessionId) =>
@@ -431,13 +449,28 @@ export function streamRestoreText(
 function endTurn(
   entry: LiveStream,
   frame: Extract<StreamFrame, { kind: "result" }>,
+  contextMax: number | null,
 ): void {
   entry.requests.clear();
   permissionWait(entry, null);
+  entry.contextMax = contextMax ?? entry.contextMax;
   if (frame.totalCostUsd !== null) {
     const delta = turnCost(entry.lastTotalCost, frame.totalCostUsd);
     entry.lastTotalCost = frame.totalCostUsd;
-    logWrite("cost", entry.port.addCost(entry.cardId, entry.sessionId, delta));
+    logWrite(
+      "cost",
+      entry.port.addCost(
+        entry.cardId,
+        entry.sessionId,
+        delta,
+        entry.contextMax,
+      ),
+    );
+  } else if (contextMax !== null) {
+    logWrite(
+      "context window",
+      entry.port.setContextMax(entry.cardId, entry.sessionId, contextMax),
+    );
   }
   const state = resultState(frame, entry);
   const next =
@@ -477,6 +510,7 @@ function endTurn(
  */
 function onLine(entry: LiveStream, line: string): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
+  entry.assistantModel = readAssistantModel(line) ?? entry.assistantModel;
   const frame = parseStreamLine(line, entry.modelRequests);
   if (frame === null) return;
   switch (frame.kind) {
@@ -554,7 +588,7 @@ function onLine(entry: LiveStream, line: string): void {
       }
       break;
     case "result":
-      endTurn(entry, frame);
+      endTurn(entry, frame, readContextWindow(line, entry.assistantModel));
       break;
   }
 }
@@ -992,6 +1026,7 @@ export function answerStream(
 export function streamStatus(cardId: string, sessionId: string): StreamStatus {
   const session = findSession(cardId, sessionId);
   const entry = streams.get(sessionId);
+  const contextMax = entry?.contextMax ?? session?.contextMax;
   const stored = notices.get(sessionId);
   const notice =
     entry === undefined &&
@@ -1001,6 +1036,7 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
       : stored;
   return {
     alive: entry !== undefined,
+    ...(contextMax === undefined ? {} : { contextMax }),
     turn: entry?.turn ?? "idle",
     queued: entry?.held.length ?? 0,
     requests: entry

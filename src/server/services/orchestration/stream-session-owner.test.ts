@@ -57,6 +57,7 @@ void test("a prefixed session uses its own port for records, cost, the claude id
       record.cost += delta;
       return Promise.resolve();
     },
+    setContextMax: () => Promise.resolve(),
     setModelChoice: async () => {},
     setClaudeSessionId: (_o, _s, id) => {
       record = { ...record, claudeSessionId: id };
@@ -124,6 +125,7 @@ void test("an exit after which the owner ended the work shows the owner's notice
     isStarting: () => false,
     setState: async () => {},
     addCost: async () => {},
+    setContextMax: () => Promise.resolve(),
     setModelChoice: async () => {},
     exited: (_o, _s, midTurn) => {
       if (midTurn) record.endedNotice = ENDED;
@@ -180,6 +182,7 @@ void test("the owner's ended notice replaces only the exit notice, not a later c
     isStarting: () => false,
     setState: async () => {},
     addCost: async () => {},
+    setContextMax: () => Promise.resolve(),
     setModelChoice: async () => {},
     budgetEnded: () => stream.stopStream(KEY, "spend cap"),
     exited: (_o, _s, midTurn) => {
@@ -220,6 +223,7 @@ void test("after the shutdown stop a late start is refused and spawns no child",
     isStarting: () => false,
     setState: () => Promise.resolve(),
     addCost: () => Promise.resolve(),
+    setContextMax: () => Promise.resolve(),
     setModelChoice: () => Promise.resolve(),
     setClaudeSessionId: () => Promise.resolve(),
     launch: () => Promise.resolve(launch),

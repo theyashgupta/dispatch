@@ -1178,22 +1178,27 @@ for (const viewport of [
       const bar = page.locator('nav[aria-label="Primary"]');
       await expect(bar).toHaveJSProperty("inert", true);
       await expect(bar).toHaveCSS("height", "0px");
+      const last = page.getByRole("button", { name: "Stop", exact: true });
       for (const target of [
         page.getByRole("button", { name: "Allow once" }),
         page.getByRole("button", { name: "Deny" }),
-        page.getByRole("button", { name: "Stop" }),
+        last,
       ]) {
         await target.scrollIntoViewIfNeeded();
         await expect(target).toBeInViewport({ ratio: 1 });
         await expect(composer).toBeInViewport({ ratio: 1 });
       }
       expect(await page.evaluate(() => window.scrollY)).toBe(0);
-      const stop = await page
-        .getByRole("button", { name: "Stop" })
+      const lastBox = await last.boundingBox();
+      const statusBar = await page
+        .getByTestId("session-status-bar")
         .boundingBox();
-      expect(
-        viewport.height - (stop?.y ?? 0) - (stop?.height ?? 0),
-      ).toBeLessThan(32);
+      if (!lastBox || !statusBar)
+        throw new Error("Expected boxes for the last control and status bar");
+      const bottom = lastBox.y + lastBox.height;
+      expect(statusBar.y - bottom).toBeLessThan(32);
+      expect(statusBar.height).toBeLessThan(28);
+      expect(viewport.height - bottom - statusBar.height).toBeLessThan(32);
     });
 
     test("a bar hidden by a scroll on the home shows again after an open chat", async ({
@@ -1775,6 +1780,114 @@ const ACTIVITY_CASES: {
   },
 ];
 
+async function openActivityChat(
+  page: Page,
+  c: (typeof ACTIVITY_CASES)[number],
+  theme: "dark" | "light",
+) {
+  await page.clock.install({ time: now });
+  await page.clock.setFixedTime(now);
+  await page.addInitScript((value) => {
+    localStorage.setItem("dsp.theme", value);
+  }, theme);
+  const chat = { ...CHATS[0], state: c.state };
+  await chatRoutes(page, [chat]);
+  const base = `/api/chats/${CHAT_ID}`;
+  await page.route(
+    (url) => url.pathname === "/api/stream",
+    () => undefined,
+  );
+  await page.route(
+    (url) => url.pathname === base,
+    (route) =>
+      route.fulfill({
+        json: { ...DETAIL, ...chat } satisfies ChatDetail,
+      }),
+  );
+  await page.route(
+    (url) => url.pathname === `${base}/stream`,
+    (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({
+            json: { ...STATUS, turn: c.turn, requests: [] },
+          })
+        : route.abort(),
+  );
+  await page.route(
+    (url) => url.pathname === `${base}/transcript/stream`,
+    (route) =>
+      route.fulfill({
+        contentType: "text/event-stream",
+        body: `retry: 60000\nevent: activity\ndata: ${JSON.stringify({
+          at: at(c.activity.minutesAgo),
+          items: c.activity.items,
+        })}\n\n`,
+      }),
+  );
+  await page.route("**/api/**", (route) =>
+    route.request().method() === "GET" ? route.fallback() : route.abort(),
+  );
+  const accounts = page.waitForResponse("**/api/accounts");
+  await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+  await accounts;
+  await expect(page.locator("div.z-9999")).toHaveCount(0);
+  const composer = page.getByRole("textbox", {
+    name: "Message Claude",
+  });
+  await expect(composer).toBeVisible();
+  await expect(composer).toBeEnabled();
+  const log = page.getByRole("log", { name: "Session conversation" });
+  await expect(log.getByText("Want me to open a pull request?")).toBeVisible();
+  if (c.turn === "running") {
+    await expect(log.getByText("Effecting…", { exact: true })).toBeVisible();
+  }
+  await expect(log.getByText(c.text)).toBeVisible();
+  await expect(page.getByText("Disconnected, reconnecting…")).toHaveCount(0);
+  await page.evaluate(() => document.fonts.ready);
+  return { composer, log };
+}
+
+test("only the commands popup may cover live activity in phone chat", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { composer, log } = await openActivityChat(
+    page,
+    ACTIVITY_CASES[0],
+    "light",
+  );
+  await composer.fill("/");
+  const menu = page.getByRole("listbox", { name: "Commands" });
+  await expect(menu).toBeVisible();
+  const boxes = [];
+  for (const [name, target] of [
+    ["status bar", page.getByTestId("session-status-bar")],
+    [
+      "live activity",
+      log.getByText("Effecting…", { exact: true }).locator("../.."),
+    ],
+    ["commands", menu],
+    ["Stop", page.getByRole("button", { name: "Stop", exact: true })],
+  ] as const) {
+    const box = await target.boundingBox();
+    if (!box) throw new Error(`Missing box for ${name}`);
+    for (const other of boxes) {
+      if (name === "commands" && other.name === "live activity") continue;
+      const a = other.box;
+      expect
+        .soft(
+          a.x + a.width <= box.x ||
+            box.x + box.width <= a.x ||
+            a.y + a.height <= box.y ||
+            box.y + box.height <= a.y,
+          `${other.name} overlaps ${name}`,
+        )
+        .toBe(true);
+    }
+    boxes.push({ name, box });
+  }
+});
+
 for (const theme of ["dark", "light"] as const) {
   for (const width of [390, 1440]) {
     test.describe(`${theme} ${width} activity line`, () => {
@@ -1782,73 +1895,7 @@ for (const theme of ["dark", "light"] as const) {
 
       for (const c of ACTIVITY_CASES) {
         test(c.name, async ({ page }) => {
-          await page.clock.install({ time: now });
-          await page.clock.setFixedTime(now);
-          await page.addInitScript((value) => {
-            localStorage.setItem("dsp.theme", value);
-          }, theme);
-          const chat = { ...CHATS[0], state: c.state };
-          await chatRoutes(page, [chat]);
-          const base = `/api/chats/${CHAT_ID}`;
-          await page.route(
-            (url) => url.pathname === "/api/stream",
-            () => undefined,
-          );
-          await page.route(
-            (url) => url.pathname === base,
-            (route) =>
-              route.fulfill({
-                json: { ...DETAIL, ...chat } satisfies ChatDetail,
-              }),
-          );
-          await page.route(
-            (url) => url.pathname === `${base}/stream`,
-            (route) =>
-              route.request().method() === "GET"
-                ? route.fulfill({
-                    json: { ...STATUS, turn: c.turn, requests: [] },
-                  })
-                : route.abort(),
-          );
-          await page.route(
-            (url) => url.pathname === `${base}/transcript/stream`,
-            (route) =>
-              route.fulfill({
-                contentType: "text/event-stream",
-                body: `retry: 60000\nevent: activity\ndata: ${JSON.stringify({
-                  at: at(c.activity.minutesAgo),
-                  items: c.activity.items,
-                })}\n\n`,
-              }),
-          );
-          await page.route("**/api/**", (route) =>
-            route.request().method() === "GET"
-              ? route.fallback()
-              : route.abort(),
-          );
-          const accounts = page.waitForResponse("**/api/accounts");
-          await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
-          await accounts;
-          await expect(page.locator("div.z-9999")).toHaveCount(0);
-          const composer = page.getByRole("textbox", {
-            name: "Message Claude",
-          });
-          await expect(composer).toBeVisible();
-          await expect(composer).toBeEnabled();
-          const log = page.getByRole("log", { name: "Session conversation" });
-          await expect(
-            log.getByText("Want me to open a pull request?"),
-          ).toBeVisible();
-          if (c.turn === "running") {
-            await expect(
-              log.getByText("Effecting…", { exact: true }),
-            ).toBeVisible();
-          }
-          await expect(log.getByText(c.text)).toBeVisible();
-          await expect(
-            page.getByText("Disconnected, reconnecting…"),
-          ).toHaveCount(0);
-          await page.evaluate(() => document.fonts.ready);
+          await openActivityChat(page, c, theme);
           await expect(page).toHaveScreenshot(
             `${c.name}-${theme}-${width}.png`,
             { mask: [page.getByRole("button", { name: /^Claude account/ })] },
