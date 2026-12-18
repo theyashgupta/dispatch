@@ -1821,14 +1821,33 @@ void test("local commands leave both turn records idle until a regular prompt", 
     "/clear",
     "/model opus",
     "/effort high",
-    "/cost",
-    "/context",
     "/rename test",
-    "/usage",
   ]) {
     await submit(command);
     assert.deepEqual(state(), before, command);
   }
   await submit("please run the tests");
-  assert.equal(state()[1], "busy");
+  assert.deepEqual(state(), ["running", "busy"]);
 });
+
+for (const prompt of [
+  "/compact",
+  "/roadmap-loop foo",
+  "/context",
+  "/cost",
+  "/usage",
+]) {
+  void test(`UserPromptSubmit starts a turn in both records for ${prompt}`, async () => {
+    const { hookViewOf } = await import("../../modules/card-status/index.js");
+    const { recordedTurnState } = await import("./session-turn.js");
+    const ref = await cardWithSession(
+      "command-" + prompt.slice(1).split(" ")[0],
+    );
+    await applyHookEvent(ref.cardId, ref.sessionId, {
+      hook_event_name: "UserPromptSubmit",
+      prompt,
+    });
+    assert.equal(recordedTurnState(ref.cardId, ref.sessionId), "busy");
+    assert.equal(hookViewOf(ref).turn, "running");
+  });
+}

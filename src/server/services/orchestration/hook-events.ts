@@ -123,16 +123,11 @@ export function reapActivityThrottle(
  */
 const preToolUseSeq = new Map<string, number>();
 
-/** Local commands produce no Stop hook, so they must leave the current turn alone. */
-const LOCAL_COMMANDS = new Set([
-  "clear",
-  "model",
-  "effort",
-  "context",
-  "cost",
-  "rename",
-  "usage",
-]);
+/**
+ * The reviewed transcripts showed no model turn after these four commands.
+ * A command without such evidence still starts a turn.
+ */
+const LOCAL_COMMANDS = new Set(["clear", "model", "effort", "rename"]);
 
 const MAIN_EVENTS = new Set<unknown>([
   "SessionStart",
