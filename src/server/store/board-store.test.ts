@@ -1150,62 +1150,46 @@ for (const row of [
   );
 }
 
-void test(
-  "a drag of an inbox card with no session does not put it in In progress",
-  { todo: "a drag from the inbox does not check for a session" },
-  async () => {
-    const card = await ruleStore.createLocalCard(
-      DEFAULT_BOARD_KEY,
-      "no agent",
-      "",
-    );
-    await ruleStore.moveCardManual(card.id, "inbox");
-    assert.equal(columnOf(card.id), "inbox", "setup: start column");
-    assert.equal(ruleStore.getCard(card.id)?.sessions?.length ?? 0, 0, "setup");
-    await ruleStore.moveCardManual(card.id, "in_progress");
-    assertRule(card.id, false);
-  },
-);
+void test("a drag of an inbox card with no session does not put it in In progress", async () => {
+  const card = await ruleStore.createLocalCard(
+    DEFAULT_BOARD_KEY,
+    "no agent",
+    "",
+  );
+  await ruleStore.moveCardManual(card.id, "inbox");
+  assert.equal(columnOf(card.id), "inbox", "setup: start column");
+  assert.equal(ruleStore.getCard(card.id)?.sessions?.length ?? 0, 0, "setup");
+  await ruleStore.moveCardManual(card.id, "in_progress");
+  assertRule(card.id, false);
+});
 
 for (const row of [
   { by: "user", works: false },
   { by: "memory", works: true },
 ] satisfies { by: PausedBy; works: boolean }[]) {
-  void test(
-    `a pause by ${row.by} ${row.works ? "keeps the card in" : "takes the card out of"} In progress`,
-    { todo: row.works ? undefined : "a pause keeps the column" },
-    async () => {
-      const card = await ruleCardStarted(`pause-${row.by}`);
-      const wrote = await ruleStore.markCardPaused(
-        card.cardId,
-        card.sessionId,
-        {
-          at: "2026-12-01T00:00:00.000Z",
-          by: row.by,
-          sessionId: card.sessionId,
-          pids: [101],
-        },
-      );
-      assert.equal(wrote, true, "setup: paused");
-      assertRule(card.cardId, row.works);
-    },
-  );
+  void test(`a pause by ${row.by} ${row.works ? "keeps the card in" : "takes the card out of"} In progress`, async () => {
+    const card = await ruleCardStarted(`pause-${row.by}`);
+    const wrote = await ruleStore.markCardPaused(card.cardId, card.sessionId, {
+      at: "2026-12-01T00:00:00.000Z",
+      by: row.by,
+      sessionId: card.sessionId,
+      pids: [101],
+    });
+    assert.equal(wrote, true, "setup: paused");
+    assertRule(card.cardId, row.works);
+  });
 }
 
-void test(
-  "a restored group with only lost sessions is not in In progress, and its members are not",
-  { todo: "a restore brings back the archived column" },
-  async () => {
-    const { g, a, b } = await startedGroup(ruleStore);
-    assert.equal((await ruleStore.unwindGroup(g.id, "todo")).ok, true, "setup");
-    assert.equal((await ruleStore.restoreGroup(g.id)).ok, true, "setup");
-    const live = ruleStore
-      .getCard(g.id)
-      ?.sessions?.some((s) => s.tmuxSession != null);
-    assert.equal(live, false, "setup: no live session");
-    for (const id of [g.id, a.id, b.id]) assertRule(id, false);
-  },
-);
+void test("a restored group with only lost sessions is not in In progress, and its members are not", async () => {
+  const { g, a, b } = await startedGroup(ruleStore);
+  assert.equal((await ruleStore.unwindGroup(g.id, "todo")).ok, true, "setup");
+  assert.equal((await ruleStore.restoreGroup(g.id)).ok, true, "setup");
+  const live = ruleStore
+    .getCard(g.id)
+    ?.sessions?.some((s) => s.tmuxSession != null);
+  assert.equal(live, false, "setup: no live session");
+  for (const id of [g.id, a.id, b.id]) assertRule(id, false);
+});
 
 void test("applyMarker writes the notice with the move, applies an equal key again on request, and clearNotice removes it", async () => {
   const { store } = await import("./board.store.js");
@@ -1249,4 +1233,24 @@ void test("applyMarker writes the notice with the move, applies an equal key aga
   await store.clearNotice(created.id);
   assert.equal(sent(), undefined);
   await store.clearNotice("no-such-card");
+});
+
+void test("a delayed reattach clear cannot erase a later status reason", async () => {
+  const { cardId } = await ruleCardStarted("late-clear");
+  await ruleStore.setStatusReason(cardId, "Attached, no turn runs");
+  await ruleStore.setStatusReason(cardId, null, "Already running, reattached");
+  assert.equal(
+    ruleStore.getCard(cardId)?.statusReason,
+    "Attached, no turn runs",
+  );
+});
+
+void test("a user pause silences its notice and rollback restores the previous notice", async () => {
+  const { cardId, sessionId } = await ruleCardStarted("silent-pause");
+  const before = ruleStore.getCard(cardId)?.notice;
+  const mark = markOf(sessionId);
+  await ruleStore.markCardPaused(cardId, sessionId, mark);
+  assert.equal(ruleStore.getCard(cardId)?.notice?.repeat, true);
+  await ruleStore.clearCardPaused(cardId, mark);
+  assert.deepEqual(ruleStore.getCard(cardId)?.notice, before);
 });
