@@ -1125,6 +1125,31 @@ test("BT-ADV-26: the recount counts only the turn after the last real user promp
   assert.equal((await svc.getReview(ID)).cost, 0.5);
 });
 
+test("the recount adds the Fable 5.2 transcript cost to the review run", async () => {
+  const sid = "52525252-5252-4252-8252-525252525252";
+  const marker = new Date(Date.now() - 1000).toISOString();
+  const { run, dir } = await lostTurnSetup(sid, marker);
+  fs.writeFileSync(
+    path.join(dir, `${sid}.jsonl`),
+    JSON.stringify({
+      type: "assistant",
+      timestamp: new Date().toISOString(),
+      message: {
+        id: "msg_fable",
+        model: "claude-fable-5-2",
+        usage: { input_tokens: 1000, output_tokens: 2000 },
+      },
+    }) + "\n",
+  );
+
+  alive = false;
+  await svc.resumeReviewsAtBoot();
+  alive = true;
+  const after = await lastRun();
+  const turn = (1000 * 8 + 2000 * 40) / 1_000_000;
+  assert.ok(Math.abs(after.costUsd - (run.costUsd + turn)) < 1e-9);
+});
+
 test("BT-ADV-26: a missing transcript adds no cost and leaves the counted marker where it was", async () => {
   const marker = new Date(Date.now() - 1000).toISOString();
   const { run } = await lostTurnSetup(
