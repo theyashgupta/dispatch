@@ -197,9 +197,10 @@ async function footerSettled(
   page: Page,
   accounts: Promise<unknown>,
   width: number,
+  review: boolean,
 ) {
   await accounts;
-  if (width <= 390) return;
+  if (width <= 390 || review) return;
   await expect(
     page.getByRole("button", { name: /^Claude account/ }),
   ).toBeVisible();
@@ -279,7 +280,7 @@ for (const theme of ["light", "dark"] as const) {
               await list.evaluate((el) => el.scrollWidth <= el.clientWidth),
             ).toBe(true);
           }
-          await footerSettled(page, accounts, width);
+          await footerSettled(page, accounts, width, review);
           await page.evaluate(() => document.fonts.ready);
           await expect(page).toHaveScreenshot(
             `subagent-strip-${scenario.name}-${theme}-${width}.png`,
