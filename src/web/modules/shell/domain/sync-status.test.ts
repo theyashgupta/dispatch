@@ -35,6 +35,7 @@ test("formatSynced rounds to just now, seconds and minutes", () => {
 test("a fresh sync reads the relative time on a connected dot", () => {
   assert.deepEqual(view({}), {
     text: "Synced 30s ago",
+    floating: false,
     tone: "ok",
     dotTitle: "Connected",
   });
@@ -44,12 +45,14 @@ test("no source returns nothing unless the stream is disconnected", () => {
   assert.equal(view({ noSource: true }), null);
   assert.deepEqual(view({ noSource: true, connection: "disconnected" }), {
     text: "Disconnected, reconnecting…",
+    floating: true,
     tone: "down",
     dotTitle: "Disconnected, reconnecting…",
   });
 });
 
 test("disconnected wins over every other state", () => {
+  assert.equal(view({ connection: "disconnected" })?.floating, false);
   assert.equal(
     view({
       connection: "disconnected",
@@ -64,6 +67,7 @@ test("disconnected wins over every other state", () => {
 test("a null syncedAt reads Syncing on an ok dot", () => {
   assert.deepEqual(view({ syncedAt: null }), {
     text: "Syncing…",
+    floating: false,
     tone: "ok",
     dotTitle: "Connected",
   });
@@ -72,6 +76,7 @@ test("a null syncedAt reads Syncing on an ok dot", () => {
 test("unreachable with a valid time shows the last sync on the reconnecting dot", () => {
   assert.deepEqual(view({ syncUnreachable: true }), {
     text: "Reconnecting… (last synced Synced 30s ago)",
+    floating: false,
     tone: "reconnecting",
     dotTitle: "Reconnecting…",
   });
@@ -80,12 +85,14 @@ test("unreachable with a valid time shows the last sync on the reconnecting dot"
 test("unreachable with an unparseable time drops the last sync and keeps the ok dot", () => {
   assert.deepEqual(view({ syncUnreachable: true, syncedAt: "not a date" }), {
     text: "Reconnecting…",
+    floating: false,
     tone: "ok",
     dotTitle: "Connected",
   });
 });
 
 test("an unparseable time reads plain Synced", () => {
+  assert.equal(view({ syncedAt: "not a date" })?.floating, false);
   assert.equal(view({ syncedAt: "not a date" })?.text, "Synced");
 });
 
@@ -96,6 +103,7 @@ test("a sync older than twice the poll interval is stale", () => {
   ).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
   assert.deepEqual(view({ syncedAt, syncWarning: "warn" }), {
     text: expected,
+    floating: false,
     tone: "stale",
     dotTitle: "Sync stale",
   });
@@ -112,6 +120,7 @@ test("exactly twice the poll interval is not stale, and a null interval never is
 test("a sync warning replaces the relative time while not stale", () => {
   assert.deepEqual(view({ syncWarning: "Linear rate limited" }), {
     text: "Linear rate limited",
+    floating: false,
     tone: "ok",
     dotTitle: "Connected",
   });

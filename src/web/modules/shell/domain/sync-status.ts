@@ -16,6 +16,7 @@ export type SyncSnapshot = Omit<SyncStatusInput, "now">;
 
 export interface SyncStatusView {
   text: string;
+  floating: boolean;
   tone: SyncTone;
   dotTitle: string;
 }
@@ -81,11 +82,17 @@ export function syncStatusView(input: SyncStatusInput): SyncStatusView | null {
   }
 
   if (disconnected) {
-    return { text, tone: "down", dotTitle: "Disconnected, reconnecting…" };
+    return { text, floating: noSource, tone: "down", dotTitle: text };
   }
   if (syncUnreachable && syncedTsValid) {
-    return { text, tone: "reconnecting", dotTitle: "Reconnecting…" };
+    return {
+      text,
+      floating: false,
+      tone: "reconnecting",
+      dotTitle: "Reconnecting…",
+    };
   }
-  if (stale) return { text, tone: "stale", dotTitle: "Sync stale" };
-  return { text, tone: "ok", dotTitle: "Connected" };
+  if (stale)
+    return { text, floating: false, tone: "stale", dotTitle: "Sync stale" };
+  return { text, floating: false, tone: "ok", dotTitle: "Connected" };
 }
