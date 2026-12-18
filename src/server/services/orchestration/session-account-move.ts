@@ -70,6 +70,7 @@ import {
 export { sessionOf, terminalMoveActive };
 
 export type SessionMoveOutcome =
+  | "pinned"
   | "waiting"
   | "moved"
   | "busy"
@@ -161,13 +162,19 @@ export async function pointShellAt(
   tmuxSession: string,
   account: LaunchAccount,
   workspacePath: string | undefined,
+  beforeInput?: () => void,
 ): Promise<void> {
   await setSessionEnv(
     `=${tmuxSession}`,
     "CLAUDE_CONFIG_DIR",
     account.configDir,
   );
-  await typeAccountEnvLine(tmuxSession, accountEnvLine(account.configDir));
+  beforeInput?.();
+  await typeAccountEnvLine(
+    tmuxSession,
+    accountEnvLine(account.configDir),
+    beforeInput,
+  );
   if (workspacePath && account.external !== true) {
     await preSeedTrust(workspacePath, account.configDir);
   }
@@ -182,9 +189,10 @@ export async function pointShellAt(
 async function answerLimit(
   paneTarget: string,
   surface: LimitSurface,
+  pinned: () => boolean,
 ): Promise<boolean> {
   const keys = planLimitKeys(surface);
-  if (keys === null) return false;
+  if (keys === null || pinned()) return false;
   if (surface.kind === "a") {
     await sendKeys(paneTarget, keys);
     return true;
@@ -197,7 +205,7 @@ async function answerLimit(
     const now = parseLimitSurface(pane);
     return now?.kind === "b" && now.options[now.cursor] === chosen;
   });
-  if (onChoice === null) return false;
+  if (onChoice === null || pinned()) return false;
   await sendKeys(paneTarget, ["Enter"]);
   return true;
 }
@@ -210,12 +218,13 @@ async function answerLimit(
 async function clearLimitSurface(
   paneTarget: string,
   pane: string,
+  pinned = () => false,
 ): Promise<string | null> {
   let shown = pane;
   let surface = parseLimitSurface(shown);
   for (let round = 0; surface !== null; round++) {
     if (round > 0 && surface.kind !== "a") return null;
-    if (!(await answerLimit(paneTarget, surface))) return null;
+    if (!(await answerLimit(paneTarget, surface, pinned))) return null;
     const from = surface.kind;
     const next = await awaitPane(paneTarget, (p) => {
       const now = parseLimitSurface(p);
@@ -297,11 +306,15 @@ const composerOf = (pane: string): string => readComposerText(pane) ?? "";
 async function exitClaude(
   tmuxSession: string,
   seen: MoveSeen,
-): Promise<"exited" | "draft" | "busy"> {
+  pinned = () => false,
+): Promise<"pinned" | "exited" | "draft" | "busy"> {
   const paneTarget = `=${tmuxSession}:`;
-  if (composerOf(await capturePane(paneTarget)) === EXIT_COMMAND) {
+  const initial = await capturePane(paneTarget);
+  if (pinned()) return "pinned";
+  if (composerOf(initial) === EXIT_COMMAND) {
     await sendKeys(paneTarget, ["C-u"]);
   }
+  if (pinned()) return "pinned";
   await sendLiteral(paneTarget, EXIT_COMMAND);
   const typed = await awaitPane(paneTarget, (pane) =>
     composerOf(pane).endsWith(EXIT_COMMAND),
@@ -324,6 +337,11 @@ async function exitClaude(
     return "draft";
   }
   await sleep(EXIT_SETTLE_MS);
+  if (pinned()) {
+    if (composerOf(await capturePane(paneTarget)) === EXIT_COMMAND)
+      await sendKeys(paneTarget, ["C-u"]);
+    return "pinned";
+  }
   await sendKeys(paneTarget, ["Enter"]);
   const sentAt = Date.now();
   let deadline = sentAt + EXIT_TIMEOUT_MS;
@@ -346,6 +364,10 @@ async function exitClaude(
     if (composerOf(pane) !== EXIT_COMMAND) {
       deadline = sentAt + EXIT_ACCEPTED_MS;
     } else if (!resent && Date.now() - sentAt >= EXIT_SETTLE_MS) {
+      if (pinned()) {
+        await sendKeys(paneTarget, ["C-u"]);
+        return "pinned";
+      }
       await sendKeys(paneTarget, ["Enter"]);
       resent = true;
     }
@@ -383,7 +405,12 @@ async function launchOnAccount(
   session: Session,
   tmuxSession: string,
   account: LaunchAccount,
-  options: { copy?: boolean; inTerminal?: boolean; timeoutMs?: number } = {},
+  options: {
+    copy?: boolean;
+    inTerminal?: boolean;
+    timeoutMs?: number;
+    beforeInput?: (step?: "environment") => void;
+  } = {},
 ): Promise<{ argv: string[]; copied: boolean }> {
   const choice = session.modelChoice;
   const unavailable =
@@ -405,8 +432,15 @@ async function launchOnAccount(
       launchModel: launchModelOf(argv),
     });
   }
-  await pointShellAt(tmuxSession, account, session.workspacePath);
-  await typeLaunchLine(tmuxSession, argv);
+  options.beforeInput?.("environment");
+  await pointShellAt(
+    tmuxSession,
+    account,
+    session.workspacePath,
+    options.beforeInput,
+  );
+  options.beforeInput?.();
+  await typeLaunchLine(tmuxSession, argv, options.beforeInput);
   forgetTurnState(card.id, session.id);
   if (options.inTerminal) return { argv, copied: false };
   const { copied } = await awaitReplReady(
@@ -424,7 +458,8 @@ async function startFailed(
   session: Session,
   tmuxSession: string,
   to: LaunchAccount,
-): Promise<"not-started"> {
+  pinned = false,
+): Promise<"not-started" | "pinned"> {
   const toName = await accountLabel(to.id);
   const fromId = canonicalAccountId(session.claudeAccountId);
   const restart = fromId === canonicalAccountId(to.id);
@@ -440,9 +475,11 @@ async function startFailed(
         timeoutMs: RECOVERY_READY_MS,
       });
       await recordLaunchModel(card.id, session.id, argv);
+      if (pinned) return "pinned";
       text = `${message} The move needs your answer in the terminal. Still on ${await accountLabel(from.id)}.`;
     } else if (from) {
       await pointShellAt(tmuxSession, from, session.workspacePath);
+      if (pinned) return "pinned";
       text = `${message} Still on ${await accountLabel(from.id)}. There is no conversation ID to resume. Start a new conversation in the terminal.`;
     }
   } catch {
@@ -472,7 +509,8 @@ async function startFailed(
  * left with keys that never select a paid option. Every refusal returns before the first change,
  * except the limit keys and a `/exit` that does not reach the shell within 15 s; the exit menu for
  * running background work then gets Escape (stay), so no work is stopped. `seen` reports
- * `leftLimit` and `ready: false` to the caller.
+ * `leftLimit` and `ready: false` to the caller. A user can pin a session while tmux responds,
+ * even under the card lock, so automatic moves check the live pin before sending input.
  * @see docs/ARCHITECTURE.md#claude-accounts
  */
 export async function moveSessionAccount(
@@ -490,11 +528,15 @@ export async function moveSessionAccount(
   const tmuxSession = session?.tmuxSession;
   if (!card || !session || !tmuxSession) return "no-session";
   return withCardLock(cardId, async () => {
+    const pinned = () =>
+      (cause === "automatic move" || cause === "usage limit") &&
+      sessionOf(cardId, session.id)?.accountPinned === true;
     const sessionTarget = `=${tmuxSession}`;
     const paneTarget = `=${tmuxSession}:`;
     if (!(await hasSession(sessionTarget))) return "no-session";
     if (!(await sessionEnvHas(sessionTarget, SHELL_SESSION_ENV)))
       return "legacy";
+    if (pinned()) return "pinned";
     if (terminalMoveActive(session)) return "waiting";
     if (
       inTerminal &&
@@ -511,8 +553,11 @@ export async function moveSessionAccount(
     const account = await movableAccount(accountId, restart);
     if (account === null) return "account";
 
-    if (!(await paneAtPrompt(paneTarget))) {
+    const shell = await paneAtPrompt(paneTarget);
+    if (pinned()) return "pinned";
+    if (!shell) {
       let pane = await capturePane(paneTarget);
+      if (pinned()) return "pinned";
       if (hasPermissionChoice(pane) || permissionDialog(pane)) {
         seen.permission = true;
         return "busy";
@@ -520,7 +565,8 @@ export async function moveSessionAccount(
       let turn = turnStateOf(card.id, session.id, pane);
       if (turn === "limit" && inTerminal) return "busy";
       if (turn === "limit") {
-        const cleared = await clearLimitSurface(paneTarget, pane);
+        const cleared = await clearLimitSurface(paneTarget, pane, pinned);
+        if (pinned()) return "pinned";
         if (cleared === null) {
           await markNeedsInput(
             card,
@@ -535,7 +581,7 @@ export async function moveSessionAccount(
         turn = paneTurnState(cleared);
       }
       if (turn !== "idle" || !READY.test(footer(pane))) return "busy";
-      const exited = await exitClaude(tmuxSession, seen).catch(
+      const exited = await exitClaude(tmuxSession, seen, pinned).catch(
         async (err: unknown) => {
           if (await hasSession(sessionTarget)) throw err;
           return "no-session" as const;
@@ -560,12 +606,35 @@ export async function moveSessionAccount(
 
     const original = { ...session };
     let launch;
+    let environmentChanged = false;
+    let paneTouched = false;
+    const pinError = new Error("The session is pinned.");
     try {
       launch = await launchOnAccount(card, original, tmuxSession, account, {
+        beforeInput: (step) => {
+          if (pinned()) throw pinError;
+          if (step === "environment") environmentChanged = true;
+          else paneTouched = true;
+        },
         copy: copyConversation,
         inTerminal,
       });
     } catch (err) {
+      if (err === pinError && shell && !paneTouched) {
+        if (environmentChanged) {
+          const from = await movableAccount(
+            canonicalAccountId(original.claudeAccountId),
+            true,
+          );
+          if (from)
+            await setSessionEnv(
+              sessionTarget,
+              "CLAUDE_CONFIG_DIR",
+              from.configDir,
+            );
+        }
+        return "pinned";
+      }
       if (inTerminal) {
         await store.setTerminalMove(card.id, session.id, original.terminalMove);
         if (await paneAtPrompt(paneTarget)) {
@@ -579,7 +648,13 @@ export async function moveSessionAccount(
         throw err;
       }
       seen.ready = false;
-      return startFailed(card, original, tmuxSession, account);
+      return startFailed(
+        card,
+        original,
+        tmuxSession,
+        account,
+        err === pinError,
+      );
     }
     if (inTerminal) {
       await markNeedsInput(
@@ -590,14 +665,18 @@ export async function moveSessionAccount(
       );
       return "waiting";
     }
-    await setMovedAccount(
+    const written = await setMovedAccount(
       card.id,
       original,
       account.id,
       cause,
-      undefined,
+      () => !pinned(),
       launch.copied,
     );
+    if (!written) {
+      await exitClaude(tmuxSession, {}).catch(() => "busy");
+      return startFailed(card, original, tmuxSession, account, true);
+    }
     await recordLaunchModel(card.id, session.id, launch.argv);
     await clearMoveFailure(card, session);
     return "moved";

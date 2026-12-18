@@ -875,6 +875,7 @@ export async function buildLaunch(
 export async function typeLaunchLine(
   session: string,
   argv: string[],
+  beforeInput?: () => void,
 ): Promise<void> {
   const paneTarget = `=${session}:`;
   const line = shellQuote(wrapWithPtyShim(argv));
@@ -886,7 +887,9 @@ export async function typeLaunchLine(
       break;
     await sleep(LAUNCH_CLEAR_POLL_MS);
   }
+  beforeInput?.();
   await sendLiteral(paneTarget, line);
+  beforeInput?.();
   await sendKeys(paneTarget, ["Enter"]);
 }
 
@@ -898,10 +901,13 @@ export async function typeLaunchLine(
 export async function typeAccountEnvLine(
   session: string,
   line: string,
+  beforeInput?: () => void,
 ): Promise<void> {
   const paneTarget = `=${session}:`;
   await sendKeys(paneTarget, ["C-u"]);
+  beforeInput?.();
   await sendLiteral(paneTarget, line);
+  beforeInput?.();
   await sendKeys(paneTarget, ["Enter"]);
 }
 

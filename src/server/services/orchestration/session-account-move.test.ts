@@ -2,7 +2,7 @@ import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { isolateEnv } from "../../test-support/fixtures.js";
+import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 import { installFakeTmux } from "../../test-support/fake-tmux.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 
@@ -822,7 +822,6 @@ void test("a successful copy records one move with the copy note", async () => {
 void test("a slow deferred resume stays protected until ready", async () => {
   const { cardId, sessionId, s } = await sessionCard("slow-recovery");
   const { reconcileTerminalMove } = await import("./session-account-move.js");
-  const { waitFor } = await import("../../test-support/fixtures.js");
   await store.setTerminalMove(cardId, sessionId, {
     accountId: ACCOUNT_A,
     phase: "recovering",
@@ -874,7 +873,6 @@ void test("a slow exit after Escape leaves time to verify the shell", async () =
   const { cardId, sessionId } = await sessionCard("slow-owner");
   fake.reset({ "at-prompt": "", "launch-once": ownerChoice, stuck: "" });
   const moving = moveSessionAccount(cardId, ACCOUNT_A, sessionId);
-  const { waitFor } = await import("../../test-support/fixtures.js");
   await waitFor(
     () => Promise.resolve(calls().some((c) => c.at(-1) === "Escape")),
     5000,
@@ -887,6 +885,31 @@ void test("a slow exit after Escape leaves time to verify the shell", async () =
   const card = store.getCard(cardId)!;
   assert.equal(card.sessions?.[0].terminalMove?.phase, "available");
   assert.match(card.statusReason ?? "", /Still on Default/);
+});
+
+void test("a pin while /exit settles cancels the command before Enter", async () => {
+  const { cardId, sessionId } = await sessionCard("pin-during-exit");
+  fake.reset();
+  const moving = moveSessionAccount(
+    cardId,
+    ACCOUNT_A,
+    sessionId,
+    "automatic move",
+  );
+  await waitFor(
+    () => Promise.resolve(calls().some((c) => c.at(-1) === "/exit")),
+    5000,
+    "exit command",
+  );
+  await store.setAccountPinned(cardId, sessionId, true);
+  assert.equal(await moving, "pinned");
+  assert.deepEqual(
+    calls()
+      .filter(([cmd]) => cmd === "send-keys")
+      .map((c) => c.at(-1)),
+    ["/exit", "C-u"],
+  );
+  assert.equal(accountOf(cardId, sessionId), "default");
 });
 
 void test.after(() => env.cleanup());

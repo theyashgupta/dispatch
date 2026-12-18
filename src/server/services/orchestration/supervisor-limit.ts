@@ -53,7 +53,6 @@ const MAX_WAIT_MS = 2 ** 31 - 1;
 const FALLBACK_MS = 5 * 60 * 60_000;
 
 type LimitWaitReason =
-  | "pinned"
   | "recent_move"
   | "no_headroom"
   | SessionMoveOutcome
@@ -326,6 +325,7 @@ export async function moveOrWait(
   const recordMove = (result: string, extra: Record<string, unknown> = {}) =>
     record(card, session, { action: "limit_move", from, to, result, ...extra });
 
+  if (sessionOf(card.id, session.id)?.accountPinned) return wait("pinned");
   await store.setPendingAccount(card.id, session.id, undefined);
   let outcome = await tryMove(card, session, to, seen, io.move);
   if (
@@ -334,6 +334,7 @@ export async function moveOrWait(
     !card.paused &&
     !paneReady(await capturePane(target).catch(() => ""))
   ) {
+    if (sessionOf(card.id, session.id)?.accountPinned) return wait("pinned");
     const redrawn = await io.sendKeys(target, ["C-l"]).then(
       () => true,
       () => false,

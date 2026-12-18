@@ -151,7 +151,11 @@ async function moveStreamSession(
     if (!limited && streamTools.busy(sessionId)) return "busy";
     const account = await movableAccount(accountId, restart);
     if (account === null) return "account";
-    await setMovedAccount(cardId, session, account.id, cause);
+    const free = () =>
+      cause !== "automatic move" ||
+      sessionOf(cardId, sessionId)?.accountPinned !== true;
+    if (!(await setMovedAccount(cardId, session, account.id, cause, free)))
+      return "pinned";
     await streamTools.stop(sessionId);
     return "moved";
   });
@@ -659,7 +663,7 @@ export async function runPendingMove(
     cardId,
     pending,
     sessionId,
-    "turn end",
+    automatic ? "automatic move" : "turn end",
     seen,
   );
   if (seen.backgroundMenu || seen.permission || settles(outcome)) {
