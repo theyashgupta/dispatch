@@ -8,7 +8,11 @@ import type { StreamRequest } from "../../../shared/stream-session.js";
 import type { ChatEvent } from "../../../shared/transcript-events.js";
 import { SessionChat } from "./SessionChat.js";
 
-function renderChat(stream?: SessionChatStream, events: ChatEvent[] = []) {
+function renderChat(
+  stream?: SessionChatStream,
+  events: ChatEvent[] = [],
+  showMove = false,
+) {
   return renderToStaticMarkup(
     createElement(SessionChat, {
       load: "success",
@@ -26,6 +30,16 @@ function renderChat(stream?: SessionChatStream, events: ChatEvent[] = []) {
       onRetry: () => undefined,
       onSend: () => Promise.resolve(true),
       live: true,
+      move: showMove
+        ? {
+            pending: false,
+            error: null,
+            offerWhenIdle: false,
+            queued: false,
+            onMove: () => undefined,
+          }
+        : null,
+      notes: showMove ? "Session note" : null,
       stream,
     }),
   );
@@ -140,4 +154,55 @@ test("a denied command shows its reason and leaves the turn open", () => {
   assert.match(html, />Denied</);
   assert.match(html, /Review the diff first/);
   assert.doesNotMatch(html, /data-request-panel|turn stopped|interrupted/i);
+});
+
+test("the dock places agents between a question and the input", () => {
+  const html = renderChat(
+    {
+      ...emptyStream,
+      requests: [
+        {
+          id: "q",
+          kind: "question",
+          agent: "Assistant",
+          toolName: "Ask",
+          summary: "Choose",
+          input: "",
+          canAllowSession: false,
+          at: "t",
+          questions: [
+            { question: "Which files?", options: [], multiSelect: false },
+          ],
+        },
+      ],
+    },
+    [
+      {
+        id: "a",
+        seq: 2,
+        type: "tool",
+        name: "Agent",
+        summary: "Review",
+        detail: { kind: "task", description: "Review", prompt: "Read" },
+      },
+    ],
+    true,
+  );
+  const start = html.indexOf("<div data-request-open");
+  assert.ok(start >= 0);
+  let depth = 0;
+  let dock = "";
+  for (const tag of html.slice(start).matchAll(/<\/?div\b[^>]*>/g)) {
+    depth += tag[0].startsWith("</") ? -1 : 1;
+    if (depth === 0) {
+      dock = html.slice(start, start + tag.index);
+      break;
+    }
+  }
+  assert.match(dock, /^<div[^>]*flex-col/);
+  assert.ok(
+    /data-request-panel[\s\S]*Which files\?[\s\S]*Switch to chat view[\s\S]*Session note[\s\S]*1 subagent · 1 working[\s\S]*<textarea/.test(
+      dock,
+    ),
+  );
 });

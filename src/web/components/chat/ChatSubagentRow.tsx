@@ -1,7 +1,10 @@
 import { memo } from "react";
 import { Bot, FileText, Users } from "lucide-react";
 import type { StreamAnswer } from "../../../shared/stream-session.js";
-import type { SubagentState } from "../../../shared/transcript-events.js";
+import type {
+  SubagentState,
+  ToolResult,
+} from "../../../shared/transcript-events.js";
 import { cn } from "@/lib/utils";
 import { Markdown } from "@/components/markdown/Markdown";
 import { Spinner } from "@/components/ui/spinner";
@@ -11,7 +14,7 @@ import {
   subagentElapsedMs,
   subagentGroupElapsedMs,
   subagentState,
-  subagentStatusLine,
+  subagentGroupLabel,
 } from "../../../shared/subagents.js";
 import { useNow } from "@/components/ui/hooks/use-now";
 import { ChatDisclosure } from "./ChatDisclosure";
@@ -34,15 +37,37 @@ const STATE_TONE: Record<SubagentState, string> = {
 export function ChatTimer({
   live,
   elapsed,
+  now,
 }: {
   live: boolean;
+  now?: number;
   elapsed: (now: number) => number | null;
 }) {
-  const ms = elapsed(useNow(live));
+  const localNow = useNow(live && now === undefined);
+  const ms = elapsed(now ?? localNow);
   return ms === null ? null : (
     <span className="shrink-0 text-muted-foreground tabular-nums">
       {shortDuration(ms)}
     </span>
+  );
+}
+
+export function SubagentResult({ result }: { result: ToolResult }) {
+  return (
+    <div className="ms-8 flex min-w-0 flex-col gap-(--space-xs)">
+      <div className="text-xs font-medium text-muted-foreground">
+        {result.isError ? "Error" : "Result"}
+      </div>
+      {result.isError ? (
+        <div className="text-sm wrap-anywhere whitespace-pre-wrap text-destructive-text">
+          {result.text}
+        </div>
+      ) : (
+        <div className="min-w-0 text-sm wrap-anywhere">
+          <Markdown source={result.text} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -119,20 +144,7 @@ export function ChatSubagentRow({
         </div>
       )}
       {result !== undefined && state !== "running" && (
-        <div className="ms-8 flex min-w-0 flex-col gap-(--space-xs)">
-          <div className="text-xs font-medium text-muted-foreground">
-            {result.isError ? "Error" : "Result"}
-          </div>
-          {result.isError ? (
-            <div className="text-sm wrap-anywhere whitespace-pre-wrap text-destructive-text">
-              {result.text}
-            </div>
-          ) : (
-            <div className="min-w-0 text-sm wrap-anywhere">
-              <Markdown source={result.text} />
-            </div>
-          )}
-        </div>
+        <SubagentResult result={result} />
       )}
     </ChatDisclosure>
   );
@@ -173,16 +185,7 @@ function Subagents({
   return (
     <ChatDisclosure
       icon={<Users className="size-4" />}
-      label={
-        <>
-          <span className="font-medium text-foreground">
-            {`${String(item.calls.length)} subagents`}
-          </span>
-          <span className="ms-1.5 text-muted-foreground">
-            {subagentStatusLine(states.map(({ state }) => state))}
-          </span>
-        </>
-      }
+      label={subagentGroupLabel(states.map(({ state }) => state))}
       open={openIds.has(groupKey)}
       onOpenChange={(next) => onOpenChange([groupKey], next)}
       trailing={
