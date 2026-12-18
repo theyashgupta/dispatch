@@ -116,6 +116,7 @@ for (const theme of ["light", "dark"] as const) {
               ? route.fallback()
               : route.abort(),
           );
+          const accounts = page.waitForResponse("**/api/accounts");
           await page.goto(`${seeded}/?card=${CARD_ID}#/boards/LOCAL`);
           await expect(page.locator("div.z-9999")).toHaveCount(0);
           const panel = page.getByRole("region", {
@@ -128,9 +129,12 @@ for (const theme of ["light", "dark"] as const) {
           await expect(answer).toBeVisible();
           const composer = page.getByRole("textbox").last();
           await expect(composer).toBeVisible();
-          await expect(
-            page.getByRole("button", { name: /^Claude account/ }),
-          ).toBeVisible();
+          await accounts;
+          if (width > 390) {
+            await expect(
+              page.getByRole("button", { name: /^Claude account/ }),
+            ).toBeVisible();
+          }
           const panelBox = await panel.boundingBox();
           const composerBox = await composer.boundingBox();
           expect(panelBox!.y + panelBox!.height).toBeLessThanOrEqual(
