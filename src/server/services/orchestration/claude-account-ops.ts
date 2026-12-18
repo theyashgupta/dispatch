@@ -12,10 +12,11 @@ import {
   type SwitchableSession,
 } from "../../../shared/types.js";
 import {
-  logoutClaudeConfigDir,
-  readClaudeIdentity,
-  type ClaudeIdentity,
-} from "../../shared/claude/index.js";
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+  type ProviderAccount,
+} from "../../modules/providers/index.js";
+import { logoutClaudeConfigDir } from "../../shared/claude/index.js";
 import { getClaudeAccountsSettings } from "../../shared/config/index.js";
 import { continueActionFor } from "../domain/limit-surface.js";
 import {
@@ -49,19 +50,19 @@ import { ALL_BOARDS } from "../../../shared/board-key.js";
 
 const IDENTITY_TTL_MS = 5 * 60 * 1000;
 
-let homeIdentityCache: { at: number; identity: ClaudeIdentity } | null = null;
+let homeIdentityCache: { at: number; identity: ProviderAccount } | null = null;
 
 /**
  * The home login's identity, cached for five minutes because every read spawns the CLI.
  */
-export async function homeIdentity(): Promise<ClaudeIdentity> {
+export async function homeIdentity(): Promise<ProviderAccount> {
   if (
     homeIdentityCache &&
     Date.now() - homeIdentityCache.at < IDENTITY_TTL_MS
   ) {
     return homeIdentityCache.identity;
   }
-  const identity = await readClaudeIdentity();
+  const identity = await getProvider(DEFAULT_PROVIDER_ID).account();
   homeIdentityCache = { at: Date.now(), identity };
   return identity;
 }
@@ -69,7 +70,7 @@ export async function homeIdentity(): Promise<ClaudeIdentity> {
 /**
  * Replace the cached home identity with a fresh read, so the next listing shows it at once.
  */
-export function cacheHomeIdentity(identity: ClaudeIdentity): void {
+export function cacheHomeIdentity(identity: ProviderAccount): void {
   homeIdentityCache = { at: Date.now(), identity };
 }
 

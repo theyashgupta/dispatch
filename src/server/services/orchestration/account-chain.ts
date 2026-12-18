@@ -9,7 +9,10 @@ import {
 } from "../../../shared/types.js";
 import { SWITCH_NOW_REASON } from "../../../shared/account-chain.js";
 import { ALL_BOARDS } from "../../../shared/board-key.js";
-import { readClaudeIdentity } from "../../shared/claude/index.js";
+import {
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+} from "../../modules/providers/index.js";
 import type { UsageCaller } from "../../adapters/usage-request-log.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import {
@@ -104,7 +107,7 @@ const realDeps: ChainDeps = {
   cachedUsage: getUsage,
   loggedIn: async (id) =>
     (
-      await readClaudeIdentity(
+      await getProvider(DEFAULT_PROVIDER_ID).account(
         id === DEFAULT_CLAUDE_ACCOUNT_ID ? undefined : accountDir(id),
       )
     ).loggedIn,

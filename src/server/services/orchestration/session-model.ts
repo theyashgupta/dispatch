@@ -1,8 +1,7 @@
-import {
-  settingsModelOptions,
-  type SessionModelChoice,
-  type SessionModelResult,
-  type SessionModelState,
+import type {
+  SessionModelChoice,
+  SessionModelResult,
+  SessionModelState,
 } from "../../../shared/session-model.js";
 import { KEYLESS_STATES } from "../../../shared/session-input-rules.js";
 import {
@@ -10,6 +9,10 @@ import {
   type Card,
   type Session,
 } from "../../../shared/types.js";
+import {
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+} from "../../modules/providers/index.js";
 import { chosenAccountRefusal } from "../../modules/accounts/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
@@ -98,7 +101,7 @@ export function sessionModelState(card: Card): SessionModelState {
   const known = accountList(session);
   return {
     ...stored,
-    options: known ?? settingsModelOptions(),
+    options: known ?? getProvider(DEFAULT_PROVIDER_ID).models(),
     source: known ? "cli" : "settings",
     busy:
       session?.state === "working" &&
@@ -124,7 +127,7 @@ export function streamSessionModelState(
   return {
     model: live?.model ?? stored.model,
     effort: live?.effort ?? stored.effort,
-    options: options ?? settingsModelOptions(),
+    options: options ?? getProvider(DEFAULT_PROVIDER_ID).models(),
     source: options ? "cli" : "settings",
     busy: modelTools.streamBusy(sessionId),
   };
@@ -192,8 +195,9 @@ export function unofferedModelNote(
   if (model === undefined || !modelUnavailable(accountId, model))
     return undefined;
   const label =
-    [...(known ?? []), ...settingsModelOptions()].find((o) => o.value === model)
-      ?.label ?? model;
+    [...(known ?? []), ...getProvider(DEFAULT_PROVIDER_ID).models()].find(
+      (o) => o.value === model,
+    )?.label ?? model;
   return `${label} is not on ${accountName}. This session uses the default model of the account.`;
 }
 

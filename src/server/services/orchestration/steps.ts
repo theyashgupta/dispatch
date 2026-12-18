@@ -13,7 +13,6 @@ import {
 } from "../../../shared/types.js";
 import { isLoopCard } from "../../../shared/running-group.js";
 import { run, sleep } from "../../shared/exec/index.js";
-import { resolveBinaryPath } from "../../shared/binary/index.js";
 import {
   branchExists,
   fetchBase,
@@ -56,6 +55,8 @@ import {
   startAccountFor,
 } from "../../modules/accounts/index.js";
 import {
+  DEFAULT_PROVIDER_ID,
+  getProvider,
   READY,
   isAccountCopyConfirmation,
   readAccountCopyChoice,
@@ -860,7 +861,7 @@ export async function buildLaunch(
     modelChoice,
   );
   return buildClaudeLaunch({
-    claudePath: (await resolveBinaryPath("claude")) ?? "claude",
+    claudePath: await getProvider(DEFAULT_PROVIDER_ID).detect(),
     claudeArgs: args.claudeArgs,
     leadingArgs: args.leadingArgs,
     settingsPath: hookSettingsPath(inbound),
