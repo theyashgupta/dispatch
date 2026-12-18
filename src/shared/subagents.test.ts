@@ -223,3 +223,26 @@ test("a dead session uses first observed failure when the only result was a laun
   );
   assert.equal(subagentStrip([call], false, 15000, observed), null);
 });
+
+test("a transcript reload restores two running agents and a recent result", () => {
+  const a = task("running");
+  const b = task("running");
+  const done = task(undefined, {
+    result: {
+      text: "Checked",
+      isError: false,
+      truncated: false,
+      at: new Date(9000).toISOString(),
+    },
+  });
+  const strip = subagentStrip([user(), a, done, b], true, 10000);
+  assert.equal(strip?.label, "2 agents running");
+  assert.deepEqual(
+    strip?.rows.map(({ event, state }) => [event.id, state]),
+    [
+      [a.id, "running"],
+      [b.id, "running"],
+      [done.id, "done"],
+    ],
+  );
+});

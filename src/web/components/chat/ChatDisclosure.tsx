@@ -10,6 +10,7 @@ import {
 
 interface ChatDisclosureProps {
   label: ReactNode;
+  title?: string;
   icon?: ReactNode;
   trailing?: ReactNode;
   tone?: "muted" | "error";
@@ -43,6 +44,7 @@ function Line({
 
 export function ChatDisclosure({
   label,
+  title,
   icon,
   trailing,
   tone = "muted",
@@ -64,6 +66,7 @@ export function ChatDisclosure({
     <Collapsible open={open} onOpenChange={onOpenChange}>
       <CollapsibleTrigger asChild>
         <Button
+          title={title}
           variant="ghost"
           className={cn(ROW, toneClass, "hover:text-foreground")}
         >

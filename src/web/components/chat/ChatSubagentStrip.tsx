@@ -31,10 +31,12 @@ export function StripAgent({
   open,
   onOpenChange,
 }: StripAgentProps) {
+  const name = event.detail.description || event.summary;
   return (
     <ChatDisclosure
       icon={<Bot className="size-4" />}
-      label={event.detail.description || event.summary}
+      label={name}
+      title={name}
       tone={state === "failed" ? "error" : "muted"}
       open={open}
       onOpenChange={onOpenChange}
@@ -71,10 +73,11 @@ export function ChatSubagentStrip({ events, live }: ChatSubagentStripProps) {
     pausedAt: number | null;
   }>({ active: true, pausedAt: null });
   const [observed, setObserved] = useState(() => new Map<string, number>());
-  const [selected, setSelected] = useState<string | null>(null);
+  const [openOrder, setOpenOrder] = useState<readonly string[] | null>(null);
   const now = useNow(clock.active);
   const strip = subagentStrip(events, live, now, observed);
   if (!strip) {
+    if (openOrder !== null) setOpenOrder(null);
     if (clock.active) setClock({ active: false, pausedAt: now });
     return null;
   }
@@ -87,23 +90,62 @@ export function ChatSubagentStrip({ events, live }: ChatSubagentStripProps) {
     for (const row of missing) next.set(row.event.id, now);
     setObserved(next);
   }
+  if (openOrder !== null) {
+    const added = strip.rows
+      .map((row) => row.event.id)
+      .filter((id) => !openOrder.includes(id));
+    if (added.length) setOpenOrder([...openOrder, ...added]);
+  }
+  return (
+    <StripList
+      strip={strip}
+      now={now}
+      openOrder={openOrder}
+      onOpenChange={setOpenOrder}
+    />
+  );
+}
+
+interface StripListProps {
+  strip: NonNullable<ReturnType<typeof subagentStrip>>;
+  now: number;
+  openOrder: readonly string[] | null;
+  onOpenChange: (order: readonly string[] | null) => void;
+}
+
+export function StripList({
+  strip,
+  now,
+  openOrder,
+  onOpenChange,
+}: StripListProps) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const rows = new Map(strip.rows.map((row) => [row.event.id, row]));
+  const order = openOrder ?? Array.from(rows.keys());
   return (
     <div className="min-h-0 min-w-0 overflow-y-auto">
       <ChatDisclosure
+        open={openOrder !== null}
+        onOpenChange={(open) => onOpenChange(open ? order : null)}
         label={<span aria-live="polite">{strip.label}</span>}
         icon={strip.running ? <Spinner /> : <Users className="size-4" />}
         contentClassName="ms-0 max-h-48 overflow-y-auto"
       >
-        {strip.rows.map(({ event, state }) => (
-          <StripAgent
-            key={event.id}
-            event={event}
-            state={state}
-            now={now}
-            open={selected === event.id}
-            onOpenChange={(open) => setSelected(open ? event.id : null)}
-          />
-        ))}
+        {order.map((id) => {
+          const row = rows.get(id);
+          if (!row) return null;
+          const { event, state } = row;
+          return (
+            <StripAgent
+              key={event.id}
+              event={event}
+              state={state}
+              now={now}
+              open={selected === event.id}
+              onOpenChange={(open) => setSelected(open ? event.id : null)}
+            />
+          );
+        })}
       </ChatDisclosure>
     </div>
   );

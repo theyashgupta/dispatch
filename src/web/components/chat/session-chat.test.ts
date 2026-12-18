@@ -173,7 +173,21 @@ test("the dock places agents between a question and the input", () => {
       },
     ],
   );
+  const start = html.indexOf("<div data-request-open");
+  assert.ok(start >= 0);
+  let depth = 0;
+  let dock = "";
+  for (const tag of html.slice(start).matchAll(/<\/?div\b[^>]*>/g)) {
+    depth += tag[0].startsWith("</") ? -1 : 1;
+    if (depth === 0) {
+      dock = html.slice(start, start + tag.index);
+      break;
+    }
+  }
+  assert.match(dock, /^<div[^>]*flex-col/);
   assert.ok(
-    /data-request-panel[\s\S]*1 agent running[\s\S]*<textarea/.test(html),
+    /data-request-panel[\s\S]*Which files\?[\s\S]*1 agent running[\s\S]*<textarea/.test(
+      dock,
+    ),
   );
 });
