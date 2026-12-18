@@ -19,7 +19,11 @@ import {
   hideNoReplyTurns,
   type ChatItem,
 } from "../../../shared/chat-groups.js";
-import { newMessageCount, newestTopSeq } from "../../../shared/chat-scroll.js";
+import {
+  newMessageCount,
+  newestTopSeq,
+  scrollTopAfterResize,
+} from "../../../shared/chat-scroll.js";
 import { subagentSummary } from "../../../shared/subagents.js";
 import { ActivityRow } from "./ActivityRow";
 import { ChatSubagents } from "./ChatSubagentRow";
@@ -128,9 +132,14 @@ export function ChatMessageList({
     const content = contentRef.current;
     if (scroller == null || content == null) return;
     const observer = new ResizeObserver(() => {
-      if (atBottom.current) scroller.scrollTop = scroller.scrollHeight;
+      scroller.scrollTop = scrollTopAfterResize(
+        atBottom.current,
+        scroller.scrollTop,
+        scroller.scrollHeight,
+      );
     });
     observer.observe(content);
+    observer.observe(scroller);
     return () => observer.disconnect();
   }, []);
 

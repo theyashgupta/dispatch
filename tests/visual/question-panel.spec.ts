@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mockAccounts } from "./accounts-fixture.js";
+import { holdOpen } from "./pull-requests-fixture.js";
 
 const seeded = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -34,10 +35,7 @@ const MULTI = {
  * @remarks The state is needs_input so the web polls the stream status of a terminal card.
  */
 async function heldQuestionRoutes(page: Page, question: object) {
-  await page.route(
-    (url) => url.pathname === "/api/stream",
-    (route) => route.abort(),
-  );
+  await page.route((url) => url.pathname === "/api/stream", holdOpen);
   await page.route(
     (url) => url.pathname === "/api/board",
     async (route) => {
@@ -116,6 +114,7 @@ for (const theme of ["light", "dark"] as const) {
               ? route.fallback()
               : route.abort(),
           );
+          const accounts = page.waitForResponse("**/api/accounts");
           await page.goto(`${seeded}/?card=${CARD_ID}#/boards/LOCAL`);
           await expect(page.locator("div.z-9999")).toHaveCount(0);
           const panel = page.getByRole("region", {
@@ -128,6 +127,15 @@ for (const theme of ["light", "dark"] as const) {
           await expect(answer).toBeVisible();
           const composer = page.getByRole("textbox").last();
           await expect(composer).toBeVisible();
+          await accounts;
+          if (width > 390) {
+            await expect(
+              page.getByRole("button", { name: /^Claude account/ }),
+            ).toBeVisible();
+            await expect(
+              page.locator('[data-slot="sidebar-footer"] [role="status"]'),
+            ).toBeEmpty();
+          }
           const panelBox = await panel.boundingBox();
           const composerBox = await composer.boundingBox();
           expect(panelBox!.y + panelBox!.height).toBeLessThanOrEqual(
