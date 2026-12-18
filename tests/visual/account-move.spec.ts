@@ -5,6 +5,7 @@ import {
   openCard,
   openConversation,
   picker,
+  reopen,
   showComposer,
 } from "./account-move-fixture.js";
 import { seeded } from "./pull-requests-fixture.js";
@@ -240,7 +241,7 @@ test("Switching back shows only the latest pick note until reload", async ({
       await pick(page, "Default", "Team", view);
       await pick(page, "Team", "Default", view);
       await expect(pickNote(page, view, "Team")).toHaveCount(0);
-      await page.reload();
+      await reopen(page, view);
       await showComposer(page, view);
       for (const name of ["Team", "Default"])
         await expect(pickNote(page, view, name)).toHaveCount(0);

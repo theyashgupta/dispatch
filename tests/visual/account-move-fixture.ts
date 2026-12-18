@@ -12,6 +12,7 @@ import {
 } from "./pull-requests-fixture.js";
 
 const timestamp = at(0);
+const cardUrl = seeded + "/?card=demo#/boards/LOCAL";
 const chatId = "33333333-3333-4333-8333-333333333333";
 const chatPath = `/api/chats/${chatId}`;
 const reviewPath = `/api/pr-reviews/${RUNNING.id}`;
@@ -211,12 +212,18 @@ export async function openCard(page: Page, initial: Session, team = "Team") {
     if (path in data) return route.fulfill({ json: data[path] });
     return route.fallback();
   });
-  await page.goto(seeded + "/?card=demo#/boards/LOCAL");
+  await page.goto(cardUrl);
   await expect(page.getByText(reply, { exact: true })).toBeVisible();
   await expect(
     page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
   ).toHaveCount(0);
   return publish;
+}
+
+/** Opening a card removes its query parameter, so reloading would show only the board. */
+export async function reopen(page: Page, view: "chat" | "review" | "card") {
+  if (view === "card") await page.goto(cardUrl);
+  else await page.reload();
 }
 
 export const picker = (page: Page, name: string) =>
