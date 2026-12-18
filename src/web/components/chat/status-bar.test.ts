@@ -7,8 +7,26 @@ import {
   statusBarView,
   type SessionUsage,
 } from "../../../shared/session-usage.js";
+import { STATUS_VALUES } from "../../../shared/status-values.js";
 import { SessionChat } from "./SessionChat.js";
 import { StatusBar, SessionValues } from "./StatusBar.js";
+
+function withSelection(selection: string[], renderHtml: () => string) {
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      localStorage: {
+        getItem: (key: string) =>
+          key === "dsp.chat.status-values" ? JSON.stringify(selection) : null,
+      },
+    },
+  });
+  try {
+    return renderHtml();
+  } finally {
+    Reflect.deleteProperty(globalThis, "window");
+  }
+}
 
 const tokens = { input: 100, cacheRead: 10, cacheWrite: 2, output: 3 };
 function render(values: Partial<SessionUsage> | null, budget = false) {
@@ -25,11 +43,11 @@ function render(values: Partial<SessionUsage> | null, budget = false) {
     }),
   );
 }
-test("loading, unavailable and empty sessions keep an empty 24 pixel row", () => {
+test("loading, unavailable and empty sessions keep a customizable 24 pixel row", () => {
   for (const values of [null, {}]) {
     const html = render(values);
     assert.match(html, /h-6/);
-    assert.doesNotMatch(html, /button|progress|Budget/);
+    assert.doesNotMatch(html, /More session values|progress|Budget/);
   }
 });
 test("one long branch keeps the full title and a narrow sheet trigger", () => {
@@ -279,4 +297,55 @@ test("phone usage rows show the percentage without repeating the window", () => 
   assert.match(wide, /aria-label="Weekly Team, 27%"/);
   assert.match(wide, />5h <span[^>]*>12%</);
   assert.match(wide, />Week <span[^>]*>41%</);
+});
+
+test("defaults retain all session value markup and add customization", () => {
+  const usage: Partial<SessionUsage> = {
+    contextUsed: 20,
+    model: "model-x",
+    effort: "high",
+    costUsd: 1,
+    branch: "main",
+    folder: "/work",
+    permissionMode: "ask",
+    startedAt: new Date(0).toISOString(),
+    windows: [
+      { label: "5h", percent: 1, resetsAt: null },
+      { label: "Week", percent: 9, resetsAt: null },
+      { label: "Weekly Team", percent: 27, resetsAt: null },
+    ],
+  };
+  const html = render(usage, true);
+  const all = STATUS_VALUES.map((value) => value.id);
+  assert.equal(
+    html,
+    withSelection(all, () => render(usage, true)),
+  );
+  assert.deepEqual(
+    [
+      ...new Set(
+        [...html.matchAll(/aria-label="([^"]+)"/g)].map((match) => match[1]),
+      ),
+    ],
+    [
+      "Context window, 20 tokens",
+      "Model, model-x",
+      "Effort, high",
+      "5 hour usage, 5h 1%",
+      "Weekly usage, Week 9%",
+      "Weekly Team, 27%",
+      "Budget, $2.00 of $5.00",
+      "Cost of this session, $1.00",
+      "Session time, 1m 1s",
+      "Branch, main",
+      "Folder, /work",
+      "Permission mode, Ask",
+      "More session values",
+      "Customize status bar",
+    ],
+  );
+  const empty = withSelection([], () => render(usage, true));
+  for (const markup of [html, empty])
+    assert.match(markup, /aria-label="Customize status bar"/);
+  assert.doesNotMatch(empty, /role="group"|More session values|progress/);
 });
