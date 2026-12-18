@@ -6,6 +6,7 @@ import {
   subagentGroupElapsedMs,
   subagentState,
   subagentStrip,
+  subagentStripFrame,
   subagentStatusLine,
   subagentSummary,
   type TaskEvent,
@@ -261,5 +262,76 @@ test("the strip includes all recent results when the last subagent ends", () => 
   assert.equal(
     subagentStrip(events, true, 10000)?.label,
     "3 subagents · 2 done · 1 failed",
+  );
+});
+
+test("a collapsed running strip pauses its clock until opened or waiting for expiry", () => {
+  const call = task();
+  const closed = subagentStripFrame([call], true, 1000, false);
+  assert.equal(closed.clock.active, false);
+  const opened = subagentStripFrame([call], true, 1000, true, closed.clock);
+  assert.equal(opened.clock.active, true);
+  const collapsed = subagentStripFrame([call], true, 2000, false, opened.clock);
+  assert.equal(collapsed.clock.active, false);
+  const done = task("done", {
+    result: {
+      text: "OK",
+      isError: false,
+      truncated: false,
+      at: new Date(3000).toISOString(),
+    },
+  });
+  const ending = subagentStripFrame(
+    [call, done],
+    true,
+    3000,
+    false,
+    collapsed.clock,
+  );
+  assert.equal(ending.clock.active, true);
+  const expired = subagentStripFrame(
+    [call, done],
+    true,
+    8000,
+    false,
+    ending.clock,
+  );
+  assert.equal(expired.clock.active, false);
+  assert.equal(expired.strip?.running, 1);
+});
+
+test("a dead reload hides an unfinished call but a live session dying starts a fresh grace window", () => {
+  const call = task();
+  assert.equal(subagentStrip([call], false, 1000), null);
+  const running = subagentStripFrame([call], true, 1000, false);
+  const waking = subagentStripFrame([call], false, 1000, false, running.clock);
+  assert.equal(waking.clock.active, true);
+  const failed = subagentStripFrame([call], false, 20000, false, waking.clock);
+  assert.equal(failed.strip?.rows[0]?.state, "failed");
+  assert.ok(
+    subagentStripFrame([call], false, 24999, false, failed.clock).strip,
+  );
+  const expired = subagentStripFrame([call], false, 25000, false, failed.clock);
+  assert.equal(expired.strip, null);
+  assert.equal(expired.clock.active, false);
+});
+
+test("a restarted call forgets its first failure and gets five seconds after its second", () => {
+  const call = task("running");
+  const first = subagentStripFrame([call], true, 1000, true);
+  const failed = subagentStripFrame([call], false, 2000, true, first.clock);
+  assert.equal(failed.clock.observed.get(call.id), 2000);
+  const restarted = subagentStripFrame([call], true, 4000, true, failed.clock);
+  assert.equal(restarted.clock.observed.has(call.id), false);
+  const second = subagentStripFrame([call], false, 6000, true, restarted.clock);
+  assert.equal(second.clock.observed.get(call.id), 6000);
+  assert.equal(
+    subagentStripFrame([call], false, 10999, true, second.clock).strip?.rows[0]
+      ?.state,
+    "failed",
+  );
+  assert.equal(
+    subagentStripFrame([call], false, 11000, true, second.clock).strip,
+    null,
   );
 });

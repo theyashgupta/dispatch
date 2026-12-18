@@ -7,7 +7,8 @@ import type {
 import {
   subagentElapsedMs,
   subagentStateWord,
-  subagentStrip,
+  subagentStripFrame,
+  type SubagentStripClock,
   type TaskEvent,
 } from "../../../shared/subagents.js";
 import { cn } from "@/lib/utils";
@@ -81,27 +82,20 @@ interface ChatSubagentStripProps {
 }
 
 export function ChatSubagentStrip({ events, live }: ChatSubagentStripProps) {
-  const [clock, setClock] = useState<{
-    active: boolean;
-    pausedAt: number | null;
-  }>({ active: true, pausedAt: null });
-  const [observed, setObserved] = useState(() => new Map<string, number>());
+  const [clock, setClock] = useState<SubagentStripClock>();
   const [openOrder, setOpenOrder] = useState<readonly string[] | null>(null);
-  const now = useNow(clock.active);
-  const strip = subagentStrip(events, live, now, observed);
+  const now = useNow(clock?.active ?? false);
+  const { strip, clock: next } = subagentStripFrame(
+    events,
+    live,
+    now,
+    openOrder !== null,
+    clock,
+  );
+  if (next !== clock) setClock(next);
   if (!strip) {
     if (openOrder !== null) setOpenOrder(null);
-    if (clock.active) setClock({ active: false, pausedAt: now });
     return null;
-  }
-  if (!clock.active) setClock({ ...clock, active: true });
-  const missing = strip.rows.filter(
-    (row) => row.observedEnd !== undefined && !observed.has(row.event.id),
-  );
-  if (missing.length && now !== clock.pausedAt) {
-    const next = new Map(observed);
-    for (const row of missing) next.set(row.event.id, now);
-    setObserved(next);
   }
   if (openOrder !== null) {
     const added = strip.rows
@@ -120,7 +114,7 @@ export function ChatSubagentStrip({ events, live }: ChatSubagentStripProps) {
 }
 
 interface StripListProps {
-  strip: NonNullable<ReturnType<typeof subagentStrip>>;
+  strip: NonNullable<ReturnType<typeof subagentStripFrame>["strip"]>;
   now: number;
   openOrder: readonly string[] | null;
   onOpenChange: (order: readonly string[] | null) => void;

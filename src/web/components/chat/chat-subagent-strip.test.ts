@@ -34,7 +34,25 @@ test("the strip is absent without agents and initially collapsed on reload", () 
   assert.match(html, /aria-expanded="false"/);
   assert.match(html, /1 subagent · 1 working/);
   assert.doesNotMatch(html, /Read the patch/);
-  assert.match(render([event], false), /1 subagent · 1 failed/);
+  assert.equal(render([event], false), "");
+});
+
+test("a dead reload only shows failures recorded in the transcript", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 12000 });
+  const failed = {
+    ...event,
+    id: "b",
+    seq: 2,
+    result: {
+      text: "Failed",
+      isError: true,
+      truncated: false,
+      at: new Date(10000).toISOString(),
+    },
+  };
+  const html = render([event, failed], false);
+  assert.match(html, /1 subagent · 1 failed/);
+  assert.doesNotMatch(html, /2 subagents/);
 });
 
 test("an open agent truncates a long name, omits unknown time and shows the result on completion", () => {

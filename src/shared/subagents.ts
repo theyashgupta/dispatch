@@ -59,6 +59,7 @@ export function subagentStrip(
   live: boolean,
   now: number,
   observedEnds: ReadonlyMap<string, number> = new Map(),
+  wasLive = false,
 ) {
   const running: StripRow[] = [];
   const ended: StripRow[] = [];
@@ -73,10 +74,11 @@ export function subagentStrip(
       if (!closed) running.push({ event, state });
       continue;
     }
-    const end =
-      subagentState(event, true) === "running"
-        ? null
-        : epoch(event.detail.agent?.endedAt ?? event.result?.at);
+    const inferred = subagentState(event, true) === "running";
+    if (inferred && !wasLive && !observedEnds.has(event.id)) continue;
+    const end = inferred
+      ? null
+      : epoch(event.detail.agent?.endedAt ?? event.result?.at);
     const observedEnd = observedEnds.get(event.id) ?? now;
     if (now - (end ?? observedEnd) >= 5000) continue;
     ended.push({
@@ -89,6 +91,53 @@ export function subagentStrip(
   const rows = [...running, ...ended];
   const label = subagentGroupLabel(rows.map((row) => row.state));
   return { rows, running: running.length, label };
+}
+
+export interface SubagentStripClock {
+  active: boolean;
+  pausedAt: number | null;
+  live: boolean;
+  observed: ReadonlyMap<string, number>;
+}
+
+/**
+ * Closed running rows need no ticks until an end arrives.
+ *
+ * @remarks On waking, the clock still holds the paused tick. Keep the live transition pending until a fresh tick can date the failure.
+ */
+export function subagentStripFrame(
+  events: readonly ChatEvent[],
+  live: boolean,
+  now: number,
+  open: boolean,
+  previous?: SubagentStripClock,
+) {
+  const observed = previous?.observed ?? new Map<string, number>();
+  const strip = subagentStrip(events, live, now, observed, previous?.live);
+  const active = strip !== null && (open || strip.running < strip.rows.length);
+  const waking = active && previous?.pausedAt === now;
+  const pausedAt = active && !waking ? null : now;
+  const currentLive = waking && previous ? previous.live : live;
+  let next: Map<string, number> | undefined;
+  for (const row of strip?.rows ?? []) {
+    const id = row.event.id;
+    if (row.state === "running" && observed.has(id)) {
+      next ??= new Map(observed);
+      next.delete(id);
+    } else if (!waking && row.observedEnd !== undefined && !observed.has(id)) {
+      next ??= new Map(observed);
+      next.set(id, row.observedEnd);
+    }
+  }
+  const clock =
+    previous &&
+    previous.active === active &&
+    previous.pausedAt === pausedAt &&
+    previous.live === currentLive &&
+    !next
+      ? previous
+      : { active, pausedAt, live: currentLive, observed: next ?? observed };
+  return { strip, clock };
 }
 
 /**
