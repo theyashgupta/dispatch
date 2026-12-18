@@ -5,6 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { isolateEnv } from "./fixtures.js";
+import { WARMING_ROW } from "./fake-tmux.js";
 import { writeFakeClaudeTui } from "./fake-claude-tui.js";
 
 const env = isolateEnv();
@@ -828,3 +829,56 @@ void test("a typed /exit prints the goodbye line and ends the fake with code 0",
   assert.equal(await exited, 0);
   assert.ok(out.includes("> /exit\n  ⎿  Goodbye!"));
 });
+
+for (const mode of ["before-output", "tool", "idle"]) {
+  void test(`interrupt keys in the fake TUI during ${mode}`, async () => {
+    const dir = fs.mkdtempSync(path.join(env.root, "keys-"));
+    const scenario = path.join(dir, "scenario.json");
+    const transcriptPath = path.join(dir, "turn.jsonl");
+    const statusRows = [WARMING_ROW];
+    fs.writeFileSync(
+      scenario,
+      JSON.stringify({ interrupt: mode, transcriptPath, statusRows }),
+    );
+    const child = spawnPiped(writeFakeClaudeTui(dir), [], {
+      env: { FAKE_CLAUDE_SCENARIO: scenario },
+    });
+    let screen = "";
+    child.stdout?.on("data", (chunk: Buffer) => {
+      screen = (screen + chunk.toString()).split("\x1b[H").at(-1)!;
+    });
+    async function press(keys: string, expected: string) {
+      screen = "";
+      child.stdin?.write(keys);
+      await until(() => screen.includes(expected));
+      assert.ok(screen.includes(expected), screen);
+    }
+    try {
+      await until(() => screen.includes(statusRows[0]));
+      if (mode === "idle") {
+        await press("\x1b\x1b", "Rewind");
+        await press("\x1b", "❯ ");
+        assert.doesNotMatch(screen, /Rewind/);
+      } else {
+        await press("hello\r", "esc to interrupt");
+        if (mode === "tool") {
+          await press("\x1b", "Interrupted · What should Claude do instead?");
+          assert.equal(readJsonl(transcriptPath).length, 4);
+          assert.match(
+            fs.readFileSync(transcriptPath, "utf8"),
+            /Request interrupted by user for tool use/,
+          );
+          assert.match(screen, /❯ \n/);
+        } else {
+          await press("\x1b", "❯ hello");
+          assert.deepEqual(readJsonl(transcriptPath), []);
+          assert.ok(screen.includes(statusRows[0]));
+          await press("\x15", "ctrl+y to paste deleted text");
+          assert.doesNotMatch(screen, /❯ hello/);
+        }
+      }
+    } finally {
+      child.kill("SIGKILL");
+    }
+  });
+}

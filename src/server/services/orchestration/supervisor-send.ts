@@ -17,6 +17,7 @@ import {
   sessionOf,
   terminalMoveActive,
 } from "./supervisor-record.js";
+import { clearTurnStopped } from "./session-turn.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
 
 export type SendResult = "confirmed" | "unconfirmed";
@@ -183,6 +184,7 @@ export async function sendLine(
     return true;
   };
   if (heldForMove()) return report("dialog opened", line);
+  clearTurnStopped(card.id, session.id);
   await sendKeys(target, ["C-u"]);
   if (heldForMove()) return report("dialog opened", line);
   await sendLiteral(target, line);

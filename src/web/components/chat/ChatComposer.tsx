@@ -3,7 +3,6 @@ import {
   ArrowUp,
   MessageSquare,
   ShieldQuestion,
-  Square,
   SquareTerminal,
 } from "lucide-react";
 import { SESSION_INPUT_MAX } from "../../../shared/orchestrator-limits.js";
@@ -16,6 +15,8 @@ import { SessionLamp } from "@/components/badges/SessionLamp";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { StopButton } from "./StopButton";
+import { attachmentsToRestore, mergeRestore } from "./composer-stop";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import {
@@ -64,6 +65,7 @@ interface ChatComposerProps {
   model?: ComposerModel | null;
   account?: ComposerAccount | null;
   preset?: { text: string } | null;
+  restore?: { id: number; text: string } | null;
   controls?: ReactNode;
   placeholder?: string;
 }
@@ -84,6 +86,7 @@ export function ChatComposer({
   model = null,
   account = null,
   preset = null,
+  restore = null,
   controls = null,
   placeholder = "Reply to Claude",
 }: ChatComposerProps) {
@@ -106,6 +109,13 @@ export function ChatComposer({
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }, [preset]);
+  const [focusTick, setFocusTick] = useState(0);
+  useEffect(() => {
+    const el = box.current;
+    if (focusTick === 0 || el === null) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, [focusTick]);
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const [refusals, setRefusals] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -113,6 +123,10 @@ export function ChatComposer({
   const urls = useRef(new Set<string>());
   const mounted = useRef(false);
   const sending = useRef(false);
+  const lastSent = useRef<{ text: string; items: ComposerAttachment[] } | null>(
+    null,
+  );
+  const appliedRestore = useRef(restore?.id ?? null);
 
   useEffect(() => {
     mounted.current = true;
@@ -128,6 +142,30 @@ export function ChatComposer({
     held.current = next;
     setAttachments(next);
   };
+
+  useEffect(() => {
+    if (restore === null || restore.id === appliedRestore.current) return;
+    appliedRestore.current = restore.id;
+    const current = box.current?.value ?? "";
+    setDraft(mergeRestore(restore.text, current));
+    const back = attachmentsToRestore(restore.text, lastSent.current).filter(
+      (a) => !held.current.some((h) => h.id === a.id),
+    );
+    if (back.length > 0) {
+      commit([
+        ...back.map((a) => {
+          const url =
+            a.kind === "image"
+              ? URL.createObjectURL(new Blob([a.bytes as BlobPart]))
+              : null;
+          if (url !== null) urls.current.add(url);
+          return { ...a, url };
+        }),
+        ...held.current,
+      ]);
+    }
+    setFocusTick((n) => n + 1);
+  }, [restore]);
 
   const drop = (ids: readonly string[]) => {
     const gone = held.current.filter((a) => ids.includes(a.id));
@@ -191,6 +229,7 @@ export function ChatComposer({
   const canSend =
     state.enabled &&
     !pending &&
+    stop?.pending !== true &&
     refusal === null &&
     hasSendableContent(draft, attachments.length);
   const send = () => {
@@ -204,6 +243,7 @@ export function ChatComposer({
       data: toBase64(a.bytes),
     }));
     const sentIds = sent.map((a) => a.id);
+    lastSent.current = { text, items: sent };
     setDraft("");
     commit(held.current.filter((a) => !sentIds.includes(a.id)));
     void onSend(text, uploads)
@@ -414,37 +454,25 @@ export function ChatComposer({
                 </span>
               </Button>
             )}
-            {stop !== null && (
+            {stop !== null ? (
+              <StopButton pending={stop.pending} onStop={stop.onStop} />
+            ) : (
               <Button
-                variant="danger"
+                variant="primary"
                 size="icon-md"
-                className="rounded-(--radius-pill)"
-                aria-label="Stop"
-                disabled={stop.pending}
-                onClick={stop.onStop}
+                className="size-9 rounded-(--radius-pill) motion-safe:transition-all motion-safe:duration-(--motion-fast) motion-safe:hover:scale-105 motion-safe:active:scale-95"
+                aria-label="Send"
+                aria-busy={pending || undefined}
+                disabled={!canSend}
+                onClick={send}
               >
-                {stop.pending ? (
+                {pending ? (
                   <Spinner aria-hidden={true} />
                 ) : (
-                  <Square aria-hidden={true} className="size-3 fill-current" />
+                  <ArrowUp aria-hidden={true} />
                 )}
               </Button>
             )}
-            <Button
-              variant="primary"
-              size="icon-md"
-              className="size-9 rounded-(--radius-pill) motion-safe:transition-all motion-safe:duration-(--motion-fast) motion-safe:hover:scale-105 motion-safe:active:scale-95"
-              aria-label="Send"
-              aria-busy={pending || undefined}
-              disabled={!canSend}
-              onClick={send}
-            >
-              {pending ? (
-                <Spinner aria-hidden={true} />
-              ) : (
-                <ArrowUp aria-hidden={true} />
-              )}
-            </Button>
           </div>
         </div>
       </div>

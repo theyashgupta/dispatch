@@ -1201,3 +1201,20 @@ void test("a permission prompt beside a held question still reads as a permissio
     feed(pane("permission-prompt.txt"), 2).at(-1)?.promptKind,
   );
 });
+
+void test("a recorded stop on a pane with no busy sign is idle on the first sample", () => {
+  const text = `⏺ Reply.\n${PANE_FOOTER}`;
+  const open = detectState(input({ pane: text, now: MINUTE }));
+  assert.equal(open.state, "working");
+  const stopped = detectState(
+    input({ pane: text, now: MINUTE, stopped: true }),
+  );
+  assert.equal(stopped.state, "idle");
+});
+
+void test("a recorded stop on a busy pane is still working", () => {
+  const busy = `⏺ Reply.\n❯ \n  esc to interrupt\n`;
+  const got = detectState(input({ pane: busy, now: MINUTE, stopped: true }));
+  assert.equal(got.state, "working");
+  assert.equal(got.busy, true);
+});

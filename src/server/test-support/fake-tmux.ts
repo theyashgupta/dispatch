@@ -4,6 +4,11 @@ import type { IsolatedEnv } from "./fixtures.js";
 
 export const IDLE_PANE = "> \n? for shortcuts\n";
 export const BUSY_PANE = "* Working... (esc to interrupt)\n";
+export const WARMING_ROW =
+  "  Haiku 5.5 · medium  │  ░░░░░░░░░░  warming up                                           Advisor Tool (experimental) is on and may use more tokens · /advisor";
+export const AUTO_BUSY_FOOTER =
+  "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← 1 agent";
+export const AUTO_BUSY_PANE = `──────\n❯\u00a0\n──────\n${AUTO_BUSY_FOOTER}\n`;
 export const LIMIT_PANE =
   "Usage limit reached · continuing automatically at 10:40am · esc to cancel\n";
 export const NO_STOP_LIMIT_PANE =
@@ -47,6 +52,12 @@ case "$1" in
     [ -f "$state/ended.$name" ] && exit 1
     if [ -f "$state/typing-exit.$name" ]; then echo '❯ /exit'; exit 0; fi
     if [ -f "$state/pane.$name" ]; then cat "$state/pane.$name"; else cat "$state/pane"; fi
+    if [ -f "$state/polling.$name" ]; then
+      for poll in "$state/poll.$name".*; do
+        [ -f "$poll" ] && mv "$poll" "$state/pane.$name"
+        break
+      done
+    fi
     if [ -f "$state/after.$name" ]; then mv "$state/after.$name" "$state/pane.$name"; fi
     ;;
   send-keys)
@@ -100,6 +111,13 @@ case "$1" in
         break
       done
       for key in "$@"; do
+        if [ "$key" = "Escape" ]; then
+          if [ -f "$state/poll.$name.0" ]; then touch "$state/polling.$name"; fi
+          if [ -f "$state/interrupt.$name" ]; then
+            cat "$state/interrupt.$name" >> "$state/transcript.$name"
+            rm "$state/interrupt.$name"
+          fi
+        fi
         if [ "$key" = "C-l" ] && [ ! -f "$state/no-clear" ]; then
           if [ -f "$state/pane.$name" ]; then cp "$state/pane.$name" "$state/cleared.$name"; else cp "$state/pane" "$state/cleared.$name"; fi
           echo '$ ' > "$state/pane.$name"

@@ -6,6 +6,12 @@ export {
 } from "./claude-account-dialog.js";
 export { readComposerText } from "./claude-composer.js";
 export {
+  claudeTurnWork,
+  readInterruptPane,
+  restoredDraft,
+  type ClaudeTurnWork,
+} from "./claude-interrupt.js";
+export {
   foldStreamActivity,
   liveActivityItems,
   newLiveTurn,

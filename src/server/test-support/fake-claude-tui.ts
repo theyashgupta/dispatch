@@ -1,6 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { AUTO_BUSY_FOOTER } from "./fake-tmux.js";
+import { TOOL_MARKER, TOOL_REJECTION } from "./claude-transcripts.js";
+
 const FAKE_CLAUDE_SCRIPT = String.raw`import fs from "node:fs";
 import path from "node:path";
 
@@ -113,6 +116,10 @@ const startedAt = Date.now();
 let scenario = {};
 let stamp = "";
 let input = "";
+let pending = null;
+let idleEscape = false;
+let rewind = false;
+let deleted = false;
 let shown = [];
 let dialog = null;
 let lastWarm = null;
@@ -205,6 +212,8 @@ function render() {
     return;
   }
   const status = [...(statusOverride ?? scenario.statusRows ?? [])];
+  if (pending) status.push(${JSON.stringify(AUTO_BUSY_FOOTER)});
+  if (deleted) status.push("  ctrl+y to paste deleted text");
   if (isWarming()) status[0] = "warming up";
   const lines = [...(scenario.transcript ?? []), ...shown];
   const menu = scenario.menuBelowBox ? status : lines;
@@ -216,6 +225,11 @@ function render() {
   } else {
     lines.push("");
   }
+  if (rewind) {
+    lines.push("  Rewind", "  Restore the code and/or conversation to the point before…", "  ❯ (current)", "  ↑/↓ to navigate · enter to continue · esc to cancel");
+    process.stdout.write("\x1b[2J\x1b[H" + lines.join("\n"));
+    return;
+  }
   if (scenario.realBox) {
     lines.push("─".repeat(60), "❯ " + input, "─".repeat(60));
     if (input.startsWith("/") && !dialog) {
@@ -225,7 +239,9 @@ function render() {
     process.stdout.write("\x1b[2J\x1b[H" + lines.join("\n"));
     return;
   }
+  if (scenario.interrupt) lines.push("─".repeat(40));
   lines.push((scenario.prompt ?? "❯ ") + input);
+  if (scenario.interrupt) lines.push("─".repeat(40));
   if (scenario.slashMenu && input.startsWith("/") && !dialog) {
     lines.push(
       "─".repeat(40),
@@ -308,6 +324,16 @@ function submit() {
     }
     shown.push("> /exit", "  ⎿  Goodbye!");
     setTimeout(() => leave(0, "\n"), scenario.exitDelayMs ?? 0);
+    return;
+  }
+  if (scenario.interrupt === "before-output" || scenario.interrupt === "tool") {
+    pending = text;
+    input = "";
+    if (scenario.interrupt === "tool") {
+      shown.push("❯ " + text, "⏺ Bash(sleep 20)");
+      appendTurn("user", text);
+      appendTurn("assistant", [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "sleep 20" } }]);
+    }
     return;
   }
   const limit = scenario.limitStop;
@@ -543,11 +569,36 @@ function halt(phase) {
   replayLog({ done: true, phase, stopped: true });
 }
 
+function appendTurn(role, content) {
+  const file = transcriptFile ?? scenario.transcriptPath;
+  if (file) fs.appendFileSync(file, JSON.stringify({
+    type: role, uuid: crypto.randomUUID(), message: { role, content },
+    timestamp: new Date().toISOString(),
+  }) + "\n");
+}
+
+function escape() {
+  if (pending) {
+    if (scenario.interrupt === "tool") {
+      appendTurn("user", [{ type: "tool_result", tool_use_id: "t1", content: ${JSON.stringify(TOOL_REJECTION)} }]);
+      appendTurn("user", [{ type: "text", text: ${JSON.stringify(TOOL_MARKER)} }]);
+      shown.push("  ⎿  Interrupted · What should Claude do instead?");
+    } else input = pending;
+    pending = null;
+  } else if (rewind) rewind = false;
+  else if (input === "") {
+    rewind = idleEscape;
+    idleEscape = !rewind;
+  }
+}
+
 function handleKey(key) {
   if (key === "ctrl-c" && !dialog?.owner) process.exit(0);
   if ((scenario.loginScreen || scenario.escapeExits) && key === "esc") process.exit(0);
   if (scenario.logAllKeys && !dialog) logKey(key);
   if (isWarming()) return;
+  if (key !== "esc") idleEscape = false;
+  deleted = false;
   if (dialog) {
     if (key === "up") dialog.cursor = Math.max(0, dialog.cursor - 1);
     if (key === "down") {
@@ -589,12 +640,15 @@ function handleKey(key) {
     if (key === "enter" || key === "esc") dialog = null;
     return;
   }
+  if (key === "esc") return escape();
   if (key === "enter") {
     if (scenario.freezeFile && fs.existsSync(scenario.freezeFile)) return;
     if (droppedEnters < (scenario.dropEnters ?? 0)) droppedEnters++;
     else submit();
-  } else if (key === "ctrl:21") input = "";
-  else if (key === "backspace") input = input.slice(0, -1);
+  } else if (key === "ctrl:21") {
+    deleted = Boolean(input && scenario.interrupt);
+    input = "";
+  } else if (key === "backspace") input = input.slice(0, -1);
   else if (key.startsWith("char:")) input += key.slice(5);
 }
 

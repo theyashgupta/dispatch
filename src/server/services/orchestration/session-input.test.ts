@@ -5,7 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { after } from "node:test";
 import type { Card, Session } from "../../../shared/types.js";
-import { sessionTools, userSendInput, withCardBusy } from "./session-input.js";
+import {
+  lastChatSend,
+  sessionTools,
+  userSendInput,
+  withCardBusy,
+} from "./session-input.js";
 
 const sends: string[] = [];
 let hold: Promise<void> = Promise.resolve();
@@ -179,11 +184,17 @@ void test("a terminal reply saves every attachment and names the paths on one li
   const dir = path.join(root, ".dispatch-uploads");
   const line = sends[0]?.replace(/^user_input:/, "") ?? "";
   assert.match(line, /^Attached files: /);
+  assert.equal(lastChatSend(card.id)?.line, line);
   assert.ok(!line.includes("\n"));
   for (const name of uploadsOf(root))
     assert.ok(line.includes(path.join(dir, name)));
   sends.length = 0;
   await userSendInput(card, "look\nhere", files.slice(1));
+  assert.equal(lastChatSend(card.id)?.text, "look\nhere");
+  assert.equal(
+    lastChatSend(card.id)?.line,
+    sends[0]?.slice("user_input:".length),
+  );
   assert.match(sends[0] ?? "", /^user_input:look here Attached files: \//);
 });
 
@@ -299,4 +310,17 @@ void test("withCardBusy refuses a second step on the same card while one runs", 
   release();
   await first;
   assert.equal(await withCardBusy("C-busy", () => Promise.resolve(1)), 1);
+});
+
+void test("a tmux send remembers the transcript boundary before delivery", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "send-"));
+  try {
+    const transcriptPath = path.join(dir, "turn.jsonl");
+    fs.writeFileSync(transcriptPath, "界\n");
+    const card = cardWith({ transcriptPath });
+    await userSendInput(card, "again");
+    assert.equal(lastChatSend(card.id)?.offset, 4);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
