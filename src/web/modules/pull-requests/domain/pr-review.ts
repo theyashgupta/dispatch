@@ -33,7 +33,10 @@ export interface ReviewStage {
 }
 
 export const REVIEW_MODELS = ORCHESTRATOR_MODELS.filter(
-  (m) => m.id === "claude-opus-5-5" || m.id === "claude-sonnet-5-5",
+  (m) =>
+    m.id === "claude-opus-5-5" ||
+    m.id === "claude-sonnet-5-5" ||
+    m.id === "claude-fable-5-2",
 );
 
 export const REVIEW_EFFORTS = [

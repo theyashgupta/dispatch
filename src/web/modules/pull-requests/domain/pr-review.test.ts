@@ -7,6 +7,7 @@ import type {
   ReviewRun,
 } from "../../../../shared/pr-review.js";
 import {
+  REVIEW_MODELS,
   reviewContextLine,
   restartExtras,
   anyRunActive,
@@ -43,6 +44,13 @@ import {
 } from "../../../../shared/stream-session.js";
 import { composerState } from "../../../../shared/composer-state.js";
 import { chatStatus } from "../../../../shared/chat-view.js";
+
+test("reviews offer only Opus 5.5, Sonnet 5.5 and Fable 5.2", () => {
+  assert.deepEqual(
+    REVIEW_MODELS.map((m) => m.id),
+    ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"],
+  );
+});
 
 function finding(
   id: string,

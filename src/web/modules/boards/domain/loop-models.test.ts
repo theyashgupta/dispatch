@@ -13,12 +13,20 @@ test("the loop model list starts with Session settings, then each model at high 
     value: SESSION_SETTINGS,
     label: "Session settings",
   });
-  assert.equal(options.length, 7);
+  assert.equal(options.length, 9);
   assert.deepEqual(options[1], {
     value: "claude-opus-5-5:high",
     label: "Opus 5.5, high effort",
   });
+  assert.deepEqual(options[5], {
+    value: "claude-fable-5-2:high",
+    label: "Fable 5.2, high effort",
+  });
   assert.deepEqual(options[6], {
+    value: "claude-fable-5-2:max",
+    label: "Fable 5.2, max effort",
+  });
+  assert.deepEqual(options[8], {
     value: "claude-fable-5-1:max",
     label: "Fable 5.1, max effort",
   });

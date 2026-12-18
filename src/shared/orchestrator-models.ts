@@ -1,6 +1,7 @@
 export const ORCHESTRATOR_MODELS = [
   { id: "claude-opus-5-5", label: "Opus 5.5" },
   { id: "claude-sonnet-5-5", label: "Sonnet 5.5" },
+  { id: "claude-fable-5-2", label: "Fable 5.2" },
   { id: "claude-fable-5-1", label: "Fable 5.1" },
 ] as const;
 
