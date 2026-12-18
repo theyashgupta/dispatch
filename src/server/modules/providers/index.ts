@@ -40,3 +40,18 @@ export {
   type ClaudeStreamProcess,
   type StreamExit,
 } from "./utils/index.js";
+export {
+  answerDecision,
+  controlErrorLine,
+  controlRequestLine,
+  parseStreamLine,
+  requestState,
+  resultState,
+  toPendingRequest,
+  turnCost,
+  type AnswerDecision,
+  type PendingRequest,
+  type StreamFrame,
+  type UserContent,
+  type UserContentBlock,
+} from "./utils/index.js";

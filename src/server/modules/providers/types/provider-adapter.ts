@@ -1,7 +1,11 @@
 import type { CommandItem } from "../../../../shared/chat-commands.js";
 import type { SessionModelOption } from "../../../../shared/session-model.js";
+import type { StreamAnswer } from "../../../../shared/stream-session.js";
 import type {
   ClaudeStreamProcess,
+  PendingRequest,
+  StreamFrame,
+  UserContent,
   TuiLaunch,
   TuiLaunchInput,
 } from "../utils/index.js";
@@ -31,6 +35,17 @@ export interface ProviderAdapter {
     account: { configDir?: string; external?: boolean },
     cwd: string,
   ) => Promise<void>;
+  readonly events: (
+    line: string,
+    known?: { has(id: string): boolean },
+  ) => StreamFrame | null;
+  readonly send: (content: UserContent) => string;
+  readonly answer: (
+    pending: PendingRequest,
+    answer: StreamAnswer,
+  ) => string | null;
+  readonly setModel: (requestId: string, model: string) => string;
+  readonly interrupt: (requestId: string) => string;
   commands(
     cwd: string,
     home?: string,

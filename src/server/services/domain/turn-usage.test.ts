@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseStreamLine, type StreamFrame } from "./stream-protocol.js";
+import {
+  parseStreamLine,
+  type StreamFrame,
+} from "../../modules/providers/index.js";
 import { addTurnUsage, newTurnUsage, turnUsageCost } from "./turn-usage.js";
 
 /** The usage frame of one CLI line, or a failed assertion. */

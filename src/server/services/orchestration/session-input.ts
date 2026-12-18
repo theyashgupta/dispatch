@@ -28,7 +28,7 @@ import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import type {
   UserContent,
   UserContentBlock,
-} from "../domain/stream-protocol.js";
+} from "../../modules/providers/index.js";
 import {
   captureForInput,
   sendLine,

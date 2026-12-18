@@ -6,19 +6,19 @@ import {
   type StreamAnswer,
   type StreamRequest,
   type StreamRequestKind,
-} from "../../../shared/stream-session.js";
+} from "../../../../shared/stream-session.js";
 import {
   isSessionEffort,
   MODEL_VALUE,
   type SessionModelOption,
-} from "../../../shared/session-model.js";
+} from "../../../../shared/session-model.js";
+import { permissionOptions } from "./claude-permission-request.js";
 import {
-  permissionOptions,
   readStreamActivity,
   type StreamActivityEvent,
-} from "../../modules/providers/index.js";
-import type { QuestionItem } from "../../../shared/transcript-events.js";
-import type { SupervisorState } from "../../../shared/types.js";
+} from "./claude-stream-activity.js";
+import type { QuestionItem } from "../../../../shared/transcript-events.js";
+import type { SupervisorState } from "../../../../shared/types.js";
 
 type Json = Record<string, unknown>;
 
@@ -298,6 +298,11 @@ export function controlRequestLine(
       request: { subtype },
     }) + "\n"
   );
+}
+
+/** One stdin line: an interrupt control request. */
+export function interruptLine(requestId: string): string {
+  return controlRequestLine(requestId, "interrupt");
 }
 
 /** One stdin line: a `set_model` control request. */

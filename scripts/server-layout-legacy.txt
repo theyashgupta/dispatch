@@ -221,8 +221,6 @@ src/server/services/domain/session-release.test.ts
 src/server/services/domain/session-release.ts
 src/server/services/domain/ship-checks.test.ts
 src/server/services/domain/ship-checks.ts
-src/server/services/domain/stream-protocol.test.ts
-src/server/services/domain/stream-protocol.ts
 src/server/services/domain/supervisor-plan.test.ts
 src/server/services/domain/supervisor-plan.ts
 src/server/services/domain/supervisor-state.test.ts
