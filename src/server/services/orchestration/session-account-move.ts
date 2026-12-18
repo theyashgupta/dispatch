@@ -36,6 +36,7 @@ import {
 } from "./claude-accounts.js";
 import { withCardLock } from "./card-lock.js";
 import {
+  INCOMPLETE_MOVE_PREFIX,
   isAccountChangeFailure,
   markNeedsInput,
   MOVE_FAILURE_PREFIX,
@@ -506,7 +507,7 @@ async function startFailed(
     ));
   if (onTarget) {
     await setMovedAccount(card.id, session, to.id, cause);
-    text = `${message} The terminal is on ${toName}. Open the terminal.`;
+    text = `${INCOMPLETE_MOVE_PREFIX}${toName} did not finish. The terminal is on ${toName}. Open the terminal.`;
   }
   if (!restart && session.claudeSessionId) {
     await store.setTerminalMove(card.id, session.id, {

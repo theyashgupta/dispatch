@@ -6,14 +6,29 @@ import type { Card, Session } from "../../../shared/types.js";
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
-const { continueText, markNeedsInput, moveToNeedsInput, record, rootOf } =
-  await import("./supervisor-record.js");
+const {
+  continueText,
+  isAccountChangeFailure,
+  markNeedsInput,
+  moveToNeedsInput,
+  record,
+  rootOf,
+} = await import("./supervisor-record.js");
 const { loopFilePath } = await import("../domain/loop-progress.js");
 const { LOOP_PROGRESS, SBX, setupSupervisedBoard } =
   await import("../../test-support/supervised-session.js");
 
 await setupSupervisedBoard();
 after(() => env.cleanup());
+
+void test("isAccountChangeFailure recognizes an unfinished move with the terminal on the target", () => {
+  assert.equal(
+    isAccountChangeFailure(
+      "resume: The move to Team did not finish. The terminal is on Team. Open the terminal.",
+    ),
+    true,
+  );
+});
 
 async function startedCard(title: string) {
   const created = await store.createLocalCard(SBX, title, "");

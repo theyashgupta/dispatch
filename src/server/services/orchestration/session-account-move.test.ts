@@ -687,7 +687,7 @@ function assertFinalAccount(
 }
 
 const targetNotice =
-  "resume: Did not move to 11***@example.com. The terminal is on 11***@example.com. Open the terminal.";
+  "resume: The move to 11***@example.com did not finish. The terminal is on 11***@example.com. Open the terminal.";
 
 void test("an unavailable previous account leaves the shell and record on the target", async () => {
   const ids = await sessionCard(
@@ -713,7 +713,7 @@ void test("a confirmed unset records Default when the previous account is gone",
   assertFinalAccount(
     ids,
     "default",
-    "resume: Did not move to Default. The terminal is on Default. Open the terminal.",
+    "resume: The move to Default did not finish. The terminal is on Default. Open the terminal.",
     1,
   );
 });
