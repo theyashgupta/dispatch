@@ -1,3 +1,4 @@
+import { idleAfterClear } from "../../test-support/idle-after-clear.js";
 import { declineKeys, readMenu } from "./supervisor-plan.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -99,8 +100,8 @@ const FIXTURE_STATES: [
   SupervisorState,
 ][] = [
   ["working.txt", 1, {}, "working"],
-  ["warming-up.txt", 3, {}, "working"],
-  ["warming-up-2.txt", 3, {}, "working"],
+  ["warming-up.txt", 3, {}, "idle"],
+  ["warming-up-2.txt", 3, {}, "idle"],
   ["idle.txt", 3, {}, "idle"],
   ["needs-input-question.txt", 1, {}, "needs_input"],
   ["permission-prompt.txt", 2, {}, "permission_prompt"],
@@ -862,6 +863,21 @@ void test("paneReady with fewer than two rule lines refuses a mode row below the
   }
   assert.equal(paneReady(["❯ ", footer].join("\n")), true);
   assert.equal(paneReady(["❯ run the tests", RULE, footer].join("\n")), true);
+});
+
+void test("status labels after /clear do not start a turn or make input ready", () => {
+  for (const label of ["thinking", "working", "running"]) {
+    const text = idleAfterClear.replace("thinking", label);
+    assert.equal(paneBusy(text), false, label);
+    assert.equal(paneReady(text), false, label);
+    assert.equal(last(feed(text, 1, { stopped: true })), "idle", label);
+  }
+});
+
+void test("only an interrupt hint below the input row signals a busy footer", () => {
+  const hint = "esc to interrupt";
+  assert.equal(paneBusy(`${hint}\n${idleAfterClear}`), false);
+  assert.equal(paneBusy(`${idleAfterClear}\n${hint}`), true);
 });
 
 void test("a background agent wait reads as busy for the handoff quiet check", () => {

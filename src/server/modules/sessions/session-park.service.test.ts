@@ -135,6 +135,15 @@ void test("park an idle session while the status line shows warming up after /cl
   assert.deepEqual(keys, ["/exit", "Enter"]);
 });
 
+void test("an interrupt hint or a failed pane capture prevents park", async () => {
+  pane = `${idleAfterClear}\n  esc to interrupt`;
+  await refused("turn-running");
+  parkTools.capturePane = () => Promise.reject(new Error("capture failed"));
+  await refused("busy");
+  assert.deepEqual(keys, []);
+  assert.equal(session.state, "idle");
+});
+
 void test("a turn starting during the process snapshot prevents exit", async () => {
   parkTools.readProcessSnapshot = () => {
     recordTurnEvent("c", "s", "UserPromptSubmit", undefined);
