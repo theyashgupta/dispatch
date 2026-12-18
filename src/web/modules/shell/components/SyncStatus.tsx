@@ -28,13 +28,15 @@ export function SyncStatus({ sync, collapsed }: SyncStatusProps) {
   const status = syncStatusView({ ...sync, now });
   if (status === null) return <div role="status" aria-live="polite" />;
 
-  return (
+  const line = (
     <div
       role="status"
       aria-live="polite"
       title={status.text}
       className={cn(
         "flex min-h-5 min-w-0 items-center overflow-hidden px-2 text-xs font-medium whitespace-nowrap",
+        status.floating &&
+          "pointer-events-none absolute inset-x-0 bottom-full mb-2.25 h-4 min-h-0 bg-sidebar",
         collapsed && "justify-center",
         sync.connection === "disconnected"
           ? "text-destructive-text"
@@ -54,4 +56,6 @@ export function SyncStatus({ sync, collapsed }: SyncStatusProps) {
       </span>
     </div>
   );
+
+  return status.floating ? <div className="relative h-0">{line}</div> : line;
 }
