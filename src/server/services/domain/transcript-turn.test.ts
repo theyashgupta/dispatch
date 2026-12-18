@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { transcriptTurnEnded } from "./transcript-turn.js";
+import { isInterruptMarker, transcriptTurnEnded } from "./transcript-turn.js";
 
 const line = (entry: unknown) => JSON.stringify(entry);
 const user = (content: unknown, extra = {}) =>
@@ -96,6 +96,22 @@ void test("an empty tail, an unparsable line or another stop reason never reads 
   );
   assert.equal(
     transcriptTurnEnded([assistant("max_tokens", [text("x")])]),
+    false,
+  );
+});
+
+void test("isInterruptMarker accepts the stop texts and nothing else", () => {
+  assert.equal(isInterruptMarker("[Request interrupted by user]"), true);
+  assert.equal(
+    isInterruptMarker(" [Request interrupted by user for tool use]\n"),
+    true,
+  );
+  assert.equal(
+    isInterruptMarker("[Request interrupted by user] and more"),
+    false,
+  );
+  assert.equal(
+    isInterruptMarker("please [Request interrupted by user]"),
     false,
   );
 });

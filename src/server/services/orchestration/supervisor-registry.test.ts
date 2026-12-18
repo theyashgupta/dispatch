@@ -1710,3 +1710,20 @@ void test("a refusal shown on a wait survives a second dialog that opens before 
     /^Supervisor answered No/,
   );
 });
+
+void test("a recorded stop keeps the card idle on a pane with no busy sign, until a busy pane clears the mark", async () => {
+  const { recordTurnStopped } = await import("./session-turn.js");
+  const ids = await startedCard(SBX, "stopped-mark");
+  const quiet = `⏺ Reply.\n✻ Worked for 6s · done 4:01 AM\n❯ \n  Opus 5.5 · high  │  ██░░░░░░░░   17%  174k/1.0M\n`;
+  await supervisePane({ ...ids, pane: pane("working.txt") });
+  assert.equal(sessionOf(ids.cardId)?.state, "working");
+  await recordTurnStopped(ids.cardId, ids.sessionId);
+  await supervisePane({ ...ids, pane: quiet });
+  assert.equal(sessionOf(ids.cardId)?.state, "idle");
+  await supervisePane({ ...ids, pane: quiet });
+  assert.equal(sessionOf(ids.cardId)?.state, "idle");
+  await supervisePane({ ...ids, pane: pane("working.txt") });
+  assert.equal(sessionOf(ids.cardId)?.state, "working");
+  await supervisePane({ ...ids, pane: quiet });
+  assert.equal(sessionOf(ids.cardId)?.state, "working");
+});

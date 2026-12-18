@@ -16,6 +16,7 @@ import {
 import { questionOpen } from "../../modules/questions/index.js";
 import { inputBoxText, paneReady } from "../domain/supervisor-state.js";
 import { record, rootOf } from "./supervisor-record.js";
+import { clearTurnStopped } from "./session-turn.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
 
 export type SendResult = "confirmed" | "unconfirmed";
@@ -209,6 +210,7 @@ export async function sendLine(
     await sendKeys(target, ["Enter"]);
     return true;
   };
+  clearTurnStopped(card.id, session.id);
   await sendKeys(target, ["C-u"]);
   await sendLiteral(target, line);
   await sleep(timing.settleMs);

@@ -30,6 +30,8 @@ import {
   typedLine,
   type SendResult,
 } from "./supervisor-send.js";
+import { readTranscriptFrom } from "../../shared/claude/index.js";
+import { currentTranscriptPath } from "./session-transcript.js";
 import { rootOf } from "./supervisor-record.js";
 import { sendStream, streamStatus } from "./stream-session.js";
 
@@ -96,13 +98,17 @@ function assertStreamAccepts(card: Card, session: Session): void {
 }
 
 /** Throw the typed 409 when the card is paused, a question is held, or the pane shows a dialog or a shell that a key must never reach. */
-function assertKeysAllowed(card: Card, session: Session): void {
+export function assertKeysAllowed(
+  card: Card,
+  session: Session,
+  ignoreQuestion = false,
+): void {
   if (card.paused) {
     throw new ConflictError("session-state-refused", {
       reason: "session is paused",
     });
   }
-  if (questionOpen(session.id)) {
+  if (!ignoreQuestion && questionOpen(session.id)) {
     throw new ConflictError("session-state-refused", {
       reason: "a question waits for an answer",
     });
@@ -273,6 +279,32 @@ async function streamContent(
 
 const busyCards = new Set<string>();
 
+interface ChatSend {
+  sessionId: string;
+  line: string;
+  text: string;
+  path: string | null;
+  offset: number;
+}
+
+const lastSends = new Map<string, ChatSend>();
+
+/**
+ * Keep both the typed text and the delivered line so saved attachment paths stay out of chat.
+ *
+ * @remarks Kept in memory only. A ticket prompt or a supervisor send never reaches it. A stream
+ * session keeps the typed text on its own messages instead. The offset protects an older identical
+ * line when a stopped turn writes nothing.
+ */
+export function lastChatSend(ownerId: string): ChatSend | undefined {
+  return lastSends.get(ownerId);
+}
+
+/** Forget the last chat send of an owner, once its text went back to the composer. */
+export function clearChatSend(ownerId: string): void {
+  lastSends.delete(ownerId);
+}
+
 /**
  * Run one input step on a card, refusing a second one while it runs.
  *
@@ -330,6 +362,8 @@ async function sendStreamInput(
     target.ownerId,
     target.sessionId,
     content,
+    false,
+    text.trim(),
   );
   return sent === "sent" ? "confirmed" : "queued";
 }
@@ -398,6 +432,16 @@ export async function userSendInput(
             await saveAll(rootOf(card, session), files),
             " ",
           );
-    return await sessionTools.send(card, session, line, "user_input");
+    const path = await currentTranscriptPath(card, session);
+    const before = path === null ? null : await readTranscriptFrom(path, 0, 0);
+    const result = await sessionTools.send(card, session, line, "user_input");
+    lastSends.set(card.id, {
+      line,
+      sessionId: session.id,
+      text,
+      path,
+      offset: before?.size ?? 0,
+    });
+    return result;
   });
 }

@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
 import type {
   ClearContext,
@@ -30,6 +37,7 @@ import type { ComposerAccount } from "../../../shared/composer-account.js";
 import type { ComposerModel } from "../../../shared/model-picker.js";
 import { ChatComposer } from "./ChatComposer";
 import { ClearContextDialog } from "./ClearContextDialog";
+import { stopKeyAction } from "./composer-stop";
 import { ComposerAccountControl } from "./ComposerAccountControl";
 import { ChatRequestCard } from "./ChatRequestCard";
 import { ChatMessageList } from "./ChatMessageList";
@@ -67,6 +75,8 @@ interface SessionChatProps {
   notice?: ReactNode;
   notes?: ReactNode;
   preset?: { text: string } | null;
+  restore?: { id: number; text: string } | null;
+  stop?: { pending: boolean; onStop: () => void } | null;
   empty?: { title: string; description: string };
   escapeToLog?: boolean;
   commands?: readonly CommandItem[];
@@ -106,6 +116,8 @@ export function SessionChat({
   notice = null,
   notes = null,
   preset = null,
+  restore = null,
+  stop = null,
   empty = TRANSCRIPT_EMPTY,
   escapeToLog = false,
   commands,
@@ -207,8 +219,48 @@ export function SessionChat({
       setSent((current) => (current === mine ? null : current));
     }
   };
+  const stopSource = stop ?? stream?.stop ?? null;
+  const lastStop = useRef(Number.NEGATIVE_INFINITY);
+  const stopPending = stopSource?.pending === true;
+  useEffect(() => {
+    if (!stopPending && lastStop.current !== Number.NEGATIVE_INFINITY)
+      lastStop.current = Date.now();
+  }, [stopPending]);
+  const stopTurn =
+    stopSource === null
+      ? null
+      : {
+          ...stopSource,
+          onStop: () => {
+            lastStop.current = Date.now();
+            stopSource.onStop();
+          },
+        };
+  const stopOnKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('[role="dialog"],[role="menu"],[role="listbox"]'))
+      return;
+    const box = inputBox.current?.querySelector("textarea");
+    const action = stopKeyAction(e.nativeEvent, {
+      running: stopTurn !== null && !stopTurn.pending,
+      msSinceStop: stopPending ? 0 : Date.now() - lastStop.current,
+      hasSelection:
+        (window.getSelection()?.toString() ?? "") !== "" ||
+        (box != null && box.selectionStart !== box.selectionEnd),
+      requestOpen: request !== null,
+      menuOpen: box?.getAttribute("aria-expanded") === "true",
+    });
+    if (action === "pass") return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (action === "stop") stopTurn?.onStop();
+  };
   return (
-    <div ref={root} className="@container/chat flex min-h-0 flex-auto flex-col">
+    <div
+      ref={root}
+      onKeyDown={stopOnKey}
+      className="@container/chat flex min-h-0 flex-auto flex-col"
+    >
       {formatNote !== null && (
         <div className="border-b border-border px-(--space-lg) py-(--space-xs) text-xs text-muted-foreground">
           {formatNote}
@@ -325,7 +377,7 @@ export function SessionChat({
               onSend={send}
               onOpenTerminal={onOpenTerminal}
               status={status}
-              stop={stream?.stop}
+              stop={stopTurn}
               hint={stream?.hint}
               terminal={
                 stream?.terminalAction == null
@@ -341,6 +393,7 @@ export function SessionChat({
               account={account}
               preset={preset}
               commands={commands}
+              restore={restore}
             />
           </div>
         )}

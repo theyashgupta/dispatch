@@ -157,9 +157,7 @@ chatsRouter.post(
 );
 
 chatsRouter.post("/chats/:id/stream/interrupt", async (req, res) => {
-  const body: ChatInterruptResponse = {
-    interrupted: await interruptChat(chatId(req.params)),
-  };
+  const body: ChatInterruptResponse = await interruptChat(chatId(req.params));
   res.status(200).json(body);
 });
 

@@ -334,7 +334,7 @@ test("POST /input sends and POST /stream/interrupt stops the turn", async () => 
   await streamUntil(id, (s) => s.turn === "running", "running");
   assert.deepEqual(await call("POST", `/chats/${id}/stream/interrupt`), {
     status: 200,
-    json: { interrupted: true },
+    json: { stopped: true, restoreText: null },
   });
   await streamUntil(id, (s) => s.turn === "idle", "interrupted");
 });

@@ -20,6 +20,7 @@ const {
   transcriptLimits,
   transcriptPollerCount,
   transcriptTiming,
+  retractTranscriptLine,
 } = await import("./session-transcript.js");
 
 after(() => env.cleanup());
@@ -859,4 +860,45 @@ void test("a card keeps its stored hook path while no file has its Claude sessio
   const c = card("chainlag", files[0], undefined, "l-b");
   const page = await transcriptPage(c, { limit: 50 });
   assert.deepEqual(shape(page.events), ["user:l-a message 0"]);
+});
+
+void test("a retracted user line leaves the page under a new generation, other lines stay", async () => {
+  const file = path.join(env.root, "retract.jsonl");
+  const entry = (uuid: string, text: string) =>
+    line({ type: "user", uuid, message: { role: "user", content: text } });
+  fs.writeFileSync(file, entry("r1", "keep") + entry("r2", "take back"));
+  const c = card("retract", file);
+  const before = await transcriptPage(c, { limit: 10 });
+  assert.equal(before.events.length, 2);
+  retractTranscriptLine("retract", "r2");
+  const after = await transcriptPage(c, { limit: 10 });
+  assert.notEqual(after.generation, before.generation);
+  assert.deepEqual(
+    after.events.map((e) => (e.type === "user" ? e.text : e.type)),
+    ["keep"],
+  );
+});
+
+void test("older pages hide a retracted line and its stop marker across a clear", async () => {
+  const files = clearChain("-hidden", ["h-a", "h-b"], 2);
+  fs.appendFileSync(files[0], said("stop", "[Request interrupted by user]"));
+  const c = card("hidden-chain", files[1]);
+  const saved = transcriptLimits.windowEvents;
+  try {
+    transcriptLimits.windowEvents = 2;
+    await transcriptPage(c, { limit: 2 });
+    retractTranscriptLine(c.id, "h-a-u1");
+    const latest = await transcriptPage(c, { limit: 2 });
+    const older = await transcriptPage(c, {
+      before: latest.events[0].seq,
+      limit: 10,
+    });
+    assert.deepEqual(shape(older.events), [
+      "user:h-a message 0",
+      "context_cleared",
+      "user:/clear",
+    ]);
+  } finally {
+    transcriptLimits.windowEvents = saved;
+  }
 });

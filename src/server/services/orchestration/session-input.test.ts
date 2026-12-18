@@ -6,6 +6,7 @@ import path from "node:path";
 import { after } from "node:test";
 import type { Card, Session } from "../../../shared/types.js";
 import {
+  lastChatSend,
   sessionTools,
   streamSendInput,
   userSendInput,
@@ -20,6 +21,7 @@ fs.writeFileSync(
   "---\ndescription: Open a pull request\n---\n",
 );
 process.env.HOME = fakeHome;
+after(() => fs.rmSync(fakeHome, { recursive: true, force: true }));
 
 const sends: string[] = [];
 let hold: Promise<void> = Promise.resolve();
@@ -193,11 +195,17 @@ void test("a terminal reply saves every attachment and names the paths on one li
   const dir = path.join(root, ".dispatch-uploads");
   const line = sends[0]?.replace(/^user_input:/, "") ?? "";
   assert.match(line, /^Attached files: /);
+  assert.equal(lastChatSend(card.id)?.line, line);
   assert.ok(!line.includes("\n"));
   for (const name of uploadsOf(root))
     assert.ok(line.includes(path.join(dir, name)));
   sends.length = 0;
   await userSendInput(card, "look\nhere", files.slice(1));
+  assert.equal(lastChatSend(card.id)?.text, "look\nhere");
+  assert.equal(
+    lastChatSend(card.id)?.line,
+    sends[0]?.slice("user_input:".length),
+  );
   assert.match(sends[0] ?? "", /^user_input:look here Attached files: \//);
 });
 
@@ -399,4 +407,28 @@ void test("an overlay command is refused for a tmux card and sent for a stream c
   }
   assert.deepEqual(sends, []);
   assert.equal(streamSends.length, 3);
+});
+
+void test("a tmux send remembers the transcript boundary before delivery", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "send-"));
+  try {
+    const transcriptPath = path.join(dir, "turn.jsonl");
+    fs.writeFileSync(transcriptPath, "界\n");
+    const card = cardWith({ transcriptPath });
+    await userSendInput(card, "again");
+    assert.equal(lastChatSend(card.id)?.offset, 4);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("a send after clear measures the new transcript even if the hook path lags", async () => {
+  const transcriptPath = path.join(fakeHome, "old.jsonl");
+  const current = path.join(fakeHome, "new.jsonl");
+  fs.writeFileSync(transcriptPath, "old conversation\n");
+  fs.writeFileSync(current, "new\n");
+  const card = cardWith({ transcriptPath, claudeSessionId: "new" });
+  await userSendInput(card, "again");
+  assert.equal(lastChatSend(card.id)?.path, current);
+  assert.equal(lastChatSend(card.id)?.offset, 4);
 });

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { clientCommandAction } from "../../shared/chat-command-actions.js";
 import { resolveCommand } from "../../shared/chat-commands.js";
 import { chatEvents } from "../../shared/chat-merge.js";
@@ -45,6 +45,7 @@ import {
   type SessionChatStream,
 } from "../../shared/stream-chat.js";
 import {
+  hasLiveSession,
   isStreamCard,
   type StreamAnswer,
   type StreamStatus,
@@ -135,8 +136,14 @@ export function useSessionChat({
   const card = cardOf(status?.turn);
   const isStream = isStreamCard(card);
   const asks = terminalAsks(card);
-  const running = isStream && status?.turn === "running";
+  const streamRunning = isStream && status?.turn === "running";
   const inTerminal = card.tmuxSession != null;
+  const turnRunning =
+    shown &&
+    sessionId === card.activeSessionId &&
+    (isStream
+      ? streamRunning
+      : hasLiveSession(card) && card.state === "working");
 
   const readId = starting ? undefined : sessionId;
   const transcript = useTranscriptQuery(owner, readId);
@@ -163,6 +170,16 @@ export function useSessionChat({
 
   const answer = useStreamAnswerMutation();
   const interrupt = useStreamInterruptMutation();
+  const restoreSeq = useRef(0);
+  const [restoreState, setRestoreState] = useState<{
+    sessionId: string | undefined;
+    id: number;
+    text: string;
+  } | null>(null);
+  const restore =
+    restoreState?.sessionId === sessionId && restoreState !== null
+      ? { id: restoreState.id, text: restoreState.text }
+      : null;
   const release = useStreamReleaseMutation();
   const [answerError, setAnswerError] =
     useState<SessionChatStream["answerError"]>(null);
@@ -218,12 +235,32 @@ export function useSessionChat({
     });
   };
 
+  const canStop = turnRunning && (isStream ? !inTerminal : question === null);
+  const stopControl = canStop
+    ? {
+        pending: interrupt.isPending,
+        onStop: () => {
+          return interrupt
+            .mutateAsync({ cardId: owner })
+            .then((result) => {
+              const text = result.ok ? result.restoreText : null;
+              if (text === null) return;
+              restoreSeq.current += 1;
+              setRestoreState({ sessionId, id: restoreSeq.current, text });
+            })
+            .catch(() => undefined);
+        },
+      }
+    : null;
+
+  const requests =
+    terminalRequests ??
+    (isStream && !inTerminal ? (status?.requests ?? []) : []);
   const stream: SessionChatStream | null =
     !isStream && terminalRequests === null
       ? null
       : {
-          requests:
-            terminalRequests ?? (inTerminal ? [] : (status?.requests ?? [])),
+          requests,
           answering: answer.isPending
             ? answer.variables.requestId
             : release.isPending
@@ -264,15 +301,7 @@ export function useSessionChat({
               });
           },
           notice: streamNotice(card, status),
-          stop:
-            running && !inTerminal
-              ? {
-                  pending: interrupt.isPending,
-                  onStop: () => {
-                    void interrupt.mutateAsync({ cardId: owner });
-                  },
-                }
-              : null,
+          stop: stopControl,
           hint: queuedHint(status?.queued ?? 0),
           terminalAction: null,
           terminalPending: false,
@@ -289,7 +318,7 @@ export function useSessionChat({
           selection: pickerSelection(modelState),
           disabledReason: modelDisabledReason({
             composer,
-            turnRunning: running,
+            turnRunning: streamRunning,
             busy: modelState.busy,
           }),
           pending: chooseModel.isPending,
@@ -447,7 +476,7 @@ export function useSessionChat({
         ? "error"
         : "pending";
 
-  const requestOpen = question !== null || (stream?.requests.length ?? 0) > 0;
+  const requestOpen = question !== null || requests.length > 0;
   const sessionStatus = chatStatus(card);
 
   return {
@@ -480,11 +509,13 @@ export function useSessionChat({
       onSend,
       commands,
       stream,
+      stop: stopControl,
+      restore,
       model,
       account,
       localAnswers:
         answered.sessionId === sessionId ? answered.answers : undefined,
-      working: !requestOpen && (isStream ? running : card.state === "working"),
+      working: turnRunning && !requestOpen,
       activity,
     },
   };

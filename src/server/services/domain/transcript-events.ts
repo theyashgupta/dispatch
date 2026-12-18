@@ -12,6 +12,7 @@ import {
   type TranscriptFormat,
   type UserDecision,
 } from "../../../shared/transcript-events.js";
+import { isInterruptMarker } from "./transcript-turn.js";
 import { shortDuration } from "../../../shared/chat-view.js";
 
 const TEXT_MAX = 64 * 1024;
@@ -307,7 +308,7 @@ function userTextBodies(raw: string, origin: string): ChatEventBody[] {
       ? taskNotices(trimmed)
       : [];
   }
-  if (/^\[Request interrupted by user[^\]]*\]\s*$/.test(trimmed))
+  if (isInterruptMarker(trimmed))
     return [{ type: "notice", text: "Stopped by you" }];
   if (origin !== "" && origin !== "human" && LEADING_TAG_BLOCK.test(trimmed))
     return [];
@@ -327,15 +328,21 @@ function messageText(content: unknown): string {
 /**
  * Build the stateful mapper of one transcript file from its JSONL lines to chat events.
  *
- * @remarks `push` returns the events a line added plus the tool events it changed in place, so a cache
- * can bump the revision of each. `from` resumes at a `state()` taken before a line, and a boundary that waits
- * for its summary is part of that state. `clearedFrom` comes from the caller because this file may import only `src/shared`.
+ * @remarks
+ * `push` returns the events a line added plus the tool events it changed in place, so a cache can
+ * bump the revision of each; an unknown line carries only its type and subtype, never its body.
+ * `from` resumes at a `state()` taken before a line, so re-reading from that line repeats its seqs.
+ * `sidechain` keeps sidechain lines and drops user texts, because a subagent's first prompt repeats
+ * the prompt of the Task row. `hidden` holds the uuids of user lines the person took back; such a
+ * line and the interrupt marker right after it map to no event.
+ * Pending compaction summaries resume with the mapper. The caller supplies `clearedFrom` to keep provider logic outside the domain.
  */
 export function createTranscriptMapper(opts: {
   cwd: string;
   from?: MapperState;
   sidechain?: boolean;
   clearedFrom?: (entry: object) => string | null;
+  hidden?: ReadonlySet<string>;
 }): TranscriptMapper {
   const prefix = opts.cwd === "" ? null : opts.cwd.replace(/\/+$/, "") + "/";
   const ids = new Set<string>();
@@ -349,6 +356,7 @@ export function createTranscriptMapper(opts: {
     ?.compaction
     ? { ...opts.from.compaction }
     : null;
+  let afterHidden = false;
 
   const rel = (path: string): string =>
     prefix !== null && path.startsWith(prefix)
@@ -721,7 +729,17 @@ export function createTranscriptMapper(opts: {
         entry.isCompactSummary === true
       )
         return [];
-      return type === "user" ? user(entry) : assistant(entry);
+      const follows = afterHidden;
+      afterHidden = false;
+      if (type === "user") {
+        if (opts.hidden?.has(str(entry.uuid))) {
+          afterHidden = true;
+          return [];
+        }
+        if (follows && isMarkerEntry(entry)) return [];
+        return user(entry);
+      }
+      return assistant(entry);
     }
     if (type === "system") return system(entry);
     if (type === "cost-state") {
@@ -773,6 +791,21 @@ export function createTranscriptMapper(opts: {
       };
     },
   };
+}
+
+/** True for a user entry whose text is the stop marker. */
+function isMarkerEntry(entry: Json): boolean {
+  const content = isObject(entry.message) ? entry.message.content : undefined;
+  const text =
+    typeof content === "string"
+      ? content
+      : Array.isArray(content)
+        ? content
+            .filter(isObject)
+            .map((p) => str(p.text))
+            .join("")
+        : "";
+  return isInterruptMarker(text);
 }
 
 /** The one line summary of an edit tool: name, path and line counts. */

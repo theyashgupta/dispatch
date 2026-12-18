@@ -328,3 +328,34 @@ void test("keepLastFile ends on the newest file after two quick clears", () => {
   });
   assert.equal(keepLastFile(memory, "k", null, "c", 400).path, "/c.jsonl");
 });
+
+void test("a send offset excludes old lines and preserves the first new line", async () => {
+  const file = path.join(root, "sent.jsonl");
+  const old = user("界");
+  const offset = Buffer.byteLength(old);
+  fs.writeFileSync(file, old + user("next"));
+  assert.deepEqual((await readTranscriptLines(file, offset))?.lines, [
+    user("next").trim(),
+    "",
+  ]);
+  fs.writeFileSync(file, "");
+  assert.deepEqual((await readTranscriptLines(file, offset))?.lines, []);
+});
+
+void test("a stream stop can include an inline image larger than the default tail", async () => {
+  const file = path.join(root, "photo.jsonl");
+  const data = "A".repeat(300_000);
+  const entry = line({
+    type: "user",
+    message: { content: [{ type: "image", source: { data } }] },
+  });
+  fs.writeFileSync(file, entry + user("stop"));
+  assert.equal(
+    (await readTranscriptLines(file, 0, data.length))?.lines[0].length,
+    entry.length - 1,
+  );
+  assert.equal(
+    (await readTranscriptLines(file))?.lines[0],
+    user("stop").trim(),
+  );
+});

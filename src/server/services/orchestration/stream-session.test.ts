@@ -106,6 +106,93 @@ async function streamCard(
   };
 }
 
+for (const { name, queue, expected, notice } of [
+  { name: "only", queue: [""], expected: [""], notice: null },
+  {
+    name: "several",
+    queue: ["", ""],
+    expected: [""],
+    notice: "1 queued message was not sent",
+  },
+  {
+    name: "mixed",
+    queue: ["", "first", "", "last"],
+    expected: ["first", "last"],
+    notice: "2 queued messages were not sent",
+  },
+  {
+    name: "trailing",
+    queue: ["first", ""],
+    expected: ["first"],
+    notice: "1 queued message was not sent",
+  },
+  {
+    name: "system",
+    queue: ["", null],
+    expected: [],
+    notice: "1 queued message was not sent",
+  },
+]) {
+  void test(`a stop reports unrestored queued uploads (${name})`, async () => {
+    const s = await streamCard("held-" + name, [[{ type: "wait" }]]);
+    await stream.startStream(s.cardId, s.sessionId, s.launch(), "ticket");
+    for (const typed of queue) {
+      const content =
+        typed === null ? "Continue" : typed || "Attached files: example.txt";
+      assert.equal(
+        await stream.sendStream(
+          s.cardId,
+          s.sessionId,
+          content,
+          typed === null,
+          typed,
+        ),
+        "queued",
+      );
+    }
+    const stop = await stream.interruptStreamTurn(s.cardId, s.sessionId);
+    assert.deepEqual(stop?.dropped, expected);
+    await waitFor(
+      () => Promise.resolve(s.status().turn === "idle"),
+      5000,
+      "interrupt settled",
+    );
+    assert.equal(
+      s.status().notice,
+      notice === null ? null : notice + ": the turn was stopped.",
+    );
+    assert.equal(s.status().unsent, null);
+  });
+}
+
+void test("an interrupt distinguishes a file-only send from a ticket or supervisor turn", async () => {
+  const s = await streamCard("file-stop", [
+    [{ type: "wait" }],
+    [{ type: "wait" }],
+    [{ type: "wait" }],
+  ]);
+  const { cardId, sessionId } = s;
+  const body = "Attached files: /tmp/example.txt";
+  await stream.startStream(cardId, sessionId, s.launch(), body);
+  for (const source of ["ticket", "supervisor", "chat"]) {
+    if (source !== "ticket")
+      await stream.sendStream(
+        cardId,
+        sessionId,
+        body,
+        source === "supervisor",
+        "",
+      );
+    const stop = await stream.interruptStreamTurn(cardId, sessionId);
+    assert.equal(stop?.turnText, source === "chat" ? "" : null);
+    await waitFor(
+      () => Promise.resolve(s.status().turn === "idle"),
+      5000,
+      "interrupt settled",
+    );
+  }
+});
+
 void test("a turn runs to idle and stdin starts with initialize", async () => {
   const s = await streamCard("basic", [[{ type: "text", text: "hi" }]]);
   const bin = writeFakeClaudeStreamBin(

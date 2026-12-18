@@ -1159,7 +1159,7 @@ for (const viewport of [
       );
     });
 
-    test("an open approval keeps Allow once, Deny and Send in reach", async ({
+    test("an open approval keeps Allow once, Deny and Stop in reach", async ({
       page,
     }) => {
       await page.clock.setFixedTime(now);
@@ -1175,18 +1175,18 @@ for (const viewport of [
       for (const target of [
         page.getByRole("button", { name: "Allow once" }),
         page.getByRole("button", { name: "Deny" }),
-        page.getByRole("button", { name: "Send" }),
+        page.getByRole("button", { name: "Stop" }),
       ]) {
         await target.scrollIntoViewIfNeeded();
         await expect(target).toBeInViewport({ ratio: 1 });
         await expect(composer).toBeInViewport({ ratio: 1 });
       }
       expect(await page.evaluate(() => window.scrollY)).toBe(0);
-      const send = await page
-        .getByRole("button", { name: "Send" })
+      const stop = await page
+        .getByRole("button", { name: "Stop" })
         .boundingBox();
       expect(
-        viewport.height - (send?.y ?? 0) - (send?.height ?? 0),
+        viewport.height - (stop?.y ?? 0) - (stop?.height ?? 0),
       ).toBeLessThan(32);
     });
 
@@ -1696,6 +1696,156 @@ for (const theme of ["dark", "light"] as const) {
                 page.locator('[role="status"][aria-live="polite"]'),
               ],
             },
+          );
+        });
+      }
+    });
+  }
+}
+
+const ACTIVITY_CASES: {
+  name: string;
+  state: ChatSummary["state"];
+  turn: StreamStatus["turn"];
+  activity: { minutesAgo: number; items: object[] };
+  text: RegExp;
+}[] = [
+  {
+    name: "chat-activity-working",
+    state: "working",
+    turn: "running",
+    activity: {
+      minutesAgo: 0,
+      items: [
+        {
+          kind: "status",
+          label: "Effecting",
+          detail: "4.7k tokens",
+          thinking: true,
+        },
+        {
+          kind: "tool",
+          label: "Bash · npm run build",
+          detail: "compiling example.test",
+        },
+      ],
+    },
+    text: /Running Bash · npm run build/,
+  },
+  {
+    name: "chat-activity-advising",
+    state: "working",
+    turn: "running",
+    activity: {
+      minutesAgo: 0,
+      items: [
+        {
+          kind: "status",
+          label: "Effecting",
+          detail: "4.7k tokens",
+          thinking: true,
+        },
+        { kind: "model", label: "Advising using Fable 5.2" },
+      ],
+    },
+    text: /Advising using Fable 5\.2/,
+  },
+  {
+    name: "chat-activity-quiet",
+    state: "working",
+    turn: "running",
+    activity: {
+      minutesAgo: 7,
+      items: [{ kind: "status", label: "Effecting" }],
+    },
+    text: /no output for 7 min/,
+  },
+  {
+    name: "chat-activity-stopped",
+    state: "needs_input",
+    turn: "idle",
+    activity: { minutesAgo: 0, items: [] },
+    text: /^Needs input$/,
+  },
+];
+
+for (const theme of ["dark", "light"] as const) {
+  for (const width of [390, 1440]) {
+    test.describe(`${theme} ${width} activity line`, () => {
+      test.use({ colorScheme: theme, viewport: { width, height: 900 } });
+
+      for (const c of ACTIVITY_CASES) {
+        test(c.name, async ({ page }) => {
+          await page.clock.install({ time: now });
+          await page.clock.setFixedTime(now);
+          await page.addInitScript((value) => {
+            localStorage.setItem("dsp.theme", value);
+          }, theme);
+          const chat = { ...CHATS[0], state: c.state };
+          await chatRoutes(page, [chat]);
+          const base = `/api/chats/${CHAT_ID}`;
+          await page.route(
+            (url) => url.pathname === "/api/stream",
+            () => undefined,
+          );
+          await page.route(
+            (url) => url.pathname === base,
+            (route) =>
+              route.fulfill({
+                json: { ...DETAIL, ...chat } satisfies ChatDetail,
+              }),
+          );
+          await page.route(
+            (url) => url.pathname === `${base}/stream`,
+            (route) =>
+              route.request().method() === "GET"
+                ? route.fulfill({
+                    json: { ...STATUS, turn: c.turn, requests: [] },
+                  })
+                : route.abort(),
+          );
+          await page.route(
+            (url) => url.pathname === `${base}/transcript/stream`,
+            (route) =>
+              route.fulfill({
+                contentType: "text/event-stream",
+                body: `retry: 60000\nevent: activity\ndata: ${JSON.stringify({
+                  at: at(c.activity.minutesAgo),
+                  items: c.activity.items,
+                })}\n\n`,
+              }),
+          );
+          await page.route("**/api/**", (route) =>
+            route.request().method() === "GET"
+              ? route.fallback()
+              : route.abort(),
+          );
+          const accounts = page.waitForResponse("**/api/accounts");
+          await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+          await accounts;
+          await expect(page.locator("div.z-9999")).toHaveCount(0);
+          const composer = page.getByRole("textbox", {
+            name: "Message Claude",
+          });
+          await expect(composer).toBeVisible();
+          await expect(composer).toBeEnabled();
+          const log = page.getByRole("log", { name: "Session conversation" });
+          await expect(
+            log.getByText("Want me to open a pull request?"),
+          ).toBeVisible();
+          if (c.turn === "running") {
+            await expect(
+              log.getByText("Effecting…", { exact: true }),
+            ).toBeVisible();
+          }
+          await expect(log.getByText(c.text)).toBeVisible();
+          await expect(
+            page.getByText("Disconnected, reconnecting…"),
+          ).toHaveCount(0);
+          await page.evaluate(() => document.fonts.ready);
+          await expect(page).toHaveScreenshot(
+            `${c.name}-${theme}-${width}.png`,
+            { mask: [page.getByRole("button", { name: /^Claude account/ })] },
           );
         });
       }

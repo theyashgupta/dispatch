@@ -28,6 +28,11 @@ export interface StreamStatus {
   firstSendFailed?: true;
 }
 
+export interface InterruptResult {
+  stopped: boolean;
+  restoreText: string | null;
+}
+
 export type StreamAnswer =
   | { choice: "allow_once" | "allow_session" }
   | { choice: "deny"; message?: string }

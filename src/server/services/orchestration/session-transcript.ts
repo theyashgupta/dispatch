@@ -83,6 +83,7 @@ interface AgentReader {
 }
 
 interface Cache {
+  key: string;
   path: string | null;
   root: string | null;
   sessionId: string | null;
@@ -106,6 +107,37 @@ interface Cache {
 }
 
 const caches = new Map<string, Cache>();
+const retracted = new Map<string, Set<string>>();
+
+/** The retracted user line ids of a transcript key; the same set each time, so mappers see later additions. */
+function hiddenOf(key: string): Set<string> {
+  let ids = retracted.get(key);
+  if (!ids) {
+    ids = new Set();
+    retracted.set(key, ids);
+  }
+  return ids;
+}
+
+/**
+ * Hide one user line of a transcript from the chat view, because the person took its text back.
+ *
+ * @remarks The cache is read again from the start under a new generation, so open views reset and
+ * drop the line. Only the view changes: the file, and the model context, keep the line.
+ */
+export function retractTranscriptLine(key: string, lineId: string): void {
+  hiddenOf(key).add(lineId);
+  const cache = caches.get(key);
+  if (cache)
+    Object.assign(cache, fresh(key, cache.path, cache.sessionId, cache.cwd));
+}
+
+/** The transcript file and session of a key, or undefined when its owner is gone. */
+export function locateTranscript(
+  key: string,
+): Promise<TranscriptLocation> | undefined {
+  return ownerOf(key)?.locate();
+}
 
 export interface TranscriptLocation {
   path: string | null;
@@ -159,6 +191,14 @@ async function followClear(session: Session): Promise<Session> {
   return exists ? { ...session, transcriptPath: named } : session;
 }
 
+/** Sends and transcript reads must agree on the file while the hook path lags a clear. */
+export async function currentTranscriptPath(
+  card: Card,
+  session: Session,
+): Promise<string | null> {
+  return sessionTranscriptPath(card, await followClear(session));
+}
+
 /** The transcript owner of a card: the file of its active session. */
 function cardOwner(card: Card): TranscriptOwner {
   return {
@@ -166,9 +206,7 @@ function cardOwner(card: Card): TranscriptOwner {
     async locate() {
       const session = card.sessions?.find((s) => s.id === card.activeSessionId);
       return {
-        path: session
-          ? await sessionTranscriptPath(card, await followClear(session))
-          : null,
+        path: session ? await currentTranscriptPath(card, session) : null,
         sessionId: session?.id ?? null,
         cwd: session ? rootOf(card, session) : "",
       };
@@ -201,8 +239,14 @@ async function assertInside(cache: Cache, file: string): Promise<void> {
 }
 
 /** The empty file state of a cache pointed at a file and session, with a new generation. */
-function fresh(path: string | null, sessionId: string | null, cwd: string) {
+function fresh(
+  key: string,
+  path: string | null,
+  sessionId: string | null,
+  cwd: string,
+) {
   return {
+    key,
     path,
     sessionId,
     cwd,
@@ -212,7 +256,7 @@ function fresh(path: string | null, sessionId: string | null, cwd: string) {
     marks: [] as Mark[],
     earlier: null as EarlierFile[] | null,
     ino: null as number | null,
-    mapper: createTranscriptMapper({ cwd, clearedFrom }),
+    mapper: createTranscriptMapper({ cwd, clearedFrom, hidden: hiddenOf(key) }),
     agents: new Map<string, AgentReader>(),
     events: [] as ChatEvent[],
     revs: new Map<string, number>(),
@@ -232,7 +276,7 @@ function cacheOf(cardId: string): Cache {
   if (cache) caches.delete(cardId);
   else {
     cache = {
-      ...fresh(null, null, ""),
+      ...fresh(cardId, null, null, ""),
       root: null,
       refreshing: null,
       listeners: new Set(),
@@ -257,7 +301,7 @@ async function load(
     ? await owner.locate()
     : { path: null, sessionId: null, cwd: "", root: undefined };
   if (path !== cache.path || sessionId !== cache.sessionId)
-    Object.assign(cache, fresh(path, sessionId, cwd));
+    Object.assign(cache, fresh(cache.key, path, sessionId, cwd));
   cache.root = root ?? null;
   if (path === null) return;
   await assertInside(cache, path);
@@ -369,7 +413,7 @@ async function loadMain(
       chunk.size < cache.offset ||
       (cache.ino !== null && chunk.ino !== cache.ino)
     ) {
-      Object.assign(cache, fresh(path, sessionId, cwd));
+      Object.assign(cache, fresh(cache.key, path, sessionId, cwd));
       return loadMain(cache, path, sessionId, cwd);
     }
     cache.ino = chunk.ino;
@@ -624,6 +668,7 @@ async function readOlder(
   const mapper = createTranscriptMapper({
     cwd: cache.cwd,
     from: mark.state,
+    hidden: hiddenOf(cache.key),
     clearedFrom,
   });
   const stop = end + transcriptLimits.resultSlack;
