@@ -1,4 +1,11 @@
-import { type ComponentProps, useEffect, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useClearContext } from "@/queries/use-clear-context";
 import { nowMs } from "../../../../shared/format-age.js";
 import type {
   FindingCode,
@@ -41,6 +48,7 @@ import {
   parseCapUsd,
   postedReviewUrl,
   runApproved,
+  reviewChatCard,
   reviewContextLine,
   reviewScreen,
   reviewStage,
@@ -120,6 +128,12 @@ export function PrReviewContainer({
   const [error, setError] = useState<string | null>(null);
   const [capError, setCapError] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
+  const reviewOwner = useMemo(() => ({ reviewId: session.id }), [session.id]);
+  const clear = useClearContext({
+    owner: reviewOwner,
+    cardOf: (turn) => reviewChatCard(session, turn),
+    shown: session.runtime === "stream" && chatOpen && live,
+  });
   const [askPreset, setAskPreset] = useState<{ text: string } | null>(null);
   const narrow = useMediaQuery(CAROUSEL_QUERY);
   const phone = useMediaQuery(NARROW_QUERY);
@@ -443,6 +457,7 @@ export function PrReviewContainer({
             stopping={stop.isPending}
             onStop={() => send(stop, prReviewActions.stop(session.id))}
             onClose={closeChat}
+            clear={clear}
           >
             <PrReviewChatContainer
               session={session}

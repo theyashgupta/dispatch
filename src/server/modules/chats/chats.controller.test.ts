@@ -681,3 +681,17 @@ test("POST /chats/:id/account moves a chat, answers same on a repeat, and refuse
     404,
   );
 });
+
+test("GET /chats/:id/commands lists the commands of the chat or answers a 404", async () => {
+  const reply = await call("GET", `/chats/${id}/commands`);
+  assert.equal(reply.status, 200);
+  const names =
+    (reply.json?.commands as { name: string }[] | undefined)?.map(
+      (c) => c.name,
+    ) ?? [];
+  assert.ok(names.includes("clear") && names.includes("usage"));
+  assert.deepEqual(await call("GET", `/chats/${UNKNOWN}/commands`), {
+    status: 404,
+    json: { error: "unknown-chat" },
+  });
+});

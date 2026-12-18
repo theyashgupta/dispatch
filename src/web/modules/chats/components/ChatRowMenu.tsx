@@ -15,6 +15,9 @@ interface ChatRowMenuProps {
   onTogglePin: () => void;
   onMakeTicket: () => void;
   onDelete: () => void;
+  onNewChat?: () => void;
+  onClearContext?: () => void;
+  clearDisabledReason?: string | null;
 }
 
 export function ChatRowMenu({
@@ -25,6 +28,9 @@ export function ChatRowMenu({
   onTogglePin,
   onMakeTicket,
   onDelete,
+  onNewChat,
+  onClearContext,
+  clearDisabledReason = null,
 }: ChatRowMenuProps) {
   const renaming = useRef(false);
   return (
@@ -52,6 +58,20 @@ export function ChatRowMenu({
         <DropdownMenuItem onSelect={onMakeTicket}>
           Make a ticket
         </DropdownMenuItem>
+        {onClearContext && (
+          <DropdownMenuItem
+            disabled={clearDisabledReason !== null}
+            title={clearDisabledReason ?? undefined}
+            onSelect={onClearContext}
+          >
+            Clear context
+          </DropdownMenuItem>
+        )}
+        {onNewChat && (
+          <DropdownMenuItem onSelect={onNewChat}>
+            New chat in this folder
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onSelect={onDelete}>
           Delete

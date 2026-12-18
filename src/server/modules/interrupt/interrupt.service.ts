@@ -73,12 +73,20 @@ async function once(
 /** The tail lines of the transcript behind a key, or none when there is no readable file. */
 async function transcriptLines(
   key: string,
-  files: StreamInterrupt["files"] = null,
+  boundary: {
+    path: string | null;
+    offset: number;
+    imageBytes?: number;
+  } | null = null,
 ): Promise<string[]> {
   const where = await locateTranscript(key);
   if (!where?.path) return [];
-  const offset = files?.path === where.path ? files.offset : 0;
-  const tail = await readTranscriptLines(where.path, offset, files?.imageBytes);
+  const offset = boundary?.path === where.path ? boundary.offset : 0;
+  const tail = await readTranscriptLines(
+    where.path,
+    offset,
+    boundary?.imageBytes,
+  );
   return tail?.lines ?? [];
 }
 
@@ -215,10 +223,13 @@ function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
               recordedTurnState(card.id, session.id) === "idle")
           )
             return true;
-          if (!path) return transcriptTurnEnded(await transcriptLines(card.id));
-          if (!boundary) return false;
-          const tail = await readTranscriptLines(path, boundary.size);
-          return transcriptTurnEnded(tail?.lines ?? []);
+          if (path && !boundary) return false;
+          return transcriptTurnEnded(
+            await transcriptLines(
+              card.id,
+              path && boundary ? { path, offset: boundary.size } : null,
+            ),
+          );
         },
         interruptTiming.waitMs,
         interruptTiming.pollMs,
@@ -235,9 +246,7 @@ function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
       clearChatSend(card.id);
       let restoreText = draft;
       if (send && (draft === null || draft === send.text)) {
-        const lines = send.path
-          ? ((await readTranscriptLines(send.path, send.offset))?.lines ?? [])
-          : await transcriptLines(card.id);
+        const lines = await transcriptLines(card.id, send);
         restoreText = givenBack(target, lines, send.text) ?? draft;
       }
       return { stopped: true, restoreText };

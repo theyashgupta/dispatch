@@ -1,3 +1,5 @@
+import type { CommandItem } from "../../../shared/chat-commands.js";
+import { chatCommands } from "../providers/index.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import {
   chatCapRefusal,
@@ -34,6 +36,8 @@ import { readMemory } from "../../adapters/memory-sampler.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
 import {
   hasAcceptedTrust,
+  type KeptFile,
+  keepLastFile,
   resolveTranscriptPath,
 } from "../../shared/claude/index.js";
 import { buildClaudeLaunch } from "../../services/domain/claude-launch.js";
@@ -259,11 +263,14 @@ export async function removeChat(id: string): Promise<ChatRow> {
     throw err;
   }
   records.delete(id);
+  shownFiles.delete(id);
   lastActive.delete(id);
   firstSends.delete(id);
   limited.delete(id);
   return chat;
 }
+
+const shownFiles = new Map<string, KeptFile>();
 
 /** The transcript file of the conversation of a chat, or null when it has none on disk. */
 export function chatTranscriptFile(
@@ -973,8 +980,12 @@ export async function startChats(): Promise<() => void> {
     return {
       live: streamStatus(chat.id, key).alive || streamLaunching(key),
       locate: async () => ({
-        path: await chatTranscriptFile(chat),
-        sessionId: chat.claudeSessionId ?? null,
+        ...keepLastFile(
+          shownFiles,
+          chat.id,
+          await chatTranscriptFile(chat),
+          chat.claudeSessionId ?? null,
+        ),
         cwd: chat.folder,
       }),
     };
@@ -983,4 +994,9 @@ export async function startChats(): Promise<() => void> {
   const timer = setInterval(() => idleStopTick(), IDLE_TICK_MS);
   timer.unref();
   return () => clearInterval(timer);
+}
+
+/** The slash commands of a chat, from the user folder and the folder of the chat. */
+export async function chatCommandList(id: string): Promise<CommandItem[]> {
+  return chatCommands(requireChat(id).folder);
 }

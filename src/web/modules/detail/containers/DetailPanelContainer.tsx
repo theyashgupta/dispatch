@@ -39,6 +39,7 @@ import {
   hasLiveSession as liveSessionOf,
   isStreamCard,
 } from "../../../../shared/stream-session.js";
+import { useClearContext } from "@/queries/use-clear-context";
 import { useAccountsQuery } from "@/queries/accounts-queries";
 import { useActivityFeedQuery } from "@/queries/activity-queries";
 import { useBoardListQuery } from "@/queries/board-list-queries";
@@ -448,6 +449,11 @@ export function DetailPanelContainer() {
       : buildReviewHeader(c, [...items, ...heldPrItems(board?.items ?? [])]);
 
   const hasLiveSession = c != null && liveSessionOf(c);
+  const clearContext = useClearContext({
+    owner: c?.id ?? "",
+    cardOf: () => c ?? null,
+    shown: hasLiveSession,
+  });
   const terminalOpen = !!(c?.tmuxSession && !c.sessionLost);
   const note = c != null ? pausedNote(c) : null;
   const frozen = c != null ? frozenNote(c) : null;
@@ -843,6 +849,7 @@ export function DetailPanelContainer() {
                 moveBoards={moveBoards}
                 onMoveBoard={hydrating ? undefined : onMoveBoard}
                 reviewHeader={reviewHeader}
+                clear={hasLiveSession ? clearContext : null}
                 costLine={groupCostLine(c, summary.data?.groups ?? [])}
               />
 
