@@ -177,7 +177,20 @@ function writeFindings(file: string, status: "running" | "done"): void {
   );
 }
 
-test("the CLI budget stops the review inside a turn, the run is capped, and a raise resumes the same conversation", async () => {
+test("the CLI budget stops the review inside a turn, the run is capped, and a raise resumes the same conversation", async (t) => {
+  const port = svc.reviewStreamPort;
+  const budget = t.mock.method(port, "budgetEnded", {});
+  const addCost = port.addCost.bind(port);
+  let stopsBeforeCost: number | undefined;
+  t.mock.method(
+    port,
+    "addCost",
+    async (...args: Parameters<typeof addCost>) => {
+      await new Promise((resolve) => setImmediate(resolve));
+      await addCost(...args);
+      stopsBeforeCost = budget.mock.callCount();
+    },
+  );
   await svc.startReview({
     owner: "acme",
     repo: "api",
@@ -200,6 +213,8 @@ test("the CLI budget stops the review inside a turn, the run is capped, and a ra
   const session = await svc.getReview(ID);
   assert.equal(session.state, "live");
   assert.equal(session.claudeSessionId, CLAUDE_SID);
+  budget.mock.restore();
+  assert.equal(stopsBeforeCost, 0);
   assert.equal(session.cost, 2.9);
   assert.equal((await lastRun()).costUsd, 2.9);
   assert.deepEqual(launches, [{ resumeId: undefined, budgetUsd: 3 }]);
