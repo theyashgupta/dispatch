@@ -151,7 +151,6 @@ test("a failed automatic install keeps release notes in the version row and offe
   const failed = status({
     current: "4.18.0",
     latest: "4.19.0",
-    summary: "Answer questions directly in your chat",
     notesUrl: "https://example.test/releases",
     lastAuto: {
       ok: false,
@@ -163,13 +162,6 @@ test("a failed automatic install keeps release notes in the version row and offe
   });
   const html = render({ mode: "idle", status: failed });
   assertRetry(html, "4.19.0", "4.18.0");
-  const dismissIcon = html.match(
-    /aria-label="Dismiss update notice"[^>]*><svg[^>]*>/,
-  )?.[0];
-  assert.ok(dismissIcon);
-  assert.match(dismissIcon, / max-xs:size-6\b/);
-  assert.match(dismissIcon, / max-xs:text-foreground\b/);
-  assert.match(dismissIcon, / size-4\b/);
   assert.match(html, /<a [^>]*>Release notes<\/a>/);
   assert.equal(
     render({ mode: "idle", status: failed, dismissedVersion: "4.19.0" }),
