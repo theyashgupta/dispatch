@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { PANEL_MIN_WIDTH_PX } from "../../src/shared/side-panel-width.js";
 import { mockAccounts } from "./accounts-fixture.js";
 import {
@@ -25,9 +25,98 @@ async function footerSettled(page: Page, accounts: Promise<unknown>) {
   await expect(page.getByText("Disconnected, reconnecting")).toHaveCount(0);
 }
 
-for (const width of [768, 1024, 1180, 1280]) {
+async function expectPageFits(page: Page) {
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth <=
+        document.documentElement.clientWidth,
+    ),
+  ).toBe(true);
+}
+
+async function expectReadableFindings(detail: Locator) {
+  const messages = detail.locator(
+    'section [data-slot="card"] > span:last-child',
+  );
+  await expect(messages).toHaveCount(RUNNING.runs[0].findings.length);
+  for (const message of await messages.all()) {
+    await expect(message).toBeVisible();
+    const readable = await message.evaluate((element) => {
+      const text = element.firstChild;
+      if (!(text instanceof Text) || text.length < 20) return false;
+      const prefix = document.createRange();
+      prefix.setStart(text, 0);
+      prefix.setEnd(text, 20);
+      const box = element.getBoundingClientRect();
+      const lineHeight = parseFloat(getComputedStyle(element).lineHeight);
+      return (
+        box.height > lineHeight &&
+        box.height <= 3 * lineHeight &&
+        Array.from(prefix.getClientRects()).every(
+          (rect) => rect.right <= box.right && rect.bottom <= box.bottom,
+        )
+      );
+    });
+    expect(readable, (await message.textContent()) ?? "").toBe(true);
+  }
+}
+
+async function expectChatControls(chat: Locator) {
+  const header = chat
+    .getByText("Review chat", { exact: true })
+    .locator("../..");
+  await expect(header.getByText("Working", { exact: true })).toBeVisible();
+  await expect(
+    header.getByRole("button", { name: "Stop session" }),
+  ).toBeVisible();
+  await expect(
+    header.getByRole("button", { name: "Close the chat" }),
+  ).toBeVisible();
+  const clear = header.getByRole("button", { name: "Clear context" });
+  await expect(clear).toBeVisible();
+  await expect(clear.getByText("Clear context")).toBeHidden();
+  const aligned = await header.evaluate((row) => {
+    const middle = row.getBoundingClientRect().top + row.clientHeight / 2;
+    return Array.from(
+      row.querySelectorAll("button, span[title], div > span:first-child"),
+    ).every((node) => {
+      const box = node.getBoundingClientRect();
+      return box.top <= middle && box.bottom >= middle;
+    });
+  });
+  expect(aligned).toBe(true);
+  const composer = chat.locator("textarea[data-composer]").locator("..");
+  await expect(composer).toBeVisible();
+  for (const group of [header, composer]) {
+    const buttons = group.locator("button:visible");
+    const fits = await buttons.evaluateAll((nodes) => {
+      const boxes = nodes.map((node) => node.getBoundingClientRect());
+      return (
+        boxes.length > 1 &&
+        boxes.every((a, index) =>
+          boxes
+            .slice(index + 1)
+            .every(
+              (b) =>
+                a.right <= b.left ||
+                b.right <= a.left ||
+                a.bottom <= b.top ||
+                b.bottom <= a.top,
+            ),
+        )
+      );
+    });
+    expect(fits).toBe(true);
+  }
+}
+
+for (const width of [768, 900, 1000, 1024, 1100, 1180, 1280]) {
   const capture = width === 1024 || width === 1280;
-  const themes = capture ? (["light", "dark"] as const) : (["light"] as const);
+  const themes =
+    capture || width === 900
+      ? (["light", "dark"] as const)
+      : (["light"] as const);
   for (const theme of themes) {
     test.describe(`Review chat at ${width} px in ${theme} mode`, () => {
       test.use({ colorScheme: theme, viewport: { width, height: 900 } });
@@ -77,29 +166,44 @@ for (const width of [768, 1024, 1180, 1280]) {
           );
 
           const dir = process.env.REVIEW_PACK_DIR;
-          if (capture && dir) {
+          const captureSheet = width === 900 && state === "open";
+          async function saveShot(filename: string) {
+            if (!dir) return;
             await footerSettled(page, accounts);
             await page.screenshot({
-              path: join(dir, name + ".png"),
+              path: join(dir, filename + ".png"),
               animations: "disabled",
               caret: "hide",
             });
           }
+          if (capture) await saveShot(name);
+          if (captureSheet) await saveShot(`pr-review-900-chat-open-${theme}`);
 
-          expect(chatWidth).toBeGreaterThan(0);
-          if (await detail.isVisible()) {
-            expect(detailWidth).toBeGreaterThanOrEqual(PANEL_MIN_WIDTH_PX);
+          await expectPageFits(page);
+          if (width >= 1024) {
+            await expect(detail).toBeVisible();
             expect(listWidth).toBe(64);
+            expect(detailWidth).toBeGreaterThanOrEqual(PANEL_MIN_WIDTH_PX);
+            expect(chatWidth).toBeGreaterThanOrEqual(PANEL_MIN_WIDTH_PX);
+            if (width === 1024) {
+              expect([listWidth, detailWidth, chatWidth]).toEqual([
+                64, 360, 360,
+              ]);
+              await expectReadableFindings(detail);
+              await expectChatControls(chat);
+            }
           } else {
-            const sidebar = page.locator('[data-slot="sidebar-gap"]');
-            const sidebarWidth = (await sidebar.count())
-              ? ((await sidebar.boundingBox())?.width ?? 0)
-              : 0;
-            expect(chatWidth).toBeGreaterThanOrEqual(width - sidebarWidth);
+            await expect(detail).toBeHidden();
+            const sheet = await page.locator("#pr-sheet").boundingBox();
+            expect(chatWidth).toBe(sheet?.width);
           }
 
           await chat.getByRole("button", { name: "Close the chat" }).click();
+          await expect(chat).toBeHidden();
           await expect(detail).toBeVisible();
+          await expectPageFits(page);
+          if (captureSheet)
+            await saveShot(`pr-review-900-chat-closed-${theme}`);
           if (width >= 1024) {
             await expect(page.locator("nav#pr-list")).toHaveCount(
               state === "collapsed" ? 1 : 0,
@@ -142,7 +246,7 @@ for (const width of [320, 390, 1024, 1180]) {
     await detail.getByRole("button", { name: /^Chat, / }).click();
     const chat = page.locator('aside[data-side-panel="inline"]');
     await expect(chat).toBeVisible();
-    if (width === 1180) {
+    if (width >= 1024) {
       await expect(page.locator("nav#pr-list")).toBeVisible();
       expect((await detail.boundingBox())?.width).toBeGreaterThanOrEqual(
         PANEL_MIN_WIDTH_PX,

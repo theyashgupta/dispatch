@@ -92,6 +92,7 @@ import { PrReviewChatContainer } from "./PrReviewChatContainer";
 const SCOPE_ID = "pr-review-pass";
 
 export interface ReviewChatLayout {
+  chatWidth?: number;
   expanded: boolean;
   onChange: (chat: { close: () => void } | null) => void;
 }
@@ -106,7 +107,7 @@ interface PrReviewContainerProps {
 }
 
 export function PrReviewContainer({
-  chatLayout: { expanded, onChange },
+  chatLayout: { chatWidth, expanded, onChange },
   session,
   run,
   header,
@@ -463,6 +464,7 @@ export function PrReviewContainer({
     ? {
         open: chatOpen,
         narrow: narrow || expanded,
+        width: chatWidth,
         onClose: closeChat,
         panel: (
           <PrReviewSessionPanel

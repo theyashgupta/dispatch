@@ -374,7 +374,7 @@ function PullRequestsPage({
   }
   const sheetRow = selectedRow ?? lastSelectedRow;
   const [chat, setChat] = useState<{ close: () => void } | null>(null);
-  const chatWidth = useStoredPanelWidth(REVIEW_CHAT_WIDTH_KEY);
+  const savedWidth = useStoredPanelWidth(REVIEW_CHAT_WIDTH_KEY);
   const [pageWidth, setPageWidth] = useState(0);
   useLayoutEffect(() => {
     if (narrow) return;
@@ -386,8 +386,10 @@ function PullRequestsPage({
     observer.observe(page);
     return () => observer.disconnect();
   }, [narrow]);
-  const layout =
-    chat && !narrow ? reviewChatLayout(pageWidth, chatWidth) : "list";
+  const { layout, chatWidth } =
+    chat && !narrow
+      ? reviewChatLayout(pageWidth, savedWidth)
+      : { layout: "list", chatWidth: undefined };
 
   function expandList() {
     if (layout !== "list") chat?.close();
@@ -398,7 +400,11 @@ function PullRequestsPage({
     if (row === null) return null;
     return (
       <PrDetailContainer
-        chatLayout={{ expanded: layout === "expanded", onChange: setChat }}
+        chatLayout={{
+          chatWidth,
+          expanded: layout === "expanded",
+          onChange: setChat,
+        }}
         key={row.key}
         row={row}
         login={login}

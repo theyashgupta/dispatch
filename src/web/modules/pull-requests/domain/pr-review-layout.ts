@@ -9,12 +9,15 @@ const DEFAULT_CHAT_WIDTH = 420;
 
 /** Reserve the minimum detail width before choosing how much of the list to show. */
 export function reviewChatLayout(pageWidth: number, savedWidth: number | null) {
-  const chatWidth = Math.max(
+  const preferredWidth = Math.max(
     PANEL_MIN_WIDTH_PX,
     savedWidth ?? DEFAULT_CHAT_WIDTH,
   );
-  const available = pageWidth - chatWidth - PANEL_MIN_WIDTH_PX;
-  if (available >= LIST_WIDTH) return "list";
-  if (available >= RAIL_WIDTH) return "rail";
-  return "expanded";
+  const available = pageWidth - PANEL_MIN_WIDTH_PX;
+  if (available >= LIST_WIDTH + preferredWidth)
+    return { layout: "list", chatWidth: preferredWidth };
+  const railLimit = available - RAIL_WIDTH;
+  if (railLimit >= PANEL_MIN_WIDTH_PX)
+    return { layout: "rail", chatWidth: Math.min(preferredWidth, railLimit) };
+  return { layout: "expanded", chatWidth: pageWidth };
 }

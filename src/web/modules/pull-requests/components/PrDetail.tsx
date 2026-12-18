@@ -22,6 +22,7 @@ interface PrDetailProps {
   chat?: {
     open: boolean;
     narrow: boolean;
+    width?: number;
     onClose: () => void;
     panel: ReactNode;
   };
@@ -154,6 +155,7 @@ export function PrDetail({
       storageKey={REVIEW_CHAT_WIDTH_KEY}
       open={chat.open}
       expanded={chat.narrow}
+      inlineWidth={chat.width}
       onClose={chat.onClose}
       main={<div className="flex h-full min-h-0 flex-col">{detail}</div>}
       panel={chat.panel}
