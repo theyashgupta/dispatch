@@ -587,7 +587,7 @@ void test("only a user send can clear an unchanged draft after Stop", async (t) 
   setBoardRepository(
     fakeBoardRepository({
       getCard: () => card,
-      setSessionStateIfSession: async () => true,
+      setSessionStateIfSession: () => Promise.resolve(true),
       appendOrchestrationEvent: (event) => ({ ...event, id: 1 }),
     }),
   );
@@ -599,7 +599,7 @@ void test("only a user send can clear an unchanged draft after Stop", async (t) 
       "yes",
       kind,
       { readyMs: 0, settleMs: 0, confirmMs: 0, pollMs: 1 },
-      async () => null,
+      () => Promise.resolve(null),
     );
   const keys = () =>
     fs
