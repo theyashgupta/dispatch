@@ -680,6 +680,66 @@ void test("steps that pass the cap within one load reach a subscriber as a delta
   }
 });
 
+void test("usage survives empty turns and a fresh cache, and metadata alone sends a delta", async () => {
+  const file = path.join(env.root, "usage.jsonl");
+  const assistant = (input_tokens: number) =>
+    line({
+      type: "assistant",
+      message: { model: "x", usage: { input_tokens }, content: [] },
+    });
+  const timestamp = "2026-12-18T10:00:00.000Z";
+  fs.writeFileSync(
+    file,
+    line({ type: "user", timestamp }) + assistant(3) + assistant(7),
+  );
+  const owner = (id: string) => {
+    const c = card(id, file);
+    c.sessions![0].contextMax = 1000000;
+    return c;
+  };
+  const c = owner("usage");
+  const first = await transcriptPage(c, { limit: 10 });
+  assert.equal(first.usage?.contextUsed, 7);
+  assert.equal(first.usage?.startedAt, timestamp);
+  assert.equal(first.usage?.contextMax, 1000000);
+  fs.appendFileSync(
+    file,
+    line({ type: "assistant", message: { content: [] } }),
+  );
+  assert.deepEqual(
+    (await transcriptPage(owner("restart"), { limit: 10 })).usage,
+    first.usage,
+  );
+  fs.appendFileSync(
+    file,
+    line({ type: "permission-mode", permissionMode: "plan" }),
+  );
+  const change = await transcriptDelta(c, first.generation, first.rev);
+  assert.ok(change !== "reset");
+  assert.deepEqual(change.usage, { ...first.usage, permissionMode: "plan" });
+});
+
+void test("a failed read leaves the last usage snapshot intact", async () => {
+  const file = path.join(env.root, "interrupted.jsonl");
+  fs.writeFileSync(
+    file,
+    line({
+      type: "assistant",
+      message: { model: "x", usage: { input_tokens: 20 }, content: [] },
+    }),
+  );
+  setTranscriptOwner("unreadable", () => ({
+    live: true,
+    locate: () =>
+      Promise.resolve({ path: file, cwd: env.root, sessionId: "same" }),
+  }));
+  const page = await ownedTranscriptPage("unreadable:same", { limit: 10 });
+  assert.equal(page.usage?.contextUsed, 20);
+  fs.unlinkSync(file);
+  const afterRead = await ownedTranscriptPage("unreadable:same", { limit: 10 });
+  assert.deepEqual(afterRead.usage, page.usage);
+});
+
 const said = (uuid: string, text: string): string =>
   line({ type: "user", uuid, message: { role: "user", content: text } });
 
@@ -718,6 +778,22 @@ function clearChain(folder: string, ids: string[], said_ = 2): string[] {
 /** The type and text of each event, for a compact compare. */
 const shape = (events: ChatEvent[]) =>
   events.map((e) => ("text" in e ? `${e.type}:${e.text}` : e.type));
+
+void test("a clear keeps earlier messages without counting their tokens in the new context", async () => {
+  const [before, current] = clearChain("-usage-clear", ["old", "new"], 1);
+  fs.appendFileSync(
+    before,
+    line({
+      type: "assistant",
+      message: { model: "x", usage: { input_tokens: 42 }, content: [] },
+    }),
+  );
+  const page = await transcriptPage(card("usage-clear", current), {
+    limit: 50,
+  });
+  assert.ok(shape(page.events).includes("user:old message 0"));
+  assert.equal(page.usage?.contextUsed, null);
+});
 
 void test("a cleared conversation shows the earlier files first, each followed by a context cleared row", async () => {
   const files = clearChain("-chain3", ["s-a", "s-b", "s-c"], 1);
