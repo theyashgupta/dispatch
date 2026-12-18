@@ -16,7 +16,7 @@ import { questionOpen, permissionHeld } from "../../modules/questions/index.js";
 import { exitHeldForMove } from "./floor-release.js";
 import {
   limitSurfaceOf,
-  paneReady,
+  paneTrustDialog,
   paneDialog,
   paneBusy,
 } from "../domain/supervisor-state.js";
@@ -25,6 +25,7 @@ import { limitMoveCandidates } from "./account-chain.js";
 import { canonicalAccountId } from "./claude-accounts.js";
 import { getUsage, usageLimitOf } from "./claude-usage.js";
 import {
+  footer,
   moveSessionAccount,
   terminalMoveActive,
   sessionOf,
@@ -340,13 +341,13 @@ export async function moveOrWait(
     !terminalMoveActive(sessionOf(card.id, session.id)) &&
     !card.paused
   ) {
-    const screen = await capturePane(target).catch(() => "");
+    const screen = await capturePane(target).catch(() => null);
     if (
-      !screen.trim() ||
-      paneReady(screen) ||
+      screen === null ||
       paneBusy(screen) ||
       paneDialog(screen) ||
-      screen.includes("❯") ||
+      paneTrustDialog(screen) ||
+      /^\s*❯/m.test(footer(screen, 8)) ||
       questionOpen(session.id) ||
       permissionHeld(session.id) ||
       exitHeldForMove(card.id, session.id, screen)

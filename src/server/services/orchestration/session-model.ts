@@ -99,6 +99,17 @@ export async function rememberTerminalModel(
   );
   if (matches.length !== 1) return;
   const model = matches[0].value;
+  const choice = session.modelChoice;
+  if (
+    choice &&
+    (choice.model !== model ||
+      (seen.effort !== undefined && choice.effort !== seen.effort))
+  ) {
+    await store.setSessionModelChoice(cardId, session.id, {
+      model,
+      ...(seen.effort !== undefined && { effort: seen.effort }),
+    });
+  }
   const effort = seen.effort ?? session.launchModel?.effort;
   if (
     model !== session.launchModel?.model ||

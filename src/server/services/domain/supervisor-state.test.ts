@@ -1356,3 +1356,28 @@ void test("only the sender of /clear may accept its selected completion", () => 
 void test("a bare status row below an empty prompt is not queued text", () => {
   assert.equal(paneReady("❯ \nwarming up"), true);
 });
+
+for (const hint of [
+  "Press up to edit queued messages",
+  'Try "refactor <filepath>"',
+]) {
+  void test("the prompt stays ready with the hint " + hint, () => {
+    for (const typed of ["", "next message"]) {
+      assert.equal(paneReady(boxed("❯ " + hint), typed), true);
+      assert.equal(paneReady(boxed("❯ " + hint + " later"), typed), false);
+      assert.equal(
+        paneReady(boxed("❯ " + hint) + "\nEsc to cancel", typed),
+        false,
+      );
+    }
+  });
+}
+
+void test("the queued message hint and the example are not recoverable drafts", () => {
+  for (const hint of [
+    "Press up to edit queued messages",
+    'Try "refactor <filepath>"',
+  ]) {
+    assert.equal(inputBoxText(boxed("❯ " + hint)), "");
+  }
+});

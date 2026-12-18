@@ -285,7 +285,8 @@ export async function runFreshSession(
     )
       return fail("clear");
     await sendKeys(target, ["C-u"]);
-    if (!(await quiet())) return fail("clear");
+    if (!(await waitFor(quiet, timing.readyMs, timing.pollMs)))
+      return fail("clear");
     await sendLiteral(target, "/clear");
     await sleep(SEND_TIMING.settleMs);
     if (!(await enterable())) return fail("clear");

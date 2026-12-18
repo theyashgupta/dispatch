@@ -332,3 +332,18 @@ void test("a padded pane uses only the session account's exact model label", asy
     { model: "claude-haiku-5-5", effort: "low" },
   ]);
 });
+
+void test("a model without a visible effort updates only the stale composer model", async () => {
+  const { rememberTerminalModel } = await import("./session-model.js");
+  const c = terminal({
+    launchModel: { model: "claude-opus-5-5", effort: "medium" },
+    modelChoice: { model: "claude-sonnet-5-5", effort: "high" },
+  });
+  const before = persisted.length;
+  await rememberTerminalModel(
+    c.id,
+    c.sessions![0],
+    "❯ \n  Opus 5.5  │  ░░░░░░░░░░  warming up",
+  );
+  assert.deepEqual(persisted.slice(before), [{ model: "claude-opus-5-5" }]);
+});

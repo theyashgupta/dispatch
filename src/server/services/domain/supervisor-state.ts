@@ -7,6 +7,7 @@ import type {
 import {
   AUTO_CONTINUE,
   inputLineAt,
+  PROMPT_HINT,
   parseLimitSurface,
   type LimitSurface,
 } from "./limit-surface.js";
@@ -280,7 +281,8 @@ function boxTextAt(lines: readonly string[], inputAt: number): string {
       break;
     parts.push(line);
   }
-  return parts.join(" ").replace(/\s+/g, " ").trim();
+  const text = parts.join(" ").replace(/\s+/g, " ").trim();
+  return PROMPT_HINT.test(text) ? "" : text;
 }
 
 /**

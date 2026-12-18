@@ -1019,8 +1019,26 @@ void test("a busy account move cannot redraw a dialog or a ready warming prompt"
   });
   const card = store.getCard(created.id)!;
   const session = card.sessions!.find((s) => s.id === card.activeSessionId)!;
+  for (const [name, pane] of [
+    ["blank", ""],
+    ["old prompt", "❯ earlier\n" + "output\n".repeat(8)],
+  ]) {
+    await t.test("redraw once for " + name, async () => {
+      fake.reset({ pane });
+      const { deps, redraws, moves } = fakeDeps(null, {
+        candidates: [acct("acct-b", 13)],
+        outcomes: ["busy"],
+      });
+      await moveOrWait(card, session, LIMIT_PANE, deps);
+      assert.deepEqual(redraws, [{ target: "=term:", keys: ["C-l"] }]);
+      assert.equal(moves.length, 2);
+    });
+  }
   for (const pane of [
     "❯ \n" + WARMING_ROW,
+    "❯ queued\n" + WARMING_ROW,
+    "Do you trust the files in this folder?",
+    "❯ earlier\n" + "output\n".repeat(8) + accountConfirmation,
     accountConfirmation,
     accountChoice,
     "Allow this command?\n❯ 1. Yes\n  2. No",

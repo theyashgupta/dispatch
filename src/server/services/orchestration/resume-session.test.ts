@@ -816,6 +816,40 @@ void test("resume arguments and tmux environment", async (t) => {
     );
   }
 
+  await t.test(
+    "the terminal model seen at Park replaces a stale composer pick on resume",
+    async () => {
+      const { rememberTerminalModel, sessionModelState } =
+        await import("./session-model.js");
+      const { cardId, sessionId } = await lostCard(
+        "changed",
+        "changed",
+        DEFAULT_BOARD_KEY,
+        true,
+      );
+      await store.setClaudeSessionId(cardId, sessionId, "conv-1");
+      await store.setSessionModelChoice(cardId, sessionId, {
+        model: "claude-sonnet-5-5",
+        effort: "low",
+      });
+      const card = store.getCard(cardId)!;
+      await rememberTerminalModel(
+        cardId,
+        card.sessions!.find((s) => s.id === sessionId)!,
+        "❯ \n  Opus 5.5 · high  │  ░░░░░░░░░░  warming up",
+      );
+      await store.setSessionStateIfSession(cardId, sessionId, "released");
+      fake.reset({ "at-prompt": "", sticky: "" });
+      assert.equal(await runInShell(store.getCard(cardId)!, true), "launched");
+      const argv = launchArgv();
+      assert.equal(argv[argv.indexOf("--model") + 1], "claude-opus-5-5");
+      assert.equal(argv[argv.indexOf("--effort") + 1], "high");
+      const state = sessionModelState(store.getCard(cardId)!);
+      assert.equal(state.model, "claude-opus-5-5");
+      assert.equal(state.effort, "high");
+    },
+  );
+
   await t.test("resume the recorded conversation", async () => {
     assert.deepEqual(await resume("recorded", "conv-1"), [
       bin,
