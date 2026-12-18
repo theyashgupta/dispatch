@@ -63,9 +63,11 @@ export function stopKeyAction(
     hasSelection: boolean;
     requestOpen: boolean;
     menuOpen: boolean;
+    fromTextarea: boolean;
   },
 ): "stop" | "swallow" | "pass" {
-  if (state.menuOpen || !isStopKey(event, state.hasSelection)) return "pass";
+  if (state.menuOpen && state.fromTextarea) return "pass";
+  if (!isStopKey(event, state.hasSelection)) return "pass";
   if (state.requestOpen && event.key === "Escape") return "pass";
   if (state.msSinceStop < STOP_REPEAT_MS) return "swallow";
   return state.running ? "stop" : "pass";

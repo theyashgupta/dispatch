@@ -249,6 +249,7 @@ export function SessionChat({
         (box != null && box.selectionStart !== box.selectionEnd),
       requestOpen: request !== null,
       menuOpen: box?.getAttribute("aria-expanded") === "true",
+      fromTextarea: target === box,
     });
     if (action === "pass") return;
     e.preventDefault();
