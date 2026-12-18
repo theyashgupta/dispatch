@@ -347,7 +347,6 @@ export function SessionChat({
             onLeave={focusInput}
           />
         )}
-        <ChatSubagentStrip key={sessionId} events={events} live={live} />
         {move !== null && <MoveToChatBar {...move} />}
         {notes}
         {notice}
@@ -372,6 +371,7 @@ export function SessionChat({
             ))}
           </div>
         )}
+        <ChatSubagentStrip key={sessionId} events={events} live={live} />
         {notice == null && (
           <div ref={inputBox} className="contents">
             <ChatComposer

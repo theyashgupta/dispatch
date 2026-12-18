@@ -147,7 +147,7 @@ test("the strip restores only top level agents from the newest turn", () => {
   assert.equal(subagentStrip(events, true, 0), null);
   const calls = Array.from({ length: 12 }, () => task("running"));
   const strip = subagentStrip([...events, ...calls], true, 0);
-  assert.equal(strip?.label, "12 agents running");
+  assert.equal(strip?.label, "12 subagents · 12 working");
   assert.deepEqual(
     strip?.rows.map((row) => row.event),
     calls,
@@ -183,10 +183,16 @@ test("strip rows keep their identity, move behind running agents and expire sepa
       at: new Date(12000).toISOString(),
     },
   };
-  assert.equal(subagentStrip([a, b], true, 9000)?.label, "2 agents running");
-  assert.equal(subagentStrip([done], true, 11000)?.label, "1 agent finished");
+  assert.equal(
+    subagentStrip([a, b], true, 9000)?.label,
+    "2 subagents · 2 working",
+  );
+  assert.equal(
+    subagentStrip([done], true, 11000)?.label,
+    "1 subagent · 1 done",
+  );
   const mixed = subagentStrip([done, b], true, 11000);
-  assert.equal(mixed?.label, "1 agent running");
+  assert.equal(mixed?.label, "2 subagents · 1 working · 1 done");
   assert.deepEqual(
     mixed?.rows.map((row) => [row.event.id, row.state]),
     [
@@ -201,9 +207,12 @@ test("strip rows keep their identity, move behind running agents and expire sepa
   ];
   assert.equal(
     subagentStrip(events, true, 14999)?.label,
-    "1 agent finished · 1 failed",
+    "2 subagents · 1 done · 1 failed",
   );
-  assert.equal(subagentStrip(events, true, 15000)?.label, "1 failed");
+  assert.equal(
+    subagentStrip(events, true, 15000)?.label,
+    "1 subagent · 1 failed",
+  );
   assert.equal(subagentStrip(events, true, 17000), null);
 });
 
@@ -236,7 +245,7 @@ test("a transcript reload restores two running agents and a recent result", () =
     },
   });
   const strip = subagentStrip([user(), a, done, b], true, 10000);
-  assert.equal(strip?.label, "2 agents running");
+  assert.equal(strip?.label, "3 subagents · 2 working · 1 done");
   assert.deepEqual(
     strip?.rows.map(({ event, state }) => [event.id, state]),
     [
@@ -244,5 +253,13 @@ test("a transcript reload restores two running agents and a recent result", () =
       [b.id, "running"],
       [done.id, "done"],
     ],
+  );
+});
+
+test("the strip includes all recent results when the last subagent ends", () => {
+  const events = [task("done"), task("failed"), task("done")];
+  assert.equal(
+    subagentStrip(events, true, 10000)?.label,
+    "3 subagents · 2 done · 1 failed",
   );
 });

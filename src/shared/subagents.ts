@@ -62,7 +62,6 @@ export function subagentStrip(
 ) {
   const running: StripRow[] = [];
   const ended: StripRow[] = [];
-  let failed = 0;
   const last = events.at(-1);
   const closed = last?.type === "turn" && last.parent === undefined;
   for (const event of newestCalls(
@@ -80,7 +79,6 @@ export function subagentStrip(
         : epoch(event.detail.agent?.endedAt ?? event.result?.at);
     const observedEnd = observedEnds.get(event.id) ?? now;
     if (now - (end ?? observedEnd) >= 5000) continue;
-    if (state === "failed") failed++;
     ended.push({
       event,
       state,
@@ -88,17 +86,9 @@ export function subagentStrip(
     });
   }
   if (!running.length && !ended.length) return null;
-  const count = (n: number) => (n === 1 ? "1 agent" : `${String(n)} agents`);
-  const finished = ended.length - failed;
-  const label = running.length
-    ? `${count(running.length)} running`
-    : [
-        finished ? `${count(finished)} finished` : "",
-        failed ? `${String(failed)} failed` : "",
-      ]
-        .filter(Boolean)
-        .join(" · ");
-  return { rows: [...running, ...ended], running: running.length, label };
+  const rows = [...running, ...ended];
+  const label = subagentGroupLabel(rows.map((row) => row.state));
+  return { rows, running: running.length, label };
 }
 
 /**
@@ -170,16 +160,23 @@ export function subagentGroupElapsedMs(
   return start === null ? null : Math.max(0, end - start);
 }
 
+export const subagentStateWord: Record<SubagentState, string> = {
+  running: "working",
+  done: "done",
+  failed: "failed",
+};
+
+/** The count and the state counts of a run of subagents, such as "3 subagents · 1 working · 2 done". */
+export function subagentGroupLabel(states: readonly SubagentState[]): string {
+  const noun = states.length === 1 ? "subagent" : "subagents";
+  return `${String(states.length)} ${noun} · ${subagentStatusLine(states)}`;
+}
+
 /** The state counts of a run of subagents, such as "2 working · 1 done". */
 export function subagentStatusLine(states: readonly SubagentState[]): string {
-  const words: Record<SubagentState, string> = {
-    running: "working",
-    done: "done",
-    failed: "failed",
-  };
   return (["running", "done", "failed"] as const)
     .map((state) => [state, states.filter((s) => s === state).length] as const)
     .filter(([, count]) => count > 0)
-    .map(([state, count]) => `${String(count)} ${words[state]}`)
+    .map(([state, count]) => `${String(count)} ${subagentStateWord[state]}`)
     .join(" · ");
 }

@@ -8,7 +8,11 @@ import type { StreamRequest } from "../../../shared/stream-session.js";
 import type { ChatEvent } from "../../../shared/transcript-events.js";
 import { SessionChat } from "./SessionChat.js";
 
-function renderChat(stream?: SessionChatStream, events: ChatEvent[] = []) {
+function renderChat(
+  stream?: SessionChatStream,
+  events: ChatEvent[] = [],
+  showMove = false,
+) {
   return renderToStaticMarkup(
     createElement(SessionChat, {
       load: "success",
@@ -26,6 +30,16 @@ function renderChat(stream?: SessionChatStream, events: ChatEvent[] = []) {
       onRetry: () => undefined,
       onSend: () => Promise.resolve(true),
       live: true,
+      move: showMove
+        ? {
+            pending: false,
+            error: null,
+            offerWhenIdle: false,
+            queued: false,
+            onMove: () => undefined,
+          }
+        : null,
+      notes: showMove ? "Session note" : null,
       stream,
     }),
   );
@@ -172,6 +186,7 @@ test("the dock places agents between a question and the input", () => {
         detail: { kind: "task", description: "Review", prompt: "Read" },
       },
     ],
+    true,
   );
   const start = html.indexOf("<div data-request-open");
   assert.ok(start >= 0);
@@ -186,7 +201,7 @@ test("the dock places agents between a question and the input", () => {
   }
   assert.match(dock, /^<div[^>]*flex-col/);
   assert.ok(
-    /data-request-panel[\s\S]*Which files\?[\s\S]*1 agent running[\s\S]*<textarea/.test(
+    /data-request-panel[\s\S]*Which files\?[\s\S]*Switch to chat view[\s\S]*Session note[\s\S]*1 subagent · 1 working[\s\S]*<textarea/.test(
       dock,
     ),
   );

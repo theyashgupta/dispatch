@@ -1,20 +1,22 @@
 import { useState } from "react";
-import { Bot, Users } from "lucide-react";
+import { Check, Users, X } from "lucide-react";
 import type {
   ChatEvent,
   SubagentState,
 } from "../../../shared/transcript-events.js";
 import {
   subagentElapsedMs,
+  subagentStateWord,
   subagentStrip,
   type TaskEvent,
 } from "../../../shared/subagents.js";
+import { cn } from "@/lib/utils";
 import { useNow } from "@/components/ui/hooks/use-now";
 import { Spinner } from "@/components/ui/spinner";
 import { ChatDisclosure } from "./ChatDisclosure";
 import { ChatTimer, SubagentResult } from "./ChatSubagentRow";
 
-const labels = { running: "Running", done: "Finished", failed: "Failed" };
+const VISIBLE_ROWS = 6;
 
 interface StripAgentProps {
   event: TaskEvent;
@@ -32,9 +34,11 @@ export function StripAgent({
   onOpenChange,
 }: StripAgentProps) {
   const name = event.detail.description || event.summary;
+  const Icon = state === "running" ? Spinner : state === "done" ? Check : X;
   return (
     <ChatDisclosure
-      icon={<Bot className="size-4" />}
+      variant="agent"
+      icon={<Icon className="size-4" />}
       label={name}
       title={name}
       tone={state === "failed" ? "error" : "muted"}
@@ -42,7 +46,16 @@ export function StripAgent({
       onOpenChange={onOpenChange}
       trailing={
         <>
-          <span className="shrink-0 text-sm">{labels[state]}</span>
+          <span
+            className={cn(
+              "shrink-0 text-sm",
+              state === "failed"
+                ? "text-destructive-text"
+                : "text-muted-foreground",
+            )}
+          >
+            {subagentStateWord[state]}
+          </span>
           <ChatTimer
             live={false}
             now={now}
@@ -123,29 +136,38 @@ export function StripList({
   const rows = new Map(strip.rows.map((row) => [row.event.id, row]));
   const order = openOrder ?? Array.from(rows.keys());
   return (
-    <div className="min-h-0 min-w-0 overflow-y-auto">
+    <div className="min-h-0 w-full min-w-0 overflow-y-auto rounded-2xl border border-border bg-card">
       <ChatDisclosure
+        variant="strip"
+        title={strip.label}
         open={openOrder !== null}
         onOpenChange={(open) => onOpenChange(open ? order : null)}
         label={<span aria-live="polite">{strip.label}</span>}
         icon={strip.running ? <Spinner /> : <Users className="size-4" />}
-        contentClassName="ms-0 max-h-48 overflow-y-auto"
+        contentClassName="ms-0 mt-0 mb-0 gap-0 border-t border-border"
       >
-        {order.map((id) => {
-          const row = rows.get(id);
-          if (!row) return null;
-          const { event, state } = row;
-          return (
-            <StripAgent
-              key={event.id}
-              event={event}
-              state={state}
-              now={now}
-              open={selected === event.id}
-              onOpenChange={(open) => setSelected(open ? event.id : null)}
-            />
-          );
-        })}
+        <div className="max-h-48 overflow-y-auto">
+          {order.map((id) => {
+            const row = rows.get(id);
+            if (!row) return null;
+            const { event, state } = row;
+            return (
+              <StripAgent
+                key={event.id}
+                event={event}
+                state={state}
+                now={now}
+                open={selected === event.id}
+                onOpenChange={(open) => setSelected(open ? event.id : null)}
+              />
+            );
+          })}
+        </div>
+        {rows.size > VISIBLE_ROWS && (
+          <div className="px-(--space-md) py-(--space-xs) text-xs text-muted-foreground">
+            {String(rows.size - VISIBLE_ROWS)} more
+          </div>
+        )}
       </ChatDisclosure>
     </div>
   );

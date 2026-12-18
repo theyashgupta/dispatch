@@ -34,11 +34,13 @@ const names = [
   "Compare API responses",
   "Review the schema",
 ];
+/** At 1024px the PR page squeezes its detail column and breaks words independently of the strip. */
 const cases = [
   { name: "closed-1", count: 1 },
   { name: "closed-3", count: 3 },
   { name: "open-3", count: 3 },
   { name: "open-12", count: 12 },
+  { name: "all-ended", count: 3 },
   { name: "question-agents", count: 2 },
   { name: "pr-review", count: 2 },
 ] as const;
@@ -50,13 +52,18 @@ function iso(secondsAgo: number) {
 
 function transcript(scenario: Scenario, width: number): TranscriptPage {
   const review = scenario.name === "pr-review";
-  const mixed = scenario.name === "open-3";
+  const ended = scenario.name === "all-ended";
+  const mixed = scenario.name === "open-3" || ended;
   const long = width === 320 || scenario.name === "open-12";
   const calls = Array.from({ length: scenario.count }, (_, i): ChatEvent => {
     const state: SubagentState =
-      mixed && i === 1 ? "done" : mixed && i === 2 ? "failed" : "running";
+      mixed && i === 2
+        ? "failed"
+        : ended || (mixed && i === 1)
+          ? "done"
+          : "running";
     const description = long && i === 0 ? longName : names[i];
-    const endedAt = state === "running" ? undefined : iso(i);
+    const endedAt = state === "running" ? undefined : iso(i + 1);
     const id = "agent-" + String(i + 1);
     return {
       id,
@@ -200,7 +207,15 @@ async function footerSettled(
   review: boolean,
 ) {
   await accounts;
-  if (width <= 390 || review) return;
+  const footer = page.locator('[data-slot="sidebar-footer"]');
+  await expect(
+    footer.getByText(/Disconnected, reconnecting|Syncing…/),
+  ).toHaveCount(0);
+  if (width <= 390) return;
+  if (review) {
+    await expect(footer).toBeVisible();
+    return;
+  }
   await expect(
     page.getByRole("button", { name: /^Claude account/ }),
   ).toBeVisible();
@@ -210,11 +225,12 @@ async function footerSettled(
 }
 
 for (const theme of ["light", "dark"] as const) {
-  for (const width of [320, 390, 1440]) {
+  for (const width of [320, 390, 1024, 1440]) {
     test.describe(`subagent strip ${theme} ${width}`, () => {
       test.use({ colorScheme: theme, viewport: { width, height: 900 } });
       for (const scenario of cases) {
         if (width === 320 && scenario.name !== "open-3") continue;
+        if (width === 1024 && scenario.name === "pr-review") continue;
         test(scenario.name, async ({ page }) => {
           await page.clock.install({ time: now });
           await page.clock.setFixedTime(now);
@@ -242,15 +258,18 @@ for (const theme of ["light", "dark"] as const) {
             if ((await toggle.getAttribute("aria-expanded")) !== "true")
               await toggle.click();
           }
-          const running = scenario.name === "open-3" ? 1 : scenario.count;
+          const count = String(scenario.count);
           const label =
-            running === 1
-              ? "1 agent running"
-              : String(running) + " agents running";
-          const trigger = page.getByRole("button", {
-            name: label,
-            exact: true,
-          });
+            scenario.name === "all-ended"
+              ? "3 subagents · 2 done · 1 failed"
+              : scenario.name === "open-3"
+                ? "3 subagents · 1 working · 1 done · 1 failed"
+                : scenario.count === 1
+                  ? "1 subagent · 1 working"
+                  : count + " subagents · " + count + " working";
+          const trigger = page
+            .getByRole("button", { name: label, exact: true })
+            .filter({ has: page.locator('[aria-live="polite"]') });
           await expect(trigger).toBeVisible();
           await expect(trigger).toHaveAttribute("aria-expanded", "false");
           if (scenario.name === "question-agents")
@@ -263,13 +282,24 @@ for (const theme of ["light", "dark"] as const) {
             );
             await expect(list.getByRole("button")).toHaveCount(scenario.count);
             if (scenario.name === "open-3") {
-              for (const state of ["Running", "Finished", "Failed"])
+              for (const state of ["working", "done", "failed"])
                 await expect(
                   list.getByText(state, { exact: true }),
                 ).toBeVisible();
+              const first = list.getByRole("button").first();
+              await first.click();
+              await expect(first).toHaveAttribute("aria-expanded", "true");
+              await expect(
+                list.getByText("Prompt", { exact: true }),
+              ).toBeVisible();
             } else {
+              await expect(
+                list.getByText("6 more", { exact: true }),
+              ).toBeVisible();
               expect(
-                await list.evaluate((el) => el.scrollHeight > el.clientHeight),
+                await list
+                  .locator(".overflow-y-auto")
+                  .evaluate((el) => el.scrollHeight > el.clientHeight),
               ).toBe(true);
             }
             if (width === 320 || scenario.name === "open-12")
@@ -280,6 +310,7 @@ for (const theme of ["light", "dark"] as const) {
               await list.evaluate((el) => el.scrollWidth <= el.clientWidth),
             ).toBe(true);
           }
+          await page.mouse.move(0, 0);
           await footerSettled(page, accounts, width, review);
           await page.evaluate(() => document.fonts.ready);
           await expect(page).toHaveScreenshot(

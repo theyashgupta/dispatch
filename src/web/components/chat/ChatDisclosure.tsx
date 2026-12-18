@@ -11,6 +11,7 @@ import {
 interface ChatDisclosureProps {
   label: ReactNode;
   title?: string;
+  variant?: "default" | "strip" | "agent";
   icon?: ReactNode;
   trailing?: ReactNode;
   tone?: "muted" | "error";
@@ -27,7 +28,8 @@ function Line({
   icon,
   label,
   trailing,
-}: Pick<ChatDisclosureProps, "icon" | "label" | "trailing">) {
+  variant,
+}: Pick<ChatDisclosureProps, "icon" | "label" | "trailing" | "variant">) {
   return (
     <>
       <span
@@ -36,7 +38,11 @@ function Line({
       >
         {icon}
       </span>
-      <span className="min-w-0 flex-auto truncate">{label}</span>
+      <span
+        className={cn("min-w-0 flex-auto", variant !== "strip" && "truncate")}
+      >
+        {label}
+      </span>
       {trailing}
     </>
   );
@@ -45,6 +51,7 @@ function Line({
 export function ChatDisclosure({
   label,
   title,
+  variant = "default",
   icon,
   trailing,
   tone = "muted",
@@ -58,7 +65,7 @@ export function ChatDisclosure({
   if (children == null) {
     return (
       <div className={cn(ROW, "flex items-center", toneClass)}>
-        <Line icon={icon} label={label} trailing={trailing} />
+        <Line icon={icon} label={label} trailing={trailing} variant={variant} />
       </div>
     );
   }
@@ -68,11 +75,33 @@ export function ChatDisclosure({
         <Button
           title={title}
           variant="ghost"
-          className={cn(ROW, toneClass, "hover:text-foreground")}
+          className={cn(
+            ROW,
+            toneClass,
+            "hover:text-foreground",
+            variant !== "default" &&
+              "px-(--space-sm) text-sm focus-visible:-outline-offset-2",
+            variant === "strip" &&
+              "min-h-8 items-start rounded-2xl py-(--space-xs) leading-6 text-foreground",
+            variant === "agent" &&
+              "h-8 hover:bg-transparent data-[state=open]:bg-accent",
+          )}
         >
-          <Line icon={icon} label={label} trailing={trailing} />
+          <Line
+            icon={icon}
+            label={label}
+            trailing={trailing}
+            variant={variant}
+          />
           <ChevronRight
-            className="size-3.5 shrink-0 opacity-0 transition duration-(--motion-fast) group-hover/row:opacity-100 group-focus-visible/row:opacity-100 group-data-[state=open]/row:rotate-90 group-data-[state=open]/row:opacity-100 pointer-coarse:opacity-100"
+            className={cn(
+              "size-3.5 shrink-0 group-data-[state=open]/row:rotate-90 motion-safe:transition motion-safe:duration-(--motion-fast)",
+              variant === "strip" && "mt-1",
+              variant !== "strip" &&
+                "opacity-0 group-hover/row:opacity-100 group-focus-visible/row:opacity-100",
+              variant === "default" &&
+                "group-data-[state=open]/row:opacity-100 pointer-coarse:opacity-100",
+            )}
             aria-hidden="true"
           />
         </Button>

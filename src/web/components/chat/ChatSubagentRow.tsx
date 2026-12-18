@@ -14,7 +14,7 @@ import {
   subagentElapsedMs,
   subagentGroupElapsedMs,
   subagentState,
-  subagentStatusLine,
+  subagentGroupLabel,
 } from "../../../shared/subagents.js";
 import { useNow } from "@/components/ui/hooks/use-now";
 import { ChatDisclosure } from "./ChatDisclosure";
@@ -185,16 +185,7 @@ function Subagents({
   return (
     <ChatDisclosure
       icon={<Users className="size-4" />}
-      label={
-        <>
-          <span className="font-medium text-foreground">
-            {`${String(item.calls.length)} subagents`}
-          </span>
-          <span className="ms-1.5 text-muted-foreground">
-            {subagentStatusLine(states.map(({ state }) => state))}
-          </span>
-        </>
-      }
+      label={subagentGroupLabel(states.map(({ state }) => state))}
       open={openIds.has(groupKey)}
       onOpenChange={(next) => onOpenChange([groupKey], next)}
       trailing={
