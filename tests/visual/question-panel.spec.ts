@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { permissionOptions } from "../../src/server/modules/providers/index.js";
 import type { StreamRequest } from "../../src/shared/stream-session.js";
 import { mockAccounts } from "./accounts-fixture.js";
+import { holdOpen } from "./pull-requests-fixture.js";
 
 const seeded = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -118,10 +119,8 @@ async function panelRoutes(page: Page, request: StreamRequest | null) {
       () => undefined,
     );
   }
-  await page.route(
-    (url) => url.pathname === "/api/stream",
-    (route) => route.abort(),
-  );
+  await page.route((url) => url.pathname === "/api/stream", holdOpen);
+
   await page.route(
     (url) => url.pathname === "/api/board",
     async (route) => {
@@ -164,6 +163,27 @@ async function panelRoutes(page: Page, request: StreamRequest | null) {
   );
 }
 
+/**
+ * Wait until the sidebar footer is one row before a screenshot.
+ *
+ * @remarks The status line shows "Disconnected, reconnecting" for a short window after load,
+ * which makes the footer one row taller (LOCAL-344). The chip is only in the layout above 390.
+ */
+async function footerSettled(
+  page: Page,
+  accounts: Promise<unknown>,
+  width: number,
+) {
+  await accounts;
+  if (width <= 390) return;
+  await expect(
+    page.getByRole("button", { name: /^Claude account/ }),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-slot="sidebar-footer"] [role="status"]'),
+  ).toBeEmpty();
+}
+
 const cases = [
   { name: "single", request: questionRequest(SINGLE) },
   { name: "multi", request: questionRequest(MULTI) },
@@ -191,6 +211,7 @@ for (const theme of ["light", "dark"] as const) {
               ? route.fallback()
               : route.abort(),
           );
+          const accounts = page.waitForResponse("**/api/accounts");
           await page.goto(`${seeded}/?card=${CARD_ID}#/boards/LOCAL`);
           await expect(page.locator("div.z-9999")).toHaveCount(0);
           const panel = page.locator("[data-request-panel]");
@@ -244,6 +265,7 @@ for (const theme of ["light", "dark"] as const) {
               composerBox!.y,
             );
           }
+          await footerSettled(page, accounts, width);
           await page.evaluate(() => document.fonts.ready);
           await expect(page).toHaveScreenshot(
             `question-panel-${c.name}-${theme}-${width}.png`,
