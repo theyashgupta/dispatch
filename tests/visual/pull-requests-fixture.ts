@@ -408,7 +408,7 @@ export const REVIEW_TRANSCRIPT: TranscriptPage = {
   generation: "g1",
   rev: 2,
   hasOlder: false,
-  format: { unknownCount: 0, versions: [], testedVersion: "2.1.341" },
+  format: { unknownCount: 0 },
   events: [
     {
       id: "e1",

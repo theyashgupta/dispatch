@@ -26,6 +26,10 @@ if (logFile) {
     process.on(signal, onSignal);
   }
 }
+if (scenario.startupError !== undefined) {
+  fs.writeSync(2, scenario.startupError);
+  process.exit(1);
+}
 const models = scenario.modelsByConfigDir?.[process.env.CLAUDE_CONFIG_DIR ?? ""] ?? scenario.models;
 
 const resumeAt = process.argv.indexOf("--resume");
@@ -203,7 +207,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
  * `rate_limit`, `result` (`cost` adds to the total, `error` and
  * `text` set `is_error` and the result text) and `crash`. `models` is the `initialize` response list,
  * `modelsByConfigDir` replaces it for the `CLAUDE_CONFIG_DIR` it names, and
- * `setModelError` makes `set_model` answer an error with that text. A `--resume <id>` argument keeps
+ * `setModelError` makes `set_model` answer an error with that text. `startupError` exits before the first frame. A `--resume <id>` argument keeps
  * that id. The message "/clear" runs no turn: it answers `conversation_reset`, a new `init` with the
  * next `clearIds` entry (else a random id) and a `result`, as the CLI does. With `projectsDir` each
  * user message and `text` step is appended to `<projectsDir>/<session id>.jsonl`, and a clear starts

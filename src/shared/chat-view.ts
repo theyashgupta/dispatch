@@ -36,25 +36,12 @@ export function chatStatus(
   return card.state === undefined ? null : SESSION_STATES[card.state];
 }
 
-/**
- * The note on unrecognized transcript entries or an untested Claude Code version, or null.
- */
+/** The note on transcript entries that were not recognized, or null. */
 export function formatNotice(format: TranscriptFormat): string | null {
-  const parts: string[] = [];
-  if (format.unknownCount > 0) {
-    parts.push(
-      format.unknownCount === 1
-        ? "1 transcript entry was not recognized."
-        : `${format.unknownCount} transcript entries were not recognized.`,
-    );
-  }
-  const other = format.versions.filter((v) => v !== format.testedVersion);
-  if (other.length > 0) {
-    parts.push(
-      `Chat was tested with Claude Code ${format.testedVersion}; this session wrote ${format.versions.join(", ")}.`,
-    );
-  }
-  return parts.length === 0 ? null : parts.join(" ");
+  if (format.unknownCount === 0) return null;
+  return format.unknownCount === 1
+    ? "1 transcript entry was not recognized."
+    : `${format.unknownCount} transcript entries were not recognized.`;
 }
 
 /** A short duration such as "12s" or "3m 4s", or "1h 2m" past an hour. */

@@ -1089,3 +1089,20 @@ import("./fake-claude-stream.mjs");
     }
   },
 );
+
+test("a failed first send shows only the last redacted stderr line", async () => {
+  scenario([], {
+    startupError: "details\nAccess denied for person@example.org\n",
+  });
+  const id = await newChat();
+  await svc.sendChatInput(id, "hello", [], true);
+  await waitFor(
+    () => Promise.resolve(svc.chatStreamStatus(id).firstSendFailed === true),
+    5000,
+    "failed first send",
+  );
+  assert.equal(
+    svc.chatStreamStatus(id).notice,
+    "Your message was not sent: Claude exited (code 1): Access denied for <email>. Send it again to retry.",
+  );
+});

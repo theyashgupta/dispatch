@@ -1,5 +1,4 @@
 import {
-  CLAUDE_TRANSCRIPT_TESTED_VERSION,
   type ChatEvent,
   type ChatEventBody,
   type DiffHunk,
@@ -29,7 +28,8 @@ const DIFF_LINE_MAX = 2 * 1024;
 const TRUNCATED = "\n[truncated]";
 const AGENT_ID = /^[\w-]{1,64}$/;
 
-const METADATA_TYPES = new Set([
+/** Skip warnings for known bookkeeping types so new types are easy to find. */
+const KNOWN_QUIET_TYPES = new Set([
   "attachment",
   "file-history-snapshot",
   "file-history-delta",
@@ -330,7 +330,8 @@ function messageText(content: unknown): string {
  *
  * @remarks
  * `push` returns the events a line added plus the tool events it changed in place, so a cache can
- * bump the revision of each; an unknown line carries only its type and subtype, never its body.
+ * bump the revision of each.
+ * `onUnknownType` lets the caller log new top-level types without adding chat rows.
  * `from` resumes at a `state()` taken before a line, so re-reading from that line repeats its seqs.
  * `sidechain` keeps sidechain lines and drops user texts, because a subagent's first prompt repeats
  * the prompt of the Task row. `hidden` holds the uuids of user lines the person took back; such a
@@ -340,6 +341,7 @@ function messageText(content: unknown): string {
 export function createTranscriptMapper(opts: {
   cwd: string;
   from?: MapperState;
+  onUnknownType?: (type: string) => void;
   sidechain?: boolean;
   clearedFrom?: (entry: object) => string | null;
   hidden?: ReadonlySet<string>;
@@ -347,7 +349,6 @@ export function createTranscriptMapper(opts: {
   const prefix = opts.cwd === "" ? null : opts.cwd.replace(/\/+$/, "") + "/";
   const ids = new Set<string>();
   const tools = new Map<string, ToolEvent>();
-  const versions = new Set<string>();
   let seq = opts.from?.seq ?? 0;
   let unknownCount = 0;
   let reportedCost = opts.from?.reportedCost ?? 0;
@@ -696,13 +697,15 @@ export function createTranscriptMapper(opts: {
       const text = str(entry.content) || subtype || "error";
       return one({ type: "error", text: cap(noticeText(text), RESULT_MAX) });
     }
+    const text = noticeText(str(entry.content));
     if (
+      text !== "" ||
       subtype === "local_command" ||
       subtype === "informational" ||
       subtype === "scheduled_task_fire" ||
       subtype === "away_summary"
     )
-      return one({ type: "notice", text: noticeText(str(entry.content)) });
+      return one({ type: "notice", text });
     return unknown(`system:${subtype}`, at);
   }
 
@@ -746,7 +749,8 @@ export function createTranscriptMapper(opts: {
       pendingCost = num(entry.totalCostUSD) ?? pendingCost;
       return [];
     }
-    if (type === "derived-from" && !opts.sidechain) {
+    if (type === "derived-from") {
+      if (opts.sidechain) return [];
       const from = opts.clearedFrom?.(entry) ?? null;
       const event =
         from === null
@@ -756,10 +760,10 @@ export function createTranscriptMapper(opts: {
               { type: "context_cleared" },
               entry.timestamp,
             );
-      if (event) return [event];
+      return event ? [event] : [];
     }
-    if (METADATA_TYPES.has(type)) return [];
-    return unknown(type || "(none)", entry.timestamp);
+    if (type && !KNOWN_QUIET_TYPES.has(type)) opts.onUnknownType?.(type);
+    return [];
   }
 
   return {
@@ -772,7 +776,6 @@ export function createTranscriptMapper(opts: {
         return unknown("invalid-json");
       }
       if (!isObject(entry)) return unknown("invalid-json");
-      if (typeof entry.version === "string") versions.add(entry.version);
       return entryEvents(entry);
     },
     state(): MapperState {
@@ -786,8 +789,6 @@ export function createTranscriptMapper(opts: {
     format(): TranscriptFormat {
       return {
         unknownCount,
-        versions: [...versions],
-        testedVersion: CLAUDE_TRANSCRIPT_TESTED_VERSION,
       };
     },
   };

@@ -91,6 +91,23 @@ void test("a card with no active session or no file answers found false", async 
   assert.deepEqual(missing.events, []);
 });
 
+void test("each session logs only the type once per unknown type", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const file = path.join(env.root, "sample.jsonl");
+  const first = line({ type: "sample-a", content: "private" });
+  fs.writeFileSync(file, first);
+  const c = card("sample", file);
+  await transcriptPage(c, { limit: 10 });
+  fs.appendFileSync(file, first + line({ type: "sample-b" }));
+  await transcriptPage(c, { limit: 10 });
+  assert.deepEqual(
+    warn.mock.calls.map((call) => call.arguments),
+    [['[transcript] "sample-a"'], ['[transcript] "sample-b"']],
+  );
+  await transcriptPage(card("second", file), { limit: 10 });
+  assert.equal(warn.mock.callCount(), 4);
+});
+
 void test("a page returns the last events before a seq and says when older ones exist", async () => {
   const c = card("paging", copy("full-session"));
   const all = await transcriptPage(c, { limit: 500 });
