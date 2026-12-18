@@ -89,7 +89,11 @@ test("each connection receives the running version once", () => {
 });
 
 test("GET update includes the last automatic failure and release details", async (t) => {
-  t.mock.method(globalThis, "fetch", () => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2026-12-18T12:00:00Z"),
+  });
+  const fetches = t.mock.method(globalThis, "fetch", () => {
     return Promise.reject(new Error("offline"));
   });
   const at = new Date().toISOString();
@@ -104,7 +108,8 @@ test("GET update includes the last automatic failure and release details", async
   writeFileSync(
     UPDATE_CACHE_PATH,
     JSON.stringify({
-      latestSeen: "4.18.0",
+      checkedFrom: readCurrentVersion(),
+      latestSeen: readCurrentVersion(),
       latestSummary: "Questions",
       lastCheckedAt: at,
     }),
@@ -124,6 +129,7 @@ test("GET update includes the last automatic failure and release details", async
       );
     },
   );
+  assert.equal(fetches.mock.callCount(), 0);
   assert.equal(body.summary, "Questions");
   assert.deepEqual(body.lastAuto, lastAuto);
 });

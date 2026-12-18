@@ -1,5 +1,5 @@
 import { compareVersions } from "../../../shared/server-version.js";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import writeFileAtomic from "write-file-atomic";
@@ -21,9 +21,10 @@ const REGISTRY_URL =
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 interface UpdateCache {
+  checkedFrom: string;
   lastCheckedAt: string;
   latestSummary: string | null;
-  latestSeen: string | null;
+  latestSeen: string;
 }
 
 /**
@@ -131,68 +132,94 @@ function readCache(): UpdateCache | null {
   try {
     const raw = readFileSync(UPDATE_CACHE_PATH, "utf8");
     const parsed = JSON.parse(raw) as Partial<UpdateCache>;
-    if (typeof parsed.lastCheckedAt !== "string") return null;
+    if (
+      typeof parsed.checkedFrom !== "string" ||
+      typeof parsed.lastCheckedAt !== "string" ||
+      typeof parsed.latestSeen !== "string" ||
+      !parsed.latestSeen
+    )
+      return null;
     return {
+      checkedFrom: parsed.checkedFrom,
       lastCheckedAt: parsed.lastCheckedAt,
       latestSummary:
         typeof parsed.latestSummary === "string" ? parsed.latestSummary : null,
-      latestSeen:
-        typeof parsed.latestSeen === "string" ? parsed.latestSeen : null,
+      latestSeen: parsed.latestSeen,
     };
   } catch {
     return null;
   }
 }
 
-/** Write the update-check cache atomically. A failed write is swallowed — caching is best-effort. */
-async function writeCache(cache: UpdateCache): Promise<void> {
+let cacheGeneration = 0;
+
+/**
+ * Discard the old registry result after a confirmed install.
+ * @remarks Checks already waiting on the registry or release notes must not recreate the old entry.
+ */
+export function clearUpdateCache(): void {
+  cacheGeneration++;
   try {
-    mkdirSync(DISPATCH_DIR, { recursive: true });
-    await writeFileAtomic(UPDATE_CACHE_PATH, JSON.stringify(cache));
+    rmSync(UPDATE_CACHE_PATH, { force: true });
   } catch {}
 }
 
-function isCacheFresh(cache: UpdateCache): boolean {
-  const age = Date.now() - new Date(cache.lastCheckedAt).getTime();
-  return Number.isFinite(age) && age < CHECK_INTERVAL_MS;
+/** Commit a single small snapshot without yielding between the generation check and rename. */
+function writeCache(cache: UpdateCache): void {
+  try {
+    mkdirSync(DISPATCH_DIR, { recursive: true });
+    writeFileAtomic.sync(UPDATE_CACHE_PATH, JSON.stringify(cache));
+  } catch {}
+}
+
+function isCacheFresh(cache: UpdateCache, maxAgeMs: number): boolean {
+  const age = Date.now() - Date.parse(cache.lastCheckedAt);
+  const current = readCurrentVersion();
+  return (
+    age >= 0 &&
+    age < maxAgeMs &&
+    cache.checkedFrom === current &&
+    compareVersions(cache.latestSeen, current) >= 0
+  );
 }
 
 /**
- * The single source of truth for update status, consumed identically by `dispatch update`,
- * `dispatch doctor`, the boot-time check loop, and the web update banner.
- * @remarks NEVER throws — every sub-check (registry fetch, cache read/write) degrades silently, so
- * a `liveCheck` caller always gets a usable status even fully offline. `liveCheck: false` reuses a
- * fresh (<24h) cached `latestSeen` instead of hitting the network, capping anonymous registry
- * traffic at one GET/day; `dispatch update`/`dispatch doctor` always pass `liveCheck: true`.
+ * Read the registry version and matching release details for the running build.
+ * @remarks The banner and boot loop reuse a result for up to a day. A live request
+ * bypasses the cache but can fall back to it if it remains fresh after a failed fetch.
  */
 export async function checkForUpdate(opts: {
   liveCheck: boolean;
+  maxAgeMs?: number;
 }): Promise<UpdateStatus> {
   const current = readCurrentVersion();
   const installMode = detectInstallMode();
-
-  let summary: string | null = null;
-  let latest: string | null;
-  try {
-    const cache = readCache();
-    if (!opts.liveCheck && cache && isCacheFresh(cache)) {
-      latest = cache.latestSeen;
-      summary = cache.latestSummary;
-    } else {
-      latest = await fetchLatestVersion();
-      if (latest != null) {
-        summary = await releaseName(latest);
-        await writeCache({
-          latestSummary: summary,
-          lastCheckedAt: new Date().toISOString(),
-          latestSeen: latest,
-        });
-      }
+  const maxAgeMs = Math.min(
+    opts.maxAgeMs ?? CHECK_INTERVAL_MS,
+    CHECK_INTERVAL_MS,
+  );
+  const generation = cacheGeneration;
+  let cache = readCache();
+  if (cache && !isCacheFresh(cache, maxAgeMs)) cache = null;
+  if (opts.liveCheck || !cache) {
+    const fetched = await fetchLatestVersion();
+    const summary = fetched ? await releaseName(fetched) : null;
+    if (generation !== cacheGeneration) {
+      cache = null;
+    } else if (fetched) {
+      cache = {
+        checkedFrom: current,
+        latestSummary: summary,
+        lastCheckedAt: new Date().toISOString(),
+        latestSeen: fetched,
+      };
+      writeCache(cache);
+    } else if (cache && !isCacheFresh(cache, maxAgeMs)) {
+      cache = null;
     }
-  } catch {
-    latest = null;
   }
 
+  const latest = cache?.latestSeen ?? null;
   const updateAvailable =
     latest != null && compareVersions(current, latest) < 0;
   return {
@@ -200,7 +227,7 @@ export async function checkForUpdate(opts: {
     current,
     latest,
     installMode,
-    summary,
+    summary: cache?.latestSummary ?? null,
     notesUrl: latest
       ? `https://github.com/theyashgupta/dispatch/releases/tag/v${encodeURIComponent(latest)}`
       : null,

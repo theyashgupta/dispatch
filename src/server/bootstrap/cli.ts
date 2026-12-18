@@ -15,7 +15,11 @@ import {
   runUninstall,
   scanFootprint,
 } from "../services/orchestration/uninstall.js";
-import { checkForUpdate, runUpdate } from "../services/orchestration/update.js";
+import {
+  checkForUpdate,
+  clearUpdateCache,
+  runUpdate,
+} from "../services/orchestration/update.js";
 import {
   installService,
   restartService,
@@ -249,6 +253,7 @@ async function update(): Promise<void> {
   }
   const result = await runUpdate({ interactive: true });
   if (result.ok) {
+    clearUpdateCache();
     if (existsSync(SERVICE_PLIST_PATH)) {
       process.stdout.write(
         `  Updated to v${result.version}, restarting the service.\n`,

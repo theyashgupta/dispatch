@@ -12,7 +12,116 @@ import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
 after(env.cleanup);
-const { checkForUpdate } = await import("./update.js");
+const { checkForUpdate, readCurrentVersion } = await import("./update.js");
+const { UPDATE_CACHE_PATH } = await import("../../shared/config/index.js");
+const hour = 60 * 60 * 1000;
+const now = Date.parse("2026-12-18T12:00:00Z");
+const current = readCurrentVersion();
+
+function seedCache(
+  age: number,
+  checkedFrom: string | null = current,
+  latestSeen = "90.0.0",
+) {
+  writeFileSync(
+    UPDATE_CACHE_PATH,
+    JSON.stringify({
+      ...(checkedFrom === null ? {} : { checkedFrom }),
+      latestSeen,
+      latestSummary: "Saved release",
+      lastCheckedAt: new Date(now - age).toISOString(),
+    }),
+  );
+}
+
+const staleEntries = [
+  ["future timestamp", -1, current, "90.0.0"],
+  ["24 hours old", 24 * hour, current, "90.0.0"],
+  ["older than the running version", 0, current, "4.16.1"],
+  ["different writer", 0, "4.16.1", "90.0.0"],
+  ["legacy cache", 0, null, "90.0.0"],
+] as const;
+
+for (const [reason, age, writer, version] of staleEntries) {
+  test(`web checks refresh stale entries (${reason})`, async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now });
+    seedCache(age, writer, version);
+    const fetches = t.mock.method(globalThis, "fetch", (url: string) =>
+      Promise.resolve(
+        Response.json(
+          url.includes("registry.npmjs.org")
+            ? { version: "91.0.0" }
+            : { name: "New release" },
+        ),
+      ),
+    );
+    const refreshed = await checkForUpdate({ liveCheck: false });
+    assert.equal(refreshed.latest, "91.0.0");
+    assert.equal(refreshed.summary, "New release");
+    const written = JSON.parse(fs.readFileSync(UPDATE_CACHE_PATH, "utf8")) as {
+      checkedFrom: string;
+    };
+    assert.equal(written.checkedFrom, current);
+    for (const elapsed of [0, 24 * hour - 1]) {
+      t.mock.timers.setTime(now + elapsed);
+      assert.deepEqual(await checkForUpdate({ liveCheck: false }), refreshed);
+    }
+    assert.equal(fetches.mock.callCount(), 2);
+  });
+}
+
+for (const failure of ["offline", "timeout", "non-2xx"]) {
+  test(`${failure} falls back only to a still usable cache`, async (t) => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now });
+    t.mock.method(globalThis, "fetch", (_url: string, opts: RequestInit) => {
+      if (failure === "offline") return Promise.reject(new Error("offline"));
+      if (failure === "non-2xx")
+        return Promise.resolve(new Response(null, { status: 503 }));
+      return new Promise<Response>((_resolve, reject) => {
+        opts.signal?.addEventListener("abort", () =>
+          reject(new Error("timeout")),
+        );
+      });
+    });
+    const check = (liveCheck: boolean) => {
+      const result = checkForUpdate({ liveCheck });
+      if (failure === "timeout") t.mock.timers.tick(4000);
+      return result;
+    };
+    seedCache(hour);
+    const saved = await check(true);
+    assert.equal(saved.latest, "90.0.0");
+    assert.equal(saved.summary, "Saved release");
+    assert.equal(saved.updateAvailable, true);
+    for (const [, age, writer, version] of staleEntries) {
+      t.mock.timers.setTime(now);
+      seedCache(age, writer, version);
+      const missing = await check(false);
+      assert.equal(missing.latest, null);
+      assert.equal(missing.summary, null);
+      assert.equal(missing.notesUrl, null);
+      assert.equal(missing.updateAvailable, false);
+    }
+  });
+}
+
+test("a cache that expires during a live request cannot answer its timeout", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now });
+  seedCache(24 * hour - 1);
+  t.mock.method(
+    globalThis,
+    "fetch",
+    (_url: string, opts: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        opts.signal?.addEventListener("abort", () =>
+          reject(new Error("timeout")),
+        );
+      }),
+  );
+  const result = checkForUpdate({ liveCheck: true });
+  t.mock.timers.tick(4000);
+  assert.equal((await result).latest, null);
+});
 
 test("release names share the registry cache and outcomes are read afresh", async (t) => {
   const calls = t.mock.method(globalThis, "fetch", (url: string) => {

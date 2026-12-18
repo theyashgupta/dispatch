@@ -5,6 +5,7 @@ import writeFileAtomic from "write-file-atomic";
 import type { UpdateMode, UpdateOutcome } from "../../../shared/types.js";
 import {
   checkForUpdate,
+  clearUpdateCache,
   detectInstallMode,
   readCurrentVersion,
   runUpdate,
@@ -56,9 +57,18 @@ const initialActivity: Activity = {
   exit: unavailable,
 };
 
+/**
+ * Refresh the idle install target hourly.
+ * @remarks Sharing an hour of registry results keeps five-minute ticks from polling npm
+ * on every pass while discovering new releases sooner than the daily banner check.
+ */
+function idleUpdateStatus() {
+  return checkForUpdate({ liveCheck: false, maxAgeMs: 60 * 60 * 1000 });
+}
+
 export const updateTools = {
   settings,
-  status: () => checkForUpdate({ liveCheck: false }),
+  status: idleUpdateStatus,
   install: () => runUpdate({ interactive: false }),
   now: () => new Date().toISOString(),
   spawn: spawnDetachedWorker,
@@ -166,12 +176,18 @@ async function acquireInstall(): Promise<boolean> {
   }
 }
 
+async function installLatest() {
+  const result = await updateTools.install();
+  if (result.ok) clearUpdateCache();
+  return result;
+}
+
 /** Manual installs replace files without stopping any running sessions. */
 export async function manualUpdate() {
   if (installState || markerActive()) throw new ConflictError("update-busy");
   installState = "manual";
   try {
-    const result = await updateTools.install();
+    const result = await installLatest();
     if (result.ok) staged = undefined;
     return result;
   } finally {
@@ -203,9 +219,10 @@ export async function autoUpdateTick(): Promise<void> {
   try {
     if (!eligible()) return;
     const installed =
-      staged?.from === from && staged.requested === latest
+      staged?.from === from &&
+      (staged.requested === latest || staged.to === latest)
         ? { ok: true as const, version: staged.to }
-        : await updateTools.install();
+        : await installLatest();
     if (!installed.ok || compareVersions(installed.version, from) <= 0)
       throw new Error("install-failed");
     to = installed.version;

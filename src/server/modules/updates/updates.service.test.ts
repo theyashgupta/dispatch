@@ -13,10 +13,37 @@ import { isolateEnv } from "../../test-support/fixtures.js";
 const env = isolateEnv();
 after(env.cleanup);
 const fake = installFakeTmux(env);
-const { UPDATE_MARKER_PATH, UPDATE_OUTCOME_PATH } =
+const { UPDATE_CACHE_PATH, UPDATE_MARKER_PATH, UPDATE_OUTCOME_PATH } =
   await import("../../shared/config/index.js");
 const { autoUpdateTick, updateTools, updateInstalling, readOutcome } =
   await import("./updates.service.js");
+
+const { checkForUpdate, readCurrentVersion } =
+  await import("../../services/orchestration/update.js");
+const idleStatus = updateTools.status;
+const now = Date.parse("2026-12-18T12:00:00Z");
+
+function fetchRelease(url: string) {
+  return Promise.resolve(
+    Response.json(
+      url.includes("registry.npmjs.org")
+        ? { version: "91.0.0" }
+        : { name: "New release" },
+    ),
+  );
+}
+
+function cacheRelease() {
+  writeFileSync(
+    UPDATE_CACHE_PATH,
+    JSON.stringify({
+      latestSeen: "90.0.0",
+      checkedFrom: readCurrentVersion(),
+      lastCheckedAt: new Date(now).toISOString(),
+      latestSummary: "Old release",
+    }),
+  );
+}
 
 const noSessions = () => Promise.resolve([]);
 const sampleSessions = mock.method(updateTools, "sessions", noSessions);
@@ -279,6 +306,76 @@ function setup() {
   });
   return calls;
 }
+
+test("idle ticks refresh hourly while the web still accepts the daily cache", async (t) => {
+  setup();
+  updateTools.status = idleStatus;
+  t.mock.timers.enable({ apis: ["Date"], now });
+  cacheRelease();
+  const fetches = t.mock.method(globalThis, "fetch", fetchRelease);
+  t.mock.timers.tick(60 * 60 * 1000 - 1);
+  await autoUpdateTick();
+  t.mock.timers.tick(1);
+  assert.equal((await checkForUpdate({ liveCheck: false })).latest, "90.0.0");
+  assert.equal(fetches.mock.callCount(), 0);
+  await autoUpdateTick();
+  assert.equal((await checkForUpdate({ liveCheck: false })).latest, "91.0.0");
+  t.mock.timers.tick(5 * 60 * 1000);
+  await autoUpdateTick();
+  assert.equal(fetches.mock.callCount(), 2);
+});
+
+for (const mode of ["manual", "automatic"]) {
+  test(`a successful ${mode} install invalidates the web cache`, async (t) => {
+    const calls = setup();
+    const { manualUpdate } = await import("./updates.service.js");
+    t.mock.timers.enable({ apis: ["Date"], now });
+    cacheRelease();
+    t.mock.method(globalThis, "fetch", fetchRelease);
+    if (mode === "manual") await manualUpdate();
+    else await autoUpdateTick();
+    assert.ok(calls.includes("install"));
+    const refreshed = await checkForUpdate({ liveCheck: false });
+    assert.equal(refreshed.latest, "91.0.0");
+    assert.equal(refreshed.summary, "New release");
+  });
+}
+
+test("a check started before installation cannot repopulate the cache afterward", async (t) => {
+  setup();
+  const { manualUpdate } = await import("./updates.service.js");
+  t.mock.timers.enable({ apis: ["Date"], now });
+  let respond!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    respond = resolve;
+  });
+  t.mock.method(globalThis, "fetch", (url: string) =>
+    url.includes("registry.npmjs.org")
+      ? pending
+      : Promise.resolve(Response.json({ name: "Old release" })),
+  );
+  const checking = checkForUpdate({ liveCheck: true });
+  await manualUpdate();
+  respond(Response.json({ version: "90.0.0" }));
+  assert.equal((await checking).latest, null);
+  assert.equal(existsSync(UPDATE_CACHE_PATH), false);
+});
+
+test("a deferred restart reuses the installed patch after refreshing the registry", async () => {
+  const calls = setup();
+  sampleSessions.mock.mockImplementation(() =>
+    Promise.resolve(calls.includes("spawn") ? [{ turn: "busy" }] : []),
+  );
+  await autoUpdateTick();
+  const original = updateTools.status;
+  updateTools.status = async () => ({
+    ...(await original()),
+    latest: "4.19.1",
+  });
+  sampleSessions.mock.mockImplementation(noSessions);
+  await autoUpdateTick();
+  assert.deepEqual(calls, ["install", "spawn", "spawn", "exit"]);
+});
 
 test("a recent marker protects the watcher but an abandoned marker expires", async () => {
   const calls = setup();
