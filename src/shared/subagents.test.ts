@@ -5,6 +5,7 @@ import {
   subagentElapsedMs,
   subagentGroupElapsedMs,
   subagentState,
+  subagentStrip,
   subagentStatusLine,
   subagentSummary,
   type TaskEvent,
@@ -139,4 +140,86 @@ test("subagentStatusLine counts working, done and failed in that order", () => {
     "2 working · 1 done · 1 failed",
   );
   assert.equal(subagentStatusLine(["done"]), "1 done");
+});
+
+test("the strip restores only top level agents from the newest turn", () => {
+  const events = [task("running"), user(), task("running", { parent: "t" })];
+  assert.equal(subagentStrip(events, true, 0), null);
+  const calls = Array.from({ length: 12 }, () => task("running"));
+  const strip = subagentStrip([...events, ...calls], true, 0);
+  assert.equal(strip?.label, "12 agents running");
+  assert.deepEqual(
+    strip?.rows.map((row) => row.event),
+    calls,
+  );
+});
+
+test("strip rows keep their identity, move behind running agents and expire separately", () => {
+  const a = task("running") as TaskEvent;
+  const b = task() as TaskEvent;
+  const done = {
+    ...a,
+    detail: {
+      ...a.detail,
+      agent: {
+        id: "a",
+        state: "done" as const,
+        endedAt: new Date(10000).toISOString(),
+      },
+    },
+    result: {
+      text: "launch",
+      isError: false,
+      truncated: false,
+      at: new Date(0).toISOString(),
+    },
+  };
+  const failed = {
+    ...b,
+    result: {
+      text: "error",
+      isError: true,
+      truncated: false,
+      at: new Date(12000).toISOString(),
+    },
+  };
+  assert.equal(subagentStrip([a, b], true, 9000)?.label, "2 agents running");
+  assert.equal(subagentStrip([done], true, 11000)?.label, "1 agent finished");
+  const mixed = subagentStrip([done, b], true, 11000);
+  assert.equal(mixed?.label, "1 agent running");
+  assert.deepEqual(
+    mixed?.rows.map((row) => [row.event.id, row.state]),
+    [
+      [b.id, "running"],
+      [a.id, "done"],
+    ],
+  );
+  const events: ChatEvent[] = [
+    done,
+    failed,
+    { id: "end", seq: 99, type: "turn" },
+  ];
+  assert.equal(
+    subagentStrip(events, true, 14999)?.label,
+    "1 agent finished · 1 failed",
+  );
+  assert.equal(subagentStrip(events, true, 15000)?.label, "1 failed");
+  assert.equal(subagentStrip(events, true, 17000), null);
+});
+
+test("a dead session uses first observed failure when the only result was a launch", () => {
+  const call = task("running", {
+    result: {
+      text: "launch",
+      isError: false,
+      truncated: false,
+      at: new Date(0).toISOString(),
+    },
+  });
+  const observed = new Map([[call.id, 10000]]);
+  assert.equal(
+    subagentStrip([call], false, 14999, observed)?.rows[0]?.state,
+    "failed",
+  );
+  assert.equal(subagentStrip([call], false, 15000, observed), null);
 });

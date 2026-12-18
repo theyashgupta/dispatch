@@ -37,6 +37,7 @@ import type { ComposerAccount } from "../../../shared/composer-account.js";
 import type { ComposerModel } from "../../../shared/model-picker.js";
 import type { SessionStatusBar } from "../../../shared/session-usage.js";
 import { StatusBar } from "./StatusBar";
+import { ChatSubagentStrip } from "./ChatSubagentStrip";
 import { ChatComposer } from "./ChatComposer";
 import { ClearContextDialog } from "./ClearContextDialog";
 import { stopKeyAction } from "./composer-stop";
@@ -346,6 +347,7 @@ export function SessionChat({
             onLeave={focusInput}
           />
         )}
+        <ChatSubagentStrip key={sessionId} events={events} live={live} />
         {move !== null && <MoveToChatBar {...move} />}
         {notes}
         {notice}

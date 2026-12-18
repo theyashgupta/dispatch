@@ -36,6 +36,71 @@ export function subagentState(event: TaskEvent, live: boolean): SubagentState {
   return state === "running" && !live ? "failed" : state;
 }
 
+function newestCalls(events: readonly ChatEvent[], end = events.length) {
+  const calls: TaskEvent[] = [];
+  for (let i = end - 1; i >= 0; i--) {
+    const event = events[i];
+    if (event.parent !== undefined) continue;
+    if (event.type === "user" || event.type === "turn") break;
+    if (isSubagentCall(event)) calls.push(event);
+  }
+  return calls.reverse();
+}
+
+interface StripRow {
+  event: TaskEvent;
+  state: SubagentState;
+  observedEnd?: number;
+}
+
+/** A turn marker can arrive with the last result, before its grace period expires. */
+export function subagentStrip(
+  events: readonly ChatEvent[],
+  live: boolean,
+  now: number,
+  observedEnds: ReadonlyMap<string, number> = new Map(),
+) {
+  const running: StripRow[] = [];
+  const ended: StripRow[] = [];
+  let failed = 0;
+  const last = events.at(-1);
+  const closed = last?.type === "turn" && last.parent === undefined;
+  for (const event of newestCalls(
+    events,
+    closed ? events.length - 1 : events.length,
+  )) {
+    const state = subagentState(event, live);
+    if (state === "running") {
+      if (!closed) running.push({ event, state });
+      continue;
+    }
+    const end =
+      subagentState(event, true) === "running"
+        ? null
+        : epoch(event.detail.agent?.endedAt ?? event.result?.at);
+    const observedEnd = observedEnds.get(event.id) ?? now;
+    if (now - (end ?? observedEnd) >= 5000) continue;
+    if (state === "failed") failed++;
+    ended.push({
+      event,
+      state,
+      observedEnd: end === null ? observedEnd : undefined,
+    });
+  }
+  if (!running.length && !ended.length) return null;
+  const count = (n: number) => (n === 1 ? "1 agent" : `${String(n)} agents`);
+  const finished = ended.length - failed;
+  const label = running.length
+    ? `${count(running.length)} running`
+    : [
+        finished ? `${count(finished)} finished` : "",
+        failed ? `${String(failed)} failed` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+  return { rows: [...running, ...ended], running: running.length, label };
+}
+
 /**
  * The live summary of the subagents of the newest turn, such as "3 subagents, 2 working", or null.
  *
@@ -45,15 +110,7 @@ export function subagentSummary(
   events: readonly ChatEvent[],
   live: boolean,
 ): SubagentSummary | null {
-  let start = 0;
-  for (let i = events.length - 1; i >= 0; i--) {
-    const e = events[i];
-    if (e.parent === undefined && (e.type === "user" || e.type === "turn")) {
-      start = i + 1;
-      break;
-    }
-  }
-  const calls = events.slice(start).filter(isSubagentCall);
+  const calls = newestCalls(events);
   const running = calls.filter(
     (e) => subagentState(e, live) === "running",
   ).length;

@@ -141,3 +141,39 @@ test("a denied command shows its reason and leaves the turn open", () => {
   assert.match(html, /Review the diff first/);
   assert.doesNotMatch(html, /data-request-panel|turn stopped|interrupted/i);
 });
+
+test("the dock places agents between a question and the input", () => {
+  const html = renderChat(
+    {
+      ...emptyStream,
+      requests: [
+        {
+          id: "q",
+          kind: "question",
+          agent: "Assistant",
+          toolName: "Ask",
+          summary: "Choose",
+          input: "",
+          canAllowSession: false,
+          at: "t",
+          questions: [
+            { question: "Which files?", options: [], multiSelect: false },
+          ],
+        },
+      ],
+    },
+    [
+      {
+        id: "a",
+        seq: 2,
+        type: "tool",
+        name: "Agent",
+        summary: "Review",
+        detail: { kind: "task", description: "Review", prompt: "Read" },
+      },
+    ],
+  );
+  assert.ok(
+    /data-request-panel[\s\S]*1 agent running[\s\S]*<textarea/.test(html),
+  );
+});
