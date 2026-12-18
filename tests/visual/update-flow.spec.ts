@@ -1,6 +1,42 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 
 const port = Number(process.env.DISPATCH_VISUAL_PORT ?? 48471) + 2;
+
+async function expectDismissInside(screen: Locator, dismiss: Locator) {
+  const bar = await screen.boundingBox();
+  const icon = dismiss.locator("svg");
+  for (const target of [dismiss, icon]) {
+    const box = await target.boundingBox();
+    if (!bar || !box) throw new Error("Missing update bar or dismiss control");
+    expect(box.width).toBeGreaterThan(16);
+    expect(box.height).toBeGreaterThan(16);
+    expect(box.x).toBeGreaterThanOrEqual(bar.x);
+    expect(box.y).toBeGreaterThanOrEqual(bar.y);
+    expect(box.x + box.width).toBeLessThanOrEqual(bar.x + bar.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(bar.y + bar.height);
+  }
+  const clippedBy = await icon.evaluate((svg) => {
+    const box = svg.getBoundingClientRect();
+    for (
+      let parent = svg.parentElement;
+      parent;
+      parent = parent.parentElement
+    ) {
+      const rect = parent.getBoundingClientRect();
+      if (
+        box.left < rect.left ||
+        box.right > rect.right ||
+        box.top < rect.top ||
+        box.bottom > rect.bottom
+      ) {
+        return parent.outerHTML.split(">")[0];
+      }
+    }
+    return null;
+  });
+  expect(clippedBy).toBeNull();
+  await dismiss.click({ trial: true });
+}
 
 const reasons = {
   safe: "Dispatch was updated.",
@@ -67,6 +103,13 @@ for (const [state, width, colorScheme] of [
         });
         await expect(dismiss).toBeInViewport({ ratio: 1 });
         await expect(dismiss.locator("svg")).toBeVisible();
+        if (width === 390) {
+          await page.evaluate(() => document.fonts.ready.then(() => true));
+          await expect(
+            screen.getByRole("link", { name: "Release notes" }),
+          ).toBeVisible();
+          await expectDismissInside(screen, dismiss);
+        }
       } else {
         await expect(
           screen.getByText(reasons[state], { exact: true }),

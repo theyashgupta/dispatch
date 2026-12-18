@@ -182,7 +182,13 @@ export function UpdateBanner({
                 if (status.latest) onDismiss(status.latest);
               }}
             >
-              <X className="size-4" />
+              <X
+                className={
+                  failure
+                    ? "size-4 max-xs:size-6 max-xs:text-foreground"
+                    : "size-4"
+                }
+              />
             </Button>
           )}
         </div>
