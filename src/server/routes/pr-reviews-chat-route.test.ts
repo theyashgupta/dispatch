@@ -378,10 +378,9 @@ test("a review chat question is answered through the requests route, and Stop en
     "turn after the answer ended",
   );
 
-  assert.equal(
-    (await call("POST", `/pr-reviews/${ID}/stream/interrupt`)).json
-      ?.interrupted,
-    false,
+  assert.deepEqual(
+    (await call("POST", `/pr-reviews/${ID}/stream/interrupt`)).json,
+    { stopped: false, restoreText: null },
   );
   await call("POST", `/pr-reviews/${ID}/input`, { text: "Keep going." });
   await waitFor(
@@ -391,7 +390,7 @@ test("a review chat question is answered through the requests route, and Stop en
   );
   const stopped = await call("POST", `/pr-reviews/${ID}/stream/interrupt`);
   assert.equal(stopped.status, 200);
-  assert.equal(stopped.json?.interrupted, true);
+  assert.deepEqual(stopped.json, { stopped: true, restoreText: null });
   await waitFor(
     async () => (await lastRun()).status === "waiting",
     5000,

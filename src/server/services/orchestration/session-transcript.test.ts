@@ -18,6 +18,7 @@ const {
   transcriptLimits,
   transcriptPollerCount,
   transcriptTiming,
+  retractTranscriptLine,
 } = await import("./session-transcript.js");
 
 after(() => env.cleanup());
@@ -666,4 +667,21 @@ void test("steps that pass the cap within one load reach a subscriber as a delta
   } finally {
     Object.assign(transcriptLimits, saved);
   }
+});
+
+void test("a retracted user line leaves the page under a new generation, other lines stay", async () => {
+  const file = path.join(env.root, "retract.jsonl");
+  const entry = (uuid: string, text: string) =>
+    line({ type: "user", uuid, message: { role: "user", content: text } });
+  fs.writeFileSync(file, entry("r1", "keep") + entry("r2", "take back"));
+  const c = card("retract", file);
+  const before = await transcriptPage(c, { limit: 10 });
+  assert.equal(before.events.length, 2);
+  retractTranscriptLine("retract", "r2");
+  const after = await transcriptPage(c, { limit: 10 });
+  assert.notEqual(after.generation, before.generation);
+  assert.deepEqual(
+    after.events.map((e) => (e.type === "user" ? e.text : e.type)),
+    ["keep"],
+  );
 });
