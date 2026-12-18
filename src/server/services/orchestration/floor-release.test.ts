@@ -1,3 +1,4 @@
+import { accountDialogs } from "../../test-support/account-dialogs.js";
 import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { isolateEnv } from "../../test-support/fixtures.js";
@@ -15,7 +16,7 @@ import type {
 isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const { setBoardRepository } = await import("../../store/board-repository.js");
-const { floorExiting, floorReleaseTools, releaseFinished } =
+const { exitHeldForMove, floorExiting, floorReleaseTools, releaseFinished } =
   await import("./floor-release.js");
 
 const { releaseForMemory, waitForMemory } = await import("./memory-wait.js");
@@ -36,6 +37,7 @@ interface CardSpec {
   reason?: SupervisorStateReason;
   engine?: { active: boolean; closed: boolean };
   stream?: boolean;
+  terminalMove?: Session["terminalMove"];
 }
 
 interface Fixture {
@@ -52,6 +54,7 @@ function makeCard(spec: CardSpec): Card {
     runtime: spec.stream ? "stream" : undefined,
     state: spec.state ?? "idle",
     stateReason: spec.reason,
+    terminalMove: spec.terminalMove,
   } as Session;
   return {
     id: spec.id,
@@ -443,5 +446,63 @@ void test("a permission dialog after a failed exit never receives automatic Esca
   assert.equal(
     fixture.keys.some((k) => k.keys.includes("Escape")),
     false,
+  );
+});
+
+for (const [name, pane] of Object.entries({
+  waiting: IDLE_PANE,
+  ...accountDialogs,
+})) {
+  void test(`memory floor skips ${name} without sending input`, async () => {
+    const fixture = install([
+      {
+        id: name,
+        column: "agent_done",
+        terminalMove:
+          name === "waiting"
+            ? { accountId: "other", phase: "waiting" }
+            : undefined,
+      },
+    ]);
+    floorReleaseTools.capturePane = () => Promise.resolve(pane);
+    const count = await releaseFinished(BOARD);
+    assert.deepEqual(fixture.literals, []);
+    assert.deepEqual(fixture.keys, []);
+    assert.equal(count, 0);
+    assert.equal(stateOf(fixture, name), "idle");
+    assert.match(
+      String(releaseEvents(fixture, "busy")[0]?.data.evidence),
+      /account move/,
+    );
+  });
+}
+
+void test("a failed session read holds terminal input", () => {
+  setBoardRepository(
+    fakeBoardRepository({
+      getCard: () => {
+        throw new Error("read failed");
+      },
+    }),
+  );
+  assert.equal(exitHeldForMove("card", "session", IDLE_PANE), true);
+});
+
+void test("an available account move still allows release", async () => {
+  const fixture = install([
+    {
+      id: "available",
+      column: "agent_done",
+      terminalMove: { accountId: "other", phase: "available" },
+    },
+  ]);
+  assert.equal(await releaseFinished(BOARD), 1);
+  assert.deepEqual(
+    fixture.literals.map((entry) => entry.text),
+    ["/exit"],
+  );
+  assert.deepEqual(
+    fixture.keys.flatMap((entry) => entry.keys),
+    ["Enter"],
   );
 });

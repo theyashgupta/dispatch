@@ -14,7 +14,11 @@ import { stopStream, streamBusy, streamStatus } from "./stream-session.js";
 import { footer } from "./session-account-move.js";
 import { turnStateOf } from "./session-turn.js";
 import { awaitShellPrompt, READY, SHELL_SESSION_ENV } from "./steps.js";
-import { record } from "./supervisor-record.js";
+import {
+  isAccountCopyConfirmation,
+  readAccountCopyChoice,
+} from "../../modules/providers/index.js";
+import { record, sessionOf, terminalMoveActive } from "./supervisor-record.js";
 
 const EXIT_TIMEOUT_MS = 15_000;
 const EVIDENCE = "memory floor";
@@ -65,6 +69,26 @@ export async function withSessionExit<T>(
   }
 }
 
+/** Enter can approve a conversation copy even when the board has not recorded the dialog. */
+export function exitHeldForMove(
+  cardId: string,
+  sessionId: string,
+  pane: string,
+): boolean {
+  let session: Session | undefined;
+  try {
+    session = sessionOf(cardId, sessionId);
+  } catch {
+    return true;
+  }
+  return (
+    !session ||
+    terminalMoveActive(session) ||
+    readAccountCopyChoice(pane) !== null ||
+    isAccountCopyConfirmation(pane)
+  );
+}
+
 function liveSession(cardId: string, sessionId: string) {
   const card = store.getCard(cardId);
   const session = card?.sessions?.find((s) => s.id === sessionId);
@@ -103,6 +127,14 @@ async function releaseOne(card: Card, session: Session): Promise<boolean> {
       .catch(() => false);
     if (!shellUnder) return false;
     const pane = await tools.capturePane(target).catch(() => "");
+    if (exitHeldForMove(card.id, session.id, pane)) {
+      record(card, session, {
+        action: "release_session",
+        result: "busy",
+        evidence: `${EVIDENCE}, account move`,
+      });
+      return false;
+    }
     if (
       turnStateOf(card.id, session.id, pane) !== "idle" ||
       !READY.test(footer(pane))
