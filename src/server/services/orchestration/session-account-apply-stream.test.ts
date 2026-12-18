@@ -765,43 +765,52 @@ void test("the first launch after a restart runs on the account of a queued chan
   });
 });
 
-void test("a message accepted between the busy check and the stop of a move is not lost, and the session does not stay working", async () => {
-  await withRealStream(async () => {
-    const c = await liveChat("stream-gap", [
-      [{ type: "text", text: "a" }],
-      [{ type: "wait", ms: 400 }],
-    ]);
-    await c.send("one");
-    await c.idle();
-    let racing: Promise<boolean> | undefined;
-    streamTools.busy = (id) => {
-      const now = stream.streamBusy(id);
-      if (!now && racing === undefined) {
-        racing = Promise.resolve()
-          .then(() => c.send("racing message"))
-          .then(
-            () => true,
-            () => false,
-          );
+for (const delay of [0, 200]) {
+  void test(`D-S5 a message accepted between the busy check and the stop of a move is not lost, and the session does not stay working (stop delay ${delay} ms)`, async () => {
+    await withRealStream(async () => {
+      const c = await liveChat(`stream-gap-${delay}`, [
+        [{ type: "text", text: "a" }],
+        [{ type: "wait", ms: 400 }],
+      ]);
+      await c.send("one");
+      await c.idle();
+      if (delay > 0) {
+        streamTools.stop = async (id) => {
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          await stream.stopStream(id);
+        };
       }
-      return now;
-    };
-    await moveOrQueue(c.cardId, ACCOUNT_B);
-    const accepted = await racing;
-    await c.idle();
-    const { alive, unsent } = stream.streamStatus(c.cardId, c.sessionId);
-    await store.setStatusReason(c.cardId, null);
-    const { state } = c.session();
-    await stream.stopStream(c.sessionId);
-    assert.deepEqual(
-      {
-        lost: accepted === true && !alive && unsent !== "racing message",
-        state,
-      },
-      { lost: false, state: "idle" },
-    );
+      let racing: Promise<boolean> | undefined;
+      streamTools.busy = (id) => {
+        const now = stream.streamBusy(id);
+        if (!now && racing === undefined) {
+          racing = Promise.resolve()
+            .then(() => c.send("racing message"))
+            .then(
+              () => true,
+              () => false,
+            );
+        }
+        return now;
+      };
+      assert.equal(await moveOrQueue(c.cardId, ACCOUNT_B), "moved");
+      assert.ok(racing);
+      const accepted = await racing;
+      await c.idle();
+      const { alive, unsent } = stream.streamStatus(c.cardId, c.sessionId);
+      await store.setStatusReason(c.cardId, null);
+      const { state } = c.session();
+      await stream.stopStream(c.sessionId);
+      assert.deepEqual(
+        {
+          lost: accepted === true && !alive && unsent !== "racing message",
+          state,
+        },
+        { lost: false, state: "idle" },
+      );
+    });
   });
-});
+}
 
 void test("a change while the child of a chat starts is queued, and the message that started it is sent", async () => {
   await withRealStream(async () => {

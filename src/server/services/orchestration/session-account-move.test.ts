@@ -3,7 +3,7 @@ import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { isolateEnv } from "../../test-support/fixtures.js";
+import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 import { installFakeTmux } from "../../test-support/fake-tmux.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 
@@ -99,7 +99,9 @@ function moveCalls(
     ["has-session", "-t", `=${s}`],
     ["show-environment", "-t", `=${s}`, "DISPATCH_SHELL_SESSION"],
     ["capture-pane", "-p", "-t", `=${s}:`],
+    ["capture-pane", "-p", "-t", `=${s}:`],
     ["send-keys", "-l", "-t", `=${s}:`, END_OF_OPTIONS, "/exit"],
+    ["capture-pane", "-p", "-t", `=${s}:`],
     ["send-keys", "-t", `=${s}:`, "Enter"],
     configDir === undefined
       ? ["set-environment", "-u", "-t", `=${s}`, "CLAUDE_CONFIG_DIR"]
@@ -172,7 +174,7 @@ void test("a shell already at its prompt skips the /exit", async () => {
   fake.reset({ "at-prompt": "" });
   assert.equal(await moveSessionAccount(cardId, ACCOUNT_A), "moved");
   const expected = moveCalls(s, accountDir(ACCOUNT_A)).filter(
-    (c, i) => i < 2 || i > 4,
+    (c, i) => i < 2 || i > 6,
   );
   assert.deepEqual(calls(), expected);
 });
@@ -340,7 +342,7 @@ void test("a shell that does not return within 15 s returns busy and changes not
     calls()
       .filter((c) => c[0] === "send-keys" || c[0] === "set-environment")
       .map((c) => c.at(-1)),
-    ["/exit", "Enter"],
+    ["/exit", "Enter", "Enter", "C-u"],
   );
   assert.equal(accountOf(cardId, sessionId), "default");
 });
@@ -362,21 +364,28 @@ void test("an exit menu for running background work gets Escape, so the work sta
   assert.equal(accountOf(cardId, sessionId), "default");
 });
 
-void test("a missing conversation is marked missing after the move", async () => {
-  const { cardId, sessionId, s } = await sessionCard(
+void test("when both resumes fail the session keeps its account and id without retrying again", async () => {
+  const { cardId, sessionId } = await sessionCard(
     "move-missing",
     "default",
     "missing-9",
   );
-  fake.reset();
-  assert.equal(await moveSessionAccount(cardId, ACCOUNT_A), "moved");
-  assert.deepEqual(calls(), moveCalls(s, accountDir(ACCOUNT_A), "missing-9"));
-  const node = store
-    .getCard(cardId)
-    ?.sessions?.find((x) => x.id === sessionId)
-    ?.claudeSessions?.find((n) => n.id === "missing-9");
-  assert.equal(typeof node?.missingAt, "string");
-  assert.equal(accountOf(cardId, sessionId), ACCOUNT_A);
+  fake.reset({ "at-prompt": "" });
+  assert.equal(await moveSessionAccount(cardId, ACCOUNT_A), "not-started");
+  assert.equal(
+    calls().filter((c) => c.at(-1)?.includes("'--resume' 'missing-9'")).length,
+    2,
+  );
+  const card = store.getCard(cardId)!;
+  assert.equal(card.claudeSessionId, "missing-9");
+  assert.equal(accountOf(cardId, sessionId), "default");
+  assert.equal(card.column, "needs_input");
+  assert.match(card.statusReason ?? "", /terminal/i);
+  assert.ok(
+    !store
+      .listEvents(card.boardKey, cardId, 50)
+      .some((e) => String(e.type) === "account_moved"),
+  );
 });
 
 void test("a session with no recorded conversation relaunches with a bare launch line", async () => {
@@ -540,7 +549,561 @@ void test("a move to an account that lacks the chosen model relaunches with no -
   }
 });
 
+const ownerChoice = [
+  "This session belongs to another account",
+  "Started as first@example.com",
+  "Logged in as second@example.com (Org)",
+  "❯ Exit Claude Code",
+  "Change login",
+  "Copy to second@example.com (Org) and continue",
+  "Continue, and don't ask again for first@example.com → second@example.com (Org)",
+  "enter to confirm · esc to exit",
+].join("\n");
+
+void test("the default move leaves the choice with Escape and resumes once on the old account", async () => {
+  const ids = await sessionCard("owner-choice");
+  fake.reset({
+    "at-prompt": "",
+    "launch-once": ownerChoice,
+  });
+  assert.equal(await moveSessionAccount(ids.cardId, ACCOUNT_A), "not-started");
+  const keys = calls()
+    .filter((c) => c[0] === "send-keys")
+    .map((c) => c.at(-1));
+  assert.equal(keys.filter((k) => k === "Escape").length, 1);
+  assert.equal(
+    keys.filter((k) => k?.includes("'--resume' 'conv-1'")).length,
+    2,
+  );
+  assert.ok(keys.includes("unset CLAUDE_CONFIG_DIR"));
+  assert.equal(accountOf(ids.cardId, ids.sessionId), "default");
+  const card = store.getCard(ids.cardId)!;
+  assert.equal(card.column, "needs_input");
+  assert.equal(card.claudeSessionId, "conv-1");
+  const text = card.statusReason;
+  assert.match(text ?? "", /Still on Default/);
+  const { watchdogTwice } =
+    await import("../../test-support/in-progress-rule.js");
+  await watchdogTwice(ids, { status: "idle" });
+  assert.equal(store.getCard(ids.cardId)?.statusReason, text);
+  assert.equal(store.getCard(ids.cardId)?.column, "needs_input");
+  assert.ok(
+    !store
+      .listEvents(card.boardKey, ids.cardId, 50)
+      .some((e) => String(e.type) === "account_moved"),
+  );
+});
+
+void test("the confirmation gets one Escape before the account choice gets another", async () => {
+  const ids = await sessionCard("confirm-copy");
+  fake.reset({
+    "at-prompt": "",
+    "launch-once": [
+      "Copy this session to second@example.com (Org)?",
+      "Continue",
+      "❯ Go Back",
+      "enter to confirm · esc to cancel",
+    ].join("\n"),
+    "after-escape": ownerChoice,
+  });
+  assert.equal(
+    await moveSessionAccount(
+      ids.cardId,
+      ACCOUNT_A,
+      ids.sessionId,
+      "session action",
+      {},
+      true,
+    ),
+    "not-started",
+  );
+  const log = calls();
+  const escapes = log.flatMap((c, i) => (c.at(-1) === "Escape" ? [i] : []));
+  assert.equal(escapes.length, 2);
+  for (const i of escapes) assert.equal(log[i - 1][0], "capture-pane");
+  assert.equal(
+    log.slice(escapes[0] + 1, escapes[1]).some((c) => c[0] === "send-keys"),
+    false,
+  );
+  assert.equal(accountOf(ids.cardId, ids.sessionId), "default");
+  assert.match(
+    store.getCard(ids.cardId)?.statusReason ?? "",
+    /Still on Default/,
+  );
+});
+
+void test("unknown output times out and recovery sends only Escape before resuming", async () => {
+  const ids = await sessionCard("unknown-output");
+  fake.reset({ "at-prompt": "", "launch-once": "Unknown account screen" });
+  const start = Date.now();
+  assert.equal(await moveSessionAccount(ids.cardId, ACCOUNT_A), "not-started");
+  const elapsed = Date.now() - start;
+  assert.ok(elapsed >= 30_000 && elapsed < 45_000);
+  const sent = calls()
+    .filter((c) => c[0] === "send-keys")
+    .map((c) => c.at(-1));
+  const launch = sent.findIndex((key) => key?.includes("'--resume'"));
+  assert.deepEqual(sent.slice(launch + 1, launch + 5), [
+    "Enter",
+    "Escape",
+    "C-u",
+    "unset CLAUDE_CONFIG_DIR",
+  ]);
+  assert.match(
+    store.getCard(ids.cardId)?.statusReason ?? "",
+    /Still on Default/,
+  );
+});
+
+function assertFinalAccount(
+  ids: Awaited<ReturnType<typeof sessionCard>>,
+  account: string,
+  notice: string,
+  moves: number,
+) {
+  const dir = account === "default" ? undefined : accountDir(account);
+  const log = calls().reverse();
+  assert.deepEqual(
+    log.find((c) => c[0] === "set-environment"),
+    dir === undefined
+      ? ["set-environment", "-u", "-t", `=${ids.s}`, "CLAUDE_CONFIG_DIR"]
+      : ["set-environment", "-t", `=${ids.s}`, "CLAUDE_CONFIG_DIR", dir],
+  );
+  assert.equal(
+    log
+      .find(
+        (c) => c[0] === "send-keys" && c.at(-1)?.includes("CLAUDE_CONFIG_DIR"),
+      )
+      ?.at(-1),
+    accountEnvLine(dir),
+  );
+  assert.equal(accountOf(ids.cardId, ids.sessionId), account);
+  const card = store.getCard(ids.cardId)!;
+  assert.equal(card.column, "needs_input");
+  assert.equal(card.statusReason, notice);
+  const events = store
+    .listEvents(card.boardKey, card.id, 50)
+    .filter((e) => String(e.type) === "account_moved");
+  assert.equal(events.length, moves);
+}
+
+const targetNotice =
+  "resume: The move to 11***@example.com did not finish. The terminal is on 11***@example.com. Open the terminal.";
+
+void test("an unavailable previous account leaves the shell and record on the target", async () => {
+  const ids = await sessionCard(
+    "removed-owner",
+    "33333333-3333-4333-8333-333333333333",
+  );
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice });
+  assert.equal(await moveSessionAccount(ids.cardId, ACCOUNT_A), "not-started");
+  assertFinalAccount(ids, ACCOUNT_A, targetNotice, 1);
+  assert.equal(
+    store.getCard(ids.cardId)?.sessions?.[0].terminalMove?.phase,
+    "available",
+  );
+});
+
+void test("a confirmed unset records Default when the previous account is gone", async () => {
+  const ids = await sessionCard(
+    "removed-default",
+    "33333333-3333-4333-8333-333333333333",
+  );
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice });
+  assert.equal(await moveSessionAccount(ids.cardId, "default"), "not-started");
+  assertFinalAccount(
+    ids,
+    "default",
+    "resume: The move to Default did not finish. The terminal is on Default. Open the terminal.",
+    1,
+  );
+});
+
+void test("a failed restart keeps the same shell and recorded account", async () => {
+  const ids = await sessionCard("restart-owner", ACCOUNT_A);
+  await store.markAccountStale(ids.cardId, ids.sessionId);
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice });
+  assert.equal(await moveSessionAccount(ids.cardId, ACCOUNT_A), "not-started");
+  assertFinalAccount(
+    ids,
+    ACCOUNT_A,
+    "resume: Did not restart on 11***@example.com. Open the terminal to check the session.",
+    0,
+  );
+});
+
+void test("failed shell recovery records the target confirmed by tmux", async () => {
+  const ids = await sessionCard("blocked-owner", ACCOUNT_B);
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice, stuck: "" });
+  assert.equal(await moveSessionAccount(ids.cardId, ACCOUNT_A), "not-started");
+  assertFinalAccount(ids, ACCOUNT_A, targetNotice, 1);
+  assert.equal(
+    store.getCard(ids.cardId)?.sessions?.[0].terminalMove?.phase,
+    "recovering",
+  );
+  const { reconcileTerminalMove } = await import("./session-account-move.js");
+  fake.reset({ "at-prompt": "" });
+  await reconcileTerminalMove(ids.cardId, ids.sessionId);
+  assertFinalAccount(
+    ids,
+    ACCOUNT_B,
+    "resume: Did not move to 11***@example.com. Still on 22***@example.com.",
+    2,
+  );
+  assert.equal(
+    store.getCard(ids.cardId)?.sessions?.[0].terminalMove?.phase,
+    "available",
+  );
+});
+
+void test("a dialog that ignores Escape keeps the old record and receives no shell commands", async () => {
+  const ids = await sessionCard("escape-stuck");
+  fake.reset({
+    "at-prompt": "",
+    "launch-once": ownerChoice,
+    stuck: "",
+    "env-error": "",
+  });
+  assert.equal(await moveSessionAccount(ids.cardId, ACCOUNT_A), "not-started");
+  const sent = calls()
+    .filter((c) => c[0] === "send-keys")
+    .map((c) => c.at(-1));
+  const launch = sent.findIndex((key) => key?.includes("'--resume'"));
+  assert.deepEqual(sent.slice(launch + 2), ["Escape"]);
+  const card = store.getCard(ids.cardId)!;
+  assert.equal(card.column, "needs_input");
+  assert.equal(accountOf(ids.cardId, ids.sessionId), "default");
+  assert.equal(card.claudeSessionId, "conv-1");
+  assert.match(card.statusReason ?? "", /Open the terminal/);
+});
+
+void test("a terminal retry never answers even with copying enabled and commits once at READY", async () => {
+  const { cardId, sessionId, s } = await sessionCard("interactive");
+  await store.setSessionModelChoice(cardId, sessionId, { effort: "high" });
+  const live = () => store.getCard(cardId)!.sessions![0];
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice });
+  assert.equal(await moveSessionAccount(cardId, ACCOUNT_A), "not-started");
+  assert.deepEqual(live().terminalMove, {
+    accountId: ACCOUNT_A,
+    phase: "available",
+  });
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice });
+  assert.equal(
+    await moveSessionAccount(
+      cardId,
+      ACCOUNT_A,
+      sessionId,
+      "session action",
+      {},
+      true,
+      true,
+    ),
+    "waiting",
+  );
+  const { sweepPendingMoves } = await import("./session-account-apply.js");
+  const { sendContinuePrompt } = await import("./session-account-move.js");
+  const sent = () =>
+    calls().filter((c) => c[0] === "send-keys" && c.includes(`=${s}:`));
+  const count = sent().length;
+  const { paneOutputSeen } = await import("../../modules/card-status/index.js");
+  assert.equal(await paneOutputSeen({ cardId, sessionId }), false);
+  await store.load();
+  assert.equal(live().terminalMove?.phase, "waiting");
+  await store.setSessionLaunchModel(cardId, sessionId, { effort: "low" });
+  const { watchdogTwice } =
+    await import("../../test-support/in-progress-rule.js");
+  await watchdogTwice({ cardId, sessionId }, { status: "idle" });
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+  await store.setPendingAccount(cardId, sessionId, ACCOUNT_B);
+  assert.equal(live().pendingClaudeAccountId, undefined);
+  assert.ok(sent()[count - 2].at(-1)?.includes("'--resume' 'conv-1'"));
+  await sweepPendingMoves();
+  assert.equal(live().claudeAccountId, "default");
+  assert.match(store.getCard(cardId)?.statusReason ?? "", /Terminal tab/);
+  fs.writeFileSync(path.join(state, "pane." + s), "? for shortcuts");
+  assert.equal(await sendContinuePrompt(cardId, sessionId), false);
+  assert.equal(sent().length, count);
+  await sweepPendingMoves();
+  await sweepPendingMoves();
+  assert.equal(live().terminalMove, undefined);
+  assert.deepEqual(live().launchModel, { effort: "high" });
+  assert.equal(live().claudeAccountId, ACCOUNT_A);
+  assert.equal(live().state, "idle");
+  assert.equal(store.getCard(cardId)?.statusReason, undefined);
+  assert.equal(
+    store
+      .listEvents(DEFAULT_BOARD_KEY, cardId, 50)
+      .filter((e) => String(e.type) === "account_moved").length,
+    1,
+  );
+});
+
+void test("leaving the terminal dialog restores the old shell without a second launch", async () => {
+  const { cardId, sessionId } = await sessionCard("cancel-owner");
+  const { moveOrQueue, sweepPendingMoves } =
+    await import("./session-account-apply.js");
+  await store.setTerminalMove(cardId, sessionId, {
+    accountId: ACCOUNT_A,
+    phase: "available",
+  });
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice });
+  assert.equal(
+    await moveOrQueue(cardId, ACCOUNT_A, sessionId, { inTerminal: true }),
+    "waiting",
+  );
+  fs.writeFileSync(path.join(state, "at-prompt"), "");
+  await sweepPendingMoves();
+  assert.equal(accountOf(cardId, sessionId), "default");
+  assert.match(store.getCard(cardId)?.statusReason ?? "", /Did not move/);
+  assert.equal(
+    calls().filter((c) => c.at(-1)?.includes("'--resume'")).length,
+    1,
+  );
+  assert.ok(calls().some((c) => c.at(-1) === "unset CLAUDE_CONFIG_DIR"));
+  assert.equal(await moveOrQueue(cardId, "default", sessionId), "same");
+  assert.equal(store.getCard(cardId)?.sessions?.[0].terminalMove, undefined);
+});
+
+void test("a late ready target is exited and the previous conversation resumes once", async () => {
+  const { cardId, sessionId } = await sessionCard("late-owner");
+  const { reconcileTerminalMove } = await import("./session-account-move.js");
+  await store.setTerminalMove(cardId, sessionId, {
+    accountId: ACCOUNT_A,
+    phase: "recovering",
+  });
+  fake.reset();
+  await reconcileTerminalMove(cardId, sessionId);
+  await reconcileTerminalMove(cardId, sessionId);
+  assert.equal(accountOf(cardId, sessionId), "default");
+  assert.equal(calls().filter((c) => c.at(-1) === "/exit").length, 1);
+  assert.equal(
+    calls().filter((c) => c.at(-1)?.includes("'--resume' 'conv-1'")).length,
+    1,
+  );
+  assert.match(store.getCard(cardId)?.statusReason ?? "", /Still on Default/);
+});
+
+void test("a new launch clears the previous terminal option", async () => {
+  const { cardId, sessionId } = await sessionCard("fresh-launch");
+  const { applyPendingAtLaunch } = await import("./session-model.js");
+  await store.setTerminalMove(cardId, sessionId, {
+    accountId: ACCOUNT_A,
+    phase: "available",
+  });
+  assert.equal(await applyPendingAtLaunch(cardId, sessionId), "default");
+  assert.equal(store.getCard(cardId)?.sessions?.[0].terminalMove, undefined);
+});
+
+void test("a successful copy records one move with the copy note", async () => {
+  const { cardId, sessionId, s } = await sessionCard("copied");
+  const copy = ownerChoice
+    .replace("❯ Exit", "Exit")
+    .replace("Copy to", "❯ Copy to");
+  fake.reset({
+    "at-prompt": "",
+    "launch-once": copy,
+    [`next.${s}.1`]: "",
+    [`next.${s}.2`]: "",
+    [`next.${s}.3`]: "",
+    [`next.${s}.4`]: copy,
+    [`next.${s}.5`]: "? for shortcuts",
+  });
+  assert.equal(
+    await moveSessionAccount(
+      cardId,
+      ACCOUNT_A,
+      sessionId,
+      "session action",
+      {},
+      true,
+    ),
+    "moved",
+  );
+  const moves = store
+    .listEvents(DEFAULT_BOARD_KEY, cardId, 50)
+    .filter((e) => String(e.type) === "account_moved");
+  assert.equal(moves.length, 1);
+  assert.match(moves[0].reason ?? "", /Default to .+session action.*copied/);
+});
+
+void test("a slow deferred resume stays protected until ready", async () => {
+  const { cardId, sessionId, s } = await sessionCard("slow-recovery");
+  const { reconcileTerminalMove } = await import("./session-account-move.js");
+  await store.setTerminalMove(cardId, sessionId, {
+    accountId: ACCOUNT_A,
+    phase: "recovering",
+  });
+  fake.reset({ "at-prompt": "", "launch-once": "Loading conversation" });
+  const recovery = reconcileTerminalMove(cardId, sessionId);
+  await waitFor(
+    () => Promise.resolve(fs.existsSync(path.join(state, `dialog.${s}`))),
+    5000,
+    "resume launch",
+  );
+  const during = store.getCard(cardId)?.sessions?.[0].terminalMove?.phase;
+  await new Promise((resolve) => setTimeout(resolve, 5000));
+  fs.writeFileSync(path.join(state, `pane.${s}`), "? for shortcuts");
+  await recovery;
+  const card = store.getCard(cardId)!;
+  assert.match(card.statusReason ?? "", /Still on Default/);
+  assert.equal(during, "recovering");
+  assert.equal(card.sessions?.[0].terminalMove?.phase, "available");
+});
+
+void test("failed deferred recovery explains the failed resume on the card", async () => {
+  const { cardId, sessionId, s } = await sessionCard("failed-recovery");
+  await store.setTerminalMove(cardId, sessionId, {
+    accountId: ACCOUNT_A,
+    phase: "recovering",
+  });
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice });
+  const { reconcileTerminalMove } = await import("./session-account-move.js");
+  await reconcileTerminalMove(cardId, sessionId);
+  assert.match(
+    store.getCard(cardId)?.statusReason ?? "",
+    /Could not resume on Default/,
+  );
+  assert.equal(
+    store.getCard(cardId)?.sessions?.[0].terminalMove?.phase,
+    "recovering",
+  );
+  fs.writeFileSync(path.join(state, `pane.${s}`), "? for shortcuts");
+  await reconcileTerminalMove(cardId, sessionId);
+  assert.equal(calls().filter((c) => c.at(-1) === "/exit").length, 0);
+  assert.equal(
+    store.getCard(cardId)?.sessions?.[0].terminalMove?.phase,
+    "available",
+  );
+});
+
+void test("a slow exit after Escape leaves time to verify the shell", async () => {
+  const { cardId, sessionId } = await sessionCard("slow-owner");
+  fake.reset({
+    "at-prompt": "",
+    "launch-once": ownerChoice,
+    stuck: "",
+    "env-error": "",
+  });
+  const moving = moveSessionAccount(cardId, ACCOUNT_A, sessionId);
+  await waitFor(
+    () => Promise.resolve(calls().some((c) => c.at(-1) === "Escape")),
+    5000,
+    "escape",
+  );
+  await new Promise((resolve) => setTimeout(resolve, 1800));
+  fs.writeFileSync(path.join(state, "at-prompt"), "");
+  fs.writeFileSync(path.join(state, "launched"), "? for shortcuts");
+  assert.equal(await moving, "not-started");
+  const card = store.getCard(cardId)!;
+  assert.equal(card.sessions?.[0].terminalMove?.phase, "available");
+  assert.match(card.statusReason ?? "", /Still on Default/);
+});
+
+void test("a pin while /exit settles cancels the command before Enter", async () => {
+  const { cardId, sessionId } = await sessionCard("pin-during-exit");
+  fake.reset();
+  const moving = moveSessionAccount(
+    cardId,
+    ACCOUNT_A,
+    sessionId,
+    "automatic move",
+  );
+  await waitFor(
+    () => Promise.resolve(calls().some((c) => c.at(-1) === "/exit")),
+    5000,
+    "exit command",
+  );
+  await store.setAccountPinned(cardId, sessionId, true);
+  assert.equal(await moving, "pinned");
+  assert.deepEqual(
+    calls()
+      .filter(([cmd]) => cmd === "send-keys")
+      .map((c) => c.at(-1)),
+    ["/exit", "C-u"],
+  );
+  assert.equal(accountOf(cardId, sessionId), "default");
+});
+
 void test.after(() => env.cleanup());
+
+void test("an update restart respects a permission hold before typing", async (t) => {
+  const { cardId, sessionId } = await sessionCard("restart-held");
+  await holdTestPermission(t, cardId, sessionId);
+  for (const shell of [false, true]) {
+    fake.reset(shell ? { "at-prompt": "" } : {});
+    const seen: { permission?: boolean } = {};
+    assert.equal(
+      await moveSessionAccount(
+        cardId,
+        "default",
+        sessionId,
+        "update restart",
+        seen,
+      ),
+      "busy",
+    );
+    assert.equal(seen.permission, true);
+    assert.ok(!calls().some(([cmd]) => cmd === "send-keys"));
+  }
+});
+
+void test("an update restart respects the session pin before typing", async () => {
+  const { cardId, sessionId } = await sessionCard("restart-pinned");
+  await store.setAccountPinned(cardId, sessionId, true);
+  fake.reset();
+  assert.equal(
+    await moveSessionAccount(cardId, "default", sessionId, "update restart"),
+    "pinned",
+  );
+  assert.ok(!calls().some(([cmd]) => cmd === "send-keys"));
+});
+
+void test("an update restart requires the current account and a conversation", async () => {
+  const current = await sessionCard("restart-other");
+  const missing = await sessionCard("restart-no-id", "default", null);
+  fake.reset();
+  assert.equal(
+    await moveSessionAccount(
+      current.cardId,
+      ACCOUNT_A,
+      current.sessionId,
+      "update restart",
+    ),
+    "no-session",
+  );
+  assert.equal(
+    await moveSessionAccount(
+      missing.cardId,
+      "default",
+      missing.sessionId,
+      "update restart",
+    ),
+    "no-session",
+  );
+  assert.ok(!calls().some(([cmd]) => cmd === "send-keys"));
+});
+
+void test("a terminal retry can relaunch on the same non-stale account", async () => {
+  const { cardId, sessionId } = await sessionCard("retry-same", ACCOUNT_A);
+  await store.setTerminalMove(cardId, sessionId, {
+    accountId: ACCOUNT_A,
+    phase: "available",
+  });
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice });
+  assert.equal(
+    await moveSessionAccount(
+      cardId,
+      ACCOUNT_A,
+      sessionId,
+      "session action",
+      {},
+      false,
+      true,
+    ),
+    "waiting",
+  );
+  assert.ok(calls().some((c) => c.at(-1)?.includes("'--resume'")));
+});
 
 void test("update restart waits for idle and resumes on the current account", async () => {
   const { cardId, sessionId, s } = await sessionCard("update-resume");
@@ -594,6 +1157,37 @@ void test("an account move waits for a permission hold even on a ready pane", as
     false,
   );
   assert.equal(accountOf(cardId, sessionId), "default");
+});
+
+void test("a held permission blocks Continue on a ready pane", async (t) => {
+  const { cardId, sessionId } = await sessionCard("continue-held");
+  const { sendContinuePrompt } = await import("./session-account-move.js");
+  fake.reset();
+  await holdTestPermission(t, cardId, sessionId);
+  const sent = await sendContinuePrompt(cardId, sessionId);
+  assert.equal(sent, false);
+  assert.deepEqual(
+    calls().filter((c) => c[0] === "send-keys"),
+    [],
+  );
+});
+
+void test("a held permission blocks terminal recovery on a ready pane", async (t) => {
+  const { cardId, sessionId } = await sessionCard("recovery-held");
+  const { reconcileTerminalMove } = await import("./session-account-move.js");
+  await store.setTerminalMove(cardId, sessionId, {
+    accountId: ACCOUNT_A,
+    phase: "recovering",
+  });
+  fake.reset();
+  await holdTestPermission(t, cardId, sessionId);
+  const before = structuredClone(store.getCard(cardId));
+  await reconcileTerminalMove(cardId, sessionId);
+  assert.deepEqual(
+    calls().filter((c) => c[0] === "send-keys"),
+    [],
+  );
+  assert.deepEqual(store.getCard(cardId), before);
 });
 
 for (const action of ["move", "release"]) {

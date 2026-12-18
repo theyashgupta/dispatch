@@ -309,6 +309,7 @@ export interface Card {
    */
   claudeAccountId?: string;
   pendingClaudeAccountId?: string;
+  terminalMove?: TerminalMove;
   accountPinned?: true;
   contextPercent?: number | null;
   model?: string | null;
@@ -536,6 +537,7 @@ export interface Session {
    */
   claudeAccountId?: string;
   pendingClaudeAccountId?: string;
+  terminalMove?: TerminalMove;
   claudeAccountStale?: boolean;
   accountPinned?: boolean;
   /**
@@ -720,6 +722,7 @@ export interface SessionSummary {
   /** The basename of `Session.workspace.folder`; the full path stays off the wire. */
   workspaceFolder?: string;
   lastMarker?: string;
+  terminalMove?: TerminalMove;
   /** Mirrors `Session.claudeAccountId`; absent for sessions that predate account tagging. */
   claudeAccountId?: string;
   claudeAccountStale?: boolean;
@@ -1458,6 +1461,16 @@ export interface ClaudeAccountIdentity {
 export type SessionTurnState = "idle" | "busy" | "limit" | "unknown";
 
 export type ApplyChoice = "none" | "idle" | "all";
+
+export interface TerminalMove {
+  accountId: string;
+  phase: "available" | "waiting" | "recovering";
+  /** Recovery still needs the original account after the shell switches. */
+  previousAccountId?: string;
+  /** A late ready pane now belongs to the original account. Do not exit it again. */
+  resumeAttempted?: boolean;
+  launchModel?: Session["launchModel"];
+}
 
 export interface SessionRef {
   cardId: string;

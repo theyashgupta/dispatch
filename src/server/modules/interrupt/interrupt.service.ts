@@ -26,6 +26,10 @@ import {
   streamRestoreText,
   streamStatus,
 } from "../../services/orchestration/stream-session.js";
+import {
+  sessionOf,
+  terminalMoveActive,
+} from "../../services/orchestration/supervisor-record.js";
 import { waitFor } from "../../services/orchestration/supervisor-send.js";
 import {
   recordedTurnState,
@@ -191,7 +195,9 @@ async function readPane(pane: string) {
 /** Escape can leave a restored prompt or a terminal draft. Move either to chat and clear the box. */
 function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
   const tmux = session.tmuxSession;
-  if (!tmux) return Promise.resolve(NOTHING);
+  const heldForMove = () => terminalMoveActive(sessionOf(card.id, session.id));
+  if (!tmux || terminalMoveActive(session) || heldForMove())
+    return Promise.resolve(NOTHING);
   const pane = `=${tmux}:`;
   const target = {
     ownerId: card.id,
@@ -208,6 +214,7 @@ function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
       const hook = recordedTurnState(card.id, session.id);
       const path = (await locateTranscript(card.id))?.path;
       const boundary = path ? await readTranscriptFrom(path, 0, 0) : null;
+      if (heldForMove()) return NOTHING;
       dropQuestions(session.id);
       await sendKeys(pane, ["Escape"]);
       let current = before;
@@ -240,6 +247,7 @@ function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
       const draft =
         current.text === null ? null : restoredDraft(current.text, send);
       for (let n = 0; n < MAX_CLEARS && current.text !== null; n++) {
+        if (heldForMove()) return { stopped: true, restoreText: null };
         await sendKeys(pane, ["C-u"]);
         current = await readPane(pane);
       }

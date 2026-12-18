@@ -31,6 +31,36 @@ setOrchestrationConfig({
   claudeArgs: `--append-system-prompt '${HOSTILE_ARG}'`,
 });
 
+for (const kind of ["argv", "ready"] as const) {
+  void test(`recordLaunchModel saves version, label and model for ${kind} input`, async () => {
+    const { recordLaunchModel } = await import("./steps.js");
+    const { readCurrentVersion } = await import("./update.js");
+    await store.load();
+    const branch = `launch-${kind}`;
+    const card = await store.createLocalCard(DEFAULT_BOARD_KEY, branch, "");
+    await store.completeStart(card.id, undefined, {
+      workspacePath: env.root,
+      tmuxSession: `dsp-${branch}`,
+      branch,
+    });
+    const sessionId = store.getCard(card.id)!.activeSessionId!;
+    const model = { model: "sonnet", effort: "high" };
+    await recordLaunchModel(
+      card.id,
+      sessionId,
+      kind === "argv"
+        ? ["claude", "--model", "sonnet", "--effort", "high"]
+        : model,
+    );
+    const session = store
+      .getCard(card.id)
+      ?.sessions?.find((row) => row.id === sessionId);
+    assert.deepEqual(session?.launchModel, model);
+    assert.equal(session?.launchVersion, readCurrentVersion());
+    assert.equal(session?.agentLabel, "Claude");
+  });
+}
+
 void test(
   "launchClaude waits for the login shell prompt, runs claude in it, survives Ctrl-C, and reuses the session without re-minting the hook token",
   { skip: !env.canRunRealTmux },

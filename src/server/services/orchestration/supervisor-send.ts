@@ -20,7 +20,12 @@ import {
   paneReady,
   permissionDialog,
 } from "../domain/supervisor-state.js";
-import { record, rootOf } from "./supervisor-record.js";
+import {
+  record,
+  rootOf,
+  sessionOf,
+  terminalMoveActive,
+} from "./supervisor-record.js";
 import { clearTurnStopped } from "./session-turn.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
 
@@ -184,6 +189,13 @@ async function deliverLine(
     });
     return { result: "unconfirmed", reason };
   };
+  const heldForMove = () => {
+    try {
+      return terminalMoveActive(sessionOf(card.id, session.id));
+    } catch {
+      return true;
+    }
+  };
   if (name === undefined || !(await hasSession(`=${name}`)))
     return report("no tmux session", text);
   if (requestOpen()) return report("question open", text);
@@ -194,6 +206,7 @@ async function deliverLine(
     const capture = await captureForInput(target, phase);
     if ("reason" in capture) return capture.reason;
     if (requestOpen()) return "question open";
+    if (heldForMove()) return "dialog opened";
     return paneReady(capture.pane) ? undefined : "not ready";
   };
   let refusal: SendReason | undefined;

@@ -169,6 +169,16 @@ export async function dropUnofferedModel(
   modelNotes.set(sessionId, note);
 }
 
+/** An unknown model list leaves the decision to the CLI. */
+export function modelUnavailable(
+  accountId: string,
+  model: string | undefined,
+): boolean {
+  if (model === undefined) return false;
+  const offered = modelTools.accountModelList(canonicalAccountId(accountId));
+  return offered !== undefined && !offered.some((o) => o.value === model);
+}
+
 /**
  * The composer note for a model that `accountId` does not offer, or undefined when it offers the
  * model, no model is set or no child has run on the account yet.
@@ -179,9 +189,8 @@ export function unofferedModelNote(
   accountName: string,
   known?: SessionModelState["options"],
 ): string | undefined {
-  if (model === undefined) return undefined;
-  const offered = modelTools.accountModelList(canonicalAccountId(accountId));
-  if (!offered || offered.some((o) => o.value === model)) return undefined;
+  if (model === undefined || !modelUnavailable(accountId, model))
+    return undefined;
   const label =
     [...(known ?? []), ...settingsModelOptions()].find((o) => o.value === model)
       ?.label ?? model;
@@ -203,6 +212,7 @@ export async function setMovedAccount(
   toId: string,
   cause: MoveCause,
   free: () => boolean = () => true,
+  copied = false,
 ): Promise<boolean> {
   const fromId = session.claudeAccountId;
   const changed = canonicalAccountId(fromId) !== canonicalAccountId(toId);
@@ -215,7 +225,7 @@ export async function setMovedAccount(
   if (!changed) return true;
   await store.recordAccountEvent(
     "account_moved",
-    `${from} to ${to}, ${cause}`,
+    `${from} to ${to}, ${cause}${copied ? ", session copied to " + to : ""}`,
     cardId,
   );
   return true;
@@ -248,6 +258,8 @@ export async function applyPendingAtLaunch(
   const read = () =>
     store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId);
   const session = read();
+  if (session?.terminalMove)
+    await store.setTerminalMove(cardId, sessionId, undefined);
   const pending = session?.pendingClaudeAccountId;
   if (session !== undefined && pending !== undefined) {
     const account = await movableAccount(pending);

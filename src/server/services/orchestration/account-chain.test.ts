@@ -54,7 +54,7 @@ const {
   updateChainSettings,
   whenChainIdle,
 } = await import("./account-chain.js");
-const { continueAtLimit, sendContinuePrompt } =
+const { continueAtLimit, moveSessionAccount, sendContinuePrompt } =
   await import("./session-account-move.js");
 const { moveOrQueue, runPendingMove, sweepPendingMoves } =
   await import("./session-account-apply.js");
@@ -769,7 +769,7 @@ void test("Continue. is not typed when Claude is not ready after the move or the
   await store.setClaudeSessionId(s.cardId, s.sessionId, "missing-1");
   nextPane("cn-missing", IDLE_PANE);
   await handleUsageRead("default", usage(100));
-  assert.equal(sessionOf(s)?.claudeAccountId, ACCOUNT_A);
+  assert.equal(sessionOf(s)?.claudeAccountId, "default");
   assert.equal(continued("cn-missing"), false);
 
   const at = await sessionCard("cn-surface", LIMIT_PANE, ACCOUNT_A);
@@ -893,6 +893,21 @@ void test("a restart never undoes a Switch now move", async () => {
   await setActiveAccount(ACCOUNT_A);
   stop = await startAccountChain(fakeDeps);
   assert.deepEqual(chainTimers(), []);
+});
+
+void test("a pin after an automatic move takes the card lock prevents all pane input", async () => {
+  await begin();
+  const s = await sessionCard("pin-before-input", IDLE_PANE);
+  const moving = moveSessionAccount(
+    s.cardId,
+    ACCOUNT_A,
+    s.sessionId,
+    "automatic move",
+  );
+  await store.setAccountPinned(s.cardId, s.sessionId, true);
+  assert.equal(await moving, "pinned");
+  assert.deepEqual(paneCalls(s.title), []);
+  assert.equal(sessionOf(s)?.claudeAccountId, "default");
 });
 
 void test("a session pinned while an automatic move runs is not moved", async () => {

@@ -55,6 +55,10 @@ import {
   chosenAccountRefusal,
   startAccountFor,
 } from "../../modules/accounts/index.js";
+import {
+  isAccountCopyConfirmation,
+  readAccountCopyChoice,
+} from "../../modules/providers/index.js";
 import { buildClaudeLaunch, shellQuote } from "../domain/claude-launch.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { buildKickoff } from "../infra/kickoff.js";
@@ -581,28 +585,47 @@ const createWorktrees: SagaStep = {
 
 /**
  * Poll a freshly-launched tmux session until the Claude REPL is interactive, accepting the trust
- * dialog once if it appears and throwing on the 30s budget. Extracted from `startClaude` so the
- * resume saga can reuse the identical readiness contract and the READY/TRUST_DIALOG signatures and
- * timeout budget stay single-sourced; on timeout it throws the same `StartStepError` the start
- * flow surfaces, keeping `startClaude`'s observable behaviour unchanged.
+ * dialog once if it appears.
  * @remarks (`NEW-13`, Phase 96 R2) `capturePane`/`sendKeys` are pane-level targets and require the
  * TRAILING-COLON exact-match form (`=<name>:`), built once here rather than at each call site, so
  * a suffixed sibling session can never be silently prefix-matched once the exact session is gone.
  * Claude Code 2.1.291 lists "No, exit" first in the trust dialog, so a focused "No" gets Down first.
+ * With `copyConversation` (an account move only) the dialog for a conversation of another account
+ * gets one arrow per capture, and Enter only when a capture shows the pointer on the copy row.
  * @see docs/ARCHITECTURE.md#tmux-invocations
  * @see docs/ARCHITECTURE.md#in-review-lifecycle
  */
-export async function awaitReplReady(session: string): Promise<void> {
+export async function awaitReplReady(
+  session: string,
+  copyConversation = false,
+  timeoutMs = READINESS_TIMEOUT_MS,
+): Promise<{ copied: boolean }> {
   const paneTarget = `=${session}:`;
-  const deadline = Date.now() + READINESS_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
+  let copied = false;
   let trustAccepted = false;
   let bypassAccepted = false;
   let resumeAccepted = false;
   let lastPane = "";
   while (Date.now() < deadline) {
     lastPane = await capturePane(paneTarget);
-    if (READY.test(lastPane)) return;
+    if (isAccountCopyConfirmation(lastPane)) break;
+    const copy = readAccountCopyChoice(lastPane);
+    if (copy !== null) {
+      if (!copyConversation || copied) break;
+      if (copy.cursor === copy.copyRow) {
+        await sendKeys(paneTarget, ["Enter"]);
+        copied = true;
+      } else {
+        await sendKeys(paneTarget, [
+          copy.cursor < copy.copyRow ? "Down" : "Up",
+        ]);
+      }
+      await sleep(POLL_INTERVAL_MS);
+      continue;
+    }
     if (RESUME_MISSING.test(lastPane)) break;
+    if (READY.test(lastPane)) return { copied };
     if (!resumeAccepted && RESUME_DIALOG.test(lastPane)) {
       await sendKeys(paneTarget, ["Enter"]);
       resumeAccepted = true;
@@ -722,7 +745,7 @@ export async function launchClaude(input: LaunchClaudeInput): Promise<boolean> {
 export async function recordLaunchModel(
   cardId: string,
   sessionId: string | undefined,
-  argv: string[],
+  launch: string[] | NonNullable<Session["launchModel"]>,
 ): Promise<void> {
   if (sessionId === undefined) return;
   await store.setSessionLaunchVersion(
@@ -731,7 +754,11 @@ export async function recordLaunchModel(
     readCurrentVersion(),
     CLAUDE_AGENT_LABEL,
   );
-  await store.setSessionLaunchModel(cardId, sessionId, launchModelOf(argv));
+  await store.setSessionLaunchModel(
+    cardId,
+    sessionId,
+    Array.isArray(launch) ? launchModelOf(launch) : launch,
+  );
 }
 
 /**
@@ -856,6 +883,7 @@ export async function buildLaunch(
 export async function typeLaunchLine(
   session: string,
   argv: string[],
+  beforeInput?: () => void,
 ): Promise<void> {
   const paneTarget = `=${session}:`;
   const line = shellQuote(wrapWithPtyShim(argv));
@@ -867,7 +895,9 @@ export async function typeLaunchLine(
       break;
     await sleep(LAUNCH_CLEAR_POLL_MS);
   }
+  beforeInput?.();
   await sendLiteral(paneTarget, line);
+  beforeInput?.();
   await sendKeys(paneTarget, ["Enter"]);
 }
 
@@ -879,10 +909,13 @@ export async function typeLaunchLine(
 export async function typeAccountEnvLine(
   session: string,
   line: string,
+  beforeInput?: () => void,
 ): Promise<void> {
   const paneTarget = `=${session}:`;
   await sendKeys(paneTarget, ["C-u"]);
+  beforeInput?.();
   await sendLiteral(paneTarget, line);
+  beforeInput?.();
   await sendKeys(paneTarget, ["Enter"]);
 }
 
