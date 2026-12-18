@@ -225,6 +225,12 @@ export interface BoardRepository {
     sessionId: string,
     choice: NonNullable<Session["modelChoice"]>,
   ): Promise<boolean>;
+  setSessionLaunchVersion(
+    id: string,
+    sessionId: string,
+    version: string,
+    agentLabel?: string,
+  ): Promise<boolean>;
   setSessionLaunchModel(
     id: string,
     sessionId: string,

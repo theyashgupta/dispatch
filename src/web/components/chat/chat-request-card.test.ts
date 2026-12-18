@@ -134,6 +134,24 @@ const permission: StreamRequest = {
   ],
 };
 
+test("a permission reply is protected from a tab reload", async () => {
+  const { ChatRequestCard } = await import("./ChatRequestCard.js");
+  const { EMPTY_DRAFT } = await import("../../../shared/question-steps.js");
+  const html = renderToStaticMarkup(
+    createElement(ChatRequestCard, {
+      request: permission,
+      pending: false,
+      error: null,
+      onAnswer: () => {},
+      draft: EMPTY_DRAFT,
+      onDraft: () => {},
+      waiting: 0,
+      onLeave: () => {},
+    }),
+  );
+  assert.match(html, /<textarea[^>]*data-composer/);
+});
+
 test("permission buttons follow source order and show visible context without autofocus", () => {
   const html = chat(null, permission);
   const panel = html.slice(

@@ -1,11 +1,15 @@
+import { manualUpdate } from "../modules/updates/index.js";
 import { Router } from "express";
 import { httpErrorHandler } from "../shared/http/index.js";
 import {
   checkForUpdate,
   detectInstallMode,
-  runUpdate,
 } from "../services/orchestration/update.js";
-import { InternalError, ValidationError } from "../shared/errors/index.js";
+import {
+  ConflictError,
+  InternalError,
+  ValidationError,
+} from "../shared/errors/index.js";
 
 /**
  * Update-flow surface behind the shared `/api` loopback guard.
@@ -30,9 +34,10 @@ updateRouter.post("/update/run", async (_req, res) => {
     throw new ValidationError("not-global-install");
   }
   try {
-    const result = await runUpdate({ interactive: false });
+    const result = await manualUpdate();
     res.status(200).json(result);
-  } catch {
+  } catch (error) {
+    if (error instanceof ConflictError) throw error;
     throw new InternalError("update-failed");
   }
 });

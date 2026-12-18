@@ -230,6 +230,7 @@ export function ChatRequestCard({
       )}
       {request.kind !== "question" && !terminal && (
         <Textarea
+          data-composer=""
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           aria-label={messageLabel}

@@ -1,5 +1,7 @@
 import { ORCHESTRATOR_MODELS } from "./orchestrator-models.js";
 
+export const CLAUDE_AGENT_LABEL = "Claude";
+
 export const SESSION_EFFORTS = [
   "low",
   "medium",

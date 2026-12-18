@@ -5,6 +5,7 @@ import writeFileAtomic from "write-file-atomic";
 import type {
   Config,
   CrossSessionInbound,
+  UpdateMode,
   ItemSourceConfig,
   LinearStateMap,
   CalendarSourceConfig,
@@ -72,6 +73,7 @@ const CONFIG_TEMPLATE = {
   statusChannel: "auto",
   "// crossSessionInbound":
     'How sessions you start from a ticket treat messages from other Claude sessions: "accept", "hold" or "refuse". Roadmap Loop sessions refuse unless the board policy or the start request sets a value. Default "accept".',
+  updateMode: "tell",
   crossSessionInbound: DEFAULT_CROSS_SESSION_INBOUND,
   "// updateCheck":
     "Set to false to disable the on-boot update check. Default true.",
@@ -104,6 +106,13 @@ function readStatusChannel(parsed: Record<string, unknown>): StatusChannel {
   throw new StartupError(
     `statusChannel in ${CONFIG_PATH} must be one of "hooks", "pane", "auto". Fix it and restart.`,
   );
+}
+
+function readUpdateMode(value: unknown): UpdateMode {
+  if (value === "idle" || value === "off" || value === "tell") return value;
+  if (value !== undefined)
+    console.warn('[config] Invalid updateMode. Using "tell".');
+  return "tell";
 }
 
 /**
@@ -578,6 +587,7 @@ export function loadConfig(): Config {
         : DEFAULT_POLL_INTERVAL_MS,
     workspaceRoot,
     statusChannel: readStatusChannel(parsed),
+    updateMode: readUpdateMode(parsed.updateMode),
     crossSessionInbound: readCrossSessionInbound(parsed),
     updateCheck: readUpdateCheck(parsed),
     linearSyncViaClaude: parsed.linearSyncViaClaude === true,

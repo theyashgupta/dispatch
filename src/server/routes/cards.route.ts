@@ -1,3 +1,4 @@
+import { moveSessionAccount } from "../services/orchestration/session-account-move.js";
 import { activeSessionParked } from "../../shared/session-park.js";
 import { resumeParkedSession } from "../modules/sessions/index.js";
 import path from "node:path";
@@ -85,6 +86,7 @@ import {
 } from "./cards-schemas.js";
 import {
   httpErrorHandler,
+  orFail,
   parseOrThrow,
   forceBodySchema,
 } from "../shared/http/index.js";
@@ -130,6 +132,28 @@ function getCardById(req: Request<{ id: string }>, res: Response): void {
 }
 
 cardsRouter.get("/cards/:id", getCardById);
+
+cardsRouter.post("/cards/:id/restart-session", async (req, res) => {
+  const card = store.getCard(req.params.id);
+  if (!card) throw new NotFoundError("not-found");
+  const session = card.sessions?.find((s) => s.id === card.activeSessionId);
+  if (!session?.tmuxSession || session.runtime === "stream")
+    throw new ConflictError("no-session");
+  const seen: { ready?: boolean } = {};
+  const outcome = await orFail("restart-failed", () =>
+    moveSessionAccount(
+      card.id,
+      session.claudeAccountId ?? "default",
+      session.id,
+      "update restart",
+      seen,
+    ),
+  );
+  if (seen.ready === false) throw new ConflictError("restart-failed");
+  if (outcome !== "moved")
+    throw new ConflictError(outcome === "busy" ? "turn-running" : outcome);
+  res.json({ ok: true });
+});
 
 cardsRouter.get("/cards", (req, res) => {
   const { key } = resolveBoard(parseBoardParam(req.query));

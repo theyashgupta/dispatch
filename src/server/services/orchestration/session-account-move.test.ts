@@ -1026,6 +1026,138 @@ void test("a pin while /exit settles cancels the command before Enter", async ()
 
 void test.after(() => env.cleanup());
 
+void test("an update restart leaves a parked shell untouched", async () => {
+  const { cardId, sessionId } = await sessionCard("restart-parked");
+  await store.setSessionStateIfSession(cardId, sessionId, "released");
+  fake.reset({ "at-prompt": "" });
+  assert.equal(
+    await moveSessionAccount(cardId, "default", sessionId, "update restart"),
+    "no-session",
+  );
+  assert.ok(!calls().some(([cmd]) => cmd === "send-keys"));
+});
+
+void test("an update restart respects a permission hold before typing", async (t) => {
+  const { cardId, sessionId } = await sessionCard("restart-held");
+  await holdTestPermission(t, cardId, sessionId);
+  for (const shell of [false, true]) {
+    fake.reset(shell ? { "at-prompt": "" } : {});
+    const seen: { permission?: boolean } = {};
+    assert.equal(
+      await moveSessionAccount(
+        cardId,
+        "default",
+        sessionId,
+        "update restart",
+        seen,
+      ),
+      "busy",
+    );
+    assert.equal(seen.permission, true);
+    assert.ok(!calls().some(([cmd]) => cmd === "send-keys"));
+  }
+});
+
+void test("an update restart respects the session pin before typing", async () => {
+  const { cardId, sessionId } = await sessionCard("restart-pinned");
+  await store.setAccountPinned(cardId, sessionId, true);
+  fake.reset();
+  assert.equal(
+    await moveSessionAccount(cardId, "default", sessionId, "update restart"),
+    "pinned",
+  );
+  assert.ok(!calls().some(([cmd]) => cmd === "send-keys"));
+});
+
+void test("an update restart requires the current account and a conversation", async () => {
+  const current = await sessionCard("restart-other");
+  const missing = await sessionCard("restart-no-id", "default", null);
+  fake.reset();
+  assert.equal(
+    await moveSessionAccount(
+      current.cardId,
+      ACCOUNT_A,
+      current.sessionId,
+      "update restart",
+    ),
+    "no-session",
+  );
+  assert.equal(
+    await moveSessionAccount(
+      missing.cardId,
+      "default",
+      missing.sessionId,
+      "update restart",
+    ),
+    "no-session",
+  );
+  assert.ok(!calls().some(([cmd]) => cmd === "send-keys"));
+});
+
+void test("a terminal retry can relaunch on the same non-stale account", async () => {
+  const { cardId, sessionId } = await sessionCard("retry-same", ACCOUNT_A);
+  await store.setTerminalMove(cardId, sessionId, {
+    accountId: ACCOUNT_A,
+    phase: "available",
+  });
+  fake.reset({ "at-prompt": "", "launch-once": ownerChoice });
+  assert.equal(
+    await moveSessionAccount(
+      cardId,
+      ACCOUNT_A,
+      sessionId,
+      "session action",
+      {},
+      false,
+      true,
+    ),
+    "waiting",
+  );
+  assert.ok(calls().some((c) => c.at(-1)?.includes("'--resume'")));
+});
+
+void test("update restart waits for idle and resumes on the current account", async () => {
+  const { cardId, sessionId, s } = await sessionCard("update-resume");
+  const restart = () =>
+    moveSessionAccount(cardId, "default", sessionId, "update restart");
+  fake.reset({ pane: "* Working... (esc to interrupt)\n? for shortcuts" });
+  assert.equal(await restart(), "busy");
+  assert.ok(!calls().some((c) => c[0] === "send-keys"));
+  fake.reset();
+  assert.equal(await restart(), "moved");
+  assert.deepEqual(calls(), moveCalls(s, undefined));
+  const { readCurrentVersion } = await import("./update.js");
+  const launched = store
+    .getCard(cardId)
+    ?.sessions?.find((row) => row.id === sessionId);
+  assert.equal(launched?.launchVersion, readCurrentVersion());
+  assert.equal(launched?.agentLabel, "Claude");
+});
+
+test("an unconfirmed update restart keeps the previous launch version", async () => {
+  const { cardId, sessionId } = await sessionCard(
+    "update-missing",
+    "default",
+    "missing-77",
+  );
+  await store.setSessionLaunchVersion(cardId, sessionId, "4.17.0");
+  fake.reset();
+  const seen: { ready?: boolean } = {};
+  await moveSessionAccount(
+    cardId,
+    "default",
+    sessionId,
+    "update restart",
+    seen,
+  );
+  assert.equal(seen.ready, false);
+  assert.equal(
+    store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId)
+      ?.launchVersion,
+    "4.17.0",
+  );
+});
+
 void test("an account move waits for a permission hold even on a ready pane", async (t) => {
   const { cardId, sessionId } = await sessionCard("move-held");
   fake.reset();

@@ -12,6 +12,7 @@ import { eventsRouter } from "./events.route.js";
 import { sseRouter } from "./sse.route.js";
 import { hooksRouter } from "./hooks.route.js";
 import { setupRouter } from "./setup.route.js";
+import { updatesRouter } from "../modules/updates/index.js";
 import { updateRouter } from "./update.route.js";
 import { imagesRouter } from "./images.route.js";
 import { playbooksRouter } from "../modules/playbooks/index.js";
@@ -40,7 +41,7 @@ import { systemRouter } from "./system.route.js";
  * Composition of the sub-routers.
  *
  * @remarks The single enforcement point for every `/api/*` request is the hoisted
- * `remoteAuthRouter`, mounted as the FIRST `app.use()` in `bootstrap/index.ts`, ahead of this
+ * `remoteAuthRouter`, mounted before the API parsers in `bootstrap/index.ts`, ahead of this
  * router's mount.
  * @see docs/ARCHITECTURE.md#security-threat-model
  */
@@ -60,6 +61,7 @@ apiRouter.use(sseRouter);
 apiRouter.use(hooksRouter);
 apiRouter.use(questionsRouter);
 apiRouter.use(setupRouter);
+apiRouter.use(updatesRouter);
 apiRouter.use(updateRouter);
 apiRouter.use(imagesRouter);
 apiRouter.use(playbooksRouter);

@@ -91,3 +91,16 @@ test("onStdout receives the stdout chunks as strings and stdout is still capture
   assert.equal(chunks.join(""), "one\ntwo\n");
   assert.equal(stdout, "one\ntwo\n");
 });
+
+test("a detached worker must send ready before the parent can leave", async (t) => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { spawnDetachedWorker } = await import("./index.js");
+  const dir = mkdtempSync(join(tmpdir(), "stub-worker-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const worker = join(dir, "worker.cjs");
+  writeFileSync(worker, 'if (process.argv[2]) process.send("ready");');
+  await assert.rejects(spawnDetachedWorker(worker, []), /worker-start-failed/);
+  await spawnDetachedWorker(worker, ["start"]);
+});

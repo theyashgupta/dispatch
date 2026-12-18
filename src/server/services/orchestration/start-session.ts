@@ -1,3 +1,4 @@
+import { backgroundTurn } from "../../modules/updates/index.js";
 import {
   recordStart,
   settleCard,
@@ -169,6 +170,8 @@ export async function startSession(
     account?: string;
   },
 ): Promise<void> {
+  const hold = backgroundTurn();
+  if (hold) await hold;
   if (
     store.isStarting(cardId) ||
     isBoardDeleting(store.getCard(cardId)?.boardKey)

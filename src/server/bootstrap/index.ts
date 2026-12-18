@@ -1,3 +1,14 @@
+import { ALL_BOARDS } from "../../shared/board-key.js";
+import {
+  serverVersionHeader,
+  startAutoUpdate,
+  markStarting,
+  markBooted,
+} from "../modules/updates/index.js";
+import { listAccountSessions } from "../services/orchestration/claude-account-ops.js";
+import { streamsBusy } from "../services/orchestration/stream-session.js";
+import { cardInputBusy } from "../services/orchestration/session-input.js";
+import { cardLocked } from "../services/orchestration/card-lock.js";
 import { readPaneActivity } from "../modules/providers/index.js";
 import { publishActiveActivity } from "../shared/session-activity.js";
 import path from "node:path";
@@ -68,7 +79,9 @@ import { unregisterHookToken } from "../services/orchestration/hook-tokens.js";
 import { reapActivityThrottle } from "../services/orchestration/hook-events.js";
 import { seedPlaybooks } from "../modules/playbooks/index.js";
 import { onItemsResolved, startEnabledPollers } from "../adapters/poller.js";
-import { startGranolaRound } from "../modules/meetings/index.js";
+import { askBusy } from "../modules/ask/index.js";
+import { ownedChildrenBusy } from "../shared/exec/index.js";
+import { granolaBusy, startGranolaRound } from "../modules/meetings/index.js";
 import { startArtifactDetectionLoop } from "../adapters/artifact-detect.js";
 import {
   buildRegistry,
@@ -109,6 +122,8 @@ import {
 } from "../services/orchestration/done-stop.js";
 import {
   checkLiveReviews,
+  listReviews,
+  reviewActionBusy,
   resumeReviewsAtBoot,
   startPrReviewTick,
 } from "../services/orchestration/pr-review-session.js";
@@ -294,28 +309,39 @@ let stopSupervisorPass: (() => void) | undefined;
 let stopCardStatus: (() => void) | undefined;
 let stopCardWatchdog: (() => void) | undefined;
 
-/**
- * The FIRST `process.on("SIGINT"/"SIGTERM", ...)` handler in this codebase — every other
- * subprocess (ttyd, tmux, git) is either deliberately detached-to-survive or short-lived-and-
- * awaited, so nothing else needed a "clean up before I die" hook until cloudflared. Scoped
- * NARROWLY to `disableTunnel()` (kills cloudflared + clears the token) and a running Granola round,
- * and the claude children of Ask runs and stream sessions, which exit waits for (at most 8 s) so
- * they are gone first; a stream turn cut here shows as lost at the next boot. It does NOT tear down
- * ttyd/tmux sessions, which intentionally survive a backend restart.
- * @remarks T-74-03: `disableTunnel()`'s `clearToken()` call is synchronous, so the token stops
- * validating immediately even though cloudflared's own default 30s grace period means the OS
- * process can take longer to fully exit; the sentinel Host rewrite (T-74-01) also gates any
- * straggler request that reaches a still-draining cloudflared in that window.
- * @see docs/ARCHITECTURE.md#security-threat-model
- */
-function shutdown(signal: NodeJS.Signals): void {
+/** Check all work that a service exit would interrupt outside card sessions. */
+const shutdownProbes = {
+  ask: askBusy,
+  granola: granolaBusy,
+  owned: ownedChildrenBusy,
+};
+
+const shutdownTools = {
+  loop: () => stopLoopProgressReader?.(),
+  supervisor: () => stopSupervisorPass?.(),
+  watchdog: () => stopCardWatchdog?.(),
+  status: () => stopCardStatus?.(),
+  tunnel: disableTunnel,
+  children: stopChildren,
+  exit: (): void => process.exit(0),
+};
+
+/** Stop listeners and revoke the tunnel before ending children for either kind of exit. */
+export async function shutdown(
+  signal: NodeJS.Signals | "update",
+  tools = shutdownTools,
+): Promise<void> {
   console.log(`[shutdown] ${signal} received, tearing down remote access`);
-  stopLoopProgressReader?.();
-  stopSupervisorPass?.();
-  stopCardWatchdog?.();
-  stopCardStatus?.();
-  disableTunnel();
-  void stopChildren().finally(() => process.exit(0));
+  tools.loop();
+  tools.supervisor();
+  tools.watchdog();
+  tools.status();
+  tools.tunnel();
+  try {
+    await tools.children();
+  } finally {
+    tools.exit();
+  }
 }
 
 /**
@@ -326,6 +352,8 @@ function shutdown(signal: NodeJS.Signals): void {
  * limit stays near the 256 KiB input cap.
  */
 export function mountApi(app: express.Express, router: express.Router): void {
+  app.use(serverVersionHeader);
+  app.use(remoteAuthRouter);
   app.post(
     ["/api/cards", "/api/cards/draft"],
     express.json({ limit: ATTACHMENT_BODY_LIMIT }),
@@ -380,7 +408,32 @@ function listenWithFallback(
   });
 }
 
+/** Use the same work owners and teardown for the update scheduler and normal shutdown. */
+export function startServiceUpdates(
+  probes = shutdownProbes,
+  tools = shutdownTools,
+  schedule = startAutoUpdate,
+) {
+  schedule({
+    sessions: listAccountSessions,
+    reviews: listReviews,
+    active: () =>
+      probes.ask() ||
+      probes.granola() ||
+      probes.owned() ||
+      streamsBusy() ||
+      cardInputBusy() ||
+      reviewActionBusy() ||
+      store
+        .listCards(ALL_BOARDS)
+        .some((card) => store.isStarting(card.id) || cardLocked(card.id)),
+    exit: () => shutdown("update", tools),
+  });
+}
+
+/** Publish the replacement PID before preflight when starting the backend directly. */
 export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
+  markStarting();
   const preflight = await probePreflight();
   if (preflight.node.ok) {
     console.log(
@@ -486,7 +539,6 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
 
   const app = express();
   app.use(frameGuardHeaders);
-  app.use(remoteAuthRouter);
   mountApi(app, apiRouter);
   app.use("/sessions", terminalProxyRouter);
   app.use("/viewer", viewerPageRouter);
@@ -512,14 +564,16 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
 
   const desiredPort = opts.desiredPort ?? config.port ?? DEFAULT_PORT;
   const { server, port } = await listenWithFallback(app, desiredPort);
+  markBooted();
+  startServiceUpdates();
   console.log(
     `[server] Dispatch backend listening on http://127.0.0.1:${port}`,
   );
 
   server.on("upgrade", handleUpgrade);
 
-  process.on("SIGINT", () => shutdown("SIGINT"));
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
   setHooksRuntime({ capable, port, statusChannel });
   startEnabledPollers();

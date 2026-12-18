@@ -1,3 +1,5 @@
+import { CLAUDE_AGENT_LABEL } from "../../../shared/session-model.js";
+import { readCurrentVersion } from "./update.js";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
@@ -743,6 +745,12 @@ export async function recordLaunchModel(
   launch: string[] | NonNullable<Session["launchModel"]>,
 ): Promise<void> {
   if (sessionId === undefined) return;
+  await store.setSessionLaunchVersion(
+    cardId,
+    sessionId,
+    readCurrentVersion(),
+    CLAUDE_AGENT_LABEL,
+  );
   await store.setSessionLaunchModel(
     cardId,
     sessionId,

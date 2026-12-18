@@ -1,3 +1,4 @@
+import { staleVersion } from "@/lib/http";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
@@ -1065,4 +1066,12 @@ test("onBoardUpdate marks the initial cache-backed read as not fresh and each st
     ["1", false],
     ["2", true],
   ]);
+});
+
+test("version frames report a change without a snapshot", () => {
+  const h = start();
+  h.source().emitRaw("version", "1");
+  h.source().emitRaw("version", "2");
+  h.dispose();
+  assert.equal(staleVersion(), "2");
 });

@@ -1,3 +1,4 @@
+import { backgroundTurn } from "../../modules/updates/index.js";
 import {
   activeSessionParked,
   isParked,
@@ -225,6 +226,8 @@ export async function resumeSession(
   cardId: string,
   origin: "manual" | "supervisor" | "parked" = "manual",
 ): Promise<void> {
+  const hold = backgroundTurn();
+  if (hold) await hold;
   const parked = origin === "parked";
   const current = store.getCard(cardId);
   if (current && !parked && activeSessionParked(current)) {

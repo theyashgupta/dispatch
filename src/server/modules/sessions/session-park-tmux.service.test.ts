@@ -19,6 +19,8 @@ const { SBX, setupSupervisedBoard, bootLaunchAttempts } =
   await import("../../test-support/supervised-session.js");
 const { launchClaude, READY } =
   await import("../../services/orchestration/steps.js");
+const { readCurrentVersion } =
+  await import("../../services/orchestration/update.js");
 const { stopDoneCard } =
   await import("../../services/orchestration/done-stop.js");
 const { supervisePane } =
@@ -154,6 +156,7 @@ for (const reboot of [false, true]) {
         effort: "high",
       });
       await parkSession(f.id);
+      await store.setSessionLaunchVersion(f.id, f.sessionId, "4.17.0");
       if (reboot) {
         await tmux.killSession("=" + f.tmuxSession);
         await store.markSessionLost(f.id, f.sessionId);
@@ -163,6 +166,7 @@ for (const reboot of [false, true]) {
         const second = resumeParkedSession(f.id);
         await first;
         assert.equal(first, second);
+        assert.equal(f.session().launchVersion, readCurrentVersion());
         const launches = fs
           .readFileSync(path.join(f.cwd, "launches.log"), "utf8")
           .trim()

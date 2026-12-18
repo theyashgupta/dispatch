@@ -13,6 +13,7 @@ import {
 } from "./detail-api.js";
 import { openEditor, switchSession } from "@/queries/cards-api";
 import {
+  restartSessionOptions,
   cardCommentsQueryOptions,
   cardEventsQueryOptions,
   detailKeys,
@@ -327,4 +328,15 @@ test("setCardBlockedBy resolves status 0 on a network failure", async () => {
     error: null,
     reason: null,
   });
+});
+
+test("restart targets the encoded active card and returns busy as data", async () => {
+  const mutation = restartSessionOptions(newClient());
+  reply(409, { error: "turn-running" });
+  const result = await mutation.mutationFn("a/b");
+  assert.equal(calls[0]?.url, "/api/cards/a%2Fb/restart-session");
+  assert.equal(calls[0]?.init?.method, "POST");
+  assert.equal(!result.ok && result.error, "turn-running");
+  reply(200, { ok: true });
+  assert.ok((await mutation.mutationFn("a/b")).ok);
 });

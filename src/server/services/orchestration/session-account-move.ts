@@ -1,3 +1,5 @@
+import { backgroundTurn } from "../../modules/updates/index.js";
+import { isParked } from "../../../shared/session-park.js";
 import type { Card, Session } from "../../../shared/types.js";
 import { accountChangeRetried } from "../../modules/card-status/index.js";
 import { questionOpen, permissionHeld } from "../../modules/questions/index.js";
@@ -546,14 +548,20 @@ export async function moveSessionAccount(
   copyConversation = COPY_CONVERSATION,
   inTerminal = false,
 ): Promise<SessionMoveOutcome> {
+  const updateRestart = cause === "update restart";
+  const hold = backgroundTurn();
+  if (hold) await hold;
   const card = store.getCard(cardId);
   const targetId = sessionId ?? card?.activeSessionId;
   const session = card?.sessions?.find((s) => s.id === targetId);
   const tmuxSession = session?.tmuxSession;
   if (!card || !session || !tmuxSession) return "no-session";
+  if (updateRestart && isParked(session)) return "no-session";
   return withCardLock(cardId, async () => {
     const pinned = () =>
-      (cause === "automatic move" || cause === "usage limit") &&
+      (updateRestart ||
+        cause === "automatic move" ||
+        cause === "usage limit") &&
       sessionOf(cardId, session.id)?.accountPinned === true;
     const sessionTarget = `=${tmuxSession}`;
     const paneTarget = `=${tmuxSession}:`;
@@ -573,21 +581,29 @@ export async function moveSessionAccount(
     const restart =
       canonicalAccountId(session.claudeAccountId) ===
       canonicalAccountId(accountId);
-    if (!inTerminal && restart && session.claudeAccountStale !== true)
+    if (updateRestart && (!restart || !session.claudeSessionId))
+      return "no-session";
+    if (
+      !updateRestart &&
+      !inTerminal &&
+      restart &&
+      session.claudeAccountStale !== true
+    )
       return "same";
     const account = await movableAccount(accountId, restart);
     if (account === null) return "account";
 
     const shell = await paneAtPrompt(paneTarget);
     if (pinned()) return "pinned";
-    if (!shell) {
-      let pane = await capturePane(paneTarget);
-      if (pinned()) return "pinned";
-      if (permissionOpen(session.id, pane)) {
-        seen.permission = true;
-        return "busy";
-      }
+    let pane = !shell || updateRestart ? await capturePane(paneTarget) : null;
+    if (pinned()) return "pinned";
+    if (pane !== null && permissionOpen(session.id, pane)) {
+      seen.permission = true;
+      return "busy";
+    }
+    if (!shell && pane !== null) {
       let turn = turnStateOf(card.id, session.id, pane);
+      if (updateRestart && turn !== "idle") return "busy";
       if (turn === "limit" && inTerminal) return "busy";
       if (turn === "limit") {
         const cleared = await clearLimitSurface(paneTarget, pane, pinned);

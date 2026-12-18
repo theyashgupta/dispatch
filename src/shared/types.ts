@@ -515,6 +515,7 @@ export interface Card {
  * @see docs/ARCHITECTURE.md#session-projection-chokepoint
  */
 export interface Session {
+  agentLabel?: string;
   /**
    * Opaque `randomUUID()` identity, minted once at record creation. NEVER derived from
    * `tmuxSession` or any other mutable field, so a tmux session rename or restart can never
@@ -666,6 +667,7 @@ export interface Session {
   transcriptPath?: string;
   runtime?: SessionRuntime;
   modelChoice?: { model?: string; effort?: string };
+  launchVersion?: string;
   launchModel?: { model?: string; effort?: string };
 }
 
@@ -1084,11 +1086,30 @@ export type SystemMemory =
   | { supported: false }
   | { supported: true; sample: MemorySample; stale: boolean };
 
+export type UpdateMode = "tell" | "idle" | "off";
+
+export type UpdateOutcome = {
+  from: string;
+  to: string;
+  requested?: string;
+  at: string;
+} & (
+  | { ok: true }
+  | {
+      ok: false;
+      error: "install-failed" | "start-failed";
+      rolledBackTo?: string;
+    }
+);
+
 /**
  * The single-source-of-truth update-check snapshot shared by `dispatch update`, `dispatch doctor`,
  * the boot-time check loop, and the web update banner.
  */
 export interface UpdateStatus {
+  summary?: string | null;
+  notesUrl?: string | null;
+  lastAuto?: UpdateOutcome | null;
   updateAvailable: boolean;
   current: string;
   latest: string | null;
@@ -1314,6 +1335,7 @@ export interface Config {
   };
   /** On-boot update check; absent or any non-`false` value resolves to on. */
   updateCheck?: boolean;
+  updateMode?: UpdateMode;
   linearSyncViaClaude?: boolean;
   /** The playbook name remembered from the last successful kickoff; absent when never set. */
   lastUsedPlaybook?: string;
