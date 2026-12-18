@@ -173,3 +173,8 @@
     font-size: max(16px, 1em);
   }
 }
+
+@utility chat-status-meters {
+  gap: inherit;
+  scrollbar-width: none;
+}

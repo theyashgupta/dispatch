@@ -14,6 +14,11 @@ export {
   type ClaudeTurnWork,
 } from "./claude-interrupt.js";
 export {
+  readTranscriptUsage,
+  readContextWindow,
+  readAssistantModel,
+} from "./claude-session-usage.js";
+export {
   foldStreamActivity,
   liveActivityItems,
   newLiveTurn,

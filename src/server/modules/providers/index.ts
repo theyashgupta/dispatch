@@ -1,5 +1,8 @@
 export { chatCommands, clearedFrom } from "./utils/index.js";
 export {
+  readTranscriptUsage,
+  readContextWindow,
+  readAssistantModel,
   claudeTurnWork,
   hasPermissionChoice,
   isAccountCopyConfirmation,

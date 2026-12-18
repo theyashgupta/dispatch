@@ -111,6 +111,7 @@ export interface PrReviewSession {
   claudeSessionId?: string;
   modelChoice?: { model?: string; effort?: string };
   cost?: number;
+  contextMax?: number;
   costCountedAt?: string;
   turnCostUsd?: number;
   state: ReviewSessionState;

@@ -106,7 +106,7 @@ async function runTurn(steps) {
       process.exit(step.code ?? 1);
     } else if (step.type === "result") {
       total += step.cost ?? 0;
-      emit({ type: "result", subtype: step.subtype ?? "success", is_error: step.error === true || (step.subtype !== undefined && step.subtype !== "success"), ...(step.text ? { result: step.text } : {}), total_cost_usd: total, session_id: sessionId });
+      emit({ type: "result", subtype: step.subtype ?? "success", is_error: step.error === true || (step.subtype !== undefined && step.subtype !== "success"), ...(step.text ? { result: step.text } : {}), modelUsage: step.modelUsage, total_cost_usd: total, session_id: sessionId });
       ended = true;
       break;
     } else if (step.type === "ask" && step.noWait) {
@@ -116,7 +116,7 @@ async function runTurn(steps) {
       if (answer === "interrupted") {
         if (step.silent) await new Promise(() => {});
         total += step.interruptCost ?? 0;
-        emit({ type: "result", subtype: "error_during_execution", is_error: true, total_cost_usd: total, session_id: sessionId });
+        emit({ type: "result", subtype: "error_during_execution", is_error: true, modelUsage: step.modelUsage, total_cost_usd: step.omitCost ? undefined : total, session_id: sessionId });
         ended = true;
         break;
       }

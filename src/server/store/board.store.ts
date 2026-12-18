@@ -2545,18 +2545,40 @@ class BoardStore extends EventEmitter {
     }).then(() => written);
   }
 
+  /** A result can report the window without reporting a cost. */
+  setSessionContextMax(
+    id: string,
+    sessionId: string,
+    contextMax: number,
+  ): Promise<void> {
+    return this.enqueue(() => {
+      const session = this.cards
+        .get(id)
+        ?.sessions?.find((s) => s.id === sessionId);
+      if (session) session.contextMax = contextMax;
+      return [];
+    });
+  }
+
   /**
    * Add one turn's cost to a session's cost meter, keyed by session id.
    *
    * @remarks A stream session has no tmux name, so {@link setSessionMetersIfSession} cannot address
    * it, and the add runs inside the queue so two turns never lose an update.
    */
-  addSessionCost(id: string, sessionId: string, delta: number): Promise<void> {
+  addSessionCost(
+    id: string,
+    sessionId: string,
+    delta: number,
+    contextMax?: number,
+  ): Promise<void> {
     return this.enqueue(() => {
       const target = this.cards
         .get(id)
         ?.sessions?.find((s) => s.id === sessionId);
-      if (!target || !Number.isFinite(delta) || delta <= 0) return [];
+      if (!target) return [];
+      if (contextMax !== undefined) target.contextMax = contextMax;
+      if (!Number.isFinite(delta) || delta <= 0) return [];
       target.cost = (target.cost ?? 0) + delta;
       target.metersAt = new Date().toISOString();
       return [];
