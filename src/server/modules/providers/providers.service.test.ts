@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { settingsModelOptions } from "../../../shared/session-model.js";
+import {
+  claudeBinaryPath,
+  readClaudeIdentity,
+} from "../../shared/claude/index.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
+import { DEFAULT_PROVIDER_ID, getProvider } from "./providers.service.js";
+import { chatCommands } from "./utils/index.js";
+
+void test("Claude uses one adapter with exclusive runtime access", () => {
+  const adapter = getProvider("claude");
+  assert.equal(getProvider("claude"), adapter);
+  assert.deepEqual(adapter, {
+    id: "claude",
+    label: "Claude",
+    icon: "claude",
+    runtimes: ["stream", "tmux"],
+    attach: "exclusive",
+    commands: chatCommands,
+    detect: claudeBinaryPath,
+    account: readClaudeIdentity,
+    models: settingsModelOptions,
+  });
+});
+
+void test("Claude lists the same commands as chatCommands", async () => {
+  const adapter = getProvider("claude");
+  for (const runtime of adapter.runtimes) {
+    assert.deepEqual(
+      await adapter.commands("/dev/null", "/dev/null", runtime),
+      await chatCommands("/dev/null", "/dev/null", runtime),
+    );
+  }
+});
+
+void test("an unknown provider error includes the requested id", () => {
+  assert.throws(
+    () => getProvider("missing"),
+    new Error("Unknown provider: missing"),
+  );
+});
+
+void test("detect resolves the same executable as claudeBinaryPath", async (t) => {
+  const env = isolateEnv();
+  t.after(() => env.cleanup());
+  assert.equal(
+    await getProvider(DEFAULT_PROVIDER_ID).detect(),
+    await claudeBinaryPath(),
+  );
+});
+
+void test("a missing executable leaves the bare name and a logged-out account", async (t) => {
+  const env = isolateEnv();
+  t.after(() => env.cleanup());
+  process.env.PATH = env.root;
+  const adapter = getProvider(DEFAULT_PROVIDER_ID);
+  assert.equal(await adapter.detect(), "claude");
+  assert.deepEqual(await adapter.account(env.home), {
+    loggedIn: false,
+    email: "",
+    orgId: "",
+    orgName: "",
+    subscriptionType: "",
+  });
+});
+
+void test("models preserves the settings choices and effort levels", () => {
+  const efforts = ["low", "medium", "high", "xhigh", "max"];
+  assert.deepEqual(getProvider(DEFAULT_PROVIDER_ID).models(), [
+    { value: "claude-opus-5-5", label: "Opus 5.5", efforts },
+    { value: "claude-sonnet-5-5", label: "Sonnet 5.5", efforts },
+    { value: "claude-fable-5-2", label: "Fable 5.2", efforts },
+    { value: "claude-fable-5-1", label: "Fable 5.1", efforts },
+  ]);
+});

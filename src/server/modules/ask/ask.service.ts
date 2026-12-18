@@ -1,5 +1,5 @@
 import { run } from "../../shared/exec/index.js";
-import { claudeBinaryPath } from "../../shared/claude/index.js";
+import { DEFAULT_PROVIDER_ID, getProvider } from "../providers/index.js";
 import type { AskRequest } from "../../../shared/types.js";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
 import { boardSnapshot, listCards, wireItems } from "./data/index.js";
@@ -53,7 +53,7 @@ async function runAsk(
   signal: AbortSignal,
   timeoutMs: number,
 ): Promise<string> {
-  const claudePath = await claudeBinaryPath();
+  const claudePath = await getProvider(DEFAULT_PROVIDER_ID).detect();
   if (stopAll.signal.aborted) throw new AskError("exit");
   const runSignal = AbortSignal.any([signal, stopAll.signal]);
   let stdout: string;
