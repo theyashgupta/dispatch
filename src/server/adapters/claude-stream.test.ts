@@ -1,3 +1,5 @@
+import { channel } from "node:diagnostics_channel";
+import { once, type EventEmitter } from "node:events";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { STREAM_ARGS } from "../shared/stream-launch.js";
@@ -127,5 +129,70 @@ void test("fresh and resumed children receive every argument and only launch key
         ],
       ],
     );
+  }
+});
+
+void test("an exit keeps only the last 2048 stderr bytes and hides secrets", async () => {
+  for (const [input, expected] of [
+    ["failed for me@example.org\n", "failed for <email>\n"],
+    ["old " + "é ".repeat(1000) + "ok", "é ".repeat(682) + "ok"],
+  ]) {
+    const child = spawnClaudeStream(
+      [
+        process.execPath,
+        "-e",
+        `process.stderr.write(${JSON.stringify(input)}); process.exitCode = 1`,
+      ],
+      { cwd: process.cwd(), env: {} },
+      () => {},
+    );
+    const exit = await child.exited;
+    assert.equal(exit.code, 1);
+    assert.equal(exit.stderr, expected);
+  }
+});
+
+void test("exit reports the stderr tail within 250 ms when a grandchild holds the pipe", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const events = channel("child_process");
+  let proc!: EventEmitter & { stderr: EventEmitter };
+  const observe = (message: unknown) => {
+    proc = (message as { process: typeof proc }).process;
+  };
+  events.subscribe(observe);
+  try {
+    const child = spawnClaudeStream(
+      [
+        process.execPath,
+        "-e",
+        `require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 1000)"], {
+          stdio: ["ignore", "ignore", "inherit"],
+        }).unref();
+        process.stderr.write("startup failed");
+        process.exitCode = 1;`,
+      ],
+      { cwd: process.cwd(), env: {} },
+      () => {},
+    );
+    const sawExit = once(proc, "exit");
+    const sawStderr = once(proc.stderr, "data");
+    await sawExit;
+    await sawStderr;
+    t.mock.timers.tick(249);
+    assert.equal(
+      await Promise.race([child.exited, Promise.resolve("pending")]),
+      "pending",
+    );
+    t.mock.timers.tick(1);
+    assert.deepEqual(
+      await Promise.race([child.exited, Promise.resolve("pending")]),
+      {
+        code: 1,
+        signal: null,
+        stderr: "startup failed",
+      },
+    );
+  } finally {
+    events.unsubscribe(observe);
   }
 });
