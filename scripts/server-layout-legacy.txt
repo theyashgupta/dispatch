@@ -192,8 +192,6 @@ src/server/services/domain/cross-session-inbound.test.ts
 src/server/services/domain/cross-session-inbound.ts
 src/server/services/domain/floor-release.test.ts
 src/server/services/domain/floor-release.ts
-src/server/services/domain/group-launch.test.ts
-src/server/services/domain/group-launch.ts
 src/server/services/domain/limit-surface-continue.test.ts
 src/server/services/domain/limit-surface.test.ts
 src/server/services/domain/limit-surface.ts

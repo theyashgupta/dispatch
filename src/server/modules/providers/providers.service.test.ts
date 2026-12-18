@@ -7,7 +7,11 @@ import {
 } from "../../shared/claude/index.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { DEFAULT_PROVIDER_ID, getProvider } from "./providers.service.js";
-import { chatCommands } from "./utils/index.js";
+import {
+  buildClaudeLaunch,
+  chatCommands,
+  claudeResumeArgs,
+} from "./utils/index.js";
 
 void test("Claude uses one adapter with exclusive runtime access", () => {
   const adapter = getProvider("claude");
@@ -19,6 +23,8 @@ void test("Claude uses one adapter with exclusive runtime access", () => {
     runtimes: ["stream", "tmux"],
     attach: "exclusive",
     commands: chatCommands,
+    tuiCommand: buildClaudeLaunch,
+    resume: claudeResumeArgs,
     detect: claudeBinaryPath,
     account: readClaudeIdentity,
     models: settingsModelOptions,

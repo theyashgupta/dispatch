@@ -1,6 +1,11 @@
 import { withTurnAdmission } from "../updates/index.js";
 import type { CommandItem } from "../../../shared/chat-commands.js";
-import { chatCommands } from "../providers/index.js";
+import {
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+  modelChoiceArgs,
+  chatCommands,
+} from "../providers/index.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import {
   chatCapRefusal,
@@ -41,9 +46,7 @@ import {
   keepLastFile,
   resolveTranscriptPath,
 } from "../../shared/claude/index.js";
-import { buildClaudeLaunch } from "../../services/domain/claude-launch.js";
 import { parseClaudeArgs } from "../../services/domain/claude-args.js";
-import { modelChoiceArgs } from "../../services/domain/group-launch.js";
 import type { PolicyCheck } from "../../services/domain/orchestrator-policy.js";
 import {
   getOrchestrationConfig,
@@ -652,7 +655,7 @@ async function chatLaunch(
     },
     chat.modelChoice,
   );
-  const base = buildClaudeLaunch({
+  const base = getProvider(DEFAULT_PROVIDER_ID).tuiCommand({
     claudePath,
     claudeArgs: [
       ...args.claudeArgs,

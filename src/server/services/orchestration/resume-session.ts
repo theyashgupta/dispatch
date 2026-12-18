@@ -48,7 +48,11 @@ import { ensureTerminal } from "./terminal.js";
 import { waitForMemory } from "./memory-wait.js";
 
 import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../shared/types.js";
-import { readParkActivity } from "../../modules/providers/index.js";
+import {
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+  readParkActivity,
+} from "../../modules/providers/index.js";
 import { ConflictError } from "../../shared/errors/index.js";
 import { withCardLock, withResume } from "./card-lock.js";
 import { actionableCard } from "./card-target.js";
@@ -341,8 +345,9 @@ export async function resumeSession(
       sessionId,
       tmuxSession: session,
       cwd: card.workspacePath,
-      leadingArgs:
-        attempted !== undefined ? ["--resume", attempted] : ["--continue"],
+      leadingArgs: getProvider(DEFAULT_PROVIDER_ID).resume(attempted, {
+        continueLast: true,
+      }),
       account,
       copyConversation: parked && previous !== canonicalAccountId(account.id),
       beforeInput,
@@ -492,7 +497,7 @@ async function relaunch(
 
   const { argv } = await buildLaunch(
     account,
-    attempted ? ["--resume", attempted] : [],
+    getProvider(DEFAULT_PROVIDER_ID).resume(attempted || undefined),
     existingHooks(card),
     card,
     undefined,
