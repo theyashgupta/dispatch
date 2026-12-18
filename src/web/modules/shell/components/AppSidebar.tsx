@@ -100,7 +100,7 @@ export function AppSidebar({
           )}
         </SidebarHeader>
 
-        <SidebarContent className="scroll-pb-2 gap-0 overflow-x-hidden p-2 group-data-[collapsible=icon]:overflow-y-auto">
+        <SidebarContent className="scroll-pb-4 gap-0 overflow-x-hidden p-2 pb-4 group-data-[collapsible=icon]:overflow-y-auto">
           <SidebarGroup className="p-0">
             <SidebarMenu className="gap-0">
               <NavRow
