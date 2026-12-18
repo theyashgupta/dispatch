@@ -29,7 +29,7 @@ const { BACKGROUND_SHELL, CONTINUED_TURN } =
 
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
 await store.load();
-mock.timers.enable({ apis: ["setTimeout"] });
+mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
 
 const DELAY = 5_000;
 const HOLD = 5 * 60_000;
