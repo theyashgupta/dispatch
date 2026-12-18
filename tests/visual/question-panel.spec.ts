@@ -35,10 +35,7 @@ const MULTI = {
  * @remarks The state is needs_input so the web polls the stream status of a terminal card.
  */
 async function heldQuestionRoutes(page: Page, question: object) {
-  await page.route(
-    (url) => url.pathname === "/api/stream",
-    holdOpen,
-  );
+  await page.route((url) => url.pathname === "/api/stream", holdOpen);
   await page.route(
     (url) => url.pathname === "/api/board",
     async (route) => {
