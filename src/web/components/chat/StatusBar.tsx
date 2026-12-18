@@ -2,6 +2,14 @@ import { Fragment } from "react";
 import { Ellipsis } from "lucide-react";
 import { shortDuration } from "../../../shared/chat-view.js";
 import type { SessionStatusBar } from "../../../shared/session-usage.js";
+import {
+  STATUS_VALUES,
+  filterStatusItems,
+  parseStatusSelection,
+  statusItemId,
+} from "../../../shared/status-values.js";
+import { useLocalStorage } from "@/components/ui/hooks/use-local-storage";
+import { StatusCustomize } from "./StatusCustomize.js";
 import { Button } from "@/components/ui/button";
 import { useNow } from "@/components/ui/hooks/use-now";
 import {
@@ -28,23 +36,13 @@ interface StatusBarProps {
   view: SessionStatusBar;
 }
 
-const labels = {
-  context: "Context window",
-  model: "Model",
-  effort: "Effort",
-  budget: "Budget",
-  cost: "Cost of this session",
-  time: "Session time",
-  branch: "Branch",
-  folder: "Folder",
-  permission: "Permission mode",
-};
-
 function nameOf(item: Item) {
-  if (item.kind !== "window") return labels[item.kind];
-  if (item.windowLabel === "5h") return "5 hour usage";
-  if (item.windowLabel === "Week") return "Weekly usage";
-  return item.windowLabel ?? "Usage";
+  const id = statusItemId(item);
+  return (
+    STATUS_VALUES.find((value) => value.id === id)?.label ??
+    item.windowLabel ??
+    "Usage"
+  );
 }
 
 function titleOf(item: Item) {
@@ -224,9 +222,13 @@ function Meter({ item }: { item: Item }) {
 
 export function StatusBar({ view }: StatusBarProps) {
   const { items, reserved, tokens, startedAt } = view;
-  const now = useNow(startedAt != null);
+  const [selection, setSelection] = useLocalStorage(
+    "dsp.chat.status-values",
+    parseStatusSelection,
+  );
+  const now = useNow(startedAt != null && selection.includes("time"));
   if (!reserved) return null;
-  const values = items.map((item) =>
+  const values = filterStatusItems(items, selection).map((item) =>
     item.kind === "time" && startedAt != null
       ? { ...item, text: shortDuration(now - startedAt) }
       : item,
@@ -248,29 +250,32 @@ export function StatusBar({ view }: StatusBarProps) {
           </div>
         </TooltipProvider>
       )}
-      {values.length > 0 && (
-        <Sheet>
-          <SheetTrigger asChild>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label="More session values"
-              className="ml-auto size-6 @xl/chat:hidden"
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        {values.length > 0 && (
+          <Sheet>
+            <SheetTrigger asChild>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                aria-label="More session values"
+                className="size-6 @xl/chat:hidden"
+              >
+                <Ellipsis />
+              </Button>
+            </SheetTrigger>
+            <SheetContent
+              side="bottom"
+              aria-describedby={undefined}
+              className="max-h-(--chat-status-sheet) overflow-y-auto rounded-t-lg p-5"
             >
-              <Ellipsis />
-            </Button>
-          </SheetTrigger>
-          <SheetContent
-            side="bottom"
-            aria-describedby={undefined}
-            className="max-h-(--chat-status-sheet) overflow-y-auto rounded-t-lg p-5"
-          >
-            <SheetTitle>Session</SheetTitle>
-            <SessionValues values={values} />
-          </SheetContent>
-        </Sheet>
-      )}
+              <SheetTitle>Session</SheetTitle>
+              <SessionValues values={values} />
+            </SheetContent>
+          </Sheet>
+        )}
+        <StatusCustomize selection={selection} onChange={setSelection} />
+      </div>
     </div>
   );
 }

@@ -1724,50 +1724,120 @@ for (const theme of ["dark", "light"] as const) {
   }
 }
 
+async function openStatusChat(
+  page: Page,
+  theme: "dark" | "light",
+  width: number,
+  usage: SessionUsage,
+) {
+  await page.clock.install({ time: now });
+  await page.clock.setFixedTime(now);
+  await page.addInitScript(
+    (value) => localStorage.setItem("dsp.theme", value),
+    theme,
+  );
+  const chat = { ...CHATS[0], state: "idle" } satisfies ChatSummary;
+  await chatRoutes(page, [chat], usage);
+  await page.route((url) => url.pathname === "/api/stream", holdOpen);
+  const base = `/api/chats/${CHAT_ID}`;
+  await page.route(
+    (url) => url.pathname === base,
+    (route) =>
+      route.fulfill({ json: { ...DETAIL, ...chat } satisfies ChatDetail }),
+  );
+  await page.route(
+    (url) => url.pathname === `${base}/stream`,
+    (route) =>
+      route.fulfill({
+        json: {
+          ...STATUS,
+          turn: "idle",
+          requests: [],
+        } satisfies StreamStatus,
+      }),
+  );
+  await mockAccounts(page, now);
+  const accounts = page.waitForResponse("**/api/accounts");
+  await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+  await accounts;
+  await expect(page.locator("div.z-9999")).toHaveCount(0);
+  await expect(
+    page.getByRole("textbox", { name: "Message Claude" }),
+  ).toBeVisible();
+  const log = page.getByRole("log", { name: "Session conversation" });
+  await expect(log.getByText("Want me to open a pull request?")).toBeVisible();
+
+  if (width > 390) {
+    await expect(
+      page.locator('[data-slot="sidebar-footer"] [role="status"]'),
+    ).toBeEmpty();
+    await expect(
+      page.getByRole("button", { name: /^Claude account/ }),
+    ).toBeVisible();
+  }
+  await page.evaluate(() => document.fonts.ready);
+}
+
+for (const [theme, width] of [
+  ["light", 1440],
+  ["dark", 390],
+] as const) {
+  test.describe(`${theme} ${width} status preferences`, () => {
+    test.use({ colorScheme: theme, viewport: { width, height: 900 } });
+    const usage = {
+      ...emptySessionUsage(),
+      contextUsed: 12000,
+      contextMax: 100000,
+      costUsd: 0.42,
+      branch: "feature/links",
+    };
+    test("chat-status-customize", async ({ page }) => {
+      await openStatusChat(page, theme, width, usage);
+      const trigger = page.getByRole("button", {
+        name: "Customize status bar",
+      });
+      await trigger.click();
+      const panel = page.getByRole("dialog", { name: "Customize status bar" });
+      await expect(panel.getByRole("button", { name: "Reset" })).toBeVisible();
+      await expect(page).toHaveScreenshot(
+        `chat-status-customize-${theme}-${width}.png`,
+      );
+      const branch = panel.getByRole("checkbox", { name: "Branch" });
+      await branch.check();
+      await panel.getByRole("button", { name: "Move Branch up" }).click();
+      await panel.getByRole("button", { name: "Reset" }).click();
+      await expect(branch).not.toBeChecked();
+      await page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+    });
+    if (width === 1440)
+      test("chat-status-selection", async ({ page }) => {
+        await page.addInitScript(() =>
+          localStorage.setItem(
+            "dsp.chat.status-values",
+            JSON.stringify(["branch", "window-5h", "cost"]),
+          ),
+        );
+        await openStatusChat(page, theme, width, usage);
+        const bar = page.getByTestId("session-status-bar");
+        await expect(bar.getByText("feature/links")).toBeVisible();
+        await expect(bar).toContainText("5h 31%");
+        await expect(page).toHaveScreenshot(
+          "chat-status-selection-light-1440.png",
+        );
+      });
+  });
+}
+
 test.describe("dark 320 status bar", () => {
   test.use({ colorScheme: "dark", viewport: { width: 320, height: 900 } });
 
   test("chat-status-tokens", async ({ page }) => {
-    await page.clock.install({ time: now });
-    await page.clock.setFixedTime(now);
-    await page.addInitScript(() => localStorage.setItem("dsp.theme", "dark"));
-    const chat = { ...CHATS[0], state: "idle" } satisfies ChatSummary;
-    await chatRoutes(page, [chat], {
+    await openStatusChat(page, "dark", 320, {
       ...emptySessionUsage(),
       contextUsed: 12000,
       contextMax: null,
     });
-    await page.route((url) => url.pathname === "/api/stream", holdOpen);
-    const base = `/api/chats/${CHAT_ID}`;
-    await page.route(
-      (url) => url.pathname === base,
-      (route) =>
-        route.fulfill({ json: { ...DETAIL, ...chat } satisfies ChatDetail }),
-    );
-    await page.route(
-      (url) => url.pathname === `${base}/stream`,
-      (route) =>
-        route.fulfill({
-          json: {
-            ...STATUS,
-            turn: "idle",
-            requests: [],
-          } satisfies StreamStatus,
-        }),
-    );
-    await mockAccounts(page, now);
-    const accounts = page.waitForResponse("**/api/accounts");
-    await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
-    await accounts;
-    await expect(page.locator("div.z-9999")).toHaveCount(0);
-    await expect(
-      page.getByRole("textbox", { name: "Message Claude" }),
-    ).toBeVisible();
-    const log = page.getByRole("log", { name: "Session conversation" });
-    await expect(
-      log.getByText("Want me to open a pull request?"),
-    ).toBeVisible();
-
     const bar = page.getByTestId("session-status-bar");
     const context = bar.getByRole("group", {
       name: "Context window, 12k tokens",
