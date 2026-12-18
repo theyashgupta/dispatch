@@ -37,8 +37,13 @@ const {
 } = await import("../shared/tmux/index.js");
 const { run, sleep } = await import("../shared/exec/index.js");
 
-const { accountDir, upsertAccount, getActiveAccountId, setActiveAccount } =
-  await import("../services/orchestration/claude-accounts.js");
+const {
+  accountDir,
+  accountLabel,
+  upsertAccount,
+  getActiveAccountId,
+  setActiveAccount,
+} = await import("../services/orchestration/claude-accounts.js");
 const { applyAccountChoice, moveOrQueue, sweepPendingMoves } =
   await import("../services/orchestration/session-account-apply.js");
 const { moveSessionAccount } =
@@ -877,7 +882,18 @@ void test(
     await sweepPendingMoves();
     assert.equal(seen.ready, false);
     assert.equal(s.session().state, "needs_input");
-    await s.check([B, A], 0);
+    await s.check([B, A]);
+    const target = await accountLabel(B);
+    assert.deepEqual(
+      s
+        .moves()
+        .reverse()
+        .map((event) => event.reason),
+      [
+        `Default to ${target}, session action`,
+        `${target} to Default, session action`,
+      ],
+    );
     assert.ok(Date.now() - began < 50000);
   },
 );
