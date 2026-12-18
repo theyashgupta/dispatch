@@ -229,11 +229,11 @@ test("a review budget uses one amount in the row", () => {
   assert.doesNotMatch(html, /Cost of this session|>\$2\.00<\/span>/);
 });
 
-test("token units appear in the row and sheet and preserve the context name", () => {
+test("token units appear in the row and sheet and in the context name", () => {
   for (const counts of [null, tokens]) {
     const html = render({ contextUsed: 1, tokens: counts });
     assert.match(html, />1 token<\/span>/);
-    assert.match(html, /aria-label="Context window, 1"/);
+    assert.match(html, /aria-label="Context window, 1 token"/);
   }
   const { items } = statusBarView({
     live: true,

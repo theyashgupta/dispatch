@@ -111,7 +111,6 @@ interface StatusItem {
     | "permission";
   text: string;
   title?: string;
-  accessibleText?: string;
   windowLabel?: string;
   width?: number;
   level?: ReturnType<typeof contextLevel>;
@@ -153,18 +152,13 @@ export function statusBarView({
   }
   const context = { used, max, panePercent };
   const percent = contextPercent(context);
-  if (percent !== null)
+  if (used !== null || percent !== null)
     items.push({
       kind: "context",
       text: contextText(context),
-      level: contextLevel(percent),
-      width: barWidth(percent),
-    });
-  else if (used !== null)
-    items.push({
-      kind: "context",
-      text: contextText(context),
-      accessibleText: count(used),
+      ...(percent === null
+        ? {}
+        : { level: contextLevel(percent), width: barWidth(percent) }),
     });
   for (const w of usage.windows)
     items.push({
