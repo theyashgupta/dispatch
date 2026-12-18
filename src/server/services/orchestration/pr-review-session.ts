@@ -833,7 +833,11 @@ function dropTurnUsage(id: string): void {
  * that the cap interrupt ended counts its result cost only, because the provisional cost is an
  * upper-bound estimate; the run is capped all the same.
  */
-async function addReviewCost(id: string, delta: number): Promise<void> {
+async function addReviewCost(
+  id: string,
+  delta: number,
+  contextMax?: number,
+): Promise<void> {
   const turn = liveTurns.get(id);
   const capStop = turn?.capStop !== undefined;
   let pending = 0;
@@ -852,6 +856,7 @@ async function addReviewCost(id: string, delta: number): Promise<void> {
     const session = await updateSession(id, (s) => ({
       ...s,
       cost: (s.cost ?? 0) + delta,
+      contextMax: contextMax ?? s.contextMax,
       costCountedAt: new Date().toISOString(),
     }));
     const run = lastRun(session);
@@ -1282,6 +1287,7 @@ export const reviewStreamPort: StreamOwnerPort = {
     if (s?.runtime !== "stream" || s.state === "stopped") return undefined;
     return {
       cost: s.cost,
+      contextMax: s.contextMax,
       modelChoice: s.modelChoice,
       claudeSessionId: s.claudeSessionId,
       terminal: false,
@@ -1300,7 +1306,10 @@ export const reviewStreamPort: StreamOwnerPort = {
       if (TURN_END.has(state)) await applyQueuedAccount(id);
     }
   },
-  addCost: (id, _key, delta) => addReviewCost(id, delta),
+  setContextMax: (id, _key, contextMax) =>
+    updateSession(id, (s) => ({ ...s, contextMax })),
+  addCost: (id, _key, delta, contextMax) =>
+    addReviewCost(id, delta, contextMax),
   setModelChoice: (id, _key, choice) =>
     updateSession(id, (s) => ({
       ...s,
@@ -1329,6 +1338,7 @@ setTranscriptOwner("review", (key) => {
   return {
     live: session.state !== "stopped",
     locate: async () => ({
+      contextMax: session.contextMax,
       ...keepLastFile(
         shownFiles,
         session.id,

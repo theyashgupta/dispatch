@@ -1,3 +1,4 @@
+import { emptySessionUsage } from "./session-usage.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type {
@@ -98,4 +99,15 @@ test("chatEvents lists the pages oldest first", () => {
     chatEvents([page([3, 4], true), page([1, 2], false)]).map((e) => e.seq),
     [1, 2, 3, 4],
   );
+});
+
+test("usage replaces the head snapshot and survives an event only delta", () => {
+  const usage = { ...emptySessionUsage(), model: "x" };
+  const merged = mergeTranscriptDelta(
+    [{ ...page([], false), usage: emptySessionUsage() }],
+    { ...delta([]), usage },
+  );
+  assert.ok(merged);
+  assert.deepEqual(merged[0].usage, usage);
+  assert.deepEqual(mergeTranscriptDelta(merged, delta([]))?.[0].usage, usage);
 });

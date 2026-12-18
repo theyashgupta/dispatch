@@ -18,6 +18,7 @@ export interface StreamRequest {
 }
 
 export interface StreamStatus {
+  contextMax?: number;
   alive: boolean;
   turn: "idle" | "running";
   queued: number;

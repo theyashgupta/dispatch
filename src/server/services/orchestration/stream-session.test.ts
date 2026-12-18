@@ -473,7 +473,17 @@ void test("an unknown control request is refused with an error answer and a noti
 
 void test("each turn adds its own cost, not the process total", async () => {
   const s = await streamCard("cost", [
-    [{ type: "result", cost: 0.25 }],
+    [
+      { type: "message", model: "x" },
+      {
+        type: "result",
+        cost: 0.25,
+        modelUsage: {
+          x: { contextWindow: 1000000 },
+          y: { contextWindow: 2000000 },
+        },
+      },
+    ],
     [{ type: "result", cost: 0.5 }],
   ]);
   await stream.startStream(s.cardId, s.sessionId, s.launch(), "one");
@@ -488,6 +498,8 @@ void test("each turn adds its own cost, not the process total", async () => {
     5_000,
     "second cost",
   );
+  assert.equal(s.status().contextMax, 1000000);
+  assert.equal(s.session().contextMax, 1000000);
 });
 
 void test("a resumed process counts cost from the session's recorded cost", async () => {
@@ -1031,6 +1043,98 @@ void test("a card chat that is stopped with a permission open leaves Needs input
   await column(s.cardId, "needs_input");
   await stream.stopStream(s.sessionId);
   await column(s.cardId, "in_progress");
+});
+
+void test("a review result without a total saves the window and leaves the cap stop to count provisional usage", async (t) => {
+  const review = await import("./pr-review-session.js");
+  const records = await import("../../store/review.store.js");
+  const id = "acme__api__92";
+  const key = "review:" + id;
+  const headSha = "a".repeat(40);
+  const cwd = fs.mkdtempSync(path.join(env.root, "review-"));
+  await records.writeReviewSession({
+    id,
+    owner: "acme",
+    repo: "api",
+    number: 92,
+    author: "dev",
+    isMine: false,
+    repoPath: cwd,
+    worktreePath: cwd,
+    runtime: "stream",
+    state: "live",
+    latestHeadSha: headSha,
+    runs: [],
+    posts: [],
+  });
+  await records.createReviewRun(id, {
+    id: "run-123abc",
+    headSha,
+    playbook: "review",
+    model: "fake-model",
+    effort: "high",
+    capUsd: 0.2,
+    status: "running",
+    startedAt: new Date().toISOString(),
+    costAtStartUsd: 0,
+    costUsd: 0,
+    findingsPath: path.join(cwd, "findings.json"),
+    findings: [],
+    dismissed: [],
+    edits: {},
+  });
+  await review.getReview(id);
+  const scenario = path.join(cwd, "scenario.json");
+  fs.writeFileSync(
+    scenario,
+    JSON.stringify({
+      turns: [
+        [
+          {
+            type: "message",
+            usage: { input_tokens: 10000, output_tokens: 4000 },
+          },
+          {
+            type: "wait",
+            omitCost: true,
+            modelUsage: { "fake-model": { contextWindow: 200000 } },
+          },
+        ],
+      ],
+    }),
+  );
+  const previous = review.prReviewTools.capStopWaitMs;
+  review.prReviewTools.capStopWaitMs = 750;
+  t.after(() => {
+    review.prReviewTools.capStopWaitMs = previous;
+  });
+  const cost = t.mock.method(review.reviewStreamPort, "addCost");
+  await stream.startStream(
+    id,
+    key,
+    {
+      argv: fakeStreamArgv(script),
+      env: { FAKE_CLAUDE_STREAM_SCENARIO: scenario },
+      cwd,
+    },
+    "review",
+  );
+  await waitFor(
+    async () => (await records.readReviewSession(id))?.contextMax === 200000,
+    3000,
+    "window saved",
+  );
+  assert.equal(cost.mock.callCount(), 0);
+  assert.equal((await records.readReviewSession(id))?.costCountedAt, undefined);
+  await waitFor(
+    async () =>
+      (await records.readReviewSession(id))?.runs[0].status === "capped",
+    4000,
+    "cap stop counted the turn",
+  );
+  const saved = await records.readReviewSession(id);
+  assert.equal(saved?.cost, undefined);
+  assert.ok(Math.abs((saved?.runs[0].costUsd ?? 0) - 0.3) < 1e-9);
 });
 
 /** A conversation id that `n` makes unique among the tests of this file. */
