@@ -35,7 +35,8 @@ export function SyncStatus({ sync, collapsed }: SyncStatusProps) {
       title={status.text}
       className={cn(
         "flex min-h-5 min-w-0 items-center overflow-hidden px-2 text-xs font-medium whitespace-nowrap",
-        status.floating && "absolute inset-x-0 bottom-full bg-sidebar",
+        status.floating &&
+          "pointer-events-none absolute inset-x-0 bottom-full h-4 min-h-0 bg-sidebar",
         collapsed && "justify-center",
         sync.connection === "disconnected"
           ? "text-destructive-text"
