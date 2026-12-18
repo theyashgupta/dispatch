@@ -83,3 +83,27 @@ void test("a launch model replaces the stored one and survives a reload", async 
     { model: "claude-y" },
   );
 });
+
+void test("changing the model leaves the process version alone", async () => {
+  const { boardRepository } = await import("./board-repository.js");
+  const { id } = await store.createLocalCard(DEFAULT_BOARD_KEY, "launch", "");
+  await store.completeStart(id, undefined, {
+    workspacePath: env.root,
+    tmuxSession: "version",
+    branch: "main",
+  });
+  const sessionId = store.getCard(id)!.activeSessionId!;
+  assert.equal(
+    await boardRepository.setSessionLaunchVersion(id, "missing", "4.17.0"),
+    false,
+  );
+  assert.equal(
+    await boardRepository.setSessionLaunchVersion(id, sessionId, "4.18.0"),
+    true,
+  );
+  await boardRepository.setSessionLaunchModel(id, sessionId, { model: "opus" });
+  assert.equal(
+    store.getCard(id)?.sessions?.find((s) => s.id === sessionId)?.launchVersion,
+    "4.18.0",
+  );
+});

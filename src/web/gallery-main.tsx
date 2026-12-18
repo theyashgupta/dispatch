@@ -1,3 +1,9 @@
+import { StaleTabBar } from "@/modules/shell/components/StaleTabBar";
+import { UpdateBanner } from "@/modules/shell/components/UpdateBanner";
+import { UpdatesSection } from "@/modules/settings/components/UpdatesSection";
+import { RestartNotice } from "@/modules/detail/components/RestartNotice";
+import { PROCESS_FEATURES } from "../shared/server-version.js";
+import type { UpdateStatus } from "../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../shared/board-key.js";
 import { StrictMode, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -1093,6 +1099,139 @@ function Gallery() {
   );
 }
 
+function UpdateFlow() {
+  const noop = () => {};
+  const status: UpdateStatus = {
+    current: "4.18.0",
+    latest: "4.19.0",
+    updateAvailable: true,
+    installMode: "global",
+    summary: "Answer questions directly in your chat",
+    notesUrl: "https://example.test/releases/v4.19.0",
+  };
+  const banner = {
+    dismissedVersion: null,
+    onDismiss: noop,
+    onRunUpdate: noop,
+    pending: false,
+    result: undefined,
+    failed: false,
+  };
+  const screens = {
+    safe: <StaleTabBar draft={false} onReload={noop} />,
+    draft: <StaleTabBar draft onReload={noop} />,
+    dialog: <StaleTabBar draft={false} dialog onReload={noop} />,
+    failure: (
+      <UpdateBanner
+        {...banner}
+        mode="idle"
+        status={{
+          ...status,
+          lastAuto: {
+            ok: false,
+            from: status.current,
+            to: "4.19.0",
+            at: "2026-12-01",
+            error: "install-failed",
+          },
+        }}
+      />
+    ),
+    setting: (
+      <div className="mx-auto min-h-64 max-w-xl p-4">
+        <UpdatesSection
+          status={undefined}
+          phase={{ kind: "idle" }}
+          loadError={false}
+          onRunUpdate={noop}
+          settings={{
+            updateMode: "tell",
+            installMode: "global",
+            hasService: true,
+          }}
+          settingsError={false}
+          saving={false}
+          saveError={false}
+          onModeChange={noop}
+        />
+      </div>
+    ),
+  };
+  const state = new URLSearchParams(location.search).get("state");
+  const screen = Object.entries(screens).find(([key]) => key === state);
+  if (screen) {
+    return <main className="bg-background text-foreground">{screen[1]}</main>;
+  }
+  return (
+    <main className="flex flex-col gap-6 bg-background py-4 text-foreground">
+      <h1 className="px-4 text-lg font-semibold">Dispatch updates</h1>
+      <div className="flex flex-col gap-2">
+        {screens.safe}
+        {screens.draft}
+        {screens.dialog}
+        <UpdateBanner {...banner} status={status} />
+        <UpdateBanner
+          {...banner}
+          status={{
+            ...status,
+            summary: "Chat improvements and easier session restarts. ".repeat(
+              12,
+            ),
+          }}
+        />
+        <UpdateBanner {...banner} mode="idle" status={status} />
+        {screens.failure}
+      </div>
+      <div className="flex flex-col gap-6 px-4">
+        <Section title="Update settings">
+          {[
+            "Tell me",
+            "Idle unavailable",
+            "Load error",
+            "Loading",
+            "Save error",
+          ].map((title) => (
+            <Demo title={title} key={title}>
+              <UpdatesSection
+                status={status}
+                phase={{ kind: "idle" }}
+                loadError={false}
+                onRunUpdate={noop}
+                settings={
+                  title === "Load error" || title === "Loading"
+                    ? undefined
+                    : {
+                        updateMode: "tell",
+                        installMode: "global",
+                        hasService: title !== "Idle unavailable",
+                      }
+                }
+                settingsError={title === "Load error"}
+                saving={false}
+                saveError={title === "Save error"}
+                onModeChange={noop}
+              />
+            </Demo>
+          ))}
+        </Section>
+        <Section title="Session restart">
+          {["Ready", "Pending", "Busy"].map((title) => (
+            <Demo title={title} key={title}>
+              <RestartNotice
+                feature={PROCESS_FEATURES[0]?.label ?? "new features"}
+                agentLabel="Example"
+                pending={title === "Pending"}
+                error={title === "Busy" ? "turn-running" : null}
+                onRestart={noop}
+              />
+            </Demo>
+          ))}
+        </Section>
+      </div>
+    </main>
+  );
+}
+
 const rootEl = document.getElementById("gallery");
 if (!rootEl) {
   throw new Error("Missing #gallery element");
@@ -1100,6 +1239,6 @@ if (!rootEl) {
 
 createRoot(rootEl).render(
   <StrictMode>
-    <Gallery />
+    {location.hash === "#update-flow" ? <UpdateFlow /> : <Gallery />}
   </StrictMode>,
 );

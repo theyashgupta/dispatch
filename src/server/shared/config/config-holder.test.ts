@@ -173,3 +173,16 @@ test("updateClaudeAccountsSettings never makes a wrong-typed stored key live", (
     hysteresisPercent: 10,
   });
 });
+
+test("patching the update mode is live and a corrupt outcome is ignored", async () => {
+  const { getUpdateMode, patchConfig, readOutcome } =
+    await import("./config-holder.js");
+  const { UPDATE_OUTCOME_PATH } = await import("./paths.js");
+  writeConfig();
+  setOrchestrationConfig({ linearApiKey: "" });
+  assert.equal(getUpdateMode(), "tell");
+  patchConfig({ updateMode: "idle" });
+  assert.equal(getUpdateMode(), "idle");
+  fs.writeFileSync(UPDATE_OUTCOME_PATH, "{");
+  assert.equal(readOutcome(), null);
+});

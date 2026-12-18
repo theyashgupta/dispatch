@@ -6,6 +6,8 @@ import {
   DEFAULT_CROSS_SESSION_INBOUND,
   type ClaudeAccountsSettings,
   type Config,
+  type UpdateMode,
+  type UpdateOutcome,
   type CrossSessionInbound,
   type ItemSourceId,
   type LinearStateMap,
@@ -20,7 +22,7 @@ import {
   type UsageThresholds,
 } from "../../../shared/usage-thresholds.js";
 import { writeHookSettings } from "./hook-settings.js";
-import { CONFIG_PATH } from "./paths.js";
+import { CONFIG_PATH, UPDATE_OUTCOME_PATH } from "./paths.js";
 
 /** The loaded config, pushed in once by index.ts at boot. null until set (route → 400 if unset). */
 let orchestrationConfig: Config | null = null;
@@ -545,4 +547,31 @@ function patchSourceBlock(
       [sourceId]: { ...orchestrationConfig.sources?.[sourceId], ...patch },
     };
   }
+}
+
+/** Default to notification only until the user selects an update mode. */
+export function getUpdateMode(): UpdateMode {
+  return orchestrationConfig?.updateMode ?? "tell";
+}
+
+/** Read the last automatic update result without requiring a valid outcome file. */
+export function readOutcome(): UpdateOutcome | null {
+  try {
+    const value = JSON.parse(
+      fs.readFileSync(UPDATE_OUTCOME_PATH, "utf8"),
+    ) as UpdateOutcome;
+    if (
+      typeof value.from !== "string" ||
+      typeof value.to !== "string" ||
+      typeof value.at !== "string"
+    )
+      return null;
+    if (
+      value.ok === true ||
+      (value.ok === false &&
+        ["install-failed", "start-failed"].includes(value.error))
+    )
+      return value;
+  } catch {}
+  return null;
 }

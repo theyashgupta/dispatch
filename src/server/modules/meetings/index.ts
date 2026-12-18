@@ -1,5 +1,6 @@
 export { meetingsRouter } from "./meetings.controller.js";
 export {
+  granolaBusy,
   startGranolaRound,
   stopGranolaRound,
 } from "./granola-round.service.js";

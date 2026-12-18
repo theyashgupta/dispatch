@@ -11,6 +11,11 @@ const ASK_TIMEOUT_MS = 180_000;
 const stopAll = new AbortController();
 const running = new Set<Promise<unknown>>();
 
+/** Keep the service alive until the active answer is delivered. */
+export function askBusy() {
+  return running.size > 0;
+}
+
 type AskFailure = "timeout" | "empty" | "exit";
 
 /**
@@ -34,13 +39,26 @@ export async function askClaude(
   signal: AbortSignal,
   timeoutMs = ASK_TIMEOUT_MS,
 ): Promise<string> {
+  const pending = runAsk(prompt, signal, timeoutMs);
+  running.add(pending);
+  try {
+    return await pending;
+  } finally {
+    running.delete(pending);
+  }
+}
+
+async function runAsk(
+  prompt: string,
+  signal: AbortSignal,
+  timeoutMs: number,
+): Promise<string> {
   const claudePath = await claudeBinaryPath();
   if (stopAll.signal.aborted) throw new AskError("exit");
   const runSignal = AbortSignal.any([signal, stopAll.signal]);
   let stdout: string;
-  let pending: Promise<{ stdout: string }> | undefined;
   try {
-    pending = run(
+    const pending = run(
       claudePath,
       [
         "-p",
@@ -64,13 +82,10 @@ export async function askClaude(
         input: prompt,
       },
     );
-    running.add(pending);
     ({ stdout } = await pending);
   } catch (err) {
     const timedOut = (err as { killed?: boolean }).killed === true;
     throw new AskError(timedOut ? "timeout" : "exit");
-  } finally {
-    if (pending) running.delete(pending);
   }
   const answer = stdout.trim();
   if (answer === "") throw new AskError("empty");

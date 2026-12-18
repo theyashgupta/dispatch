@@ -1,3 +1,4 @@
+import { withTurnAdmission } from "../updates/index.js";
 import type { CommandItem } from "../../../shared/chat-commands.js";
 import { chatCommands } from "../providers/index.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
@@ -762,11 +763,20 @@ async function checkResume(chat: ChatRow): Promise<void> {
  * before that is a failed first send too. A send while a process runs or starts is never a first
  * send, so a second click cannot mark a chat that answers as failed.
  */
-export async function sendChatInput(
+export function sendChatInput(
   id: string,
   text: string,
   uploads: SessionAttachmentUpload[],
   first = false,
+): Promise<InputResult> {
+  return withTurnAdmission(() => sendAdmitted(id, text, uploads, first));
+}
+
+async function sendAdmitted(
+  id: string,
+  text: string,
+  uploads: SessionAttachmentUpload[],
+  first: boolean,
 ): Promise<InputResult> {
   for (let p = stopping.get(id); p; p = stopping.get(id)) await p;
   sending.set(id, (sending.get(id) ?? 0) + 1);

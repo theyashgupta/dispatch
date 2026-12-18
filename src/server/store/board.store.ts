@@ -2643,6 +2643,26 @@ class BoardStore extends EventEmitter {
     }).then(() => written);
   }
 
+  setSessionLaunchVersion(
+    id: string,
+    sessionId: string,
+    version: string,
+    agentLabel?: string,
+  ): Promise<boolean> {
+    let written = false;
+    return this.enqueue(() => {
+      const session = this.cards
+        .get(id)
+        ?.sessions?.find((s) => s.id === sessionId);
+      if (session) {
+        session.launchVersion = version;
+        if (agentLabel) session.agentLabel = agentLabel;
+        written = true;
+      }
+      return [];
+    }).then(() => written);
+  }
+
   /**
    * Write the supervisor state onto one session record and stamp `stateSince`.
    *

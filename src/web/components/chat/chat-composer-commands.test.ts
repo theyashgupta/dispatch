@@ -51,6 +51,10 @@ test("a refused send shows the terminal action too", () => {
   assert.match(out, /Open in terminal/);
 });
 
+test("a composer marks the field whose text blocks an update reload", () => {
+  assert.match(render("hello"), /<textarea[^>]*data-composer/);
+});
+
 test("a parked draft stays in an enabled composer under the session notice", () => {
   for (const parkedNotice of [
     "Parked. A message resumes the session.",

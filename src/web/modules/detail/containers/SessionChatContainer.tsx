@@ -1,3 +1,5 @@
+import { useSessionRestart } from "./use-session-restart.js";
+import { RestartNotice } from "@/modules/detail/components/RestartNotice";
 import { useState, type ReactNode } from "react";
 import { parkedSessionNotice } from "../domain/session-flow";
 import { activeSessionView } from "../../../../shared/active-session.js";
@@ -81,6 +83,7 @@ export function SessionChatContainer({
     },
   });
 
+  const restart = useSessionRestart(card, live);
   const fork = useStreamTerminalMutation();
   const [forkError, setForkError] = useState<string | null>(null);
   const action = terminalAction(card, status);
@@ -155,7 +158,16 @@ export function SessionChatContainer({
       }
       onOpenTerminal={onOpenTerminal}
       notice={notice}
-      notes={notes}
+      notes={
+        restart ? (
+          <>
+            {notes}
+            <RestartNotice {...restart} />
+          </>
+        ) : (
+          notes
+        )
+      }
       live={live}
       move={move}
     />

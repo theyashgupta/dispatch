@@ -455,3 +455,20 @@ test("an invalid usageThresholds block is left out with one warning", () => {
     warn.mock.restore();
   }
 });
+
+test("automatic installs require explicit opt in", (t) => {
+  const warning = t.mock.method(console, "warn", () => {});
+  for (const updateMode of [undefined, "unexpected", "off", "idle"]) {
+    writeConfig({ updateMode });
+    assert.equal(
+      loadConfig().updateMode,
+      updateMode === "idle" || updateMode === "off" ? updateMode : "tell",
+    );
+  }
+  assert.equal(
+    warning.mock.calls.filter((c) =>
+      String(c.arguments[0]).includes("updateMode"),
+    ).length,
+    1,
+  );
+});

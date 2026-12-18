@@ -1,4 +1,8 @@
-import type { UpdateRunResult, UpdateStatus } from "../../shared/types.js";
+import type {
+  UpdateMode,
+  UpdateRunResult,
+  UpdateStatus,
+} from "../../shared/types.js";
 import { http, httpError } from "@/lib/http";
 
 /**
@@ -32,4 +36,26 @@ export async function runUpdate(): Promise<UpdateRunResult> {
     throw httpError("runUpdate", result);
   }
   return result.data;
+}
+
+interface UpdateSettings {
+  updateMode: UpdateMode;
+  hasService: boolean;
+  installMode: UpdateStatus["installMode"];
+}
+
+/** Read the saved mode and whether the installation supports automatic restarts. */
+export async function getUpdateSettings() {
+  const result = await http<UpdateSettings>("/api/update/settings");
+  if (!result.ok) throw httpError("getUpdateSettings", result);
+  return result.data;
+}
+
+/** Return refusals as data so the previous selection stays visible. */
+export function saveUpdateSettings(updateMode: UpdateMode) {
+  return http<UpdateSettings>("/api/update/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ updateMode }),
+  });
 }

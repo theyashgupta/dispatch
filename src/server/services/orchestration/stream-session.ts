@@ -1,3 +1,7 @@
+import {
+  backgroundTurn,
+  withTurnAdmission,
+} from "../../modules/updates/index.js";
 import { hash } from "node:crypto";
 import {
   TURN_LOST_NOTICE,
@@ -809,6 +813,8 @@ export async function startStream(
   launch: StreamLaunch,
   firstMessage: string,
 ): Promise<void> {
+  const hold = backgroundTurn();
+  if (hold) await hold;
   if (launching.has(sessionId)) throw new ConflictError("stream-running");
   const pending = spawnLive(cardId, sessionId, launch);
   launching.set(sessionId, pending);
@@ -869,29 +875,31 @@ export async function sendStream(
   fromSystem = false,
   typed: string | null = null,
 ): Promise<"sent" | "queued"> {
-  const session = findSession(cardId, sessionId);
-  if (!session) throw new NotFoundError("unknown-session");
-  if (session.terminal) throw new ConflictError("terminal-open");
-  assertSettled(cardId, sessionId);
-  const files =
-    !fromSystem && typed === ""
-      ? await sentFiles(
-          portOf(sessionId) === cardPort ? cardId : sessionId,
-          content,
-        )
-      : null;
-  const entry =
-    streams.get(sessionId) ??
-    (await ensureStream(cardId, sessionId, session.claudeSessionId));
-  assertSettled(cardId, sessionId);
-  const outcome = writeMessage(
-    entry,
-    content,
-    fromSystem ? null : typed,
-    files,
-  );
-  if (!fromSystem) unsent.delete(sessionId);
-  return outcome;
+  return withTurnAdmission(async () => {
+    const session = findSession(cardId, sessionId);
+    if (!session) throw new NotFoundError("unknown-session");
+    if (session.terminal) throw new ConflictError("terminal-open");
+    assertSettled(cardId, sessionId);
+    const files =
+      !fromSystem && typed === ""
+        ? await sentFiles(
+            portOf(sessionId) === cardPort ? cardId : sessionId,
+            content,
+          )
+        : null;
+    const entry =
+      streams.get(sessionId) ??
+      (await ensureStream(cardId, sessionId, session.claudeSessionId));
+    assertSettled(cardId, sessionId);
+    const outcome = writeMessage(
+      entry,
+      content,
+      fromSystem ? null : typed,
+      files,
+    );
+    if (!fromSystem) unsent.delete(sessionId);
+    return outcome;
+  }, fromSystem);
 }
 
 /**
@@ -1125,4 +1133,9 @@ export async function stopAllStreams(): Promise<void> {
   shuttingDown = true;
   const ids = new Set([...streams.keys(), ...launching.keys()]);
   await Promise.all([...ids].map((id) => stopStream(id)));
+}
+
+/** Include launching streams and pending requests in the idle check. */
+export function streamsBusy(): boolean {
+  return launching.size > 0 || [...streams.keys()].some(streamBusy);
 }

@@ -1,3 +1,4 @@
+import { backgroundTurn } from "../../modules/updates/index.js";
 import {
   forgetEndedProcess,
   settleCard,
@@ -41,6 +42,8 @@ async function changeView(
   change: (cardId: string) => Promise<void>,
 ): Promise<void> {
   await cardLockFree(cardId);
+  const hold = backgroundTurn();
+  if (hold) await hold;
   const outcome = await withCardLock(cardId, () => change(cardId));
   if (outcome !== "busy") return;
   if (store.getCard(cardId)?.paused) {

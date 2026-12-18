@@ -20,6 +20,7 @@ export function AskComposer({
   return (
     <div className="flex items-end gap-(--space-sm)">
       <Textarea
+        data-composer=""
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {

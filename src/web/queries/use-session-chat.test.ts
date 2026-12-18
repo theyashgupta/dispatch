@@ -933,3 +933,19 @@ test("the stop handler skips only null before updating the composer", () => {
   );
   assert.match(handler, /if \(text === null\) return;/);
 });
+
+test("an install hold keeps the draft and shows the server message", async () => {
+  reply(409, {
+    error: "update-installing",
+    message: "Send again in a minute.",
+  });
+  let fallback = false;
+  const { sent } = await sendOnce({
+    sendFailureText: () => {
+      fallback = true;
+      return "unknown";
+    },
+  });
+  assert.equal(sent, false);
+  assert.equal(fallback, false);
+});

@@ -15,7 +15,11 @@ import {
   runUninstall,
   scanFootprint,
 } from "../services/orchestration/uninstall.js";
-import { checkForUpdate, runUpdate } from "../services/orchestration/update.js";
+import {
+  checkForUpdate,
+  clearUpdateCache,
+  runUpdate,
+} from "../services/orchestration/update.js";
 import {
   installService,
   restartService,
@@ -249,6 +253,7 @@ async function update(): Promise<void> {
   }
   const result = await runUpdate({ interactive: true });
   if (result.ok) {
+    clearUpdateCache();
     if (existsSync(SERVICE_PLIST_PATH)) {
       process.stdout.write(
         `  Updated to v${result.version}, restarting the service.\n`,
@@ -377,6 +382,12 @@ async function uninstall(values: {
   process.stdout.write(renderPlan(done));
 }
 
+/**
+ * Run the requested command or publish the replacement PID before importing the backend.
+ *
+ * @remarks Static CLI dependencies and argument parsing must complete before a server launch
+ * can be distinguished from a one-off command.
+ */
 async function cli(): Promise<void> {
   let result;
   try {
@@ -433,6 +444,8 @@ async function cli(): Promise<void> {
 
   process.env.NODE_ENV ??= "production";
   const desiredPort = parsePortFlag(values.port);
+  const { markStarting } = await import("../modules/updates/index.js");
+  markStarting();
   const { main } = await import("./index.js");
   const { port } = await main({ desiredPort });
   const url = `http://127.0.0.1:${port}`;

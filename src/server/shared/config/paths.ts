@@ -195,3 +195,9 @@ export const MEETINGS_DIR = path.join(DISPATCH_DIR, "meetings");
 export function attachmentsDir(cardId: string): string {
   return path.join(ATTACHMENTS_DIR, cardId);
 }
+
+export const UPDATE_OUTCOME_PATH = path.join(
+  DISPATCH_DIR,
+  "update-outcome.json",
+);
+export const UPDATE_MARKER_PATH = path.join(DISPATCH_DIR, "update-marker.json");
