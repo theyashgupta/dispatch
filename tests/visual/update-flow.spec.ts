@@ -47,17 +47,26 @@ for (const [state, width, colorScheme] of [
         await expect(options.first()).toHaveAttribute("data-state", "checked");
         await expect(options.last()).toBeInViewport({ ratio: 1 });
       } else if (state === "failure") {
-        await expect(
-          screen.getByText(
-            "Couldn't install v4.19.0. Dispatch stays on v4.18.0.",
+        const error = screen.getByRole("alert");
+        await expect(error).toHaveText(
+          "Couldn't install v4.19.0. Dispatch stays on v4.18.0. Select Run update to try again.",
+        );
+        await expect(error).toBeInViewport({ ratio: 1 });
+        const title = error.locator('[data-slot="alert-title"]');
+        expect(
+          await title.evaluate(
+            (node) => node.scrollHeight <= node.clientHeight,
           ),
-        ).toBeVisible();
-        await expect(
-          screen.getByText("npm i -g @theyashgupta/dispatch@latest"),
-        ).toBeVisible();
-        await expect(
-          screen.getByRole("button", { name: "Run update" }),
-        ).toBeEnabled();
+        ).toBe(true);
+        await expect(screen.getByRole("button")).toHaveCount(2);
+        const retry = screen.getByRole("button", { name: "Run update" });
+        await expect(retry).toBeEnabled();
+        await expect(retry).toBeInViewport({ ratio: 1 });
+        const dismiss = screen.getByRole("button", {
+          name: "Dismiss update notice",
+        });
+        await expect(dismiss).toBeInViewport({ ratio: 1 });
+        await expect(dismiss.locator("svg")).toBeVisible();
       } else {
         await expect(
           screen.getByText(reasons[state], { exact: true }),
@@ -66,6 +75,7 @@ for (const [state, width, colorScheme] of [
           screen.getByRole("button", { name: "Reload" }),
         ).toBeEnabled();
       }
+      await expect(screen).not.toContainText(/@|npm i -g/);
       await page.evaluate(() => document.fonts.ready.then(() => true));
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),

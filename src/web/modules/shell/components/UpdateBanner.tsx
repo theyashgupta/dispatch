@@ -9,7 +9,6 @@ import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 
-const MANUAL_COMMAND = "npm i -g @theyashgupta/dispatch@latest";
 const NPX_COMMAND = "npx @theyashgupta/dispatch@latest";
 
 interface UpdateBannerProps {
@@ -57,8 +56,6 @@ export function UpdateBanner({
   const settled = !pending && result !== undefined;
   const version = settled && result.ok ? result.version : null;
   const errored = !pending && (failed || (settled && !result.ok));
-  const failedCommand =
-    result?.ok === false ? result.command || MANUAL_COMMAND : MANUAL_COMMAND;
 
   useEffect(() => {
     if (!errored) return;
@@ -85,20 +82,22 @@ export function UpdateBanner({
   if (!status || !status.updateAvailable || status.latest == null) {
     return null;
   }
-  const idle = !pending && !settled && !errored;
-  if (idle && status.latest === dismissedVersion) {
+  if (!pending && status.latest === dismissedVersion) {
     return null;
   }
 
   const outcome = status.lastAuto;
   const autoError =
-    idle &&
+    !pending &&
+    status.installMode === "global" &&
     outcome?.ok === false &&
     (outcome.to === status.latest || outcome.requested === status.latest)
       ? outcome
       : null;
+  const failure =
+    autoError ?? (errored ? { to: status.latest, from: status.current } : null);
   const waiting =
-    mode === "idle" && status.installMode === "global" && idle && !autoError;
+    mode === "idle" && status.installMode === "global" && !pending && !failure;
   const suffix =
     status.installMode === "npx"
       ? ". Run:"
@@ -150,7 +149,7 @@ export function UpdateBanner({
         )}
         {status.notesUrl && (
           <a
-            className="inline-flex min-h-6 items-center text-sm underline"
+            className="inline-flex min-h-6 shrink-0 items-center text-sm underline"
             href={status.notesUrl}
             target="_blank"
             rel="noreferrer"
@@ -158,7 +157,7 @@ export function UpdateBanner({
             Release notes
           </a>
         )}
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {status.installMode === "global" && (
             <Button
               variant="primary"
@@ -183,24 +182,19 @@ export function UpdateBanner({
                 if (status.latest) onDismiss(status.latest);
               }}
             >
-              <X />
+              <X className="size-4" />
             </Button>
           )}
         </div>
       </Alert>
-      {(errored || autoError) && (
+      {failure && (
         <Alert
           variant="destructive"
           className="grid-cols-1 gap-2 rounded-none border-0 border-b border-border bg-(--surface-column) px-4 py-2"
         >
           <AlertTitle className="col-start-1 line-clamp-none text-sm font-semibold">
-            {autoError
-              ? `Couldn't install v${autoError.to}. Dispatch stays on v${autoError.from}.`
-              : "Couldn't update automatically. Run it yourself:"}
+            {`Couldn't install v${failure.to}. Dispatch stays on v${failure.from}. Select Run update to try again.`}
           </AlertTitle>
-          <p className="col-start-1 line-clamp-3 font-mono text-xs break-words whitespace-pre-wrap text-muted-foreground">
-            {failedCommand}
-          </p>
         </Alert>
       )}
     </div>

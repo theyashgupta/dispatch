@@ -1107,7 +1107,7 @@ function UpdateFlow() {
     updateAvailable: true,
     installMode: "global",
     summary: "Answer questions directly in your chat",
-    notesUrl: "https://github.com/theyashgupta/dispatch/releases/tag/v4.19.0",
+    notesUrl: "https://example.test/releases/v4.19.0",
   };
   const banner = {
     dismissedVersion: null,

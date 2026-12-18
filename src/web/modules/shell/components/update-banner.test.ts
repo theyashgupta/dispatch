@@ -107,27 +107,30 @@ void test("a successful update shows the version and no Run update", () => {
   assert.doesNotMatch(html, /<button/);
 });
 
-void test("a failed update shows the manual command it returned and keeps Run update", () => {
-  const html = render({
-    result: { ok: false, command: "sudo npm i -g dispatch" },
-  });
-  const text = textOf(html);
-  assert.match(text, /Couldn't update automatically\. Run it yourself:/);
-  assert.match(text, /sudo npm i -g dispatch/);
-  assert.match(text, /Run update/);
+function assertRetry(html: string, to: string, from: string) {
+  assert.ok(
+    textOf(html).includes(
+      `Couldn't install v${to}. Dispatch stays on v${from}. Select Run update to try again.`,
+    ),
+  );
+  assert.match(
+    html,
+    /<button[^>]*data-variant="primary"[^>]*>Run update<\/button>/,
+  );
+  assert.match(html, /aria-label="Dismiss update notice"/);
+  assert.equal(html.match(/<button /g)?.length, 2);
+  assert.doesNotMatch(html, /npm|font-mono|@theyashgupta|Waiting for idle/);
+}
+
+test("a failed manual update offers a retry without a shell command", () => {
+  for (const command of ["sudo npm i -g dispatch", ""]) {
+    assertRetry(render({ result: { ok: false, command } }), "1.2.0", "1.0.0");
+  }
 });
 
-void test("a failed update with an empty command falls back to the default command", () => {
-  const html = render({ result: { ok: false, command: "" } });
-  assert.match(textOf(html), /npm i -g @theyashgupta\/dispatch@latest/);
-});
-
-void test("a thrown error shows the default manual command and keeps Run update", () => {
-  const html = render({ failed: true });
-  const text = textOf(html);
-  assert.match(text, /Couldn't update automatically\. Run it yourself:/);
-  assert.match(text, /npm i -g @theyashgupta\/dispatch@latest/);
-  assert.match(text, /Run update/);
+test("a thrown update error can be retried or dismissed", () => {
+  assertRetry(render({ failed: true }), "1.2.0", "1.0.0");
+  assert.equal(render({ failed: true, dismissedVersion: "1.2.0" }), "");
 });
 
 test("off hides updates and idle explains the wait", () => {
@@ -144,22 +147,26 @@ test("the release name truncates and links to notes", () => {
   assert.match(html, /href="https:\/\/example.test\/notes"/);
   assert.match(html, /rel="noreferrer"/);
 });
-test("a failed automatic install offers a manual retry", () => {
-  const html = render({
-    mode: "idle",
-    status: status({
-      lastAuto: {
-        ok: false,
-        from: "1.0.0",
-        to: "1.2.0",
-        error: "install-failed",
-        at: "today",
-      },
-    }),
+test("a failed automatic install keeps release notes in the version row and offers one retry", () => {
+  const failed = status({
+    current: "4.18.0",
+    latest: "4.19.0",
+    notesUrl: "https://example.test/releases",
+    lastAuto: {
+      ok: false,
+      from: "4.18.0",
+      to: "4.19.0",
+      error: "install-failed",
+      at: "today",
+    },
   });
-  assert.match(textOf(html), /Couldn't install v1.2.0/);
-  assert.match(html, /Run update/);
-  assert.doesNotMatch(html, /Waiting for idle/);
+  const html = render({ mode: "idle", status: failed });
+  assertRetry(html, "4.19.0", "4.18.0");
+  assert.match(html, /<a [^>]*>Release notes<\/a>/);
+  assert.equal(
+    render({ mode: "idle", status: failed, dismissedVersion: "4.19.0" }),
+    "",
+  );
 });
 
 test("a failed patch newer than the registry cache reports the actual version", () => {
@@ -168,7 +175,7 @@ test("a failed patch newer than the registry cache reports the actual version", 
     status: status({
       lastAuto: {
         ok: false,
-        from: "1.0.0",
+        from: "1.0.1",
         to: "1.2.1",
         requested: "1.2.0",
         error: "start-failed",
@@ -176,6 +183,5 @@ test("a failed patch newer than the registry cache reports the actual version", 
       },
     }),
   });
-  assert.match(textOf(html), /Couldn't install v1\.2\.1/);
-  assert.doesNotMatch(html, /Waiting for idle/);
+  assertRetry(html, "1.2.1", "1.0.1");
 });
