@@ -33,6 +33,18 @@ import {
 } from "./pull-requests-fixture.js";
 import { mockAccounts } from "./accounts-fixture.js";
 
+async function expectCappedStatus(page: Page) {
+  if (page.viewportSize()!.width < 1024) return;
+  const status = page
+    .getByTitle("Stopped at the spend cap", { exact: true })
+    .locator("visible=true");
+  await expect(status).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(await status.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+}
+
 const screens: {
   name: string;
   url: string;
@@ -327,6 +339,7 @@ const screens: {
     }),
     ready: async (page) => {
       await visible(page, "button", "Raise cap and continue");
+      await expectCappedStatus(page);
     },
   },
   {
@@ -698,6 +711,7 @@ const screens: {
         page.getByText("The review stopped before it ended."),
       ).toBeVisible();
       await visible(page, "button", "Raise cap and continue");
+      await expectCappedStatus(page);
     },
   },
   {
