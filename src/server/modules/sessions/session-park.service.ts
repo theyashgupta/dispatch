@@ -12,6 +12,7 @@ import {
   withSessionExit,
 } from "../../services/orchestration/floor-release.js";
 import { withCardBusy } from "../../services/orchestration/session-input.js";
+import { rememberTerminalModel } from "../../services/orchestration/session-model.js";
 import { turnStateOf } from "../../services/orchestration/session-turn.js";
 import {
   awaitShellPrompt,
@@ -224,6 +225,7 @@ export async function parkSession(cardId: string): Promise<void> {
       if (fresh.session.id !== session.id || fresh.name !== name)
         refuse("busy");
       checkIdle(card.id, fresh.session, pane);
+      await rememberTerminalModel(card.id, fresh.session, pane);
       await withSessionExit(session.id, () =>
         exitSession(card, fresh.session, name, job),
       );

@@ -67,6 +67,11 @@ beforeEach(() => {
   setBoardRepository(
     fakeBoardRepository({
       getCard: () => card,
+      flipBack: () => Promise.resolve(true),
+      setSessionLaunchModel: (_, __, value) => {
+        session.launchModel = value;
+        return Promise.resolve(true);
+      },
       switchActiveSession: (_, id) => {
         const other = { ...session, id, state: "idle" as const };
         card = { ...card, activeSessionId: id, sessions: [session, other] };
@@ -358,3 +363,34 @@ for (const [name, dialog] of Object.entries(accountDialogs)) {
     assert.deepEqual(keys, []);
   });
 }
+
+void test("park after a local clear hook keeps the last terminal model", async () => {
+  const { applyHookEvent } =
+    await import("../../services/orchestration/hook-events.js");
+  session.hookRoutedAt = new Date().toISOString();
+  pane = idleAfterClear.replace("Fable 5.2", "Sonnet 5.5");
+  await applyHookEvent("c", "s", {
+    hook_event_name: "UserPromptSubmit",
+    prompt: "/clear",
+  });
+  await parkSession("c");
+  assert.equal(session.state, "released");
+  assert.deepEqual(session.launchModel, {
+    model: "claude-sonnet-5-5",
+    effort: "medium",
+  });
+});
+
+void test("park refreshes the launch choice only for an exact status label", async () => {
+  session.launchModel = { model: "old", effort: "low" };
+  pane = idleAfterClear.replace("Fable 5.2", "Fable 5.2 (1M context)");
+  await parkSession("c");
+  assert.deepEqual(session.launchModel, { model: "old", effort: "low" });
+  session.state = "idle";
+  pane = idleAfterClear;
+  await parkSession("c");
+  assert.deepEqual(session.launchModel, {
+    model: "claude-fable-5-2",
+    effort: "medium",
+  });
+});

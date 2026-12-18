@@ -4,6 +4,8 @@ import {
   type SessionModelResult,
   type SessionModelState,
 } from "../../../shared/session-model.js";
+import { footer } from "../../modules/providers/index.js";
+import { statusModel } from "../../shared/tmux/index.js";
 import { KEYLESS_STATES } from "../../../shared/session-input-rules.js";
 import {
   DEFAULT_CLAUDE_ACCOUNT_ID,
@@ -68,6 +70,43 @@ function accountList(
 const sessionAccount = (session: Session): string =>
   canonicalAccountId(session.claudeAccountId);
 
+/** A partial composer choice overrides only the flags it sets. */
+export function terminalLaunchModel(
+  session: Session | undefined,
+): Session["modelChoice"] {
+  if (!session?.launchModel) return session?.modelChoice;
+  return {
+    model: session.modelChoice?.model ?? session.launchModel.model,
+    effort: session.modelChoice?.effort ?? session.launchModel.effort,
+  };
+}
+
+/**
+ * Keep a terminal selection for the next launch.
+ *
+ * @remarks An unknown or ambiguous label leaves the stored flags in place.
+ * Dispatch cannot see changes made after the last pane read.
+ */
+export async function rememberTerminalModel(
+  cardId: string,
+  session: Session,
+  pane: string,
+) {
+  const seen = statusModel(footer(pane, 8));
+  if (!seen) return;
+  const matches = (accountList(session) ?? settingsModelOptions()).filter(
+    (option) => option.label === seen.model,
+  );
+  if (matches.length !== 1) return;
+  const model = matches[0].value;
+  const effort = seen.effort ?? session.launchModel?.effort;
+  if (
+    model !== session.launchModel?.model ||
+    effort !== session.launchModel?.effort
+  )
+    await store.setSessionLaunchModel(cardId, session.id, { model, effort });
+}
+
 /**
  * The model state the composer shows for the card's active session.
  *
@@ -78,14 +117,10 @@ const sessionAccount = (session: Session): string =>
  */
 export function sessionModelState(card: Card): SessionModelState {
   const session = activeSession(card);
+  const flags = terminalLaunchModel(session);
   const stored = {
-    model:
-      session?.modelChoice?.model ??
-      session?.launchModel?.model ??
-      session?.model ??
-      null,
-    effort:
-      session?.modelChoice?.effort ?? session?.launchModel?.effort ?? null,
+    model: flags?.model ?? session?.model ?? null,
+    effort: flags?.effort ?? null,
   };
   const note = session && modelNotes.get(session.id);
   const noted = note === undefined ? {} : { note };

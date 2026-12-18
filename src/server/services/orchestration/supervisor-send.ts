@@ -202,12 +202,13 @@ async function deliverLine(
 
   const beforeKey = async (
     phase: "poll" | "key" = "key",
+    typed = "",
   ): Promise<SendReason | undefined> => {
     const capture = await captureForInput(target, phase);
     if ("reason" in capture) return capture.reason;
     if (requestOpen()) return "question open";
     if (heldForMove()) return "dialog opened";
-    return paneReady(capture.pane) ? undefined : "not ready";
+    return paneReady(capture.pane, typed) ? undefined : "not ready";
   };
   let refusal: SendReason | undefined;
   await waitFor(
@@ -231,7 +232,7 @@ async function deliverLine(
   const held = async () => {
     const capture = await capturePane(target).catch(() => "");
     return (
-      paneReady(capture) &&
+      paneReady(capture, line) &&
       head !== "" &&
       compact(inputBoxText(capture)).includes(head)
     );
@@ -262,7 +263,7 @@ async function deliverLine(
     return false;
   };
   const enterIfReady = async () => {
-    if (await beforeKey()) return false;
+    if (await beforeKey("key", line)) return false;
     await sendKeys(target, ["Enter"]);
     return true;
   };

@@ -206,23 +206,35 @@ export function promptIsInputRow(
 }
 
 /**
- * Whether a typed line would land in the input box: an input line is drawn as the box row, nothing
- * below it says `warming up`, and no dialog or menu is open under it.
+ * The prompt can queue input during a turn, even while the meter says `warming up`.
  *
- * @remarks A dialog draws under the input line, and an `Enter` or a digit typed into it would pick a
- * row, a credits row of the usage limit menu included. A box left in bash mode would run the line
- * as a shell command.
+ * @remarks Protect text already in the box unless it matches the sender's own line.
+ * Dialogs and menus block input except for the selected completion of a typed `/clear`.
  */
-export function paneReady(pane: string): boolean {
+export function paneReady(pane: string, typed = ""): boolean {
   const lines = pane.split("\n");
-  const inputAt = inputLineAt(lines);
+  let inputAt = inputLineAt(lines);
+  if (
+    typed === "/clear" &&
+    inputAt >= 2 &&
+    /^[ \t]+❯[ \t]*\/clear(?=[ \t]{2,}|[ \t]*$)/.test(lines[inputAt]) &&
+    RULE_LINE.test(lines[inputAt - 1]) &&
+    /^❯\s*\/clear\s*$/.test(lines[inputAt - 2])
+  ) {
+    inputAt -= 2;
+  }
   if (inputAt < 0 || !promptIsInputRow(lines, inputAt)) return false;
   const below = lines.slice(inputAt + 1);
+  const box = /^\s*❯\s*$/.test(lines[inputAt]) ? "" : boxTextAt(lines, inputAt);
   return (
+    (!box ||
+      (typed !== "" && box.replace(/\s/g, "") === typed.replace(/\s/g, ""))) &&
     openDialog(below) === null &&
     !below.some(
       (l) =>
-        /warming up/.test(l) || POINTER_ROW.test(l) || ESC_TO_CANCEL.test(l),
+        POINTER_ROW.test(l) ||
+        ESC_TO_CANCEL.test(l) ||
+        /enter to confirm/i.test(l),
     )
   );
 }

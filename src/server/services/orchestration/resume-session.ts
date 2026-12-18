@@ -24,7 +24,7 @@ import {
   widenNarrowWindow,
 } from "../../shared/tmux/index.js";
 import { canonicalAccountId, resolveLaunchAccount } from "./claude-accounts.js";
-import { applyPendingAtLaunch } from "./session-model.js";
+import { applyPendingAtLaunch, terminalLaunchModel } from "./session-model.js";
 import {
   launchClaude,
   awaitReplReady,
@@ -55,7 +55,12 @@ import { actionableCard } from "./card-target.js";
 import { memoryCheck } from "./memory-governor.js";
 import { pointShellAt } from "./session-account-move.js";
 import { forgetTurnState, markRelaunched } from "./session-turn.js";
-import { record, markNeedsInput, rootOf } from "./supervisor-record.js";
+import {
+  record,
+  markNeedsInput,
+  rootOf,
+  sessionOf,
+} from "./supervisor-record.js";
 
 const ACCOUNT_STEP = "resolving Claude account";
 const MEMORY_STEP = "checking memory";
@@ -496,7 +501,7 @@ async function relaunch(
     existingHooks(card),
     card,
     undefined,
-    recorded?.modelChoice,
+    terminalLaunchModel(sessionOf(card.id, sessionId)),
   );
   await typeLaunchLine(tmuxSession, argv, () => {
     if (wait) return assertParkedLaunch(card.id, sessionId, attempted);

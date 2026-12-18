@@ -123,3 +123,11 @@ void test("row 1 parses plain, with the weekly limit banner, with the update ban
     "Opus 5.5",
   );
 });
+
+void test("read the effort before a FAST label for terminal resume", async () => {
+  const { statusModel } = await import("./status-line.js");
+  assert.deepEqual(statusModel(fixture("fast-1m.txt")), {
+    model: "Opus 5.5",
+    effort: "xhigh",
+  });
+});

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
+import { WARMING_ROW } from "../../test-support/fake-tmux.js";
 import { writeFakeClaudeTui } from "../../test-support/fake-claude-tui.js";
 import { holdTestQuestion } from "../../test-support/held-question.js";
 import type {
@@ -41,7 +42,6 @@ after(async () => {
 });
 
 const FAST = { readyMs: 2_000, settleMs: 300, confirmMs: 1_500, pollMs: 100 };
-const WARMING_ROW = "│  ░░░  warming up";
 
 interface Pane {
   card: Card;
@@ -265,11 +265,14 @@ void test(
 );
 
 void test(
-  "no key is sent while the session stays warming up",
+  "no key is sent while a startup prompt is queued",
   { skip: !hasTmux },
   async () => {
     const before = events.length;
-    const pane = await startPane("send-warm", { statusRows: [WARMING_ROW] });
+    const pane = await startPane("send-warm", {
+      prompt: "❯ queued",
+      statusRows: [WARMING_ROW],
+    });
     const result = await sendConfirmed(
       pane.card,
       pane.session,
