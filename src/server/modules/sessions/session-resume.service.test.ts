@@ -307,7 +307,7 @@ esac
     fs.writeFileSync(pane, box("queued"));
     await assert.rejects(userSendInput(card, text), {
       code: "session-state-refused",
-      details: { reason: "not ready" },
+      details: { reason: "Send or clear the draft in the terminal first." },
     });
     assert.equal(fs.readFileSync(file, "utf8"), "");
     fs.writeFileSync(pane, box(""));

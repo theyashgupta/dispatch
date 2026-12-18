@@ -11,6 +11,7 @@ import {
 import { sleep } from "../../shared/exec/index.js";
 import { clearedFrom } from "../../modules/providers/index.js";
 import {
+  parseTranscriptEntry,
   readTranscriptFrom,
   readTranscriptTail,
 } from "../../shared/claude/index.js";
@@ -38,6 +39,7 @@ export type SendReason =
   | "capture failed"
   | "no tmux session"
   | "not ready"
+  | "draft"
   | "question open"
   | "no session root"
   | "dialog opened"
@@ -127,15 +129,10 @@ async function pointerLine(
 }
 
 /**
- * Type one line into a running Claude session and confirm it in the transcript.
+ * Confirm a send from new user entries in the current transcript or the tail of a new file.
  *
- * @remarks Waits for the input box, sends `C-u`, the literal line and a separate `Enter`, then
- * counts user entries that hold the first 80 normalized characters (a pointer line to a file for
- * text over 500 characters matches whole); one more `Enter` is the only retry, and each `Enter`
- * waits for a fresh ready capture so a dialog that opened meanwhile never takes it. A count from
- * another file than the before count, as after `/clear`, is compared with zero. A line that stays
- * in the input box is not confirmed, even when the transcript shows it. A held question looks like
- * a ready pane, so it is asked for before the line and before each `Enter`.
+ * @remarks A large attachment can push the new message out of the tail before the first poll.
+ * A line still in the box is unconfirmed, and each Enter needs a fresh check for dialogs.
  */
 export async function sendConfirmed(
   card: Card,
@@ -212,19 +209,19 @@ async function deliverLine(
     if ("reason" in capture) return capture.reason;
     if (requestOpen()) return "question open";
     if (heldForMove()) return "dialog opened";
-    if (
-      kind === "user_input" &&
-      turnStopped(card.id, session.id) &&
-      !paneBusy(capture.pane)
-    ) {
-      const lines = capture.pane.split("\n");
-      const draft = lines[inputLineAt(lines)]?.startsWith("❯")
-        ? inputBoxText(capture.pane)
-        : "";
+    const { pane } = capture;
+    if (paneReady(pane, typed)) return undefined;
+    if (kind !== "user_input" || typed !== "") return "not ready";
+    const lines = pane.split("\n");
+    if (!lines[inputLineAt(lines)]?.startsWith("❯")) return "not ready";
+    const draft = inputBoxText(pane);
+    if (!draft || !paneReady(pane, draft)) return "not ready";
+    if (turnStopped(card.id, session.id)) {
+      if (paneBusy(pane)) return "not ready";
       if (phase === "poll") stoppedDraft ??= draft;
-      if (draft && draft === stoppedDraft) typed = draft;
+      if (draft === stoppedDraft) return undefined;
     }
-    return paneReady(capture.pane, typed) ? undefined : "not ready";
+    return "draft";
   };
   let refusal: SendReason | undefined;
   await waitFor(
@@ -253,15 +250,33 @@ async function deliverLine(
       compact(inputBoxText(capture)).includes(head)
     );
   };
-  const matchCount = async (file: string | null) => {
-    const tail = file === null ? null : await readTranscriptTail(file);
-    return (
-      tail?.userTexts.filter((t) => normalize(t).includes(needle)).length ?? 0
-    );
-  };
+  const matches = (text: string) => normalize(text).includes(needle);
+  const tailMatches = async (path: string | null) =>
+    path !== null &&
+    (await readTranscriptTail(path))?.userTexts.some(matches) === true;
   const file = await transcriptOf();
-  const before = { file, count: await matchCount(file) };
-  const clearFile = line === "/clear" ? before.file : null;
+  const before = file === null ? null : await readTranscriptFrom(file, 0, 0);
+  let offset = before?.size ?? 0;
+  let matched = false;
+  const appendedMatch = async () => {
+    if (file === null || matched) return matched;
+    let end = Infinity;
+    while (offset < end) {
+      const chunk = await readTranscriptFrom(file, offset, HEAD_BYTES);
+      if (!chunk) return false;
+      if (before && chunk.ino !== before.ino) return tailMatches(file);
+      if (chunk.nextOffset === offset) break;
+      end = Math.min(end, chunk.size);
+      offset = chunk.nextOffset;
+      matched = chunk.lines.some((line) => {
+        const entry = parseTranscriptEntry(line);
+        return entry?.type === "user" && matches(entry.text);
+      });
+      if (matched) break;
+    }
+    return matched;
+  };
+  const clearFile = line === "/clear" ? file : null;
   const existing = clearFile === null ? null : await transcriptNames(clearFile);
   const clearSeen = async () => {
     if (clearFile === null || existing === null) return false;
@@ -272,7 +287,7 @@ async function deliverLine(
       const head = await readTranscriptFrom(next, 0, HEAD_BYTES, HEAD_BYTES);
       if (
         head?.lines.some((entry) => clearedFrom(entry) === id) &&
-        (await matchCount(next)) > 0
+        (await tailMatches(next))
       )
         return true;
     }
@@ -295,8 +310,8 @@ async function deliverLine(
 
   const seen = async () => {
     const current = await transcriptOf();
-    const same = current === before.file;
-    const found = (await matchCount(current)) > (same ? before.count : 0);
+    const same = current === file;
+    const found = same ? await appendedMatch() : await tailMatches(current);
     return (found || (same && (await clearSeen()))) && !(await held());
   };
   if (await waitFor(seen, timing.confirmMs, timing.pollMs))
