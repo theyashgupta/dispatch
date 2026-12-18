@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+/** SIGKILL cannot be caught, so a child killed that way leaves no exit line. */
 const FAKE_STREAM_SCRIPT = String.raw`import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,6 +12,20 @@ const logFile = process.env.FAKE_CLAUDE_STREAM_LOG;
 const log = (entry) => { if (logFile) fs.appendFileSync(logFile, JSON.stringify(entry) + "\n"); };
 if (process.argv[2] === "auth") process.exit(0);
 log({ argv: process.argv.slice(2), pid: process.pid, configDir: process.env.CLAUDE_CONFIG_DIR ?? null });
+if (logFile) {
+  const logExit = (code, signal) => log({ pid: process.pid, code, signal, time: Date.now() });
+  const onExit = (code) => logExit(code, null);
+  process.once("exit", onExit);
+  for (const signal of ["SIGTERM", "SIGINT"]) {
+    function onSignal() {
+      logExit(null, signal);
+      process.off("exit", onExit);
+      process.off(signal, onSignal);
+      process.kill(process.pid, signal);
+    }
+    process.on(signal, onSignal);
+  }
+}
 const models = scenario.modelsByConfigDir?.[process.env.CLAUDE_CONFIG_DIR ?? ""] ?? scenario.models;
 
 const resumeAt = process.argv.indexOf("--resume");
