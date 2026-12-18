@@ -18,6 +18,8 @@ export const PARK_REFUSALS = {
   "turn-running": "Wait for the current turn to finish.",
   "tool-running": "Wait for the running tool to finish.",
   "background-task": "Wait for background work to finish.",
+  "account-move":
+    "An account move is waiting. Respond in the Terminal tab before parking.",
   "question-open": "Answer the open question before parking.",
   "permission-open": "Respond to the permission request before parking.",
   draft: "Send or clear the draft before parking.",

@@ -396,6 +396,11 @@ void test("a session with no recorded conversation relaunches with a bare launch
     .filter((c) => c[1] === "-l")
     .map((c) => c.at(-1) ?? "");
   const launch = typed.at(-1) ?? "";
+  assert.deepEqual(typed, [
+    "/exit",
+    accountEnvLine(accountDir(ACCOUNT_A)),
+    `'${CLAUDE}' '--dangerously-skip-permissions'`,
+  ]);
   assert.equal(launch.includes("--resume"), false, launch);
   assert.equal(launch.includes("--continue"), false, launch);
 });
@@ -1251,3 +1256,23 @@ for (const action of ["move", "release"]) {
     },
   );
 }
+
+void test("an update restart waits for an existing account move without typing", async () => {
+  const { cardId, sessionId } = await sessionCard("restart-waiting");
+  await store.setTerminalMove(cardId, sessionId, {
+    accountId: ACCOUNT_A,
+    phase: "waiting",
+  });
+  fake.reset();
+  const result = await moveSessionAccount(
+    cardId,
+    "default",
+    sessionId,
+    "update restart",
+  );
+  assert.deepEqual(
+    calls().filter(([cmd]) => cmd === "send-keys"),
+    [],
+  );
+  assert.equal(result, "waiting");
+});

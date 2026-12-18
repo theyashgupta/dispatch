@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { STREAM_ARGS } from "../shared/stream-launch.js";
 import { spawnClaudeStream } from "./claude-stream.js";
 
 const ECHO = `process.stdin.setEncoding("utf8");
@@ -69,5 +70,62 @@ void test("the child gets the launch env only, not the server env", async () => 
     assert.deepEqual(lines, [JSON.stringify([null, "yes"])]);
   } finally {
     delete process.env.STREAM_SERVER_ONLY;
+  }
+});
+
+void test("fresh and resumed children receive every argument and only launch keys", async () => {
+  const probe =
+    'console.log(JSON.stringify([process.argv.slice(1),Object.keys(process.env).filter(key=>key!=="__CF_USER_TEXT_ENCODING").sort()]))';
+  for (const leading of [[], ["--resume", "conv-1"]]) {
+    const lines: string[] = [];
+    const child = spawnClaudeStream(
+      [
+        process.execPath,
+        "-e",
+        probe,
+        "-".repeat(2),
+        ...leading,
+        ...STREAM_ARGS,
+      ],
+      {
+        cwd: process.cwd(),
+        env: { PATH: "/bin", CLAUDE_CONFIG_DIR: "/account" },
+      },
+      (line) => lines.push(line),
+    );
+    await child.exited;
+    assert.deepEqual(
+      lines.map((line) => JSON.parse(line) as unknown),
+      [
+        [
+          leading.length === 0
+            ? [
+                "-p",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--include-partial-messages",
+                "--permission-prompt-tool",
+                "stdio",
+              ]
+            : [
+                "--resume",
+                "conv-1",
+                "-p",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--include-partial-messages",
+                "--permission-prompt-tool",
+                "stdio",
+              ],
+          ["CLAUDE_CONFIG_DIR", "PATH"],
+        ],
+      ],
+    );
   }
 });

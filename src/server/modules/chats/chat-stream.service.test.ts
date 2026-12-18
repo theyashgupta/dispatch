@@ -999,3 +999,93 @@ test("a clear whose new conversation file is not written yet keeps the timeline 
   });
   assert.equal((await ownedTranscriptPage(key, { limit: 50 })).found, true);
 });
+
+test(
+  "fresh and resumed chat processes receive the complete arguments and environment keys",
+  { timeout: 5000 },
+  async (t) => {
+    const saved = process.env;
+    t.after(() => {
+      process.env = saved;
+    });
+    const probe = path.join(env.binDir, "probe.mjs");
+    fs.writeFileSync(
+      probe,
+      `#!${process.execPath}
+import fs from "node:fs";
+fs.writeFileSync("launch.json",JSON.stringify({argv:process.argv.slice(2),keys:Object.keys(process.env).filter(k=>k!=="__CF_USER_TEXT_ENCODING").sort()}));
+
+import("./fake-claude-stream.mjs");
+`,
+      { mode: 0o755 },
+    );
+    t.mock.method(svc.chatStreamTools, "resolveClaude", () =>
+      Promise.resolve(probe),
+    );
+    scenario([[{ type: "result", cost: 1 }]]);
+    process.env = {
+      HOME: env.home,
+      PATH: env.binDir,
+      DISPATCH_SECRET: "hidden",
+      FAKE_CLAUDE_STREAM_SCENARIO: scenarioFile,
+    };
+    for (const resume of [false, true]) {
+      const id = await newChat(
+        resume ? { claudeSessionId: SID, claudeAccountId: ACCOUNT_A } : {},
+      );
+      if (resume) seedTranscript(id);
+      const folder = svc.chatRecord(id)!.folder;
+      const file = path.join(folder, "launch.json");
+      const done = gate();
+      const put = table.putChat;
+      const spy = t.mock.method(table, "putChat", (row: ChatRow) => {
+        if (row.id === id && row.cost === 1) done.open();
+        return put(row);
+      });
+      try {
+        await svc.sendChatInput(id, "hello", []);
+        await done.wait;
+        const settings = vaultSettingsJson();
+        assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {
+          argv: resume
+            ? [
+                "--permission-mode",
+                "manual",
+                "--settings",
+                settings,
+                "--resume",
+                SID,
+                "-p",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--include-partial-messages",
+                "--permission-prompt-tool",
+                "stdio",
+              ]
+            : [
+                "--permission-mode",
+                "manual",
+                "--settings",
+                settings,
+                "-p",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--include-partial-messages",
+                "--permission-prompt-tool",
+                "stdio",
+              ],
+          keys: ["FAKE_CLAUDE_STREAM_SCENARIO", "HOME", "PATH"],
+        });
+      } finally {
+        spy.mock.restore();
+        await realStop(svc.chatKey(id));
+      }
+    }
+  },
+);

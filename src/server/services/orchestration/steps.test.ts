@@ -2,6 +2,7 @@ import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { IDLE_PANE, installFakeTmux } from "../../test-support/fake-tmux.js";
 import {
   isolateTmuxEnv,
   readArgv,
@@ -473,5 +474,102 @@ void test(
     }
   },
 );
+
+void test("tmux card launch arguments and environment", async (t) => {
+  await store.load();
+  const fake = installFakeTmux(env);
+  t.after(() => {
+    for (const name of ["tmux", "ps", "stty"])
+      fs.rmSync(path.join(env.binDir, name));
+    delete process.env.FAKE_TMUX_STATE;
+  });
+  setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
+  const bin = path.join(env.binDir, "claude");
+  const settings = path.join(env.dispatchDir, "hook-settings-accept.json");
+
+  async function launch(branch: string, leadingArgs: string[], model?: string) {
+    const card = await store.createLocalCard(DEFAULT_BOARD_KEY, branch, "");
+    const tmuxSession = `dsp-${branch}`;
+    await store.completeStart(card.id, undefined, {
+      workspacePath: env.root,
+      branch,
+      tmuxSession,
+    });
+    const sessionId = store.getCard(card.id)!.activeSessionId!;
+    if (model) await store.setSessionModelChoice(card.id, sessionId, { model });
+    fake.reset({
+      "at-prompt": "",
+      [`dead-once.${tmuxSession}`]: "",
+      [`next.${tmuxSession}.1`]: "",
+      [`next.${tmuxSession}.2`]: IDLE_PANE,
+    });
+    let argv: string[] | undefined;
+    await launchClaude({
+      cardId: card.id,
+      sessionId,
+      tmuxSession,
+      cwd: env.root,
+      leadingArgs,
+      account: { id: "default" },
+      onLaunched: (args) => {
+        argv = args;
+      },
+    });
+    const creation = fs
+      .readFileSync(path.join(fake.state, "calls.log"), "utf8")
+      .split("\n")
+      .find((line) => line.includes("\tnew-session\t"))
+      ?.split("\t");
+    assert.ok(creation);
+    assert.deepEqual(
+      creation
+        .flatMap((arg, i) =>
+          arg === "-e" ? [creation[i + 1].split("=")[0]] : [],
+        )
+        .sort(),
+      [
+        "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN",
+        "CLAUDE_CODE_DISABLE_MOUSE",
+        "DISPATCH_CARD_ID",
+        "DISPATCH_HOOK_PORT",
+        "DISPATCH_HOOK_TOKEN",
+        "DISPATCH_SHELL_SESSION",
+      ],
+    );
+    return argv;
+  }
+
+  await t.test("start without a model", async () => {
+    assert.deepEqual(await launch("plain", []), [
+      bin,
+      "--settings",
+      settings,
+      "--append-system-prompt",
+      HOSTILE_ARG,
+    ]);
+  });
+  await t.test("start with a session model", async () => {
+    assert.deepEqual(await launch("chosen", [], "claude-sonnet-5-5"), [
+      bin,
+      "--model",
+      "claude-sonnet-5-5",
+      "--settings",
+      settings,
+      "--append-system-prompt",
+      HOSTILE_ARG,
+    ]);
+  });
+  await t.test("resume a conversation", async () => {
+    assert.deepEqual(await launch("resume", ["--resume", "conv-1"]), [
+      bin,
+      "--resume",
+      "conv-1",
+      "--settings",
+      settings,
+      "--append-system-prompt",
+      HOSTILE_ARG,
+    ]);
+  });
+});
 
 void test.after(() => env.cleanup());

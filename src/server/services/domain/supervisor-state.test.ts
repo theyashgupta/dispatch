@@ -1259,3 +1259,45 @@ void test("a command mentioning automatic continuation cannot trigger Escape in 
   assert.equal(permissionDialog(text), true);
   assert.equal(limitSurfaceOf(text), null);
 });
+
+void test("synthetic pane captures distinguish prompts, menus and limits", () => {
+  const captures: [string, number, boolean, SupervisorState][] = [
+    ["❯ \n? for shortcuts", 3, false, "idle"],
+    ["✻ Thinking… (esc to interrupt)", 1, false, "working"],
+    [
+      "Do you want to proceed?\n❯ 1. Yes\n  2. No\nEsc to cancel",
+      2,
+      false,
+      "permission_prompt",
+    ],
+    [
+      "Which file?\n❯ 1. First\n  2. Second\nEsc to cancel",
+      2,
+      false,
+      "needs_input",
+    ],
+    [
+      "❯ 1. Resume from summary\n  2. Resume full session as-is\nEsc to cancel",
+      2,
+      false,
+      "needs_input",
+    ],
+    [
+      "Resume this session with:\nclaude --resume conv-1\n/work/repo $ ",
+      1,
+      true,
+      "shell_prompt",
+    ],
+    [
+      "⚠ Usage limit reached · limit resets 12:40am\nContinuing automatically at 12:40am · esc to cancel",
+      2,
+      false,
+      "usage_limit_wait",
+    ],
+  ];
+  for (const [text, count, atShellPrompt, state] of captures) {
+    const readings = feed(text, count, { atShellPrompt });
+    assert.equal(last(readings), state, text);
+    if (state === "working") assert.equal(readings[0].busy, true);
+  }
+});

@@ -820,3 +820,46 @@ test("the account route refuses a stopped review with the Run again 409 and writ
   });
   assert.equal(fs.readFileSync(file, "utf8"), before);
 });
+
+test("review detail includes the stored conversation id", async () => {
+  const { writeReviewSession } = await import("../store/review.store.js");
+  const session: PrReviewSession = {
+    id: "team__repo__7",
+    owner: "team",
+    repo: "repo",
+    number: 7,
+    author: "writer",
+    isMine: false,
+    repoPath: "/work/repo",
+    worktreePath: "/work/review",
+    tmuxSession: "review-7",
+    state: "live",
+    latestHeadSha: "a",
+    runs: [],
+    posts: [],
+    claudeSessionId: "conv-1",
+  };
+  await writeReviewSession(session);
+  assert.deepEqual(await call("GET", "/pr-reviews/team__repo__7"), {
+    status: 200,
+    json: {
+      id: "team__repo__7",
+      owner: "team",
+      repo: "repo",
+      number: 7,
+      author: "writer",
+      isMine: false,
+      repoPath: "/work/repo",
+      worktreePath: "/work/review",
+      tmuxSession: "review-7",
+      state: "live",
+      latestHeadSha: "a",
+      runs: [],
+      posts: [],
+      claudeSessionId: "conv-1",
+      turnCostUsd: 0,
+      claudeAccountId: "default",
+      accountPinned: false,
+    },
+  });
+});

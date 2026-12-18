@@ -7,7 +7,10 @@ import type { Card, Session } from "../../../shared/types.js";
 import { terminatePids } from "../../adapters/worktree-processes.js";
 import { withCardLock } from "../../services/orchestration/card-lock.js";
 import { actionableCard } from "../../services/orchestration/card-target.js";
-import { withSessionExit } from "../../services/orchestration/floor-release.js";
+import {
+  exitHeldForMove,
+  withSessionExit,
+} from "../../services/orchestration/floor-release.js";
 import { withCardBusy } from "../../services/orchestration/session-input.js";
 import { turnStateOf } from "../../services/orchestration/session-turn.js";
 import {
@@ -80,6 +83,7 @@ function active(card: Card) {
 }
 
 function checkIdle(id: string, session: Session, pane: string) {
+  if (exitHeldForMove(id, session.id, pane)) refuse("account-move");
   const hook = hookViewOf({ cardId: id, sessionId: session.id });
   const activity = readParkActivity(pane);
   if (questionOpen(session.id)) refuse("question-open");
