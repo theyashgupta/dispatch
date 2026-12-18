@@ -1,3 +1,4 @@
+import { StaleTabBarContainer } from "@/modules/shell/containers/StaleTabBarContainer";
 import {
   Suspense,
   useCallback,
@@ -523,7 +524,12 @@ export function ShellContainer({
             </PageErrorBoundary>
           ) : undefined
         }
-        banner={<UpdateBannerContainer />}
+        banner={
+          <>
+            <StaleTabBarContainer />
+            <UpdateBannerContainer />
+          </>
+        }
         onMobileOpenChange={setSheetOpen}
         content={
           <PageErrorBoundary key={route.page}>{content}</PageErrorBoundary>

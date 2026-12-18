@@ -1,3 +1,4 @@
+import { noteServerVersion } from "@/lib/http";
 import { useEffect, useRef, useState } from "react";
 import {
   keepPreviousData,
@@ -401,6 +402,9 @@ export function connectBoardStream(
       refreshOrchestration();
       setConnection("connected");
     };
+    src.addEventListener("version", (event) => {
+      if (typeof event.data === "string") noteServerVersion(event.data);
+    });
     src.addEventListener("ping", () => {
       lastEventAt = Date.now();
       setConnection("connected");

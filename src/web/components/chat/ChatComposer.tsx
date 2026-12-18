@@ -132,6 +132,8 @@ export function ChatComposer({
   const held = useRef<ComposerAttachment[]>([]);
   const urls = useRef(new Set<string>());
   const mounted = useRef(false);
+  const [reads, setReads] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
   const sending = useRef(false);
   const lastSent = useRef<{ text: string; items: ComposerAttachment[] } | null>(
     null,
@@ -189,6 +191,7 @@ export function ChatComposer({
 
   const addFiles = async (files: File[]) => {
     if (!state.enabled || files.length === 0) return;
+    setReads((n) => n + 1);
     const read = await Promise.all(
       files.map(async (file) => {
         if (file.size > SESSION_ATTACHMENT_MAX_BYTES) {
@@ -212,6 +215,7 @@ export function ChatComposer({
       }),
     );
     if (!mounted.current) return;
+    setReads((n) => n - 1);
     const unreadable = files
       .filter((_, i) => read[i] === null)
       .map((f) => unreadableRefusal(f.name));
@@ -256,6 +260,7 @@ export function ChatComposer({
   const send = () => {
     if (!canSend || sending.current) return;
     sending.current = true;
+    setSubmitting(true);
     const typed = draft;
     const text = typed.trim() === "" ? "" : typed;
     const sent = attachments;
@@ -287,6 +292,7 @@ export function ChatComposer({
       })
       .finally(() => {
         sending.current = false;
+        setSubmitting(false);
       });
   };
 
@@ -365,6 +371,10 @@ export function ChatComposer({
         />
         <Textarea
           ref={box}
+          data-has-attachments={
+            attachments.length > 0 || reads > 0 || undefined
+          }
+          data-send-pending={submitting || undefined}
           value={draft}
           onChange={(e) => {
             setDraft(e.target.value);

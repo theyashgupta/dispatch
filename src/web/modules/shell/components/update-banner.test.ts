@@ -32,6 +32,7 @@ function status(extra: Partial<UpdateStatus> = {}): UpdateStatus {
 
 function render(
   props: {
+    mode?: "tell" | "idle" | "off";
     status?: UpdateStatus | null;
     dismissedVersion?: string | null;
     pending?: boolean;
@@ -127,4 +128,36 @@ void test("a thrown error shows the default manual command and keeps Run update"
   assert.match(text, /Couldn't update automatically\. Run it yourself:/);
   assert.match(text, /npm i -g @theyashgupta\/dispatch@latest/);
   assert.match(text, /Run update/);
+});
+
+test("off hides updates and idle explains the wait", () => {
+  assert.equal(render({ mode: "off" }), "");
+  assert.match(render({ mode: "idle" }), /Waiting for idle sessions/);
+});
+test("the release name truncates and links to notes", () => {
+  const summary = "Long ".repeat(100);
+  const html = render({
+    status: status({ summary, notesUrl: "https://example.test/notes" }),
+  });
+  assert.ok(html.includes(summary));
+  assert.match(html, /truncate/);
+  assert.match(html, /href="https:\/\/example.test\/notes"/);
+  assert.match(html, /rel="noreferrer"/);
+});
+test("a failed automatic install offers a manual retry", () => {
+  const html = render({
+    mode: "idle",
+    status: status({
+      lastAuto: {
+        ok: false,
+        from: "1.0.0",
+        to: "1.2.0",
+        error: "install-failed",
+        at: "today",
+      },
+    }),
+  });
+  assert.match(textOf(html), /Couldn't install v1.2.0/);
+  assert.match(html, /Run update/);
+  assert.doesNotMatch(html, /Waiting for idle/);
 });

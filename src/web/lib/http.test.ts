@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { http, httpError, payload, type ApiFailure } from "./http.js";
+import {
+  staleVersion,
+  http,
+  httpError,
+  payload,
+  type ApiFailure,
+} from "./http.js";
 
 const realFetch = globalThis.fetch;
 
@@ -245,4 +251,18 @@ test("payload returns the body of a failure result, not its error code", () => {
     { error: "some-code" },
   );
   assert.equal(payload(failure()), null);
+});
+
+test("even an error response reports the server version", async () => {
+  for (const version of ["1", "2"]) {
+    globalThis.fetch = () =>
+      Promise.resolve(
+        new Response("{}", {
+          status: 409,
+          headers: { "x-dispatch-version": version },
+        }),
+      );
+    await http("/api/test");
+  }
+  assert.equal(staleVersion(), "2");
 });

@@ -3,6 +3,8 @@ import { afterEach, test } from "node:test";
 import { QueryClient } from "@tanstack/react-query";
 import { runUpdate } from "./update-api.js";
 import {
+  updateSettingsQueryOptions,
+  saveUpdateSettingsOptions,
   runUpdateMutationOptions,
   updateKeys,
   updateStatusQueryOptions,
@@ -89,4 +91,22 @@ test("the run update mutation throws on a non-2xx", async () => {
     runUpdateMutationOptions.mutationFn(),
     new Error("runUpdate failed: 500 Internal Server Error"),
   );
+});
+
+test("settings load and save into the same cache and preserve refusals", async () => {
+  const client = newClient();
+  const options = updateSettingsQueryOptions();
+  reply(200, { updateMode: "tell" });
+  assert.equal((await client.fetchQuery(options)).updateMode, "tell");
+  assert.equal(calls[0]?.url, "/api/update/settings");
+  const mutation = saveUpdateSettingsOptions(client);
+  reply(200, { updateMode: "idle" });
+  await mutation.onSuccess(await mutation.mutationFn("idle"));
+  assert.equal(calls[1]?.init?.method, "PUT");
+  assert.equal(calls[1]?.init?.body, JSON.stringify({ updateMode: "idle" }));
+  reply(400, { error: "invalid" });
+  await mutation.onSuccess(await mutation.mutationFn("off"));
+  assert.deepEqual(client.getQueryData(options.queryKey), {
+    updateMode: "idle",
+  });
 });

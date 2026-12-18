@@ -1,3 +1,5 @@
+import { useSessionRestart } from "./use-session-restart.js";
+import { RestartNotice } from "@/modules/detail/components/RestartNotice";
 import { useState, type ReactNode } from "react";
 import { hasLiveSession } from "../../../../shared/stream-session.js";
 import type { Card as CardModel } from "../../../../shared/types.js";
@@ -56,6 +58,7 @@ export function SessionChatContainer({
     },
   });
 
+  const restart = useSessionRestart(card, live, chat.model);
   const fork = useStreamTerminalMutation();
   const [forkError, setForkError] = useState<string | null>(null);
   const action = terminalAction(card, status);
@@ -118,7 +121,16 @@ export function SessionChatContainer({
       }
       onOpenTerminal={onOpenTerminal}
       notice={notice}
-      notes={notes}
+      notes={
+        restart ? (
+          <>
+            {notes}
+            <RestartNotice {...restart} />
+          </>
+        ) : (
+          notes
+        )
+      }
       live={live}
       move={move}
     />

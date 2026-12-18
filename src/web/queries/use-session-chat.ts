@@ -458,7 +458,14 @@ export function useSessionChat({
     void refreshModel(owner);
     onSent?.(result);
     if (!result.ok) {
-      setFeedback({ text: sendFailureText(result), error: true });
+      setFeedback({
+        text:
+          result.error === "update-installing"
+            ? (result.message ??
+              "Dispatch is installing an update. Send again in a minute.")
+            : sendFailureText(result),
+        error: true,
+      });
       return false;
     }
     setAccountPick((pick) => pickAfterSend(pick, card));

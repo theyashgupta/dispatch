@@ -16,6 +16,7 @@ import {
   switchSession,
 } from "@/queries/cards-api";
 import {
+  restartSession,
   assignCardToMe,
   ensureTerminal,
   getCardComments,
@@ -190,4 +191,20 @@ export function useSetCardBlockedByMutation() {
     mutationFn: ({ id, blockedBy }: { id: string; blockedBy: string[] }) =>
       setCardBlockedBy(id, blockedBy),
   });
+}
+
+/** Refresh the launch version after a successful restart. */
+export function restartSessionOptions(client: QueryClient) {
+  return {
+    mutationFn: restartSession,
+    onSuccess: (result: Awaited<ReturnType<typeof restartSession>>) => {
+      if (result.ok)
+        return client.invalidateQueries({ queryKey: boardSnapshotKeys.all });
+    },
+  };
+}
+
+/** Keep restart refusals available to the session panel. */
+export function useRestartSession() {
+  return useMutation(restartSessionOptions(useQueryClient()));
 }

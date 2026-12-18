@@ -1,3 +1,10 @@
+import { SERVER_VERSION_HEADER } from "../../shared/server-version.js";
+import { noteServerVersion } from "./http-version.js";
+export {
+  noteServerVersion,
+  staleVersion,
+  subscribeVersion,
+} from "./http-version.js";
 import { REMOTE_SESSION_REQUIRED } from "../../shared/remote-auth.js";
 
 export type ApiResult<T> =
@@ -44,6 +51,7 @@ export async function http<T>(
   init?: RequestInit,
 ): Promise<ApiResult<T>> {
   const res = await fetch(url, init);
+  noteServerVersion(res.headers.get(SERVER_VERSION_HEADER));
   const text = await res.text().catch((err: unknown) => {
     if (init?.signal?.aborted) throw err;
     return "";

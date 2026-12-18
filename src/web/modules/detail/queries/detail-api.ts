@@ -175,3 +175,11 @@ export async function setCardBlockedBy(
     return { ok: false, status: 0, error: null, reason: null };
   }
 }
+
+/** Ask the server to resume the active conversation on its current account. */
+export function restartSession(id: string) {
+  return boardRequest<{ ok: true }>(
+    `/api/cards/${encodeURIComponent(id)}/restart-session`,
+    { method: "POST" },
+  );
+}
