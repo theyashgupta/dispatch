@@ -57,11 +57,14 @@ import {
 import {
   DEFAULT_PROVIDER_ID,
   getProvider,
+  groupLaunchArgs,
+  launchModelOf,
+  modelChoiceArgs,
   READY,
   isAccountCopyConfirmation,
   readAccountCopyChoice,
 } from "../../modules/providers/index.js";
-import { buildClaudeLaunch, shellQuote } from "../domain/claude-launch.js";
+import { shellQuote } from "../domain/claude-launch.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { buildKickoff } from "../infra/kickoff.js";
 import { parseClaudeArgs } from "../domain/claude-args.js";
@@ -89,11 +92,6 @@ import { worktreePath as buildWorktreePath } from "../domain/workspace-paths.js"
 import { boardWorkspace } from "../domain/board-workspace.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { reviewBranch } from "../../../shared/pr-rows.js";
-import {
-  groupLaunchArgs,
-  launchModelOf,
-  modelChoiceArgs,
-} from "../domain/group-launch.js";
 import {
   setStreamLauncher,
   startStream,
@@ -860,7 +858,7 @@ export async function buildLaunch(
     },
     modelChoice,
   );
-  return buildClaudeLaunch({
+  return getProvider(DEFAULT_PROVIDER_ID).tuiCommand({
     claudePath: await getProvider(DEFAULT_PROVIDER_ID).detect(),
     claudeArgs: args.claudeArgs,
     leadingArgs: args.leadingArgs,

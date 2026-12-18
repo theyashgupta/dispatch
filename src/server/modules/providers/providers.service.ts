@@ -4,7 +4,11 @@ import {
   readClaudeIdentity,
 } from "../../shared/claude/index.js";
 import type { ProviderAdapter } from "./types/index.js";
-import { chatCommands } from "./utils/index.js";
+import {
+  buildClaudeLaunch,
+  chatCommands,
+  claudeResumeArgs,
+} from "./utils/index.js";
 
 export const DEFAULT_PROVIDER_ID = "claude";
 
@@ -15,6 +19,8 @@ const claude: ProviderAdapter = {
   runtimes: ["stream", "tmux"],
   attach: "exclusive",
   commands: chatCommands,
+  tuiCommand: buildClaudeLaunch,
+  resume: claudeResumeArgs,
   detect: claudeBinaryPath,
   account: readClaudeIdentity,
   models: settingsModelOptions,

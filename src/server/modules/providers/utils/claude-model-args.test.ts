@@ -5,7 +5,7 @@ import {
   groupLaunchArgs,
   launchModelOf,
   modelChoiceArgs,
-} from "./group-launch.js";
+} from "./claude-model-args.js";
 
 void test("the account default model sends only the effort and drops both flags from Settings", () => {
   assert.deepEqual(

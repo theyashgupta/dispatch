@@ -1,5 +1,6 @@
 import type { CommandItem } from "../../../../shared/chat-commands.js";
 import type { SessionModelOption } from "../../../../shared/session-model.js";
+import type { TuiLaunch, TuiLaunchInput } from "../utils/index.js";
 import type { ProviderAccount } from "./provider-account.js";
 
 type Runtime = "stream" | "tmux";
@@ -10,6 +11,11 @@ export interface ProviderAdapter {
   readonly icon: string;
   readonly runtimes: readonly Runtime[];
   readonly attach: "exclusive" | "shared";
+  tuiCommand(input: TuiLaunchInput): TuiLaunch;
+  resume(
+    nativeId: string | undefined,
+    opts?: { continueLast: boolean },
+  ): string[];
   commands(
     cwd: string,
     home?: string,

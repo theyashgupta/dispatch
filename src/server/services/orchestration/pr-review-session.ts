@@ -1,6 +1,12 @@
 import { admitTurn } from "../../modules/updates/index.js";
 import type { CommandItem } from "../../../shared/chat-commands.js";
-import { chatCommands } from "../../modules/providers/index.js";
+import {
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+  accountDefaultModelArgs,
+  groupLaunchArgs,
+  chatCommands,
+} from "../../modules/providers/index.js";
 import { constants as fsConstants, watch, type FSWatcher } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -108,11 +114,6 @@ import {
   resolveTranscriptPath,
 } from "../../shared/claude/index.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
-import { buildClaudeLaunch } from "../domain/claude-launch.js";
-import {
-  accountDefaultModelArgs,
-  groupLaunchArgs,
-} from "../domain/group-launch.js";
 import { parseClaudeArgs } from "../domain/claude-args.js";
 import { parseFindingsFile } from "../domain/pr-review-findings.js";
 import { outputUsdPerToken, usageCostUsd } from "../domain/model-pricing.js";
@@ -251,7 +252,7 @@ export function reviewLaunch(input: {
           loopModel: `${input.model}:${input.effort}`,
           claudeArgs: input.claudeArgs,
         });
-  const base = buildClaudeLaunch({
+  const base = getProvider(DEFAULT_PROVIDER_ID).tuiCommand({
     claudePath: input.claudePath,
     claudeArgs: [
       ...args.claudeArgs,
