@@ -61,6 +61,12 @@ void test("isBlocklisted keeps credentials and state out, shares everything else
     "statsig",
     "history.jsonl",
     "session-env",
+    "policy-limits.json",
+    "policy-limits.json.stamp.json",
+    "remote-settings.json",
+    "remote-settings.json.synced-at",
+    "mcp-needs-auth-cache.json",
+    "mcp-needs-auth-cache.json.signature.json",
   ]) {
     assert.equal(accounts.isBlocklisted(name), true, name);
   }
@@ -71,6 +77,8 @@ void test("isBlocklisted keeps credentials and state out, shares everything else
     "plugins",
     "projects",
     "CLAUDE.md",
+    "policy-limits.jsonx",
+    "remote-settings.json-old",
   ]) {
     assert.equal(accounts.isBlocklisted(name), false, name);
   }
@@ -679,4 +687,92 @@ void test("managedClaudeEnv gives the managed dir only while a managed default w
   seedRegistry([ID_A]);
   await accounts.loadManagedDefault();
   assert.deepEqual(accounts.managedClaudeEnv(), {});
+});
+
+void test("two launches keep correct links and repair wrong links and files without a gap", async () => {
+  const dir = await accounts.materializeConfigDir(ID_A);
+  const kept = path.join(dir, "projects");
+  const wrong = path.join(dir, "skills");
+  const file = path.join(dir, "settings.json");
+  const inode = fs.lstatSync(kept).ino;
+  fs.unlinkSync(wrong);
+  fs.symlinkSync(kept, wrong);
+  fs.unlinkSync(file);
+  fs.writeFileSync(file, "{}");
+
+  let watching = true;
+  const launches = Promise.all([
+    accounts.materializeConfigDir(ID_A),
+    accounts.materializeConfigDir(ID_A),
+  ]).finally(() => {
+    watching = false;
+  });
+  async function watchLinks() {
+    while (watching) {
+      assert.equal(fs.lstatSync(kept).ino, inode);
+      fs.lstatSync(wrong);
+      fs.lstatSync(file);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  }
+  await Promise.all([launches, watchLinks()]);
+  assert.equal(fs.lstatSync(kept).ino, inode);
+  for (const link of [wrong, file]) {
+    assert.equal(
+      fs.readlinkSync(link),
+      path.join(paths.CLAUDE_HOME_DIR, path.basename(link)),
+    );
+  }
+});
+
+void test("planLinks removes only blocked links to the matching home entry, even if dangling", () => {
+  const home = "/h/.claude";
+  assert.deepEqual(
+    accounts.planLinks(
+      ["statsig", ".credentials.json", "remote-settings.json"],
+      {
+        statsig: { kind: "dir" },
+        ".credentials.json": { kind: "symlink", target: "/elsewhere/creds" },
+        "remote-settings.json": { kind: "file" },
+        "policy-limits.json": {
+          kind: "symlink",
+          target: path.join(home, "policy-limits.json"),
+        },
+      },
+      home,
+    ),
+    [{ name: "policy-limits.json", action: "unlink" }],
+  );
+});
+
+void test("launch removes old home links and preserves local login state", async () => {
+  const dir = await accounts.materializeConfigDir(ID_B);
+  const home = paths.CLAUDE_HOME_DIR;
+  const oldLinks = [
+    "policy-limits.json",
+    "policy-limits.json.signature-iat.json",
+  ];
+  const missing = [
+    "mcp-needs-auth-cache.json",
+    "remote-settings.json.synced-at",
+  ];
+  for (const name of [...oldLinks, ...missing, "remote-settings.json"]) {
+    fs.writeFileSync(path.join(home, name), "home");
+  }
+  for (const name of oldLinks) {
+    fs.symlinkSync(path.join(home, name), path.join(dir, name));
+  }
+  const local = path.join(dir, "remote-settings.json");
+  fs.writeFileSync(local, "account");
+  const settings = path.join(dir, "settings.json");
+  const inode = fs.lstatSync(settings).ino;
+
+  await accounts.materializeConfigDir(ID_B);
+  for (const name of [...oldLinks, ...missing]) {
+    assert.throws(() => fs.lstatSync(path.join(dir, name)), { code: "ENOENT" });
+    assert.equal(fs.readFileSync(path.join(home, name), "utf8"), "home");
+  }
+  assert.equal(fs.readFileSync(local, "utf8"), "account");
+  assert.equal(fs.lstatSync(settings).ino, inode);
+  assert.equal(fs.readlinkSync(settings), path.join(home, "settings.json"));
 });

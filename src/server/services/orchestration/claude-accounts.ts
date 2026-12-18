@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -43,7 +43,7 @@ export type LaunchAccount = {
   external?: boolean;
 };
 
-type LinkAction = "link" | "replace" | "keep";
+type LinkAction = "link" | "replace" | "keep" | "unlink";
 
 interface LinkOp {
   name: string;
@@ -76,6 +76,12 @@ const BLOCKLIST_EXACT = new Set([
   "history.jsonl",
 ]);
 
+const LOGIN_STATE_STEMS = [
+  "policy-limits.json",
+  "remote-settings.json",
+  "mcp-needs-auth-cache.json",
+];
+
 const RECORD_STRING_FIELDS = [
   "email",
   "orgId",
@@ -92,7 +98,13 @@ const RECORD_STRING_FIELDS = [
  * purpose so an account changes billing only; the blocklist is the whole fork.
  */
 export function isBlocklisted(name: string): boolean {
-  return BLOCKLIST_EXACT.has(name) || name.startsWith(".claude.json.backup");
+  return (
+    BLOCKLIST_EXACT.has(name) ||
+    name.startsWith(".claude.json.backup") ||
+    LOGIN_STATE_STEMS.some(
+      (stem) => name === stem || name.startsWith(stem + "."),
+    )
+  );
 }
 
 /**
@@ -178,7 +190,8 @@ export function keychainServiceName(configDir?: string): string {
  * Pure so the truth table is testable without a filesystem.
  * @remarks Home wins: a regular file or directory sitting where a link belongs is replaced, which
  * discards edits made from inside an account session. That is the accepted cost of keeping one
- * source of truth for settings and skills.
+ * source of truth for settings and skills. A blocked name is never linked, and an old link of it
+ * to the home folder is removed, because the state of one login must not reach another.
  */
 export function planLinks(
   homeNames: string[],
@@ -186,13 +199,19 @@ export function planLinks(
   homeDir: string,
 ): LinkOp[] {
   const ops: LinkOp[] = [];
-  for (const name of homeNames) {
-    if (isBlocklisted(name)) continue;
+  const names = new Set([
+    ...homeNames,
+    ...Object.keys(existing).filter(isBlocklisted),
+  ]);
+  for (const name of names) {
     const target = path.join(homeDir, name);
     const current = existing[name];
-    if (!current) {
+    const linksHome = current?.kind === "symlink" && current.target === target;
+    if (isBlocklisted(name)) {
+      if (linksHome) ops.push({ name, action: "unlink" });
+    } else if (!current) {
       ops.push({ name, action: "link" });
-    } else if (current.kind === "symlink" && current.target === target) {
+    } else if (linksHome) {
       ops.push({ name, action: "keep" });
     } else {
       ops.push({ name, action: "replace" });
@@ -290,11 +309,27 @@ async function materializeConfigDirNow(id: string): Promise<string> {
   for (const op of planLinks(homeNames, existing, CLAUDE_HOME_DIR)) {
     if (op.action === "keep") continue;
     const link = path.join(dir, op.name);
+    if (op.action === "unlink") {
+      await fsp.rm(link, { force: true });
+      continue;
+    }
+    const target = path.join(CLAUDE_HOME_DIR, op.name);
+    if (op.action === "replace" && existing[op.name].kind !== "dir") {
+      const temp = path.join(dir, `.${randomUUID()}.tmp`);
+      await fsp.symlink(target, temp);
+      try {
+        await fsp.rename(temp, link);
+      } catch (err) {
+        await fsp.rm(temp, { force: true });
+        throw err;
+      }
+      continue;
+    }
     if (op.action === "replace") {
       await fsp.rm(link, { recursive: true, force: true });
     }
     try {
-      await fsp.symlink(path.join(CLAUDE_HOME_DIR, op.name), link);
+      await fsp.symlink(target, link);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
     }

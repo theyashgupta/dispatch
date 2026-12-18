@@ -2,6 +2,7 @@ import {
   backgroundTurn,
   withTurnAdmission,
 } from "../../modules/updates/index.js";
+import { redactStderr } from "../../shared/utils/index.js";
 import { hash } from "node:crypto";
 import {
   TURN_LOST_NOTICE,
@@ -157,6 +158,8 @@ export interface StreamInterrupt {
 }
 
 interface LiveStream {
+  spawnedAt: number;
+  sawLine: boolean;
   cwd: string;
   account: string;
   cardId: string;
@@ -521,6 +524,7 @@ function endTurn(
  */
 function onLine(entry: LiveStream, line: string): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
+  entry.sawLine = true;
   entry.assistantModel = readAssistantModel(line) ?? entry.assistantModel;
   const frame = parseStreamLine(line, entry.modelRequests);
   if (frame === null) return;
@@ -648,10 +652,28 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
   permissionWait(entry, null);
   publishStreamActivity(entry, null);
   if (entry.stopping) return;
-  const how =
+  const tail = exit.stderr ?? "";
+  const diagnostic =
+    entry.current && entry.current.length <= tail.length
+      ? tail.replaceAll(entry.current, "<message>")
+      : tail;
+  const lines = diagnostic.split(/\r\n|[\r\n\u2028\u2029]/);
+  const elapsed = Math.round(performance.now() - entry.spawnedAt);
+  const model = redactStderr(entry.model ?? "default", "").replace(/\s+/g, " ");
+  const account = entry.accountId?.slice(0, 8) ?? "none";
+  console.warn(
+    `[stream] Claude exit code=${String(exit.code)} signal=${String(exit.signal)} model=${model} account=${account} ms=${elapsed} beforeFirstFrame=${String(!entry.sawLine)} stderr=${lines.join(" | ")}`,
+  );
+  const reason = lines
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .at(-1)
+    ?.slice(0, 160);
+  const status =
     exit.error !== undefined
       ? "could not start"
       : `exited (${exit.signal ?? `code ${String(exit.code)}`})`;
+  const how = reason ? `${status}: ${reason}` : status;
   const lost =
     entry.held.length > 0 ? ` ${unsentText(entry.held.length)}.` : "";
   keepUnsent(
@@ -700,6 +722,8 @@ async function spawnLive(
     cwd: launch.cwd,
     account,
     port: portOf(sessionId),
+    spawnedAt: performance.now(),
+    sawLine: false,
     proc: spawnClaudeStream(
       launch.argv,
       { cwd: launch.cwd, env: launch.env },
