@@ -94,12 +94,14 @@ export function continueText(
 export const TERMINAL_MOVE_PREFIX =
   "resume: Answer in the Terminal tab to finish the move to ";
 export const MOVE_FAILURE_PREFIX = "resume: Did not move to ";
+export const INCOMPLETE_MOVE_PREFIX = "resume: The move to ";
 export const RESTART_FAILURE_PREFIX = "resume: Did not restart on ";
 
 export function isAccountChangeFailure(reason: string | undefined): boolean {
   return (
     reason?.startsWith(TERMINAL_MOVE_PREFIX) === true ||
     reason?.startsWith(MOVE_FAILURE_PREFIX) === true ||
+    reason?.startsWith(INCOMPLETE_MOVE_PREFIX) === true ||
     reason?.startsWith(RESTART_FAILURE_PREFIX) === true
   );
 }

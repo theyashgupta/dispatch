@@ -150,6 +150,7 @@ sessionStreamRouter.post(
 
 sessionStreamRouter.post(
   "/sessions/:cardId/stream/interrupt",
+  requireUserFetch,
   async (req, res) => {
     const params = parseOrThrow(cardParamsSchema, req.params);
     const session = chatSession(params.cardId);

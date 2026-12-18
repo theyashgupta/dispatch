@@ -227,6 +227,27 @@ test("a terminal card refuses input while a question is open, with the place to 
     composerState(card, undefined, "terminal"),
     refused(TERMINAL_QUESTION_REASON),
   );
+  assert.deepEqual(
+    composerState(
+      card,
+      {
+        requests: [
+          {
+            id: "r",
+            kind: "permission",
+            options: [],
+            toolName: "Bash",
+            summary: "",
+            input: "ls",
+            at: "t",
+            canAllowSession: false,
+          },
+        ],
+      },
+      "terminal",
+    ),
+    refused("Answer in the terminal"),
+  );
   for (const mode of ["held", "checking"] as const) {
     assert.deepEqual(
       composerState(card, undefined, mode),

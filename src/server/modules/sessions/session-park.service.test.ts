@@ -160,6 +160,14 @@ void test("a draft, tool, busy turn or legacy terminal gets no keys", async () =
   assert.deepEqual(keys, []);
 });
 
+void test("a held permission blocks park before the dialog appears", async (t) => {
+  const { holdTestPermission } =
+    await import("../../test-support/held-question.js");
+  await holdTestPermission(t, card.id, session.id);
+  await refused("permission-open");
+  assert.deepEqual(keys, []);
+});
+
 void test("permission requests and question menus block park", async () => {
   pane = "Do you want to proceed?\n❯ 1. Yes\n  2. No";
   await refused("permission-open");

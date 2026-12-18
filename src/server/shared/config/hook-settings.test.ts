@@ -69,7 +69,9 @@ void test("a question gets its own entry with a 12 hour limit and a status line,
   assert.equal(hook?.command, QUESTION_HOOK_SCRIPT_PATH);
   assert.equal(hook.timeout, 12 * 60 * 60);
   assert.match(String(hook.statusMessage), /Dispatch chat/);
-  const others = Object.entries(hooks).filter(([e]) => e !== "PreToolUse");
+  const others = Object.entries(hooks).filter(
+    ([e]) => e !== "PreToolUse" && e !== "PermissionRequest",
+  );
   assert.equal(JSON.stringify(others).includes("question-hook"), false);
 });
 
@@ -170,4 +172,27 @@ void test("the generated hook settings register SubagentStop with the same entry
     hooks: Record<string, unknown>;
   };
   assert.deepEqual(settings.hooks.SubagentStop, settings.hooks.Stop);
+});
+
+void test("permission settings keep observation separate from the silent hold", () => {
+  const hooks = parse(hookSettingsJson("accept")).hooks as Record<
+    string,
+    unknown[]
+  >;
+  assert.deepEqual(hooks.PermissionRequest, [
+    ...hooks.Stop,
+    {
+      hooks: [
+        {
+          type: "command",
+          command: QUESTION_HOOK_SCRIPT_PATH,
+          timeout: 43200,
+          statusMessage:
+            "Answer this request in the Dispatch chat, or in the terminal",
+        },
+      ],
+    },
+  ]);
+  assert.equal(hooks.Stop.length, 1);
+  assert.doesNotMatch(JSON.stringify(hooks), /onFailure/);
 });

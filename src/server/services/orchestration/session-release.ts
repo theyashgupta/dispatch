@@ -7,7 +7,7 @@ import {
   sendLiteral,
 } from "../../shared/tmux/index.js";
 import {
-  BACKGROUND_EXIT_MENU,
+  backgroundExitMenu,
   type Detection,
 } from "../domain/supervisor-state.js";
 import { RELEASE_AFTER_MS, releaseDue } from "../domain/session-release.js";
@@ -109,7 +109,7 @@ export async function releaseIfDue(
           if (await paneAtPrompt(paneTarget).catch(() => false))
             return "released";
           const left = await capturePane(paneTarget).catch(() => "");
-          if (BACKGROUND_EXIT_MENU.test(left)) {
+          if (backgroundExitMenu(left)) {
             await sendKeys(paneTarget, ["Escape"]);
           }
           if (

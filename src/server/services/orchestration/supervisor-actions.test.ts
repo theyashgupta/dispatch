@@ -4,7 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ActionDeps } from "./supervisor-actions.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
-import { holdTestQuestion } from "../../test-support/held-question.js";
+import {
+  holdTestQuestion,
+  holdTestPermission,
+} from "../../test-support/held-question.js";
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
@@ -126,8 +129,12 @@ void test(
 void test(
   "a dangerous delete prompt gets the No row and the event keeps the command",
   { skip: !hasTmux },
-  async () => {
+  async (t) => {
     const loop = await loopCard("delete", MENU(["1. Yes", "2. No"]));
+    const { openPermissionWait } =
+      await import("../../modules/card-status/index.js");
+    await openPermissionWait(loop.card().id, loop.session().id, "Bash");
+    const hold = await holdTestPermission(t, loop.card().id, loop.session().id);
     const evidence =
       "pane: Dangerous rm operation on possibly-empty variable path: rm -f $SB/*.out";
     await runActions(
@@ -145,6 +152,11 @@ void test(
     );
     assert.equal(loop.actions()[0].data.result, "declined");
     assert.equal(loop.actions()[0].data.evidence, evidence);
+    assert.deepEqual(hold.replies, [null]);
+    assert.equal(
+      loop.card().statusReason,
+      "Supervisor answered No: " + evidence.slice(6),
+    );
   },
 );
 

@@ -7,8 +7,8 @@ import {
   sendLiteral,
   sessionEnvHas,
 } from "../../shared/tmux/index.js";
+import { backgroundExitMenu } from "../domain/supervisor-state.js";
 import { floorReleasable } from "../domain/floor-release.js";
-import { BACKGROUND_EXIT_MENU } from "../domain/supervisor-state.js";
 import { withCardLock } from "./card-lock.js";
 import { stopStream, streamBusy, streamStatus } from "./stream-session.js";
 import { footer } from "./session-account-move.js";
@@ -118,8 +118,7 @@ async function releaseOne(card: Card, session: Session): Promise<boolean> {
       } catch {
         if (await tools.paneAtPrompt(target).catch(() => false)) return true;
         const left = await tools.capturePane(target).catch(() => "");
-        if (BACKGROUND_EXIT_MENU.test(left))
-          await tools.sendKeys(target, ["Escape"]);
+        if (backgroundExitMenu(left)) await tools.sendKeys(target, ["Escape"]);
         if (liveSession(card.id, session.id)?.session.state === "released")
           await store.setSessionStateIfSession(card.id, session.id, previous);
         record(card, session, {

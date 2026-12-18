@@ -240,6 +240,8 @@ void test("a permission request allows for the session with addRules only", asyn
   const [request] = s.status().requests;
   assert.equal(request?.kind, "permission");
   assert.equal(request?.canAllowSession, true);
+  assert.equal(request.folder, s.launch().cwd);
+  assert.equal(request.account, "Default");
   assert.equal(stream.streamBusy(s.sessionId), true);
   await assert.rejects(
     stream.answerStream(s.cardId, s.sessionId, request.id, {
@@ -326,6 +328,10 @@ void test("interrupt settles the open request and ends the turn idle", async () 
     "turn idle",
   );
   await s.state("idle");
+  assert.equal(
+    s.stdin().some((frame) => frame.type === "control_response"),
+    false,
+  );
   assert.equal(await stream.sendStream(s.cardId, s.sessionId, "again"), "sent");
   await s.state("working");
   assert.equal(
@@ -886,22 +892,18 @@ void test("a running turn of a stream card keeps the card in In progress", async
   }
 });
 
-void test(
-  "a user stop of a stream turn takes the card out of In progress",
-  { todo: "a stopped stream turn writes the session state only" },
-  async () => {
-    const s = await startedInProgress("rule-interrupt", [[{ type: "wait" }]]);
-    try {
-      await s.state("working");
-      assert.equal(await stream.interruptStream(s.cardId, s.sessionId), true);
-      await s.state("idle");
-      assert.equal(s.status().turn, "idle");
-      assertRule(s.cardId, false);
-    } finally {
-      await stream.stopStream(s.sessionId);
-    }
-  },
-);
+void test("a user stop of a stream turn takes the card out of In progress", async () => {
+  const s = await startedInProgress("rule-interrupt", [[{ type: "wait" }]]);
+  try {
+    await s.state("working");
+    assert.equal(await stream.interruptStream(s.cardId, s.sessionId), true);
+    await s.state("idle");
+    assert.equal(s.status().turn, "idle");
+    assertRule(s.cardId, false);
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});
 
 void test("an open permission request of a stream card takes the card out of In progress", async () => {
   const s = await startedInProgress("rule-permission", [
@@ -910,6 +912,9 @@ void test("an open permission request of a stream card takes the card out of In 
   try {
     await s.state("permission_prompt");
     assert.equal(s.status().requests[0]?.kind, "permission");
+    assertRule(s.cardId, false);
+    await stream.interruptStreamTurn(s.cardId, s.sessionId);
+    await s.state("idle");
     assertRule(s.cardId, false);
   } finally {
     await stream.stopStream(s.sessionId);
@@ -1410,4 +1415,58 @@ void test("a sibling stream cannot replace or clear the active session's activit
     publishActiveActivity(s.cardId, active.sessionId, activeId, null);
   }
   assert.deepEqual(seen, ["1k tokens"]);
+});
+
+void test("a permission uses the session account label and rejects an unoffered approval", async () => {
+  const { upsertAccount, setAccountLabel } =
+    await import("./claude-accounts.js");
+  const id = "55555555-5555-4555-8555-555555555555";
+  const at = "2026-12-01T00:00:00.000Z";
+  await upsertAccount({
+    id,
+    email: "work@example.com",
+    orgId: "org",
+    orgName: "Team",
+    subscriptionType: "pro",
+    createdAt: at,
+    lastLoginAt: at,
+  });
+  await setAccountLabel(id, "Work");
+  const s = await streamCard("permission-account", [[RM]]);
+  await store.setSessionAccount(s.cardId, s.sessionId, id);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "list");
+  try {
+    await s.state("permission_prompt");
+    const [request] = s.status().requests;
+    await assert.rejects(
+      stream.answerStream(s.cardId, s.sessionId, request.id, {
+        choice: "allow_session",
+      }),
+      { name: "ConflictError", message: "invalid-answer" },
+    );
+    assert.equal(s.status().requests[0]?.account, "Work");
+    assert.equal(
+      s.stdin().some((f) => f.type === "control_response"),
+      false,
+    );
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});
+
+void test("the first permission view never exposes an unregistered account id", async () => {
+  const s = await streamCard("unknown-account", [[RM]]);
+  const accountId = "77777777-7777-4777-8777-777777777777";
+  await stream.startStream(
+    s.cardId,
+    s.sessionId,
+    { ...s.launch(), accountId },
+    "list",
+  );
+  try {
+    await s.state("permission_prompt");
+    assert.equal(s.status().requests[0]?.account, "Unknown account");
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
 });

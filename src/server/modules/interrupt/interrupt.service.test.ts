@@ -10,7 +10,10 @@ import {
   installFakeTmux,
 } from "../../test-support/fake-tmux.js";
 import { TOOL_INTERRUPT } from "../../test-support/claude-transcripts.js";
-import { holdTestQuestion } from "../../test-support/held-question.js";
+import {
+  holdTestPermission,
+  holdTestQuestion,
+} from "../../test-support/held-question.js";
 
 const env = isolateEnv();
 const fake = installFakeTmux(env);
@@ -879,6 +882,91 @@ for (const worked of [false, true]) {
     );
   });
 }
+
+for (const dialog of [true, false]) {
+  void test(
+    "tmux Stop releases a permission without approval " +
+      (dialog ? "in the dialog" : "before the dialog"),
+    async (t) => {
+      const pane = dialog
+        ? fs.readFileSync(
+            new URL(
+              "../../test-support/fixtures/panes/permission-d-held.txt",
+              import.meta.url,
+            ),
+            "utf8",
+          )
+        : BUSY_PANE;
+      const c = await tmuxCard("tm-perm-" + String(dialog), pane, BOX(""));
+      const { openPermissionWait } = await import("../card-status/index.js");
+      await openPermissionWait(
+        c.id,
+        store.getCard(c.id)!.activeSessionId!,
+        "Bash",
+      );
+      const card = store.getCard(c.id)!;
+      const session = card.sessions![0];
+      const held = await holdTestPermission(t, c.id, session.id);
+      await assert.rejects(userSendInput(card, "yes"), {
+        code: "session-state-refused",
+      });
+      await interruptTranscript(c, [user("u1", "x")]);
+      const result = await interruptCard(
+        card,
+        dialog ? { ...session, state: "permission_prompt" } : session,
+      );
+      assert.equal(result.stopped, true);
+      assert.deepEqual(held.replies, [null]);
+      assert.equal(keyCount(c.name, "Escape"), 1);
+      assert.equal(keyCount(c.name, "Enter"), 0);
+      assert.equal(store.getCard(c.id)?.sessions?.[0].state, "idle");
+      assert.equal(store.getCard(c.id)?.column, "needs_input");
+    },
+  );
+}
+
+void test("a permission held during send blocks both the line and Enter", async (t) => {
+  const c = await tmuxCard("tm-late-perm", BOX(""));
+  const card = store.getCard(c.id)!;
+  const session = card.sessions![0];
+  const { sendLine } =
+    await import("../../services/orchestration/supervisor-send.js");
+  const { permissionHeld } = await import("../questions/index.js");
+  const result = await sendLine(
+    card,
+    session,
+    "yes",
+    "user_input",
+    { readyMs: 200, settleMs: 0, confirmMs: 0, pollMs: 5 },
+    async () => {
+      if (!permissionHeld(session.id))
+        await holdTestPermission(t, card.id, session.id);
+      return null;
+    },
+  );
+  assert.equal(result.reason, "question open");
+  assert.equal(keyCount(c.name, "yes"), 0);
+  assert.equal(keyCount(c.name, "C-u"), 0);
+  assert.equal(keyCount(c.name, "Enter"), 0);
+  assert.equal(permissionHeld(session.id), true);
+});
+
+void test("an empty capture after C-u blocks typing but leaves the stop mark cleared", async () => {
+  const c = await tmuxCard("tm-empty-clear", BOX("draft"), "");
+  const card = store.getCard(c.id)!;
+  const session = card.sessions![0];
+  const { recordTurnStopped, turnStopped } =
+    await import("../../services/orchestration/session-turn.js");
+  const { sendLine } =
+    await import("../../services/orchestration/supervisor-send.js");
+  await recordTurnStopped(card.id, session.id);
+  const result = await sendLine(card, session, "yes", "user_input");
+  assert.equal(result.reason, "capture failed");
+  assert.equal(keyCount(c.name, "C-u"), 1);
+  assert.equal(keyCount(c.name, "yes"), 0);
+  assert.equal(keyCount(c.name, "Enter"), 0);
+  assert.equal(turnStopped(card.id, session.id), false);
+});
 
 void test("tmux: a command that changes transcripts restores only from the new file", async () => {
   const c = await tmuxCard("tm-clear", BUSY_PANE, ruled(""));

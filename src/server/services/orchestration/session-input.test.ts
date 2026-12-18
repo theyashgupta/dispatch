@@ -1,27 +1,40 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { after } from "node:test";
 import type { Card, Session } from "../../../shared/types.js";
-import {
+import { TERMINAL_ONLY_REASON } from "../../../shared/chat-commands.js";
+import { isolateEnv } from "../../test-support/fixtures.js";
+import { installFakeTmux } from "../../test-support/fake-tmux.js";
+
+const env = isolateEnv();
+after(() => env.cleanup());
+const fake = installFakeTmux(env);
+const { setBoardRepository } = await import("../../store/board-repository.js");
+const { fakeBoardRepository } =
+  await import("../../test-support/fake-board-repository.js");
+let readCard: () => Card | undefined = () => undefined;
+setBoardRepository(
+  fakeBoardRepository({
+    appendOrchestrationEvent: (e) => ({ ...e, id: 1 }),
+    getCard: () => readCard(),
+  }),
+);
+const {
   lastChatSend,
   sessionTools,
   streamSendInput,
   userSendInput,
   withCardBusy,
-} from "./session-input.js";
-import { TERMINAL_ONLY_REASON } from "../../../shared/chat-commands.js";
-
-const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), "input-home-"));
+} = await import("./session-input.js");
+const realSend = sessionTools.send;
+const fakeHome = env.home;
 fs.mkdirSync(path.join(fakeHome, ".claude/commands"), { recursive: true });
 fs.writeFileSync(
   path.join(fakeHome, ".claude/commands/pr.md"),
   "---\ndescription: Open a pull request\n---\n",
 );
-process.env.HOME = fakeHome;
-after(() => fs.rmSync(fakeHome, { recursive: true, force: true }));
 
 const sends: string[] = [];
 let hold: Promise<void> = Promise.resolve();
@@ -422,6 +435,110 @@ void test("a tmux send remembers the transcript boundary before delivery", async
   }
 });
 
+const permissionReason =
+  "Answer the permission question first, in the panel or in the terminal";
+const readyPane = "❯ \n? for shortcuts\n";
+const dialog = fs.readFileSync(
+  new URL(
+    "../../test-support/fixtures/panes/permission-d-held.txt",
+    import.meta.url,
+  ),
+  "utf8",
+);
+void test("a live permission refuses input until only a quote remains above the prompt", async () => {
+  const card = cardWith({});
+  sends.length = 0;
+  fake.reset({ pane: dialog });
+  await assert.rejects(userSendInput(card, "yes"), {
+    code: "session-state-refused",
+    details: {
+      reason: permissionReason,
+    },
+  });
+  assert.deepEqual(sends, []);
+  fake.reset({ pane: dialog + "\n" + "old line\n".repeat(20) + readyPane });
+  assert.equal(await userSendInput(card, "again"), "confirmed");
+  assert.deepEqual(sends, ["user_input:again"]);
+  fake.reset();
+});
+
+void test("a failed pane capture refuses input", async () => {
+  fake.reset();
+  fs.unlinkSync(path.join(fake.state, "pane"));
+  try {
+    await refusedWith(
+      userSendInput(cardWith({}), "yes"),
+      "session-state-refused",
+    );
+  } finally {
+    fake.reset();
+  }
+});
+
+const fastSend = { readyMs: 1000, settleMs: 0, confirmMs: 0, pollMs: 1 };
+const checkpoints = {
+  poll: {
+    "polling.dsp-C": "",
+    "poll.dsp-C.0": dialog,
+    "poll.dsp-C.1": readyPane,
+  },
+  clear: {
+    "polling.dsp-C": "",
+    "poll.dsp-C.0": readyPane,
+    "poll.dsp-C.1": dialog,
+  },
+  literal: { "next.dsp-C.1": dialog },
+};
+
+for (const [stage, changes] of Object.entries(checkpoints)) {
+  void test(
+    "a permission before " + stage + " refuses the send without typing",
+    async (t) => {
+      const card = cardWith({});
+      fake.reset({ pane: readyPane, ...changes });
+      t.mock.method(
+        sessionTools,
+        "send",
+        (c: Card, session: Session, text: string, kind: string) =>
+          realSend(c, session, text, kind, fastSend),
+      );
+      await assert.rejects(userSendInput(card, "yes"), {
+        code: "session-state-refused",
+        details: { reason: permissionReason },
+      });
+      const log = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
+      assert.doesNotMatch(log, /send-keys.*(yes|Enter)/);
+      assert.equal(log.includes("C-u"), stage === "literal");
+      assert.equal(lastChatSend(card.id), undefined);
+    },
+  );
+}
+
+void test("a permission after typing blocks Enter", async (t) => {
+  t.after(() => fake.reset());
+  const card = cardWith({});
+  const { sendLine } = await import("./supervisor-send.js");
+  fake.reset({
+    pane: readyPane,
+    "polling.dsp-C": "",
+    "poll.dsp-C.0": readyPane,
+    "poll.dsp-C.1": readyPane,
+    "poll.dsp-C.2": dialog,
+  });
+  const outcome = await sendLine(
+    card,
+    card.sessions![0],
+    "yes",
+    "user_input",
+    { readyMs: 0, settleMs: 0, confirmMs: 0, pollMs: 1 },
+    () => Promise.resolve(null),
+  );
+  assert.equal(outcome.reason, "dialog opened");
+  const log = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
+  assert.match(log, /send-keys.*yes/);
+  assert.doesNotMatch(log, /send-keys.*Enter/);
+});
+
 void test("a send after clear measures the new transcript even if the hook path lags", async () => {
   const transcriptPath = path.join(fakeHome, "old.jsonl");
   const current = path.join(fakeHome, "new.jsonl");
@@ -431,4 +548,70 @@ void test("a send after clear measures the new transcript even if the hook path 
   await userSendInput(card, "again");
   assert.equal(lastChatSend(card.id)?.path, current);
   assert.equal(lastChatSend(card.id)?.offset, 4);
+});
+
+const keyLog = () =>
+  fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
+
+void test("resume waits through a cleared pane for the new prompt", async () => {
+  const card = cardWith({});
+  const { sendLine } = await import("./supervisor-send.js");
+  fake.reset({ pane: "\n".repeat(40), "after.dsp-C": readyPane });
+  await sendLine(card, card.sessions![0], "continue", "resume", fastSend, () =>
+    Promise.resolve(null),
+  );
+  assert.match(keyLog(), /send-keys.*continue/);
+});
+
+void test("/clear refuses a permission before C-u and types once the dialog closes", async (t) => {
+  const card = cardWith({});
+  t.mock.method(
+    sessionTools,
+    "send",
+    (c: Card, session: Session, text: string, kind: string) =>
+      realSend(c, session, text, kind, fastSend),
+  );
+  fake.reset({ pane: readyPane, ...checkpoints.clear });
+  await assert.rejects(userSendInput(card, "/clear"), {
+    code: "session-state-refused",
+    details: { reason: permissionReason },
+  });
+  assert.doesNotMatch(keyLog(), /send-keys/);
+  fake.reset({ pane: readyPane });
+  await userSendInput(card, "/clear");
+  assert.match(keyLog(), /send-keys.*\/clear/);
+  assert.match(keyLog(), /send-keys.*Enter/);
+});
+
+void test("a session with no card still gets the permission refusal and no key", async () => {
+  const card = cardWith({});
+  fake.reset({ pane: dialog });
+  await assert.rejects(userSendInput(card, "yes"), {
+    code: "session-state-refused",
+    details: { reason: permissionReason },
+  });
+  assert.doesNotMatch(keyLog(), /send-keys/);
+});
+
+void test("a failed read of the card sends no key", async (t) => {
+  t.after(() => {
+    readCard = () => undefined;
+    fake.reset();
+  });
+  readCard = () => {
+    throw new Error("board unavailable");
+  };
+  const card = cardWith({});
+  const { sendLine } = await import("./supervisor-send.js");
+  fake.reset({ pane: readyPane });
+  const outcome = await sendLine(
+    card,
+    card.sessions![0],
+    "yes",
+    "user_input",
+    fastSend,
+    () => Promise.resolve(null),
+  );
+  assert.equal(outcome.result, "unconfirmed");
+  assert.doesNotMatch(keyLog(), /send-keys/);
 });

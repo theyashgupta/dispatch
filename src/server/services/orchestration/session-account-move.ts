@@ -1,6 +1,6 @@
 import type { Card, Session } from "../../../shared/types.js";
 import { accountChangeRetried } from "../../modules/card-status/index.js";
-import { questionOpen } from "../../modules/questions/index.js";
+import { questionOpen, permissionHeld } from "../../modules/questions/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { preSeedTrust } from "../../shared/claude/index.js";
 import { sleep } from "../../shared/exec/index.js";
@@ -16,7 +16,10 @@ import {
 } from "../../shared/tmux/index.js";
 import { launchModelOf } from "../domain/group-launch.js";
 import { accountEnvLine } from "../domain/claude-launch.js";
-import { permissionDialog } from "../domain/supervisor-state.js";
+import {
+  backgroundExitMenu,
+  permissionDialog,
+} from "../domain/supervisor-state.js";
 import {
   footer,
   hasPermissionChoice,
@@ -35,9 +38,9 @@ import {
   canonicalAccountId,
   type LaunchAccount,
 } from "./claude-accounts.js";
-import { BACKGROUND_EXIT_MENU } from "../domain/supervisor-state.js";
 import { withCardLock } from "./card-lock.js";
 import {
+  INCOMPLETE_MOVE_PREFIX,
   isAccountChangeFailure,
   markNeedsInput,
   MOVE_FAILURE_PREFIX,
@@ -213,6 +216,7 @@ async function clearLimitSurface(
   let shown = pane;
   let surface = parseLimitSurface(shown);
   for (let round = 0; surface !== null; round++) {
+    if (permissionDialog(shown)) return null;
     if (round > 0 && surface.kind !== "a") return null;
     if (!(await answerLimit(paneTarget, surface, pinned))) return null;
     const from = surface.kind;
@@ -225,6 +229,14 @@ async function clearLimitSurface(
     surface = parseLimitSurface(next);
   }
   return shown;
+}
+
+function permissionOpen(sessionId: string, pane: string): boolean {
+  return (
+    permissionHeld(sessionId) ||
+    hasPermissionChoice(pane) ||
+    permissionDialog(pane) === true
+  );
 }
 
 /**
@@ -247,6 +259,7 @@ export async function sendContinuePrompt(
     !READY.test(footer(pane)) ||
     paneTurnState(pane) === "busy" ||
     questionOpen(sessionId) ||
+    permissionOpen(sessionId, pane) ||
     parseLimitSurface(pane) !== null
   ) {
     return false;
@@ -346,7 +359,7 @@ async function exitClaude(
     }
     const pane = await capturePane(paneTarget).catch(() => null);
     if (pane === null) return "busy";
-    if (BACKGROUND_EXIT_MENU.test(pane)) {
+    if (backgroundExitMenu(pane)) {
       await sendKeys(paneTarget, ["Escape"]);
       seen.backgroundMenu = true;
       return "busy";
@@ -495,7 +508,7 @@ async function startFailed(
     ));
   if (onTarget) {
     await setMovedAccount(card.id, session, to.id, cause);
-    text = `${message} The terminal is on ${toName}. Open the terminal.`;
+    text = `${INCOMPLETE_MOVE_PREFIX}${toName} did not finish. The terminal is on ${toName}. Open the terminal.`;
   }
   if (!restart && session.claudeSessionId) {
     await store.setTerminalMove(card.id, session.id, {
@@ -570,7 +583,7 @@ export async function moveSessionAccount(
     if (!shell) {
       let pane = await capturePane(paneTarget);
       if (pinned()) return "pinned";
-      if (hasPermissionChoice(pane) || permissionDialog(pane)) {
+      if (permissionOpen(session.id, pane)) {
         seen.permission = true;
         return "busy";
       }
@@ -746,8 +759,7 @@ export async function reconcileTerminalMove(
       const pane = await capturePane(target);
       if (
         !READY.test(footer(pane)) ||
-        hasPermissionChoice(pane) ||
-        permissionDialog(pane) ||
+        permissionOpen(sessionId, pane) ||
         (await paneAtPrompt(target))
       )
         return;

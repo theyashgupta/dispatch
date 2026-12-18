@@ -1,5 +1,5 @@
 import {
-  BACKGROUND_EXIT_MENU,
+  backgroundExitMenu,
   inputBoxText,
   paneBusy,
   paneDialog,
@@ -38,6 +38,6 @@ export function readParkActivity(pane: string) {
     busy: paneBusy(pane) || /esc to interrupt/.test(footer(pane)),
     tool: /^\s*⎿\s+Running…/m.test(pane),
     background: /^[✻✽✶✳✢·]\s+Waiting for \d+ background/m.test(pane),
-    exitMenu: BACKGROUND_EXIT_MENU.test(pane),
+    exitMenu: backgroundExitMenu(pane),
   };
 }

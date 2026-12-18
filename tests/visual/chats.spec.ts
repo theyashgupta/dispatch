@@ -1,3 +1,4 @@
+import { permissionOptions } from "../../src/server/modules/providers/index.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -5,9 +6,14 @@ import { DEFAULT_BOARD_KEY } from "../../src/shared/board-key.js";
 import type { ChatDetail, ChatSummary } from "../../src/shared/chats.js";
 import type { SessionModelState } from "../../src/shared/session-model.js";
 import { settingsModelOptions } from "../../src/shared/session-model.js";
+import {
+  emptySessionUsage,
+  type SessionUsage,
+} from "../../src/shared/session-usage.js";
 import type { StreamStatus } from "../../src/shared/stream-session.js";
 import { createTranscriptMapper } from "../../src/server/services/domain/transcript-events.js";
 import { mockAccounts } from "./accounts-fixture.js";
+import { holdOpen } from "./pull-requests-fixture.js";
 
 const seeded = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -66,6 +72,11 @@ const STATUS: StreamStatus = {
     {
       id: "req-1",
       kind: "permission",
+      options: permissionOptions({
+        source: "stream",
+        canAllowSession: true,
+        tooLong: false,
+      }),
       toolName: "Bash",
       summary: "Open a pull request",
       input: "gh pr create --fill",
@@ -85,7 +96,11 @@ const MODEL: SessionModelState = {
 };
 
 /** Serve the chat list, and the open chat with its fixture transcript and one open approval request. */
-async function chatRoutes(page: Page, chats: readonly ChatSummary[] = CHATS) {
+async function chatRoutes(
+  page: Page,
+  chats: readonly ChatSummary[] = CHATS,
+  usage?: SessionUsage,
+) {
   const mapper = createTranscriptMapper({ cwd: FOLDER });
   const events = readFileSync(
     join(import.meta.dirname, "fixtures/chat-session.jsonl"),
@@ -109,6 +124,7 @@ async function chatRoutes(page: Page, chats: readonly ChatSummary[] = CHATS) {
       events,
       hasOlder: false,
       format: mapper.format(),
+      usage,
     },
   };
   await page.route(
@@ -1708,6 +1724,80 @@ for (const theme of ["dark", "light"] as const) {
   }
 }
 
+test.describe("dark 320 status bar", () => {
+  test.use({ colorScheme: "dark", viewport: { width: 320, height: 900 } });
+
+  test("chat-status-tokens", async ({ page }) => {
+    await page.clock.install({ time: now });
+    await page.clock.setFixedTime(now);
+    await page.addInitScript(() => localStorage.setItem("dsp.theme", "dark"));
+    const chat = { ...CHATS[0], state: "idle" } satisfies ChatSummary;
+    await chatRoutes(page, [chat], {
+      ...emptySessionUsage(),
+      contextUsed: 12000,
+      contextMax: null,
+    });
+    await page.route((url) => url.pathname === "/api/stream", holdOpen);
+    const base = `/api/chats/${CHAT_ID}`;
+    await page.route(
+      (url) => url.pathname === base,
+      (route) =>
+        route.fulfill({ json: { ...DETAIL, ...chat } satisfies ChatDetail }),
+    );
+    await page.route(
+      (url) => url.pathname === `${base}/stream`,
+      (route) =>
+        route.fulfill({
+          json: {
+            ...STATUS,
+            turn: "idle",
+            requests: [],
+          } satisfies StreamStatus,
+        }),
+    );
+    await mockAccounts(page, now);
+    const accounts = page.waitForResponse("**/api/accounts");
+    await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+    await accounts;
+    await expect(page.locator("div.z-9999")).toHaveCount(0);
+    await expect(
+      page.getByRole("textbox", { name: "Message Claude" }),
+    ).toBeVisible();
+    const log = page.getByRole("log", { name: "Session conversation" });
+    await expect(
+      log.getByText("Want me to open a pull request?"),
+    ).toBeVisible();
+
+    const bar = page.getByTestId("session-status-bar");
+    const context = bar.getByRole("group", {
+      name: "Context window, 12k tokens",
+      exact: true,
+    });
+    const more = bar.getByRole("button", { name: "More session values" });
+    await expect(
+      context.getByText("12k tokens", { exact: true }),
+    ).toBeVisible();
+    await expect(more).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    const barBox = await bar.boundingBox();
+    const contextBox = await context.boundingBox();
+    const moreBox = await more.boundingBox();
+    if (!barBox || !contextBox || !moreBox)
+      throw new Error("Missing status bar layout");
+    for (const box of [contextBox, moreBox]) {
+      expect(box.x).toBeGreaterThanOrEqual(barBox.x);
+      expect(box.y).toBeGreaterThanOrEqual(barBox.y);
+      expect(box.x + box.width).toBeLessThanOrEqual(barBox.x + barBox.width);
+      expect(box.y + box.height).toBeLessThanOrEqual(barBox.y + barBox.height);
+    }
+    expect(contextBox.x + contextBox.width).toBeLessThanOrEqual(moreBox.x);
+    await expect(page).toHaveScreenshot("chat-status-tokens-dark-320.png");
+  });
+});
+
 const ACTIVITY_CASES: {
   name: string;
   state: ChatSummary["state"];
@@ -1899,3 +1989,56 @@ for (const theme of ["dark", "light"] as const) {
     });
   }
 }
+
+test("a permission answer leaves the next request without a focused option", async ({
+  page,
+}) => {
+  await historyRoutes(page, CHATS);
+  const base = `/api/chats/${CHAT_ID}/stream`;
+  const first = STATUS.requests[0];
+  const requests = [
+    first,
+    { ...first, id: "req-2", summary: "Second command" },
+  ];
+  const answers: unknown[] = [];
+  await page.route(
+    (url) => url.pathname === base,
+    (route) => route.fulfill({ json: { ...STATUS, requests } }),
+  );
+  await page.route(
+    (url) => url.pathname.startsWith(base + "/requests/"),
+    async (route) => {
+      answers.push(route.request().postDataJSON());
+      requests.shift();
+      await route.fulfill({ status: 204 });
+    },
+  );
+  await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+  const panel = page.locator("[data-request-panel]");
+  await expect(panel).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(panel).toContainText(first.summary);
+  await panel.getByRole("button", { name: "Allow once" }).click();
+  await expect(panel).toContainText("Second command");
+  await expect(panel).toBeFocused();
+  for (const key of ["Enter", "Space"]) {
+    await page.keyboard.press(key);
+    await expect(panel).toBeFocused();
+  }
+  const reason = panel.getByRole("textbox");
+  await reason.fill("Leave the file alone");
+  await reason.press("End");
+  await reason.press("Enter");
+  await expect(reason).toHaveValue("Leave the file alone\n");
+  await expect(reason).toBeFocused();
+  expect(answers).toEqual([{ choice: "allow_once" }]);
+  await reason.pressSequentially("Read only");
+  await page.keyboard.press("Tab");
+  await expect(panel.getByRole("button", { name: "Allow once" })).toBeFocused();
+  await panel.getByRole("button", { name: "Deny" }).press("Enter");
+  await expect(panel).toHaveCount(0);
+  expect(answers).toEqual([
+    { choice: "allow_once" },
+    { choice: "deny", message: "Leave the file alone\nRead only" },
+  ]);
+});

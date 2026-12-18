@@ -55,8 +55,8 @@ export function vaultSettingsJson(): string {
  * Build the `--settings` layer for one inbound value: status hooks, vault deny rule, Bash guard.
  *
  * @remarks The `PreToolUse` pause matcher derives from {@link PAUSE_TOOL_NAMES}, so the enter and
- * flip-back branches in hook-events cannot drift from it. `PermissionRequest` only observes: the
- * script prints nothing, so the dialog still waits for the user. `SubagentStop` tells the card
+ * flip-back branches in hook-events cannot drift from it. The short observer moves the card while
+ * a separate hook waits for an explicit answer to a permission or question. `SubagentStop` tells the card
  * status module that a background subagent ended, because the main session sends no event then.
  * The vault rules come from {@link vaultGuardSettings}. The question entry is separate, because the
  * status entry must answer in 5 s and prints nothing. A loop file sets `idleCompaction` and `promptSuggestionEnabled` to false, because a compaction
@@ -66,6 +66,16 @@ export function vaultSettingsJson(): string {
  * @see docs/ARCHITECTURE.md#security-threat-model
  */
 export function hookSettingsJson(inbound: CrossSessionInbound): string {
+  const hold = (statusMessage: string) => ({
+    hooks: [
+      {
+        type: "command",
+        command: QUESTION_HOOK_SCRIPT_PATH,
+        timeout: QUESTION_WAIT_S,
+        statusMessage,
+      },
+    ],
+  });
   const entry = [
     { hooks: [{ type: "command", command: HOOK_SCRIPT_PATH, timeout: 5 }] },
   ];
@@ -81,19 +91,15 @@ export function hookSettingsJson(inbound: CrossSessionInbound): string {
       UserPromptSubmit: entry,
       PostToolUse: entry,
       PostToolUseFailure: entry,
-      PermissionRequest: entry,
+      PermissionRequest: [
+        ...entry,
+        hold("Answer this request in the Dispatch chat, or in the terminal"),
+      ],
       PreToolUse: [
         { matcher: [...PAUSE_TOOL_NAMES].join("|"), hooks: entry[0].hooks },
         {
           matcher: "AskUserQuestion",
-          hooks: [
-            {
-              type: "command",
-              command: QUESTION_HOOK_SCRIPT_PATH,
-              timeout: QUESTION_WAIT_S,
-              statusMessage: QUESTION_STATUS,
-            },
-          ],
+          ...hold(QUESTION_STATUS),
         },
         vault.bashGuard,
       ],

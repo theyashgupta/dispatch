@@ -36,7 +36,7 @@ import {
   sessionActive,
 } from "../card-status/index.js";
 import { readParkActivity } from "../providers/index.js";
-import { questionOpen } from "../questions/index.js";
+import { permissionHeld, questionOpen } from "../questions/index.js";
 import { isResuming } from "./session-resume.service.js";
 import { findCard, isStarting, setSessionState } from "./data/index.js";
 
@@ -84,6 +84,7 @@ function checkIdle(id: string, session: Session, pane: string) {
   const activity = readParkActivity(pane);
   if (questionOpen(session.id)) refuse("question-open");
   if (
+    permissionHeld(session.id) ||
     permissionWaitOf(id, session.id) ||
     activity.permission ||
     session.state === "permission_prompt"

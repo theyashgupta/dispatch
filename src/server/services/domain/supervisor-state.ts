@@ -70,7 +70,6 @@ const SPINNER_LINE = /^\s*[✻✽✶✳✢·]\s/;
 const RUNNING_SPINNER = /^[✻✽✶✳✢·]\s+\S.*…/;
 const TOOL_RUNNING = /^\s*⎿\s+Running…/;
 const FOOTER_BUSY = /esc to interrupt|│\s*░+\s+warming up/i;
-export const BACKGROUND_EXIT_MENU = /Background work is running/;
 const BACKGROUND_WAIT = /^[✻✽✶✳✢·]\s+Waiting for \d+ background/;
 const LIMIT_ROW = /limit to reset|continue automatically at\b/i;
 const POINTER_ROW = /^\s*❯\s*\d+\.\s+\S/;
@@ -321,6 +320,11 @@ export function paneTrustDialog(pane: string): boolean {
   return TRUST_DIALOG.test(region.join("\n"));
 }
 
+/** A command in a permission dialog can contain the exit menu text. Escape would answer it. */
+export function backgroundExitMenu(pane: string): boolean {
+  return /Background work is running/.test(pane) && !permissionDialog(pane);
+}
+
 /** Whether the open dialog of a pane asks for a permission; null when no dialog is open. */
 export function permissionDialog(pane: string): boolean | null {
   const lines = pane.split("\n");
@@ -339,6 +343,7 @@ export function permissionDialog(pane: string): boolean | null {
  * answered as the limit dialog.
  */
 export function limitSurfaceOf(pane: string): LimitSurface | null {
+  if (permissionDialog(pane)) return null;
   const surface = parseLimitSurface(pane);
   if (surface?.kind === "b" && !surface.options.some((o) => LIMIT_ROW.test(o)))
     return null;

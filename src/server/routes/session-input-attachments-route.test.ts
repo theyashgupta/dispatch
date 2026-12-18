@@ -2,10 +2,12 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { installFakeTmux } from "../test-support/fake-tmux.js";
 import { isolateEnv } from "../test-support/fixtures.js";
 import type { Card } from "../../shared/types.js";
 
 const env = isolateEnv();
+installFakeTmux(env);
 const express = (await import("express")).default;
 const { setBoardRepository } = await import("../store/board-repository.js");
 const { fakeBoardRepository } =

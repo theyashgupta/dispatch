@@ -1,3 +1,4 @@
+import { permissionOptions } from "../../src/server/modules/providers/index.js";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionModelState } from "../../src/shared/session-model.js";
 import type { TranscriptPage } from "../../src/shared/transcript-events.js";
@@ -546,6 +547,11 @@ test("Escape in a permission request keeps the card chat and the request open", 
     {
       id: "req-1",
       kind: "permission",
+      options: permissionOptions({
+        source: "stream",
+        canAllowSession: false,
+        tooLong: false,
+      }),
       toolName: "Bash",
       summary: "Open a pull request",
       input: "gh pr create --fill",

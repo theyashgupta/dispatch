@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { isolateEnv, waitFor } from "../test-support/fixtures.js";
-import { holdTestQuestion } from "../test-support/held-question.js";
+import {
+  holdTestQuestion,
+  holdTestPermission,
+} from "../test-support/held-question.js";
 
 const env = isolateEnv();
 const { store } = await import("../store/board.store.js");
@@ -309,3 +312,55 @@ for (const [title, end] of [
     assert.equal((await held.reply).status, 204);
   });
 }
+
+void test("only a user fetch answers a permission once", async (t) => {
+  const c = await tmuxCard("tmux-permission");
+  const held = await holdTestPermission(t, c.id, c.sessionId);
+  const route = `${c.stream}/requests/${encodeURIComponent(held.id)}`;
+  const answer = { choice: "allow_once" };
+  const missing = await fetch(base + route, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(answer),
+  });
+  assert.equal(missing.status, 403);
+  assert.equal(
+    (await call(route, "POST", { choice: "allow_session" })).status,
+    409,
+  );
+  assert.deepEqual(held.replies, []);
+  assert.equal((await call(route, "POST", answer)).status, 204);
+  assert.equal((await call(route, "POST", answer)).status, 404);
+  assert.deepEqual(held.replies, [
+    {
+      hookSpecificOutput: {
+        hookEventName: "PermissionRequest",
+        decision: { behavior: "allow" },
+      },
+    },
+  ]);
+});
+
+void test("release keeps a terminal permission visible and refuses every later answer", async (t) => {
+  const c = await tmuxCard("tmux-release-permission");
+  const held = await holdTestPermission(t, c.id, c.sessionId);
+  const route = `${c.stream}/requests/${encodeURIComponent(held.id)}`;
+  assert.equal((await call(route + "/release")).status, 204);
+  assert.deepEqual(held.replies, [null]);
+  const { body } = await call(c.stream, "GET");
+  const [view] = body.requests as { id: string; options: unknown[] }[];
+  assert.equal(view.id, held.id);
+  assert.deepEqual(view.options, []);
+  assert.equal((await call(route, "POST", { choice: "deny" })).status, 409);
+  assert.deepEqual(held.replies, [null]);
+});
+
+void test("a terminal interrupt needs a user fetch before it can dismiss a permission", async (t) => {
+  const c = await tmuxCard("tmux-interrupt");
+  const held = await holdTestPermission(t, c.id, c.sessionId);
+  const res = await fetch(base + "/sessions/" + c.id + "/stream/interrupt", {
+    method: "POST",
+  });
+  assert.equal(res.status, 403);
+  assert.deepEqual(held.replies, []);
+});

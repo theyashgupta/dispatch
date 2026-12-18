@@ -1,7 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ChatEvent } from "./transcript-events.js";
-import { newMessageCount, newestTopSeq } from "./chat-scroll.js";
+import {
+  newMessageCount,
+  newestTopSeq,
+  scrollTopAfterResize,
+} from "./chat-scroll.js";
+
+test("a pinned list targets the bottom when the scroller shrinks", () => {
+  assert.equal(scrollTopAfterResize(true, 228, 588), 588);
+});
+
+test("a reader who scrolled up keeps their position when the scroller shrinks", () => {
+  assert.equal(scrollTopAfterResize(false, 120, 588), 120);
+});
 
 const msg = (
   seq: number,
