@@ -1,3 +1,5 @@
+import type { CommandItem } from "../../../shared/chat-commands.js";
+import { chatCommands } from "../../modules/providers/index.js";
 import { constants as fsConstants, watch, type FSWatcher } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -99,6 +101,8 @@ import {
 import { killTtyd } from "../../adapters/ttyd.js";
 import {
   isInsideRoot,
+  type KeptFile,
+  keepLastFile,
   resolveTranscriptPath,
 } from "../../shared/claude/index.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
@@ -824,7 +828,11 @@ function dropTurnUsage(id: string): void {
  * that the cap interrupt ended counts its result cost only, because the provisional cost is an
  * upper-bound estimate; the run is capped all the same.
  */
-async function addReviewCost(id: string, delta: number): Promise<void> {
+async function addReviewCost(
+  id: string,
+  delta: number,
+  contextMax?: number,
+): Promise<void> {
   const turn = liveTurns.get(id);
   const capStop = turn?.capStop !== undefined;
   let pending = 0;
@@ -843,6 +851,7 @@ async function addReviewCost(id: string, delta: number): Promise<void> {
     const session = await updateSession(id, (s) => ({
       ...s,
       cost: (s.cost ?? 0) + delta,
+      contextMax: contextMax ?? s.contextMax,
       costCountedAt: new Date().toISOString(),
     }));
     const run = lastRun(session);
@@ -1273,6 +1282,7 @@ export const reviewStreamPort: StreamOwnerPort = {
     if (s?.runtime !== "stream" || s.state === "stopped") return undefined;
     return {
       cost: s.cost,
+      contextMax: s.contextMax,
       modelChoice: s.modelChoice,
       claudeSessionId: s.claudeSessionId,
       terminal: false,
@@ -1291,7 +1301,10 @@ export const reviewStreamPort: StreamOwnerPort = {
       if (TURN_END.has(state)) await applyQueuedAccount(id);
     }
   },
-  addCost: (id, _key, delta) => addReviewCost(id, delta),
+  setContextMax: (id, _key, contextMax) =>
+    updateSession(id, (s) => ({ ...s, contextMax })),
+  addCost: (id, _key, delta, contextMax) =>
+    addReviewCost(id, delta, contextMax),
   setModelChoice: (id, _key, choice) =>
     updateSession(id, (s) => ({
       ...s,
@@ -1310,6 +1323,8 @@ export const reviewStreamPort: StreamOwnerPort = {
 
 setStreamOwner("review", reviewStreamPort);
 
+const shownFiles = new Map<string, KeptFile>();
+
 setTranscriptOwner("review", (key) => {
   const id = key.slice("review:".length);
   const session = known.get(id);
@@ -1318,13 +1333,18 @@ setTranscriptOwner("review", (key) => {
   return {
     live: session.state !== "stopped",
     locate: async () => ({
-      path: await resolveTranscriptPath({
-        configDir: root,
-        cwd: session.worktreePath,
-        claudeSessionId: session.claudeSessionId,
-        exact: true,
-      }),
-      sessionId: session.claudeSessionId ?? null,
+      contextMax: session.contextMax,
+      ...keepLastFile(
+        shownFiles,
+        session.id,
+        await resolveTranscriptPath({
+          configDir: root,
+          cwd: session.worktreePath,
+          claudeSessionId: session.claudeSessionId,
+          exact: true,
+        }),
+        session.claudeSessionId ?? null,
+      ),
       cwd: session.worktreePath,
       root,
     }),
@@ -1376,6 +1396,8 @@ async function sendToReview(
   );
 }
 
+const REVIEW_COMMAND_ROOT = "";
+
 /** A review whose session runs on the stream, or the typed 409 `no-stream-session`. */
 async function streamReview(id: string): Promise<PrReviewSession> {
   const session = await getReview(id);
@@ -1389,6 +1411,17 @@ async function streamReview(id: string): Promise<PrReviewSession> {
 export async function reviewChatKey(id: string): Promise<string> {
   await streamReview(id);
   return reviewKey(id);
+}
+
+/**
+ * The slash commands of a review chat, from the user folder only.
+ *
+ * @remarks The worktree holds the files of the pull request, so its `.claude` folder is untrusted.
+ * The input check of `sendReviewInput` scans the same folder, so a listed command and an accepted command match.
+ */
+export async function reviewCommands(id: string): Promise<CommandItem[]> {
+  await streamReview(id);
+  return chatCommands(REVIEW_COMMAND_ROOT);
 }
 
 /**
@@ -1410,7 +1443,12 @@ export function sendReviewInput(
       const session = await streamReview(id);
       const key = reviewKey(id);
       return streamSendInput(
-        { ownerId: id, sessionId: key, root: session.worktreePath },
+        {
+          ownerId: id,
+          sessionId: key,
+          root: session.worktreePath,
+          commandRoot: REVIEW_COMMAND_ROOT,
+        },
         text,
         uploads,
         () => {

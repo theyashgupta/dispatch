@@ -169,7 +169,11 @@ export interface BoardRepository {
     id: string,
     workspace: { folder: string; repos: { path: string; base: string }[] },
   ): Promise<void>;
-  setStatusReason(id: string, reason: string | null): Promise<void>;
+  setStatusReason(
+    id: string,
+    reason: string | null,
+    expected?: string,
+  ): Promise<void>;
   setSyncing(id: string, syncing: boolean): Promise<void>;
   mintHookChannel(
     id: string,
@@ -204,7 +208,17 @@ export interface BoardRepository {
     runtime: SessionRuntime | undefined,
   ): Promise<void>;
   detachSessionTerminal(id: string, sessionId: string): Promise<void>;
-  addSessionCost(id: string, sessionId: string, delta: number): Promise<void>;
+  setSessionContextMax(
+    id: string,
+    sessionId: string,
+    contextMax: number,
+  ): Promise<void>;
+  addSessionCost(
+    id: string,
+    sessionId: string,
+    delta: number,
+    contextMax?: number,
+  ): Promise<void>;
   setSessionModelChoice(
     id: string,
     sessionId: string,
@@ -216,6 +230,11 @@ export interface BoardRepository {
     launched: NonNullable<Session["launchModel"]>,
   ): Promise<boolean>;
   reviveStreamSession(id: string, sessionId: string): Promise<boolean>;
+  setTerminalMove(
+    id: string,
+    sessionId: string,
+    terminalMove: Session["terminalMove"],
+  ): Promise<void>;
   setPendingAccount(
     id: string,
     sessionId: string,
@@ -322,7 +341,11 @@ export interface BoardRepository {
     statusReason: string | undefined,
     markerKey: string,
     eventType: Extract<EventType, "status_needs_input" | "status_agent_done">,
-    opts?: { again?: boolean; notice?: CardNotice },
+    opts?: {
+      again?: boolean;
+      notice?: CardNotice;
+      when?: (card: Card) => boolean;
+    },
   ): Promise<void>;
   clearNotice(id: string): Promise<void>;
   clearLastMarker(
@@ -350,7 +373,11 @@ export interface BoardRepository {
     scope: BoardScope,
     now: number,
   ): { card: Card; sessionId: string | undefined; dueAt: number }[];
-  moveCardManual(id: string, column: Column): Promise<ColumnChange[]>;
+  moveCardManual(
+    id: string,
+    column: Column,
+    validate?: (card: Card) => Error | undefined,
+  ): Promise<ColumnChange[]>;
   completeStart(
     id: string,
     sessionId: string | undefined,
@@ -368,7 +395,11 @@ export interface BoardRepository {
     mark: NonNullable<Card["paused"]>,
   ): Promise<boolean>;
   setPausedPids(id: string, pids: number[]): Promise<void>;
-  clearCardPaused(id: string): Promise<void>;
+  clearCardPaused(
+    id: string,
+    failed?: NonNullable<Card["paused"]>,
+    hasWork?: (card: Card) => boolean,
+  ): Promise<void>;
   recordResumeFailure(
     id: string,
     sessionId?: string,

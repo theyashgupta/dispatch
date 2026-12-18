@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 import { pageLocation } from "../../../../shared/route.js";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
@@ -10,6 +11,9 @@ import {
   PERMISSION_LABELS,
 } from "@/modules/chats/domain/chat-home";
 import { chatHeaderLinks } from "@/modules/chats/domain/chat-links";
+import { ClearContextDialog } from "@/components/chat/ClearContextDialog";
+import { chatCard } from "@/modules/chats/domain/chat-state";
+import { useClearContext } from "@/queries/use-clear-context";
 import { useChatQuery } from "@/modules/chats/queries/chats-queries";
 import { ChatContainer } from "./ChatContainer";
 import { useChatActions } from "./use-chat-actions";
@@ -25,6 +29,12 @@ export function ChatPageContainer({ id }: ChatPageContainerProps) {
   const query = useChatQuery(id);
   const actions = useChatActions(id);
   const chat = query.data;
+  const owner = useMemo(() => ({ chatId: id }), [id]);
+  const clear = useClearContext({
+    owner,
+    cardOf: (turn) => (chat === undefined ? null : chatCard(chat, turn)),
+    shown: chat !== undefined,
+  });
   const deleteDialog = actions.deleteDialog && (
     <ChatDeleteDialog {...actions.deleteDialog} />
   );
@@ -61,11 +71,25 @@ export function ChatPageContainer({ id }: ChatPageContainerProps) {
           onDelete={() => actions.askDelete(chat)}
           links={chatHeaderLinks(chat.links)}
           onOpenLink={appStore.openPushCard}
+          onClearContext={clear.onRequest}
+          clearDisabledReason={clear.disabledReason}
+          onNewChat={() =>
+            void router.navigate({
+              to: "/chat/{-$id}",
+              search: {
+                folder: chat.scratch ? undefined : chat.folder,
+                model: chat.modelChoice?.model,
+                effort: chat.modelChoice?.effort,
+                account: chat.claudeAccountId,
+              },
+            })
+          }
         />
       }
     >
       <ChatContainer key={chat.id} chat={chat} />
       {deleteDialog}
+      <ClearContextDialog confirm={clear.confirm} />
     </ChatLayout>
   );
 }

@@ -2722,3 +2722,27 @@ test(
     }
   },
 );
+
+test("the review record retains the context window across a later cost write", async () => {
+  const id = "acme__api__987";
+  await store.writeReviewSession({
+    id,
+    owner: "acme",
+    repo: "api",
+    number: 987,
+    author: "dev",
+    isMine: false,
+    repoPath: root,
+    worktreePath: root,
+    runtime: "stream",
+    state: "live",
+    latestHeadSha: SHA,
+    runs: [],
+    posts: [],
+  });
+  await svc.reviewStreamPort.addCost(id, `review:${id}`, 0.5, 1000000);
+  await svc.reviewStreamPort.addCost(id, `review:${id}`, 0.25);
+  const saved = await store.readReviewSession(id);
+  assert.equal(saved?.contextMax, 1000000);
+  assert.equal(saved?.cost, 0.75);
+});

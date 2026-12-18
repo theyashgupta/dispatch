@@ -19,6 +19,24 @@ import {
 } from "../domain/prd-progress.js";
 import type { ContinueDuty } from "../domain/supervisor-plan.js";
 
+/**
+ * Read a session from the board, or `undefined` when its card or the session is gone.
+ */
+export function sessionOf(
+  cardId: string,
+  sessionId: string,
+): Session | undefined {
+  return store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId);
+}
+
+/** An available move no longer blocks input to the session. */
+export function terminalMoveActive(session: Session | undefined): boolean {
+  return (
+    session?.terminalMove !== undefined &&
+    session.terminalMove.phase !== "available"
+  );
+}
+
 /** The board policy a card works under, or undefined when its board is gone. */
 export function cardPolicy(card: Card): BoardPolicy | undefined {
   return store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY)?.policy;
@@ -73,6 +91,19 @@ export function continueText(
   return `${lead} Read ${path.join(root, loopFilePath(slug, "progress.md"))} and ${path.join(root, loopFilePath(slug, "resume.md"))}, then continue the loop from the recorded position.`;
 }
 
+export const TERMINAL_MOVE_PREFIX =
+  "resume: Answer in the Terminal tab to finish the move to ";
+export const MOVE_FAILURE_PREFIX = "resume: Did not move to ";
+export const RESTART_FAILURE_PREFIX = "resume: Did not restart on ";
+
+export function isAccountChangeFailure(reason: string | undefined): boolean {
+  return (
+    reason?.startsWith(TERMINAL_MOVE_PREFIX) === true ||
+    reason?.startsWith(MOVE_FAILURE_PREFIX) === true ||
+    reason?.startsWith(RESTART_FAILURE_PREFIX) === true
+  );
+}
+
 /** Move a session to `needs_input` with a reason, with its state row, its action row and the card column. */
 export async function markNeedsInput(
   card: Card,
@@ -89,7 +120,14 @@ export async function markNeedsInput(
     "needs_input",
     reason,
   );
-  await moveToNeedsInput(card, session, evidence);
+  if (reason === "resume_failed" && isAccountChangeFailure(evidence)) {
+    await supervisorStopped(
+      { cardId: card.id, sessionId: session.id },
+      evidence,
+    );
+  } else {
+    await moveToNeedsInput(card, session, evidence);
+  }
   record(
     card,
     session,

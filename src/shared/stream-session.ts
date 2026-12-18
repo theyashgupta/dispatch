@@ -18,6 +18,7 @@ export interface StreamRequest {
 }
 
 export interface StreamStatus {
+  contextMax?: number;
   alive: boolean;
   turn: "idle" | "running";
   queued: number;
@@ -26,6 +27,11 @@ export interface StreamStatus {
   notice: string | null;
   unsent: string | null;
   firstSendFailed?: true;
+}
+
+export interface InterruptResult {
+  stopped: boolean;
+  restoreText: string | null;
 }
 
 export type StreamAnswer =
@@ -88,5 +94,22 @@ export function hasLiveSession(
   return (
     (card.tmuxSession != null || isStreamCard(card)) &&
     card.sessionLost !== true
+  );
+}
+
+/**
+ * Check whether a session can still run agent work.
+ *
+ * @remarks A stopped or lost record can retain its terminal name or stream runtime.
+ */
+export function isLiveAgentSession(
+  card: Pick<Card, "activeSessionId" | "sessionLost">,
+  session: Session,
+): boolean {
+  return (
+    sessionAlive(session) &&
+    session.state !== "lost" &&
+    session.state !== "stopped" &&
+    !(session.id === card.activeSessionId && card.sessionLost === true)
   );
 }

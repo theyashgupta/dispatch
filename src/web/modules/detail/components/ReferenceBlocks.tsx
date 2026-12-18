@@ -17,6 +17,7 @@ interface ReferenceBlocksProps {
   card: CardModel | null;
   members?: CardModel[];
   membersActionable: boolean;
+  statusInNotice: boolean;
   reviewVerdict?: string | null;
   onRetryCleanup: (id: string) => void;
   onRetryStart: (card: CardModel) => void;
@@ -26,6 +27,7 @@ export function ReferenceBlocks({
   card,
   members,
   membersActionable,
+  statusInNotice,
   reviewVerdict,
   onRetryCleanup,
   onRetryStart,
@@ -80,6 +82,7 @@ export function ReferenceBlocks({
 
       {c?.statusReason != null &&
         c.statusReason.trim() !== "" &&
+        !statusInNotice &&
         !statusShownInHeader && (
           <PanelMutedNotice label="Status">{c.statusReason}</PanelMutedNotice>
         )}

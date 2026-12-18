@@ -40,6 +40,7 @@ import {
   hasLiveSession as liveSessionOf,
   isStreamCard,
 } from "../../../../shared/stream-session.js";
+import { useClearContext } from "@/queries/use-clear-context";
 import { useAccountsQuery } from "@/queries/accounts-queries";
 import { useActivityFeedQuery } from "@/queries/activity-queries";
 import { useBoardListQuery } from "@/queries/board-list-queries";
@@ -56,7 +57,10 @@ import {
   useUnpauseCardMutation,
 } from "@/queries/cards-queries";
 import { useOrchestrationSummaryQuery } from "@/queries/orchestration-summary-queries";
-import { useSessionAccountMove } from "@/queries/session-account-queries";
+import {
+  useSessionAccountMove,
+  useTerminalMove,
+} from "@/queries/session-account-queries";
 import { SessionLamp } from "@/components/badges/SessionLamp";
 import { Button } from "@/components/ui/button";
 import { SidePanel } from "@/components/ui/side-panel";
@@ -86,8 +90,9 @@ import {
   RESUME_TARGET_ERROR,
   RESUME_TARGET_LOADING,
 } from "@/modules/detail/domain/resume-target";
-import { PanelAlert, PanelMutedNotice } from "@/components/chat/PanelNotice";
-import { liveResumeFailure } from "@/modules/detail/domain/live-resume-failure";
+import { PanelMutedNotice } from "@/components/chat/PanelNotice";
+import { SessionMoveNotice } from "@/modules/detail/components/SessionMoveNotice";
+import { sessionNotice } from "@/modules/detail/domain/live-resume-failure";
 import {
   cleanupDateLine,
   doneSessionKind,
@@ -462,10 +467,15 @@ export function DetailPanelContainer() {
       : buildReviewHeader(c, [...items, ...heldPrItems(board?.items ?? [])]);
 
   const hasLiveSession = c != null && liveSessionOf(c);
+  const clearContext = useClearContext({
+    owner: c?.id ?? "",
+    cardOf: () => c ?? null,
+    shown: hasLiveSession,
+  });
   const terminalOpen = !!(c?.tmuxSession && !c.sessionLost);
   const note = c != null ? pausedNote(c) : null;
   const frozen = c != null ? frozenNote(c) : null;
-  const liveFailure = c != null ? liveResumeFailure(c) : null;
+
   const activeSessionLost = c != null && isActiveSessionLost(c);
   const resumeTarget = useResumeTargetQuery(c?.id ?? "", activeSessionLost);
   const resumeLine =
@@ -478,6 +488,36 @@ export function DetailPanelContainer() {
           : { text: RESUME_TARGET_LOADING };
 
   const showSessionTabs = c ? showsSessionTabs(c) : false;
+  const openTerminal = () => setSessionTab("terminal");
+  const target = c?.terminalMove;
+  const terminalMove = useTerminalMove(
+    target && c?.activeSessionId
+      ? {
+          cardId: c.id,
+          sessionId: c.activeSessionId,
+          accountId: target.accountId,
+        }
+      : null,
+    openTerminal,
+  );
+  const notice = c
+    ? sessionNotice(
+        c,
+        accounts?.find((account) => account.id === target?.accountId)
+          ?.displayName || "the selected account",
+        !showSessionTabs || sessionTab === "terminal",
+      )
+    : null;
+  const moveNotice = notice && (
+    <SessionMoveNotice
+      key="failure"
+      notice={notice}
+      pending={terminalMove.pending}
+      error={terminalMove.error}
+      onMove={terminalMove.start}
+      onOpen={openTerminal}
+    />
+  );
   const chatFocus = hasLiveSession || showSessionTabs;
   const fullscreen = panelExpanded({
     preference: expandPreference,
@@ -695,11 +735,7 @@ export function DetailPanelContainer() {
         </SessionNotice>
       </div>
     ),
-    liveFailure !== null && (
-      <div key="failure" data-testid="live-resume-failure">
-        <PanelAlert>{liveFailure}</PanelAlert>
-      </div>
-    ),
+    moveNotice,
   ].filter(Boolean);
   const composerNotices = [pausedNotice, lostNotice()].filter(Boolean);
   const subagentStatus =
@@ -756,6 +792,7 @@ export function DetailPanelContainer() {
         card={c}
         members={members}
         membersActionable={membersActionable}
+        statusInNotice={notice !== null}
         reviewVerdict={reviewHeader?.verdict}
         onRetryCleanup={(id) => {
           cleanupCard(id).catch(console.error);
@@ -836,6 +873,7 @@ export function DetailPanelContainer() {
                 moveBoards={moveBoards}
                 onMoveBoard={hydrating ? undefined : onMoveBoard}
                 reviewHeader={reviewHeader}
+                clear={hasLiveSession ? clearContext : null}
                 costLine={groupCostLine(c, summary.data?.groups ?? [])}
               />
 
@@ -915,12 +953,9 @@ export function DetailPanelContainer() {
                       </div>
                     )}
 
-                    {!showSessionTabs && liveFailure !== null && (
-                      <div
-                        data-testid="live-resume-failure"
-                        className="mx-(--space-lg) mb-(--space-lg)"
-                      >
-                        <PanelAlert>{liveFailure}</PanelAlert>
+                    {!showSessionTabs && moveNotice && (
+                      <div className="mx-(--space-lg) mb-(--space-lg)">
+                        {moveNotice}
                       </div>
                     )}
 
@@ -945,7 +980,7 @@ export function DetailPanelContainer() {
                             card={c}
                             onDraftChange={setHasDraft}
                             active={sessionTab === "chat"}
-                            onOpenTerminal={() => setSessionTab("terminal")}
+                            onOpenTerminal={openTerminal}
                             notice={
                               sessionTab === "chat" &&
                               composerNotices.length > 0

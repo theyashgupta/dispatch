@@ -1,3 +1,7 @@
+import {
+  forgetEndedProcess,
+  settleCard,
+} from "../../modules/card-status/index.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { isPrReviewTmuxName } from "../../../shared/pr-review.js";
 import { isLoopCard } from "../../../shared/running-group.js";
@@ -135,8 +139,10 @@ export async function moveToChat(
       await store.setSessionRuntime(cardId, session.id, undefined);
       throw err;
     }
+    await forgetEndedProcess(cardId, session.id);
     await store.detachSessionTerminal(cardId, session.id);
     await store.setSessionStateIfSession(cardId, session.id, "idle");
+    await settleCard(cardId, "Moved to chat, no turn runs", "user");
     queued.delete(keyOf(cardId, session.id));
     return "moved" as const;
   });

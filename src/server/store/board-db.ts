@@ -359,6 +359,7 @@ export interface ChatRow {
   fromCardId?: string;
   ticketIds?: string[];
   cost: number;
+  contextMax?: number;
   createdAt: string;
   updatedAt: string;
   lastMessageAt: string;

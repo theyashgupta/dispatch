@@ -273,3 +273,38 @@ void test("rootOf prefers the session workspace path over the card one and never
   assert.equal(rootOf(card, folderOnly), "/card/path");
   assert.equal(rootOf({} as unknown as Card, folderOnly), "");
 });
+
+void test("a failed resume replaces an earlier Needs input reason", async () => {
+  const { card, session } = await startedCard("resume-again");
+  await store.moveCardManual(card().id, "needs_input");
+  await store.setStatusReason(card().id, "limit");
+  const text = "resume: Did not move to Team. Still on Default.";
+  await markNeedsInput(card(), session(), "resume_failed", text);
+  assert.equal(card().statusReason, text);
+});
+
+void test("an idle pane after account recovery keeps the move message until work resumes", async () => {
+  const { installFakeTmux } = await import("../../test-support/fake-tmux.js");
+  const { supervisePane } = await import("./supervisor-registry.js");
+  installFakeTmux(env);
+  const { card, session } = await startedCard("move-recovered");
+  const text = "resume: Did not move to Team. Still on Default.";
+  await markNeedsInput(card(), session(), "resume_failed", text);
+  const ids = {
+    cardId: card().id,
+    sessionId: session().id,
+    tmuxSession: session().tmuxSession!,
+  };
+  const pane = "❯ \n  ? for shortcuts";
+  const now = Date.now();
+  for (const minute of [0, 1, 2, 3]) {
+    await supervisePane({ ...ids, pane }, now + minute * 60_000);
+  }
+  assert.equal(session().stateReason, "resume_failed");
+  assert.equal(card().statusReason, text);
+  await supervisePane(
+    { ...ids, pane: "✻ Working… (6s · esc to interrupt)\n" + pane },
+    now + 240_000,
+  );
+  assert.equal(session().state, "working");
+});

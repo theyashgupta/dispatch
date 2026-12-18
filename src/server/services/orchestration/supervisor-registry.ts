@@ -37,6 +37,7 @@ import {
   isHandoffPending,
 } from "./supervisor-handoff.js";
 import { isChatMoveQueued } from "./move-to-chat.js";
+import { clearTurnStopped, turnStopped } from "./session-turn.js";
 import {
   closePermissionWait,
   forgetPermissionWait,
@@ -44,12 +45,21 @@ import {
   openPermissionWait,
   permissionWaitOf,
 } from "../../modules/card-status/index.js";
-import { cardPolicy, moveToNeedsInput, record } from "./supervisor-record.js";
+import {
+  cardPolicy,
+  isAccountChangeFailure,
+  moveToNeedsInput,
+  record,
+} from "./supervisor-record.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
 import { releaseIfDue } from "./session-release.js";
 import { refreshLoopProgress } from "./loop-progress-reader.js";
 import { floorExiting } from "./floor-release.js";
-import { footer } from "./session-account-move.js";
+import {
+  footer,
+  reconcileTerminalMove,
+  terminalMoveActive,
+} from "./session-account-move.js";
 import { READY, SHELL_SESSION_ENV } from "./steps.js";
 
 export interface SupervisorWatcher {
@@ -304,7 +314,8 @@ export async function observePermissionDialog(
   const session = store
     .getCard(cardId)
     ?.sessions?.find((s) => s.id === sessionId);
-  if (session?.tmuxSession !== tmuxSession) return;
+  if (session?.tmuxSession !== tmuxSession || terminalMoveActive(session))
+    return;
   await permissionWaitOf(cardId, sessionId)?.written;
   const open = permissionDialog(pane);
   const column = store.getCard(cardId)?.column;
@@ -363,6 +374,10 @@ export async function supervisePane(
   const card = store.getCard(sample.cardId);
   const session = card?.sessions?.find((s) => s.id === sample.sessionId);
   if (!card || !session || session.tmuxSession !== sample.tmuxSession) return;
+  if (terminalMoveActive(session)) {
+    await reconcileTerminalMove(card.id, session.id);
+    return;
+  }
   const board = store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY);
   if (board?.policy.supervisor !== "on") {
     watchers.delete(sample.tmuxSession);
@@ -407,10 +422,18 @@ export async function supervisePane(
       slug: card.loopProgress?.slug ?? null,
       transcript,
       memory: watcher.memory,
+      stopped: turnStopped(card.id, session.id),
     });
+    if (detection.busy) clearTurnStopped(card.id, session.id);
     watcher.memory = detection.memory;
     const claudeShown = !shellPrompt && READY.test(footer(sample.pane));
+    const recoveredMove =
+      detection.state === "idle" &&
+      session.stateReason === "resume_failed" &&
+      card.column === "needs_input" &&
+      isAccountChangeFailure(card.statusReason);
     const changed =
+      !recoveredMove &&
       detection.state !== (session.state ?? null) &&
       !holdsReleased(
         session.state ?? null,

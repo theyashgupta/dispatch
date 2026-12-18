@@ -1,5 +1,15 @@
+import { isDeepStrictEqual } from "node:util";
+import {
+  contextUsed,
+  emptySessionUsage,
+  type SessionUsage,
+} from "../../../shared/session-usage.js";
+import { readTranscriptUsage } from "../../modules/providers/index.js";
 import { randomUUID } from "node:crypto";
-import type { Card } from "../../../shared/types.js";
+import fsp from "node:fs/promises";
+import nodePath from "node:path";
+import type { Card, Session } from "../../../shared/types.js";
+import { CLAUDE_SESSION_ID } from "../../../shared/claude-session-id.js";
 import { hasLiveSession } from "../../../shared/stream-session.js";
 import type {
   ChatEvent,
@@ -11,6 +21,7 @@ import {
   listSubagents,
   readTranscriptFrom,
 } from "../../shared/claude/index.js";
+import { clearedFrom } from "../../modules/providers/index.js";
 import { boardRepository } from "../../store/board-repository.js";
 import { ConflictError } from "../../shared/errors/index.js";
 import {
@@ -36,6 +47,8 @@ export const transcriptLimits = {
 
 const CACHE_MAX = 8;
 const AGENTS_MAX = 64;
+const CLEARED_MAX = 5;
+const HEAD_BYTES = 64 * 1024;
 
 export type TranscriptCursor = { generation: string; since: number };
 
@@ -45,8 +58,19 @@ export type TranscriptFrame =
   | { kind: "end" };
 
 interface Mark {
+  file: string;
   offset: number;
   state: MapperState;
+}
+
+type TranscriptChunk = NonNullable<
+  Awaited<ReturnType<typeof readTranscriptFrom>>
+>;
+
+interface EarlierFile {
+  path: string;
+  ino: number;
+  end: number;
 }
 
 type TaskEvent = Extract<ChatEvent, { type: "tool" }> & {
@@ -66,6 +90,8 @@ interface AgentReader {
 }
 
 interface Cache {
+  usage: SessionUsage;
+  key: string;
   path: string | null;
   root: string | null;
   sessionId: string | null;
@@ -74,6 +100,7 @@ interface Cache {
   floor: number;
   evictedRev: number;
   marks: Mark[];
+  earlier: EarlierFile[] | null;
   ino: number | null;
   mapper: TranscriptMapper;
   agents: Map<string, AgentReader>;
@@ -88,8 +115,40 @@ interface Cache {
 }
 
 const caches = new Map<string, Cache>();
+const retracted = new Map<string, Set<string>>();
+
+/** The retracted user line ids of a transcript key; the same set each time, so mappers see later additions. */
+function hiddenOf(key: string): Set<string> {
+  let ids = retracted.get(key);
+  if (!ids) {
+    ids = new Set();
+    retracted.set(key, ids);
+  }
+  return ids;
+}
+
+/**
+ * Hide one user line of a transcript from the chat view, because the person took its text back.
+ *
+ * @remarks The cache is read again from the start under a new generation, so open views reset and
+ * drop the line. Only the view changes: the file, and the model context, keep the line.
+ */
+export function retractTranscriptLine(key: string, lineId: string): void {
+  hiddenOf(key).add(lineId);
+  const cache = caches.get(key);
+  if (cache)
+    Object.assign(cache, fresh(key, cache.path, cache.sessionId, cache.cwd));
+}
+
+/** The transcript file and session of a key, or undefined when its owner is gone. */
+export function locateTranscript(
+  key: string,
+): Promise<TranscriptLocation> | undefined {
+  return ownerOf(key)?.locate();
+}
 
 export interface TranscriptLocation {
+  contextMax?: number;
   path: string | null;
   sessionId: string | null;
   cwd: string;
@@ -116,6 +175,39 @@ export function setTranscriptOwner(
   owners.set(prefix, resolve);
 }
 
+/**
+ * The session with its stored hook path moved to the file of its Claude session id, when that file exists.
+ *
+ * @remarks A `/clear` in a stream session gives a new id in the `init` frame before any hook stores
+ * the new path, and the old file stays, so the stored path alone would keep the old conversation.
+ */
+async function followClear(session: Session): Promise<Session> {
+  const { transcriptPath, claudeSessionId } = session;
+  if (
+    transcriptPath === undefined ||
+    claudeSessionId === undefined ||
+    !CLAUDE_SESSION_ID.test(claudeSessionId)
+  )
+    return session;
+  const named = nodePath.join(
+    nodePath.dirname(transcriptPath),
+    `${claudeSessionId}.jsonl`,
+  );
+  const exists = await fsp.stat(named).then(
+    (s) => s.isFile(),
+    () => false,
+  );
+  return exists ? { ...session, transcriptPath: named } : session;
+}
+
+/** Sends and transcript reads must agree on the file while the hook path lags a clear. */
+export async function currentTranscriptPath(
+  card: Card,
+  session: Session,
+): Promise<string | null> {
+  return sessionTranscriptPath(card, await followClear(session));
+}
+
 /** The transcript owner of a card: the file of its active session. */
 function cardOwner(card: Card): TranscriptOwner {
   return {
@@ -123,8 +215,9 @@ function cardOwner(card: Card): TranscriptOwner {
     async locate() {
       const session = card.sessions?.find((s) => s.id === card.activeSessionId);
       return {
-        path: session ? await sessionTranscriptPath(card, session) : null,
+        path: session ? await currentTranscriptPath(card, session) : null,
         sessionId: session?.id ?? null,
+        contextMax: session?.contextMax,
         cwd: session ? rootOf(card, session) : "",
       };
     },
@@ -156,17 +249,25 @@ async function assertInside(cache: Cache, file: string): Promise<void> {
 }
 
 /** The empty file state of a cache pointed at a file and session, with a new generation. */
-function fresh(path: string | null, sessionId: string | null, cwd: string) {
+function fresh(
+  key: string,
+  path: string | null,
+  sessionId: string | null,
+  cwd: string,
+) {
   return {
+    key,
     path,
     sessionId,
     cwd,
+    usage: emptySessionUsage(),
     offset: 0,
     floor: 0,
     evictedRev: 0,
     marks: [] as Mark[],
+    earlier: null as EarlierFile[] | null,
     ino: null as number | null,
-    mapper: createTranscriptMapper({ cwd }),
+    mapper: createTranscriptMapper({ cwd, clearedFrom, hidden: hiddenOf(key) }),
     agents: new Map<string, AgentReader>(),
     events: [] as ChatEvent[],
     revs: new Map<string, number>(),
@@ -186,7 +287,7 @@ function cacheOf(cardId: string): Cache {
   if (cache) caches.delete(cardId);
   else {
     cache = {
-      ...fresh(null, null, ""),
+      ...fresh(cardId, null, null, ""),
       root: null,
       refreshing: null,
       listeners: new Set(),
@@ -207,26 +308,117 @@ async function load(
   cache: Cache,
   owner: TranscriptOwner | undefined,
 ): Promise<void> {
-  const { path, sessionId, cwd, root } = owner
+  const { path, sessionId, cwd, root, contextMax }: TranscriptLocation = owner
     ? await owner.locate()
     : { path: null, sessionId: null, cwd: "", root: undefined };
   if (path !== cache.path || sessionId !== cache.sessionId)
-    Object.assign(cache, fresh(path, sessionId, cwd));
+    Object.assign(cache, fresh(cache.key, path, sessionId, cwd));
   cache.root = root ?? null;
+  if (path !== null) {
+    await assertInside(cache, path);
+    await loadMain(cache, path, sessionId, cwd);
+  }
+  if (contextMax !== undefined && cache.usage.contextMax !== contextMax) {
+    cache.usage = { ...cache.usage, contextMax };
+    cache.rev++;
+  }
   if (path === null) return;
-  await assertInside(cache, path);
-  await loadMain(cache, path, sessionId, cwd);
   await loadAgents(cache, path);
   trim(cache);
 }
 
-/** Read the new complete lines of the main transcript into the cache, 4 MiB at a time. */
+/**
+ * The files a chain of `/clear` runs left before `file`, oldest first, or null while `file` has no complete line.
+ *
+ * @remarks Each step reads the `derived-from` line in the head of a file and takes the file named by
+ * its checked id in the same folder, so no path from a file is opened. The walk stops after
+ * `CLEARED_MAX` files, at a file seen before, and at a file outside a rooted owner's folder.
+ */
+async function clearedChain(
+  cache: Cache,
+  file: string,
+): Promise<string[] | null> {
+  const chain: string[] = [];
+  const seen = new Set([file]);
+  for (let at = file; chain.length < CLEARED_MAX;) {
+    const head = await readTranscriptFrom(at, 0, HEAD_BYTES, HEAD_BYTES);
+    if (head === null || head.nextOffset === 0)
+      return at === file ? null : chain;
+    const id = head.lines.map(clearedFrom).find((x) => x !== null);
+    if (id === undefined) break;
+    const before = nodePath.join(nodePath.dirname(file), `${id}.jsonl`);
+    if (seen.has(before)) break;
+    seen.add(before);
+    if (cache.root !== null && !(await isInsideRoot(before, cache.root))) break;
+    chain.unshift(before);
+    at = before;
+  }
+  return chain;
+}
+
+/** Map the lines of one chunk of `file` into the cache, with a re-read mark every `markEvery` events. */
+function pushLines(cache: Cache, file: string, chunk: TranscriptChunk): void {
+  for (const [i, line] of chunk.lines.entries()) {
+    const state = cache.mapper.state();
+    const last = cache.marks.at(-1);
+    if (!last || state.seq - last.state.seq >= transcriptLimits.markEvery)
+      addMark(cache, { file, offset: chunk.starts[i], state });
+    for (const event of cache.mapper.push(line)) {
+      if (event.seq < cache.floor) continue;
+      if (!cache.revs.has(event.id)) cache.events.push(event);
+      cache.revs.set(event.id, ++cache.rev);
+    }
+  }
+  trim(cache);
+}
+
+/**
+ * Read a whole earlier file of the chain into the cache, and keep its size and inode for re-reads.
+ *
+ * @remarks An earlier file belongs to a conversation that no process writes any more, so it is read
+ * once per generation and never polled.
+ */
+async function loadEarlier(cache: Cache, file: string): Promise<void> {
+  let offset = 0;
+  let ino: number | null = null;
+  for (;;) {
+    const chunk = await readTranscriptFrom(
+      file,
+      offset,
+      transcriptTiming.chunkBytes,
+    );
+    if (chunk === null || (ino !== null && chunk.ino !== ino)) break;
+    ino = chunk.ino;
+    pushLines(cache, file, chunk);
+    const advanced = chunk.nextOffset > offset;
+    offset = chunk.nextOffset;
+    if (!advanced || offset >= chunk.size) break;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  if (ino !== null) cache.earlier?.push({ path: file, ino, end: offset });
+}
+
+/**
+ * Read the new complete lines of the main transcript into the cache, 4 MiB at a time.
+ *
+ * @remarks Before the first line, the files of earlier conversations that a `/clear` left are read
+ * through the same mapper, so their events come first with unique ids and seqs.
+ */
 async function loadMain(
   cache: Cache,
   path: string,
   sessionId: string | null,
   cwd: string,
 ): Promise<void> {
+  if (cache.earlier === null) {
+    const chain = await clearedChain(cache, path);
+    if (chain === null) return;
+    cache.earlier = [];
+    for (const file of chain) {
+      await assertInside(cache, file);
+      await loadEarlier(cache, file);
+    }
+  }
   for (;;) {
     const chunk = await readTranscriptFrom(
       path,
@@ -238,22 +430,30 @@ async function loadMain(
       chunk.size < cache.offset ||
       (cache.ino !== null && chunk.ino !== cache.ino)
     ) {
-      Object.assign(cache, fresh(path, sessionId, cwd));
-      continue;
+      Object.assign(cache, fresh(cache.key, path, sessionId, cwd));
+      return loadMain(cache, path, sessionId, cwd);
     }
     cache.ino = chunk.ino;
-    for (const [i, line] of chunk.lines.entries()) {
-      const state = cache.mapper.state();
-      const last = cache.marks.at(-1);
-      if (!last || state.seq - last.state.seq >= transcriptLimits.markEvery)
-        addMark(cache, { offset: chunk.starts[i], state });
-      for (const event of cache.mapper.push(line)) {
-        if (event.seq < cache.floor) continue;
-        if (!cache.revs.has(event.id)) cache.events.push(event);
-        cache.revs.set(event.id, ++cache.rev);
+    for (const line of chunk.lines) {
+      const patch = readTranscriptUsage(line, cache.usage);
+      if (patch) {
+        const { at, ...fields } = patch;
+        const previous = cache.usage;
+        const next = {
+          ...previous,
+          ...fields,
+          startedAt: previous.startedAt ?? at ?? null,
+          contextUsed: fields.tokens
+            ? contextUsed(fields.tokens)
+            : previous.contextUsed,
+        };
+        if (!isDeepStrictEqual(previous, next)) {
+          cache.usage = next;
+          cache.rev++;
+        }
       }
     }
-    trim(cache);
+    pushLines(cache, path, chunk);
     const advanced = chunk.nextOffset > cache.offset;
     cache.offset = chunk.nextOffset;
     if (!advanced || cache.offset >= chunk.size) return;
@@ -282,7 +482,11 @@ async function loadAgents(cache: Cache, path: string): Promise<void> {
   for (const [id, reader] of cache.agents)
     if (!parents.has(reader.toolUseId)) cache.agents.delete(id);
   if (parents.size === 0) return;
-  for (const agent of await listSubagents(path, cache.root ?? undefined)) {
+  const files = [...(cache.earlier ?? []).map((f) => f.path), path];
+  const agents = await Promise.all(
+    files.map((file) => listSubagents(file, cache.root ?? undefined)),
+  );
+  for (const agent of agents.flat()) {
     const parent = parents.get(agent.toolUseId);
     if (!parent) continue;
     let reader = cache.agents.get(agent.agentId);
@@ -489,30 +693,46 @@ async function readOlder(
   start: number,
   end: number,
 ): Promise<ChatEvent[]> {
-  const { path, ino, offset: limit } = cache;
+  if (cache.path === null) return [];
+  const files = [
+    ...(cache.earlier ?? []),
+    { path: cache.path, ino: cache.ino, end: cache.offset },
+  ];
   const mark = [...cache.marks].reverse().find((m) => m.state.seq <= start);
-  if (path === null || mark === undefined) return [];
-  await assertInside(cache, path);
-  const mapper = createTranscriptMapper({ cwd: cache.cwd, from: mark.state });
+  let index = files.findIndex((f) => f.path === mark?.file);
+  if (mark === undefined || index < 0) return [];
+  const mapper = createTranscriptMapper({
+    cwd: cache.cwd,
+    from: mark.state,
+    hidden: hiddenOf(cache.key),
+    clearedFrom,
+  });
   const stop = end + transcriptLimits.resultSlack;
   const found = new Map<string, ChatEvent>();
-  let offset = mark.offset;
-  while (offset < limit && mapper.state().seq < stop) {
-    const chunk = await readTranscriptFrom(
-      path,
-      offset,
-      transcriptTiming.chunkBytes,
-    );
-    if (chunk === null || chunk.ino !== ino || chunk.nextOffset <= offset)
-      break;
-    for (const [i, line] of chunk.lines.entries()) {
-      if (chunk.starts[i] >= limit || mapper.state().seq >= stop) break;
-      for (const event of mapper.push(line)) {
-        if (event.seq >= start && event.seq < end) found.set(event.id, event);
+  for (
+    let offset = mark.offset;
+    index < files.length && mapper.state().seq < stop;
+    index++, offset = 0
+  ) {
+    const { path, ino, end: limit } = files[index];
+    await assertInside(cache, path);
+    while (offset < limit && mapper.state().seq < stop) {
+      const chunk = await readTranscriptFrom(
+        path,
+        offset,
+        transcriptTiming.chunkBytes,
+      );
+      if (chunk === null || chunk.ino !== ino || chunk.nextOffset <= offset)
+        break;
+      for (const [i, line] of chunk.lines.entries()) {
+        if (chunk.starts[i] >= limit || mapper.state().seq >= stop) break;
+        for (const event of mapper.push(line)) {
+          if (event.seq >= start && event.seq < end) found.set(event.id, event);
+        }
       }
+      offset = chunk.nextOffset;
+      await new Promise((resolve) => setImmediate(resolve));
     }
-    offset = chunk.nextOffset;
-    await new Promise((resolve) => setImmediate(resolve));
   }
   return [...found.values()].sort((a, b) => a.seq - b.seq);
 }
@@ -545,6 +765,7 @@ function frameFor(
   return {
     kind: "delta",
     delta: {
+      usage: cache.usage,
       generation: cache.generation,
       rev: cache.rev,
       events: cache.events.filter(
@@ -606,6 +827,7 @@ async function pageOf(
   ];
   return {
     found,
+    usage: cache.usage,
     sessionId,
     generation,
     rev,
@@ -630,6 +852,7 @@ export async function transcriptDelta(
   if (frame?.kind === "reset") return "reset";
   return (
     frame?.delta ?? {
+      usage: cache.usage,
       generation,
       rev: cache.rev,
       events: [],

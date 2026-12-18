@@ -1,3 +1,4 @@
+import type { SessionUsage } from "./types.js";
 export const CLAUDE_TRANSCRIPT_TESTED_VERSION = "2.1.340";
 
 export const TRANSCRIPT_PAGE_DEFAULT = 200;
@@ -80,7 +81,13 @@ export type ChatEventBody =
     }
   | { type: "error"; text: string }
   | { type: "notice"; text: string }
-  | { type: "compaction"; trigger?: string; preTokens?: number }
+  | {
+      type: "compaction";
+      trigger?: string;
+      preTokens?: number;
+      summary?: string;
+    }
+  | { type: "context_cleared" }
   | { type: "turn"; durationMs?: number; costUsd?: number }
   | { type: "unknown"; entryType: string };
 
@@ -98,6 +105,7 @@ export interface TranscriptFormat {
 }
 
 export interface TranscriptPage {
+  usage?: SessionUsage;
   found: boolean;
   sessionId: string | null;
   generation: string;
@@ -108,6 +116,7 @@ export interface TranscriptPage {
 }
 
 export interface TranscriptDelta {
+  usage?: SessionUsage;
   generation: string;
   rev: number;
   events: ChatEvent[];

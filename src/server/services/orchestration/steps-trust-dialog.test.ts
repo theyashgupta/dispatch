@@ -57,4 +57,51 @@ void test("READY does not match the trust dialog", () => {
   assert.doesNotMatch(DIALOG("❯ Yes, I trust this folder", "No, exit"), READY);
 });
 
+const choice = [
+  "This session belongs to another account",
+  "Started as first@example.com",
+  "Logged in as second@example.com (Org)",
+  "Exit Claude Code",
+  "Change login",
+  "Copy to second@example.com (Org) and continue",
+  "Continue, and don't ask again for first@example.com → second@example.com (Org)",
+  "enter to confirm · esc to exit",
+].join("\n");
+
+void test("a non-move start leaves the account choice untouched even with an earlier ready footer", async () => {
+  const pane = IDLE_PANE + choice.replace("Exit Claude", "❯ Exit Claude");
+  fake.reset({ "pane.owner": pane });
+  await assert.rejects(awaitReplReady("owner"), /starting claude/);
+  const calls = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
+  assert.doesNotMatch(calls, /send-keys/);
+  assert.equal(calls.match(/capture-pane/g)?.length, 1);
+});
+
+void test("copy enabled selects only the copy row and stops on the confirmation", async () => {
+  const confirmation = [
+    "Resume from summary",
+    "Copy this session to second@example.com (Org)?",
+    "Continue",
+    "❯ Go Back",
+    "enter to confirm · esc to cancel",
+  ].join("\n");
+  fake.reset({
+    "pane.copy": choice.replace("Exit Claude", "❯ Exit Claude"),
+    "next.copy.1": choice.replace("Change login", "❯ Change login"),
+    "next.copy.2": choice.replace("Copy to", "❯ Copy to"),
+    "next.copy.3": confirmation,
+    "next.copy.4": IDLE_PANE,
+  });
+  await assert.rejects(awaitReplReady("copy", true), /starting claude/);
+  const calls = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
+  assert.deepEqual(
+    calls
+      .split("\n")
+      .filter((line) => line.startsWith("send-keys"))
+      .map((line) => line.split("\t").at(-1)),
+    ["Down", "Down", "Enter"],
+  );
+  assert.equal(calls.match(/capture-pane/g)?.length, 4);
+});
+
 void test.after(() => env.cleanup());

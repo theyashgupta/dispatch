@@ -352,19 +352,10 @@ async function scratchFolder(id: string): Promise<string> {
 /**
  * Make a chat and send its first message.
  *
- * @remarks The checks and the admission run before the record and the scratch folder exist,
- * because a refused create has no record to remove. A failed first send is not an error here:
- * `sendChatInput` keeps it on the record. A picked account pins the chat; with no pick nothing is
- * stored and each launch uses the active account.
+ * @remarks The folder is validated and trusted before `checkedInput` scans its `.claude`, so an untrusted folder is never read. The checks and the admission run before the record exists, because a refused create has no record to remove.
+ * A failed first send is not an error here: `sendChatInput` keeps it on the record.
  */
 export async function createChat(input: CreateChatInput): Promise<ChatDetail> {
-  checkedInput(input.text, input.attachments ?? []);
-  if (input.fromCardId !== undefined && !getCardRow(input.fromCardId)) {
-    throw new ValidationError("unknown-card");
-  }
-  const id = randomUUID();
-  if (input.modelChoice) assertNewChatModel(id, input.modelChoice);
-  if (input.accountId !== undefined) await assertUsableAccount(input.accountId);
   const picked =
     input.folder === undefined ? undefined : await pickedFolder(input.folder);
   if (picked !== undefined) {
@@ -374,6 +365,13 @@ export async function createChat(input: CreateChatInput): Promise<ChatDetail> {
       input.accountId,
     );
   }
+  await checkedInput(input.text, input.attachments ?? [], picked ?? "");
+  if (input.fromCardId !== undefined && !getCardRow(input.fromCardId)) {
+    throw new ValidationError("unknown-card");
+  }
+  const id = randomUUID();
+  if (input.modelChoice) assertNewChatModel(id, input.modelChoice);
+  if (input.accountId !== undefined) await assertUsableAccount(input.accountId);
   await admitChat(id);
   const folder = picked ?? (await scratchFolder(id));
   const now = new Date().toISOString();

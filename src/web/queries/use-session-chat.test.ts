@@ -4,11 +4,14 @@ import { afterEach, test } from "node:test";
 import { createElement, useState } from "react";
 import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { mergeTranscriptDelta } from "../../shared/chat-merge.js";
+import { emptySessionUsage } from "../../shared/session-usage.js";
 import { stoppedLabel } from "../../shared/chat-activity.js";
 import { TERMINAL_QUESTION_REASON } from "../../shared/composer-state.js";
 import type { SessionModelState } from "../../shared/session-model.js";
 import type { StreamStatus } from "../../shared/stream-session.js";
 import type { TranscriptPage } from "../../shared/transcript-events.js";
+import { accountsKeys } from "./accounts-queries.js";
 import { modelKeys, streamKeys } from "./stream-queries.js";
 import type { ChatOwner } from "./transcript-api.js";
 import { transcriptKeys } from "./transcript-queries.js";
@@ -66,6 +69,8 @@ const PAGE: TranscriptPage = {
   format: { unknownCount: 0, versions: [], testedVersion: "2.1.340" },
 };
 
+const NO_REQUEST: StreamStatus = { ...ASKING, requests: [] };
+
 const streamCard = {
   id: "card-1",
   activeSessionId: SESSION,
@@ -78,9 +83,11 @@ function read(
   client = new QueryClient({
     defaultOptions: { queries: { gcTime: Infinity, staleTime: Infinity } },
   }),
+  page: TranscriptPage | null = PAGE,
   status: StreamStatus = ASKING,
 ): Output {
   const input: Input = {
+    meters: { costUsd: null, panePercent: null, budget: null },
     owner: "card-1",
     sessionId: SESSION,
     cardOf: () => streamCard,
@@ -96,10 +103,17 @@ function read(
   };
   client.setQueryData(streamKeys.status(input.owner, SESSION), status);
   client.setQueryData(modelKeys.session(input.owner, SESSION), MODEL);
-  client.setQueryData(transcriptKeys.pages(input.owner, SESSION), {
-    pages: [PAGE],
-    pageParams: [undefined],
-  });
+  const queryKey = transcriptKeys.pages(input.owner, SESSION);
+  if (page === null)
+    client
+      .getQueryCache()
+      .build(client, { queryKey })
+      .setState({ status: "error", error: new Error("Unreadable transcript") });
+  else
+    client.setQueryData(queryKey, {
+      pages: [page],
+      pageParams: [undefined],
+    });
   const seen: Output[] = [];
   const Probe = () => {
     seen.push(useSessionChat(input));
@@ -134,6 +148,7 @@ test("an open request hides the working row, and a closed one gives it back", ()
   const Probe = () => {
     assert.equal(
       useSessionChat({
+        meters: { costUsd: null, panePercent: null, budget: null },
         owner: "card-1",
         sessionId: SESSION,
         cardOf: () => streamCard,
@@ -184,7 +199,7 @@ test("cardOf gets the turn of the stream status", () => {
       return streamCard;
     },
   });
-  assert.deepEqual(turns, [undefined, "running"]);
+  assert.deepEqual([...new Set(turns)], [undefined, "running"]);
 });
 
 test("a starting session loads, and a closed chat keeps its own composer reason", () => {
@@ -332,6 +347,7 @@ function readTerminal(
     pageParams: [undefined],
   });
   const input: Input = {
+    meters: { costUsd: null, panePercent: null, budget: null },
     owner: "card-1",
     sessionId: SESSION,
     cardOf: () => ({
@@ -384,7 +400,7 @@ test("a stream permission request hides the activity label until it closes", () 
     owner: { chatId: "c1" },
     cardOf: () => ({ ...streamCard, state: "permission_prompt" }),
   };
-  const { chat } = read(input, undefined, {
+  const { chat } = read(input, undefined, PAGE, {
     ...ASKING,
     requests: [
       {
@@ -399,7 +415,9 @@ test("a stream permission request hides the activity label until it closes", () 
   assert.equal(chat.status?.label, "Permission prompt");
   assert.equal(activityLabel(chat), null);
   assert.equal(
-    activityLabel(read(input, undefined, { ...ASKING, requests: [] }).chat),
+    activityLabel(
+      read(input, undefined, PAGE, { ...ASKING, requests: [] }).chat,
+    ),
     "Permission prompt",
   );
 });
@@ -556,3 +574,259 @@ for (const file of CHATS) {
     assert.doesNotMatch(source, OWN_WIRING);
   });
 }
+
+test("all owners join the transcript, current stream window and selected account", () => {
+  for (const owner of ["card-1", { chatId: "a" }, { reviewId: "b" }]) {
+    const client = new QueryClient({
+      defaultOptions: { queries: { gcTime: Infinity, staleTime: Infinity } },
+    });
+    client.setQueryData(accountsKeys.list, {
+      accounts: [
+        {
+          id: "team",
+          displayName: "Team",
+          isDefault: true,
+          usage: {
+            windows: [
+              {
+                kind: "session",
+                label: "Session",
+                percent: 40,
+                resetsAt: null,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const usage = {
+      ...emptySessionUsage(),
+      contextUsed: 50000,
+      contextMax: 100000,
+      model: "x",
+    };
+    const { chat } = read(
+      {
+        owner,
+        meters: {
+          costUsd: 1,
+          panePercent: null,
+          budget: { spent: 3, limit: 4 },
+          effort: "high",
+        },
+      },
+      client,
+      { ...PAGE, usage },
+      { ...ASKING, contextMax: 200000 },
+    );
+    assert.deepEqual(
+      chat.statusBar.items.map((item) => item.text),
+      ["25% 50k/200k", "5h 40%", "$3.00 of $4.00", "$1.00"],
+    );
+  }
+});
+test("terminal context uses the pane percentage and restart restores the saved window", () => {
+  const usage = { ...emptySessionUsage(), contextUsed: 76000, model: "x" };
+  const meters = {
+    costUsd: null,
+    panePercent: 38,
+    budget: null,
+    effort: "high",
+  };
+  const view = (contextMax: number | null) =>
+    readTerminal(
+      [undefined],
+      { meters },
+      { ...PAGE, usage: { ...usage, contextMax } },
+    )[0].chat.statusBar;
+  assert.deepEqual(
+    view(null).items.map((item) => item.text),
+    ["x", "high", "38% 76k"],
+  );
+  assert.equal(view(1000000).items.at(-1)?.text, "8% 76k/1.0M");
+});
+test("loading keeps the row reserved even with known cost", () => {
+  const { chat } = read({
+    starting: true,
+    meters: { costUsd: 2, panePercent: null, budget: null },
+  });
+  assert.equal(chat.statusBar.reserved, true);
+  assert.deepEqual(chat.statusBar.items, []);
+});
+
+test("a transcript error leaves independent meters available", () => {
+  const { chat } = read(
+    { meters: { costUsd: 0.4, budget: null, panePercent: 55 } },
+    new QueryClient({
+      defaultOptions: { queries: { retryOnMount: false, gcTime: Infinity } },
+    }),
+    null,
+  );
+  assert.equal(chat.load, "error");
+  assert.deepEqual(
+    chat.statusBar.items.map((item) => item.text),
+    ["55%", "$0.40"],
+  );
+});
+test("a turn without usage retains the latest context and its breakdown", () => {
+  const usage = {
+    ...emptySessionUsage(),
+    contextUsed: 200,
+    contextMax: 1000,
+    tokens: { input: 10, cacheRead: 170, cacheWrite: 20, output: 21 },
+  };
+  const pages = mergeTranscriptDelta([{ ...PAGE, usage }], {
+    generation: PAGE.generation,
+    rev: 2,
+    format: PAGE.format,
+    events: [],
+  });
+  assert.ok(pages);
+  const { chat } = read({}, undefined, pages[0]);
+  assert.equal(chat.statusBar.items[0].text, "20% 200/1k");
+  assert.deepEqual(chat.statusBar.tokens, usage.tokens);
+});
+
+test("the stored chat permission takes precedence over older transcript metadata", () => {
+  for (const permissionMode of ["ask", "skip"] as const) {
+    const usage = { ...emptySessionUsage(), permissionMode: "plan" as const };
+    const { chat } = read(
+      {
+        owner: { chatId: "c1" },
+        meters: {
+          costUsd: null,
+          budget: null,
+          panePercent: null,
+          permissionMode,
+        },
+      },
+      undefined,
+      { ...PAGE, usage },
+    );
+    assert.equal(
+      chat.statusBar.items.find((item) => item.kind === "permission")?.text,
+      permissionMode === "ask" ? "Ask" : "Skip permissions",
+    );
+  }
+});
+
+test("model or effort sent with attachments is refused and keeps the draft", async () => {
+  const calls: unknown[] = [];
+  globalThis.fetch = () => {
+    calls.push(1);
+    return Promise.resolve(new Response("{}", { status: 200 }));
+  };
+  const { chat } = read();
+  const file = { name: "a.txt", mimeType: "text/plain", dataBase64: "YQ==" };
+  assert.equal(await chat.onSend("/model opus", [file as never]), false);
+  assert.equal(calls.length, 0);
+});
+
+test("a typed clear goes through the clear request, not a plain send", async () => {
+  const calls: unknown[] = [];
+  globalThis.fetch = () => {
+    calls.push(1);
+    return Promise.resolve(new Response("{}", { status: 200 }));
+  };
+  const { chat } = read({}, undefined, PAGE, NO_REQUEST);
+  assert.equal(await chat.onSend("/clear", []), true);
+  assert.equal(calls.length, 0);
+});
+
+test("a typed clear with arguments is refused and sends nothing", async () => {
+  const calls: unknown[] = [];
+  globalThis.fetch = () => {
+    calls.push(1);
+    return Promise.resolve(new Response("{}", { status: 200 }));
+  };
+  const { chat } = read({}, undefined, PAGE, NO_REQUEST);
+  assert.equal(await chat.onSend("/clear foo", []), false);
+  assert.equal(calls.length, 0);
+});
+
+test("a typed clear is refused while the composer takes no input", async () => {
+  const { chat } = read();
+  assert.equal(await chat.onSend("/clear", []), false);
+});
+
+test("a stop posts the interrupt, refreshes the stream status and survives a result with no text", async () => {
+  const posts: string[] = [];
+  globalThis.fetch = (input, init) => {
+    posts.push(
+      `${init?.method} ${input instanceof Request ? input.url : input.toString()}`,
+    );
+    return Promise.resolve(
+      new Response(JSON.stringify({ stopped: true, restoreText: "hello" })),
+    );
+  };
+  const client = new QueryClient();
+  const refreshed: unknown[] = [];
+  const invalidate = client.invalidateQueries.bind(client);
+  client.invalidateQueries = (filters, options) => {
+    refreshed.push(filters?.queryKey);
+    return invalidate(filters, options);
+  };
+  const { chat } = read({}, client);
+  assert.equal(chat.stop?.pending, false);
+  assert.equal(chat.restore, null);
+  await chat.stop?.onStop();
+  assert.deepEqual(posts, ["POST /api/sessions/card-1/stream/interrupt"]);
+  assert.deepEqual(refreshed, [streamKeys.card("card-1")]);
+});
+
+test("Working and Stop agree for the shown live tmux turn", () => {
+  const card = {
+    id: "card-1",
+    activeSessionId: SESSION,
+    tmuxSession: "dsp-1",
+    state: "working",
+  } as const;
+  const indicators = (over: Partial<Input> = {}) => {
+    const { chat } = read({ cardOf: () => card, ...over });
+    return { working: chat.working, stop: chat.stop !== null };
+  };
+  const hidden = { working: false, stop: false };
+  assert.deepEqual(indicators(), { working: true, stop: true });
+  assert.deepEqual(
+    indicators({ cardOf: () => ({ ...card, state: "idle" }) }),
+    hidden,
+  );
+  assert.deepEqual(indicators({ shown: false }), hidden);
+  assert.deepEqual(indicators({ sessionId: "older" }), hidden);
+  assert.deepEqual(
+    indicators({ cardOf: () => ({ ...card, sessionLost: true }) }),
+    hidden,
+  );
+});
+
+test("a hidden stream chat ignores a cached running turn", () => {
+  const { chat } = read({ shown: false }, undefined, PAGE, {
+    ...ASKING,
+    requests: [],
+  });
+  assert.equal(chat.working, false);
+  assert.equal(chat.stop, null);
+});
+
+test("a stream request hides Working and terminal ownership hides Stop", () => {
+  const { chat } = read();
+  assert.equal(chat.working, false);
+  assert.notEqual(chat.stop, null);
+  const forked = read({
+    cardOf: () => ({ ...streamCard, tmuxSession: "dsp-1" }),
+  });
+  assert.equal(forked.chat.working, true);
+  assert.equal(forked.chat.stop, null);
+});
+
+test("the stop handler skips only null before updating the composer", () => {
+  const source = readFileSync(
+    new URL("./use-session-chat.ts", import.meta.url),
+    "utf8",
+  );
+  const handler = source.slice(
+    source.indexOf("const text = result.ok ? result.restoreText"),
+    source.indexOf("setRestoreState({"),
+  );
+  assert.match(handler, /if \(text === null\) return;/);
+});

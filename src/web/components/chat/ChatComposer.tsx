@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUp,
   MessageSquare,
   ShieldQuestion,
-  Square,
   SquareTerminal,
 } from "lucide-react";
 import { SESSION_INPUT_MAX } from "../../../shared/orchestrator-limits.js";
@@ -16,6 +15,8 @@ import { SessionLamp } from "@/components/badges/SessionLamp";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { StopButton } from "./StopButton";
+import { attachmentsToRestore, mergeRestore } from "./composer-stop";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import {
@@ -25,6 +26,13 @@ import {
   toBase64,
   unreadableRefusal,
 } from "../../../shared/composer-attachments.js";
+import {
+  BUILTIN_COMMANDS,
+  commandMenu,
+  commandOptionId,
+  TERMINAL_ONLY_REASON,
+  type CommandItem,
+} from "../../../shared/chat-commands.js";
 import { modelLockNote } from "../../../shared/composer-model.js";
 import type { ComposerModel } from "../../../shared/model-picker.js";
 import {
@@ -38,6 +46,7 @@ import {
   type ComposerAttachment,
 } from "./ComposerAttachments";
 import type { ComposerAccount } from "../../../shared/composer-account.js";
+import { CommandMenu } from "./CommandMenu";
 import { ComposerAccountControl } from "./ComposerAccountControl";
 import { ComposerModelControl } from "./ComposerModelControl";
 
@@ -65,8 +74,10 @@ interface ChatComposerProps {
   model?: ComposerModel | null;
   account?: ComposerAccount | null;
   preset?: { text: string } | null;
+  restore?: { id: number; text: string } | null;
   controls?: ReactNode;
   placeholder?: string;
+  commands?: readonly CommandItem[];
 }
 
 type Note = { text: string; error: boolean };
@@ -86,8 +97,10 @@ export function ChatComposer({
   model = null,
   account = null,
   preset = null,
+  restore = null,
   controls = null,
   placeholder = "Reply to Claude",
+  commands = BUILTIN_COMMANDS,
 }: ChatComposerProps) {
   const [draft, setDraft] = useState(preset?.text ?? "");
   const [shownPreset, setShownPreset] = useState(preset);
@@ -108,6 +121,13 @@ export function ChatComposer({
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }, [preset]);
+  const [focusTick, setFocusTick] = useState(0);
+  useEffect(() => {
+    const el = box.current;
+    if (focusTick === 0 || el === null) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, [focusTick]);
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const [refusals, setRefusals] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -115,6 +135,10 @@ export function ChatComposer({
   const urls = useRef(new Set<string>());
   const mounted = useRef(false);
   const sending = useRef(false);
+  const lastSent = useRef<{ text: string; items: ComposerAttachment[] } | null>(
+    null,
+  );
+  const appliedRestore = useRef(restore?.id ?? null);
 
   useEffect(() => {
     mounted.current = true;
@@ -130,6 +154,30 @@ export function ChatComposer({
     held.current = next;
     setAttachments(next);
   };
+
+  useEffect(() => {
+    if (restore === null || restore.id === appliedRestore.current) return;
+    appliedRestore.current = restore.id;
+    const current = box.current?.value ?? "";
+    setDraft(mergeRestore(restore.text, current));
+    const back = attachmentsToRestore(restore.text, lastSent.current).filter(
+      (a) => !held.current.some((h) => h.id === a.id),
+    );
+    if (back.length > 0) {
+      commit([
+        ...back.map((a) => {
+          const url =
+            a.kind === "image"
+              ? URL.createObjectURL(new Blob([a.bytes as BlobPart]))
+              : null;
+          if (url !== null) urls.current.add(url);
+          return { ...a, url };
+        }),
+        ...held.current,
+      ]);
+    }
+    setFocusTick((n) => n + 1);
+  }, [restore]);
 
   const drop = (ids: readonly string[]) => {
     const gone = held.current.filter((a) => ids.includes(a.id));
@@ -195,8 +243,24 @@ export function ChatComposer({
     return () => onDraftChange?.(false);
   }, [hasDraft, onDraftChange]);
 
-  const refusal = draftRefusal(draft);
-  const canSend = state.enabled && !pending && refusal === null && hasDraft;
+  const menuId = useId();
+  const [active, setActive] = useState(0);
+  const [closedAt, setClosedAt] = useState<string | null>(null);
+  const rows = state.enabled ? commandMenu(draft, commands) : null;
+  const menuOpen = rows !== null && rows.length > 0 && closedAt !== draft;
+  const activeRow = menuOpen ? Math.min(active, rows.length - 1) : 0;
+  const pickCommand = (item: CommandItem) => {
+    setDraft(`/${item.name} `);
+    setActive(0);
+    box.current?.focus();
+  };
+  const refusal = menuOpen ? null : draftRefusal(draft, commands);
+  const canSend =
+    state.enabled &&
+    !pending &&
+    stop?.pending !== true &&
+    refusal === null &&
+    hasDraft;
   const send = () => {
     if (!canSend || sending.current) return;
     sending.current = true;
@@ -208,6 +272,7 @@ export function ChatComposer({
       data: toBase64(a.bytes),
     }));
     const sentIds = sent.map((a) => a.id);
+    lastSent.current = { text, items: sent };
     setDraft("");
     commit(held.current.filter((a) => !sentIds.includes(a.id)));
     void onSend(text, uploads)
@@ -248,8 +313,18 @@ export function ChatComposer({
     ...(terminalError !== null ? [{ text: terminalError, error: true }] : []),
   ];
 
+  const terminalOnly = notes.some((n) => n.text === TERMINAL_ONLY_REASON);
+
   return (
-    <div className="flex flex-col gap-(--space-sm)">
+    <div className="relative flex flex-col gap-(--space-sm)">
+      {menuOpen && (
+        <CommandMenu
+          id={menuId}
+          items={rows}
+          activeIndex={activeRow}
+          onPick={pickCommand}
+        />
+      )}
       {!state.enabled &&
         (state.permission ? (
           <Alert>
@@ -299,8 +374,36 @@ export function ChatComposer({
         <Textarea
           ref={box}
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setActive(0);
+          }}
           onKeyDown={(e) => {
+            if (menuOpen && !e.nativeEvent.isComposing) {
+              const last = rows.length - 1;
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const step = e.key === "ArrowDown" ? 1 : -1;
+                setActive(
+                  activeRow + step < 0
+                    ? last
+                    : (activeRow + step) % rows.length,
+                );
+                return;
+              }
+              if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+                e.preventDefault();
+                const item = rows[activeRow];
+                if (item !== undefined) pickCommand(item);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setClosedAt(draft);
+                return;
+              }
+            }
             if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) {
               return;
             }
@@ -325,6 +428,12 @@ export function ChatComposer({
           disabled={!state.enabled}
           aria-label="Message Claude"
           aria-invalid={refusal !== null}
+          role={menuOpen ? "combobox" : undefined}
+          aria-expanded={menuOpen ? true : undefined}
+          aria-controls={menuOpen ? menuId : undefined}
+          aria-activedescendant={
+            menuOpen ? commandOptionId(menuId, activeRow) : undefined
+          }
           placeholder={state.enabled ? placeholder : undefined}
           rows={1}
           maxLength={SESSION_INPUT_MAX}
@@ -346,6 +455,17 @@ export function ChatComposer({
                 {note.text}
               </div>
             ))}
+            {terminalOnly && onOpenTerminal && (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="self-start"
+                onClick={onOpenTerminal}
+              >
+                <SquareTerminal aria-hidden="true" />
+                Open in terminal
+              </Button>
+            )}
           </div>
         )}
         <div
@@ -418,37 +538,25 @@ export function ChatComposer({
                 </span>
               </Button>
             )}
-            {stop !== null && (
+            {stop !== null ? (
+              <StopButton pending={stop.pending} onStop={stop.onStop} />
+            ) : (
               <Button
-                variant="danger"
+                variant="primary"
                 size="icon-md"
-                className="rounded-(--radius-pill)"
-                aria-label="Stop"
-                disabled={stop.pending}
-                onClick={stop.onStop}
+                className="size-9 rounded-(--radius-pill) motion-safe:transition-all motion-safe:duration-(--motion-fast) motion-safe:hover:scale-105 motion-safe:active:scale-95"
+                aria-label="Send"
+                aria-busy={pending || undefined}
+                disabled={!canSend}
+                onClick={send}
               >
-                {stop.pending ? (
+                {pending ? (
                   <Spinner aria-hidden={true} />
                 ) : (
-                  <Square aria-hidden={true} className="size-3 fill-current" />
+                  <ArrowUp aria-hidden={true} />
                 )}
               </Button>
             )}
-            <Button
-              variant="primary"
-              size="icon-md"
-              className="size-9 rounded-(--radius-pill) motion-safe:transition-all motion-safe:duration-(--motion-fast) motion-safe:hover:scale-105 motion-safe:active:scale-95"
-              aria-label="Send"
-              aria-busy={pending || undefined}
-              disabled={!canSend}
-              onClick={send}
-            >
-              {pending ? (
-                <Spinner aria-hidden={true} />
-              ) : (
-                <ArrowUp aria-hidden={true} />
-              )}
-            </Button>
           </div>
         </div>
       </div>

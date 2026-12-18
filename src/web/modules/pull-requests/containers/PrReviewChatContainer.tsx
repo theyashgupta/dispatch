@@ -36,7 +36,16 @@ export function PrReviewChatContainer({
   const refreshReview = useRefreshPrReview();
   const moveAccount = useMoveReviewAccountMutation();
   const [cappedAt, setCappedAt] = useState<number | null>(null);
+  const costUsd = run.costUsd + (session.turnCostUsd ?? 0);
   const { chat, status } = useSessionChat({
+    meters: {
+      costUsd,
+      budget: { spent: costUsd, limit: run.capUsd },
+      panePercent: null,
+      model: session.modelChoice?.model ?? run.model,
+      effort: session.modelChoice?.effort ?? run.effort,
+      folder: session.worktreePath,
+    },
     owner,
     sessionId: `review:${session.id}`,
     cardOf: (turn) => reviewChatCard(session, turn),

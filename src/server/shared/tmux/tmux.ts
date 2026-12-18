@@ -691,6 +691,22 @@ export async function sessionEnvValue(
   }
 }
 
+/** A missing key and a failed lookup both return undefined. Only a successful listing proves absence. */
+export async function sessionEnvMatches(
+  name: string,
+  key: string,
+  expected: string | undefined,
+): Promise<boolean> {
+  if (expected !== undefined)
+    return (await sessionEnvValue(name, key)) === expected;
+  try {
+    const { stdout } = await tmux(["show-environment", "-t", name]);
+    return !stdout.split("\n").some((line) => line.startsWith(`${key}=`));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Set `key` in session `name`'s tmux environment, or remove it when `value` is undefined.
  *

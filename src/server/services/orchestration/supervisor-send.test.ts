@@ -24,6 +24,7 @@ const hasTmux = (await resolveBinaryPath("tmux")) !== null;
 const events: Omit<OrchestrationEvent, "id">[] = [];
 setBoardRepository(
   fakeBoardRepository({
+    getCard: () => undefined,
     appendOrchestrationEvent: (e) => {
       events.push(e);
       return { ...e, id: events.length };
@@ -487,3 +488,78 @@ void test(
     await held.end();
   },
 );
+
+void test(
+  "a stale session cannot send through a waiting terminal move",
+  { skip: !hasTmux },
+  async () => {
+    const pane = await startPane("send-move", {});
+    ownPane(pane);
+    const stale = { ...pane.session };
+    pane.session.terminalMove = { accountId: "other", phase: "waiting" };
+    const result = await sendLine(
+      pane.card,
+      stale,
+      "continue",
+      "continue",
+      FAST,
+    );
+    assert.equal(result.reason, "dialog opened");
+    assert.deepEqual(readJsonl(pane.keyLog), []);
+  },
+);
+
+for (const scenario of ["late", "unrelated", "missing", "unknown"]) {
+  void test(
+    `/clear confirmation when the transcript is ${scenario}`,
+    { skip: !hasTmux },
+    async () => {
+      const pane = await startPane(`send-reset-${scenario}`, {}, false);
+      const file = scenario === "unknown" ? null : pane.transcript;
+      let reads = 0;
+      const transcriptOf = () => {
+        if (++reads === 2 && scenario !== "missing") {
+          const id = scenario === "unrelated" ? "other" : "transcript";
+          const link = {
+            type: "derived-from",
+            v: 1,
+            sessionId: "next",
+            sessions: [{ type: "claude_code_session", id, via: "clear" }],
+          };
+          const command = {
+            type: "user",
+            message: {
+              role: "user",
+              content: "<command-name>/clear</command-name>",
+            },
+          };
+          fs.writeFileSync(
+            path.join(pane.root, "next.jsonl"),
+            `${JSON.stringify(link)}\n${JSON.stringify(command)}\n`,
+          );
+        }
+        return Promise.resolve(file);
+      };
+      const timing = { ...FAST, confirmMs: 300 };
+      const outcome = await sendLine(
+        pane.card,
+        pane.session,
+        "/clear",
+        "chat",
+        timing,
+        transcriptOf,
+      );
+      if (scenario === "late") {
+        assert.deepEqual(outcome, { result: "confirmed" });
+        assert.equal(enters(pane), 1);
+      } else {
+        assert.deepEqual(outcome, {
+          result: "unconfirmed",
+          reason: "not in transcript",
+        });
+        assert.equal(enters(pane), 2);
+        assert.ok(reads <= 1 + 2 * (1 + timing.confirmMs / timing.pollMs));
+      }
+    },
+  );
+}

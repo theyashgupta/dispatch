@@ -37,6 +37,7 @@ const ID = "acme__api__12";
 const KEY = `review:${ID}`;
 const CLAUDE_SID = "22222222-2222-4222-8222-222222222222";
 const NEW_SID = "33333333-3333-4333-8333-333333333333";
+const CLEARED_SID = "77777777-7777-4777-8777-777777777777";
 const FIXTURE = path.resolve(
   import.meta.dirname,
   "../../test-support/fixtures/transcripts/full-session.jsonl",
@@ -610,6 +611,19 @@ const MOVE_SCENARIOS: Record<number, object[]> = {
   57: [{}],
   58: [{}],
   59: [{}],
+  60: [{}],
+  61: [{ clearIds: [CLEARED_SID] }],
+  62: [{ turns: [[QUESTION, { type: "wait" }]] }],
+  63: [
+    {
+      turns: [
+        [
+          { type: "ask", tool: "Bash", input: { command: "ls" } },
+          { type: "wait" },
+        ],
+      ],
+    },
+  ],
   54: [
     {
       turns: [
@@ -1198,4 +1212,59 @@ test("a header switch skips a pinned review whose locks are held, without a wait
   assert.equal((await svc.getReview(idOf(59))).claudeAccountId, ACCOUNT_C);
   assert.equal(alive(59), true);
   await svc.stopReview(idOf(59), "user");
+});
+
+test("a project command in the review worktree is not listed and is refused", async () => {
+  await startPr(60);
+  await idle(60);
+  const worktree = (await svc.getReview(idOf(60))).worktreePath;
+  const commands = path.join(worktree, ".claude", "commands");
+  fs.mkdirSync(commands, { recursive: true });
+  fs.writeFileSync(path.join(commands, "from-the-pull-request.md"), "Run it");
+  const names = (await svc.reviewCommands(idOf(60))).map((c) => c.name);
+  assert.ok(names.includes("clear"));
+  assert.ok(!names.includes("from-the-pull-request"));
+  await assert.rejects(
+    svc.sendReviewInput(idOf(60), "/from-the-pull-request", []),
+    { code: "command-unsupported" },
+  );
+  assert.equal(childGot(60, 0, "from-the-pull-request"), false);
+  await svc.stopReview(idOf(60), "user");
+});
+
+test("a clear stores the new conversation id, and the next start resumes it", async () => {
+  await startPr(61);
+  await idle(61);
+  await svc.sendReviewInput(idOf(61), "/clear", []);
+  await waitFor(
+    async () => (await svc.getReview(idOf(61))).claudeSessionId === CLEARED_SID,
+    5000,
+    "the new conversation id",
+  );
+  await idle(61);
+  await stream.stopStream(keyOf(61));
+  assert.equal(alive(61), false);
+  await svc.sendReviewInput(idOf(61), "after", []);
+  assert.equal(launchesOf(61).at(-1)?.resumeId, CLEARED_SID);
+  await svc.stopReview(idOf(61), "user");
+});
+
+test("a clear while a question or a permission request is open is refused and never reaches the child", async () => {
+  for (const number of [62, 63]) {
+    await startPr(number);
+    await waitFor(
+      () =>
+        Promise.resolve(
+          stream.streamStatus(idOf(number), keyOf(number)).requests.length ===
+            1,
+        ),
+      5000,
+      "request open",
+    );
+    await assert.rejects(svc.sendReviewInput(idOf(number), "/clear", []), {
+      code: "session-state-refused",
+    });
+    assert.equal(childGot(number, 0, "/clear"), false);
+    await svc.stopReview(idOf(number), "user");
+  }
 });

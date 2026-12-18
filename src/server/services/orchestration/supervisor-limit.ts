@@ -19,6 +19,7 @@ import { canonicalAccountId } from "./claude-accounts.js";
 import { getUsage, usageLimitOf } from "./claude-usage.js";
 import {
   moveSessionAccount,
+  terminalMoveActive,
   sessionOf,
   type MoveSeen,
   type SessionMoveOutcome,
@@ -52,7 +53,6 @@ const MAX_WAIT_MS = 2 ** 31 - 1;
 const FALLBACK_MS = 5 * 60 * 60_000;
 
 type LimitWaitReason =
-  | "pinned"
   | "recent_move"
   | "no_headroom"
   | SessionMoveOutcome
@@ -309,6 +309,7 @@ export async function moveOrWait(
     scheduleAfterReset(card, session, pane, "continue", deps, reason);
   };
   const current = sessionOf(card.id, session.id) ?? session;
+  if (terminalMoveActive(current)) return;
   if (current.accountPinned === true) return wait("pinned");
   const last = limitMoves.get(session.id);
   if (last !== undefined && deps.now() - last < MOVE_GUARD_MS)
@@ -324,13 +325,16 @@ export async function moveOrWait(
   const recordMove = (result: string, extra: Record<string, unknown> = {}) =>
     record(card, session, { action: "limit_move", from, to, result, ...extra });
 
+  if (sessionOf(card.id, session.id)?.accountPinned) return wait("pinned");
   await store.setPendingAccount(card.id, session.id, undefined);
   let outcome = await tryMove(card, session, to, seen, io.move);
   if (
     outcome === "busy" &&
+    !terminalMoveActive(sessionOf(card.id, session.id)) &&
     !card.paused &&
     !paneReady(await capturePane(target).catch(() => ""))
   ) {
+    if (sessionOf(card.id, session.id)?.accountPinned) return wait("pinned");
     const redrawn = await io.sendKeys(target, ["C-l"]).then(
       () => true,
       () => false,

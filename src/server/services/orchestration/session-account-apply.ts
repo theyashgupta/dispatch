@@ -18,6 +18,8 @@ import {
 } from "./session-account-plan.js";
 import {
   moveSessionAccount,
+  reconcileTerminalMove,
+  terminalMoveActive,
   sendContinuePrompt,
   sessionOf,
   type MoveSeen,
@@ -37,12 +39,41 @@ import { cardLocked, cardLockFree, withCardLock } from "./card-lock.js";
 import { streamTools } from "./cleanup.js";
 import { sweepQueuedChatMoves } from "./move-to-chat.js";
 
+const BACKGROUND_WAIT =
+  "A background task is still running. The account change will wait.";
+const PERMISSION_WAIT =
+  "Answer the permission dialog in the Terminal tab to continue the account change.";
+
+async function explainWait(
+  cardId: string,
+  sessionId: string,
+  seen: MoveSeen,
+): Promise<void> {
+  const card = store.getCard(cardId);
+  if (card?.activeSessionId !== sessionId) return;
+  const reason = seen.backgroundMenu
+    ? BACKGROUND_WAIT
+    : seen.permission
+      ? PERMISSION_WAIT
+      : null;
+  if (reason === card.statusReason) return;
+  if (
+    reason ||
+    card.statusReason === BACKGROUND_WAIT ||
+    card.statusReason === PERMISSION_WAIT
+  ) {
+    await store.setStatusReason(cardId, reason);
+  }
+}
+
 const PENDING_SWEEP_MS = 30_000;
 
 const settles = (outcome: SessionMoveOutcome): boolean =>
-  outcome !== "busy" && outcome !== "limit-unknown";
+  outcome !== "busy" && outcome !== "limit-unknown" && outcome !== "draft";
 
 const automaticQueued = new Map<string, SessionRef>();
+
+const waitsForTurnEnd = new Set<string>();
 
 const refKey = (cardId: string, sessionId: string): string =>
   `${cardId}:${sessionId}`;
@@ -120,7 +151,11 @@ async function moveStreamSession(
     if (!limited && streamTools.busy(sessionId)) return "busy";
     const account = await movableAccount(accountId, restart);
     if (account === null) return "account";
-    await setMovedAccount(cardId, session, account.id, cause);
+    const free = () =>
+      cause !== "automatic move" ||
+      sessionOf(cardId, sessionId)?.accountPinned !== true;
+    if (!(await setMovedAccount(cardId, session, account.id, cause, free)))
+      return "pinned";
     await streamTools.stop(sessionId);
     return "moved";
   });
@@ -203,13 +238,23 @@ async function tryMove(
   seen: MoveSeen = {},
 ): Promise<SessionMoveOutcome | "error"> {
   try {
-    return await moveAnySession(
+    const pending = pendingOf(ref.cardId, ref.sessionId);
+    const outcome = await moveAnySession(
       ref.cardId,
       targetId,
       ref.sessionId,
       cause,
       seen,
     );
+    if (
+      outcome === "not-started" &&
+      pending === targetId &&
+      pendingOf(ref.cardId, ref.sessionId) === pending
+    ) {
+      automaticQueued.delete(refKey(ref.cardId, ref.sessionId));
+      await store.setPendingAccount(ref.cardId, ref.sessionId, undefined);
+    }
+    return outcome;
   } catch (err) {
     console.warn(
       `[account-move] move failed for card ${ref.cardId}: ${(err as Error).message}`,
@@ -249,14 +294,20 @@ export async function applyAccountChoice(
         )
       : [];
   for (const ref of plan.move) {
-    const outcome = await tryMove(ref, targetId, "switch");
+    const seen: MoveSeen = {};
+    const outcome = await tryMove(ref, targetId, "switch", seen);
     if (outcome === "moved") result.moved.push(ref);
     else if (outcome === "busy" && choice === "all") {
+      await explainWait(ref.cardId, ref.sessionId, seen);
       if (cardLocked(ref.cardId)) lockHeld.push(ref);
       plan.queue.push(ref);
     } else result.skipped.push({ ...ref, reason: outcome });
   }
   for (const ref of plan.queue) {
+    if (terminalMoveActive(sessionOf(ref.cardId, ref.sessionId))) {
+      result.skipped.push({ ...ref, reason: "waiting" });
+      continue;
+    }
     await store.setPendingAccount(ref.cardId, ref.sessionId, targetId);
     automaticQueued.delete(refKey(ref.cardId, ref.sessionId));
     result.queued.push(ref);
@@ -353,8 +404,10 @@ export async function applyAutomaticMove(
     try {
       const seen: MoveSeen = {};
       const outcome = await tryMove(ref, targetId, "automatic move", seen);
-      if (outcome === "busy") plan.queue.push(ref);
-      else if (outcome !== "moved") {
+      if (outcome === "busy") {
+        await explainWait(ref.cardId, ref.sessionId, seen);
+        plan.queue.push(ref);
+      } else if (outcome !== "moved") {
         result.skipped.push({ ...ref, reason: outcome });
       } else {
         await continueAfterMove(ref, seen);
@@ -370,6 +423,10 @@ export async function applyAutomaticMove(
       continue;
     }
     try {
+      if (terminalMoveActive(sessionOf(ref.cardId, ref.sessionId))) {
+        result.skipped.push({ ...ref, reason: "waiting" });
+        continue;
+      }
       await store.setPendingAccount(ref.cardId, ref.sessionId, targetId);
       automaticQueued.set(refKey(ref.cardId, ref.sessionId), ref);
       result.queued.push(ref);
@@ -445,6 +502,8 @@ const REFUSALS = new Set<string>([
   "no-session",
   "legacy",
   "limit-unknown",
+  "draft",
+  "not-started",
 ]);
 
 /**
@@ -461,7 +520,7 @@ export async function moveOrQueue(
   cardId: string,
   accountId: string,
   sessionId?: string,
-  opts: { pin?: boolean } = {},
+  opts: { pin?: boolean; inTerminal?: boolean } = {},
 ): Promise<SessionMoveOutcome | "queued" | "recorded"> {
   const refusal = await chosenAccountRefusal(accountId);
   const targetId = sessionId ?? store.getCard(cardId)?.activeSessionId;
@@ -473,6 +532,14 @@ export async function moveOrQueue(
   ) {
     return "account";
   }
+  if (terminalMoveActive(target)) {
+    return opts.inTerminal &&
+      target?.terminalMove?.phase === "waiting" &&
+      target.terminalMove.accountId === accountId
+      ? "waiting"
+      : "busy";
+  }
+  if (opts.inTerminal && !target?.tmuxSession) return "no-session";
   const pending = target?.pendingClaudeAccountId;
   const pinId = opts.pin === true ? target?.id : undefined;
   const wasPinned = target?.accountPinned === true;
@@ -488,17 +555,44 @@ export async function moveOrQueue(
     if (!wasPinned) await store.setAccountPinned(cardId, pinId, false);
   };
   let outcome: SessionMoveOutcome | "recorded";
+  const seen: MoveSeen = {};
   try {
     if (pinId !== undefined) {
       automaticQueued.delete(refKey(cardId, pinId));
       await store.setAccountPinned(cardId, pinId, true, { keepPending: true });
     }
-    const moved = await moveAnySession(
-      cardId,
-      accountId,
-      sessionId,
-      "session action",
-    );
+    const moved = opts.inTerminal
+      ? await moveSessionAccount(
+          cardId,
+          accountId,
+          targetId,
+          "session action",
+          seen,
+          undefined,
+          true,
+        )
+      : await moveAnySession(
+          cardId,
+          accountId,
+          sessionId,
+          "session action",
+          seen,
+        );
+    if (!opts.inTerminal && moved === "waiting") {
+      await unpin();
+      return "busy";
+    }
+    if (opts.inTerminal) {
+      if (moved !== "waiting") await unpin();
+      return moved;
+    }
+    if (seen.terminalEnded) {
+      if (targetId !== undefined && pendingOf(cardId, targetId) === pending) {
+        await store.setPendingAccount(cardId, targetId, accountId);
+        automaticQueued.delete(refKey(cardId, targetId));
+      }
+      return "no-session";
+    }
     outcome =
       moved === "no-session" && targetId !== undefined
         ? await recordStoppedAccount(cardId, targetId, accountId)
@@ -521,12 +615,18 @@ export async function moveOrQueue(
     await store.setPendingAccount(cardId, targetId, undefined);
   }
   if (REFUSALS.has(outcome)) await unpin();
-  if (settled) return outcome;
+  if (settled) {
+    if (targetId !== undefined) await explainWait(cardId, targetId, {});
+    return outcome;
+  }
   if (outcome !== "busy") return outcome;
   if (targetId === undefined) return "no-session";
   await store.setPendingAccount(cardId, targetId, accountId);
   automaticQueued.delete(refKey(cardId, targetId));
-  if (held) void tryPendingMove(cardId, targetId);
+  await explainWait(cardId, targetId, seen);
+  if (seen.backgroundMenu === true)
+    waitsForTurnEnd.add(refKey(cardId, targetId));
+  else if (held) void tryPendingMove(cardId, targetId);
   return "queued";
 }
 
@@ -543,7 +643,11 @@ export async function runPendingMove(
   cardId: string,
   sessionId: string,
 ): Promise<void> {
-  if (pendingOf(cardId, sessionId) === undefined) return;
+  if (
+    terminalMoveActive(sessionOf(cardId, sessionId)) ||
+    pendingOf(cardId, sessionId) === undefined
+  )
+    return;
   await cardLockFree(cardId);
   const pending = pendingOf(cardId, sessionId);
   if (pending === undefined) return;
@@ -559,9 +663,15 @@ export async function runPendingMove(
     cardId,
     pending,
     sessionId,
-    "turn end",
+    automatic ? "automatic move" : "turn end",
     seen,
   );
+  if (seen.backgroundMenu || seen.permission || settles(outcome)) {
+    await explainWait(cardId, sessionId, seen);
+  }
+  if (outcome === "draft" || seen.backgroundMenu === true) {
+    waitsForTurnEnd.add(key);
+  }
   if (!settles(outcome) || outcome === "no-session") return;
   automaticQueued.delete(key);
   if (automatic && outcome === "moved") {
@@ -585,7 +695,10 @@ function tryPendingMove(cardId: string, sessionId: string): Promise<void> {
   });
 }
 
-setCardTurnEnd((cardId, sessionId) => void tryPendingMove(cardId, sessionId));
+setCardTurnEnd((cardId, sessionId) => {
+  waitsForTurnEnd.delete(refKey(cardId, sessionId));
+  void tryPendingMove(cardId, sessionId);
+});
 
 /**
  * Wait until no move holds the card, with the session's queued move run, before a message goes in.
@@ -600,7 +713,8 @@ export async function settleCardMove(
   await cardLockFree(cardId);
   await tryPendingMove(cardId, sessionId);
   await cardLockFree(cardId);
-  if (cardLocked(cardId)) throw new ConflictError("session-busy");
+  if (cardLocked(cardId) || terminalMoveActive(sessionOf(cardId, sessionId)))
+    throw new ConflictError("session-busy");
 }
 
 /**
@@ -608,7 +722,16 @@ export async function settleCardMove(
  */
 export async function sweepPendingMoves(): Promise<void> {
   for (const { card, session } of movableSessions()) {
+    if (terminalMoveActive(session)) {
+      await reconcileTerminalMove(card.id, session.id).catch((err: unknown) =>
+        console.warn(
+          `[account-move] could not check terminal for card ${card.id}: ${(err as Error).message}`,
+        ),
+      );
+      continue;
+    }
     if (session.pendingClaudeAccountId === undefined) continue;
+    if (waitsForTurnEnd.has(refKey(card.id, session.id))) continue;
     await tryPendingMove(card.id, session.id);
   }
 }

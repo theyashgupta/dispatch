@@ -1,3 +1,23 @@
+export { chatCommands } from "./claude-commands.js";
+export { clearedFrom } from "./claude-clear-link.js";
+export {
+  hasPermissionChoice,
+  isAccountCopyConfirmation,
+  readAccountCopyChoice,
+  type AccountCopyChoice,
+} from "./claude-account-dialog.js";
+export { readComposerText } from "./claude-composer.js";
+export {
+  claudeTurnWork,
+  readInterruptPane,
+  restoredDraft,
+  type ClaudeTurnWork,
+} from "./claude-interrupt.js";
+export {
+  readTranscriptUsage,
+  readContextWindow,
+  readAssistantModel,
+} from "./claude-session-usage.js";
 export {
   foldStreamActivity,
   liveActivityItems,

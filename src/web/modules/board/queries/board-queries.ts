@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import type { BoardSnapshot, Card, Column } from "../../../../shared/types.js";
 import { boardSnapshotKeys } from "@/queries/board-snapshot-queries";
-import { moveCard } from "@/queries/cards-api";
+import { moveCard, MoveRefusal } from "@/queries/cards-api";
 import type { FailedMoveEvent } from "@/modules/board/domain/failed-move-notice";
 import {
   applyMoves,
@@ -81,6 +81,7 @@ export function useMoveCardMutation() {
 interface GroupMoveVariables {
   moves: readonly GroupMove[];
   column: Column;
+  onRefusal?: (message: string) => void;
   onProgress?: (event: FailedMoveEvent) => void;
   signal?: AbortSignal;
 }
@@ -115,6 +116,7 @@ export function groupMoveMutationOptions(queryClient: QueryClient) {
       moves,
       column,
       onProgress,
+      onRefusal,
       signal,
     }: GroupMoveVariables): Promise<GroupMoveOutcome> => {
       const generation = ++groupMoveGeneration;
@@ -132,14 +134,17 @@ export function groupMoveMutationOptions(queryClient: QueryClient) {
         return "succeeded";
       }
 
+      const errors = results
+        .filter((r): r is PromiseRejectedResult => r.status === "rejected")
+        .map((r): unknown => r.reason);
       console.error(
         "performGroupMove failed; restoring the previous columns",
-        results
-          .filter((r): r is PromiseRejectedResult => r.status === "rejected")
-          .map((r): unknown => r.reason),
+        errors,
       );
       writeCards((cards) => restoreMoves(cards, moves, column));
       report({ type: "failed", id: generation, count: moves.length });
+      const refusal = errors.find((error) => error instanceof MoveRefusal);
+      if (signal?.aborted !== true && refusal) onRefusal?.(refusal.message);
 
       const stranded = strandedMoves(moves, results, column);
       if (stranded.length > 0) {

@@ -112,11 +112,8 @@ test("durations, thinking labels, turn footers and compaction labels", () => {
   assert.equal(turnFooter(undefined, undefined), null);
   assert.equal(turnFooter(65_000, 0.4231), "Worked for 1m 5s · $0.42");
   assert.equal(turnFooter(undefined, 1), "$1.00");
-  assert.equal(compactionLabel(undefined, undefined), "Conversation compacted");
-  assert.equal(
-    compactionLabel("manual", 151_200),
-    "Conversation compacted by request from 151k tokens",
-  );
+  assert.equal(compactionLabel(undefined), "Context compacted");
+  assert.equal(compactionLabel(151_200), "Context compacted from 151k tokens");
 });
 
 test("a live stream card shows the tabs and reads its state, a lost one reads finished", () => {

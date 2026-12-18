@@ -378,10 +378,9 @@ test("a review chat question is answered through the requests route, and Stop en
     "turn after the answer ended",
   );
 
-  assert.equal(
-    (await call("POST", `/pr-reviews/${ID}/stream/interrupt`)).json
-      ?.interrupted,
-    false,
+  assert.deepEqual(
+    (await call("POST", `/pr-reviews/${ID}/stream/interrupt`)).json,
+    { stopped: false, restoreText: null },
   );
   await call("POST", `/pr-reviews/${ID}/input`, { text: "Keep going." });
   await waitFor(
@@ -391,7 +390,7 @@ test("a review chat question is answered through the requests route, and Stop en
   );
   const stopped = await call("POST", `/pr-reviews/${ID}/stream/interrupt`);
   assert.equal(stopped.status, 200);
-  assert.equal(stopped.json?.interrupted, true);
+  assert.deepEqual(stopped.json, { stopped: true, restoreText: null });
   await waitFor(
     async () => (await lastRun()).status === "waiting",
     5000,
@@ -481,4 +480,18 @@ test("a review chat route refuses an id with dot segments or a path separator be
     const res = await call("GET", `/pr-reviews/${id}/transcript`);
     assert.equal(res.status, 400, id);
   }
+});
+
+test("a review chat lists its commands, and an unknown review is a 404", async () => {
+  const reply = await call("GET", `/pr-reviews/${ID}/commands`);
+  assert.equal(reply.status, 200);
+  const names =
+    (reply.json?.commands as { name: string }[] | undefined)?.map(
+      (c) => c.name,
+    ) ?? [];
+  assert.ok(names.includes("clear") && names.includes("cost"));
+  assert.equal(
+    (await call("GET", "/pr-reviews/acme__api__99/commands")).status,
+    404,
+  );
 });

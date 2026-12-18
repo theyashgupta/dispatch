@@ -1,3 +1,4 @@
+import { settleCard } from "../../modules/card-status/index.js";
 import { ALL_BOARDS, DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { hasRunningSession } from "../../../shared/running-group.js";
 import type { Card } from "../../../shared/types.js";
@@ -79,20 +80,25 @@ export async function resumeLostAtBoot(
     const key = card.boardKey ?? DEFAULT_BOARD_KEY;
     const say = (result: string) =>
       deps.log(`[supervisor] boot resume ${card.identifier}: ${result}`);
+    const skip = async (reason: string) => {
+      say("skipped: " + reason);
+      if (store.getCard(id)?.sessionLost)
+        await settleCard(id, "Session lost, not restarted");
+    };
     if (stopped !== null) {
-      say(`skipped: memory-low (${stopped})`);
+      await skip(`memory-low (${stopped})`);
       continue;
     }
     const held = activeSession(card)?.stateReason;
     if (HELD_REASONS.has(held)) {
-      say(`skipped: held (${held})`);
+      await skip(`held (${held})`);
       continue;
     }
     await deps.sample();
     const memory = memoryCheck(key);
     if (!memory.ok) {
       stopped = memory.reason;
-      say(`skipped: memory-low (${stopped})`);
+      await skip(`memory-low (${stopped})`);
       continue;
     }
     if (card.source === "group" || card.launch !== undefined) {
@@ -101,7 +107,7 @@ export async function resumeLostAtBoot(
         runningLoops: runningLoops(key),
       });
       if (!cap.ok) {
-        say(`skipped: cap (${cap.reason})`);
+        await skip(`cap (${cap.reason})`);
         continue;
       }
     }

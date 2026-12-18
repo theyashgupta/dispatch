@@ -378,19 +378,15 @@ for (const [name, skipped, policy, prepare] of [
       }),
   ],
 ] as const) {
-  void test(
-    `a lost card that the boot sweep skips for ${name} leaves In progress`,
-    { todo: "a skipped boot resume keeps the column" },
-    async () => {
-      const c = await liveCard(
-        await supervisedBoard(policy),
-        `boot-${name.replaceAll(" ", "-")}`,
-      );
-      await prepare(c);
-      const lines = await bootAfterTmuxLoss(c);
-      assert.equal(lines.length, 1);
-      assert.match(lines[0], skipped);
-      assertRule(c.cardId, false);
-    },
-  );
+  void test(`a lost card that the boot sweep skips for ${name} leaves In progress`, async () => {
+    const c = await liveCard(
+      await supervisedBoard(policy),
+      `boot-${name.replaceAll(" ", "-")}`,
+    );
+    await prepare(c);
+    const lines = await bootAfterTmuxLoss(c);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], skipped);
+    assertRule(c.cardId, false);
+  });
 }

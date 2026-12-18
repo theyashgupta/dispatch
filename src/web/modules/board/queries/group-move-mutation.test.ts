@@ -411,3 +411,34 @@ test("a stranded card is restored in the cache and the stranded ids and target c
   assert.equal(errors.length, 2);
   assert.deepEqual(errors[1]?.slice(1), [["a"], "done"]);
 });
+
+test("several refusals report one server message alongside the failed group move", async () => {
+  const client = seeded();
+  const messages: string[] = [];
+  const events: FailedMoveEvent[] = [];
+  const message =
+    "No agent is working on this card. Send a prompt, and the card moves to In Progress by itself.";
+  globalThis.fetch = () =>
+    Promise.resolve(
+      Response.json(
+        { error: message },
+        { status: 409, statusText: "Conflict" },
+      ),
+    );
+  const result = await new MutationObserver(
+    client,
+    groupMoveMutationOptions(client),
+  ).mutate({
+    moves: FROM_TODO,
+    column: "in_review",
+    onProgress: (event) => events.push(event),
+    onRefusal: (text: string) => messages.push(text),
+  });
+  assert.equal(result, "failed");
+  assert.deepEqual(columns(client), ["todo", "todo", "todo"]);
+  assert.deepEqual(
+    events.map((event) => event.type),
+    ["failed", "settled"],
+  );
+  assert.deepEqual(messages, [message]);
+});

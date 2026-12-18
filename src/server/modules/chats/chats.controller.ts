@@ -18,6 +18,7 @@ import {
 } from "../../routes/session-transcript.route.js";
 import {
   answerChat,
+  chatCommandList,
   chatModelState,
   chatStreamStatus,
   chatTranscriptKey,
@@ -156,10 +157,12 @@ chatsRouter.post(
 );
 
 chatsRouter.post("/chats/:id/stream/interrupt", async (req, res) => {
-  const body: ChatInterruptResponse = {
-    interrupted: await interruptChat(chatId(req.params)),
-  };
+  const body: ChatInterruptResponse = await interruptChat(chatId(req.params));
   res.status(200).json(body);
+});
+
+chatsRouter.get("/chats/:id/commands", async (req, res) => {
+  res.status(200).json({ commands: await chatCommandList(chatId(req.params)) });
 });
 
 chatsRouter.get("/chats/:id/model", (req, res) => {

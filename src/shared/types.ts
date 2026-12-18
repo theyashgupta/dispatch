@@ -309,6 +309,7 @@ export interface Card {
    */
   claudeAccountId?: string;
   pendingClaudeAccountId?: string;
+  terminalMove?: TerminalMove;
   accountPinned?: true;
   contextPercent?: number | null;
   model?: string | null;
@@ -535,6 +536,7 @@ export interface Session {
    */
   claudeAccountId?: string;
   pendingClaudeAccountId?: string;
+  terminalMove?: TerminalMove;
   claudeAccountStale?: boolean;
   accountPinned?: boolean;
   /**
@@ -652,6 +654,7 @@ export interface Session {
    * @see docs/ARCHITECTURE.md#session-inheritance
    */
   builtFrom?: string;
+  contextMax?: number;
   contextPercent?: number | null;
   model?: string | null;
   cost?: number | null;
@@ -717,6 +720,7 @@ export interface SessionSummary {
   /** The basename of `Session.workspace.folder`; the full path stays off the wire. */
   workspaceFolder?: string;
   lastMarker?: string;
+  terminalMove?: TerminalMove;
   /** Mirrors `Session.claudeAccountId`; absent for sessions that predate account tagging. */
   claudeAccountId?: string;
   claudeAccountStale?: boolean;
@@ -1361,6 +1365,28 @@ export const DEFAULT_CLAUDE_ACCOUNT_ID = "default";
 
 export const MAX_LOGIN_CODE_LEN = 512;
 
+type SessionTokens = {
+  input: number;
+  cacheRead: number;
+  cacheWrite: number;
+  output: number;
+};
+type SessionPermission = "ask" | "acceptEdits" | "plan" | "skip";
+
+export interface SessionUsage {
+  model: string | null;
+  effort: string | null;
+  contextUsed: number | null;
+  contextMax: number | null;
+  costUsd: number | null;
+  windows: { label: string; percent: number; resetsAt: string | null }[];
+  tokens: SessionTokens | null;
+  permissionMode: SessionPermission | null;
+  branch: string | null;
+  folder: string | null;
+  startedAt: string | null;
+}
+
 export interface ClaudeUsageWindow {
   kind: string;
   label: string;
@@ -1413,6 +1439,16 @@ export interface ClaudeAccountIdentity {
 export type SessionTurnState = "idle" | "busy" | "limit" | "unknown";
 
 export type ApplyChoice = "none" | "idle" | "all";
+
+export interface TerminalMove {
+  accountId: string;
+  phase: "available" | "waiting" | "recovering";
+  /** Recovery still needs the original account after the shell switches. */
+  previousAccountId?: string;
+  /** A late ready pane now belongs to the original account. Do not exit it again. */
+  resumeAttempted?: boolean;
+  launchModel?: Session["launchModel"];
+}
 
 export interface SessionRef {
   cardId: string;

@@ -14,6 +14,8 @@ import type { BoardKey } from "../../../shared/types.js";
 const env = await isolateTmuxEnv();
 const { projectsDirOf } = await import("../../shared/claude/index.js");
 const { killTtyd } = await import("../../adapters/ttyd.js");
+const { assertRule, columnOf } =
+  await import("../../test-support/in-progress-rule.js");
 const { store } = await import("../../store/board.store.js");
 const { reconnectTerminal, resumeSession } =
   await import("./resume-session.js");
@@ -454,7 +456,10 @@ void test(
       store.getCard(card.id)?.resumeError,
       "Resume failed: free memory 812 MB is below the 1024 MB floor after 30 minutes of retries",
     );
-    assert.equal(store.getCard(card.id)?.statusReason, undefined);
+    assert.equal(
+      store.getCard(card.id)?.statusReason,
+      store.getCard(card.id)?.resumeError,
+    );
     assert.equal(store.getCard(card.id)?.sessionLost, true);
     assert.equal(store.getCard(card.id)?.tmuxSession, undefined);
     assert.equal(store.isStarting(card.id), false);
@@ -585,9 +590,6 @@ void test("the boot resume sweep refuses a lost session whose workspace folder i
 
 void test.after(() => env.cleanup());
 
-const { assertRule, columnOf } =
-  await import("../../test-support/in-progress-rule.js");
-
 for (const [name, freeMb, breakCard] of [
   [
     "a missing workspace folder",
@@ -609,32 +611,27 @@ for (const [name, freeMb, breakCard] of [
       ),
   ],
 ] as const) {
-  void test(
-    `a manual resume that fails on ${name} takes the card out of In progress`,
-    { todo: "a failed manual resume keeps the column" },
-    async () => {
-      await store.load();
-      const lost = await lostCard(
-        `rule ${name}`,
-        `rule-${name.replaceAll(" ", "-")}-${process.pid}`,
-      );
-      assert.equal(columnOf(lost.cardId), "in_progress", "setup");
-      await breakCard(lost.cardId, lost.sessionId);
-      await withMemoryFakes([freeMb], () => resumeSession(lost.cardId));
-      const card = store.getCard(lost.cardId);
-      assert.match(card?.resumeError ?? "", /^Resume failed: /);
-      assert.equal(card?.sessionLost, true);
-      assert.equal(store.isStarting(lost.cardId), false);
-      assertRule(lost.cardId, false);
-    },
-  );
+  void test(`a manual resume that fails on ${name} takes the card out of In progress`, async () => {
+    await store.load();
+    const lost = await lostCard(
+      `rule ${name}`,
+      `rule-${name.replaceAll(" ", "-")}-${process.pid}`,
+    );
+    assert.equal(columnOf(lost.cardId), "in_progress", "setup");
+    await breakCard(lost.cardId, lost.sessionId);
+    await withMemoryFakes([freeMb], () => resumeSession(lost.cardId));
+    const card = store.getCard(lost.cardId);
+    assert.match(card?.resumeError ?? "", /^Resume failed: /);
+    assert.equal(card?.sessionLost, true);
+    assert.equal(store.isStarting(lost.cardId), false);
+    assertRule(lost.cardId, false);
+  });
 }
 
 void test(
   "a manual resume that sends no prompt takes the card out of In progress",
   {
     skip: !env.canRunRealTmux,
-    todo: "a manual resume keeps the column and sends no prompt",
   },
   async () => {
     const argvFile = path.join(env.root, "claude-argv-rule.txt");

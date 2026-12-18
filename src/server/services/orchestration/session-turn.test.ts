@@ -129,3 +129,30 @@ void test("a recorded post-menu screen reads idle while the live surfaces still 
   assert.equal(paneTurnState(pane("auto-continue-3.txt")), "limit");
   assert.equal(paneTurnState(pane("limit-menu.txt")), "limit");
 });
+
+void test("a recorded stop holds until the next prompt, a send clear or a reaped session", async () => {
+  const { recordTurnStopped, turnStopped, clearTurnStopped } =
+    await import("./session-turn.js");
+  const { setBoardRepository } =
+    await import("../../store/board-repository.js");
+  const { fakeBoardRepository } =
+    await import("../../test-support/fake-board-repository.js");
+  setBoardRepository(
+    fakeBoardRepository({
+      setSessionStateIfSession: () => Promise.resolve(true),
+    }),
+  );
+  await recordTurnStopped("c9", "s9");
+  assert.equal(turnStopped("c9", "s9"), true);
+  assert.equal(turnStopped("c9", "other"), false);
+  recordTurnEvent("c9", "s9", "PostToolUse", undefined);
+  assert.equal(turnStopped("c9", "s9"), true);
+  recordTurnEvent("c9", "s9", "UserPromptSubmit", undefined);
+  assert.equal(turnStopped("c9", "s9"), false);
+  await recordTurnStopped("c9", "s9");
+  clearTurnStopped("c9", "s9");
+  assert.equal(turnStopped("c9", "s9"), false);
+  await recordTurnStopped("c9", "s9");
+  forgetTurnState("c9", "s9");
+  assert.equal(turnStopped("c9", "s9"), false);
+});

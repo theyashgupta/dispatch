@@ -158,9 +158,10 @@ void test(
       await refused(s, route, { text: "x" }, 409, "session-state-refused");
     }
     await setState(s, "working");
-    for (const text of ["", "   ", "! rm", "/clear", "#note", "&x", "@file"]) {
+    for (const text of ["", "   ", "! rm", "#note", "&x", "@file"]) {
       await refused(s, route, { text }, 400, "invalid-text");
     }
+    await refused(s, route, { text: "/nosuch" }, 400, "command-unsupported");
     await refused(s, route, { text: "x", extra: 1 }, 400, "unknown-field");
     assert.deepEqual(s.userTexts(), []);
   },
@@ -247,5 +248,23 @@ void test(
       "session-state-refused",
     );
     await held.end();
+  },
+);
+
+void test("GET /commands lists the commands of a card, or answers a 404", async () => {
+  const gone = await fetch(`${base}/sessions/NO-SUCH/commands`);
+  const body = (await gone.json()) as { error: string };
+  assert.deepEqual([gone.status, body.error], [404, "unknown-card"]);
+});
+
+void test(
+  "GET /commands answers the built-in commands for a card with a session",
+  { skip: !hasTmux },
+  async () => {
+    const s = await start("commands");
+    const res = await fetch(`${base}/sessions/${s.card().id}/commands`);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { commands: { name: string }[] };
+    assert.ok(body.commands.some((c) => c.name === "clear"));
   },
 );

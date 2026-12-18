@@ -1,6 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { AUTO_BUSY_FOOTER } from "./fake-tmux.js";
+import { TOOL_MARKER, TOOL_REJECTION } from "./claude-transcripts.js";
+
 const FAKE_CLAUDE_SCRIPT = String.raw`import fs from "node:fs";
 import path from "node:path";
 
@@ -92,10 +95,16 @@ if (process.env.FAKE_CLAUDE_ARGV_FILE) {
   fs.appendFileSync(process.env.FAKE_CLAUDE_ARGV_FILE, JSON.stringify(process.argv.slice(2)) + "\n");
 }
 
+if (process.env.FAKE_CLAUDE_LAUNCH_LOG) {
+  const launch = { pid: process.pid, argv: process.argv.slice(2), configDir: process.env.CLAUDE_CONFIG_DIR ?? null };
+  fs.appendFileSync(process.env.FAKE_CLAUDE_LAUNCH_LOG, JSON.stringify(launch) + "\n");
+}
+
 process.stdout._handle?.setBlocking?.(false);
 
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
   process.on(signal, () => {
+    if (signal === "SIGINT" && dialog?.owner) return;
     try {
       if (scenario.freezeFile) fs.unlinkSync(scenario.freezeFile);
     } catch {}
@@ -107,10 +116,15 @@ const startedAt = Date.now();
 let scenario = {};
 let stamp = "";
 let input = "";
+let pending = null;
+let idleEscape = false;
+let rewind = false;
+let deleted = false;
 let shown = [];
 let dialog = null;
 let lastWarm = null;
 let droppedEnters = 0;
+let ownerAnswered = null;
 let droppedClears = 0;
 let transcriptFile = null;
 let clearedAt = 0;
@@ -156,10 +170,30 @@ function loadScenario(file) {
   }
   const own = scenario.byConfigDir?.[path.basename(process.env.CLAUDE_CONFIG_DIR ?? "")];
   if (own && typeof own === "object") scenario = { ...scenario, ...own };
+  const resumeAt = process.argv.indexOf("--resume");
+  if (scenario.resumeMissing && resumeAt !== -1) {
+    fs.writeSync(1, "No conversation found with session ID: " + process.argv[resumeAt + 1] + "\n");
+    process.exit(1);
+  }
   const d = scenario.dialog;
   dialog = d
     ? { title: d.title, rows: d.rows, cursor: d.cursor ?? 0, jumpTo: d.jumpTo }
     : null;
+  if (own?.ownerDialog && resumeAt !== -1 && !ownerAnswered) {
+    dialog = {
+      title: "This session belongs to another account\n  Started as    first@example.com\n  Logged in as  second@example.com (Org)",
+      rows: [
+        "Exit Claude Code",
+        "Change login",
+        "Copy to second@example.com (Org) and continue",
+        "Continue, and don't ask again for first@example.com → second@example.com (Org)",
+        ...(scenario.ownerDialog.extraRow ? [scenario.ownerDialog.extraRow] : []),
+      ],
+      cursor: scenario.ownerDialog.cursor ?? 0,
+      exitRows: [0, 1],
+      owner: true,
+    };
+  }
 }
 
 function isWarming() {
@@ -167,18 +201,47 @@ function isWarming() {
 }
 
 function render() {
+  if (scenario.loginScreen) {
+    process.stdout.write("\x1b[2J\x1b[H Select login method:\n\n ❯ 1. Claude account with subscription\n   2. Anthropic Console account\n");
+    return;
+  }
+  if (dialog?.owner) {
+    const rows = dialog.rows.map((row, i) => (i === dialog.cursor ? "  ❯ " : "    ") + row);
+    const footer = dialog.previous ? "  enter to confirm · esc to cancel" : "  enter to confirm · esc to exit";
+    process.stdout.write("\x1b[2J\x1b[H" + ["─".repeat(40), "  " + dialog.title, ...rows, footer].join("\n"));
+    return;
+  }
   const status = [...(statusOverride ?? scenario.statusRows ?? [])];
+  if (pending) status.push(${JSON.stringify(AUTO_BUSY_FOOTER)});
+  if (deleted) status.push("  ctrl+y to paste deleted text");
   if (isWarming()) status[0] = "warming up";
   const lines = [...(scenario.transcript ?? []), ...shown];
+  const menu = scenario.menuBelowBox ? status : lines;
   if (dialog) {
-    lines.push(dialog.title);
+    menu.push(dialog.title);
     dialog.rows.forEach((row, i) => {
-      lines.push((i === dialog.cursor ? "❯ " : "  ") + row);
+      menu.push((i === dialog.cursor ? "❯ " : "  ") + row);
     });
   } else {
     lines.push("");
   }
+  if (rewind) {
+    lines.push("  Rewind", "  Restore the code and/or conversation to the point before…", "  ❯ (current)", "  ↑/↓ to navigate · enter to continue · esc to cancel");
+    process.stdout.write("\x1b[2J\x1b[H" + lines.join("\n"));
+    return;
+  }
+  if (scenario.realBox) {
+    lines.push("─".repeat(60), "❯ " + input, "─".repeat(60));
+    if (input.startsWith("/") && !dialog) {
+      lines.push("  ❯ /exit                    Exit the CLI", "    /context                 Show what fills the context");
+    }
+    lines.push("", ...status);
+    process.stdout.write("\x1b[2J\x1b[H" + lines.join("\n"));
+    return;
+  }
+  if (scenario.interrupt) lines.push("─".repeat(40));
   lines.push((scenario.prompt ?? "❯ ") + input);
+  if (scenario.interrupt) lines.push("─".repeat(40));
   if (scenario.slashMenu && input.startsWith("/") && !dialog) {
     lines.push(
       "─".repeat(40),
@@ -254,9 +317,23 @@ function submit() {
     return clearConversation();
   }
   if (text === "/exit") {
-    shown.push("> /exit", "  ⎿  Goodbye!");
     input = "";
-    setImmediate(() => leave(0, "\n"));
+    if (scenario.exitMenu) {
+      dialog = { title: "Background work is running", rows: ["Stay", "Exit anyway"], cursor: 0 };
+      return;
+    }
+    shown.push("> /exit", "  ⎿  Goodbye!");
+    setTimeout(() => leave(0, "\n"), scenario.exitDelayMs ?? 0);
+    return;
+  }
+  if (scenario.interrupt === "before-output" || scenario.interrupt === "tool") {
+    pending = text;
+    input = "";
+    if (scenario.interrupt === "tool") {
+      shown.push("❯ " + text, "⏺ Bash(sleep 20)");
+      appendTurn("user", text);
+      appendTurn("assistant", [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "sleep 20" } }]);
+    }
     return;
   }
   const limit = scenario.limitStop;
@@ -492,10 +569,36 @@ function halt(phase) {
   replayLog({ done: true, phase, stopped: true });
 }
 
+function appendTurn(role, content) {
+  const file = transcriptFile ?? scenario.transcriptPath;
+  if (file) fs.appendFileSync(file, JSON.stringify({
+    type: role, uuid: crypto.randomUUID(), message: { role, content },
+    timestamp: new Date().toISOString(),
+  }) + "\n");
+}
+
+function escape() {
+  if (pending) {
+    if (scenario.interrupt === "tool") {
+      appendTurn("user", [{ type: "tool_result", tool_use_id: "t1", content: ${JSON.stringify(TOOL_REJECTION)} }]);
+      appendTurn("user", [{ type: "text", text: ${JSON.stringify(TOOL_MARKER)} }]);
+      shown.push("  ⎿  Interrupted · What should Claude do instead?");
+    } else input = pending;
+    pending = null;
+  } else if (rewind) rewind = false;
+  else if (input === "") {
+    rewind = idleEscape;
+    idleEscape = !rewind;
+  }
+}
+
 function handleKey(key) {
-  if (key === "ctrl-c") process.exit(0);
+  if (key === "ctrl-c" && !dialog?.owner) process.exit(0);
+  if ((scenario.loginScreen || scenario.escapeExits) && key === "esc") process.exit(0);
   if (scenario.logAllKeys && !dialog) logKey(key);
   if (isWarming()) return;
+  if (key !== "esc") idleEscape = false;
+  deleted = false;
   if (dialog) {
     if (key === "up") dialog.cursor = Math.max(0, dialog.cursor - 1);
     if (key === "down") {
@@ -505,15 +608,47 @@ function handleKey(key) {
       dialog.cursor = dialog.jumpTo;
     }
     logKey(key);
-    if (key === "enter") dialog = null;
+    if (dialog.owner && key === "esc") {
+      if (dialog.previous) {
+        dialog = dialog.previous;
+        dialog.cursor = 0;
+        return;
+      }
+      const resume = "\nResume this session with:\nclaude --resume " + process.argv[process.argv.indexOf("--resume") + 1] + "\n";
+      setTimeout(() => leave(0, resume), scenario.exitDelayMs ?? 0);
+      return;
+    }
+    if (dialog.owner && key === "enter" && dialog.cursor === 2) {
+      dialog = {
+        owner: true,
+        previous: dialog,
+        title: "Copy this session to second@example.com (Org)?\n\n  Continuing this conversation in a new account shares its history, including the files that Claude read, with that account. Its organization's admins may be able to read it.",
+        rows: ["Continue", "Go Back"],
+        cursor: 1,
+      };
+      return;
+    }
+    if (dialog.previous && key === "enter" && dialog.cursor === 1) {
+      dialog = dialog.previous;
+      dialog.cursor = 0;
+      return;
+    }
+    if (dialog.exitRows && (key === "esc" || (key === "enter" && dialog.exitRows.includes(dialog.cursor)))) {
+      process.exit(0);
+    }
+    if (dialog.owner && key === "enter") ownerAnswered = dialog.rows[dialog.cursor];
+    if (key === "enter" || key === "esc") dialog = null;
     return;
   }
+  if (key === "esc") return escape();
   if (key === "enter") {
     if (scenario.freezeFile && fs.existsSync(scenario.freezeFile)) return;
     if (droppedEnters < (scenario.dropEnters ?? 0)) droppedEnters++;
     else submit();
-  } else if (key === "ctrl:21") input = "";
-  else if (key === "backspace") input = input.slice(0, -1);
+  } else if (key === "ctrl:21") {
+    deleted = Boolean(input && scenario.interrupt);
+    input = "";
+  } else if (key === "backspace") input = input.slice(0, -1);
   else if (key.startsWith("char:")) input += key.slice(5);
 }
 
@@ -603,7 +738,8 @@ function shellQuote(value: string): string {
  *
  * @remarks Lookup order is `<dir>/<DISPATCH_CARD_ID>.json`, `<dir>/default.json`, then the variable. Scenario keys: `byConfigDir`
  * merges a partial scenario by `CLAUDE_CONFIG_DIR` folder name, `limitStop` answers each prompt as a usage limit stop, and
- * `exitOnExit` ends the process on `/exit`, and `freezeFile` holds every Enter while that file exists (a signal that ends the fake deletes it). The fake is test-only and sets stdout non-blocking, since a blocking write stalls on a full pty.
+ * `exitOnExit` ends the process on `/exit`, `exitDelayMs` delays that end, `exitMenu` answers `/exit` with the background work menu,
+ * `realBox` draws the box between rule lines with the slash menu indented under it, `resumeMissing` refuses every `--resume`, `ownerDialog` answers `--resume` with the dialog for a session of another account (`cursor` and `extraRow` change it), `loginScreen` shows the login method screen, and `freezeFile` holds every Enter while that file exists (a signal that ends the fake deletes it). The fake is test-only and sets stdout non-blocking, since a blocking write stalls on a full pty.
  */
 export function writeFakeClaudeTui(binDir: string): string {
   const script = path.join(binDir, "fake-claude-tui.mjs");

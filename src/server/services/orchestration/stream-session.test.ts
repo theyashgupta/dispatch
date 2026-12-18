@@ -11,6 +11,9 @@ const { SBX, setupSupervisedBoard } =
 const { fakeStreamArgv, writeFakeClaudeStream, writeFakeClaudeStreamBin } =
   await import("../../test-support/fake-claude-stream.js");
 const stream = await import("./stream-session.js");
+const { transcriptPage } = await import("./session-transcript.js");
+const { CLAUDE_HOME_DIR } = await import("../../shared/config/index.js");
+const { projectsDirOf } = await import("../../shared/claude/index.js");
 
 await setupSupervisedBoard();
 const script = writeFakeClaudeStream(env.binDir);
@@ -102,6 +105,93 @@ async function streamCard(
     state,
   };
 }
+
+for (const { name, queue, expected, notice } of [
+  { name: "only", queue: [""], expected: [""], notice: null },
+  {
+    name: "several",
+    queue: ["", ""],
+    expected: [""],
+    notice: "1 queued message was not sent",
+  },
+  {
+    name: "mixed",
+    queue: ["", "first", "", "last"],
+    expected: ["first", "last"],
+    notice: "2 queued messages were not sent",
+  },
+  {
+    name: "trailing",
+    queue: ["first", ""],
+    expected: ["first"],
+    notice: "1 queued message was not sent",
+  },
+  {
+    name: "system",
+    queue: ["", null],
+    expected: [],
+    notice: "1 queued message was not sent",
+  },
+]) {
+  void test(`a stop reports unrestored queued uploads (${name})`, async () => {
+    const s = await streamCard("held-" + name, [[{ type: "wait" }]]);
+    await stream.startStream(s.cardId, s.sessionId, s.launch(), "ticket");
+    for (const typed of queue) {
+      const content =
+        typed === null ? "Continue" : typed || "Attached files: example.txt";
+      assert.equal(
+        await stream.sendStream(
+          s.cardId,
+          s.sessionId,
+          content,
+          typed === null,
+          typed,
+        ),
+        "queued",
+      );
+    }
+    const stop = await stream.interruptStreamTurn(s.cardId, s.sessionId);
+    assert.deepEqual(stop?.dropped, expected);
+    await waitFor(
+      () => Promise.resolve(s.status().turn === "idle"),
+      5000,
+      "interrupt settled",
+    );
+    assert.equal(
+      s.status().notice,
+      notice === null ? null : notice + ": the turn was stopped.",
+    );
+    assert.equal(s.status().unsent, null);
+  });
+}
+
+void test("an interrupt distinguishes a file-only send from a ticket or supervisor turn", async () => {
+  const s = await streamCard("file-stop", [
+    [{ type: "wait" }],
+    [{ type: "wait" }],
+    [{ type: "wait" }],
+  ]);
+  const { cardId, sessionId } = s;
+  const body = "Attached files: /tmp/example.txt";
+  await stream.startStream(cardId, sessionId, s.launch(), body);
+  for (const source of ["ticket", "supervisor", "chat"]) {
+    if (source !== "ticket")
+      await stream.sendStream(
+        cardId,
+        sessionId,
+        body,
+        source === "supervisor",
+        "",
+      );
+    const stop = await stream.interruptStreamTurn(cardId, sessionId);
+    assert.equal(stop?.turnText, source === "chat" ? "" : null);
+    await waitFor(
+      () => Promise.resolve(s.status().turn === "idle"),
+      5000,
+      "interrupt settled",
+    );
+  }
+});
 
 void test("a turn runs to idle and stdin starts with initialize", async () => {
   const s = await streamCard("basic", [[{ type: "text", text: "hi" }]]);
@@ -289,7 +379,13 @@ void test("a rejected rate limit and an error result map to their states", async
 });
 
 void test("a crash sets idle with a notice and the next send resumes lazily", async () => {
-  const s = await streamCard("crash", [[{ type: "crash", code: 3 }]]);
+  const s = await streamCard(
+    "crash",
+    [[{ type: "crash", code: 3 }]],
+    false,
+    0,
+    { sessionId: "claude-sid-1" },
+  );
   await store.startClaudeSession(
     s.cardId,
     s.sessionId,
@@ -377,7 +473,17 @@ void test("an unknown control request is refused with an error answer and a noti
 
 void test("each turn adds its own cost, not the process total", async () => {
   const s = await streamCard("cost", [
-    [{ type: "result", cost: 0.25 }],
+    [
+      { type: "message", model: "x" },
+      {
+        type: "result",
+        cost: 0.25,
+        modelUsage: {
+          x: { contextWindow: 1000000 },
+          y: { contextWindow: 2000000 },
+        },
+      },
+    ],
     [{ type: "result", cost: 0.5 }],
   ]);
   await stream.startStream(s.cardId, s.sessionId, s.launch(), "one");
@@ -392,6 +498,8 @@ void test("each turn adds its own cost, not the process total", async () => {
     5_000,
     "second cost",
   );
+  assert.equal(s.status().contextMax, 1000000);
+  assert.equal(s.session().contextMax, 1000000);
 });
 
 void test("a resumed process counts cost from the session's recorded cost", async () => {
@@ -935,6 +1043,255 @@ void test("a card chat that is stopped with a permission open leaves Needs input
   await column(s.cardId, "needs_input");
   await stream.stopStream(s.sessionId);
   await column(s.cardId, "in_progress");
+});
+
+void test("a review result without a total saves the window and leaves the cap stop to count provisional usage", async (t) => {
+  const review = await import("./pr-review-session.js");
+  const records = await import("../../store/review.store.js");
+  const id = "acme__api__92";
+  const key = "review:" + id;
+  const headSha = "a".repeat(40);
+  const cwd = fs.mkdtempSync(path.join(env.root, "review-"));
+  await records.writeReviewSession({
+    id,
+    owner: "acme",
+    repo: "api",
+    number: 92,
+    author: "dev",
+    isMine: false,
+    repoPath: cwd,
+    worktreePath: cwd,
+    runtime: "stream",
+    state: "live",
+    latestHeadSha: headSha,
+    runs: [],
+    posts: [],
+  });
+  await records.createReviewRun(id, {
+    id: "run-123abc",
+    headSha,
+    playbook: "review",
+    model: "fake-model",
+    effort: "high",
+    capUsd: 0.2,
+    status: "running",
+    startedAt: new Date().toISOString(),
+    costAtStartUsd: 0,
+    costUsd: 0,
+    findingsPath: path.join(cwd, "findings.json"),
+    findings: [],
+    dismissed: [],
+    edits: {},
+  });
+  await review.getReview(id);
+  const scenario = path.join(cwd, "scenario.json");
+  fs.writeFileSync(
+    scenario,
+    JSON.stringify({
+      turns: [
+        [
+          {
+            type: "message",
+            usage: { input_tokens: 10000, output_tokens: 4000 },
+          },
+          {
+            type: "wait",
+            omitCost: true,
+            modelUsage: { "fake-model": { contextWindow: 200000 } },
+          },
+        ],
+      ],
+    }),
+  );
+  const previous = review.prReviewTools.capStopWaitMs;
+  review.prReviewTools.capStopWaitMs = 750;
+  t.after(() => {
+    review.prReviewTools.capStopWaitMs = previous;
+  });
+  const cost = t.mock.method(review.reviewStreamPort, "addCost");
+  await stream.startStream(
+    id,
+    key,
+    {
+      argv: fakeStreamArgv(script),
+      env: { FAKE_CLAUDE_STREAM_SCENARIO: scenario },
+      cwd,
+    },
+    "review",
+  );
+  await waitFor(
+    async () => (await records.readReviewSession(id))?.contextMax === 200000,
+    3000,
+    "window saved",
+  );
+  assert.equal(cost.mock.callCount(), 0);
+  assert.equal((await records.readReviewSession(id))?.costCountedAt, undefined);
+  await waitFor(
+    async () =>
+      (await records.readReviewSession(id))?.runs[0].status === "capped",
+    4000,
+    "cap stop counted the turn",
+  );
+  const saved = await records.readReviewSession(id);
+  assert.equal(saved?.cost, undefined);
+  assert.ok(Math.abs((saved?.runs[0].costUsd ?? 0) - 0.3) < 1e-9);
+});
+
+/** A conversation id that `n` makes unique among the tests of this file. */
+const conv = (n: number): string =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+/** A stream card whose fake writes its transcript files where the card reads them and answers "/clear". */
+async function clearCard(title: string, turns: unknown[][], n: number) {
+  const projectsDir = projectsDirOf(CLAUDE_HOME_DIR, fs.realpathSync(env.root));
+  const s = await streamCard(title, turns, false, 0, {
+    projectsDir,
+    sessionId: conv(n),
+    clearIds: [conv(n + 1), conv(n + 2)],
+  });
+  const resumed: (string | undefined)[] = [];
+  stream.setStreamLauncher((_cardId, _sessionId, resumeId) => {
+    resumed.push(resumeId);
+    return Promise.resolve(s.launch(resumeId ? ["--resume", resumeId] : []));
+  });
+  const said = () =>
+    s
+      .stdin()
+      .filter((f) => f.type === "user")
+      .map((f) => f.message as { content: string })
+      .map((m) => m.content);
+  const page = async () =>
+    (await transcriptPage(store.getCard(s.cardId)!, { limit: 100 })).events.map(
+      (e) => ("text" in e ? `${e.type}:${e.text}` : e.type),
+    );
+  return { ...s, said, page, resumed, projectsDir };
+}
+
+const TEXT = (text: string) => [{ type: "text", text }];
+
+void test("two clears give a chain of three files: the card follows the newest id and shows every message in order", async () => {
+  const s = await clearCard(
+    "clear-twice",
+    [TEXT("one back"), TEXT("two back"), TEXT("three back")],
+    100,
+  );
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "one");
+  await store.setTranscriptPath(
+    s.cardId,
+    s.sessionId,
+    path.join(s.projectsDir, `${conv(100)}.jsonl`),
+  );
+  for (const text of ["/clear", "two", "/clear", "three"]) {
+    await s.state("idle");
+    await waitFor(
+      () => Promise.resolve(!stream.streamBusy(s.sessionId)),
+      5_000,
+      "turn end",
+    );
+    assert.equal(await stream.sendStream(s.cardId, s.sessionId, text), "sent");
+  }
+  await waitFor(
+    async () => (await s.page()).includes("assistant:three back"),
+    5_000,
+    "last answer in the transcript",
+  );
+  assert.equal(s.session().claudeSessionId, conv(102));
+  assert.equal(s.session().state, "idle");
+  assert.deepEqual(await s.page(), [
+    "user:one",
+    "assistant:one back",
+    "context_cleared",
+    "user:/clear",
+    "notice:",
+    "user:two",
+    "assistant:two back",
+    "context_cleared",
+    "user:/clear",
+    "notice:",
+    "user:three",
+    "assistant:three back",
+  ]);
+  await stream.stopStream(s.sessionId);
+});
+
+void test("a clear sent during a turn and around queued messages runs after the turn in typing order", async () => {
+  const s = await clearCard(
+    "clear-held",
+    [
+      [{ type: "wait", ms: 300 }, ...TEXT("first back")],
+      TEXT("q1 back"),
+      TEXT("q2 back"),
+    ],
+    200,
+  );
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "first");
+  await s.state("working");
+  for (const text of ["q1", "/clear", "q2"])
+    assert.equal(
+      await stream.sendStream(s.cardId, s.sessionId, text),
+      "queued",
+    );
+  assert.equal(s.status().queued, 3);
+  await waitFor(
+    async () => (await s.page()).includes("assistant:q2 back"),
+    5_000,
+    "the last queued answer",
+  );
+  await s.state("idle");
+  assert.deepEqual(s.said(), ["first", "q1", "/clear", "q2"]);
+  assert.equal(s.session().claudeSessionId, conv(201));
+  assert.deepEqual(await s.page(), [
+    "user:first",
+    "assistant:first back",
+    "user:q1",
+    "assistant:q1 back",
+    "context_cleared",
+    "user:/clear",
+    "notice:",
+    "user:q2",
+    "assistant:q2 back",
+  ]);
+  await stream.stopStream(s.sessionId);
+});
+
+void test("a restart right after a clear resumes the new conversation and the card is idle", async () => {
+  const s = await clearCard("clear-restart", [TEXT("back")], 300);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "hi");
+  await s.state("idle");
+  await waitFor(
+    () => Promise.resolve(!stream.streamBusy(s.sessionId)),
+    5_000,
+    "turn end",
+  );
+  await stream.sendStream(s.cardId, s.sessionId, "/clear");
+  await waitFor(
+    () =>
+      Promise.resolve(
+        s.session().claudeSessionId === conv(301) &&
+          !stream.streamBusy(s.sessionId),
+      ),
+    5_000,
+    "the clear result",
+  );
+  await s.state("idle");
+  await stream.stopStream(s.sessionId);
+  await stream.sendStream(s.cardId, s.sessionId, "again");
+  await waitFor(
+    async () =>
+      (await s.page()).at(-1) === "assistant:back" &&
+      (await s.page()).includes("user:again"),
+    5_000,
+    "the answer after the restart",
+  );
+  assert.deepEqual(s.resumed, [conv(301)]);
+  assert.equal(s.session().claudeSessionId, conv(301));
+  assert.deepEqual((await s.page()).slice(-3), [
+    "notice:",
+    "user:again",
+    "assistant:back",
+  ]);
+  assert.equal((await s.page())[0], "user:hi");
+  await stream.stopStream(s.sessionId);
 });
 
 void test("a stream turn publishes live activity under the transcript key and clears it on exit", async () => {

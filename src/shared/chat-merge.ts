@@ -40,6 +40,7 @@ export function mergeTranscriptDelta(
   head.events = [...head.events, ...added].sort((a, b) => a.seq - b.seq);
   head.rev = Math.max(head.rev, delta.rev);
   head.format = delta.format;
+  head.usage = delta.usage ?? head.usage;
   head.found = head.found || added.length > 0;
   return next;
 }

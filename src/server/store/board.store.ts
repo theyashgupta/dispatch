@@ -86,7 +86,10 @@ import {
 } from "../../shared/column-transitions.js";
 import { NEEDS_INPUT_MARKER_PREFIX } from "../../shared/marker-key.js";
 import { isDemoteEligible } from "../../shared/demote-eligibility.js";
-import { sessionAlive } from "../../shared/stream-session.js";
+import {
+  isLiveAgentSession,
+  sessionAlive,
+} from "../../shared/stream-session.js";
 import { hasAnyRunningSession } from "../../shared/running-group.js";
 import { DEFAULT_ARCHIVE_RETENTION_DAYS } from "../../shared/types.js";
 import { LINEAR_PUSH_FAILED_PREFIX } from "../../shared/linear-state-map.js";
@@ -239,6 +242,8 @@ export function redactCard(card: Card): Card {
   if (activeAccount !== undefined) wireCard.claudeAccountId = activeAccount;
   if (activeSession?.pendingClaudeAccountId !== undefined)
     wireCard.pendingClaudeAccountId = activeSession.pendingClaudeAccountId;
+  if (activeSession?.terminalMove)
+    wireCard.terminalMove = activeSession.terminalMove;
   if (activeSession?.accountPinned === true) wireCard.accountPinned = true;
   if (activeSession?.contextPercent !== undefined)
     wireCard.contextPercent = activeSession.contextPercent;
@@ -282,6 +287,7 @@ export function redactCard(card: Card): Card {
       lastMarker: s.lastMarker,
       claudeAccountId: s.claudeAccountId,
       claudeAccountStale: s.claudeAccountStale,
+      ...(s.terminalMove && { terminalMove: s.terminalMove }),
       cleanupBlocked: s.cleanupBlocked,
       prs: s.prs,
       prsUnknown: s.prsUnknown,
@@ -2074,10 +2080,15 @@ class BoardStore extends EventEmitter {
    * Set or clear the transient card status reason (e.g. clear the "Already running —
    * reattached" copy a few seconds after an idempotent reattach). No-op if the id is unknown.
    */
-  setStatusReason(id: string, reason: string | null): Promise<void> {
+  setStatusReason(
+    id: string,
+    reason: string | null,
+    expected?: string,
+  ): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
-      if (card) card.statusReason = reason ?? undefined;
+      if (card && (expected === undefined || card.statusReason === expected))
+        card.statusReason = reason ?? undefined;
       return [];
     });
   }
@@ -2272,7 +2283,11 @@ class BoardStore extends EventEmitter {
       if (card?.sessions?.some((s) => s.id === sessionId)) {
         this.setActiveSession(
           card,
-          { claudeAccountId: accountId, claudeAccountStale: undefined },
+          {
+            claudeAccountId: accountId,
+            claudeAccountStale: undefined,
+            terminalMove: undefined,
+          },
           sessionId,
         );
       }
@@ -2327,6 +2342,27 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  setTerminalMove(
+    id: string,
+    sessionId: string,
+    terminalMove: Session["terminalMove"],
+  ): Promise<void> {
+    return this.enqueue(() => {
+      const card = this.cards.get(id);
+      if (card?.sessions?.some((s) => s.id === sessionId)) {
+        this.setActiveSession(
+          card,
+          {
+            terminalMove,
+            ...(terminalMove && { pendingClaudeAccountId: undefined }),
+          },
+          sessionId,
+        );
+      }
+      return [];
+    });
+  }
+
   /** Set or clear the account a session's queued move will take it to. */
   setPendingAccount(
     id: string,
@@ -2335,10 +2371,20 @@ class BoardStore extends EventEmitter {
   ): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
-      if (card?.sessions?.some((s) => s.id === sessionId)) {
+      const target = card?.sessions?.find((s) => s.id === sessionId);
+      if (card && target) {
+        if (
+          accountId &&
+          target.terminalMove &&
+          target.terminalMove.phase !== "available"
+        )
+          return [];
         this.setActiveSession(
           card,
-          { pendingClaudeAccountId: accountId },
+          {
+            pendingClaudeAccountId: accountId,
+            ...(accountId && { terminalMove: undefined }),
+          },
           sessionId,
         );
       }
@@ -2499,18 +2545,40 @@ class BoardStore extends EventEmitter {
     }).then(() => written);
   }
 
+  /** A result can report the window without reporting a cost. */
+  setSessionContextMax(
+    id: string,
+    sessionId: string,
+    contextMax: number,
+  ): Promise<void> {
+    return this.enqueue(() => {
+      const session = this.cards
+        .get(id)
+        ?.sessions?.find((s) => s.id === sessionId);
+      if (session) session.contextMax = contextMax;
+      return [];
+    });
+  }
+
   /**
    * Add one turn's cost to a session's cost meter, keyed by session id.
    *
    * @remarks A stream session has no tmux name, so {@link setSessionMetersIfSession} cannot address
    * it, and the add runs inside the queue so two turns never lose an update.
    */
-  addSessionCost(id: string, sessionId: string, delta: number): Promise<void> {
+  addSessionCost(
+    id: string,
+    sessionId: string,
+    delta: number,
+    contextMax?: number,
+  ): Promise<void> {
     return this.enqueue(() => {
       const target = this.cards
         .get(id)
         ?.sessions?.find((s) => s.id === sessionId);
-      if (!target || !Number.isFinite(delta) || delta <= 0) return [];
+      if (!target) return [];
+      if (contextMax !== undefined) target.contextMax = contextMax;
+      if (!Number.isFinite(delta) || delta <= 0) return [];
       target.cost = (target.cost ?? 0) + delta;
       target.metersAt = new Date().toISOString();
       return [];
@@ -3140,6 +3208,14 @@ class BoardStore extends EventEmitter {
       dropOrchestratorFields(card);
       card.boardKey ??= row.boardKey ?? DEFAULT_BOARD_KEY;
       card.updatedAt = new Date().toISOString();
+      if (
+        card.column === "in_progress" &&
+        !card.sessions?.some((session) => isLiveAgentSession(card, session))
+      ) {
+        card.column = "needs_input";
+        card.columnSince = card.updatedAt;
+        card.statusReason = "Restored, no agent at work";
+      }
       this.cards.set(card.id, card);
       for (const m of row.members) {
         const live = this.cards.get(m.id);
@@ -3471,11 +3547,20 @@ class BoardStore extends EventEmitter {
     statusReason: string | undefined,
     markerKey: string,
     eventType: Extract<EventType, "status_needs_input" | "status_agent_done">,
-    opts: { again?: boolean; notice?: CardNotice } = {},
+    opts: {
+      again?: boolean;
+      notice?: CardNotice;
+      when?: (card: Card) => boolean;
+    } = {},
   ): Promise<void> {
     return this.enqueue(() => {
       const c = this.cards.get(id);
-      if (!c || APPLY_MARKER_EXCLUDED_SOURCES.includes(c.column)) return [];
+      if (
+        !c ||
+        APPLY_MARKER_EXCLUDED_SOURCES.includes(c.column) ||
+        opts.when?.(c) === false
+      )
+        return [];
       const targetId = sessionId ?? c.activeSessionId;
       const target = c.sessions?.find((s) => s.id === targetId);
       const dedupKey = target ? target.lastMarker : c.lastMarker;
@@ -3616,7 +3701,12 @@ class BoardStore extends EventEmitter {
     let moved = false;
     return this.enqueue(() => {
       const c = this.cards.get(id);
-      if (!c || !FLIP_BACK_SOURCES.includes(c.column)) return [];
+      if (
+        !c ||
+        c.paused?.by === "user" ||
+        !FLIP_BACK_SOURCES.includes(c.column)
+      )
+        return [];
       const from = c.column;
       const targetId = sessionId ?? c.activeSessionId;
       if (
@@ -3847,6 +3937,8 @@ class BoardStore extends EventEmitter {
    * `isManualMoveAllowed(from, column)` is false — this is the TRUE authority for the allowlist,
    * consulted against the live Map inside the enqueue callback (WR-04 precedent), so it holds even
    * if a route-level check were ever removed. No-op if the id is unknown.
+   * Return a refusal from the validator and throw it after the queue resolves because the queue
+   * catches errors from mutators to keep later writes running.
    *
    * Also the sole writer of a FRESH deferred-cleanup schedule (`LIFE-02`), now stamped PER SESSION: a
    * genuine Done arrival (`from !== "done"`) stamps `cleanupDueAt` with a full `cleanupDelayMs`-length
@@ -3864,13 +3956,20 @@ class BoardStore extends EventEmitter {
    * (`LIFE-03`) is the one other writer of the field, but it never mints a fresh delay — it only
    * re-instates a schedule the scheduler's own abandon path cleared moments earlier.
    */
-  moveCardManual(id: string, column: Column): Promise<ColumnChange[]> {
+  moveCardManual(
+    id: string,
+    column: Column,
+    validate?: (card: Card) => Error | undefined,
+  ): Promise<ColumnChange[]> {
     let changes: ColumnChange[] = [];
+    let refusal: Error | undefined;
     return this.enqueue(() => {
       const c = this.cards.get(id);
       if (!c) return [];
       const from = c.column;
       if (!isManualMoveAllowed(from, column)) return [];
+      refusal = validate?.(c);
+      if (refusal) return [];
       const moved = [c, ...(c.memberIds ?? []).map((m) => this.cards.get(m))]
         .filter((card): card is Card => card != null)
         .map((card) => ({ card, fromCol: card.column }));
@@ -3930,7 +4029,10 @@ class BoardStore extends EventEmitter {
           source: "user",
         }),
       ];
-    }).then(() => changes);
+    }).then(() => {
+      if (refusal) throw refusal;
+      return changes;
+    });
   }
 
   /**
@@ -3976,6 +4078,7 @@ class BoardStore extends EventEmitter {
           ttydPort: s.ttydPort,
           branch: s.branch,
           claudeAccountId: s.claudeAccountId,
+          terminalMove: undefined,
           ...(s.accountPinned ? { accountPinned: true } : {}),
           ...(s.replacedPendingAccountId !== undefined &&
           s.replacedPendingAccountId === target?.pendingClaudeAccountId
@@ -4070,6 +4173,11 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  private readonly beforePause = new WeakMap<
+    NonNullable<Card["paused"]>,
+    Pick<Card, "statusReason" | "columnSince" | "notice">
+  >();
+
   /**
    * Write the paused mark when the card still runs the session that pause read.
    *
@@ -4094,7 +4202,25 @@ class BoardStore extends EventEmitter {
         return [];
       card.paused = mark;
       wrote = true;
-      return [];
+      if (mark.by !== "user" || card.column !== "in_progress") return [];
+      this.beforePause.set(mark, {
+        notice: card.notice,
+        statusReason: card.statusReason,
+        columnSince: card.columnSince,
+      });
+      card.column = "needs_input";
+      card.columnSince = mark.at;
+      card.statusReason = "Paused by you";
+      card.notice = { key: "user_pause", repeat: true };
+      this.mirrorMemberColumn(card, card.column);
+      return [
+        this.event("status_needs_input", {
+          cardId: id,
+          fromCol: "in_progress",
+          toCol: card.column,
+          reason: card.statusReason,
+        }),
+      ];
     }).then(() => wrote);
   }
 
@@ -4107,12 +4233,50 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Remove the paused mark of a card. No-op if the id is unknown. */
-  clearCardPaused(id: string): Promise<void> {
+  /**
+   * Clear the pause on a card.
+   *
+   * @remarks The pause time and reason identify the move that this mark owns.
+   * Check for work in the same mutation so a later move cannot be overwritten.
+   */
+  clearCardPaused(
+    id: string,
+    failed?: NonNullable<Card["paused"]>,
+    hasWork?: (card: Card) => boolean,
+  ): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
-      if (card) card.paused = null;
-      return [];
+      const mark = card?.paused;
+      if (!card || !mark || (failed && mark !== failed)) return [];
+      card.paused = null;
+      if (
+        mark.by !== "user" ||
+        card.column !== "needs_input" ||
+        card.columnSince !== mark.at ||
+        card.statusReason !== "Paused by you"
+      )
+        return [];
+      if (failed) {
+        const previous = this.beforePause.get(failed);
+        if (!previous) return [];
+        card.columnSince = previous.columnSince;
+        card.statusReason = previous.statusReason;
+        card.notice = previous.notice;
+      } else {
+        if (!hasWork?.(card)) return [];
+        card.columnSince = new Date().toISOString();
+        card.statusReason = undefined;
+      }
+      card.column = "in_progress";
+      this.mirrorMemberColumn(card, card.column);
+      return [
+        this.event("move_auto", {
+          cardId: id,
+          fromCol: "needs_input",
+          toCol: card.column,
+          reason: failed ? "Pause failed" : "Work resumed",
+        }),
+      ];
     });
   }
 
