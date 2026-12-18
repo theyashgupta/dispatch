@@ -1,6 +1,8 @@
 import {
   type ComponentProps,
   useEffect,
+  useLayoutEffect,
+  useCallback,
   useMemo,
   useRef,
   useState,
@@ -89,7 +91,13 @@ import { PrReviewChatContainer } from "./PrReviewChatContainer";
 
 const SCOPE_ID = "pr-review-pass";
 
+export interface ReviewChatLayout {
+  expanded: boolean;
+  onChange: (chat: { close: () => void } | null) => void;
+}
+
 interface PrReviewContainerProps {
+  chatLayout: ReviewChatLayout;
   session: PrReviewSession;
   run: ReviewRun;
   header: Omit<ComponentProps<typeof PrDetail>, "children" | "chat">;
@@ -98,6 +106,7 @@ interface PrReviewContainerProps {
 }
 
 export function PrReviewContainer({
+  chatLayout: { expanded, onChange },
   session,
   run,
   header,
@@ -300,10 +309,16 @@ export function PrReviewContainer({
     show("one");
   }
 
-  function closeChat() {
+  const closeChat = useCallback(() => {
     setChatOpen(false);
     setAskPreset(null);
-  }
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!chatOpen || session.runtime !== "stream") return;
+    onChange({ close: closeChat });
+    return () => onChange(null);
+  }, [chatOpen, session.runtime, closeChat, onChange]);
 
   function ask(id: string) {
     setChosenId(id);
@@ -447,7 +462,7 @@ export function PrReviewContainer({
   const chat = onStream
     ? {
         open: chatOpen,
-        narrow,
+        narrow: narrow || expanded,
         onClose: closeChat,
         panel: (
           <PrReviewSessionPanel

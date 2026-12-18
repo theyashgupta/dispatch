@@ -1,0 +1,181 @@
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { PANEL_MIN_WIDTH_PX } from "../../src/shared/side-panel-width.js";
+import { mockAccounts } from "./accounts-fixture.js";
+import {
+  DETAIL_URL,
+  ITEMS,
+  FINDINGS,
+  LIST_URL,
+  THIRTY,
+  finishedWith,
+  holdOpen,
+  RUNNING,
+  now,
+  stubPullRequests,
+} from "./pull-requests-fixture.js";
+
+async function footerSettled(page: Page, accounts: Promise<unknown>) {
+  await accounts;
+  const footer = page.locator('[data-slot="sidebar-footer"]');
+  await expect(footer).toBeVisible();
+  await expect(
+    footer.getByText(/Disconnected, reconnecting|Syncing…/),
+  ).toHaveCount(0);
+  await expect(page.getByText("Disconnected, reconnecting")).toHaveCount(0);
+}
+
+for (const width of [768, 1024, 1180, 1280]) {
+  const capture = width === 1024 || width === 1280;
+  const themes = capture ? (["light", "dark"] as const) : (["light"] as const);
+  for (const theme of themes) {
+    test.describe(`Review chat at ${width} px in ${theme} mode`, () => {
+      test.use({ colorScheme: theme, viewport: { width, height: 900 } });
+
+      for (const state of ["open", "collapsed"]) {
+        test(`List starts ${state}`, async ({ page }) => {
+          await page.clock.install({ time: now });
+          await page.clock.setFixedTime(now);
+          await page.addInitScript(
+            ({ theme, state }) => {
+              localStorage.setItem("dsp.theme", theme);
+              localStorage.setItem(
+                "dsp.pr.list.collapsed",
+                String(state === "collapsed"),
+              );
+            },
+            { theme, state },
+          );
+          await stubPullRequests(page, RUNNING, ITEMS);
+          await mockAccounts(page, now);
+          const accounts = page.waitForResponse("**/api/accounts");
+          await page.goto(DETAIL_URL);
+          await expect(page.locator("div.z-9999")).toHaveCount(0);
+
+          if (width < 1024) {
+            await page.getByRole("button", { name: /^Chat, / }).click();
+          }
+          const list = page.locator("#pr-list");
+          const chat = page.locator('aside[data-side-panel="inline"]');
+          await expect(
+            chat.getByText("I am checking the cap now."),
+          ).toBeVisible();
+          await page.mouse.move(0, 0);
+          await page.evaluate(() => document.fonts.ready);
+
+          /** The running review puts the test ID on the scroll area inside the detail root. */
+          const detail = page.getByTestId("pr-detail").locator("..");
+          await expect(detail).toHaveCount(1);
+          const listWidth = (await list.count())
+            ? ((await list.boundingBox())?.width ?? 0)
+            : 0;
+          const detailWidth = (await detail.boundingBox())?.width ?? 0;
+          const chatWidth = (await chat.boundingBox())?.width ?? 0;
+          const name = `pr-review-${width}-list-${state}-${theme}`;
+          console.log(
+            `${name} list ${listWidth} px, detail ${detailWidth} px, chat ${chatWidth} px`,
+          );
+
+          const dir = process.env.REVIEW_PACK_DIR;
+          if (capture && dir) {
+            await footerSettled(page, accounts);
+            await page.screenshot({
+              path: join(dir, name + ".png"),
+              animations: "disabled",
+              caret: "hide",
+            });
+          }
+
+          expect(chatWidth).toBeGreaterThan(0);
+          if (await detail.isVisible()) {
+            expect(detailWidth).toBeGreaterThanOrEqual(PANEL_MIN_WIDTH_PX);
+            expect(listWidth).toBe(64);
+          } else {
+            const sidebar = page.locator('[data-slot="sidebar-gap"]');
+            const sidebarWidth = (await sidebar.count())
+              ? ((await sidebar.boundingBox())?.width ?? 0)
+              : 0;
+            expect(chatWidth).toBeGreaterThanOrEqual(width - sidebarWidth);
+          }
+
+          await chat.getByRole("button", { name: "Close the chat" }).click();
+          await expect(detail).toBeVisible();
+          if (width >= 1024) {
+            await expect(page.locator("nav#pr-list")).toHaveCount(
+              state === "collapsed" ? 1 : 0,
+            );
+            await expect(list).toBeVisible();
+          }
+          if (width === 1180 && state === "open") {
+            await page.getByRole("button", { name: /^Chat, / }).click();
+            await page
+              .getByRole("button", { name: "Show the pull request list" })
+              .click();
+            await expect(chat).toBeHidden();
+            await expect(page.locator("div#pr-list")).toBeVisible();
+          }
+        });
+      }
+    });
+  }
+}
+
+for (const width of [320, 390, 1024, 1180]) {
+  test(`Close the chat and read a long finding at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const row = { ...ITEMS[0], title: ITEMS[0].title.repeat(12) };
+    const session = finishedWith({
+      findings: [
+        { ...FINDINGS[0], comment: FINDINGS[0].comment.repeat(10) },
+        ...FINDINGS.slice(1),
+      ],
+    });
+    await stubPullRequests(
+      page,
+      session,
+      width === 1180 ? [row, ...THIRTY] : [row],
+    );
+    await page.goto(DETAIL_URL);
+    const detail = page.getByTestId("pr-detail");
+    await detail.getByRole("button", { name: /^Chat, / }).click();
+    const chat = page.locator('aside[data-side-panel="inline"]');
+    await expect(chat).toBeVisible();
+    if (width === 1180) {
+      await expect(page.locator("nav#pr-list")).toBeVisible();
+      expect((await detail.boundingBox())?.width).toBeGreaterThanOrEqual(
+        PANEL_MIN_WIDTH_PX,
+      );
+    } else {
+      await expect(detail).toBeHidden();
+    }
+    await chat.getByRole("button", { name: "Close the chat" }).click();
+    await expect(detail).toBeVisible();
+    await expect(detail).toContainText(FINDINGS[0].comment);
+  });
+}
+
+for (const state of ["loading", "empty", "error"]) {
+  test(`List state at 1024 px is ${state}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await stubPullRequests(page, null, []);
+    if (state === "loading")
+      await page.route((url) => url.pathname === "/api/pr-reviews", holdOpen);
+    if (state === "error")
+      await page.route("**/api/github/repos", (route) =>
+        route.fulfill({ status: 503, json: { error: "unreachable" } }),
+      );
+    await page.goto(LIST_URL);
+    const content =
+      state === "loading"
+        ? page.getByTestId("pr-list-skeleton")
+        : page.getByText(
+            state === "empty"
+              ? "No open pull requests"
+              : "Couldn't load pull requests",
+          );
+    await expect(content).toBeVisible();
+    await expect(page.locator("nav#pr-list")).toHaveCount(0);
+  });
+}

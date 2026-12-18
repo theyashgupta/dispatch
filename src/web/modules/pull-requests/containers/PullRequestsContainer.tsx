@@ -16,6 +16,11 @@ import {
   CAROUSEL_QUERY,
   NARROW_QUERY,
 } from "../../../../shared/media-queries.js";
+import { useStoredPanelWidth } from "@/components/ui/hooks/use-side-panel-width";
+import {
+  reviewChatLayout,
+  REVIEW_CHAT_WIDTH_KEY,
+} from "../domain/pr-review-layout";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { useLocalStorage } from "@/components/ui/hooks/use-local-storage";
@@ -368,11 +373,32 @@ function PullRequestsPage({
     setLastSelectedRow(selectedRow);
   }
   const sheetRow = selectedRow ?? lastSelectedRow;
+  const [chat, setChat] = useState<{ close: () => void } | null>(null);
+  const chatWidth = useStoredPanelWidth(REVIEW_CHAT_WIDTH_KEY);
+  const [pageWidth, setPageWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (narrow) return;
+    const page = document.getElementById(PAGE_ID);
+    if (!page) return;
+    const measure = () => setPageWidth(page.getBoundingClientRect().width);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(page);
+    return () => observer.disconnect();
+  }, [narrow]);
+  const layout =
+    chat && !narrow ? reviewChatLayout(pageWidth, chatWidth) : "list";
+
+  function expandList() {
+    if (layout !== "list") chat?.close();
+    setCollapsed(false);
+  }
 
   function renderDetail(row: PrRow | null, scopeId: string) {
     if (row === null) return null;
     return (
       <PrDetailContainer
+        chatLayout={{ expanded: layout === "expanded", onChange: setChat }}
         key={row.key}
         row={row}
         login={login}
@@ -424,7 +450,7 @@ function PullRequestsPage({
   const input = usePrSearchInput({
     search,
     change: setSearch,
-    expand: () => setCollapsed(false),
+    expand: expandList,
     row: match,
     loading,
     open: handleSelect,
@@ -440,7 +466,7 @@ function PullRequestsPage({
   });
 
   const open = selectedRow !== null && !narrow;
-  const railShown = open && collapsed;
+  const railShown = open && (collapsed || layout === "rail");
 
   usePrBackKey({ scopeId: PAGE_ID, enabled: open, onBack });
 
@@ -560,14 +586,14 @@ function PullRequestsPage({
 
   return (
     <div id={PAGE_ID} className="flex min-h-0 min-w-0 flex-1">
-      {railShown ? (
+      {layout === "expanded" ? null : railShown ? (
         <PrRail
           id={LIST_ID}
           rows={orderedRows}
           selectedKey={selectedKey}
           statusOf={(row) => prReviewStatus(sessionOf(row))}
           onSelect={handleSelect}
-          onExpand={() => setCollapsed(false)}
+          onExpand={expandList}
         />
       ) : (
         <div

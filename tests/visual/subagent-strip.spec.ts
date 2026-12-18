@@ -34,7 +34,6 @@ const names = [
   "Compare API responses",
   "Review the schema",
 ];
-/** At 1024px the PR page squeezes its detail column and breaks words independently of the strip. */
 const cases = [
   { name: "closed-1", count: 1 },
   { name: "closed-3", count: 3 },
@@ -230,7 +229,6 @@ for (const theme of ["light", "dark"] as const) {
       test.use({ colorScheme: theme, viewport: { width, height: 900 } });
       for (const scenario of cases) {
         if (width === 320 && scenario.name !== "open-3") continue;
-        if (width === 1024 && scenario.name === "pr-review") continue;
         test(scenario.name, async ({ page }) => {
           await page.clock.install({ time: now });
           await page.clock.setFixedTime(now);
@@ -251,7 +249,7 @@ for (const theme of ["light", "dark"] as const) {
             review ? DETAIL_URL : `${seeded}/?card=${CARD_ID}#/boards/LOCAL`,
           );
           await expect(page.locator("div.z-9999")).toHaveCount(0);
-          if (review) {
+          if (review && width < 1024) {
             const toggle = page
               .getByRole("button", { name: /^Chat, / })
               .locator("visible=true");

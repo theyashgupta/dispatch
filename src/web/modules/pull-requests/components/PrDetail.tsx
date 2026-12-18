@@ -6,6 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { SidePanel } from "@/components/ui/side-panel";
+import { REVIEW_CHAT_WIDTH_KEY } from "../domain/pr-review-layout";
 import { PrDetailLoadError } from "./PrDetailLoadError";
 import { PrDetailLoading } from "./PrDetailLoading";
 
@@ -150,7 +151,7 @@ export function PrDetail({
       placement="inline"
       title="Review chat"
       handleLabel="Resize chat"
-      storageKey="dsp.pr.chat.width"
+      storageKey={REVIEW_CHAT_WIDTH_KEY}
       open={chat.open}
       expanded={chat.narrow}
       onClose={chat.onClose}
